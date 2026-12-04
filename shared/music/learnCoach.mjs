@@ -656,8 +656,19 @@ function offLadderGoldStep(segment, task) {
   return !segment.tasks.some((step) => step.track === 'gold' && step.mode === task.mode && step.tempoPercent === task.tempoPercent && sameParts(step.parts, task.parts));
 }
 
-function liveResume(plan, segments, task) {
-  if (!validTask(plan, task)) return null;
+/**
+ * A find-notes drill saved before 2026-12-04 from the deepest drill kept that drill as its parent: one entry more than
+ * the server accepts, so every take of it was refused. Resume it the way it is built now.
+ */
+function mendChain(task) {
+  let length = 0;
+  for (let cur = task; cur; cur = cur.parent) length += 1;
+  return length > MAX_DRILL_DEPTH + 1 && task.reason === 'find-notes' ? { ...task, parent: task.parent.parent } : task;
+}
+
+function liveResume(plan, segments, saved) {
+  if (!validTask(plan, saved)) return null;
+  const task = mendChain(saved);
   const canonical = plan.tasks.find((item) => item.key === task.key);
   const parent = segments.find((item) => item.id === task.passageId);
   if (!canonical && offLadderGoldStep(plan.segments.find((item) => item.id === task.passageId), task)) return null;
@@ -1068,9 +1079,13 @@ function findTheNotes(plan, task, result) {
   const notesMissing = (result.criteria?.completeness ?? 0) < task.criteria.completeness
     || (result.criteria?.cleanliness ?? 0) < task.criteria.cleanliness;
   if (!notesMissing) return null;
+  // At the deepest drill there is no level left to add: it stands in for that drill (same parent), or the chain would
+  // be one longer than the server accepts. A pass then returns to the step above the drill.
+  const depth = task.depth ?? 0;
+  const parent = depth >= MAX_DRILL_DEPTH ? task.parent : task;
   return makeCoachTask(plan, { ...task, mode: 'metronome', criteria: { completeness: task.criteria.completeness, cleanliness: task.criteria.cleanliness },
     required: null, assist: null, stallSeconds: null, legacyRequired: null, stepDown: null,
-    label: 'Find the notes', parent: task, depth: Math.min(MAX_DRILL_DEPTH, (task.depth ?? 0) + 1), reason: 'find-notes', mastery: false, completes: false });
+    label: 'Find the notes', parent, depth: Math.min(MAX_DRILL_DEPTH, depth + 1), reason: 'find-notes', mastery: false, completes: false });
 }
 
 /**
