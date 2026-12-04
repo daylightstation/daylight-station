@@ -257,3 +257,54 @@ describe('after the exit, nothing on screen leads back to the wall', () => {
     expect(logged('piano.learn.coach.exit')).toEqual([]);
   });
 });
+
+describe('a dead end where the piano cannot play the bars', () => {
+  beforeEach(() => { h.lab = null; localStorage.clear(); });
+  const stuckCoach = (skill) => {
+    const step = plan.tasks.find((t) => t.passageId === 'a' && t.skill === skill);
+    const dayKey = today();
+    const base = projectCoach({ plan, dayKey });
+    const state = { ...base.state, listened: { a: { dayKey, key: step.key, misses: 0 } } };
+    return { step, coach: { profileId: 'learner', loaded: true, projection: base, state, dayKey, saveStatus: 'saved', selectTask: vi.fn(), record: vi.fn() } };
+  };
+  const mount = (coach, canListen) => render(<KeyboardOnlyContext.Provider value={{ input: 'keyboard-only', canListen, menuOpen: false, publishStrip: () => {} }}>
+    <LearnCoach score={{ id: 'score', musicXml: '<score />' }} plan={plan} segment={plan.segments[0]} onBack={vi.fn()} coach={coach} /></KeyboardOnlyContext.Provider>);
+
+  it('lights the keys on the retry of the stuck step, on the office screen only', () => {
+    const { step, coach } = stuckCoach('right');
+    const first = mount(coach, false);
+    expect(h.lab.coachingTask.key).toBe(step.key);
+    expect(h.lab.assist).toMatchObject({ keyboardHints: 'always' });
+    first.unmount();
+    mount(coach, true);
+    expect(h.lab.assist?.keyboardHints ?? null).toBeNull();
+  });
+
+  it('never lights a Silver check: the coin is judged as for anyone', () => {
+    const { step, coach } = stuckCoach('silver');
+    mount({ ...coach, projection: { ...coach.projection, recommended: step } }, false);
+    expect(h.lab.coachingTask.key).toBe(step.key);
+    expect(h.lab.assist?.keyboardHints ?? null).toBeNull();
+  });
+});
+
+describe('leftovers of the exit', () => {
+  beforeEach(() => { h.lab = null; h.log.info.mockClear(); h.log.warn.mockClear(); localStorage.clear(); });
+
+  it('a win brought mid-take stays next when the run passed a take the coach did not', async () => {
+    const task = plan.tasks.find((t) => t.passageId === 'a' && t.skill === 'right');
+    const api = liveCoach({});
+    await act(async () => { h.lab.onStarted(); });
+    await act(async () => { api.set(exitedState(undefined, task)); });
+    await act(async () => { h.lab.onOutcome({ ...miss(50), verdict: { passed: true } }); });
+    expect(h.log.warn.mock.calls.some(([name]) => name === 'piano.learn.coach.verdict-disagrees')).toBe(true);
+    expect(h.lab.coachingTask.reason).toBe('win');
+  });
+
+  it("the failed win's card does not promise that a key will do something", async () => {
+    office();
+    await missUntilWin();
+    await take(win(false));
+    expect(h.lab.resultOnwardNote).toBe('One moment\u2026');
+  });
+});

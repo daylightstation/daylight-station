@@ -2338,9 +2338,12 @@ export default function ScorePlayer({ score: scoreMeta }) {
       id: scoreMeta.id, measures: layout.measures, steps: layout.steps, sections,
       tempoMap: layout.tempoEntries, tempo: parsed?.tempo,
     },
-  }), [config, learnUserId, layout.measures, layout.steps, layout.tempoEntries, parsed?.tempo, scoreFile, scoreMeta.category, scoreMeta.id, sections]);
+    learners: config?.sheetmusic?.learners,
+    userId: learnUserId ?? null,
+    onWarn: (detail) => logger.warn('piano.learn.standards.invalid', detail),
+  }), [config, learnUserId, logger, layout.measures, layout.steps, layout.tempoEntries, parsed?.tempo, scoreFile, scoreMeta.category, scoreMeta.id, sections]);
   const coachPlan = useMemo(() => createCoachPlan({ scoreId: scoreMeta.id, fingerprint,
-    segments: learnPlan.segments, authoredLadder: learnPlan.authoredLadder, tempoMap: learnPlan.tempoMap, certification: learnPlan.certification, goldLadder: learnPlan.goldLadder, freshness: learnPlan.freshness }),
+    segments: learnPlan.segments, authoredLadder: learnPlan.authoredLadder, tempoMap: learnPlan.tempoMap, certification: learnPlan.certification, goldLadder: learnPlan.goldLadder, freshness: learnPlan.freshness, standards: learnPlan.standards }),
     [scoreMeta.id, fingerprint, learnPlan]);
   const coach = useLearnCoach({ plan: coachPlan, legacy: practice ?? {} });
   // Per-learner drill help (`sheetmusic.learners.<id>`): lit keys, wrong-note ghosts. See learnerAssist.js.

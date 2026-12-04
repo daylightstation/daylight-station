@@ -3,7 +3,7 @@ import { applicableLearnLadder, buildLearnPassages } from './learnRoadmap.js';
 import { resolveSheetMusicConfig, SHEET_MUSIC_DEFAULTS } from './sheetMusicConfig.js';
 import { normalizeSkipping } from '../../../../../../../shared/music/learnSkipping.mjs';
 import { normalizeFreshness } from '../../../../../../../shared/music/learnFreshness.mjs';
-import { learnerCertification } from '../../../../../../../shared/music/learnCoach.mjs';
+import { learnerCertification, learnerStandards } from '../../../../../../../shared/music/learnCoach.mjs';
 import { partIdForStaff } from '../../../performance/partIdentity.js';
 
 const BLOCKED_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -167,7 +167,7 @@ export function learnUserLayer({ user, learners, userId } = {}) {
  * the household `pieces[id]` layer so household config still wins. Arrays (segments, ladder)
  * replace wholesale in `mergeSafe`, so a later layer's segment list never merges by index.
  */
-export function resolveLearnPlan({ defaults = SHEET_MUSIC_DEFAULTS.learn, category, scoreFile, piece, user, userPiece, score = {} } = {}) {
+export function resolveLearnPlan({ defaults = SHEET_MUSIC_DEFAULTS.learn, category, scoreFile, piece, user, userPiece, score = {}, learners, userId, onWarn } = {}) {
   const merged = [defaults, category, scoreFile, piece, user, userPiece].reduce(mergeSafe, {});
   const normalized = resolveSheetMusicConfig({ learn: merged }).learn;
   const authoredLadder = !normalized.configFallback && [
@@ -211,6 +211,8 @@ export function resolveLearnPlan({ defaults = SHEET_MUSIC_DEFAULTS.learn, catego
     navigation, segments, ladder, testOut, ...tempo,
     settings: { passages: normalized.passages, tempo: normalized.tempo, feedback: normalized.feedback },
     certification: normalized.certification,
+    // The learner's practice steps (`sheetmusic.learners.<id>.standards`), as the desk reads them; the coach plan carries them.
+    standards: learnerStandards(learners, userId, onWarn) ?? { rhythmStep: true },
     // Household `goldTempos` / `minBpm`, overridden per piece (`pieces.<scoreId>`) like every Learn setting.
     goldLadder: normalized.goldLadder,
     // Household-only, exactly as the home desk reads it (`sheetmusic.learn.freshness`): the rollout day seeds every

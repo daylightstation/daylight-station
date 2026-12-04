@@ -315,8 +315,11 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
   const recommendedHere = recommended && !isGoldWork(recommended) ? recommended : null;
   // THE EXIT: the win the coach still offers here comes before everything, the Gold lane and a Silver replay included.
   const winHere = recommended?.reason === 'win' ? recommended : null;
+  // Read when a held take's wait ends, which can be after a win has arrived.
+  const winRef = useRef(winHere); winRef.current = winHere;
+  const winAtStart = useRef(null); // the win already offered when the take on screen began, if any
   const next = winHere ?? (replayKey ? replayTask : null) ?? (lane === 'gold' ? goldFirst : null) ?? thisReview ?? recommendedHere ?? replayTask ?? silverNext ?? goldFirst
-    ?? projected?.skills.find((task) => !task.ready)
+    ?? projected?.skills.find((task) => !task.ready && !task.skipped)
     ?? (coach.projection.review?.passageId === segment.id ? coach.projection.review : null) ?? segment.tasks?.at(-1) ?? null;
   const task = run ?? selected ?? next;
   const taskRef = useRef(task); taskRef.current = task;
@@ -332,7 +335,13 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     : (coach.state?.evidence ?? EMPTY_LIST).some((item) => item.task?.key === task.key && (!coach.dayKey || item.dayKey === coach.dayKey)) ? 'later' : 'first';
   // The win after an exit lights the keys, whatever the learner's own setting: it is there to be got.
   const lit = task?.reason === 'win';
-  const takeAssist = useMemo(() => (lit ? { ...assist, keyboardHints: 'always' } : regression ? { ...assist, regression } : assist), [assist, regression, lit]);
+  const keyOnly = useKeyboardOnly();
+  // LIT INSTEAD OF HEARD: at a dead end (`state.listened`) a piano that cannot play the bars (the office screen) lights the
+  // keys on the retries. Never on a check, a mastery take or a review: those are judged the same for everyone.
+  const stuck = task ? coach.state?.listened?.[task.passageId] : null;
+  const showInstead = Boolean(keyOnly && !keyOnly.canListen && stuck && stuck.dayKey === coach.dayKey && stuck.key === task.key
+    && task.assist !== 'none' && !task.mastery && !task.review);
+  const takeAssist = useMemo(() => (lit || showInstead ? { ...assist, keyboardHints: 'always' } : regression ? { ...assist, regression } : assist), [assist, regression, lit, showInstead]);
   const piece = coach.projection.piece;
   const loaded = coach.loaded !== false;
 
@@ -391,6 +400,7 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     // LISTEN FIRST is for before the step's first take: a retake or the next rep (a fresh lab, the same key) never listens first.
     autoListened?.add(listenKey(playing));
     taking.current = true;
+    winAtStart.current = winRef.current?.key ?? null;
     setRun(playing); setResult(null); setOffer(null);
     // A new take began under a held pass (Listen, a restart): the hold is over, and its pending advance is stale.
     if (holdingRef.current) { setHolding(false); setHoldWords(null); setMoment(null); }
@@ -462,7 +472,8 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
       // waits for the hold to end, and the coach's words stand in the status slot meanwhile.
       logger.warn('piano.learn.coach.verdict-disagrees', { scoreId: score.id, passageId: segment.id, skill: played.skill, reason: message.reason,
         placement: roundScore(raw.criteria?.placement), tempoPercent: played.tempoPercent ?? 100 });
-      const retake = () => { setSelected(step); setRun(null); setResult(null); setRunNumber((number) => number + 1); };
+      // With a win brought during this take (a reload), the win follows; never the exited step again.
+      const retake = () => { setSelected(winRef.current && winRef.current.key !== winAtStart.current ? null : step); setRun(null); setResult(null); setRunNumber((number) => number + 1); };
       if (held) { setHolding(true); setHoldWords(message.title); afterHold.current = retake; } else retake();
     } else setResult({ task: step, played, raw, message: backTo != null ? { ...message, title: `Back to ${backTo}%` }
       // A From memory miss costs nothing (the unit keeps its Gold): never the smaller-practice words.
@@ -730,7 +741,7 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
   // The win's card leaves by itself: a key (a child still playing) must not cut it short, nor replay the take.
   const holdCard = () => {};
   const resultContinue = won ? holdCard : ending ? takeWin : !result ? null : memoryMissed ? leaveMemory : recovery ? () => begin(recovery) : () => begin(result.task);
-  const resultContinueLabel = won ? 'finish' : ending ? 'have one more, just for fun' : !result ? null : memoryMissed ? 'go back' : recovery ? recoveryWords.sentence : 'try again';
+  const resultContinueLabel = won ? null : ending ? 'have one more, just for fun' : !result ? null : memoryMissed ? 'go back' : recovery ? recoveryWords.sentence : 'try again';
 
   const pickStep = useCallback((step) => {
     const wanted = projected?.skills.find((skill) => skill.key === step.id);
@@ -876,6 +887,7 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     {loaded && material ? <LearnLab key={`${runNumber}:${task.key}`} score={score} revision={plan.fingerprint} segment={material.segment} rung={material.rung}
       coachingTask={task} readyHint={readyHint} onReadyHintShown={() => { if (task?.key) hintSaid.current.add(task.key); }} assist={takeAssist} drill={drill} card={card} ceremony={ceremony} onCardDone={momentDone} notice={notice}
       resultLabel={won ? 'You did it. More next time.' : result?.message.title ?? null} resultActions={keyOnly ? null : resultActions} resultContinueLabel={resultContinueLabel} onResultContinue={resultContinue}
+      resultOnwardNote={won ? 'One moment…' : null}
       extraControls={keyOnly || result ? null : <>{offerButton}{memoryButton}{silverButton}{laterButton}</>} tempoChoice={keyOnly ? null : tempoChoice}
       onPickStep={keyOnly ? null : pickStep} onStarted={started} onOutcome={finish} onHoldEnd={endHold} holdCaption={holdWords} player={player} {...railProps}
       onListen={(meta) => { autoListened?.add(listenKey(task)); if (meta?.auto) onListen?.(task, meta); else onListen?.(task); }}

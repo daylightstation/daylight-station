@@ -559,7 +559,7 @@ const PEDAL_CONTROLLERS = Object.freeze([64, 66, 67]);
 const NO_TARGETS = new Map();
 const NO_KEYS = Object.freeze([]);
 
-export default function ExerciseRun({ instance, score, requirement = null, practiceRequirement = null, intent = 'practice', practiceMode = 'free', programId = null, stepId = null, drillProjection = null, framing = null, bare = false, hideHeading = false, ask = null, askTuple = null, tier = null, traceContext = null, surface = 'default', scoreCursorPolicy = 'timed', scoreLayoutPolicy = 'readable-system', keyboardHintPolicy = 'always', fullKeyboardHints = false, wrongNoteGhosts = false, incompleteAfterMs = null, failurePresentation = 'host', clickGain, exitHint = 'Hold the lowest and highest keys for two seconds to leave.', paused = false, resumeDelayMs = 1000, persistInterrupted = true, persistAssessment = true, startOnReady = false, maxCueRestarts = MAX_CUE_RESTARTS, rhythmOnly = false, hideNotation = false, fingerings = null, leadInLoop = false, armSettleMs = 0, resultLabel = null, resultActions = null, resultPresentation = 'inline', resultContinueLabel = null, onResultContinue = null, onPickStep = null, demonstration = null, onPhase = null, slots = null, keyboard: keyboardDrawn = true, onStarted, onExit, onPassed, onFailed, onHoldEnd, holdCaption = null, onUnavailable }) {
+export default function ExerciseRun({ instance, score, requirement = null, practiceRequirement = null, intent = 'practice', practiceMode = 'free', programId = null, stepId = null, drillProjection = null, framing = null, bare = false, hideHeading = false, ask = null, askTuple = null, tier = null, traceContext = null, surface = 'default', scoreCursorPolicy = 'timed', scoreLayoutPolicy = 'readable-system', keyboardHintPolicy = 'always', fullKeyboardHints = false, wrongNoteGhosts = false, incompleteAfterMs = null, failurePresentation = 'host', clickGain, exitHint = 'Hold the lowest and highest keys for two seconds to leave.', paused = false, resumeDelayMs = 1000, persistInterrupted = true, persistAssessment = true, startOnReady = false, maxCueRestarts = MAX_CUE_RESTARTS, rhythmOnly = false, hideNotation = false, fingerings = null, leadInLoop = false, armSettleMs = 0, resultLabel = null, resultActions = null, resultPresentation = 'inline', resultContinueLabel = null, resultOnwardNote = null, onResultContinue = null, onPickStep = null, demonstration = null, onPhase = null, slots = null, keyboard: keyboardDrawn = true, onStarted, onExit, onPassed, onFailed, onHoldEnd, holdCaption = null, onUnavailable }) {
   const logger = useMemo(() => getLogger().child({ component: 'piano-exercise-run' }), []);
   const { currentUser } = usePianoUser();
   const { activeNotes: pianoNotes } = usePianoMidiNotes();
@@ -2312,13 +2312,14 @@ export default function ExerciseRun({ instance, score, requirement = null, pract
   // Held (invisible, its room kept) until the card takes a key.
   // On a touch screen the buttons follow a key and a pedal glyph (shown once a key would act): the piano
   // takes the primary too, and the group's name says so.
-  const onwardName = `Play any key or press a pedal to ${resultContinueLabel ?? 'try again'}`;
+  // `resultOnwardNote`: the card leaves by itself and a key does nothing, so the host's words replace the way on.
+  const onwardName = resultOnwardNote ?? `Play any key or press a pedal to ${resultContinueLabel ?? 'try again'}`;
   const railOnward = dockedShown ? (resultActions
     ? <div className="piano-exercise-run__result-actions" role="group" aria-label={onwardName}>
-      <span className="piano-exercise-run__next-keys" data-ready={localRetry && resultArmed ? 'true' : undefined} aria-hidden="true"><Icon name="piano-key" /><Icon name="pedal" /></span>
+      {!resultOnwardNote && <span className="piano-exercise-run__next-keys" data-ready={localRetry && resultArmed ? 'true' : undefined} aria-hidden="true"><Icon name="piano-key" /><Icon name="pedal" /></span>}
       {resultActions}
     </div>
-    : <p className="piano-exercise-run__next" data-ready={localRetry && resultArmed ? 'true' : undefined} aria-label={onwardName}>Play any key to {resultContinueLabel ?? 'try again'}</p>) : null;
+    : <p className="piano-exercise-run__next" data-ready={localRetry && resultArmed ? 'true' : undefined} aria-label={onwardName}>{resultOnwardNote ?? `Play any key to ${resultContinueLabel ?? 'try again'}`}</p>) : null;
 
   // The engraved passage's height at the card's width (ScorePassage): the drill fits the score card to
   // it and gives what is left to the keyboard (Exercises.scss, learn-lab with a keyboard).
@@ -2509,8 +2510,8 @@ export default function ExerciseRun({ instance, score, requirement = null, pract
           </ul>
         </div>
         <div className="piano-exercise-run__onward" data-ready={localRetry && resultArmed ? 'true' : undefined}
-          aria-label={`Play any key or press a pedal to ${resultContinueLabel ?? 'try again'}`}>
-          <Icon name="piano-key" /><Icon name="pedal" />
+          aria-label={onwardName}>
+          {resultOnwardNote ?? <><Icon name="piano-key" /><Icon name="pedal" /></>}
           {onExit && exitHint && <span className="piano-exercise-run__leave" aria-label={exitHint.replace(/\.$/, '')}><Icon name="keys-ends" /></span>}
         </div>
         <div className="piano-exercise-run__result-actions">{resultActions}</div>
@@ -2523,7 +2524,7 @@ export default function ExerciseRun({ instance, score, requirement = null, pract
         {scoreReadout
           ? <>{timingCopy && <p className="piano-exercise-run__result-copy">{timingCopy}</p>}<dl><div><dt>All notes</dt><dd>{Math.round((result.criteria.completeness ?? 0) * 100)}%</dd></div><div><dt>Clean notes</dt><dd>{Math.round((result.criteria.cleanliness ?? 0) * 100)}%</dd></div>{Number.isFinite(result.criteria.placement) && <div><dt>On the beat</dt><dd>{Math.round(result.criteria.placement * 100)}%</dd></div>}</dl></>
           : <p className="piano-exercise-run__result-copy">{passed ? 'You played every note that was asked for.' : timingCopy ?? 'Some of the notes are still missing. Have another go.'}</p>}
-        {localRetry && resultArmed && <p className="piano-exercise-run__result-onward">Release the keys, then play any key to {resultContinueLabel ?? 'try again'}.{onExit && exitHint && ` ${exitHint}`}</p>}
+        {localRetry && resultArmed && <p className="piano-exercise-run__result-onward">{resultOnwardNote ?? `Release the keys, then play any key to ${resultContinueLabel ?? 'try again'}.`}{onExit && exitHint && ` ${exitHint}`}</p>}
         {resultActions && resultSettled && <div className="piano-exercise-run__result-actions">{resultActions}</div>}
       </section>}
       </div>}

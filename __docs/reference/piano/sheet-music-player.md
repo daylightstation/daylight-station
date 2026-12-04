@@ -1101,10 +1101,32 @@ Saved state, all keyed by unit and scoped to the household day:
 replay included. The result card of the take that exited offers only the win (any key; one button on the tablet): no
 *Try again* and no skip. A pending retake or chosen step is dropped. After the win take, passed or not, the card says
 "You did it. More next time." and the screen goes to the coach's next unit; with none, back to the piece list (office)
-or the score (tablet). A key cannot cut that card short. The win lights the keys whatever the learner's
+or the score (tablet). A key cannot cut that card short, so its way-on line reads "One moment…" instead of
+naming a key (`resultOnwardNote`). The win lights the keys whatever the learner's
 `keyboardHints`. Nothing on the exit card or the win offers a way back into the unit (*Practice Bronze/Silver* included).
 Leaving during the win writes nothing, so the win stays pending: it is offered again until a take of it ends, something
-else is chosen, or the day changes. A reload that brings a win during a take lets the take finish and logs no exit.
+else is chosen, or the day changes. A reload that brings a win during a take lets the take finish and logs no exit; if the run passed that take and the coach
+did not, the win follows, not another take of the exited step.
+
+**A dead end where nothing can be played to them.** The office screen has no note output, so in place of the listen the
+retries of the stuck step (`state.listened`) light the keys. Never on a hints-off check, a mastery take or a review, and
+the rhythm step stays dark as always.
+
+**Learner standards** (2026-12-04, young learners). `sheetmusic.learners.<id>.standards.rhythmStep: false` leaves the
+rhythm step out for that learner. It changes which practice steps are offered, never a criterion, a Silver bar, mastery
+or a coin; task keys and achievements are the same with or without it. Anything but a boolean is ignored and logged
+(`piano.learn.standards.invalid`). `learnerStandards` (`shared/music/learnCoach.mjs`) reads it by the same id matching as
+`testOutFirst`; the kiosk puts it in the coach plan through `resolveLearnPlan`, the server gets it in the posted plan
+recipe (`serializeCoachPlan`), and the home desk reads it from the same config (`GetPianoDesk`). With it off:
+
+- the projection reports every unit's rhythm as skipped (`rhythmSkipped`, `skill.skipped`) with no event written, and the
+  skipped step is never the ladder's current step;
+- a saved rhythm resume, the step or any drill of it, is ignored;
+- *Tap the rhythm* is never a recovery. Timing misses at the slowest speed have nothing smaller: listen, then the exit.
+  They do not fall to a bar drill.
+
+The rhythm step is still drawn in the Gold set, and a child who picks it can play it. A slower-speed drill saved under a
+picked rhythm step is not resumed.
 
 **Done for today.** When `exhaustedToday`, the office screen opens no unit: a piece picked from the list goes straight
 back to it (`piano.learn.office.done-today`), and the desk sends `doneToday`, shown as **Done today** on the piece and
@@ -3143,6 +3165,8 @@ sheetmusic:
       keyboardHints: always                         # always | after-wrong | never
       wrongNoteGhosts: false                        # default: on for free note steps
       testOutFirst: false                           # a new passage opens on the hands, not the check (Test out first)
+      standards:
+        rhythmStep: false                           # no "Tap the rhythm" step for this learner
 ```
 
 Each entry is that one learner's; a key off the roster (or a catch-all like `*`) is refused.

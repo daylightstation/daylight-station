@@ -32,7 +32,7 @@
  * Only pieces the child's strip may show feed the line (`shownTo`: never one inside another learner's track). A piece
  * whose own next step is a review marks it `next.review`.
  */
-import { learnerCertification, passageProgress, reviewsPlayedOn, REVIEWS_PER_SITTING } from '#shared/music/learnCoach.mjs';
+import { learnerCertification, learnerStandards, passageProgress, reviewsPlayedOn, REVIEWS_PER_SITTING } from '#shared/music/learnCoach.mjs';
 import { projectRecord, recordFingerprint, recordSegments } from '../coachRecordProjection.mjs';
 import { practiceKeyOfScore } from '../../../portable/music/practiceKey.mjs';
 import { inTrack, resolveDeskAssignments } from '../deskAssignment.mjs';
@@ -125,7 +125,9 @@ export class GetPianoDesk {
     const goldLadder = { tempos: piece?.goldTempos ?? learn?.goldTempos, minBpm: piece?.minBpm ?? learn?.minBpm };
     // Freshness's rollout day: household-only, as the kiosk resolves it.
     const freshness = learn?.freshness;
-    const projection = projectRecord({ record, scoreId, segments, certification, goldLadder, freshness, dayKey, reviewedElsewhere });
+    // The learner's practice steps (a rhythm step they are not offered is never their next one), as the kiosk reads them.
+    const standards = learnerStandards(sheetmusic?.learners, userId, (detail) => this.#logger.warn?.('piano.learn.standards.invalid', detail));
+    const projection = projectRecord({ record, scoreId, segments, certification, goldLadder, freshness, standards, dayKey, reviewedElsewhere });
     // `due`: the unit's freshness review is due, so its coin is drawn dull (as on the Learn rail).
     const passages = projection.segments.filter((segment) => segment.kind !== 'join')
       .map((segment) => ({ ...passageProgress(segment), due: Boolean(projection.freshness?.[segment.id]?.due),

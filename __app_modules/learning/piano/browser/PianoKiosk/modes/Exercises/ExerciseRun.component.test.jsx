@@ -1971,6 +1971,17 @@ describe('ExerciseRun resolve hold', () => {
     const retries = () => h.log.info.mock.calls.filter(([name]) => name === 'piano.exercise-retry').map(([, data]) => data.action);
     const tap = (view, props, midi = 72) => { setHeld(view, props, [midi]); setHeld(view, props, []); };
 
+    it('a host note replaces the way-on words when a key does nothing', async () => {
+      const { view, props } = await failLocally();
+      props.resultOnwardNote = 'One moment…';
+      act(() => vi.advanceTimersByTime(RESOLVE_HOLD_MS));
+      view.rerender(<ExerciseRun {...props} />);
+      act(() => vi.advanceTimersByTime(RESULT_ARM_MS));
+      expect(screen.getByText('One moment…')).toBeInTheDocument();
+      expect(view.container.querySelector('[aria-label^="Play any key"]')).toBeNull();
+      expect(view.container.textContent).not.toMatch(/Play any key/);
+    });
+
     it('a key during the hold does not repeat the take, and the host still hears of it', async () => {
       const { view, props, onResultContinue } = await failLocally();
       const runtimes = h.createRuntime.mock.calls.length;
