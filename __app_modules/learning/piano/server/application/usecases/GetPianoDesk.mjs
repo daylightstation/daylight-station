@@ -128,7 +128,9 @@ export class GetPianoDesk {
     const projection = projectRecord({ record, scoreId, segments, certification, goldLadder, freshness, dayKey, reviewedElsewhere });
     // `due`: the unit's freshness review is due, so its coin is drawn dull (as on the Learn rail).
     const passages = projection.segments.filter((segment) => segment.kind !== 'join')
-      .map((segment) => ({ ...passageProgress(segment), due: Boolean(projection.freshness?.[segment.id]?.due) }));
+      .map((segment) => ({ ...passageProgress(segment), due: Boolean(projection.freshness?.[segment.id]?.due),
+        // Exited today (the coach gave up on a step of it): the card does not rest there.
+        ...(projection.exitedToday?.[segment.id] ? { exitedToday: true } : {}) }));
     // A piece someone only opened or tried is not one they are learning.
     if (!passages.some((passage) => passage.steps.done > 0 || passage.state === 'silver' || passage.state === 'gold')) return null;
     const next = projection.recommended;

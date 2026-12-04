@@ -626,7 +626,7 @@ wholly, its `·` with it); the step ellipsizes only when too long for the line o
   listens first; otherwise the newest of them that timed its notes decides, at `LISTEN_FIRST_MEDIAN_MS`
   (1200) or more a note (`result.diagnostics.response_median_ms`), and takes with none timed mean no.
   Never when the unit already holds the step's certificate (the held clean check, a "Practice Bronze"
-  replay) or the step is a review (`task.review`). Hand steps, hands warm-ups and drills never listen first, with one exception: a step with nothing smaller left (`state.listened`, see the fall budget below), which the shared rule answers for when it is also given the state and day (the kiosk does not pass them yet). `LearnCoach` judges it for the step being played, however the passage was
+  replay) or the step is a review (`task.review`). Hand steps, hands warm-ups and drills never listen first, with one exception: a step with nothing smaller left (`state.listened`, see the fall budget below), which `LearnCoach` asks about by passing the coach state and day to the shared rule. That listen is played once more even if the step was already heard this sitting (it has its own once-a-sitting key). The office screen has no note output, so it plays no listen there; the two further misses still end in the exit. `LearnCoach` judges it for the step being played, however the passage was
   opened (the recommendation, the rail, Previous / Next), and passes `LearnLab` `autoListen` once per step per
   child a sitting (a set of `profile:taskKey` kept while Learn is open, across passages; a take or the child's
   own Listen on the step spends it too, so a retake or the next rep never listens first). `LearnLab` plays it once,
@@ -1096,6 +1096,15 @@ Saved state, all keyed by unit and scoped to the household day:
   (`reviewSkipped[unit]` for the day) plus the win take: nothing is set aside, and no achievement or bar is written.
   Listen-first is never played for a review. Warm-ups and From memory takes are not evidence and never count.
 - The server logs `piano.learn.exit { passageId, skill, depth, effect }` when a saved take exits.
+
+**On the kiosk** (`LearnCoach.jsx`). The win comes before everything else on its unit, the Gold lane and a Silver
+replay included. The result card of the take that exited offers only the win (any key; one button on the tablet): no
+*Try again* and no skip. A pending retake or chosen step is dropped. After the win take, passed or not, the card says
+"You did it. More next time." and the screen goes to the coach's next unit; with none, back to the piece list (office)
+or the score (tablet). Leaving during the win writes nothing. The path and the home desk do not rest on a unit exited
+today when nothing else is recommended; the desk shows a pending win as that unit's next step and opens it. Picking an
+exited unit still works. Logs: `piano.learn.coach.exit { reason, kind }` (`kind`: `set-aside`, `skip-rhythm`,
+`review-skip`; `reason`: the exiting take's feedback reason) and `piano.learn.coach.win { passed }`.
 - Two or more falls on a unit today also offer *Come back later* (`canSetAside`). A manual set-aside clears them.
 
 **The floor: Find the notes.** When a timed drill has no smaller step left (the deepest drill, or one bar in
@@ -1498,7 +1507,7 @@ It never nests (a rung failed twice falls to the ordinary smaller steps) and gat
 
 **The rhythm step never walls a child.** Its tempo track also goes down, to the plan's lowest timed rung,
 and a pass at any chosen tempo clears it (a warm-up, not a speed rung; it never proves a timed note step).
-**Skip rhythm** is offered with the result after any miss (**Skip** in the status line's prompt slot, a normal secondary button; never before a try):
+**Skip rhythm** is offered with the result after any miss of the rhythm step or of any drill under it (**Skip** in the status line's prompt slot, a normal secondary button; never before a try):
 skipping earns nothing, and the coach moves on to the unit's next Gold-lap step and never recommends the
 rhythm step for that unit again (a `skip-rhythm` coach event, kept as `skippedRhythm[unitId]` in coach
 state, accepted by the server; projection `rhythmSkipped`; log `piano.learn.rhythm.skip`). Ornaments never
@@ -2349,7 +2358,7 @@ nothing to do now is a plain empty key in its place:
 | D4 | Pieces: back to the list it came from, same shelf and page (a paused take is abandoned, as Back always did) |
 | E4 / F4 | Previous / Next unit on the path (`Previous · E`, `Next · B`) |
 | G4 | Try again (after a result) |
-| A4 | Come back later, or Skip rhythm on the rhythm step |
+| A4 | Come back later, or Skip rhythm after a try of the rhythm step or a drill of it |
 | B4 | Leave: out of Sheet Music to the launcher's free play |
 
 In the picker only Close and Leave are offered (the picker's own keys browse). The drill's choices are

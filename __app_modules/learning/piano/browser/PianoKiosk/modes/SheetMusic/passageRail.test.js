@@ -261,3 +261,10 @@ describe('freshness (Stage 3: drawn only)', () => {
     expect(rail.tokens[0]).toMatchObject({ state: 'silver', dull: true });
   });
 });
+
+describe('a unit exited today', () => {
+  it('is not the resting target when nothing is recommended', () => {
+    const segments = [{ id: 'a', inMeasure: 0, outMeasure: 1, skills: [], certification: {} }, { id: 'b', inMeasure: 2, outMeasure: 3, skills: [], certification: {} }];
+    expect(railModel({ segments, projection: { recommended: null, exitedToday: { a: true, b: false } } }).target.passageId).toBe('b');
+  });
+});

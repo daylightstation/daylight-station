@@ -117,8 +117,10 @@ export function railModel({ segments = [], projection, selectedId = null, polish
   // On the day the piece got Silver the Gold lap's Gold steps wait for tomorrow (`projection.goldOpensOn`): with nothing
   // else recommended the target RESTS on the first passage, and the caption says when Gold opens.
   const resting = Boolean(projection?.goldOpensOn);
+  // A unit exited today is not where the path rests (the office screen opens on the target).
+  const rest = passages.find((passage) => !projection?.exitedToday?.[passage.id]) ?? passages[0];
   const target = picked ? { unit: picked, kind: 'selected' } : recommended ? { unit: recommended, kind: 'next' }
-    : passages[0] ? { unit: passages[0], kind: resting ? 'rest' : 'again' } : null;
+    : rest ? { unit: rest, kind: resting ? 'rest' : 'again' } : null;
 
   // The coach's lap (2026-11-23 night): no join is offered while a passage is still short of Bronze.
   const coachLap = projection?.lap ?? (!allBronze ? 'bronze' : !pieceSilver && joinTotals.total > 0 ? 'silver' : !allGold ? 'gold' : 'diamond');

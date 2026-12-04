@@ -400,3 +400,14 @@ describe('every loop ends', () => {
     expect(worst).toBeLessThanOrEqual(25);
   });
 });
+
+describe('skip rhythm from a drill of the rhythm step', () => {
+  it('drops a saved drill that does not itself tap the rhythm', () => {
+    const plan = planOf(); const rhythm = rhythmOf(plan);
+    const drill = { ...rhythm, key: undefined, rhythm: undefined, skill: 'bars', reason: 'smaller', mode: 'free', depth: 1, parent: rhythm };
+    let state = select(undefined, plan, drill);
+    expect(state.goldResume).not.toBeNull();
+    state = event(state, plan, { type: 'skip-rhythm', task: rhythm });
+    expect(state.goldResume).toBeNull();
+  });
+});

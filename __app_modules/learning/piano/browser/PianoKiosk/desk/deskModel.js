@@ -42,7 +42,8 @@ const reviewFocus = (piece, review) => piece.passages?.find((passage) => passage
 export function pieceFocus(piece) {
   const byId = (id) => piece.passages.find((passage) => passage.id === id) ?? null;
   if (piece.next?.review) return reviewFocus(piece, piece.next) ?? byId(piece.nextPassageId) ?? piece.passages[0] ?? null;
-  return byId(piece.next?.passageId) ?? byId(piece.nextPassageId) ?? piece.passages[0] ?? null;
+  // With nothing next, never rest on a unit exited today.
+  return byId(piece.next?.passageId) ?? byId(piece.nextPassageId) ?? piece.passages.find((passage) => !passage.exitedToday) ?? piece.passages[0] ?? null;
 }
 
 /**
@@ -65,9 +66,9 @@ export function stripCards({ pieces, courses }) {
     const cards = [];
     if (piece) {
       const focus = piecePolishing(piece) ? null : pieceFocus(piece);
-      // A piece whose own next step is a review opens that unit (a join included); otherwise the ringed passage.
+      // A review, or the win after an exit, opens its own unit (a join included); otherwise the ringed passage.
       cards.push({ key: `${userId}:piece`, userId, name, kind: 'piece', at: piece.practicedAt ?? '', piece, focus,
-        opens: piece.next?.review ? piece.next.passageId : focus?.id });
+        opens: piece.next?.review || piece.next?.skill === 'win' ? piece.next.passageId : focus?.id });
     }
     if (course) cards.push({ key: `${userId}:course`, userId, name, kind: 'course', at: course.lastPlayedAt ?? coursePlayer?.lastPlayedAt ?? '', course });
     if (check) {

@@ -644,6 +644,9 @@ const reviewRoot = (task) => { let at = task; while (at?.parent) at = at.parent;
 /** The task or any ancestor is the no-beat step: practice at any depth, it proves nothing. */
 const noBeatLineage = (task) => { for (let cur = task; cur; cur = cur.parent) if (cur.reason === 'no-beat') return true; return false; };
 
+/** The task or any ancestor taps the rhythm. */
+const rhythmLineage = (task) => { for (let cur = task; cur; cur = cur.parent) if (cur.rhythm) return true; return false; };
+
 /** Which resume slot a task is coached in: Gold work (or a drill of it) has its own. */
 const slotOf = (task) => (isGoldWork(task) || goldLineage(task) ? 'goldResume' : 'resume');
 
@@ -1363,7 +1366,8 @@ function applyCoachEventToState(state, event, { plan, now, dayKey, legacy = {} }
   // Gold lap moves on to its next step here and never recommends the rhythm step for this unit again.
   if (event.type === 'skip-rhythm') return { ...current, revision: current.revision + 1,
     skippedRhythm: { ...current.skippedRhythm, [task.passageId]: dayKey },
-    goldResume: current.goldResume?.passageId === task.passageId && current.goldResume?.rhythm ? null : current.goldResume ?? null };
+    // A saved drill of the rhythm step goes with it, whether or not the drill itself taps the rhythm.
+    goldResume: current.goldResume?.passageId === task.passageId && rhythmLineage(current.goldResume) ? null : current.goldResume ?? null };
   // A due review skipped for today (Stage 4): it leaves the review queue until tomorrow, and the review (or a recovery drill
   // under it) on this unit is no longer resumed. Nothing is earned, lapsed or refreshed.
   if (event.type === 'review-skip') {
