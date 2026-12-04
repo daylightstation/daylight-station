@@ -20,6 +20,8 @@ export { audioContext };
 export const HUM_HZ = 110;
 export const HUM_GAIN = 0.04;
 export const HUM_FADE_S = 0.05;
+/** Ramp-down when a sounding hum is cancelled: a cut to zero pops. */
+export const HUM_CANCEL_FADE_S = 0.01;
 export const HUM_MIN_ROOM_S = 0.05;
 /** No hum when a click sounds this close before the first one: the link is already awake. */
 export const HUM_QUIET_S = 2;
@@ -54,7 +56,19 @@ export function scheduleHumAt(ac, from, to) {
     osc.connect(gainNode).connect(ac.destination);
     osc.start(from);
     osc.stop(to);
-    return { cancel() { try { gainNode.gain.cancelScheduledValues(0); gainNode.gain.value = 0; osc.disconnect(); } catch { /* already gone */ } } };
+    return {
+      cancel() {
+        try {
+          const now = ac.currentTime;
+          const level = gainNode.gain.value; // read before the automation is dropped
+          gainNode.gain.cancelScheduledValues(0);
+          if (now <= from) { gainNode.gain.value = 0; osc.disconnect(); return; } // not sounding yet
+          gainNode.gain.setValueAtTime(level, now);
+          gainNode.gain.linearRampToValueAtTime(0, now + HUM_CANCEL_FADE_S);
+          osc.stop(now + HUM_CANCEL_FADE_S);
+        } catch { /* already gone */ }
+      },
+    };
   } catch { /* audio device gone — ignore */ }
   return null;
 }

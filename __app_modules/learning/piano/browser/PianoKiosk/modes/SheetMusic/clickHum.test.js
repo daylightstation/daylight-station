@@ -42,10 +42,22 @@ describe('scheduleHumAt', () => {
     expect(osc.envelope).toEqual([['set', 0, 10], ['lin', HUM_GAIN, 10.05], ['set', HUM_GAIN, 10.95], ['lin', 0, 11]]);
   });
 
-  it('cancel() silences it', () => {
-    const ac = audioCtx();
+  it('cancel() before it sounds drops it', () => {
+    const ac = audioCtx(9);
     scheduleHumAt(ac, 10, 11).cancel();
     expect(ac.made[0].disconnect).toHaveBeenCalled();
+  });
+
+  it('cancel() while sounding ramps down over 10 ms and then stops, so it does not pop', () => {
+    const ac = audioCtx(10);
+    const handle = scheduleHumAt(ac, 10, 11);
+    const [osc] = ac.made;
+    ac.currentTime = 10.5;
+    osc.envelope.length = 0;
+    handle.cancel();
+    expect(osc.envelope).toEqual([['cancel'], ['set', expect.any(Number), 10.5], ['lin', 0, 10.51]]);
+    expect(osc.stoppedAt).toBe(10.51);
+    expect(osc.disconnect).not.toHaveBeenCalled();
   });
 });
 
