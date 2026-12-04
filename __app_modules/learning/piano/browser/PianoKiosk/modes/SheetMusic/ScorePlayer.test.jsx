@@ -149,6 +149,18 @@ vi.mock('./LearnLab.jsx', () => ({
     </section>;
   },
 }));
+// The real coach, whose saved state a test may supply (`h.coachState(plan, dayKey)`).
+vi.mock('./useLearnCoach.js', async (original) => {
+  const real = (await original()).default;
+  const { projectCoach } = await import('../../../../../../../shared/music/learnCoach.mjs');
+  return { default: (args) => {
+    const coach = real(args);
+    if (!h.coachState) return coach;
+    const dayKey = '2026-12-04';
+    const state = h.coachState(args.plan, dayKey);
+    return { ...coach, loaded: true, dayKey, state, projection: projectCoach({ plan: args.plan, state, dayKey }) };
+  } };
+});
 vi.mock('../Exercises/ScorePassage.jsx', () => ({ default: ({ onExpectation }) => <button data-testid="passage-preview" onClick={() => onExpectation?.({ events: [{ notes: [60] }] })}>Music ready</button> }));
 vi.mock('../../PianoUserContext.jsx', () => ({ usePianoUser: () => ({ currentUser: 'guest' }) }));
 vi.mock('../../PianoConfig.jsx', () => ({ usePianoKioskConfig: () => ({ config: h.config }), usePianoKioskConfigOptional: () => ({ config: h.config }) }));
@@ -256,6 +268,8 @@ vi.mock("../../../../../../../__capabilities/music-notation/browser/renderers/Mu
 });
 
 import ScorePlayer from './ScorePlayer.jsx';
+import KeyboardOnlyContext from './office/KeyboardOnlyContext.js';
+import { applyCoachEvent, projectCoach } from '../../../../../../../shared/music/learnCoach.mjs';
 
 // One physical key press, fanned out to every live subscriber (the real bus is
 // multicast). Snapshot the set first: a callback may subscribe or unsubscribe as a
@@ -310,6 +324,7 @@ beforeEach(() => {
   h.midiNotesListeners = new Set();
   h.config = { keyboard: { startNote: 21, endNote: 108 }, sheetmusic: { learn: { roadmap: false } } };
   h.learnLabProps = null;
+  h.coachState = null;
   h.locationSearch = '';
 });
 
@@ -356,6 +371,47 @@ describe('ScorePlayer — approved Learn file (sidecar)', () => {
   expect(events('score.learn.sidecar-applied', id)).toHaveLength(0);
   expect(events('score.learn.sidecar-stale', id)).toHaveLength(0);
  });
+});
+
+describe('ScorePlayer — the office screen on a piece done for today', () => {
+  const setup = () => {
+    h.config = { keyboard: { startNote: 21, endNote: 108 }, sheetmusic: { learn: { certification: { testOutFirst: false } } } };
+    h.layoutExtras = { measures: [{ number: 1, firstStep: 0, lastStep: 1 }, { number: 2, firstStep: 2, lastStep: 3 }],
+      measureBounds: [{ left: 80, right: 190, top: 10, bottom: 210 }, { left: 190, right: 310, top: 10, bottom: 210 }] };
+  };
+  const exitEverything = (plan, dayKey) => {
+    let state; let n = 0;
+    for (let i = 0; i < 200; i += 1) {
+      const projection = projectCoach({ plan, state, dayKey });
+      const task = projection.recommended;
+      if (!task) return state;
+      state = applyCoachEvent(state, { id: `e${n += 1}`, type: 'outcome', task, result: { status: 'completed', inputContractVersion: 'onsets-v1',
+        criteria: { completeness: 0.3, cleanliness: 0.3, placement: 0.2 }, diagnostics: { expected_notes: 8, matched_notes: 2, missed_notes: 6, wrong_notes: 4 } } }, { plan, now: `${dayKey}T12:00:00Z`, dayKey });
+    }
+    throw new Error('never exhausted');
+  };
+  const open = () => {
+    const keys = { input: 'keyboard-only', canListen: false, menuOpen: false, onExit: vi.fn(), publishStrip: () => {} };
+    render(<MemoryRouter initialEntries={['/']}><LocationProbe /><KeyboardOnlyContext.Provider value={keys}>
+      <ScorePlayer score={{ id: 'files:mary.musicxml', title: 'Mary', musicXml: '<score/>' }} /></KeyboardOnlyContext.Provider></MemoryRouter>);
+    return keys;
+  };
+  it('opens the next step of a piece with work left (control)', async () => {
+    setup();
+    const keys = open();
+    await waitFor(() => expect(h.learnLabProps).not.toBeNull());
+    expect(keys.onExit).not.toHaveBeenCalled();
+  });
+  it('reopened with every unit exited, opens no unit and goes back to the piece list', async () => {
+    setup();
+    let saved = null;
+    h.coachState = (plan, dayKey) => (saved ??= exitEverything(plan, dayKey));
+    const keys = open();
+    await waitFor(() => expect(keys.onExit).toHaveBeenCalledWith('done-today'));
+    expect(keys.onExit).toHaveBeenCalledTimes(1);
+    expect(h.learnLabProps).toBeNull();
+    expect(h.locationSearch).not.toContain('learnPassage');
+  });
 });
 
 describe('ScorePlayer — guided Learn composition', () => {

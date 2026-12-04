@@ -330,7 +330,9 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
   // ease back to after-wrong. Today's takes of its key are in the coach's evidence (the household day when the coach knows it).
   const regression = task?.reason !== 'no-beat' ? null
     : (coach.state?.evidence ?? EMPTY_LIST).some((item) => item.task?.key === task.key && (!coach.dayKey || item.dayKey === coach.dayKey)) ? 'later' : 'first';
-  const takeAssist = useMemo(() => (regression ? { ...assist, regression } : assist), [assist, regression]);
+  // The win after an exit lights the keys, whatever the learner's own setting: it is there to be got.
+  const lit = task?.reason === 'win';
+  const takeAssist = useMemo(() => (lit ? { ...assist, keyboardHints: 'always' } : regression ? { ...assist, regression } : assist), [assist, regression, lit]);
   const piece = coach.projection.piece;
   const loaded = coach.loaded !== false;
 
@@ -364,7 +366,10 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
       mode: task?.mode ?? null, depth: task?.depth ?? 0, reason: task?.reason ?? null });
   }, [logger, score.id, segment.id, task?.key, task?.skill, task?.mode, task?.depth, task?.reason]);
 
+  // A take under way (started, not yet finished): nothing from outside cuts it.
+  const taking = useRef(false);
   const begin = (wanted) => {
+    taking.current = false;
     setHolding(false); setHoldWords(null); afterHold.current = null;
     setSelected(wanted ?? null); setRun(null); setResult(null); setMoment(null); setOffer(null);
     if (wanted) {
@@ -385,6 +390,7 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     if (!playing) return;
     // LISTEN FIRST is for before the step's first take: a retake or the next rep (a fresh lab, the same key) never listens first.
     autoListened?.add(listenKey(playing));
+    taking.current = true;
     setRun(playing); setResult(null); setOffer(null);
     // A new take began under a held pass (Listen, a restart): the hold is over, and its pending advance is stale.
     if (holdingRef.current) { setHolding(false); setHoldWords(null); setMoment(null); }
@@ -395,6 +401,7 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     // A take is recorded once, even when the drill is closing as it arrives; the screen is only touched while mounted.
     const step = taskRef.current;
     if (!step) return;
+    taking.current = false;
     // A take at a tempo the child chose is recorded at that tempo, with the step's own beside it: a pass
     // tests out the unit's Gold steps up to it, a miss changes nothing (learnCoach.mjs `chosenTempo`).
     const chosen = step.mode !== 'free' && Number.isFinite(playedTempo) && playedTempo !== step.tempoPercent;
@@ -429,7 +436,7 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     if (incomingId) recordedTakes.current.add(incomingId);
     if (isMemoryTask(played)) logger.info('piano.learn.coach.memory', { scoreId: score.id, passageId: segment.id, passed,
       completeness: roundScore(raw.criteria?.completeness), cleanliness: roundScore(raw.criteria?.cleanliness), placement: roundScore(raw.criteria?.placement) });
-    lastTake.current = { task: played, reason: message.reason };
+    lastTake.current = { id: raw.assessmentId, task: played, reason: message.reason };
     if (played.reason === 'win') logger.info('piano.learn.coach.win', { userId: coach.profileId, scoreId: score.id, passageId: segment.id, passed: raw.verdict?.passed === true });
     coach.record(withoutListenFirst(played), raw);
     if (!live.current) return;
@@ -488,7 +495,8 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     // A chosen step stays chosen until its set is clear, so its next rep follows.
     const played = moment.step ?? moment.task;
     const cleared = (played.depth ?? 0) > 0 || isWarmUp(played) || isMemoryTask(played) || projected?.skills.find((skill) => skill.key === played.key)?.ready === true;
-    setSelected(cleared ? null : played); setRun(null); setRunNumber((number) => number + 1);
+    // With a win pending here (a reload mid-take), the win follows; never the exited step's next rep.
+    setSelected(cleared || winHere ? null : played); setRun(null); setRunNumber((number) => number + 1);
   }, [moment, celebrated, projected, holding]);
   // AFTER THE WIN: on to the coach's next unit; with none (the piece is done for today) back to the piece list or score.
   // Never back into a unit exited today. Read from the live projection, which the win take has just changed.
@@ -509,12 +517,14 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     const was = offeredWin.current;
     offeredWin.current = winHere?.key ?? null;
     if (!winHere || was === winHere.key) return;
+    // Logged only when this screen's own last take is the one that exited: a reload can bring another screen's exit.
     const exited = lastTake.current;
-    if (exited) {
+    if (exited && coach.state?.evidence?.at(-1)?.id === exited.id) {
       const root = rootOf(exited.task);
       logger.info('piano.learn.coach.exit', { userId: coach.profileId, scoreId: score.id, passageId: segment.id, skill: exited.task.skill,
         reason: exited.reason, kind: root.review ? 'review-skip' : root.rhythm ? 'skip-rhythm' : 'set-aside' });
     }
+    if (taking.current) return;
     setSelected(null); setReplayKey(null); setLane(null); setChoice(null); setOffer(null);
     setHolding(false); setHoldWords(null); afterHold.current = null;
     if (!result) { setRun(null); setRunNumber((number) => number + 1); }
@@ -673,7 +683,8 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
       begin(checkTask); } }
     : { label: 'Back to Gold', to: goldTarget, go: () => { logger.info('piano.learn.coach.silver-again', { scoreId: score.id, passageId: segment.id, on: false });
       setReplayKey(null); setLane('gold'); begin(null); setLane('gold'); } };
-  const silverToggle = !certification.silver ? null
+  // After an exit (its card, the win, the win's card) no move leads back into the unit.
+  const silverToggle = !certification.silver || ending || onWin || won ? null
     // On a review of a unit whose Gold lap is open, the child may go to Gold instead; the review stays queued.
     : reviewing && goldFirst && !run ? { label: 'Go for Gold', go: () => { logger.info('piano.learn.review.to-gold', { scoreId: score.id, passageId: segment.id });
       setReplayKey(null); begin(null); setLane('gold'); } }
@@ -716,8 +727,10 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
   </> : null;
   // Any key on the piano takes the primary button, so the help the card
   // recommends (a slower tempo, one hand) never needs a reach to the glass.
-  const resultContinue = won ? leaveWin : ending ? takeWin : !result ? null : memoryMissed ? leaveMemory : recovery ? () => begin(recovery) : () => begin(result.task);
-  const resultContinueLabel = won ? 'go on' : ending ? 'have one more, just for fun' : !result ? null : memoryMissed ? 'go back' : recovery ? recoveryWords.sentence : 'try again';
+  // The win's card leaves by itself: a key (a child still playing) must not cut it short, nor replay the take.
+  const holdCard = () => {};
+  const resultContinue = won ? holdCard : ending ? takeWin : !result ? null : memoryMissed ? leaveMemory : recovery ? () => begin(recovery) : () => begin(result.task);
+  const resultContinueLabel = won ? 'finish' : ending ? 'have one more, just for fun' : !result ? null : memoryMissed ? 'go back' : recovery ? recoveryWords.sentence : 'try again';
 
   const pickStep = useCallback((step) => {
     const wanted = projected?.skills.find((skill) => skill.key === step.id);

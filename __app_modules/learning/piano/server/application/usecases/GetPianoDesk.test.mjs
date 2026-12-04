@@ -497,3 +497,29 @@ describe('the review line across pieces', () => {
     assert.equal(lone.next.skill, 'silver');
   });
 });
+
+test('names a pending win as the next step, marks the exited passage, and says when the piece is done for today', () => {
+  const opened = record({ learn: { segments, passages: { 'm0-4': { rungs: { right: { passCount: 6 } } } } } });
+  const plan = createCoachPlan({ scoreId: SCORE, fingerprint: 'c', segments: [[0, 4], [5, 8], [9, 12]].map(([a, b]) => ({ id: `m${a}-${b}`, inMeasure: a, outMeasure: b, playableParts: ['rh', 'lh'] })) });
+  const dayKey = '2026-11-18';
+  let state; let n = 0;
+  const lose = () => {
+    const task = projectRecord({ record: { ...opened, learnCoach: state }, scoreId: SCORE, segments: plan.segments, dayKey }).recommended;
+    state = applyCoachEvent(state, { id: `x${n += 1}`, type: 'outcome', task, result: { status: 'completed', inputContractVersion: 'onsets-v1',
+      criteria: { completeness: 0.3, cleanliness: 0.3, placement: 0.2 }, diagnostics: { expected_notes: 8, matched_notes: 2, missed_notes: 6, wrong_notes: 4 } } },
+    { plan, now: `${dayKey}T12:00:00Z`, dayKey, legacy: opened });
+  };
+  const piece = () => deskFor({ a: [{ scoreKey: KEY, record: { ...opened, learnCoach: { ...state, scoreId: SCORE, fingerprint: 'c' } } }] }).execute().players[0].piece;
+  for (let i = 0; i < 40 && !Object.keys(state?.exits ?? {}).length; i += 1) lose();
+  const [unit] = Object.keys(state.exits);
+  const pending = piece();
+  assert.equal(pending.next.skill, 'win');
+  assert.equal(pending.next.passageId, unit);
+  assert.equal(pending.passages.find((p) => p.id === unit).exitedToday, true);
+  assert.equal(pending.passages.filter((p) => p.exitedToday).length, 1);
+  assert.equal(pending.doneToday, undefined);
+  for (let i = 0; i < 300 && projectRecord({ record: { ...opened, learnCoach: state }, scoreId: SCORE, segments: plan.segments, dayKey }).recommended; i += 1) lose();
+  const done = piece();
+  assert.equal(done.next, null);
+  assert.equal(done.doneToday, true);
+});

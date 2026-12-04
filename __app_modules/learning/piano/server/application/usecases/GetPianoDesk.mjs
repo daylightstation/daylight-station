@@ -142,6 +142,8 @@ export class GetPianoDesk {
       // `review`: the next step is a due review (Stage 4), so the card's badge says Quick check.
       next: next ? { passageId: next.passageId, skill: next.skill, label: next.label, start: next.range.start, end: next.range.end, ...(next.review ? { review: true } : {}) } : null,
       nextPassageId: projection.piece.nextPassageId,
+      // Nothing is next only because the coach gave up on what was left today.
+      ...(projection.exhaustedToday ? { doneToday: true } : {}),
       // The day the Gold lap's Gold steps open, on the day the piece got Silver (else null): the card says so.
       goldOpensOn: projection.goldOpensOn ?? null,
       passages,

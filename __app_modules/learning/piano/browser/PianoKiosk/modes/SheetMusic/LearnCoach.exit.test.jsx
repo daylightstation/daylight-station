@@ -5,7 +5,7 @@ import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import KeyboardOnlyContext from './office/KeyboardOnlyContext.js';
 import LearnCoach from './LearnCoach.jsx';
-import { createCoachPlan, projectCoach } from '../../../../../../../shared/music/learnCoach.mjs';
+import { applyCoachEvent, createCoachPlan, projectCoach } from '../../../../../../../shared/music/learnCoach.mjs';
 import { OLD_SILVER_POLICY } from '../../../../../../../shared/music/__fixtures__/oldSilverPolicy.mjs';
 
 const h = vi.hoisted(() => ({ lab: null, log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), sampled: vi.fn() } }));
@@ -147,3 +147,113 @@ describe('listen first at a dead end', () => {
   });
 });
 
+
+// A coach whose state the test can also move from outside, as a reload from the server does.
+function liveCoach({ initial, keys = null, segmentId = 'a' } = {}) {
+  const api = {};
+  let n = 0;
+  const apply = (state, payload) => applyCoachEvent(state, { id: payload.id ?? `live-${n += 1}`, ...payload }, { plan, now: `${today()}T12:00:00Z`, dayKey: today() });
+  function Host() {
+    const [state, setState] = useState(initial);
+    api.set = setState;
+    const projection = projectCoach({ plan, state, dayKey: today() });
+    const coach = { profileId: 'learner', loaded: true, projection, state: state ?? projection.state, dayKey: today(), saveStatus: 'saved', selectTask: vi.fn(),
+      record: (task, result) => setState((was) => apply(was, { id: result.assessmentId, type: 'outcome', task, result: { ...result, inputContractVersion: 'onsets-v1' } })) };
+    const learn = <LearnCoach score={{ id: 'score', musicXml: '<score />' }} plan={plan} segment={plan.segments.find((s) => s.id === segmentId)} onBack={vi.fn()} skipping={{ default: 'open' }} coach={coach} />;
+    return keys ? <KeyboardOnlyContext.Provider value={keys}>{learn}</KeyboardOnlyContext.Provider> : learn;
+  }
+  api.apply = apply;
+  api.view = render(<Host />);
+  return api;
+}
+const outcomes = (state, task, result, times) => { let at = state; for (let i = 0; i < times; i += 1) at = applyCoachEvent(at, { id: `s${Math.random()}`, type: 'outcome', task, result: { ...result, inputContractVersion: 'onsets-v1' } }, { plan, now: `${today()}T12:00:00Z`, dayKey: today() }); return at; };
+const clean = { ...win(true), criteria: { completeness: 1, cleanliness: 1, placement: 1 } };
+const bronze = () => outcomes(undefined, plan.tasks.find((t) => t.passageId === 'a' && t.assist === 'none'), clean, 2);
+/** Miss `task` (and whatever the coach drops to) until unit a has a win pending. */
+function exitedState(from, task) {
+  let state = from;
+  for (let n = 0; n < 40; n += 1) {
+    const projection = projectCoach({ plan, state, dayKey: today() });
+    if (projection.win) return state;
+    state = outcomes(state, projection.goldResume ?? projection.state.resume ?? task, miss(n), 1);
+  }
+  throw new Error('no exit');
+}
+
+describe('after the exit, nothing on screen leads back to the wall', () => {
+  beforeEach(() => { h.lab = null; h.log.info.mockClear(); localStorage.clear(); });
+
+  it('a certified unit offers no Practice Bronze on the exit card, on the win, or after it', async () => {
+    const strip = {};
+    const keys = { input: 'keyboard-only', canListen: false, publishStrip: (source, entry) => { if (entry) strip[source] = entry; } };
+    const initial = bronze();
+    const timed = projectCoach({ plan }).segments[0].skills.find((skill) => skill.track === 'gold' && skill.mode === 'cued' && !skill.rhythm);
+    const api = liveCoach({ initial, keys });
+    expect(choices(strip).silver).toBe('Practice Bronze');
+    // One miss short of the exit, then the exiting take on screen.
+    let near = initial;
+    for (let n = 0; n < 40; n += 1) {
+      const task = projectCoach({ plan, state: near, dayKey: today() }).goldResume ?? timed;
+      const after = outcomes(near, task, miss(n), 1);
+      if (projectCoach({ plan, state: after, dayKey: today() }).win) break;
+      near = after;
+    }
+    const wall = projectCoach({ plan, state: near, dayKey: today() }).goldResume ?? timed;
+    await act(async () => { api.set(near); });
+    await act(async () => { h.lab.onStarted(); });
+    expect(h.lab.coachingTask.passageId).toBe('a');
+    await act(async () => { api.set(exitedState(near, wall)); });
+    await act(async () => { h.lab.onOutcome(miss(99)); });
+    expect(choices(strip).silver).toBeUndefined();
+    await key();
+    expect(h.lab.coachingTask.reason).toBe('win');
+    expect(choices(strip).silver).toBeUndefined();
+    await take(win(false));
+    expect(choices(strip).silver).toBeUndefined();
+  });
+
+  it('the win lights the keys, whatever the learner\'s own hint setting', async () => {
+    const task = plan.tasks.find((t) => t.passageId === 'a' && t.skill === 'right');
+    liveCoach({ initial: exitedState(undefined, task) });
+    expect(h.lab.coachingTask.reason).toBe('win');
+    expect(h.lab.assist).toMatchObject({ keyboardHints: 'always' });
+  });
+
+  it('a key does not cut the "You did it" card short after a failed win', async () => {
+    const { onPassageChange, onBack } = office();
+    await missUntilWin();
+    await take(win(false));
+    await key();
+    expect(onPassageChange).not.toHaveBeenCalled();
+    expect(onBack).not.toHaveBeenCalled();
+    expect(h.lab.card.copy.headline).toBe('You did it');
+    await act(async () => { h.lab.onCardDone(); });
+    expect(onPassageChange).toHaveBeenCalledExactlyOnceWith('b');
+  });
+
+  it('a reload that brings a win mid-take leaves the take playing and logs no exit', async () => {
+    const task = plan.tasks.find((t) => t.passageId === 'a' && t.skill === 'right');
+    const api = liveCoach({});
+    await take(miss(1));
+    await key();
+    const playing = h.lab.coachingTask;
+    await act(async () => { h.lab.onStarted(); });
+    const lab = h.lab.coachingTask.key;
+    await act(async () => { api.set(exitedState(undefined, task)); });
+    expect(h.lab.coachingTask.key).toBe(lab);
+    expect(h.lab.coachingTask.key).toBe(playing.key);
+    expect(logged('piano.learn.coach.exit')).toEqual([]);
+    // The take finishes, passed: the win follows it, never the exited step's next rep.
+    await act(async () => { h.lab.onOutcome(clean); });
+    if (h.lab.card) await act(async () => { h.lab.onCardDone(); });
+    expect(h.lab.coachingTask.reason).toBe('win');
+  });
+
+  it('a reload between takes that brings a win logs no exit against the last take', async () => {
+    const task = plan.tasks.find((t) => t.passageId === 'a' && t.skill === 'right');
+    const api = liveCoach({});
+    await take(miss(1));
+    await act(async () => { api.set(exitedState(undefined, task)); });
+    expect(logged('piano.learn.coach.exit')).toEqual([]);
+  });
+});

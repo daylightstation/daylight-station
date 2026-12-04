@@ -2676,6 +2676,14 @@ export default function ScorePlayer({ score: scoreMeta }) {
   useEffect(() => {
     if (!keyOnlyReady || selectedPassageId || keyOnlyOpened.current || !railTargetId) return;
     keyOnlyOpened.current = true;
+    // Done for today (the coach gave up on what was left): opening a unit here would arm an exited step under the
+    // child's next key. Back to the piece list.
+    const { exhaustedToday, recommended, exitedToday } = coach.projection;
+    if (exhaustedToday || (!recommended && exitedToday?.[railTargetId])) {
+      logger.info('piano.learn.office.done-today', { scoreId: scoreMeta.id });
+      exitKeyboardOnly?.('done-today');
+      return;
+    }
     logger.info('piano.learn.office.open', { scoreId: scoreMeta.id, passageId: railTargetId, target: rail.target?.kind ?? null });
     openLearnPassage(railTargetId);
   }, [keyOnlyReady, selectedPassageId, railTargetId]); // eslint-disable-line react-hooks/exhaustive-deps

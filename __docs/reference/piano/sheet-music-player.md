@@ -1101,8 +1101,15 @@ Saved state, all keyed by unit and scoped to the household day:
 replay included. The result card of the take that exited offers only the win (any key; one button on the tablet): no
 *Try again* and no skip. A pending retake or chosen step is dropped. After the win take, passed or not, the card says
 "You did it. More next time." and the screen goes to the coach's next unit; with none, back to the piece list (office)
-or the score (tablet). Leaving during the win writes nothing. The path and the home desk do not rest on a unit exited
-today when nothing else is recommended; the desk shows a pending win as that unit's next step and opens it. Picking an
+or the score (tablet). A key cannot cut that card short. The win lights the keys whatever the learner's
+`keyboardHints`. Nothing on the exit card or the win offers a way back into the unit (*Practice Bronze/Silver* included).
+Leaving during the win writes nothing, so the win stays pending: it is offered again until a take of it ends, something
+else is chosen, or the day changes. A reload that brings a win during a take lets the take finish and logs no exit.
+
+**Done for today.** When `exhaustedToday`, the office screen opens no unit: a piece picked from the list goes straight
+back to it (`piano.learn.office.done-today`), and the desk sends `doneToday`, shown as **Done today** on the piece and
+its home card, which then opens the score with no unit. Choosing a unit by hand still works where the screen offers it.
+The path and the home desk do not rest on a unit exited today when nothing else is recommended; the desk shows a pending win as that unit's next step and opens it. Picking an
 exited unit still works. Logs: `piano.learn.coach.exit { reason, kind }` (`kind`: `set-aside`, `skip-rhythm`,
 `review-skip`; `reason`: the exiting take's feedback reason) and `piano.learn.coach.win { passed }`.
 - Two or more falls on a unit today also offer *Come back later* (`canSetAside`). A manual set-aside clears them.

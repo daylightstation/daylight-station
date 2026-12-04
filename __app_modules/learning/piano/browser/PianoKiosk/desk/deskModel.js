@@ -43,7 +43,11 @@ export function pieceFocus(piece) {
   const byId = (id) => piece.passages.find((passage) => passage.id === id) ?? null;
   if (piece.next?.review) return reviewFocus(piece, piece.next) ?? byId(piece.nextPassageId) ?? piece.passages[0] ?? null;
   // With nothing next, never rest on a unit exited today.
-  return byId(piece.next?.passageId) ?? byId(piece.nextPassageId) ?? piece.passages.find((passage) => !passage.exitedToday) ?? piece.passages[0] ?? null;
+  const named = byId(piece.next?.passageId) ?? byId(piece.nextPassageId);
+  if (named) return named;
+  // Done for today: no unit is opened for the child.
+  if (!piece.next && piece.doneToday) return null;
+  return piece.passages.find((passage) => !passage.exitedToday) ?? null;
 }
 
 /**
@@ -124,6 +128,8 @@ export const lessonTitle = (title) => {
  */
 export function cardBadge(card) {
   if (card.quickCheck || card.piece?.next?.review) return { level: 'silver', label: 'Quick check' };
+  // Nothing more today (see `doneToday` from the desk): the level stays, the words say so.
+  if (card.piece?.doneToday) return { level: card.piece.pieceSilver ? 'gold' : 'silver', label: 'Done today' };
   const { silver, total, polish, pieceSilver } = card.piece;
   if (piecePolishing(card.piece)) {
     if (polish?.diamond === true) return { level: 'diamond', label: 'Diamond' };
@@ -171,7 +177,7 @@ export const nextSkill = (card) => {
   if (card.kind !== 'piece' || piecePolishing(card.piece)) return '';
   const label = String(card.piece?.next?.label ?? '').trim();
   // On the day the piece got Silver nothing is next until its Gold steps open: the same words as the Learn rail.
-  return label || (card.piece?.goldOpensOn ? GOLD_OPENS_TOMORROW : '');
+  return label || (card.piece?.doneToday ? 'Done for today' : card.piece?.goldOpensOn ? GOLD_OPENS_TOMORROW : '');
 };
 
 /**
