@@ -107,6 +107,9 @@ describe('R1: a cued Gold take that misses on notes steps back to the same bars 
     let state = twice(undefined, plan, step, lost);
     state = twice(state, plan, view(plan, state).goldResume, good);
     expect(view(plan, state).goldResume.key).toBe(step.key);
+    // One miss back at the step keeps it; two misses of this visit step down.
+    state = play(state, plan, step, lost);
+    expect(view(plan, state).goldResume.key).toBe(step.key);
     state = play(state, plan, step, lost);
     const next = view(plan, state).goldResume;
     expect(next.reason).not.toBe('no-beat');
@@ -114,7 +117,7 @@ describe('R1: a cued Gold take that misses on notes steps back to the same bars 
     // The next day the same parent steps back to no-beat again.
     let day2 = twice(undefined, plan, step, lost);
     day2 = twice(day2, plan, view(plan, day2).goldResume, good);
-    day2 = play(day2, plan, step, lost, '2026-12-02');
+    day2 = play(play(day2, plan, step, lost, '2026-12-02'), plan, step, lost, '2026-12-02');
     expect(view(plan, day2, '2026-12-02').goldResume.reason).toBe('no-beat');
   });
 
@@ -194,7 +197,7 @@ describe('R3: the second step-back on one unit in one day offers "come back late
     expect(view(plan, state, '2026-12-02').canSetAside.tail).toBe(false);
     // A step-back on the new day starts the count again.
     const [a] = steps(plan);
-    const next = play(state, plan, a, lost, '2026-12-02');
+    const next = play(play(state, plan, a, lost, '2026-12-02'), plan, a, lost, '2026-12-02');
     expect(next.regressions.tail).toEqual({ dayKey: '2026-12-02', count: 1 });
   });
 

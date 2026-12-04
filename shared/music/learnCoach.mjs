@@ -633,6 +633,24 @@ const reviewRoot = (task) => { let at = task; while (at?.parent) at = at.parent;
 /** The task or any ancestor is the no-beat step: practice at any depth, it proves nothing. */
 const noBeatLineage = (task) => { for (let cur = task; cur; cur = cur.parent) if (cur.reason === 'no-beat') return true; return false; };
 
+/** Which resume slot a task is coached in: Gold work (or a drill of it) has its own. */
+const slotOf = (task) => (isGoldWork(task) || goldLineage(task) ? 'goldResume' : 'resume');
+
+/**
+ * THE VISIT (2026-12-04): the unbroken run of takes of this step today, newest last, on its unit and lane. "Two misses"
+ * and "two of the last three" are judged on it alone: counted across drills and days, one miss after returning from a
+ * drill stepped a child down again, and old passes moved a child up on a missed take. Any other step of the unit and
+ * lane ends the run (a drill, a back-chain, a slower-beat sibling). A take at a chosen tempo neither counts nor ends it
+ * (a miss there changes nothing). Warm-ups and From memory takes are never evidence.
+ */
+function visitOf(evidence, task, dayKey) {
+  const lane = slotOf(task);
+  const takes = evidence.filter((item) => !item.chosen && item.task.passageId === task.passageId && slotOf(item.task) === lane);
+  let start = takes.length;
+  while (start > 0 && takes[start - 1].task.key === task.key && takes[start - 1].dayKey === dayKey) start -= 1;
+  return takes.slice(start);
+}
+
 /** A unit waiting on its Silver bar is never walled on a check: two checks missed in a row today offer "come back later". */
 function checksMissedTwiceToday(state, segment, dayKey) {
   const recent = state.evidence.filter((item) => item.task.passageId === segment.id && item.task.assist === 'none' && !item.task.review).slice(-2);
@@ -1264,7 +1282,7 @@ function applyCoachEventToState(state, event, { plan, now, dayKey, legacy = {} }
   if (!event?.id || current.evidence.some((prior) => prior.id === event.id)) return current;
   if (!validTask(plan, event.task)) throw new Error('Invalid coaching task identity');
   const task = makeCoachTask(plan, event.task);
-  const slot = isGoldWork(task) || goldLineage(task) ? 'goldResume' : 'resume';
+  const slot = slotOf(task);
   // Starting a take on a passage set aside today brings it back: the learner chose
   // it, so it is coached again (smaller steps, and "come back later" once more).
   // Choosing the R4 warm-up writes nothing: it is no step to resume, and it must not overwrite the saved one.
@@ -1348,14 +1366,15 @@ function applyCoachEventToState(state, event, { plan, now, dayKey, legacy = {} }
   if ((task.mastery || (task.review && task.assist === 'none')) && passedCredits.includes(task.key)) next.reviews[task.passageId] = { at: now, dayKey };
   const retention = freshnessUpdate(plan, current, task, result, { dayKey, legacy, passed: passedCredits.includes(task.key), checkCounted });
   if (retention) next.retention = { ...current.retention, [task.passageId]: retention };
-  const equivalent = next.evidence.filter((item) => item.task.key === task.key);
-  const successful = equivalent.slice(-3).filter((item) => item.passedCredits.includes(task.key)).length >= 2;
+  const visit = visitOf(next.evidence, task, dayKey);
+  // A missed take never climbs.
+  const successful = passedCredits.includes(task.key) && visit.slice(-3).filter((item) => item.passedCredits.includes(task.key)).length >= 2;
   if (task.parent && successful) next[slot] = backChain(plan, task) ?? task.parent;
   // A named shifted entry is a start that missed the count, not a passage too
   // hard to play: the same task again, never the smaller-task recovery.
   // A take capped on the cue is one miss enough: its restarts already spent the child's patience (three counts).
   else if ((result.cueCapped === true && !passedCredits.includes(task.key))
-    || (equivalent.slice(-2).length === 2 && equivalent.slice(-2).every((item) => !item.passedCredits.includes(task.key)))) {
+    || (visit.length >= 2 && visit.slice(-2).every((item) => !item.passedCredits.includes(task.key)))) {
     next[slot] = task.mode === 'cued' && entryShiftBeats(result) ? task : recovery(plan, task, result, { evidence: next.evidence, dayKey }) ?? task;
     // R3: each step-back to the no-beat step is counted per unit per day, in saved state (a reload must not reset it).
     // A recovery that only re-hands the no-beat step already offered (the same key) is not a new step-back.
@@ -1364,7 +1383,8 @@ function applyCoachEventToState(state, event, { plan, now, dayKey, legacy = {} }
       next.regressions = { ...current.regressions, [task.passageId]: { dayKey, count: prior?.dayKey === dayKey ? prior.count + 1 : 1 } };
     }
   }
-  else if (ready(next, task)) next[slot] = null;
+  // A drill is left only by the climb above: `ready` reads its takes across visits, so a miss could end it.
+  else if (!task.parent && ready(next, task)) next[slot] = null;
   return next;
 }
 

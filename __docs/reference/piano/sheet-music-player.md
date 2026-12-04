@@ -862,7 +862,7 @@ bar of the next) when the seam's bars are worse than every bar away from it. Oth
 the misses sit inside **one half** (it carries at least three quarters of the missed and wrong
 notes in `result.spans`), the coach **steps down** to that half: the smaller join or the
 passage, played at the join's mode, tempo and parts (`reason: 'smaller-join'`, `stepDown:
-<half id>`, depth + 1, parent the join's task). Passing it (two of the last three) steps back
+<half id>`, depth + 1, parent the join's task). Passing it (two of the last three of the visit) steps back
 up to the join; a step down that keeps missing can step down again, and inside a passage the
 bar ladder takes over. It is practice, never a demotion: no coin is taken, the half's
 certificate is not asked for again, and the drill has its own key (tagged `step-down`) and
@@ -1050,6 +1050,14 @@ it. Authored ladders do not carry over.
 
 Recovery drills (slower beat, one hand, focus bars) work as before on whichever step
 was chosen.
+
+**Two misses and two of three are judged within one visit** (2026-12-04; `visitOf` in `learnCoach.mjs`). A visit is
+the unbroken run of takes of the same step, on the same unit and lane (the Silver and Gold resume slots), played this
+household day. Any other step of that unit and lane ends it: a drill, a back-chain, a slower-beat sibling. So the first
+miss after coming back from a drill, or on a new day, keeps the step. Two misses in a visit step down; two passes in the
+visit's last three takes leave a drill, and only on a take that passed. A missed take never ends a drill. A take at a
+chosen tempo neither counts nor ends the visit; warm-ups and From memory takes are not evidence at all. Silver bars,
+achievements and counts still accumulate across visits and days.
 
 **The floor: Find the notes.** When a timed drill has no smaller step left (the deepest drill, or one bar in
 one hand) and its two misses are missing or wrong notes, the coach hands back the same bars and hands as
