@@ -1341,10 +1341,15 @@ count-in, input is excluded from grading.
 
 **The wake hum.** A screen whose audio goes out over HDMI can sleep in silence and
 swallow the first click. Each start of the click grid (`clickScheduler`) and of the
-Polish count (`useCountIn`) first books a low hum (`click.js`: `HUM_HZ`, `HUM_GAIN`,
+Polish count (`useCountIn`) tries to book a low hum (`click.js`: `HUM_HZ`, `HUM_GAIN`,
 `HUM_FADE_S`, tune by ear) lasting up to one count and ending at the first click. It
 never moves a click. It is skipped with less than `HUM_MIN_ROOM_S` (50 ms) of room, or
-when a click sounds within `HUM_QUIET_S` (2 s) before the first one.
+when a click sounds within `HUM_QUIET_S` (2 s) before the first one. Cancelling a
+sounding hum ramps it down over `HUM_CANCEL_FADE_S` (10 ms).
+
+**The Polish count-in effectively gets no useful hum.** Its room before blip 0 is only
+the start delay, about `max(80 - latency, 30) - lead` ms (output latency and click
+lead), and under 50 ms it is skipped. At best it is a blip of 50-80 ms.
 
 **The press is beat one (cued Learn passages, 2026-11-24).** A key or pedal press on
 the piano that starts a cued take is **beat one** of the count-in: press, 2, 3, 4,
