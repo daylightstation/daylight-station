@@ -42,7 +42,8 @@ export function resolveSkipMode({ skipping, userId = null, scoreId = null, autho
 /** The step the ladder would hand the child next: the first unready Silver step, then the first unready step. */
 export function currentStep(segment) {
   const skills = segment?.skills ?? [];
-  return skills.find((skill) => skill.track === 'silver' && !skill.ready) ?? skills.find((skill) => !skill.ready) ?? null;
+  // A step the learner's standards leave out (`skipped`) is never the one to hand over.
+  return skills.find((skill) => skill.track === 'silver' && !skill.ready) ?? skills.find((skill) => !skill.ready && !skill.skipped) ?? null;
 }
 
 /** `open` or `locked` for one projected step of a projected passage. */

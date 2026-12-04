@@ -33,11 +33,30 @@ export const FLOWER_AFTER = Object.freeze(['both-hands', 'together', 'first-step
  * (`startLevel`), which says nothing about reading a score or the hands together. Returns `{ testOutFirst }` or null.
  */
 export function learnerCertification(learners, userId) {
+  const value = learnerEntry(learners, userId)?.testOutFirst;
+  return typeof value === 'boolean' ? { testOutFirst: value } : null;
+}
+/** The learner's `sheetmusic.learners.<id>` entry, by trimmed, case-folded id. */
+function learnerEntry(learners, userId) {
   if (!learners || typeof learners !== 'object' || typeof userId !== 'string' || !userId.trim()) return null;
   const wanted = userId.trim().toLowerCase();
   const key = Object.keys(learners).find((id) => id.trim().toLowerCase() === wanted);
-  const value = key == null ? undefined : learners[key]?.testOutFirst;
-  return typeof value === 'boolean' ? { testOutFirst: value } : null;
+  return key == null ? null : learners[key];
+}
+
+/**
+ * WHICH PRACTICE STEPS A LEARNER IS OFFERED (2026-12-04): their own `sheetmusic.learners.<id>.standards`, today only
+ * `rhythmStep` (a boolean). Coins are judged the same for everyone: this never touches a criterion, a Silver bar or mastery.
+ * Anything else is ignored, and `warn(detail)` is told. Returns `{ rhythmStep }` or null. The kiosk and the home desk both
+ * read it here; the server reads what the kiosk put in the plan recipe.
+ */
+export function learnerStandards(learners, userId, warn = null) {
+  const standards = learnerEntry(learners, userId)?.standards;
+  if (standards == null) return null;
+  const value = isRecord(standards) ? standards.rhythmStep : undefined;
+  if (typeof value === 'boolean') return { rhythmStep: value };
+  if (!isRecord(standards) || value !== undefined) warn?.({ userId, standards });
+  return null;
 }
 const LEGACY_STEP_PASSES = 6;
 /**
@@ -283,7 +302,7 @@ function playOrder(id, byId) {
   return unit?.kind === 'join' ? [...unit.members.flatMap((member) => playOrder(member, byId)), id] : [id];
 }
 
-export function createCoachPlan({ scoreId, fingerprint, segments = [], authoredLadder = false, tempoMap = [], criteria = {}, certification, goldLadder, freshness }) {
+export function createCoachPlan({ scoreId, fingerprint, segments = [], authoredLadder = false, tempoMap = [], criteria = {}, certification, goldLadder, freshness, standards }) {
   const content = fingerprintOf(fingerprint);
   if (!scoreId || !content) throw new Error('Coaching requires a score and content fingerprint');
   const policy = normalizeCertification(certification);
@@ -292,7 +311,9 @@ export function createCoachPlan({ scoreId, fingerprint, segments = [], authoredL
   const goldTempos = goldTemposFor(ladderPolicy, tempoMap);
   // Freshness (`sheetmusic.learn.freshness`): drawn only (Stage 3); its rollout day seeds certificates earned before it.
   const plan = { version: COACH_VERSION, scoreId, fingerprint: content, authoredLadder, tempoMap, criteria: { ...criteria }, certification: policy,
-    goldLadder: ladderPolicy, goldTempos, freshness: normalizeFreshness(freshness), segments: [], tasks: [] };
+    goldLadder: ladderPolicy, goldTempos, freshness: normalizeFreshness(freshness),
+    // The learner's practice steps (`learnerStandards`): anything but an explicit false keeps the rhythm step.
+    standards: { rhythmStep: standards?.rhythmStep !== false }, segments: [], tasks: [] };
   const noteStep = { track: 'silver', required: policy.silver.stepPasses, legacyRequired: LEGACY_STEP_PASSES };
   // "ALMOST ON YOUR OWN" (2026-12-02, owner): between the note steps (80% clean) and a check with no wrong key at all, one free
   // step at 95% with the notes still shown, so the jump to the check is not 80% to 100% at once. Only a unit whose Silver bar
@@ -629,7 +650,7 @@ function segmentProjection(plan, state, legacy, segment, dayKey = null) {
     return { ...task, ready: (mastered && !segment.authoredLadder) || certified || ready(state, task) || inherited,
       provenance: state.achievements[task.key]?.provenance ?? (inherited ? 'legacy' : mastered || certified ? 'demonstrated' : null),
       successes: state.counts[task.key]?.passes ?? 0 };
-  });
+  }).map((skill) => (rhythmOff(plan) && skill.rhythm ? { ...skill, skipped: true } : skill));
   if (!segment.authoredLadder) { carrySilver(skills); carryGold(state, skills); }
   const completed = skills.find((task) => task.completes && task.ready);
   if (!silver && segment.authoredLadder && completed) silver = certificate(state.achievements[completed.key], 'demonstrated');
@@ -646,6 +667,9 @@ const noBeatLineage = (task) => { for (let cur = task; cur; cur = cur.parent) if
 
 /** The task or any ancestor taps the rhythm. */
 const rhythmLineage = (task) => { for (let cur = task; cur; cur = cur.parent) if (cur.rhythm) return true; return false; };
+
+/** The learner's standards leave the rhythm step out (`standards.rhythmStep: false`). */
+const rhythmOff = (plan) => plan.standards?.rhythmStep === false;
 
 /** Which resume slot a task is coached in: Gold work (or a drill of it) has its own. */
 const slotOf = (task) => (isGoldWork(task) || goldLineage(task) ? 'goldResume' : 'resume');
@@ -700,6 +724,8 @@ function mendChain(task) {
 
 function liveResume(plan, segments, saved) {
   if (!validTask(plan, saved)) return null;
+  // Saved before this learner's rhythm step was turned off: not resumed, and nothing is written.
+  if (rhythmOff(plan) && rhythmLineage(saved)) return null;
   const task = mendChain(saved);
   const canonical = plan.tasks.find((item) => item.key === task.key);
   const parent = segments.find((item) => item.id === task.passageId);
@@ -803,6 +829,7 @@ export function projectCoach({ plan, state, legacy = {}, dayKey, reviewedElsewhe
     .sort((a, b) => (current.reviews[a.id]?.at ?? a.masteredAt).localeCompare(current.reviews[b.id]?.at ?? b.masteredAt));
   const reviewTask = due[0]?.demonstration;
   const setAsideToday = (id) => Boolean(dayKey) && current.setAside?.[id] === dayKey;
+  const skippedRhythm = (id) => rhythmOff(plan) || Boolean(current.skippedRhythm?.[id]);
   // THE EXIT: a unit exited today is not recommended again that day, even when it is the only stop left.
   const exitedToday = (id) => Boolean(dayKey) && current.exits?.[id]?.dayKey === dayKey;
   const win = segments.map((segment) => (exitedToday(segment.id) ? current.exits[segment.id].win : null))
@@ -916,7 +943,7 @@ export function projectCoach({ plan, state, legacy = {}, dayKey, reviewedElsewhe
       const timedBefore = current.evidence.some((item) => item.task?.passageId === segment.id && isGoldWork(item.task));
       return (!timedBefore && segment.skills.find((task) => task.mastery && !task.ready)) || segment.skills.find((task) => task.track === 'gold' && !task.ready) || null;
     }
-    return segment.skills.find((task) => task.track === 'gold' && !task.ready && !(task.rhythm && current.skippedRhythm?.[segment.id])) ?? null;
+    return segment.skills.find((task) => task.track === 'gold' && !task.ready && !(task.rhythm && skippedRhythm(segment.id))) ?? null;
   };
   const goldMap = by((segment) => { const step = goldStep(segment); return step && !playedToday(segment) ? warmUp(segment) : step; });
   // The unit's Gold step with the consolidation hold set aside: what a child who CHOOSES Gold on the held day plays (the
@@ -991,7 +1018,7 @@ export function projectCoach({ plan, state, legacy = {}, dayKey, reviewedElsewhe
     certifications: by((segment) => segment.certification),
     afterSetAside: by((segment) => offered.find((other) => other.id !== segment.id && !setAsideToday(other.id))?.id
       ?? (lap === 'gold' ? offeredGold.find((other) => other.id !== segment.id && !setAsideToday(other.id))?.id : null) ?? null),
-    rhythmSkipped: by((segment) => Boolean(current.skippedRhythm?.[segment.id])),
+    rhythmSkipped: by((segment) => skippedRhythm(segment.id)),
     canSetAside: by((segment) => !setAsideToday(segment.id) && ((!segment.certification.silver && missedTwice(current, segment)) || regressedTwiceToday(segment) || stepBacksToday(segment) >= 2
       || (segment.silverGated && checksMissedTwiceToday(current, segment, dayKey)))),
     piece: { total: passages.length,
@@ -1180,6 +1207,9 @@ function smallerStep(plan, task, result) {
       label: 'Try a little slower', parent, depth: (parent.depth ?? 0) + 1, reason: 'slower-beat', mastery: false, completes: false });
   }
   if (timingOnly && !task.rhythm && tempoPercent <= slower[0] && !joinDrill) {
+    // No rhythm step for this learner: nothing smaller. Never the bar drill, which with no note to blame picks the first
+    // bar; the step is listened to, then exits.
+    if (rhythmOff(plan)) return null;
     return makeCoachTask(plan, { ...task, rhythm: true, required: null, assist: null, stallSeconds: null, legacyRequired: null,
       label: 'Tap the rhythm', parent: task, depth: (task.depth ?? 0) + 1, reason: 'rhythm', stepDown: null, mastery: false, completes: false });
   }
