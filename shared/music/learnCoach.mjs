@@ -57,6 +57,13 @@ export const NO_BEAT_COMPLETENESS = 0.6;
 export const GOLD_LADDER_DEFAULTS = Object.freeze({ tempos: Object.freeze([50, 70, 85, 100]), minBpm: 60, entryBpm: 100 });
 /** The tempo of the rhythm step (pitch-free, X noteheads): score tempo, stepped down by the slower-beat recovery. */
 export const RHYTHM_TEMPO = 100;
+/**
+ * THE FALL BUDGET (2026-12-04, young learners): the step-back off the same step or drill that, this many times in a household
+ * day, takes the exit instead of the smaller step. `LISTENED_MISSES` is how many further misses end a step that has nothing
+ * smaller, once it has been listened to.
+ */
+export const FALL_BUDGET = 3;
+export const LISTENED_MISSES = 2;
 /** Ladder shape a saved state was written under: 2 = each hand with the beat at 50% (2026-11-22). */
 const LADDER_REVISION = 3;
 const ONE_HAND_BEAT = /^timed-\d+-(rh|lh)$/;
@@ -187,10 +194,12 @@ export function coachTaskKey(task) {
   const handsWarmUpTag = task.reason === 'hands-warm-up' ? [['hands-warm-up', partsOf(task.parts)[0]]] : [];
   // The optional From memory step (Stage 6) has its own key too: it is the mastery step's take with the music hidden, never mastery.
   const memoryTag = task.hideNotation === true ? [['memory']] : [];
+  // The win take after an exit has its own key: it is offered to end on, and proves nothing.
+  const winTag = task.reason === 'win' ? [['win']] : [];
   if (task.assist === 'none') return JSON.stringify(['silver-check', task.scoreId, task.fingerprint, task.range.start, task.range.end, partsOf(task.parts)]);
   return JSON.stringify([task.scoreId, task.fingerprint, task.range.start, task.range.end,
     partsOf(task.parts), task.mode, task.mode === 'free' ? null : task.tempoPercent, canonical(task.criteria),
-    ...(task.authoredStage != null ? [[task.authoredSeries, task.authoredStage]] : []), ...rhythmTag, ...stepDownTag, ...noBeatTag, ...warmUpTag, ...handsWarmUpTag, ...memoryTag]);
+    ...(task.authoredStage != null ? [[task.authoredSeries, task.authoredStage]] : []), ...rhythmTag, ...stepDownTag, ...noBeatTag, ...warmUpTag, ...handsWarmUpTag, ...memoryTag, ...winTag]);
 }
 
 export function makeCoachTask(plan, spec) {
@@ -695,7 +704,9 @@ function liveResume(plan, segments, saved) {
     let root = task; while (root.parent) root = root.parent;
     if (root.rhythm && plan.tasks.some((item) => item.passageId === root.passageId && item.rhythm && !item.parent && item.tempoPercent < root.tempoPercent)) return null;
   }
-  return task.review || !canonical || !parent?.skills.find((item) => item.key === canonical.key)?.ready ? task : null;
+  // A drill is offered whatever its key: a smaller step often shares one with a step already earned (two timing misses at
+  // score tempo hand back 85%, the step just passed), and dropping it left the child on the step they had missed.
+  return task.review || (task.depth ?? 0) > 0 || !canonical || !parent?.skills.find((item) => item.key === canonical.key)?.ready ? task : null;
 }
 
 /**
@@ -760,7 +771,11 @@ export function reviewsPlayedOn(state, dayKey) {
  */
 export const LISTEN_FIRST_MEDIAN_MS = 1200;
 const LISTEN_FIRST_SKILLS = new Set(['together', 'nearly', 'silver']);
-export function wantsListenFirst(evidence, task, segment = null) {
+export function wantsListenFirst(evidence, task, segment = null, state = null, dayKey = null) {
+  // NOTHING SMALLER (2026-12-04): a step the child is stuck on with no smaller one left is listened to, whatever its
+  // kind (drills and Gold work too), from saved state. Never a review.
+  const stuck = task ? state?.listened?.[task.passageId] : null;
+  if (stuck && dayKey && stuck.dayKey === dayKey && stuck.key === task.key && !task.review) return true;
   if (!task || !LISTEN_FIRST_SKILLS.has(task.skill) || (task.depth ?? 0) !== 0 || task.track === 'gold' || task.review) return false;
   if (segment?.certification?.[task.track === 'gold' ? 'gold' : 'silver']) return false;
   const joined = (Array.isArray(evidence) ? evidence : []).filter((item) => item?.task?.passageId === task.passageId
@@ -783,6 +798,12 @@ export function projectCoach({ plan, state, legacy = {}, dayKey, reviewedElsewhe
     .sort((a, b) => (current.reviews[a.id]?.at ?? a.masteredAt).localeCompare(current.reviews[b.id]?.at ?? b.masteredAt));
   const reviewTask = due[0]?.demonstration;
   const setAsideToday = (id) => Boolean(dayKey) && current.setAside?.[id] === dayKey;
+  // THE EXIT: a unit exited today is not recommended again that day, even when it is the only stop left.
+  const exitedToday = (id) => Boolean(dayKey) && current.exits?.[id]?.dayKey === dayKey;
+  const win = segments.map((segment) => (exitedToday(segment.id) ? current.exits[segment.id].win : null))
+    .find((task) => task && validTask(plan, task)) ?? null;
+  const stepBacksToday = (segment) => (dayKey && current.falls?.[segment.id]?.dayKey === dayKey
+    ? Object.values(current.falls[segment.id].counts).reduce((sum, count) => sum + count, 0) : 0);
   // R3: a unit that has stepped back to the no-beat step twice today keeps struggling, certified or not.
   const regressedTwiceToday = (segment) => Boolean(dayKey) && current.regressions?.[segment.id]?.dayKey === dayKey && current.regressions[segment.id].count >= 2;
   const isJoin = (segment) => segment.kind === 'join';
@@ -824,7 +845,7 @@ export function projectCoach({ plan, state, legacy = {}, dayKey, reviewedElsewhe
   const resume = liveResume(plan, segments, current.resume);
   // A drill continues the take that was missed, on whatever unit the child chose.
   const drill = resume && resume.depth > 0 && !isGoldWork(resume)
-    && (available.some((segment) => segment.id === resume.passageId) || reviewRoot(resume)) && !setAsideToday(resume.passageId) ? resume : null;
+    && (available.some((segment) => segment.id === resume.passageId) || reviewRoot(resume)) && !setAsideToday(resume.passageId) && !exitedToday(resume.passageId) ? resume : null;
   // Test out first: a unit nobody has touched opens on its hints-off check; once a take, a count
   // or any ready step exists (or the check was missed), it walks the hands first.
   const touched = (segment) => segment.skills.some((task) => task.track === 'silver' && task.assist !== 'none' && task.ready)
@@ -869,7 +890,8 @@ export function projectCoach({ plan, state, legacy = {}, dayKey, reviewedElsewhe
   // hands. The drill itself is kept and resumes once both hands are warmed up. A drill started today is never preceded.
   const drillWarmUp = drill && !isGoldWork(drill) && !current.evidence.some((item) => item.dayKey === dayKey && item.task?.passageId === drill.passageId)
     ? ((segment) => (segment ? handsWarmUp(segment) : null))(segments.find((segment) => segment.id === drill.passageId)) : null;
-  const inOrder = [...open.filter((segment) => !setAsideToday(segment.id)), ...open.filter((segment) => setAsideToday(segment.id))];
+  const offered = open.filter((segment) => !exitedToday(segment.id));
+  const inOrder = [...offered.filter((segment) => !setAsideToday(segment.id)), ...offered.filter((segment) => setAsideToday(segment.id))];
   const by = (value) => Object.fromEntries(segments.map((segment) => [segment.id, value(segment)]));
   const byPassage = (value) => Object.fromEntries(passages.map((segment) => [segment.id, value(segment)]));
   // R4, THE WARM-UP (2026-12-01, owner): the first Gold step of a household day on a certified unit is preceded by ONE free
@@ -907,7 +929,8 @@ export function projectCoach({ plan, state, legacy = {}, dayKey, reviewedElsewhe
   const stopTask = (segment) => (segment.silverGated ? segment.skills.find((task) => task.assist === 'none') ?? null
     : isJoin(segment) && !segment.certification.silver ? nextStep(segment) ?? null : goldMap[segment.id]);
   const goldStops = pieceSilver ? goldLap.filter((segment) => !segment.certification.gold && halvesGold(segment) && stopTask(segment)) : [];
-  const nextGold = [...goldStops.filter((segment) => !setAsideToday(segment.id)), ...goldStops.filter((segment) => setAsideToday(segment.id))][0] ?? null;
+  const offeredGold = goldStops.filter((segment) => !exitedToday(segment.id));
+  const nextGold = [...offeredGold.filter((segment) => !setAsideToday(segment.id)), ...offeredGold.filter((segment) => setAsideToday(segment.id))][0] ?? null;
   // THE REVIEW QUEUE (Stage 4, owner 2026-12-01): certified units whose freshness is due, oldest due day first, each played as
   // its proof (a Gold unit at score tempo, else its hints-off check) flagged `review`. Not units held on their Silver bar (their
   // clean check is already the recommendation), skipped today (`reviewSkipped`) or set aside today. At most REVIEWS_PER_SITTING a
@@ -922,7 +945,7 @@ export function projectCoach({ plan, state, legacy = {}, dayKey, reviewedElsewhe
   const walkRank = (segment) => { const at = goldLap.indexOf(segment); return at >= 0 ? at : goldLap.length + segments.indexOf(segment); };
   const reviewedToday = reviewsPlayedOn(current, dayKey) + (Number.isInteger(reviewedElsewhere) && reviewedElsewhere > 0 ? reviewedElsewhere : 0);
   const dueReviews = !dayKey ? [] : segments
-    .filter((segment) => freshness[segment.id]?.due && !segment.silverGated && current.reviewSkipped?.[segment.id] !== dayKey && !setAsideToday(segment.id))
+    .filter((segment) => freshness[segment.id]?.due && !segment.silverGated && current.reviewSkipped?.[segment.id] !== dayKey && !setAsideToday(segment.id) && !exitedToday(segment.id))
     .map((segment) => ({ segment, task: reviewOf(segment) })).filter((item) => item.task)
     // Ties on the due day follow the Gold lap's walk (units off the walk last, in plan order), so the first review is the next Gold stop.
     .sort((a, b) => freshness[a.segment.id].dueDay.localeCompare(freshness[b.segment.id].dueDay) || walkRank(a.segment) - walkRank(b.segment))
@@ -930,15 +953,20 @@ export function projectCoach({ plan, state, legacy = {}, dayKey, reviewedElsewhe
     .map(({ task }) => ({ ...task, review: true, reason: 'freshness' }));
   // The unit the lap walks to next, without the reviews (the home strip's next unit).
   const lapNext = drillWarmUp ?? drill ?? (lap === 'gold' ? (nextGold ? stopTask(nextGold) : null) : inOrder.map(lapStep).find(Boolean) ?? null);
-  const chosenNext = drillWarmUp ?? drill ?? dueReviews[0] ?? lapNext;
+  const chosenNext = win ?? drillWarmUp ?? drill ?? dueReviews[0] ?? lapNext;
   // LISTEN FIRST: the kiosk plays the bars before the child plays them (`wantsListenFirst`).
   const recommended = chosenNext
-    ? { ...chosenNext, listenFirst: wantsListenFirst(current.evidence, chosenNext, segments.find((segment) => segment.id === chosenNext.passageId)) }
+    ? { ...chosenNext, listenFirst: wantsListenFirst(current.evidence, chosenNext, segments.find((segment) => segment.id === chosenNext.passageId), current, dayKey) }
     : chosenNext;
   // The board's Review button: the first queued review, else a mastery review of a Gold unit (offered, never recommended).
   const review = dueReviews[0] ?? (reviewTask ? { ...reviewTask, review: true } : null);
   const baseBpm = Number.isFinite(plan.tempoMap?.[0]?.bpm) && plan.tempoMap[0].bpm > 0 ? plan.tempoMap[0].bpm : null;
   return { segments, recommended, review, state: current, lap, lapProgress, baseBpm,
+    // THE EXIT: the win take still offered (also `recommended`), the units exited today, and whether nothing is
+    // recommended only because of that (the piece is done for today: back to the picker).
+    win,
+    exitedToday: by((segment) => exitedToday(segment.id)),
+    exhaustedToday: !chosenNext && [...open, ...goldStops].some((segment) => exitedToday(segment.id)),
     goldResume: ((task) => ((current.ladder ?? 1) < LADDER_REVISION && bypassesUntriedGoldStep(segments, current, task) ? null : task))(liveResume(plan, segments, current.goldResume)),
     gold: goldMap,
     // R5: each unit's hands warm-up when one is due now (the right hand, then the left), else null.
@@ -956,10 +984,10 @@ export function projectCoach({ plan, state, legacy = {}, dayKey, reviewedElsewhe
     // The Gold lap's units in walk order (the final join and units without Gold excluded).
     goldLapOrder: goldLap.map((segment) => segment.id),
     certifications: by((segment) => segment.certification),
-    afterSetAside: by((segment) => open.find((other) => other.id !== segment.id && !setAsideToday(other.id))?.id
-      ?? (lap === 'gold' ? goldStops.find((other) => other.id !== segment.id && !setAsideToday(other.id))?.id : null) ?? null),
+    afterSetAside: by((segment) => offered.find((other) => other.id !== segment.id && !setAsideToday(other.id))?.id
+      ?? (lap === 'gold' ? offeredGold.find((other) => other.id !== segment.id && !setAsideToday(other.id))?.id : null) ?? null),
     rhythmSkipped: by((segment) => Boolean(current.skippedRhythm?.[segment.id])),
-    canSetAside: by((segment) => !setAsideToday(segment.id) && ((!segment.certification.silver && missedTwice(current, segment)) || regressedTwiceToday(segment)
+    canSetAside: by((segment) => !setAsideToday(segment.id) && ((!segment.certification.silver && missedTwice(current, segment)) || regressedTwiceToday(segment) || stepBacksToday(segment) >= 2
       || (segment.silverGated && checksMissedTwiceToday(current, segment, dayKey)))),
     piece: { total: passages.length,
       silver: passages.filter((segment) => segment.certification.silver).length,
@@ -971,7 +999,7 @@ export function projectCoach({ plan, state, legacy = {}, dayKey, reviewedElsewhe
       polishReady: passages.length > 0 && segments.filter((segment) => !segment.final).every((segment) => Boolean(segment.certification.gold)),
       pieceSilver,
       // In the Gold lap this is the walk's target (the unit `recommended` names when no review is due); before it, the next passage to Bronze.
-      nextPassageId: lap === 'gold' ? lapNext?.passageId ?? null : open.find((segment) => !isJoin(segment))?.id ?? null },
+      nextPassageId: lap === 'gold' ? lapNext?.passageId ?? null : offered.find((segment) => !isJoin(segment))?.id ?? null },
     retainedLegacy: { passages: legacy.learn?.passages ?? {}, compatible: compatibleLegacy === legacy } };
 }
 
@@ -1268,6 +1296,33 @@ function leapRung(plan, task, result) {
     .sort((a, b) => a.tempoPercent - b.tempoPercent)[0] ?? null;
 }
 
+/** A saved map without one unit's entry; the map itself when there was none. */
+const without = (map, id) => { if (!map?.[id]) return map; const { [id]: _gone, ...rest } = map; return rest; };
+/** Every pending win withdrawn: at most one is ever offered, and starting anything else ends it. */
+const noWins = (exits) => Object.fromEntries(Object.entries(exits ?? {}).map(([id, entry]) => [id, entry.win ? { ...entry, win: null } : entry]));
+
+/**
+ * THE EXIT (2026-12-04): applied at once, so a child who walks away is not returned to the wall. A rhythm step (or a drill
+ * of one) is passed over as *Skip rhythm* does; anything else is set aside as *Come back later* does. A drill that only
+ * taps the rhythm of a timed step is that timed step's, so it sets aside. Nothing earned is touched. Then one win take is
+ * offered: the same bars and hands as the take just missed, free, lit keys on, no parent.
+ */
+function takeExit(plan, next, task, dayKey) {
+  const unit = task.passageId;
+  let root = task;
+  while (root.parent) root = root.parent;
+  const win = makeCoachTask(plan, { passageId: unit, skill: 'win', reason: 'win', label: 'One more, just for fun', parts: task.parts,
+    range: task.range, mode: 'free', criteria: { ...plan.criteria }, depth: 0 });
+  if (root.rhythm) next.skippedRhythm = { ...next.skippedRhythm, [unit]: dayKey };
+  else {
+    next.setAside = { ...next.setAside, [unit]: dayKey };
+    if (next.regressions) next.regressions = without(next.regressions, unit);
+  }
+  for (const slot of ['resume', 'goldResume']) next[slot] = next[slot]?.passageId === unit ? null : next[slot] ?? null;
+  if (next.listened?.[unit]) next.listened = { ...next.listened, [unit]: { ...next.listened[unit], misses: 0 } };
+  next.exits = { ...noWins(next.exits), [unit]: { dayKey, win } };
+}
+
 export function applyCoachEvent(state, event, options) {
   const before = stateFor(options.plan, state);
   let next = applyCoachEventToState(state, event, options);
@@ -1286,11 +1341,18 @@ function applyCoachEventToState(state, event, { plan, now, dayKey, legacy = {} }
   // Starting a take on a passage set aside today brings it back: the learner chose
   // it, so it is coached again (smaller steps, and "come back later" once more).
   // Choosing the R4 warm-up writes nothing: it is no step to resume, and it must not overwrite the saved one.
-  if (event.type === 'selection' && (task.reason === 'warm-up' || task.reason === 'hands-warm-up' || isMemoryTask(task))) return current;
+  if (event.type === 'selection' && (task.reason === 'warm-up' || task.reason === 'hands-warm-up' || task.reason === 'win' || isMemoryTask(task))) return current;
+  // The win take, whatever came of it (nothing assessable included), ends the offer and proves nothing.
+  if (event.type === 'outcome' && task.reason === 'win') {
+    const entry = current.exits?.[task.passageId];
+    return entry?.win ? { ...current, revision: current.revision + 1, exits: { ...current.exits, [task.passageId]: { ...entry, win: null } } } : current;
+  }
   if (event.type === 'selection') {
     const { [task.passageId]: _returned, ...setAside } = current.setAside ?? {};
+    // Picking a unit that was exited today brings it back (its falls stay counted). Starting anything ends a pending win.
     return { ...current, revision: current.revision + 1, [slot]: task,
-      ...(current.setAside?.[task.passageId] ? { setAside } : {}) };
+      ...(current.setAside?.[task.passageId] ? { setAside } : {}),
+      ...(current.exits ? { exits: noWins(without(current.exits, task.passageId)) } : {}) };
   }
   // The rhythm step passed over for this unit (it must never wall a child): nothing is earned, and the
   // Gold lap moves on to its next step here and never recommends the rhythm step for this unit again.
@@ -1310,7 +1372,7 @@ function applyCoachEventToState(state, event, { plan, now, dayKey, legacy = {} }
       setAside: { ...current.setAside, [task.passageId]: dayKey },
       resume: current.resume?.passageId === task.passageId ? null : current.resume ?? null,
       goldResume: current.goldResume?.passageId === task.passageId ? null : current.goldResume ?? null,
-      regressions };
+      regressions, ...(current.falls?.[task.passageId] ? { falls: without(current.falls, task.passageId) } : {}) };
   }
   if (event.type !== 'outcome' || !assessable(event.result, task)) return current;
   // R4: a warm-up take, passed or missed, clears the unit's warm-up for the day and proves nothing (no evidence, no counts).
@@ -1367,20 +1429,48 @@ function applyCoachEventToState(state, event, { plan, now, dayKey, legacy = {} }
   const retention = freshnessUpdate(plan, current, task, result, { dayKey, legacy, passed: passedCredits.includes(task.key), checkCounted });
   if (retention) next.retention = { ...current.retention, [task.passageId]: retention };
   const visit = visitOf(next.evidence, task, dayKey);
+  const missed = !passedCredits.includes(task.key);
   // A missed take never climbs.
-  const successful = passedCredits.includes(task.key) && visit.slice(-3).filter((item) => item.passedCredits.includes(task.key)).length >= 2;
+  const successful = !missed && visit.slice(-3).filter((item) => item.passedCredits.includes(task.key)).length >= 2;
+  // The fall budget and listen-first are for the day's own work: a review has its own way out (*Skip check*).
+  const unit = task.passageId;
+  const budgeted = Boolean(dayKey) && !reviewRoot(task);
+  const saved = current.listened?.[unit];
+  const heard = budgeted && saved?.dayKey === dayKey && saved.key === task.key ? saved : null;
+  // A named shifted entry is a start that missed the count, not a passage too hard to play.
+  const shifted = task.mode === 'cued' && Boolean(entryShiftBeats(result));
+  if (heard && ((task.parent && successful) || (!missed && ready(next, task)))) next.listened = without(current.listened, unit);
   if (task.parent && successful) next[slot] = backChain(plan, task) ?? task.parent;
-  // A named shifted entry is a start that missed the count, not a passage too
-  // hard to play: the same task again, never the smaller-task recovery.
+  // Listened to and still missing: the misses are counted in saved state (a visit ends with the day or another step).
+  else if (heard && missed && !checkCounted) {
+    const misses = (heard.misses ?? 0) + Number(!shifted);
+    next.listened = { ...current.listened, [unit]: { ...heard, misses } };
+    if (misses >= LISTENED_MISSES) takeExit(plan, next, task, dayKey);
   // A take capped on the cue is one miss enough: its restarts already spent the child's patience (three counts).
-  else if ((result.cueCapped === true && !passedCredits.includes(task.key))
+  } else if ((result.cueCapped === true && missed)
     || (visit.length >= 2 && visit.slice(-2).every((item) => !item.passedCredits.includes(task.key)))) {
-    next[slot] = task.mode === 'cued' && entryShiftBeats(result) ? task : recovery(plan, task, result, { evidence: next.evidence, dayKey }) ?? task;
-    // R3: each step-back to the no-beat step is counted per unit per day, in saved state (a reload must not reset it).
-    // A recovery that only re-hands the no-beat step already offered (the same key) is not a new step-back.
-    if (dayKey && next[slot]?.reason === 'no-beat' && next[slot].key !== current[slot]?.key) {
-      const prior = current.regressions?.[task.passageId];
-      next.regressions = { ...current.regressions, [task.passageId]: { dayKey, count: prior?.dayKey === dayKey ? prior.count + 1 : 1 } };
+    // A shifted start gets the same task again, never the smaller-task recovery.
+    const smaller = shifted ? null : recovery(plan, task, result, { evidence: next.evidence, dayKey });
+    next[slot] = smaller ?? task;
+    if (smaller && smaller.key !== task.key) {
+      // A FALL: the saved step really changes, off this one. Once per visit: replaying the step just left without having
+      // played the smaller one (its visit is still running) is the same fall, not another.
+      if (budgeted && smaller.key !== current[slot]?.key && !visit.some((item) => item.fell)) {
+        const prior = current.falls?.[unit]?.dayKey === dayKey ? current.falls[unit].counts : {};
+        const count = (prior[task.key] ?? 0) + 1;
+        entry.fell = true;
+        next.falls = { ...current.falls, [unit]: { dayKey, counts: { ...prior, [task.key]: count } } };
+        if (count >= FALL_BUDGET) takeExit(plan, next, task, dayKey);
+      }
+      // R3: each step-back to the no-beat step is counted per unit per day, in saved state (a reload must not reset it).
+      // A recovery that only re-hands the no-beat step already offered (the same key) is not a new step-back.
+      if (dayKey && next[slot]?.reason === 'no-beat' && next[slot].key !== current[slot]?.key) {
+        const prior = current.regressions?.[unit];
+        next.regressions = { ...current.regressions, [unit]: { dayKey, count: prior?.dayKey === dayKey ? prior.count + 1 : 1 } };
+      }
+    } else if (!shifted && budgeted && !checkCounted) {
+      // Nothing smaller: keep the step and play it to them first (`wantsListenFirst`).
+      next.listened = { ...current.listened, [unit]: { dayKey, key: task.key, misses: 0 } };
     }
   }
   // A drill is left only by the climb above: `ready` reads its takes across visits, so a miss could end it.
@@ -1443,6 +1533,8 @@ const lowerFirst = (text) => String(text).charAt(0).toLowerCase() + String(text)
  * score's numbers leaves it out and gets index + 1.
  */
 export function coachFeedback(result, task, { barLabel = defaultBarLabel, bar = null } = {}) {
+  // The win take after an exit ends on the same words whatever was played.
+  if (task.reason === 'win') return { title: 'You did it', detail: 'More next time.', reason: 'win' };
   if (result?.validity === 'invalid' || result?.status === 'error') return {
     title: 'This take could not be checked', detail: 'Your progress is safe. Try again when the music is ready.', reason: 'operational',
   };

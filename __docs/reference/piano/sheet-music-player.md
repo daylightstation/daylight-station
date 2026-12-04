@@ -626,7 +626,7 @@ wholly, its `·` with it); the step ellipsizes only when too long for the line o
   listens first; otherwise the newest of them that timed its notes decides, at `LISTEN_FIRST_MEDIAN_MS`
   (1200) or more a note (`result.diagnostics.response_median_ms`), and takes with none timed mean no.
   Never when the unit already holds the step's certificate (the held clean check, a "Practice Bronze"
-  replay) or the step is a review (`task.review`). Hand steps, hands warm-ups and drills never listen first. `LearnCoach` judges it for the step being played, however the passage was
+  replay) or the step is a review (`task.review`). Hand steps, hands warm-ups and drills never listen first, with one exception: a step with nothing smaller left (`state.listened`, see the fall budget below), which the shared rule answers for when it is also given the state and day (the kiosk does not pass them yet). `LearnCoach` judges it for the step being played, however the passage was
   opened (the recommendation, the rail, Previous / Next), and passes `LearnLab` `autoListen` once per step per
   child a sitting (a set of `profile:taskKey` kept while Learn is open, across passages; a take or the child's
   own Listen on the step spends it too, so a retake or the next rep never listens first). `LearnLab` plays it once,
@@ -1058,6 +1058,42 @@ miss after coming back from a drill, or on a new day, keeps the step. Two misses
 visit's last three takes leave a drill, and only on a take that passed. A missed take never ends a drill. A take at a
 chosen tempo neither counts nor ends the visit; warm-ups and From memory takes are not evidence at all. Silver bars,
 achievements and counts still accumulate across visits and days.
+
+**A drill is resumed whatever its key.** A smaller step often has the same key as a step already earned (two timing
+misses at score tempo hand back 85%, the step just passed). A saved task of depth 1 or more is still offered; only a
+depth-0 resume on a ready step is dropped.
+
+**The fall budget and the exit** (2026-12-04; `FALL_BUDGET`, `LISTENED_MISSES`, `takeExit` in `learnCoach.mjs`).
+Saved state, all keyed by unit and scoped to the household day:
+
+| Field | Shape | Meaning |
+|---|---|---|
+| `falls` | `{ dayKey, counts: { [taskKey]: n } }` | step-backs off each step or drill |
+| `listened` | `{ dayKey, key, misses }` | the step with nothing smaller that is being listened to |
+| `exits` | `{ dayKey, win }` | the unit was exited; `win` is the take still offered, or null |
+
+- A **fall** is a step-back that changes the saved step to a different key, counted against the step or drill left.
+  One per visit: replaying that step without playing the smaller one is the same fall. Climbs and back-chaining are
+  not falls. The third fall off the same key in a day takes the exit instead of the smaller step.
+- **Nothing smaller:** the step is kept and `wantsListenFirst` (given the state and day) answers true for it, drills
+  and Gold work included. Two further misses of it that day, counted in `listened` and so not reset by another step,
+  take the exit. A pass that climbs, or makes the step ready, clears the marker. A named shifted entry neither starts
+  the marker nor counts.
+- **The exit** is applied by the missed take itself. A rhythm step, or a drill of one, is passed over as *Skip rhythm*
+  does; anything else is set aside as *Come back later* does (a *Tap the rhythm* drill of a timed step counts as that
+  timed step). The unit's `resume` and `goldResume` are cleared. Nothing earned changes.
+- **The win take:** the same bars and hands as the take just missed, free, lit keys on, `reason: 'win'`, no parent,
+  its own key tag. It is the recommendation until played. Choosing it writes nothing; any outcome ends it and records
+  no evidence, count or achievement; choosing anything else ends it too. `coachFeedback` answers "You did it" /
+  "More next time." (`reason: 'win'`).
+- A unit exited today is not recommended again that day (lap, Gold stop, review queue, next passage), even as the
+  only stop left. When that leaves nothing, `recommended` is null and the projection says `exhaustedToday`. The
+  projection also carries `win` and `exitedToday[unit]`. Choosing a step of the unit clears its exit; its fall counts
+  stay, so another fall off the same key exits again. A new day clears everything.
+- **Reviews** (a review take or a drill of one) are outside the budget: *Skip check* is their way out. Warm-ups and
+  From memory takes are not evidence and never count.
+- The server logs `piano.learn.exit { passageId, skill, depth, effect }` when a saved take exits.
+- Two or more falls on a unit today also offer *Come back later* (`canSetAside`). A manual set-aside clears them.
 
 **The floor: Find the notes.** When a timed drill has no smaller step left (the deepest drill, or one bar in
 one hand) and its two misses are missing or wrong notes, the coach hands back the same bars and hands as
@@ -2810,7 +2846,7 @@ steps back to another no-beat; it shrinks like any free take.) A new day starts 
 **R3, "come back later".** Each new step-back is counted per unit per day in the saved state
 (`state.regressions[unitId] = { dayKey, count }`; additive, so it persists across reloads). On the second
 step-back of a unit in one day, `canSetAside` is true even when the unit already has Silver, so the child gets
-"Come back later". A set-aside clears both the Silver `resume` and the `goldResume` slots of that unit and its
+"Come back later". Two falls of any kind (`state.falls`, see the fall budget) do the same. A set-aside clears both the Silver `resume` and the `goldResume` slots of that unit and its
 counter, and records `setAside[unit]` for the day. The count is per unit, so it climbs across different Gold
 steps of one unit (once a no-beat child of a step has passed today, that step does not step back again). Nothing is
 counted when the day is unknown. The durable record of a set-aside is the server event `piano.learn.set-aside`; the

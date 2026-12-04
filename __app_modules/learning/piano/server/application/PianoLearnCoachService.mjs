@@ -160,6 +160,11 @@ export class PianoLearnCoachService {
     if (event.type === 'set-aside') this.logger?.info?.('piano.learn.set-aside', base);
     if (event.type === 'skip-rhythm') this.logger?.info?.('piano.learn.rhythm.skip', base);
     if (event.type === 'review-skip') this.logger?.info?.('piano.learn.review.skip', base);
+    // The coach's own exit (fall budget): no event of its own, so it is read off the state.
+    if (event.type === 'outcome' && state.exits?.[passageId]?.win && !before.state.exits?.[passageId]?.win) {
+      this.logger?.info?.('piano.learn.exit', { ...base, skill: event.task.skill ?? null, depth: event.task.depth ?? 0,
+        effect: state.setAside?.[passageId] === state.exits[passageId].dayKey ? 'set-aside' : 'skip-rhythm' });
+    }
     const entry = state.evidence.at(-1);
     if (event.type === 'outcome' && event.task.assist === 'none' && entry?.id === event.id) {
       this.logger?.info?.('piano.learn.silver-check', { ...base, passed: entry.passedCredits.includes(entry.task.key),

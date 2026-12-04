@@ -400,3 +400,27 @@ describe('acknowledged piano coaching', () => {
     expect(saved.achievements[f.plan.tasks.find((t) => t.mastery && t.track === 'gold').key]).toBeUndefined();
   });
 });
+
+describe('the exit through the service', () => {
+  it('saves the fall budget, exits, accepts the win take and logs the exit once', async () => {
+    const f = pianoCoachFixture(); const info = [];
+    const service = new PianoLearnCoachService({ ...f, logger: { info: (name, data) => info.push([name, data]), warn() {} } });
+    const saved = () => f.records.get(`learner4/${SCORE}`).learnCoach;
+    const rhythm = f.plan.tasks.find((task) => task.rhythm);
+    const miss = { criteria: { completeness: 0.5, cleanliness: 0.5, placement: 0.2 } };
+    let n = 0;
+    const play = (task, result) => service.record('learner4', SCORE, f.outcome(`exit-${n += 1}`, { task, ...(result ? { result } : {}) }));
+    for (let i = 0; i < 20 && !f.records.get(`learner4/${SCORE}`)?.learnCoach?.exits; i += 1) {
+      await play(rhythm, miss); await play(rhythm, miss);
+      const drill = saved().goldResume;
+      if (saved().exits) break;
+      await play(drill, { criteria: { completeness: 1, cleanliness: 1, placement: 1 } });
+      await play(drill, { criteria: { completeness: 1, cleanliness: 1, placement: 1 } });
+    }
+    const { win } = saved().exits.opening;
+    expect(saved().skippedRhythm.opening).toBe(saved().exits.opening.dayKey);
+    await service.record('learner4', SCORE, f.outcome('win-take', { task: win }));
+    expect(saved().exits.opening.win).toBeNull();
+    expect(info.filter(([name]) => name === 'piano.learn.exit')).toEqual([['piano.learn.exit', expect.objectContaining({ passageId: 'opening', effect: 'skip-rhythm' })]]);
+  });
+});
