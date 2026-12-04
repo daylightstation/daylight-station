@@ -1055,7 +1055,10 @@ was chosen.
 one hand) and its two misses are missing or wrong notes, the coach hands back the same bars and hands as
 *Find the notes*: `mode: 'metronome'`, the click running, the notes judged without the clock (completeness
 and cleanliness only, no placement; `reason: 'find-notes'`, `learnCoach.mjs` `findTheNotes`). Two passes
-return to the timed drill it came from. Misses on timing alone never drop to it (they go slower, then to the
+return to the timed drill it came from. At the deepest drill (`MAX_DRILL_DEPTH`) there is no level to add, so
+*Find the notes* takes that drill's place under its parent, and two passes return to the step above the drill: the
+server refuses a task whose parent chain is longer than `MAX_DRILL_DEPTH + 1`. A resume saved with the longer
+chain (before 2026-12-04) is mended when read. Misses on timing alone never drop to it (they go slower, then to the
 rhythm). Before 2026-11-29 the coach handed back the same deepest drill, and a child missed it 19 times in a
 row at the slowest speed, every miss a missing note.
 
