@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { audioContext, scheduleBlipAt } from './click.js';
+import { audioContext, scheduleBlipAt, scheduleWakeHum } from './click.js';
 import { epochToContextMap } from './clickScheduler.js';
 
 /**
@@ -13,21 +13,37 @@ import { epochToContextMap } from './clickScheduler.js';
  * @param {() => void} p.onGo - fired once when the count-in completes
  * @param {(offsetS:number) => void} [p.scheduleBlip] - schedule a blip `offsetS`
  *   seconds into the future (injectable for tests; defaults to the WebAudio blip)
+ * @param {(offsetS:number, at:object, periodS:number) => ({cancel:Function}|null)} [p.scheduleHum] -
+ *   the wake hum before the first blip; its handle is cancelled with the count
  */
-const defaultScheduleBlip = (offsetS, at = null) => {
-  const ac = audioContext();
-  if (!ac) return; // no WebAudio (jsdom) — silent no-op
-  if (ac.state === 'suspended') ac.resume();
-  // Planned on the performance clock: map it through the output clock (the
-  // metronome's epochToContextMap), so the blip is HEARD at that instant — not
-  // the device's output latency later (~0.3 s on the piano tablet's speaker,
-  // which put every Polish count a third of a second behind the grade, 2026-11-24).
+/**
+ * The context time of a blip `offsetS` from now. Planned on the performance clock (`at`), it is mapped
+ * through the output clock (the metronome's epochToContextMap), so the blip is HEARD at that instant —
+ * not the device's output latency later (~0.3 s on the piano tablet's speaker, which put every Polish
+ * count a third of a second behind the grade, 2026-11-24).
+ */
+function blipTime(ac, offsetS, at) {
   if (at && Number.isFinite(at.perfMs)) {
-    const t = epochToContextMap(ac).toContext(epochOfPerf(at.perfMs) - (Number(at.leadMs) || 0));
-    scheduleBlipAt(ac, Math.max(ac.currentTime, t));
-    return;
+    return Math.max(ac.currentTime, epochToContextMap(ac).toContext(epochOfPerf(at.perfMs) - (Number(at.leadMs) || 0)));
   }
-  scheduleBlipAt(ac, ac.currentTime + Math.max(0, offsetS));
+  return ac.currentTime + Math.max(0, offsetS);
+}
+
+function runningContext() {
+  const ac = audioContext();
+  if (ac?.state === 'suspended') ac.resume();
+  return ac; // null without WebAudio (jsdom) — silent no-op
+}
+
+const defaultScheduleBlip = (offsetS, at = null) => {
+  const ac = runningContext();
+  if (ac) scheduleBlipAt(ac, blipTime(ac, offsetS, at));
+};
+
+/** The wake hum before blip 0, in whatever room the start delay leaves (click.js, scheduleWakeHum). */
+const defaultScheduleHum = (offsetS, at, periodS) => {
+  const ac = runningContext();
+  return ac ? scheduleWakeHum(ac, blipTime(ac, offsetS, at), periodS) : null;
 };
 /**
  * A performance.now() instant on the Date.now() clock the click mapping reads
@@ -48,15 +64,19 @@ function countStartDelayMs() {
   return Math.max(START_DELAY_MS, Math.ceil(latencyMs) + 30);
 }
 
-export function useCountIn({ onGo, scheduleBlip = defaultScheduleBlip } = {}) {
+export function useCountIn({ onGo, scheduleBlip = defaultScheduleBlip, scheduleHum = defaultScheduleHum } = {}) {
   const [active, setActive] = useState(false);
   const [beat, setBeat] = useState(0);
   const onGoRef = useRef(onGo); onGoRef.current = onGo;
   const scheduleBlipRef = useRef(scheduleBlip); scheduleBlipRef.current = scheduleBlip;
+  const scheduleHumRef = useRef(scheduleHum); scheduleHumRef.current = scheduleHum;
+  const humRef = useRef(null);
   const timerRef = useRef(null);
   const delayRef = useRef(null);
 
   const clear = useCallback(() => {
+    humRef.current?.cancel?.();
+    humRef.current = null;
     if (timerRef.current != null) { clearInterval(timerRef.current); timerRef.current = null; }
     if (delayRef.current != null) { clearTimeout(delayRef.current); delayRef.current = null; }
   }, []);
@@ -73,6 +93,7 @@ export function useCountIn({ onGo, scheduleBlip = defaultScheduleBlip } = {}) {
     const delay = countStartDelayMs();
     const startPerf = performance.now() + delay;
     const goPerf = startPerf + n * period;
+    humRef.current = scheduleHumRef.current?.(delay / 1000, { perfMs: startPerf, leadMs }, period / 1000) ?? null;
     for (let i = 0; i < n; i++) scheduleBlipRef.current?.((delay + i * period) / 1000, { perfMs: startPerf + i * period, leadMs }); // all beats up front
     setActive(true);
     setBeat(1);

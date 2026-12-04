@@ -62,4 +62,19 @@ describe('useCountIn', () => {
     act(() => vi.advanceTimersByTime(5000));
     expect(onGo).not.toHaveBeenCalled();
   });
+
+  it('hums once before the first blip, for one count, and cancel silences it', () => {
+    vi.useFakeTimers();
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const calls = [];
+    const handle = { cancel: vi.fn() };
+    const { result } = renderHook(() => useCountIn({ onGo: () => {},
+      scheduleBlip: () => calls.push('blip'),
+      scheduleHum: (offsetS, at, periodS) => { calls.push({ offsetS, at, periodS }); return handle; } }));
+    act(() => result.current.start({ beats: 3, periodMs: 500, leadMs: 2 }));
+    expect(calls).toEqual([{ offsetS: 0, at: { perfMs: 1000, leadMs: 2 }, periodS: 0.5 }, 'blip', 'blip', 'blip']);
+    act(() => result.current.cancel());
+    expect(handle.cancel).toHaveBeenCalled();
+    now.mockRestore();
+  });
 });

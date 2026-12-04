@@ -1339,6 +1339,13 @@ Free practice waits for and counts the first expected note. Timed practice start
 its visible, audible count-in without a sacrificial arming note. During the
 count-in, input is excluded from grading.
 
+**The wake hum.** A screen whose audio goes out over HDMI can sleep in silence and
+swallow the first click. Each start of the click grid (`clickScheduler`) and of the
+Polish count (`useCountIn`) first books a low hum (`click.js`: `HUM_HZ`, `HUM_GAIN`,
+`HUM_FADE_S`, tune by ear) lasting up to one count and ending at the first click. It
+never moves a click. It is skipped with less than `HUM_MIN_ROOM_S` (50 ms) of room, or
+when a click sounds within `HUM_QUIET_S` (2 s) before the first one.
+
 **The press is beat one (cued Learn passages, 2026-11-24).** A key or pedal press on
 the piano that starts a cued take is **beat one** of the count-in: press, 2, 3, 4,
 play (it was press, 1, 2, 3, 4, play, after a release wait). `startCountIn` takes

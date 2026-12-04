@@ -24,7 +24,7 @@ vi.mock('./PianoMidiContext.jsx', () => ({
   usePianoMidiNotes: () => useSyncExternalStore(store.subscribe, store.get, store.get),
 }));
 vi.mock('./pianoConfigWrite.js', () => ({ writePianoConfigValue: write }));
-vi.mock('./modes/SheetMusic/click.js', () => ({ audioContext: () => null, scheduleBlipAt: () => {} }));
+vi.mock('./modes/SheetMusic/click.js', () => ({ audioContext: () => null, scheduleBlipAt: () => {}, scheduleHumAt: () => null, scheduleWakeHum: () => null }));
 
 import ClickCalibration from './ClickCalibration.jsx';
 

@@ -20,14 +20,16 @@
 //     context HAS getOutputTimestamp but it is not reporting yet (a context that
 //     has not rendered a frame returns zeros), outputLatency + baseLatency are
 //     subtracted so the mapping means the same thing as the output-timestamp one.
+// Each start() first books a wake hum for the count before its first click (click.js, scheduleWakeHum).
 // Beats already in the past are skipped but n keeps counting, so phase and the
 // measure accent stay on the grid.
 
-import { audioContext, scheduleBlipAt } from './click.js';
+import { audioContext, scheduleBlipAt, scheduleHumAt, scheduleWakeHum } from './click.js';
 
 export function createClickScheduler({
   getCtx = audioContext,
   scheduleBlip = scheduleBlipAt,
+  scheduleHum = scheduleHumAt,
   lookaheadS = 0.3,
   tickMs = 100,
   now = () => Date.now(),
@@ -42,6 +44,7 @@ export function createClickScheduler({
   // Clicks handed to the audio clock but not yet sounded: stop() cancels them, so a
   // take that ends (or a retry) never hears the old grid's next click.
   let pending = [];
+  let hum = null; // the wake hum before this start's first click
 
   const tick = () => {
     const ac = getCtx();
@@ -85,6 +88,9 @@ export function createClickScheduler({
       } else {
         nextBeat = ac.currentTime + delay;
       }
+      // Once per start, before the first click books itself: never on a tick.
+      hum?.cancel?.();
+      hum = scheduleWakeHum(ac, nextBeat, periodS, { scheduleHum });
       tick();
       timer = setInterval(tick, tickMs);
       return info;
@@ -108,6 +114,8 @@ export function createClickScheduler({
       const at = getCtx()?.currentTime ?? -Infinity;
       for (const entry of pending) if (entry.at > at) entry.handle.cancel();
       pending = [];
+      hum?.cancel?.();
+      hum = null;
     },
   };
 }
