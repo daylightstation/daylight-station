@@ -64,6 +64,8 @@ export const RHYTHM_TEMPO = 100;
  */
 export const FALL_BUDGET = 3;
 export const LISTENED_MISSES = 2;
+/** Named shifted starts of one step excused in a visit; further ones are misses like any other at a dead end. */
+export const SHIFT_EXCUSES = 4;
 /** Ladder shape a saved state was written under: 2 = each hand with the beat at 50% (2026-11-22). */
 const LADDER_REVISION = 3;
 const ONE_HAND_BEAT = /^timed-\d+-(rh|lh)$/;
@@ -1305,7 +1307,8 @@ const noWins = (exits) => Object.fromEntries(Object.entries(exits ?? {}).map(([i
  * THE EXIT (2026-12-04): applied at once, so a child who walks away is not returned to the wall. A rhythm step (or a drill
  * of one) is passed over as *Skip rhythm* does; anything else is set aside as *Come back later* does. A drill that only
  * taps the rhythm of a timed step is that timed step's, so it sets aside. Nothing earned is touched. Then one win take is
- * offered: the same bars and hands as the take just missed, free, lit keys on, no parent.
+ * offered: the same bars and hands as the take just missed, free, lit keys on, no parent. A review's exit is *Skip check*
+ * (`review-skip`) instead: nothing is set aside, and only the review and its drills are no longer resumed.
  */
 function takeExit(plan, next, task, dayKey) {
   const unit = task.passageId;
@@ -1313,12 +1316,14 @@ function takeExit(plan, next, task, dayKey) {
   while (root.parent) root = root.parent;
   const win = makeCoachTask(plan, { passageId: unit, skill: 'win', reason: 'win', label: 'One more, just for fun', parts: task.parts,
     range: task.range, mode: 'free', criteria: { ...plan.criteria }, depth: 0 });
-  if (root.rhythm) next.skippedRhythm = { ...next.skippedRhythm, [unit]: dayKey };
+  const review = reviewRoot(task);
+  if (review) next.reviewSkipped = { ...next.reviewSkipped, [unit]: dayKey };
+  else if (root.rhythm) next.skippedRhythm = { ...next.skippedRhythm, [unit]: dayKey };
   else {
     next.setAside = { ...next.setAside, [unit]: dayKey };
     if (next.regressions) next.regressions = without(next.regressions, unit);
   }
-  for (const slot of ['resume', 'goldResume']) next[slot] = next[slot]?.passageId === unit ? null : next[slot] ?? null;
+  for (const slot of ['resume', 'goldResume']) next[slot] = next[slot]?.passageId === unit && (!review || reviewRoot(next[slot])) ? null : next[slot] ?? null;
   if (next.listened?.[unit]) next.listened = { ...next.listened, [unit]: { ...next.listened[unit], misses: 0 } };
   next.exits = { ...noWins(next.exits), [unit]: { dayKey, win } };
 }
@@ -1432,30 +1437,34 @@ function applyCoachEventToState(state, event, { plan, now, dayKey, legacy = {} }
   const missed = !passedCredits.includes(task.key);
   // A missed take never climbs.
   const successful = !missed && visit.slice(-3).filter((item) => item.passedCredits.includes(task.key)).length >= 2;
-  // The fall budget and listen-first are for the day's own work: a review has its own way out (*Skip check*).
+  // The fall budget and the listened dead end cover reviews too (a child alone never presses *Skip check*).
   const unit = task.passageId;
-  const budgeted = Boolean(dayKey) && !reviewRoot(task);
+  const budgeted = Boolean(dayKey);
   const saved = current.listened?.[unit];
   const heard = budgeted && saved?.dayKey === dayKey && saved.key === task.key ? saved : null;
-  // A named shifted entry is a start that missed the count, not a passage too hard to play.
-  const shifted = task.mode === 'cued' && Boolean(entryShiftBeats(result));
-  if (heard && ((task.parent && successful) || (!missed && ready(next, task)))) next.listened = without(current.listened, unit);
+  // A named shifted entry is a start that missed the count, not a passage too hard to play: excused, up to a point.
+  if (missed && task.mode === 'cued' && entryShiftBeats(result)) entry.shifted = true;
+  const excused = Boolean(entry.shifted) && visit.filter((item) => item.shifted).length <= SHIFT_EXCUSES;
+  // Cleared only by getting somewhere: a climb, or a step this pass has just made ready. A pass that changes neither
+  // (a step already earned, one pass of two) leaves the count running.
+  if (heard && ((task.parent && successful) || (!task.parent && !missed && ready(next, task) && !ready(current, task)))) next.listened = without(current.listened, unit);
   if (task.parent && successful) next[slot] = backChain(plan, task) ?? task.parent;
   // Listened to and still missing: the misses are counted in saved state (a visit ends with the day or another step).
   else if (heard && missed && !checkCounted) {
-    const misses = (heard.misses ?? 0) + Number(!shifted);
+    const misses = (heard.misses ?? 0) + Number(!excused);
     next.listened = { ...current.listened, [unit]: { ...heard, misses } };
     if (misses >= LISTENED_MISSES) takeExit(plan, next, task, dayKey);
   // A take capped on the cue is one miss enough: its restarts already spent the child's patience (three counts).
   } else if ((result.cueCapped === true && missed)
     || (visit.length >= 2 && visit.slice(-2).every((item) => !item.passedCredits.includes(task.key)))) {
     // A shifted start gets the same task again, never the smaller-task recovery.
-    const smaller = shifted ? null : recovery(plan, task, result, { evidence: next.evidence, dayKey });
+    const smaller = entry.shifted ? null : recovery(plan, task, result, { evidence: next.evidence, dayKey });
     next[slot] = smaller ?? task;
     if (smaller && smaller.key !== task.key) {
-      // A FALL: the saved step really changes, off this one. Once per visit: replaying the step just left without having
-      // played the smaller one (its visit is still running) is the same fall, not another.
-      if (budgeted && smaller.key !== current[slot]?.key && !visit.some((item) => item.fell)) {
+      // A FALL: a step back off this one to a different step. Each counts a pair of misses of its own: a step replayed
+      // without playing the smaller one falls again only after two further misses, never on one.
+      const fellAt = visit.map((item) => Boolean(item.fell)).lastIndexOf(true);
+      if (budgeted && (fellAt < 0 || visit.slice(fellAt + 1).filter((item) => !item.passedCredits.includes(task.key)).length >= 2)) {
         const prior = current.falls?.[unit]?.dayKey === dayKey ? current.falls[unit].counts : {};
         const count = (prior[task.key] ?? 0) + 1;
         entry.fell = true;
@@ -1468,7 +1477,7 @@ function applyCoachEventToState(state, event, { plan, now, dayKey, legacy = {} }
         const prior = current.regressions?.[unit];
         next.regressions = { ...current.regressions, [unit]: { dayKey, count: prior?.dayKey === dayKey ? prior.count + 1 : 1 } };
       }
-    } else if (!shifted && budgeted && !checkCounted) {
+    } else if (!excused && budgeted && !checkCounted) {
       // Nothing smaller: keep the step and play it to them first (`wantsListenFirst`).
       next.listened = { ...current.listened, [unit]: { dayKey, key: task.key, misses: 0 } };
     }

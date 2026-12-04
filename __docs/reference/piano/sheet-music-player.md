@@ -1072,13 +1072,15 @@ Saved state, all keyed by unit and scoped to the household day:
 | `listened` | `{ dayKey, key, misses }` | the step with nothing smaller that is being listened to |
 | `exits` | `{ dayKey, win }` | the unit was exited; `win` is the take still offered, or null |
 
-- A **fall** is a step-back that changes the saved step to a different key, counted against the step or drill left.
-  One per visit: replaying that step without playing the smaller one is the same fall. Climbs and back-chaining are
-  not falls. The third fall off the same key in a day takes the exit instead of the smaller step.
+- A **fall** is a step-back to a different key, counted against the step or drill left. Each fall needs its own two
+  misses: a step replayed without playing the smaller one counts again after two further misses, never one. Climbs
+  and back-chaining are not falls. The third fall off the same key in a day takes the exit instead of the smaller step.
 - **Nothing smaller:** the step is kept and `wantsListenFirst` (given the state and day) answers true for it, drills
   and Gold work included. Two further misses of it that day, counted in `listened` and so not reset by another step,
-  take the exit. A pass that climbs, or makes the step ready, clears the marker. A named shifted entry neither starts
-  the marker nor counts.
+  take the exit. Only getting somewhere clears the marker: a climb out of a drill, or a pass that has just made a
+  plan step ready. Any other pass (a step already earned, one pass of the two needed) leaves the count running.
+- **Shifted starts:** the first four named shifted entries of a step in a visit are excused (same step, nothing
+  recorded); further ones count as dead-end misses (`SHIFT_EXCUSES`): listen, then exit.
 - **The exit** is applied by the missed take itself. A rhythm step, or a drill of one, is passed over as *Skip rhythm*
   does; anything else is set aside as *Come back later* does (a *Tap the rhythm* drill of a timed step counts as that
   timed step). The unit's `resume` and `goldResume` are cleared. Nothing earned changes.
@@ -1090,8 +1092,9 @@ Saved state, all keyed by unit and scoped to the household day:
   only stop left. When that leaves nothing, `recommended` is null and the projection says `exhaustedToday`. The
   projection also carries `win` and `exitedToday[unit]`. Choosing a step of the unit clears its exit; its fall counts
   stay, so another fall off the same key exits again. A new day clears everything.
-- **Reviews** (a review take or a drill of one) are outside the budget: *Skip check* is their way out. Warm-ups and
-  From memory takes are not evidence and never count.
+- **Reviews** (a review take or a drill of one) count like any step, but their exit is *Skip check*
+  (`reviewSkipped[unit]` for the day) plus the win take: nothing is set aside, and no achievement or bar is written.
+  Listen-first is never played for a review. Warm-ups and From memory takes are not evidence and never count.
 - The server logs `piano.learn.exit { passageId, skill, depth, effect }` when a saved take exits.
 - Two or more falls on a unit today also offer *Come back later* (`canSetAside`). A manual set-aside clears them.
 

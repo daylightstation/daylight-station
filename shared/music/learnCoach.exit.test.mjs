@@ -89,14 +89,18 @@ describe('the fall budget', () => {
     expect(exitOf(state, 'a')).not.toBeNull();
   });
 
-  it('replaying the left step without playing the drill is one fall', () => {
+  it('replaying the left step counts a fall for each two further misses, never for one', () => {
     const plan = planOf(); const timed = timedOf(plan);
+    const again = (state) => play(select(state, plan, timed), plan, timed, late);
     let state = twice(undefined, plan, timed, late);
-    for (let i = 0; i < 4; i += 1) state = play(select(state, plan, timed), plan, timed, late);
-    state = play(select(state, plan, timed), plan, timed, lost);
-    state = play(state, plan, timed, lost);
+    state = again(state);
     expect(state.falls.a.counts).toEqual({ [timed.key]: 1 });
+    state = again(state);
+    expect(state.falls.a.counts).toEqual({ [timed.key]: 2 });
+    state = again(state);
     expect(exitOf(state, 'a')).toBeNull();
+    state = again(state);
+    expect(exitOf(state, 'a')).not.toBeNull();
   });
 
   it('a first walk down the ladder (100, 85, 70, 50, bars) does not exit', () => {
@@ -256,8 +260,6 @@ describe('the win take', () => {
     expect(exitOf(state, 'a')).toBeNull();
     expect(view(plan, state).recommended).not.toBeNull();
     state = twice(state, plan, rhythm, dirty);
-    state = twice(state, plan, state.goldResume, good);
-    state = twice(state, plan, rhythm, dirty);
     expect(exitOf(state, 'a')).not.toBeNull();
   });
 
@@ -268,17 +270,6 @@ describe('the win take', () => {
 });
 
 describe('what the budget leaves alone', () => {
-  it('a review is never exited', () => {
-    const plan = planOf(); const review = { ...masteryOf(plan), review: true };
-    let state;
-    for (let i = 0; i < 4; i += 1) {
-      state = twice(state, plan, review, late);
-      state = twice(state, plan, state.goldResume, good);
-    }
-    expect(state.falls).toBeUndefined();
-    expect(state.exits).toBeUndefined();
-  });
-
   it('every task an endless run of misses produces stays within the chain the server accepts, and the run ends', () => {
     for (const miss of [late, dirty, lost]) {
       const plan = planOf();
@@ -320,5 +311,92 @@ describe('replayed events', () => {
     const replayed = events.reduce((state, sent) => applyCoachEvent(state && structuredClone(state), structuredClone(sent), { plan, now: `${DAY}T12:00:00Z`, dayKey: DAY }), undefined);
     expect(replayed).toEqual(live);
     expect(replayed.exits.a.win.reason).toBe('win');
+  });
+});
+
+// Every way found to go round for ever. Each drives the coach as the kiosk does and must reach an exit within a bound.
+describe('every loop ends', () => {
+  const LIMIT = 60;
+  const one = [{ id: 'one', inMeasure: 0, outMeasure: 0, playableParts: ['rh'] }];
+  /**
+   * `pattern` is one letter per take (N miss, P pass), repeated. `follow` plays whatever the coach saved (as the kiosk
+   * does); otherwise the same step again, picked first (`reselect`) or not.
+   */
+  function run(plan, root, { pattern = 'N', follow = true, reselect = false, miss = dirty, start } = {}) {
+    let state = start; let task = root;
+    for (let takes = 1; takes <= LIMIT; takes += 1) {
+      if (follow || reselect) state = select(state, plan, task);
+      state = play(state, plan, task, pattern[(takes - 1) % pattern.length] === 'N' ? miss : good);
+      const unit = root.passageId;
+      if (state.exits?.[unit]) return { takes, state };
+      if (follow) task = [state.goldResume, state.resume].find((saved) => saved?.passageId === unit) ?? task;
+    }
+    return { takes: Infinity, state };
+  }
+  const checkOf = (plan) => step(plan, (t) => t.assist === 'none');
+  const reviewOf = (task) => ({ ...task, review: true, reason: 'freshness' });
+  const certified = (plan) => bronze(plan);
+  const cases = [
+    ['review check, always missed', planOf, (p) => reviewOf(checkOf(p)), {}, 10],
+    ['review check, NNPP', planOf, (p) => reviewOf(checkOf(p)), { pattern: 'NNPP' }, 10],
+    ['review score tempo, timing misses', planOf, (p) => reviewOf(masteryOf(p)), { miss: late }, 10],
+    ['review score tempo, NNPP', planOf, (p) => reviewOf(masteryOf(p)), { miss: late, pattern: 'NNPP' }, 10],
+    ['step picked again every time', planOf, timedOf, { follow: false, reselect: true, miss: late }, 6],
+    ['step replayed without picking', planOf, timedOf, { follow: false, miss: late }, 6],
+    ['review replayed', planOf, (p) => reviewOf(masteryOf(p)), { follow: false, reselect: true, miss: late }, 6],
+    ['one-bar passage, miss miss pass', () => planOf(one), checkOf, { pattern: 'NNP' }, 8],
+    ['one-bar passage, always missed', () => planOf(one), checkOf, {}, 4],
+    ['one-bar notes step, miss miss pass', () => planOf(one), (p) => step(p, (t) => t.skill === 'notes'), { pattern: 'NNP' }, 8],
+    ['shifted start every time', planOf, timedOf, { miss: shifted }, 7],
+    ['shifted start, replayed', planOf, timedOf, { miss: shifted, follow: false, reselect: true }, 7],
+  ];
+
+  it.each(cases)('%s', (_name, plan_, rootOf, options, bound) => {
+    const plan = plan_(); const root = rootOf(plan);
+    const start = root.review ? certified(plan) : undefined;
+    const earned = structuredClone({ achievements: start?.achievements ?? {}, silverBar: start?.silverBar });
+    const { takes, state } = run(plan, root, { ...options, start });
+    expect(takes).toBe(bound);
+    if (root.review) expect({ achievements: state.achievements, silverBar: state.silverBar }).toEqual(earned);
+  });
+
+  it("a review's exit skips the review for the day and offers the win, setting nothing aside", () => {
+    const plan = planOf(); const review = reviewOf(masteryOf(plan));
+    const { state } = run(plan, review, { miss: late, start: certified(plan) });
+    expect(state.reviewSkipped.a).toBe(DAY);
+    expect(state.exits.a.win.reason).toBe('win');
+    expect(state.setAside?.a).toBeUndefined();
+    expect(state.skippedRhythm).toBeUndefined();
+    expect(state.goldResume).toBeNull();
+  });
+
+  it('four shifted starts are excused: the same step, nothing recorded', () => {
+    const plan = planOf(); const timed = timedOf(plan);
+    let state;
+    for (let i = 0; i < 4; i += 1) state = play(state, plan, timed, shifted);
+    expect(state.goldResume.key).toBe(timed.key);
+    expect(state.listened).toBeUndefined();
+    expect(state.falls).toBeUndefined();
+    state = play(state, plan, timed, shifted);
+    expect(state.listened.a).toMatchObject({ key: timed.key, misses: 0 });
+  });
+
+  it('every step of a passage, a one-bar passage and its reviews ends, whatever is missed', () => {
+    let worst = 0;
+    for (const plan of [planOf(), planOf(one)]) {
+      const roots = plan.tasks.filter((t) => t.passageId === plan.segments[0].id);
+      for (const root of [...roots, ...roots.filter((t) => t.assist === 'none' || t.mastery).map(reviewOf)]) {
+        for (const miss of [late, dirty, lost, shifted]) {
+          // A free step asks nothing of timing, so a late take passes it.
+          if ((miss === late || miss === shifted) && root.mode !== 'cued') continue;
+          for (const how of [{}, { follow: false }, { follow: false, reselect: true }]) {
+            const { takes } = run(plan, root, { ...how, miss });
+            expect(takes, `${root.skill} ${root.review ? 'review ' : ''}${JSON.stringify(how)}`).toBeLessThanOrEqual(LIMIT);
+            worst = Math.max(worst, takes);
+          }
+        }
+      }
+    }
+    expect(worst).toBeLessThanOrEqual(25);
   });
 });
