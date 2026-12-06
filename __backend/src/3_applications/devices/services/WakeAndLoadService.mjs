@@ -1340,6 +1340,16 @@ export class WakeAndLoadService {
 
       if (matches) {
         cleanup();
+        // An item-action is proven by its operation id, not by content: the screen
+        // resolves a collection itself, so a different item is normal for a
+        // shuffle. Say so when it happens; a bare /play pick of a saved query
+        // (2026-12-06) confirmed with no trace of the difference.
+        if (operation !== 'add' && matchedBy === 'item-action' && snapshot.currentItem?.contentId && !contentMatches(snapshot.currentItem.contentId)) {
+          this.#logger.warn?.('wake-and-load.playback.content-mismatch', {
+            deviceId, dispatchId, contentId: snapshot.currentItem.contentId, expectedContentId,
+            requestedContentId: requested?.contentId ?? null, matchedBy,
+          });
+        }
         this.#logger.info?.(`wake-and-load.${resultStep}.confirmed`, {
           deviceId, dispatchId,
           contentId: operation === 'add' ? expectedContentId : snapshot.currentItem?.contentId ?? expectedContentId,

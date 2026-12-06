@@ -306,4 +306,25 @@ describe('WakeAndLoadService — program dispatch (prewarm deadline + watchdog b
       expect(confirmed(broadcast)).toBe(false);
     });
   });
+
+  describe('item-action confirmation names a content mismatch', () => {
+    // 2026-12-06 living room: the server expected plex:460829#11 but the screen
+    // played plex:619379#8 (a bare /play pick of a saved query). The operation id
+    // matched, so it confirmed with no trace of the difference.
+    it('still confirms by operation id, and warns when the playing item is not one the server expected', async () => {
+      prewarmService.prewarm = vi.fn().mockResolvedValue({ status: 'skipped', reason: 'not plex', queueContentIds: ['plex:460829#11'] });
+      const itemAction = { kind: 'playNow', operationId: 'op-9', tappedAt: Date.now(), clearRest: false, item: { contentId: 'query:tabernacle-songs' } };
+      const svc = build();
+      await svc.execute(DEVICE, { play: 'query:tabernacle-songs', itemAction: JSON.stringify(itemAction) }, { dispatchId: DISPATCH });
+
+      const event = playing('plex:619379#8', { queue: ['plex:619379#8'] });
+      event.snapshot.queue.items[0].itemActionId = 'op-9';
+      eventBus.publish(`device-state:${DEVICE}`, event);
+
+      expect(confirmed(broadcast)).toBe(true);
+      expect(logger.warn).toHaveBeenCalledWith('wake-and-load.playback.content-mismatch', expect.objectContaining({
+        deviceId: DEVICE, dispatchId: DISPATCH, contentId: 'plex:619379#8', expectedContentId: 'plex:460829#11', matchedBy: 'item-action',
+      }));
+    });
+  });
 });
