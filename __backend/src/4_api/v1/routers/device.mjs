@@ -461,9 +461,9 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
   // is only a delivery gate, never a playback/queue confirmation receipt.
   router.post('/:deviceId/session/item-action/:operationId/:action', asyncHandler(async (req, res) => {
     const { deviceId, operationId, action } = req.params;
-    if (!['claim', 'cancel'].includes(action) || !nonEmpty(operationId)) return res.status(400).json({ ok: false, code: 'VALIDATION' });
+    if (!['claim', 'cancel', 'abort'].includes(action) || !nonEmpty(operationId)) return res.status(400).json({ ok: false, code: 'VALIDATION' });
     if (!dispatchService?.claimItemAction) return res.status(503).json({ ok: false, code: 'ITEM_ACTION_UNSUPPORTED' });
-    const result = action === 'claim' ? dispatchService.claimItemAction(deviceId, operationId) : dispatchService.cancelItemAction(deviceId, operationId);
+    const result = action === 'claim' ? dispatchService.claimItemAction(deviceId, operationId) : dispatchService.cancelItemAction(deviceId, operationId, { force: action === 'abort' });
     return res.json(result);
   }));
 

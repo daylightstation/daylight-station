@@ -162,6 +162,39 @@ describe('DispatchProvider outcomes', () => {
     expect(mediaLog.outcomeStopped).toHaveBeenCalledWith(expect.objectContaining({ attemptId: id, targetId: 'office-tv' }));
   });
 
+  it('Stop on a start still waking aborts the dispatch itself, not a screen that is offline', async () => {
+    controllers.clear();
+    DaylightAPI.mockImplementation((path) => (String(path).includes('/item-action/') ? Promise.resolve({ ok: true, pending: true }) : new Promise(() => {})));
+    const { result } = harness();
+    let id;
+    await act(async () => {
+      [id] = await result.current.dispatchToTarget({
+        targetIds: ['livingroom-tv'], play: arrival.contentId, mode: 'fork',
+        itemAction: { kind: 'playNow', item: arrival, operationId: 'op-1', tappedAt: Date.now() },
+      });
+    });
+    let outcome;
+    await act(async () => { outcome = await result.current.stopAttempt(id); });
+    expect(DaylightAPI).toHaveBeenCalledWith('api/v1/device/livingroom-tv/session/item-action/op-1/abort', {}, 'POST');
+    expect(outcome).toMatchObject({ ok: true });
+    expect(controllers.get('livingroom-tv')?.transport.stop.mock.calls.length ?? 0).toBe(0);
+  });
+
+  it('Stop falls back to the screen once the owner has claimed the operation', async () => {
+    controllers.clear();
+    DaylightAPI.mockImplementation((path) => (String(path).includes('/item-action/') ? Promise.resolve({ ok: true, pending: false }) : new Promise(() => {})));
+    const { result } = harness();
+    let id;
+    await act(async () => {
+      [id] = await result.current.dispatchToTarget({
+        targetIds: ['livingroom-tv'], play: arrival.contentId, mode: 'fork',
+        itemAction: { kind: 'playNow', item: arrival, operationId: 'op-2', tappedAt: Date.now() },
+      });
+    });
+    await act(async () => { await result.current.stopAttempt(id); });
+    expect(controllers.get('livingroom-tv').transport.stop).toHaveBeenCalledTimes(1);
+  });
+
   it('review (c): Retry retires the failed record it replays', async () => {
     DaylightAPI.mockResolvedValue({ ok: false, error: 'receiver rejected', failedStep: 'load' });
     const { result } = harness();

@@ -245,3 +245,37 @@ describe('expandContainerInput — where an ordered work starts', () => {
     expect(out.startIndex).toBeUndefined();
   });
 });
+
+// 2026-12-06: casting the saved query `query:tabernacle-songs` (type
+// surround-segments) was queued as ONE leaf; the screen took a single /play
+// pick, a whole concert with no segment window and no surround frame.
+describe('saved queries are containers', () => {
+  it('isContainerInput: a surround-segments row or any query: id is a container', () => {
+    expect(isContainerInput({ contentId: 'query:tabernacle-songs', type: 'surround-segments' })).toBe(true);
+    expect(isContainerInput({ contentId: 'query:anything' })).toBe(true);
+    expect(isContainerInput({ contentId: 'query:anything', itemType: 'leaf' })).toBe(false);
+  });
+
+  it('expands through /queue so each clip keeps its segment window and surround', async () => {
+    const clip = (n, start) => ({
+      id: `plex:${n}#8`, contentId: `plex:${n}#8`, title: `Song ${n}`, format: 'video',
+      duration: 4351, segment: { start, end: start + 90 }, surround: { frame: 'tabernacle' },
+    });
+    const fetchImpl = vi.fn(async () => ok({ items: [clip(1, 10), clip(2, 200)] }));
+    const out = await expandContainerInput(
+      { contentId: 'query:tabernacle-songs', title: 'tabernacle-songs', type: 'surround-segments' },
+      { fetchImpl },
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl).toHaveBeenCalledWith('/api/v1/queue/query:tabernacle-songs');
+    expect(out.map((i) => i.contentId)).toEqual(['plex:1#8', 'plex:2#8']);
+    expect(out[0].segment).toEqual({ start: 10, end: 100 });
+    expect(out[0].surround).toEqual({ frame: 'tabernacle' });
+    expect(out[0].containerContentId).toBe('query:tabernacle-songs');
+  });
+
+  it('a failing /queue answer degrades to null like any container', async () => {
+    const fetchImpl = vi.fn(async () => notOk());
+    expect(await expandContainerInput({ contentId: 'query:x', title: 'x' }, { fetchImpl })).toBeNull();
+  });
+});

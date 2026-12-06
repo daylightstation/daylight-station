@@ -28,6 +28,9 @@ export const EXPANSION_LIMIT = 500;
 /** Beyond the root fetch, recurse at most this many nested levels. */
 export const MAX_NESTED_DEPTH = 1;
 
+/** Saved queries (`query:<id>`) own their order, clip windows and surround. */
+const isSavedQueryId = (contentId) => typeof contentId === 'string' && contentId.startsWith('query:');
+
 const VIDEO_TYPES = new Set(['episode', 'movie', 'clip', 'video', 'trailer']);
 const AUDIO_TYPES = new Set(['track', 'song']);
 
@@ -45,8 +48,12 @@ export function isContainerInput(input) {
   if (!input || typeof input !== 'object') return false;
   if (input.itemType === 'container') return true;
   if (input.itemType === 'leaf') return false;
+  // A saved query is a collection however its search row is typed
+  // (surround-segments rows carry no childCount). Played as a leaf it became
+  // one bare /play pick: a whole concert, no segment window, no frame.
+  if (isSavedQueryId(input.contentId ?? input.id)) return true;
   const type = typeOf(input);
-  if (type && CONTAINER_TYPES.has(type)) return true;
+  if (type && (CONTAINER_TYPES.has(type) || type === 'surround-segments')) return true;
   const childCount = input.childCount ?? input.metadata?.childCount;
   return typeof childCount === 'number' && childCount > 0;
 }
@@ -150,7 +157,27 @@ export async function expandContainerInput(input, {
   };
 
   try {
-    await walk(input?.contentId, 0);
+    if (isSavedQueryId(containerContentId)) {
+      // The queue route resolves a saved query whole, in its own order, with
+      // each clip's `segment` window and `surround`; the list route drops both.
+      const res = await doFetch(`/api/v1/queue/${containerContentId}`);
+      if (!res || !res.ok) return null;
+      const body = await res.json();
+      for (const item of Array.isArray(body?.items) ? body.items : []) {
+        if (out.length >= limit) break;
+        const contentId = item?.contentId ?? item?.id;
+        if (typeof contentId !== 'string' || !contentId) continue;
+        out.push({
+          ...item, contentId,
+          ...(item.format === 'video' ? inheritedQuality : {}),
+          containerTitle: containerTitle ?? null,
+          containerContentId,
+          ...(playContext ? { playContext } : {}),
+        });
+      }
+    } else {
+      await walk(input?.contentId, 0);
+    }
   } catch {
     return null;
   }

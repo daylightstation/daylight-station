@@ -44,14 +44,16 @@ export class DeviceContentDispatchService {
     if (record) record.status = 'claimed';
     return { ok: true };
   }
-  cancelItemAction(deviceId, operationId) {
+  // `force` (Stop on a start still waking) ignores the Undo window: the owner has
+  // not claimed the operation, so cancelling it is always safe.
+  cancelItemAction(deviceId, operationId, { force = false } = {}) {
     const record = this.#itemActions.get(JSON.stringify([deviceId, operationId]));
     if (!record) {
       this.#itemActions.set(JSON.stringify([deviceId, operationId]), { status: 'unknown', cancelled: true });
       return { ok: true, pending: false };
     }
     if (record.cancelled) return { ok: true, pending: record.status === 'pending' };
-    if (Date.now() >= record.tappedAt + 10000) return { ok: false, code: 'UNDO_EXPIRED' };
+    if (!force && Date.now() >= record.tappedAt + 10000) return { ok: false, code: 'UNDO_EXPIRED' };
     const pending = record.status === 'pending';
     record.cancelled = true;
     return { ok: true, pending };

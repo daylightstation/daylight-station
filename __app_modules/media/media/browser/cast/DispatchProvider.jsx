@@ -344,6 +344,22 @@ export function DispatchProvider({ children }) {
     const targetId = record?.targetId ?? attemptsRef.current.get(attemptId)?.targetIds?.[0] ?? null;
     if (!targetId || record?.distance !== 'far') return { ok: false, code: 'NO_TARGET' };
     mediaLog.outcomeStopped({ attemptId, targetId, phase: record.phase });
+    // A start still waking has no player to stop: the screen's socket is down
+    // (DEVICE_OFFLINE) while the server's wake-and-load keeps running and plays
+    // anyway (2026-12-06, living room). Cancel the dispatch itself first; only
+    // when the owner already claimed it is there a screen to send Stop to.
+    const operationId = attemptsRef.current.get(attemptId)?.itemAction?.operationId ?? record?.undo?.operationId ?? null;
+    if (operationId) {
+      try {
+        const aborted = await DaylightAPI(`api/v1/device/${encodeURIComponent(targetId)}/session/item-action/${encodeURIComponent(operationId)}/abort`, {}, 'POST');
+        if (aborted?.ok && aborted.pending) {
+          dispatch({ type: 'REMOVED', dispatchId: attemptId });
+          return { ok: true, aborted: true };
+        }
+      } catch (error) {
+        mediaLog.outcomeStopFailed({ attemptId, targetId, error: `abort: ${error?.message ?? String(error)}` });
+      }
+    }
     const controller = peek?.getController?.(targetId);
     if (!controller?.transport?.stop) return { ok: false, code: 'UNSUPPORTED' };
     try {

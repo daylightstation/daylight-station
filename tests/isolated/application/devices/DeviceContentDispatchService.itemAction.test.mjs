@@ -22,4 +22,12 @@ describe('cold item-action cancellation', () => {
     expect(service.claimItemAction('tv', 'op')).toMatchObject({ ok: true });
     expect(service.cancelItemAction('tv', 'op')).toMatchObject({ ok: true, pending: false });
   });
+  it('abort cancels a still-waking start after the 10 s Undo window; plain cancel does not', async () => {
+    const { service, cancelled } = setup();
+    await service.load('tv', { itemAction: JSON.stringify({ operationId: 'op', tappedAt: Date.now() - 20000 }) });
+    expect(service.cancelItemAction('tv', 'op')).toMatchObject({ ok: false, code: 'UNDO_EXPIRED' });
+    expect(cancelled()).toBe(false);
+    expect(service.cancelItemAction('tv', 'op', { force: true })).toMatchObject({ ok: true, pending: true });
+    expect(cancelled()).toBe(true);
+  });
 });
