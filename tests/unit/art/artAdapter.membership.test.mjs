@@ -39,3 +39,31 @@ describe('ArtAdapter honors curation', () => {
     expect(featured.panels[0].meta.title).toBe('odd');
   });
 });
+
+describe('ArtAdapter seasonal shell', () => {
+  async function writeIn(scope, folder) {
+    const dir = path.join(imgBasePath, 'art', scope, folder);
+    fs.mkdirSync(dir, { recursive: true });
+    await new Jimp({ width: 16, height: 12, color: 0x808080ff }).write(path.join(dir, 'art.png'));
+    fs.writeFileSync(path.join(dir, 'metadata.yaml'), `title: ${folder}\nwidth: 16\nheight: 12\ndate: '1800'\n`);
+  }
+  const collections = {
+    all: {},
+    classics: { folder: 'classic' },
+    festive: { folder: 'holiday' },
+    seasonal: { seasonal: {
+      timeZone: 'America/Los_Angeles', fallback: 'classics',
+      seasons: [{ name: 'xmas', from: '12-01', to: '12-31', rules: [{ rotate: ['festive'] }] }],
+    } },
+  };
+
+  it('serves the in-season leaf in December and the fallback otherwise', async () => {
+    await writeIn('classic', 'plain-painting');
+    await writeIn('holiday', 'snowy-scene');
+    const at = (iso) => createArtAdapter({ imgBasePath, collections, logger: noop, clock: () => new Date(iso) });
+    const dec = await at('2026-12-10T20:00:00Z').selectFeatured({ collection: 'seasonal', pick: (a) => a[0] });
+    expect(dec.panels[0].meta.title).toBe('snowy-scene');
+    const jul = await at('2026-07-10T20:00:00Z').selectFeatured({ collection: 'seasonal', pick: (a) => a[0] });
+    expect(jul.panels[0].meta.title).toBe('plain-painting');
+  });
+});

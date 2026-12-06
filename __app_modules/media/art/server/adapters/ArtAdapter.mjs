@@ -22,7 +22,7 @@ import { createArtRecencyStore } from "./artRecencyStore.mjs";
 const randomPick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const meanRGB = (a, b) => [0, 1, 2].map((i) => Math.round((a[i] + b[i]) / 2));
 
-export function createArtAdapter({ imgBasePath, householdDir = null, logger = console, collections = {}, artSource, immichSource = null, recencyFraction = 0.55, recencyStore } = {}) {
+export function createArtAdapter({ imgBasePath, householdDir = null, logger = console, collections = {}, artSource, immichSource = null, recencyFraction = 0.55, recencyStore, clock = () => new Date() } = {}) {
   // Lazily build the default art source from imgBasePath when one isn't injected
   // (tests inject a fake; production injects the real source — see app.mjs).
   let _artSource = artSource || null;
@@ -117,7 +117,7 @@ export function createArtAdapter({ imgBasePath, householdDir = null, logger = co
 
   async function candidatesFor(collection) {
     const { resolveCollection } = await import("./collections.mjs");
-    const { key, def } = resolveCollection(collections, collection);
+    const { key, def } = resolveCollection(collections, collection, { now: clock() });
     const src = await sourceFor(def);
     if (!src) logger.warn?.('art.source.unavailable', { collection, source: def.source });
     let cands = src ? await src.resolveCandidates(def, key) : [];
@@ -193,7 +193,7 @@ export function createArtAdapter({ imgBasePath, householdDir = null, logger = co
   // rather than silently swapping in random classic art.
   async function collectionAssetIds(collection) {
     const { resolveCollection } = await import("./collections.mjs");
-    const { def } = resolveCollection(collections, collection);
+    const { def } = resolveCollection(collections, collection, { now: clock() });
     if (def.source !== 'immich') {
       logger.warn?.('art.collectionAssetIds.not_immich', { collection, source: def.source ?? 'art' });
       return [];

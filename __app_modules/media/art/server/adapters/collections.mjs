@@ -1,4 +1,5 @@
 // collections.mjs — pure collection resolution for ArtMode. No DOM, no IO.
+import { resolveSeasonal } from './seasonal.mjs';
 
 // First 4-digit run in a (messy) date string → year, else null. "0000" → null.
 export function parseYear(dateStr) {
@@ -62,11 +63,20 @@ export function matchesCollection(key, def = {}, entry) {
 }
 
 // Resolve a collection key against a defs map, falling back to `all` (or {}).
-export function resolveCollection(defs = {}, key) {
-  if (key && Object.prototype.hasOwnProperty.call(defs, key)) {
-    return { key, def: defs[key] || {} };
+// A def carrying `seasonal:` is a shell: it is followed (by date, via `now`) to
+// the leaf collection it names today; the returned key/def are the LEAF's, and
+// `via` records the shell key. Depth-capped so a mis-configured loop can't spin.
+export function resolveCollection(defs = {}, key, { now } = {}) {
+  let k = key;
+  let via = null;
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (!(k && Object.prototype.hasOwnProperty.call(defs, k))) return via ? { key: 'all', def: defs.all || {}, via } : { key: 'all', def: defs.all || {} };
+    const def = defs[k] || {};
+    if (!def.seasonal) return via ? { key: k, def, via } : { key: k, def };
+    via = via || k;
+    k = resolveSeasonal(def.seasonal, now ?? new Date());
   }
-  return { key: 'all', def: defs.all || {} };
+  return via ? { key: 'all', def: defs.all || {}, via } : { key: 'all', def: defs.all || {} };
 }
 
 export default { parseYear, buildArtPredicate, isMember, matchesCollection, resolveCollection };
