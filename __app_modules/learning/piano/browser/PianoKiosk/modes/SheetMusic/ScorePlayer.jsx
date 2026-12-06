@@ -2366,8 +2366,9 @@ export default function ScorePlayer({ score: scoreMeta }) {
   }, [setSearchParams]);
   // On the office screen there is no score view behind the drill: leaving a unit goes back to the piece list.
   const exitKeyboardOnly = keyOnly?.onExit;
-  const closeLearnPassage = useCallback(() => {
-    if (exitKeyboardOnly) { exitKeyboardOnly('learn-back'); return; }
+  // `cause` names what asked to leave (LearnCoach passes it); a click handler's event is not a cause.
+  const closeLearnPassage = useCallback((cause) => {
+    if (exitKeyboardOnly) { exitKeyboardOnly('learn-back', typeof cause === 'string' ? cause : 'back-button'); return; }
     updateLearnSelection(null);
   }, [updateLearnSelection, exitKeyboardOnly]);
   // The passage a rail tile or board card points at. It only shows those bars on
@@ -2395,7 +2396,7 @@ export default function ScorePlayer({ score: scoreMeta }) {
     setLearnNotice(message);
     setLearnLaunch(null);
     setLearnResult(null);
-    closeLearnPassage();
+    closeLearnPassage('unavailable');
   }, [closeLearnPassage]);
   useEffect(() => {
     if (!learnNotice) return undefined;

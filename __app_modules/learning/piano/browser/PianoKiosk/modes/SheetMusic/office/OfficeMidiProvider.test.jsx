@@ -212,7 +212,7 @@ describe('createEdgeGate window and gesture log', () => {
     gate.handle({ type: 'note_on', note: 103, velocity: 80 });
     vi.advanceTimersByTime(120);
     gate.handle({ type: 'note_on', note: 28, velocity: 80 });
-    expect(calls).toEqual([['office-sheet-music.edge-gesture', { offsetMs: 120 }]]);
+    expect(calls).toEqual([['office-sheet-music.edge-gesture', { offsetMs: 120, notes: [103, 28], secondEdge: 'low' }]]);
   });
 
   it('G7 then E1 200 ms apart (partner already delivered) logs exactly one gesture with offsetMs 200', () => {
@@ -221,7 +221,7 @@ describe('createEdgeGate window and gesture log', () => {
     gate.handle({ type: 'note_on', note: 103, velocity: 80 });
     vi.advanceTimersByTime(200);
     gate.handle({ type: 'note_on', note: 28, velocity: 80 });
-    expect(calls).toEqual([['office-sheet-music.edge-gesture', { offsetMs: 200 }]]);
+    expect(calls).toEqual([['office-sheet-music.edge-gesture', { offsetMs: 200, notes: [103, 28], secondEdge: 'low' }]]);
   });
 
   it('re-pressing one edge while the other is still held after a claimed gesture logs no second gesture', () => {
@@ -237,7 +237,7 @@ describe('createEdgeGate window and gesture log', () => {
     sticky.delete(28);
     vi.advanceTimersByTime(5000);
     gate.handle({ type: 'note_on', note: 28, velocity: 80 });
-    expect(calls).toEqual([['office-sheet-music.edge-gesture', { offsetMs: 40 }]]);
+    expect(calls).toEqual([['office-sheet-music.edge-gesture', { offsetMs: 40, notes: [103, 28], secondEdge: 'low' }]]);
   });
 
   it('a genuine new gesture after both edges are released and unclaimed logs a second line', () => {
@@ -255,8 +255,8 @@ describe('createEdgeGate window and gesture log', () => {
     vi.advanceTimersByTime(90);
     gate.handle({ type: 'note_on', note: 103, velocity: 80 });
     expect(calls).toEqual([
-      ['office-sheet-music.edge-gesture', { offsetMs: 40 }],
-      ['office-sheet-music.edge-gesture', { offsetMs: 90 }],
+      ['office-sheet-music.edge-gesture', { offsetMs: 40, notes: [103, 28], secondEdge: 'low' }],
+      ['office-sheet-music.edge-gesture', { offsetMs: 90, notes: [28, 103], secondEdge: 'high' }],
     ]);
   });
 

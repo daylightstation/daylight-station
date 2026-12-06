@@ -483,9 +483,13 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     if (!finished && holdingRef.current) return;
     setMoment(null);
     if (!finished) return;
-    logger.info('piano.learn.coach.certified', { scoreId: score.id, passageId: segment.id, level: finished, piece: Boolean(pieceDone), next: leaveFor?.id ?? null });
+    // What the curtain promised (`behind`) and what happens when it parts. A piece Silver says "Next: Go for Gold" and
+    // then, with no next passage, leaves the unit: `after` records which of the two the child got.
+    const after = leaveFor && onPassageChange ? 'next-passage' : 'leave-unit';
+    logger.info('piano.learn.coach.certified', { scoreId: score.id, passageId: segment.id, level: finished, piece: Boolean(pieceDone), next: leaveFor?.id ?? null,
+      after, promised: pieceDone && finished === 'silver' ? 'Go for Gold' : null, ceremonyMs });
     if (leaveFor && onPassageChange) onPassageChange(leaveFor.id);
-    else onBack?.();
+    else onBack?.('ceremony-end');
   };
   // The same path and board as the score view: every passage of the piece, this unit selected. While a
   // join's Silver lands, the path keeps the Silver drawing so the coin turns where the child earned it.
@@ -538,7 +542,10 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     if (!celebrating) return undefined;
     const timer = setTimeout(() => {
       const sounded = playPassageChime({ level: celebrated, piece: Boolean(pieceDone) });
-      logger.info('piano.learn.celebrate', { scoreId: score.id, scope: pieceDone ? 'piece' : 'passage', level: celebrated, passages: [segment.id], sounded });
+      logger.info('piano.learn.celebrate', { scoreId: score.id, scope: pieceDone ? 'piece' : 'passage', level: celebrated, passages: [segment.id], sounded,
+        // The line under the curtain ("Next: Go for Gold") and where the child goes when it ends, so the log can say
+        // what was promised and what followed.
+        behind: pieceDone && celebrated === 'silver' ? 'Go for Gold' : null, leavesFor: leaveFor?.id ?? null, ceremonyMs });
     }, verdictAt(ceremonyMs));
     return () => clearTimeout(timer);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one chime per celebrated take
@@ -580,7 +587,7 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     logger.info('piano.learn.coach.set-aside', { scoreId: score.id, passageId: segment.id, next: target ?? null });
     coach.setAside(silverTask ?? task);
     setHolding(false); setHoldWords(null); afterHold.current = null;
-    if (target && onPassageChange) onPassageChange(target); else onBack?.();
+    if (target && onPassageChange) onPassageChange(target); else onBack?.('set-aside');
   };
   // A short word on the status line's fixed slot; the name says it whole.
   const laterButton = canSetAside ? <button type="button" className="piano-learn-lab__action" aria-label="Come back to this later" onClick={comeBackLater}><span>Later</span></button> : null;

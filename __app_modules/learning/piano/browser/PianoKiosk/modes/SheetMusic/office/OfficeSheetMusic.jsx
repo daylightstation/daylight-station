@@ -80,6 +80,8 @@ export default function OfficeSheetMusic({
   }, [appConfig, timezone, keyboard]);
   const [pieces, setPieces] = useState(null); // null loading, [] none, false failed
   const [scoreId, setScoreId] = useState(null);
+  const listedAt = useRef(0); // when the piece list last finished loading
+  const pieceOpenedAt = useRef(0);
   const [openCount, setOpenCount] = useState(0);
   useEffect(() => {
     if (!currentUser || askPlayer) return undefined;
@@ -90,6 +92,7 @@ export default function OfficeSheetMusic({
         if (!live) return;
         const list = Array.isArray(res?.pieces) ? res.pieces : [];
         setPieces(list);
+        listedAt.current = Date.now();
         logger.info('office-sheet-music.pieces-loaded', { userId: currentUser, count: list.length });
       })
       .catch((error) => {
@@ -190,12 +193,18 @@ export default function OfficeSheetMusic({
       setBrowse((current) => ({ ...current, level: 'shelf', shelf: index, page: 0 }));
       return;
     }
-    logger.info('office-sheet-music.piece-opened', { userId: currentUser, scoreId: item.scoreId, badge: item.next?.skill ?? null, from: browse.level });
+    // `via` is how it opened (a key on the picker, never an auto-open), `msSinceListed` how long the list had been up:
+    // a piece that opens a second after the list drew was not browsed.
+    logger.info('office-sheet-music.piece-opened', { userId: currentUser, scoreId: item.scoreId, badge: item.next?.skill ?? null, from: browse.level,
+      via: 'key', note: slot.note ?? null, slot: slot.index ?? null, msSinceListed: listedAt.current ? Date.now() - listedAt.current : null });
+    pieceOpenedAt.current = Date.now();
     setScoreId(item.scoreId);
   } });
 
-  const backToPieces = useCallback((reason = 'back') => {
-    logger.info('office-sheet-music.back-to-pieces', { scoreId, reason });
+  // `cause` is WHAT sent the child back (`ceremony-end`, `set-aside`, `menu`, `unavailable`, `back-button`), where `reason`
+  // only says which exit was taken: `learn-back` alone could not tell a timer from a key press.
+  const backToPieces = useCallback((reason = 'back', cause = null) => {
+    logger.info('office-sheet-music.back-to-pieces', { scoreId, reason, cause: cause ?? (reason === 'menu' ? 'menu' : 'unknown'), msInPiece: pieceOpenedAt.current ? Date.now() - pieceOpenedAt.current : null });
     setScoreId(null);
     setOpenCount((count) => count + 1);
   }, [logger, scoreId]);
