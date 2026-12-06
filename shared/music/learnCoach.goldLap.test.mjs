@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyCoachEvent, createCoachPlan, projectCoach } from './learnCoach.mjs';
+import { applyCoachEvent, createCoachPlan, projectCoach, isCleanLeap } from './learnCoach.mjs';
 import { OLD_SILVER_POLICY } from './__fixtures__/oldSilverPolicy.mjs';
 
 // ops:docs/superpowers/specs/2026-12-01-learn-gold-lap-routing-and-badge-hold-design.md
@@ -115,5 +115,34 @@ describe('a Gold lap never has no target', () => {
   it('piece.nextPassageId is the recommended unit, always', () => {
     const state = held();
     expect(view(plan, state).piece.nextPassageId).toBe(view(plan, state).recommended.passageId);
+  });
+});
+
+describe('a clean timed pass leaps one rung', () => {
+  const lp = createCoachPlan({ scoreId: 'files:t.mxl', fingerprint: 'c', segments: [seg(1)], tempoMap: [{ onsetQuarter: 0, bpm: 100 }], goldLadder: { minBpm: 40 } });
+  const rung = (skill) => lp.segments[0].tasks.find((t) => t.skill === skill);
+  const take = (completeness, cleanliness, placement) => ({ status: 'completed', inputContractVersion: 'onsets-v1', criteria: { completeness, cleanliness, placement },
+    diagnostics: { expected_notes: 10, matched_notes: 10, wrong_notes: 0, missed_notes: 0 }, spans: {} });
+  const ready = (state, skill) => view(lp, state).segments[0].skills.find((s) => s.skill === skill).ready;
+  it('isCleanLeap needs every note, clean, and on the beat', () => {
+    expect(isCleanLeap(take(1, 0.95, 0.95))).toBe(true);
+    expect(isCleanLeap(take(1, 0.85, 0.95))).toBe(false);
+    expect(isCleanLeap(take(1, 0.95, 0.85))).toBe(false);
+    expect(isCleanLeap(take(0.9, 1, 1))).toBe(false);
+  });
+  it('one clean take at 50% proves 50% and 70%', () => {
+    const state = play(undefined, lp, rung('timed-50'), take(1, 0.95, 0.95));
+    expect(ready(state, 'timed-50')).toBe(true);
+    expect(ready(state, 'timed-70')).toBe(true);
+    expect(ready(state, 'timed-85')).toBe(false);
+  });
+  it('a pass that is only just good enough does not leap', () => {
+    const state = play(undefined, lp, rung('timed-50'), take(1, 0.85, 0.85));
+    expect(ready(state, 'timed-70')).toBe(false);
+  });
+  it('never credits score tempo: a clean take at 85% leaves mastery to be played (and 85 needs its second pass)', () => {
+    const state = play(undefined, lp, rung('timed-85'), take(1, 1, 1));
+    expect(ready(state, 'timed-85')).toBe(false);
+    expect(ready(state, 'mastery')).toBe(false);
   });
 });

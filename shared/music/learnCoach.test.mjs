@@ -35,8 +35,9 @@ describe('guided musical progression', () => {
 
   it('does not combine unlike practice settings to manufacture timed readiness', () => {
     const plan = planOf();const task = choose(plan, 'timed-70');
-    let state = outcome(undefined, plan, task);
-    state = outcome(state, plan, { ...task, tempoPercent: 60 });
+    const justPassing = { ...good, criteria: { ...good.criteria, cleanliness: 0.85, placement: 0.85 } }; // a cleaner pass would leap a rung
+    let state = outcome(undefined, plan, task, justPassing);
+    state = outcome(state, plan, { ...task, tempoPercent: 60 }, justPassing);
     expect(projection(plan, state).segments[0].skills.find((skill) => skill.skill === 'timed-70').ready).toBe(false);
   });
 

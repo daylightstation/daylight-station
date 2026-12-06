@@ -1191,9 +1191,28 @@ function applyChosenTempo(current, task, result, { plan, now, dayKey, id, slot }
   return next;
 }
 
+/** A timed pass this clean earns the next rung too (2026-12-06): every note, clean, and on the beat. */
+export const LEAP_DEFAULTS = Object.freeze({ cleanliness: 0.9, placement: 0.9 });
+export function isCleanLeap(result, policy = LEAP_DEFAULTS) {
+  const c = result?.criteria;
+  return result?.status === 'completed' && c?.completeness >= 1 && c?.cleanliness >= policy.cleanliness && c?.placement >= policy.placement;
+}
+
+/** The ladder rung above a timed task (same unit and hands), never score tempo: null unless a clean pass may leap. */
+function leapRung(plan, task, result) {
+  if (!isCleanLeap(result) || task.mode !== 'cued' || task.rhythm || task.reason || (task.depth ?? 0) > 0 || !(task.tempoPercent < 100)
+    || task.stepTempoPercent != null || !isGoldWork(task) || task.mastery) return null;
+  return plan.tasks.filter((other) => other.passageId === task.passageId && other.track === 'gold' && other.mode === 'cued' && !other.rhythm
+    && !other.reason && String(other.skill).startsWith('timed-') && sameParts(other.parts, task.parts) && other.tempoPercent > task.tempoPercent && other.tempoPercent < 100)
+    .sort((a, b) => a.tempoPercent - b.tempoPercent)[0] ?? null;
+}
+
 export function applyCoachEvent(state, event, options) {
   const before = stateFor(options.plan, state);
-  const next = applyCoachEventToState(state, event, options);
+  let next = applyCoachEventToState(state, event, options);
+  // A clean leap: the take also counts as played on the rung above, twice (a pass at a faster rung proves every slower one).
+  const above = event?.type === 'outcome' && next !== before && validTask(options.plan, event.task) ? leapRung(options.plan, makeCoachTask(options.plan, event.task), event.result) : null;
+  if (above) for (const tag of ['leap-a', 'leap-b']) next = applyCoachEventToState(next, { ...event, id: `${event.id}:${tag}`, task: above }, options);
   return next === before || next === state ? next : { ...next, ladder: LADDER_REVISION };
 }
 

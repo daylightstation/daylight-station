@@ -61,7 +61,8 @@ describe('a take at a chosen faster tempo', () => {
 
   it('a miss changes nothing: no step charged, no smaller step, back to the step', () => {
     const task = step(`timed-${below100[0]}`);
-    let state = play(undefined, task); // one honest pass at the step's own tempo
+    // One honest pass at the step's own tempo, only just good enough to pass (a cleaner one would leap a rung).
+    let state = play(undefined, task, { ...good, criteria: { ...good.criteria, placement: 0.85 } });
     const before = { counts: state.counts, achievements: state.achievements, ready: readyOf(state, 'a') };
     state = play(play(state, at(task, chosen), late), at(task, chosen), late);
     expect(state.counts).toEqual(before.counts);
