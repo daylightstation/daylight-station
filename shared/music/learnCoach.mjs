@@ -377,7 +377,7 @@ function receivedInput(result) {
 
 function assessable(result, task) {
   // A take that never found the cue judged no note, yet it says the speed was too fast: it is read (as a miss), not dropped.
-  if (result?.cueCapped === true && result.status === 'completed') return true;
+  if (result?.cueCapped === true && result.status === 'completed' && result.validity !== 'invalid') return true;
   if (result?.status !== 'completed' || result.validity === 'invalid' || !(result.diagnostics?.expected_notes > 0) || !receivedInput(result)) return false;
   return !(task.mode === 'cued' && task.parts.length > 1 && result.rubric?.version === '2'
     && result.inputContractVersion !== 'onsets-v1');
@@ -640,6 +640,11 @@ function liveResume(plan, segments, task) {
   const canonical = plan.tasks.find((item) => item.key === task.key);
   const parent = segments.find((item) => item.id === task.passageId);
   if (!canonical && offLadderGoldStep(plan.segments.find((item) => item.id === task.passageId), task)) return null;
+  // A resume rooted on the rhythm step as it was saved (100%) when the step now opens slower: the child is offered the new one.
+  if (!canonical) {
+    let root = task; while (root.parent) root = root.parent;
+    if (root.rhythm && plan.tasks.some((item) => item.passageId === root.passageId && item.rhythm && !item.parent && item.tempoPercent < root.tempoPercent)) return null;
+  }
   return task.review || !canonical || !parent?.skills.find((item) => item.key === canonical.key)?.ready ? task : null;
 }
 
@@ -1366,7 +1371,8 @@ function freshnessUpdate(plan, current, task, result, { dayKey, legacy, passed, 
   const proof = task.assist === 'none' ? (barCheck ? counted : passed) : Boolean(task.mastery) && task.mode === 'cued' && task.tempoPercent >= 100 && passed;
   if (proof) return fresh.due ? refreshed(entry ?? fresh, dayKey) : null;
   // Only a due unit lapses: a review played early (the board's Review button, before the rollout day) misses nothing.
-  if (task.review && !passed) return fresh.due ? lapsed(entry ?? fresh, dayKey) : null;
+  // (A take that never found the cue judged nothing about the unit: it never lapses it.)
+  if (task.review && !passed && result.cueCapped !== true) return fresh.due ? lapsed(entry ?? fresh, dayKey) : null;
   return null;
 }
 
@@ -1381,6 +1387,10 @@ const lowerFirst = (text) => String(text).charAt(0).toLowerCase() + String(text)
 export function coachFeedback(result, task, { barLabel = defaultBarLabel, bar = null } = {}) {
   if (result?.validity === 'invalid' || result?.status === 'error') return {
     title: 'This take could not be checked', detail: 'Your progress is safe. Try again when the music is ready.', reason: 'operational',
+  };
+  // The count went by before the first note: the speed, not the piano. (A take that played on after the cap reads normally.)
+  if (result?.cueCapped === true && result.status === 'completed' && !receivedInput(result)) return {
+    title: 'That one was too fast', detail: 'The count went by before the first note. A slower one is next.', reason: 'cue-missed',
   };
   if (result?.status === 'completed' && !receivedInput(result)) return {
     title: 'No notes were received', detail: 'Check the piano connection, then try when you’re ready. Your progress is safe.', reason: 'no-input',

@@ -169,3 +169,32 @@ describe('a take that never found the cue goes slower (cueCapped)', () => {
     expect(projectCoach({ plan: fast, state, dayKey }).goldResume?.reason).not.toBe('slower-beat');
   });
 });
+
+describe('final review fixes: a capped take is not a free pass for broken input, and an old 100% rhythm resume is not kept', () => {
+  const mk = (bpm) => createCoachPlan({ scoreId: 'files:t.musicxml', fingerprint: 'fp', segments, tempoMap: [{ onsetQuarter: 0, bpm }], goldLadder: { minBpm: 40 } });
+  const slowPlan = mk(90); const fastPlan = mk(200);
+  const empty = { status: 'completed', inputContractVersion: 'onsets-v1', cueCapped: true, criteria: { completeness: 0, cleanliness: 0, placement: 0 }, diagnostics: { expected_notes: 8, matched_notes: 0, wrong_notes: 0, missed_notes: 8 } };
+  it('an invalid capped take (a broken link, not a slow child) changes nothing', () => {
+    const task = fastPlan.tasks.find((t) => t.passageId === 'a' && t.skill === 'timed-85');
+    const state = applyCoachEvent(undefined, { id: 'inv', type: 'outcome', task, result: { ...empty, validity: 'invalid' } }, { plan: fastPlan, now: '2026-12-06T18:00:00Z', dayKey });
+    expect(state?.evidence?.length ?? 0).toBe(0);
+  });
+  it('a capped take says the count went by, not "progress is safe, check the piano"', async () => {
+    const { coachFeedback } = await import('./learnCoach.mjs');
+    const task = fastPlan.tasks.find((t) => t.passageId === 'a' && t.skill === 'timed-85');
+    expect(coachFeedback(empty, task)).toMatchObject({ reason: 'cue-missed' });
+  });
+  it('a capped take on a due review never lapses the unit', () => {
+    const task = { ...fastPlan.tasks.find((t) => t.passageId === 'a' && t.skill === 'mastery'), review: true, reason: 'freshness' };
+    const state = applyCoachEvent(undefined, { id: 'rv', type: 'outcome', task, result: empty }, { plan: fastPlan, now: '2026-12-06T18:00:00Z', dayKey });
+    expect(state?.retention?.a?.lapses ?? 0).toBe(0);
+  });
+  it('a Gold resume saved on the old 100% rhythm step is dropped when the step now opens slower', () => {
+    const oldRhythm = slowPlan.tasks.find((t) => t.passageId === 'a' && t.skill === 'rhythm');
+    expect(oldRhythm.tempoPercent).toBe(100);
+    const saved = applyCoachEvent(undefined, { id: 'sel', type: 'selection', task: oldRhythm }, { plan: slowPlan, now: '2026-12-06T18:00:00Z', dayKey });
+    const resume = projectCoach({ plan: fastPlan, state: saved, dayKey }).goldResume;
+    expect(resume?.tempoPercent).not.toBe(100);
+    expect(projectCoach({ plan: fastPlan, state: saved, dayKey }).gold.a).toMatchObject({ skill: 'rhythm', tempoPercent: 50 });
+  });
+});
