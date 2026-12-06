@@ -35,6 +35,7 @@ export const SHEET_MUSIC_DEFAULTS = {
     // The Gold ladder's speeds (ascending, the last 100) and the floor in beats per minute that lifts slow rungs.
     goldTempos: GOLD_LADDER_DEFAULTS.tempos,
     minBpm: GOLD_LADDER_DEFAULTS.minBpm,
+    entryBpm: GOLD_LADDER_DEFAULTS.entryBpm,
     // Freshness (a due unit's coin drawn dull): the day it first reaches certificates earned before it.
     freshness: { ...FRESHNESS_DEFAULTS },
     // Which Learn steps a child may start: strict | open-to-silver | open, by piece, learner, household.
@@ -123,7 +124,7 @@ function normalizeLearn(rawLearn) {
     certification: normalizeCertification(raw.certification),
     // The Gold ladder (`goldTempos`, `minBpm`), validated; the coach plan reads it, so changing it never
     // takes earned rungs away (an old pass proves every new rung at or below its speed).
-    goldLadder: normalizeGoldLadder({ tempos: raw.goldTempos, minBpm: raw.minBpm }),
+    goldLadder: normalizeGoldLadder({ tempos: raw.goldTempos, minBpm: raw.minBpm, entryBpm: raw.entryBpm }),
     // `freshness.rolloutDay`: outside `behavior` too; it only changes which coins are drawn dull.
     freshness: normalizeFreshness(raw.freshness),
     skipping: normalizeSkipping(raw.skipping),

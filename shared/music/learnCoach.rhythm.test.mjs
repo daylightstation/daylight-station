@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createCoachPlan, projectCoach, applyCoachEvent, coachTaskKey } from './learnCoach.mjs';
+import { createCoachPlan, projectCoach, applyCoachEvent, coachTaskKey, entryTempoPercent } from './learnCoach.mjs';
 
 const segments = [{ id: 'a', inMeasure: 0, outMeasure: 3, playableParts: ['rh', 'lh'] }, { id: 'b', inMeasure: 4, outMeasure: 7, playableParts: ['rh', 'lh'] }];
 const plan = createCoachPlan({ scoreId: 'files:t.musicxml', fingerprint: 'fp', segments, tempoMap: [{ onsetQuarter: 0, bpm: 90 }], goldLadder: { minBpm: 40 } });
@@ -82,7 +82,7 @@ describe('the rhythm step (first of the Gold lap, at score tempo)', () => {
 });
 
 describe('a missed rhythm step slows down over the same bars, and a slower pass clears it', () => {
-  const plain = createCoachPlan({ scoreId: 'files:t.musicxml', fingerprint: 'fp', segments, tempoMap: [{ onsetQuarter: 0, bpm: 120 }], goldLadder: { minBpm: 40 } });
+  const plain = createCoachPlan({ scoreId: 'files:t.musicxml', fingerprint: 'fp', segments, tempoMap: [{ onsetQuarter: 0, bpm: 90 }], goldLadder: { minBpm: 40 } });
   const go = (state, task, result) => applyCoachEvent(state, { id: `w${++n}`, type: 'outcome', task, result }, { plan: plain, now: '2026-11-24T17:00:00Z', dayKey });
   const tapMissing = { ...good, criteria: { completeness: 0.8, cleanliness: 1, placement: 0.6 }, diagnostics: { expected_notes: 8, matched_notes: 7, wrong_notes: 0, missed_notes: 1 } };
   const rhythm = plain.tasks.find((t) => t.passageId === 'a' && t.skill === 'rhythm');
@@ -123,5 +123,32 @@ describe('a missed rhythm step slows down over the same bars, and a slower pass 
     const skills = projectCoach({ plan: plain, state, dayKey }).segments.find((s) => s.id === 'a').skills;
     expect(skills.find((s) => s.skill === 'rhythm').ready).toBe(true);
     expect(projectCoach({ plan: plain, state, dayKey }).gold.a).toMatchObject({ skill: 'timed-50-rh' });
+  });
+});
+
+describe('the first timed step starts at a speed the child can enter', () => {
+  const planAt = (bpm, goldLadder = { minBpm: 40 }) => createCoachPlan({ scoreId: 'files:t.musicxml', fingerprint: 'fp', segments, tempoMap: bpm ? [{ onsetQuarter: 0, bpm }] : [], goldLadder });
+  const rhythmOf = (p) => p.tasks.find((t) => t.passageId === 'a' && t.skill === 'rhythm');
+  it('entryTempoPercent picks the highest rung at or under the bpm cap', () => {
+    expect(entryTempoPercent([50, 70, 85, 100], 200, 100)).toBe(50);
+    expect(entryTempoPercent([50, 70, 85, 100], 120, 100)).toBe(70);
+    expect(entryTempoPercent([50, 70, 85, 100], 90, 100)).toBe(100);
+    expect(entryTempoPercent([50, 70, 85, 100], undefined, 100)).toBe(100);
+    expect(entryTempoPercent([50, 70], 400, 100)).toBe(50);
+  });
+  it('a fast piece opens its rhythm step on a slower rung; a slow or unknown one stays at score tempo', () => {
+    expect(rhythmOf(planAt(200))).toMatchObject({ rhythm: true, tempoPercent: 50 });
+    expect(rhythmOf(planAt(80))).toMatchObject({ rhythm: true, tempoPercent: 100 });
+    expect(rhythmOf(planAt(null))).toMatchObject({ rhythm: true, tempoPercent: 100 });
+  });
+  it('honours a household ladder and cap', () => {
+    expect(rhythmOf(planAt(200, { tempos: [60, 100], minBpm: 40 }))).toMatchObject({ tempoPercent: 60 });
+    expect(rhythmOf(planAt(200, { minBpm: 40, entryBpm: 160 }))).toMatchObject({ tempoPercent: 70 });
+  });
+  it('an old rhythm pass at score tempo still proves the new, slower rung', () => {
+    const fast = planAt(200);
+    const old = { ...rhythmOf(fast), tempoPercent: 100 };
+    const state = [1, 2].reduce((acc) => applyCoachEvent(acc, { id: `o${++n}`, type: 'outcome', task: old, result: good }, { plan: fast, now: '2026-11-23T18:00:00Z', dayKey }), undefined);
+    expect(projectCoach({ plan: fast, state, dayKey }).segments[0].skills.find((s) => s.skill === 'rhythm').ready).toBe(true);
   });
 });

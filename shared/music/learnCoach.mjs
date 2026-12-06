@@ -53,7 +53,8 @@ export const NO_BEAT_COMPLETENESS = 0.6;
  * `minBpm`, with a per-piece override. Was 30·50·75·100 (and 60/80 before that); earned keys at any old speed
  * still prove every rung at or below it.
  */
-export const GOLD_LADDER_DEFAULTS = Object.freeze({ tempos: Object.freeze([50, 70, 85, 100]), minBpm: 60 });
+/** `entryBpm`: the fastest beat a child's FIRST timed step may ask for; a faster piece opens on a slower rung (2026-12-06). */
+export const GOLD_LADDER_DEFAULTS = Object.freeze({ tempos: Object.freeze([50, 70, 85, 100]), minBpm: 60, entryBpm: 100 });
 /** The tempo of the rhythm step (pitch-free, X noteheads): score tempo, stepped down by the slower-beat recovery. */
 export const RHYTHM_TEMPO = 100;
 /** Ladder shape a saved state was written under: 2 = each hand with the beat at 50% (2026-11-22). */
@@ -75,7 +76,18 @@ export function normalizeGoldLadder(raw) {
     && raw.tempos.every((value, index) => index === 0 || value > raw.tempos[index - 1]) && raw.tempos.at(-1) === 100
     ? Object.freeze([...raw.tempos]) : GOLD_LADDER_DEFAULTS.tempos;
   const minBpm = Number.isFinite(raw?.minBpm) && raw.minBpm > 0 && raw.minBpm <= 240 ? raw.minBpm : GOLD_LADDER_DEFAULTS.minBpm;
-  return Object.freeze({ tempos, minBpm });
+  const entryBpm = Number.isFinite(raw?.entryBpm) && raw.entryBpm >= 40 && raw.entryBpm <= 240 ? raw.entryBpm : GOLD_LADDER_DEFAULTS.entryBpm;
+  return Object.freeze({ tempos, minBpm, entryBpm });
+}
+
+/**
+ * The speed the first timed step (the rhythm step) opens on: the highest rung whose beat is at or under `capBpm`,
+ * else the slowest rung. A piece with no known tempo, or one already under the cap, opens at 100.
+ */
+export function entryTempoPercent(goldTempos, bpm, capBpm) {
+  if (!Number.isFinite(bpm) || bpm <= 0) return 100;
+  const fits = goldTempos.filter((rung) => (bpm * rung) / 100 <= capBpm);
+  return fits.length ? fits.at(-1) : goldTempos[0];
 }
 
 /** A rung the floor lifted is merged into the next one when it lands closer to it than this (percentage points). */
@@ -289,7 +301,7 @@ export function createCoachPlan({ scoreId, fingerprint, segments = [], authoredL
         criteria: { completeness: 1, cleanliness: policy.silver.passage.cleanliness }, unitKind: 'passage', allowance: policy.silver.passage.allowance },
       // The rhythm alone first (any key, X noteheads, a woodblock), at score tempo: tapping is easier than
       // playing, and two timing misses step it down through the slower-beat recovery.
-      { skill: 'rhythm', label: 'Tap the rhythm', parts, mode: 'cued', tempoPercent: RHYTHM_TEMPO, track: 'gold', rhythm: true },
+      { skill: 'rhythm', label: 'Tap the rhythm', parts, mode: 'cued', tempoPercent: entryTempoPercent(goldTempos, tempoMap?.[0]?.bpm, ladderPolicy.entryBpm), track: 'gold', rhythm: true },
       // Each hand with the beat before both (2026-11-22), at the first speed only. The first timed take opens on
       // the free-running beat loop (`leadIn`): what the retired "Settle into a beat" step used to be.
       ...(parts.length > 1 ? parts.filter((part) => part === 'rh' || part === 'lh').map((part) => ({
