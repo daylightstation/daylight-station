@@ -557,6 +557,20 @@ export function createEmulatorEngine({ load = loadEmulatorJS, win = window, logg
   }
 
   /**
+   * EmulatorJS restores `controls` from localStorage over our configured
+   * defaults, and browsers that played before players 2-4 had bindings saved
+   * them empty. A port with nothing bound gets the configured bindings back.
+   */
+  function restorePortControls() {
+    const { controls, defaultControllers } = instance;
+    if (!controls || !defaultControllers) return;
+    for (const [port, bindings] of Object.entries(defaultControllers)) {
+      if (Object.keys(controls[port] || {}).length > 0) continue;
+      controls[port] = JSON.parse(JSON.stringify(bindings));
+    }
+  }
+
+  /**
    * Claim a player slot for every already-connected gamepad.
    *
    * WHY THIS EXISTS (EmulatorJS 4.2.3 bug): `gamepadEvent` routes input by
@@ -585,6 +599,7 @@ export function createEmulatorEngine({ load = loadEmulatorJS, win = window, logg
    */
   function claimGamepads() {
     if (!ready || !instance) return 0;
+    restorePortControls();
     let claimed = 0;
     try {
       const selection = instance.gamepadSelection;

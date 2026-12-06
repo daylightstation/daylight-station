@@ -80,7 +80,9 @@ export function normalizeKeyName(friendly) {
  *
  * Every index 0-11 is present so the gamepad still works for buttons the
  * keyboard map didn't bind (those get `value: ''` plus the default gamepad
- * button). Players 1-3 are empty objects.
+ * button). Players 1-3 get the same gamepad bindings and no keyboard keys:
+ * EmulatorJS looks every press up in `controls[player]`, so an empty object
+ * means that player's pad does nothing.
  *
  * @param {Record<string,string>} keyboardMap  semantic -> friendly key name.
  * @returns {{0: object, 1: object, 2: object, 3: object}}
@@ -109,5 +111,8 @@ export function buildEjsControls(keyboardMap = {}, gamepadMap = {}) {
     player0[index].value = normalizeKeyName(key);
   }
 
-  return { 0: player0, 1: {}, 2: {}, 3: {} };
+  const padOnly = () => Object.fromEntries(
+    Object.entries(player0).map(([index, { value2 }]) => [index, { value: '', value2 }]),
+  );
+  return { 0: player0, 1: padOnly(), 2: padOnly(), 3: padOnly() };
 }

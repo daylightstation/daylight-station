@@ -423,6 +423,18 @@ describe('EmulatorEngine claimGamepads', () => {
     expect(instance.gamepadSelection).toEqual(['a_0', 'b_1', '', '']);
   });
 
+  it('refills a port whose controls were restored empty, leaving bound ports alone', async () => {
+    const instance = withPads([{ id: 'a', index: 0 }], ['', '', '', '']);
+    instance.defaultControllers = { 0: { 8: { value2: 'BUTTON_1' } }, 1: { 8: { value2: 'BUTTON_1' } } };
+    instance.controls = { 0: { 8: { value2: 'BUTTON_9' } }, 1: {} };
+    const engine = createEmulatorEngine({ load: async () => instance, win: makeFakeWin() });
+    await engine.boot({ mount: '#m', romUrl: 'r', pathtodata: 'd/' });
+
+    engine.claimGamepads();
+    expect(instance.controls[0][8].value2).toBe('BUTTON_9');
+    expect(instance.controls[1]).toEqual({ 8: { value2: 'BUTTON_1' } });
+  });
+
   it('no-ops (does not throw) when the build never built gamepadSelection', async () => {
     const instance = makeFakeInstance({ gamepad: { gamepads: [{ id: 'a', index: 0 }] } });
     const engine = createEmulatorEngine({ load: async () => instance, win: makeFakeWin() });
