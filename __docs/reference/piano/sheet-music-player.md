@@ -976,6 +976,7 @@ sheetmusic:
       goldHoldOvernight: false  # true: no Gold step is recommended until the day after piece Silver (Consolidation)
     goldTempos: [50, 70, 85, 100]  # the Gold ladder's speeds: ascending, 1-100, the last 100
     minBpm: 60                     # no rung plays slower than this (lifted at the score's tempo)
+    entryBpm: 100                  # the fastest beat a child's FIRST timed step (Tap the rhythm) may ask for
     tomatoes: learners             # tomatoes on passages not started: learners | everyone | nobody
     pieces:
       files:docs/sheet-music/example.mxl:
@@ -1270,7 +1271,7 @@ The standard path is:
 | Join the hands / Find the notes | Pitch, all playable parts | Unpaced |
 | Almost on your own (`nearly`; only before a check whose bar is 1.0: passages and pairs) | Pitch, all playable parts, 95% clean, notes still shown | Unpaced |
 | Play it on your own (Silver) | Pitch, all playable parts, no hints | Unpaced |
-| Tap the rhythm | Timing only, any key | 100% (stepped down by the slower-beat recovery) |
+| Tap the rhythm | Timing only, any key | The highest ladder rung at or under `entryBpm` (100% for a piece at or under 100 bpm or with no known tempo), stepped down by the slower-beat recovery |
 | Right / left hand with the beat | Pitch and placement, one hand | The first speed (50%) |
 | Play with the beat | Pitch and placement | The ladder's speeds below 100 (50%, 70%, 85%) |
 | Play at score tempo | Pitch and placement, full passage and every playable part | 100% |
@@ -1297,6 +1298,15 @@ faster tempo. So a child who earned the old 60% and 80% steps keeps 50% and 70% 
 goes on to 85%; one who earned 75% on the 30/50/75 ladder does the same. A rhythm step
 earned at the old 50% stays earned. Earned beat (`pulse`) achievements stay in the
 record and gate nothing.
+
+**Adaptive entry to Gold** (2026-12-06, after a child met a 200 bpm chime at 100% on his first timed take and failed four takes in a row).
+
+- **Entry speed.** The rhythm step opens at `entryTempoPercent(goldTempos, bpm, entryBpm)`: the highest rung whose beat is at or under `entryBpm`. A 200 bpm piece opens at 50%.
+- **A take that never found the cue** (the count restarted to its cap, `piano.exercise-cue-restart-capped`) carries `cueCapped: true` on its result. The coach reads it as one timing miss and slows down at once, where an empty take was silently dropped before.
+- **The cue is judged with half a beat at least** (`cueWindowMs`); note scoring keeps its own window.
+- **A clean leap.** A timed take with every note, cleanliness at least 0.9 and placement at least 0.9 (`isCleanLeap`, `LEAP_DEFAULTS`) also counts as played on the next rung below score tempo, twice: one clean pass proves its own rung and the next. Score tempo is never leapt into.
+- **Office screen.** A played-through piece's Silver curtain says "Next: Go for Gold" and now carries the child into the Gold lap (`piece.nextPassageId`) instead of the piece list; the tablet still returns to the score.
+- Logs: `office-sheet-music.back-to-pieces` carries `cause`, `piano.learn.coach.certified` carries `after` / `promised`, `piece-opened` carries `via`.
 
 **The Gold ladder's speeds** (2026-11-23 late night). `sheetmusic.learn.goldTempos`
 (default `[50, 70, 85, 100]`; a piece overrides it under `sheetmusic.learn.pieces.<scoreId>`)
