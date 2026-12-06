@@ -20,6 +20,9 @@ const TYPE_LABELS = {
   book: 'Book',
   photo: 'Photo',
   video: 'Video',
+  watchlist: 'Watchlist',
+  program: 'Program',
+  menu: 'Menu',
   audio: 'Audio',
   game: 'Game',
   playlist: 'Playlist',
@@ -39,6 +42,9 @@ const CHILD_NOUNS = {
   audiobook: 'chapter',
   playlist: 'item',
   collection: 'item',
+  watchlist: 'item',
+  program: 'item',
+  menu: 'item',
 };
 
 // Normalize only plural labels we already use for media types; custom library

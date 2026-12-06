@@ -9,6 +9,9 @@ import { IContentQueryPort } from "./ports/IContentQueryPort.mjs";
  * (returns the promise unchanged). On timeout the returned promise rejects with
  * an Error whose message contains the adapter label and "timeout".
  */
+/** Sources that hold the household's own hand-made content (served from memory). */
+const DEFAULT_PRIORITY_SOURCES = ['list', 'query'];
+
 /**
  * Application service for orchestrating content queries across multiple sources.
  * Handles canonical key translation, result merging, and capability filtering.
@@ -21,6 +24,7 @@ export class ContentQueryService extends IContentQueryPort {
   #adapterTimeoutMs;
   #sourceTimeoutsMs;
   #deadline;
+  #prioritySources;
 
   /**
    * @param {Object} deps
@@ -37,8 +41,11 @@ export class ContentQueryService extends IContentQueryPort {
   /** (id) → the text: container a text item plays in, or null (TextCollectionAdapter.containerOf). */
   #textContainerOf = null;
 
-  constructor({ contentCatalog, mediaProgressMemory = null, prefixAliases = {}, logger = console, aliasResolver = null, adapterTimeoutMs = 3000, sourceTimeoutsMs = {}, deadline = { run: work => work }, clock = () => Date.now(), textContainerOf = null }) {
+  constructor({ contentCatalog, mediaProgressMemory = null, prefixAliases = {}, logger = console, aliasResolver = null, adapterTimeoutMs = 3000, sourceTimeoutsMs = {}, deadline = { run: work => work }, clock = () => Date.now(), textContainerOf = null, prioritySources = DEFAULT_PRIORITY_SOURCES }) {
     super();
+    // The household's own hand-made content (watchlists, programs, menus, saved queries):
+    // searched and streamed ahead of every other source, tagged `tier: 'own'`.
+    this.#prioritySources = new Set(prioritySources);
     this.#clock = clock;
     this.#textContainerOf = typeof textContainerOf === 'function' ? textContainerOf : null;
     if (!contentCatalog?.search) throw new Error('ContentQueryService requires contentCatalog');
@@ -402,6 +409,10 @@ export class ContentQueryService extends IContentQueryPort {
       sources = this.#contentCatalog.sourcesFor(query.source);
     }
 
+    // Own content first: it starts first, so it settles and streams first.
+    sources = [...sources.filter(src => this.#prioritySources.has(src)), ...sources.filter(src => !this.#prioritySources.has(src))];
+    const tierOf = (src) => (this.#prioritySources.has(src) ? 'own' : undefined);
+
     const pending = new Set(sources);
 
     // Track emitted item ids so the same item is never streamed twice
@@ -486,7 +497,7 @@ export class ContentQueryService extends IContentQueryPort {
           const { source, items: raw } = partials.shift();
           if (!pending.has(source)) continue;
           const items = this.#streamItems(source, raw, streamContext);
-          if (items.length > 0) yield { event: 'results', source, items, pending: [...pending] };
+          if (items.length > 0) yield { event: 'results', source, items, tier: tierOf(source), pending: [...pending] };
           continue;
         }
 
@@ -535,7 +546,7 @@ export class ContentQueryService extends IContentQueryPort {
         // already sent). Otherwise the client cannot distinguish this answered
         // source from a genuinely hanging sibling at its bounded deadline.
         const items = skipped || !result?.items?.length ? [] : this.#streamItems(source, result.items, streamContext);
-        yield { event: 'results', source, items, pending: [...pending] };
+        yield { event: 'results', source, items, tier: tierOf(source), pending: [...pending] };
       }
 
       if (searchController.signal.aborted) return;

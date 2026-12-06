@@ -68,7 +68,22 @@ const MATCH_RANK = Object.freeze({
   name: 1900,
   phrase: 900,
   words: 700,
+  // The household's own lists (watchlists, programs, menus, queries). The adapter
+  // vouches for a list whose title does not match but whose name, keyword or an item
+  // inside it does: a keyword is the household saying "this list answers to this word",
+  // so it leads like a title match; a list that merely contains the words ranks below a
+  // movie with that exact title (2000) and above every partial title match.
+  listKeyword: 3500,
+  listItem: 1500,
 });
+
+/**
+ * A list matched by its title sits this far above the same match on anything else.
+ * Lists are small and hand-made, so a hit is the likeliest thing the person meant: any
+ * list title match outranks an exact title elsewhere (2000), and an exact list title
+ * outranks a partial one. Stays below a direct id match (10000).
+ */
+const LIST_TITLE_BAND = 2500;
 
 /** Ceiling for the coverage bonus (see #coverageBonus). */
 const MAX_COVERAGE_BONUS = 100;
@@ -234,7 +249,10 @@ export class RelevanceScoringService {
     // list with whatever the adapters happened to return.
     if (!base) return 0;
 
+    const listBand = item.metadata?.category === 'list' ? LIST_TITLE_BAND : 0;
+
     return base
+      + listBand
       + coverageBonus(matchedField, tokens)
       + getCategoryTiebreak(item.metadata?.category)
       + childBonus;

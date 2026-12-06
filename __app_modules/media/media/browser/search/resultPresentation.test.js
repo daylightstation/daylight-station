@@ -2,6 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { displayTitle, resultSubtitle, formatDuration } from "./resultPresentation.js";
 
 describe('resultSubtitle', () => {
+  it('names a household list by its kind and entry count', () => {
+    const row = { id: 'watchlist:scriptures2026', source: 'list', type: 'watchlist', childCount: 52, metadata: { librarySectionTitle: 'Watchlists', childCount: 52 } };
+    expect(resultSubtitle(row)).toBe('Watchlist · 52 items');
+  });
+
   it('renders library section + type + duration for a music album', () => {
     const row = {
       id: 'plex:1', type: 'album', mediaType: 'audio', duration: 47 * 60,

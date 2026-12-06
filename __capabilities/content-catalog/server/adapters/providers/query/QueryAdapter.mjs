@@ -866,6 +866,10 @@ export class QueryAdapter {
           metadata: {
             type: defSource,
             queryType: firstContent?.source,
+            // A saved query is one of the household's own lists: it ranks with them. Found by
+            // its name alone (the title does not carry the words), it is vouched for as such.
+            category: 'list',
+            ...(!titleMatch && searchText && { match: { kind: 'listKeyword' } }),
           },
         });
         if (items.length >= take) break;

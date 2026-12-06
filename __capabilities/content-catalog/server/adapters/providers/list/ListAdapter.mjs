@@ -56,6 +56,42 @@ function withAppParamsTask(task, params) {
   return async () => withAppParams(await task(), params);
 }
 
+/** A search index older than this is rebuilt in the background (the search still answers from it). */
+const SEARCH_INDEX_STALE_MS = 15000;
+
+/** Lower-case, "&" as "and", no apostrophes, punctuation as single spaces: the form search compares in. */
+function foldForMatch(text) {
+  if (!text || typeof text !== 'string') return '';
+  return text.toLowerCase().replace(/&/g, ' and ').replace(/['\u2018\u2019\u02bc]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+}
+
+/** Every token appears somewhere in the folded field. */
+function containsAll(field, tokens) {
+  return !!field && tokens.every(t => field.includes(t));
+}
+
+/** Every token is a whole word of the folded field. */
+function wholeWords(field, tokens) {
+  if (!field) return false;
+  const words = field.split(' ');
+  return tokens.every(t => words.includes(t));
+}
+
+/** Every token starts some word of the folded field (typeahead against a keyword). */
+function wordsStartWith(field, tokens) {
+  if (!field) return false;
+  const words = field.split(' ');
+  return tokens.every(t => words.some(w => w.startsWith(t)));
+}
+
+/** A list's declared keywords (`metadata.keywords`: a list or one string), folded. */
+function keywordsOf(listData) {
+  const raw = listData?.metadata?.keywords;
+  const list = Array.isArray(raw) ? raw : (typeof raw === 'string' ? [raw] : []);
+  return list.map(foldForMatch).filter(Boolean);
+}
+
 /**
  * Format a kebab-case or camelCase name to human-readable title
  * @param {string} name - Raw name like "comefollowme2025" or "morning-program"
@@ -149,6 +185,11 @@ export class ListAdapter {
 
     // Cache for loaded lists
     this._listCache = new Map();
+
+    // In-memory search index (see prepareSearch)
+    this._searchIndex = null;
+    this._searchIndexBuiltAt = 0;
+    this._searchIndexBuild = null;
   }
 
   /** Build one show_when visibility context (clock, household tz, warn sink). */
@@ -380,7 +421,7 @@ export class ListAdapter {
    * @param {string} id - Compound ID like "menu:fhe" or just the prefix "menu:"
    * @returns {Promise<Item|ListableItem|null>}
    */
-  async getItem(id) {
+  async getItem(id, { resolveThumbnail = true } = {}) {
     const parsed = this._parseId(id);
     if (!parsed) return null;
 
@@ -403,7 +444,8 @@ export class ListAdapter {
     }
 
     // Resolve thumbnail from first child's content source when no explicit image
-    if (!thumbnail && items.length > 0 && this.registry) {
+    // (Search skips this: it asks another adapter, which can be a network call.)
+    if (resolveThumbnail && !thumbnail && items.length > 0 && this.registry) {
       const firstInput = extractContentId(items[0]);
       if (firstInput) {
         const resolved = this.registry.resolve(firstInput);
@@ -1265,50 +1307,89 @@ export class ListAdapter {
   // See __backend/src/1_adapters/content/query/QueryAdapter.mjs
 
   /**
-   * Search list names and item labels
+   * Search the household's own lists (watchlists, programs, menus) from memory.
+   *
+   * Lists are few and hand-made, so a hit is the likeliest thing the person meant.
+   * Everything read here is already cached by file mtime (_loadList), and nothing
+   * asks another adapter, so this answers in about a millisecond.
+   *
+   * A list is found by, best first:
+   *  - its title: no match kind is set; the relevance scorer rates the title and
+   *    lifts the list above other sources (RelevanceScoringService LIST_TITLE_BAND)
+   *  - its file name or a keyword declared in the list's `metadata.keywords`:
+   *    vouched as `listKeyword`, because the title need not carry the words
+   *  - an entry inside it (every word a whole word of one entry's title):
+   *    vouched as `listItem`, ranked below an exact title elsewhere
+   *
    * @param {Object} query
    * @param {string} query.text - Search text
    * @returns {Promise<Array>}
    */
   async search({ text }) {
-    if (!text || text.length < 2) return [];
+    const q = foldForMatch(text);
+    if (q.length < 2) return [];
+    const tokens = q.split(' ');
+    const compact = q.replace(/ /g, '');
 
-    const searchLower = text.toLowerCase();
+    // Answer from the prebuilt index: no directory scan, no stat, no YAML parse on the
+    // request. Only a search that beats the boot build pays for building it, once.
+    const index = this._searchIndex ?? await this.prepareSearch().then(() => this._searchIndex);
+    if (Date.now() - this._searchIndexBuiltAt > SEARCH_INDEX_STALE_MS) this._refreshSearchIndexInBackground();
+
     const results = [];
+    for (const entry of index) {
+      let kind = null;
+      if (containsAll(entry.title, tokens)) kind = undefined;               // the scorer rates the title
+      else if (containsAll(entry.fileName, tokens) || entry.fileName.replace(/ /g, '').includes(compact)
+               || entry.keywords.some(k => wordsStartWith(k, tokens))) kind = 'listKeyword';
+      else if (entry.itemTitles.some(t => wholeWords(t, tokens))) kind = 'listItem';
+      else continue;
 
-    // Search all list types
-    for (const prefix of ['menu', 'program', 'watchlist']) {
-      const listType = this._getListType(prefix);
-      const names = this._getAllListNames(listType);
+      results.push(kind
+        ? { ...entry.item, metadata: { ...entry.item.metadata, match: { kind } } }
+        : entry.item);
+    }
+    return results;
+  }
 
-      for (const name of names) {
-        const listData = this._loadList(listType, name);
-        if (!listData) continue;
-
-        const title = listData.title || name;
-
-        // Check if list name matches
-        if (name.toLowerCase().includes(searchLower) ||
-            title.toLowerCase().includes(searchLower)) {
-          results.push(await this.getItem(`${prefix}:${name}`));
-        }
-
-        // Check if any item titles match
-        const items = listData.sections?.flatMap(s => s.items) || [];
-        for (const item of items) {
-          if ((item.title || item.label)?.toLowerCase().includes(searchLower)) {
-            // Return the parent list as a result (contains matching item)
-            const existing = results.find(r => r?.id === `${prefix}:${name}`);
-            if (!existing) {
-              results.push(await this.getItem(`${prefix}:${name}`));
-            }
-            break;
-          }
+  /**
+   * Build the in-memory search index of every watchlist, program and menu: folded
+   * title, file name, keywords and entry titles, plus the result item itself. Boot
+   * calls this without waiting (ContentQueryService.prepareSearch), so a search never
+   * waits on file IO. The index swaps in whole; a failed rebuild keeps the old one.
+   * @returns {Promise<{entries: number}>}
+   */
+  async prepareSearch() {
+    if (this._searchIndexBuild) return this._searchIndexBuild;
+    this._searchIndexBuild = (async () => {
+      const entries = [];
+      for (const prefix of ['watchlist', 'program', 'menu']) {
+        const listType = this._getListType(prefix);
+        for (const name of this._getAllListNames(listType)) {
+          const listData = this._loadList(listType, name);
+          if (!listData) continue;
+          const item = await this.getItem(`${prefix}:${name}`, { resolveThumbnail: false });
+          if (!item) continue;
+          entries.push({
+            item,
+            title: foldForMatch(listData.title && listData.title !== name ? listData.title : formatListTitle(name)),
+            fileName: foldForMatch(name),
+            keywords: keywordsOf(listData),
+            itemTitles: (listData.sections || []).flatMap(sec => (sec.items || []).map(it => foldForMatch(it.title || it.label))).filter(Boolean),
+          });
         }
       }
-    }
+      this._searchIndex = entries;
+      this._searchIndexBuiltAt = Date.now();
+      return { entries: entries.length };
+    })().finally(() => { this._searchIndexBuild = null; });
+    return this._searchIndexBuild;
+  }
 
-    return results.filter(Boolean);
+  /** Rebuild the index off the request path so an edited list shows up in later searches. */
+  _refreshSearchIndexInBackground() {
+    this._searchIndexBuiltAt = Date.now(); // one refresh per window, even if it fails
+    this.prepareSearch().catch((err) => this.logger?.warn?.('list.search-index.refresh-failed', { error: err?.message }));
   }
 
   /**
@@ -1317,6 +1398,7 @@ export class ListAdapter {
   clearCache() {
     this._listCache.clear();
     this._nomusicCache = {};
+    this._searchIndex = null;
   }
 
   /**
