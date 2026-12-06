@@ -160,6 +160,12 @@ export function lateEntryWaitUntil(attempt, onsets, { beatMs } = {}) {
 }
 
 
+/**
+ * The window the CUE is judged with: half a beat at least (2026-12-06). Note scoring keeps its own, tighter window; this only
+ * decides whether the child came in at all, so at a fast tempo a late first note is scored late instead of voiding the take.
+ */
+export const cueWindowMs = (windowMs, beatMs) => (Number.isFinite(beatMs) && beatMs > 0 ? Math.max(windowMs, beatMs / 2) : windowMs);
+
 /** How long past the window the cue is allowed to slip before the take goes back to the count. */
 export const MISSED_CUE_GRACE_MS = 60;
 
@@ -176,10 +182,11 @@ export const MISSED_CUE_GRACE_MS = 60;
  * @returns {{ targetMs:number, windowMs:number, dueAt:number, firstOnsetOffsetMs:number|null }|null}
  *   null while the cue is still open or was hit.
  */
-export function missedCue(attempt, onsets, now) {
+export function missedCue(attempt, onsets, now, { beatMs = null } = {}) {
   const notes = expectedTimedNotes(attempt);
   if (!notes.length || !Number.isFinite(now)) return null;
-  const { target, windowMs } = notes[0];
+  const { target } = notes[0];
+  const windowMs = cueWindowMs(notes[0].windowMs, beatMs);
   const dueAt = target + windowMs + MISSED_CUE_GRACE_MS;
   if (now < dueAt) return null;
   const log = Array.isArray(onsets) ? onsets : [];
@@ -190,9 +197,9 @@ export function missedCue(attempt, onsets, now) {
 }
 
 /** When (attempt clock) the cue's window closes, or null when there is no timed first note. */
-export function missedCueDueAt(attempt) {
+export function missedCueDueAt(attempt, { beatMs = null } = {}) {
   const notes = expectedTimedNotes(attempt);
-  return notes.length ? notes[0].target + notes[0].windowMs + MISSED_CUE_GRACE_MS : null;
+  return notes.length ? notes[0].target + cueWindowMs(notes[0].windowMs, beatMs) + MISSED_CUE_GRACE_MS : null;
 }
 
 const BEAT_WORDS = Object.freeze({ 1: 'one beat', 2: 'two beats' });

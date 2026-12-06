@@ -376,6 +376,8 @@ function receivedInput(result) {
 }
 
 function assessable(result, task) {
+  // A take that never found the cue judged no note, yet it says the speed was too fast: it is read (as a miss), not dropped.
+  if (result?.cueCapped === true && result.status === 'completed') return true;
   if (result?.status !== 'completed' || result.validity === 'invalid' || !(result.diagnostics?.expected_notes > 0) || !receivedInput(result)) return false;
   return !(task.mode === 'cued' && task.parts.length > 1 && result.rubric?.version === '2'
     && result.inputContractVersion !== 'onsets-v1');
@@ -1020,7 +1022,7 @@ function noBeat(plan, task, result, { evidence = [], dayKey = null } = {}) {
   // escalate to the smaller step instead of looping.
   if (evidence.some((item) => item.dayKey === dayKey && item.task?.reason === 'no-beat' && item.task.parent?.key === task.key
     && item.passedCredits.includes(item.task.key))) return null;
-  if (task.mode !== 'cued' || task.rhythm || task.reason === 'no-beat' || (task.depth ?? 0) >= MAX_DRILL_DEPTH) return null;
+  if (task.mode !== 'cued' || task.rhythm || task.reason === 'no-beat' || (task.depth ?? 0) >= MAX_DRILL_DEPTH || result.cueCapped === true) return null;
   if (!((result.criteria?.completeness ?? 1) < NO_BEAT_COMPLETENESS)) return null;
   return makeCoachTask(plan, { ...task, ...unbarred(plan, task), skill: 'no-beat', mode: 'free', tempoPercent: null, stepTempoPercent: null,
     criteria: { completeness: task.criteria.completeness, cleanliness: task.criteria.cleanliness },
@@ -1057,8 +1059,10 @@ function smallerStep(plan, task, result) {
   let range = { ...task.range };
   let parts = [...task.parts];
   let tempoPercent = task.tempoPercent;
-  const timingOnly = task.mode === 'cued' && result.criteria?.completeness >= task.criteria.completeness
-    && result.criteria?.cleanliness >= task.criteria.cleanliness;
+  // A take that never found the cue (`cueCapped`: the count restarted to its cap) judged no note, so its zeros say the
+  // speed, not the notes: it slows down like a timing miss instead of retrying the same speed (2026-12-06).
+  const timingOnly = task.mode === 'cued' && (result.cueCapped === true || (result.criteria?.completeness >= task.criteria.completeness
+    && result.criteria?.cleanliness >= task.criteria.cleanliness));
   // The join being played whole: the task's own unit, or the half a step down is practising (it can step down again).
   const join = plan.segments.find((segment) => segment.id === (task.stepDown ?? task.passageId) && segment.kind === 'join');
   const joinDrill = join && !timingOnly && ((task.depth ?? 0) === 0 || task.stepDown) && sameRange(range, { start: join.inMeasure, end: join.outMeasure })
@@ -1287,7 +1291,9 @@ function applyCoachEventToState(state, event, { plan, now, dayKey, legacy = {} }
   if (task.parent && successful) next[slot] = backChain(plan, task) ?? task.parent;
   // A named shifted entry is a start that missed the count, not a passage too
   // hard to play: the same task again, never the smaller-task recovery.
-  else if (equivalent.slice(-2).length === 2 && equivalent.slice(-2).every((item) => !item.passedCredits.includes(task.key))) {
+  // A take capped on the cue is one miss enough: its restarts already spent the child's patience (three counts).
+  else if ((result.cueCapped === true && !passedCredits.includes(task.key))
+    || (equivalent.slice(-2).length === 2 && equivalent.slice(-2).every((item) => !item.passedCredits.includes(task.key)))) {
     next[slot] = task.mode === 'cued' && entryShiftBeats(result) ? task : recovery(plan, task, result, { evidence: next.evidence, dayKey }) ?? task;
     // R3: each step-back to the no-beat step is counted per unit per day, in saved state (a reload must not reset it).
     // A recovery that only re-hands the no-beat step already offered (the same key) is not a new step-back.

@@ -152,3 +152,20 @@ describe('the first timed step starts at a speed the child can enter', () => {
     expect(projectCoach({ plan: fast, state, dayKey }).segments[0].skills.find((s) => s.skill === 'rhythm').ready).toBe(true);
   });
 });
+
+describe('a take that never found the cue goes slower (cueCapped)', () => {
+  const capped = { ...good, criteria: { completeness: 0, cleanliness: 0, placement: 0 }, diagnostics: { expected_notes: 8, matched_notes: 0, wrong_notes: 0, missed_notes: 8 }, cueCapped: true };
+  const fast = createCoachPlan({ scoreId: 'files:t.musicxml', fingerprint: 'fp', segments, tempoMap: [{ onsetQuarter: 0, bpm: 90 }], goldLadder: { minBpm: 40 } });
+  const go = (state, task, result) => applyCoachEvent(state, { id: `c${++n}`, type: 'outcome', task, result }, { plan: fast, now: '2026-12-06T18:00:00Z', dayKey });
+  it('one capped timed take at 85% is followed by 70%, as a slower-beat step', () => {
+    const task = fast.tasks.find((t) => t.passageId === 'a' && t.skill === 'timed-85');
+    const state = go(undefined, task, capped);
+    expect(projectCoach({ plan: fast, state, dayKey }).goldResume).toMatchObject({ reason: 'slower-beat', tempoPercent: 70 });
+  });
+  it('the same take without the flag (nothing played) is not read as a timing miss', () => {
+    const task = fast.tasks.find((t) => t.passageId === 'a' && t.skill === 'timed-85');
+    const { cueCapped, ...plain } = capped;
+    const state = go(go(undefined, task, plain), task, plain);
+    expect(projectCoach({ plan: fast, state, dayKey }).goldResume?.reason).not.toBe('slower-beat');
+  });
+});

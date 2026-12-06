@@ -277,7 +277,7 @@ describe('a key on the piano is beat one of the count (A1)', () => {
   it('a missed-cue restart keeps the pre-roll and all four clicks', async () => {
     await mount();
     const pressedAt = armByTap();
-    advance(pressedAt + LEAD_IN + 700 - Date.now());
+    advance(pressedAt + LEAD_IN + 1000 - Date.now());
     advance(1000);
     const restart = events('piano.exercise-countdown-started').at(-1);
     expect(restart).toMatchObject({ reason: 'missed-cue', downbeat: false, pulseCount: 4 });
@@ -734,8 +734,8 @@ describe('a missed cue goes back to the count', () => {
     await mount();
     const firstClick = armByTap();
     // The first target passes with nothing played: window 400 ms + grace.
-    advance(firstClick + LEAD_IN + 700 - Date.now());
-    expect(events('piano.exercise-cue-missed')).toEqual([expect.objectContaining({ attempt: 1, windowMs: 400, offsetMs: null })]);
+    advance(firstClick + LEAD_IN + 1000 - Date.now());
+    expect(events('piano.exercise-cue-missed')).toEqual([expect.objectContaining({ attempt: 1, windowMs: 750, offsetMs: null })]);
     expect(run()).toHaveAttribute('data-phase', 'ready');
     expect(screen.getAllByText(/missed the cue/i).length).toBeGreaterThan(0);
     expect(document.querySelector('.piano-learn-countin__cue').textContent).toBe('You missed the cue — come in on the ♩');
@@ -750,7 +750,7 @@ describe('a missed cue goes back to the count', () => {
     const onPhase = vi.fn();
     await mount({ onPhase });
     const firstClick = armByTap();
-    advance(firstClick + LEAD_IN + 700 - Date.now());
+    advance(firstClick + LEAD_IN + 1000 - Date.now());
     expect(onPhase).toHaveBeenLastCalledWith('cue-restart');
     // The run itself still reads ready (its own missed-cue notice).
     expect(run()).toHaveAttribute('data-phase', 'ready');
@@ -779,15 +779,29 @@ describe('a missed cue goes back to the count', () => {
     await mount();
     let firstClick = armByTap();
     for (let n = 1; n <= MAX_CUE_RESTARTS; n += 1) {
-      advance(firstClick + LEAD_IN + 700 - Date.now());
+      advance(firstClick + LEAD_IN + 1000 - Date.now());
       expect(events('piano.exercise-cue-missed')).toHaveLength(n);
       advance(1000);
       firstClick = Date.now() - 1000 + 1000 + GAP; // the auto count's first click
       firstClick = events('piano.exercise-countdown-started').at(-1) ? Date.now() + GAP - 0 : firstClick;
     }
-    advance(LEAD_IN + 700 + 2 * GAP);
+    advance(LEAD_IN + 1000 + 2 * GAP);
     expect(events('piano.exercise-cue-missed')).toHaveLength(MAX_CUE_RESTARTS);
     expect(events('piano.exercise-cue-restart-capped')).toHaveLength(1);
+  });
+
+  it('a take that ends after the cap reports cueCapped, so the coach can slow down', async () => {
+    await mount();
+    let firstClick = armByTap();
+    for (let n = 1; n <= MAX_CUE_RESTARTS; n += 1) {
+      advance(firstClick + LEAD_IN + 1000 - Date.now());
+      advance(1000);
+      firstClick = Date.now() + GAP;
+    }
+    advance(LEAD_IN + 1000 + 2 * GAP);
+    PASSAGE.forEach(() => { advance(BEAT); strike(61); });
+    advance(60000);
+    expect(current.onFailed).toHaveBeenCalledWith(expect.objectContaining({ cueCapped: true }));
   });
 });
 

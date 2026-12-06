@@ -171,6 +171,12 @@ describe('missedCue', () => {
   it('treats a whole-beat-late entry as a missed cue, before it is even played', () => {
     expect(missedCue(attempt(), [], due + 10)).not.toBeNull();
   });
+  it('forgives half a beat at the cue: a fast tempo\'s tight window no longer voids the take', () => {
+    expect(missedCue(attempt(), [{ midi: 64, t: 4000 + 520 }], due + 2000, { beatMs: 1600 })).toBeNull();
+    expect(missedCue(attempt(), [{ midi: 64, t: 4000 + 820 }], 4000 + 800 + MISSED_CUE_GRACE_MS + 10, { beatMs: 1600 })).not.toBeNull();
+    expect(missedCueDueAt(attempt(), { beatMs: 1600 })).toBe(4000 + 800 + MISSED_CUE_GRACE_MS);
+    expect(missedCueDueAt(attempt(), { beatMs: 600 })).toBe(due);
+  });
   it('is null for an attempt with no timed first note', () => {
     expect(missedCue({ ...attempt(), startedAt: NaN }, [], 99999)).toBeNull();
   });

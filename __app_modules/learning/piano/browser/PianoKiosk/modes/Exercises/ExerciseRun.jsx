@@ -1238,7 +1238,8 @@ export default function ExerciseRun({ instance, score, requirement = null, pract
     // happened. Reported AFTER the resolve hold, so the last note's verdict is
     // on screen first.
     if (!passed) {
-      const result = { ...snapshot.result, assessmentId: assessmentIdRef.current, ...entryShiftEvidence };
+      const result = { ...snapshot.result, assessmentId: assessmentIdRef.current, ...entryShiftEvidence, ...(cueCappedRef.current ? { cueCapped: true } : {}) };
+      cueCappedRef.current = false;
       holdResolve('failed', () => onFailedRef.current?.(result), Boolean(onFailedRef.current));
     }
   }, [challenge, traceEvent, persist, resultReady, runRequirement, snapshot, subject, holdResolve, learnCued, timed, countIn]);
@@ -1555,19 +1556,22 @@ export default function ExerciseRun({ instance, score, requirement = null, pract
    * cue is not looped forever: the cap hands the take back to the ordinary result.
    */
   const cueRestartsRef = useRef(0);
+  // The cap was reached: the take that follows judged nothing about the notes. Rides on its result as `cueCapped`.
+  const cueCappedRef = useRef(false);
   // True from a missed cue until its count starts: a late child's next note must not arm a count under their playing.
   const cueHoldRef = useRef(false);
   const [cueRestart, setCueRestart] = useState(null);
   useEffect(() => {
     if (!learnCued || !countIn || !runtime || snapshot.status !== 'running' || snapshot.paused) return undefined;
-    const dueAt = missedCueDueAt(snapshot);
+    const dueAt = missedCueDueAt(snapshot, { beatMs: countIn.periodMs });
     if (dueAt == null) return undefined;
     const check = () => {
       const current = runtime.getSnapshot();
       if (current.status !== 'running' || current.paused) return;
-      const missed = missedCue(current, onsetLogRef.current, Date.now());
-      if (!missed) { cueRestartsRef.current = 0; setReadyBarForced(false); return; }
+      const missed = missedCue(current, onsetLogRef.current, Date.now(), { beatMs: countIn.periodMs });
+      if (!missed) { cueRestartsRef.current = 0; cueCappedRef.current = false; setReadyBarForced(false); return; }
       if (cueRestartsRef.current >= maxCueRestarts) {
+        cueCappedRef.current = true;
         logger.info('piano.exercise-cue-restart-capped', { ...traceFieldsRef.current, restarts: cueRestartsRef.current });
         return;
       }
