@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import KeyboardOnlyContext from './office/KeyboardOnlyContext.js';
 import LearnCoach, { PASSAGE_CEREMONY_MS, PIECE_CEREMONY_MS } from './LearnCoach.jsx';
 import { applyCoachEvent, createCoachPlan, projectCoach } from '../../../../../../../shared/music/learnCoach.mjs';
 import { OLD_SILVER_POLICY } from '../../../../../../../shared/music/__fixtures__/oldSilverPolicy.mjs';
@@ -99,6 +100,30 @@ describe('Silver in LearnCoach', () => {
     expect(onBack).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(PIECE_CEREMONY_MS - PASSAGE_CEREMONY_MS));
     expect(onBack).toHaveBeenCalledTimes(1); expect(onPassageChange).not.toHaveBeenCalled();
+  });
+
+  it('on the office screen the piece Silver curtain parts onto the Gold lap, not the piece list', async () => {
+    vi.useFakeTimers();
+    // Today's bars, not the old household's: Gold waits for a Silver earned under the old bar, and this child's does not.
+    const plan = createCoachPlan({ scoreId: 'score', fingerprint: 'fp', segments: [seg('a', 0, 3), seg('b', 4, 7), seg('c', 8, 11)], tempoMap: [{ onsetQuarter: 0, bpm: 90 }], certification: { testOutFirst: false } });
+    let state = null; for (const id of ['a', 'b', 'c', 'join:a:b']) for (let take = 0; take < 4; take += 1) state = apply(state, plan, plan.tasks.find((t) => t.skill === 'silver' && t.passageId === id), clean(`s-${id}-${take}`));
+    // The final join's own steps before its check, so the drill opens on the check without a hand-picked step.
+    for (const step of plan.tasks.filter((t) => t.passageId === 'join:a:c' && t.track !== 'gold' && t.skill !== 'silver' && t.mode === 'free')) for (let take = 0; take < 4; take += 1) state = apply(state, plan, step, clean(`j-${step.skill}-${take}`));
+    const onBack = vi.fn(); const onPassageChange = vi.fn(); let coach = fakeCoach(plan, state, '2026-11-18');
+    coach.record = vi.fn((task, result) => { state = apply(state, plan, task, result); });
+    const join = plan.segments.find((item) => item.id === 'join:a:c');
+    const ui = () => <KeyboardOnlyContext.Provider value={{ input: 'keyboard-only', onExit: onBack, publishStrip: () => {} }}>
+      <LearnCoach score={{ id: 'score', musicXml: '<x />' }} title="Minuet" plan={plan} segment={join} coach={coach} onBack={onBack} onPassageChange={onPassageChange} /></KeyboardOnlyContext.Provider>;
+    const view = render(ui()); // the office screen picks no step by hand: the drill opens on the recommended one
+    await finish(clean('last'));
+    coach = { ...coach, state, projection: projectCoach({ plan, state, dayKey: '2026-11-18' }) };
+    const goldLap = coach.projection.piece.nextPassageId;
+    expect(goldLap).toBeTruthy();
+    view.rerender(ui());
+    expect(ceremony()).toHaveAttribute('aria-label', 'You played the whole piece!');
+    act(() => vi.advanceTimersByTime(PIECE_CEREMONY_MS + 200));
+    expect(onBack).not.toHaveBeenCalled();
+    expect(onPassageChange).toHaveBeenCalledWith(goldLap);
   });
 
   it('does not call a join Bronze: its ceremony says Silver and points at what is next', async () => {

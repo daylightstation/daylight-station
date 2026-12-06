@@ -377,7 +377,9 @@ describe('the drill screen: header, tempo, volume, Listen, result',()=>{
    const ready=await bands(page);
    const step=parseInt(await page.locator('.piano-learn-speed strong').innerText(),10);
    const stops=(await speedStops(page)).map(label=>parseInt(label,10));
-   expect(stops[0]).toBeLessThan(step);
+   // This 240 bpm piece now opens its rhythm step on the slowest rung (the entry cap), so nothing sits below it; a faster
+   // piece's step is never above the first stop.
+   expect(stops[0]).toBeLessThanOrEqual(step);
    // Skip rhythm is not in the header before a take; a miss puts it on the result card.
    expect(await page.getByRole('button',{name:'Skip rhythm'}).count()).toBe(0);
    await shot(page,'7-rhythm-step-ready');

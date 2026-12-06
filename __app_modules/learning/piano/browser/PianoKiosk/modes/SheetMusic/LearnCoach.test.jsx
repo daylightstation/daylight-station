@@ -584,7 +584,8 @@ describe('the chosen tempo on a coached step', () => {
    const coach = goldCoach();
    const view = render(<LearnCoach {...props} coach={coach} skipping={{ default: 'open' }} />);
    act(() => h.lab.onPickStep({ id: together().key }));
-   await act(async () => { h.lab.onStarted(); h.lab.onOutcome({ ...passed, assessmentId: 'n1' }, { tempoPercent: together().tempoPercent }); });
+   // Just past the bar: a cleaner pass would leap a rung on its own (learnCoach `isCleanLeap`) and leave nothing to offer.
+   await act(async () => { h.lab.onStarted(); h.lab.onOutcome({ ...passed, criteria: { ...passed.criteria, placement: 0.85 }, assessmentId: 'n1' }, { tempoPercent: together().tempoPercent }); });
    view.rerender(<LearnCoach {...props} coach={coach} skipping={{ default: 'open' }} />);
    // The step needs two good takes: its next rep waits, with the offer beside it.
    expect(h.lab.coachingTask.key).toBe(together().key);

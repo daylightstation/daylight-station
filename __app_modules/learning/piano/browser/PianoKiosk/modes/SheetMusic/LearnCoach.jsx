@@ -464,8 +464,13 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
   const coinOf = (level) => (level === 'silver' && isJoin ? 'joined' : level);
   const pieceDone = celebrated === 'gold' ? piece.polishReady === true
     : celebrated === 'silver' && piece.pieceSilver === true && (isJoin ? segment.final === true : piece.total === 1);
+  const keyOnly = useKeyboardOnly();
+  // The office screen has no score to return to, and the curtain just said "Next: Go for Gold": a played-through piece
+  // carries on into the piece's Gold lap (2026-12-06; the tablet still returns to the score, where Gold is a tap away).
+  const goldLap = celebrated === 'silver' && pieceDone && keyOnly
+    ? coach.projection.segments.find((item) => item.id === piece.nextPassageId && item.id !== segment.id) ?? null : null;
   // After a Gold won off the lap (before the piece is played through) the child goes on to the coach's next unit.
-  const leaveFor = celebrated === 'silver' ? (pieceDone ? null : nextPassage) : celebrated === 'gold' ? (pieceDone ? null : nextPassage) : null;
+  const leaveFor = celebrated === 'silver' ? (pieceDone ? goldLap : nextPassage) : celebrated === 'gold' ? (pieceDone ? null : nextPassage) : null;
   // A pass that does not certify moves straight on, the way a drill's next rep
   // arrives under its card. A Silver or Gold stays on the finished take.
   useEffect(() => {
@@ -715,7 +720,6 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     [celebrated, pieceDone, coach.projection.segments, segment.id]);
   // THE COACH RAIL'S ENDS (LearnLab `railStart` / `railEnd`, 2026-11-24): the piece's passages as coins,
   // this unit ringed (a tap opens one), and the level ladder with its word (a tap opens the board).
-  const keyOnly = useKeyboardOnly();
   // THE NEXT-RUNG OFFER (Task 17): while the passed step's next take waits, one touch button sets the track to the next stop.
   // The pass card is a 2.2 s cover that takes no touch (RepInterstitial), so the button stands on the status line under it and
   // stays until a take starts or another step is chosen. Touch only: the office menu has no free key (officeMenu.js is full,
