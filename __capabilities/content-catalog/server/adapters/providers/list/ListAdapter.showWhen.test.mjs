@@ -19,7 +19,7 @@ const RAW = [
   { label: 'Christmas', input: 'app:party-games/xmas:x', action: 'Open', show_when: { season: 'christmas' } },
 ];
 
-function makeAdapter(now) {
+function makeAdapter(now, data = { items: RAW }) {
   const adapter = new ListAdapter({
     dataPath: '/fake/data',
     registry: {
@@ -33,7 +33,7 @@ function makeAdapter(now) {
     now: () => now,
     logger: { info: vi.fn(), warn: vi.fn(), debug: vi.fn() },
   });
-  adapter._listCache.set('menus:x', { mtime: 1, data: normalizeListConfig({ items: RAW }, 'x') });
+  adapter._listCache.set('menus:x', { mtime: 1, data: normalizeListConfig(data, 'x') });
   return adapter;
 }
 
@@ -59,5 +59,33 @@ describe('ListAdapter — show_when', () => {
     const out = await makeAdapter(new Date('2026-12-06T20:00:00Z')).resolvePlayables('menu:x');
     const ids = out.map((p) => p.id).sort();
     expect(ids).toEqual(['app:party-games/always:x', 'app:party-games/sun:x', 'app:party-games/xmas:x']);
+  });
+
+  it('evaluates days in the household timezone, not UTC', async () => {
+    // 2026-12-06T03:00Z is Saturday 7pm in Los Angeles, Sunday in UTC
+    const list = await makeAdapter(new Date('2026-12-06T03:00:00Z')).getList('menu:x');
+    expect(labels(list)).toContain('SaturdayOnly');
+    expect(labels(list)).not.toContain('SundayOnly');
+  });
+
+  describe('section-level show_when', () => {
+    const SECTIONED = {
+      sections: [
+        { items: [{ label: 'Open', input: 'app:party-games/open:x', action: 'Open' }] },
+        { show_when: { days: ['Saturday'] }, items: [{ label: 'SecItem', input: 'app:party-games/sec:x', action: 'Open' }] },
+      ],
+    };
+    it('hides a hidden section\'s items in getList and playables on Sunday', async () => {
+      const a = makeAdapter(new Date('2026-12-06T20:00:00Z'), SECTIONED);
+      expect(labels(await a.getList('menu:x'))).toEqual(['Open']);
+      const ids = (await a.resolvePlayables('menu:x')).map((p) => p.id);
+      expect(ids).toEqual(['app:party-games/open:x']);
+    });
+    it('shows them on Saturday', async () => {
+      const a = makeAdapter(new Date('2026-12-05T20:00:00Z'), SECTIONED);
+      expect(labels(await a.getList('menu:x'))).toEqual(['Open', 'SecItem']);
+      expect((await a.resolvePlayables('menu:x')).map((p) => p.id).sort())
+        .toEqual(['app:party-games/open:x', 'app:party-games/sec:x']);
+    });
   });
 });

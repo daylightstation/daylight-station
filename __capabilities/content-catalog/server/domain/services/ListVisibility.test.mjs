@@ -53,6 +53,12 @@ describe('isShownNow', () => {
     expect(isShownNow(item, at('2026-10-03T12:00:00-07:00'))).toBe(false); // Saturday, off season
   });
 
+  it('treats an inherited Object key as an unknown season', () => {
+    const warn = vi.fn();
+    expect(isShownNow({ show_when: { season: 'constructor' } }, at(SAT, warn))).toBe(true);
+    expect(warn).toHaveBeenCalledWith('list.show_when.unknown_season', expect.any(Object));
+  });
+
   it('fails open and warns on an unknown season', () => {
     const warn = vi.fn();
     expect(isShownNow({ show_when: { season: 'nope' } }, at(SAT, warn))).toBe(true);

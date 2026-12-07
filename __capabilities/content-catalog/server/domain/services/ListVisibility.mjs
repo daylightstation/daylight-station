@@ -39,7 +39,9 @@ export function isShownNow(item, ctx = {}) {
     }
 
     if (rule.season !== undefined && rule.season !== null) {
-      const def = typeof rule.season === 'string' ? NAMED_SEASONS[rule.season.toLowerCase()] : undefined;
+      const def = typeof rule.season === 'string' && Object.hasOwn(NAMED_SEASONS, rule.season.toLowerCase())
+        ? NAMED_SEASONS[rule.season.toLowerCase()]
+        : undefined;
       if (!def) warn('list.show_when.unknown_season', { season: rule.season });
       else if (!activeSeason([def], today)) return false;
     }

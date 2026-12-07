@@ -120,15 +120,8 @@ export class ListAdapter {
    * @param {Object} [config.configService] - ConfigService for reading household config
    * @param {string[]} [config.nomusicLabels] - Array of Plex label strings for nomusic detection
    * @param {string} [config.musicOverlayPlaylist] - Plex ID for music overlay playlist
+   * @param {() => Date} [config.now] - Clock for show_when visibility (default: new Date())
    */
-  _visibilityCtx() {
-    return {
-      now: this.now(),
-      timeZone: this.configService?.getHouseholdTimezone?.(this.householdId) ?? 'UTC',
-      warn: (e, d) => this.logger?.warn?.(e, d),
-    };
-  }
-
   constructor(config) {
     if (!config.dataPath) {
       throw new InfrastructureError('ListAdapter requires dataPath', {
@@ -156,6 +149,15 @@ export class ListAdapter {
 
     // Cache for loaded lists
     this._listCache = new Map();
+  }
+
+  /** Build one show_when visibility context (clock, household tz, warn sink). */
+  _visibilityCtx() {
+    return {
+      now: this.now(),
+      timeZone: this.configService?.getHouseholdTimezone?.(this.householdId) ?? 'UTC',
+      warn: (e, d) => this.logger?.warn?.(e, d),
+    };
   }
 
   get source() {
@@ -510,9 +512,10 @@ export class ListAdapter {
     const listData = this._loadList(listType, parsed.name);
     if (!listData) return null;
 
-    const items = listData.sections.flatMap(s => s.items);
+    const ctx = this._visibilityCtx();
+    const items = listData.sections.filter(s => isShownNow(s, ctx)).flatMap(s => s.items);
     const menuFixedOrder = listData.metadata?.fixed_order;
-    const children = await this._buildListItems(items, parsed.prefix, parsed.name, listData.metadata);
+    const children = await this._buildListItems(items, parsed.prefix, parsed.name, listData.metadata, ctx);
 
     // Propagate menu-level fixed_order to all children
     if (menuFixedOrder) {
@@ -735,7 +738,7 @@ export class ListAdapter {
    * @param {string} listPrefix - 'menu', 'program', 'watchlist'
    * @returns {Promise<Item[]>}
    */
-  async _buildListItems(items, listPrefix, listName, listMetadata = {}) {
+  async _buildListItems(items, listPrefix, listName, listMetadata = {}, ctx = this._visibilityCtx()) {
     const isWatchlist = listPrefix === 'watchlist';
 
     // Map source names to watch state categories (for watchlist enrichment)
@@ -776,7 +779,7 @@ export class ListAdapter {
     };
 
     for (const item of items) {
-      if (item.active === false || !isShownNow(item, this._visibilityCtx())) continue;
+      if (item.active === false || !isShownNow(item, ctx)) continue;
 
       // Android items are client-side only (FKB app launch) — pass through without content resolution
       if (item.android) {
@@ -1087,13 +1090,14 @@ export class ListAdapter {
     const listData = this._loadList(listType, parsed.name);
     if (!listData) return [];
 
-    const items = listData.sections.flatMap(s => s.items);
+    const ctx = this._visibilityCtx();
+    const items = listData.sections.filter(s => isShownNow(s, ctx)).flatMap(s => s.items);
 
     // Build resolution tasks (preserving order) then run sequentially for programs
     const tasks = [];
 
     for (const item of items) {
-      if (item.active === false || !isShownNow(item, this._visibilityCtx())) continue;
+      if (item.active === false || !isShownNow(item, ctx)) continue;
 
       // Apply schedule filtering for programs (if not overridden)
       if (applySchedule && listType === 'programs') {
