@@ -38,3 +38,9 @@ it.each(rejectedParams)('drops %s params on a canonical item', (_name, params) =
 it('keeps plain-object params on a canonical item', () => {
   expect(normalizeListItem(canonicalItem({ autostart: true })).params).toEqual({ autostart: true });
 });
+it.each([
+  [{ label: 'Menu', input: 'menu:x', action: 'List', show_when: { days: ['Saturday'] } }, { days: ['Saturday'] }],
+  [{ src: 'plex', media_key: '1', show_when: { season: 'christmas' } }, { season: 'christmas' }],
+])('keeps show_when through normalizeListItem', (item, rule) => {
+  expect(normalizeListItem(item).show_when).toEqual(rule);
+});
