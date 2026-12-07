@@ -13,6 +13,7 @@ import {
 } from '#system/utils/FileIO.mjs';
 import { normalizeListItem, extractContentId, normalizeListConfig } from "./ListConfigCodec.mjs";
 import { getCurrentDate } from '#system/utils/time.mjs';
+import { isShownNow } from "../../../domain/services/ListVisibility.mjs";
 import { QueueService } from "../../../domain/services/QueueService.mjs";
 import { sequenceQueue, shuffleItems } from "../../../domain/utils/stationSequence.mjs";
 import { ItemSelectionService } from "../../../domain/services/ItemSelectionService.mjs";
@@ -120,6 +121,14 @@ export class ListAdapter {
    * @param {string[]} [config.nomusicLabels] - Array of Plex label strings for nomusic detection
    * @param {string} [config.musicOverlayPlaylist] - Plex ID for music overlay playlist
    */
+  _visibilityCtx() {
+    return {
+      now: this.now(),
+      timeZone: this.configService?.getHouseholdTimezone?.(this.householdId) ?? 'UTC',
+      warn: (e, d) => this.logger?.warn?.(e, d),
+    };
+  }
+
   constructor(config) {
     if (!config.dataPath) {
       throw new InfrastructureError('ListAdapter requires dataPath', {
@@ -133,6 +142,7 @@ export class ListAdapter {
     this.registry = config.registry || null;
     this.mediaProgressMemory = config.mediaProgressMemory || null;
     this.configService = config.configService || null;
+    this.now = typeof config.now === 'function' ? config.now : () => new Date();
     // Station sequences (pinned jingle + station IDs) for Queue items that
     // expand a container — see YamlSequenceStore. Optional: absent, Queue
     // items expand exactly as before.
@@ -766,7 +776,7 @@ export class ListAdapter {
     };
 
     for (const item of items) {
-      if (item.active === false) continue;
+      if (item.active === false || !isShownNow(item, this._visibilityCtx())) continue;
 
       // Android items are client-side only (FKB app launch) — pass through without content resolution
       if (item.android) {
@@ -1083,7 +1093,7 @@ export class ListAdapter {
     const tasks = [];
 
     for (const item of items) {
-      if (item.active === false) continue;
+      if (item.active === false || !isShownNow(item, this._visibilityCtx())) continue;
 
       // Apply schedule filtering for programs (if not overridden)
       if (applySchedule && listType === 'programs') {

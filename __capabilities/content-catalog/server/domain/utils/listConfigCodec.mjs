@@ -130,6 +130,7 @@ export function normalizeListItem(item) {
   if (item.image != null) result.image = item.image;
   if (item.fixed_order != null) result.fixed_order = item.fixed_order;
   if (item.active != null) result.active = item.active;
+  if (item.show_when != null) result.show_when = item.show_when;
   if (item.program != null) result.program = item.program;
   if (item.priority != null) result.priority = item.priority;
   if (item.watched != null) result.watched = item.watched;
