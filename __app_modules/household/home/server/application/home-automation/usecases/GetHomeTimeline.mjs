@@ -101,6 +101,7 @@ export class GetHomeTimeline {
     return {
       range,
       timeZone: this.#timeZone,
+      pricePerKwh: policy.pricePerKwh,
       generatedAt: new Date(nowMs).toISOString(),
       days: windows.map((w) => ({ day: w.day, startIso: new Date(w.startMs).toISOString(), endIso: new Date(w.endMs).toISOString() })),
       lanes,

@@ -34,9 +34,9 @@ function useTicks(timeZone) {
 }
 
 /** The hour labels under the last lane, on the strip's column. */
-function HourScale({ ticks, week }) {
+function HourScale({ ticks, week, priced }) {
   return (
-    <div className={`home-today__scale${week ? ' home-today__scale--week' : ''}`} aria-hidden="true">
+    <div className={`home-today__scale${week ? ' home-today__scale--week' : ''}${priced ? ' home-today__scale--priced' : ''}`} aria-hidden="true">
       <span className="home-today__scale-track">
         {ticks.map((t) => (
           <span key={t.label} className="home-today__tick" style={{ left: `${t.x / 10}%` }}>{t.label}</span>
@@ -54,14 +54,15 @@ function Timeline({ timeline, onOpen }) {
     [timeline.days, tz],
   );
   const week = rows.length > 1;
+  const pricePerKwh = timeline.pricePerKwh ?? null;
   // Label the scale from a whole day (today's row is only part-written).
   const scaleWindow = (rows.find((r) => r.window.nowMs == null) || rows[0]).window;
   return (
     <div className={`home-today__lanes${week ? ' home-today__lanes--week' : ''}`}>
       {timeline.lanes.map((lane) => (
-        <TimelineLane key={lane.id} lane={lane} rows={rows} ticksFor={ticksFor} onOpen={onOpen} />
+        <TimelineLane key={lane.id} lane={lane} rows={rows} ticksFor={ticksFor} onOpen={onOpen} pricePerKwh={pricePerKwh} />
       ))}
-      <HourScale ticks={ticksFor(scaleWindow)} week={week} />
+      <HourScale ticks={ticksFor(scaleWindow)} week={week} priced={pricePerKwh != null} />
     </div>
   );
 }
@@ -129,6 +130,7 @@ export function TodayView({ entities, rooms, summary, haUrl, toggle }) {
         onClose={closeLane}
         getFallbackFocusTarget={focus}
         timeZone={timeline?.timeZone}
+        pricePerKwh={timeline?.pricePerKwh ?? null}
       />
     </div>
   );

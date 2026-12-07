@@ -20,12 +20,12 @@ export function laneEntity(lane, entities) {
  * shown range with their clips. A screen or a room has nothing to add: its
  * history chart is the watt trace or the on bars.
  */
-export function LaneDetailSheet({ lane, entities, summary, haUrl, toggle, onClose, getFallbackFocusTarget, timeZone }) {
+export function LaneDetailSheet({ lane, entities, summary, haUrl, toggle, onClose, getFallbackFocusTarget, timeZone, pricePerKwh = null }) {
   const entity = useMemo(() => (lane ? laneEntity(lane, entities) : null), [lane, entities]);
   const marks = useMemo(() => (lane ? (lane.days || []).flatMap((d) => d.marks || []) : []), [lane]);
   if (!lane) return null;
   let extra = null;
-  if (lane.kind === 'power') extra = <PowerBreakdown entities={entities} summary={summary} />;
+  if (lane.kind === 'power') extra = <PowerBreakdown entities={entities} summary={summary} pricePerKwh={pricePerKwh} />;
   else if (lane.kind === 'events' && lane.camera) extra = <RingClips camera={lane.camera} marks={marks} timeZone={timeZone} />;
   return <EntityDetailSheet entity={entity} haUrl={haUrl} onToggle={toggle} onClose={onClose} getFallbackFocusTarget={getFallbackFocusTarget} extra={extra} />;
 }

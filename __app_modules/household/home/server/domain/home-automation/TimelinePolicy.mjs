@@ -7,6 +7,9 @@
  * binary entity), `occupancy` (spans a binary entity was on) and `screen`
  * (spans a plug drew more than `on_watts`).
  *
+ * `timeline.price_per_kwh` (optional, dollars) prices every kWh the lanes
+ * total; without it the timeline shows no cost at all.
+ *
  * @module home-automation/TimelinePolicy
  */
 
@@ -82,6 +85,14 @@ function parseLane(raw, i, seen) {
   });
 }
 
+function pricePerKwh(value) {
+  if (value == null) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 10) {
+    throw invalid('price_per_kwh must be a number above 0 and at most 10', 'timeline.price_per_kwh', value);
+  }
+  return value;
+}
+
 function laneEntityIds(lane) {
   return [lane.entity, lane.power, lane.energy].filter(Boolean);
 }
@@ -90,9 +101,11 @@ export class TimelinePolicy {
   #lanes;
   #byEntity;
   #entityIds;
+  #pricePerKwh;
 
-  constructor(lanes) {
+  constructor(lanes, { pricePerKwh: price = null } = {}) {
     this.#lanes = Object.freeze([...lanes]);
+    this.#pricePerKwh = price;
     this.#byEntity = new Map();
     for (const lane of this.#lanes) {
       for (const id of laneEntityIds(lane)) if (!this.#byEntity.has(id)) this.#byEntity.set(id, lane);
@@ -108,19 +121,22 @@ export class TimelinePolicy {
    */
   static fromConfig(timeline, { power } = {}) {
     const raw = timeline?.lanes;
+    const options = { pricePerKwh: pricePerKwh(timeline?.price_per_kwh) };
     if (raw == null) {
       const whole = entityId(power?.whole_house, 'power.whole_house', { required: false });
-      if (!whole) return new TimelinePolicy([]);
+      if (!whole) return new TimelinePolicy([], options);
       const energy = entityId(power?.energy_today, 'power.energy_today', { required: false });
-      return new TimelinePolicy([parseLane({ id: 'power', kind: 'power', label: 'Power', power: whole, energy }, 0, new Set())]);
+      return new TimelinePolicy([parseLane({ id: 'power', kind: 'power', label: 'Power', power: whole, energy }, 0, new Set())], options);
     }
     if (!Array.isArray(raw)) throw invalid('timeline.lanes must be a list', 'timeline.lanes', raw);
     const seen = new Set();
-    return new TimelinePolicy(raw.map((l, i) => parseLane(l, i, seen)));
+    return new TimelinePolicy(raw.map((l, i) => parseLane(l, i, seen)), options);
   }
 
   get lanes() { return this.#lanes; }
   get entityIds() { return [...this.#entityIds]; }
+  /** Dollars per kWh, or null when the household set no price. */
+  get pricePerKwh() { return this.#pricePerKwh; }
 
   /** The lane that reads `entityId`, or null. */
   laneForEntity(entityId) { return this.#byEntity.get(entityId) ?? null; }

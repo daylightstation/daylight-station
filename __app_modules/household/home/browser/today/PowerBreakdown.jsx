@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { formatKwh, formatWatts } from '../entities/formatEntityState.js';
+import { formatCost } from './formatLaneTotal.js';
 import './PowerBreakdown.scss';
 
 /** A short name for a circuit: the entity name with its trailing "Power" dropped. */
@@ -8,14 +9,20 @@ export function circuitName(entity) {
   return entity.name.replace(/\s+(power|minute average)$/i, '');
 }
 
-/** "Drawing 1.2 kW right now. 17.6 kWh so far today, 520 kWh this month." — or null. */
-export function powerSentence(summary) {
+/** "17.6 kWh", or "17.6 kWh ($2.29)" when the household priced a kWh. */
+function energyWithCost(kwh, pricePerKwh) {
+  const cost = formatCost(kwh, pricePerKwh);
+  return cost ? `${formatKwh(kwh)} (${cost})` : formatKwh(kwh);
+}
+
+/** "Drawing 1.2 kW right now. 17.6 kWh ($2.29) so far today, 520 kWh ($67.60) this month." — or null. */
+export function powerSentence(summary, pricePerKwh = null) {
   if (!summary?.power) return null;
   const { wholeHouse, energyToday, energyThisMonth } = summary.power;
   const totals = [
     wholeHouse ? `Drawing ${formatWatts(wholeHouse.watts)} right now.` : null,
-    energyToday ? `${formatKwh(energyToday.kwh)} so far today` : null,
-    energyThisMonth ? `${formatKwh(energyThisMonth.kwh)} this month` : null,
+    energyToday ? `${energyWithCost(energyToday.kwh, pricePerKwh)} so far today` : null,
+    energyThisMonth ? `${energyWithCost(energyThisMonth.kwh, pricePerKwh)} this month` : null,
   ].filter(Boolean);
   if (!totals.length) return null;
   if (totals.length === 1) return totals[0].endsWith('.') ? totals[0] : `${totals[0]}.`;
@@ -78,8 +85,8 @@ export function RankedCircuits({ entities, summary, onOpen = null }) {
 }
 
 /** Where the power goes, for the Power lane's drawer: the totals in a sentence, then the ranked circuits. */
-export function PowerBreakdown({ entities, summary, onOpen = null }) {
-  const sentence = powerSentence(summary);
+export function PowerBreakdown({ entities, summary, onOpen = null, pricePerKwh = null }) {
+  const sentence = powerSentence(summary, pricePerKwh);
   const top = topCircuits(entities, summary);
   if (!sentence && !top.length) return null;
   return (

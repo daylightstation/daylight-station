@@ -16,6 +16,11 @@ describe('TimelinePolicy', () => {
     expect(p.laneForEntity('binary_sensor.porch_visitor').camera).toBe('porch-cam');
     expect(p.entityIds).toContain('sensor.den_tv_plug_energy');
   });
+  it('reads price_per_kwh, null when unset', () => {
+    expect(TimelinePolicy.fromConfig({ lanes, price_per_kwh: 0.13 }).pricePerKwh).toBe(0.13);
+    expect(TimelinePolicy.fromConfig({ lanes }).pricePerKwh).toBeNull();
+    expect(TimelinePolicy.fromConfig({ price_per_kwh: 0.2 }, { power: { whole_house: 'sensor.p' } }).pricePerKwh).toBe(0.2);
+  });
   it('defaults to one power lane from power.whole_house, else none', () => {
     expect(TimelinePolicy.fromConfig(undefined, { power: { whole_house: 'sensor.p' } }).lanes.map((l) => l.power)).toEqual(['sensor.p']);
     expect(TimelinePolicy.fromConfig(undefined, { power: {} }).lanes).toEqual([]);
@@ -26,6 +31,8 @@ describe('TimelinePolicy', () => {
     [{ lanes: [{ id: 'x', kind: 'radar', entity: 'a.b' }] }, 'timeline.lanes[0].kind'],
     [{ lanes: [{ id: 'a', kind: 'occupancy', entity: 'a.b' }, { id: 'a', kind: 'occupancy', entity: 'a.c' }] }, 'timeline.lanes[1].id'],
     [{ lanes: [{ id: 'x', kind: 'screen', power: 'a.b', on_watts: -1 }] }, 'timeline.lanes[0].on_watts'],
+    [{ lanes, price_per_kwh: '0.13' }, 'timeline.price_per_kwh'],
+    [{ lanes, price_per_kwh: 0 }, 'timeline.price_per_kwh'],
   ])('rejects %j at %s', (cfg, field) => {
     expect(() => TimelinePolicy.fromConfig(cfg)).toThrow(expect.objectContaining({ field }));
   });

@@ -38,4 +38,22 @@ export function formatLaneTotal(kind, total) {
   return '';
 }
 
+/**
+ * What `kwh` cost at `pricePerKwh` dollars: "$2.12", "$148", "< $0.01" — or
+ * '' when either is unknown (never "$0.00" for a price nobody set).
+ */
+export function formatCost(kwh, pricePerKwh) {
+  if (!known(kwh) || !known(pricePerKwh)) return '';
+  const dollars = kwh * pricePerKwh;
+  if (dollars > 0 && dollars < 0.005) return '< $0.01';
+  const digits = dollars >= 100 ? 0 : 2;
+  return `$${dollars.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+}
+
+/** The cost column of a lane: its kWh priced, or '' for a lane without kWh (rings, rooms). */
+export function formatLaneCost(kind, total, pricePerKwh) {
+  if (kind !== 'power' && kind !== 'screen') return '';
+  return formatCost(total?.kwh, pricePerKwh);
+}
+
 export default formatLaneTotal;

@@ -28,6 +28,11 @@ describe('GetHomeTimeline', () => {
     expect(out.lanes[1].days[0].hasData).toBe(false);
     expect(out.lanes[1].total).toEqual({ hours: null });
   });
+  it('passes the household price per kWh through, null when unset', async () => {
+    expect((await make().uc.execute({ range: 'today' })).pricePerKwh).toBeNull();
+    const priced = { ...config, timeline: { ...config.timeline, price_per_kwh: 0.13 } };
+    expect((await make(new Map(), priced).uc.execute({ range: 'today' })).pricePerKwh).toBe(0.13);
+  });
   it('week has seven days per lane and closes yesterday at midnight', async () => {
     const { uc, historyGateway } = make();
     expect((await uc.execute({ range: 'week' })).lanes[0].days).toHaveLength(7);

@@ -1,6 +1,6 @@
 import { UnstyledButton } from '@mantine/core';
 import { W, intervalRects, linePath, markXs, xOf } from './laneGeometry.js';
-import { formatLaneTotal } from './formatLaneTotal.js';
+import { formatLaneTotal, formatLaneCost } from './formatLaneTotal.js';
 import './TodayView.scss';
 
 const MAX_MARK_R = 6;
@@ -75,18 +75,20 @@ function DayStrip({ kind, day, window, height, maxV, ticks, showNoData = false }
  *
  * @param {{lane: Object, rows: Array<{day: string, window: Object}>, ticksFor: Function, onOpen: Function}} props
  */
-export function TimelineLane({ lane, rows, ticksFor, onOpen }) {
+export function TimelineLane({ lane, rows, ticksFor, onOpen, pricePerKwh = null }) {
+  const priced = pricePerKwh != null;
   const week = rows.length > 1;
   const height = week ? 8 : 24;
   const hasHistory = laneHasHistory(lane);
   const total = hasHistory ? formatLaneTotal(lane.kind, lane.total) : '';
+  const cost = hasHistory && priced ? formatLaneCost(lane.kind, lane.total, pricePerKwh) : '';
   const maxV = lane.kind === 'power' ? laneMax(lane) : 0;
   const byDay = new Map((lane.days || []).map((d) => [d.day, d]));
   const missingWeekdays = week
     ? rows.filter((r) => !byDay.get(r.day)?.hasData).map((r) => weekdayNameOf(r.day))
     : [];
   const missingDescription = missingWeekdays.length ? `. No data on ${missingWeekdays.join(', ')}` : '';
-  const label = `${lane.label}: ${total || 'No history'}${missingDescription}, open details`;
+  const label = `${lane.label}: ${total || 'No history'}${cost ? `, ${cost}` : ''}${missingDescription}, open details`;
 
   let strip;
   if (!hasHistory) {
@@ -117,7 +119,7 @@ export function TimelineLane({ lane, rows, ticksFor, onOpen }) {
 
   return (
     <UnstyledButton
-      className={`home-lane home-lane--${lane.kind}${week ? ' home-lane--week' : ''}${hasHistory ? '' : ' home-lane--empty'}`}
+      className={`home-lane home-lane--${lane.kind}${week ? ' home-lane--week' : ''}${hasHistory ? '' : ' home-lane--empty'}${priced ? ' home-lane--priced' : ''}`}
       data-lane-id={lane.id}
       aria-label={label}
       onClick={() => onOpen(lane)}
@@ -125,6 +127,7 @@ export function TimelineLane({ lane, rows, ticksFor, onOpen }) {
       <span className="home-lane__label">{lane.label}</span>
       <span className="home-lane__strip">{strip}</span>
       <span className="home-lane__total">{total}</span>
+      {priced ? <span className="home-lane__cost">{cost}</span> : null}
     </UnstyledButton>
   );
 }

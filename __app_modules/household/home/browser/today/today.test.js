@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { xOf, linePath, intervalRects, markXs, hourTicks, dayWindow } from './laneGeometry.js';
-import { formatLaneTotal } from './formatLaneTotal.js';
+import { formatLaneTotal, formatLaneCost } from './formatLaneTotal.js';
+import { powerSentence } from './PowerBreakdown.jsx';
 
 const w = { startMs: 0, endMs: 1000 };
 describe('laneGeometry', () => {
@@ -36,4 +37,19 @@ describe('formatLaneTotal', () => {
     ['occupancy', { hours: 0 }, 'Empty'], ['screen', { hours: 135.97, kwh: 0.36 }, '136 h · 0.4 kWh'],
     ['screen', { hours: 1, kwh: null }, '1 h'], ['occupancy', { hours: 0.004 }, '< 1 m'],
   ])('%s %j → %s', (kind, total, text) => { expect(formatLaneTotal(kind, total)).toBe(text); });
+});
+describe('formatLaneCost', () => {
+  it.each([
+    ['power', { kwh: 16.34 }, 0.13, '$2.12'], ['screen', { hours: 2, kwh: 0.42 }, 0.13, '$0.05'],
+    ['screen', { hours: 1, kwh: 0.01 }, 0.13, '< $0.01'], ['power', { kwh: 0 }, 0.13, '$0.00'],
+    ['power', { kwh: 1200 }, 0.13, '$156'], ['power', { kwh: 16.34 }, null, ''],
+    ['power', { kwh: null }, 0.13, ''], ['screen', { hours: 1, kwh: null }, 0.13, ''], ['events', { count: 3 }, 0.13, ''],
+  ])('%s %j at %s → %s', (kind, total, price, text) => { expect(formatLaneCost(kind, total, price)).toBe(text); });
+});
+describe('powerSentence', () => {
+  const summary = { power: { energyToday: { kwh: 17.6 }, energyThisMonth: { kwh: 520 } } };
+  it('prices the energy totals when a price is set', () => {
+    expect(powerSentence(summary, 0.13)).toBe('17.6 kWh ($2.29) so far today, 520 kWh ($67.60) this month.');
+    expect(powerSentence(summary)).toBe('17.6 kWh so far today, 520 kWh this month.');
+  });
 });
