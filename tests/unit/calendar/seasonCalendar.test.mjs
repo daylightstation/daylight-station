@@ -23,4 +23,10 @@ describe('seasonCalendar', () => {
   it('localDay reports the local weekday', () => {
     expect(la('2026-12-07T07:30:00Z').weekday).toBe('sun');
   });
+
+  it('thanksgiving falls on the 4th Thursday across years', () => {
+    expect(anchorDay('thanksgiving', 2024)).toBe(day(2024, 11, 28));
+    expect(anchorDay('thanksgiving', 2028)).toBe(day(2028, 11, 23));
+    expect(anchorDay('thanksgiving', 2029)).toBe(day(2029, 11, 22));
+  });
 });
