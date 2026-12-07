@@ -31,6 +31,7 @@ const ITEM_FIELDS = Object.freeze({
     playbackrate: ['playbackRate', 'playbackrate'],
     shader: ['shader'],
     days: ['days'],
+    show_when: ['show_when', 'showWhen'],
     hold: ['hold'],
     priority: ['priority'],
     skip_after: ['skipAfter', 'skip_after'],
@@ -705,7 +706,7 @@ export class ListManagementService {
     const section = list.sections[sectionIndex];
     const allowed = ['title', 'description', 'image', 'fixed_order', 'shuffle', 'limit',
       'priority', 'playbackrate', 'continuous', 'days', 'applySchedule',
-      'hold', 'skip_after', 'wait_until', 'active'];
+      'hold', 'skip_after', 'wait_until', 'active', 'show_when'];
     for (const field of allowed) {
       if (updates[field] !== undefined) section[field] = updates[field];
     }

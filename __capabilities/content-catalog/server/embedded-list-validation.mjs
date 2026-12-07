@@ -1,10 +1,14 @@
 // Strict embedded-list boundary. The generic list codec remains permissive for legacy callers.
 const listFields = new Set(['title','description','image','metadata','sections','items']);
-const itemFields = new Set(['uid','title','label','input','action','play','queue','display','list','open','android','image','fixed_order','active','continuous','shuffle','menuStyle','playbackrate','resume','seconds','shader','days','applySchedule','strategy','program','priority','wait_until','skip_after','watched','progress','summary','hold','assetId','playable','src','media_key']);
-const sectionFields = new Set(['uid','title','label','items','metadata','image','fixed_order','active','continuous','shuffle','playbackrate','days','applySchedule','priority','hold','watched','skip_after','wait_until']);
+const itemFields = new Set(['uid','title','label','input','action','play','queue','display','list','open','android','image','fixed_order','active','continuous','shuffle','menuStyle','playbackrate','resume','seconds','shader','days','applySchedule','strategy','program','priority','wait_until','skip_after','watched','progress','summary','hold','assetId','playable','src','media_key','show_when']);
+const sectionFields = new Set(['uid','title','label','items','metadata','image','fixed_order','active','continuous','shuffle','playbackrate','days','applySchedule','priority','hold','watched','skip_after','wait_until','show_when']);
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 function check(value,fields) {
  if (!object(value) || Object.keys(value).some(key=>!fields.has(key))) throw Object.assign(Error('Unsupported embedded list field'),{code:'invalid_document'});
+}
+function checkShowWhen(value) {
+ if (value === undefined) return;
+ if (!object(value) || Object.keys(value).some(key=>key !== 'days' && key !== 'season')) throw Object.assign(Error('Unsupported show_when rule'),{code:'invalid_document'});
 }
 export function validateEmbeddedList(list) {
  check(list,listFields);
@@ -12,9 +16,11 @@ export function validateEmbeddedList(list) {
  if (list.sections && list.items) throw Object.assign(Error('Ambiguous list'),{code:'invalid_document'});
  for (const section of list.sections || [{items:list.items}]) {
   check(section,sectionFields);
+  checkShowWhen(section.show_when);
   if (!Array.isArray(section.items)) throw Object.assign(Error('Invalid items'),{code:'invalid_document'});
   for (const item of section.items) {
    check(item,itemFields);
+   checkShowWhen(item.show_when);
    if (Object.hasOwn(item,'input') && (typeof item.input !== 'string' || !item.input.trim())) throw Object.assign(Error('Invalid legacy input'),{code:'invalid_document'});
    if (item.action != null && !item.input) throw Object.assign(Error('Legacy action requires input'),{code:'invalid_document'});
    if (item.action != null && (typeof item.action !== 'string' || !['play','queue','display','list','open','android'].includes(item.action.toLowerCase()))) throw Object.assign(Error('Unsupported legacy action'),{code:'invalid_document'});

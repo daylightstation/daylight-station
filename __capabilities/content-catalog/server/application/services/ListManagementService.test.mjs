@@ -132,3 +132,27 @@ describe('ListManagementService item params', () => {
     expect(saved.sections[0].items[0].params).toEqual({ autostart: true, participants: ['learner-a'] });
   });
 });
+
+describe('ListManagementService show_when', () => {
+  it('stores show_when on update and returns it unchanged on re-read', () => {
+    let stored = { sections: [{ items: [{ uid: 'c', label: 'Carols', input: 'plex:1', action: 'Play' }] }] };
+    const listStore = {
+      getList: () => ListConfigCodec.normalizeListConfig(structuredClone(stored), 'm'),
+      saveList: (_t, _n, _h, value) => { stored = ListConfigCodec.serializeListConfig(value); },
+    };
+    const service = new ListManagementService({ listStore, logger: {} });
+    service.updateItem('menus', 'm', 'h', 0, { show_when: { season: 'christmas' } });
+    expect(service.getList('menus', 'm', 'h').sections[0].items[0].show_when).toEqual({ season: 'christmas' });
+  });
+
+  it('stores show_when on a section update', () => {
+    let stored = { sections: [{ title: 'S', items: [{ uid: 'c', label: 'A', input: 'plex:1' }] }] };
+    const listStore = {
+      getList: () => ListConfigCodec.normalizeListConfig(structuredClone(stored), 'm'),
+      saveList: (_t, _n, _h, value) => { stored = ListConfigCodec.serializeListConfig(value); },
+    };
+    const service = new ListManagementService({ listStore, logger: {} });
+    service.updateSection('menus', 'm', 'h', 0, { show_when: { days: ['Sunday'] } });
+    expect(service.getList('menus', 'm', 'h').sections[0].show_when).toEqual({ days: ['Sunday'] });
+  });
+});
