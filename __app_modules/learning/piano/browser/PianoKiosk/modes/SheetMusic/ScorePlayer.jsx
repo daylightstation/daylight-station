@@ -225,10 +225,12 @@ export default function ScorePlayer({ score: scoreMeta }) {
     () => ({
       version: 2,
       measureCount: meta.measures,
-      xmlBytes: scoreMeta.musicXml?.length || 0,
-      contentSha256: sha256(scoreMeta.musicXml || '').toString(),
+      // The served file, not the engraved one: a right-hand-only learner is shown
+      // a stripped copy (scoreHands.js), and the approved Learn file must still match.
+      xmlBytes: (scoreMeta.sourceXml ?? scoreMeta.musicXml)?.length || 0,
+      contentSha256: sha256(scoreMeta.sourceXml ?? scoreMeta.musicXml ?? '').toString(),
     }),
-    [meta.measures, scoreMeta.musicXml],
+    [meta.measures, scoreMeta.musicXml, scoreMeta.sourceXml],
   );
   const {
     record: practice,

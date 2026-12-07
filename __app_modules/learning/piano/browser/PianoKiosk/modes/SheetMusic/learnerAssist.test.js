@@ -6,12 +6,12 @@ const learners = { ' Kid ': { collection: 'files:docs/sheet-music/first-notes', 
 describe('resolveLearnerAssist', () => {
   it('finds the learner by trimmed, case-folded id', () => {
     expect(resolveLearnerAssist(learners, 'KID')).toEqual({
-      collection: 'files:docs/sheet-music/first-notes', keyboardHints: 'always', wrongNoteGhosts: true,
+      collection: 'files:docs/sheet-music/first-notes', keyboardHints: 'always', wrongNoteGhosts: true, hands: 'both',
     });
   });
 
   it('answers today\'s behaviour for anyone without an entry, and for junk', () => {
-    const none = { collection: null, keyboardHints: null, wrongNoteGhosts: null };
+    const none = { collection: null, keyboardHints: null, wrongNoteGhosts: null, hands: 'both' };
     expect(resolveLearnerAssist(learners, 'sib')).toEqual(none);
     expect(resolveLearnerAssist(null, 'kid')).toEqual(none);
     expect(resolveLearnerAssist(learners, null)).toEqual(none);
@@ -58,5 +58,14 @@ describe('wrongNoteGhostsFor', () => {
     expect(wrongNoteGhostsFor({ wrongNoteGhosts: true }, { mode: 'cued' })).toBe(true);
     expect(wrongNoteGhostsFor({ wrongNoteGhosts: true }, { mode: 'free', check: true })).toBe(true);
     expect(wrongNoteGhostsFor({ wrongNoteGhosts: true }, { mode: 'free', rhythm: true })).toBe(false);
+  });
+});
+
+describe('learner hands', () => {
+  it('reads hands: right, and treats anything else as both', () => {
+    expect(resolveLearnerAssist({ kid: { hands: 'right' } }, 'kid').hands).toBe('right');
+    expect(resolveLearnerAssist({ kid: { hands: 'left' } }, 'kid').hands).toBe('both');
+    expect(resolveLearnerAssist({ kid: {} }, 'kid').hands).toBe('both');
+    expect(resolveLearnerAssist({}, 'kid').hands).toBe('both');
   });
 });

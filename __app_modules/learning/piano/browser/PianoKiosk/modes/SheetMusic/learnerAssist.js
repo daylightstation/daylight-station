@@ -14,6 +14,7 @@
  *         collection: files:docs/sheet-music/<folder>  # their track: the score grid opens on this tab
  *         keyboardHints: always                         # light the next key on every take, the check included
  *         wrongNoteGhosts: false                        # no translucent notehead at the wrong pitch (on by default on free note steps)
+ *         hands: right                                  # right hand only: every score opens with its left-hand staff removed (scoreHands.js)
  *
  * The rhythm step stays dark whatever is set: it is pitch-free, so there is no
  * key to light. The played-note ghost is on by default on free note steps and off
@@ -22,6 +23,7 @@
  */
 
 const HINTS = new Set(['always', 'after-wrong', 'never']);
+const HANDS = new Set(['right', 'both']);
 
 /** The learner's entry, by trimmed, case-folded id; null when they have none. */
 function entryFor(learners, userId) {
@@ -35,8 +37,9 @@ function entryFor(learners, userId) {
 /**
  * @param {object|null|undefined} learners `sheetmusic.learners` from piano.yml.
  * @param {string|null|undefined} userId The player.
- * @returns {{collection: string|null, keyboardHints: 'always'|'after-wrong'|'never'|null, wrongNoteGhosts: boolean|null}}
+ * @returns {{collection: string|null, keyboardHints: 'always'|'after-wrong'|'never'|null, wrongNoteGhosts: boolean|null, hands: 'right'|'both'}}
  *   `wrongNoteGhosts` null means the learner set nothing: the step decides (wrongNoteGhostsFor).
+ *   `hands` is 'both' unless the learner's entry says `hands: right`.
  */
 export function resolveLearnerAssist(learners, userId) {
   const entry = entryFor(learners, userId);
@@ -44,6 +47,7 @@ export function resolveLearnerAssist(learners, userId) {
     collection: typeof entry?.collection === 'string' && entry.collection.trim() ? entry.collection.trim() : null,
     keyboardHints: HINTS.has(entry?.keyboardHints) ? entry.keyboardHints : null,
     wrongNoteGhosts: typeof entry?.wrongNoteGhosts === 'boolean' ? entry.wrongNoteGhosts : null,
+    hands: HANDS.has(entry?.hands) ? entry.hands : 'both',
   };
 }
 

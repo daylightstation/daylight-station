@@ -13,6 +13,7 @@ import { isNotationId, collectionListPath, useScoreImage, scoreViewPath } from '
 import { useKeyboardOnly } from './office/KeyboardOnlyContext.js';
 import PianoUserContext from '../../PianoUserContext.jsx';
 import { resolveLearnerAssist } from './learnerAssist.js';
+import { scoreForHands } from './scoreHands.js';
 
 /**
  * Sheet Music mode — browse a folder of scores and view them.
@@ -130,6 +131,15 @@ export function NotationScore({ contentId }) {
   const fetchMsRef = useRef(0); // raw-XML fetch time → ScorePlayer's score.load telemetry
   const localId = useMemo(() => contentId.replace(/^[a-z]+:/i, ''), [contentId]);
   const { image: splashImage } = useScoreImage(contentId);
+  // A right-hand-only learner (`sheetmusic.learners.<id>.hands: right`) gets the
+  // score with its left-hand staff removed, before it is engraved: see scoreHands.js.
+  const { config } = usePianoKioskConfig();
+  const currentUser = useContext(PianoUserContext)?.currentUser ?? null;
+  const hands = resolveLearnerAssist(config?.sheetmusic?.learners, currentUser).hands;
+  const shown = useMemo(() => (xml ? scoreForHands(xml, hands) : { xml, stripped: false }), [xml, hands]);
+  useEffect(() => {
+    if (shown.stripped) logger.info('piano.score-hands', { id: localId, hands, user: currentUser });
+  }, [shown, hands, currentUser, localId, logger]);
 
   useEffect(() => {
     let cancelled = false;
@@ -181,7 +191,10 @@ export function NotationScore({ contentId }) {
   if (failed) return keyboardOnly ? <PianoEmpty message="Could not load this score. Play the Pieces key to go back." />
     : <PianoEmpty message="Could not load this score." actionLabel="Try again" onAction={() => setRetryKey((k) => k + 1)} />;
   if (xml === null || learnFile === undefined) return <ScoreSplash image={splashImage} />;
-  return <ScorePlayer score={{ id: contentId, musicXml: xml, fetchMs: fetchMsRef.current, splashImage, learnFile }} />;
+  // `sourceXml` is the file as served: the progress fingerprint and the approved
+  // Learn file are keyed to it, whatever staves the learner is shown. Keyed on the
+  // staves so a player switch that changes them opens the score fresh.
+  return <ScorePlayer key={shown.stripped ? 'right-hand' : 'all-hands'} score={{ id: contentId, musicXml: shown.xml, sourceXml: xml, fetchMs: fetchMsRef.current, splashImage, learnFile }} />;
 }
 
 /**
