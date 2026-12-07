@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="__docs/assets/branding/logo-lockup-light.svg">
+    <img src="__docs/assets/branding/logo-lockup.svg" alt="Daylight Station" width="360">
+  </picture>
+</p>
+
 # Daylight Station: A Household and Lifestyle Operating System
 
 For decades, we’ve brought new devices into our homes and used software to handle more of daily life. When something we do depends on several of them, we still switch apps, move information between them, and start the next step ourselves.
