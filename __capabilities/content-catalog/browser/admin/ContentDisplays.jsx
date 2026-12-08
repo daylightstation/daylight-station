@@ -94,7 +94,9 @@ function buildSubtitle(item) {
 }
 
 // Shared content item display - used in both table rows and combobox options
-function ContentItemDisplay({ item, isHighlighted: _isHighlighted, isCurrent, showChevron, onChevronClick, compact = false, mark = null }) {
+function ContentItemDisplay({
+  item, isHighlighted: _isHighlighted, isCurrent, showChevron, onChevronClick, compact = false, mark = null,
+}) {
   const sourceColor = SOURCE_COLORS[item.source] || SOURCE_COLORS.default;
   const isContainer = isContainerItem(item);
   const subtitle = buildSubtitle(item);

@@ -12,7 +12,9 @@ import { Modal, Group, Button, Alert, Stack, Text } from '@mantine/core';
  * type's editor; `render({item})` draws the section, which saves on its own.
  * With sections but no parameter type the modal shows the sections and Done.
  */
-export default function ItemParamsModal({ opened, onClose, paramsType, item, itemLabel, onUpdate, log, sections = [] }) {
+export default function ItemParamsModal({
+  opened, onClose, paramsType, item, itemLabel, onUpdate, log, sections = [],
+}) {
   const [draft, setDraft] = useState(() => structuredClone(item.params || {}));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -56,7 +58,13 @@ export default function ItemParamsModal({ opened, onClose, paramsType, item, ite
   const footer = paramsType ? (
     <Group justify="flex-end" gap="xs">
       {hasParams && (
-        <Button variant="subtle" color="red" size="xs" disabled={saving} onClick={() => send('clear', { params: null })}>
+        <Button
+          variant="subtle"
+          color="red"
+          size="xs"
+          disabled={saving}
+          onClick={() => send('clear', { params: null })}
+        >
           Clear
         </Button>
       )}

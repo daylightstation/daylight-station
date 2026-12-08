@@ -7,7 +7,9 @@ import { useBreadcrumbLabels } from './shared/breadcrumbLabels.jsx';
 // A segment that is an opaque id (32+ hex characters or a uuid, with or
 // without a short word prefix such as "ap_" or "migration-") says nothing to
 // a person reading it.
-const OPAQUE_ID = /^(?:[a-z]{1,16}[_-])?(?:[0-9a-f]{32,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+const HEX_ID = '[0-9a-f]{32,}';
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const OPAQUE_ID = new RegExp(`^(?:[a-z]{1,16}[_-])?(?:${HEX_ID}|${UUID})$`, 'i');
 
 function derivedLabel(part) {
   // A path segment is URL-encoded (a review permalink's `cue:va1` arrives as `cue%3Ava1`): show it decoded.

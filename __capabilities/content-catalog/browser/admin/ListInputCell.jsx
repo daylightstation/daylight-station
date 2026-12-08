@@ -64,7 +64,12 @@ export default function ListInputCell({
 }) {
   const log = useMemo(() => adminLog('ListInputCell'), []);
   const { setContentInfo } = useListsContext();
-  const { resolution: pendingApp, select: selectAppParam, retry: retryAppParam, clear: clearAppParam } = useAppParamOptions();
+  const {
+    resolution: pendingApp,
+    select: selectAppParam,
+    retry: retryAppParam,
+    clear: clearAppParam,
+  } = useAppParamOptions();
 
   // Autosave the committed content id (twin parity: ignore empty/unchanged).
   const commitInput = (next) => {
