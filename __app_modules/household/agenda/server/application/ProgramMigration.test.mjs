@@ -55,7 +55,7 @@ describe('ProgramMigration.plan', () => {
     const result = await run();
     expect(result.report.blockers).toEqual([]);
     expect(result.report.summary).toBe('6 rows on, 1 unchecked; 3 past meetings kept; 1 upcoming meeting converted');
-    expect(result.report.verify.compared).toEqual(['2026-12-13']);
+    expect(result.report.verify.compared).toEqual(['2026-11-22', '2026-11-29', '2026-12-06', '2026-12-13']);
     expect(result.report.verify.differences).toEqual([]);
   });
 
@@ -176,6 +176,23 @@ describe('ProgramMigration.plan', () => {
       plan.activity_settings['plan-d-game'].settings.autostart = false;
     });
     expect((await run()).report.blockers.join(' ')).toMatch(/settings/);
+  });
+
+  it('leaves out a plan that was never published, and says so', async () => {
+    editPlan('plan-b', (plan) => {
+      plan.state = 'draft';
+    });
+    const { history, report } = await run();
+    expect(Object.keys(history.held)).toEqual(['2026-11-22', '2026-12-06']);
+    expect(report.blockers).toEqual(['Sun Nov 29: the plan was never published (draft), so it is left out.']);
+  });
+
+  it('a past meeting that history could not read back blocks the move', async () => {
+    editPlan('plan-c', (plan) => {
+      delete plan.list.sections[0].items[1].uid;
+    });
+    const { report } = await run();
+    expect(report.blockers.join(' ')).toMatch(/Sun Dec 6: ".*" would not be kept as played/);
   });
 
   it('refuses a series that is already on the program model, or missing', async () => {

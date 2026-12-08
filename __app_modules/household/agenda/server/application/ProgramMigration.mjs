@@ -176,7 +176,7 @@ export class ProgramMigration {
 
     const series = this.seriesV2(old, calendar);
     this.checkDocuments({ series, program, blockers });
-    const verify = await this.verify({ series, program, held, upcoming, calendar, currentDate });
+    const verify = await this.verify({ series, program, history, held, upcoming, calendar, currentDate });
     blockers.push(...verify.differences);
 
     const offRows = Object.values(rows).filter((row) => row.off_from).length;
@@ -198,13 +198,22 @@ export class ProgramMigration {
     };
   }
 
-  /** v1 plans with their meeting dates, oldest first. */
+  /** Published v1 plans with their meeting dates, oldest first; any other plan is reported and left out. */
   async datedPlans({ ids, meetingDay, blockers }) {
     const files = await this.store.listPlanFiles(ids);
-    const plans = files
+    const dated = files
       .filter(({ document }) => document?.schema === 'agenda-plan/v1')
       .map(({ planId, document }) => ({ planId, plan: document, date: meetingDateOf(document, meetingDay) }))
       .sort((left, right) => left.date.localeCompare(right.date));
+    const plans = [];
+    for (const entry of dated) {
+      if (entry.plan.state === 'published') {
+        plans.push(entry);
+        continue;
+      }
+      const when = dateLabel(entry.date);
+      blockers.push(`${when}: the plan was never published (${entry.plan.state}), so it is left out.`);
+    }
     const seen = new Set();
     for (const entry of plans) {
       if (seen.has(entry.date)) {
@@ -213,6 +222,23 @@ export class ProgramMigration {
       seen.add(entry.date);
     }
     return plans;
+  }
+
+  /** Each past meeting as history will read it: its plan's item for every row, by uid. */
+  verifyHeld({ record, held, result }) {
+    for (const entry of held) {
+      const when = dateLabel(entry.date);
+      result.compared.push(entry.date);
+      const kept = record.held[entry.date];
+      const items = new Map(flatItems(entry.plan.list).map((item) => [item.uid, item]));
+      for (const [rowId, played] of Object.entries(entry.mapping)) {
+        const itemUid = kept?.rows[rowId];
+        const readBack = itemUid === undefined ? undefined : items.get(itemUid);
+        if (!readBack || !same(comparable(readBack), comparable(played))) {
+          result.differences.push(`${when}: "${shownName(played)}" would not be kept as played.`);
+        }
+      }
+    }
   }
 
   /** Row id -> the plan's item, by position, checked by title and label. */
@@ -374,9 +400,14 @@ export class ProgramMigration {
     }
   }
 
-  /** Resolve each converted meeting from the new program and compare it with its plan. */
-  async verify({ series, program, held, upcoming, calendar, currentDate }) {
+  /**
+   * Read each past meeting back through history (plan file and row -> item map)
+   * and compare it with what was played; then resolve each converted meeting
+   * from the new program and compare it with its plan.
+   */
+  async verify({ series, program, history: record, held, upcoming, calendar, currentDate }) {
     const result = { compared: [], differences: [] };
+    this.verifyHeld({ record, held, result });
     if (!upcoming.length || !validateProgram(program).valid) {
       return result;
     }
