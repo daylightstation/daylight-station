@@ -4764,9 +4764,12 @@ the device key, and nothing issues press challenges yet, so the wire carries `op
 actions only.
 
 **In the background.** With `push.background` on (the default), `PushLinkService`
-runs in the foreground with one "Connected to home" notice on its own channel
-(minimum importance, no sound; long-press it and turn the channel off to hide it)
-and holds the shell service, so the payload and its socket stay up with the app
+runs in the foreground. Android requires a notification for that: "Connected to
+home", minimum importance, no sound. It is not ongoing, so on Android 14 and later it
+can be swiped away and the service keeps running; turn its channel off (long-press
+the notice) to hide it for good. Android raises a foreground service's channel to low
+importance, so an app cannot create it muted. The service holds the
+shell service, so the payload and its socket stay up with the app
 closed and the screen off. `PushBootReceiver` starts it again after a reboot or an
 update when the payload last left it on (`files/push-link-on`). With
 `push.background` off the service stops: pushes reach the app only while

@@ -19,16 +19,20 @@ import java.io.IOException;
 /**
  * Keeps the process up for the push link while the screen is off. There is no Firebase,
  * so a push reaches a sleeping phone only over a socket that stays open: this service is
- * in the foreground with one low-importance "Connected to home" notification on its own
- * channel (the owner may hide the channel), and it holds the shell service so the payload,
- * which owns the socket, stays loaded. It does nothing else.
+ * in the foreground and holds the shell service so the payload, which owns the socket,
+ * stays loaded. It does nothing else. Android requires a notification for a foreground
+ * service. It is not ongoing, so on Android 14 and later the owner can swipe it away and
+ * the service keeps running; turning its channel ("Connected to home") off hides it for
+ * good. Android keeps a foreground service's channel at low importance or above.
  *
  * Started and stopped by the payload (push.background), and after a reboot or an update by
  * PushBootReceiver when the payload last left it on (the marker file). Not exported.
  */
 public final class PushLinkService extends Service {
     private static final String TAG = "DaylightPush";
-    static final String CHANNEL = "daylight_push_link";
+    static final String CHANNEL = "daylight_push_link_2";
+    /** Earlier channels, deleted so an old ongoing notice cannot come back. */
+    private static final String[] OLD_CHANNELS = { "daylight_push_link", "daylight_push_link_muted" };
     private static final int NOTIFICATION_ID = 0x50534c;
     /** Present while the payload wants the link kept in the background. Read with no payload loaded. */
     static final String MARKER = "push-link-on";
@@ -101,18 +105,24 @@ public final class PushLinkService extends Service {
             CharSequence label = getApplicationInfo().loadLabel(getPackageManager());
             m.createNotificationChannelGroup(new NotificationChannelGroup(group, label));
             NotificationChannel channel = new NotificationChannel(CHANNEL, "Connected to home", NotificationManager.IMPORTANCE_MIN);
-            channel.setDescription("Keeps the link that brings household notifications. Hide this channel to hide the notice.");
+            channel.setDescription("Keeps the link that brings household notifications. Turn this off to hide the notice; the link keeps running.");
             channel.setSound(null, null);
             channel.enableVibration(false);
             channel.setShowBadge(false);
             channel.setGroup(group);
             m.createNotificationChannel(channel);
+            for (String old : OLD_CHANNELS) {
+                try {
+                    m.deleteNotificationChannel(old);
+                } catch (RuntimeException inUse) {
+                    // Android refuses while a foreground service still shows on it; the next start retries.
+                }
+            }
         }
         int icon = getResources().getIdentifier(ICON, "drawable", getPackageName());
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(icon != 0 ? icon : android.R.drawable.stat_notify_sync)
                 .setContentTitle("Connected to home")
-                .setOngoing(true)
                 .setShowWhen(false);
         Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (open != null) {
