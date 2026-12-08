@@ -136,6 +136,17 @@ export function createFakeServer({
       requests.push(['series']);
       return envelope({ document: { schema: 'agenda-series/v2', ...series } });
     },
+    // The series' picture, If-Match on the series ETag the table carries.
+    async setSeriesImage(_id, image, etag) {
+      requests.push(['setSeriesImage', image, etag]);
+      if (image === null) {
+        delete series.image;
+      } else {
+        series.image = image;
+      }
+      series.etag = `"picture-${requests.length}"`;
+      return { document: { schema: 'agenda-series/v2', ...series }, etag: series.etag };
+    },
     async table(_id, options = {}) {
       requests.push(['table', options]);
       guardOnline();

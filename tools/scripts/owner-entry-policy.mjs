@@ -590,6 +590,7 @@ export const OWNER_ENTRY_POLICY = Object.freeze({
   '__capabilities/content-catalog/browser/admin-lists.mjs': null,
   '__capabilities/content-catalog/browser/list-editor.jsx': null,
   '__capabilities/content-catalog/browser/admin-folder.mjs': null,
+  '__capabilities/content-catalog/browser/admin-cards.mjs': null,
   '__capabilities/playback/browser/surround-surround-setting-context.mjs': null,
   '__app_modules/media/media/browser/item-actions.mjs': null,
   '__app_modules/media/media/browser/menu-skeleton.mjs': null,

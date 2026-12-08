@@ -55,16 +55,14 @@ export function createAgendaClient(fetcher) {
   return {
     ...program,
     seriesList: ({ signal } = {}) => request(base, { signal }),
+    // A new series, planned as one program: { title, meeting_day }.
+    createSeries: (input) => post(base, input),
     series: (id) => request(seriesPath(id)),
-    saveSeries: (id, series, etag) => request(seriesPath(id), { method: 'PUT', body: { series }, etag }),
-    resolveArtwork: (id, itemUids) => post(`${seriesPath(id)}/artwork/resolve`, { itemUids }),
-    defaultsArtwork: (id) => request(`${seriesPath(id)}/defaults/artwork`),
-    planningContext: (id, { signal } = {}) => request(`${seriesPath(id)}/planning-context`, { signal }),
+    // The series' picture (a path from the Lists image picker), or null to clear it.
+    setSeriesImage: (id, image, etag) => request(`${seriesPath(id)}/image`, { method: 'PUT', body: { image }, etag }),
+    // Weekly plans are retired: their lists are only read.
     plans: (id, { signal } = {}) => request(`${seriesPath(id)}/plans`, { signal }),
     plan: (id, planId, { signal } = {}) => request(planPath(id, planId), { signal }),
-    createPlan: (id, input) => post(`${seriesPath(id)}/plans`, input),
-    savePlan: (id, planId, plan, etag) => request(planPath(id, planId), { method: 'PUT', body: { plan }, etag }),
-    transition: (id, planId, action, etag) => post(`${planPath(id, planId)}/${encode(action)}`, {}, etag),
     people: ({ signal } = {}) => request(`${peoplePath}?includeArchived=true`, { signal }),
     createGuest: (guest, etag) => post(`${peoplePath}/guests`, guest, etag),
     updateGuest: (id, guest, etag) => {

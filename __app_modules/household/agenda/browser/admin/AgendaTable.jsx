@@ -4,10 +4,10 @@
 // shows the edits at once. Its only markup of its own is the header line.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { ActionIcon, Alert, Button, Group, Menu, Stack, Text } from '@mantine/core';
+import { ActionIcon, Alert, Button, Group, Menu, Stack, Text, UnstyledButton } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconCalendarEvent, IconCalendarRepeat, IconDotsVertical, IconHistory } from '@tabler/icons-react';
+import { IconCalendarEvent, IconCalendarRepeat, IconDotsVertical, IconHistory, IconPhoto } from '@tabler/icons-react';
 import ListDraftEditor from '../../../../../__capabilities/content-catalog/browser/admin/ListDraftEditor.jsx';
 import {
   fetchContentMetadata,
@@ -25,6 +25,7 @@ import { addDays } from '../../portable/occurrences.mjs';
 import ChangesModal from './ChangesModal.jsx';
 import DateColumnHeader from './DateColumnHeader.jsx';
 import MeetingDayModal from './MeetingDayModal.jsx';
+import { SeriesAvatar, SeriesPictureModal } from './SeriesPicture.jsx';
 import { useRowSettings } from './useRowSettings.jsx';
 import { usePeopleDirectory } from './usePeopleDirectory.js';
 import { personName, unusualPeople } from './whosHere.js';
@@ -239,6 +240,7 @@ export default function AgendaTable({
   const [changesDate, setChangesDate] = useState(null);
   const [whosHereDate, setWhosHereDate] = useState(null);
   const [meetingDayOpen, setMeetingDayOpen] = useState(false);
+  const [pictureOpen, setPictureOpen] = useState(false);
   const overlay = useOverlay();
   const revision = useRef(null);
   // The layout in use, for logs: the phone's one date ("narrow") or the dates that fit ("wide").
@@ -457,7 +459,12 @@ export default function AgendaTable({
     <Stack gap="sm" className="agenda-table">
       <Group justify="space-between" wrap="nowrap" gap="sm">
         {/* The Lists table's section-header type, not the admin's display face. */}
-        <Text component="h2" size="md" fw={600} m={0} truncate>{table.series.title}</Text>
+        <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
+          <UnstyledButton aria-label="Picture" onClick={() => setPictureOpen(true)} style={{ display: 'flex' }}>
+            <SeriesAvatar image={table.series.image} title={table.series.title} size={28} />
+          </UnstyledButton>
+          <Text component="h2" size="md" fw={600} m={0} truncate>{table.series.title}</Text>
+        </Group>
         <Group gap="xs" wrap="nowrap">
           <SaveState
             state={state}
@@ -475,6 +482,9 @@ export default function AgendaTable({
             </Menu.Item>
             <Menu.Item leftSection={<IconCalendarRepeat size={14} />} onClick={() => setMeetingDayOpen(true)}>
               Meeting day…
+            </Menu.Item>
+            <Menu.Item leftSection={<IconPhoto size={14} />} onClick={() => setPictureOpen(true)}>
+              Picture…
             </Menu.Item>
           </ActionMenu>
         </Group>
@@ -513,6 +523,14 @@ export default function AgendaTable({
         words={words}
         onRestore={undo}
         onClose={() => setChangesDate(null)}
+      />
+      <SeriesPictureModal
+        opened={pictureOpen}
+        client={client}
+        seriesId={seriesId}
+        series={table.series}
+        onSaved={read}
+        onClose={() => setPictureOpen(false)}
       />
       <MeetingDayModal
         opened={meetingDayOpen}

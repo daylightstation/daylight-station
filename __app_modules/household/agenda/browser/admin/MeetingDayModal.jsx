@@ -3,13 +3,11 @@
 // the move); the modal previews where the next meeting lands.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Group, Modal, Select, Stack, Text } from '@mantine/core';
-import { WEEKDAYS } from '../../portable/occurrences.mjs';
 import { meetingDayChange } from '../../portable/meetingDay.mjs';
+import { DAY_OPTIONS } from './dayLabels.js';
 
 const MONTH_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
 const WEEKDAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' });
-
-const DAY_OPTIONS = WEEKDAYS.map((day) => ({ value: day, label: day[0].toUpperCase() + day.slice(1) }));
 
 const REFUSALS = {
   meeting_tonight: 'The meeting is tonight. Change the day once it is over.',

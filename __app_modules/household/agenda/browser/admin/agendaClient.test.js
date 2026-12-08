@@ -2,10 +2,11 @@
 import { expect, it, vi } from 'vitest';
 import { createAgendaClient } from './agendaClient.js';
 it('uses a conditional write and returns the new document and ETag',async()=>{
- const fetcher=vi.fn(async()=>new Response(JSON.stringify({plan_id:'p',revision:2}),{status:200,headers:{'Content-Type':'application/json',ETag:'"two"'}}));
+ const fetcher=vi.fn(async()=>new Response(JSON.stringify({series_id:'s',revision:2}),{status:200,headers:{'Content-Type':'application/json',ETag:'"two"'}}));
  const client=createAgendaClient(fetcher);
- expect(await client.savePlan('s','p',{plan_id:'p'},'"one"')).toEqual({document:{plan_id:'p',revision:2},etag:'"two"'});
- expect(fetcher.mock.calls[0][1]).toMatchObject({method:'PUT',headers:{'Content-Type':'application/json','If-Match':'"one"'},body:JSON.stringify({plan:{plan_id:'p'}})});
+ expect(await client.setSeriesImage('s','/media/img/lists/a.jpg','"one"')).toEqual({document:{series_id:'s',revision:2},etag:'"two"'});
+ expect(fetcher.mock.calls[0][0]).toBe('/api/v1/admin/content/agendas/s/image');
+ expect(fetcher.mock.calls[0][1]).toMatchObject({method:'PUT',headers:{'Content-Type':'application/json','If-Match':'"one"'},body:JSON.stringify({image:'/media/img/lists/a.jpg'})});
 });
 it('retains field errors and status on conflicts',async()=>{
  const client=createAgendaClient(async()=>new Response(JSON.stringify({code:'revision_conflict',errors:[{field:'plan',message:'changed'}]}),{status:409}));
@@ -21,7 +22,7 @@ it('sends shared authentication, device, context and conditional headers from th
  const {setRequestContextHeaders}=await import('../../../../../frontend/src/lib/requestContextHeaders.mjs');
  localStorage.setItem('ds_token','neutral-token');window.__DAYLIGHT_DEVICE_ID='sample-screen';setRequestContextHeaders('agenda-test',{'X-Sample-Context':'sample'});
  const fetcher=vi.fn(async()=>new Response('{}',{status:200,headers:{ETag:'"next"'}}));vi.stubGlobal('fetch',fetcher);
- try {await agendaClient.savePlan('s','p',{},'"old"');expect(fetcher.mock.calls[0][1].headers).toMatchObject({Authorization:'Bearer neutral-token','X-Daylight-Device':'fleet:sample-screen','X-Sample-Context':'sample','If-Match':'"old"'});}
+ try {await agendaClient.setSeriesImage('s',null,'"old"');expect(fetcher.mock.calls[0][1].headers).toMatchObject({Authorization:'Bearer neutral-token','X-Daylight-Device':'fleet:sample-screen','X-Sample-Context':'sample','If-Match':'"old"'});}
  finally {localStorage.removeItem('ds_token');delete window.__DAYLIGHT_DEVICE_ID;setRequestContextHeaders('agenda-test',null);vi.unstubAllGlobals();}
 });
 
@@ -49,15 +50,13 @@ it('forwards the agenda read signal without changing the response envelope', asy
     client.seriesList({ signal }),
     client.plans('family/series', { signal }),
     client.plan('family/series', 'week/one', { signal }),
-    client.planningContext('family/series', { signal }),
     client.people({ signal }),
   ]);
-  expect(responses).toEqual(Array(5).fill({ document: {}, etag: '"revision"' }));
+  expect(responses).toEqual(Array(4).fill({ document: {}, etag: '"revision"' }));
   expect(fetcher.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
     ['/api/v1/admin/content/agendas', 'GET'],
     ['/api/v1/admin/content/agendas/family%2Fseries/plans', 'GET'],
     ['/api/v1/admin/content/agendas/family%2Fseries/plans/week%2Fone', 'GET'],
-    ['/api/v1/admin/content/agendas/family%2Fseries/planning-context', 'GET'],
     ['/api/v1/admin/people?includeArchived=true', 'GET'],
   ]);
   for (const [, options] of fetcher.mock.calls) expect(options.signal).toBe(signal);
@@ -80,4 +79,14 @@ it('reaches the program routes, with keepalive and the undo op id in the body', 
   ]);
   expect(fetcher.mock.calls[1][1].keepalive).toBe(true);
   expect(JSON.parse(fetcher.mock.calls[2][1].body)).toEqual({ op_id: 'op-2' });
+});
+
+it('creates a series with a POST to the agendas', async () => {
+  const fetcher = vi.fn(async () => Response.json({ series_id: 'game-night' }, { status: 201 }));
+  const client = createAgendaClient(fetcher);
+  const { document } = await client.createSeries({ title: 'Game Night', meeting_day: 'friday' });
+  expect(document.series_id).toBe('game-night');
+  const [url, options] = fetcher.mock.calls[0];
+  expect([url, options.method]).toEqual(['/api/v1/admin/content/agendas', 'POST']);
+  expect(JSON.parse(options.body)).toEqual({ title: 'Game Night', meeting_day: 'friday' });
 });

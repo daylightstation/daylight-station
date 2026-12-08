@@ -1,20 +1,19 @@
 import {expect} from '@playwright/test';
 
-/** Check the owned archived fixture using the same keyboard path as Admin users. */
+/** Check the owned archived fixture using the same keyboard path as Admin users: the collapsed Archived group. */
 export async function assertArchivedHistory(page, fixtureId, expectedTitle) {
-  const history=page.locator('details').filter({has:page.getByText('Archived agendas',{exact:true})});
-  const summary=history.locator('summary');
-  await expect(history).not.toHaveAttribute('open');
-  const ownLink=history.locator(`a[href="/admin/content/agendas/${fixtureId}"]`);
-  await expect(ownLink).toHaveCount(1);
-  await expect(ownLink).toHaveText(expectedTitle);
-  await expect(ownLink).toBeHidden();
-  await summary.focus();
+  const toggle=page.getByTestId('agendas-archived-toggle');
+  const ownCard=page.locator(`a[href="/admin/content/agendas/${fixtureId}"]`);
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await expect(ownCard).toHaveCount(0);
+  await toggle.focus();
   await page.keyboard.press('Enter');
-  await expect(history).toHaveAttribute('open');
-  await expect(ownLink).toBeVisible();
-  await expect(ownLink).toHaveText(expectedTitle);
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  await expect(ownCard).toHaveCount(1);
+  await expect(ownCard).toBeVisible();
+  await expect(ownCard).toContainText(expectedTitle);
+  await toggle.focus();
   await page.keyboard.press('Enter');
-  await expect(history).not.toHaveAttribute('open');
-  await expect(ownLink).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await expect(ownCard).toHaveCount(0);
 }

@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import {
-  SimpleGrid, Card, Text, Badge, Group, Button,
+  SimpleGrid, Text, Badge, Group, Button,
   Stack, Box
 } from '@mantine/core';
 import {
@@ -17,6 +17,7 @@ import { useApiResource } from "../../../../frontend/src/lib/hooks/useApiResourc
 import { LoadingState, ErrorState, EmptyState } from "../../../../frontend/src/lib/ui/states.jsx";
 import { adminListsPath, createAdminList } from "../../../../frontend/src/hooks/admin/useAdminLists.js";
 import ListCreate from "./ListCreate.jsx";
+import IndexCard from "./IndexCard.jsx";
 import "./ContentLists.scss";
 
 // Type display names
@@ -140,36 +141,15 @@ function ListCollection({ type }) {
           )}
           <SimpleGrid cols={{ base: 1, sm: 2, md: 3, lg: 4 }} spacing="md">
             {group.lists.map(list => (
-              <Card
+              <IndexCard
                 key={list.name}
-                shadow="sm"
-                padding="lg"
-                radius="md"
-                withBorder
-                className="list-card"
-                component={Link}
                 to={`/admin/content/lists/${type}/${list.name}`}
-                data-testid={`list-card-${list.name}`}
-              >
-                <Group justify="space-between" wrap="nowrap">
-                  <Group gap="xs" wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
-                    {list.icon ? (
-                      <DynamicIcon name={list.icon} />
-                    ) : (
-                      <IconList size={24} stroke={1.5} />
-                    )}
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <Text fw={500} truncate>
-                        {list.title || formatName(list.name)}
-                      </Text>
-                      {list.description && (
-                        <Text size="xs" c="dimmed" lineClamp={1}>
-                          {list.description}
-                        </Text>
-                      )}
-                    </div>
-                  </Group>
-                  <Group gap="xs" wrap="nowrap">
+                testId={`list-card-${list.name}`}
+                icon={list.icon ? <DynamicIcon name={list.icon} /> : <IconList size={24} stroke={1.5} />}
+                title={list.title || formatName(list.name)}
+                description={list.description}
+                badges={(
+                  <>
                     {!list.active && (
                       <Badge color="red" variant="light" size="xs">
                         Inactive
@@ -178,9 +158,9 @@ function ListCollection({ type }) {
                     <Badge color="blue" variant="light">
                       {list.itemCount ?? list.count ?? 0}
                     </Badge>
-                  </Group>
-                </Group>
-              </Card>
+                  </>
+                )}
+              />
             ))}
           </SimpleGrid>
         </Box>
