@@ -359,7 +359,10 @@ describe('layout', () => {
     renderEditor({
       columns,
       cellFor,
-      indicatorsFor: (item) => (item.uid === 'row-a' ? [{ key: 'fills', icon: IconRepeat, label: 'Fills itself' }] : []),
+      indicatorsFor: (item) => {
+        const fills = { key: 'fills', icon: IconRepeat, label: 'Fills itself' };
+        return item.uid === 'row-a' ? [fills] : [];
+      },
       paramSectionsFor: () => [{ key: 'over-time', title: 'Over time', render: () => <p>How it fills</p> }],
     });
     const rowA = within(screen.getByTestId('item-row-0-0'));
