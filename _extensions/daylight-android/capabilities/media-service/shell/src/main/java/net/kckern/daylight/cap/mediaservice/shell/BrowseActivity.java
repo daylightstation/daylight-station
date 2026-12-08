@@ -2370,7 +2370,7 @@ public final class BrowseActivity extends Activity {
     private View sectionHeading(JSONObject n) {
         TextView h = t.text(this, n.optString("title", ""), Type.TITLE, t.ink, true);
         h.setPaddingRelative(dp(ListItem.FLAT_INSET_DP), dp(Space.L), dp(ListItem.FLAT_INSET_DP), dp(Space.XS));
-        h.setAccessibilityHeading(true);
+        if (android.os.Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);   // API 28+; minSdk is 26
         h.setTag(R.id.daylight_browse_row_id, n.optString("id"));
         h.setLayoutParams(new AdaptiveGrid.LayoutParams(true));
         return h;
