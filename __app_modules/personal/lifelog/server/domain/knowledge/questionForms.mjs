@@ -1,5 +1,5 @@
 /** Deterministic question vocabulary. There is no generative fallback here. */
-const TEMPLATES = { status: title => 'Did you finish: ' + title + '?', outcome: title => 'How did ' + title + ' go?', confirm: title => 'Is this right: ' + title + '?' };
+const TEMPLATES = { status: title => 'Did you finish: ' + title + '?', outcome: title => 'Did this happen: ' + title + '?', confirm: title => 'Is this right: ' + title + '?' };
 const BANNED = /\b(why|feel|feeling|motive|what drove|what does that say|hoping|should you)\b|\beither\b|\bor\b/i;
 export function lintQuestion({ text, form, subjectKind }) {
   const valid = Object.hasOwn(TEMPLATES, form) && ['loop','event','person'].includes(subjectKind) && typeof text === 'string' && text.length <= 300 && text.endsWith('?') && (text.match(/\?/g) ?? []).length === 1 && !BANNED.test(text) && !/[\r\n]/.test(text);

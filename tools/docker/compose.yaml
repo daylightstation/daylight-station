@@ -20,6 +20,7 @@ services:
   daylight-station:
     image: ghcr.io/daylightstation/daylight-station:${DAYLIGHT_CHANNEL:-stable}
     container_name: daylight-station
+    hostname: daylight-station
     ports:
       - "${DAYLIGHT_PORT:-3111}:3111"
     volumes:

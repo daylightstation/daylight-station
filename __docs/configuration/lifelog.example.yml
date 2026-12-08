@@ -2,8 +2,8 @@
 knowledge:
   enabled: false
   write: false
-  writer_env: null
-  writer_host: null
+  writer_env: null        # docker in the container
+  writer_host: null       # must equal the container's fixed hostname (docker run --hostname)
   timezone: null
   max_runs_per_day: 4
   post_entry_minutes: 15
@@ -14,3 +14,4 @@ knowledge:
   quiz_max: 5
   quiz_expiry_days: 7
   ab_days: 14
+  model: null             # extraction model; set so previews and prod use the same one

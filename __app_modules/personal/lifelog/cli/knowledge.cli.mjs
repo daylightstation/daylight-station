@@ -88,7 +88,7 @@ export async function runKnowledgeCli({ argv, configService, store, evidence, ex
   }
   const result = reduceKnowledge({snapshot,proposals:extraction.proposals,evidence:selected.messages,asOf,timezone,mode:'preview'});
   output({schema:'lifelog-knowledge-preview/v1',dryRun:true,username,since:options['--since'],until:options['--until'],asOf,
-    modelVersion:extraction.modelVersion,proposals:extraction.proposals,
+    modelVersion:extraction.modelVersion,proposals:extraction.proposals,extractionRejected:extraction.rejected??[],
     accepted:result.batch.events.filter(event=>event.type==='proposal.accepted').length,rejected:result.rejected,
     reviewNeeded:result.batch.events.filter(event=>event.type==='proposal.queued').length,evidenceRejected:selected.rejected??[],batch:result.batch});
   return 0;

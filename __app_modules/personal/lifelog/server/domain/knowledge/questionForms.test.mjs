@@ -21,3 +21,10 @@ describe('factual question forms', () => {
     expect(buildQuestion({ object: loop(), form: 'identity' })).toBeNull();
   });
 });
+describe('question wording fits imperative loop titles and yes/no choices', () => {
+  it.each([['status','Did you finish: Chase down the report?'],['outcome','Did this happen: Chase down the report?'],['confirm','Is this right: Chase down the report?']])('%s', (form, text) => {
+    const question = buildQuestion({ object: loop({ title: 'Chase down the report' }), form });
+    expect(question.text).toBe(text);
+    expect(question.choices.map(c => c.action)).toEqual(['yes','not_yet','drop']);
+  });
+});

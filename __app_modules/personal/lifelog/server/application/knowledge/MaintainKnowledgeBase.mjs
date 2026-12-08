@@ -326,7 +326,9 @@ export class MaintainKnowledgeBase {
         runId,
         proposals: extraction.proposals.length,
         accepted: acceptedIds.length,
-        rejected: reduction.rejected.length
+        rejected: reduction.rejected.length,
+        extractionRejected: extraction.rejected?.length ?? 0,
+        extractionReasons: [...new Set((extraction.rejected ?? []).map(row => row.reason))].slice(0, 10)
       });
       return {
         status: 'completed',

@@ -41,13 +41,33 @@ describe('bounded knowledge proposal gateway',()=>{
   expect(result.batch.upserts).toEqual([]);expect(result.rejected).toHaveLength(1);
  });
  it.each([
-  {proposals:[{...raw(),id:'model-chosen-id'}]},
-  {proposals:[{...raw(),fields:{...raw().fields,motive:'invented'}}]},
-  {proposals:[{...raw(),evidenceRef:'journalist:msg:not-selected'}]},
+  [{proposals:[{...raw(),id:'model-chosen-id'}]},'additional:id'],
+  [{proposals:[{...raw(),fields:{...raw().fields,motive:'invented'}}]},'fields:additionalProperties:motive'],
+  [{proposals:[{...raw(),evidenceRef:'journalist:msg:not-selected'}]},'unselected_evidence'],
+ ])('drops one malformed proposal with a content-free reason and keeps the rest',async(answer,reason)=>{
+  const good=raw();const {extractor}=setup({proposals:[good,...answer.proposals]});
+  const result=await extractor.extract(query());
+  expect(result.proposals).toHaveLength(1);
+  expect(result.rejected).toEqual([{index:1,op:good.op,reason}]);
+  expect(JSON.stringify(result.rejected)).not.toContain('invented');
+ });
+ it('treats null optional fields as omitted',async()=>{
+  const r=raw();const {extractor}=setup({proposals:[{...r,fields:{...r.fields,due:null,dueText:null}}]});
+  const result=await extractor.extract(query());
+  expect(result.rejected).toEqual([]);expect(result.proposals[0].fields).not.toHaveProperty('due');
+ });
+ it.each([
   {proposals:Array.from({length:21},raw)},
   {proposals:[],questionOrder:['loop.sample']},
- ])('rejects extra fields, unknown refs and excessive output',async answer=>{
-  await expect(setup(answer).extractor.extract(query())).rejects.toThrow();
+  {proposals:'not-a-list'},
+ ])('rejects a malformed envelope or excessive output outright',async answer=>{
+  await expect(setup(answer).extractor.extract(query())).rejects.toThrow('Invalid knowledge proposal schema');
+ });
+ it('budgets completion tokens for reasoning models',async()=>{
+  const calls=[],gateway={scoped:()=>({chatStructured:async(_m,options)=>{calls.push(options);return {proposals:[]};}})};
+  await new GatewayKnowledgeExtractor({gateway,modelVersion:'gpt-5.6-terra',model:'gpt-5.6-terra'}).extract(query());
+  await new GatewayKnowledgeExtractor({gateway,modelVersion:'gpt-4.1',model:'gpt-4.1'}).extract(query());
+  expect(calls[0]).toMatchObject({maxTokens:16000,reasoningEffort:'low'});expect(calls[1]).toMatchObject({maxTokens:4000});expect(calls[1]).not.toHaveProperty('reasoningEffort');
  });
  it('refuses unselected/bot input and excessive input before any model call',async()=>{
   const {extractor,scoped}=setup();

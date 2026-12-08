@@ -25,13 +25,13 @@ curl "https://api.telegram.org/bot$TOKEN/deleteWebhook"
 
 ## Quick Setup Commands
 
-Bot tokens are in `system/auth/telegram.yml`, secret_tokens in `system/bots.yml`.
+Bot tokens and `secret_token` values are both in `system/auth/telegram.yml`, keyed by bot name. The app reads the secret from there (falling back to `system/config/bots.yml`). Register the webhook with the secret **before** deploying a build that validates it: a mismatch makes the app drop every update with a silent 200.
 
 ### Nutribot
 ```bash
 curl "https://api.telegram.org/bot$(cat system/auth/telegram.yml | grep nutribot | awk '{print $2}')/setWebhook" \
   -d "url=https://daylightstation.{env.domain}/api/v1/nutribot/webhook" \
-  -d "secret_token=$(cat system/bots.yml | grep -A2 'nutribot:' | grep secret_token | awk '{print $2}')"
+  -d "secret_token=$(grep -A2 'nutribot:' system/auth/telegram.yml | grep secret_token | awk '{print $2}')"
 ```
 
 ### Generate new secret_token

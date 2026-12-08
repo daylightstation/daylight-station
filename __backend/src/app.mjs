@@ -3691,8 +3691,15 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   });
 
   // Messaging domain (provides telegramAdapter for chatbots)
-  // System bot config (bot_id, secretToken per platform) from system/bots.yml
+  // System bot config (bot_id, webhook_path per platform) from system/config/bots.yml
   const systemBots = configService.getSystemConfig('bots') || {};
+  // Webhook secret_token lives with the bot token in system/auth/telegram.yml;
+  // bots.yml may still carry one (older layout).
+  const telegramSecretFor = (bot) => {
+    const auth = configService.getSystemAuth('telegram', bot);
+    const fromAuth = auth && typeof auth === 'object' ? auth.secret_token : null;
+    return (typeof fromAuth === 'string' && fromAuth) || systemBots[bot]?.telegram?.secret_token || '';
+  };
   const gmailConfig = configService.getAppConfig('gmail') || {};
 
   // TelegramIdentityAdapter — single place for Telegram conversationId construction
@@ -3838,7 +3845,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     configService,
     defaultMember: configService.getHeadOfHousehold(),
     botId: systemBots.nutribot?.telegram?.bot_id || '',
-    secretToken: systemBots.nutribot?.telegram?.secret_token || '',
+    secretToken: telegramSecretFor('nutribot'),
     gateway: nutribotTelegramAdapter,
     aiGatewayAvailable: Boolean(nutribotAiGateway),
     logger: rootLogger.child({ module: 'nutribot-api' })
@@ -3896,7 +3903,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     journalEvidence:workEvidence,gateway:sharedAiGateway,httpClient:new HttpClient({logger:rootLogger.child({app:'work',module:'http'})}),
     getUserAuth:(service,username)=>configService.getUserAuth(service,username),getHouseholdAuth:service=>configService.getHouseholdAuth(service,householdId),send:knowledgeSend,
     knowledgeBridge:{applyProviderEvent:input=>knowledgeRuntime?.workBridge?knowledgeRuntime.workBridge.applyProviderEvent(input):Promise.resolve({applied:false,reason:knowledgeRuntime?'kb_disabled':'kb_starting',pending:!knowledgeRuntime})},
-    harvesterService:harvesterServices.harvesterService,webhookSecret:systemBots.journalist?.telegram?.secret_token||'',
+    harvesterService:harvesterServices.harvesterService,webhookSecret:telegramSecretFor('journalist'),
     // Web principals (triage): the login session must be live AND belong to the user it claims.
     isActiveSession:(sid,username)=>Boolean(sid)&&authSessionStore.list().some(row=>row.id===sid&&row.username===username),
     identityForSender:senderId=>{const username=userIdentityService.resolveUsername('telegram',senderId);if(!username)return null;try{return workIdentityForUser(username);}catch{return null;}},
@@ -3906,7 +3913,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     configuration:configService.getHouseholdAppConfig(householdId,'lifelog')??{},
     environment:process.env.DAYLIGHT_ENV||'docker',hostId:hostname(),
     configService,dataService,userIdentityService,telegramIdentityAdapter,gateway:sharedAiGateway,
-    webhookSecret:systemBots.journalist?.telegram?.secret_token||'',
+    webhookSecret:telegramSecretFor('journalist'),
     scheduler:new NodeApplicationScheduler(),clock:Date.now,send:knowledgeSend,
     callBudget:workRuntime.callBudget,attentionBudget:workRuntime.attention,
     reviewInvitations:input=>workRuntime.conversation?.deliverWeeklyReview(input)??Promise.resolve({handled:false}),
@@ -3958,7 +3965,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     userIdentityService,
     telegramIdentityAdapter,
     botId: systemBots.journalist?.telegram?.bot_id || '',
-    secretToken: systemBots.journalist?.telegram?.secret_token || '',
+    secretToken: telegramSecretFor('journalist'),
     gateway: journalistTelegramAdapter,
     aiGatewayAvailable: Boolean(journalistAiGateway),
     logger: rootLogger.child({ module: 'journalist-api' })
@@ -3998,7 +4005,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     userIdentityService,
     telegramIdentityAdapter,
     botId: systemBots.homebot?.telegram?.bot_id || '',
-    secretToken: systemBots.homebot?.telegram?.secret_token || '',
+    secretToken: telegramSecretFor('homebot'),
     gateway: homebotTelegramAdapter,
     logger: rootLogger.child({ module: 'homebot-api' })
   });
