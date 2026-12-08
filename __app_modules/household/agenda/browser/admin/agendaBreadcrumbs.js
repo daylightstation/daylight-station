@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { useBreadcrumbLabel } from '../../../../../frontend/src/modules/Admin/shared/breadcrumbLabels.jsx';
 
 const AGENDAS_PATH = '/admin/content/agendas';
+// Shown for the series while its title is unknown, so its id never shows.
+const PENDING_LABEL = '…';
 
 /** "2026-12-13" → "Sun Dec 13" (the date as written, no timezone shift). */
 export function meetingDateLabel(isoDate) {
@@ -19,9 +21,9 @@ function seriesPath(seriesId) {
   return `${AGENDAS_PATH}/${encodeURIComponent(seriesId)}`;
 }
 
-/** The series page: its crumb reads as the series title once it is known. */
+/** The series page: its crumb reads as the series title, "…" until it is known. */
 export function useSeriesBreadcrumb(seriesId, title) {
-  useBreadcrumbLabel(seriesId ? seriesPath(seriesId) : null, title || undefined);
+  useBreadcrumbLabel(seriesId ? seriesPath(seriesId) : null, title || PENDING_LABEL);
 }
 
 /** The series title for a page that does not load the series itself. */
@@ -48,7 +50,7 @@ function useSeriesTitle(client, seriesId) {
 export function usePlanBreadcrumbs({ client, seriesId, planId, date }) {
   const title = useSeriesTitle(client, seriesId);
   const base = seriesId ? seriesPath(seriesId) : null;
-  useBreadcrumbLabel(base, title || undefined);
+  useBreadcrumbLabel(base, title || PENDING_LABEL);
   useBreadcrumbLabel(base ? `${base}/plans` : null, null);
   useBreadcrumbLabel(base && planId ? `${base}/plans/${encodeURIComponent(planId)}` : null, meetingDateLabel(date));
 }

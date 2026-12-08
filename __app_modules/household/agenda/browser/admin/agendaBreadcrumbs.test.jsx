@@ -51,10 +51,25 @@ describe('agenda breadcrumbs', () => {
     await waitFor(() => expect(crumbs()).toBe('Admin/Content/Agendas/Evening/Sun Dec 13'));
   });
 
+  it('while the series title loads, its crumb shows no id', () => {
+    const client = { series: () => new Promise(() => {}) };
+    renderAt(`/admin/content/agendas/series-a/plans/${planId}`, <PlanPage client={client} date="2026-12-13" />);
+    expect(crumbs()).toBe('Admin/Content/Agendas/…/Sun Dec 13');
+  });
+
+  it('the series page shows no id before its title arrives', () => {
+    function Loading() {
+      useSeriesBreadcrumb('series-a', undefined);
+      return null;
+    }
+    renderAt('/admin/content/agendas/series-a', <Loading />);
+    expect(crumbs()).toBe('Admin/Content/Agendas/…');
+  });
+
   it('a plan page whose series cannot be read still hides the id', async () => {
     const client = { series: async () => { throw new Error('offline'); } };
     renderAt(`/admin/content/agendas/series-a/plans/${planId}`, <PlanPage client={client} date="2026-12-13" />);
     await waitFor(() => expect(crumbs()).toContain('Sun Dec 13'));
-    expect(crumbs()).not.toMatch(/ap_0123|Plans/);
+    expect(crumbs()).not.toMatch(/ap_0123|Plans|Series a/);
   });
 });
