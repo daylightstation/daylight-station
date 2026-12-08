@@ -25,6 +25,7 @@ public class FleetWordsTest {
         assertEquals("12 events in the last day, newest first", FleetWords.eventsNote(12, 24, "", false));
         assertEquals("3 warnings and errors in the last day, newest first. Search to look through everything.", FleetWords.eventsNote(3, 24, "", true));
         assertEquals("No warnings or errors in the last day", FleetWords.eventsNote(0, 24, null, true));
+        assertEquals("The newest 40 warnings and errors in the last day. Search to look through everything.", FleetWords.eventsNote(40, 24, "", true));
         assertEquals("Nothing with \u201cwifi\u201d in the last 6 h", FleetWords.eventsNote(0, 6, " wifi ", false));
         assertEquals("1 event with \u201cwifi\u201d in the last day", FleetWords.eventsNote(1, 24, "wifi", true));
     }

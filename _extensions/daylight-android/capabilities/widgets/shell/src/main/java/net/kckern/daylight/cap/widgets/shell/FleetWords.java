@@ -33,14 +33,18 @@ final class FleetWords {
     }
 
     /** "12 events in the last 24 h", or what a search found; the app's list says it holds only its warnings and errors. */
+    /** How many events the server sends for a drill-down (FleetStatusService.detail's limit). */
+    static final int LOG_LIMIT = 40;
+
     static String eventsNote(int n, int hours, String search, boolean app) {
         String span = hours == 24 ? "the last day" : "the last " + hours + " h";
         if (search != null && !search.trim().isEmpty()) {
             return (n == 0 ? "Nothing" : n + (n == 1 ? " event" : " events")) + " with \u201c" + search.trim() + "\u201d in " + span;
         }
         if (n == 0) return app ? "No warnings or errors in " + span : "No events in " + span;
-        return n + " " + (app ? (n == 1 ? "warning or error" : "warnings and errors") : (n == 1 ? "event" : "events"))
-                + " in " + span + ", newest first" + (app ? ". Search to look through everything." : "");
+        // The server sends at most LOG_LIMIT: a full list is the newest of more.
+        return (n >= LOG_LIMIT ? "The newest " + n : String.valueOf(n)) + " " + (app ? (n == 1 ? "warning or error" : "warnings and errors") : (n == 1 ? "event" : "events"))
+                + " in " + span + (n >= LOG_LIMIT ? "" : ", newest first") + (app ? ". Search to look through everything." : "");
     }
 
     static int icon(String kind) {
