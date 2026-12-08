@@ -5050,6 +5050,12 @@ confirmed on the home server, not on the phone." The words are `PrivacyWords`. T
 is read again each time it comes back. The extra `focus` (`permission/<id>`,
 `location` or `keys`) scrolls that card into view and lights it up briefly.
 
+The way in from the app: the Connect tab ends with a "Privacy" section, one row
+"Permissions & data", "What this app uses and where it goes" (shell-kit
+`daylight_ic_shield`), which opens the page at the top. `PhoneHomeActivity` names the
+page by class name (widgets does not link the notifications shell) and leaves the row
+out on a build without it.
+
 How a push relayed by Home Assistant can open a view (a push over the push link
 opens its page with the link key): a push whose tap target is a household https
 URL opens in the app once the host is turned on under "Open by default", and a
