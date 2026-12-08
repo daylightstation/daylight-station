@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {presentKnowledgeQuestions,knowledgeQuestionPrompt} from './KnowledgeQuestionPresentation.mjs';
+import {presentKnowledgeQuestions,knowledgeQuestionPrompt,stripFiller} from './KnowledgeQuestionPresentation.mjs';
 const selection={mode:'knowledge',questions:[{id:'loop.reply:status',text:'Did you finish: Sample reply?'}]};
 const present=(summary,extra={})=>presentKnowledgeQuestions({summary,headline:'A meeting day.',selection,fallbackFacts:'You had one calendar event.',grounding:'Meeting with Sample',...extra});
 describe('knowledge-only debrief questions',()=>{
@@ -54,4 +54,9 @@ describe('structure',()=>{
 });
 it('drops a section header whose every line was screened out',()=>{
  expect(present('🌅 Morning\n• How did it go?\n🌙 Evening\n• Reading.\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END').knowledgeFacts).toBe('🌙 Evening\n• Reading.');
+});
+it('strips saved source-list filler and keeps the rest',()=>{
+ expect(stripFiller('Recorded sources: journalist, strava, calendar.')).toBe('');
+ expect(stripFiller('Recorded daily activity.\nA long run.')).toBe('A long run.');
+ expect(stripFiller('🌅 Morning\n• Recorded a podcast.')).toBe('🌅 Morning\n• Recorded a podcast.');
 });

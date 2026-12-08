@@ -213,3 +213,12 @@ it('retains independent activity facts on control days for a denied or failed qu
   expect(result.knowledgeFacts).toBeTruthy();
   expect(result.knowledgeFacts).not.toContain('?');
 });
+it('never re-sends a saved source-list summary, in either arm', async () => {
+  const existing = { date: '2026-11-02', summary: 'Recorded sources: journalist, strava, calendar.', summaries: [{ source: 'strava', text: 'STRAVA ACTIVITIES (1):\n  - 12:11 pm: Lunch Workout (Workout) - 41 minutes, avg HR 137' }] };
+  for (const selected of [selection, { mode: 'legacy', reason: 'no_questions', selectionId: 's', askDate: '2026-11-03', questions: [] }]) {
+    const result = await run(setup({ existing, selected }));
+    const text = [result.summary, result.knowledgeFacts].filter(Boolean).join('\n');
+    expect(text).not.toMatch(/Recorded sources/);
+    expect(text).toContain('Yesterday you had 1 calendar event.');
+  }
+});

@@ -3,6 +3,11 @@ const BEGIN='KB_QUESTIONS_BEGIN',END='KB_QUESTIONS_END';
 const INTERROGATIVE=/[?？]|\b(why|what drove|how did you feel|what does that say|either)\b/i;
 // Displacement and motive framing; matched as phrases so ordinary words ("a half marathon") pass.
 const FRAMING=/\b(crowded out|swallowed (?:up|by)|dominated by|a marathon of|deep into the night)\b/i;
+/** Bookkeeping lines older code saved as a summary ("Recorded sources: …"); never chat content. */
+const FILLER=/^\s*recorded (sources?|daily activity)\b/i;
+export function stripFiller(text){
+ return typeof text==='string'?text.split('\n').filter(line=>!FILLER.test(line)).join('\n').trim():text;
+}
 const COMMON=new Set(['a','an','the','you','your','it','this','that','there','morning','midday','afternoon','evening','other','commentary','facts','recorded','yesterday','today','tonight','monday','tuesday','wednesday','thursday','friday','saturday','sunday','i']);
 const sentences=line=>line.split(/(?<=[.!。])\s+/).map(part=>part.trim()).filter(Boolean);
 /** Capitalised words that appear nowhere in the grounding; a sentence's first word is exempt. */

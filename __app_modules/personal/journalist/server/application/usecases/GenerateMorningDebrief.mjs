@@ -10,7 +10,7 @@
  */
 
 import moment from 'moment-timezone';
-import { presentKnowledgeQuestions, knowledgeQuestionPrompt } from '../../domain/services/KnowledgeQuestionPresentation.mjs';
+import { presentKnowledgeQuestions, knowledgeQuestionPrompt, stripFiller } from '../../domain/services/KnowledgeQuestionPresentation.mjs';
 import { lifelogDigest } from '../../domain/services/lifelogDigest.mjs';
 
 // Hedging/speculation words banned from the headline — a deduction must commit.
@@ -236,10 +236,13 @@ export class GenerateMorningDebrief {
       };
     }
   }
-  #presentKnowledge(parsed, lifelog, selection, context = []) {
-    if (!selection) return parsed;
+  #presentKnowledge(input, lifelog, selection, context = []) {
     // Named items when the summaries have them, plain counts otherwise; never a question.
     const fallback = this.#generateFallbackSummary(lifelog);
+    // A summary saved by older code may be only a source list; that never reaches the chat.
+    const summary = stripFiller(input.summary);
+    const parsed = { ...input, summary: summary || (fallback.includes('?') ? '' : stripFiller(fallback)) };
+    if (!selection) return parsed;
     const digest = fallback.includes('?') ? null : fallback;
     if (selection.mode === 'legacy' && selection.reason === 'control') return {
       ...parsed,
