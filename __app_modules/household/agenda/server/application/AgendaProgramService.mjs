@@ -16,7 +16,7 @@ import { currentOccurrence, meetingDatesFrom, addDays, rolloverDate } from '../.
 import { applyCommand, undoCheck } from '../../portable/programCommands.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
 import { validateProgram } from '../domain/programContract.mjs';
-import { readHeldState } from './heldHistory.mjs';
+import { readHeldState, withHeldMeeting } from './heldHistory.mjs';
 import { buildWrittenPlan, openDates } from './OccurrenceWriter.mjs';
 
 const HELD_COLUMNS_BEFORE = 2;
@@ -59,6 +59,11 @@ function recordOps({ appliedOps, opIds, revision, now }) {
     kept[opId] = { at: now.toISOString(), revision };
   }
   return kept;
+}
+
+/** Whether history holds a meeting after `after` (or any, when null) and before `before`. */
+function heldBetween(history, after, before) {
+  return Object.keys(history.held).some((date) => (after === null || date > after) && date < before);
 }
 
 /** history.held entry for a written list: each row's item is the row itself. */
@@ -223,13 +228,25 @@ export class AgendaProgramService {
       }
     }
     const done = [];
+    // The held state is read once and carried forward meeting by meeting; it
+    // is read again only when an already-held meeting lies inside the run.
+    let state = null;
     for (const date of this.passedMeetings({ series, program, history, openLists, currentDate })) {
       const open = openLists.get(date);
-      const plan = open ? { ...open, status: 'held' } : await this.resolveMissed({ ids, series, program, date, now });
+      let plan = open ? { ...open, status: 'held' } : null;
+      if (!plan) {
+        if (!state || heldBetween(history, state.lastHeldDate, date)) {
+          state = await readHeldState({ store: this.store, ...ids, occurrences, before: date });
+        }
+        plan = await this.resolveMissed({ ids, series, program, date, now, state });
+      }
       if (!plan) {
         break;
       }
       await this.holdPlan({ ids, history, plan, backfilled: !open });
+      if (state) {
+        state = withHeldMeeting(state, { date, plan, rows: history.held[date].rows });
+      }
       done.push(date);
     }
     return done;
@@ -281,15 +298,13 @@ export class AgendaProgramService {
    * rules and cells edited since then are what the filled-in meeting shows.
    * Edits to a passed date are refused, so its own cells are as they were.
    */
-  async resolveMissed({ ids, series, program, date, now }) {
-    const occurrences = program.occurrences || {};
+  async resolveMissed({ ids, series, program, date, now, state }) {
     const calendar = series.calendar;
     const { sequences, failed } = await this.writer.loadSequences({ program, seriesId: ids.seriesId });
     const waitedEnough = rolloverDate({ now, calendar }) >= addDays(date, 1 + SOURCE_WAIT_DAYS);
     if (failed.length && !waitedEnough) {
       return null;
     }
-    const state = await readHeldState({ store: this.store, ...ids, occurrences, before: date });
     const dates = openDates({ calendar, lastHeldDate: state.lastHeldDate, current: date, through: date });
     const table = resolveTable({ program, dates, held: state.held, sequences, history: state.history });
     let column = table.find((entry) => entry.date === date);

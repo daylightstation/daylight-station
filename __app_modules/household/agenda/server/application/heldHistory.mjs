@@ -38,6 +38,32 @@ function playedInput(item) {
 }
 
 /**
+ * The held state with one more meeting held after the last: what
+ * readHeldState would return once `plan` is in history, without reading it again.
+ */
+export function withHeldMeeting(state, { date, plan, rows }) {
+  const byUid = itemsByUid(plan);
+  const items = {};
+  for (const [rowId, uid] of Object.entries(rows)) {
+    if (byUid.has(uid)) {
+      items[rowId] = byUid.get(uid);
+    }
+  }
+  const held = { ...state.held };
+  const history = { ...state.history };
+  for (const [rowId, item] of Object.entries(items)) {
+    const input = playedInput(item);
+    if (input === undefined) {
+      continue;
+    }
+    held[rowId] = input;
+    history[rowId] = [input, ...(history[rowId] || [])];
+  }
+  const columns = [...state.columns, { date, planId: plan.plan_id, plan, items }];
+  return { lastHeldDate: date, columns, held, history };
+}
+
+/**
  * @returns {Promise<{
  *   lastHeldDate: string|null,
  *   columns: Array<{ date: string, planId: string, plan: object|null, items: Object<string, object> }>,

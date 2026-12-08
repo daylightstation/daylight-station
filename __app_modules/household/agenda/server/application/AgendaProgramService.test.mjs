@@ -561,6 +561,24 @@ describe('meetings that passed while nobody opened the planner', () => {
     expect(list.list.sections[0].items.find((item) => item.uid === 'r').input).toBe('x:2');
   });
 
+  it('reads what was held once for a run of missed meetings, not once per meeting', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    now = new Date('2026-01-15T20:00:00Z');
+    await apply([setCell('op-2', 'b', '2026-01-21', 'src:song/3')]);
+    const original = store.readPlanFile.bind(store);
+    let reads = 0;
+    store.readPlanFile = (...args) => {
+      reads += 1;
+      return original(...args);
+    };
+    now = new Date('2026-02-16T20:00:00Z');
+    const document = await stored();
+    const filled = await service.freezeElapsed({ ids, series, program: document, now, currentDate: '2026-02-18' });
+    expect(filled).toEqual(['2026-01-21', '2026-01-28', '2026-02-04', '2026-02-11']);
+    // 01-21 and 01-28 have lists; the four held meetings are read once, for 02-04, and carried to 02-11.
+    expect(reads).toBe(4);
+  });
+
   it('are not invented before the first meeting the planner wrote', async () => {
     now = new Date('2026-02-02T20:00:00Z');
     await apply([setCell('op-1', 'b', '2026-02-11', 'src:song/3')]);
