@@ -19,7 +19,7 @@ import net.kckern.daylight.core.spi.LocalNotices;
  */
 final class AndroidNotices implements NotificationsCapability.NoticeSink {
     /** The mark in the status bar: a drawable of the notifications shell half, found by name. */
-    private static final String ICON = "ic_daylight_notice";
+    private static final String ICON = "ic_daylight_small";
 
     private final Context context;
 

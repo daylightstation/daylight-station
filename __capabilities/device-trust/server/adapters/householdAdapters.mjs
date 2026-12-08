@@ -68,7 +68,7 @@ export class HouseholdDeviceTrustPolicySource extends IDeviceTrustPolicySource {
 
 /**
  * Over a push sender the composition root makes for the household's owner
- * (`send({title, message})`). The text names the device and the key, never the
+ * (`send({title, message})`). The text names the device and the kind of key, never the
  * key itself.
  */
 export class NotificationPendingKeyNotifier extends IPendingKeyNotifier {
@@ -81,10 +81,12 @@ export class NotificationPendingKeyNotifier extends IPendingKeyNotifier {
     this.#send = send;
   }
 
-  async notifyPending({ deviceId, keyId, purpose }) {
+  async notifyPending({ deviceId, purpose }) {
     await this.#send({
       title: 'Device key waiting',
-      message: `${deviceId} enrolled a ${purpose} key. Confirm it: device-keys confirm ${deviceId} ${keyId}`,
+      // Plain words: the key id and the confirm command are in the
+      // device-trust.key.enrolled log line and `device-keys list`, not on a phone.
+      message: `${deviceId} made a new ${purpose} key. It is waiting to be confirmed on the home server.`,
     });
   }
 }

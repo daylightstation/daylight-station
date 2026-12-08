@@ -10,6 +10,8 @@ import org.json.JSONObject;
  *   {"ok":true,"effect":"none"}
  *   {"ok":true,"effect":"front"}                  bring this app's own window to the front
  *   {"ok":true,"effect":"toast","message":"..."}
+ *   {"ok":true,"effect":"permissions","focus":"..."}  open Permissions & data; focus names a card
+ *                                                    (permission/<id>, location, keys) or "" for the top
  *   {"ok":false,"error":"<code>","message":"..."} the link was refused; the message is shown
  *
  * There is no effect that names an activity, an intent or a URL. The link activity is
@@ -28,6 +30,11 @@ public final class LinkEffect {
 
     public static JSONObject toast(String message) throws JSONException {
         return new JSONObject().put("ok", true).put("effect", "toast").put("message", message == null ? "" : message);
+    }
+
+    /** Permissions & data, scrolled to the card {@code focus} names ("" for the top). */
+    public static JSONObject permissions(String focus) throws JSONException {
+        return new JSONObject().put("ok", true).put("effect", "permissions").put("focus", focus == null ? "" : focus);
     }
 
     public static JSONObject refused(String code, String message) throws JSONException {

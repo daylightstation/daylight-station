@@ -31,15 +31,21 @@ specialPermissions:
     check: postNotifications
     label: "Notifications"
     why: "Show household notifications on this phone. Without it they arrive through Home Assistant only."
+    uses: "Shows the household's notifications and approval requests on this phone."
+    sendsTo: "Stays on this phone. Notifications come from your home server; the phone only says each one was shown."
   - id: full-screen
     permission: android.permission.USE_FULL_SCREEN_INTENT
     check: fullScreenIntent
     label: "Full-screen alerts"
     why: "Show approval requests and alarms over the lock screen, like an incoming call."
+    uses: "Shows approval requests and alarms over the lock screen, like an incoming call."
+    sendsTo: "Stays on this phone."
   - id: battery
     check: batteryUnrestricted
     label: "Unrestricted battery"
     why: "Keep the link to home open while the screen is off, so notifications arrive in time."
+    uses: "Keeps the link to your home server open while the screen is off, so notifications arrive on time."
+    sendsTo: "Stays on this phone."
 # Pushes are shown beside the app's own notices, and the doctor that asks for the grants
 # they need is the notifications capability's.
 requires:

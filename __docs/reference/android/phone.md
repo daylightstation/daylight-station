@@ -258,9 +258,9 @@ the phone can send it anything. What happens to a link:
    a first segment that is never `api` in any case. A link can therefore never make
    the app send a request to an API route, which matters because the backend trusts
    the phone's address.
-5. **The answer** tells the activity to do one of three things: nothing, bring the
-   app's own window to the front, or show a short message. An answer cannot name an
-   activity, an intent or a URL. An effect an older installed shell does not know
+5. **The answer** tells the activity to do one of four things: nothing, bring the
+   app's own window to the front, show a short message, or open Permissions & data at
+   one of its cards. An answer cannot name an activity, an intent or a URL. An effect an older installed shell does not know
    does nothing.
 
 Every refusal is written to the shell log as `LINK refused: <reason>`. The reason
@@ -4954,8 +4954,8 @@ periods, and send nothing for one period to see it turn off.
 | "The daily allowance for <label> is used up. Sending resumes at about <day and time>. ..." | `daylight_uploads` | `quick-input`, after a 429, for each destination held |
 | "N recordings were cut off and cannot be played. They are kept on this phone and not sent." | `daylight_uploads` | `quick-input`, while `memos/cutoff/` holds any |
 | "Quick inputs are not set up: identity not configured. N inputs are kept on this phone (Journal 1)." | `daylight_uploads` | `quick-input` |
-| "Allow <label>", one per missing special permission (opens its grant screen) | `general` | `notifications`' permission doctor; removed once granted |
-| "Location not sent": home refused the device token or the user binding | `general` | `location`, once; removed by the next batch home accepts |
+| "Allow <label>", one per missing special permission (opens Permissions & data at its card) | `general` | `notifications`' permission doctor; removed once granted |
+| "Location not sent": home refused the device token or the user binding (opens Permissions & data at Location sharing, `daylight://settings/location`) | `general` | `location`, once; removed by the next batch home accepts |
 
 A notice is a count, a state and the label of a destination, never anything of
 what an input holds. A tap opens a `daylight://` link through the link
@@ -4973,8 +4973,10 @@ specialPermissions}`.
 
 Some grants are given in Settings rather than in a dialog. A capability names the
 ones it needs in its `capability.yml` under `specialPermissions:` (`id`, `check`,
-`label`, `why`, and `permission` when the grant also needs a manifest entry, which
-then joins the capability's permissions). The build checks the list (known checks
+`label`, `why`, `uses` (what the feature does for the person, at most 160
+characters), `sendsTo` (where its data goes, at most 120), `switch` when the person
+may turn the feature off in the app, and `permission` when the grant also needs a
+manifest entry, which then joins the capability's permissions). The build checks the list (known checks
 only, no id twice on a device) and bakes it into `DeviceConfig.SPECIAL_PERMISSIONS`.
 The app has one checker, shell-kit `SpecialPermissionChecks`. The notifications
 capability's permission doctor runs every check at payload start and each time a
@@ -4982,8 +4984,28 @@ window of the app comes to the front; a missing one is one notice, "Allow <label
 with the capability's why, and a granted one has its notice removed. A line
 `permission.check <id> granted=<true|false>` is logged (`NOTIFY` in `shell.log`)
 when an answer changes. The notice's tap opens `daylight://settings/permission/<id>`,
-which needs no link key: it only opens Android's own Settings screen for this app,
-and any id the build did not declare is refused.
+Permissions & data at that permission's card, whose "Android settings" button opens
+the grant screen. The `settings` links need no link key: the page only shows, and every
+change on it is the person's own tap. `daylight://settings` opens the page at the top,
+`settings/location` and `settings/keys` at those cards; any other path, and any id the
+build did not declare, is refused. The payload answers the link activity with the
+effect `{"effect":"permissions","focus":"<card>"}` (`LinkEffect.permissions`), and the
+link activity opens `PrivacyActivity` in a task of its own; a focus that is not a
+card's name is dropped.
+
+An entry with `switch: true` (`location`, `location-background`, `activity`, `nfc`,
+`biometric`) has a payload setting `feature.<id>.on`, declared by the notifications
+capability, default true. While it is false the doctor does not check or ask for the
+grant (its notice is removed, `permission.check <id> off` is logged) and
+`GET /notify/status` shows the id as `"off"` instead of true or false. An entry may
+also name the switches it is checked under (`requires:`, switchable entries of the same
+capability): while one of them is off it is treated the same way. `location-background`
+requires `location`; `activity` and `location-on` require both. The owning
+capability reads the switch when the feature is used: location takes no fixes and
+sends nothing, a sticker tap is ignored, and a fingerprint confirmation is refused
+with "Turned off in Permissions & data". The fingerprint key is still enrolled while
+the switch is off: a key alone signs nothing, and it is ready the moment the person
+switches the fingerprint back on.
 
 | Id | Capability | Check | Grant screen |
 |---|---|---|---|
@@ -5000,6 +5022,44 @@ The checks the build knows: `postNotifications`, `fullScreenIntent`,
 `batteryUnrestricted`, `nfcOn`, `biometricEnrolled`, `fineLocation`,
 `backgroundLocation`, `activityRecognition`, `locationOn`. A phone without the
 named screen opens the app's own page instead.
+
+### Permissions & data
+
+The page inside the app that says what the app uses, what for and where it goes
+(notifications shell `PrivacyActivity`, not exported). It reads and sets everything
+through the payload's `privacy` port, which answers as the control routes do:
+
+- `GET /privacy` → `{ok, server, entries, location, keys}`. `server` is the backend
+  origin; each entry is `{id, check, label, uses, sendsTo, switchable, on, granted,
+  capability}` (`granted` is the check asked now, `on` the switch, true for an entry
+  without one); `location` is `{state, detail}` from the location capability's
+  `LocationStatus` service, or null where location is not in the build; `keys` is
+  `[{purpose, keyId, status}]` from the biometric capability's `DeviceKeys` service,
+  empty where it is not.
+- `POST /privacy {id, on}` → `{ok, on}` sets `feature.<id>.on`; 400 for an unknown id,
+  an entry without a switch, or no boolean `on`.
+
+`GET /location/status` gives `state` (`sending`, `off`, `stopped`: not allowed all
+the time, or `refused` by the home server) and `detail` (`not_allowed`,
+`device_token`, only while refused).
+
+Top to bottom: the title, "Daylight is self-hosted. Everything on this page goes only
+to your home server (<host>). Nothing is sent to Daylight, Google or anyone else.", a
+card per entry (label; its use; "Goes to: <sendsTo>"; Allowed, Not allowed or Off; the
+switch where it has one; "Android settings", which opens the check's grant screen),
+"Location sharing" in plain words ("Home isn't taking location from this phone yet. The
+household's setup has to allow it.", "Sending to your home server", "Off", ...), and
+"This phone's keys", each key's purpose (Device key, Fingerprint key) and state
+("Waiting to be confirmed on the home server.", "Confirmed.", ...) under "Keys are
+confirmed on the home server, not on the phone." The words are `PrivacyWords`. The page
+is read again each time it comes back. The extra `focus` (`permission/<id>`,
+`location` or `keys`) scrolls that card into view and lights it up briefly.
+
+The way in from the app: the Connect tab ends with a "Privacy" section, one row
+"Permissions & data", "What this app uses and where it goes" (shell-kit
+`daylight_ic_shield`), which opens the page at the top. `PhoneHomeActivity` names the
+page by class name (widgets does not link the notifications shell) and leaves the row
+out on a build without it.
 
 How a push relayed by Home Assistant can open a view (a push over the push link
 opens its page with the link key): a push whose tap target is a household https

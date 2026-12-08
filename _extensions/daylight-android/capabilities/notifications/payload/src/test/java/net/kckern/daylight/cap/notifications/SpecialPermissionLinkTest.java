@@ -32,11 +32,8 @@ public class SpecialPermissionLinkTest {
 
     static final class FakePlatform implements NotificationsCapability.PermissionPlatform {
         final Set<String> granted = new HashSet<>();
-        final List<String> opened = new ArrayList<>();
         Runnable foreground;
-        boolean screens = true;
         @Override public boolean granted(String check) { return granted.contains(check); }
-        @Override public boolean openGrantScreen(String check) { opened.add(check); return screens; }
         @Override public void watchForeground(Runnable r) { foreground = r; }
         @Override public void unwatchForeground() { foreground = null; }
     }
@@ -49,8 +46,9 @@ public class SpecialPermissionLinkTest {
     @Before public void setUp() throws Exception {
         core = TestCore.create(tmp.newFolder());
         core.services().provide(SpecialPermissions.class, new SpecialPermissions(Arrays.asList(
-                new SpecialPermissions.Entry("full-screen", "fullScreenIntent", "Full-screen alerts", "Over the lock screen.", "push-receiver"),
-                new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "In Doze.", "push-receiver"))));
+                new SpecialPermissions.Entry("full-screen", "fullScreenIntent", "Full-screen alerts", "Over the lock screen.", "", "", false, java.util.Collections.<String>emptyList(), "push-receiver"),
+                new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "In Doze.", "", "", false, java.util.Collections.<String>emptyList(), "push-receiver"),
+                new SpecialPermissions.Entry("nfc", "nfcOn", "NFC", "Read stickers.", "Tap a sticker.", "Your home server only.", true, java.util.Collections.<String>emptyList(), "nfc-tap"))));
         sink = new FakeSink();
         platform = new FakePlatform();
         cap = new NotificationsCapability(sink, platform);
@@ -60,7 +58,7 @@ public class SpecialPermissionLinkTest {
     }
 
     @Test public void theFirstStartShowsOneNoticePerMissingGrant() {
-        assertEquals(2, sink.posted.size());
+        assertEquals(3, sink.posted.size());
         assertTrue(sink.posted.get(0), sink.posted.get(0).startsWith("perm-full-screen daylight://settings/permission/full-screen"));
     }
 
@@ -72,34 +70,52 @@ public class SpecialPermissionLinkTest {
         assertEquals(Arrays.asList(Notice.androidId("perm-battery")), sink.cancelled);
     }
 
-    @Test public void theLinkOpensTheGrantScreenWithoutTheKey() {
+    @Test public void theLinkOpensPermissionsAndDataAtTheEntryWithoutTheKey() {
         NotificationsCapability.Outcome o = cap.handle("daylight://settings/permission/full-screen");
         assertEquals(200, o.status);
-        assertEquals("none", o.body.optString("effect"));
-        assertEquals(Arrays.asList("fullScreenIntent"), platform.opened);
+        assertEquals("permissions", o.body.optString("effect"));
+        assertEquals("permission/full-screen", o.body.optString("focus"));
+    }
+
+    @Test public void theBareLinkLocationAndKeysOpenThePageToo() {
+        String[][] cases = { { "daylight://settings", "" }, { "daylight://settings/location", "location" },
+                { "daylight://settings/keys", "keys" } };
+        for (String[] c : cases) {
+            NotificationsCapability.Outcome o = cap.handle(c[0]);
+            assertEquals(c[0], 200, o.status);
+            assertEquals(c[0], "permissions", o.body.optString("effect"));
+            assertEquals(c[0], c[1], o.body.optString("focus"));
+        }
     }
 
     @Test public void theLinkRefusesAnUnknownIdAndAnyOtherSettingsPath() {
         for (String link : new String[] { "daylight://settings/permission/telepathy", "daylight://settings/permission/",
-                "daylight://settings/wifi", "daylight://settings" }) {
+                "daylight://settings/wifi", "daylight://settings/location/extra" }) {
             NotificationsCapability.Outcome o = cap.handle(link);
             assertEquals(link, 400, o.status);
             assertFalse(o.body.optBoolean("ok"));
         }
-        assertTrue(platform.opened.isEmpty());
-    }
-
-    @Test public void withNoSettingsScreenTheLinkSaysWhereToGo() {
-        platform.screens = false;
-        NotificationsCapability.Outcome o = cap.handle("daylight://settings/permission/battery");
-        assertEquals("toast", o.body.optString("effect"));
-        assertEquals("Open Settings to allow Unrestricted battery", o.body.optString("message"));
     }
 
     @Test public void theStatusRouteNamesEachId() throws Exception {
         JSONObject status = TestCore.call(core, "GET", "/notify/status", null, null);
         JSONObject special = status.getJSONObject("specialPermissions");
         assertFalse(special.getBoolean("full-screen"));
+        assertFalse(special.getBoolean("battery"));
+        assertFalse(special.getBoolean("nfc"));
+    }
+
+    @Test public void aSwitchableFeatureHasASwitchThatIsOnUntilTurnedOff() throws Exception {
+        assertEquals(Boolean.TRUE, core.settings().get("feature.nfc.on"));
+        try {
+            core.settings().get("feature.battery.on");
+            fail("only a switchable entry has a switch");
+        } catch (net.kckern.daylight.core.SettingsRegistry.UnknownSettingException expected) { }
+        core.settings().set("feature.nfc.on", false);
+        // Turning it off runs the checks again: its notice goes and its state says off.
+        assertTrue(sink.cancelled.toString(), sink.cancelled.contains(Notice.androidId("perm-nfc")));
+        JSONObject special = TestCore.call(core, "GET", "/notify/status", null, null).getJSONObject("specialPermissions");
+        assertEquals("off", special.getString("nfc"));
         assertFalse(special.getBoolean("battery"));
     }
 

@@ -10,12 +10,14 @@ import net.kckern.daylight.core.LinkEffect;
 import net.kckern.daylight.core.Replies;
 import net.kckern.daylight.core.Router;
 import net.kckern.daylight.core.SettingsRegistry;
+import net.kckern.daylight.core.SpecialPermissions;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.backend.BackendHttp;
 import net.kckern.daylight.core.backend.Backoff;
 import net.kckern.daylight.core.backend.Http;
 import net.kckern.daylight.core.spi.LinkHandler;
 import net.kckern.daylight.core.spi.LocalNotices;
+import net.kckern.daylight.core.spi.LocationStatus;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -46,9 +48,20 @@ import java.util.function.Supplier;
  * whenever the app's service is not needed, and the trail goes on without it. Only
  * location.trail set to false stops them.
  *
+ * The person's switches (Permissions & data, settings feature.<id>.on, declared by the
+ * notifications capability) are read at each pass. Location or Location all the time
+ * switched off stops the trail as location.trail does, and the pass then takes nothing
+ * from the spool and sends nothing, the batches already queued included, until it is
+ * switched on again. Physical activity switched off watches no transitions and samples
+ * as an unknown activity, which is what is sent as the activity. Switching off also
+ * removes the "Location not sent" notice.
+ *
  * What it needs from Android is declared in capability.yml (specialPermissions:) and asked
  * for by the notifications capability's PermissionDoctor, one notice per missing grant.
- * Without fine and background location nothing is requested. Owns the link kind
+ * Without fine and background location nothing is requested. GET /location/status (also
+ * provided as the LocationStatus service, for Permissions & data) says what the trail is
+ * doing as one state. A refusal by the home server posts the "Location not sent" notice,
+ * whose tap opens daylight://settings/location. Owns the link kind
  * daylight://location/status.
  */
 public final class LocationCapability implements Capability {
@@ -61,6 +74,11 @@ public final class LocationCapability implements Capability {
     static final String HOME_WIFI = "location.homeWifi";
     static final String DEVICE_ID = "location.deviceId";
     static final String REFUSED_NOTICE = "location-refused";
+    /** A tap on the refused notice opens Permissions & data at its location card. */
+    static final String REFUSED_LINK = "daylight://settings/location";
+    /** The switchable special permissions of capability.yml that gate the trail and the activity. */
+    static final String[] TRAIL_SWITCHES = { "location", "location-background" };
+    static final String ACTIVITY_SWITCH = "activity";
     static final String PLACES_FILE = "location-places.json";
     /** The fence list is asked for again at most this often. */
     static final long PLACES_EVERY_MS = 6 * 3_600_000L;
@@ -89,7 +107,11 @@ public final class LocationCapability implements Capability {
     private volatile String lastResult = "";
     private volatile String blocked = "";
     private boolean refusedShown;
+    /** Why the home server last turned the batches down (not_allowed, device_token); "" once one is taken. */
+    private volatile String refusal = "";
     private volatile boolean armed;
+    /** The switches as the last pass found them; a change arms again. */
+    private String switches = "";
     private final PayloadPort port = PayloadPort.named(PORT);
     private final PayloadPort.Handler onCall = request -> {
         String op = new JSONObject(request).optString("op");
@@ -127,6 +149,8 @@ public final class LocationCapability implements Capability {
                 value -> ((String) value).matches("[A-Za-z0-9._-]{1,64}") ? null : "must be 1 to 64 of A-Z a-z 0-9 . _ -");
         s.onChange(key -> {
             if (key.startsWith("location.")) { rearm = true; wake(); }
+            // A switch: the pass compares what it finds with the last pass and arms again.
+            if (key.startsWith("feature.")) wake();
         });
         uploader = new LocationUploader(backend, http, token);
         placeSync = new PlaceSync(backend, http, token);
@@ -143,6 +167,7 @@ public final class LocationCapability implements Capability {
             }
         });
         core.router().route("GET", "/location/status", req -> Router.Response.json(200, status()));
+        core.services().provide(LocationStatus.class, this::status);
         core.router().route("POST", "/location/pass", req -> { wake(); return Router.Response.json(200, Replies.ok()); });
     }
 
@@ -203,6 +228,20 @@ public final class LocationCapability implements Capability {
         LocationEngine e = engine();
         long now = clock.getAsLong();
         if (q == null || e == null) return now + IDLE_MS;
+        boolean on = trailSwitchedOn();
+        String found = on + "/" + activitySwitchedOn();
+        if (!found.equals(switches)) { switches = found; rearm = true; }
+        if (!on) {
+            if (rearm) {
+                rearm = false;
+                stopTrail(e);
+                // Nothing is sent while off, so "Location not sent" no longer applies, even
+                // one posted before this process started.
+                cancelRefused();
+                core.shell().note("LOCATION", "not recording: switched off in Permissions & data");
+            }
+            return now + IDLE_MS;
+        }
         if (rearm) { rearm = false; arm(e, now); }
         List<JSONObject> lines = e.take();
         if (!lines.isEmpty()) {
@@ -214,6 +253,8 @@ public final class LocationCapability implements Capability {
         if (!e.networkUp()) return now + IDLE_MS;
         LocationQueue.Batch batch;
         while ((batch = q.next()) != null) {
+            // Switched off while a backlog is going: the batch on its way finishes, no other starts.
+            if (!trailSwitchedOn()) return now + IDLE_MS;
             LocationUploader.Result r = uploader.send(batch, (String) core.settings().get(DEVICE_ID), client(e, q));
             lastResult = r.outcome + " " + r.detail;
             blocked = r.outcome == LocationUploader.Outcome.BLOCKED ? r.detail : "";
@@ -221,6 +262,7 @@ public final class LocationCapability implements Capability {
                 case DONE:
                     q.done(batch.batchId);
                     attempts = 0;
+                    refusal = "";
                     clearRefused();
                     continue;
                 case PARK:
@@ -236,11 +278,13 @@ public final class LocationCapability implements Capability {
                     continue;
                 case HOLD_AUTH:
                     notBeforeMs = now + r.waitMs;
+                    refusal = "device_token";
                     showRefused("Home did not accept this phone's device token. The trail is kept on the phone.");
                     return notBeforeMs;
                 case NOT_ALLOWED:
                     attempts++;
                     notBeforeMs = now + Backoff.delayMs(attempts, 60_000L, RETRY_CAP_MS);
+                    refusal = "not_allowed";
                     showRefused("Home does not take location from this phone for this user yet. The trail is kept on the phone.");
                     return notBeforeMs;
                 case WAIT:
@@ -265,10 +309,8 @@ public final class LocationCapability implements Capability {
         JSONObject permissions = e.permissions();
         boolean trail = (Boolean) core.settings().get(TRAIL);
         if (!trail) {
-            // Stopping what was never asked for is harmless; the batches already queued still go.
-            e.stopAll();
-            armed = false;
-            writeTable(e, false, new JSONArray());
+            // The batches already queued still go.
+            stopTrail(e);
             return;
         }
         JSONArray fences = fences(now);
@@ -279,18 +321,43 @@ public final class LocationCapability implements Capability {
             return;
         }
         String profile = (String) core.settings().get(PROFILE);
-        Profiles.Request row = Profiles.forState(profile, e.activity(), false);
-        e.watchActivity(true);
+        Profiles.Request row = Profiles.forState(profile, activity(e), false);
+        e.watchActivity(activitySwitchedOn());
         e.apply(row == null ? null : row.toJson());
         e.setFences(fences);
         e.scheduleHeartbeat((Integer) core.settings().get(HEARTBEAT_MIN));
         armed = true;
     }
 
+    /** Stopping what was never asked for is harmless. */
+    private void stopTrail(LocationEngine e) {
+        e.stopAll();
+        armed = false;
+        writeTable(e, false, new JSONArray());
+    }
+
+    private boolean trailSwitchedOn() {
+        for (String id : TRAIL_SWITCHES) {
+            if (!SpecialPermissions.switchedOn(core.settings(), id)) return false;
+        }
+        return true;
+    }
+
+    private boolean activitySwitchedOn() {
+        return SpecialPermissions.switchedOn(core.settings(), ACTIVITY_SWITCH);
+    }
+
+    /** The last activity a transition reported, or "unknown" while the activity switch is off. */
+    private String activity(LocationEngine e) {
+        return activitySwitchedOn() ? e.activity() : "unknown";
+    }
+
     private void writeTable(LocationEngine e, boolean trail, JSONArray fences) {
         try {
             e.writeTable(new JSONObject()
                     .put("trail", trail)
+                    // The shell half watches transitions after a reboot only while this is true.
+                    .put("activity", activitySwitchedOn())
                     .put("profile", core.settings().get(PROFILE))
                     .put("requests", Profiles.table((String) core.settings().get(PROFILE)))
                     .put("fences", fences)
@@ -323,7 +390,7 @@ public final class LocationCapability implements Capability {
             return new JSONObject()
                     .put("app", e.appVersion() == null ? JSONObject.NULL : e.appVersion())
                     .put("profile", core.settings().get(PROFILE))
-                    .put("activity", e.activity())
+                    .put("activity", activity(e))
                     .put("permissions", e.permissions())
                     .put("onHomeWifi", e.onWifi((String) core.settings().get(HOME_WIFI)))
                     .put("queueDepth", q.depth())
@@ -339,12 +406,15 @@ public final class LocationCapability implements Capability {
         if (refusedShown) return;
         refusedShown = true;
         LocalNotices notices = core.services().find(LocalNotices.class);
-        try { if (notices != null) notices.post(REFUSED_NOTICE, LocalNotices.GENERAL, "Location not sent", text, ""); }
+        try { if (notices != null) notices.post(REFUSED_NOTICE, LocalNotices.GENERAL, "Location not sent", text, REFUSED_LINK); }
         catch (RuntimeException ignored) { }
     }
 
     private void clearRefused() {
-        if (!refusedShown) return;
+        if (refusedShown) cancelRefused();
+    }
+
+    private void cancelRefused() {
         refusedShown = false;
         LocalNotices notices = core.services().find(LocalNotices.class);
         try { if (notices != null) notices.cancel(REFUSED_NOTICE); } catch (RuntimeException ignored) { }
@@ -378,11 +448,14 @@ public final class LocationCapability implements Capability {
     private JSONObject status() {
         LocationQueue q = queue;
         LocationEngine e = engine;
+        String state = state();
         try {
             return Replies.ok()
+                    .put("state", state)
+                    .put("detail", "refused".equals(state) ? refusal : "")
                     .put("trail", core.settings().get(TRAIL))
                     .put("armed", armed)
-                    .put("activity", e == null ? "unknown" : e.activity())
+                    .put("activity", e == null ? "unknown" : activity(e))
                     .put("waiting", q == null ? 0 : q.depth())
                     .put("batches", q == null ? 0 : q.batches())
                     .put("parked", q == null ? 0 : q.parked())
@@ -392,6 +465,13 @@ public final class LocationCapability implements Capability {
         } catch (JSONException impossible) {
             throw new IllegalStateException(impossible);
         }
+    }
+
+    /** The LocationStatus states: off, refused, sending or stopped. */
+    private String state() {
+        if (!trailSwitchedOn() || !Boolean.TRUE.equals(core.settings().get(TRAIL))) return "off";
+        if (!refusal.isEmpty()) return "refused";
+        return armed ? "sending" : "stopped";
     }
 
     private String summary() {

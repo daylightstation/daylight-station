@@ -24,11 +24,12 @@ public class TapFlowTest {
     private final List<JSONObject> shown = new ArrayList<>();
     private final List<String> log = new ArrayList<>();
     private String setting = "allow";
+    private boolean switchedOn = true;
     private int ids;
 
     private TapFlow flow() {
         TapClient client = new TapClient(http, p -> "https://home.example" + p, () -> "phone", () -> "t", () -> AT, log::add);
-        return new TapFlow(client, () -> identity, () -> setting, () -> "phone", () -> "tap-000" + (++ids), () -> AT, shown::add, log::add);
+        return new TapFlow(client, () -> switchedOn, () -> identity, () -> setting, () -> "phone", () -> "tap-000" + (++ids), () -> AT, shown::add, log::add);
     }
 
     private static String tap(String lockState) throws Exception {
@@ -150,5 +151,41 @@ public class TapFlowTest {
 
     @Test public void thePortIsNamedNfc() {
         assertEquals("nfc", NfcTapCapability.PORT);
+    }
+
+    @Test public void switchedOffATapIsIgnoredAndSaysSo() throws Exception {
+        switchedOn = false;
+        JSONObject answer = new JSONObject(flow().handle(tap("unlocked")));
+        assertEquals("done", answer.getString("effect"));
+        assertTrue(http.calls.isEmpty());
+        assertTrue(shown.isEmpty());
+        assertEquals(java.util.Arrays.asList("nfc tap ignored: switched off"), log);
+    }
+
+    @Test public void switchedOffWhileWaitingForTheLockScreenSendsNothing() throws Exception {
+        setting = "unlock";
+        TapFlow f = flow();
+        String tapId = new JSONObject(f.handle(tap("locked"))).getString("tapId");
+        switchedOn = false;
+        f.handle(new JSONObject().put("op", "unlocked").put("tapId", tapId).toString());
+        assertTrue(http.calls.isEmpty());
+        assertTrue(log.toString(), log.contains("nfc tap ignored: switched off"));
+    }
+
+    @Test public void switchedOnATapIsSent() throws Exception {
+        http.then(200, OK);
+        flow().handle(tap("unlocked"));
+        assertEquals(1, http.calls.size());
+    }
+
+    @Test public void aStickerThatNeedsASwitchedOffFingerprintSaysWhereToTurnItOn() throws Exception {
+        http.then(428, "{\"challenge\":{\"id\":\"c-9\",\"nonce\":\"n\"}}");
+        identity.strong = Status.UNAVAILABLE;
+        identity.reason = IdentityConfirmation.SWITCHED_OFF;
+        flow().handle(tap("unlocked"));
+        assertEquals(1, http.calls.size());
+        assertTrue(identity.requests.isEmpty());
+        assertEquals("Needs a fingerprint", shown.get(0).getString("title"));
+        assertEquals("Turned off in Permissions & data.", shown.get(0).getString("body"));
     }
 }

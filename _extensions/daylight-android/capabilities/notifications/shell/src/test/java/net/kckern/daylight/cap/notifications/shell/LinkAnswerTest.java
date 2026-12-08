@@ -13,6 +13,16 @@ public class LinkAnswerTest {
         assertEquals("Lights off: done", toast.message);
     }
 
+    @Test public void permissionsOpensThePageAtACardItKnows() {
+        LinkAnswer a = LinkAnswer.of("{\"ok\":true,\"effect\":\"permissions\",\"focus\":\"permission/nfc\"}");
+        assertEquals(LinkAnswer.Kind.PERMISSIONS, a.kind);
+        assertEquals("permission/nfc", a.focus);
+        assertEquals("location", LinkAnswer.of("{\"ok\":true,\"effect\":\"permissions\",\"focus\":\"location\"}").focus);
+        assertEquals("", LinkAnswer.of("{\"ok\":true,\"effect\":\"permissions\"}").focus);
+        // The focus names a card on the page and nothing else.
+        assertEquals("", LinkAnswer.of("{\"ok\":true,\"effect\":\"permissions\",\"focus\":\"intent:#Intent;end\"}").focus);
+    }
+
     @Test public void aRefusalIsShownAsItsMessage() {
         LinkAnswer refused = LinkAnswer.of("{\"ok\":false,\"error\":\"forbidden\",\"message\":\"That link is not allowed\"}");
         assertEquals(LinkAnswer.Kind.TOAST, refused.kind);

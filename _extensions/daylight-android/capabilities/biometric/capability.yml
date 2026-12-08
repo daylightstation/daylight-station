@@ -15,6 +15,9 @@ specialPermissions:
     check: biometricEnrolled
     label: "Fingerprint"
     why: "Confirm approvals and protected stickers with your fingerprint. Add one in Settings."
+    uses: "Confirms approvals and protected stickers with your fingerprint, so only you can say yes from this phone."
+    sendsTo: "The fingerprint never leaves this phone. Only a signed yes or no goes to your home server."
+    switch: true
 # The doctor that asks for the grant is the notifications capability's.
 requires:
   - notifications

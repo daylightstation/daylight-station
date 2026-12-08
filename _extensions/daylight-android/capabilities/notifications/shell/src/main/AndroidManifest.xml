@@ -25,5 +25,13 @@
                 <data android:scheme="daylight" />
             </intent-filter>
         </activity>
+        <!-- Permissions & data: opened by the link activity (daylight://settings/...) and by
+             the phone's Connect tab, both inside this app. Not exported. -->
+        <activity
+            android:name="net.kckern.daylight.cap.notifications.shell.PrivacyActivity"
+            android:exported="false"
+            android:label="Permissions &amp; data"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Daylight.WithTitle" />
     </application>
 </manifest>

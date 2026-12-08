@@ -220,10 +220,13 @@ public class ShellService extends Service implements ShellServer.Host {
     }
 
     private void postNotification() {
+        // The household mark lives in shell-kit, which only the phone-style devices ship;
+        // the kiosks keep the stock glyph.
+        int icon = getResources().getIdentifier("ic_daylight_small", "drawable", getPackageName());
         Notification n = new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle(appLabel())
                 .setContentText(notificationText)
-                .setSmallIcon(android.R.drawable.ic_menu_info_details)
+                .setSmallIcon(icon != 0 ? icon : android.R.drawable.ic_menu_info_details)
                 .setOngoing(true)
                 .build();
         startForeground(NOTIFICATION_ID, n);

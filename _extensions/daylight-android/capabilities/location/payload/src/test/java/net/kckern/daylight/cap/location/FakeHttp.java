@@ -25,6 +25,8 @@ final class FakeHttp implements Http {
     final List<Call> calls = new ArrayList<>();
     final Deque<Object> posts = new ArrayDeque<>();
     final Deque<Object> gets = new ArrayDeque<>();
+    /** Runs at each POST, before its reply: what the person does while a batch is on its way. */
+    Runnable onPost = () -> { };
 
     FakeHttp post(int status, String body) { posts.add(new Reply(status, body)); return this; }
     FakeHttp postFails(IOException e) { posts.add(e); return this; }
@@ -51,6 +53,7 @@ final class FakeHttp implements Http {
     @Override public Reply postJson(String url, String json) throws IOException { return postJson(url, json, null); }
     @Override public Reply postJson(String url, String json, Map<String, String> headers) throws IOException {
         calls.add(new Call("POST", url, json, headers));
+        onPost.run();
         return next(posts);
     }
     @Override public Reply postFile(String url, String contentType, File file, Map<String, String> headers) throws IOException {

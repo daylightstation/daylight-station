@@ -7,9 +7,10 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
-        <!-- The one-colour mark shown on media cards in the car. -->
+        <!-- The household mark, one colour, shown on media cards in the car
+             (shell-kit's ic_daylight_small, the same icon every notice uses). -->
         <meta-data
             android:name="androidx.car.app.TintableAttributionIcon"
-            android:resource="@drawable/ic_daylight_attribution" />
+            android:resource="@drawable/ic_daylight_small" />
     </application>
 </manifest>

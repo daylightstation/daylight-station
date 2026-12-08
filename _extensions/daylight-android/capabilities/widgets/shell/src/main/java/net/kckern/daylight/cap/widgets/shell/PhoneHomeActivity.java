@@ -2324,6 +2324,22 @@ public class PhoneHomeActivity extends Activity {
         flatRow("Freematics", "Manage Bluetooth connection", "open", "›",
                 () -> startActivity(new Intent(this, FreematicsActivity.class)));
         addBattery();
+        addPrivacy();
+    }
+
+    private static final String PRIVACY = "net.kckern.daylight.cap.notifications.shell.PrivacyActivity";
+
+    /**
+     * Permissions & data (the notifications shell's page, by class name: widgets does not
+     * link notifications): what the app uses, what for, where it goes, and the switches.
+     * Only on a build with the page.
+     */
+    private void addPrivacy() {
+        Intent page = new Intent().setClassName(this, PRIVACY);
+        if (getPackageManager().resolveActivity(page, 0) == null) return;
+        section("Privacy");
+        flatRow("Permissions & data", "What this app uses and where it goes", net.kckern.daylight.shellkit.R.drawable.daylight_ic_shield,
+                "›", () -> startActivity(page));
     }
 
     private static final String PUSH_LINK_SERVICE = "net.kckern.daylight.cap.pushreceiver.shell.PushLinkService";
@@ -3035,8 +3051,12 @@ public class PhoneHomeActivity extends Activity {
      * none), for a caller that updates it.
      */
     private TextView flatRow(String name, String line, String glyph, String indicator, Runnable click) {
+        return flatRow(name, line, drawable(glyph), indicator, click);
+    }
+
+    private TextView flatRow(String name, String line, int icon, String indicator, Runnable click) {
         ListItem item = new ListItem(this, t)
-                .leadingIcon(drawable(glyph))
+                .leadingIcon(icon)
                 .headline(name)
                 .trailingText(indicator)
                 .onClick(click);

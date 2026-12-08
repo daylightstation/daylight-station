@@ -11,9 +11,11 @@ import net.kckern.daylight.core.SettingsRegistry;
 import net.kckern.daylight.core.SpecialPermissions;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.kiosk.Origins;
+import net.kckern.daylight.core.spi.DeviceKeys;
 import net.kckern.daylight.core.spi.LinkHandler;
 import net.kckern.daylight.core.spi.LinkKeySource;
 import net.kckern.daylight.core.spi.LocalNotices;
+import net.kckern.daylight.core.spi.LocationStatus;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -35,9 +37,24 @@ import java.util.Set;
  */
 public final class NotificationsCapability implements Capability, LinkKeySource, LocalNotices {
     static final String ORIGINS = "links.origins";
+    /** The port the Permissions & data page (shell PrivacyActivity) reads and sets the page through. */
+    static final String PRIVACY_PORT = "privacy";
 
     private final RefusalLog refusals = new RefusalLog();
     private final PayloadPort port = PayloadPort.named(PayloadPort.LINKS);
+    private final PayloadPort privacyPort = PayloadPort.named(PRIVACY_PORT);
+    /** {"op":"get"} answers GET /privacy; {"op":"set","id","on"} answers POST /privacy, with ok false for a refused id. */
+    private final PayloadPort.Handler onPrivacy = request -> {
+        JSONObject body = new JSONObject(request);
+        if ("set".equals(body.optString("op"))) {
+            try {
+                return setSwitch(body).toString();
+            } catch (IllegalArgumentException refused) {
+                return new JSONObject().put("ok", false).put("message", refused.getMessage()).toString();
+            }
+        }
+        return privacy().toString();
+    };
     private final PayloadPort.Handler onLink = request -> {
         String uri;
         try { uri = new JSONObject(request).optString("uri", ""); }
@@ -69,8 +86,6 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
 
     /** The special permissions' Android side (shell-kit), behind an interface so the doctor runs in JVM tests. */
     interface PermissionPlatform extends PermissionDoctor.Checks {
-        /** Opens the check's grant screen. False when no screen could be opened. */
-        boolean openGrantScreen(String check);
         /** Calls back each time a window of the app comes on screen. */
         void watchForeground(Runnable onForeground);
         void unwatchForeground();
@@ -110,22 +125,34 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
             }
             return null;
         });
+        // A switch for each special permission whose feature the person may turn off
+        // (capability.yml `switch: true`). The capability that owns the feature reads it
+        // when the feature is used; the doctor stops asking for the grant while it is off.
+        SpecialPermissions special = core.services().find(SpecialPermissions.class);
+        if (special != null) {
+            for (SpecialPermissions.Entry e : special.all()) {
+                if (e.switchable) core.settings().declare(SpecialPermissions.switchKey(e.id), SettingsRegistry.Type.BOOLEAN, true);
+            }
+        }
+        core.settings().onChange(key -> {
+            PermissionDoctor d = doctor;
+            if (d != null && key.startsWith("feature.")) runDoctor(d);
+        });
         core.services().provide(LinkKeySource.class, this);
         core.services().provide(LocalNotices.class, this);
-        // daylight://settings/permission/<id>: the grant screen of one of this build's
-        // special permissions. No key: it only opens Settings. Any other id is refused.
+        // daylight://settings: Permissions & data, at the top; settings/permission/<id> at
+        // one of this build's special permissions, settings/location and settings/keys at
+        // those cards. Every setup notice opens one. No key: the page only shows. Any other
+        // path or id is refused. Android's own grant screen is the page's button.
         core.services().provide(LinkHandler.class, new LinkHandler() {
             @Override public String kind() { return "settings"; }
             @Override public JSONObject handle(String arg, java.util.Map<String, String> query) throws Exception {
+                if (arg.isEmpty() || "location".equals(arg) || "keys".equals(arg)) return LinkEffect.permissions(arg);
                 String id = arg.startsWith("permission/") ? arg.substring("permission/".length()) : "";
                 SpecialPermissions declared = core.services().find(SpecialPermissions.class);
                 SpecialPermissions.Entry entry = declared == null || id.isEmpty() ? null : declared.byId(id);
-                if (entry == null) throw new IllegalArgumentException("expected settings/permission/<a declared id>");
-                PermissionPlatform p = permissionPlatform();
-                if (p == null || !p.openGrantScreen(entry.check)) {
-                    return LinkEffect.toast("Open Settings to allow " + entry.label);
-                }
-                return LinkEffect.none();
+                if (entry == null) throw new IllegalArgumentException("expected settings, settings/location, settings/keys or settings/permission/<a declared id>");
+                return LinkEffect.permissions("permission/" + entry.id);
             }
         });
 
@@ -156,6 +183,11 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
                     .put("channels", new JSONArray(java.util.Arrays.asList(Notice.CHANNELS)))
                     .put("specialPermissions", new JSONObject(specialPermissionStates())));
         });
+
+        // The Permissions & data page (shell PrivacyActivity, through PRIVACY_PORT): every
+        // special permission, what it is for, where its data goes and its switch.
+        core.router().route("GET", "/privacy", req -> Router.Response.json(200, privacy()));
+        core.router().route("POST", "/privacy", req -> Router.Response.json(200, setSwitch(Requests.body(req))));
     }
 
     private static String str(JSONObject o, String key) {
@@ -175,6 +207,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
             keys = LinkKey.atStart(keyFile(), clock.getAsLong());
         }
         port.attach(onLink);
+        privacyPort.attach(onPrivacy);
         startDoctor();
         // A device that refuses a channel must not take the whole payload down with it.
         try {
@@ -188,6 +221,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
     /** May be called twice. Detaches only this payload's handler: a successor may already be attached. */
     @Override public void stop() {
         port.detach(onLink);
+        privacyPort.detach(onPrivacy);
         PermissionPlatform p = permissions;
         if (p != null) {
             try { p.unwatchForeground(); } catch (RuntimeException | LinkageError ignored) { }
@@ -218,7 +252,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
         if (declared == null || declared.all().isEmpty()) return;
         PermissionPlatform p = permissionPlatform();
         if (p == null) return;
-        PermissionDoctor d = new PermissionDoctor(declared.all(), p, this, line -> {
+        PermissionDoctor d = new PermissionDoctor(declared.all(), p, id -> SpecialPermissions.switchedOn(core.settings(), id), this, line -> {
             core.shell().note("NOTIFY", line);
             core.log().add(line);
         });
@@ -242,10 +276,77 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
         }
     }
 
-    /** id → granted, for GET /notify/status; empty before the first run. */
-    private java.util.Map<String, Boolean> specialPermissionStates() {
+    /** id → granted (true, false) or "off", for GET /notify/status; empty before the first run. */
+    private java.util.Map<String, Object> specialPermissionStates() {
         PermissionDoctor d = doctor;
         return d == null ? new java.util.LinkedHashMap<>() : d.states();
+    }
+
+    // ── Permissions & data ────────────────────────────────────────────────────
+
+    /**
+     * The page's whole state. "check" names the Android grant (shell-kit
+     * SpecialPermissionChecks) the page's Android settings button opens. "granted" is the check asked now (false where it cannot be
+     * asked); "on" is the switch, true for an entry without one. "location" is the
+     * location capability's state and detail, null where it is not in this build; "keys"
+     * the biometric capability's enrolled keys, empty where it is not.
+     */
+    private JSONObject privacy() throws org.json.JSONException {
+        JSONArray entries = new JSONArray();
+        SpecialPermissions declared = core.services().find(SpecialPermissions.class);
+        PermissionPlatform p = permissionPlatform();
+        if (declared != null) {
+            for (SpecialPermissions.Entry e : declared.all()) {
+                entries.put(new JSONObject()
+                        .put("id", e.id).put("check", e.check).put("label", e.label).put("uses", e.uses).put("sendsTo", e.sendsTo)
+                        .put("switchable", e.switchable)
+                        .put("on", !e.switchable || SpecialPermissions.switchedOn(core.settings(), e.id))
+                        .put("granted", granted(p, e.check))
+                        .put("capability", e.capability));
+            }
+        }
+        Object location = JSONObject.NULL;
+        LocationStatus where = core.services().find(LocationStatus.class);
+        if (where != null) {
+            try {
+                JSONObject s = where.status();
+                location = new JSONObject().put("state", s.optString("state", "")).put("detail", s.optString("detail", ""));
+            } catch (RuntimeException unreadable) {
+                core.shell().note("NOTIFY", "location state unreadable: " + unreadable.getClass().getSimpleName());
+            }
+        }
+        JSONArray keys = new JSONArray();
+        DeviceKeys enrolled = core.services().find(DeviceKeys.class);
+        if (enrolled != null) {
+            try {
+                JSONArray k = enrolled.keys();
+                if (k != null) keys = k;
+            } catch (RuntimeException unreadable) {
+                core.shell().note("NOTIFY", "key state unreadable: " + unreadable.getClass().getSimpleName());
+            }
+        }
+        String server;
+        try { server = backend.baseUrl(); } catch (IllegalStateException notConfigured) { server = ""; }
+        return new JSONObject().put("ok", true).put("server", server).put("entries", entries)
+                .put("location", location).put("keys", keys);
+    }
+
+    private static boolean granted(PermissionPlatform p, String check) {
+        if (p == null) return false;
+        try { return p.granted(check); } catch (RuntimeException | LinkageError unknown) { return false; }
+    }
+
+    /** {id, on}: turns a switchable entry's feature on or off. IllegalArgumentException (400) for anything else. */
+    private JSONObject setSwitch(JSONObject body) throws org.json.JSONException {
+        String id = str(body, "id");
+        Object on = body.opt("on");
+        SpecialPermissions declared = core.services().find(SpecialPermissions.class);
+        SpecialPermissions.Entry e = declared == null || id.isEmpty() ? null : declared.byId(id);
+        if (e == null) throw new IllegalArgumentException("unknown id");
+        if (!e.switchable) throw new IllegalArgumentException(id + " has no switch");
+        if (!(on instanceof Boolean)) throw new IllegalArgumentException("body needs 'on' true or false");
+        core.settings().set(SpecialPermissions.switchKey(id), on);
+        return new JSONObject().put("ok", true).put("on", on);
     }
 
     // ── LocalNotices ──────────────────────────────────────────────────────────

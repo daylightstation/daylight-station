@@ -38,6 +38,7 @@ final class LinkLabel {
                     default: return "your capture";
                 }
             case "open": return "opening the app";
+            case "settings": return PrivacyWords.TITLE;
             default: return "your tap";
         }
     }

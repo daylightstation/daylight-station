@@ -538,7 +538,7 @@ public class SpeakerStartService extends Service {
             nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Starting playback", NotificationManager.IMPORTANCE_LOW));
         }
         Notification.Builder notice = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setSmallIcon(net.kckern.daylight.shellkit.R.drawable.ic_daylight_small)
                 .setContentTitle(text)
                 .setOngoing(true);
         if (standIn != null) {

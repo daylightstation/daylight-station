@@ -110,7 +110,7 @@ public final class KeepService extends DownloadService {
         PendingIntent cancel = PendingIntent.getService(this, 2,
                 new Intent(this, KeepService.class).setAction(KeepStore.ACTION_CANCEL), flags);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setSmallIcon(net.kckern.daylight.shellkit.R.drawable.ic_daylight_small)
                 .setContentTitle(title)
                 .setContentText(notMetRequirements != 0 ? KeepRules.waitingWords(notMetRequirements) : live("Tap to see what is kept"))
                 .setProgress(Math.max(1, p[2]), p[1], p[2] == 0)

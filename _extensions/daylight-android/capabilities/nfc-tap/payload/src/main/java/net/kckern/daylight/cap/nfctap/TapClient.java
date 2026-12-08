@@ -29,6 +29,10 @@ import java.util.function.Supplier;
  */
 final class TapClient {
     /** Signs the `nfc:tap` statement for a challenge: the proof object, or null when not confirmed. */
+    /**
+     * Answers the proof, or null when it was not confirmed, or {@link #declined} when the
+     * phone refused to ask with a reason the person should read.
+     */
     interface Prover {
         JSONObject prove(String tapId, JSONObject challenge);
     }
@@ -79,6 +83,10 @@ final class TapClient {
             if (challenge == null || prover == null) return refused(uid, "no_challenge", "Needs a fingerprint", 428);
             JSONObject proof = prover.prove(tapId, challenge);
             if (proof == null) return refused(uid, "not_confirmed", "Not confirmed", 428);
+            if (proof.has(DECLINED)) {
+                log.accept("tap " + tail(uid) + " -> declined");
+                return new Outcome("declined", card("Needs a fingerprint", proof.optString(DECLINED)), 428);
+            }
             try {
                 reply = post(path, body(uid, tapId, lockState, proof), false);
             } catch (IOException unreachable) {
@@ -158,6 +166,17 @@ final class TapClient {
     }
 
     /** A short heads-up card made here, for an outcome home did not describe. */
+    static final String DECLINED = "declined";
+
+    /** A Prover's answer when the phone refused to ask: the card says why. */
+    static JSONObject declined(String text) {
+        try {
+            return new JSONObject().put(DECLINED, text);
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
     static JSONObject card(String title, String body) {
         try {
             JSONObject c = new JSONObject().put("attention", "heads-up").put("title", title).put("timeoutSec", 4);

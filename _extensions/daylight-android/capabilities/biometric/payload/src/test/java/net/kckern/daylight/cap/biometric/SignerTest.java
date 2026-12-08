@@ -26,12 +26,14 @@ public class SignerTest {
     private int invalidations;
     private final List<Result> results = new ArrayList<>();
     private Signer signer;
+    private boolean switchedOn = true;
+    private final List<String> log = new ArrayList<>();
 
     @Before public void setUp() throws Exception {
         keys = new Fakes.MemoryKeys();
         state = Fakes.state();
         signer = new Signer(keys, state, () -> biometric, id -> started.add(id), (ms, task) -> timers.add(task),
-                () -> invalidations++, line -> { });
+                () -> invalidations++, () -> switchedOn, log::add);
     }
 
     private void activeKeys() {
@@ -168,5 +170,63 @@ public class SignerTest {
     @Test public void anUnknownRequestIdIsRefused() throws Exception {
         JSONObject out = new JSONObject(signer.handle(new JSONObject().put("op", "begin").put("id", "nope").toString()));
         assertEquals(false, out.getBoolean("ok"));
+    }
+
+    @Test public void switchedOffAFingerprintIsRefusedOnThePhoneWithoutAPrompt() {
+        activeKeys();
+        switchedOn = false;
+        assertEquals(Status.UNAVAILABLE, signer.availability(Strength.STRONG));
+        assertEquals(IdentityConfirmation.SWITCHED_OFF, signer.unavailableReason(Strength.STRONG));
+        signer.confirm(request(Strength.STRONG, "the statement"), results::add);
+        signer.confirm(request(Strength.STRONG, null), results::add);
+        for (Result r : results) {
+            assertEquals(Status.UNAVAILABLE, r.status);
+            assertEquals(IdentityConfirmation.SWITCHED_OFF, r.unavailableReason);
+            assertNull(r.signature);
+        }
+        assertTrue("no prompt was started", started.isEmpty());
+        assertTrue(log.toString(), log.contains("approval:decide refused: fingerprint switched off"));
+        // The device key needs no fingerprint and still signs.
+        assertEquals(Status.CONFIRMED, signer.availability(Strength.DEVICE));
+        results.clear();
+        signer.confirm(request(Strength.DEVICE, "the statement"), results::add);
+        assertEquals(Status.CONFIRMED, results.get(0).status);
+    }
+
+    /** A prompt started just before the switch-off is not shown. */
+    @Test public void switchedOffBeforeThePromptBeginsFinishesSwitchedOff() throws Exception {
+        activeKeys();
+        signer.confirm(request(Strength.STRONG, "the statement"), results::add);
+        String id = started.get(0);
+        switchedOn = false;
+        JSONObject begin = new JSONObject(signer.handle(new JSONObject().put("op", "begin").put("id", id).toString()));
+        assertEquals("the activity shows no prompt", false, begin.getBoolean("ok"));
+        assertEquals(1, results.size());
+        assertEquals(Status.UNAVAILABLE, results.get(0).status);
+        assertEquals(IdentityConfirmation.SWITCHED_OFF, results.get(0).unavailableReason);
+    }
+
+    /** A prompt open while the switch goes off: its signature is not passed on. */
+    @Test public void switchedOffWhileThePromptIsOpenFinishesSwitchedOffAndSignsNothing() throws Exception {
+        activeKeys();
+        signer.confirm(request(Strength.STRONG, "the statement"), results::add);
+        String id = started.get(0);
+        signer.handle(new JSONObject().put("op", "begin").put("id", id).toString());
+        switchedOn = false;
+        signer.handle(new JSONObject().put("op", "result").put("id", id).put("outcome", "succeeded").put("signature", "c2ln").toString());
+        assertEquals(1, results.size());
+        assertEquals(Status.UNAVAILABLE, results.get(0).status);
+        assertEquals(IdentityConfirmation.SWITCHED_OFF, results.get(0).unavailableReason);
+        assertNull(results.get(0).signature);
+    }
+
+    @Test public void switchedOnAgainTheFingerprintIsAskedFor() {
+        activeKeys();
+        switchedOn = false;
+        signer.confirm(request(Strength.STRONG, "the statement"), results::add);
+        switchedOn = true;
+        assertEquals(Status.CONFIRMED, signer.availability(Strength.STRONG));
+        signer.confirm(request(Strength.STRONG, "the statement"), results::add);
+        assertEquals(1, started.size());
     }
 }

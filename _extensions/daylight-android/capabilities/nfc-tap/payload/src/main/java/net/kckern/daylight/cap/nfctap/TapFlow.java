@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -29,6 +30,11 @@ import java.util.function.Supplier;
  * card is shown through the Renderer. The call returns once the tap is done, so a
  * fingerprint prompt always has the activity under it.
  *
+ * While the person has NFC switched off in the app (setting feature.nfc.on), a tap and a
+ * tap back from the lock screen are answered done with nothing sent: `nfc tap ignored:
+ * switched off`. A sticker that needs a fingerprint the person switched off shows a card
+ * that says where to turn it on.
+ *
  * Every tap writes its lock state to the shell log ("NFC" lines): the uid's last four
  * characters, lock, screen, the setting and what was done, so a lock-screen read can be
  * told apart from one that never arrived.
@@ -44,6 +50,8 @@ final class TapFlow {
     private static final int MAX_PENDING = 16;
 
     private final TapClient client;
+    /** The person's NFC switch, read at each tap. */
+    private final BooleanSupplier switchedOn;
     private final Supplier<IdentityConfirmation> identity;
     private final Supplier<String> setting;
     private final Supplier<String> deviceId;
@@ -56,9 +64,10 @@ final class TapFlow {
         @Override protected boolean removeEldestEntry(Map.Entry<String, String> eldest) { return size() > MAX_PENDING; }
     };
 
-    TapFlow(TapClient client, Supplier<IdentityConfirmation> identity, Supplier<String> setting, Supplier<String> deviceId,
+    TapFlow(TapClient client, BooleanSupplier switchedOn, Supplier<IdentityConfirmation> identity, Supplier<String> setting, Supplier<String> deviceId,
             Supplier<String> newTapId, Supplier<String> signedAt, Renderer renderer, Consumer<String> log) {
         this.client = client;
+        this.switchedOn = switchedOn;
         this.identity = identity;
         this.setting = setting;
         this.deviceId = deviceId;
@@ -71,7 +80,13 @@ final class TapFlow {
     /** The port's handler. */
     String handle(String requestText) throws JSONException {
         JSONObject in = new JSONObject(requestText);
-        switch (in.optString("op", "")) {
+        String op = in.optString("op", "");
+        if (("tap".equals(op) || "unlocked".equals(op)) && !switchedOn.getAsBoolean()) {
+            take(in.optString("tapId", ""));
+            log.accept("nfc tap ignored: switched off");
+            return done();
+        }
+        switch (op) {
             case "tap":
                 return tap(in.optString("uid", ""), in.optString("lockState", "unknown"), in.optString("screen", "unknown"));
             case "unlocked": {
@@ -144,13 +159,17 @@ final class TapFlow {
         }
         String keyId = id.keyId(IdentityConfirmation.Strength.STRONG);
         if (keyId == null || id.availability(IdentityConfirmation.Strength.STRONG) != IdentityConfirmation.Status.CONFIRMED) {
-            log.accept("a sticker needs a fingerprint: " + id.unavailableReason(IdentityConfirmation.Strength.STRONG));
-            return null;
+            String why = id.unavailableReason(IdentityConfirmation.Strength.STRONG);
+            log.accept("a sticker needs a fingerprint: " + why);
+            return IdentityConfirmation.SWITCHED_OFF.equals(why) ? TapClient.declined(IdentityConfirmation.SWITCHED_OFF_TEXT + ".") : null;
         }
         String at = signedAt.get();
         String statement = ProofStatement.build(deviceId.get(), keyId, CONTEXT, tapId, ProofStatement.emptyDigest(),
                 challenge.optString("nonce"), at);
         IdentityConfirmation.Result r = confirm(id, statement, "Confirm this sticker");
+        if (r != null && IdentityConfirmation.SWITCHED_OFF.equals(r.unavailableReason)) {
+            return TapClient.declined(IdentityConfirmation.SWITCHED_OFF_TEXT + ".");
+        }
         if (r == null || r.status != IdentityConfirmation.Status.CONFIRMED || r.signature == null) return null;
         try {
             return new JSONObject()

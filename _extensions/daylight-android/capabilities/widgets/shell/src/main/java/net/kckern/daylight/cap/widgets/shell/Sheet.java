@@ -148,7 +148,7 @@ final class Sheet {
             text.addView(h);
         }
         row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
-        android.widget.Switch toggle = Toggle.create(activity, on, label);
+        android.widget.Switch toggle = net.kckern.daylight.shellkit.Toggle.create(activity, on, label);
         toggle.setOnCheckedChangeListener((b, checked) -> changed.accept(checked));
         row.addView(toggle);
         row.setOnClickListener(v -> toggle.toggle());

@@ -33,7 +33,7 @@ public final class PushLinkService extends Service {
     /** Present while the payload wants the link kept in the background. Read with no payload loaded. */
     static final String MARKER = "push-link-on";
     /** A drawable of the notifications shell half, found by name. */
-    private static final String ICON = "ic_daylight_notice";
+    private static final String ICON = "ic_daylight_small";
 
     private Object held;
 

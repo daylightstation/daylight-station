@@ -6,11 +6,14 @@ import net.kckern.daylight.core.Capability;
 import net.kckern.daylight.core.CoreContext;
 import net.kckern.daylight.core.Replies;
 import net.kckern.daylight.core.Router;
+import net.kckern.daylight.core.SpecialPermissions;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.backend.BackendHttp;
 import net.kckern.daylight.core.backend.Http;
+import net.kckern.daylight.core.spi.DeviceKeys;
 import net.kckern.daylight.core.spi.IdentityConfirmation;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -29,10 +32,13 @@ import java.util.concurrent.TimeUnit;
  *
  * At start, and every 30 minutes while a key waits for the owner, it asks home what it
  * thinks of each key and enrolls a new one where home has none, revoked it, or a new
- * fingerprint ended it. GET /biometric/status answers the keys' ids and states.
+ * fingerprint ended it. GET /biometric/status answers the keys' ids and states; the
+ * DeviceKeys service answers the same for Permissions & data.
  */
 public final class BiometricCapability implements Capability {
     static final String NOTE = "BIOMETRIC";
+    /** The special permission whose switch (feature.biometric.on) turns the fingerprint off. */
+    static final String SWITCH = "biometric";
     static final String PORT = "identity";
     static final String STATE_FILE = "device-trust.json";
     static final long REFRESH_MS = 30 * 60_000L;
@@ -42,7 +48,7 @@ public final class BiometricCapability implements Capability {
     private Signer.Platform platform;
     private Signer.Prompt prompt;
     private Http http;
-    private KeyState state;
+    private volatile KeyState state;
     private Signer signer;
     private KeyEnrollment enrollment;
     private ScheduledExecutorService executor;
@@ -65,6 +71,23 @@ public final class BiometricCapability implements Capability {
     @Override public void register(CoreContext core) {
         this.core = core;
         core.router().route("GET", "/biometric/status", req -> Router.Response.json(200, status()));
+        core.services().provide(DeviceKeys.class, this::enrolledKeys);
+    }
+
+    /** DeviceKeys: each key enrolled so far, device first. Empty before start. */
+    private JSONArray enrolledKeys() {
+        JSONArray out = new JSONArray();
+        KeyState s = state;
+        if (s == null) return out;
+        try {
+            for (String purpose : new String[] { KeyState.DEVICE, KeyState.BIOMETRIC }) {
+                KeyState.Entry e = s.get(purpose);
+                if (e != null) out.put(new JSONObject().put("purpose", purpose).put("keyId", e.keyId).put("status", e.status));
+            }
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        return out;
     }
 
     @Override public void start() {
@@ -89,10 +112,12 @@ public final class BiometricCapability implements Capability {
             t.setDaemon(true);
             return t;
         });
+        // Enrollment runs with the fingerprint switched off: a key alone signs nothing, and it is ready when the person switches back on.
         enrollment = new KeyEnrollment(http, backend::url, () -> fleetId(backend), this::inboxToken, keys, state,
                 line -> core.shell().note(NOTE, line), () -> UUID.randomUUID().toString().substring(0, 6));
         signer = new Signer(keys, state, platform, prompt, this::after,
                 () -> submit(() -> enrollment.enroll(KeyState.BIOMETRIC, Keys.BIOMETRIC_ALIAS, true)),
+                () -> SpecialPermissions.switchedOn(core.settings(), SWITCH),
                 line -> core.shell().note(NOTE, line));
         core.services().provide(IdentityConfirmation.class, signer);
         port.attach(onCall);

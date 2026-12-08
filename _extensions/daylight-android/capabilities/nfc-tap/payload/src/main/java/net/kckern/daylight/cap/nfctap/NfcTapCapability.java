@@ -4,6 +4,7 @@ import net.kckern.daylight.api.PayloadPort;
 import net.kckern.daylight.core.Capability;
 import net.kckern.daylight.core.CoreContext;
 import net.kckern.daylight.core.ProofStatement;
+import net.kckern.daylight.core.SpecialPermissions;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.backend.BackendHttp;
 import net.kckern.daylight.core.backend.Http;
@@ -27,6 +28,8 @@ public final class NfcTapCapability implements Capability {
     static final String PORT = "nfc";
     static final String NOTE = "NFC";
     static final String NOTICE_ID = "nfc-tap";
+    /** The special permission whose switch (feature.nfc.on) turns taps off. */
+    static final String SWITCH = "nfc";
 
     private CoreContext core;
     private Http http;
@@ -49,6 +52,7 @@ public final class NfcTapCapability implements Capability {
         TapClient client = new TapClient(http, backend::url, () -> fleetId(backend), this::inboxToken,
                 ProofStatement::signedAtNow, line -> core.shell().note(NOTE, line));
         flow = new TapFlow(client,
+                () -> SpecialPermissions.switchedOn(core.settings(), SWITCH),
                 () -> core.services().find(IdentityConfirmation.class),
                 () -> (String) core.settings().get(LockPolicy.SETTING),
                 () -> fleetId(backend),

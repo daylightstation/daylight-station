@@ -5,8 +5,11 @@ import static org.junit.Assert.*;
 import net.kckern.daylight.cap.location.shell.LocationEngineGms;
 import net.kckern.daylight.cap.location.shell.LocationSpool;
 import net.kckern.daylight.core.CoreRuntime;
+import net.kckern.daylight.core.SettingsRegistry;
+import net.kckern.daylight.core.SpecialPermissions;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.testing.FakeContext;
+import net.kckern.daylight.core.testing.FakeShell;
 import net.kckern.daylight.core.testing.TestCore;
 
 import org.json.JSONArray;
@@ -73,6 +76,10 @@ public class LocationCapabilityTest {
         core.prepare(new JSONObject());
         core.settings().set(Backend.USER, "kim");
         core.settings().set(Backend.BASE_URL, "https://home.example");
+        // The notifications capability declares the switches on a device.
+        for (String id : new String[] { "location", "location-background", "activity" }) {
+            core.settings().declare(SpecialPermissions.switchKey(id), SettingsRegistry.Type.BOOLEAN, true);
+        }
         return cap;
     }
 
@@ -92,6 +99,7 @@ public class LocationCapabilityTest {
         // Unknown samples as walking (balanced).
         assertEquals(Profiles.BALANCED_POWER, engine.applied.getInt("priority"));
         assertTrue(engine.table.getBoolean("trail"));
+        assertTrue("the shell half watches the activity after a reboot", engine.table.getBoolean("activity"));
         // The shell half applies the same rows by itself on each transition.
         for (String activity : Profiles.ACTIVITIES) {
             Profiles.Request want = Profiles.forState("balanced", activity, false);
@@ -179,5 +187,145 @@ public class LocationCapabilityTest {
         assertEquals(0, FakeContext.liveThreads(LocationCapability.WORKER));
         cap.stop();
         assertEquals(0, TestCore.get(bare, "/location/status").getInt("waiting"));
+    }
+
+    @Test public void switchedOffTakesNoFixesAndSendsNothingAndOnAgainResumes() throws Exception {
+        for (String id : new String[] { "location", "location-background" }) {
+            tmp.delete();
+            tmp.create();
+            FakeEngine engine = new FakeEngine(true);
+            FakeHttp http = new FakeHttp().get(200, PLACES).post(200, "{\"ok\":true,\"stored\":true,\"duplicate\":false}");
+            LocationCapability cap = capability(engine, http);
+            cap.pass();
+            core.settings().set(SpecialPermissions.switchKey(id), false);
+            engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+            cap.pass();
+            assertEquals(id, 1, engine.stops);
+            assertFalse(id, engine.table.getBoolean("trail"));
+            assertEquals(id + ": nothing taken from the spool", 1, engine.spool.size());
+            assertTrue(id, http.posts().isEmpty());
+            assertFalse(TestCore.get(core, "/location/status").getBoolean("armed"));
+            List<String> notes = ((FakeShell) core.shell()).notes;
+            assertTrue(notes.toString(), notes.contains("LOCATION not recording: switched off in Permissions & data"));
+            // Every later pass while off does the same, and says it once.
+            cap.pass();
+            assertEquals(1, engine.stops);
+            assertEquals(1, java.util.Collections.frequency(notes, "LOCATION not recording: switched off in Permissions & data"));
+            // On again: armed and sending at the next pass.
+            core.settings().set(SpecialPermissions.switchKey(id), true);
+            cap.pass();
+            assertTrue(id, engine.watching);
+            assertTrue(id, engine.table.getBoolean("trail"));
+            assertTrue(id, engine.spool.isEmpty());
+            assertEquals(id, 1, http.posts().size());
+        }
+    }
+
+    /** A backlog of batches stops at the batch on its way when the person switches off. */
+    @Test public void switchedOffWhileABacklogIsSendingSendsNoFurtherBatch() throws Exception {
+        FakeEngine engine = new FakeEngine(true);
+        FakeHttp http = new FakeHttp().get(200, PLACES)
+                .post(200, "{\"ok\":true,\"stored\":true,\"duplicate\":false}")
+                .post(200, "{\"ok\":true,\"stored\":true,\"duplicate\":false}");
+        LocationCapability cap = capability(engine, http);
+        // Two batches wait while the phone is offline.
+        engine.network = false;
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+        cap.pass();
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "enter", now.get() + 1, 47.6, -122.3, 25f));
+        cap.pass();
+        assertEquals(2, TestCore.get(core, "/location/status").getInt("batches"));
+        engine.network = true;
+        http.onPost = () -> core.settings().set(SpecialPermissions.switchKey("location"), false);
+        cap.pass();
+        assertEquals("the batch already on its way, and no other", 1, http.posts().size());
+        assertEquals(1, TestCore.get(core, "/location/status").getInt("batches"));
+    }
+
+    @Test public void activitySwitchedOffWatchesNoTransitionsAndSamplesAsUnknown() throws Exception {
+        FakeEngine engine = new FakeEngine(true);
+        engine.activity = "in_vehicle";
+        FakeHttp http = new FakeHttp().get(200, PLACES).post(200, "{\"ok\":true,\"stored\":true,\"duplicate\":false}");
+        LocationCapability cap = capability(engine, http);
+        core.settings().set(SpecialPermissions.switchKey("activity"), false);
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+        cap.pass();
+        assertFalse(engine.watching);
+        assertFalse("the shell half watches no activity after a reboot either", engine.table.getBoolean("activity"));
+        assertEquals(Profiles.forState("balanced", "unknown", false).toJson().toString(), engine.applied.toString());
+        assertEquals("the trail is still kept", 1, http.posts().size());
+        assertEquals("unknown", new JSONObject(http.posts().get(0).body).getJSONObject("client").getString("activity"));
+        assertEquals("unknown", TestCore.get(core, "/location/status").getString("activity"));
+        // On again: the transitions are watched at the next pass.
+        core.settings().set(SpecialPermissions.switchKey("activity"), true);
+        cap.pass();
+        assertTrue(engine.watching);
+        assertTrue(engine.table.getBoolean("activity"));
+    }
+
+    /** The Permissions & data page reads this through the LocationStatus service. */
+    @Test public void theStatusSaysWhatTheTrailIsDoingAndTheServiceAnswersTheSame() throws Exception {
+        FakeEngine engine = new FakeEngine(true);
+        FakeHttp http = new FakeHttp().get(200, PLACES)
+                .post(403, "{\"ok\":false,\"error\":\"device_not_allowed\"}")
+                .post(200, "{\"ok\":true,\"stored\":true,\"duplicate\":false}");
+        LocationCapability cap = capability(engine, http);
+        net.kckern.daylight.core.spi.LocationStatus service = core.services().find(net.kckern.daylight.core.spi.LocationStatus.class);
+        assertNotNull(service);
+        cap.pass();
+        assertEquals("sending", service.status().getString("state"));
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+        cap.pass();
+        JSONObject refused = TestCore.get(core, "/location/status");
+        assertEquals("refused", refused.getString("state"));
+        assertEquals("not_allowed", refused.getString("detail"));
+        // Accepted later: sending again, the refusal forgotten.
+        now.addAndGet(RETRY_WAIT_MS);
+        cap.pass();
+        assertEquals("sending", service.status().getString("state"));
+        assertEquals("", service.status().getString("detail"));
+        core.settings().set(SpecialPermissions.switchKey("location"), false);
+        cap.pass();
+        assertEquals("off", service.status().getString("state"));
+    }
+
+    private static final long RETRY_WAIT_MS = LocationCapability.RETRY_CAP_MS + 1;
+
+    @Test public void withoutAllTheTimeTheStateIsStopped() throws Exception {
+        LocationCapability cap = capability(new FakeEngine(false), new FakeHttp().get(200, PLACES));
+        cap.pass();
+        assertEquals("stopped", TestCore.get(core, "/location/status").getString("state"));
+    }
+
+    @Test public void aRefusedNoticeOpensPermissionsAndData() throws Exception {
+        FakeEngine engine = new FakeEngine(true);
+        FakeHttp http = new FakeHttp().get(200, PLACES).post(403, "{\"ok\":false,\"error\":\"device_not_allowed\"}");
+        LocationCapability cap = capability(engine, http);
+        List<String> posted = new ArrayList<>();
+        core.services().provide(net.kckern.daylight.core.spi.LocalNotices.class, new net.kckern.daylight.core.spi.LocalNotices() {
+            @Override public void post(String id, String channel, String title, String text, String linkUri) { posted.add(id + " " + linkUri); }
+            @Override public void cancel(String id) { }
+        });
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+        cap.pass();
+        assertEquals(java.util.Arrays.asList("location-refused daylight://settings/location"), posted);
+    }
+
+    /** Nothing is being sent once the person switches off, so "Location not sent" goes. */
+    @Test public void switchingLocationOffCancelsTheRefusedNotice() throws Exception {
+        FakeEngine engine = new FakeEngine(true);
+        FakeHttp http = new FakeHttp().get(200, PLACES).post(403, "{\"ok\":false,\"error\":\"device_not_allowed\"}");
+        LocationCapability cap = capability(engine, http);
+        List<String> cancelled = new ArrayList<>();
+        core.services().provide(net.kckern.daylight.core.spi.LocalNotices.class, new net.kckern.daylight.core.spi.LocalNotices() {
+            @Override public void post(String id, String channel, String title, String text, String linkUri) { }
+            @Override public void cancel(String id) { cancelled.add(id); }
+        });
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+        cap.pass();
+        assertTrue(cancelled.isEmpty());
+        core.settings().set(SpecialPermissions.switchKey("location"), false);
+        cap.pass();
+        assertEquals(java.util.Arrays.asList(LocationCapability.REFUSED_NOTICE), cancelled);
     }
 }

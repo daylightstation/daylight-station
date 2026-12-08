@@ -280,6 +280,8 @@ export const EXPECTED_COMPONENTS = {
   [`activity-alias ${HOME_ALIAS}`]: { exported: true, permission: null },
   // Opened by a link in another app; every link is checked by the payload before anything happens.
   'activity net.kckern.daylight.cap.notifications.shell.LinkActivity': { exported: true, permission: null },
+  // Permissions & data: opened by the link activity and the Connect tab, inside the app.
+  'activity net.kckern.daylight.cap.notifications.shell.PrivacyActivity': { exported: false, permission: null },
   'service net.kckern.daylight.shell.ShellService': { exported: false, permission: null },
   'receiver net.kckern.daylight.shell.InstallReceiver': { exported: false, permission: null },
   // BOOT_COMPLETED and MY_PACKAGE_REPLACED are protected broadcasts: only the system sends them.
