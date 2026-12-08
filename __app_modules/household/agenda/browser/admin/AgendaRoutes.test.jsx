@@ -111,4 +111,24 @@ describe('agenda routes', () => {
     renderAt('/admin/content/agendas', server);
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/admin/content/agendas/series-a'));
   });
+
+  it('with a program series beside a weekly one, both are listed and the program series reads no plans', async () => {
+    const client = {
+      seriesList: vi.fn(async () => ({
+        document: {
+          series: [
+            { document: { series_id: 'series-a', title: 'Family Night', status: 'active', schema: 'agenda-series/v2' } },
+            { document: { series_id: 'series-w', title: 'Weekday Plan', status: 'active' } },
+          ],
+        },
+      })),
+      plans: vi.fn(async () => ({ document: { plans: [] } })),
+      planningContext: vi.fn(async () => ({ document: { thisWeek: '2026-01-05', nextWeek: '2026-01-12' } })),
+    };
+    renderAt('/admin/content/agendas', client);
+    expect(await screen.findByRole('link', { name: 'Family Night' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Weekday Plan' })).toBeTruthy();
+    expect(client.plans.mock.calls.map(([seriesId]) => seriesId)).toEqual(['series-w']);
+    expect(client.planningContext.mock.calls.map(([seriesId]) => seriesId)).toEqual(['series-w']);
+  });
 });
