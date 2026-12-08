@@ -115,6 +115,7 @@ const PROGRAM_STATUS = {
   blocked: 409,
   review_mismatch: 409,
   too_close: 409,
+  backup_exists: 409,
   backup_not_found: 404,
   backup_corrupt: 500,
   verify_failed: 500,

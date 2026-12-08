@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, cpSync, readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import {
+  mkdtempSync, rmSync, cpSync, readFileSync, writeFileSync, readdirSync, statSync, existsSync, mkdirSync,
+} from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -122,6 +124,24 @@ describe('ProgramMigration.apply', () => {
     await expect(apply(TUESDAY, 'f'.repeat(64))).rejects.toMatchObject({ code: 'review_mismatch' });
     expect(treeHash()).toBe(before);
     expect(existsSync(path.join(seriesDir(), '_backups'))).toBe(false);
+  });
+
+  it('names the backup by the household\'s local date', async () => {
+    // 05:00 UTC on Dec 9 is still the evening of Dec 8 in Los Angeles.
+    const lateEvening = new Date('2026-12-09T05:00:00Z');
+    const result = await apply(lateEvening);
+    expect(result.backup).toBe('pre-program-2026-12-08');
+  });
+
+  it('refuses when the backup the dry run named already exists, writing nothing', async () => {
+    mkdirSync(path.join(seriesDir(), '_backups', 'pre-program-2026-12-08'), { recursive: true });
+    const before = treeHash();
+    await expect(apply()).rejects.toMatchObject({ code: 'backup_exists' });
+    expect(treeHash()).toBe(before);
+  });
+
+  it('asks for a dry run again the same day when the review does not match', async () => {
+    await expect(apply(TUESDAY, 'f'.repeat(64))).rejects.toThrow(/dry run again the same day/);
   });
 
   it('refuses within a day of a meeting', async () => {

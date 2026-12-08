@@ -600,13 +600,16 @@ export class YamlProgramStore {
 
   /**
    * Copy every file of the series, byte for byte, into `_backups/<name>/`
-   * (`<name>.1`, `.2` … when taken), then write `receipt.yml` with a sha256
+   * (`<name>.1`, `.2` … when taken; refused with backup_exists when `exclusive`), then write `receipt.yml` with a sha256
    * per file and the folders that existed. The receipt is written last: a
    * backup without one is incomplete.
    */
-  async backupSeries(ids, { name, now }) {
+  async backupSeries(ids, { name, now, exclusive = false }) {
     this.assertWritable(ids);
     const root = this.seriesDir(ids);
+    if (exclusive && dirExists(this.backupDir(ids, name))) {
+      throw fail('backup_exists', `A backup named ${name} already exists; move it aside, then dry-run again`);
+    }
     let chosen = name;
     for (let suffix = 1; dirExists(this.backupDir(ids, chosen)); suffix += 1) {
       chosen = `${name}.${suffix}`;

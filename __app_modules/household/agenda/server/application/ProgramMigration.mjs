@@ -145,12 +145,13 @@ export class ProgramMigration {
         throw Object.assign(fail('blocked', 'The dry run found blockers'), { blockers: result.report.blockers });
       }
       if (reviewDigest !== reviewDigestOf(result)) {
-        throw fail('review_mismatch', 'This is not the dry run that was reviewed; run it again and review it');
+        const message = 'This is not the dry run that was reviewed; do the dry run again the same day, review it, '
+          + 'and apply with its digest';
+        throw fail('review_mismatch', message);
       }
       this.refuseNearMeeting({ series: result.series, now });
 
-      const backupName = `pre-program-${now.toISOString().slice(0, 10)}`;
-      const backup = await this.store.backupSeries(ids, { name: backupName, now });
+      const backup = await this.store.backupSeries(ids, { name: result.backup, now, exclusive: true });
       let written = null;
       try {
         await this.store.installProgramDocuments({
@@ -333,7 +334,9 @@ export class ProgramMigration {
     for (const entry of held) {
       history.held[entry.date] = { plan_id: entry.planId, rows: this.uidMap(entry.mapping) };
     }
-    const backupDir = `_backups/pre-program-${now.toISOString().slice(0, 10)}`;
+    // The backup is named in the dry run, by the household's date, so the reviewed report names it exactly.
+    const backup = `pre-program-${localDate({ now, timezone: old.calendar.timezone })}`;
+    const backupDir = `_backups/${backup}`;
     const moves = [];
     for (const entry of upcoming) {
       this.convertUpcoming({ entry, old, program, blockers });
@@ -360,6 +363,7 @@ export class ProgramMigration {
       program,
       history,
       occurrences: upcoming.map((entry) => entry.date),
+      backup,
       moves,
       report: { summary, rules, blockers, verify },
     };
