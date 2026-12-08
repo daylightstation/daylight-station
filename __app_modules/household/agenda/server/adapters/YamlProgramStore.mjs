@@ -125,8 +125,19 @@ function freeName(folder, name) {
   return candidate;
 }
 
+/** The op ids a journal entry records: its own, or those a gap entry lists. */
+function entryOpIds(entry) {
+  if (entry.op_ids) {
+    return entry.op_ids;
+  }
+  return entry.op_id ? [entry.op_id] : [];
+}
+
 export class YamlProgramStore {
   constructor({ pathForHousehold, lanes = sharedAgendaWriteLanes, assertWritable = () => {} }) {
+    // Per series: op id -> journal month. Built once per process, on first use,
+    // and kept current by appendJournal; this process is the journal's only writer.
+    this.journalIndex = new Map();
     if (typeof pathForHousehold !== 'function') {
       throw new Error('pathForHousehold required');
     }
@@ -235,6 +246,36 @@ export class YamlProgramStore {
       const file = this.file(ids, 'journal', `${month}.ndjson`);
       appendTextFile(file, `${lines.join('\n')}\n`, { durable: true });
     }
+    const index = this.journalIndex.get(this.laneKey(ids));
+    if (index) {
+      for (const entry of entries) {
+        for (const opId of entryOpIds(entry)) {
+          index.set(opId, monthOf(entry.at));
+        }
+      }
+    }
+  }
+
+  /** op id -> month for every journal entry of a series, read from disk the first time only. */
+  journalOps(ids) {
+    const key = this.laneKey(ids);
+    if (this.journalIndex.has(key)) {
+      return this.journalIndex.get(key);
+    }
+    const index = new Map();
+    const months = listNames(this.file(ids, 'journal'))
+      .filter((name) => JOURNAL_FILE.test(name))
+      .map((name) => name.slice(0, 7))
+      .sort();
+    for (const month of months) {
+      for (const entry of this.readJournalMonth(ids, month)) {
+        for (const opId of entryOpIds(entry)) {
+          index.set(opId, month);
+        }
+      }
+    }
+    this.journalIndex.set(key, index);
+    return index;
   }
 
   readJournalMonth(ids, month) {
@@ -246,17 +287,7 @@ export class YamlProgramStore {
    * decides whether a recent op was applied; this finds older ones.
    */
   async hasOp({ householdId, seriesId, opId }) {
-    const ids = { householdId, seriesId };
-    const months = listNames(this.file(ids, 'journal'))
-      .filter((name) => JOURNAL_FILE.test(name))
-      .map((name) => name.slice(0, 7));
-    for (const month of months) {
-      const entries = this.readJournalMonth(ids, month);
-      if (entries.some((entry) => entry.op_id === opId || entry.op_ids?.includes(opId))) {
-        return true;
-      }
-    }
-    return false;
+    return this.journalOps({ householdId, seriesId }).has(opId);
   }
 
   /** The revision of the newest journal entry, or null for an empty journal. */
@@ -289,8 +320,14 @@ export class YamlProgramStore {
     return result;
   }
 
+  /** The journal entry of one op, read from the one month that holds it. */
   async readJournalEntry({ householdId, seriesId, opId }) {
-    const entries = await this.readJournal({ householdId, seriesId, limit: Number.MAX_SAFE_INTEGER });
+    const ids = { householdId, seriesId };
+    const month = this.journalOps(ids).get(opId);
+    if (!month) {
+      return null;
+    }
+    const entries = this.readJournalMonth(ids, month);
     return entries.find((entry) => entry.op_id === opId) || null;
   }
 

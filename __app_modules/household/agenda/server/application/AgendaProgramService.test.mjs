@@ -613,3 +613,25 @@ describe('a content source that is down across a meeting', () => {
     expect(sequence).toEqual(['s:1', 's:2', 's:3', undefined, 's:4']);
   });
 });
+
+describe('journal reads', () => {
+  it('reads at most one journal file per command once warmed up, however many months there are', async () => {
+    for (const [index, month] of ['01', '02', '03', '04', '05'].entries()) {
+      now = new Date(`2026-${month}-05T20:00:00Z`);
+      await apply([setCell(`op-${index}`, 'b', `2026-${month}-28`, `src:song/${index}`)]);
+    }
+    const original = store.readJournalMonth.bind(store);
+    let reads = 0;
+    store.readJournalMonth = (...args) => {
+      reads += 1;
+      return original(...args);
+    };
+    await apply([setCell('op-new', 'b', '2026-05-28', 'src:song/9')]);
+    reads = 0;
+    await apply([setCell('op-newer', 'b', '2026-05-28', 'src:song/8')]);
+    expect(reads).toBeLessThanOrEqual(1);
+    reads = 0;
+    expect(await store.readJournalEntry({ ...ids, opId: 'op-1' })).toMatchObject({ op_id: 'op-1' });
+    expect(reads).toBe(1);
+  });
+});
