@@ -743,6 +743,19 @@ $sticky-left-columns: (
     &[data-off] .input-cell-body {
       opacity: 0.45;
     }
+
+    // The closed cell: the value card as a full-width button.
+    .cell-card {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border-radius: 4px;
+
+      &:focus-visible {
+        outline: 2px solid var(--ds-accent);
+        outline-offset: 1px;
+      }
+    }
   }
 
   // A value the row filled itself (by its own rule, not chosen here).
