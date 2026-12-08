@@ -720,23 +720,55 @@ describe('journal reads', () => {
   });
 });
 
-describe('adding an archived guest', () => {
-  it('refuses add-person for a guest the people directory has archived', async () => {
+describe('guests the people directory does not allow', () => {
+  const addGuest = (opId, id, date = '2026-01-14') => ({
+    op_id: opId, type: 'add-person', id: `g-${id}`, date, person: { kind: 'guest', id },
+  });
+  // 'gone' is archived; 'purged' is not in the directory at all.
+  const withDirectory = async (fn) => {
     const original = directory.resolve;
-    directory.resolve = async ({ person }) => ({
+    directory.resolve = async ({ person }) => (person.id === 'purged' ? null : {
       display: { name: person.id, avatar: null },
       active: person.id !== 'gone',
     });
     try {
-      const addGuest = (opId, id) => ({
-        op_id: opId, type: 'add-person', id: `g-${id}`, date: '2026-01-14', person: { kind: 'guest', id },
-      });
-      const result = await apply([addGuest('op-a', 'gone'), addGuest('op-b', 'here')]);
-      expect(result.rejected).toEqual([expect.objectContaining({ op_id: 'op-a', code: 'person_archived' })]);
-      expect(result.applied).toEqual(['op-b']);
-      expect((await stored()).people.map((entry) => entry.person.id)).toEqual(['person-1', 'here']);
+      await fn();
     } finally {
       directory.resolve = original;
     }
-  });
+  };
+
+  it('refuses add-person for an archived or unknown guest', () => withDirectory(async () => {
+    const result = await apply([addGuest('op-a', 'gone'), addGuest('op-b', 'here'), addGuest('op-c', 'purged')]);
+    expect(result.rejected).toEqual([
+      expect.objectContaining({ op_id: 'op-a', code: 'person_archived' }),
+      expect.objectContaining({ op_id: 'op-c', code: 'person_unknown' }),
+    ]);
+    expect(result.applied).toEqual(['op-b']);
+    expect((await stored()).people.map((entry) => entry.person.id)).toEqual(['person-1', 'here']);
+  }));
+
+  it('refuses a new date for a guest archived after they were added', () => withDirectory(async () => {
+    await apply([addGuest('op-a', 'later')]);
+    const original = directory.resolve;
+    directory.resolve = async ({ person }) => ({ display: { name: person.id, avatar: null }, active: person.id !== 'later' });
+    try {
+      const result = await apply([addGuest('op-b', 'later', '2026-01-21')]);
+      expect(result.rejected).toEqual([expect.objectContaining({ op_id: 'op-b', code: 'person_archived' })]);
+    } finally {
+      directory.resolve = original;
+    }
+  }));
+
+  it('refuses an undo of an undo that would bring back a guest since purged', () => withDirectory(async () => {
+    directory.resolve = async ({ person }) => ({ display: { name: person.id, avatar: null }, active: true });
+    await apply([addGuest('op-a', 'visitor')]);
+    const undone = await service.undo({ ...ids, opId: 'op-a', undoOpId: 'undo-1', actor: 'person-1', device: 'laptop' });
+    expect(undone.applied).toEqual(['undo-1']);
+    expect((await stored()).people.map((entry) => entry.person.id)).toEqual(['person-1']);
+    directory.resolve = async () => null;
+    const redo = await service.undo({ ...ids, opId: 'undo-1', undoOpId: 'undo-2', actor: 'person-1', device: 'laptop' });
+    expect(redo.rejected).toEqual([expect.objectContaining({ op_id: 'undo-2', code: 'person_unknown' })]);
+    expect((await stored()).people.map((entry) => entry.person.id)).toEqual(['person-1']);
+  }));
 });

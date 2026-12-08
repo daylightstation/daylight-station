@@ -102,16 +102,21 @@ export class AgendaPlanningService {
    * exact title, so a purge is never one mistyped id away.
    */
   async purgeSeries({householdId,seriesId,confirmTitle}) {
+    // Fail closed: without the alias check and the program store's forget, a purge could orphan an alias or
+    // leave stale op ids behind, so it is refused rather than run with either check skipped.
+    if (typeof this.aliases?.registrationsFor!=='function' || typeof this.programStore?.forgetSeries!=='function') {
+      throw fail('feature_unavailable','Series purge is not installed');
+    }
     const stamp=new Date(this.clock()).toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z');
     const check=series=>{
       if (series.status!=='archived') throw fail('not_archived','Archive the series before purging it');
       if (typeof confirmTitle!=='string' || confirmTitle!==series.title) throw fail('title_mismatch','The confirmation does not match the series title');
       // A legacy list alias still names this series: purging would leave it pointing at nothing.
-      const registered=this.aliases?.registrationsFor?.(seriesId) ?? [];
+      const registered=this.aliases.registrationsFor(seriesId);
       if (registered.length) throw Object.assign(fail('alias_registered','A list alias still points at this series'),{aliases:registered});
     };
     // The program store remembers op ids per series; a series re-created under this id starts fresh.
-    const afterMove=()=>this.programStore?.forgetSeries?.({householdId,seriesId});
+    const afterMove=()=>this.programStore.forgetSeries({householdId,seriesId});
     const result=await this.repository.purgeSeries({householdId,seriesId,stamp,check,afterMove});
     this.logger.info?.('agenda.series.purged',{householdId,seriesId,purgedTo:result.purgedTo,durable:result.durable});
     if (!result.durable) this.logger.warn?.('agenda.series.purge_unsynced',{householdId,seriesId,purgedTo:result.purgedTo});

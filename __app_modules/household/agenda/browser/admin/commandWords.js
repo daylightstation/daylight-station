@@ -52,6 +52,8 @@ const REFUSALS = {
   revision_conflict: 'Someone changed this first.',
   idempotency_conflict: 'Someone changed this first.',
   stale_op: 'Someone changed this first.',
+  person_archived: 'That guest is archived.',
+  person_unknown: 'That guest is no longer in the people list.',
 };
 
 /**

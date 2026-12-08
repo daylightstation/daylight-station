@@ -158,6 +158,29 @@ function withUnplayable(table, unplayable) {
   return { ...table, columns };
 }
 
+/**
+ * Guest entries of `after` that are new, or that gained presence: a date not
+ * in their `on` list before, or standing (no `on`) where they had a list.
+ */
+function gainedGuests(beforePeople = [], afterPeople = []) {
+  const gained = [];
+  for (const entry of afterPeople || []) {
+    if (entry?.person?.kind !== 'guest') {
+      continue;
+    }
+    const prior = (beforePeople || []).find((old) => old?.person?.kind === 'guest' && old.person.id === entry.person.id);
+    if (!prior) {
+      gained.push(entry);
+    } else if (prior.on) {
+      const had = new Set(prior.on);
+      if (!entry.on || entry.on.some((date) => !had.has(date))) {
+        gained.push(entry);
+      }
+    }
+  }
+  return gained;
+}
+
 export class AgendaProgramService {
   constructor({ store, writer, clock = () => new Date(), logger = console, playability = null, after = null }) {
     if (!store || typeof writer?.writeOpen !== 'function') {
@@ -453,11 +476,6 @@ export class AgendaProgramService {
           this.reject({ rejected, seriesId, command, code: 'invalid_command' });
           continue;
         }
-        if (await this.isArchivedGuest({ householdId, command })) {
-          const message = 'This guest is archived; restore them in the people directory first';
-          this.reject({ rejected, seriesId, command, code: 'person_archived', message });
-          continue;
-        }
         const check = command.expect ? undoCheck(program, command.expect) : { clean: true };
         if (!check.clean && check.structural) {
           throw undoConflict(command);
@@ -466,6 +484,11 @@ export class AgendaProgramService {
         const step = this.tryCommand({ program, command, currentDate: openFrom, calendar });
         if (step.code) {
           this.reject({ rejected, seriesId, command, code: step.code, message: step.message });
+          continue;
+        }
+        const unavailable = await this.unavailableGuest({ householdId, before: program, after: step.result.program });
+        if (unavailable) {
+          this.reject({ rejected, seriesId, command, code: unavailable.code, message: unavailable.message });
           continue;
         }
         const replaced = replacedValue(program, command);
@@ -511,16 +534,23 @@ export class AgendaProgramService {
   }
 
   /**
-   * An archived guest is not added to a program: the people directory (read
-   * through the writer's injected directory) says who is archived. This keeps
-   * a guest purge's reference check from racing a new reference.
+   * A command (add-person, an undo's restore, any other) may not bring a guest
+   * into the program, or give a guest a date they did not have, unless the
+   * people directory knows the guest and the guest is active. The directory is
+   * the writer's injected one; Agenda does not import identity. This is what
+   * keeps a guest purge's reference check from racing a new reference.
    */
-  async isArchivedGuest({ householdId, command }) {
-    if (command?.type !== 'add-person' || command.person?.kind !== 'guest') {
-      return false;
+  async unavailableGuest({ householdId, before, after }) {
+    for (const entry of gainedGuests(before.people, after.people)) {
+      const found = await this.writer.directory.resolve({ householdId, person: entry.person });
+      if (!found) {
+        return { code: 'person_unknown', message: 'This guest is not in the people directory' };
+      }
+      if (found.active === false) {
+        return { code: 'person_archived', message: 'This guest is archived; restore them in the people directory first' };
+      }
     }
-    const entry = await this.writer.directory.resolve({ householdId, person: command.person });
-    return entry?.active === false;
+    return null;
   }
 
   tryCommand({ program, command, currentDate, calendar }) {

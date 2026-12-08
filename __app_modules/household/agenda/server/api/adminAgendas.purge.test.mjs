@@ -9,6 +9,10 @@ import { YamlAgendaRepository } from '../adapters/YamlAgendaRepository.mjs';
 import { AgendaWriteLanes } from '../adapters/AgendaWriteLanes.mjs';
 import { AgendaPlanningService } from '../application/AgendaPlanningService.mjs';
 import { createAdminAgendasRouter } from './adminAgendas.mjs';
+import { AgendaResourceAliases } from '../AgendaResourceAliases.mjs';
+
+const noAliases = () => new AgendaResourceAliases();
+const noStore = { forgetSeries() {} };
 
 const v1 = {
   schema: 'agenda-series/v1', series_id: 'together', household_id: 'home', revision: 0, title: 'Together',
@@ -51,6 +55,7 @@ beforeEach(() => {
   const planning = new AgendaPlanningService({
     repository, clock: () => new Date('2026-12-08T15:30:00.123Z'), ids: {},
     validateActivities: async () => ({ valid: true, errors: [] }), logger,
+    aliases: noAliases(), programStore: noStore,
   });
   writeSeries(v1);
   writeSeries(v2);
@@ -113,7 +118,7 @@ describe('purging a series', () => {
 });
 
 describe('purge side effects', () => {
-  function service({ aliases = null, programStore = null } = {}) {
+  function service({ aliases = noAliases(), programStore = noStore } = {}) {
     const logger = { info: (event, data) => logged.push({ event, data }), warn: (event, data) => logged.push({ event, data }) };
     return new AgendaPlanningService({
       repository, clock: () => new Date('2026-12-08T15:30:00Z'), ids: {},
@@ -126,7 +131,6 @@ describe('purge side effects', () => {
   };
 
   it('refuses a series a list alias still points at', async () => {
-    const { AgendaResourceAliases } = await import('../AgendaResourceAliases.mjs');
     const aliases = new AgendaResourceAliases({ registrations: [{
       kind: 'list', id: 'old-list', owner: 'agenda', canonicalContentId: 'agenda:together',
       adminUrl: '/admin/content/agendas/together',
@@ -135,6 +139,16 @@ describe('purge side effects', () => {
     await archiveDirect(planning, 'together');
     await expect(planning.purgeSeries({ householdId: 'home', seriesId: 'together', confirmTitle: 'Together' }))
       .rejects.toMatchObject({ code: 'alias_registered', aliases: [{ kind: 'list', id: 'old-list' }] });
+    expect(await listed()).toContain('together');
+  });
+
+  it('refuses to purge when the alias check or the program store is not installed', async () => {
+    for (const missing of [{ aliases: null }, { programStore: null }, { aliases: {} }]) {
+      const planning = service(missing);
+      await archiveDirect(planning, 'together').catch(() => {});
+      await expect(planning.purgeSeries({ householdId: 'home', seriesId: 'together', confirmTitle: 'Together' }))
+        .rejects.toMatchObject({ code: 'feature_unavailable' });
+    }
     expect(await listed()).toContain('together');
   });
 

@@ -210,7 +210,7 @@ The planner never sends the whole program. Each edit is a small command (`portab
 | `delete-row` | Ends the row the day before the date; a row that never appeared before that date is removed. |
 | `update-row` | A row's own `title`, `label`, `item`, `rule` or `setup`. |
 | `move-row`, `swap-cells` | Reorder a row; swap two rows' values on one date. |
-| `add-person` | A guest for one date. Rejected with `person_archived` for a guest the people directory has archived. |
+| `add-person` | A guest for one date. Rejected with `person_archived` for a guest the people directory has archived, and `person_unknown` for one it does not have. An archived guest already in `people` can't get a new date either. |
 | `skip-occurrence`, `move-occurrence`, `set-note` | Unusual dates. |
 | `restore` | Undo's write-back; accepted only through the undo route. |
 
@@ -326,15 +326,18 @@ entries) that name a purged series id stay where they are. They are history and 
 | `title_mismatch` | 422 | `confirmTitle` is not the series title, character for character. |
 | `alias_registered` | 409 | A list alias still points at the series; `aliases` lists `{kind, id}`. |
 | `not_found` | 404 | No such series. |
+| `feature_unavailable` | 503 | The server was built without the alias check or the program store; nothing is moved. |
 
 A named guest is purged through the people directory (`DELETE /api/v1/admin/people/guests/:id`, `If-Match` the
 directory revision). The directory asks Agenda, through a check the composition injects, where the guest is
 still named: a program's `people`, a weekly template's participants, or a list still open (v2 `open`, v1 `draft`
 or `published`). Held lists keep their own display snapshot and do not count. The entry is removed from
-`identity/named-guests.yml` and `people.guest.purged` is logged. Agenda refuses to add an archived guest to a
-program (`add-person` is rejected with `person_archived`), so no new reference can appear for a guest that is
-being purged. The reference scan and the directory write are still two steps. Nothing else gets between them
-because Agenda's program store reads files synchronously.
+`identity/named-guests.yml` and `people.guest.purged` is logged. Agenda refuses any command that would add a guest
+to a program or give a guest a new date unless the people directory has that guest as active. This covers
+`add-person`, an undo's `restore` (redoing an undone add-person included) and any other command. The refusal is
+`person_archived` for an archived guest and `person_unknown` for one the directory no longer has, so no new
+reference can appear for a guest that is being purged. The reference scan and the directory write are still two
+steps. Nothing else gets between them because Agenda's program store reads files synchronously.
 
 | Refusal | Status | When |
 |---|---|---|
