@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Button, Collapse, Group, Select, Stack, Text, TextInput } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useMediaQuery } from '@mantine/hooks';
@@ -10,6 +10,7 @@ import ListsItemEditor from './ListsItemEditor.jsx';
 import { ListsContext } from './ListsContext.js';
 import { columnStateAttributes } from './dateColumns.js';
 import { DateCellActions, DateCellContentInfo, DateCellOpenRequest } from './DateCells.jsx';
+import { useDateCellActions } from './dateCellActions.js';
 import './ContentLists.scss';
 
 const actions = ['play','queue','list','display','launch','open'];
@@ -58,47 +59,6 @@ function useVisibleColumns(columns, focusColumn) {
       || columns[0];
     return [focused];
   }, [columns, narrow, focusColumn]);
-}
-
-/** The next editable column from `key` in `direction` (1 or -1), or null. */
-function editableNeighbor(columns, key, direction) {
-  const index = columns.findIndex((column) => column.key === key);
-  if (index < 0) return null;
-  for (let next = index + direction; next >= 0 && next < columns.length; next += direction) {
-    const column = columns[next];
-    if (!column.readOnly && !column.skipped) return column.key;
-  }
-  return null;
-}
-
-/**
- * Tab along a row. The actions object is created once, so the date cells that
- * receive it never re-render because of it; the pending open request lives in
- * its own state and is cleared as soon as the target cell has opened.
- */
-function useDateCellActions(columns, emit) {
-  const [request, setRequest] = useState(null);
-  const latest = useRef({ columns, emit });
-  latest.current = { columns, emit };
-  const counter = useRef(0);
-  const actions = useMemo(() => {
-    const neighbor = (key, direction) => {
-      const current = latest.current.columns;
-      return current ? editableNeighbor(current, key, direction) : null;
-    };
-    return {
-      update: (itemUid, column, changes) => latest.current.emit({ type: 'update-cell', itemUid, column, changes }),
-      neighbor,
-      tabOut: (itemUid, key, direction) => {
-        const column = neighbor(key, direction);
-        if (!column) return;
-        counter.current += 1;
-        setRequest({ itemUid, column, nonce: counter.current });
-      },
-      opened: (nonce) => setRequest((pending) => (pending?.nonce === nonce ? null : pending)),
-    };
-  }, []);
-  return { actions, request };
 }
 
 /** The Input heading: one plain heading, or one per date column. */
