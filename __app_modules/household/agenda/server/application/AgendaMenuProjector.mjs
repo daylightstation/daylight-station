@@ -8,13 +8,22 @@ function disable(row) {
   delete row.launchIntent;
 }
 
+/** "<title> · Sun Dec 13" for a list written per meeting date; "<title> — <week>" for a weekly plan. */
+function menuTitle({plan, label, preview}) {
+  const suffix = preview ? ' (Preview)' : '';
+  if (label) {
+    return `${plan.title} · ${label}${suffix}`;
+  }
+  return `${plan.title} — ${plan.scheduled_on || plan.week_of}${suffix}`;
+}
+
 /** Projects plan-owned runtime references without placing setup or people in catalog metadata. */
 export class AgendaMenuProjector {
   constructor({listProjector, codec, resolveTarget, registry, logger = console}) {
     if (!listProjector?.project || !codec?.encode || typeof resolveTarget !== 'function' || !registry?.resolve) throw new Error('Agenda projection dependencies required');
     Object.assign(this, {listProjector, codec, resolveTarget, registry, logger});
   }
-  async project({plan, viewer, preview = false, participantLaunchVersion = null}) {
+  async project({plan, viewer, preview = false, participantLaunchVersion = null, label = null}) {
     const sourceId = `agenda:${plan.series_id}/plans/${plan.plan_id}`;
     const menu = await this.listProjector.project({list:plan.list, sourceId, order:'authored'});
     const byUid = new Map(plan.list.sections.flatMap(section => section.items).map(item => [item.uid,item]));
@@ -46,6 +55,6 @@ export class AgendaMenuProjector {
       if (participantLaunchVersion !== 1) { plain(item, 'device_protocol'); continue; }
       row.participantLaunches = {[action]:{schema:'participant-launch-ref/v1',provider:'agenda',ref:this.codec.encode({householdId:plan.household_id,planId:plan.plan_id,itemUid:item.uid,revision:plan.revision,action,targetDigest:hashValue(target)})}};
     }
-    return {...menu, revision:plan.revision, title:`${plan.title} — ${plan.scheduled_on || plan.week_of}${preview ? ' (Preview)' : ''}`,preview};
+    return {...menu, revision:plan.revision, title:menuTitle({plan, label, preview}), preview};
   }
 }

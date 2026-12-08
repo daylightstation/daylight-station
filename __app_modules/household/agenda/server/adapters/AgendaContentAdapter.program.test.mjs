@@ -1,0 +1,215 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, cpSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import yaml from 'js-yaml';
+import { EmbeddedListCodec } from '../../../../../__capabilities/content-catalog/server/list-codec.mjs';
+import { ListMenuProjector } from '../../../../../__capabilities/content-catalog/server/list-menu-projector.mjs';
+import { AgendaWriteLanes } from './AgendaWriteLanes.mjs';
+import { YamlProgramStore } from './YamlProgramStore.mjs';
+import { YamlAgendaRepository } from './YamlAgendaRepository.mjs';
+import { AgendaLaunchRefCodec } from './AgendaLaunchRefCodec.mjs';
+import { AgendaContentAdapter } from './AgendaContentAdapter.mjs';
+import { AgendaMenuProjector } from '../application/AgendaMenuProjector.mjs';
+import { OccurrenceWriter } from '../application/OccurrenceWriter.mjs';
+import { AgendaProgramService } from '../application/AgendaProgramService.mjs';
+
+const ids = { householdId: 'home', seriesId: 'midweek' };
+const span = { from: '2026-01-07', until: null };
+// Meets on Wednesdays (2026-01-07, 01-14, 01-21), Los Angeles time, rollover 03:00.
+const series = {
+  schema: 'agenda-series/v2',
+  household_id: 'home',
+  series_id: 'midweek',
+  revision: 0,
+  title: 'Midweek',
+  status: 'active',
+  calendar: { frequency: 'weekly', timezone: 'America/Los_Angeles', meeting_day: 'wednesday', rollover: '03:00' },
+};
+const program = (occurrences = {}) => ({
+  schema: 'agenda-program/v1',
+  household_id: 'home',
+  series_id: 'midweek',
+  revision: 1,
+  people: [],
+  sections: [{ uid: 'main', rows: ['a', 'b'] }],
+  rows: {
+    a: { title: 'Song', item: { input: 'src:song/1' }, rule: { kind: 'repeat' }, span },
+    b: {
+      title: 'Video',
+      item: {},
+      rule: { kind: 'pick', when_empty: 'hold' },
+      span,
+      cells: { '2026-01-07': { input: 'src:video/1' }, '2026-01-14': { input: 'src:video/2' } },
+    },
+  },
+  occurrences,
+});
+
+// Los Angeles is UTC-8 in January.
+const WED_JAN_7_EVENING = '2026-01-08T03:00:00Z';
+const THU_JAN_8_0200 = '2026-01-08T10:00:00Z';
+const THU_JAN_8_0400 = '2026-01-08T12:00:00Z';
+const SUN_JAN_11_NOON = '2026-01-11T20:00:00Z';
+const THU_JAN_15_NOON = '2026-01-15T20:00:00Z';
+
+const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'application', '__fixtures__', 'program-migration');
+
+let dir;
+let now;
+let logs;
+let store;
+let service;
+let adapter;
+const seriesDir = (seriesId = 'midweek') => path.join(dir, 'agendas', 'series', seriesId);
+const at = (instant) => {
+  now = new Date(instant);
+};
+const list = (address) => adapter.getList(address, { viewer: {}, participantLaunchVersion: 1 });
+const titles = (menu) => menu.items.map((item) => item.title);
+
+function install({ occurrences } = {}) {
+  mkdirSync(seriesDir(), { recursive: true });
+  writeFileSync(path.join(seriesDir(), 'series.yml'), yaml.dump(series));
+  return store.writeProgram({ ...ids, document: program(occurrences) });
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), 'agenda-'));
+  logs = [];
+  at(WED_JAN_7_EVENING);
+  const clock = () => now;
+  const logger = {
+    info: () => {},
+    warn: (event, data) => logs.push({ event, data }),
+    error: (event, data) => logs.push({ event, data }),
+  };
+  const lanes = new AgendaWriteLanes();
+  store = new YamlProgramStore({ pathForHousehold: () => dir, lanes });
+  const repository = new YamlAgendaRepository({ pathForHousehold: () => dir, lanes, listCodec: EmbeddedListCodec });
+  const sequenceSource = { sequence: async () => ({ ids: [] }) };
+  const writer = new OccurrenceWriter({ store, directory: { resolve: async () => null }, sequenceSource, clock, logger });
+  service = new AgendaProgramService({ store, writer, clock, logger });
+  const projector = new AgendaMenuProjector({
+    listProjector: new ListMenuProjector(),
+    codec: new AgendaLaunchRefCodec(),
+    resolveTarget: async () => ({ kind: 'content' }),
+    registry: { resolve: () => null },
+    logger,
+  });
+  adapter = new AgendaContentAdapter({
+    repository,
+    projector,
+    clock,
+    logger,
+    programs: { store, service },
+    resolveHousehold: async () => 'home',
+  });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe('a program series on screens', () => {
+  it('offers tonight on the meeting evening, writing the missing list first', async () => {
+    await install();
+    const menu = await list('agenda:midweek');
+    expect(menu.title).toBe('Midweek · Tonight');
+    expect(menu.preview).toBe(false);
+    expect(menu.notice).toBeUndefined();
+    expect(titles(menu)).toEqual(['Song', 'Video']);
+    expect(existsSync(path.join(seriesDir(), 'plans', 'occ-2026-01-07.yml'))).toBe(true);
+    expect((await list('agenda:midweek/current')).title).toBe('Midweek · Tonight');
+  });
+
+  it('keeps tonight until the rollover the next morning, then moves to the coming meeting', async () => {
+    await install();
+    at(THU_JAN_8_0200);
+    expect((await list('agenda:midweek')).title).toBe('Midweek · Tonight');
+    at(THU_JAN_8_0400);
+    expect((await list('agenda:midweek')).title).toBe('Midweek · Wed Jan 14');
+  });
+
+  it('offers the coming meeting mid-week, startable', async () => {
+    await install();
+    at(SUN_JAN_11_NOON);
+    const menu = await list('agenda:midweek');
+    expect(menu.title).toBe('Midweek · Wed Jan 14');
+    expect(menu.preview).toBe(false);
+  });
+
+  it('notes a skipped meeting and offers the one after it', async () => {
+    await install({ occurrences: { '2026-01-14': { skipped: true } } });
+    await list('agenda:midweek');
+    at(SUN_JAN_11_NOON);
+    const menu = await list('agenda:midweek');
+    expect(menu.title).toBe('Midweek · Wed Jan 21');
+    expect(menu.notice).toBe('No Midweek on Wed Jan 14. Next: Wed Jan 21.');
+  });
+
+  it('serves the newest readable list with a notice when the list cannot be written', async () => {
+    await install();
+    await list('agenda:midweek');
+    at(SUN_JAN_11_NOON);
+    rmSync(path.join(seriesDir(), 'plans', 'occ-2026-01-14.yml'));
+    service.keepCurrent = async () => {
+      throw Object.assign(new Error('disk full'), { code: 'EIO' });
+    };
+    const menu = await list('agenda:midweek');
+    expect(menu.notice).toBe("Showing Wed Jan 7's list");
+    expect(menu.title).toBe('Midweek · Wed Jan 7');
+    expect(titles(menu)).toEqual(['Song', 'Video']);
+    expect(menu.items.every((item) => !item.disabled)).toBe(true);
+    const fallback = logs.find((entry) => entry.event === 'agenda.occurrence.fallback');
+    expect(fallback.data).toMatchObject({ seriesId: 'midweek', date: '2026-01-14', served: '2026-01-07', code: 'EIO' });
+  });
+
+  it('serves a list even when the program cannot be read', async () => {
+    await install();
+    await list('agenda:midweek');
+    writeFileSync(path.join(seriesDir(), 'program.yml'), 'rows: [');
+    const menu = await list('agenda:midweek');
+    expect(menu.notice).toBe("Showing Wed Jan 7's list");
+  });
+
+  it('resolves a retired plan id through the history aliases', async () => {
+    await install();
+    writeFileSync(path.join(seriesDir(), 'history.yml'), yaml.dump({ held: {}, aliases: { 'ap-old': '2026-01-14' } }));
+    at(SUN_JAN_11_NOON);
+    await list('agenda:midweek');
+    const menu = await list('agenda:midweek/plans/ap-old');
+    expect(menu.title).toBe('Midweek · Wed Jan 14');
+    expect(menu.preview).toBe(false);
+  });
+
+  it('shows a future meeting as a preview', async () => {
+    await install();
+    await list('agenda:midweek');
+    const menu = await list('agenda:midweek/plans/occ-2026-01-14');
+    expect(menu.preview).toBe(true);
+    expect(menu.title).toBe('Midweek · Wed Jan 14 (Preview)');
+    expect(menu.notice).toMatch(/Preview only/);
+    expect(menu.items.every((item) => item.disabled)).toBe(true);
+  });
+
+  it('lists past weeks by meeting date, newest first, opening as previews', async () => {
+    await install();
+    await list('agenda:midweek');
+    at(THU_JAN_15_NOON);
+    await list('agenda:midweek');
+    const weeks = await list('agenda:midweek/weeks');
+    expect(weeks.title).toBe('Midweek — Past weeks');
+    expect(titles(weeks)).toEqual(['Wed Jan 14', 'Wed Jan 7']);
+    const past = await list(weeks.items[1].id);
+    expect(past.preview).toBe(true);
+    expect(past.title).toBe('Midweek · Wed Jan 7 (Preview)');
+  });
+
+  it('reads a weekly-plan series exactly as before', async () => {
+    cpSync(fixtures, seriesDir('together'), { recursive: true });
+    at('2026-12-08T20:00:00Z');
+    const menu = await list('agenda:together');
+    expect(menu.title).toBe('Together — 2026-12-07');
+    expect(menu.preview).toBe(false);
+    expect(existsSync(path.join(seriesDir('together'), 'plans', 'occ-2026-12-13.yml'))).toBe(false);
+  });
+});

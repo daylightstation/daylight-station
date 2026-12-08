@@ -1,4 +1,4 @@
-import {it,expect} from 'vitest';
+import {it,expect,describe} from 'vitest';
 import {AgendaParticipantContextProvider} from './AgendaParticipantContextProvider.mjs';
 import {AgendaLaunchRefCodec} from '../adapters/AgendaLaunchRefCodec.mjs';
 import {hashValue} from '../../../../../__capabilities/content-catalog/server/participant-launch.mjs';
@@ -130,4 +130,60 @@ it('validates ordinary list navigation without preparing participants',async()=>
  const registry={resolve:()=>null};const validate=createAgendaActivityValidator({provider,setupResolver:{registry,resolve:async()=>{throw Error('must not prepare');}}});
  const result=await validate({plan:{list:{sections:[{items:[{uid:'nav',list:{contentId:'menu:songs'}}]}]},activity_settings:{}},viewer:{}});
  expect(result.valid).toBe(true);expect(seen).toEqual(['list']);
+});
+
+describe('a list written for one meeting date', () => {
+  const codec = new AgendaLaunchRefCodec();
+  const target = { kind: 'app', appId: 'fake' };
+  const written = () => ({
+    schema: 'agenda-plan/v2',
+    household_id: 'home',
+    series_id: 'family',
+    plan_id: 'occ-2026-12-13',
+    meeting_on: '2026-12-13',
+    revision: 3,
+    status: 'open',
+    title: 'Together',
+    participants: [],
+    list: { sections: [{ uid: 's', items: [{ uid: 'row-a', title: 'Game', open: 'fake' }] }] },
+    activity_settings: {
+      'row-a': { action: 'open', participants: { mode: 'plan' }, consumer: { id: 'fake', version: 1 }, settings: {} },
+    },
+  });
+  const providerFor = ({ plan, currentDate }) => new AgendaParticipantContextProvider({
+    repository: {
+      readPlan: async () => ({ document: plan }),
+      readSeries: async () => ({ document: { status: 'active' } }),
+    },
+    store: {},
+    codec,
+    clock: () => new Date('2026-12-10T00:00:00Z'),
+    directory: {},
+    authorize: async () => true,
+    resolveTarget: async () => target,
+    programs: { currentMeeting: async () => ({ current: { date: currentDate } }) },
+  });
+  const refFor = (plan) => codec.encode({
+    householdId: 'home',
+    planId: plan.plan_id,
+    itemUid: 'row-a',
+    revision: plan.revision,
+    action: 'open',
+    targetDigest: hashValue(target),
+  });
+
+  it('launches while its meeting is the current one, labelled by the meeting date', async () => {
+    const plan = written();
+    const source = await providerFor({ plan, currentDate: '2026-12-13' }).resolve(refFor(plan), { viewer: {} });
+    expect(source.sourceLabel).toBe('Sun Dec 13');
+  });
+
+  it('does not launch for another meeting date, or once held', async () => {
+    const plan = written();
+    const other = providerFor({ plan, currentDate: '2026-12-20' });
+    await expect(other.resolve(refFor(plan), { viewer: {} })).rejects.toMatchObject({ code: 'agenda_not_launchable' });
+    const held = { ...written(), status: 'held' };
+    const current = providerFor({ plan: held, currentDate: '2026-12-13' });
+    await expect(current.resolve(refFor(held), { viewer: {} })).rejects.toMatchObject({ code: 'agenda_not_launchable' });
+  });
 });

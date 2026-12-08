@@ -2,6 +2,9 @@ import { hashValue } from '../../../../../__capabilities/content-catalog/server/
 import { itemAction } from '../../portable/planEdits.mjs';
 import { weekOf } from '../domain/calendar.mjs';
 import { resolveParticipants } from './resolveParticipants.mjs';
+import { formatMeetingLabel } from '../../portable/labels.mjs';
+
+const WRITTEN_LIST = 'agenda-plan/v2';
 
 const fail = (code, message) => { throw Object.assign(new Error(message), {code}); };
 
@@ -9,12 +12,30 @@ const fail = (code, message) => { throw Object.assign(new Error(message), {code}
 export class AgendaParticipantContextProvider {
   id = 'agenda';
 
-  constructor({repository, store, codec, clock, directory, authorize, resolveTarget}) {
+  /** `programs.currentMeeting(ids)` decides which written list (v2) is launchable; absent, none is. */
+  constructor({repository, store, codec, clock, directory, authorize, resolveTarget, programs = null}) {
     if (!repository || !store || !codec || typeof clock !== 'function' || !directory ||
         typeof authorize !== 'function' || typeof resolveTarget !== 'function') {
       throw Error('Agenda provider dependencies required');
     }
-    Object.assign(this, {repository, store, codec, clock, directory, authorize, resolveTarget});
+    Object.assign(this, {repository, store, codec, clock, directory, authorize, resolveTarget, programs});
+  }
+
+  /** A weekly plan launches in its own week once published; a written list while its meeting is current. */
+  async launchable({plan, series}) {
+    if (!series || series.document.status !== 'active') {
+      return false;
+    }
+    if (plan.schema !== WRITTEN_LIST) {
+      const week = weekOf({instant:this.clock(), timezone:plan.calendar.timezone});
+      return plan.state === 'published' && plan.week_of === week;
+    }
+    if (plan.status !== 'open' || !this.programs) {
+      return false;
+    }
+    const ids = {householdId:plan.household_id, seriesId:plan.series_id};
+    const {current} = await this.programs.currentMeeting(ids);
+    return current.date === plan.meeting_on;
   }
 
   async authorizeAccess(ref, {viewer, action}) {
@@ -41,8 +62,7 @@ export class AgendaParticipantContextProvider {
     this.repository.assertWritable?.({householdId:data.householdId,seriesId:plan.series_id});
     if (plan.revision !== data.revision) fail('revision_conflict', 'Plan changed');
     const series = await this.repository.readSeries({householdId:data.householdId, seriesId:plan.series_id});
-    if (!series || series.document.status !== 'active' || plan.state !== 'published' ||
-        plan.week_of !== weekOf({instant:this.clock(), timezone:plan.calendar.timezone})) {
+    if (!await this.launchable({plan, series})) {
       fail('agenda_not_launchable', 'Plan is not launchable');
     }
     const source = await this.resolveDraft({plan, itemUid:data.itemUid, viewer});
@@ -80,8 +100,16 @@ export class AgendaParticipantContextProvider {
     };
     return {sourceRevision:plan.revision, scope:{provider:'agenda', id:plan.plan_id, revision:plan.revision},
       roster, selector, action:binding.action, target, consumer:binding.consumer,
-      settings:binding.settings, returnTo, sourceLabel:`Week of ${plan.week_of}`, provenance};
+      settings:binding.settings, returnTo, sourceLabel:sourceLabel(plan), provenance};
   }
+}
+
+/** "Sun Dec 6" for a written list; "Week of <first day>" for a weekly plan. */
+function sourceLabel(plan) {
+  if (plan.schema === WRITTEN_LIST) {
+    return formatMeetingLabel(plan.meeting_on);
+  }
+  return `Week of ${plan.week_of}`;
 }
 
 /** Adapter for AgendaPlanningService's Admin-only activity validation port. */

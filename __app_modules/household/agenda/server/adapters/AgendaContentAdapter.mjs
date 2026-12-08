@@ -1,4 +1,19 @@
 import {weekOf} from '../domain/calendar.mjs';
+import {formatMeetingLabel, occurrenceLabel} from '../../portable/labels.mjs';
+import {currentOccurrence} from '../../portable/occurrences.mjs';
+
+const nav = (id, title) => ({id, title, itemType:'container', actions:{list:{contentId:id}}});
+
+function commonFields(seriesId) {
+  return {
+    adminUrl: `/admin/content/agendas/${encodeURIComponent(seriesId)}`,
+    resolveCapabilities: true,
+    privateResponse: true,
+    disableAutoCountdown: true,
+    navigationPolicy: 'return-to-selected',
+    fixedOrder: true,
+  };
+}
 
 /** Agenda is a navigation source; it never supplies a media flattening operation. */
 export class AgendaContentAdapter {
@@ -6,9 +21,13 @@ export class AgendaContentAdapter {
   acceptsListContext = true;
   prefixes = [];
   async getItem() { return null; }
-  constructor({repository, projector, resolveHousehold, clock = () => new Date()}) {
+  /**
+   * `programs` ({store, service}) serves series planned as one program (v2);
+   * without it every series is read as weekly plans.
+   */
+  constructor({repository, projector, resolveHousehold, clock = () => new Date(), programs = null, logger = console}) {
     if (!repository || !projector?.project || typeof resolveHousehold !== 'function') throw new Error('Agenda source dependencies required');
-    Object.assign(this,{repository,projector,resolveHousehold,clock});
+    Object.assign(this,{repository,projector,resolveHousehold,clock,programs,logger});
   }
   getCapabilities() { return ['listable']; }
   async getList(address, {viewer,participantLaunchVersion = null} = {}) {
@@ -17,6 +36,11 @@ export class AgendaContentAdapter {
     const [seriesId, route, planId] = parts;
     if (!seriesId || parts.length > 3 || (route && !['current','weeks','plans'].includes(route)) || (route === 'plans' ? !planId : !!planId)) throw Object.assign(new Error('Invalid Agenda address'),{code:'not_found'});
     const householdId = await this.resolveHousehold({viewer,seriesId});
+    const programSeries = await this.readProgramSeries({householdId,seriesId});
+    if (programSeries) {
+      const request = {householdId, seriesId, series:programSeries, route, planId, viewer, participantLaunchVersion};
+      return this.programList(request);
+    }
     const series = (await this.repository.readSeries({householdId,seriesId}))?.document;
     if (!series) throw Object.assign(new Error('Agenda series unavailable'),{code:'not_found'});
     const currentWeek = weekOf({instant:this.clock(),timezone:series.calendar.timezone});
@@ -35,4 +59,176 @@ export class AgendaContentAdapter {
     const menu = await this.projector.project({plan,viewer,preview,participantLaunchVersion});
     return {...common,...menu,notice:menu.items.length ? (preview ? 'Preview only; activities cannot be started.' : menu.notice) : 'This published plan is empty.',items:menu.items};
   }
+
+  /* ---------- series planned as one program: lists written per meeting date ---------- */
+
+  async readProgramSeries(ids) {
+    if (!this.programs) {
+      return null;
+    }
+    const found = await this.programs.store.readSeries(ids);
+    if (found?.document.schema !== 'agenda-series/v2') {
+      return null;
+    }
+    return found.document;
+  }
+
+  async programList(request) {
+    const {seriesId, series, route} = request;
+    const common = commonFields(seriesId);
+    if (series.status !== 'active') {
+      const id = `agenda:${seriesId}/current`;
+      const weeks = nav(`agenda:${seriesId}/weeks`, 'Past weeks');
+      return {...common, id, title:series.title, notice:'This series is archived.', items:[weeks]};
+    }
+    if (route === 'weeks') {
+      return this.pastWeeks(request);
+    }
+    if (route === 'plans') {
+      return this.listById(request);
+    }
+    return this.currentList(request);
+  }
+
+  /** A written list, or null when it is missing or broken by hand. */
+  async readWritten({householdId, seriesId, planId}) {
+    try {
+      const found = await this.repository.readPlanInSeries({householdId, seriesId, planId});
+      return found?.document ?? null;
+    } catch (error) {
+      if (error.code !== 'invalid_document') {
+        throw error;
+      }
+      return null;
+    }
+  }
+
+  /**
+   * Tonight's list, or the coming meeting's. A missing list is written on the
+   * spot; if that fails too, the newest readable list is served with a notice,
+   * so a screen always has something to start.
+   */
+  async currentList(request) {
+    const {householdId, seriesId} = request;
+    const ids = {householdId, seriesId};
+    let meeting;
+    try {
+      meeting = await this.programs.service.currentMeeting(ids);
+    } catch (error) {
+      return this.fallbackList({...request, date:null, error});
+    }
+    const date = meeting.current.date;
+    const planId = `occ-${date}`;
+    let plan = await this.readWritten({...ids, planId});
+    let failure = null;
+    if (!plan) {
+      try {
+        await this.programs.service.keepCurrent(ids);
+        plan = await this.readWritten({...ids, planId});
+      } catch (error) {
+        failure = error;
+      }
+    }
+    if (!plan) {
+      return this.fallbackList({...request, date, error:failure});
+    }
+    const label = occurrenceLabel(meeting.current);
+    const menu = await this.projectList({...request, plan, label, preview:false});
+    if (meeting.skipped && menu.items.length) {
+      const skippedLabel = formatMeetingLabel(meeting.skipped);
+      menu.notice = `No ${request.series.title} on ${skippedLabel}. Next: ${formatMeetingLabel(date)}.`;
+    }
+    return menu;
+  }
+
+  async projectList({seriesId, plan, label, preview, viewer, participantLaunchVersion}) {
+    const menu = await this.projector.project({plan, viewer, preview, participantLaunchVersion, label});
+    let notice = menu.notice;
+    if (!menu.items.length) {
+      notice = 'This list is empty.';
+    } else if (preview) {
+      notice = 'Preview only; activities cannot be started.';
+    }
+    return {...commonFields(seriesId), ...menu, notice, items:menu.items};
+  }
+
+  /**
+   * The newest readable list on or before the current meeting (else the newest
+   * of all), with a notice. Without a readable program, skips are not known and
+   * the current meeting is taken from the calendar alone.
+   */
+  async fallbackList({householdId, seriesId, series, date, error, viewer}) {
+    const ids = {householdId, seriesId};
+    const bound = date ?? currentOccurrence({now:this.clock(), calendar:series.calendar}).date;
+    const written = await this.programs.store.listOccurrences(ids);
+    const readable = written.filter((entry) => entry.document).reverse();
+    const choice = readable.find((entry) => entry.date <= bound) ?? readable[0];
+    this.logger.warn?.('agenda.occurrence.fallback', {
+      seriesId,
+      date,
+      served: choice?.date ?? null,
+      code: error?.code ?? null,
+      message: error?.message ?? null,
+    });
+    const plan = choice ? await this.readWritten({...ids, planId:`occ-${choice.date}`}) : null;
+    if (!plan) {
+      const id = `agenda:${seriesId}/current`;
+      const weeks = nav(`agenda:${seriesId}/weeks`, 'Past weeks');
+      return {...commonFields(seriesId), id, title:series.title, notice:'No list is available.', items:[weeks]};
+    }
+    const label = formatMeetingLabel(choice.date);
+    // Played as plain items: a launch check would refuse a list that is not the current one.
+    const menu = await this.projectList({seriesId, plan, label, preview:false, viewer, participantLaunchVersion:null});
+    return {...menu, notice:`Showing ${label}'s list`};
+  }
+
+  /** Held meetings, newest first, named by their meeting date. */
+  async pastWeeks({householdId, seriesId, series}) {
+    const history = await this.programs.store.readHistory({householdId, seriesId});
+    const dates = Object.keys(history.held).sort().reverse();
+    const items = dates.map((date) => {
+      const planId = history.held[date].plan_id;
+      return nav(`agenda:${seriesId}/plans/${planId}`, formatMeetingLabel(date));
+    });
+    const id = `agenda:${seriesId}/weeks`;
+    return {...commonFields(seriesId), id, title:`${series.title} — Past weeks`, items};
+  }
+
+  /**
+   * A list by id: a retired weekly-plan id resolves through history aliases to
+   * its meeting date. Anything but the current meeting's list is a preview.
+   */
+  async listById(request) {
+    const {householdId, seriesId, series, planId} = request;
+    const ids = {householdId, seriesId};
+    const history = await this.programs.store.readHistory(ids);
+    const aliased = history.aliases[planId];
+    const targetId = aliased ? `occ-${aliased}` : planId;
+    const plan = await this.readWritten({...ids, planId:targetId});
+    const date = plan?.meeting_on ?? aliased ?? heldDateOf(history, targetId);
+    const id = `agenda:${seriesId}/plans/${planId}`;
+    if (!plan) {
+      const notice = `No list for ${formatMeetingLabel(date) ?? 'that meeting'}.`;
+      const weeks = nav(`agenda:${seriesId}/weeks`, 'Past weeks');
+      return {...commonFields(seriesId), id, title:series.title, notice, items:[weeks]};
+    }
+    const current = await this.currentOrNull(ids);
+    const isCurrent = Boolean(current) && targetId === `occ-${current.date}`;
+    const label = isCurrent ? occurrenceLabel(current) : (formatMeetingLabel(date) ?? plan.week_of);
+    return this.projectList({...request, plan, label, preview:!isCurrent});
+  }
+
+  async currentOrNull(ids) {
+    try {
+      return (await this.programs.service.currentMeeting(ids)).current;
+    } catch {
+      return null;
+    }
+  }
+}
+
+/** The meeting date history records for a held plan id. */
+function heldDateOf(history, planId) {
+  const entry = Object.entries(history.held).find(([, held]) => held.plan_id === planId);
+  return entry?.[0];
 }

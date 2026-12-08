@@ -171,3 +171,44 @@ it('retains equivalent watchlist and legacy encodings across repeated saves',asy
  const second=await strict.mutateSeries({householdId:'home',seriesId:'family',expectedEtag:first.etag,mutate:doc=>doc});
  expect(second.document.defaults.list.sections[0].items).toMatchObject([{uid:'watch',src:'files',media_key:'one',play:{contentId:'files:one'}},{uid:'legacy',label:'Song',play:{contentId:'files:song'}}]);
 });
+
+describe('a series planned as one program', () => {
+  const seriesV2 = {
+    schema: 'agenda-series/v2',
+    household_id: 'home',
+    series_id: 'family',
+    revision: 2,
+    title: 'Together',
+    status: 'active',
+    calendar: { frequency: 'weekly', timezone: 'UTC', meeting_day: 'friday', rollover: '03:00' },
+  };
+  const writtenList = (date) => ({
+    schema: 'agenda-plan/v2',
+    household_id: 'home',
+    series_id: 'family',
+    plan_id: `occ-${date}`,
+    meeting_on: date,
+    revision: 1,
+    status: 'open',
+    written_from: { program_revision: 1, digest: 'sha256:x' },
+    title: 'Together',
+    participants: [],
+    list: { sections: [{ uid: 's', items: [{ uid: 'row-a', title: 'Song', input: 'src:song/1' }] }] },
+    activity_settings: {},
+  });
+  const seriesDir = () => path.join(dir, 'agendas', 'series', 'family');
+
+  it('reads the series, its written lists and its older weekly plans side by side', async () => {
+    const weekly = await create('a');
+    writeFileSync(path.join(seriesDir(), 'series.yml'), JSON.stringify(seriesV2));
+    writeFileSync(path.join(seriesDir(), 'plans', 'occ-2026-11-20.yml'), JSON.stringify(writtenList('2026-11-20')));
+    writeFileSync(path.join(seriesDir(), 'plans', 'occ-2026-11-27.yml'), JSON.stringify(writtenList('2026-11-27')));
+    expect((await repo.readSeries({ householdId: 'home', seriesId: 'family' })).document.schema).toBe('agenda-series/v2');
+    const plans = await repo.listPlans({ householdId: 'home', seriesId: 'family' });
+    expect(plans.map((plan) => plan.document.plan_id).sort()).toEqual(
+      ['occ-2026-11-20', 'occ-2026-11-27', weekly.document.plan_id].sort(),
+    );
+    const read = await repo.readPlanInSeries({ householdId: 'home', seriesId: 'family', planId: 'occ-2026-11-20' });
+    expect(read.document.meeting_on).toBe('2026-11-20');
+  });
+});

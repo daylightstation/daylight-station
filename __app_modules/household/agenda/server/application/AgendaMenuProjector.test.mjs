@@ -52,3 +52,10 @@ it('never greys an activity for a viewer without host authority: it plays as a p
  expect(row.actions.open).toBeDefined();
  expect(warned).toEqual([['agenda.projection.plain_launch',{itemUid:'charades',planId:'p',reason:'target_unavailable',code:'authorization_denied'}]]);
 });
+
+it('titles a list written for a meeting date by the series title and the meeting label', async () => {
+  const plan = {household_id:'h',series_id:'s',plan_id:'occ-2026-12-13',revision:1,meeting_on:'2026-12-13',title:'Together',list:{sections:[{items:[]}]},activity_settings:{}};
+  const projector = new AgendaMenuProjector({listProjector:new ListMenuProjector(),codec:new AgendaLaunchRefCodec(),resolveTarget:async()=>({}),registry:{resolve:()=>null}});
+  expect((await projector.project({plan,viewer:{},label:'Tonight'})).title).toBe('Together · Tonight');
+  expect((await projector.project({plan,viewer:{},label:'Sun Dec 13',preview:true})).title).toBe('Together · Sun Dec 13 (Preview)');
+});

@@ -163,6 +163,34 @@ export class AgendaProgramService {
     return currentOccurrence({ now, calendar: series.calendar, occurrences: program.occurrences });
   }
 
+  /**
+   * The meeting screens offer now, read only: { series, program, current, skipped }.
+   * `skipped` is the date of a skipped meeting the current one stands in for, else null.
+   */
+  async currentMeeting(ids) {
+    const { series, program } = await this.loadSeries(ids);
+    const now = this.clock();
+    const current = this.currentFor(series, program, now);
+    const unskipped = this.dateIgnoringSkips(series, program, now);
+    const skipped = unskipped < current.date ? unskipped : null;
+    return { series, program, current, skipped };
+  }
+
+  /**
+   * Hold the meetings that have passed and write the current and next lists,
+   * under the series lane. Used when a screen finds no list, at boot and daily.
+   */
+  async keepCurrent(ids) {
+    return this.store.withSeriesLane(ids, async () => {
+      const now = this.clock();
+      const { series, program } = await this.loadSeries(ids);
+      const current = this.currentFor(series, program, now);
+      const held = await this.freezeElapsed({ ids, series, program, now, currentDate: current.date });
+      const result = await this.writer.writeOpen({ ...ids, now });
+      return { current, held, written: result?.written ?? [] };
+    });
+  }
+
   /* ---------- freezing ---------- */
 
   /**
