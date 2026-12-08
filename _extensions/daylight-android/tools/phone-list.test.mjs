@@ -22,13 +22,13 @@ const capabilities = Object.fromEntries(
 const BASE = ['INTERNET', 'FOREGROUND_SERVICE', 'RECEIVE_BOOT_COMPLETED', 'WAKE_LOCK', 'POST_NOTIFICATIONS',
   'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'ACCESS_WIFI_STATE', 'ACCESS_NETWORK_STATE'];
 
-test('the phone is a personal build that lists quick-input, car-actions, location and push-receiver', () => {
+test('the phone is a personal build that lists quick-input, car-actions, location, push-receiver and biometric', () => {
   assert.equal(isPersonal(phone), true);
   assert.deepEqual(phone.capabilities, ['webview-host', 'volume', 'notifications', 'bookmarks', 'one-tap-actions', 'widgets',
-    'media-service', 'android-auto', 'quick-input', 'car-actions', 'location', 'push-receiver']);
+    'media-service', 'android-auto', 'quick-input', 'car-actions', 'location', 'push-receiver', 'biometric']);
 });
 
-test('the phone asks for exactly these twenty-five permissions', () => {
+test('the phone asks for exactly these twenty-six permissions', () => {
   const names = new Set([...BASE.map((p) => `android.permission.${p}`), ...permissionsFor(phone, capabilities).map((p) => p.name),
     ...(phone.permissions || [])]);
   assert.deepEqual([...names].sort(), [
@@ -58,6 +58,8 @@ test('the phone asks for exactly these twenty-five permissions', () => {
     'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
     // One-tap actions: the emulator install screen hands a native emulator's APK to the system installer.
     'android.permission.REQUEST_INSTALL_PACKAGES',
+    // Device trust (biometric): the platform BiometricPrompt for the biometric key (a normal permission).
+    'android.permission.USE_BIOMETRIC',
     // The push link: approval requests and alarms over the lock screen (a special permission:
     // the person can revoke it, and the permission doctor asks for it back).
     'android.permission.USE_FULL_SCREEN_INTENT',
@@ -75,6 +77,15 @@ test('the push link adds three closed components and exports nothing', () => {
     'receiver net.kckern.daylight.cap.pushreceiver.shell.PushBootReceiver exported=false permission=null',
     'service net.kckern.daylight.cap.pushreceiver.shell.PushLinkService exported=false permission=null',
   ]);
+});
+
+test('device trust adds one closed component, the prompt, and exports nothing', () => {
+  assert.equal(capabilities.biometric.exported, undefined);
+  const own = Object.entries(EXPECTED_COMPONENTS).filter(([key]) => key.includes('.cap.biometric.'));
+  assert.deepEqual(own.map(([key, row]) => `${key} exported=${row.exported} permission=${row.permission}`), [
+    'activity net.kckern.daylight.cap.biometric.shell.ConfirmActivity exported=false permission=null',
+  ]);
+  assert.deepEqual(capabilities.biometric.permissions, ['android.permission.USE_BIOMETRIC']);
 });
 
 test('a photo is taken by the meal camera or the system camera app, so the phone asks for no storage permission', () => {

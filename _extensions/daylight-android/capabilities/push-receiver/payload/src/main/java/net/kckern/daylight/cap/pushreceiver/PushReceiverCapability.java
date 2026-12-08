@@ -3,9 +3,11 @@ package net.kckern.daylight.cap.pushreceiver;
 import net.kckern.daylight.api.PayloadState;
 import net.kckern.daylight.core.Capability;
 import net.kckern.daylight.core.CoreContext;
+import net.kckern.daylight.core.ProofStatement;
 import net.kckern.daylight.core.Replies;
 import net.kckern.daylight.core.Router;
 import net.kckern.daylight.core.backend.Backend;
+import net.kckern.daylight.core.spi.IdentityConfirmation;
 import net.kckern.daylight.core.spi.LinkKeySource;
 
 import org.json.JSONException;
@@ -100,8 +102,9 @@ public final class PushReceiverCapability implements Capability {
             }
         }
         if (scheduler == null) scheduler = executorScheduler();
+        HelloProver prover = new HelloProver(() -> core.services().find(IdentityConfirmation.class), ProofStatement::signedAtNow);
         link = new PushLink(transport, scheduler, this::busUrl, this::hello, renderer,
-                line -> core.shell().note(NOTE, line), Math::random);
+                line -> core.shell().note(NOTE, line), Math::random, prover);
         device.watchVisibility(() -> {
             PushLink l = link;
             if (l != null) l.visibilityChanged();

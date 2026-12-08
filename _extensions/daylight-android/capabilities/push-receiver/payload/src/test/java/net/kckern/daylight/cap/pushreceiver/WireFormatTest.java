@@ -45,4 +45,22 @@ public class WireFormatTest {
         assertEquals("ws://10.0.0.5:3111/ws", WebSocketTransport.busUrl("http://10.0.0.5:3111"));
         assertNull(WebSocketTransport.busUrl(""));
     }
+
+    @Test public void readsAChallengeAndRefusesAMalformedOne() {
+        WireFormat.Incoming in = WireFormat.parse("{\"type\":\"push.challenge\",\"id\":\"c-AbC_1\",\"nonce\":\"bm9uY2Utbm9uY2Utbm9uY2U\",\"expiresAt\":\"x\"}");
+        assertEquals(WireFormat.CHALLENGE, in.type);
+        assertEquals("c-AbC_1", in.key);
+        assertEquals("bm9uY2Utbm9uY2Utbm9uY2U", in.nonce);
+        assertNull(WireFormat.parse("{\"type\":\"push.challenge\",\"id\":\"c-1\",\"nonce\":\"short\"}"));
+        assertNull(WireFormat.parse("{\"type\":\"push.challenge\",\"id\":\"c 1\\n\",\"nonce\":\"bm9uY2Utbm9uY2Utbm9uY2U\"}"));
+        assertNull(WireFormat.parse("{\"type\":\"push.challenge\",\"id\":\"c-1\",\"nonce\":\"not+base64url/at=all==\"}"));
+    }
+
+    @Test public void aHelloCarriesAProofOnlyWhenGivenOne() throws Exception {
+        WireFormat.Hello h = new WireFormat.Hello("kim", "phone", "i", "t", 30, null, false, null);
+        assertFalse(new JSONObject(WireFormat.hello(h)).has("proof"));
+        JSONObject proof = new JSONObject().put("keyId", "device-1").put("nonceId", "c-1")
+                .put("signedAt", "2026-12-08T10:00:00Z").put("signature", "sig");
+        assertEquals("device-1", new JSONObject(WireFormat.hello(h, proof)).getJSONObject("proof").getString("keyId"));
+    }
 }

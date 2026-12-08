@@ -285,4 +285,87 @@ public class PushLinkTest {
         assertFalse(hello().toString().contains(TOKEN));
         assertFalse(link.describe().toString().contains(TOKEN));
     }
+
+    // ── device trust ─────────────────────────────────────────────────────────
+
+    private static final String NONCE = "bm9uY2Utbm9uY2Utbm9uY2Utbm9uY2U";
+    private static final String SIGNATURE = "MEUCIQ-signature-bytes-never-logged";
+
+    private PushLink provedLink(List<String> asked) {
+        return new PushLink(transport, clock, () -> "wss://home.example/ws", this::hello, renderer, log::add, () -> 0.5,
+                (deviceId, challengeId, nonce) -> {
+                    asked.add(deviceId + " " + challengeId + " " + nonce);
+                    try {
+                        return new JSONObject().put("keyId", "device-1").put("nonceId", challengeId)
+                                .put("signedAt", "2026-12-08T10:00:00-08:00").put("signature", SIGNATURE);
+                    } catch (org.json.JSONException impossible) {
+                        throw new IllegalStateException(impossible);
+                    }
+                });
+    }
+
+    private static String challenge(String id) {
+        return "{\"type\":\"push.challenge\",\"id\":\"" + id + "\",\"nonce\":\"" + NONCE + "\",\"expiresAt\":\"2026-12-08T10:02:00Z\"}";
+    }
+
+    @Test public void answersAChallengeWithOneSignedHelloAndThenSaysHelloWithoutAProof() throws Exception {
+        List<String> asked = new ArrayList<>();
+        link = provedLink(asked);
+        FakeSocket s = connect();
+        assertFalse(new JSONObject(s.sent.get(0)).has("proof"));
+
+        s.events.message(challenge("c-abc"));
+        assertEquals(1, asked.size());
+        assertEquals("phone c-abc " + NONCE, asked.get(0));
+        JSONObject signed = new JSONObject(s.sent.get(1));
+        assertEquals("push.hello", signed.getString("type"));
+        assertEquals(TOKEN, signed.getString("token"));
+        JSONObject proof = signed.getJSONObject("proof");
+        assertEquals("device-1", proof.getString("keyId"));
+        assertEquals("c-abc", proof.getString("nonceId"));
+        assertEquals(SIGNATURE, proof.getString("signature"));
+        assertEquals(1, link.proofsSent());
+
+        // The signed hello restarts the interval; the next one carries no proof.
+        clock.advance(30_000);
+        assertEquals(3, s.sent.size());
+        assertFalse(new JSONObject(s.sent.get(2)).has("proof"));
+        for (String line : log) {
+            assertFalse(line, line.contains(SIGNATURE));
+            assertFalse(line, line.contains(NONCE));
+        }
+        assertFalse(link.describe().toString().contains(SIGNATURE));
+    }
+
+    @Test public void answersAtMostThreeChallengesPerSocket() {
+        List<String> asked = new ArrayList<>();
+        link = provedLink(asked);
+        FakeSocket s = connect();
+        for (int i = 0; i < 6; i++) s.events.message(challenge("c-" + i));
+        assertEquals(3, asked.size());
+        assertEquals(1, log.stream().filter(l -> l.contains("keeps refusing")).count());
+
+        // A new socket may answer again.
+        s.events.closed("gone");
+        clock.advance(PushLink.BACKOFF_CAP_MS);
+        transport.last().events.opened();
+        transport.last().events.message(challenge("c-new"));
+        assertEquals(4, asked.size());
+    }
+
+    @Test public void aPhoneWithoutADeviceKeyLeavesTheChallengeUnansweredButStillSaysHello() throws Exception {
+        link = new PushLink(transport, clock, () -> "wss://home.example/ws", this::hello, renderer, log::add, () -> 0.5,
+                (deviceId, challengeId, nonce) -> null);
+        FakeSocket s = connect();
+        s.events.message(challenge("c-1"));
+        assertEquals(2, s.sent.size());
+        assertFalse(new JSONObject(s.sent.get(1)).has("proof"));
+        assertTrue(log.stream().anyMatch(l -> l.contains("no device key")));
+    }
+
+    @Test public void aLinkWithoutAProverIgnoresChallenges() {
+        FakeSocket s = connect();
+        s.events.message(challenge("c-1"));
+        assertEquals(1, s.sent.size());
+    }
 }

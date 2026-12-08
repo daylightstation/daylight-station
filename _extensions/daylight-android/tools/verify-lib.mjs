@@ -373,6 +373,8 @@ export const EXPECTED_COMPONENTS = {
   'activity net.kckern.daylight.cap.pushreceiver.shell.AttentionActivity': { exported: false, permission: null },
   // BOOT_COMPLETED, MY_PACKAGE_REPLACED: sent by the system, which reaches a receiver that is not exported.
   'receiver net.kckern.daylight.cap.pushreceiver.shell.PushBootReceiver': { exported: false, permission: null },
+  // The biometric prompt for one IdentityConfirmation: started only by this app's payload.
+  'activity net.kckern.daylight.cap.biometric.shell.ConfirmActivity': { exported: false, permission: null },
   // Merged in by Play services (play-services-base); not exported. Shown by Play services itself
   // when it has to ask for an update or to be enabled.
   'activity com.google.android.gms.common.api.GoogleApiActivity': { exported: false, permission: null },
