@@ -19,12 +19,17 @@ const CHOICE_OF_KIND = { repeat: 'same', rotate: 'turns', next: 'order', pick: '
 const PERSON = '{person.id}';
 const CANNOT_ORDER = 'This can\'t be played in order.';
 
-/** "app:<id>/{person.id}" for a row that opens an app, else null: only an app takes a person. */
-export function peopleTemplate(row) {
+/**
+ * "app:<id>/{person.id}" for a row that opens an app, else null: only an app
+ * takes a person. The app comes from the row's own item or, for a row whose
+ * values are chosen week by week, from what it shows now (`shownInput`).
+ */
+export function peopleTemplate(row, shownInput = '') {
   if (row.rule?.over === 'people' && row.rule.value) {
     return row.rule.value;
   }
-  const match = itemInput(row.item).match(/^app:([^/\s]+)/);
+  const input = itemInput(row.item) || shownInput || '';
+  const match = input.match(/^app:([^/\s]+)/);
   return match ? `app:${match[1]}/${PERSON}` : null;
 }
 
@@ -45,8 +50,8 @@ function Picker({ value, onCommit, emptyLabel, name }) {
   );
 }
 
-function TurnsChoice({ row, onRule }) {
-  const template = peopleTemplate(row);
+function TurnsChoice({ row, shownInput, onRule }) {
+  const template = peopleTemplate(row, shownInput);
   const overPeople = row.rule?.kind === 'rotate' && row.rule.over === 'people';
   const values = row.rule?.kind === 'rotate' && Array.isArray(row.rule.values) ? row.rule.values : [];
   const [who, setWho] = useState(overPeople ? 'everyone' : 'these');
@@ -142,7 +147,7 @@ function ChooseChoice({ row, onRule }) {
  * onChange({rule}): a new way of filling the row, saved by the host
  * checkRule(within): resolves when the source can be played in order, throws (status 422) when not
  */
-export default function OverTimeSection({ row, onChange, checkRule }) {
+export default function OverTimeSection({ row, shownInput, onChange, checkRule }) {
   const [choice, setChoice] = useState(CHOICE_OF_KIND[row.rule?.kind] || 'same');
   const onRule = (rule) => onChange({ rule });
   const pickChoice = (next) => {
@@ -158,7 +163,7 @@ export default function OverTimeSection({ row, onChange, checkRule }) {
   return (
     <Stack gap="xs">
       <SegmentedControl size="xs" value={choice} onChange={pickChoice} data={CHOICES} />
-      {choice === 'turns' && <TurnsChoice row={row} onRule={onRule} />}
+      {choice === 'turns' && <TurnsChoice row={row} shownInput={shownInput} onRule={onRule} />}
       {choice === 'order' && <OrderChoice row={row} onRule={onRule} checkRule={checkRule} />}
       {choice === 'choose' && <ChooseChoice row={row} onRule={onRule} />}
     </Stack>

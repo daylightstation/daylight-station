@@ -82,6 +82,13 @@ describe('OverTimeSection', () => {
     expect(screen.getByLabelText('Everyone in turn')).toBeDisabled();
   });
 
+  it('a row chosen week by week can go through everyone when it shows an app', () => {
+    const chosenWeekly = { title: 'Spotlight', item: { action: 'Open' }, rule: { kind: 'pick', when_empty: 'hold' } };
+    expect(peopleTemplate(chosenWeekly)).toBeNull();
+    expect(peopleTemplate(chosenWeekly, 'app:family-selector/parent-1')).toBe('app:family-selector/{person.id}');
+    expect(peopleTemplate(chosenWeekly, 'src:item/1')).toBeNull();
+  });
+
   it('"In order from…" checks the source and says so when it cannot be played in order', async () => {
     const refusal = Object.assign(new Error('nope'), { status: 422 });
     const checkRule = vi.fn(async (within) => {

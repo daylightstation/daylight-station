@@ -129,6 +129,7 @@ export function useRowSettings({
       render: () => (
         <OverTimeSection
           row={row}
+          shownInput={item.input}
           checkRule={checkRule}
           onChange={(changes) => onRowChange(item.uid, changes)}
         />
