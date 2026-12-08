@@ -7,12 +7,24 @@
 
 const BACKOFF_MS = [1000, 2000, 5000, 15000];
 const TYPED_DELAY_MS = 600;
-const REFUSED_MESSAGE = 'The change was refused';
 
 const silentLog = { info() {}, warn() {} };
 
 export function outboxKey(seriesId) {
   return `agenda.outbox.${seriesId}`;
+}
+
+function refusedKey(seriesId) {
+  return `agenda.outbox.${seriesId}.refused`;
+}
+
+function readRefused(storage, key) {
+  try {
+    const parsed = JSON.parse(storage?.getItem(key) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((entry) => entry?.command?.op_id) : [];
+  } catch {
+    return [];
+  }
 }
 
 function defaultId() {
@@ -65,8 +77,17 @@ export function createOutbox({
   context = () => ({}),
 }) {
   const key = outboxKey(seriesId);
+  const refusalsKey = refusedKey(seriesId);
   let queue = readQueue(storage, key);
-  let state = { status: 'saved', pending: queue.length, savedAt: null, failure: null, noLocalCopy: false };
+  let refused = readRefused(storage, refusalsKey);
+  let state = {
+    status: refused.length ? 'refused' : 'saved',
+    pending: queue.length,
+    savedAt: null,
+    refused,
+    signIn: false,
+    noLocalCopy: false,
+  };
   let timer = null;
   let inFlight = null;
   let again = false;
@@ -85,8 +106,14 @@ export function createOutbox({
     };
   }
 
+  // A refusal the person has not dismissed outranks every other state, so the
+  // header never says "Saved" over a change that was not.
   function setState(changes) {
-    state = { ...state, ...changes, pending: queue.length };
+    const next = { ...state, ...changes, pending: queue.length, refused };
+    if (refused.length) {
+      next.status = 'refused';
+    }
+    state = next;
     for (const listener of stateListeners) {
       listener(state);
     }
@@ -95,6 +122,7 @@ export function createOutbox({
   function persist() {
     try {
       storage.setItem(key, JSON.stringify(queue));
+      storage.setItem(refusalsKey, JSON.stringify(refused));
       return true;
     } catch {
       setState({ noLocalCopy: true });
@@ -128,6 +156,12 @@ export function createOutbox({
     const applied = new Set(result?.applied || []);
     const rejected = result?.rejected || [];
     const done = new Set([...applied, ...rejected.map((entry) => entry.op_id)]);
+    for (const entry of rejected) {
+      const command = sent.find((candidate) => candidate.op_id === entry.op_id);
+      if (command) {
+        refused = [...refused, { command, code: entry.code || 'refused' }];
+      }
+    }
     queue = queue.filter((entry) => !done.has(entry.command.op_id));
     persist();
     const acknowledged = sent.filter((command) => applied.has(command.op_id));
@@ -138,12 +172,10 @@ export function createOutbox({
       programRevision: result?.revision ?? context().programRevision,
     });
     attempts = 0;
-    if (rejected.length) {
-      setState({ status: 'failed', failure: rejected[0].message || REFUSED_MESSAGE });
-    } else if (queue.length) {
-      setState({ status: 'saving' });
+    if (queue.length) {
+      setState({ status: 'saving', signIn: false });
     } else {
-      setState({ status: 'saved', savedAt: now(), failure: null });
+      setState({ status: 'saved', savedAt: now(), signIn: false });
     }
     for (const listener of resultListeners) {
       listener({ ...result, rejected, sent });
@@ -157,7 +189,7 @@ export function createOutbox({
       reason: error?.message || 'unknown',
       retry: attempts,
     });
-    setState({ status: 'waiting' });
+    setState({ status: 'waiting', signIn: Boolean(error?.signIn) });
     schedule(backoffFor(attempts));
   }
 
@@ -212,15 +244,17 @@ export function createOutbox({
     return inFlight;
   }
 
-  /** Send now, after a failure the person asked to retry. */
+  /** Send now what is waiting after a failure that may pass. Refused changes are never resent. */
   function retry() {
     attempts = 0;
-    if (state.status === 'failed' && !queue.length) {
-      setState({ status: 'saved', failure: null });
-      return Promise.resolve();
-    }
-    setState({ failure: null });
     return flush();
+  }
+
+  /** The person has read the refusals: forget them. */
+  function dismiss() {
+    refused = [];
+    persist();
+    setState({ status: queue.length ? 'saving' : 'saved' });
   }
 
   function restore() {
@@ -241,6 +275,7 @@ export function createOutbox({
     enqueue,
     flush,
     retry,
+    dismiss,
     getState: () => state,
     pendingCommands: () => queue.map((entry) => entry.command),
     subscribe(listener) {

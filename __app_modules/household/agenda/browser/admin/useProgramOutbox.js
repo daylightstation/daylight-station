@@ -6,8 +6,19 @@ import { createOutbox } from './programOutbox.js';
 
 const UNDO = 'undo';
 
+const REFUSAL_STATUSES = new Set([409, 410, 422]);
+const SIGN_IN_STATUSES = new Set([401, 403]);
+
+/**
+ * The server will never take this command: a conflict, a gone resource, an
+ * unprocessable change, or a 400 naming the command invalid. Anything else
+ * (sign-in, timeout, rate limit, 5xx, the network) may pass on a later try.
+ */
 function isRefusal(error) {
-  return Number.isInteger(error?.status) && error.status >= 400 && error.status < 500;
+  if (REFUSAL_STATUSES.has(error?.status)) {
+    return true;
+  }
+  return error?.status === 400 && String(error.code || '').startsWith('invalid_');
 }
 
 function refused(commands, error) {
@@ -52,8 +63,9 @@ function batches(commands) {
 }
 
 /**
- * send(commands) for the outbox. A refusal (4xx) is reported per command so
- * the command leaves the queue; anything else throws, and the outbox retries.
+ * send(commands) for the outbox. A refusal is reported per command so the
+ * command leaves the queue; anything else throws, and the outbox keeps the
+ * batch and tries again (a 401/403 throws marked `signIn`).
  */
 export function programSender(client, seriesId) {
   return async function send(commands, { keepalive = false } = {}) {
@@ -69,6 +81,9 @@ export function programSender(client, seriesId) {
         total = merge(total, response.document);
       } catch (error) {
         if (!isRefusal(error)) {
+          if (SIGN_IN_STATUSES.has(error?.status)) {
+            error.signIn = true;
+          }
           throw error;
         }
         total = merge(total, { rejected: refused(run, error) });

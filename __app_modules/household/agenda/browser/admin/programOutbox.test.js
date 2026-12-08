@@ -127,22 +127,56 @@ describe('the outbox', () => {
     expect(JSON.parse(storage.getItem(outboxKey('series-a')))).toEqual([]);
   });
 
-  it('removes acknowledged and refused commands, and keeps the rest', async () => {
+  it('a refused change leaves the queue but is kept, named, until dismissed', async () => {
     const send = vi.fn(async (commands) => ({
       revision: 3,
-      applied: [commands[0].op_id],
-      rejected: [{ op_id: commands[1].op_id, code: 'held_occurrence', message: 'That meeting has already happened' }],
+      applied: commands.filter((command) => command.row !== 'row-b').map((command) => command.op_id),
+      rejected: commands.filter((command) => command.row === 'row-b')
+        .map((command) => ({ op_id: command.op_id, code: 'held_occurrence', message: 'server text' })),
       overwrote: [],
     }));
-    const outbox = createOutbox({ seriesId: 'series-a', storage: memoryStorage(), send, newId });
+    const storage = memoryStorage();
+    const outbox = createOutbox({ seriesId: 'series-a', storage, send, newId });
     const results = [];
     outbox.onResult((result) => results.push(result));
     outbox.enqueue(pick);
     outbox.enqueue({ ...pick, row: 'row-b' });
     await vi.runOnlyPendingTimersAsync();
-    expect(outbox.getState()).toMatchObject({ status: 'failed', pending: 0 });
-    expect(outbox.getState().failure).toBe('That meeting has already happened');
+    const state = outbox.getState();
+    expect(state).toMatchObject({ status: 'refused', pending: 0 });
+    const refusal = { command: expect.objectContaining({ op_id: 'op-2', row: 'row-b' }), code: 'held_occurrence' };
+    expect(state.refused).toEqual([refusal]);
     expect(results[0].rejected[0].op_id).toBe('op-2');
+    // A later save does not hide the refusal.
+    outbox.enqueue({ ...pick, row: 'row-c' });
+    await vi.runOnlyPendingTimersAsync();
+    expect(outbox.getState().status).toBe('refused');
+    // It survives a reload, and dismissing clears it.
+    const reopened = createOutbox({ seriesId: 'series-a', storage, send, newId });
+    expect(reopened.getState().refused).toHaveLength(1);
+    reopened.dismiss();
+    expect(reopened.getState()).toMatchObject({ status: 'saved', refused: [] });
+    expect(createOutbox({ seriesId: 'series-a', storage, send, newId }).getState().refused).toEqual([]);
+  });
+
+  it('a failure the server may get over keeps the change queued; one needing sign-in says so', async () => {
+    let error = Object.assign(new Error('Forbidden'), { signIn: true });
+    const send = vi.fn(async (commands) => {
+      if (error) {
+        throw error;
+      }
+      return acknowledge(commands);
+    });
+    const outbox = createOutbox({ seriesId: 'series-a', storage: memoryStorage(), send, newId });
+    outbox.enqueue(pick);
+    await vi.runOnlyPendingTimersAsync();
+    expect(outbox.getState()).toMatchObject({ status: 'waiting', pending: 1, signIn: true, refused: [] });
+    error = new Error('Service Unavailable');
+    await outbox.retry();
+    expect(outbox.getState()).toMatchObject({ status: 'waiting', pending: 1, signIn: false });
+    error = null;
+    await outbox.retry();
+    expect(outbox.getState()).toMatchObject({ status: 'saved', pending: 0, signIn: false });
   });
 
   it('a duplicate acknowledgement is harmless', async () => {
