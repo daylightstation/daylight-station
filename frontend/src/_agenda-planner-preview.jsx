@@ -61,6 +61,12 @@ const PEOPLE = [
   { id: 'owen', name: 'Owen' },
 ];
 
+/** Named guests in the household directory, invented. */
+const GUESTS = [
+  { id: 'grandma-rose', name: 'Grandma Rose' },
+  { id: 'uncle-ben', name: 'Uncle Ben' },
+];
+
 /** Titles with no artwork, as real catalog items sometimes are: they show the source glyph. */
 const WITHOUT_ARTWORK = new Set(['plex:5104']);
 
@@ -208,14 +214,39 @@ function familyNight() {
     },
   };
   const sequences = { story: Object.keys(EPISODES) };
-  const people = PEOPLE.map((person, index) => ({
-    id: `p${index + 1}`,
+  const household = PEOPLE.map((person) => ({
+    person: { kind: 'user', id: person.id },
     display: { name: person.name, avatar: { kind: 'user-avatar', userId: person.id } },
   }));
+  const guests = GUESTS.map((guest) => ({ person: { kind: 'guest', id: guest.id }, display: { name: guest.name } }));
+  const people = [...household, ...guests];
   // Sunday evening, 7 pm in the series' timezone: the meeting is tonight.
   const now = () => new Date('2026-12-14T03:00:00Z');
-  return createFakeServer({ series, program, held, sequences, now, people, sources: { 'plex:7000': 'Winter Tales' } });
+  const server = createFakeServer({ series, program, held, sequences, now, people, sources: { 'plex:7000': 'Winter Tales' } });
+  server.describe = async (target) => {
+    const isGame = target.value === 'gratitude';
+    const document = isGame ? { consumer: GAME_CONSUMER, editorKey: 'games', selectorSupport: ['all', 'explicit'] } : null;
+    return { document };
+  };
+  return server;
 }
+
+/* ---------- an activity editor, so the game row shows Players ---------- */
+
+const GAME_CONSUMER = { id: 'games', version: 1 };
+
+function GamePanel({ participants }) {
+  return <div>Playing: {participants.map((person) => person.display.name).join(', ')}</div>;
+}
+
+const EDITORS = {
+  games: {
+    consumer: GAME_CONSUMER,
+    Panel: GamePanel,
+    defaultSettings: () => ({}),
+    remapParticipantKeys: ({ settings }) => settings,
+  },
+};
 
 /* ---------- a plain list in the same table ---------- */
 
@@ -244,13 +275,14 @@ function Preview({ view }) {
   const entry = view === 'list' ? '/admin/content/lists/movie-night' : '/admin/content/agendas/family-night';
   return (
     <AppThemeProvider pack={ADMIN_PACK} className="admin-theme" scopeId="admin-theme" forceColorScheme="dark">
+      <div id="admin-portals" />
       <Notifications position="bottom-right" autoClose={3000} />
       <MemoryRouter initialEntries={[entry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route path="/admin" element={<AdminLayout />}>
             <Route
               path="content/agendas/:seriesId"
-              element={<AgendaTable client={server} storage={window.sessionStorage} />}
+              element={<AgendaTable client={server} storage={window.sessionStorage} editors={EDITORS} />}
             />
             <Route path="content/lists/:name" element={<PlainList />} />
           </Route>
