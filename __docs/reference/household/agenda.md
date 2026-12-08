@@ -206,7 +206,7 @@ Thursday series to Sunday while today is Tuesday Dec 8 makes Thu Dec 10 Sun Dec 
 moving it to Wednesday makes Thu Dec 10 Wed Dec 9. The next meeting is therefore always the nearest upcoming date
 on the new day, and no moved date falls in the past.
 
-What moves in `program.yml`: cell keys, a row's `on` and `off` dates, a person's `on` dates and `occurrences` keys
+What moves in `program.yml`: cell keys, a row's `on` and `off` dates, a person's `on` and `away` dates and `occurrences` keys
 (skips, notes, moved meetings). Range bounds move so a range holds the same meetings: `span.from` and `off_from`
 from the current meeting on move with their meeting, and an end (`span.until`) that falls before the first new
 meeting stays before it. A moved meeting's `held_on` stays when it is still within a week of the new date, is
@@ -223,14 +223,17 @@ on the new day are written straight after.
 A program whose `meeting_day` differs from `series.yml` (the series write failed after the program was saved) is
 read with the program's day everywhere, and the next write under the lane (a table read, a command batch, the
 background job) finishes `series.yml` and logs `agenda.series.meeting_day_finished`. Retrying the change finishes
-it too; the dates are never moved twice.
+it too; the dates are never moved twice, and that answer has `shift: null` and `dates: {}` (nothing moved in it).
+The program's day wins: a hand edit of `meeting_day` or `since` in `series.yml` that disagrees with the program's
+`meeting_day` is overridden by it on the next write under the lane. Change the day through the route instead.
 
-Past columns before `since` show the meetings held (or skipped) then, not the new day's dates. Open dates are never
-resolved before `since`, so the new day's dates between the last held meeting and `since` neither play nor move a
+Past columns before `since` show the meetings held (or skipped) then, not the new day's dates. The current meeting
+is never a date before `since`, and open dates are never resolved before it, so the new day's dates between the last held meeting and `since` neither play nor move a
 rotation or a sequence along, and backfill never fills them.
 
-Commands name dates on the meeting day only: once the calendar is known, a command, an undo's restore paths or a
-restored checkbox naming an open date on another weekday is refused per command with `not_a_meeting_date` ("The
+Commands name dates on the meeting day only: once the calendar is known, a command (who's-here `set-away`,
+`remove-person` and `add-person` included), an undo's restore paths, a restored checkbox or a restored presence
+record naming an open date on another weekday is refused per command with `not_a_meeting_date` ("The
 meeting day changed, so that date is no longer a meeting."), and the planner reads the table again. The planner's
 modal waits for the tab's queued changes to save before it offers Save.
 

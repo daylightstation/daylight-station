@@ -93,3 +93,14 @@ describe('equivalence with the Monday-week rule', () => {
     expect(compared).toBeGreaterThan(24 * 27);
   });
 });
+
+describe('currentOccurrence after a change of meeting day', () => {
+  it('never offers a date on the new day before since', () => {
+    // Mon Dec 7, 20:00: the series moved to Mondays from Dec 14.
+    const monday = { ...calendar, meeting_day: 'monday', since: '2026-12-14' };
+    expect(currentOccurrence({ now: at('2026-12-08T04:00:00Z'), calendar: monday }))
+      .toMatchObject({ date: '2026-12-14', isToday: false });
+    expect(currentOccurrence({ now: at('2026-12-08T04:00:00Z'), calendar: { ...monday, since: undefined } }))
+      .toMatchObject({ date: '2026-12-07', isToday: true });
+  });
+});

@@ -77,7 +77,7 @@ const mondayProgram = () => ({
   series_id: 'weekly',
   revision: 3,
   people: [
-    { id: 'p1', person: { kind: 'user', id: 'reader-a' } },
+    { id: 'p1', person: { kind: 'user', id: 'reader-a' }, away: ['2026-11-30', '2026-12-14', '2026-12-28'] },
     { id: 'g1', person: { kind: 'guest', id: 'visitor-b' }, on: ['2026-12-07', '2026-12-21'] },
   ],
   sections: [{ uid: 'main', rows: ['a', 'b', 'c', 'd', 'e'] }],
@@ -108,6 +108,7 @@ describe('moveProgramDates', () => {
   it('moves every future date of a Monday program to the Sunday before', () => {
     const { program, dateMap } = moveProgramDates(mondayProgram(), { from: '2026-12-14', shift: -1, oldDay: 'monday' });
     expect(validateProgram(program).valid).toBe(true);
+    expect(program.people[0].away).toEqual(['2026-11-30', '2026-12-13', '2026-12-27']);
     expect(program.people[1].on).toEqual(['2026-12-07', '2026-12-20']);
     expect(program.rows.a.cells).toEqual({
       '2026-12-07': { input: 'x:past' }, '2026-12-13': { input: 'x:1' }, '2026-12-27': { input: 'x:2' },
@@ -128,6 +129,7 @@ describe('moveProgramDates', () => {
     });
     expect(dateMap).toMatchObject({ '2026-12-14': '2026-12-13', '2026-12-28': '2026-12-27', '2027-01-04': '2027-01-03' });
     expect(dateMap).not.toHaveProperty('2026-12-07');
+    expect(dateMap).not.toHaveProperty('2026-11-30');
   });
 
   it('moves a Sunday program to the Monday after', () => {
@@ -196,6 +198,27 @@ describe('commands after a change of meeting day', () => {
     expect(() => applyCommand(program, command, context)).toThrow(expect.objectContaining({ code: 'not_a_meeting_date' }));
     const onSunday = { ...command, date: '2026-12-20' };
     expect(applyCommand(program, onSunday, context).program.rows.a.cells['2026-12-20']).toEqual({ input: 'x:3' });
+  });
+
+  it('refuses who\'s-here changes for such a date', () => {
+    const program = mondayProgram();
+    const away = { op_id: 'op-2', type: 'set-away', person: { kind: 'user', id: 'reader-a' }, date: '2026-12-21', away: true };
+    expect(() => applyCommand(program, away, context)).toThrow(expect.objectContaining({ code: 'not_a_meeting_date' }));
+    expect(applyCommand(program, { ...away, date: '2026-12-20' }, context).program.people[0].away)
+      .toContain('2026-12-20');
+    const notComing = { op_id: 'op-3', type: 'remove-person', person: { kind: 'guest', id: 'visitor-b' }, date: '2026-12-21' };
+    expect(() => applyCommand(program, notComing, context))
+      .toThrow(expect.objectContaining({ code: 'not_a_meeting_date' }));
+  });
+
+  it('refuses a restore whose people name such a date', () => {
+    const program = mondayProgram();
+    const restore = {
+      op_id: 'u-3',
+      type: 'restore',
+      presence: [{ person: { kind: 'user', id: 'reader-a' }, id: 'p1', date: '2026-12-28', list: 'away', member: false }],
+    };
+    expect(() => applyCommand(program, restore, context)).toThrow(expect.objectContaining({ code: 'not_a_meeting_date' }));
   });
 
   it('refuses a restore whose paths or checkboxes name such a date', () => {

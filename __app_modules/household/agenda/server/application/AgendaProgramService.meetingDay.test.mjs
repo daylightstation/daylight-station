@@ -294,6 +294,19 @@ describe('after a change', () => {
     expect(undo.rejected).toEqual([expect.objectContaining({ op_id: 'u-a', code: 'not_a_meeting_date' })]);
   });
 
+  it('moves who is away with the meeting and refuses who\'s-here changes on the old day', async () => {
+    const reader = { kind: 'user', id: 'reader-a' };
+    const away = { op_id: 'op-away', type: 'set-away', person: reader, date: '2026-12-21', away: true };
+    expect((await service.applyCommands({ ...ids, commands: [away] })).applied).toEqual(['op-away']);
+    await change('sunday');
+    expect((await store.readProgram(ids)).document.people[0].away).toEqual(['2026-12-20']);
+    const stale = await service.applyCommands({ ...ids, commands: [{ ...away, op_id: 'op-away-2', date: '2026-12-28' }] });
+    expect(stale.rejected).toEqual([expect.objectContaining({ code: 'not_a_meeting_date' })]);
+    const undo = await service.undo({ ...ids, opId: 'op-away', undoOpId: 'u-away' });
+    expect(undo.rejected).toEqual([expect.objectContaining({ op_id: 'u-away', code: 'not_a_meeting_date' })]);
+    expect((await store.readProgram(ids)).document.people[0].away).toEqual(['2026-12-20']);
+  });
+
   it('refuses while a passed meeting is still waiting to be filled in', async () => {
     const failing = { sequence: async () => { throw Object.assign(new Error('Down'), { code: 'source_unavailable' }); } };
     const waitingWriter = new OccurrenceWriter({ store, directory, sequenceSource: failing, clock, logger });

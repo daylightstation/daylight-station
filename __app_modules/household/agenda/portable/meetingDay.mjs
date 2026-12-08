@@ -208,11 +208,15 @@ export function moveProgramDates(program, { from, shift, oldDay }) {
   }
   const map = mappers({ from, shift, oldDay: day, dateMap });
   const next = structuredClone(program);
+  // A person's presence dates: `on` (here for those dates only) and `away` (always here but those).
   next.people = (program.people || []).map((entry) => {
-    if (!Array.isArray(entry.on)) {
-      return structuredClone(entry);
+    const moved = structuredClone(entry);
+    for (const key of ['on', 'away']) {
+      if (Array.isArray(moved[key])) {
+        moved[key] = moveList(moved[key], map.point);
+      }
     }
-    return { ...structuredClone(entry), on: moveList(entry.on, map.point) };
+    return moved;
   });
   next.rows = Object.fromEntries(Object.entries(program.rows || {}).map(([rowId, row]) => [rowId, moveRow(row, map)]));
   next.occurrences = moveOccurrences(program.occurrences || {}, map, shift);

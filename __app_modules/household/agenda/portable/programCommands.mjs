@@ -550,8 +550,8 @@ const handlers = {
 
   // A one-date person not coming after all: they lose the date. With no date
   // left they leave the people, and the rows that chose them as players.
-  'remove-person'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'remove-person'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     const person = requirePerson(command.person);
     const existing = findPerson(program, person);
     if (!existing?.on?.includes(command.date)) {
@@ -571,8 +571,8 @@ const handlers = {
   },
 
   // Someone always here, away on one date (or back for it).
-  'set-away'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'set-away'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     const person = requirePerson(command.person);
     if (typeof command.away !== 'boolean') {
       fail('invalid_command', 'away must be true or false');
@@ -727,7 +727,7 @@ const handlers = {
     }
     for (const entry of presence) {
       requirePerson(entry.person);
-      requireOpenDate(entry.date, currentDate);
+      requireOpenDate(entry.date, currentDate, calendar);
       if (!['on', 'away'].includes(entry.list) || typeof entry.member !== 'boolean') {
         fail('invalid_command', 'A restored person needs their list and state');
       }

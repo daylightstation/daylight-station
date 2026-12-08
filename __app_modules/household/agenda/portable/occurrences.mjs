@@ -71,8 +71,8 @@ export function rolloverDate({ now, calendar }) {
 
 /**
  * The meeting the screen should offer now: the earliest unskipped meeting
- * whose effective date (held_on, else the meeting date) has not rolled over.
- * Returns { date, heldOn, isToday }.
+ * whose effective date (held_on, else the meeting date) has not rolled over,
+ * and not before `calendar.since` when the meeting day was changed. Returns { date, heldOn, isToday }.
  */
 export function currentOccurrence({ now, calendar, occurrences = {} }) {
   const local = localParts(now, calendar.timezone);
@@ -84,7 +84,8 @@ export function currentOccurrence({ now, calendar, occurrences = {} }) {
   });
   for (const date of candidates) {
     const entry = occurrences[date] || {};
-    if (entry.skipped) {
+    // After a change of meeting day, the new day's dates before `since` were never meetings.
+    if (entry.skipped || (calendar.since && date < calendar.since)) {
       continue;
     }
     const heldOn = entry.held_on || date;
