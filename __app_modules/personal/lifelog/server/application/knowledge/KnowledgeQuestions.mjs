@@ -2,7 +2,7 @@ import { knowledgeRevision } from '../../domain/knowledge/knowledgeRevision.mjs'
 import moment from 'moment-timezone';
 import { reviewKnowledge } from '../../domain/knowledge/reviewKnowledge.mjs';
 import { selectQuestions, experimentArm } from '../../domain/knowledge/selectQuestions.mjs';
-import { buildQuestion } from '../../domain/knowledge/questionForms.mjs';
+import { buildQuestion, loopChoices } from '../../domain/knowledge/questionForms.mjs';
 import { applyUserReply, reduceKnowledge } from '../../domain/knowledge/reduceKnowledge.mjs';
 import { localDateFor } from '../../domain/knowledge/calendar.mjs';
 import { REPLY_WINDOW_MS, evidenceProblem, normalizeQuote } from '../../domain/knowledge/contracts.mjs';
@@ -744,7 +744,8 @@ export class KnowledgeQuestions {
             const nonce = this.#nonce(tokens),
               scope = q.scope ?? 'loop';
             nonces.push(nonce);
-            const actions = scope === 'echo' ? ['looks_right'] : scope === 'review' ? ['confirm', 'reject'] : channel === 'quiz' ? ['yes', 'not_yet', 'drop', 'skip'] : ['yes', 'not_yet', 'drop'];
+            const loopActions = loopChoices(q.form).map(choice => choice.action);
+            const actions = scope === 'echo' ? ['looks_right'] : scope === 'review' ? ['confirm', 'reject'] : channel === 'quiz' ? [...loopActions, 'skip'] : loopActions;
             tokens[nonce] = {
               nonce,
               deliveryId: id,
@@ -762,9 +763,7 @@ export class KnowledgeQuestions {
               expiresAt
             };
             const labels = {
-              yes: 'Yes',
-              not_yet: 'Not yet',
-              drop: 'Drop it',
+              ...Object.fromEntries(loopChoices(q.form).map(choice => [choice.action, choice.text])),
               looks_right: 'Looks right',
               confirm: 'Confirm',
               reject: 'Reject'
@@ -1193,7 +1192,7 @@ export class KnowledgeQuestions {
             }
           };
         if (token.scope === 'loop') {
-          if (!['yes', 'not_yet', 'drop', 'skip'].includes(action)) fail('KNOWLEDGE_TOKEN_SCOPE');
+          if (!['yes', 'not_yet', 'drop', 'skip', 'progress'].includes(action)) fail('KNOWLEDGE_TOKEN_SCOPE');
           const object = snapshot.objects[token.objectId];
           if (!object) fail('KNOWLEDGE_TARGET_MISSING');
           batch.upserts = [applyUserReply({

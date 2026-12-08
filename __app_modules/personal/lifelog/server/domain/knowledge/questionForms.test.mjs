@@ -28,3 +28,11 @@ describe('question wording fits imperative loop titles and yes/no choices', () =
     expect(question.choices.map(c => c.action)).toEqual(['yes','not_yet','drop']);
   });
 });
+
+describe('progress form', () => {
+  it('asks about progress on an ongoing effort and offers a progress answer separate from done', () => {
+    const question = buildQuestion({ object: loop({ title: 'Daylight Station marketing' }), form: 'progress' });
+    expect(question.text).toBe('Any progress on: Daylight Station marketing?');
+    expect(question.choices.map(c => [c.text, c.action])).toEqual([['Made progress','progress'],['No progress','not_yet'],["It's done",'yes'],['Drop it','drop']]);
+  });
+});

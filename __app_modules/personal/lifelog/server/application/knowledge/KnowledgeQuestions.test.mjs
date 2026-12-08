@@ -1255,3 +1255,14 @@ it('lets a dated arm override replace a stored selection of the other arm, once'
   const again = await select(d);
   expect(again.selectionId).toBe(forced.selectionId);
 });
+
+it('offers progress buttons for an ongoing loop and keeps it open on Made progress', async () => {
+  const item = loop({ loop: { ...loop().loop, kind_of: 'progress' } });
+  const d = setup({ objects: { [item.id]: item } });
+  const delivery = await delivered(d);
+  expect(delivery.choices.flat().map(button => button.text)).toEqual(['Made progress', 'No progress', "It's done", 'Drop it']);
+  await reply(d, delivery, 'progress');
+  const after = await d.store.read({ username: 'sample' });
+  expect(after.objects[item.id].status).toBe('open');
+  expect(after.objects[item.id].loop.progress).toHaveLength(1);
+});

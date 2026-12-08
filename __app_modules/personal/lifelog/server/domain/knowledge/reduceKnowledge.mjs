@@ -82,7 +82,7 @@ export function reduceKnowledge({ snapshot, proposals, evidence, asOf, timezone,
 /** Authority and delivered-token binding are checked by the application before this pure transition. */
 export function applyUserReply({ object, action, receiptId, asOf, timezone }) {
   const today = localDateFor(asOf,timezone);
-  if (object?.kind !== 'loop' || !['yes','not_yet','drop','skip'].includes(action) || typeof receiptId !== 'string' || !receiptId) throw new TypeError('Invalid user decision');
+  if (object?.kind !== 'loop' || !['yes','not_yet','drop','skip','progress'].includes(action) || typeof receiptId !== 'string' || !receiptId) throw new TypeError('Invalid user decision');
   if ((object.loop.appliedReceiptIds ?? []).includes(receiptId)) return structuredClone(object);
   const next = structuredClone(object); const before = next.status;
   next.loop.appliedReceiptIds = [...(next.loop.appliedReceiptIds ?? []),receiptId];
@@ -90,6 +90,13 @@ export function applyUserReply({ object, action, receiptId, asOf, timezone }) {
     next.loop.ask.skip_count = (next.loop.ask.skip_count ?? 0) + 1;
     next.loop.ask.deferred_until = addDays(today,3);
     if (next.loop.ask.skip_count >= 2) next.status = 'stale';
+  } else if (action === 'progress') {
+    // Progress keeps an ongoing loop open and asks again after the cooldown.
+    next.status = 'open';
+    next.loop.answer = {at:asOf,by:'tap',result:action,receiptId};
+    next.loop.progress = [...(next.loop.progress ?? []),{on:today,receiptId}].slice(-20);
+    next.loop.ask.skip_count = 0;
+    next.loop.ask.eligible_from = addDays(today,Math.max(3,next.loop.ask.cooldown_days ?? 7));
   } else {
     next.status = {yes:'answered',not_yet:'waiting',drop:'dropped'}[action];
     next.loop.answer = {at:asOf,by:'tap',result:action,receiptId};

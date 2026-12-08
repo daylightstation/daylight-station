@@ -125,3 +125,16 @@ it.each([{}, {due:'2026-11-03'}])('rejects an invented relative date even when a
  const result=reduce({proposals:[proposal({quote:'I will contact Sample',fields:{title:'Contact Sample',dueText:'tomorrow',...extra}})]});
  expect(result.batch.upserts).toEqual([]);expect(result.rejected[0].reason).toBe('due_not_grounded');
 });
+
+describe('progress replies', () => {
+  it('keeps the loop open, logs the progress and defers the next ask by the cooldown', () => {
+    const original = loop({ loop: { ...loop().loop, kind_of: 'progress', ask: { eligible_from: '2026-11-03', cooldown_days: 7, max_asks: 2, skip_count: 1 } } });
+    const updated = applyUserReply({ object: original, action: 'progress', receiptId: 'progress-one', asOf: AS_OF, timezone: TZ });
+    expect(updated.status).toBe('open');
+    expect(updated.closedOn).toBeNull();
+    expect(updated.loop.progress).toHaveLength(1);
+    expect(updated.loop.ask.skip_count).toBe(0);
+    expect(updated.loop.ask.eligible_from > '2026-11-03').toBe(true);
+    expect(applyUserReply({ object: updated, action: 'progress', receiptId: 'progress-one', asOf: AS_OF, timezone: TZ })).toEqual(updated);
+  });
+});
