@@ -33,7 +33,7 @@ const SCHOOL_DAY = {
 const SCHOOL = Object.freeze({ service: 'school' });
 const APPROVALS = Object.freeze({ service: 'approvals' });
 const OWNERS = { phone: 'user_1', phone2: 'user_2' };
-const quiet = { debug() {}, info() {}, warn() {}, error() {} };
+const noLog = { debug() {}, info() {}, warn() {}, error() {} };
 const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 
 const policy = () => ({
@@ -98,7 +98,7 @@ beforeEach(async () => {
       getHouseholdUsers: () => ['user_3'], getHouseholdDevices: () => ({ devices: {} }),
       getHouseholdTimezone: () => TZ, getAllHouseholdIds: () => [],
     },
-    clock: { now: () => Date.now() }, logger: quiet, producerPrincipals: { school: SCHOOL, approvals: APPROVALS },
+    clock: { now: () => Date.now() }, logger: noLog, producerPrincipals: { school: SCHOOL, approvals: APPROVALS },
   });
   await gates.ingress.observe(HOME, SCHOOL, {
     assertionId: 'school:day-complete:user_3:2026-12-07', claimTypeId: 'school.day.complete',
@@ -107,7 +107,7 @@ beforeEach(async () => {
   });
   const trust = createDeviceTrustModule({
     ownerOf: (id) => OWNERS[id] ?? null, checkDeviceToken: () => true, now: () => Date.now(),
-    adapters: { keys: new MemoryKeyStore([phoneKey()]) }, logger: quiet,
+    adapters: { keys: new MemoryKeyStore([phoneKey()]) }, logger: noLog,
   });
   cards = []; dismissed = []; announced = [];
   approvals = createApprovalsModule({
@@ -128,11 +128,11 @@ beforeEach(async () => {
     users: () => HOUSEHOLD.users, devices: () => HOUSEHOLD.devices,
     timezone: () => TZ, now: () => Date.now(),
     adapters: { store: new MemoryStore(), audit: { rows: [], async append(row) { this.rows.push(row); } } },
-    logger: quiet,
+    logger: noLog,
   });
   door = new RespondToNotificationAction({
-    deviceAuth: new InboxTokenPushDeviceAuth({ checkToken: () => true, ownerOf: (id) => OWNERS[id] ?? null, deviceProofs: trust, logger: quiet }),
-    logger: quiet,
+    deviceAuth: new InboxTokenPushDeviceAuth({ checkToken: () => true, ownerOf: (id) => OWNERS[id] ?? null, deviceProofs: trust, logger: noLog }),
+    logger: noLog,
   });
   door.register(approvals.actionHandler);
   http = express().use('/approvals', approvals.router);

@@ -192,7 +192,8 @@ final class ApprovalPresser {
     static String homeText(String code, String reason) {
         switch (code) {
             case "ALREADY_DECIDED": return "Someone already answered.";
-            case "REQUEST_CLOSED": return "This request has closed.";
+            case "REQUEST_CLOSED":
+            case "REQUEST_EXPIRED": return "This request has closed.";
             case "NOT_AN_APPROVER": return "You are not an approver of this request.";
             case "TERMS_NOT_ALLOWED": return "Those terms are not allowed.";
             case "BIOMETRIC_REQUIRED": return "This needs a fingerprint.";

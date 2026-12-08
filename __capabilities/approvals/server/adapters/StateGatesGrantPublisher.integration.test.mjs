@@ -12,7 +12,7 @@ const DAY_END = Date.parse('2026-12-08T03:00:00-08:00');
 const SCHOOL_DAY = { kind: 'interval', id: 'school-day:2026-12-07', startsAt: DAY_START, endsAt: DAY_END };
 const SCHOOL = Object.freeze({ service: 'school' });
 const APPROVALS = Object.freeze({ service: 'approvals' });
-const quiet = () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), child() { return this; } });
+const noLog = () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), child() { return this; } });
 
 /** The household policy the approvals docs give, cut to what piano.games reads. */
 const policy = () => ({
@@ -67,7 +67,7 @@ async function rig() {
   };
   const gates = await createStateGatesModule({
     householdId: HOME, eventBus: { publish: vi.fn(async () => {}) }, configService,
-    clock: { now: () => Date.now() }, logger: quiet(),
+    clock: { now: () => Date.now() }, logger: noLog(),
     producerPrincipals: { school: SCHOOL, approvals: APPROVALS },
   });
   const publisher = new StateGatesGrantPublisher({

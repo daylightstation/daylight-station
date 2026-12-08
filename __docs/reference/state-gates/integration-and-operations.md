@@ -19,6 +19,9 @@ The first production slice is active:
 - Fitness publishes roster-wide `fitness.weekly.rings` after startup, session writes,
   session finalization/deletion, five-minute reconciliation, and weekly rollover; and
 - `AgendaStatusBoard` reads the active `fitness.weekly-rings` progress count.
+- the approvals service publishes parent grants (`approvals.<name>.granted`) as the
+  `approvals` principal, a `false` baseline per subject each local day and a `true`
+  with `validUntil` for each grant ([Parent approvals](approvals.md)).
 
 Both producers enter through fixed authenticated principals. Consumers bootstrap from
 current HTTP state, refresh from the live `state-gates` WebSocket topic, and retain
