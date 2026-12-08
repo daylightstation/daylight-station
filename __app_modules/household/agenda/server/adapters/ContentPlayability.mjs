@@ -14,7 +14,7 @@ function isNotFound(error) {
 
 export function createContentPlayability({ registry }) {
   return {
-    async canPlay(contentId) {
+    async canPlay(contentId, { signal } = {}) {
       const resolved = typeof registry?.resolve === 'function' ? registry.resolve(contentId) : null;
       const adapter = resolved?.adapter;
       const sourceId = adapter?.source ?? null;
@@ -22,7 +22,7 @@ export function createContentPlayability({ registry }) {
         return { state: 'unknown', sourceId };
       }
       try {
-        const item = await adapter.getItem(resolved.localId);
+        const item = await adapter.getItem(resolved.localId, signal ? { signal } : undefined);
         return { state: item ? 'playable' : 'unknown', sourceId };
       } catch (error) {
         return { state: isNotFound(error) ? 'missing' : 'unknown', sourceId };

@@ -11,6 +11,18 @@ describe('content playability', () => {
     expect(await playability.canPlay('library:1')).toEqual({ state: 'playable', sourceId: 'library' });
   });
 
+  it('passes the caller\'s abort signal through to the source', async () => {
+    let seen;
+    const getItem = async (_id, options) => {
+      seen = options?.signal;
+      return { id: 'x' };
+    };
+    const controller = new AbortController();
+    const playability = createContentPlayability({ registry: registryWith(getItem) });
+    await playability.canPlay('library:1', { signal: controller.signal });
+    expect(seen).toBe(controller.signal);
+  });
+
   it('is missing only when the source answers that it has no such item', async () => {
     const notFound = async () => {
       throw Object.assign(new Error('gone'), { code: 'not_found' });

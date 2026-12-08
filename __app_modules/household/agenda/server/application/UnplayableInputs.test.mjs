@@ -33,15 +33,52 @@ describe('UnplayableInputs', () => {
     expect([...(await unplayable.find(['src:x']))]).toEqual([]);
   });
 
-  it('a check that does not answer in time is unknown, and is asked again next read', async () => {
+  it('a read on a dead source has one deadline for all its checks, and aborts them', async () => {
+    const signals = [];
+    const playability = {
+      canPlay: vi.fn((input, { signal } = {}) => {
+        signals.push(signal);
+        return new Promise(() => {});
+      }),
+    };
+    const unplayable = new UnplayableInputs({ playability, clock: () => 0, timeoutMs: 100 });
+    const inputs = Array.from({ length: 40 }, (_, index) => `src:${index}`);
+    const started = Date.now();
+    expect([...(await unplayable.find(inputs))]).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(400);
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every((signal) => signal?.aborted)).toBe(true);
+  });
+
+  it('an unanswered check is kept as unknown for a minute, then asked again', async () => {
+    let at = 0;
     let hang = true;
     const playability = {
       canPlay: vi.fn(async () => (hang ? new Promise(() => {}) : { state: 'missing' })),
     };
-    const unplayable = new UnplayableInputs({ playability, clock: () => 0, timeoutMs: 20 });
-    expect([...(await unplayable.find(['src:x']))]).toEqual([]);
+    const unplayable = new UnplayableInputs({ playability, clock: () => at, timeoutMs: 20 });
+    const inputs = Array.from({ length: 40 }, (_, index) => `src:${index}`);
+    await unplayable.find(inputs);
+    const calls = playability.canPlay.mock.calls.length;
+    at = 59 * 1000;
     hang = false;
-    expect([...(await unplayable.find(['src:x']))]).toEqual(['src:x']);
+    expect([...(await unplayable.find(inputs))]).toEqual([]);
+    expect(playability.canPlay).toHaveBeenCalledTimes(calls);
+    at = 61 * 1000;
+    expect([...(await unplayable.find(['src:0']))]).toEqual(['src:0']);
+  });
+
+  it('concurrent reads share a check that is under way', async () => {
+    let answer;
+    const playability = { canPlay: vi.fn(() => new Promise((resolve) => { answer = resolve; })) };
+    const unplayable = new UnplayableInputs({ playability, clock: () => 0 });
+    const first = unplayable.find(['src:gone']);
+    const second = unplayable.find(['src:gone']);
+    await Promise.resolve();
+    answer({ state: 'missing' });
+    expect([...(await first)]).toEqual(['src:gone']);
+    expect([...(await second)]).toEqual(['src:gone']);
+    expect(playability.canPlay).toHaveBeenCalledTimes(1);
   });
 
   it('asks at most six sources at a time', async () => {

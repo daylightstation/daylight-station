@@ -598,8 +598,10 @@ export class PlexAdapter {
       if (clip) return this.getItem(clip[1], opts);
 
       // If ID is a numeric rating key, fetch metadata directly
+      // The caller's signal (a planner check with a deadline) cancels the read.
+      const read = opts.signal ? [{ signal: opts.signal }] : [];
       if (/^\d+$/.test(localId)) {
-        const data = await this.client.getMetadata(localId);
+        const data = await this.client.getMetadata(localId, ...read);
         const item = data.MediaContainer?.Metadata?.[0];
         if (!item) return null;
 
@@ -643,6 +645,7 @@ export class PlexAdapter {
       const separator = localId.includes('?') ? '&' : '?';
       const data = await this.client.getContainer(
         `/${localId}${separator}X-Plex-Container-Start=0&X-Plex-Container-Size=0`,
+        ...read,
       );
       const container = data.MediaContainer;
       if (!container) return null;
