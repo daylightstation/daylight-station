@@ -286,7 +286,13 @@ export class GCalHarvester extends IHarvester {
       });
 
       const calendarName = includeCalendarName ? (cal.summary || cal.id) : null;
-      const formatted = data.items.map(event => this.#formatEvent(event, calendarName));
+      // Which calendar each event came from, so a consumer can pick calendars
+      // (calendar reminders' `calendars: [primary]`).
+      const formatted = data.items.map(event => ({
+        ...this.#formatEvent(event, calendarName),
+        calendarId: cal.id,
+        ...(cal.primary ? { calendarPrimary: true } : {}),
+      }));
       for (const event of formatted) {
         if (!seenIds.has(event.id)) {
           seenIds.add(event.id);

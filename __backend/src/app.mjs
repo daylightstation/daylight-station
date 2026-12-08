@@ -1489,6 +1489,9 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       logger: rootLogger.child?.({ module: 'notifications' }) ?? rootLogger,
     }),
     deviceOwner: (deviceId) => configService.getDeviceConfig?.(deviceId)?.owner ?? null,
+    // Calendar reminders read the events GCalHarvester saves to current/calendar.
+    loadCurrent: (username, service) => userLoadCurrent(username, service),
+    timezone: () => configService.getTimezone?.() || null,
     configService,
     dataPath: dataBasePath,
     clock: null,
@@ -4687,6 +4690,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     foodLogStore: nutribotServices.foodLogStore,
     nutriListStore: nutribotServices.nutriListStore,
     mediaMemoryValidator,
+    calendarReminders: notificationStack.calendarReminders,
     resolveHouseholdId: () => defaultHouseholdId,
     resolveUsername: () => configService.getHeadOfHousehold?.() || 'user_1',
     logger: rootLogger.child({ module: 'scheduled-applications' }),

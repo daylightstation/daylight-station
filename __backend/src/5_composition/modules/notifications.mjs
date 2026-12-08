@@ -21,6 +21,8 @@ import { NotificationPolicy } from '#domains/notification/services/NotificationP
 import { YamlNotificationLedgerStore } from '#adapters/persistence/yaml/YamlNotificationLedgerStore.mjs';
 import { NotificationGovernanceConfigSource } from '#adapters/notification/NotificationGovernanceConfigSource.mjs';
 import { DEFAULT_NOTIFICATION_PREFERENCES } from '#apps/notification/DefaultNotificationPreferences.mjs';
+import { CalendarAttentionReminders } from '#apps/notification/CalendarAttentionReminders.mjs';
+import { CurrentStoreUpcomingEventsReader } from '#adapters/notification/CurrentStoreUpcomingEventsReader.mjs';
 
 // Category -> channels routing when no explicit preferences are configured.
 // Ceremony and drift nudges reach the user directly; the rest stay in-app.
@@ -54,8 +56,13 @@ export const DEFAULT_PREFERENCES = DEFAULT_NOTIFICATION_PREFERENCES;
  *   token. Without it every hello is refused.
  * @param {Function} [deps.deviceOwner] - deviceId => username (`owner:` of the
  *   device in devices.yml). A hello must name the device's owner.
+ * @param {Function} [deps.loadCurrent] - (username, service) => the user's current-state
+ *   file (`current/calendar` is what GCalHarvester saves). Without it there are no
+ *   calendar reminders.
+ * @param {Function} [deps.timezone] - () => the household's IANA zone, for reminder times.
  * @param {Object} [deps.logger]
- * @returns {Object} { container, notificationService, ledgerStore }
+ * @returns {Object} { container, notificationService, ledgerStore, pushDevices,
+ *   notificationActions, calendarReminders }
  */
 export function bootstrapNotifications(deps = {}) {
   const {
@@ -63,7 +70,7 @@ export function bootstrapNotifications(deps = {}) {
     haGateway, resolveNotifyService, resolveDefaultRecipient,
     preferences, logger,
     configService, dataPath, clock,
-    checkDeviceToken, deviceOwner,
+    checkDeviceToken, deviceOwner, loadCurrent, timezone,
   } = deps;
 
   // Push: the DaylightStation Android app when one of the recipient's devices is
@@ -115,7 +122,18 @@ export function bootstrapNotifications(deps = {}) {
   // Action presses; apps that own actions register a handler (notificationActions.register).
   const notificationActions = new RespondToNotificationAction({ deviceAuth: pushDeviceAuth, logger });
 
-  return { container, notificationService, ledgerStore, pushDevices, notificationActions };
+  // Calendar events as attention pushes (notifications.yml `calendar_reminders:`); a
+  // minute job (`calendar-reminders` in jobs.yml) runs it.
+  const calendarReminders = typeof loadCurrent === 'function' ? new CalendarAttentionReminders({
+    notificationService,
+    eventsReader: new CurrentStoreUpcomingEventsReader({ loadCurrent }),
+    loadRules: () => governanceConfig.read().calendarReminders,
+    clock: pushClock,
+    timezone: typeof timezone === 'function' ? timezone : () => null,
+    logger,
+  }) : null;
+
+  return { container, notificationService, ledgerStore, pushDevices, notificationActions, calendarReminders };
 }
 
 /**

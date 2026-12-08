@@ -9,6 +9,7 @@ export function createApplicationScheduledJobs({
   foodLogStore = null,
   nutriListStore = null,
   mediaMemoryValidator = null,
+  calendarReminders = null,
   resolveHouseholdId,
   resolveUsername,
   clock = { now: () => new Date(), epoch: () => Date.now() },
@@ -81,6 +82,14 @@ export function createApplicationScheduledJobs({
         }
         return { username, results };
       },
+
+      // Every minute: calendar events starting within a reminder's lead time
+      // (notifications.yml `calendar_reminders:`).
+      'calendar-reminders': () => requireDependency(
+        calendarReminders,
+        'calendar-reminders',
+        'CalendarAttentionReminders',
+      ).run(),
 
       'media-memory-validator': (options) => requireDependency(
         mediaMemoryValidator,

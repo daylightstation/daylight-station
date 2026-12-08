@@ -75,4 +75,12 @@ describe('application scheduled-job composition', () => {
       nowMs: fixedDate.getTime(),
     });
   });
+
+  it('runs calendar reminders when they are wired, and refuses the job when not', async () => {
+    const calendarReminders = { run: vi.fn().mockResolvedValue({ sent: 1, rules: 1 }) };
+    await expect(composition({ calendarReminders }).execute('calendar-reminders')).resolves.toEqual({ sent: 1, rules: 1 });
+    expect(calendarReminders.run).toHaveBeenCalledTimes(1);
+    await expect(composition().execute('calendar-reminders')).rejects.toThrow(/CalendarAttentionReminders/);
+  });
 });
+

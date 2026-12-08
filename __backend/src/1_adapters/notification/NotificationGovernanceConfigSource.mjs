@@ -7,6 +7,8 @@ export class NotificationGovernanceConfigSource {
     return {
       quietHours: new QuietHours(config.quiet_hours || { enabled: false }),
       cooldowns: config.cooldowns || { default: 60 },
+      // Checked by CalendarAttentionReminders, which logs and drops a rule it cannot use.
+      calendarReminders: Array.isArray(config.calendar_reminders) ? config.calendar_reminders : [],
     };
   }
 }
