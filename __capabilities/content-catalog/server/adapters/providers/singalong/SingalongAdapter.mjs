@@ -2,6 +2,7 @@
 import path from 'path';
 import { parseFile } from 'music-metadata';
 import {
+  buildContainedPath,
   loadYamlByPrefix,
   loadContainedYaml,
   findMediaFileByPrefix,
@@ -111,9 +112,21 @@ export class SingalongAdapter {
   async getItem(id, options = {}) {
     const item = await this._readItem(id);
     if (item || !options?.strict) return item;
-    const [collection] = id.replace(/^singalong:/, '').split('/');
-    confirmAbsent({ roots: [this.dataPath], paths: [path.join(this.dataPath, collection), this.mediaPath] });
+    await confirmAbsent(this._presencePaths(id));
     return null;
+  }
+
+  /** The data root, and the item's own YAML: by number prefix, or by name. */
+  _presencePaths(id) {
+    const [collection, ...rest] = id.replace(/^singalong:/, '').split('/');
+    const itemId = rest.join('/');
+    const collectionPath = path.join(this.dataPath, collection);
+    if (/^\d+$/.test(itemId)) {
+      const numbered = { dir: collectionPath, prefix: itemId, extensions: ['.yml', '.yaml'] };
+      return { roots: [this.dataPath], prefixed: [numbered] };
+    }
+    const base = buildContainedPath(collectionPath, itemId);
+    return { roots: [this.dataPath], paths: base ? [`${base}.yml`, `${base}.yaml`] : [] };
   }
 
   async _readItem(id) {

@@ -518,17 +518,17 @@ export class FileAdapter extends IContentSource {
   async getItem(id, options = {}) {
     const item = await this._readItem(id);
     if (item || !options?.strict) return item;
-    confirmAbsent(this._presencePaths(id));
+    await confirmAbsent(this._presencePaths(id));
     return null;
   }
 
-  /** The media root, and where the id would sit under each media prefix. */
+  /** The media root, and every path resolvePath would try for the id. */
   _presencePaths(id) {
     const localId = id.replace(/^(files|media|local):/, '').replace(/^\//, '');
     const key = path.normalize(localId).replace(/^(\.\.[/\\])+/, '');
-    const under = MEDIA_PREFIXES.map((prefix) => path.join(this.mediaBasePath, prefix, key));
-    const prefixDirs = MEDIA_PREFIXES.filter(Boolean).map((prefix) => path.join(this.mediaBasePath, prefix));
-    return { roots: [this.mediaBasePath], paths: [...prefixDirs, ...under] };
+    const names = [key, ...[...AUDIO_EXTS, ...VIDEO_EXTS].map((ext) => key + ext)];
+    const paths = MEDIA_PREFIXES.flatMap((prefix) => names.map((name) => path.join(this.mediaBasePath, prefix, name)));
+    return { roots: [this.mediaBasePath], paths };
   }
 
   async _readItem(id) {

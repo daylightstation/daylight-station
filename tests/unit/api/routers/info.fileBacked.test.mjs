@@ -86,30 +86,35 @@ const families = [
     name: 'files',
     make: (store) => new FileAdapter({ mediaBasePath: store }),
     id: 'files:video/nothing-here.mp4',
+    itemFile: 'video/nothing-here.mp4',
   },
   {
     name: 'media',
     make: (store) => new MediaAdapter({ mediaBasePath: store }),
     id: 'media:video/nothing-here.mp4',
+    itemFile: 'video/nothing-here.mp4',
   },
   {
     name: 'singalong',
     make: (store) => new SingalongAdapter({ dataPath: store, mediaPath: store }),
     id: 'singalong:hymn/nothing-here',
+    itemFile: 'hymn/nothing-here.yml',
   },
   {
     name: 'readalong',
     make: (store) => new ReadalongAdapter({ dataPath: store, mediaPath: store }),
     id: 'readalong:poetry/nothing-here',
+    itemFile: 'poetry/nothing-here.yml',
   },
   {
     name: 'local-content',
     make: (store) => new LocalContentAdapter({ dataPath: store, mediaPath: store, logger }),
     id: 'local-content:poem:nothing-here',
+    itemFile: 'readalong/poetry/nothing-here.yml',
   },
 ];
 
-describe.each(families)('$name: gone versus unreachable', ({ name, make, id }) => {
+describe.each(families)('$name: gone versus unreachable', ({ name, make, id, itemFile }) => {
   it('declares that it reports missing items', () => {
     expect(make(readableStore()).reportsMissing).toBe(true);
   });
@@ -118,6 +123,18 @@ describe.each(families)('$name: gone versus unreachable', ({ name, make, id }) =
     const response = await request(appFor(name, make(readableStore()))).get(`/info/${id}`);
     expect(response.status).toBe(404);
     expect(response.body.code).toBe('not_found');
+  });
+
+  it('answers 503 when the item\'s file is there but could not be read', async () => {
+    const store = readableStore();
+    fs.mkdirSync(path.dirname(path.join(store, itemFile)), { recursive: true });
+    fs.writeFileSync(path.join(store, itemFile), '');
+    const adapter = make(store);
+    // The read failed and was swallowed (a parse error, an unsupported file).
+    adapter._readItem = async () => null;
+    const response = await request(appFor(name, adapter)).get(`/info/${id}`);
+    expect(response.status).toBe(503);
+    expect(response.body.code).toBe('source_unreachable');
   });
 
   it('answers 503 source_unreachable when its store is an empty mountpoint', async () => {

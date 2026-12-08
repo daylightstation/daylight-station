@@ -1048,28 +1048,70 @@ export function getStats(filePath) {
 
 const ABSENT_CODES = new Set(['ENOENT', 'ENOTDIR']);
 
+function cannotTell(reason) {
+  return Object.assign(new Error(`Absence cannot be told: ${reason}`), { code: 'cannot_tell' });
+}
+
+/** 'absent' (ENOENT/ENOTDIR) or 'present'; any other error is thrown. */
+async function pathState(filePath) {
+  try {
+    await fs.promises.stat(filePath);
+    return 'present';
+  } catch (error) {
+    if (ABSENT_CODES.has(error?.code)) return 'absent';
+    throw error;
+  }
+}
+
+/** Whether a folder holds a file numbered `prefix` (as findFileByPrefix matches it). */
+async function prefixedState({ dir, prefix, extensions }) {
+  let names;
+  try {
+    names = await fs.promises.readdir(dir);
+  } catch (error) {
+    if (ABSENT_CODES.has(error?.code)) return 'absent';
+    throw error;
+  }
+  const wanted = String(prefix).replace(/^0+/, '') || '0';
+  const found = names.some((name) => {
+    if (name.startsWith('._') || !extensions.some((ext) => name.endsWith(ext))) return false;
+    const digits = name.match(/^(\d+)/)?.[1];
+    return digits !== undefined && (digits.replace(/^0+/, '') || '0') === wanted;
+  });
+  return found ? 'present' : 'absent';
+}
+
+/** Throws unless the root is a readable folder holding at least one entry. */
+async function checkRoot(root) {
+  const stats = await fs.promises.stat(root);
+  if (stats.isDirectory() && (await fs.promises.readdir(root)).length === 0) {
+    throw Object.assign(new Error(`Empty store root (an unmounted mountpoint?): ${root}`), { code: 'EMPTY_ROOT' });
+  }
+}
+
 /**
- * For a file-backed source that found nothing: confirms the item is absent,
- * or throws. Each root must stat cleanly and hold at least one entry: a
- * dropped NFS mount leaves an empty mountpoint behind. Each path may
- * be absent (ENOENT/ENOTDIR). Any other error (EIO, ESTALE, EACCES,
- * ETIMEDOUT: an unavailable mount) is thrown as it is, so the caller answers
- * "could not be reached" and never "gone".
- * @param {{roots?: string[], paths?: string[]}} where
+ * For a file-backed source that found nothing: proves the item absent, or
+ * throws. Each root must be a readable folder with at least one entry (a
+ * dropped NFS mount leaves an empty mountpoint behind). The item's own
+ * candidates (`paths`, and `prefixed` numbered files) must all be missing
+ * (ENOENT/ENOTDIR), and there must be at least one: a candidate that exists
+ * (an unreadable or unsupported file) or none to check throws `cannot_tell`.
+ * Any other error (EIO, ESTALE, EACCES, ETIMEDOUT: an unavailable mount) is
+ * thrown as it is. A throw means the caller answers "could not be reached",
+ * never "gone".
+ * @param {{roots?: string[], paths?: string[],
+ *   prefixed?: Array<{dir: string, prefix: string, extensions: string[]}>}} where
  */
-export function confirmAbsent({ roots = [], paths = [] } = {}) {
+export async function confirmAbsent({ roots = [], paths = [], prefixed = [] } = {}) {
   for (const root of roots.filter(Boolean)) {
-    if (fs.statSync(root).isDirectory() && fs.readdirSync(root).length === 0) {
-      throw Object.assign(new Error(`Empty store root (an unmounted mountpoint?): ${root}`), { code: 'EMPTY_ROOT' });
-    }
+    await checkRoot(root);
   }
-  for (const filePath of paths.filter(Boolean)) {
-    try {
-      fs.statSync(filePath);
-    } catch (error) {
-      if (!ABSENT_CODES.has(error?.code)) throw error;
-    }
-  }
+  const states = await Promise.all([
+    ...paths.filter(Boolean).map(pathState),
+    ...prefixed.map(prefixedState),
+  ]);
+  if (!states.length) throw cannotTell('no candidate to check');
+  if (states.includes('present')) throw cannotTell('a candidate exists');
 }
 
 /** Read filesystem metadata while preserving native filesystem errors. */

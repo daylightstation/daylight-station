@@ -180,8 +180,20 @@ export class ReadalongAdapter {
     if (collection === 'talks' && rest.length) {
       throw Object.assign(new Error('A talk is resolved elsewhere: absence cannot be told'), { code: 'cannot_tell' });
     }
-    confirmAbsent({ roots: [this.dataPath], paths: [path.join(this.dataPath, collection), this.mediaPath] });
+    await confirmAbsent(this._presencePaths(collection, rest.join('/')));
     return null;
+  }
+
+  /**
+   * The data root, and the item's own text file or folder. A collection with
+   * a resolver maps ids to other paths, so its absence cannot be told here.
+   */
+  _presencePaths(collection, itemPath) {
+    if (this._loadManifest(collection)?.resolver) {
+      throw Object.assign(new Error('A resolved collection: absence cannot be told'), { code: 'cannot_tell' });
+    }
+    const base = itemPath ? buildContainedPath(path.join(this.dataPath, collection), itemPath) : null;
+    return { roots: [this.dataPath], paths: base ? [base, `${base}.yml`, `${base}.yaml`] : [] };
   }
 
   async _readItem(id) {

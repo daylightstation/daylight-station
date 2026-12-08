@@ -542,8 +542,27 @@ export class LocalContentAdapter {
   async getItem(id, options = {}) {
     const item = await this._readItem(id);
     if (item || !options?.strict) return item;
-    confirmAbsent({ roots: [this.dataPath], paths: [this.mediaPath] });
+    await confirmAbsent(this._presencePaths(id));
     return null;
+  }
+
+  /**
+   * The data root, and the item's own YAML. A talk (short ids, series
+   * folders) and a scripture reference (a resolver) map ids to other paths,
+   * so their absence cannot be told here: no candidates, so cannot_tell.
+   */
+  _presencePaths(id) {
+    const [prefix, localId] = String(id).replace(/^local-content:/, '').split(':');
+    const where = { roots: [this.dataPath] };
+    if (prefix === 'hymn' || prefix === 'primary') {
+      const dir = path.resolve(this.dataPath, 'singalong', prefix);
+      return { ...where, prefixed: [{ dir, prefix: localId, extensions: ['.yml', '.yaml'] }] };
+    }
+    if (prefix === 'poem') {
+      const base = buildContainedPath(path.resolve(this.dataPath, 'readalong', 'poetry'), localId);
+      return { ...where, paths: base ? [`${base}.yml`, `${base}.yaml`] : [] };
+    }
+    return where;
   }
 
   async _readItem(id) {
