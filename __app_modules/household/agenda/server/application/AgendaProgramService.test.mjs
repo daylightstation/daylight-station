@@ -176,20 +176,36 @@ describe('applyCommands', () => {
 describe('undo', () => {
   it('restores the value before a command', async () => {
     await apply([setCell('op-1', 'b', '2026-01-07', 'src:song/3')]);
-    const result = await service.undo({ ...ids, opId: 'op-1', actor: 'person-1', device: 'laptop' });
+    const by = { actor: 'person-1', device: 'laptop' };
+    const result = await service.undo({ ...ids, opId: 'op-1', undoOpId: 'undo-op-1', ...by });
     expect(result.applied).toEqual(['undo-op-1']);
     expect((await stored()).rows.b.cells['2026-01-07']).toEqual({ input: 'src:song/1' });
     expect((await stored()).revision).toBe(6);
-    const again = await service.undo({ ...ids, opId: 'op-1' });
+    const again = await service.undo({ ...ids, opId: 'op-1', undoOpId: 'undo-op-1' });
     expect(again.revision).toBe(6);
   });
+  it('undo, redo, undo again: each step is its own op', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    const cell = async () => (await stored()).rows.b.cells?.['2026-01-14'];
+    await service.undo({ ...ids, opId: 'op-1', undoOpId: 'u-1' });
+    expect(await cell()).toBeUndefined();
+    await service.undo({ ...ids, opId: 'u-1', undoOpId: 'r-1' });
+    expect(await cell()).toEqual({ input: 'src:song/2' });
+    const again = await service.undo({ ...ids, opId: 'op-1', undoOpId: 'u-2' });
+    expect(again.applied).toEqual(['u-2']);
+    expect(await cell()).toBeUndefined();
+  });
+  it('needs an op id of its own', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    await expect(service.undo({ ...ids, opId: 'op-1' })).rejects.toMatchObject({ code: 'invalid_request' });
+  });
   it('refuses an unknown op id', async () => {
-    await expect(service.undo({ ...ids, opId: 'nope' })).rejects.toMatchObject({ code: 'not_found' });
+    await expect(service.undo({ ...ids, opId: 'nope', undoOpId: 'u-1' })).rejects.toMatchObject({ code: 'not_found' });
   });
   it('restores a cell changed since, and reports what it replaced', async () => {
     await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
     await apply([setCell('op-2', 'b', '2026-01-14', 'src:song/3')]);
-    const result = await service.undo({ ...ids, opId: 'op-1' });
+    const result = await service.undo({ ...ids, opId: 'op-1', undoOpId: 'undo-op-1' });
     expect(result.applied).toEqual(['undo-op-1']);
     expect(result.overwrote).toHaveLength(1);
     expect((await stored()).rows.b.cells?.['2026-01-14']).toBeUndefined();
@@ -203,7 +219,8 @@ describe('undo', () => {
       date: '2026-01-14' };
     await apply([addRow]);
     await apply([setCell('op-2', 'n', '2026-01-14', 'src:song/9')]);
-    await expect(service.undo({ ...ids, opId: 'op-1' })).rejects.toMatchObject({ code: 'undo_conflict', row: 'n' });
+    const undone = service.undo({ ...ids, opId: 'op-1', undoOpId: 'undo-op-1' });
+    await expect(undone).rejects.toMatchObject({ code: 'undo_conflict', row: 'n' });
     expect((await stored()).rows.n).toBeDefined();
   });
   it('undoes an added row while keeping a later move of another row', async () => {
@@ -211,7 +228,7 @@ describe('undo', () => {
       date: '2026-01-14' };
     await apply([addRow]);
     await apply([{ op_id: 'op-2', type: 'move-row', row: 'a', section: 'main' }]);
-    await service.undo({ ...ids, opId: 'op-1' });
+    await service.undo({ ...ids, opId: 'op-1', undoOpId: 'undo-op-1' });
     expect((await stored()).sections[0].rows).toEqual(['b', 'r', 'a']);
     expect((await stored()).rows.n).toBeUndefined();
   });

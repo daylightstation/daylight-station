@@ -276,13 +276,20 @@ export class AgendaProgramService {
     return this.applyBatch({ householdId, seriesId, commands, actor, device, allowRestore: false });
   }
 
-  /** Undo writes back the value a command replaced. Repeating an undo is harmless. */
-  async undo({ householdId, seriesId, opId, actor = null, device = null }) {
+  /**
+   * Undo writes back the value a command replaced, as a new op named by the
+   * caller (`undoOpId`). Repeating the same undo op is harmless; undoing the
+   * undo is a redo.
+   */
+  async undo({ householdId, seriesId, opId, undoOpId, actor = null, device = null }) {
+    if (typeof undoOpId !== 'string' || !undoOpId) {
+      throw fail('invalid_request', 'The undo needs its own op id');
+    }
     const entry = await this.store.readJournalEntry({ householdId, seriesId, opId });
     if (!entry) {
       throw fail('not_found', 'Nothing to undo');
     }
-    const command = { op_id: `undo-${opId}`, type: 'restore', undoes: opId, expect: entry.after, ...entry.before };
+    const command = { op_id: undoOpId, type: 'restore', undoes: opId, expect: entry.after, ...entry.before };
     return this.applyBatch({ householdId, seriesId, commands: [command], actor, device, allowRestore: true });
   }
 

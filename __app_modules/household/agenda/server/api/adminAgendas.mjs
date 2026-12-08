@@ -165,8 +165,15 @@ function installProgramRoutes({ router, householdId, program, programMigration, 
     if (!OP_ID.test(req.params.opId)) {
       throw httpError('invalid_request', 'Invalid op id', [{ field: 'opId', message: 'Invalid value' }]);
     }
+    // The undo is an op of its own, named by the client, so undo, redo and undo again each apply.
+    const { op_id: undoOpId } = bodyFields(req.body, ['op_id']);
+    if (typeof undoOpId !== 'string' || !OP_ID.test(undoOpId)) {
+      const details = [{ field: 'op_id', message: 'Invalid value' }];
+      throw httpError('invalid_request', 'The undo needs its own op id', details);
+    }
     const device = req.get('X-Daylight-Client') || null;
-    const result = await service.undo({ ...scope, opId: req.params.opId, actor: viewer.participant_id, device });
+    const actor = viewer.participant_id;
+    const result = await service.undo({ ...scope, opId: req.params.opId, undoOpId, actor, device });
     res.json(result);
   }));
 

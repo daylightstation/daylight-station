@@ -120,11 +120,13 @@ describe('program routes', () => {
 
   it('undoes a command', async () => {
     await request(app).post(`${base}/commands`).send({ commands: [setCell('op-1', '2026-01-14', 'src:song/2')] });
-    const undo = await request(app).post(`${base}/commands/op-1/undo`).send({});
-    expect(undo).toMatchObject({ status: 200, body: { revision: 2, applied: ['undo-op-1'] } });
+    const unnamed = await request(app).post(`${base}/commands/op-1/undo`).send({});
+    expect(unnamed.status).toBe(422);
+    const undo = await request(app).post(`${base}/commands/op-1/undo`).send({ op_id: 'u-1' });
+    expect(undo).toMatchObject({ status: 200, body: { revision: 2, applied: ['u-1'] } });
     const table = await request(app).get(`${base}/table?from=2026-01-07&count=2`);
     expect(table.body.columns[1].rows[0].item.input).toBeUndefined();
-    expect((await request(app).post(`${base}/commands/missing/undo`).send({})).status).toBe(404);
+    expect((await request(app).post(`${base}/commands/missing/undo`).send({ op_id: 'u-2' })).status).toBe(404);
   });
 
   it('refuses a malformed batch', async () => {
