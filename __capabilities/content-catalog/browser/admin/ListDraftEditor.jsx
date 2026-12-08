@@ -161,7 +161,19 @@ export default function ListDraftEditor({
     if (direction === 'up' && index > 0) emit({type:'move-item',itemUid:item.uid,beforeUid:section.items[index-1].uid});
     if (direction === 'down' && index < section.items.length-1) emit({type:'move-item',itemUid:item.uid,beforeUid:section.items[index+2]?.uid ?? null});
   };
-  const collisionDetection = args => {
+  // The row menu's Reorder actions: to the top, to the bottom, or into another section.
+  const moveItemTo = (section, index, item, action, target) => {
+    if (action === 'top' && index) {
+      emit({type:'move-item',itemUid:item.uid,beforeUid:section.items[0].uid});
+    }
+    if (action === 'bottom' && index < section.items.length - 1) {
+      emit({type:'move-item',itemUid:item.uid,beforeUid:null});
+    }
+    if (action === 'section') {
+      emit({type:'move-item',itemUid:item.uid,toSectionUid:sections[target].uid,beforeUid:null});
+    }
+  };
+    const collisionDetection = args => {
     const kind = String(args.active.id).split(':')[0];
     return closestCenter({...args, droppableContainers:args.droppableContainers.filter(container => String(container.id).startsWith(`${kind}:`) && container.id !== args.active.id)});
   };
@@ -175,7 +187,10 @@ export default function ListDraftEditor({
     if (a.type === 'content') emit({type:'swap-items',firstUid:first.uid,secondUid:second.uid});
     else emit({type:'move-item',itemUid:first.uid,...(a.section !== b.section ? {toSectionUid:sections[b.section].uid}:{}),beforeUid:a.section === b.section && a.index < b.index ? sections[b.section].items[b.index+1]?.uid ?? null : second.uid});
   };
-  return <ListsContext.Provider value={context}><Stack className={columns ? 'lists-view has-columns' : 'lists-view'} gap="xs">{flatItems.length > 0 && <div className="table-header">
+  const viewClass = columns ? 'lists-view has-columns' : 'lists-view';
+  return <ListsContext.Provider value={context}>
+    <Stack className={viewClass} gap="xs">
+    {flatItems.length > 0 && <div className="table-header">
       <div className="col-active"></div><div className="col-drag"></div>
       <div className="col-index"><Text size="xs" fw={600} c="dimmed">#</Text></div><div className="col-icon"></div>
       <div className="col-label"><Text size="xs" fw={600} c="dimmed">Label</Text></div><div className="col-divider"></div><div className="col-content-drag"></div>
@@ -187,7 +202,24 @@ export default function ListDraftEditor({
     {!readOnly && <div className="draft-kbd-actions" aria-label={`Keyboard actions for section ${si+1}`} role="group"><TextInput size="xs" aria-label={`Section ${si+1} title`} value={section.title || ''} onChange={e=>emit({type:'update-section',sectionUid:section.uid,changes:{title:e.currentTarget.value}})}/><Button size="compact-xs" variant="subtle" onClick={()=>emit({type:'delete-section',sectionUid:section.uid})}>Delete section</Button><Button size="compact-xs" variant="subtle" onClick={()=>emit({type:'duplicate-section',sectionUid:section.uid})}>Duplicate section</Button><Button size="compact-xs" variant="subtle" disabled={si===0} onClick={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si-1].uid})}>Move section up</Button><Button size="compact-xs" variant="subtle" disabled={si===sections.length-1} onClick={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si+2]?.uid ?? null})}>Move section down</Button></div>}
     <Collapse in={!collapsed.has(section.uid)}>
     <SortableContext items={section.items.map(item=>`row:${item.uid}`)} strategy={verticalListSortingStrategy}><div className="items-container">{section.items.map((item,index) => {const view=presentation(item,index), label=view.label || `item ${index+1}`; return <div key={item.uid}>
-      <div inert={readOnly ? '' : undefined}><ListsItemRow dragId={item.uid} allowParams={allowParams} {...columnProps(item)} allowSublistNavigation={false} allowNewSection={false} item={view} sectionIndex={si} sectionCount={sections.length} sections={sections} itemCount={section.items.length} onUpdate={changes=>emit({type:'update-item',itemUid:item.uid,changes:changesFor(item,changes)})} onToggleActive={()=>emit({type:'update-item',itemUid:item.uid,changes:{active:item.active === false}})} onDelete={()=>emit({type:'delete-item',itemUid:item.uid})} onDuplicate={()=>emit({type:'duplicate-item',itemUid:item.uid})} onEdit={()=>!readOnly && setEditing({item,sectionUid:section.uid})} onMoveItem={(action,target)=>{if(action==='top' && index) emit({type:'move-item',itemUid:item.uid,beforeUid:section.items[0].uid}); if(action==='bottom' && index<section.items.length-1) emit({type:'move-item',itemUid:item.uid,beforeUid:null}); if(action==='section') emit({type:'move-item',itemUid:item.uid,toSectionUid:sections[target].uid,beforeUid:null});}} /></div>
+      <div inert={readOnly ? '' : undefined}><ListsItemRow
+        dragId={item.uid}
+        allowParams={allowParams}
+        {...columnProps(item)}
+        allowSublistNavigation={false}
+        allowNewSection={false}
+        item={view}
+        sectionIndex={si}
+        sectionCount={sections.length}
+        sections={sections}
+        itemCount={section.items.length}
+        onUpdate={changes=>emit({type:'update-item',itemUid:item.uid,changes:changesFor(item,changes)})}
+        onToggleActive={()=>emit({type:'update-item',itemUid:item.uid,changes:{active:item.active === false}})}
+        onDelete={()=>emit({type:'delete-item',itemUid:item.uid})}
+        onDuplicate={()=>emit({type:'duplicate-item',itemUid:item.uid})}
+        onEdit={()=>!readOnly && setEditing({item,sectionUid:section.uid})}
+        onMoveItem={(action,target)=>moveItemTo(section,index,item,action,target)}
+      /></div>
       {!readOnly && <div className="draft-kbd-actions" role="group" aria-label={`Keyboard actions for ${label}`}><Group gap="xs"><Button size="xs" variant="subtle" disabled={index===0} onClick={()=>move(section,index,'up')}>Move {label} up</Button><Button size="xs" variant="subtle" disabled={index===section.items.length-1} onClick={()=>move(section,index,'down')}>Move {label} down</Button><Button size="xs" variant="subtle" onClick={()=>setEditing({item,sectionUid:section.uid})}>Edit {label}</Button><Button size="xs" variant="subtle" onClick={()=>emit({type:'delete-item',itemUid:item.uid})}>Delete {label}</Button><Select size="xs" w={180} comboboxProps={{withinPortal:false}} aria-label={`Swap ${label} with`} placeholder="Swap with" value={null} data={sections.flatMap(s=>s.items.filter(other=>other.uid!==item.uid).map(other=>({value:other.uid,label:other.label || other.title || other.uid})))} onChange={uid=>uid && emit({type:'swap-items',firstUid:item.uid,secondUid:uid})}/></Group></div>}
       {renderItemSettings?.({item,readOnly})}</div>; })}</div></SortableContext>
     {!readOnly && <Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconPlus size={14}/>} mt={4} onClick={()=>setEditing({item:null,sectionUid:section.uid})}>Add item</Button>}</Collapse></section>)}</Stack></DndContext>

@@ -94,7 +94,12 @@ function DateColumnCells({ item, columns, cells, onCellUpdate, navigation }) {
   });
 }
 
-function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, isWatchlist, onEdit, onSplit, sectionIndex, sectionCount, sections, itemCount, onMoveItem, activeContentDrag, swapFlashKey, dragId, allowSublistNavigation = true, allowNewSection = true, allowParams = true, columns = null, cells = null, onCellUpdate, cellNavigation, extraIndicators, paramSections }) {
+function ListsItemRow({
+  item, onUpdate, onDelete, onToggleActive, onDuplicate, isWatchlist, onEdit, onSplit,
+  sectionIndex, sectionCount, sections, itemCount, onMoveItem, activeContentDrag, swapFlashKey, dragId,
+  allowSublistNavigation = true, allowNewSection = true, allowParams = true,
+  columns = null, cells = null, onCellUpdate, cellNavigation, extraIndicators, paramSections,
+}) {
   const log = useMemo(() => adminLog('ListsItemRow'), []);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: dragId ? `row:${dragId}` : `row-${sectionIndex}-${item.index}`
