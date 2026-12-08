@@ -14,7 +14,7 @@ import { PushNotificationAdapter } from '#adapters/notification/PushNotification
 import { AndroidAppPushAdapter } from '#adapters/notification/AndroidAppPushAdapter.mjs';
 import { InMemoryPushDeviceRegistry } from '#adapters/notification/InMemoryPushDeviceRegistry.mjs';
 import { attachAndroidPushBusListener } from '#adapters/notification/AndroidPushBusListener.mjs';
-import { NetworkTrustPushDeviceAuth } from '#adapters/notification/NetworkTrustPushDeviceAuth.mjs';
+import { InboxTokenPushDeviceAuth } from '#adapters/notification/InboxTokenPushDeviceAuth.mjs';
 import { CompositePushChannel } from '#apps/notification/CompositePushChannel.mjs';
 import { RespondToNotificationAction } from '#apps/notification/usecases/RespondToNotificationAction.mjs';
 import { NotificationPolicy } from '#domains/notification/services/NotificationPolicy.mjs';
@@ -49,6 +49,11 @@ export const DEFAULT_PREFERENCES = DEFAULT_NOTIFICATION_PREFERENCES;
  * @param {string} [deps.dataPath] - Root data dir; ledger persists under
  *   `<dataPath>/household/state`.
  * @param {Object} [deps.clock] - { now: () => Date }; defaults to real time.
+ * @param {Function} [deps.checkDeviceToken] - (deviceId, token) => true | reason;
+ *   the phone inbox's token check. A `push.hello` must carry the device's own
+ *   token. Without it every hello is refused.
+ * @param {Function} [deps.deviceOwner] - deviceId => username (`owner:` of the
+ *   device in devices.yml). A hello must name the device's owner.
  * @param {Object} [deps.logger]
  * @returns {Object} { container, notificationService, ledgerStore }
  */
@@ -58,21 +63,23 @@ export function bootstrapNotifications(deps = {}) {
     haGateway, resolveNotifyService, resolveDefaultRecipient,
     preferences, logger,
     configService, dataPath, clock,
+    checkDeviceToken, deviceOwner,
   } = deps;
 
-  // Push: the DaylightStation Android app when the recipient's phone is
+  // Push: the DaylightStation Android app when one of the recipient's devices is
   // connected (push.hello on the bus) and acks, else the HA companion app.
   const base = typeof publicBaseUrl === 'string' ? publicBaseUrl.replace(/\/+$/, '') : '';
   const publicUrl = base ? (path) => `${base}${path}` : null;
   const pushClock = clock || { now: () => new Date() };
   const pushDevices = new InMemoryPushDeviceRegistry();
-  // PLACEHOLDER device auth (trusts the network) until the phone is paired.
-  const pushDeviceAuth = new NetworkTrustPushDeviceAuth();
+  // A hello carries the device's inbox token and names its owner; presses are
+  // refused until they carry a device-key signature.
+  const pushDeviceAuth = new InboxTokenPushDeviceAuth({ checkToken: checkDeviceToken, ownerOf: deviceOwner, logger });
   if (eventBus?.onClientMessage && eventBus?.onClientDisconnection) {
     attachAndroidPushBusListener({ eventBus, registry: pushDevices, clock: pushClock, deviceAuth: pushDeviceAuth, logger });
   }
   const haPush = new PushNotificationAdapter({ haGateway, resolveNotifyService, publicUrl, logger });
-  const androidPush = eventBus?.sendToClient ? new AndroidAppPushAdapter({ eventBus, registry: pushDevices, logger }) : null;
+  const androidPush = eventBus?.sendToClient ? new AndroidAppPushAdapter({ eventBus, registry: pushDevices, clock: pushClock, logger }) : null;
 
   const adapters = [
     new AppNotificationAdapter({ eventBus }),

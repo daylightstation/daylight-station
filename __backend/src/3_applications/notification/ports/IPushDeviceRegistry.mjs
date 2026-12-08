@@ -1,12 +1,19 @@
 /**
- * Port: which phone (DaylightStation Android app) can take a push for a user
- * right now, and when it last said hello.
+ * Port: which devices running the DaylightStation Android app can take a push for
+ * a user right now, and when each last said hello. Keyed by device: one user may
+ * hold the phone and the game tablet at once.
+ *
+ * A device record: {deviceId, connectionId, lastSeenMs, helloEverySec, freshMs,
+ * caps, economy}. `freshMs` is how long the device stays fresh after its last
+ * hello (2.5 × helloEverySec, at most 900 s).
  */
 export class IPushDeviceRegistry {
-  /** @param {{username:string, deviceId:string, connectionId:string, atMs:number}} hello */
+  /** @param {{username:string, deviceId:string, connectionId:string, atMs:number, helloEverySec?:number, caps?:Object, economy?:boolean}} hello */
   recordHello(hello) { throw new Error('IPushDeviceRegistry.recordHello must be implemented'); }
   /** @param {string} connectionId */
   forget(connectionId) { throw new Error('IPushDeviceRegistry.forget must be implemented'); }
-  /** @returns {{deviceId:string, connectionId:string, lastSeenMs:number}|null} */
+  /** The user's device that said hello last, or null. */
   currentFor(username) { throw new Error('IPushDeviceRegistry.currentFor must be implemented'); }
+  /** Every connected device of the user, newest hello first. */
+  devicesFor(username) { throw new Error('IPushDeviceRegistry.devicesFor must be implemented'); }
 }

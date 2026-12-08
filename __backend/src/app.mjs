@@ -1474,6 +1474,17 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     // destination from that field. household.yml already names the head of
     // household for exactly this "default user for single-user operations" case.
     resolveDefaultRecipient: () => configService.getHeadOfHousehold(),
+    // A push.hello speaks for a device with that device's inbox token (as the
+    // phone inbox checks it) and must name the device's owner (devices.yml `owner:`).
+    checkDeviceToken: createDeviceTokenCheck({
+      tokenFor: createHouseholdTokenLookup({
+        configService,
+        readFresh: (ref) => householdAuthReader.read(ref),
+        authRefFor: (deviceId) => configService.getDeviceConfig?.(deviceId)?.content_control?.auth_ref,
+      }),
+      logger: rootLogger.child?.({ module: 'notifications' }) ?? rootLogger,
+    }),
+    deviceOwner: (deviceId) => configService.getDeviceConfig?.(deviceId)?.owner ?? null,
     configService,
     dataPath: dataBasePath,
     clock: null,
