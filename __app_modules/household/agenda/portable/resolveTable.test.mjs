@@ -163,51 +163,35 @@ describe('rotate', () => {
     const withAway = (...entries) => ({ ...program(), people: entries });
     const chooser = (n) => `app:chooser/person-${n}`;
 
-    it('passes over them and gives them the next turn they are back for', () => {
+    it('passes over them: the next person present takes the turn, and they miss it', () => {
       const table = resolveTable({
         program: withAway(people[0], away(2, '2026-01-04'), people[2]),
         dates: [...dates, '2026-01-25'],
         held: { r: chooser(1) },
       });
-      expect(inputs(table)).toEqual([chooser(3), chooser(2), chooser(1), chooser(2)]);
-    });
-    it('keeps the turn owed while they stay away', () => {
-      const table = resolveTable({
-        program: withAway(people[0], away(2, '2026-01-04', '2026-01-11'), people[2]),
-        dates: [...dates, '2026-01-25'],
-        held: { r: chooser(1) },
-      });
       expect(inputs(table)).toEqual([chooser(3), chooser(1), chooser(2), chooser(3)]);
     });
-    it('a turn missed at the last held meeting is still owed', () => {
+    it('changes nothing on a date their turn would not come', () => {
       const table = resolveTable({
-        program: withAway(people[0], away(2, '2025-12-28'), people[2]),
+        program: withAway(people[0], people[1], away(3, '2026-01-04')),
         dates,
+        held: { r: chooser(1) },
+      });
+      expect(inputs(table)).toEqual([chooser(2), chooser(3), chooser(1)]);
+    });
+    it('passes over two people away together', () => {
+      const table = resolveTable({
+        program: withAway(people[0], away(2, '2026-01-04'), away(3, '2026-01-04')),
+        dates: ['2026-01-04', '2026-01-11'],
         held: { r: chooser(3) },
-        heldOn: { r: '2025-12-28' },
-        history: { r: [chooser(3), chooser(1)] },
       });
-      expect(inputs(table)).toEqual([chooser(2), chooser(1), chooser(2)]);
-    });
-    it('a turn made up at the last held meeting does not move the order along', () => {
-      const table = resolveTable({
-        program: withAway(people[0], away(2, '2025-12-21'), people[2]),
-        dates,
-        held: { r: chooser(2) },
-        heldOn: { r: '2025-12-28' },
-        history: { r: [chooser(2), chooser(3), chooser(1)] },
+      expect(inputs(table)).toEqual([chooser(1), chooser(2)]);
+      const nextWeek = resolveTable({
+        program: withAway(people[0], away(2, '2026-01-04'), away(3, '2026-01-04')),
+        dates: ['2026-01-04'],
+        held: { r: chooser(1) },
       });
-      expect(inputs(table)).toEqual([chooser(1), chooser(2), chooser(3)]);
-    });
-    it('without anyone away the order after the last held meeting is unchanged', () => {
-      const table = resolveTable({
-        program: program(),
-        dates,
-        held: { r: chooser(2) },
-        heldOn: { r: '2025-12-28' },
-        history: { r: [chooser(2), chooser(3)] },
-      });
-      expect(inputs(table)).toEqual([chooser(3), chooser(1), chooser(2)]);
+      expect(inputs(nextWeek)).toEqual([chooser(1)]);
     });
     it('with everyone away the order goes on as usual', () => {
       const all = withAway(away(1, '2026-01-04'), away(2, '2026-01-04'), away(3, '2026-01-04'));

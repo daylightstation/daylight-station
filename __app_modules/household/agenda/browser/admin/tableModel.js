@@ -434,31 +434,20 @@ function applyAll(program, commands, currentDate, calendar) {
   return next;
 }
 
-/**
- * What the browser can know of the past, from the held dates shown: each
- * row's input at the last held date it played, that date, and its inputs
- * there, newest first.
- */
-function heldContext(table) {
+/** What the browser can know of the past: each row's input at the last held date shown. */
+function heldInputs(table) {
   const held = {};
-  const heldOn = {};
-  const history = {};
   for (const column of table.columns) {
     if (!column.held || column.skipped) {
       continue;
     }
     for (const entry of column.rows || []) {
-      const input = itemInput(entry.item) || undefined;
       if (entry.state === 'on') {
-        held[entry.rowId] = input;
-        heldOn[entry.rowId] = column.date;
-        if (input !== undefined) {
-          history[entry.rowId] = [input, ...(history[entry.rowId] || [])];
-        }
+        held[entry.rowId] = itemInput(entry.item) || undefined;
       }
     }
   }
-  return { held, heldOn, history };
+  return held;
 }
 
 /** A walked row's order, as far as the dates shown reveal it. */
@@ -536,7 +525,7 @@ export function applyOptimistic(table, commands) {
   }
   const openDates = table.columns.filter((column) => !column.held).map((column) => column.date);
   const context = {
-    ...heldContext(table),
+    held: heldInputs(table),
     sequences: visibleSequences(table, table.program),
     unplayable: unplayableInputs(table),
   };

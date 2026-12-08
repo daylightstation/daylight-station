@@ -111,7 +111,7 @@ no rule depends on a row's title or content.
 | Owner words | `rule.kind` | A date nobody chose shows |
 |---|---|---|
 | Same every week | `repeat` | The row's own `item.input`, or the latest `carry` cell before the date. |
-| Take turns | `rotate` | The entry after the one the row played last. "Everyone in turn" is `over: people` with a `value` template in which `{person.id}` is each standing person's id, in program order; "These, in turn" is an explicit `values` list. Someone away is passed over and owed a turn (below). |
+| Take turns | `rotate` | The entry after the one the row played last. "Everyone in turn" is `over: people` with a `value` template in which `{person.id}` is each standing person's id, in program order; "These, in turn" is an explicit `values` list. Someone away is passed over (below). |
 | In order from… | `next` | The item after the row's last played one in the ordered source `within`. |
 | Choose each week | `pick` | Nothing chosen. `when_empty: hold` ("Use last week's") repeats the last value; `when_empty: off` ("Leave it off") lists the row unchecked. |
 
@@ -121,14 +121,10 @@ unchecked, does not move a rotation or a sequence along. A chosen cell on a "Tak
 order at the chosen entry. In the planner, a pick on an "In order from…" row is saved with `once`, so the order
 carries on as before on later dates.
 
-**Someone away on "Everyone in turn".** The turn goes to the next person present, and the person passed over is
-owed a turn: at the next date they are present they take it before the usual order, without moving the order along.
-If their usual turn comes next anyway, they simply take it. So with A, B, C in turn, A played last and B away
-the next week, the weeks go C, B, A. A guest is never in the rotation. With everyone away, the order goes on as usual. The resolver
-keeps what is owed while it walks the open dates; across a held meeting it works it out again from the held list
-(`heldOn`: the date each row last played, and its history): people just before the one who played there, away that
-day, are still owed, and a turn made up there does not count as the order moving on. A turn owed for longer than
-one meeting before a held meeting is forgotten.
+**Someone away on "Everyone in turn".** The turn goes to the next person present in order, and the person away
+misses it; there is no make-up turn. So with A, B, C in turn, A played last and B away the next week, the weeks go
+C, A, B. A guest is never in the rotation. With everyone away, the order goes on as usual. To give someone their
+turn back, choose it in that week's cell.
 
 A `next` row's order comes from the content catalog's sequence capability
 (`__capabilities/content-catalog/server/application/services/ContentSequenceService.mjs`): a source's

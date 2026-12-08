@@ -50,7 +50,6 @@ export function withHeldMeeting(state, { date, plan, rows }) {
     }
   }
   const held = { ...state.held };
-  const heldOn = { ...state.heldOn };
   const history = { ...state.history };
   for (const [rowId, item] of Object.entries(items)) {
     const input = playedInput(item);
@@ -58,11 +57,10 @@ export function withHeldMeeting(state, { date, plan, rows }) {
       continue;
     }
     held[rowId] = input;
-    heldOn[rowId] = date;
     history[rowId] = [input, ...(history[rowId] || [])];
   }
   const columns = [...state.columns, { date, planId: plan.plan_id, plan, items }];
-  return { lastHeldDate: date, columns, held, heldOn, history };
+  return { lastHeldDate: date, columns, held, history };
 }
 
 /**
@@ -70,7 +68,6 @@ export function withHeldMeeting(state, { date, plan, rows }) {
  *   lastHeldDate: string|null,
  *   columns: Array<{ date: string, planId: string, plan: object|null, items: Object<string, object> }>,
  *   held: Object<string, string>,      // row id -> input at the last meeting the row played
- *   heldOn: Object<string, string>,    // row id -> the date of that meeting
  *   history: Object<string, string[]>  // row id -> inputs it played, newest first
  * }>}
  */
@@ -98,7 +95,6 @@ export async function readHeldState({ store, householdId, seriesId, occurrences 
   }
 
   const held = {};
-  const heldOn = {};
   const history = {};
   for (const column of [...columns].reverse()) {
     for (const [rowId, item] of Object.entries(column.items)) {
@@ -108,7 +104,6 @@ export async function readHeldState({ store, householdId, seriesId, occurrences 
       }
       if (!(rowId in held)) {
         held[rowId] = input;
-        heldOn[rowId] = column.date;
       }
       history[rowId] = history[rowId] || [];
       history[rowId].push(input);
@@ -116,5 +111,5 @@ export async function readHeldState({ store, householdId, seriesId, occurrences 
   }
 
   const lastHeldDate = dates.length ? dates[dates.length - 1] : null;
-  return { lastHeldDate, columns, held, heldOn, history };
+  return { lastHeldDate, columns, held, history };
 }

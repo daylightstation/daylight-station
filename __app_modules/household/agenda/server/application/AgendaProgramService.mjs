@@ -391,9 +391,7 @@ export class AgendaProgramService {
       return null;
     }
     const dates = openDates({ calendar, lastHeldDate: state.lastHeldDate, current: date, through: date });
-    const table = resolveTable({
-      program, dates, held: state.held, heldOn: state.heldOn, sequences, history: state.history,
-    });
+    const table = resolveTable({ program, dates, held: state.held, sequences, history: state.history });
     let column = table.find((entry) => entry.date === date);
     if (failed.length) {
       column = await this.writer.keepFailedRows({ ids, column, failed });
@@ -716,8 +714,8 @@ export class AgendaProgramService {
           through: lastDate,
         });
         const { sequences } = await this.writer.loadSequences({ program, seriesId });
-        const { held, heldOn, history } = heldState;
-        resolved = resolveTable({ program, dates: open, held, heldOn, sequences, history });
+        const { held, history } = heldState;
+        resolved = resolveTable({ program, dates: open, held, sequences, history });
       }
       const resolvedByDate = new Map(resolved.map((column) => [column.date, column]));
 
