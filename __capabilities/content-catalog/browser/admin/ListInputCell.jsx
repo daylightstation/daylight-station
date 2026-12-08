@@ -3,7 +3,8 @@
 // when the picked app needs a parameter, and the capability warning under it.
 // Moved unchanged out of ListsItemRow so a row can render it once (an ordinary
 // list) or once per column (a list with date columns).
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { Checkbox, Tooltip } from '@mantine/core';
 import ContentCombobox from '../combobox/ContentCombobox.jsx';
 import { useAutoResolve } from '../combobox/useAutoResolve.js';
 import { isContentIdLike } from '../lib/contentSearchLogic.js';
@@ -13,6 +14,7 @@ import { useAppParamOptions } from './useAppParamOptions.js';
 import { CapabilityWarning } from './CapabilityWarning.jsx';
 import { useListsContext } from './ListsContext.js';
 import { useCatalogContentInfo } from './catalogContentInfo.js';
+import { flagDescriptions } from './dateColumns.js';
 import { getChildLogger } from '../../../../frontend/src/lib/logging/singleton.js';
 
 let _adminLog;
@@ -30,8 +32,36 @@ function adminLog(component) {
  * @param {(patch: object) => void} props.onUpdate - patch from the capability warning's fix
  * @param {boolean} [props.readOnly] - show the card only; clicking does nothing
  * @param {number} [props.logIndex] - the row index, stamped on log events
+ *
+ * Optional, for date-column cells:
+ * @param {boolean} [props.active] - the cell's own checkbox state (default on)
+ * @param {() => void} [props.onToggleActive] - given → a checkbox at the cell's left edge
+ * @param {string} [props.checkboxLabel] - accessible name of that checkbox
+ * @param {boolean} [props.filledByRow] - the row filled this value itself: reduced emphasis
+ * @param {string[]} [props.flags] - shown as one small mark after the title
+ * @param {string} [props.emptyLabel] - text of the empty placeholder
+ * @param {(direction: 1|-1) => boolean} [props.canTabOut] - is there a cell to Tab to
+ * @param {(direction: 1|-1) => void} [props.onTabOut] - Tab (1) or Shift+Tab (-1) closed the cell
+ * @param {number} [props.openRequest] - a new number opens the cell for editing
  */
-export default function ListInputCell({ value, action, contentInfo, onCommit, onUpdate, readOnly = false, logIndex }) {
+export default function ListInputCell({
+  value,
+  action,
+  contentInfo,
+  onCommit,
+  onUpdate,
+  readOnly = false,
+  logIndex,
+  active,
+  onToggleActive,
+  checkboxLabel,
+  filledByRow = false,
+  flags,
+  emptyLabel,
+  canTabOut,
+  onTabOut,
+  openRequest,
+}) {
   const log = useMemo(() => adminLog('ListInputCell'), []);
   const { setContentInfo } = useListsContext();
   const { resolution: pendingApp, select: selectAppParam, retry: retryAppParam, clear: clearAppParam } = useAppParamOptions();
@@ -75,11 +105,36 @@ export default function ListInputCell({ value, action, contentInfo, onCommit, on
     commitInput(next);
   };
 
-  if (readOnly) {
-    return <ContentValueCard value={value} contentInfo={contentInfo} />;
-  }
+  // Tab leaves the cell: remember which way at keydown, act once the
+  // combobox has committed and closed.
+  const tabDirection = useRef(null);
+  const handleKeyDownCapture = (event) => {
+    if (event.key !== 'Tab' || !onTabOut) return;
+    const direction = event.shiftKey ? -1 : 1;
+    if (!canTabOut?.(direction)) return;
+    event.preventDefault();
+    tabDirection.current = direction;
+  };
+  const handleClose = (reason) => {
+    const direction = tabDirection.current;
+    tabDirection.current = null;
+    if (reason === 'tab' && direction) onTabOut(direction);
+  };
 
-  return (
+  const handledOpenRequest = useRef(null);
+  const mark = <FlagMark flags={flags} />;
+  const card = (onStartEdit) => (
+    <ContentValueCard
+      value={value}
+      contentInfo={contentInfo}
+      onStartEdit={onStartEdit}
+      muted={filledByRow}
+      mark={mark}
+      emptyLabel={emptyLabel}
+    />
+  );
+
+  const body = readOnly ? card() : (
     <>
       {pendingApp?.phase === 'ready' ? (
         <AppParamPicker
@@ -95,14 +150,14 @@ export default function ListInputCell({ value, action, contentInfo, onCommit, on
           <ContentCombobox
             value={value}
             onChange={handleChange}
+            onClose={handleClose}
             appResults
             selectContainers
             renderValue={({ onStartEdit }) => (
-              <ContentValueCard
-                value={value}
-                contentInfo={contentInfo}
-                onStartEdit={() => { cancelAutoResolve(); onStartEdit(); }}
-              />
+              <>
+                {card(() => { cancelAutoResolve(); onStartEdit(); })}
+                <OpenOnRequest request={openRequest} handled={handledOpenRequest} open={onStartEdit} />
+              </>
             )}
           />
         </>
@@ -113,6 +168,48 @@ export default function ListInputCell({ value, action, contentInfo, onCommit, on
       <CapabilityWarning input={value} action={action} onUpdate={onUpdate} />
     </>
   );
+
+  if (!onToggleActive) {
+    return onTabOut ? <div onKeyDownCapture={handleKeyDownCapture}>{body}</div> : body;
+  }
+  return (
+    <div className="input-cell" data-off={active === false ? '' : undefined} onKeyDownCapture={handleKeyDownCapture}>
+      <Checkbox
+        size="xs"
+        checked={active !== false}
+        onChange={onToggleActive}
+        aria-label={checkboxLabel}
+        disabled={readOnly}
+      />
+      <div className="input-cell-body">{body}</div>
+    </div>
+  );
+}
+
+/** One small mark after a cell's title, its tooltip in plain language. */
+function FlagMark({ flags }) {
+  const descriptions = flagDescriptions(flags);
+  if (descriptions.length === 0) return null;
+  const text = descriptions.join(' · ');
+  return (
+    <Tooltip label={text} withArrow position="top">
+      <span className="cell-flag" role="img" aria-label={text}>●</span>
+    </Tooltip>
+  );
+}
+
+/**
+ * Opens the cell when the host asks with a new request number. The number
+ * handled last is kept by the cell, so a cell that closes and shows its card
+ * again does not reopen on the same request.
+ */
+function OpenOnRequest({ request, handled, open }) {
+  useEffect(() => {
+    if (request == null || handled.current === request) return;
+    handled.current = request;
+    open();
+  }, [request, handled, open]);
+  return null;
 }
 
 /**

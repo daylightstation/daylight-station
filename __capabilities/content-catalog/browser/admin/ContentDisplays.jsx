@@ -92,7 +92,7 @@ function buildSubtitle(item) {
 }
 
 // Shared content item display - used in both table rows and combobox options
-function ContentItemDisplay({ item, isHighlighted: _isHighlighted, isCurrent, showChevron, onChevronClick, compact = false }) {
+function ContentItemDisplay({ item, isHighlighted: _isHighlighted, isCurrent, showChevron, onChevronClick, compact = false, mark = null }) {
   const sourceColor = SOURCE_COLORS[item.source] || SOURCE_COLORS.default;
   const isContainer = isContainerItem(item);
   const subtitle = buildSubtitle(item);
@@ -114,6 +114,7 @@ function ContentItemDisplay({ item, isHighlighted: _isHighlighted, isCurrent, sh
           {isCurrent && (
             <IconCheck size={12} style={{ flexShrink: 0, opacity: 0.7 }} />
           )}
+          {mark}
           {item.itemCount != null && item.itemCount > 0 && (
             <Badge size="xs" variant="light" color="gray" style={{ flexShrink: 0 }}>
               {item.itemCount}
@@ -194,16 +195,17 @@ function ContentDisplayShimmer({ onClick }) {
 }
 
 // Compact display for current content value - reuses ContentItemDisplay
-export function ContentDisplay({ item, onClick, loading }) {
+export function ContentDisplay({ item, onClick, loading, muted = false, mark = null }) {
   if (loading) {
     return <ContentDisplayShimmer onClick={onClick} />;
   }
 
   if (!item) return null;
 
+  const className = muted ? 'content-display content-value--muted' : 'content-display';
   return (
-    <div onClick={onClick} className="content-display" style={{ cursor: 'pointer' }}>
-      <ContentItemDisplay item={item} showChevron={false} compact />
+    <div onClick={onClick} className={className} style={{ cursor: 'pointer' }}>
+      <ContentItemDisplay item={item} showChevron={false} compact mark={mark} />
     </div>
   );
 }
@@ -251,8 +253,20 @@ export function UnresolvedContentDisplay({ item, onClick }) {
  * unresolved warning, resolved card, or empty placeholder. Passed to the
  * unified ContentCombobox as `renderValue` — clicking any card enters edit
  * mode via onStartEdit.
+ *
+ * Optional, for date-column cells: `muted` renders a value the row filled
+ * itself at reduced emphasis, `mark` is a small node shown after the title,
+ * and `emptyLabel` replaces the empty placeholder's text.
  */
-export function ContentValueCard({ value, contentInfoMap, contentInfo = contentInfoMap?.get(value), onStartEdit }) {
+export function ContentValueCard({
+  value,
+  contentInfoMap,
+  contentInfo = contentInfoMap?.get(value),
+  onStartEdit,
+  muted = false,
+  mark = null,
+  emptyLabel = 'Click to select content...',
+}) {
   // Loading state - show user's input text with a spinner and countup so intent is visible
   if (value && contentInfo === undefined) {
     return <ResolvingDisplay value={value} onClick={onStartEdit} />;
@@ -262,7 +276,7 @@ export function ContentValueCard({ value, contentInfoMap, contentInfo = contentI
     if (contentInfo.unresolved) {
       return <UnresolvedContentDisplay item={contentInfo} onClick={onStartEdit} />;
     }
-    return <ContentDisplay item={contentInfo} onClick={onStartEdit} />;
+    return <ContentDisplay item={contentInfo} onClick={onStartEdit} muted={muted} mark={mark} />;
   }
 
   // No value - show placeholder with avatar footprint
@@ -272,7 +286,7 @@ export function ContentValueCard({ value, contentInfoMap, contentInfo = contentI
         <Avatar size={28} radius="sm" color="dark">
           <IconPhoto size={16} />
         </Avatar>
-        <Text size="xs" c="dimmed">Click to select content...</Text>
+        <Text size="xs" c="dimmed">{emptyLabel}</Text>
       </Group>
     );
   }

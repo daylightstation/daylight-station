@@ -57,12 +57,16 @@ function getNearbyItems(flatItems, sectionIndex, itemIndex) {
 
 /**
  * One Input cell per date column. The row's own columns (label, action,
- * config, menu) stay shared; each cell holds that date's value.
+ * config, menu) stay shared; each cell holds that date's value and its own
+ * "on this date" checkbox. `navigation` moves editing along the row on Tab.
  */
-function DateColumnCells({ item, columns, cells, onCellUpdate }) {
+function DateColumnCells({ item, columns, cells, onCellUpdate, navigation }) {
+  const rowName = item.label || 'Row';
+  const request = navigation?.request;
   return columns.map((column, columnIndex) => {
     const cell = cells?.[columnIndex] || {};
     const update = (changes) => onCellUpdate(column.key, changes);
+    const requested = request?.itemUid === item.uid && request.column === column.key;
     return (
       <div key={column.key} className="col-input" data-column={column.key} {...columnStateAttributes(column)}>
         {!column.skipped && (
@@ -73,6 +77,15 @@ function DateColumnCells({ item, columns, cells, onCellUpdate }) {
             onUpdate={update}
             readOnly={!!column.readOnly}
             logIndex={item.index}
+            active={cell.active}
+            onToggleActive={() => update({ active: cell.active === false })}
+            checkboxLabel={`${rowName} on ${column.label}`}
+            filledByRow={!!cell.filledByRow}
+            flags={cell.flags}
+            emptyLabel="Choose…"
+            canTabOut={(direction) => !!navigation?.neighbor(column.key, direction)}
+            onTabOut={(direction) => navigation?.open(item.uid, column.key, direction)}
+            openRequest={requested ? request.nonce : undefined}
           />
         )}
       </div>
@@ -80,7 +93,7 @@ function DateColumnCells({ item, columns, cells, onCellUpdate }) {
   });
 }
 
-function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, isWatchlist, onEdit, onSplit, sectionIndex, sectionCount, sections, itemCount, onMoveItem, activeContentDrag, swapFlashKey, dragId, allowSublistNavigation = true, allowNewSection = true, allowParams = true, columns = null, cells = null, onCellUpdate }) {
+function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, isWatchlist, onEdit, onSplit, sectionIndex, sectionCount, sections, itemCount, onMoveItem, activeContentDrag, swapFlashKey, dragId, allowSublistNavigation = true, allowNewSection = true, allowParams = true, columns = null, cells = null, onCellUpdate, cellNavigation }) {
   const log = useMemo(() => adminLog('ListsItemRow'), []);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: dragId ? `row:${dragId}` : `row-${sectionIndex}-${item.index}`
@@ -457,7 +470,13 @@ function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, i
       </div>
 
       {columns ? (
-        <DateColumnCells item={item} columns={columns} cells={cells} onCellUpdate={onCellUpdate} />
+        <DateColumnCells
+          item={item}
+          columns={columns}
+          cells={cells}
+          onCellUpdate={onCellUpdate}
+          navigation={cellNavigation}
+        />
       ) : (
         <div className="col-input">
           <ListInputCell

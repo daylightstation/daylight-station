@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Button, Collapse, Group, Select, Stack, Text, TextInput } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import SectionHeader from './SectionHeader.jsx';
@@ -44,6 +44,37 @@ function changesFor(item, changes) {
   return result;
 }
 /** Emits UID-addressed list commands; the parent owns all mutations and IDs. */
+/** The next editable column from `key` in `direction` (1 or -1), or null. */
+function editableNeighbor(columns, key, direction) {
+  const index = columns.findIndex((column) => column.key === key);
+  if (index < 0) return null;
+  for (let next = index + direction; next >= 0 && next < columns.length; next += direction) {
+    const column = columns[next];
+    if (!column.readOnly && !column.skipped) return column.key;
+  }
+  return null;
+}
+
+/**
+ * Tab along a row: which cell was asked to open, and how to ask. Each request
+ * carries a new number so the target cell opens exactly once.
+ */
+function useCellNavigation(columns) {
+  const [request, setRequest] = useState(null);
+  const counter = useRef(0);
+  return useMemo(() => {
+    if (!columns) return null;
+    const neighbor = (key, direction) => editableNeighbor(columns, key, direction);
+    const open = (itemUid, key, direction) => {
+      const column = neighbor(key, direction);
+      if (!column) return;
+      counter.current += 1;
+      setRequest({ itemUid, column, nonce: counter.current });
+    };
+    return { request, neighbor, open };
+  }, [columns, request]);
+}
+
 /** The Input heading: one plain heading, or one per date column. */
 function InputHeadings({ columns, renderColumnHeader }) {
   if (!columns) {
@@ -85,12 +116,14 @@ export default function ListDraftEditor({list, onEdit, renderItemSettings, readO
   const context = useMemo(() => ({sections,flatItems,contentInfoMap:cache,setContentInfo,inUseImages:new Set()}),[sections,flatItems,cache,setContentInfo]);
   const sensors = useSensors(useSensor(PointerSensor),useSensor(KeyboardSensor,{coordinateGetter:sortableKeyboardCoordinates}));
   const emit = edit => { if (!readOnly) onEdit(edit); };
+  const cellNavigation = useCellNavigation(columns);
   const columnProps = (item) => {
     if (!columns) return {};
     return {
       columns,
       cells: columns.map((column) => cellFor?.(item, column) || {}),
       onCellUpdate: (column, changes) => emit({ type: 'update-cell', itemUid: item.uid, column, changes }),
+      cellNavigation,
     };
   };
   const move = (section,index,direction) => {

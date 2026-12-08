@@ -13,3 +13,18 @@ export function columnStateAttributes(column) {
     'data-skipped': column.skipped ? '' : undefined,
   };
 }
+
+// Plain-language text for the marks a host may put on a cell.
+const FLAG_TEXT = {
+  not_picked: 'Not chosen yet, so last week’s stays',
+  repeats_last_week: 'Same as last week',
+  used_recently: 'Used in the last few weeks',
+  sequence_finished: 'Nothing left to play next',
+  cannot_play: 'This can no longer be played',
+};
+
+/** The tooltip text for each known flag, in order; unknown flags are dropped. */
+export function flagDescriptions(flags) {
+  if (!Array.isArray(flags)) return [];
+  return flags.map((flag) => FLAG_TEXT[flag]).filter(Boolean);
+}

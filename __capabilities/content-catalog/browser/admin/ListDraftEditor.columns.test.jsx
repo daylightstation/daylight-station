@@ -2,7 +2,7 @@ import React from 'react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ListDraftEditor from './ListDraftEditor.jsx';
 
 vi.mock('./CapabilityWarning.jsx', () => ({ CapabilityWarning: () => null }));
@@ -142,4 +142,85 @@ it('renders exactly as before without columns', () => {
   expect(container.querySelectorAll('.col-input').length).toBe(3);
   expect(screen.queryAllByTestId('column-heading')).toHaveLength(0);
   expect(container.querySelector('[data-column]')).toBeNull();
+});
+
+describe('cells across dates', () => {
+  it('a cell checkbox turns the row on or off for that date only', () => {
+    const { onEdit } = renderEditor({ columns, cellFor });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Row A on Jan 11' }));
+    expect(onEdit).toHaveBeenCalledWith({
+      type: 'update-cell',
+      itemUid: 'row-a',
+      column: 'd2',
+      changes: { active: false },
+    });
+  });
+
+  it('the row checkbox still emits a row toggle', () => {
+    const { onEdit } = renderEditor({ columns, cellFor });
+    const row = screen.getByTestId('item-row-0-0');
+    fireEvent.click(row.querySelector('.col-active input[type="checkbox"]'));
+    expect(onEdit).toHaveBeenCalledWith({ type: 'update-item', itemUid: 'row-a', changes: { active: false } });
+  });
+
+  it('a cell the row filled itself is shown with less emphasis', async () => {
+    const filled = (item, column) => ({ ...cellFor(item, column), filledByRow: column.key === 'd2' });
+    renderEditor({ columns, cellFor: filled });
+    await within(cellAt('d2', 1)).findByText('Item Three');
+    expect(cellAt('d2', 1).querySelector('.content-value--muted')).not.toBeNull();
+    expect(cellAt('d1', 1).querySelector('.content-value--muted')).toBeNull();
+  });
+
+  it('a flagged cell carries a plain-language mark', async () => {
+    const flagged = (item, column) => ({
+      ...cellFor(item, column),
+      flags: item.uid === 'row-a' && column.key === 'd2' ? ['repeats_last_week'] : [],
+    });
+    renderEditor({ columns, cellFor: flagged });
+    expect(await within(cellAt('d2', 0)).findByLabelText('Same as last week')).toBeInTheDocument();
+    expect(within(cellAt('d1', 0)).queryByLabelText('Same as last week')).toBeNull();
+  });
+
+  it('an empty cell offers a choice', () => {
+    renderEditor({ columns, cellFor: () => ({ value: '' }) });
+    expect(within(cellAt('d1', 0)).getByText('Choose…')).toBeInTheDocument();
+  });
+
+  it('Tab opens the next date on the same row, Shift+Tab the previous', async () => {
+    renderEditor({ columns, cellFor });
+    const first = await openCell('d1', 0);
+    fireEvent.keyDown(first, { key: 'Tab', code: 'Tab' });
+    const second = await within(cellAt('d2', 0)).findByRole('textbox', { name: 'Search content...' });
+    await waitFor(() => expect(within(cellAt('d1', 0)).queryByRole('textbox')).toBeNull());
+    fireEvent.keyDown(second, { key: 'Tab', code: 'Tab', shiftKey: true });
+    await within(cellAt('d1', 0)).findByRole('textbox', { name: 'Search content...' });
+    expect(within(cellAt('d1', 1)).queryByRole('textbox')).toBeNull();
+  });
+
+  it('Tab skips a held date', async () => {
+    const held = [columns[0], { key: 'dh', label: 'Held', readOnly: true }, columns[1]];
+    renderEditor({ columns: held, cellFor });
+    const first = await openCell('d1', 0);
+    fireEvent.keyDown(first, { key: 'Tab', code: 'Tab' });
+    await within(cellAt('d2', 0)).findByRole('textbox', { name: 'Search content...' });
+  });
+
+  it('a cell that closes after Tab does not open again by itself', async () => {
+    renderEditor({ columns, cellFor });
+    const first = await openCell('d1', 0);
+    fireEvent.keyDown(first, { key: 'Tab', code: 'Tab' });
+    const second = await within(cellAt('d2', 0)).findByRole('textbox', { name: 'Search content...' });
+    fireEvent.keyDown(second, { key: 'Escape', code: 'Escape' });
+    await waitFor(() => expect(within(cellAt('d2', 0)).queryByRole('textbox')).toBeNull());
+    expect(within(cellAt('d1', 0)).queryByRole('textbox')).toBeNull();
+  });
+
+  it('Escape closes the cell and keeps its value', async () => {
+    const { onEdit } = renderEditor({ columns, cellFor });
+    const input = await openCell('d1', 0);
+    fireEvent.change(input, { target: { value: 'src:item/7' } });
+    fireEvent.keyDown(input, { key: 'Escape', code: 'Escape' });
+    expect(await within(cellAt('d1', 0)).findByText('Item One')).toBeInTheDocument();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
 });
