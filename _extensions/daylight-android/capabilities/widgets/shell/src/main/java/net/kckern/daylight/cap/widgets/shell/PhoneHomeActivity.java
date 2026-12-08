@@ -137,6 +137,7 @@ public class PhoneHomeActivity extends Activity {
             loadContinue(continueBox);
         }
         if (watchingBox != null && watchingBox.getParent() != null) loadWatching(watchingBox);
+        timer.post(livePoll);
         if (!launcherPicker) {
             observingPlacement = true;
             placements.prefs.registerOnSharedPreferenceChangeListener(placementChanged);
@@ -153,6 +154,7 @@ public class PhoneHomeActivity extends Activity {
         timer.removeCallbacks(placementTimeout);
         timer.removeCallbacks(keptTick);
         timer.removeCallbacks(gamePoll);
+        timer.removeCallbacks(livePoll);
         net.kckern.daylight.shellkit.LiveDownloads.unlisten(liveRedraw);
         super.onStop();
     }
@@ -289,6 +291,8 @@ public class PhoneHomeActivity extends Activity {
                         if (!tabsShown() || Math.abs(vx) < 900 || Math.abs(vx) < Math.abs(vy) * 1.8f) return false;
                         // A flick along a shelf scrolls the shelf, not the tabs.
                         if (inShelf(down)) return false;
+                        // A flick on the players moves between Screens and Speakers; past either end, the tabs.
+                        if (inView(devicesView, down) && flipDevices(vx < 0 ? 1 : -1)) return false;
                         // The neighbour in the bar's order (Play, Capture, Connect, Services).
                         selectTab(HomeSections.step(tab, vx < 0 ? 1 : -1, gamesOnDevice()), vx < 0 ? 1 : -1);
                         return false;
@@ -303,6 +307,12 @@ public class PhoneHomeActivity extends Activity {
         if (down == null || shelfView == null || !shelfView.isShown()) return false;
         android.graphics.Rect r = new android.graphics.Rect();
         return shelfView.getGlobalVisibleRect(r) && r.contains((int) down.getRawX(), (int) down.getRawY());
+    }
+
+    private static boolean inView(View v, android.view.MotionEvent down) {
+        if (down == null || v == null || !v.isShown()) return false;
+        android.graphics.Rect r = new android.graphics.Rect();
+        return v.getGlobalVisibleRect(r) && r.contains((int) down.getRawX(), (int) down.getRawY());
     }
 
     private boolean tabsShown() {
@@ -2314,11 +2324,12 @@ public class PhoneHomeActivity extends Activity {
         // answer at once, then refreshed.
         Intent remote = new Intent().setClassName(this, NOW_PLAYING);
         if (getPackageManager().resolveActivity(remote, 0) != null) {
-            section("Screens and speakers");
             LinearLayout screensBox = new LinearLayout(this);
             screensBox.setOrientation(LinearLayout.VERTICAL);
             screensBox.setClipChildren(false);   // its list reaches into the page margin
+            screensBox.setPadding(0, dp(Space.S), 0, 0);
             column.addView(screensBox);
+            devicesView = screensBox;
             loadRemotes(screensBox, remote);
             section("Devices");
         }
@@ -2416,90 +2427,236 @@ public class PhoneHomeActivity extends Activity {
         });
     }
 
+    /** The players' box on Connect, for the swipe between Screens and Speakers. */
+    private View devicesView;
+    /** 0 Screens, 1 Speakers; kept for the session (prefs) so a return lands on the same side. */
+    private int deviceTab = -1;
+    private Runnable redrawDevices;
+    /** The last state line per player id, so a redraw keeps it until the next answer. */
+    private final java.util.Map<String, JSONObject> liveStates = new java.util.HashMap<>();
+    /** The tiles on screen by player id, filled in place as each answer arrives. */
+    private final java.util.Map<String, DeviceTile> deviceTiles = new java.util.HashMap<>();
+    private static final long LIVE_POLL_MS = 20_000;
+
+    /** Asks every player on Connect what it is doing, while Connect is shown, every 20 s. */
+    private final Runnable livePoll = new Runnable() {
+        @Override public void run() {
+            timer.removeCallbacks(this);
+            if (devicesView != null && devicesView.isShown()) {
+                for (String id : new java.util.ArrayList<>(deviceTiles.keySet())) askLive(id);
+            }
+            timer.postDelayed(this, LIVE_POLL_MS);
+        }
+    };
+
+    private void askLive(String id) {
+        String body;
+        try { body = new JSONObject().put("op", "screen-session").put("device", id).toString(); }
+        catch (Exception impossible) { return; }
+        call("media", body, reply -> {
+            liveStates.put(id, reply);
+            DeviceTile tile = deviceTiles.get(id);
+            if (tile != null) tile.show(reply);
+        }, failure -> { /* the tile keeps its last line */ });
+    }
+
+    private boolean flipDevices(int step) {
+        int next = deviceTab + step;
+        if (deviceTab < 0 || next < 0 || next > 1 || redrawDevices == null) return false;
+        deviceTab = next;
+        getSharedPreferences("daylight.home", MODE_PRIVATE).edit().putInt("deviceTab", next).apply();
+        View box = devicesView;
+        redrawDevices.run();
+        if (box != null) {
+            box.setTranslationX(step * dp(48));
+            box.setAlpha(0.4f);
+            box.animate().translationX(0).alpha(1).setDuration(180).start();
+        }
+        return true;
+    }
+
     private void fillRemotes(LinearLayout into, Intent remote, String json) {
-        into.removeAllViews();
         org.json.JSONArray items;
         try { items = json == null || json.isEmpty() ? new org.json.JSONArray() : new org.json.JSONArray(json); }
         catch (Exception unreadable) { return; }
-        AdaptiveGrid tiles = new AdaptiveGrid(this, 148, 4).gutter(Space.M).rowGap(Space.M);
+        java.util.List<JSONObject> screens = new java.util.ArrayList<>(), speakers = new java.util.ArrayList<>();
         for (int i = 0; i < items.length(); i++) {
             JSONObject sc = items.optJSONObject(i);
-            if (sc == null) continue;
-            String id = sc.optString("id"), name = sc.optString("name", id);
-            if (id.isEmpty()) continue;
-            tiles.addItem(deviceTile(id, name, sc.optString("type"), remote));
+            if (sc == null || sc.optString("id").isEmpty()) continue;
+            ("speaker".equals(sc.optString("type")) ? speakers : screens).add(sc);
         }
-        if (tiles.itemCount() == 0) { into.addView(label("No screens or speakers to control", Type.LABEL, t.inkMuted)); return; }
+        if (deviceTab < 0) deviceTab = getSharedPreferences("daylight.home", MODE_PRIVATE).getInt("deviceTab", 0);
+        if (screens.isEmpty() && !speakers.isEmpty()) deviceTab = 1;
+        if (speakers.isEmpty()) deviceTab = 0;
+        redrawDevices = () -> drawDevices(into, remote, screens, speakers);
+        redrawDevices.run();
+        // After the page is laid out: the poll asks only while the players are on screen.
+        timer.removeCallbacks(livePoll);
+        timer.postDelayed(livePoll, 300);
+    }
+
+    private void drawDevices(LinearLayout into, Intent remote, java.util.List<JSONObject> screens, java.util.List<JSONObject> speakers) {
+        into.removeAllViews();
+        deviceTiles.clear();
+        if (screens.isEmpty() && speakers.isEmpty()) {
+            into.addView(label("No screens or speakers to control", Type.LABEL, t.inkMuted));
+            return;
+        }
+        // Screens | Speakers, a two-part switch; a sideways flick on the tiles does the same.
+        LinearLayout seg = new LinearLayout(this);
+        seg.setBackground(t.round(t.surfaceContainer, Radius.LARGE));
+        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        String[] names = { "Screens", "Speakers" };
+        int[] counts = { screens.size(), speakers.size() };
+        for (int i = 0; i < 2; i++) {
+            final int which = i;
+            boolean on = i == deviceTab;
+            TextView part = t.text(this, names[i] + "  " + counts[i], Type.LABEL, on ? t.onPrimary : t.inkMuted, true);
+            part.setGravity(android.view.Gravity.CENTER);
+            part.setMinHeight(dp(36));
+            if (on) part.setBackground(t.round(t.primary, Radius.LARGE));
+            part.setSelected(on);
+            part.setContentDescription(names[i] + ", " + counts[i] + (on ? ", selected" : ""));
+            part.setEnabled(counts[i] > 0);
+            part.setOnClickListener(v -> { if (which != deviceTab) flipDevices(which - deviceTab); });
+            seg.addView(part, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        into.addView(seg, new LinearLayout.LayoutParams(-1, -2));
+
+        AdaptiveGrid tiles = new AdaptiveGrid(this, 148, 4).gutter(Space.S).rowGap(Space.S);
+        for (JSONObject sc : deviceTab == 1 ? speakers : screens) {
+            String id = sc.optString("id"), name = sc.optString("name", id);
+            DeviceTile tile = new DeviceTile(id, name, sc.optString("type"), remote);
+            deviceTiles.put(id, tile);
+            JSONObject known = liveStates.get(id);
+            if (known != null) tile.show(known);
+            tiles.addItem(tile.root);
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(Space.XS);
+        lp.topMargin = dp(Space.M);
         lp.bottomMargin = dp(Space.S);
         into.addView(tiles, lp);
+        // The other side's tiles, never asked yet: asked now, not at the next poll.
+        for (String id : deviceTiles.keySet()) if (!liveStates.containsKey(id)) askLive(id);
     }
 
     /**
-     * One player as a tile: what it is (a TV, a PC, a tablet, a speaker or headset), its name, and
-     * what the phone can do with it, as small glyphs: the D-pad and play for a screen, play and
-     * volume for a speaker. A screen opens with its D-pad, a speaker opens its player.
+     * One player as a short tile: its picture (the cover of what it plays, else the kind of device:
+     * TV, PC, tablet, speaker, headset) with what the phone does with it as a small badge on the
+     * corner (the D-pad for a screen, volume for a speaker), its name, and what it is doing now
+     * ("Flows", "Flows · paused", "Idle", "Off"). An off player is dimmed. A screen opens with its
+     * D-pad, a speaker opens its player.
      */
-    private View deviceTile(String id, String name, String type, Intent remote) {
-        boolean speaker = "speaker".equals(type);
-        int sk = net.kckern.daylight.shellkit.R.drawable.daylight_ic_speaker;
-        int kind;
-        switch (type) {
-            case "shield-tv": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_tv; break;
-            case "linux-pc": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_desktop; break;
-            case "android-tablet": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_tablet; break;
-            case "phone": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_phone; break;
-            default:
-                kind = speaker && name.toLowerCase(java.util.Locale.ROOT).matches(".*head(set|band|phone).*")
-                        ? net.kckern.daylight.shellkit.R.drawable.daylight_ic_headphones : sk;
+    private final class DeviceTile {
+        final View root;
+        final String name;
+        final boolean speaker;
+        final int kind;
+        final ImageView picture;
+        final TextView state;
+
+        DeviceTile(String id, String name, String type, Intent remote) {
+            this.name = name;
+            speaker = "speaker".equals(type);
+            switch (type) {
+                case "shield-tv": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_tv; break;
+                case "linux-pc": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_desktop; break;
+                case "android-tablet": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_tablet; break;
+                case "phone": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_phone; break;
+                default:
+                    kind = speaker && name.toLowerCase(java.util.Locale.ROOT).matches(".*head(set|band|phone).*")
+                            ? net.kckern.daylight.shellkit.R.drawable.daylight_ic_headphones : net.kckern.daylight.shellkit.R.drawable.daylight_ic_speaker;
+            }
+            LinearLayout tile = new LinearLayout(PhoneHomeActivity.this);
+            tile.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            tile.setMinimumHeight(dp(68));
+            tile.setPadding(dp(Space.S), dp(Space.S), dp(Space.S), dp(Space.S));
+            tile.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
+
+            android.widget.FrameLayout frame = new android.widget.FrameLayout(PhoneHomeActivity.this);
+            frame.setClipChildren(false);
+            picture = new ImageView(PhoneHomeActivity.this);
+            picture.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
+            picture.setClipToOutline(true);
+            picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            showKind();
+            frame.addView(picture, new android.widget.FrameLayout.LayoutParams(dp(48), dp(48)));
+            ImageView badge = new ImageView(PhoneHomeActivity.this);
+            badge.setImageResource(speaker ? net.kckern.daylight.shellkit.R.drawable.daylight_ic_volume : net.kckern.daylight.shellkit.R.drawable.daylight_ic_gamepad);
+            badge.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
+            android.graphics.drawable.GradientDrawable ring = new android.graphics.drawable.GradientDrawable();
+            ring.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            ring.setColor(t.surface);
+            badge.setBackground(ring);
+            badge.setPadding(dp(3), dp(3), dp(3), dp(3));
+            badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            android.widget.FrameLayout.LayoutParams blp = new android.widget.FrameLayout.LayoutParams(dp(20), dp(20),
+                    android.view.Gravity.BOTTOM | android.view.Gravity.END);
+            blp.setMargins(0, 0, -dp(5), -dp(5));
+            frame.addView(badge, blp);
+            tile.addView(frame, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+            LinearLayout words = new LinearLayout(PhoneHomeActivity.this);
+            words.setOrientation(LinearLayout.VERTICAL);
+            words.setPaddingRelative(dp(Space.M), 0, 0, 0);
+            TextView title = t.text(PhoneHomeActivity.this, name, Type.LABEL, t.ink, true);
+            title.setMaxLines(2);
+            title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            words.addView(title);
+            state = t.text(PhoneHomeActivity.this, " ", Type.LABEL, t.inkMuted, false);
+            state.setSingleLine(true);
+            state.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            state.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, state.getTextSize() * 0.88f);
+            words.addView(state);   // reserved, so nothing moves when the answer arrives
+            tile.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+
+            tile.setContentDescription(name);
+            net.kckern.daylight.shellkit.UiTelemetry.tag(tile, speaker ? "connect.speaker" : "connect.remote");
+            tile.setOnClickListener(v -> startActivity(new Intent(remote)
+                    .putExtra("target", id).putExtra("targetName", name).putExtra("pad", !speaker)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)));
+            root = tile;
         }
-        LinearLayout tile = new LinearLayout(this);
-        tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dp(Space.M), dp(Space.M), dp(Space.M), dp(Space.M));
-        tile.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
 
-        ImageView badge = new ImageView(this);
-        badge.setImageResource(kind);
-        badge.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
-        badge.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
-        badge.setPadding(dp(8), dp(8), dp(8), dp(8));
-        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        // The icon beside the name, the glyphs under both: a short tile, two across.
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        head.addView(badge, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        TextView title = t.text(this, name, Type.LABEL, t.ink, true);
-        title.setMaxLines(2);
-        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        title.setPaddingRelative(dp(Space.S), 0, 0, 0);
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        tile.addView(head, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        LinearLayout can = new LinearLayout(this);
-        can.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        can.setPadding(0, dp(Space.S), 0, 0);
-        int[] glyphs = speaker
-                ? new int[] { net.kckern.daylight.shellkit.R.drawable.daylight_ic_play_circle, net.kckern.daylight.shellkit.R.drawable.daylight_ic_volume }
-                : new int[] { net.kckern.daylight.shellkit.R.drawable.daylight_ic_gamepad, net.kckern.daylight.shellkit.R.drawable.daylight_ic_play_circle };
-        for (int g : glyphs) {
-            ImageView glyph = new ImageView(this);
-            glyph.setImageResource(g);
-            glyph.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
-            glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(16), dp(16));
-            glp.setMarginEnd(dp(Space.S));
-            can.addView(glyph, glp);
+        private void showKind() {
+            picture.setTag(null);
+            picture.setImageResource(kind);
+            picture.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
+            picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            picture.setPadding(dp(11), dp(11), dp(11), dp(11));
         }
-        tile.addView(can);
 
-        String does = speaker ? "play and volume" : "arrows, OK and Back, and play";
-        tile.setContentDescription(name + ", " + does);
-        net.kckern.daylight.shellkit.UiTelemetry.tag(tile, speaker ? "connect.speaker" : "connect.remote");
-        tile.setOnClickListener(v -> startActivity(new Intent(remote)
-                .putExtra("target", id).putExtra("targetName", name).putExtra("pad", !speaker)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)));
-        return tile;
+        /** The payload's screen-session answer: 200 playing or paused, 204 idle, 503 off, 404 never seen. */
+        void show(JSONObject reply) {
+            int status = reply.optInt("status", 0);
+            JSONObject snap = reply.optJSONObject("snapshot");
+            JSONObject item = snap == null ? null : snap.optJSONObject("currentItem");
+            String line;
+            boolean live = false, off = false;
+            if (status == 200 && item != null) {
+                boolean playing = "playing".equals(snap.optString("state"));
+                String title = item.optString("title", "").trim();
+                if (title.isEmpty()) title = playing ? "Playing" : "Paused";
+                else if (!playing) title += " · paused";
+                line = title;
+                live = playing;
+                String art = item.optString("thumbnail", "");
+                if (!art.isEmpty()) {
+                    picture.setImageTintList(null);
+                    picture.setPadding(0, 0, 0, 0);
+                    picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    loadCover(picture, art);
+                } else showKind();
+            } else {
+                line = status == 200 || status == 204 ? "Idle" : status == 503 || status == 404 ? "Off" : "";
+                off = status == 503 || status == 404;
+                showKind();
+            }
+            state.setText(line.isEmpty() ? " " : line);
+            state.setTextColor(live ? t.primary : t.inkMuted);
+            root.setAlpha(off ? 0.5f : 1f);
+            root.setContentDescription(name + (line.isEmpty() ? "" : ", " + line));
+        }
     }
 
     private void returnCaptureShortcut(JSONObject action) {

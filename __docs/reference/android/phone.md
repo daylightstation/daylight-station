@@ -1812,14 +1812,20 @@ and the screen remote.
   playlists**: the playlists already chosen for Drive, a widget or Driving Radio, as cover
   tiles; a tap plays one here. A long Plex track now resumes where it was left
   (`PlexAdapter`: video, or a track of 20 minutes or more, is `resumable`).
-- **Screens and speakers on the Connect tab.** One tile per player, two across a phone
-  (`AdaptiveGrid`, up to four on a tablet): the device's icon from its `type` (TV, PC, tablet,
-  phone; a speaker, or headphones when its name says headset, headband or headphones), its
-  name, and small glyphs for what the phone can do with it: the D-pad and play for a screen,
-  play and volume for a speaker. A screen's tap opens Now playing on it with the D-pad already
-  open under the transport (`NowPlayingActivity` extra `pad`), for the FHE menu, Charades or any
-  menu when no remote is in reach; a speaker's opens its player. The icons are Material icons
-  (Apache 2.0) in shell-kit. The list is drawn at once from the last answer
+- **Screens and speakers on the Connect tab.** A two-part switch, **Screens N | Speakers N**
+  (a sideways flick on the tiles does the same; past either end the flick moves the tabs; the
+  side is remembered in prefs `daylight.home` `deviceTab`), over that side's players as short
+  tiles, two across a phone (`AdaptiveGrid`, up to four on a tablet). A tile: a 48 dp picture,
+  the cover of what it plays or else the device's kind from its `type` (TV, PC, tablet, phone; a
+  speaker, or headphones when its name says headset, headband or headphones), with a small
+  badge on its corner for what the phone does with it (the D-pad for a screen, volume for a
+  speaker); its name; and what it is doing now, from `GET /api/v1/device/<id>/session` (the
+  payload's `screen-session`, as the Switch picker reads it): the title in the accent while
+  playing, "Title · paused", "Idle", or "Off" with the tile dimmed. Asked when drawn and every
+  20 s while Connect is on screen; a failed answer keeps the last line. A screen's tap opens
+  Now playing on it with the D-pad already open under the transport (`NowPlayingActivity`
+  extra `pad`), for the FHE menu, Charades or any menu when no remote is in reach; a
+  speaker's opens its player. The icons are Material icons (Apache 2.0) in shell-kit. The list is drawn at once from the last answer
   (prefs `daylight.home`) and refreshed.
   A browser open as a screen (`/screen/adhoc?name=MacBook`, e.g. Charades on a laptop:
   `__docs/reference/core/screen-framework.md`, Ad-hoc screens) is listed too while it is
