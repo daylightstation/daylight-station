@@ -31,3 +31,19 @@ it('rejects non-string guest IDs without persisting a revision', async () => {
   expect(store.read('h')).toEqual({schema:'named-guests/v1',revision:0,guests:[]});
  } finally { rmSync(dir,{recursive:true,force:true}); }
 });
+
+it('gives each household member their portrait unless the profile names another', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'people-'));
+  try {
+    const profiles = { 'member-1': { group_label: 'Dad' }, 'member-2': { name: 'Two', avatar: { kind: 'user-avatar', userId: 'shared' } } };
+    const directory = new PeopleDirectory({
+      householdDirectory: { userIds: () => Object.keys(profiles), userProfile: (id) => profiles[id] },
+      guestStore: new YamlNamedGuestStore({ pathForHousehold: () => join(dir, 'identity', 'named-guests.yml') }),
+    });
+    const [first, second] = await directory.list({ householdId: 'h' });
+    expect(first.display).toEqual({ name: 'Dad', avatar: { kind: 'user-avatar', userId: 'member-1' } });
+    expect(second.display.avatar).toEqual({ kind: 'user-avatar', userId: 'shared' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
