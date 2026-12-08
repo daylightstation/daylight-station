@@ -74,6 +74,8 @@ describe('the banned-term matcher', () => {
     expect(bannedTerms('const hymns = [];')).toEqual(['hymns']);
     expect(bannedTerms('spotlightRow, LessonPlan')).toEqual(['spotlightRow', 'LessonPlan']);
     expect(bannedTerms('fheSeries')).toEqual(['fheSeries']);
+    expect(bannedTerms('const plexId = 1;')).toEqual(['plexId']);
+    expect(bannedTerms('// FHE night')).toEqual(['FHE']);
   });
   it('lets through only the listed everyday words that contain a stem', () => {
     expect(bannedTerms('a complex clipboard')).toEqual([]);
