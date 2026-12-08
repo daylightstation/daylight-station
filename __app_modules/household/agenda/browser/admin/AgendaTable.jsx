@@ -19,6 +19,7 @@ import { useSeriesBreadcrumb } from './agendaBreadcrumbs.js';
 import { useProgramOutbox } from './useProgramOutbox.js';
 import { applyOptimistic, formatMeetingLabel, toCommands, toListAndColumns } from './tableModel.js';
 import { describeChange } from './commandWords.js';
+import { addDays } from '../../portable/occurrences.mjs';
 import ChangesModal from './ChangesModal.jsx';
 import DateColumnHeader from './DateColumnHeader.jsx';
 import { useRowSettings } from './useRowSettings.jsx';
@@ -67,6 +68,14 @@ export function SaveState({ state, onRetry }) {
     text = `Saved ${timeOf(state.savedAt)}`;
   }
   return <Text size="sm" c="dimmed" role="status" data-testid="save-state">{text}</Text>;
+}
+
+/** With ?date=, the table starts two meetings before that date so it is in view. */
+function tableStart(date) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(date || '')) {
+    return undefined;
+  }
+  return addDays(date, -14);
 }
 
 function isTyped(command) {
@@ -127,12 +136,13 @@ function useOverlay() {
 }
 
 export default function AgendaTable({
-  client = agendaClient, seriesId: seriesIdProp, storage, log = logger(), editors = {},
+  client = agendaClient, seriesId: seriesIdProp, storage, log = logger(), editors = {}, initialTable = null,
 }) {
   const params = useParams();
   const seriesId = seriesIdProp || params.seriesId;
   const [searchParams] = useSearchParams();
-  const [serverTable, setServerTable] = useState(null);
+  const from = tableStart(searchParams.get('date'));
+  const [serverTable, setServerTable] = useState(initialTable);
   const [loadError, setLoadError] = useState('');
   const [focusDate, setFocusDate] = useState(() => searchParams.get('date'));
   const [changesDate, setChangesDate] = useState(null);
@@ -146,7 +156,7 @@ export default function AgendaTable({
   const read = useCallback(async () => {
     const startedAt = overlay.readStarted();
     try {
-      const { document } = await client.table(seriesId);
+      const { document } = await client.table(seriesId, { from });
       revision.current = document.revision;
       setServerTable(document);
       setLoadError('');
@@ -154,11 +164,13 @@ export default function AgendaTable({
     } catch (error) {
       setLoadError(error.message || 'Could not load the list');
     }
-  }, [client, seriesId, overlay]);
+  }, [client, seriesId, overlay, from]);
 
   useEffect(() => {
-    read();
-  }, [read]);
+    if (!initialTable) {
+      read();
+    }
+  }, [read]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onVisible = () => {

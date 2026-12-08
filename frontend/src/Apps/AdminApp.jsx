@@ -26,7 +26,7 @@ import IntegrationDetail from '../modules/Admin/System/IntegrationDetail.jsx';
 import NotificationsIndex from '../modules/Admin/Notifications/NotificationsIndex.jsx';
 import { AgentsIndex, AgentDetail } from "../../../__capabilities/agent-runtime/browser/admin.mjs";
 import { AgentDashboard, HealthCoachConfigTab } from "../../../__app_modules/wellness/health/browser/admin.mjs";
-import { AgendasIndex, AgendaSeriesPage, AgendaPlanEditor, AgendaWeekRedirect } from "../../../__app_modules/household/agenda/browser/admin.mjs";
+import { AgendasIndex, AgendaSeriesRoute, AgendaPlanRoute, AgendaWeekRoute } from "../../../__app_modules/household/agenda/browser/admin.mjs";
 import { CharadesParticipantSettings, defaultParticipantSettings, remapParticipantKeys } from "../../../__app_modules/games/party-games/browser/participant-settings.mjs";
 import { CharadesItemParams } from "../../../__app_modules/games/party-games/browser/item-params.mjs";
 import { registerItemParams } from "../../../__capabilities/content-catalog/browser/admin.mjs";
@@ -80,9 +80,9 @@ function AdminApp() {
               <Route path="content/lists/:type" element={<ListsIndex />} />
               <Route path="content/lists/:type/:name" element={<ListsFolder />} />
               <Route path="content/agendas" element={<AgendasIndex />} />
-              <Route path="content/agendas/:seriesId" element={<AgendaSeriesPage editors={participantEditors} />} />
-              <Route path="content/agendas/:seriesId/weeks/:weekOf" element={<AgendaWeekRedirect />} />
-              <Route path="content/agendas/:seriesId/plans/:planId" element={<AgendaPlanEditor editors={participantEditors} />} />
+              <Route path="content/agendas/:seriesId" element={<AgendaSeriesRoute editors={participantEditors} />} />
+              <Route path="content/agendas/:seriesId/weeks/:weekOf" element={<AgendaWeekRoute />} />
+              <Route path="content/agendas/:seriesId/plans/:planId" element={<AgendaPlanRoute editors={participantEditors} />} />
               <Route path="content/games" element={<GamesIndex />} />
               <Route path="content/games/:consoleId" element={<ConsoleDetail />} />
               <Route path="content/art" element={<ArtLibrary />} />

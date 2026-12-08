@@ -31,7 +31,8 @@ describe('programSender', () => {
   });
 
   it('a refusal becomes a rejected command with its message; a network error throws', async () => {
-    const refusing = { undo: vi.fn(async () => { throw httpError(409, 'undo_conflict', 'Undo the later change first'); }) };
+    const conflict = httpError(409, 'undo_conflict', 'Undo the later change first');
+    const refusing = { undo: vi.fn(async () => { throw conflict; }) };
     const result = await programSender(refusing, 's')([{ op_id: 'u', type: 'undo', undoes: 'a' }]);
     expect(result.rejected).toEqual([{ op_id: 'u', code: 'undo_conflict', message: 'Undo the later change first' }]);
     const offline = { commands: vi.fn(async () => { throw new TypeError('Failed to fetch'); }) };
