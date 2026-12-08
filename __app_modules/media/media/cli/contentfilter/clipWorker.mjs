@@ -17,7 +17,9 @@ import { fileExists, ensureDir, readBinaryFromPath, deleteFile } from '#system/u
 import path from 'path';
 import { promisify } from 'util';
 import { clipFileName } from '../../server/domain/content-filter/reviewClips.mjs';
-import { peaksFromPcm, encodePeaks, PEAK_SAMPLE_RATE, PEAKS_PER_SEC } from '../../server/domain/content-filter/clipPeaks.mjs';
+import { peaksFromPcm, encodePeaks, PEAK_SAMPLE_RATE, PEAKS_PER_SEC, peakArgs, selectedAudioIndex } from '../../server/domain/content-filter/clipPeaks.mjs';
+
+export { peakArgs, selectedAudioIndex };
 
 export const CLIP_HEIGHT = 480;
 export const CLIP_POLL_MS = 10000;
@@ -55,31 +57,11 @@ export function clipArgs({ src, proxy = null, copyVideo = false, start, end, aud
 }
 
 /**
- * ffmpeg arguments for one clip's waveform: the film's sound track Plex plays, mono 8 kHz signed
- * 16-bit little-endian PCM on stdout. The seek is before the input, so only the window is read.
- */
-export function peakArgs({ src, start, end, audio = null }) {
-  return [
-    '-hide_banner', '-nostdin', '-v', 'error',
-    '-ss', String(start), '-t', String(end - start), '-i', src,
-    '-map', audio != null ? `0:${audio}?` : '0:a:0?',
-    '-ac', '1', '-ar', String(PEAK_SAMPLE_RATE), '-f', 's16le', '-threads', '2', '-',
-  ];
-}
-
-/**
  * What to cut: the windows asked for, or every window of the list when the clips the app holds were
  * cut from another copy of the film (the file was replaced; their times may no longer match).
  */
 export function planCuts({ windows = [], full = [], sources = [] }, source) {
   return sources.length && !sources.includes(source) ? { cuts: full, replaced: true } : { cuts: windows, replaced: false };
-}
-
-/** The Plex part's own selected sound track (its stream index in the file), or null. */
-export function selectedAudioIndex(part) {
-  const audio = (part?.Stream || []).filter((s) => Number(s.streamType) === 2);
-  const pick = audio.find((s) => s.selected) || audio.find((s) => s.default) || null;
-  return pick && Number.isInteger(Number(pick.index)) ? Number(pick.index) : null;
 }
 
 const execFileP = promisify(execFile);

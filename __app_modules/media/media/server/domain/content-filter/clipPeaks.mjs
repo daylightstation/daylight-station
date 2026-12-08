@@ -48,3 +48,25 @@ export function checkPeaks(body, { start, end }) {
 }
 
 export const peaksFileName = (clipName) => `${clipName}.peaks.json`;
+
+/**
+ * ffmpeg arguments for one clip's waveform: the film's sound track Plex plays, mono 8 kHz signed
+ * 16-bit little-endian PCM on stdout. The seek is before the input, so only the window is read.
+ * `whole: true` reads the entire file (no seek, no length).
+ */
+export function peakArgs({ src, start, end, audio = null, whole = false }) {
+  return [
+    '-hide_banner', '-nostdin', '-v', 'error',
+    ...(whole ? [] : ['-ss', String(start), '-t', String(end - start)]), '-i', src,
+    '-map', audio != null ? `0:${audio}?` : '0:a:0?',
+    '-ac', '1', '-ar', String(PEAK_SAMPLE_RATE), '-f', 's16le', '-threads', '2', '-',
+  ];
+}
+
+/** The Plex part's own selected sound track (its stream index in the file), or null. */
+export function selectedAudioIndex(part) {
+  const audio = (part?.Stream || []).filter((s) => Number(s.streamType) === 2);
+  const pick = audio.find((s) => s.selected) || audio.find((s) => s.default) || null;
+  return pick && Number.isInteger(Number(pick.index)) ? Number(pick.index) : null;
+}
+
