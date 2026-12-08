@@ -40,6 +40,7 @@ function heldInputs(held) {
 
 /**
  * createFakeServer({ series, program, held, sequences, now, people, unplayable })
+ * - people: the people directory's entries; createGuest adds to them
  * - unplayable: inputs a content source answers are gone (cannot_play)
  * - held: { date: { rowId: item } } for meetings that have passed
  * - sequences: { rowId: [input, …] } for rows that walk a source in order
@@ -50,7 +51,9 @@ function heldInputs(held) {
 export function createFakeServer({
   series, program, held = {}, sequences = {}, now, people = [], sources = {}, unplayable = [],
 }) {
-  const state = { program: structuredClone(program), applied: new Set(), journal: [], offline: false };
+  const state = {
+    program: structuredClone(program), applied: new Set(), journal: [], offline: false, people: [...people],
+  };
   const requests = [];
 
   function current() {
@@ -167,7 +170,15 @@ export function createFakeServer({
       return envelope({ ok: true, title: sources[within], count: 1 });
     },
     async people() {
-      return envelope({ people });
+      requests.push(['people']);
+      return envelope({ people: state.people });
+    },
+    async createGuest(guest) {
+      requests.push(['createGuest', guest]);
+      guardOnline();
+      const entry = { person: { kind: 'guest', id: guest.id }, display: { name: guest.name, avatar: null }, active: true };
+      state.people.push(entry);
+      return envelope(entry);
     },
     async describe() {
       return envelope({});

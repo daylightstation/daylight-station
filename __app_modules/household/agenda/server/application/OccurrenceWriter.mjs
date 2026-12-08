@@ -283,7 +283,8 @@ export class OccurrenceWriter {
     const through = next ?? current.date;
     const dates = openDates({ calendar, lastHeldDate: heldState.lastHeldDate, current: current.date, through });
     const { sequences, failed } = await this.loadSequences({ program, seriesId });
-    const table = resolveTable({ program, dates, held: heldState.held, sequences, history: heldState.history });
+    const { held, heldOn, history } = heldState;
+    const table = resolveTable({ program, dates, held, heldOn, sequences, history });
 
     const written = [];
     for (const date of [current.date, next].filter(Boolean)) {

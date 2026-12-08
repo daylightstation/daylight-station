@@ -31,10 +31,13 @@ export function standingPeople(program) {
   return program.people.filter((person) => !person.on);
 }
 
-/** A standing person is always present; a one-date person only on their dates. */
+/**
+ * A standing person is present except on the dates they are `away`; a
+ * one-date person only on their dates.
+ */
 export function personPresent(person, date) {
   if (!person.on) {
-    return true;
+    return !person.away?.includes(date);
   }
   return person.on.includes(date);
 }

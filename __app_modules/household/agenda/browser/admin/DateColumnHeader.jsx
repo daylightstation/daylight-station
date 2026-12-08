@@ -2,19 +2,24 @@
 // a ⋮ for the rare changes (no meeting that week, another day, what changed).
 // At narrow width it is also the date stepper: ‹ Tonight ›.
 import React, { useState } from 'react';
-import { ActionIcon, Button, Group, Menu, Modal, Stack, Text, Tooltip } from '@mantine/core';
+import {
+  ActionIcon, Avatar, Button, Group, Menu, Modal, Stack, Text, Tooltip, UnstyledButton,
+} from '@mantine/core';
 import { DatePicker } from '@mantine/dates';
 import '@mantine/dates/styles.css';
 import {
   IconCalendarOff, IconCalendarEvent, IconChevronLeft, IconChevronRight, IconDotsVertical, IconHistory,
-  IconArrowBackUp,
+  IconArrowBackUp, IconUsers,
 } from '@tabler/icons-react';
 import { ActionMenu } from '../../../../../frontend/src/lib/ui/ActionMenu.jsx';
 import { addDays } from '../../portable/occurrences.mjs';
 import { formatMeetingLabel } from './tableModel.js';
+import { portrait } from './PlayersSection.jsx';
 
 // A meeting moves only to a day after the one before it and before the one after it.
 const MOVE_RANGE_DAYS = 6;
+// Portraits shown in a heading for a week whose people differ from usual.
+const UNUSUAL_SHOWN = 2;
 
 function toIsoDate(value) {
   const year = value.getFullYear();
@@ -91,7 +96,57 @@ function Stepper({ step, children }) {
   );
 }
 
-function ColumnMenu({ column, seriesTitle, onCommand, onShowChanges, onAnotherDay }) {
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+/** "1 guest, 1 away": how the week's people differ from usual. */
+function unusualWords(unusual) {
+  const guests = unusual.filter((person) => !person.standing).length;
+  const away = unusual.length - guests;
+  const parts = [];
+  if (guests) {
+    parts.push(plural(guests, 'guest'));
+  }
+  if (away) {
+    parts.push(`${away} away`);
+  }
+  return parts.join(', ');
+}
+
+/**
+ * A week whose people differ from usual: up to two portraits (anyone away
+ * dimmed) and a count of the rest; opens "Who's here…".
+ */
+function UnusualPeople({ column, unusual, onOpen }) {
+  if (!unusual?.length) {
+    return null;
+  }
+  const words = unusualWords(unusual);
+  const shown = unusual.slice(0, UNUSUAL_SHOWN);
+  const rest = unusual.length - shown.length;
+  return (
+    <Tooltip label={words} withArrow>
+      <UnstyledButton aria-label={`Who's here on ${column.label}: ${words}`} onClick={onOpen}>
+        <Avatar.Group spacing={6}>
+          {shown.map((person) => (
+            <Avatar
+              key={person.key}
+              size={18}
+              radius="xl"
+              src={portrait(person.display.avatar)}
+              alt=""
+              opacity={person.away ? 0.4 : 1}
+            />
+          ))}
+          {rest > 0 && <Avatar size={18} radius="xl">{`+${rest}`}</Avatar>}
+        </Avatar.Group>
+      </UnstyledButton>
+    </Tooltip>
+  );
+}
+
+function ColumnMenu({ column, seriesTitle, onCommand, onShowChanges, onAnotherDay, onWhosHere }) {
   const skip = () => onCommand({ type: 'skip-occurrence', date: column.key, skipped: true });
   return (
     <ActionMenu position="bottom-end" trigger={(
@@ -99,6 +154,11 @@ function ColumnMenu({ column, seriesTitle, onCommand, onShowChanges, onAnotherDa
         <IconDotsVertical size={14} />
       </ActionIcon>
     )}>
+      {onWhosHere && (
+        <Menu.Item leftSection={<IconUsers size={14} />} onClick={() => onWhosHere(column.key)}>
+          Who's here…
+        </Menu.Item>
+      )}
       <Menu.Item leftSection={<IconCalendarOff size={14} />} onClick={skip}>
         {`No ${seriesTitle} this week`}
       </Menu.Item>
@@ -137,7 +197,7 @@ function SkippedHeading({ column, seriesTitle, narrow, onRestore }) {
  * date, so a step to another date closes anything left open on this one
  * instead of carrying it over to the next.
  */
-function DateHeading({ column, seriesTitle, narrow, onCommand, onShowChanges }) {
+function DateHeading({ column, seriesTitle, narrow, unusual, onCommand, onShowChanges, onWhosHere }) {
   const [anotherDay, setAnotherDay] = useState(false);
   const restore = () => onCommand({ type: 'skip-occurrence', date: column.key, skipped: false });
   const move = (heldOn) => onCommand({ type: 'move-occurrence', date: column.key, held_on: heldOn });
@@ -149,13 +209,17 @@ function DateHeading({ column, seriesTitle, narrow, onCommand, onShowChanges }) 
       <Group gap={4} wrap="nowrap" justify="space-between" w="100%">
         <Text size="xs" fw={600} c={column.current ? undefined : 'dimmed'} truncate>{column.label}</Text>
         {!column.readOnly && (
-          <ColumnMenu
-            column={column}
-            seriesTitle={seriesTitle}
-            onCommand={onCommand}
-            onShowChanges={onShowChanges}
-            onAnotherDay={() => setAnotherDay(true)}
-          />
+          <Group gap={2} wrap="nowrap">
+            <UnusualPeople column={column} unusual={unusual} onOpen={() => onWhosHere?.(column.key)} />
+            <ColumnMenu
+              column={column}
+              seriesTitle={seriesTitle}
+              onCommand={onCommand}
+              onShowChanges={onShowChanges}
+              onAnotherDay={() => setAnotherDay(true)}
+              onWhosHere={onWhosHere}
+            />
+          </Group>
         )}
       </Group>
       {anotherDay && (
@@ -170,16 +234,22 @@ function DateHeading({ column, seriesTitle, narrow, onCommand, onShowChanges }) 
  * step: from the table, ‹ (previous) on the first date shown and › (next) on the last;
  *   each a function, or null at the end of the dates
  * onCommand(command): a change to the meeting (skip, restore, another day)
+ * unusual: the people that make the week unlike usual (whosHere.unusualPeople)
+ * onWhosHere(date): opens "Who's here…" for the date
  */
-export default function DateColumnHeader({ column, seriesTitle, narrow = false, step, onCommand, onShowChanges }) {
+export default function DateColumnHeader({
+  column, seriesTitle, narrow = false, step, unusual, onCommand, onShowChanges, onWhosHere,
+}) {
   const heading = (
     <DateHeading
       key={column.key}
       column={column}
       seriesTitle={seriesTitle}
       narrow={narrow}
+      unusual={unusual}
       onCommand={onCommand}
       onShowChanges={onShowChanges}
+      onWhosHere={onWhosHere}
     />
   );
   return step ? <Stepper step={step}>{heading}</Stepper> : heading;

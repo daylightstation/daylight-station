@@ -2,7 +2,7 @@
 // Undo toast and the "Changes this week" list. Never names a command type.
 
 /**
- * describeChange({ type, row, second, date, on, skipped }, { rowTitle, dateLabel, seriesTitle })
+ * describeChange({ type, row, second, date, on, skipped, away }, { rowTitle, dateLabel, seriesTitle })
  * rowTitle(rowId) -> the row's title; dateLabel(date) -> "Tonight" or "Sun, Jan 11".
  */
 export function describeChange(change, { rowTitle, dateLabel, seriesTitle }) {
@@ -24,6 +24,10 @@ export function describeChange(change, { rowTitle, dateLabel, seriesTitle }) {
       return `Added ${row}`;
     case 'add-person':
       return `Added a guest ${onWhen}`;
+    case 'remove-person':
+      return `Took a guest off ${onWhen}`;
+    case 'set-away':
+      return change.away === false ? `Someone back ${onWhen}` : `Someone away ${onWhen}`;
     case 'delete-row':
       return `Removed ${row} from ${when} on`;
     case 'update-row':

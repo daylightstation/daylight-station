@@ -136,6 +136,17 @@ describe('validateProgram', () => {
     anonymous.people.push({ id: 'p2', anonymous: true, name: 'Guest' });
     expect(validateProgram(anonymous).valid).toBe(true);
   });
+  it('accepts away dates for someone always here only', () => {
+    const doc = program();
+    doc.people[0].away = ['2026-01-11'];
+    expect(validateProgram(doc).valid).toBe(true);
+    const guest = program();
+    guest.people.push({ id: 'g', person: { kind: 'guest', id: 'v' }, on: ['2026-01-11'], away: ['2026-01-18'] });
+    expect(validateProgram(guest).valid).toBe(false);
+    const badDate = program();
+    badDate.people[0].away = ['soon'];
+    expect(validateProgram(badDate).valid).toBe(false);
+  });
   it('accepts list metadata as an object only', () => {
     expect(validateProgram({ ...program(), metadata: { fixed_order: true } }).valid).toBe(true);
     expect(validateProgram({ ...program(), metadata: 'x' }).valid).toBe(false);

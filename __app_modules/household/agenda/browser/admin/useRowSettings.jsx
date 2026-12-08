@@ -6,6 +6,7 @@ import { IconAlertTriangle, IconArrowsShuffle, IconListNumbers } from '@tabler/i
 import OverTimeSection from './OverTimeSection.jsx';
 import PlayersSection, { editorFor, newSetup, setupOutdated } from './PlayersSection.jsx';
 import { itemActionLabel, itemInput } from './tableModel.js';
+import { addPersonCommand, addablePeople, peopleOn } from './whosHere.js';
 
 const FILLS_ITSELF = {
   rotate: { icon: IconArrowsShuffle, label: 'Takes turns by itself' },
@@ -61,79 +62,36 @@ function useDescriptors(client, program) {
   return descriptors;
 }
 
-/** The household directory: [{person: {kind, id}, display: {name, avatar}}]. */
-function useDirectory(client) {
-  const [directory, setDirectory] = useState([]);
-  useEffect(() => {
-    if (typeof client.people !== 'function') {
-      return undefined;
-    }
-    let current = true;
-    client.people()
-      .then(({ document }) => {
-        if (current) {
-          setDirectory(document.people || []);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, [client]);
-  return directory;
-}
-
-function samePerson(a, b) {
-  return a?.kind === b?.kind && a?.id === b?.id;
-}
-
-/** Whether a program person is here on `date`: always (no dates of their own), or a guest that date. */
-function hereOn(person, date) {
-  return !person.on || person.on.includes(date);
-}
-
 /**
  * The people here on the date being planned, with names and portraits, and
  * the directory's others, who "Add person…" can bring.
  */
-function usePeople(client, program, plannedDate) {
-  const directory = useDirectory(client);
+function usePeople(program, directory, plannedDate) {
   return useMemo(() => {
-    const here = (program?.people || []).filter((person) => hereOn(person, plannedDate));
-    const people = here.map((person) => {
-      const known = directory.find((entry) => samePerson(entry.person, person.person));
-      const display = known?.display || { name: person.name || 'Guest', avatar: null };
-      return { ...person, display };
-    });
-    const candidates = directory.filter((entry) => {
-      return !here.some((person) => samePerson(person.person, entry.person)) && entry.active !== false;
-    });
+    const here = peopleOn(program, directory, plannedDate).filter((person) => !person.away);
+    const people = here.map((person) => ({ ...person.entry, display: person.display }));
+    const candidates = addablePeople(program, directory, plannedDate);
     return { people, candidates };
   }, [program, directory, plannedDate]);
-}
-
-/** The id a person has in the program, or a new one for someone new. */
-function personId(program, person) {
-  const existing = (program?.people || []).find((entry) => samePerson(entry.person, person));
-  if (existing) {
-    return existing.id;
-  }
-  return `guest-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 /**
  * { indicatorsFor, paramSectionsFor } for ListDraftEditor.
  * onRowChange(rowId, changes) saves a row's own settings ({rule} or {setup}).
+ * directory: the people directory's entries (usePeopleDirectory).
  * plannedDate / onCommands(commands): "Add person…" brings someone for that date.
  */
-export function useRowSettings({ client, seriesId, program, editors, onRowChange, plannedDate, onCommands }) {
+export function useRowSettings({
+  client, seriesId, program, directory, editors, onRowChange, plannedDate, onCommands,
+}) {
   const descriptors = useDescriptors(client, program);
-  const { people, candidates } = usePeople(client, program, plannedDate);
+  const { people, candidates } = usePeople(program, directory, plannedDate);
 
   // A guest for the date being planned; chosen players gain them too.
   const addPerson = useCallback((rowId, setup, entry) => {
-    const id = personId(program, entry.person);
-    const commands = [{ type: 'add-person', id, person: entry.person, date: plannedDate }];
+    const command = addPersonCommand(program, entry.person, plannedDate);
+    const id = command.id;
+    const commands = [command];
     const chosen = setup.participants.mode === 'explicit' ? setup.participants.ids : null;
     if (chosen && !chosen.includes(id)) {
       const participants = { mode: 'explicit', ids: [...chosen, id] };

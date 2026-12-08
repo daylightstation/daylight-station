@@ -25,6 +25,9 @@ import { addDays } from '../../portable/occurrences.mjs';
 import ChangesModal from './ChangesModal.jsx';
 import DateColumnHeader from './DateColumnHeader.jsx';
 import { useRowSettings } from './useRowSettings.jsx';
+import { usePeopleDirectory } from './usePeopleDirectory.js';
+import { unusualPeople } from './whosHere.js';
+import WhosHereModal from './WhosHereModal.jsx';
 
 const REFRESH_MS = 30_000;
 const UNDO_TOAST_MS = 10_000;
@@ -232,6 +235,7 @@ export default function AgendaTable({
   const [focusDate] = useState(() => searchParams.get('date'));
   const [shownDates, setShownDates] = useState([]);
   const [changesDate, setChangesDate] = useState(null);
+  const [whosHereDate, setWhosHereDate] = useState(null);
   const overlay = useOverlay();
   const revision = useRef(null);
   // The layout in use, for logs: the phone's one date ("narrow") or the dates that fit ("wide").
@@ -395,10 +399,12 @@ export default function AgendaTable({
   const onRowChange = useCallback((rowId, changes) => {
     send([{ type: 'update-row', row: rowId, changes }]);
   }, [send]);
+  const directory = usePeopleDirectory(client);
   const { indicatorsFor, paramSectionsFor } = useRowSettings({
     client,
     seriesId,
     program: table?.program,
+    directory: directory.people,
     editors,
     onRowChange,
     plannedDate: table ? plannedDateOf(table, shownDates, focusDate) : null,
@@ -415,6 +421,7 @@ export default function AgendaTable({
   const seriesTitle = table?.series.title;
   const shownDate = focusDate || table?.current.date;
 
+  const program = table?.program;
   const renderColumnHeader = useCallback((column, step) => {
     return (
       <DateColumnHeader
@@ -422,11 +429,13 @@ export default function AgendaTable({
         seriesTitle={seriesTitle}
         narrow={narrow}
         step={step}
+        unusual={unusualPeople(program, directory.people, column.key)}
         onCommand={sendOne}
         onShowChanges={setChangesDate}
+        onWhosHere={setWhosHereDate}
       />
     );
-  }, [narrow, seriesTitle, sendOne]);
+  }, [narrow, seriesTitle, sendOne, program, directory.people]);
 
   if (!table) {
     if (loadError) {
@@ -475,6 +484,17 @@ export default function AgendaTable({
         indicatorsFor={indicatorsFor}
         paramSectionsFor={paramSectionsFor}
       />
+      {whosHereDate && (
+        <WhosHereModal
+          date={whosHereDate}
+          dateLabel={words.dateLabel(whosHereDate)}
+          program={table.program}
+          directory={directory.people}
+          onCommands={send}
+          createGuest={directory.createGuest}
+          onClose={() => setWhosHereDate(null)}
+        />
+      )}
       <ChangesModal
         opened={Boolean(changesDate)}
         date={changesDate}

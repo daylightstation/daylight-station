@@ -37,7 +37,7 @@ series_id: book-club
 revision: 12                       # +1 per applied batch of commands
 people:
   - {id: p-1, person: {kind: user, id: reader-a}}
-  - {id: p-2, person: {kind: user, id: reader-b}}
+  - {id: p-2, person: {kind: user, id: reader-b}, away: ['2026-12-24']}   # away one date
   - {id: g-1, person: {kind: guest, id: visitor-c}, on: ['2026-12-17']}   # here for one date
 sections:
   - uid: main
@@ -96,8 +96,12 @@ date on. The written item is the row's `item`, overlaid by the rule's value, ove
 
 ### People
 
-People with no `on` list are the standing people. A person with an `on` list (a guest) is present on those dates
-only. Names and portraits are not stored; they are read from the people directory each time a list is written.
+People with no `on` list are the standing people. A standing person is present on every date except those in their
+`away` list. A person with an `on` list (a guest) is present on those dates only, and has no `away` list. Names and
+portraits are not stored; they are read from the people directory each time a list is written.
+
+The people present on a date are that date's list `participants`, so an activity set to "Everyone" (Charades, for
+one) is played by exactly them; one with chosen players is played by those of them who are present.
 
 ### How a row fills itself
 
@@ -107,7 +111,7 @@ no rule depends on a row's title or content.
 | Owner words | `rule.kind` | A date nobody chose shows |
 |---|---|---|
 | Same every week | `repeat` | The row's own `item.input`, or the latest `carry` cell before the date. |
-| Take turns | `rotate` | The entry after the one the row played last. "Everyone in turn" is `over: people` with a `value` template in which `{person.id}` is each standing person's id, in program order; "These, in turn" is an explicit `values` list. |
+| Take turns | `rotate` | The entry after the one the row played last. "Everyone in turn" is `over: people` with a `value` template in which `{person.id}` is each standing person's id, in program order; "These, in turn" is an explicit `values` list. Someone away is passed over and owed a turn (below). |
 | In order from… | `next` | The item after the row's last played one in the ordered source `within`. |
 | Choose each week | `pick` | Nothing chosen. `when_empty: hold` ("Use last week's") repeats the last value; `when_empty: off` ("Leave it off") lists the row unchecked. |
 
@@ -116,6 +120,15 @@ played there. "Last played" means the last date the row was on: a skipped date, 
 unchecked, does not move a rotation or a sequence along. A chosen cell on a "Take turns" row re-anchors the turn
 order at the chosen entry. In the planner, a pick on an "In order from…" row is saved with `once`, so the order
 carries on as before on later dates.
+
+**Someone away on "Everyone in turn".** The turn goes to the next person present, and the person passed over is
+owed a turn: at the next date they are present they take it before the usual order, without moving the order along.
+If their usual turn comes next anyway, they simply take it. So with A, B, C in turn, A played last and B away
+the next week, the weeks go C, B, A. A guest is never in the rotation. With everyone away, the order goes on as usual. The resolver
+keeps what is owed while it walks the open dates; across a held meeting it works it out again from the held list
+(`heldOn`: the date each row last played, and its history): people just before the one who played there, away that
+day, are still owed, and a turn made up there does not count as the order moving on. A turn owed for longer than
+one meeting before a held meeting is forgotten.
 
 A `next` row's order comes from the content catalog's sequence capability
 (`__capabilities/content-catalog/server/application/services/ContentSequenceService.mjs`): a source's
@@ -146,7 +159,8 @@ today, including the hours after midnight before rollover. A screen's menu title
 
 ### Skip, or hold on another day
 
-A date column's ⋮ menu offers "No Book Club this week", "Hold on another day…" and "Changes this week".
+A date column's ⋮ menu offers "Who's here…", "No Book Club this week", "Hold on another day…" and "Changes this
+week".
 
 - **Skip** (`skip-occurrence`) sets `skipped`. The column narrows to a strip with Restore. Rows do not advance
   through it, and screens move to the next meeting with the notice "No Book Club on Thu Dec 31. Next: Thu Jan 7."
@@ -154,6 +168,20 @@ A date column's ⋮ menu offers "No Book Club this week", "Hold on another day�
   the date has passed the list is moved to `plans/_skipped/`.
 - **Hold on another day** (`move-occurrence`) sets `held_on`. The calendar offers only days after the previous
   meeting and before the next one. Only the day the meeting is current changes; the column keeps its meeting date.
+
+### Who's here
+
+"Who's here…" (`browser/admin/WhosHereModal.jsx`) lists the people present on the date with portrait and name:
+
+- a standing person has "Away this week" (`set-away`); while away they show dimmed with "Back this week";
+- a person here for that date only has "Not coming" (`remove-person`);
+- "Add someone…" searches the people directory (users and active guests not already listed) and adds the one
+  picked for that date (`add-person`). When no one has the typed name, the last option is "Add "<name>" as a
+  guest": it creates the named guest in the people directory (`POST /api/v1/admin/people/guests`, retried once
+  after reading the directory again if its revision moved on), then adds them for the date.
+
+A date whose people differ from usual (a guest added, someone away) shows up to two small portraits in its heading,
+anyone away dimmed, with "+N" for more; the tooltip and label say "1 guest, 1 away", and it opens "Who's here…".
 
 ## Held history and backfill
 
@@ -210,7 +238,9 @@ The planner never sends the whole program. Each edit is a small command (`portab
 | `delete-row` | Ends the row the day before the date; a row that never appeared before that date is removed. |
 | `update-row` | A row's own `title`, `label`, `item`, `rule` or `setup`. |
 | `move-row`, `swap-cells` | Reorder a row; swap two rows' values on one date. |
-| `add-person` | A guest for one date. Rejected with `person_archived` for a guest the people directory has archived, and `person_unknown` for one it does not have. An archived guest already in `people` can't get a new date either. |
+| `add-person` | A guest for one date (`{date, person, id}`, `id` a new unused program id). Rejected with `person_archived` for a guest the people directory has archived, and `person_unknown` for one it does not have. An archived guest already in `people` can't get a new date either. |
+| `remove-person` | Takes one date from a person here for dates only (`{date, person}`); with no date left they leave `people`. Refused for a standing person. |
+| `set-away` | A standing person away on one date, or back (`{date, person, away}`). Refused for a one-date person. Bringing an archived guest back is refused like `add-person`. |
 | `skip-occurrence`, `move-occurrence`, `set-note` | Unusual dates. |
 | `restore` | Undo's write-back; accepted only through the undo route. |
 

@@ -124,6 +124,45 @@ describe('rows', () => {
     const passed = { type: 'add-person', id: 'g1', person: { kind: 'guest', id: 'x' }, date: '2026-01-04' };
     expect(failure(passed)).not.toBeNull();
   });
+  it('remove-person takes one date from someone here for dates only, and drops them with none left', () => {
+    const person = { kind: 'guest', id: 'visitor-1' };
+    const once = run({ type: 'add-person', id: 'g1', person, date: '2026-01-18' }).program;
+    const twice = run({ type: 'add-person', id: 'g1', person, date: '2026-01-25' }, once).program;
+    const fewer = run({ type: 'remove-person', person, date: '2026-01-18' }, twice).program;
+    expect(fewer.people[1]).toEqual({ id: 'g1', person, on: ['2026-01-25'] });
+    const done = run({ type: 'remove-person', person, date: '2026-01-25' }, fewer);
+    expect(done.program.people).toEqual(fixture().people);
+    const undone = run({ type: 'restore', ...done.before }, done.program);
+    expect(undone.program.people).toEqual(fewer.people);
+  });
+  it('remove-person refuses someone always here, and a date they are not here for', () => {
+    expect(failure({ type: 'remove-person', person: { kind: 'user', id: 'person-1' }, date: '2026-01-18' }))
+      .toBe('invalid_command');
+    const person = { kind: 'guest', id: 'visitor-1' };
+    const once = run({ type: 'add-person', id: 'g1', person, date: '2026-01-18' }).program;
+    expect(failure({ type: 'remove-person', person, date: '2026-01-25' }, once)).toBe('invalid_command');
+  });
+  it('set-away marks someone always here away for one date, and back', () => {
+    const person = { kind: 'user', id: 'person-1' };
+    const away = run({ type: 'set-away', person, date: '2026-01-25', away: true });
+    const both = run({ type: 'set-away', person, date: '2026-01-18', away: true }, away.program).program;
+    expect(both.people[0].away).toEqual(['2026-01-18', '2026-01-25']);
+    const back = run({ type: 'set-away', person, date: '2026-01-25', away: false }, both).program;
+    expect(back.people[0].away).toEqual(['2026-01-18']);
+    const home = run({ type: 'set-away', person, date: '2026-01-18', away: false }, back).program;
+    expect(home.people).toEqual(fixture().people);
+    expect(away.dates).toBeNull();
+  });
+  it('set-away refuses a one-date guest, someone unknown, a passed date, a missing flag', () => {
+    const guest = { kind: 'guest', id: 'visitor-1' };
+    const once = run({ type: 'add-person', id: 'g1', person: guest, date: '2026-01-18' }).program;
+    expect(failure({ type: 'set-away', person: guest, date: '2026-01-18', away: true }, once)).toBe('invalid_command');
+    const stranger = { kind: 'user', id: 'nobody' };
+    expect(failure({ type: 'set-away', person: stranger, date: '2026-01-18', away: true })).toBe('invalid_command');
+    const user = { kind: 'user', id: 'person-1' };
+    expect(failure({ type: 'set-away', person: user, date: '2026-01-04', away: true })).toBe('held_occurrence');
+    expect(failure({ type: 'set-away', person: user, date: '2026-01-18' })).toBe('invalid_command');
+  });
   it('delete-row ends a row that has played before the date', () => {
     const { program } = run({ type: 'delete-row', row: 'a', date: '2026-01-18' });
     expect(program.rows.a.span.until).toBe('2026-01-17');
@@ -205,6 +244,7 @@ describe('every command', () => {
     { type: 'skip-occurrence', date: '2026-01-18', skipped: true },
     { type: 'move-occurrence', date: '2026-01-18', held_on: '2026-01-19' },
     { type: 'set-note', date: '2026-01-18', note: 'Visitors' },
+    { type: 'set-away', person: { kind: 'user', id: 'person-1' }, date: '2026-01-18', away: true },
   ];
 
   for (const command of commands) {

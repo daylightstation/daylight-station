@@ -160,7 +160,8 @@ function withUnplayable(table, unplayable) {
 
 /**
  * Guest entries of `after` that are new, or that gained presence: a date not
- * in their `on` list before, or standing (no `on`) where they had a list.
+ * in their `on` list before, standing (no `on`) where they had a list, or
+ * back on a date they were away.
  */
 function gainedGuests(beforePeople = [], afterPeople = []) {
   const gained = [];
@@ -174,6 +175,11 @@ function gainedGuests(beforePeople = [], afterPeople = []) {
     } else if (prior.on) {
       const had = new Set(prior.on);
       if (!entry.on || entry.on.some((date) => !had.has(date))) {
+        gained.push(entry);
+      }
+    } else if (!entry.on) {
+      const stillAway = new Set(entry.away || []);
+      if ((prior.away || []).some((date) => !stillAway.has(date))) {
         gained.push(entry);
       }
     }
@@ -385,7 +391,9 @@ export class AgendaProgramService {
       return null;
     }
     const dates = openDates({ calendar, lastHeldDate: state.lastHeldDate, current: date, through: date });
-    const table = resolveTable({ program, dates, held: state.held, sequences, history: state.history });
+    const table = resolveTable({
+      program, dates, held: state.held, heldOn: state.heldOn, sequences, history: state.history,
+    });
     let column = table.find((entry) => entry.date === date);
     if (failed.length) {
       column = await this.writer.keepFailedRows({ ids, column, failed });
@@ -708,8 +716,8 @@ export class AgendaProgramService {
           through: lastDate,
         });
         const { sequences } = await this.writer.loadSequences({ program, seriesId });
-        const { held, history } = heldState;
-        resolved = resolveTable({ program, dates: open, held, sequences, history });
+        const { held, heldOn, history } = heldState;
+        resolved = resolveTable({ program, dates: open, held, heldOn, sequences, history });
       }
       const resolvedByDate = new Map(resolved.map((column) => [column.date, column]));
 

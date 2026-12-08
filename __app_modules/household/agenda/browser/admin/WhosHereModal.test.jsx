@@ -1,0 +1,151 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { renderPlanner, waitForTable } from './journeys/harness.jsx';
+import { createFakeServer } from './journeys/fakeServer.js';
+import { eveningSeries } from './journeys/fixtures.js';
+import { sentCommands, useJourneySetup } from './journeys/journeySetup.js';
+
+vi.mock('../../../../../__capabilities/content-catalog/browser/admin/CapabilityWarning.jsx', () => ({
+  CapabilityWarning: () => null,
+}));
+
+useJourneySetup();
+
+const TONIGHT = '2026-01-04';
+const directory = () => [
+  { person: { kind: 'user', id: 'person-1' }, display: { name: 'Person One', avatar: null }, active: true },
+  { person: { kind: 'user', id: 'person-2' }, display: { name: 'Person Two', avatar: null }, active: true },
+  { person: { kind: 'guest', id: 'visitor-1' }, display: { name: 'Visitor Rose', avatar: null }, active: true },
+  { person: { kind: 'guest', id: 'visitor-2' }, display: { name: 'Old Visitor', avatar: null }, active: false },
+];
+
+function plannerWith(programChange = (program) => program) {
+  const fixture = eveningSeries();
+  const server = createFakeServer({ ...fixture, program: programChange(fixture.program), people: directory() });
+  renderPlanner({ server });
+  return server;
+}
+
+async function openWhosHere() {
+  await waitForTable();
+  fireEvent.click(screen.getAllByRole('button', { name: 'More for Tonight' })[0]);
+  fireEvent.click(await screen.findByRole('menuitem', { name: "Who's here…" }));
+  return screen.findByRole('dialog');
+}
+
+function personLine(dialog, name) {
+  return within(dialog).getAllByTestId('whos-here-person').find((line) => line.textContent.includes(name));
+}
+
+async function search(dialog, text) {
+  const input = within(dialog).getByLabelText('Add someone');
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: text } });
+}
+
+async function featuredTonight(server) {
+  const { document } = await server.table('series-a', {});
+  const column = document.columns.find((entry) => entry.date === TONIGHT);
+  return column.rows.find((entry) => entry.rowId === 'featured').item.input;
+}
+
+describe("Who's here", () => {
+  it('lists the people here on the date, by name', async () => {
+    plannerWith();
+    const dialog = await openWhosHere();
+    expect(within(dialog).getByText("Who's here · Tonight")).toBeTruthy();
+    const names = within(dialog).getAllByTestId('whos-here-person').map((line) => line.textContent);
+    expect(names).toEqual([expect.stringContaining('Person One'), expect.stringContaining('Person Two')]);
+  });
+
+  it('"Away this week" leaves someone out for the date, and their turn passes to the next', async () => {
+    const server = plannerWith();
+    expect(await featuredTonight(server)).toBe('app:bank/person-1');
+    const dialog = await openWhosHere();
+    fireEvent.click(within(personLine(dialog, 'Person One')).getByRole('button', { name: 'Away this week' }));
+    await waitFor(() => expect(sentCommands(server)).toEqual([expect.objectContaining({
+      type: 'set-away', person: { kind: 'user', id: 'person-1' }, date: TONIGHT, away: true,
+    })]));
+    expect(await featuredTonight(server)).toBe('app:bank/person-2');
+    const back = await within(personLine(dialog, 'Person One')).findByRole('button', { name: 'Back this week' });
+    fireEvent.click(back);
+    await waitFor(() => expect(sentCommands(server)[1]).toEqual(expect.objectContaining({
+      type: 'set-away', date: TONIGHT, away: false,
+    })));
+    expect(server.program().people[0].away).toBeUndefined();
+  });
+
+  it('adds someone from the directory for the date, never an archived guest', async () => {
+    const server = plannerWith();
+    const dialog = await openWhosHere();
+    await search(dialog, 'Visitor');
+    expect(within(dialog).queryByText('Old Visitor')).toBeNull();
+    fireEvent.click(await within(dialog).findByText('Visitor Rose'));
+    await waitFor(() => expect(sentCommands(server)).toEqual([expect.objectContaining({
+      type: 'add-person', person: { kind: 'guest', id: 'visitor-1' }, date: TONIGHT, id: expect.any(String),
+    })]));
+    const added = sentCommands(server)[0];
+    expect(['p1', 'p2']).not.toContain(added.id);
+    await waitFor(() => expect(personLine(dialog, 'Visitor Rose')).toBeTruthy());
+    // The open modal hides the table from the accessibility tree.
+    expect(screen.getByRole('button', { name: "Who's here on Tonight: 1 guest", hidden: true })).toBeTruthy();
+  });
+
+  it('adds a typed name nobody has as a new guest, then brings them for the date', async () => {
+    const server = plannerWith();
+    const dialog = await openWhosHere();
+    await search(dialog, 'Grandpa Joe');
+    fireEvent.click(await within(dialog).findByText('Add "Grandpa Joe" as a guest'));
+    await waitFor(() => expect(sentCommands(server)).toHaveLength(1));
+    const created = server.requests.find(([kind]) => kind === 'createGuest')[1];
+    expect(created).toEqual({ id: expect.stringMatching(/^guest_/), name: 'Grandpa Joe' });
+    expect(sentCommands(server)[0]).toEqual(expect.objectContaining({
+      type: 'add-person', person: { kind: 'guest', id: created.id }, date: TONIGHT,
+    }));
+    await waitFor(() => expect(personLine(dialog, 'Grandpa Joe')).toBeTruthy());
+  });
+
+  it('offers no new guest for a name already in the directory', async () => {
+    plannerWith();
+    const dialog = await openWhosHere();
+    await search(dialog, 'visitor rose');
+    expect(await within(dialog).findByText('Visitor Rose')).toBeTruthy();
+    expect(within(dialog).queryByText(/as a guest/)).toBeNull();
+  });
+
+  it('says so when the new guest could not be added', async () => {
+    const server = plannerWith();
+    server.createGuest = async () => {
+      throw Object.assign(new Error('nope'), { status: 500 });
+    };
+    const dialog = await openWhosHere();
+    await search(dialog, 'Grandpa Joe');
+    fireEvent.click(await within(dialog).findByText('Add "Grandpa Joe" as a guest'));
+    expect(await within(dialog).findByRole('alert')).toHaveProperty('textContent', "Couldn't add Grandpa Joe. Try again.");
+    expect(sentCommands(server)).toEqual([]);
+  });
+
+  it('"Not coming" takes a one-date guest off the date', async () => {
+    const server = plannerWith((program) => ({
+      ...program,
+      people: [...program.people, { id: 'g1', person: { kind: 'guest', id: 'visitor-1' }, on: [TONIGHT] }],
+    }));
+    const dialog = await openWhosHere();
+    fireEvent.click(within(personLine(dialog, 'Visitor Rose')).getByRole('button', { name: 'Not coming' }));
+    await waitFor(() => expect(sentCommands(server)).toEqual([expect.objectContaining({
+      type: 'remove-person', person: { kind: 'guest', id: 'visitor-1' }, date: TONIGHT,
+    })]));
+    await waitFor(() => expect(personLine(dialog, 'Visitor Rose')).toBeUndefined());
+    expect(server.program().people.map((entry) => entry.id)).toEqual(['p1', 'p2']);
+  });
+
+  it('a week with someone away shows it in the date heading', async () => {
+    plannerWith((program) => ({
+      ...program,
+      people: [{ ...program.people[0], away: [TONIGHT] }, program.people[1]],
+    }));
+    await waitForTable();
+    expect(await screen.findByRole('button', { name: "Who's here on Tonight: 1 away" })).toBeTruthy();
+    expect(screen.queryAllByRole('button', { name: /Who's here on / })).toHaveLength(1);
+  });
+});

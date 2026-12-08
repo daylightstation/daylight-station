@@ -748,6 +748,31 @@ describe('guests the people directory does not allow', () => {
     expect((await stored()).people.map((entry) => entry.person.id)).toEqual(['person-1', 'here']);
   }));
 
+  it('takes a guest off a date, and marks someone always here away and back', () => withDirectory(async () => {
+    await apply([addGuest('op-a', 'visitor')]);
+    const user = { kind: 'user', id: 'person-1' };
+    const result = await apply([
+      { op_id: 'op-b', type: 'remove-person', person: { kind: 'guest', id: 'visitor' }, date: '2026-01-14' },
+      { op_id: 'op-c', type: 'set-away', person: user, date: '2026-01-14', away: true },
+    ]);
+    expect(result.applied).toEqual(['op-b', 'op-c']);
+    expect((await stored()).people).toEqual([
+      expect.objectContaining({ person: user, away: ['2026-01-14'] }),
+    ]);
+    const back = await apply([{ op_id: 'op-d', type: 'set-away', person: user, date: '2026-01-14', away: false }]);
+    expect(back.applied).toEqual(['op-d']);
+    expect((await stored()).people[0].away).toBeUndefined();
+  }));
+
+  it('refuses bringing an archived guest back from being away', () => withDirectory(async () => {
+    const program = await stored();
+    program.people.push({ id: 'g-gone', person: { kind: 'guest', id: 'gone' }, away: ['2026-01-14'] });
+    await store.writeProgram({ ...ids, document: program });
+    const gone = { kind: 'guest', id: 'gone' };
+    const result = await apply([{ op_id: 'op-a', type: 'set-away', person: gone, date: '2026-01-14', away: false }]);
+    expect(result.rejected).toEqual([expect.objectContaining({ op_id: 'op-a', code: 'person_archived' })]);
+  }));
+
   it('refuses a new date for a guest archived after they were added', () => withDirectory(async () => {
     await apply([addGuest('op-a', 'later')]);
     const original = directory.resolve;

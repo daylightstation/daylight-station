@@ -22,7 +22,7 @@ const PROGRAM_FIELDS = [
   'schema', 'household_id', 'series_id', 'revision', 'metadata', 'people', 'sections', 'rows', 'occurrences',
   'applied_ops', 'created_at', 'updated_at',
 ];
-const PERSON_FIELDS = ['id', 'person', 'anonymous', 'name', 'on'];
+const PERSON_FIELDS = ['id', 'person', 'anonymous', 'name', 'on', 'away'];
 const SECTION_FIELDS = ['uid', 'title', 'rows'];
 const ROW_FIELDS = ['title', 'label', 'item', 'rule', 'span', 'off_from', 'on', 'off', 'cells', 'setup'];
 const OCCURRENCE_FIELDS = ['skipped', 'held_on', 'note'];
@@ -184,6 +184,9 @@ function checkPeople(people, errors) {
     }
     if (entry.on !== undefined) {
       errors.need(isDateList(entry.on), `${path}.on`);
+    }
+    if (entry.away !== undefined) {
+      errors.need(isDateList(entry.away) && entry.on === undefined, `${path}.away`, 'Only someone always here is away');
     }
   });
   return ids;

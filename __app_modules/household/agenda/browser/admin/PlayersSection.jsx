@@ -41,7 +41,7 @@ export function setupOutdated(setup, descriptor) {
   return setup.consumer.id !== descriptor.consumer.id || setup.consumer.version !== descriptor.consumer.version;
 }
 
-function portrait(avatar) {
+export function portrait(avatar) {
   if (avatar?.kind !== 'user-avatar') {
     return null;
   }

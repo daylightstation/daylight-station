@@ -11,12 +11,21 @@
  * A cell marked `once` plays on its date without moving the row's rule along.
  * `history` maps a row id to its inputs at the last held meetings, newest
  * first (for `used_recently`). `unplayable` is a Set of inputs that no longer
- * resolve (for `cannot_play`). Flags never block anything.
+ * resolve (for `cannot_play`). `heldOn` maps a row id to the held meeting
+ * date its `held` input played on, so a turn missed there is still owed.
+ * Flags never block anything.
+ *
+ * A rotation over people passes over a standing person who is away on a
+ * date, and gives them the next turn once they are back (a turn they are
+ * owed comes before the usual order, and does not move it along).
  */
-import { rowState, standingPeople } from './presence.mjs';
+import { addDays } from './occurrences.mjs';
+import { personPresent, rowState, standingPeople } from './presence.mjs';
 
 const CELL_FLAGS = new Set(['once', 'carry']);
 const DEFAULT_RECENT = 4;
+// A turn owed is made up at the next meeting back; weekly meetings fall within two weeks.
+const OWED_LOOKBACK_DAYS = 14;
 
 /** The list-item fields a cell sets, without its own flags. */
 function cellFields(cell) {
@@ -41,25 +50,49 @@ function repeatValue({ row, memory }) {
   return { input, flags: [] };
 }
 
-/** The entries a rotation walks: its own values, or the standing people through the value template. */
-function rotationEntries(rule, people) {
-  if (rule.values) {
-    return rule.values;
-  }
-  return people.map((person) => {
-    const id = person.person?.id ?? person.id;
-    return rule.value.replaceAll('{person.id}', id);
-  });
+function personTurn(rule, person) {
+  const id = person.person?.id ?? person.id;
+  return rule.value.replaceAll('{person.id}', id);
 }
 
-/** The entry after the one this row last played; the first when it has played none. */
-function rotateValue({ rule, memory, people }) {
-  const entries = rotationEntries(rule, people);
-  if (!entries.length) {
+/**
+ * The turns a rotation walks: its own values (always here), or the standing
+ * people through the value template, each here or away on `date`.
+ */
+function rotationTurns(rule, people, date) {
+  if (rule.values) {
+    return rule.values.map((input) => ({ input, here: true }));
+  }
+  return people.map((person) => ({ input: personTurn(rule, person), here: personPresent(person, date) }));
+}
+
+/**
+ * A turn owed to someone back from being away; else the entry after the one
+ * this row last played (the first when it has played none), passing over
+ * anyone away, who is then owed. Someone owed whose usual turn is next simply
+ * takes it. With everyone away the order goes on as usual.
+ */
+function rotateValue({ rule, memory, people, date }) {
+  const turns = rotationTurns(rule, people, date);
+  if (!turns.length) {
     return pickValue({ rule: { when_empty: 'hold' }, memory });
   }
-  const index = entries.indexOf(memory.last);
-  return { input: entries[(index + 1) % entries.length], flags: [] };
+  const index = turns.findIndex((turn) => turn.input === memory.last);
+  // Someone owed whose usual turn comes next takes it as their usual turn.
+  const usual = turns[(index + 1) % turns.length];
+  const owed = memory.owed.find((input) => turns.some((turn) => turn.here && turn.input === input));
+  if (owed !== undefined && owed !== usual.input) {
+    return { input: owed, flags: [], makeup: true };
+  }
+  const passed = [];
+  for (let step = 1; step <= turns.length; step += 1) {
+    const turn = turns[(index + step) % turns.length];
+    if (turn.here) {
+      return { input: turn.input, flags: [], passed };
+    }
+    passed.push(turn.input);
+  }
+  return { input: turns[(index + 1) % turns.length].input, flags: [] };
 }
 
 /**
@@ -83,13 +116,13 @@ function nextValue({ sequence, memory }) {
 }
 
 /** What the row's rule puts in a cell the owner has not planned. Returns { input, flags } or { off: true }. */
-function ruleValue({ row, rowId, memory, people, sequences }) {
+function ruleValue({ row, rowId, date, memory, people, sequences }) {
   const rule = row.rule || { kind: 'repeat' };
   if (rule.kind === 'repeat') {
     return repeatValue({ row, memory });
   }
   if (rule.kind === 'rotate') {
-    return rotateValue({ rule, memory, people });
+    return rotateValue({ rule, memory, people, date });
   }
   if (rule.kind === 'next') {
     return nextValue({ sequence: sequences[rowId] || [], memory });
@@ -119,13 +152,19 @@ function usedRecently({ row, memory, input }) {
   return memory.recent.slice(0, count).includes(input);
 }
 
-/** The row played `input`: a `once` value shows but does not move the rule along. */
-function remember({ memory, input, once }) {
+/**
+ * The row played `input`: a `once` value, or a turn owed, shows but does not
+ * move the rule along. People passed over are owed a turn; one who plays is
+ * owed nothing more.
+ */
+function remember({ memory, input, once, value }) {
   memory.shown = input;
   memory.recent.unshift(input);
-  if (!once) {
+  if (!once && !value.makeup) {
     memory.last = input;
   }
+  const passed = (value.passed || []).filter((entry) => !memory.owed.includes(entry));
+  memory.owed = [...memory.owed, ...passed].filter((entry) => entry !== input);
 }
 
 /** Resolve one row on one date, and move the row's memory forward when it plays. */
@@ -145,7 +184,7 @@ function resolveRow({ row, rowId, date, memory, people, sequences, unplayable })
     value = { input: cell.input, flags: [] };
     source = 'planned';
   } else {
-    value = ruleValue({ row, rowId, memory, people, sequences });
+    value = ruleValue({ row, rowId, date, memory, people, sequences });
   }
 
   if (value.off) {
@@ -166,7 +205,7 @@ function resolveRow({ row, rowId, date, memory, people, sequences, unplayable })
   }
   const item = buildItem(row, cell, value.input);
   if (state === 'on') {
-    remember({ memory, input: value.input, once: cell?.once });
+    remember({ memory, input: value.input, once: cell?.once, value });
   }
   return { rowId, state, item, source, flags };
 }
@@ -186,19 +225,69 @@ function startingRecent(rowId, held, history) {
   return [];
 }
 
-function startingMemory(order, held, history) {
+/**
+ * Turns still owed after the held meeting a rotation last played on: the
+ * people just before the one who played, away that day, back to the one who
+ * played the time before.
+ */
+function owedAtStart({ row, people, last, date, before }) {
+  if (row?.rule?.kind !== 'rotate' || row.rule.values || !date || last === undefined) {
+    return [];
+  }
+  const turns = people.map((person) => ({ input: personTurn(row.rule, person), person }));
+  const index = turns.findIndex((turn) => turn.input === last);
+  if (index < 0) {
+    return [];
+  }
+  const owed = [];
+  for (let step = 1; step < turns.length; step += 1) {
+    const turn = turns[(index - step + turns.length) % turns.length];
+    if (turn.input === before || personPresent(turn.person, date)) {
+      break;
+    }
+    owed.unshift(turn.input);
+  }
+  return owed;
+}
+
+/**
+ * Where a rotation over people goes on from: the turn after the last one
+ * played, unless that was a turn owed. A turn owed is the person's who was
+ * away shortly before and whose place in the order is just before the one
+ * played the time before; the order then goes on from the time before.
+ * With two people a step back is the usual order, so it never counts.
+ */
+function turnAtStart({ row, people, last, before, date }) {
+  if (row?.rule?.kind !== 'rotate' || row.rule.values || people.length < 3 || before === undefined || !date) {
+    return last;
+  }
+  const index = people.findIndex((person) => personTurn(row.rule, person) === last);
+  if (index < 0 || personTurn(row.rule, people[(index + 1) % people.length]) !== before) {
+    return last;
+  }
+  const from = addDays(date, -OWED_LOOKBACK_DAYS);
+  const wasAway = (people[index].away || []).some((away) => away >= from && away < date);
+  return wasAway ? before : last;
+}
+
+function startingMemory({ program, order, held, history, heldOn, people }) {
   const entries = order.map((rowId) => {
-    const memory = { last: held[rowId], shown: held[rowId], recent: startingRecent(rowId, held, history) };
-    return [rowId, memory];
+    const row = program.rows[rowId];
+    const recent = startingRecent(rowId, held, history);
+    const owed = owedAtStart({ row, people, last: held[rowId], date: heldOn[rowId], before: recent[1] });
+    const last = turnAtStart({ row, people, last: held[rowId], before: recent[1], date: heldOn[rowId] });
+    return [rowId, { last, shown: held[rowId], recent, owed }];
   });
   return Object.fromEntries(entries);
 }
 
 /** One column per date. */
-export function resolveTable({ program, dates, held = {}, sequences = {}, history = {}, unplayable }) {
+export function resolveTable({
+  program, dates, held = {}, sequences = {}, history = {}, unplayable, heldOn = {},
+}) {
   const order = rowOrder(program);
   const people = standingPeople(program);
-  const memory = startingMemory(order, held, history);
+  const memory = startingMemory({ program, order, held, history, heldOn, people });
   return dates.map((date) => {
     const occurrence = program.occurrences?.[date] || {};
     if (occurrence.skipped) {

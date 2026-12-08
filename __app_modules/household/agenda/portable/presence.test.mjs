@@ -44,4 +44,10 @@ describe('people', () => {
     expect(personPresent(program.people[1], '2026-01-18')).toBe(false);
     expect(personPresent(program.people[0], '2026-01-18')).toBe(true);
   });
+  it('someone always here is absent on a date they are away, and only then', () => {
+    const away = { ...program.people[0], away: ['2026-01-18'] };
+    expect(personPresent(away, '2026-01-18')).toBe(false);
+    expect(personPresent(away, '2026-01-25')).toBe(true);
+    expect(standingPeople({ people: [away] })).toEqual([away]);
+  });
 });

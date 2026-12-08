@@ -173,6 +173,19 @@ describe('writeOpen', () => {
     expect(second.activity_settings.a.participants.ids).toEqual(['p1', 'g']);
   });
 
+  it('leaves someone away out of that date only, and out of its players', async () => {
+    const awayOnce = program();
+    awayOnce.people[0] = { ...awayOnce.people[0], away: ['2026-01-14'] };
+    await store.writeProgram({ ...ids, document: awayOnce });
+    await writer.writeOpen(ids);
+    const first = await occurrence('2026-01-07');
+    expect(first.participants.map((entry) => entry.id)).toEqual(['p1', 'anon']);
+    const second = await occurrence('2026-01-14');
+    expect(second.participants.map((entry) => entry.id)).toEqual(['g', 'anon']);
+    expect(second.activity_settings.a.participants.ids).toEqual(['g']);
+    expect(validateWrittenPlan(second)).toEqual({ valid: true, errors: [] });
+  });
+
   it('never rewrites a held list', async () => {
     await writer.writeOpen(ids);
     const held = { ...(await occurrence('2026-01-07')), status: 'held' };

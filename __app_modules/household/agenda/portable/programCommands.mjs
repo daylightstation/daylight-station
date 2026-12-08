@@ -474,6 +474,44 @@ const handlers = {
     return { paths: [['people']], apply, dates: null };
   },
 
+  // A one-date person not coming after all: they lose the date, and leave
+  // the people once they have no date left.
+  'remove-person'({ program, command, currentDate }) {
+    requireOpenDate(command.date, currentDate);
+    const person = requirePerson(command.person);
+    const existing = (program.people || []).find((entry) => samePerson(entry.person, person));
+    if (!existing?.on?.includes(command.date)) {
+      fail('invalid_command', 'Not here for that date only');
+    }
+    const apply = () => {
+      const here = program.people.find((entry) => samePerson(entry.person, person));
+      here.on = withoutDate(here.on, command.date);
+      if (!here.on.length) {
+        program.people = program.people.filter((entry) => entry !== here);
+      }
+    };
+    return { paths: [['people']], apply, dates: null };
+  },
+
+  // Someone always here, away on one date (or back for it).
+  'set-away'({ program, command, currentDate }) {
+    requireOpenDate(command.date, currentDate);
+    const person = requirePerson(command.person);
+    if (typeof command.away !== 'boolean') {
+      fail('invalid_command', 'away must be true or false');
+    }
+    const existing = (program.people || []).find((entry) => samePerson(entry.person, person));
+    if (!existing || existing.on) {
+      fail('invalid_command', 'Only someone always here can be away');
+    }
+    const apply = () => {
+      const here = program.people.find((entry) => samePerson(entry.person, person));
+      const without = withoutDate(here.away, command.date);
+      setList(here, 'away', command.away ? withDate(without, command.date) : without);
+    };
+    return { paths: [['people']], apply, dates: null };
+  },
+
   'delete-row'({ program, command, currentDate }) {
     requireOpenDate(command.date, currentDate);
     const row = requireRow(program, command.row);
