@@ -25,6 +25,7 @@ export class HomeAssistantDeviceAdapter extends IDeviceControl {
   #logger;
   #waitOptions;
   #powerOnWaitOptions;
+  #scriptRunTimeoutMs;
   #metrics;
 
   /**
@@ -54,6 +55,8 @@ export class HomeAssistantDeviceAdapter extends IDeviceControl {
       timeoutMs: config.powerOnWaitOptions?.timeoutMs ?? 8000,
       pollIntervalMs: config.powerOnWaitOptions?.pollIntervalMs ?? 1500
     };
+    // How long a still-running on-script may take before a retry re-calls it.
+    this.#scriptRunTimeoutMs = config.powerOnWaitOptions?.scriptRunTimeoutMs ?? 90000;
 
     this.#metrics = {
       startedAt: Date.now(),
@@ -260,6 +263,26 @@ export class HomeAssistantDeviceAdapter extends IDeviceControl {
         };
       }
 
+      // State not reached — but the script may still be working through its
+      // own recovery (IR retries, plug restore). Re-calling it now interrupts
+      // that recovery (a `mode: restart` script starts over; on 2026-12-08 the
+      // re-calls power-cycled the office TV twice and it never woke). Let the
+      // script finish, then judge by the sensor.
+      const settled = await this.#awaitScriptFinish(config.on_script, sensor, displayId, attempt);
+      if (settled?.state === 'on') {
+        this.#logger.info?.('device.ha.powerOn.verified', {
+          displayId, attempt, afterScript: true, elapsedMs: Date.now() - startTime
+        });
+        return {
+          ok: true,
+          displayId,
+          action: 'on',
+          verified: true,
+          attempt,
+          elapsedMs: Date.now() - startTime
+        };
+      }
+
       // State not reached — log and retry (unless last attempt)
       this.#logger.warn?.('device.ha.powerOn.verifyFailed', {
         displayId, attempt, maxAttempts,
@@ -284,6 +307,31 @@ export class HomeAssistantDeviceAdapter extends IDeviceControl {
       elapsedMs: Date.now() - startTime,
       error: 'Display did not respond after power-on verification'
     };
+  }
+
+  /**
+   * If the on-script is still running, wait for it to finish (bounded), then
+   * read the state sensor once. Returns null when the script was not running
+   * or its state could not be read — the caller then retries as before.
+   * @private
+   */
+  async #awaitScriptFinish(scriptId, sensor, displayId, attempt) {
+    if (typeof scriptId !== 'string' || !scriptId) return null;
+    const entityId = scriptId.startsWith('script.') ? scriptId : `script.${scriptId}`;
+    const script = await this.#gateway.getState?.(entityId);
+    if (script?.state !== 'on') return null;
+
+    this.#logger.info?.('device.ha.powerOn.awaitingScript', { displayId, attempt, script: entityId });
+    const finished = await this.#gateway.waitForState(entityId, 'off', {
+      timeoutMs: this.#scriptRunTimeoutMs,
+      pollIntervalMs: this.#powerOnWaitOptions.pollIntervalMs
+    });
+    if (!finished.reached) {
+      this.#logger.warn?.('device.ha.powerOn.scriptStillRunning', {
+        displayId, attempt, script: entityId, elapsedMs: finished.elapsedMs
+      });
+    }
+    return this.#gateway.getState?.(sensor) ?? null;
   }
 
   /**

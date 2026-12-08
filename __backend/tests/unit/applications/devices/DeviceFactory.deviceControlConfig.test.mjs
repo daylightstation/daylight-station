@@ -73,6 +73,8 @@ describe('DeviceFactory.#buildDeviceControl config plumbing', () => {
     let scriptCallCount = 0;
     fakeGateway.runScript = async () => { scriptCallCount++; return { ok: true }; };
     fakeGateway.waitForState = async () => ({ reached: false, finalState: 'off' });
+    // The on-script has finished each time (not still running), so a retry re-calls it.
+    fakeGateway.getState = async () => ({ state: 'off' });
 
     const device = await factory.build('office-tv', {
       type: 'linux-pc',
