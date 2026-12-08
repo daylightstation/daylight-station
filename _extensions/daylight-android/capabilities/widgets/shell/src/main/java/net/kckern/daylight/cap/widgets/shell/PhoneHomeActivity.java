@@ -2337,13 +2337,14 @@ public class PhoneHomeActivity extends Activity {
 
     /** The Devices tab's strip and panes; null on any other tab. */
     private net.kckern.daylight.shellkit.SwipeTabs devicesTabs;
-    private static final String[] DEVICE_PANES = { "This phone", "Screens", "Speakers", "Other" };
+    private static final String[] DEVICE_PANES = { "Screens", "Speakers", "This phone", "Other" };
+    private static final int PANE_OTHER = 3;
 
     /**
-     * Devices: four panes under a fixed strip (SwipeTabs), each scrolling on its own. This phone (its
-     * Bluetooth links, battery, permissions), Screens and Speakers (the household's players, live), and
-     * Other (the household's own hardware and services: relays, the hub, the server, with their state).
-     * The pane shown is remembered (prefs daylight.home devicePane); a first open lands on Screens.
+     * Devices: four panes under a fixed strip (SwipeTabs), each scrolling on its own. Screens and Speakers
+     * (the household's players, live), This phone (its Bluetooth links, battery), and Other, always last
+     * (the household's own hardware and services: relays, the hub, the server, with their state).
+     * The pane shown is remembered (prefs daylight.home devicesPane); a first open lands on Screens.
      */
     private View devicesPage() {
         net.kckern.daylight.shellkit.SwipeTabs tabs = new net.kckern.daylight.shellkit.SwipeTabs(this, t);
@@ -2351,11 +2352,10 @@ public class PhoneHomeActivity extends Activity {
         devicesTabs = tabs;
         Intent remote = new Intent().setClassName(this, NOW_PLAYING);
         boolean players = getPackageManager().resolveActivity(remote, 0) != null;
-        tabs.add(DEVICE_PANES[0], pane(this::addThisPhone));
         LinearLayout[] boxes = new LinearLayout[2];
         for (int i = 0; i < 2; i++) {
             final int k = i;
-            tabs.add(DEVICE_PANES[1 + i], pane(() -> {
+            tabs.add(DEVICE_PANES[i], pane(() -> {
                 boxes[k] = new LinearLayout(this);
                 boxes[k].setOrientation(LinearLayout.VERTICAL);
                 boxes[k].setClipChildren(false);
@@ -2363,16 +2363,17 @@ public class PhoneHomeActivity extends Activity {
                 if (!players) column.addView(label("This build has no player.", Type.LABEL, t.inkMuted));
             }));
         }
-        tabs.add(DEVICE_PANES[3], pane(this::addOther));
+        tabs.add(DEVICE_PANES[2], pane(this::addThisPhone));
+        tabs.add(DEVICE_PANES[PANE_OTHER], pane(this::addOther));
         devicesView = tabs;
         if (players) loadRemotes(boxes[0], boxes[1], remote);
         android.content.SharedPreferences prefs = getSharedPreferences("daylight.home", MODE_PRIVATE);
-        tabs.select(Math.max(0, Math.min(3, prefs.getInt("devicePane", 1))), false);
+        tabs.select(Math.max(0, Math.min(PANE_OTHER, prefs.getInt("devicesPane", 0))), false);
         tabs.listener(index -> {
-            prefs.edit().putInt("devicePane", index).apply();
+            prefs.edit().putInt("devicesPane", index).apply();
             try { UiTelemetry.event(this, "home", "devices.pane", new JSONObject().put("pane", DEVICE_PANES[index])); }
             catch (org.json.JSONException ignored) { }
-            if (index == 3) refreshOther();
+            if (index == PANE_OTHER) refreshOther();
         });
         return tabs;
     }
@@ -2597,7 +2598,7 @@ public class PhoneHomeActivity extends Activity {
             timer.removeCallbacks(this);
             if (devicesView != null && devicesView.isShown()) {
                 for (String id : new java.util.ArrayList<>(deviceTiles.keySet())) askLive(id);
-                if (devicesTabs != null && devicesTabs.current() == 3) refreshOther();
+                if (devicesTabs != null && devicesTabs.current() == PANE_OTHER) refreshOther();
             }
             timer.postDelayed(this, LIVE_POLL_MS);
         }
