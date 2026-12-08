@@ -2308,12 +2308,13 @@ public class PhoneHomeActivity extends Activity {
     }
 
     private void addConnections() {
-        // The phone as a TV remote: one row per screen, straight to its D-pad (up, down,
-        // left, right, OK, Back) for the FHE menu, Charades or any menu, when no remote is
-        // in reach. The list is drawn from the last answer at once, then refreshed.
+        // The household's players as tiles, two across: a screen opens with its D-pad (up, down,
+        // left, right, OK, Back) for the FHE menu, Charades or any menu, when no remote is in
+        // reach; a speaker opens its player. Each tile shows what it can do. Drawn from the last
+        // answer at once, then refreshed.
         Intent remote = new Intent().setClassName(this, NOW_PLAYING);
         if (getPackageManager().resolveActivity(remote, 0) != null) {
-            section("Remote control");
+            section("Screens and speakers");
             LinearLayout screensBox = new LinearLayout(this);
             screensBox.setOrientation(LinearLayout.VERTICAL);
             screensBox.setClipChildren(false);   // its list reaches into the page margin
@@ -2420,30 +2421,85 @@ public class PhoneHomeActivity extends Activity {
         org.json.JSONArray items;
         try { items = json == null || json.isEmpty() ? new org.json.JSONArray() : new org.json.JSONArray(json); }
         catch (Exception unreadable) { return; }
-        LinearLayout saved = column;
-        AdaptiveGrid savedGrid = grid;
-        int savedKind = gridKind;
-        column = into;
-        grid = null;
-        int shown = 0;
-        try {
-            for (int i = 0; i < items.length(); i++) {
-                JSONObject sc = items.optJSONObject(i);
-                if (sc == null) continue;
-                String id = sc.optString("id"), name = sc.optString("name", id);
-                // A speaker or headset has no screen to move around: no remote for it.
-                if (id.isEmpty() || "speaker".equals(sc.optString("type"))) continue;
-                shown++;
-                flatRow(name, "Arrows, OK and Back", "remote", "›", () -> startActivity(new Intent(remote)
-                        .putExtra("target", id).putExtra("targetName", name).putExtra("pad", true)
-                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)));
-            }
-        } finally {
-            column = saved;
-            grid = savedGrid;
-            gridKind = savedKind;
+        AdaptiveGrid tiles = new AdaptiveGrid(this, 148, 4).gutter(Space.M).rowGap(Space.M);
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject sc = items.optJSONObject(i);
+            if (sc == null) continue;
+            String id = sc.optString("id"), name = sc.optString("name", id);
+            if (id.isEmpty()) continue;
+            tiles.addItem(deviceTile(id, name, sc.optString("type"), remote));
         }
-        if (shown == 0) into.addView(label("No screens to control", Type.LABEL, t.inkMuted));
+        if (tiles.itemCount() == 0) { into.addView(label("No screens or speakers to control", Type.LABEL, t.inkMuted)); return; }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(Space.XS);
+        lp.bottomMargin = dp(Space.S);
+        into.addView(tiles, lp);
+    }
+
+    /**
+     * One player as a tile: what it is (a TV, a PC, a tablet, a speaker or headset), its name, and
+     * what the phone can do with it, as small glyphs: the D-pad and play for a screen, play and
+     * volume for a speaker. A screen opens with its D-pad, a speaker opens its player.
+     */
+    private View deviceTile(String id, String name, String type, Intent remote) {
+        boolean speaker = "speaker".equals(type);
+        int sk = net.kckern.daylight.shellkit.R.drawable.daylight_ic_speaker;
+        int kind;
+        switch (type) {
+            case "shield-tv": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_tv; break;
+            case "linux-pc": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_desktop; break;
+            case "android-tablet": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_tablet; break;
+            case "phone": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_phone; break;
+            default:
+                kind = speaker && name.toLowerCase(java.util.Locale.ROOT).matches(".*head(set|band|phone).*")
+                        ? net.kckern.daylight.shellkit.R.drawable.daylight_ic_headphones : sk;
+        }
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setPadding(dp(Space.M), dp(Space.M), dp(Space.M), dp(Space.M));
+        tile.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
+
+        ImageView badge = new ImageView(this);
+        badge.setImageResource(kind);
+        badge.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
+        badge.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
+        badge.setPadding(dp(8), dp(8), dp(8), dp(8));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        // The icon beside the name, the glyphs under both: a short tile, two across.
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        head.addView(badge, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView title = t.text(this, name, Type.LABEL, t.ink, true);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setPaddingRelative(dp(Space.S), 0, 0, 0);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        tile.addView(head, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout can = new LinearLayout(this);
+        can.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        can.setPadding(0, dp(Space.S), 0, 0);
+        int[] glyphs = speaker
+                ? new int[] { net.kckern.daylight.shellkit.R.drawable.daylight_ic_play_circle, net.kckern.daylight.shellkit.R.drawable.daylight_ic_volume }
+                : new int[] { net.kckern.daylight.shellkit.R.drawable.daylight_ic_gamepad, net.kckern.daylight.shellkit.R.drawable.daylight_ic_play_circle };
+        for (int g : glyphs) {
+            ImageView glyph = new ImageView(this);
+            glyph.setImageResource(g);
+            glyph.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+            glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(16), dp(16));
+            glp.setMarginEnd(dp(Space.S));
+            can.addView(glyph, glp);
+        }
+        tile.addView(can);
+
+        String does = speaker ? "play and volume" : "arrows, OK and Back, and play";
+        tile.setContentDescription(name + ", " + does);
+        net.kckern.daylight.shellkit.UiTelemetry.tag(tile, speaker ? "connect.speaker" : "connect.remote");
+        tile.setOnClickListener(v -> startActivity(new Intent(remote)
+                .putExtra("target", id).putExtra("targetName", name).putExtra("pad", !speaker)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)));
+        return tile;
     }
 
     private void returnCaptureShortcut(JSONObject action) {

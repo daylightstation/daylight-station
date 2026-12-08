@@ -85,11 +85,9 @@ public final class PrivacyActivity extends Activity {
                 | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout page = column();
         page.setPadding(0, dp(Space.XL), 0, dp(Space.XL));
-        TextView heading = t.text(this, PrivacyWords.TITLE, Type.DISPLAY, t.ink, true);
-        if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        page.addView(heading);
-        statement = t.text(this, PrivacyWords.statement(""), Type.BODY, t.inkMuted, false);
-        statement.setPadding(0, dp(Space.S), 0, 0);
+        // The title is the action bar's: the page opens on the statement, then the groups.
+        page.setPadding(0, dp(Space.S), 0, dp(Space.XL));
+        statement = t.text(this, PrivacyWords.statement(""), Type.LABEL, t.inkMuted, false);
         page.addView(statement);
         cards = column();
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -202,43 +200,79 @@ public final class PrivacyActivity extends Activity {
         statement.setText(PrivacyWords.statement(page.optString("server", "")));
         cards.removeAllViews();
         JSONArray entries = page.optJSONArray("entries");
-        for (int i = 0; entries != null && i < entries.length(); i++) {
-            JSONObject e = entries.optJSONObject(i);
-            if (e != null) cards.addView(entryCard(e), cardParams());
+        if (entries != null && entries.length() > 0) {
+            LinearLayout group = group("Permissions");
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject e = entries.optJSONObject(i);
+                if (e != null) addRow(group, entryRow(e));
+            }
         }
         JSONObject location = page.optJSONObject("location");
-        if (location != null) cards.addView(locationCard(location), cardParams());
+        if (location != null) {
+            String state = location.optString("state", "");
+            LinearLayout group = group(PrivacyWords.LOCATION_TITLE);
+            addRow(group, row("location", R_LOCATION, PrivacyWords.LOCATION_TITLE,
+                    PrivacyWords.location(state, location.optString("detail", "")), "refused".equals(state), null, null));
+        }
         JSONArray keys = page.optJSONArray("keys");
-        if (keys != null && keys.length() > 0) cards.addView(keysCard(keys), cardParams());
+        if (keys != null && keys.length() > 0) {
+            LinearLayout group = group(PrivacyWords.KEYS_TITLE);
+            group.setTag("keys");
+            for (int i = 0; i < keys.length(); i++) {
+                JSONObject k = keys.optJSONObject(i);
+                if (k == null) continue;
+                String purpose = k.optString("purpose");
+                addRow(group, row(null, "biometric".equals(purpose) ? R_FINGERPRINT : R_KEY, PrivacyWords.keyPurpose(purpose),
+                        PrivacyWords.keyStatus(k.optString("status")), false, null, null));
+            }
+            TextView note = line(PrivacyWords.KEYS_NOTE, Type.LABEL, t.inkMuted, Space.XS);
+            note.setPadding(dp(Space.XS), dp(Space.XS), dp(Space.XS), 0);
+            cards.addView(note);
+        }
         int y = keepScrollY;
         keepScrollY = -1;
         if (y >= 0) scroll.post(() -> scroll.scrollTo(0, y));
         bringFocusIntoView();
     }
 
-    private View entryCard(JSONObject e) {
-        String id = e.optString("id"), label = e.optString("label", id);
+    private static final int R_LOCATION = net.kckern.daylight.shellkit.R.drawable.daylight_ic_location;
+    private static final int R_FINGERPRINT = net.kckern.daylight.shellkit.R.drawable.daylight_ic_fingerprint;
+    private static final int R_KEY = net.kckern.daylight.shellkit.R.drawable.daylight_ic_key;
+
+    /** The Material icon for a permission's check (Apache 2.0, shell-kit). */
+    private static int iconFor(String check) {
+        switch (check) {
+            case "postNotifications": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_notifications;
+            case "fullScreenIntent": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_fullscreen;
+            case "batteryUnrestricted": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_battery;
+            case "nfcOn": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_nfc;
+            case "biometricEnrolled": return R_FINGERPRINT;
+            case "activityRecognition": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_walk;
+            case "fineLocation": case "backgroundLocation": case "locationOn": return R_LOCATION;
+            default: return net.kckern.daylight.shellkit.R.drawable.daylight_ic_shield;
+        }
+    }
+
+    /**
+     * A permission as one row: its icon, its name, Allowed / Not allowed / Off, and its switch where it has one.
+     * A tap opens what it is for, where its data goes and the Android settings button under it.
+     */
+    private View entryRow(JSONObject e) {
+        String id = e.optString("id"), label = e.optString("label", id), check = e.optString("check", "");
         boolean switchable = e.optBoolean("switchable"), on = e.optBoolean("on", true), granted = e.optBoolean("granted");
-        LinearLayout card = card(PrivacyWords.entryFocus(id));
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView headline = t.text(this, label, Type.TITLE, t.ink, true);
-        top.addView(headline, new LinearLayout.LayoutParams(0, -2, 1));
+        String status = PrivacyWords.status(switchable, on, granted);
+        Switch control = null;
         if (switchable) {
-            Switch control = Toggle.create(this, on, label);
+            control = Toggle.create(this, on, label);
             // Set before the listener, and the page is drawn anew after each change: only the person moves it.
             control.setOnCheckedChangeListener((button, checked) -> setSwitch(id, label, checked, (Switch) button));
-            top.addView(control);
         }
-        card.addView(top);
+        LinearLayout details = column();
+        details.setPadding(dp(Space.M + 40 + Space.M), 0, dp(Space.M), dp(Space.XS));
         String uses = e.optString("uses", "");
-        if (!uses.isEmpty()) card.addView(line(uses, Type.BODY, t.ink, Space.XS));
+        if (!uses.isEmpty()) details.addView(line(uses, Type.LABEL, t.ink, 0));
         String sendsTo = e.optString("sendsTo", "");
-        if (!sendsTo.isEmpty()) card.addView(line(PrivacyWords.GOES_TO + sendsTo, Type.LABEL, t.inkMuted, Space.XS));
-        String status = PrivacyWords.status(switchable, on, granted);
-        card.addView(line(status, Type.LABEL, "Not allowed".equals(status) ? t.attention : t.inkMuted, Space.S));
-        String check = e.optString("check", "");
+        if (!sendsTo.isEmpty()) details.addView(line(PrivacyWords.GOES_TO + sendsTo, Type.LABEL, t.inkMuted, Space.XS));
         if (!check.isEmpty()) {
             TextView settings = Buttons.text(this, PrivacyWords.ANDROID_SETTINGS);
             settings.setContentDescription(PrivacyWords.ANDROID_SETTINGS + ", " + label);
@@ -249,52 +283,91 @@ public final class PrivacyActivity extends Activity {
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.setMarginStart(-dp(Space.M));
-            card.addView(settings, lp);
+            details.addView(settings, lp);
         }
-        return card;
+        details.setVisibility(View.GONE);
+        return row(PrivacyWords.entryFocus(id), iconFor(check), label, status, "Not allowed".equals(status), control, details);
     }
 
-    private View locationCard(JSONObject location) {
-        LinearLayout card = card("location");
-        card.addView(t.text(this, PrivacyWords.LOCATION_TITLE, Type.TITLE, t.ink, true));
-        String state = location.optString("state", "");
-        card.addView(line(PrivacyWords.location(state, location.optString("detail", "")), Type.BODY,
-                "refused".equals(state) ? t.attention : t.ink, Space.XS));
-        return card;
-    }
-
-    private View keysCard(JSONArray keys) {
-        LinearLayout card = card("keys");
-        card.addView(t.text(this, PrivacyWords.KEYS_TITLE, Type.TITLE, t.ink, true));
-        for (int i = 0; i < keys.length(); i++) {
-            JSONObject k = keys.optJSONObject(i);
-            if (k == null) continue;
-            card.addView(line(PrivacyWords.keyPurpose(k.optString("purpose")), Type.BODY, t.ink, Space.S));
-            card.addView(line(PrivacyWords.keyStatus(k.optString("status")), Type.LABEL, t.inkMuted, 0));
+    /**
+     * One row: a 40 dp icon tile, the name over its state, and at the end a switch, or a chevron when the row
+     * opens details. {@code tag} names it for a notice's focus (null for none).
+     */
+    private LinearLayout row(String tag, int icon, String name, String state, boolean attention, Switch control, View details) {
+        LinearLayout wrap = column();
+        if (tag != null) wrap.setTag(tag);
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setMinimumHeight(dp(64));
+        r.setPadding(dp(Space.M), dp(Space.S), dp(Space.M), dp(Space.S));
+        android.widget.ImageView badge = new android.widget.ImageView(this);
+        badge.setImageResource(icon);
+        badge.setImageTintList(android.content.res.ColorStateList.valueOf(attention ? t.attention : t.primary));
+        badge.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
+        badge.setPadding(dp(8), dp(8), dp(8), dp(8));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        r.addView(badge, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout words = column();
+        words.setPaddingRelative(dp(Space.M), 0, dp(Space.S), 0);
+        words.addView(t.text(this, name, Type.BODY, t.ink, true));
+        if (state != null && !state.isEmpty()) words.addView(t.text(this, state, Type.LABEL, attention ? t.attention : t.inkMuted, false));
+        r.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        if (control != null) r.addView(control);
+        wrap.addView(r);
+        if (details != null) {
+            android.widget.ImageView chevron = new android.widget.ImageView(this);
+            chevron.setImageResource(net.kckern.daylight.shellkit.R.drawable.daylight_ic_chevron);
+            chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+            chevron.setRotation(90);
+            chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            if (control == null) r.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            else {
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(24), dp(24));
+                clp.setMarginStart(dp(Space.S));
+                r.addView(chevron, 2, clp);
+            }
+            wrap.addView(details);
+            r.setBackground(t.pressable(null));
+            r.setContentDescription(name + ", " + state + ". Details");
+            r.setOnClickListener(v -> {
+                boolean open = details.getVisibility() != View.VISIBLE;
+                details.setVisibility(open ? View.VISIBLE : View.GONE);
+                chevron.setRotation(open ? -90 : 90);
+            });
+        } else {
+            r.setContentDescription(name + ", " + state);
         }
-        card.addView(line(PrivacyWords.KEYS_NOTE, Type.LABEL, t.inkMuted, Space.M));
-        return card;
+        return wrap;
     }
 
-    /** A filled, rounded card tagged with its focus name. */
-    private LinearLayout card(String tag) {
-        LinearLayout card = column();
-        card.setTag(tag);
-        card.setPadding(dp(Space.L), dp(Space.M), dp(Space.L), dp(Space.S));
-        card.setBackground(t.round(t.surface, Radius.MEDIUM));
-        return card;
+    /** A titled group: a small heading over one rounded container whose rows are split by hairlines. */
+    private LinearLayout group(String heading) {
+        TextView h = t.text(this, heading, Type.LABEL, t.inkMuted, true);
+        h.setPadding(dp(Space.XS), dp(Space.L), 0, dp(Space.XS));
+        if (android.os.Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);
+        cards.addView(h);
+        LinearLayout g = column();
+        g.setBackground(t.round(t.surface, Radius.MEDIUM));
+        g.setClipToOutline(true);
+        cards.addView(g, new LinearLayout.LayoutParams(-1, -2));
+        return g;
+    }
+
+    private void addRow(LinearLayout group, View row) {
+        if (group.getChildCount() > 0) {
+            View rule = new View(this);
+            rule.setBackgroundColor(t.background);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2));
+            lp.setMarginStart(dp(Space.M + 40 + Space.M));
+            group.addView(rule, lp);
+        }
+        group.addView(row);
     }
 
     private TextView line(String words, Type type, int color, int topDp) {
         TextView v = t.text(this, words, type, color, false);
         v.setPadding(0, dp(topDp), 0, 0);
         return v;
-    }
-
-    private LinearLayout.LayoutParams cardParams() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(Space.M);
-        return lp;
     }
 
     /** Once per open (or per notice tapped while open): scroll to the card and light it up briefly. */
@@ -309,8 +382,9 @@ public final class PrivacyActivity extends Activity {
             int y = 0;
             for (View v = target; v != null && v != scroll; v = (View) v.getParent()) y += v.getTop();
             scroll.smoothScrollTo(0, Math.max(0, y - dp(Space.L)));
+            android.graphics.drawable.Drawable was = target.getBackground();
             target.setBackground(t.round(t.attentionContainer, Radius.MEDIUM));
-            main.postDelayed(() -> target.setBackground(t.round(t.surface, Radius.MEDIUM)), HIGHLIGHT_MS);
+            main.postDelayed(() -> target.setBackground(was), HIGHLIGHT_MS);
         });
     }
 

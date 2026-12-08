@@ -96,7 +96,9 @@ public final class SpecialPermissionChecks {
             case "nfcOn":
                 return new Intent(Settings.ACTION_NFC_SETTINGS);
             case "biometricEnrolled":
-                if (Build.VERSION.SDK_INT >= 30) {
+                // The enroll screen closes at once when a fingerprint is already enrolled (the button
+                // seemed to do nothing): only with none enrolled; otherwise security, where they are managed.
+                if (Build.VERSION.SDK_INT >= 30 && !granted(context, "biometricEnrolled")) {
                     return new Intent(Settings.ACTION_BIOMETRIC_ENROLL).putExtra(Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
                             android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG);
                 }

@@ -353,9 +353,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private static final long PAD_STALE_MS = 2000;
     private static final long PAD_REPEAT_FIRST_MS = 400, PAD_REPEAT_MS = 150;
     private final List<View> padSurfaces = new ArrayList<>();
-    private TextView okKey, backLabel;
-    private ImageView backIcon;
-    private LinearLayout backKey;
+    private TextView okKey;
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(DaylightTheme.wrap(base));
@@ -2706,6 +2704,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         boolean idleHere = !remote() && c != null && c.isConnected() && !hasItem;
         if (hasItem) lastDrawn = NowPlayingNotes.entry(target, targetName, c);
         showStart(idleScreen ? "idle" : offScreen ? "off" : idleHere ? "here" : "");
+        // Nothing loaded and the start panel up: the title says what is (not) happening. The empty seek row, the
+        // transport and icon row (nothing to press) and a status that repeats the title give their height to the panel.
+        boolean bareDeck = !hasItem && (idleScreen || offScreen || idleHere) && starting == null;
         title.setTextColor(hasItem ? theme.ink : theme.inkMuted);
         if (hasItem) {
             namesMeta = meta;
@@ -2749,6 +2750,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // One line, always reserved; a long message shrinks to fit rather than adding a line.
         status.setVisibility(line.isEmpty() ? View.INVISIBLE : View.VISIBLE);
         status.setContentDescription(line);
+        // A failure or a volume change still speaks on a bare deck; the idle state itself is the title's.
+        boolean quietStatus = bareDeck && failedStart == null && volumeLine.isEmpty();
+        if (quietStatus) status.setVisibility(View.GONE);
+        int deckRows = bareDeck ? View.GONE : View.VISIBLE;
+        deck.getChildAt(0).setVisibility(deckRows);   // the seek row
+        transport.setVisibility(deckRows);
+        bottom.setVisibility(deckRows);
 
         boolean playing = active(c);
         playPause.setImageResource(playing ? R.drawable.daylight_np_pause : R.drawable.daylight_np_play);
@@ -2818,7 +2826,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (!hasItem && stage != Stage.ART && !awaitingItem) setStage(Stage.ART);
 
         // On the pad, the screen's own state (off, not on, can't reach home) when no press is being answered.
-        if (padShown && SystemClock.elapsedRealtime() >= padLineUntil) padStatus.setText(line);
+        if (padShown && SystemClock.elapsedRealtime() >= padLineUntil) padStatus.setText(quietStatus ? "" : line);
 
         loadDetail(hasItem ? c.getCurrentMediaItem() : null);
         // After loadDetail: the stage holds this item's state (a new item's header never shows the last text's title).
@@ -5092,8 +5100,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /**
-     * The pad, compact enough to sit under the transport: the arrows round OK on the left, Back beside them, and
-     * the line that answers a press under both. Every key is one the screen's input route takes (ScreenRemote).
+     * The pad, compact enough to sit under the transport: the arrows round OK, centred, Back in the corner under
+     * Left (a TV remote's place for it), and the line that answers a press under them. Every key is one the screen's input route takes (ScreenRemote).
      */
     private LinearLayout buildPad() {
         LinearLayout box = new LinearLayout(this);
@@ -5111,7 +5119,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 { null, padKey(R.drawable.daylight_np_expand, 180, "Up", "navigate", "up"), null },
                 { padKey(R.drawable.daylight_np_expand, 90, "Left", "navigate", "left"), okKey(),
                   padKey(R.drawable.daylight_np_expand, -90, "Right", "navigate", "right") },
-                { null, padKey(R.drawable.daylight_np_expand, 0, "Down", "navigate", "down"), null },
+                { backPadKey(), padKey(R.drawable.daylight_np_expand, 0, "Down", "navigate", "down"), null },
         };
         for (View[] row : cells) {
             for (View cell : row) {
@@ -5122,23 +5130,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             }
         }
         keys.addView(grid, new LinearLayout.LayoutParams(-2, -2));
-
-        backKey = new LinearLayout(this);
-        backKey.setGravity(Gravity.CENTER);
-        backKey.setMinimumHeight(dp(48));
-        backKey.setPadding(dp(Space.L), 0, dp(Space.L), 0);
-        backIcon = new ImageView(this);
-        backIcon.setImageResource(R.drawable.daylight_np_back);
-        backKey.addView(backIcon, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        backLabel = new TextView(this);
-        backLabel.setText("Back");
-        backLabel.setPadding(dp(Space.S), 0, 0, 0);
-        backKey.addView(backLabel);
-        backKey.setContentDescription("Back");
-        backKey.setOnClickListener(v -> { tick(v); press("escape", null); });
-        LinearLayout.LayoutParams backLp = new LinearLayout.LayoutParams(-2, -2);
-        backLp.setMarginStart(dp(Space.L));
-        keys.addView(backKey, backLp);
         box.addView(keys, new LinearLayout.LayoutParams(-2, -2));
 
         padStatus = new TextView(this);
@@ -5181,6 +5172,18 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         });
         // TalkBack and switch access activate with a click, not a touch.
         b.setOnClickListener(v -> press(action, direction));
+        return b;
+    }
+
+    /** Back: a key like the arrows (padSurfaces styles it), one press, no repeat. */
+    private View backPadKey() {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(R.drawable.daylight_np_back);
+        b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.setPadding(dp(18), dp(18), dp(18), dp(18));
+        b.setContentDescription("Back");
+        padSurfaces.add(b);
+        b.setOnClickListener(v -> { tick(v); press("escape", null); });
         return b;
     }
 
@@ -5958,12 +5961,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             t.style(okKey, Type.TITLE, t.onPrimary, true);
             okKey.setBackground(t.pressable(DaylightTheme.round(t.primary, dp(48))));
         }
-        if (backKey != null) {
-            backKey.setBackground(t.pressable(t.round(t.surfaceVariant, DaylightTheme.Radius.LARGE)));
-            backIcon.setImageTintList(ColorStateList.valueOf(t.ink));
-            t.style(backLabel, Type.BODY, t.ink, false);
-            t.style(padStatus, Type.LABEL, t.primary, false);
-        }
+        if (padStatus != null) t.style(padStatus, Type.LABEL, t.primary, false);
         if (stage == Stage.QUEUE) fillQueue();
         // Every state retints its icons from the new theme, the first frame and Starting too.
         if (title != null) render();
