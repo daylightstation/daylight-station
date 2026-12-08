@@ -10,7 +10,7 @@ const CONFIDENCE = ['verified', 'derived', 'guessed'];
  * The confidence shown is the one a save writes (a hand-moved edge reads verified until another is
  * chosen here, and a choice here wins).
  */
-export function SegmentFields({ segment, kinds = [], onChange, onDelete, disabled = false, nameRef = null }) {
+export function SegmentFields({ segment, kinds = [], onChange, onDelete, disabled = false, deleteDisabled = false, nameRef = null }) {
   const kindData = [...new Set([...kinds, ...(segment.kind ? [segment.kind] : [])])];
   const conf = effectiveConfidence(segment);
   const confData = [...new Set([...CONFIDENCE, ...(conf ? [conf] : [])])];
@@ -27,7 +27,7 @@ export function SegmentFields({ segment, kinds = [], onChange, onDelete, disable
       <Input.Wrapper className="cs-fields__span" label="Span" size="xs">
         <span className="cs-fields__time">{spanText([segment.start, segment.end])}</span>
       </Input.Wrapper>
-      <Button className="cs-fields__delete" size="xs" variant="light" color="red" disabled={disabled} onClick={onDelete}>Delete segment</Button>
+      <Button className="cs-fields__delete" size="xs" variant="light" color="red" disabled={disabled || deleteDisabled} onClick={onDelete}>Delete segment</Button>
     </div>
   );
 }

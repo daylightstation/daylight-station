@@ -19,6 +19,13 @@ export function conflictOf(err) {
 
 const SPAN = ['start', 'end'];
 const FACTS = ['name', 'kind', 'song', 'confidence'];
+/** Each sent segment's id -> the reply's id for the same segment (play order; the reply renumbers). */
+export function idMapOf(sent, reply) {
+  const a = leavesOf(sent);
+  const c = leavesOf(reply);
+  return a.length === c.length ? new Map(a.map((l, i) => [l.id, c[i].id])) : new Map();
+}
+
 /**
  * The edits made to `current` since `sent` went to the server, carried onto the server's `reply`.
  * Structural edits wait while a save is in flight, so the three trees hold the same leaves in the
@@ -34,9 +41,14 @@ export function carryEdits(sent, current, reply) {
   b.forEach((now, i) => {
     const was = a[i];
     const id = c[i].id;
-    if (SPAN.some((k) => now[k] !== was[k])) out = setSpan(out, id, [now.start, now.end]);
+    const touched = [...SPAN, ...FACTS, 'handSet', 'confidenceSet'].some((k) => now[k] !== was[k]);
+    if (!touched) return;
+    // A touched segment takes its new values and its flags: a hand-set edge stays hand-set (setSpan
+    // marks it), a chosen confidence stays chosen (setFields with a confidence marks it).
+    if (now.handSet || SPAN.some((k) => now[k] !== was[k])) out = setSpan(out, id, [now.start, now.end]);
     const facts = {};
     FACTS.forEach((k) => { if (now[k] !== was[k]) facts[k] = now[k]; });
+    if (now.confidenceSet) facts.confidence = now.confidence;
     if (Object.keys(facts).length) out = setFields(out, id, facts);
   });
   return out;
@@ -49,37 +61,55 @@ export function carryEdits(sent, current, reply) {
  * `revert()` reads the files again and drops the edit.
  */
 export function useSegmentRecording(folder, file, { api = DaylightAPI } = {}) {
-  const [state, setState] = useState({ status: 'loading', error: null, data: null, saved: null, root: null });
+  const EMPTY = { status: 'loading', error: null, data: null, saved: null, root: null };
+  const [state, setState] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(null);
   const [serverErrors, setServerErrors] = useState([]);
+  // After a save: { seq, map } (sent id -> reply id), so the page re-finds its selection by play order.
+  const [remap, setRemap] = useState(null);
+  // A save whose in-flight edits could not be carried onto the reply (they were dropped).
+  const [dropped, setDropped] = useState(false);
   const path = recordingPath(folder || '', file || '');
+  const pathRef = useRef(path);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
-  // A reload that fails keeps the data on screen; `error` says why (status 'error').
+  // A reload that fails keeps the data on screen; `error` says why (status 'error'). A new
+  // recording (another folder / file) starts empty: nothing of the last one stays under its URL.
   const adopt = (data) => setState({ status: 'ready', error: null, data, saved: data.model.root, root: data.model.root });
   const load = useCallback(async () => {
+    const asked = path;
     setState((s) => ({ ...s, status: s.data ? s.status : 'loading', error: null }));
     try {
-      const data = await api(path);
-      if (!live.current) return;
+      const data = await api(asked);
+      if (!live.current || pathRef.current !== asked) return;
       if (!data?.model) throw new Error('The recording came back without a model.');
       adopt(data);
       setConflict(null);
       setServerErrors([]);
+      setDropped(false);
     } catch (error) {
-      if (live.current) setState((s) => ({ ...s, status: 'error', error }));
+      if (live.current && pathRef.current === asked) setState((s) => ({ ...s, status: 'error', error }));
     }
   }, [api, path]);
-  useEffect(() => { if (folder && file) load(); }, [load, folder, file]);
+  useEffect(() => {
+    if (pathRef.current !== path) {
+      pathRef.current = path;
+      setState(EMPTY); setConflict(null); setServerErrors([]); setDropped(false); setRemap(null);
+    }
+    if (folder && file) load();
+  }, [load, folder, file]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setRoot = useCallback((fn) => {
     setServerErrors((e) => (e.length ? [] : e)); // the server's verdict was on the edit before this one
+    setDropped(false);
     setState((s) => {
       if (!s.root) return s;
       const next = typeof fn === 'function' ? fn(s.root) : fn;
-      return next === s.root ? s : { ...s, root: next };
+      if (next === s.root) return s;
+      // An edit after a failed reload: the reload's error no longer describes the page.
+      return s.status === 'error' ? { ...s, status: 'ready', error: null, root: next } : { ...s, root: next };
     });
   }, []);
 
@@ -91,21 +121,25 @@ export function useSegmentRecording(folder, file, { api = DaylightAPI } = {}) {
     const data = dataRef.current;
     if (!data) return false;
     setSaving(true);
+    setDropped(false);
     const sent = rootRef.current;
+    const asked = path;
     try {
-      const reply = await api(path, { versions: data.versions, model: { ...data.model, root: sent } }, 'PUT');
-      if (!live.current) return false;
-      // Edits made while the save was in flight stay, on top of what the server now holds (and dirty).
-      setState((s) => {
-        if (s.root === sent) return { status: 'ready', error: null, data: reply, saved: reply.model.root, root: reply.model.root };
-        const carried = carryEdits(sent, s.root, reply.model.root);
-        return { status: 'ready', error: null, data: reply, saved: reply.model.root, root: carried ?? s.root };
-      });
+      const reply = await api(asked, { versions: data.versions, model: { ...data.model, root: sent } }, 'PUT');
+      if (!live.current || pathRef.current !== asked) return false;
+      const fresh = reply.model.root;
+      // Edits made while the save was in flight stay, carried onto what the server now holds (and
+      // dirty). When they cannot be lined up, the reply wins and the page says they were dropped.
+      const current = rootRef.current;
+      const carried = current === sent ? fresh : carryEdits(sent, current, fresh);
+      setState({ status: 'ready', error: null, data: reply, saved: fresh, root: carried ?? fresh });
+      setDropped(carried == null);
+      setRemap((r) => ({ seq: (r?.seq ?? 0) + 1, map: idMapOf(sent, fresh) }));
       setConflict(null);
       setServerErrors([]);
       return true;
     } catch (err) {
-      if (!live.current) return false;
+      if (!live.current || pathRef.current !== asked) return false;
       const c = conflictOf(err);
       if (c) setConflict(c);
       else if (err?.status === 400 && Array.isArray(err.body?.errors)) setServerErrors(err.body.errors);
@@ -117,7 +151,7 @@ export function useSegmentRecording(folder, file, { api = DaylightAPI } = {}) {
   }, [api, path]);
 
   const dirty = useMemo(() => Boolean(state.saved && state.root && isDirty(state.saved, state.root)), [state.saved, state.root]);
-  return { ...state, dirty, saving, conflict, serverErrors, setRoot, save, revert: load };
+  return { ...state, dirty, saving, conflict, serverErrors, remap, dropped, setRoot, save, revert: load };
 }
 
 export default useSegmentRecording;

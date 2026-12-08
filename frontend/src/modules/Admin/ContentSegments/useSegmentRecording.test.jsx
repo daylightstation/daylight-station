@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import fixture from '../../../../../shared/contracts/content-segments/__fixtures__/1995.model.json';
-import { useSegmentRecording, conflictOf, carryEdits } from './useSegmentRecording.js';
+import { useSegmentRecording, conflictOf, carryEdits, idMapOf } from './useSegmentRecording.js';
 import { setSpan, setFields, addSegment, leavesOf } from './segmentTree.js';
 
 const rec = (model = fixture, v = 'v1') => ({ model, contentId: 'plex:1', title: 'T', kinds: ['song'], versions: { sidecar: `s${v}`, work: `w${v}` }, sharedBy: [], chapters: [], duration: 2290 });
@@ -66,7 +66,75 @@ describe('a save in flight', () => {
   });
 });
 
+describe('fix round 2', () => {
+  // The server's reply numbers the segments by play order (s<i>), as the writer's toEditModel does.
+  const renumber = (model) => { const m = JSON.parse(JSON.stringify(model)); leavesOf(m.root).forEach((l, i) => { l.id = `s${i}`; l.origin = i; }); return m; };
+  it('a structural edit during the save cannot be carried: the reply wins and the page says so', async () => {
+    let answer;
+    const api = vi.fn((path, body, method) => (method === 'PUT' ? new Promise((r) => { answer = () => r(rec(renumber(body.model), 'v2')); }) : Promise.resolve(rec())));
+    const { result } = renderHook(() => useSegmentRecording('a', 'b', { api }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    act(() => result.current.setRoot((r) => setSpan(r, 's0', [0, 160])));
+    let saving;
+    act(() => { saving = result.current.save(); });
+    act(() => result.current.setRoot((r) => addSegment(r, [2283, 2289]).root));
+    await act(async () => { answer(); await saving; });
+    expect(leavesOf(result.current.root)).toHaveLength(11);
+    expect(result.current.root).toBe(result.current.saved);
+    expect(result.current.dropped).toBe(true);
+    act(() => result.current.setRoot((r) => setSpan(r, 's0', [0, 161])));
+    expect(result.current.dropped).toBe(false);
+  });
+  it('publishes the sent -> reply id map after a save', async () => {
+    const api = vi.fn(async (path, body, method) => (method === 'PUT' ? rec(renumber(body.model), 'v2') : rec()));
+    const { result } = renderHook(() => useSegmentRecording('a', 'b', { api }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    act(() => result.current.setRoot((r) => addSegment(r, [165, 167]).root));
+    await act(async () => { await result.current.save(); });
+    expect(result.current.remap.map.get('s5')).toBe('s6');
+    expect(result.current.remap.map.get('n1')).toBe('s1');
+  });
+  it('an edit clears a failed reload\'s error', async () => {
+    let fail = false;
+    const api = vi.fn(async () => { if (fail) throw new Error('offline'); return rec(); });
+    const { result } = renderHook(() => useSegmentRecording('a', 'b', { api }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    fail = true;
+    await act(async () => { await result.current.revert(); });
+    expect(result.current.error).toBeTruthy();
+    act(() => result.current.setRoot((r) => setSpan(r, 's0', [0, 160])));
+    expect(result.current.status).toBe('ready');
+    expect(result.current.error).toBeNull();
+  });
+  it('another recording starts empty, and a failed load of it shows no stale data', async () => {
+    const api = vi.fn(async (path) => { if (path.includes('file=two')) throw new Error('gone'); return rec(); });
+    const { result, rerender } = renderHook(({ f }) => useSegmentRecording('a', f, { api }), { initialProps: { f: 'one' } });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    rerender({ f: 'two' });
+    expect(result.current.data).toBeNull();
+    await waitFor(() => expect(result.current.status).toBe('error'));
+    expect(result.current.data).toBeNull();
+    expect(result.current.root).toBeNull();
+  });
+});
+
 describe('carryEdits', () => {
+  it('carries a flag-only change (a confidence chosen at its current value)', () => {
+    const sent = fixture.root;
+    const current = setFields(sent, 's2', { confidence: 'derived' });
+    const out = carryEdits(sent, current, JSON.parse(JSON.stringify(sent)));
+    expect(leavesOf(out)[2]).toMatchObject({ confidence: 'derived', confidenceSet: true });
+    expect(leavesOf(out)[1].confidenceSet).toBe(false);
+  });
+  it('carries handSet for a segment whose edge was set', () => {
+    const sent = fixture.root;
+    const current = setSpan(sent, 's3', [574.5, 749]);
+    const out = carryEdits(sent, current, JSON.parse(JSON.stringify(sent)));
+    expect(leavesOf(out)[3]).toMatchObject({ end: 749, handSet: true });
+  });
+  it('idMapOf pairs ids by play order', () => {
+    expect(idMapOf(fixture.root, fixture.root).get('s4')).toBe('s4');
+  });
   it('moves the in-flight edits onto the reply by play order, under the reply\'s ids', () => {
     const { root: sent, id } = addSegment(fixture.root, [2283, 2289]);
     expect(id).toMatch(/^n/);

@@ -4,7 +4,7 @@
  * /api/v1/admin/content/segments (ops:docs/superpowers/specs/2026-12-07-content-segments-design.md).
  * The library lists the recordings by folder; the editor is one recording.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Badge, Button, Group, Stack, Text, TextInput } from '@mantine/core';
 import { DaylightAPI } from '../../../lib/api.mjs';
@@ -129,13 +129,18 @@ function Editor({ rec }) {
   const firstError = rec.serverErrors[0] || validation.errors.find((e) => e.code !== 'read-only') || null;
   const canSave = !readOnly && rec.dirty && !rec.saving && validation.ok;
 
-  // A save renames nothing the editor keeps by id, but a new segment comes back with the file's id:
-  // keep the hand on the same place in play order.
-  const handIndex = useRef(-1);
-  useEffect(() => {
-    if (hand && !leaves.some((l) => l.id === hand)) { const l = leaves[handIndex.current]; setHand(l ? l.id : null); setRun(l ? [l.id] : []); }
-    handIndex.current = leaves.findIndex((l) => l.id === hand);
-  }, [leaves, hand]);
+  // A save renumbers the segments (the file's ids are by position): re-find the hand and the run by
+  // play order in the reply, so they stay on the same pieces. An id that is simply gone (a reload
+  // after a delete) drops the hand.
+  const remapSeq = useRef(0);
+  useLayoutEffect(() => {
+    const ids = new Set(leaves.map((l) => l.id));
+    const fresh = rec.remap && rec.remap.seq !== remapSeq.current ? rec.remap.map : null;
+    if (fresh) remapSeq.current = rec.remap.seq;
+    const move = (id) => (fresh ? fresh.get(id) : id);
+    setHand((h) => { if (h == null) return h; const n = move(h); return n && ids.has(n) ? n : null; });
+    setRun((r) => { const n = r.map(move).filter((id) => id && ids.has(id)); return n.length === r.length && n.every((id, i) => id === r[i]) ? r : n; });
+  }, [rec.remap, leaves]);
   useEffect(() => { if (focusName && seg) { nameRef.current?.focus(); setFocusName(false); } }, [focusName, seg]);
 
   const select = (id, { shift = false, seek = true } = {}) => {
@@ -258,6 +263,7 @@ function Editor({ rec }) {
       {rec.conflict?.code === 'changed' ? (
         <div className="cs-banner" role="alert"><span>{CHANGED_TEXT}</span><Button size="compact-xs" variant="default" onClick={reload}>Reload</Button></div>
       ) : null}
+      {rec.dropped ? <div className="cs-banner is-error" role="alert">Edits made while saving could not be carried over and were dropped. The page shows what was saved.</div> : null}
       {rec.status === 'error' && rec.error ? <div className="cs-banner is-error" role="alert">{`Could not reload: ${rec.error.message || 'the server did not answer'}. What you see is what was loaded before.`}</div> : null}
       {rec.conflict?.code === 'shared-work' ? <div className="cs-banner" role="alert">{sharedText(rec.conflict.sharedBy)}</div> : null}
       <div className="cs-top">
@@ -271,7 +277,7 @@ function Editor({ rec }) {
             <span className="cs-transport__clock" aria-label="Playhead">{clockText}</span>
           </div>
           {seg ? (
-            <SegmentFields segment={seg} kinds={data.kinds || []} disabled={Boolean(readOnly)} nameRef={nameRef}
+            <SegmentFields segment={seg} kinds={data.kinds || []} disabled={Boolean(readOnly)} deleteDisabled={rec.saving} nameRef={nameRef}
               onChange={(f) => setRoot((r) => setFields(r, seg.id, f))} onDelete={() => setConfirmDelete(true)} />
           ) : <div className="cs-fields is-empty">Pick a segment to name it.</div>}
         </div>

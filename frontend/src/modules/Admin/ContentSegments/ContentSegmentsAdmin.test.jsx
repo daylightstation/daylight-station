@@ -20,7 +20,7 @@ vi.mock('../../../lib/api.mjs', () => ({
     calls.push({ path, body, method });
     if (path.includes('/folders')) return FOLDERS;
     if (path.includes('/peaks')) return { state: 'pending' };
-    if (path.includes('/recording') && method === 'PUT') { if (putReply) return putReply(); return recording(body.model); }
+    if (path.includes('/recording') && method === 'PUT') { if (putReply) return putReply(body); return recording(body.model); }
     if (path.includes('/recording')) return current;
     throw new Error(`unexpected ${path}`);
   },
@@ -203,6 +203,40 @@ describe('Content Segments editor', () => {
     expect(document.activeElement).not.toBe(name);
     expect(row('s1').getAttribute('aria-selected')).toBe('true');
     expect(screen.getByLabelText('Name')).toBeTruthy();
+  });
+
+  it('after a save that adds a segment earlier in play order, the hand stays on the same piece', async () => {
+    // The server numbers segments by play order (s<i>): the added one shifts every later id by one.
+    putReply = (body) => { const m = JSON.parse(JSON.stringify(body.model)); let i = 0; const walk = (ns) => { ns.filter((n) => n.type === 'segment').forEach((n) => { n.id = `s${i}`; n.origin = i; i += 1; }); ns.filter((n) => n.type === 'group').forEach((g) => walk(g.children)); }; walk(m.root); return recording(m); };
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    now = 165; press('i');
+    now = 167; press('o');
+    press('Enter');
+    await waitFor(() => expect(rows()).toHaveLength(12));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Interlude' } });
+    fireEvent.click(row('s5'));
+    expect(screen.getByLabelText('Name').value).toBe('O Tannenbaum');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    await waitFor(() => expect(row('s6')).not.toBeNull());
+    expect(row('s6').getAttribute('aria-selected')).toBe('true');
+    expect(row('s5').getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByLabelText('Name').value).toBe('O Tannenbaum');
+    expect(screen.getByText('16:17.30–19:28.70, 191.4 s')).toBeTruthy();
+  });
+
+  it('Delete segment waits while a save is in flight', async () => {
+    let answer;
+    putReply = (body) => new Promise((r) => { answer = () => r(recording(body.model)); });
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    fireEvent.click(row('s1'));
+    now = 397.254; press('o');
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(screen.getByRole('button', { name: 'Delete segment' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Group' }).disabled).toBe(true);
+    await act(async () => { answer(); });
+    expect(screen.getByRole('button', { name: 'Delete segment' }).disabled).toBe(false);
   });
 
   it('P plays the cut in hand', async () => {
