@@ -155,8 +155,12 @@ barcode route can request camera for barcode scanning. Open the Call widget and 
 Microphone while using Daylight. A denial offers **App settings**. Choose
 **Permissions**, change the relevant permission, then return and retry.
 A call page opened from an external unkeyed link cannot request capture.
-Other phone pages keep general web audio and video capture disabled. The barcode
-scanner releases the camera at review and when backgrounded. **Log item**
+Other phone pages keep general web audio and video capture disabled. That
+includes the household scanner page `/scan` (see
+`__docs/reference/barcode-scanning/README.md`, "Phone camera scanner"): it works
+in the phone's browser, but inside the app its camera request is refused until
+`CallCapturePolicy` in `webview-host` grants `/scan` the camera and a new build
+is installed. Health's barcode scanner releases the camera at review and when backgrounded. **Log item**
 commits the reviewed product, portion and meal with an operation ID. Verify the
 entry reference and Undo, or open it through **View in Health**. **Scan another**
 begins a separate attempt. **Done** on the trusted originating shortcut returns

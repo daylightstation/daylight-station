@@ -28,14 +28,17 @@ ESP32  M5Stack ATOM Lite  — NimBLE HID *central*        [_extensions/kitchen-r
      │  WS: { source:'kitchen-relay', type:'scan', device, route:'content|nutribot', code, eventId, ts, delayed_ms? }
      │  ◄── { type:'scan-ack', eventId }   (held in the relay's outbox until then; see Outage queue and replay)
      ▼
-WebSocketEventBus  (/ws)  .onClientMessage
-     ▼
+WebSocketEventBus  (/ws)  .onClientMessage   ◄── publishAsClient('phone-scan:<device>', same frame)
+     ▼                                              ▲  (EventBusScanFramePublisher)
+     ▼                                       PhoneScanIngress  ◄── POST /api/v1/scan/phone
+     ▼                                              (the phone's /scan page; see Phone camera scanner)
 createBarcodeRelay()                       [3_applications/hardware/barcodeRelay.mjs]
      ├─ broadcast('barcode-relay', payload)  → live subscribers
      ├─ PERSIST → household/history/barcode/<device>/<YYYY-MM-DD>.yml
      └─ onScan(payload)                      (wired in app.mjs)
             ▼
         scanDispatch.handleScan(relay)     [5_composition/modules/scanDispatch.mjs]
+            │  then broadcast('barcode-relay', {type:'scan-outcome', ...})   [scanOutcomeBroadcast.mjs]
             ▼
         parseScanCode(code, { urlRules }) → { namespace, body, raw, form }   [2_domains/scan/ScanCode.mjs]
             ▼
@@ -60,6 +63,72 @@ the screen broadcast, the ack timeout and the TV-wake `on_script` live.
 
 A scan whose `device` id is not registered in `devices.yml` as `type: barcode-scanner` is
 broadcast on the `barcode-relay` topic but dropped by the pipeline.
+
+### Scan outcomes on `barcode-relay`
+
+After `scanDispatch.handleScan` answers, the relay's `onScan` broadcasts what the scan did on
+the same topic:
+
+```json
+{ "type": "scan-outcome", "eventId": "…", "device": "phone-scanner",
+  "namespace": "content", "status": "dispatched", "ok": true, "message": "" }
+```
+
+`namespace` is the Outcome's domain (null when nothing claimed the code), `message` is at most
+200 characters, and a dispatch that throws is broadcast as `status: "failed"`. The scan itself is
+broadcast with no `type`, so a subscriber that reads `code` from every frame on this topic must
+skip `scan-outcome` frames. No live subscriber did when this was added. Outcomes are broadcasts,
+never client messages, so they cannot re-enter the ingress as scans.
+
+---
+
+## Phone camera scanner
+
+The phone's camera is a household reader like the kitchen gun. The page `/scan`
+(`frontend/src/modules/Scan/PhoneScanPage.jsx`, inside `PhoneServiceAuth`) runs
+`useBarcodeScanner` continuously over `qr_code`, `code_128`, `code_39`, `data_matrix`, `ean_13`,
+`ean_8`, `upc_a` and `upc_e`, and posts each decode:
+
+```
+GET  /api/v1/scan/phone   200 { ok, device, routes }      the signed-in user's phone scanner
+POST /api/v1/scan/phone   { code, scanId, route?, format? }
+     202 { ok: true, eventId, device }
+     400 BAD_REQUEST           code empty, over 512 characters or with control characters;
+                               scanId not [a-zA-Z0-9_-]{1,128}
+     401 AUTH_REQUIRED         not signed in (the page then shows the sign-in screen)
+     403 NO_SCANNER_FOR_USER   the user owns no phone scanner
+     403 ROUTE_NOT_ALLOWED     the route is not in the scanner's `routes`
+```
+
+- **Who may scan.** The signed-in user (`req.user.sub`) must own a `devices.yml` entry with
+  `type: barcode-scanner`, `transport: phone` and `owner: <user id>`. There is no fallback
+  reader. The inbox token is not used: the web page never holds it.
+- **Same path as a physical scan.** `PhoneScanIngress` (`3_applications/hardware/`) hands the
+  scan to `EventBusScanFramePublisher`, which injects
+  `{source: 'barcode-relay', type: 'scan', device, route, code, eventId: scanId}` with
+  `publishAsClient('phone-scan:<device>', …)`. `BarcodeFirmwareGateway` stamps it like any relay
+  frame, so persistence (`household/history/barcode/<device>/`), the replay dedupe and the scan
+  vocabulary are the physical reader's.
+- **Retries.** The page makes `scanId` once per decode and retries a network failure once with
+  the same id; `createBarcodeRelay` drops the repeat. 202 means the scan entered the ingress, not
+  that it did anything.
+- **Routes.** `routes` lists the reader routes the phone may pick (`content`, `nutribot`); the
+  first is the default. The page shows a Content / Kitchen toggle only when there are two, and
+  keeps the choice in `localStorage` (`daylight.scan.route`).
+- **Feedback.** The page lists the last ten scans. Each waits up to 3 s for its `scan-outcome`
+  (matched on `eventId`) and otherwise says "Sent".
+- **Inside the phone app** the WebView grants the camera only to Call and Health's barcode
+  capture (`CallCapturePolicy` in `webview-host`); `/scan` is not in that scope yet, so the page
+  reads codes in the phone's browser but not inside the app. There is no Scan action or shortcut
+  in `devices/phone.yml` yet either.
+
+Household data for one phone scanner (not in the repo):
+
+| File | Entry | Why |
+|---|---|---|
+| `household/hardware/devices.yml` | `phone-scanner: { type: barcode-scanner, transport: phone, owner: <user id>, routes: [content, nutribot] }` | The reader, its owner and its routes |
+| `household/triggers/sources.yml` | `phone-scanner: { modality: barcode, target: <screen>, … }` | A barcode trigger location, as `ds2278` has; without it `go:`/`cmd:` scans from the phone answer `LOCATION_NOT_FOUND` |
+| `household/hardware/barcode/relay.yml` | `relays.phone-scanner.scale_id` (and `nutribot.*` if not the household default) | The scale a `nut:` fridge-sheet scan applies to; without it the fridge sheet has no scale |
 
 ---
 
@@ -336,6 +405,11 @@ both radios are LE and do not contend the way the retired Classic-SPP path did.
 | Handler registry, step 5, Outcome, never-reject invariant | `__backend/src/3_applications/scan/ScanDispatcher.mjs` |
 | Handler wiring + boot-time checks | `__backend/src/5_composition/modules/scanDispatch.mjs` |
 | Pipeline wiring (`onScan` → `scanDispatch.handleScan`) | `__backend/src/app.mjs` |
+| Scan outcome broadcast | `__backend/src/5_composition/modules/scanOutcomeBroadcast.mjs` |
+| Phone scanner ingress (owner, routes, validation) | `__backend/src/3_applications/hardware/PhoneScanIngress.mjs` |
+| Phone scan into the bus as a relay frame | `__backend/src/1_adapters/hardware/firmware/EventBusScanFramePublisher.mjs` |
+| `POST /api/v1/scan/phone` | `__backend/src/4_api/v1/routers/scanPhone.mjs` |
+| The `/scan` page | `frontend/src/modules/Scan/PhoneScanPage.jsx` |
 | Content/command body grammar | `__backend/src/2_domains/barcode/BarcodePayload.mjs` |
 | Command map | `__backend/src/2_domains/barcode/BarcodeCommandMap.mjs` |
 | Content grammar → trigger Response | `__backend/src/2_domains/trigger/services/BarcodeResolver.mjs` |
@@ -346,7 +420,11 @@ both radios are LE and do not contend the way the retired Classic-SPP path did.
 
 Tests: `tests/unit/domains/scan/ScanCode.test.mjs`,
 `tests/unit/applications/scan/ScanDispatcher.test.mjs`,
-`tests/unit/composition/scanDispatch.test.mjs`.
+`tests/unit/composition/scanDispatch.test.mjs` (including the phone scanner's parity with a
+physical reader for every code form), `tests/unit/composition/scanOutcomeBroadcast.test.mjs`,
+`__backend/src/3_applications/hardware/PhoneScanIngress.test.mjs`,
+`__backend/src/4_api/v1/routers/scanPhone.test.mjs`,
+`frontend/src/modules/Scan/PhoneScanPage.test.jsx`.
 
 ---
 

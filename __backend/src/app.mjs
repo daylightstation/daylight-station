@@ -297,6 +297,10 @@ import {
   OmrFirmwareGateway,
   RelayWatchdogFirmwareGateway,
 } from '#adapters/hardware/firmware/EventBusFirmwareRelayGateways.mjs';
+import { EventBusScanFramePublisher } from '#adapters/hardware/firmware/EventBusScanFramePublisher.mjs';
+import { PhoneScanIngress } from '#apps/hardware/PhoneScanIngress.mjs';
+import { createScanPhoneRouter } from './4_api/v1/routers/scanPhone.mjs';
+import { createScanOutcomeBroadcast } from '#composition/modules/scanOutcomeBroadcast.mjs';
 
 
 import { YamlMenuMemoryRepository } from '#adapters/persistence/yaml/YamlMenuMemoryRepository.mjs';
@@ -3685,24 +3689,38 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     }),
     dayLog: relayDayLog({ persistence: { dir: barcodePersistDir } }, 'hardware/barcode/log', 'barcode_relay'),
     logger: rootLogger.child({ module: 'barcode-relay' }),
-    onScan: (relay) => {
-      // `dispatch` never rejects (see its invariant); the catch is the belt to
-      // that braces, so a future change there cannot surface as an unhandled
-      // rejection on a scan.
-      scanDispatch.handleScan(relay).catch((err) => {
-        // `emit` + `errText`, the same pair every `.catch` in `scanDispatch`
-        // uses, and for the same two reasons. `errText` because reading a
-        // rejection can itself throw (`{ get message() { throw } }`, a bare
-        // `throw 'nope'`, a null-prototype value) and a throw INSIDE this
-        // callback is an unhandledRejection nothing can catch. `emit` because
-        // the logger has a transport behind it that can fail, and this is the
-        // outermost catch on the scan path — there is nothing above it to
-        // report to.
-        emit(barcodeLogger, 'warn', 'scan.dispatch.failed', {
-          device: relay.device, error: errText(err),
-        });
-      });
-    },
+    // What each scan did is broadcast on `barcode-relay` as a `scan-outcome`
+    // frame (the phone's /scan page shows it beside the scan). `dispatch` never
+    // rejects (see its invariant); the wrapper's catch is the belt to that
+    // braces, so a future change there cannot surface as an unhandled
+    // rejection on a scan.
+    onScan: createScanOutcomeBroadcast({
+      handleScan: (relay) => scanDispatch.handleScan(relay),
+      broadcast: (topic, payload) => eventBus.broadcast(topic, payload),
+      // `emit` + `errText`, the same pair every `.catch` in `scanDispatch`
+      // uses, and for the same two reasons. `errText` because reading a
+      // rejection can itself throw (`{ get message() { throw } }`, a bare
+      // `throw 'nope'`, a null-prototype value) and a throw INSIDE this
+      // callback is an unhandledRejection nothing can catch. `emit` because
+      // the logger has a transport behind it that can fail, and this is the
+      // outermost catch on the scan path — there is nothing above it to
+      // report to.
+      onError: (relay, err) => emit(barcodeLogger, 'warn', 'scan.dispatch.failed', {
+        device: relay?.device, error: errText(err),
+      }),
+    }),
+  });
+
+  // The phone's camera scanner (/scan). A scan posted here enters the bus as a
+  // relay frame from the user's `transport: phone` barcode-scanner device, so
+  // it shares the relay's dedupe, day log and scan vocabulary above.
+  v1Routers.scanPhone = createScanPhoneRouter({
+    householdId,
+    phoneScanIngress: new PhoneScanIngress({
+      devices: () => configService.getHouseholdDevices(householdId)?.devices || {},
+      publisher: new EventBusScanFramePublisher({ eventBus }),
+      logger: barcodeLogger ?? rootLogger,
+    }),
   });
 
   rootLogger.info('barcode.pipeline.ready', {
