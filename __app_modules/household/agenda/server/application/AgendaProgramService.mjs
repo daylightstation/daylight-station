@@ -11,7 +11,7 @@
  * Also serves the planner's table (held columns from their files, open
  * columns resolved from the program) and undo from the journal.
  */
-import { createHash } from 'node:crypto';
+import { sha256Text } from '#system/utils/sha256.mjs';
 import { currentOccurrence, meetingDatesFrom, addDays, rolloverDate } from '../../portable/occurrences.mjs';
 import { applyCommand, undoCheck } from '../../portable/programCommands.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
@@ -79,7 +79,7 @@ function historyEntry(document) {
 
 function digestOf(value) {
   const json = JSON.stringify(value ?? null);
-  return `sha256:${createHash('sha256').update(json).digest('hex')}`;
+  return `sha256:${sha256Text(json)}`;
 }
 
 function commandTarget(command) {

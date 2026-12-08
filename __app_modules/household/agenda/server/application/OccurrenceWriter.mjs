@@ -4,7 +4,7 @@
  * rewritten only when its own content changed, and its revision moves only
  * then; a held file is never rewritten.
  */
-import { createHash } from 'node:crypto';
+import { sha256Text } from '#system/utils/sha256.mjs';
 import { addDays, currentOccurrence, meetingDatesFrom } from '../../portable/occurrences.mjs';
 import { personPresent } from '../../portable/presence.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
@@ -37,7 +37,7 @@ export function contentDigest(plan) {
     activity_settings: plan.activity_settings,
   };
   const json = JSON.stringify(canonical(content));
-  return `sha256:${createHash('sha256').update(json).digest('hex')}`;
+  return `sha256:${sha256Text(json)}`;
 }
 
 /* ---------- building one list ---------- */

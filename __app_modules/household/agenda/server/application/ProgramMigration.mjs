@@ -14,7 +14,7 @@
  * every plan repeats; any other row is picked each time and holds its last
  * value. Nothing here depends on what a row is called or what it plays.
  */
-import { createHash } from 'node:crypto';
+import { sha256Text } from '#system/utils/sha256.mjs';
 import { WEEKDAYS, addDays, currentOccurrence, rolloverDate } from '../../portable/occurrences.mjs';
 import { formatMeetingLabel } from '../../portable/labels.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
@@ -51,7 +51,7 @@ const dateLabel = formatMeetingLabel;
  */
 export function reviewDigestOf(result) {
   const text = `${JSON.stringify(result, null, 2)}\n`;
-  return createHash('sha256').update(text).digest('hex');
+  return sha256Text(text);
 }
 
 function plural(count, one, many) {
