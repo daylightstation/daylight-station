@@ -144,7 +144,8 @@ describe('the outbox', () => {
     outbox.enqueue({ ...pick, row: 'row-b' });
     await vi.runOnlyPendingTimersAsync();
     const state = outbox.getState();
-    expect(state).toMatchObject({ status: 'refused', pending: 0 });
+    expect(state).toMatchObject({ status: 'saved', pending: 0 });
+    expect(state.refused).toHaveLength(1);
     const command = expect.objectContaining({ op_id: 'op-2', row: 'row-b' });
     const refusal = { command, code: 'held_occurrence', at: expect.any(Number) };
     expect(state.refused).toEqual([refusal]);
@@ -152,13 +153,45 @@ describe('the outbox', () => {
     // A later save does not hide the refusal.
     outbox.enqueue({ ...pick, row: 'row-c' });
     await vi.runOnlyPendingTimersAsync();
-    expect(outbox.getState().status).toBe('refused');
+    expect(outbox.getState().refused).toHaveLength(1);
     // It survives a reload, and dismissing clears it.
     const reopened = createOutbox({ seriesId: 'series-a', storage, send, newId });
     expect(reopened.getState().refused).toHaveLength(1);
     reopened.dismiss();
     expect(reopened.getState()).toMatchObject({ status: 'saved', refused: [] });
     expect(createOutbox({ seriesId: 'series-a', storage, send, newId }).getState().refused).toEqual([]);
+  });
+
+  it('a refusal does not hide a change waiting behind it, or the need to sign in', async () => {
+    let answer = 'refuse';
+    const send = vi.fn(async (commands) => {
+      if (answer === 'refuse') {
+        return { revision: 2, applied: [], rejected: commands.map((command) => ({ op_id: command.op_id, code: 'x' })) };
+      }
+      throw Object.assign(new Error('Forbidden'), { signIn: true });
+    });
+    const outbox = createOutbox({ seriesId: 'series-a', storage: memoryStorage(), send, newId });
+    outbox.enqueue(pick);
+    await vi.runOnlyPendingTimersAsync();
+    answer = 'sign in';
+    outbox.enqueue({ ...pick, row: 'row-b' });
+    await vi.runOnlyPendingTimersAsync();
+    expect(outbox.getState()).toMatchObject({ status: 'waiting', signIn: true, pending: 1 });
+    expect(outbox.getState().refused).toHaveLength(1);
+  });
+
+  it('keeps at most 20 refusals, none older than a week', async () => {
+    const storage = memoryStorage();
+    const day = 24 * 60 * 60 * 1000;
+    const at = Date.parse('2026-12-08T12:00:00Z');
+    const stored = (index, age) => ({ command: { op_id: `old-${index}`, type: 'set-cell' }, code: 'x', at: at - age });
+    const refusals = [stored(0, 8 * day), ...Array.from({ length: 24 }, (_, index) => stored(index + 1, day))];
+    storage.setItem(`${outboxKey('series-a')}.refused`, JSON.stringify(refusals));
+    const outbox = createOutbox({ seriesId: 'series-a', storage, send: vi.fn(), now: () => at, newId });
+    const kept = outbox.getState().refused.map((entry) => entry.command.op_id);
+    expect(kept).toHaveLength(20);
+    expect(kept).not.toContain('old-0');
+    expect(kept[kept.length - 1]).toBe('old-24');
   });
 
   it('an undo of a change that was refused is dropped, and later changes still send', async () => {

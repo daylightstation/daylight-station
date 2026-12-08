@@ -18,10 +18,20 @@ function refusedKey(seriesId) {
   return `agenda.outbox.${seriesId}.refused`;
 }
 
-function readRefused(storage, key) {
+// Refusals kept for the person to read: the newest 20, for a week at most.
+const REFUSALS_KEPT = 20;
+const REFUSAL_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+
+function keptRefusals(refused, at) {
+  const recent = refused.filter((entry) => !(at - (entry.at ?? at) > REFUSAL_KEPT_MS));
+  return recent.slice(-REFUSALS_KEPT);
+}
+
+function readRefused(storage, key, at) {
   try {
     const parsed = JSON.parse(storage?.getItem(key) || '[]');
-    return Array.isArray(parsed) ? parsed.filter((entry) => entry?.command?.op_id) : [];
+    const entries = Array.isArray(parsed) ? parsed.filter((entry) => entry?.command?.op_id) : [];
+    return keptRefusals(entries, at);
   } catch {
     return [];
   }
@@ -101,9 +111,9 @@ export function createOutbox({
   const key = outboxKey(seriesId);
   const refusalsKey = refusedKey(seriesId);
   let queue = readQueue(storage, key);
-  let refused = readRefused(storage, refusalsKey);
+  let refused = readRefused(storage, refusalsKey, now());
   let state = {
-    status: refused.length ? 'refused' : 'saved',
+    status: 'saved',
     pending: queue.length,
     savedAt: null,
     refused,
@@ -128,14 +138,10 @@ export function createOutbox({
     };
   }
 
-  // A refusal the person has not dismissed outranks every other state, so the
-  // header never says "Saved" over a change that was not.
+  // `status` is the queue's own (saved, saving, waiting); `refused` lists the
+  // refusals not yet dismissed, which the header shows beside it.
   function setState(changes) {
-    const next = { ...state, ...changes, pending: queue.length, refused };
-    if (refused.length) {
-      next.status = 'refused';
-    }
-    state = next;
+    state = { ...state, ...changes, pending: queue.length, refused };
     for (const listener of stateListeners) {
       listener(state);
     }
@@ -184,7 +190,7 @@ export function createOutbox({
       // An undo of a refused change has nothing to undo: it goes unnamed.
       const undoesRefused = command?.type === 'undo' && refusedIds.has(command.undoes);
       if (command && !undoesRefused) {
-        refused = [...refused, { command, code: entry.code || 'refused', at: now() }];
+        refused = keptRefusals([...refused, { command, code: entry.code || 'refused', at: now() }], now());
       }
       refusedIds.add(entry.op_id);
     }
@@ -280,7 +286,7 @@ export function createOutbox({
   function dismiss() {
     refused = [];
     persist();
-    setState({ status: queue.length ? 'saving' : 'saved' });
+    setState({});
   }
 
   function restore() {

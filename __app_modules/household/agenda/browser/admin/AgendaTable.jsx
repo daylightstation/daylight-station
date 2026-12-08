@@ -77,37 +77,40 @@ function LocalCopyNote({ state }) {
   return <Text size="xs" c="yellow">Not saved on this device</Text>;
 }
 
+function QueueState({ state, onRetry, hideSaved }) {
+  if (state.status === 'waiting') {
+    return (
+      <>
+        <Text size="sm" c="dimmed" role="status" data-testid="queue-state">{waitingText(state)}</Text>
+        <Button size="compact-xs" variant="subtle" onClick={onRetry}>Retry</Button>
+      </>
+    );
+  }
+  if (hideSaved && state.status !== 'saving') {
+    return null;
+  }
+  return <Text size="sm" c="dimmed" role="status" data-testid="queue-state">{savedText(state)}</Text>;
+}
+
 /**
  * The header's save state: "Saved 13:25", "Saving…", "2 changes waiting" or
- * "Sign in again to save" with Retry, or a refused change named with Dismiss.
- * A refusal not yet dismissed is always shown, so the header never says
- * "Saved" over it.
+ * "Sign in again to save" with Retry. A refused change not yet dismissed is
+ * named first, with Dismiss, and the header never says "Saved" beside it.
  */
 export function SaveState({ state, words, onRetry, onDismiss }) {
   if (!state) {
     return null;
   }
-  if (state.status === 'refused' && state.refused?.length) {
-    return (
-      <Group gap={4} wrap="nowrap">
-        <Text size="sm" c="red" role="status" data-testid="save-state">{refusalText(state.refused, words)}</Text>
-        <Button size="compact-xs" variant="subtle" onClick={onDismiss}>Dismiss</Button>
-        <LocalCopyNote state={state} />
-      </Group>
-    );
-  }
-  if (state.status === 'waiting') {
-    return (
-      <Group gap={4} wrap="nowrap">
-        <Text size="sm" c="dimmed" role="status" data-testid="save-state">{waitingText(state)}</Text>
-        <Button size="compact-xs" variant="subtle" onClick={onRetry}>Retry</Button>
-        <LocalCopyNote state={state} />
-      </Group>
-    );
-  }
+  const refusal = state.refused?.length ? refusalText(state.refused, words) : null;
   return (
-    <Group gap={4} wrap="nowrap">
-      <Text size="sm" c="dimmed" role="status" data-testid="save-state">{savedText(state)}</Text>
+    <Group gap={4} wrap="nowrap" data-testid="save-state">
+      {refusal && (
+        <>
+          <Text size="sm" c="red" role="status">{refusal}</Text>
+          <Button size="compact-xs" variant="subtle" onClick={onDismiss}>Dismiss</Button>
+        </>
+      )}
+      <QueueState state={state} onRetry={onRetry} hideSaved={Boolean(refusal)} />
       <LocalCopyNote state={state} />
     </Group>
   );

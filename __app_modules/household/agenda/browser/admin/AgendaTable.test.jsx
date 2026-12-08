@@ -121,6 +121,33 @@ describe('AgendaTable', () => {
     await waitFor(() => expect(screen.getByTestId('save-state').textContent).toMatch(/^Saved/));
   });
 
+  it('with a refusal showing, a later change that waits for sign-in says so too', async () => {
+    const server = createFakeServer(eveningSeries());
+    let refuse = true;
+    server.commands = async () => {
+      if (refuse) {
+        throw Object.assign(new Error('x'), { status: 409, code: 'held_occurrence' });
+      }
+      throw Object.assign(new Error('x'), { status: 401, code: 'authorization_denied' });
+    };
+    renderPlanner({ server });
+    await waitForTable();
+    const clicks = clickCounter();
+    await clicks.click(await cardIn(cellAt('2026-01-11', 'Opening song')));
+    const first = await searchInput(cellAt('2026-01-11', 'Opening song'));
+    await pick(first, 'Evening Song');
+    enter(first);
+    await screen.findByRole('button', { name: 'Dismiss' });
+    refuse = false;
+    await clicks.click(await cardIn(cellAt('2026-01-18', 'Opening song')));
+    const second = await searchInput(cellAt('2026-01-18', 'Opening song'));
+    await pick(second, 'River Song');
+    enter(second);
+    expect(await screen.findByText('Sign in again to save')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
   it('a change that cannot reach the server waits, with Retry; signed out, it asks to sign in', async () => {
     const server = createFakeServer(eveningSeries());
     const commands = server.commands;
