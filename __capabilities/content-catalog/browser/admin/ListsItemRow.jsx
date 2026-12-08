@@ -19,7 +19,8 @@ import { ShimmerAvatar } from "./ShimmerAvatar.jsx";
 import { getCachedCatalogContentInfo, useCatalogContentInfo } from './catalogContentInfo.js';
 import { ItemDetailsDrawer } from "./ItemDetailsDrawer.jsx";
 import { ActionChipSelect } from "./ActionChipSelect.jsx";
-import ListInputCell from "./ListInputCell.jsx";
+import ListInputCell, { ResolvingInputCell } from "./ListInputCell.jsx";
+import { columnStateAttributes } from "./dateColumns.js";
 import { ActionMenu } from "../../../../frontend/src/lib/ui/ActionMenu.jsx";
 import { DaylightMediaPath } from "../../../../frontend/src/lib/api.mjs";
 import ImagePickerModal from "./ImagePickerModal.jsx";
@@ -54,7 +55,32 @@ function getNearbyItems(flatItems, sectionIndex, itemIndex) {
   return flatItems.slice(Math.max(0, index - SIBLING_PRELOAD_RADIUS), index + SIBLING_PRELOAD_RADIUS + 1);
 }
 
-function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, isWatchlist, onEdit, onSplit, sectionIndex, sectionCount, sections, itemCount, onMoveItem, activeContentDrag, swapFlashKey, dragId, allowSublistNavigation = true, allowNewSection = true, allowParams = true }) {
+/**
+ * One Input cell per date column. The row's own columns (label, action,
+ * config, menu) stay shared; each cell holds that date's value.
+ */
+function DateColumnCells({ item, columns, cells, onCellUpdate }) {
+  return columns.map((column, columnIndex) => {
+    const cell = cells?.[columnIndex] || {};
+    const update = (changes) => onCellUpdate(column.key, changes);
+    return (
+      <div key={column.key} className="col-input" data-column={column.key} {...columnStateAttributes(column)}>
+        {!column.skipped && (
+          <ResolvingInputCell
+            value={cell.value || ''}
+            action={cell.action || item.action}
+            onCommit={(input) => update({ input })}
+            onUpdate={update}
+            readOnly={!!column.readOnly}
+            logIndex={item.index}
+          />
+        )}
+      </div>
+    );
+  });
+}
+
+function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, isWatchlist, onEdit, onSplit, sectionIndex, sectionCount, sections, itemCount, onMoveItem, activeContentDrag, swapFlashKey, dragId, allowSublistNavigation = true, allowNewSection = true, allowParams = true, columns = null, cells = null, onCellUpdate }) {
   const log = useMemo(() => adminLog('ListsItemRow'), []);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: dragId ? `row:${dragId}` : `row-${sectionIndex}-${item.index}`
@@ -430,16 +456,20 @@ function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, i
         </Modal>
       </div>
 
-      <div className="col-input">
-        <ListInputCell
-          value={item.input}
-          action={item.action}
-          contentInfo={contentInfo}
-          onCommit={(input) => onUpdate({ input })}
-          onUpdate={onUpdate}
-          logIndex={item.index}
-        />
-      </div>
+      {columns ? (
+        <DateColumnCells item={item} columns={columns} cells={cells} onCellUpdate={onCellUpdate} />
+      ) : (
+        <div className="col-input">
+          <ListInputCell
+            value={item.input}
+            action={item.action}
+            contentInfo={contentInfo}
+            onCommit={(input) => onUpdate({ input })}
+            onUpdate={onUpdate}
+            logIndex={item.index}
+          />
+        </div>
+      )}
 
       {isWatchlist && (
         <div className="col-progress">

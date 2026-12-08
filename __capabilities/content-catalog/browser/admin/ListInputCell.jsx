@@ -12,6 +12,7 @@ import { AppParamPicker, AppParamResolutionNotice } from './AppParamPicker.jsx';
 import { useAppParamOptions } from './useAppParamOptions.js';
 import { CapabilityWarning } from './CapabilityWarning.jsx';
 import { useListsContext } from './ListsContext.js';
+import { useCatalogContentInfo } from './catalogContentInfo.js';
 import { getChildLogger } from '../../../../frontend/src/lib/logging/singleton.js';
 
 let _adminLog;
@@ -112,4 +113,14 @@ export default function ListInputCell({ value, action, contentInfo, onCommit, on
       <CapabilityWarning input={value} action={action} onUpdate={onUpdate} />
     </>
   );
+}
+
+/**
+ * An input cell that resolves its own display info: used once per column,
+ * where each cell holds a different value from the row's own input.
+ */
+export function ResolvingInputCell({ value, ...props }) {
+  const { contentInfoMap } = useListsContext();
+  const contentInfo = useCatalogContentInfo(value, contentInfoMap.get(value));
+  return <ListInputCell value={value} contentInfo={contentInfo} {...props} />;
 }

@@ -7,6 +7,7 @@ import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrate
 import ListsItemRow from './ListsItemRow.jsx';
 import ListsItemEditor from './ListsItemEditor.jsx';
 import { ListsContext } from './ListsContext.js';
+import { columnStateAttributes } from './dateColumns.js';
 import './ContentLists.scss';
 
 const actions = ['play','queue','list','display','launch','open'];
@@ -43,7 +44,34 @@ function changesFor(item, changes) {
   return result;
 }
 /** Emits UID-addressed list commands; the parent owns all mutations and IDs. */
-export default function ListDraftEditor({list, onEdit, renderItemSettings, readOnly = false}) {
+/** The Input heading: one plain heading, or one per date column. */
+function InputHeadings({ columns, renderColumnHeader }) {
+  if (!columns) {
+    return <div className="col-input"><Text size="xs" fw={600} c="dimmed">Input</Text></div>;
+  }
+  return columns.map((column) => (
+    <div
+      key={column.key}
+      className="col-input"
+      data-testid="column-heading"
+      data-column-heading={column.key}
+      {...columnStateAttributes(column)}
+    >
+      {renderColumnHeader ? renderColumnHeader(column) : <Text size="xs" fw={600} c="dimmed">{column.label}</Text>}
+    </div>
+  ));
+}
+
+/**
+ * Emits UID-addressed list commands; the parent owns all mutations and IDs.
+ *
+ * Optional date columns: `columns` ([{key, label, current, readOnly, skipped}])
+ * repeats the Input column once per column, `cellFor(item, column)` gives each
+ * cell's `{value, action, active, filledByRow, flags}`, and a cell edit is
+ * emitted as `{type:'update-cell', itemUid, column, changes}`. Without
+ * `columns` the table renders and behaves exactly as an ordinary list.
+ */
+export default function ListDraftEditor({list, onEdit, renderItemSettings, readOnly = false, columns = null, cellFor, renderColumnHeader, allowParams = false}) {
   const [editing, setEditing] = useState(null);
   const [cache, setCache] = useState(new Map());
   const [collapsed, setCollapsed] = useState(() => new Set());
@@ -57,6 +85,14 @@ export default function ListDraftEditor({list, onEdit, renderItemSettings, readO
   const context = useMemo(() => ({sections,flatItems,contentInfoMap:cache,setContentInfo,inUseImages:new Set()}),[sections,flatItems,cache,setContentInfo]);
   const sensors = useSensors(useSensor(PointerSensor),useSensor(KeyboardSensor,{coordinateGetter:sortableKeyboardCoordinates}));
   const emit = edit => { if (!readOnly) onEdit(edit); };
+  const columnProps = (item) => {
+    if (!columns) return {};
+    return {
+      columns,
+      cells: columns.map((column) => cellFor?.(item, column) || {}),
+      onCellUpdate: (column, changes) => emit({ type: 'update-cell', itemUid: item.uid, column, changes }),
+    };
+  };
   const move = (section,index,direction) => {
     const item=section.items[index];
     if (direction === 'up' && index > 0) emit({type:'move-item',itemUid:item.uid,beforeUid:section.items[index-1].uid});
@@ -81,14 +117,14 @@ export default function ListDraftEditor({list, onEdit, renderItemSettings, readO
       <div className="col-index"><Text size="xs" fw={600} c="dimmed">#</Text></div><div className="col-icon"></div>
       <div className="col-label"><Text size="xs" fw={600} c="dimmed">Label</Text></div><div className="col-divider"></div><div className="col-content-drag"></div>
       <div className="col-action"><Text size="xs" fw={600} c="dimmed">Action</Text></div><div className="col-preview"></div>
-      <div className="col-input"><Text size="xs" fw={600} c="dimmed">Input</Text></div>
+      <InputHeadings columns={columns} renderColumnHeader={renderColumnHeader}/>
       <div className="col-config"><Text size="xs" fw={600} c="dimmed">Config</Text></div><div className="col-menu"></div>
     </div>}<DndContext sensors={sensors} collisionDetection={collisionDetection} onDragEnd={dragEnd}><Stack gap="md">{sections.map((section, si) => <section key={section.uid} className="section-container">
     <div inert={readOnly ? '' : undefined}><SectionHeader showSettings={false} section={section} sectionIndex={si} collapsed={collapsed.has(section.uid)} onToggleCollapse={()=>toggle(section.uid)} onUpdate={(_,updates)=>updates && emit({type:'update-section',sectionUid:section.uid,changes:{title:updates.title || ''}})} onDelete={()=>emit({type:'delete-section',sectionUid:section.uid})} onDuplicate={()=>emit({type:'duplicate-section',sectionUid:section.uid})} onMoveUp={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si-1].uid})} onMoveDown={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si+2]?.uid ?? null})} isFirst={si===0} isLast={si===sections.length-1} itemCount={section.items.length}/></div>
     {!readOnly && <div className="draft-kbd-actions" aria-label={`Keyboard actions for section ${si+1}`} role="group"><TextInput size="xs" aria-label={`Section ${si+1} title`} value={section.title || ''} onChange={e=>emit({type:'update-section',sectionUid:section.uid,changes:{title:e.currentTarget.value}})}/><Button size="compact-xs" variant="subtle" onClick={()=>emit({type:'delete-section',sectionUid:section.uid})}>Delete section</Button><Button size="compact-xs" variant="subtle" onClick={()=>emit({type:'duplicate-section',sectionUid:section.uid})}>Duplicate section</Button><Button size="compact-xs" variant="subtle" disabled={si===0} onClick={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si-1].uid})}>Move section up</Button><Button size="compact-xs" variant="subtle" disabled={si===sections.length-1} onClick={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si+2]?.uid ?? null})}>Move section down</Button></div>}
     <Collapse in={!collapsed.has(section.uid)}>
     <SortableContext items={section.items.map(item=>`row:${item.uid}`)} strategy={verticalListSortingStrategy}><div className="items-container">{section.items.map((item,index) => {const view=presentation(item,index), label=view.label || `item ${index+1}`; return <div key={item.uid}>
-      <div inert={readOnly ? '' : undefined}><ListsItemRow dragId={item.uid} allowParams={false} allowSublistNavigation={false} allowNewSection={false} item={view} sectionIndex={si} sectionCount={sections.length} sections={sections} itemCount={section.items.length} onUpdate={changes=>emit({type:'update-item',itemUid:item.uid,changes:changesFor(item,changes)})} onToggleActive={()=>emit({type:'update-item',itemUid:item.uid,changes:{active:item.active === false}})} onDelete={()=>emit({type:'delete-item',itemUid:item.uid})} onDuplicate={()=>emit({type:'duplicate-item',itemUid:item.uid})} onEdit={()=>!readOnly && setEditing({item,sectionUid:section.uid})} onMoveItem={(action,target)=>{if(action==='top' && index) emit({type:'move-item',itemUid:item.uid,beforeUid:section.items[0].uid}); if(action==='bottom' && index<section.items.length-1) emit({type:'move-item',itemUid:item.uid,beforeUid:null}); if(action==='section') emit({type:'move-item',itemUid:item.uid,toSectionUid:sections[target].uid,beforeUid:null});}} /></div>
+      <div inert={readOnly ? '' : undefined}><ListsItemRow dragId={item.uid} allowParams={allowParams} {...columnProps(item)} allowSublistNavigation={false} allowNewSection={false} item={view} sectionIndex={si} sectionCount={sections.length} sections={sections} itemCount={section.items.length} onUpdate={changes=>emit({type:'update-item',itemUid:item.uid,changes:changesFor(item,changes)})} onToggleActive={()=>emit({type:'update-item',itemUid:item.uid,changes:{active:item.active === false}})} onDelete={()=>emit({type:'delete-item',itemUid:item.uid})} onDuplicate={()=>emit({type:'duplicate-item',itemUid:item.uid})} onEdit={()=>!readOnly && setEditing({item,sectionUid:section.uid})} onMoveItem={(action,target)=>{if(action==='top' && index) emit({type:'move-item',itemUid:item.uid,beforeUid:section.items[0].uid}); if(action==='bottom' && index<section.items.length-1) emit({type:'move-item',itemUid:item.uid,beforeUid:null}); if(action==='section') emit({type:'move-item',itemUid:item.uid,toSectionUid:sections[target].uid,beforeUid:null});}} /></div>
       {!readOnly && <div className="draft-kbd-actions" role="group" aria-label={`Keyboard actions for ${label}`}><Group gap="xs"><Button size="xs" variant="subtle" disabled={index===0} onClick={()=>move(section,index,'up')}>Move {label} up</Button><Button size="xs" variant="subtle" disabled={index===section.items.length-1} onClick={()=>move(section,index,'down')}>Move {label} down</Button><Button size="xs" variant="subtle" onClick={()=>setEditing({item,sectionUid:section.uid})}>Edit {label}</Button><Button size="xs" variant="subtle" onClick={()=>emit({type:'delete-item',itemUid:item.uid})}>Delete {label}</Button><Select size="xs" w={180} comboboxProps={{withinPortal:false}} aria-label={`Swap ${label} with`} placeholder="Swap with" value={null} data={sections.flatMap(s=>s.items.filter(other=>other.uid!==item.uid).map(other=>({value:other.uid,label:other.label || other.title || other.uid})))} onChange={uid=>uid && emit({type:'swap-items',firstUid:item.uid,secondUid:uid})}/></Group></div>}
       {renderItemSettings?.({item,readOnly})}</div>; })}</div></SortableContext>
     {!readOnly && <Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconPlus size={14}/>} mt={4} onClick={()=>setEditing({item:null,sectionUid:section.uid})}>Add item</Button>}</Collapse></section>)}</Stack></DndContext>
