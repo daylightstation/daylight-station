@@ -13,7 +13,7 @@ public final class DeviceConfigSource {
             CapabilitySpec c = catalog.capability(name);
             if (c.hasPayload) entries.add(c.entry);
         }
-        return render(device, entries, payloadVersion);
+        return render(device, entries, payloadVersion, catalog.specialPermissions(device));
     }
 
     /** As above, with every {placeholder} in a string default resolved from the private file. */
@@ -27,14 +27,19 @@ public final class DeviceConfigSource {
         // A device with no control API is somebody's own phone: every address it is built with is https.
         List<String> plain = PersonalBuild.urlFailures(device, resolved);
         if (!plain.isEmpty()) throw new CatalogException(String.join("; ", plain));
-        return render(device, entries, payloadVersion, resolved);
+        return render(device, entries, payloadVersion, resolved, catalog.specialPermissions(device));
     }
 
     static String render(DeviceSpec device, List<String> entries, String payloadVersion) {
-        return render(device, entries, payloadVersion, device.defaults);
+        return render(device, entries, payloadVersion, device.defaults, java.util.Collections.<SpecialPermissionSpec>emptyList());
     }
 
-    private static String render(DeviceSpec device, List<String> entries, String payloadVersion, Map<String, Object> defaults) {
+    static String render(DeviceSpec device, List<String> entries, String payloadVersion, List<SpecialPermissionSpec> special) {
+        return render(device, entries, payloadVersion, device.defaults, special);
+    }
+
+    private static String render(DeviceSpec device, List<String> entries, String payloadVersion, Map<String, Object> defaults,
+                                 List<SpecialPermissionSpec> special) {
         StringBuilder s = new StringBuilder();
         s.append("// Generated from devices/").append(device.id).append(".yml. Do not edit.\n");
         s.append("package net.kckern.daylight.generated;\n\n");
@@ -49,8 +54,25 @@ public final class DeviceConfigSource {
         for (String e : entries) s.append("        ").append(javaString(e)).append(",\n");
         s.append("    };\n");
         s.append("    public static final String DEFAULTS_JSON = ").append(javaString(defaultsJson(defaults))).append(";\n");
+        // What the notifications capability's PermissionDoctor checks: [{id, check, label, why, capability}].
+        s.append("    public static final String SPECIAL_PERMISSIONS = ").append(javaString(specialJson(special))).append(";\n");
         s.append("}\n");
         return s.toString();
+    }
+
+    static String specialJson(List<SpecialPermissionSpec> special) {
+        StringBuilder s = new StringBuilder("[");
+        for (int i = 0; i < special.size(); i++) {
+            SpecialPermissionSpec p = special.get(i);
+            if (i > 0) s.append(',');
+            s.append("{\"id\":").append(quote(p.id))
+                    .append(",\"check\":").append(quote(p.check))
+                    .append(",\"label\":").append(quote(p.label))
+                    .append(",\"why\":").append(quote(p.why))
+                    .append(",\"capability\":").append(quote(p.capability))
+                    .append('}');
+        }
+        return s.append(']').toString();
     }
 
     static String defaultsJson(Map<String, Object> defaults) {

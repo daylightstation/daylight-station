@@ -6,7 +6,7 @@
 # sampling profile for each activity, the on-disk queue and its batches, and the upload.
 # Nothing is deleted from the queue before the backend answered 200 for its batch.
 # Google Play services location is a dependency of the shell half only.
-# Owns the link kind daylight://location/<setup|status>.
+# Owns the link kind daylight://location/status.
 entry: net.kckern.daylight.cap.location.LocationCapability
 permissions:
   - android.permission.ACCESS_FINE_LOCATION
@@ -24,14 +24,34 @@ permissions:
   # The home Wi-Fi check (the name is compared on the phone and never sent).
   - android.permission.ACCESS_WIFI_STATE
   - android.permission.ACCESS_NETWORK_STATE
-  # The setup screen asks once for "Unrestricted" battery: a tracker in a low standby
-  # bucket stops reporting with nothing to say so.
+  # The battery special permission's grant screen asks for "Unrestricted" directly: a
+  # tracker in a low standby bucket stops reporting with nothing to say so.
   - android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
 # Merged in by Play services (play-services-base), not exported: the screen Play services
 # shows when it must ask the person to update or enable it.
 libraryComponents:
   - activity com.google.android.gms.common.api.GoogleApiActivity
-# The "Location needs" notice goes through the notifications capability.
+# Grants given in Settings. The notifications capability's PermissionDoctor checks each at
+# start and when the app comes to the front, and posts "Allow <label>" for a missing one.
+# Without fine and background location the trail requests nothing.
+specialPermissions:
+  - id: location
+    check: fineLocation
+    label: "Location"
+    why: "Keep this phone's trail for the household. Tap, then Permissions, Location."
+  - id: location-background
+    check: backgroundLocation
+    label: "Location all the time"
+    why: "The trail is kept while the app is closed. Tap, then Permissions, Location, Allow all the time."
+  - id: activity
+    check: activityRecognition
+    label: "Physical activity"
+    why: "Walking, driving or still sets how often the trail samples. Tap, then Permissions, Physical activity."
+  - id: location-on
+    check: locationOn
+    label: "Location on"
+    why: "The phone's location switch is off, so no trail is kept."
+# The permission notices go through the notifications capability.
 requires:
   - notifications
 startsAfter:

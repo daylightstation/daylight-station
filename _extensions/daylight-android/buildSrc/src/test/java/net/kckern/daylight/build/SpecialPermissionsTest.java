@@ -1,0 +1,142 @@
+package net.kckern.daylight.build;
+
+import static org.junit.Assert.*;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+
+public class SpecialPermissionsTest {
+    @Rule public TemporaryFolder tmp = new TemporaryFolder();
+
+    private static final String FULL_SCREEN =
+        "  - id: full-screen\n" +
+        "    permission: android.permission.USE_FULL_SCREEN_INTENT\n" +
+        "    check: fullScreenIntent\n" +
+        "    label: \"Full-screen alerts\"\n" +
+        "    why: \"Show alarms over the lock screen.\"\n";
+    private static final String BATTERY =
+        "  - id: battery\n" +
+        "    check: batteryUnrestricted\n" +
+        "    label: \"Unrestricted battery\"\n" +
+        "    why: \"Keep the link in Doze.\"\n";
+
+    private static final String PHONE =
+        "id: phone\n" +
+        "package: net.kckern.daylight.phone\n" +
+        "android: { minSdk: 26, targetSdk: 33 }\n" +
+        "control: { port: 8780, lifelinePort: 8781, bind: none }\n" +
+        "shell: { versionCode: 1, versionName: \"0.1\" }\n" +
+        "capabilities: [notifications, push]\n";
+
+    private File root(String pushSpecial, String notificationsSpecial) throws Exception {
+        File root = tmp.newFolder("da");
+        write(new File(root, "capabilities/notifications/capability.yml"),
+                "entry: net.kckern.daylight.cap.notifications.NotificationsCapability\n"
+                + (notificationsSpecial == null ? "" : "specialPermissions:\n" + notificationsSpecial));
+        write(new File(root, "capabilities/notifications/payload/build.gradle"), "");
+        write(new File(root, "capabilities/push/capability.yml"),
+                "entry: net.kckern.daylight.cap.push.PushCapability\n"
+                + "permissions: [android.permission.VIBRATE]\n"
+                + (pushSpecial == null ? "" : "specialPermissions:\n" + pushSpecial));
+        write(new File(root, "capabilities/push/payload/build.gradle"), "");
+        write(new File(root, "devices/phone.yml"), PHONE);
+        return root;
+    }
+
+    private static void write(File f, String text) throws Exception {
+        f.getParentFile().mkdirs();
+        Files.write(f.toPath(), text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String message(ThrowingRunnable r) {
+        try { r.run(); } catch (CatalogException e) { return e.getMessage(); } catch (Exception e) { throw new AssertionError(e); }
+        fail("expected CatalogException");
+        return null;
+    }
+
+    interface ThrowingRunnable { void run() throws Exception; }
+
+    @Test public void aDeclaredPermissionJoinsTheCapabilitysSetAndTheDeviceListsItsChecksInOrder() throws Exception {
+        DeviceCatalog c = DeviceCatalog.load(root(FULL_SCREEN + BATTERY, null));
+        assertEquals(java.util.Arrays.asList("android.permission.VIBRATE", "android.permission.USE_FULL_SCREEN_INTENT"),
+                c.capability("push").permissions);
+        List<SpecialPermissionSpec> s = c.specialPermissions(c.device("phone"));
+        assertEquals(2, s.size());
+        assertEquals("full-screen", s.get(0).id);
+        assertEquals("fullScreenIntent", s.get(0).check);
+        assertEquals("Full-screen alerts", s.get(0).label);
+        assertEquals("push", s.get(0).capability);
+        assertNull(s.get(1).permission);
+    }
+
+    @Test public void theExpectedSetOfAPersonalBuildHoldsUseFullScreenIntent() throws Exception {
+        DeviceCatalog c = DeviceCatalog.load(root(FULL_SCREEN, null));
+        DeviceSpec phone = c.device("phone");
+        PersonalBuild.Expectation want = PersonalBuild.expectation(phone, c);
+        assertTrue(want.permissions.contains("android.permission.USE_FULL_SCREEN_INTENT"));
+        // A merged manifest without it fails the build.
+        StringBuilder m = new StringBuilder("<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"net.kckern.daylight.phone\">");
+        for (String p : want.permissions) {
+            if (!p.endsWith("USE_FULL_SCREEN_INTENT")) m.append("<uses-permission android:name=\"").append(p).append("\"/>");
+        }
+        m.append("<application android:usesCleartextTraffic=\"false\"><receiver android:name=\"net.kckern.daylight.shell.BootReceiver\" android:exported=\"true\"/>")
+                .append("<activity android:name=\"net.kckern.daylight.shell.MainActivity\" android:exported=\"true\"/></application></manifest>");
+        List<String> failures = MergedManifestCheck.failures(m.toString(), phone, want, false);
+        assertEquals(java.util.Collections.singletonList(
+                "permission android.permission.USE_FULL_SCREEN_INTENT is on this device's list and not in the merged manifest"), failures);
+    }
+
+    @Test public void anUnknownCheckIsRefused() throws Exception {
+        File root = root(FULL_SCREEN.replace("fullScreenIntent", "telepathy"), null);
+        assertTrue(message(() -> DeviceCatalog.load(root)).contains("unknown check 'telepathy'"));
+    }
+
+    @Test public void aDuplicateIdIsRefusedInOneCapabilityAndAcrossADevice() throws Exception {
+        File same = root(FULL_SCREEN + FULL_SCREEN, null);
+        assertTrue(message(() -> DeviceCatalog.load(same)).contains("id 'full-screen' is listed twice"));
+        tmp.delete();
+        tmp.create();
+        File across = root(FULL_SCREEN, FULL_SCREEN.replace("fullScreenIntent", "postNotifications"));
+        String m = message(() -> DeviceCatalog.load(across));
+        assertTrue(m, m.contains("special permission 'full-screen' is declared by both 'notifications' and 'push'"));
+    }
+
+    @Test public void theShapeOfAnEntryIsChecked() throws Exception {
+        String[][] cases = {
+            { FULL_SCREEN.replace("id: full-screen", "id: Full_Screen"), "id must match" },
+            { FULL_SCREEN.replace("    label: \"Full-screen alerts\"\n", ""), "label must be a non-empty string" },
+            { FULL_SCREEN.replace("    why: \"Show alarms over the lock screen.\"\n", "    why: \"\"\n"), "why must be a non-empty string" },
+            { FULL_SCREEN + "    extra: 1\n", "unknown key 'extra'" },
+            { FULL_SCREEN.replace("android.permission.USE_FULL_SCREEN_INTENT", "not a permission"), "permission must be a permission name" },
+        };
+        for (String[] c : cases) {
+            tmp.delete();
+            tmp.create();
+            File root = root(c[0], null);
+            String m = message(() -> DeviceCatalog.load(root));
+            assertTrue(m, m.contains(c[1]));
+        }
+    }
+
+    @Test public void theDeviceConfigCarriesTheListAsJson() throws Exception {
+        DeviceCatalog c = DeviceCatalog.load(root(FULL_SCREEN, null));
+        String src = DeviceConfigSource.render(c.device("phone"), c, "p1");
+        assertTrue(src, src.contains("SPECIAL_PERMISSIONS = \"[{\\\"id\\\":\\\"full-screen\\\",\\\"check\\\":\\\"fullScreenIntent\\\","));
+        assertTrue(src.contains("\\\"capability\\\":\\\"push\\\"}]\";"));
+        String none = DeviceConfigSource.render(c.device("phone"), java.util.Collections.<String>emptyList(), "p1");
+        assertTrue(none.contains("SPECIAL_PERMISSIONS = \"[]\";"));
+    }
+
+    @Test public void theClosedListMatchesTheRuntimeChecks() {
+        // shell-kit SpecialPermissionChecks.CHECKS holds the same names (its own test checks the same list).
+        assertEquals(java.util.Arrays.asList("postNotifications", "fullScreenIntent", "batteryUnrestricted", "nfcOn",
+                "biometricEnrolled", "fineLocation", "backgroundLocation", "activityRecognition", "locationOn"),
+                new java.util.ArrayList<>(SpecialPermissionSpec.CHECKS));
+    }
+}

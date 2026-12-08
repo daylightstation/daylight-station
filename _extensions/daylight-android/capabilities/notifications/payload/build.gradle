@@ -6,4 +6,8 @@ android {
 
 dependencies {
     implementation project(':core')
+    // The special permission checks and the window tracking are the installed shell's
+    // (shell-kit, which the notifications shell half ships). Its classes come from the APK
+    // at run time and are not dexed into the payload.
+    compileOnly project(':shell-kit')
 }

@@ -421,6 +421,7 @@ Bump `shell.versionCode` each time a new shell is installed on the device.
 | `requires` | Capabilities a device must also list, or its build is refused |
 | `native` | `true` when the shell half ships native code; a device with no `abis` is refused |
 | `startsAfter` | Capabilities that must come earlier in a device's list when the device lists them too (capabilities start in list order); the other order is refused. `audio-guard` names `synth` |
+| `specialPermissions` | Grants a person gives in Settings: a list of `{id, check, label, why}` and an optional `permission` (a manifest permission the grant also needs; it joins `permissions`). `check` is one of `postNotifications`, `fullScreenIntent`, `batteryUnrestricted`, `nfcOn`, `biometricEnrolled`, `fineLocation`, `backgroundLocation`, `activityRecognition`, `locationOn`; `id` is `[a-z-]{1,32}` and unique on a device; `label` at most 40 characters, `why` at most 200. The build bakes the list into `DeviceConfig.SPECIAL_PERMISSIONS`, shell-kit `SpecialPermissionChecks` checks each one, and the notifications capability posts "Allow <label>" for a missing one, whose tap opens `daylight://settings/permission/<id>` (the grant screen). Requires `notifications` on the device to be shown |
 
 A setting that must stay off the device file (a token, a credential) is declared
 with `declareSecret`. A setting whose value is household-specific and not secret (an

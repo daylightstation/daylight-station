@@ -46,9 +46,10 @@ import java.util.function.Supplier;
  * whenever the app's service is not needed, and the trail goes on without it. Only
  * location.trail set to false stops them.
  *
- * What it needs from Android is checked on each start; anything missing is one notice
- * ("Location needs: ...") that opens the setup screen, shown again only when the list
- * changes. Owns the link kind daylight://location/<setup|status>.
+ * What it needs from Android is declared in capability.yml (specialPermissions:) and asked
+ * for by the notifications capability's PermissionDoctor, one notice per missing grant.
+ * Without fine and background location nothing is requested. Owns the link kind
+ * daylight://location/status.
  */
 public final class LocationCapability implements Capability {
     static final String PORT = "location";
@@ -59,7 +60,6 @@ public final class LocationCapability implements Capability {
     static final String HEARTBEAT_MIN = "location.heartbeatMin";
     static final String HOME_WIFI = "location.homeWifi";
     static final String DEVICE_ID = "location.deviceId";
-    static final String NEEDS_NOTICE = "location-needs";
     static final String REFUSED_NOTICE = "location-refused";
     static final String PLACES_FILE = "location-places.json";
     /** The fence list is asked for again at most this often. */
@@ -88,7 +88,6 @@ public final class LocationCapability implements Capability {
     private long placesAtMs;
     private volatile String lastResult = "";
     private volatile String blocked = "";
-    private String noticeShown = "";
     private boolean refusedShown;
     private volatile boolean armed;
     private final PayloadPort port = PayloadPort.named(PORT);
@@ -139,14 +138,8 @@ public final class LocationCapability implements Capability {
                 return handle(arg, query);
             }
             @Override public JSONObject handle(String arg, Map<String, String> query) throws Exception {
-                if ("setup".equals(arg)) {
-                    LocationEngine e = engine();
-                    if (e == null) return LinkEffect.toast("Location needs the app running");
-                    e.openSetup();
-                    return LinkEffect.none();
-                }
                 if ("status".equals(arg)) return LinkEffect.toast(summary());
-                throw new IllegalArgumentException("expected location/setup or location/status");
+                throw new IllegalArgumentException("expected location/status");
             }
         });
         core.router().route("GET", "/location/status", req -> Router.Response.json(200, status()));
@@ -270,7 +263,6 @@ public final class LocationCapability implements Capability {
     /** Writes the request table and asks Play services for what it says, or stops everything when the trail is off. */
     private void arm(LocationEngine e, long now) {
         JSONObject permissions = e.permissions();
-        announceNeeds(permissions);
         boolean trail = (Boolean) core.settings().get(TRAIL);
         if (!trail) {
             // Stopping what was never asked for is harmless; the batches already queued still go.
@@ -342,27 +334,6 @@ public final class LocationCapability implements Capability {
     }
 
     // ── notices ───────────────────────────────────────────────────────────────
-
-    private void announceNeeds(JSONObject permissions) {
-        List<String> missing = net.kckern.daylight.cap.location.shell.LocationPermissionCheck.missing(permissions);
-        String key = String.join(",", missing);
-        if (key.equals(noticeShown)) return;
-        noticeShown = key;
-        LocalNotices notices = core.services().find(LocalNotices.class);
-        if (notices == null) return;
-        try {
-            if (missing.isEmpty()) { notices.cancel(NEEDS_NOTICE); return; }
-            StringBuilder words = new StringBuilder();
-            for (String step : missing) {
-                if (words.length() > 0) words.append(", ");
-                words.append(net.kckern.daylight.cap.location.shell.LocationPermissionCheck.words(step));
-            }
-            notices.post(NEEDS_NOTICE, LocalNotices.GENERAL, "Location needs: " + words,
-                    "Tap to set it up. Until then the phone's trail is not kept.", "daylight://location/setup");
-        } catch (RuntimeException refused) {
-            core.shell().note("LOCATION", "notice not shown: " + refused.getClass().getSimpleName());
-        }
-    }
 
     private void showRefused(String text) {
         if (refusedShown) return;

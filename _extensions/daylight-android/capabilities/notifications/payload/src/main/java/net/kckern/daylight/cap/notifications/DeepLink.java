@@ -17,7 +17,7 @@ import java.util.Set;
 /**
  * A parsed link. Pure: no Android types. Two forms are links:
  *
- *   daylight://<kind>[/<arg>][?<query>][#k=<key>]     kind: open, bookmark, action, memo, input, media, location
+ *   daylight://<kind>[/<arg>][?<query>][#k=<key>]     kind: open, bookmark, action, memo, input, media, location, settings
  *   http(s)://<an allowed origin>/<path>    read as daylight://open for that path
  *
  * Everything else is refused, and so is a web link on any other origin. Every link
@@ -28,7 +28,7 @@ import java.util.Set;
 public final class DeepLink {
     public static final String SCHEME = "daylight";
     static final int MAX_LENGTH = 4096;
-    private static final Set<String> KINDS = new HashSet<>(Arrays.asList("open", "bookmark", "action", "memo", "input", "media", "location"));
+    private static final Set<String> KINDS = new HashSet<>(Arrays.asList("open", "bookmark", "action", "memo", "input", "media", "location", "settings"));
     /**
      * Kinds that do something other than open a page of the site. They are honoured only
      * with this install's key: the link activity is exported, so without the key any web
@@ -40,12 +40,21 @@ public final class DeepLink {
      * opens is given no microphone or camera.
      */
     private static final Set<String> KEYED = new HashSet<>(Arrays.asList("action", "memo", "input", "media", "location"));
-    /** Kinds whose whole effect is to show a page of the site. Every other kind must be in KEYED. */
+    /** Kinds whose whole effect is to show a page of the site. Every other kind must be in KEYED or SETTINGS_ONLY. */
     static final Set<String> PAGE_ONLY = new HashSet<>(Arrays.asList("open", "bookmark"));
+    /**
+     * Kinds whose whole effect is to open one of Android's own Settings screens for this
+     * app (daylight://settings/permission/<id>, a special permission's grant screen).
+     * Accepted without the key: any app may open Settings itself, so the link gives it nothing.
+     */
+    static final Set<String> SETTINGS_ONLY = new HashSet<>(Arrays.asList("settings"));
 
-    /** Every kind is one or the other. A kind added later without deciding fails DeepLinkTest. */
+    /** Every kind is in exactly one of the three. A kind added later without deciding fails DeepLinkTest. */
     static boolean everyKindIsDecided() {
-        for (String k : KINDS) if (KEYED.contains(k) == PAGE_ONLY.contains(k)) return false;
+        for (String k : KINDS) {
+            int in = (KEYED.contains(k) ? 1 : 0) + (PAGE_ONLY.contains(k) ? 1 : 0) + (SETTINGS_ONLY.contains(k) ? 1 : 0);
+            if (in != 1) return false;
+        }
         return true;
     }
     private static final String KEY_PARAM = "k";

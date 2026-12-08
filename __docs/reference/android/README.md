@@ -617,7 +617,7 @@ build of that device and names the placeholder, never a value.
 | `presence` | portal | Reports connected Bluetooth devices to the backend | `presence.endpoint`, `presence.token` (secret), `presence.heartbeatMs` |
 | `mic-bridge` | shield | Microphone PCM over a loopback WebSocket | `mic.port`, `mic.allowNoOrigin` |
 | `lease-gate` | shield | Polls for a lease that decides whether one app may run | `lease.endpoint`, `lease.packageName`, `lease.credential` (secret) |
-| `notifications` | phone | Deep links through one link activity; the app's own local notifications (`LocalNotices`) | `links.origins` |
+| `notifications` | phone | Deep links through one link activity; the app's own local notifications (`LocalNotices`); the permission doctor, which asks for every special permission the build's capabilities declare (`specialPermissions:` in `capability.yml`, `phone.md`, "Special permissions") | `links.origins` |
 | `bookmarks` | phone | Named pages of the site; the `open` and `bookmark` link kinds | `bookmarks.1` to `bookmarks.8` |
 | `one-tap-actions` | phone | Actions as launcher shortcuts, pinned shortcuts and quick-settings tiles | `actions.*` |
 | `widgets` | phone | A home-screen widget of up to four actions, and one-tap playlist widgets that play on this phone or, chosen per widget, on a hub speaker without opening the app (`phone.md`, widgets) | `widgets.actions` |
@@ -628,6 +628,13 @@ build of that device and names the placeholder, never a value.
 | `push-receiver` | phone, gametab | Household pushes over one WebSocket to the backend's bus (no Firebase): hello with the inbox token, show and ack, cancel and dismiss, a foreground service that keeps the link with the app closed (`phone.md`, "The push link") | `push.enabled`, `push.background`, `push.attentionMax`, `push.helloSec`, `push.helloBackgroundSec` |
 
 The phone's capabilities are described in `__docs/reference/android/phone.md`.
+
+A capability that needs a grant given in Settings (notifications, full-screen alerts,
+the battery exemption, location all the time, NFC on) declares it under
+`specialPermissions:` in its `capability.yml` (keys in
+`_extensions/daylight-android/README.md`). There is one checker, shell-kit
+`SpecialPermissionChecks`; the notifications capability turns each missing grant into
+one notice whose tap opens its Settings screen.
 
 What each ported capability adds to a device that lists it. HTTP routes need the
 token like every other route; WebSocket messages are JSON text frames on the

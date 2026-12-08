@@ -4609,7 +4609,6 @@ The shell half captures, with no payload loaded:
 | `GeofenceReceiver` | A home fence transition to the spool as an event, and the upload job at once |
 | `RestoreReceiver` | `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED` (and `PROVIDERS_CHANGED`, which Android may not deliver to a manifest receiver): puts back the requests, transitions and fences from the request table, and the heartbeat job |
 | `LocationUploadJob` | Two jobs. The upload pass (network required; a fix waits 15 minutes for others to join its batch, an event goes at once) keeps the shell bound for a minute so the payload can send. The heartbeat (periodic, `location.heartbeatMin`, persisted) spools the last position Play services knows as kind `heartbeat`, with no new fix, and starts a pass |
-| `LocationPermissionCheck`, `LocationSetupActivity` | What the trail needs and the screen that asks for it |
 
 The spool and the files the two halves share are in `files/location/`:
 `spool.jsonl` (one point or event a line, synced before the receiver returns),
@@ -4679,18 +4678,18 @@ phone off the house network is answered by that check.
 
 ### Permissions and setup
 
-Checked on every start: fine location, background ("Allow all the time"), physical
-activity, notifications, "Unrestricted" battery and location turned on. Anything
-missing is one notice, "Location needs: ..." (posted again only when the list
-changes), whose tap opens `LocationSetupActivity` through the keyed link
-`daylight://location/setup`. The screen asks for the first missing step on each
-Continue, in Android's order: fine location first, then background (from Android 11
-the system's own settings page, where the person picks "Allow all the time"), then
-activity recognition, notifications, the battery exemption
-(`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) and the location setting. Nothing is asked
-at install. Without fine and background location nothing is requested from Play
-services. The battery exemption is asked for because a tracker in a low standby
-bucket stops reporting with nothing to say so.
+The trail declares four special permissions in its `capability.yml`, and the
+notifications capability's permission doctor asks for each one that is missing
+(see "Special permissions" under Notifications): `location` (fine location),
+`location-background` ("Allow all the time"), `activity` (physical activity) and
+`location-on` (the location switch). Notifications and the "Unrestricted" battery
+exemption are `push-receiver`'s. Nothing is asked at install. Without fine and
+background location nothing is requested from Play services. The batch's
+`client.permissions` (`fine`, `background`, `activity`, `notifications`,
+`batteryExempt`, `locationOn`) comes from the same checker, shell-kit
+`SpecialPermissionChecks`, so what home sees and what the notices ask for cannot
+disagree. The battery exemption matters because a tracker in a low standby bucket
+stops reporting with nothing to say so.
 
 ### Settings (`devices/phone.yml`)
 
@@ -4711,7 +4710,7 @@ file does not have it; a plain `{name}` still fails the build.
 After an install, over adb:
 
 ```bash
-# fine, background and activity recognition granted after the setup screen
+# fine, background and activity recognition granted from the permission notices
 adb shell dumpsys package net.kckern.daylight.phone | grep -A30 "runtime permissions"
 # a fused request only while moving; none while still
 adb shell dumpsys location | grep -A5 net.kckern.daylight.phone
@@ -4798,7 +4797,7 @@ shown heads-up`), and the backend's `notification.android.connected`,
 | "The daily allowance for <label> is used up. Sending resumes at about <day and time>. ..." | `daylight_uploads` | `quick-input`, after a 429, for each destination held |
 | "N recordings were cut off and cannot be played. They are kept on this phone and not sent." | `daylight_uploads` | `quick-input`, while `memos/cutoff/` holds any |
 | "Quick inputs are not set up: identity not configured. N inputs are kept on this phone (Journal 1)." | `daylight_uploads` | `quick-input` |
-| "Location needs: Allow all the time, ..." (opens the setup screen) | `general` | `location`, when a step is missing; posted again only when the list changes |
+| "Allow <label>", one per missing special permission (opens its grant screen) | `general` | `notifications`' permission doctor; removed once granted |
 | "Location not sent": home refused the device token or the user binding | `general` | `location`, once; removed by the next batch home accepts |
 
 A notice is a count, a state and the label of a destination, never anything of
@@ -4810,7 +4809,39 @@ posted once, and the notice is removed when nothing is left to say.
 `POST_NOTIFICATIONS` is asked for in the app, once, on Android 13 and later: the
 record screen asks the first time a memo is made, beside the microphone. It is
 never asked at install, and a "no" is not asked again. Recording does not depend
-on the answer. `GET /notify/status` gives `{permission, channels}`.
+on the answer. `GET /notify/status` gives `{permission, channels,
+specialPermissions}`.
+
+### Special permissions
+
+Some grants are given in Settings rather than in a dialog. A capability names the
+ones it needs in its `capability.yml` under `specialPermissions:` (`id`, `check`,
+`label`, `why`, and `permission` when the grant also needs a manifest entry, which
+then joins the capability's permissions). The build checks the list (known checks
+only, no id twice on a device) and bakes it into `DeviceConfig.SPECIAL_PERMISSIONS`.
+The app has one checker, shell-kit `SpecialPermissionChecks`. The notifications
+capability's permission doctor runs every check at payload start and each time a
+window of the app comes to the front; a missing one is one notice, "Allow <label>",
+with the capability's why, and a granted one has its notice removed. A line
+`permission.check <id> granted=<true|false>` is logged (`NOTIFY` in `shell.log`)
+when an answer changes. The notice's tap opens `daylight://settings/permission/<id>`,
+which needs no link key: it only opens Android's own Settings screen for this app,
+and any id the build did not declare is refused.
+
+| Id | Capability | Check | Grant screen |
+|---|---|---|---|
+| `notifications` | `push-receiver` | Notifications on (and the Android 13 grant) | The app's notification settings |
+| `full-screen` | `push-receiver` | `USE_FULL_SCREEN_INTENT` usable (Android 14 and later; always on before) | Full-screen notifications for this app |
+| `battery` | `push-receiver` | Ignoring battery optimizations | The "Allow" dialog for Unrestricted battery |
+| `location` | `location` | Fine location | The app's page: Permissions, Location |
+| `location-background` | `location` | "Allow all the time" (fine location before Android 10) | The app's page: Permissions, Location, Allow all the time |
+| `activity` | `location` | Physical activity (always on before Android 10) | The app's page: Permissions, Physical activity |
+| `location-on` | `location` | The location switch | Location settings |
+
+The checks the build knows: `postNotifications`, `fullScreenIntent`,
+`batteryUnrestricted`, `nfcOn`, `biometricEnrolled`, `fineLocation`,
+`backgroundLocation`, `activityRecognition`, `locationOn`. A phone without the
+named screen opens the app's own page instead.
 
 How a push relayed by Home Assistant can open a view (a push over the push link
 opens its page with the link key): a push whose tap target is a household https
@@ -4933,13 +4964,14 @@ Twelve:
 | `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | `location` | The trail, kept while the app is not on screen |
 | `ACTIVITY_RECOGNITION` | `location` | Activity transitions choose the sampling profile |
 | `FOREGROUND_SERVICE_LOCATION` | `location` | Declared for "On my way" (needed from target 34); no location service exists yet |
+| `USE_FULL_SCREEN_INTENT` | `push-receiver` | Approval requests and alarms over the lock screen. A special permission: the person can revoke it in Settings, and the permission doctor asks for it back |
 | `VIBRATE` | `push-receiver` | A push's vibration (a normal permission) |
 
 `location` also lists `RECEIVE_BOOT_COMPLETED`, `ACCESS_WIFI_STATE`,
 `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE` and
 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, which the base already declares, and
 `push-receiver` lists `FOREGROUND_SERVICE` and `RECEIVE_BOOT_COMPLETED`. The full
-list is 24 (`tools/phone-list.test.mjs`). The phone keeps meal photos in its own
+list is 25 (`tools/phone-list.test.mjs`). The phone keeps meal photos in its own
 files and requires no media-library or storage permission; the location
 permissions come from `location` alone. Kiosk-only permissions include
 `SYSTEM_ALERT_WINDOW`, `REQUEST_INSTALL_PACKAGES` and `WRITE_SECURE_SETTINGS`.
@@ -5020,7 +5052,6 @@ What another app on the phone can reach, and what stands in the way.
 | `FixReceiver`, `ActivityReceiver`, `GeofenceReceiver` (`location`) | Not exported | Reached only through this app's own explicit `PendingIntent`s, which Play services fills in |
 | `RestoreReceiver` (`location`) | Not exported | The system sends it boot and package-replaced broadcasts, which reach a receiver that is not exported |
 | `LocationUploadJob` (`location`) | Not exported | `BIND_JOB_SERVICE`: only the job scheduler binds it |
-| `LocationSetupActivity` (`location`) | Not exported | Opened by the app's own "Location needs" notice |
 | `PushLinkService` (`push-receiver`) | Not exported | Started by this app's payload and its boot receiver only |
 | `PushBootReceiver` (`push-receiver`) | Not exported | The system sends it boot and package-replaced broadcasts, which reach a receiver that is not exported |
 | `GoogleApiActivity` (Play services) | Not exported | Merged in by `play-services-base`; named in `location`'s `libraryComponents:` and the verifier's table |
@@ -5046,7 +5077,7 @@ the owner's confirmation added one, its receiver, which is not exported. In all,
 components. The trail (`location`) added seven, none exported: six of its own and
 Play services' `GoogleApiActivity`. The push link (`push-receiver`) added two, its
 service and its boot receiver, neither exported. `tools/verify-build.mjs phone`
-counts 52 in the build.
+counts 51 in the build.
 
 ## Not covered by JVM tests
 
@@ -5099,10 +5130,13 @@ counts 52 in the build.
   `PinnedMediaTest`, `SurfacePlanTest` and `PinConfirmationTest`.
 - The `location` shell half against Play services: whether fixes, transitions and
   fence events arrive at the receivers in Doze and with the app stopped, the
-  setup screen's permission pages, the jobs. The decisions are in `Profiles`,
-  `LocationQueue`, `LocationUploader`, `PlaceSync`, `LocationSpool` and
-  `LocationPermissionCheck`, which are tested, and `LocationCapability` is tested
-  over a fake engine. The adb checks under "Checking it on the phone" cover the rest.
+  jobs. The decisions are in `Profiles`, `LocationQueue`, `LocationUploader`,
+  `PlaceSync` and `LocationSpool`, which are tested, and `LocationCapability` is
+  tested over a fake engine. The adb checks under "Checking it on the phone" cover the rest.
+- The special permission grant screens: whether each intent opens the right
+  Settings page on a given phone. The checks are tested in
+  `SpecialPermissionChecksTest` over a fake platform, the notices and the link in
+  `PermissionDoctorTest` and `SpecialPermissionLinkTest`.
 - `AndroidNotices`: a notification on a screen. On the JVM it runs over a context
   with no notification service, which shows only that it does nothing there.
 - The backend's side of every media and quick-input request. The tests use a fake backend

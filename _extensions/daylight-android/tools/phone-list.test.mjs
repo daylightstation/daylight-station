@@ -28,7 +28,7 @@ test('the phone is a personal build that lists quick-input, car-actions, locatio
     'media-service', 'android-auto', 'quick-input', 'car-actions', 'location', 'push-receiver']);
 });
 
-test('the phone asks for exactly these twenty-four permissions', () => {
+test('the phone asks for exactly these twenty-five permissions', () => {
   const names = new Set([...BASE.map((p) => `android.permission.${p}`), ...permissionsFor(phone, capabilities).map((p) => p.name),
     ...(phone.permissions || [])]);
   assert.deepEqual([...names].sort(), [
@@ -58,6 +58,9 @@ test('the phone asks for exactly these twenty-four permissions', () => {
     'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
     // One-tap actions: the emulator install screen hands a native emulator's APK to the system installer.
     'android.permission.REQUEST_INSTALL_PACKAGES',
+    // The push link: approval requests and alarms over the lock screen (a special permission:
+    // the person can revoke it, and the permission doctor asks for it back).
+    'android.permission.USE_FULL_SCREEN_INTENT',
     // The push link: a push's vibration (a normal permission).
     'android.permission.VIBRATE',
     'android.permission.WAKE_LOCK',
@@ -180,13 +183,12 @@ test('"On my way" is still a placeholder action: no location foreground service 
   assert.equal(Object.values(EXPECTED_COMPONENTS).some((row) => (row.foregroundServiceType || []).includes('location')), false);
 });
 
-test('the trail adds six closed components and Play services one, and exports nothing', () => {
+test('the trail adds five closed components and Play services one, and exports nothing', () => {
   assert.equal(capabilities.location.exported, undefined);
   assert.deepEqual(capabilities.location.libraryComponents, ['activity com.google.android.gms.common.api.GoogleApiActivity']);
   const own = Object.entries(EXPECTED_COMPONENTS).filter(([key]) => key.includes('.cap.location.') || key.includes(' com.google.android.gms.'));
   assert.deepEqual(own.map(([key, row]) => `${key} exported=${row.exported} permission=${row.permission}`).sort(), [
     'activity com.google.android.gms.common.api.GoogleApiActivity exported=false permission=null',
-    'activity net.kckern.daylight.cap.location.shell.LocationSetupActivity exported=false permission=null',
     'receiver net.kckern.daylight.cap.location.shell.ActivityReceiver exported=false permission=null',
     'receiver net.kckern.daylight.cap.location.shell.FixReceiver exported=false permission=null',
     'receiver net.kckern.daylight.cap.location.shell.GeofenceReceiver exported=false permission=null',

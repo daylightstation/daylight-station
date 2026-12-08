@@ -504,6 +504,18 @@ test('a kiosk-only permission is expected of a kiosk and not of the phone', () =
   assert.deepEqual(permissionsFor(WALL, CAPS).map((p) => p.name), ['android.permission.RECORD_AUDIO', 'android.permission.CAMERA']);
 });
 
+test('a special permission\'s manifest permission is expected of every device that lists its capability', () => {
+  const caps = { 'push-receiver': {
+    permissions: ['android.permission.VIBRATE'],
+    specialPermissions: [
+      { id: 'full-screen', permission: 'android.permission.USE_FULL_SCREEN_INTENT', check: 'fullScreenIntent', label: 'Full-screen alerts', why: 'w' },
+      { id: 'battery', check: 'batteryUnrestricted', label: 'Unrestricted battery', why: 'w' },
+    ],
+  } };
+  assert.deepEqual(permissionsFor({ capabilities: ['push-receiver'], control: { bind: 'none' } }, caps).map((p) => p.name),
+    ['android.permission.VIBRATE', 'android.permission.USE_FULL_SCREEN_INTENT']);
+});
+
 test('the setup activity is not exported where the kiosk window is the launcher of a personal build', () => {
   assert.equal(expectedComponentTable(PHONE)['activity net.kckern.daylight.shell.MainActivity'].exported, false);
   assert.equal(expectedComponentTable(WALL)['activity net.kckern.daylight.shell.MainActivity'].exported, true);
