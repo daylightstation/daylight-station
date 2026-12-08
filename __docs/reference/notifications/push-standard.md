@@ -40,6 +40,8 @@ producer, UTC timestamps, and the same event ringing two to six times.
 | `__backend/src/2_domains/shutdown/shutdownPush.mjs` | `composeKioskShutdownPush` |
 | `__backend/src/2_domains/notification/push/harvesterHealthPush.mjs` | `composeHarvesterHealthPush`: a data source failing, stale or recovered (`__docs/reference/harvesters/health-and-reconnect.md`) |
 | `__app_modules/learning/piano/server/domain/lessons/presenceLadderPush.mjs` | `composePresenceLadderPush`: piano presence ladder — a lesson sitting reached the top check-in rung (🎹, School needs you, high; tag `piano-presence-{userId}-{day}`; off unless `videos.practice.presence_ladder.notify_top_rung`; `__docs/reference/piano/lesson-engagement.md`) |
+| `__backend/src/2_domains/notification/value-objects/NotificationAttention.mjs`, `NotificationView.mjs` | Attention levels and the full-screen view (below) |
+| `__backend/src/3_applications/notification/CalendarAttentionReminders.mjs` | Calendar events as attention pushes (below) |
 | Producers that call `pushData` directly | NFC unknown tag (`TriggerDispatchService`), TV power failure (`WakeAndLoadService`), story time (`NotifyReadingSessionFailure`), DoNow approval (`HaApprovalNotifier`) |
 
 ## School pushes
@@ -185,6 +187,11 @@ the supervision approval notifier, which keeps its own nonce callback path.
   that target, else the head of household.
 - Legacy `metadata.pushData` (the `pushData()` block) still works: it maps into
   `presentation`, and its other keys pass through to Home Assistant unchanged.
+- `attention` (`NotificationAttention`) and `view` (`NotificationView`): how hard
+  the push asks for attention, and what a full-screen push shows (below).
+- `recipient.deviceId` (optional): one of the user's app devices only. Without it
+  every fresh device of the user receives the push and each lowers it to its own
+  `push.attentionMax`.
 
 **The `push` channel** (`CompositePushChannel`) uses the DaylightStation Android
 app when one of the recipient's devices is connected and fresh, and acks;
@@ -233,6 +240,111 @@ apply) with its own dedupe key (the cooldown never applies), and resolves
 transport), so a producer that retries (the piano bridge supervisor) retries.
 A producer's own `pushData` block reaches Home Assistant verbatim; only push
 actions are translated on top. The pending list keeps the last 100 undelivered.
+
+## Attention levels
+
+| Field | Values | Default |
+|---|---|---|
+| `level` | `passive` (in the tray), `heads-up` (a card over the screen), `wake` (heads-up, and the screen turns on for 10 s), `full-screen` (a view over the lock screen, like an incoming call) | `heads-up` when `presentation.importance` is `high`, else `passive`: a producer that names no attention is shown as before |
+| `vibration` | `none`, `tick`, `double`, `long`, `car-here`, `alarm` (a closed catalog; the waveforms live in the app's `VibrationCatalog` and in `HA_VIBRATION_PATTERNS`) | `none`: the phone's own settings decide |
+| `sound` | `default`, `none`, `alarm` | `default` |
+| `timeoutSec` | 0 to 3600: how long a full-screen view stays (0: until closed). The card stays in the tray either way | 0 |
+| `critical` | Never lowered under Do Not Disturb, and its vibration plays with the ringer off. Reserve it for real safety events (rule 4) | false |
+
+Unknown values are refused when the intent is built. A device may show less than
+asked and says so in its ack: `push.ack {rendered, requested, reason}` with
+`reason` one of `device_max` (above the device's `push.attentionMax`),
+`fsi_not_granted` (full-screen without the person's full-screen grant),
+`dnd` (wake or full-screen under Do Not Disturb, not critical),
+`notifications_off`, and `economy` (battery saving, not built yet). The backend
+logs it as `notification.android.rendered`.
+
+## The full-screen view
+
+A `view` is 1 to 8 blocks, drawn top to bottom by the phone with its own
+components. A producer describes content; the phone decides how it looks.
+
+| Block | Fields |
+|---|---|
+| `title` | `text`, 1-80 characters |
+| `body` | `text`, 1-600 characters |
+| `image` | `url`, a backend path (`/api/...`) |
+| `countdown` | `until`, an ISO time with its offset; `label`, up to 40 characters |
+| `actions` | none: the push's own actions as buttons (at most one block) |
+| `link` | `label`, up to 40 characters; `deepLink`, an app path |
+
+plus an optional view-level `deepLink` (an "Open" button). Every text runs
+through `findPushTextDefects` and a defect refuses the view. Without a view a
+full-screen push shows its title, body and actions. The phone refuses a view it
+cannot draw (an unknown block type) and draws the default one instead.
+
+```js
+await notificationService.send({
+  title: 'Your ride is here', body: 'Blue Prius, front of the house',
+  category: 'household_alert', urgency: 'high',
+  recipient: { username },
+  presentation: { tag: 'ride-here', importance: 'high', channel: 'Rides' },
+  attention: { level: 'full-screen', vibration: 'car-here', timeoutSec: 120 },
+  view: { blocks: [
+    { type: 'title', text: 'Your ride is here' },
+    { type: 'body', text: 'Blue Prius, front of the house' },
+    { type: 'countdown', until: '2026-12-07T18:05:00-08:00', label: 'Waits until' },
+    { type: 'actions' },
+  ] },
+});
+```
+
+**Home Assistant fallback.** HA cannot go full-screen: `wake` and `full-screen`
+become `priority: high, ttl: 0` (heads-up at most) and the send is logged
+`notification.push.attention-lowered {id, username, requested, rendered:
+'heads-up'}`; a vibration becomes the companion app's `vibrationPattern`. A
+legacy `pushData` block gets these keys on top. A push that names no attention
+adds nothing.
+
+## Calendar reminders
+
+`CalendarAttentionReminders` turns calendar events into attention pushes. Every
+minute (the `calendar-reminders` scheduled job) it reads each configured user's
+upcoming events from the file `GCalHarvester` saves (`current/calendar`, through
+`IUpcomingEventsReader`) and sends one push per timed event starting within the
+rule's lead time: title the event, body "Starts at 6:05 PM · <location>", a
+full-screen view with a countdown to the start, tag `cal:<eventId>`, channel
+"Calendar", category `household_alert` (`critical` when the rule's attention is).
+All-day events are skipped. Each event is sent once per start time (dedupe key
+`cal:<eventId>:<start>`), so a moved event is reminded again at its new time;
+the household's push-free hours (`quiet_hours`) and the category cooldown apply as to any push.
+
+Household config, two places:
+
+| File | Key | Value | Meaning |
+|---|---|---|---|
+| `notifications.yml` (household app config) | `calendar_reminders` | a list of rules | Who is reminded, how early and how loud |
+| | `- user` | a username | Required |
+| | `  lead_minutes` | 1-240 | How long before the start; default 5 |
+| | `  attention` | an attention block | Default `{ level: heads-up }` |
+| | `  calendars` | a list | Optional: calendar ids (as Google names them) or `primary`; absent means every harvested calendar |
+| `jobs.yml` (system config) | `- id: calendar-reminders` | `schedule: "* * * * *"` | Runs the reminders every minute; without it nothing is sent |
+
+```yaml
+# notifications.yml
+calendar_reminders:
+  - user: <username>
+    lead_minutes: 5
+    attention: { level: full-screen, vibration: double, timeoutSec: 300 }
+    calendars: [primary]
+
+# jobs.yml
+- id: calendar-reminders
+  name: Calendar reminders
+  schedule: "* * * * *"
+```
+
+A rule that cannot be used (no user, a lead outside 1-240, an unknown attention
+value) is skipped and logged `notification.calendar.rule-invalid`; the others
+run. Events harvested before the harvester recorded `calendarId` match no
+`calendars:` filter until the next harvest (every 10 minutes). Log events:
+`notification.calendar.reminded {user, eventId, level}`,
+`notification.calendar.read-failed`, `notification.calendar.send-failed`.
 
 ## The `notification` script variable
 

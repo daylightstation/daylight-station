@@ -4753,7 +4753,7 @@ exactly one of the two.
 | Step | What happens |
 |---|---|
 | Hello | On connect, and then every `push.helloSec` (30 s) while a window of the app is on screen or every `push.helloBackgroundSec` (240 s) otherwise, the phone sends `push.hello` with its user (`identity.user`), its device id (`phone`), an install id, this build's inbox token, the interval, its `caps` (`attentionMax`, `notifications`, `fullScreen`) and `economy`. The backend checks the token and that the user is the device's `owner:` in the household `devices.yml`, and counts the phone gone after 2.5 intervals |
-| Push | `push.notification`: shown heads-up (channel "Household alerts") when its importance is high or its urgency high or critical, otherwise passive ("Household"). A tag replaces the card shown under it. A tap opens the push's page through the link activity, with the link key |
+| Push | `push.notification`: shown at its attention level, lowered to what this phone may do (Attention levels, below), on its family's channel. A tag replaces the card shown under it. A tap opens the push's page through the link activity, with the link key; a full-screen push's tap opens its view again |
 | Ack | `push.ack {id, rendered, requested, reason}` after the card is up. A push that showed nothing (notifications off, its channel blocked) is not acked, and Home Assistant shows it |
 | Cancel, dismiss | `push.cancel {id}` removes that card (home timed out waiting for the ack); `push.dismiss {tag}` removes the card shown under a tag |
 | Reconnect | A closed socket is opened again after 2 s, doubling to at most 5 min, the delay jittered within its upper half. A peer that stops answering is found by the library's ping within 90 s |
@@ -4779,15 +4779,82 @@ Settings → Battery → Background usage limits → Never sleeping apps → add
 |---|---|---|
 | `push.enabled` | true | The link at all |
 | `push.background` | true | Keep the link with the app closed (the foreground service) |
-| `push.attentionMax` | `full-screen` | The loudest a push may be here, told to home in the hello (gametab: `heads-up`) |
+| `push.attentionMax` | `full-screen` | The loudest a push may be here (`passive`, `heads-up`, `wake`, `full-screen`), told to home in the hello; anything louder is lowered and acked `device_max` (gametab: `heads-up`) |
 | `push.helloSec` | 30 | Hello interval with a window on screen, 15 to 120 |
 | `push.helloBackgroundSec` | 240 | Hello interval otherwise, 60 to 360 (home allows 2.5 intervals, at most 900 s) |
 
 `GET /push/status` (in process; the phone has no control API) answers `{enabled,
 background, link: {connected, failures, helloEverySec, shown}}`, never the token.
 Log lines: `PUSH` notes in `files/shell.log` (`connected`, `disconnected`, `push <id>
-shown heads-up`), and the backend's `notification.android.connected`,
+shown heads-up`, or `push <id> shown heads-up (asked full-screen: fsi_not_granted)` when
+it was lowered), and the backend's `notification.android.connected`,
 `notification.android.rendered` and `notification.push.route {transport}`.
+
+### Attention levels
+
+Each push asks for a level and may name a vibration (`attention`, in
+`__docs/reference/notifications/push-standard.md`). `AttentionRenderer` decides what
+this phone shows, before anything is posted, lowering in this order and keeping the
+first reason for the ack:
+
+| Asked | Shown | Ack reason |
+|---|---|---|
+| Louder than `push.attentionMax` | `push.attentionMax` | `device_max` |
+| `full-screen` without the "Full-screen alerts" grant (or on a shell without the view) | `heads-up`, plus the doctor's "Allow Full-screen alerts" notice | `fsi_not_granted` |
+| `wake` or `full-screen` under Do Not Disturb, not critical | `heads-up` | `dnd` |
+| Anything else | as asked | none |
+
+| Level | On the phone |
+|---|---|
+| `passive` | The family's Low priority channel: in the tray, no sound, no peek |
+| `heads-up` | The family's Alerts channel (importance high): a card over the screen |
+| `wake` | Heads-up, shown in full on the lock screen, and the screen turns on for 10 s (a wake lock with `ACQUIRE_CAUSES_WAKEUP`, honoured at targetSdk 33; a target of 34 or later needs wake turned into a full-screen card) |
+| `full-screen` | A full-screen intent to `AttentionActivity` (category alarm, or call when critical): over the lock screen it turns the screen on and draws the push's view; with the phone unlocked and in use Android shows it as a heads-up card instead, which is expected |
+
+**The full-screen view** (`AttentionActivity`, shell half of `push-receiver`, not
+exported) draws the push's blocks with the app's own components: title, body, a
+picture loaded from home, a countdown that ticks each second, the push's open
+actions as buttons (the first filled) and links, and Close. The payload's
+`AttentionView` checks the blocks and makes every link this app's
+`daylight://open` link with the link key before the view sees it; a view with a
+block it does not know is not drawn, and the title, body and actions are drawn
+instead. A button on a locked phone asks for the unlock first, then opens its page.
+The view closes after the push's `timeoutSec` (0: it stays), when home cancels or
+dismisses the push, or on Close; the card stays in the tray.
+
+**Channels, one group per family.** A push's family is its producer's
+`presentation.channel` (slugged; "General" without one), and each family is a
+channel group, so a whole family can be turned off in Settings → Notifications.
+Inside it, a channel per tier, made the first time a push needs it:
+
+| Channel id | Name | Used for |
+|---|---|---|
+| `push-<family>-low` | Low priority | `passive` |
+| `push-<family>-alert` | Alerts | `heads-up`, `wake`, `full-screen` with the default sound |
+| `push-<family>-alert-mute` | Alerts without sound | the same with `sound: none` |
+| `push-<family>-alarm` | Alarms | the same with `sound: alarm` (the alarm tone, alarm volume) |
+
+A family or channel turned off means nothing shows, so the push is not acked and
+Home Assistant shows it. The two channels from before attention levels
+(`daylight_push_alerts`, `daylight_push`) are deleted at start.
+
+**Vibration.** No push channel vibrates on its own. The app plays the push's
+catalog pattern with `VibrationEffect.createWaveform`, at `heads-up` and above,
+never with the ringer off (Android's mute mode) or under Do Not Disturb unless the push is critical
+(critical plays with alarm usage). With `vibration: none` the phone's own sound
+settings decide, as for any app.
+
+| Pattern | Waveform (ms: wait, on, off, on…) | For |
+|---|---|---|
+| `tick` | 0, 40 | A light nudge |
+| `double` | 0, 80, 120, 80 | A reminder |
+| `long` | 0, 700 | Something to look at now |
+| `car-here` | 0, 200, 120, 200, 120, 600 | Someone is waiting outside |
+| `alarm` | 0, 900, 400, 900, 400, 900, 400, 900 | Safety events, with `critical` |
+
+The Home Assistant fallback sends the same numbers as the companion app's
+`vibrationPattern`; change `VibrationCatalog.java` and `HA_VIBRATION_PATTERNS`
+together.
 
 ### Local notices
 
