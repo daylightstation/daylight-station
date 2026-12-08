@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { useUnsavedGuardRegistry } from './useUnsavedGuardRegistry.js';
 import getLogger from '../../../lib/logging/Logger.js';
 
@@ -22,8 +22,15 @@ function logger() {
  * @param {boolean} dirty - current unsaved-changes state
  * @param {object} [options]
  * @param {string} [options.label] - identifying context for logs
+ * @param {object} [options.context] - extra fields for the guard's log events (e.g. the record being edited)
+ *
+ * Guard events log at info so they reach the log store: when edits go
+ * missing, these are the only record of whether the guard was armed and
+ * whether the browser prompted.
  */
-export function useUnsavedGuard(dirty, { label, onDiscard } = {}) {
+export function useUnsavedGuard(dirty, { label, onDiscard, context } = {}) {
+  const contextRef = useRef(context);
+  contextRef.current = context;
   const id = useId();
   const registry = useUnsavedGuardRegistry();
 
@@ -46,12 +53,13 @@ export function useUnsavedGuard(dirty, { label, onDiscard } = {}) {
       event.preventDefault();
       // Legacy spec requirement: setting returnValue triggers the prompt.
       event.returnValue = '';
+      logger().info('unsaved_guard.prompted', { label, ...contextRef.current });
     };
     window.addEventListener('beforeunload', handler);
-    logger().debug('unsaved_guard.armed', { label });
+    logger().info('unsaved_guard.armed', { label, ...contextRef.current });
     return () => {
       window.removeEventListener('beforeunload', handler);
-      logger().debug('unsaved_guard.disarmed', { label });
+      logger().info('unsaved_guard.disarmed', { label, ...contextRef.current });
     };
   }, [dirty, label]);
 }
