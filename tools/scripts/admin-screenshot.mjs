@@ -12,6 +12,7 @@
 // makes other than GET/HEAD is blocked, and it never clicks or types. It uses
 // the session token in DAYLIGHT_ADMIN_TOKEN_FILE when given, else logs in with
 // the agent account. Credentials and token are never printed, logged or written.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -26,7 +27,35 @@ const SCROLL_CONTAINER = '.admin-content';
 const DEFAULT_TRACK = '.lists-view.has-columns';
 const SETTLE_MS = 1500;
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * The main checkout that holds `dir`: the parent of git's common directory,
+ * so a worktree resolves to the checkout it belongs to. Falls back to the
+ * directory two levels above this script when git cannot answer.
+ */
+export function findRepoRoot(dir = SCRIPT_DIR) {
+  const result = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+    cwd: dir,
+    encoding: 'utf8',
+  });
+  const commonDir = result.status === 0 ? result.stdout.trim() : '';
+  const root = commonDir ? path.dirname(commonDir) : path.resolve(SCRIPT_DIR, '..', '..');
+  return fs.realpathSync(root);
+}
+
+/** A path with every link resolved, as far as the path exists. */
+function realPath(target) {
+  const missing = [];
+  let current = path.resolve(target);
+  while (!fs.existsSync(current)) {
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    missing.unshift(path.basename(current));
+    current = parent;
+  }
+  return path.join(fs.realpathSync(current), ...missing);
+}
 
 export const USAGE = [
   `usage: ${ENV_VARS.map((name) => `${name}=…`).join(' ')} \\`,
@@ -72,9 +101,9 @@ export function parseArgs(argv) {
 }
 
 /** The output directory, resolved; refuses one inside the repository. */
-export function resolveOutDir(out, repoRoot = REPO_ROOT) {
+export function resolveOutDir(out, repoRoot = findRepoRoot()) {
   const resolved = path.resolve(out);
-  const relative = path.relative(repoRoot, resolved);
+  const relative = path.relative(realPath(repoRoot), realPath(resolved));
   const inside = relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
   if (inside) throw new UsageError('--out must be outside the repository (screenshots are never committed)');
   return resolved;
@@ -101,8 +130,16 @@ export function scrub(message, secrets) {
   return text;
 }
 
-/** The session token from its file; refuses an empty file. */
-export function readTokenFile(file) {
+/**
+ * The session token from its file; refuses an empty file, and warns (naming
+ * the mode, never the token) when others can read it.
+ */
+export function readTokenFile(file, warn = (message) => process.stderr.write(`${message}\n`)) {
+  const mode = fs.statSync(file).mode & 0o777;
+  if (mode & 0o077) {
+    const shown = mode.toString(8).padStart(4, '0');
+    warn(`warning: the token file is mode ${shown}, readable by others; chmod 600 it`);
+  }
   const token = fs.readFileSync(file, 'utf8').trim();
   if (!token) throw new Error('the token file is empty');
   return token;

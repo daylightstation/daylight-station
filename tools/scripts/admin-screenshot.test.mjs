@@ -2,9 +2,18 @@ import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
-import { EXIT_USAGE, missingEnv, parseArgs, parseShot, readTokenFile, resolveOutDir, scrub } from './admin-screenshot.mjs';
+import {
+  EXIT_USAGE,
+  findRepoRoot,
+  missingEnv,
+  parseArgs,
+  parseShot,
+  readTokenFile,
+  resolveOutDir,
+  scrub,
+} from './admin-screenshot.mjs';
 
 const script = fileURLToPath(new URL('./admin-screenshot.mjs', import.meta.url));
 const repoRoot = path.resolve(path.dirname(script), '..', '..');
@@ -91,5 +100,48 @@ describe('credentials', () => {
     expect(result.stderr).toContain('DAYLIGHT_AGENT_USERNAME');
     expect(result.stderr).not.toContain('secret-123');
     expect(result.stdout).toBe('');
+  });
+});
+
+describe('repository root and file safety', () => {
+  const git = (cwd, ...args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+
+  it('a worktree resolves to the main checkout, so neither can take screenshots', () => {
+    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'admin-shot-repo-')));
+    const main = path.join(base, 'main');
+    fs.mkdirSync(main);
+    git(main, 'init', '-q');
+    git(main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    git(main, 'worktree', 'add', '-q', path.join(main, '.worktrees', 'side'));
+    const side = path.join(main, '.worktrees', 'side');
+    expect(findRepoRoot(side)).toBe(main);
+    expect(() => resolveOutDir(path.join(main, 'shots'), findRepoRoot(side))).toThrow(/outside the repository/);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it('a link that leads into the repository is refused', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-shot-link-'));
+    const repo = path.join(base, 'repo');
+    fs.mkdirSync(path.join(repo, 'inside'), { recursive: true });
+    fs.symlinkSync(path.join(repo, 'inside'), path.join(base, 'alias'));
+    expect(() => resolveOutDir(path.join(base, 'alias', 'shots'), repo)).toThrow(/outside the repository/);
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+
+  it('warns, without the token, when the token file is readable by others', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-shot-'));
+    const file = path.join(dir, 'token');
+    fs.writeFileSync(file, 'abc.def\n', { mode: 0o644 });
+    fs.chmodSync(file, 0o644);
+    const warn = vi.fn();
+    expect(readTokenFile(file, warn)).toBe('abc.def');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toMatch(/0644.*chmod 600/);
+    expect(warn.mock.calls[0][0]).not.toContain('abc.def');
+    fs.chmodSync(file, 0o600);
+    warn.mockClear();
+    readTokenFile(file, warn);
+    expect(warn).not.toHaveBeenCalled();
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
