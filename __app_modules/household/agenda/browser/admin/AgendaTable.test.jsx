@@ -121,6 +121,35 @@ describe('AgendaTable', () => {
     await waitFor(() => expect(screen.getByTestId('save-state').textContent).toMatch(/^Saved/));
   });
 
+  it('an undo dropped with its refused change stops masking the cell', async () => {
+    const server = createFakeServer(eveningSeries());
+    const commands = server.commands.bind(server);
+    let release;
+    server.commands = async () => {
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+      throw Object.assign(new Error('x'), { status: 409, code: 'held_occurrence' });
+    };
+    renderPlanner({ server });
+    await waitForTable();
+    const clicks = clickCounter();
+    await clicks.click(await cardIn(cellAt('2026-01-11', 'Opening song')));
+    const input = await searchInput(cellAt('2026-01-11', 'Opening song'));
+    await pick(input, 'Evening Song');
+    enter(input);
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    // Undo while the change is still on its way; then the change is refused.
+    await clicks.click(await screen.findByRole('button', { name: 'Undo' }));
+    release();
+    await screen.findByRole('button', { name: 'Dismiss' });
+    // Someone else sets that cell; the next read shows it.
+    const value = { input: 'src:song/3' };
+    await commands('x', [{ op_id: 'elsewhere', type: 'set-cell', row: 'opening', date: '2026-01-11', value }]);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await cellShows('2026-01-11', 'Opening song', 'River Song');
+  });
+
   it('with a refusal showing, a later change that waits for sign-in says so too', async () => {
     const server = createFakeServer(eveningSeries());
     let refuse = true;

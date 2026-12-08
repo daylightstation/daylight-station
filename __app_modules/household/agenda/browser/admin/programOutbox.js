@@ -97,6 +97,8 @@ function backoffFor(attempt) {
  * createOutbox({ seriesId, storage, send, now, log, newId, context })
  * - send(commands, { keepalive }) resolves to { revision, applied, rejected, overwrote };
  *   throwing means "not delivered, try again later".
+ * - onResult listeners get that answer, the commands sent, and `dropped`: op
+ *   ids of queued undos dropped because the change they undo was refused.
  * - context() adds fields to every log line ({ programRevision, surface }).
  */
 export function createOutbox({
@@ -194,7 +196,9 @@ export function createOutbox({
       }
       refusedIds.add(entry.op_id);
     }
-    queue = withoutUndosOf(queue.filter((entry) => !done.has(entry.command.op_id)), refusedIds);
+    const remaining = queue.filter((entry) => !done.has(entry.command.op_id));
+    queue = withoutUndosOf(remaining, refusedIds);
+    const dropped = remaining.filter((entry) => !queue.includes(entry)).map((entry) => entry.command.op_id);
     persist();
     const acknowledged = sent.filter((command) => applied.has(command.op_id));
     log.info('agenda.editor.autosaved', {
@@ -210,7 +214,7 @@ export function createOutbox({
       setState({ status: 'saved', savedAt: now(), signIn: false });
     }
     for (const listener of resultListeners) {
-      listener({ ...result, rejected, sent });
+      listener({ ...result, rejected, dropped, sent });
     }
   }
 

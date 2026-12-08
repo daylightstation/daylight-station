@@ -337,7 +337,8 @@ export default function AgendaTable({
       return undefined;
     }
     return outbox.onResult((result) => {
-      const rejectedIds = new Set(result.rejected.map((entry) => entry.op_id));
+      // Refused changes and the undos dropped with them leave the shown table.
+      const rejectedIds = new Set([...result.rejected.map((entry) => entry.op_id), ...(result.dropped || [])]);
       overlay.acknowledge(new Set(result.applied || []), rejectedIds);
       // A refused change was never saved: its Undo goes (the header names it).
       for (const opId of rejectedIds) {
