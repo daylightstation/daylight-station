@@ -17,7 +17,7 @@ final class Attention {
     static final String HEADS_UP = "heads-up";
     static final String WAKE = "wake";
     static final String FULL_SCREEN = "full-screen";
-    /** Quietest first: a level's index is how loud it is. */
+    /** Softest first: a level's index is how loud it is. */
     static final List<String> LEVELS = Arrays.asList(PASSIVE, HEADS_UP, WAKE, FULL_SCREEN);
     static final List<String> SOUNDS = Arrays.asList("default", "none", "alarm");
     static final int MAX_TIMEOUT_SEC = 3600;

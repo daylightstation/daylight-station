@@ -22,7 +22,7 @@ final class ChannelPlan {
     private static final int MAX_FAMILY = 32;
 
     enum Tier {
-        LOW("low", "Quiet"),
+        LOW("low", "Low priority"),
         ALERT("alert", "Alerts"),
         ALERT_MUTE("alert-mute", "Alerts without sound"),
         ALARM("alarm", "Alarms");

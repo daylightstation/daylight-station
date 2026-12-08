@@ -6,9 +6,9 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public class AttentionRendererTest {
-    /** max, full-screen granted, view installed, DND, ringer silent */
-    private static AttentionRenderer.DeviceState device(String max, boolean fsi, boolean dnd, boolean silent) {
-        return new AttentionRenderer.DeviceState(max, fsi, true, dnd, silent);
+    /** max, full-screen granted, DND, ringer off (the view is installed) */
+    private static AttentionRenderer.DeviceState device(String max, boolean fsi, boolean dnd, boolean ringerOff) {
+        return new AttentionRenderer.DeviceState(max, fsi, true, dnd, ringerOff);
     }
 
     private static final AttentionRenderer.DeviceState OPEN = device("full-screen", true, false, false);
@@ -102,14 +102,14 @@ public class AttentionRendererTest {
         assertNull(AttentionRenderer.plan(ask("wake", "long", false), device("passive", true, false, false)).vibration);
     }
 
-    @Test public void ringerSilentOrDndStopsTheVibrationUnlessCritical() {
+    @Test public void ringerOffOrDndStopsTheVibrationUnlessCritical() {
         assertNull(AttentionRenderer.plan(ask("heads-up", "long", false), device("full-screen", true, false, true)).vibration);
         assertNull(AttentionRenderer.plan(ask("heads-up", "long", false), device("full-screen", true, true, false)).vibration);
         assertEquals("long", AttentionRenderer.plan(ask("heads-up", "long", true), device("full-screen", true, false, true)).vibration);
         assertEquals("long", AttentionRenderer.plan(ask("full-screen", "long", true), device("full-screen", true, true, true)).vibration);
     }
 
-    @Test public void ringerSilentDoesNotLowerTheLevel() {
+    @Test public void ringerOffDoesNotLowerTheLevel() {
         assertEquals("full-screen", AttentionRenderer.plan(ask("full-screen", "none", false), device("full-screen", true, false, true)).rendered);
     }
 

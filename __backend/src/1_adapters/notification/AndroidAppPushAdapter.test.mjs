@@ -153,8 +153,8 @@ describe('toAndroidWire', () => {
     expect(toAndroidWire(i).actions.map(a => a.id)).toEqual(['O']);
   });
   it('carries the attention, defaulted from importance', () => {
-    const quiet = new NotificationIntent({ id: 'n', title: 'T', body: 'B', category: 'school', urgency: 'normal' });
-    expect(toAndroidWire(quiet).attention).toEqual({ level: 'passive', vibration: 'none', sound: 'default', timeoutSec: 0, critical: false });
+    const plain = new NotificationIntent({ id: 'n', title: 'T', body: 'B', category: 'school', urgency: 'normal' });
+    expect(toAndroidWire(plain).attention).toEqual({ level: 'passive', vibration: 'none', sound: 'default', timeoutSec: 0, critical: false });
     expect(toAndroidWire(intent()).attention.level).toBe('heads-up');
   });
   it('carries a full-screen attention and its view', () => {

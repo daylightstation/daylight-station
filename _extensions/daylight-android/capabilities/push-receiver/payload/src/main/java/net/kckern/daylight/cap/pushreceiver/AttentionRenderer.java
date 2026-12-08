@@ -12,7 +12,7 @@ package net.kckern.daylight.cap.pushreceiver;
  *        unless critical                               → heads-up           dnd
  *
  * The catalog vibration plays at heads-up and above, never under Do Not Disturb or with the
- * ringer silent unless the push is critical. The channel tier follows the level and sound:
+ * ringer off unless the push is critical. The channel tier follows the level and sound:
  * passive is the family's low channel; louder levels use its alert channel, its alert
  * channel without sound (sound none), or its alarm channel (sound alarm).
  */
@@ -27,15 +27,15 @@ final class AttentionRenderer {
         final boolean fullScreenGranted;
         final boolean fullScreenViewInstalled;
         final boolean doNotDisturb;
-        final boolean ringerSilent;
+        final boolean ringerOff;
 
         DeviceState(String attentionMax, boolean fullScreenGranted, boolean fullScreenViewInstalled,
-                    boolean doNotDisturb, boolean ringerSilent) {
+                    boolean doNotDisturb, boolean ringerOff) {
             this.attentionMax = attentionMax;
             this.fullScreenGranted = fullScreenGranted;
             this.fullScreenViewInstalled = fullScreenViewInstalled;
             this.doNotDisturb = doNotDisturb;
-            this.ringerSilent = ringerSilent;
+            this.ringerOff = ringerOff;
         }
     }
 
@@ -84,7 +84,7 @@ final class AttentionRenderer {
             level = Attention.HEADS_UP;
             if (reason == null) reason = REASON_DND;
         }
-        boolean mayVibrate = a.critical || !(s.doNotDisturb || s.ringerSilent);
+        boolean mayVibrate = a.critical || !(s.doNotDisturb || s.ringerOff);
         String vibration = !Attention.PASSIVE.equals(level) && mayVibrate && VibrationCatalog.waveform(a.vibration) != null
                 ? a.vibration : null;
         return new Plan(a.level, level, reason, vibration, ChannelPlan.tier(level, a.sound), a.critical);

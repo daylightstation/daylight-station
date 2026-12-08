@@ -119,8 +119,8 @@ final class AndroidPushRenderer implements PushRenderer {
         int filter = m.getCurrentInterruptionFilter();
         boolean dnd = filter != NotificationManager.INTERRUPTION_FILTER_ALL && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN;
         Object audio = context.getSystemService(Context.AUDIO_SERVICE);
-        boolean silent = audio instanceof AudioManager && ((AudioManager) audio).getRingerMode() == AudioManager.RINGER_MODE_SILENT;
-        return new AttentionRenderer.DeviceState(attentionMax.get(), fsi, viewInstalled, dnd, silent);
+        boolean ringerOff = audio instanceof AudioManager && ((AudioManager) audio).getRingerMode() == AudioManager.RINGER_MODE_SILENT;
+        return new AttentionRenderer.DeviceState(attentionMax.get(), fsi, viewInstalled, dnd, ringerOff);
     }
 
     @Override public Result post(JSONObject n) {

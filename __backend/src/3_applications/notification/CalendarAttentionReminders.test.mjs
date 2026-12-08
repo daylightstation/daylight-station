@@ -101,7 +101,7 @@ describe('CalendarAttentionReminders', () => {
     expect(sent[0].attention).toEqual({ level: 'heads-up' });
   });
 
-  it('a critical attention is a critical push, so quiet hours do not hold it', async () => {
+  it('a critical attention is a critical push, so push-free hours (quiet_hours) do not hold it', async () => {
     const { reminders, sent } = setup({ events: [dentist], rules: [{ user: 'kim', attention: { level: 'full-screen', critical: true } }] });
     await reminders.run();
     expect(sent[0].urgency).toBe('critical');
