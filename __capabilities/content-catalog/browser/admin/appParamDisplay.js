@@ -39,6 +39,18 @@ function parseParamInput(value) {
   };
 }
 
+/**
+ * The option a stored value names: by its value, or by its label in any case,
+ * the way the app itself matches it (a person can be stored by id or by their
+ * label, such as "dad").
+ */
+export function findOption(options, paramValue) {
+  const byValue = options.find((candidate) => String(candidate.value) === paramValue);
+  if (byValue) return byValue;
+  const needle = paramValue.toLowerCase();
+  return options.find((candidate) => String(candidate.label ?? '').toLowerCase() === needle) || null;
+}
+
 function optionDisplay(parsed, option) {
   return {
     phase: 'found',
@@ -87,7 +99,7 @@ export function useAppParamDisplay(value) {
     return { phase: 'loading', appLabel: parsed.appLabel, thumbnail: parsed.appIcon };
   }
   if (resolved.failed) return labelOnlyDisplay(parsed);
-  const option = resolved.options.find((candidate) => String(candidate.value) === parsed.paramValue);
+  const option = findOption(resolved.options, parsed.paramValue);
   if (!option) return { phase: 'missing', appLabel: parsed.appLabel, thumbnail: parsed.appIcon };
   return optionDisplay(parsed, option);
 }

@@ -7,7 +7,7 @@ vi.mock('../../../../frontend/src/lib/appRegistry.js', () => ({
   resolveParamOptions,
 }));
 
-const { loadParamOptions } = await import('./appParamDisplay.js');
+const { loadParamOptions, findOption } = await import('./appParamDisplay.js');
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -35,4 +35,12 @@ it('reads a parameter spec again once its options are five minutes old', async (
   vi.advanceTimersByTime(2 * 60 * 1000);
   await loadParamOptions(param);
   expect(resolveParamOptions).toHaveBeenCalledTimes(2);
+});
+
+it('finds an option by its value, or by its label in any case', () => {
+  const options = [{ value: 'parent-1', label: 'Dad' }, { value: 'child-1', label: 'Robin' }];
+  expect(findOption(options, 'parent-1').label).toBe('Dad');
+  expect(findOption(options, 'dad').value).toBe('parent-1');
+  expect(findOption(options, 'ROBIN').value).toBe('child-1');
+  expect(findOption(options, 'nobody')).toBeNull();
 });
