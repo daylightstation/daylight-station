@@ -2707,13 +2707,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // Nothing loaded and the start panel up: the title says what is (not) happening. The empty seek row, the
         // transport and icon row (nothing to press) and a status that repeats the title give their height to the panel.
         boolean bareDeck = !hasItem && (idleScreen || offScreen || idleHere) && starting == null;
+        // An idle screen: the header already says Idle and the panel is the invitation; no title line.
+        title.setVisibility(bareDeck && idleScreen ? View.GONE : View.VISIBLE);
         title.setTextColor(hasItem ? theme.ink : theme.inkMuted);
         if (hasItem) {
             namesMeta = meta;
             renderNames();
         } else {
             namesMeta = null;
-            setNameLine(idleScreen ? "Play something on " + targetName : offScreen ? targetName + " is off" : "Nothing playing");
+            setNameLine(offScreen ? targetName + " is off" : "Nothing playing");
             show(artistLine, null);
             show(albumLine, null);
         }
@@ -4949,11 +4951,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             pad.setTranslationY(0f);
             pad.setVisibility(View.GONE);
         }
-        padChip.setSelected(padShown);
-        padChip.setContentDescription(padShown ? "D-pad, open. Close it" : "D-pad");
-        theme.style(padChip, Type.LABEL, padShown ? theme.onPrimary : theme.ink, true);
-        padChip.setBackground(theme.pressable(DaylightTheme.round(padShown ? theme.primary : theme.surfaceVariant, dp(20))));
-        padChip.setCompoundDrawableTintList(ColorStateList.valueOf(padShown ? theme.onPrimary : theme.ink));
+        // Open, the pad's own hide key closes it: the chip gives its row back.
+        controlsRow.setVisibility(padShown ? View.GONE : View.VISIBLE);
         if (was != padShown) {
             note("device.pad", "open", padShown);
             Log.i(TAG, "now playing pad " + (padShown ? "shown" : "hidden") + " for " + target);
@@ -5108,28 +5107,35 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(0, dp(Space.XS), 0, 0);
-        int key = Math.min(dp(52), (getResources().getDisplayMetrics().widthPixels - dp(160)) / 3);
+        int ring = Math.min(dp(184), getResources().getDisplayMetrics().widthPixels - dp(176));
+        int arrow = ring * 30 / 100;
 
+        // One ring, as on a TV remote: the four arrows on its rim, OK in the middle.
+        android.widget.FrameLayout wheel = new android.widget.FrameLayout(this);
+        padRing = wheel;
+        int[][] at = { { Gravity.TOP | Gravity.CENTER_HORIZONTAL, 180 }, { Gravity.START | Gravity.CENTER_VERTICAL, 90 },
+                { Gravity.END | Gravity.CENTER_VERTICAL, -90 }, { Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, 0 } };
+        String[] names = { "Up", "Left", "Right", "Down" };
+        String[] dirs = { "up", "left", "right", "down" };
+        for (int i = 0; i < 4; i++) {
+            View k = padKey(R.drawable.daylight_np_expand, at[i][1], names[i], "navigate", dirs[i]);
+            padSurfaces.remove(k);
+            ringKeys.add(k);
+            wheel.addView(k, new android.widget.FrameLayout.LayoutParams(arrow, arrow, at[i][0]));
+        }
+        int ok = ring * 40 / 100;
+        wheel.addView(okKey(), new android.widget.FrameLayout.LayoutParams(ok, ok, Gravity.CENTER));
+
+        // Back outside the ring on the left, where a remote keeps it; on the right, the key that puts the pad away.
         LinearLayout keys = new LinearLayout(this);
         keys.setGravity(Gravity.CENTER_VERTICAL);
-        android.widget.GridLayout grid = new android.widget.GridLayout(this);
-        grid.setColumnCount(3);
-        grid.setRowCount(3);
-        View[][] cells = {
-                { null, padKey(R.drawable.daylight_np_expand, 180, "Up", "navigate", "up"), null },
-                { padKey(R.drawable.daylight_np_expand, 90, "Left", "navigate", "left"), okKey(),
-                  padKey(R.drawable.daylight_np_expand, -90, "Right", "navigate", "right") },
-                { backPadKey(), padKey(R.drawable.daylight_np_expand, 0, "Down", "navigate", "down"), null },
-        };
-        for (View[] row : cells) {
-            for (View cell : row) {
-                android.widget.GridLayout.LayoutParams lp = new android.widget.GridLayout.LayoutParams();
-                lp.width = key; lp.height = key;
-                lp.setMargins(dp(3), dp(3), dp(3), dp(3));
-                grid.addView(cell == null ? new View(this) : cell, lp);
-            }
-        }
-        keys.addView(grid, new LinearLayout.LayoutParams(-2, -2));
+        int side = dp(52);
+        LinearLayout.LayoutParams sideLp = new LinearLayout.LayoutParams(side, side);
+        keys.addView(backPadKey(), sideLp);
+        LinearLayout.LayoutParams wheelLp = new LinearLayout.LayoutParams(ring, ring);
+        wheelLp.setMargins(dp(Space.L), 0, dp(Space.L), 0);
+        keys.addView(wheel, wheelLp);
+        keys.addView(hidePadKey(), new LinearLayout.LayoutParams(side, side));
         box.addView(keys, new LinearLayout.LayoutParams(-2, -2));
 
         padStatus = new TextView(this);
@@ -5139,6 +5145,22 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         padStatus.setPadding(0, dp(Space.XS), 0, 0);
         box.addView(padStatus, new LinearLayout.LayoutParams(-1, -2));
         return box;
+    }
+
+    /** The ring behind the arrows, and the arrows on it (drawn flat on the ring, not as keys of their own). */
+    private View padRing;
+    private final List<View> ringKeys = new ArrayList<>();
+
+    /** Puts the pad away; the D-pad chip comes back in its row. */
+    private View hidePadKey() {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(R.drawable.daylight_np_expand);
+        b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.setPadding(dp(16), dp(16), dp(16), dp(16));
+        b.setContentDescription("Hide the D-pad");
+        padSurfaces.add(b);
+        b.setOnClickListener(v -> { tick(v); showPad(false); });
+        return b;
     }
 
     /** A direction: pressed on touch-down, repeated while held (R6), like a gamepad's D-pad. */
@@ -5895,9 +5917,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         searchButton.setImageTintList(ColorStateList.valueOf(t.ink));
         t.style(switchChip, Type.LABEL, t.ink, true);
         switchChip.setBackground(t.pressable(DaylightTheme.round(t.surfaceVariant, dp(16))));
-        t.style(padChip, Type.LABEL, padShown ? t.onPrimary : t.ink, true);
-        padChip.setBackground(t.pressable(DaylightTheme.round(padShown ? t.primary : t.surfaceVariant, dp(20))));
-        padChip.setCompoundDrawableTintList(ColorStateList.valueOf(padShown ? t.onPrimary : t.ink));
+        t.style(padChip, Type.LABEL, t.ink, true);
+        padChip.setBackground(t.pressable(DaylightTheme.round(t.surfaceVariant, dp(20))));
+        padChip.setCompoundDrawableTintList(ColorStateList.valueOf(t.ink));
         t.style(elapsed, Type.CAPTION, t.inkMuted, false);
         t.style(remaining, Type.CAPTION, t.inkMuted, false);
         elapsed.setFontFeatureSettings("tnum");
@@ -5955,6 +5977,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // The pad.
         for (View k : padSurfaces) {
             k.setBackground(t.pressable(DaylightTheme.round(t.surfaceVariant, dp(48))));
+            ((ImageButton) k).setImageTintList(ColorStateList.valueOf(t.ink));
+        }
+        if (padRing != null) {
+            android.graphics.drawable.GradientDrawable ringDisc = new android.graphics.drawable.GradientDrawable();
+            ringDisc.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            ringDisc.setColor(t.surfaceVariant);
+            padRing.setBackground(ringDisc);
+        }
+        for (View k : ringKeys) {
+            k.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(48))));
             ((ImageButton) k).setImageTintList(ColorStateList.valueOf(t.ink));
         }
         if (okKey != null) {
