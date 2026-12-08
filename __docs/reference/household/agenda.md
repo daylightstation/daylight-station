@@ -295,10 +295,48 @@ weekly plans.
 | `GET /:seriesId/journal?date=` | The newest 100 journal entries, optionally for one date. |
 | `POST /:seriesId/rules/check` | `{within}`: whether a source can be played in order (422 `not_sequenceable` if not). |
 | `POST /:seriesId/program-migration/dry-run`, `/apply`, `/rollback` | See Migration. |
+| `POST /:seriesId/archive` | `If-Match` the series ETag. Sets `status: archived`, for either schema; logs `agenda.series.archived`. |
+| `DELETE /:seriesId` | `{confirmTitle}`. Purges an archived series; see Purging. |
 
 For a program series the weekly-plan writes answer **410** `retired` ("This series is planned in the table.") and
 log `agenda.http.retired`: `PUT /:seriesId`, `POST /:seriesId/plans`, `PUT /:seriesId/plans/:planId`, and the
 plan `publish`, `withdraw`, `cancel` and `archive` transitions. Reads of the series and its plans still work.
+
+### Purging
+
+A series is purged in two steps: archive it, then purge it naming its exact title. The purge moves the whole
+series folder, under the series write lane, to `agendas/_purged/<seriesId>-<yyyymmddThhmmssZ>/` (a `.1`, `.2` …
+suffix when taken). Nothing is deleted: moving the folder back into `agendas/series/` restores the series. A purged
+series is gone from the series list and its reads answer 404; folders under `agendas/series/` whose names start
+with `_` or `.` are never listed as series. The purge logs `agenda.series.purged` with the path it moved to.
+
+| Refusal | Status | When |
+|---|---|---|
+| `not_archived` | 409 | The series is still `active`. |
+| `title_mismatch` | 422 | `confirmTitle` is not the series title, character for character. |
+| `not_found` | 404 | No such series. |
+
+A named guest is purged through the people directory (`DELETE /api/v1/admin/people/guests/:id`, `If-Match` the
+directory revision). The directory asks Agenda, through a check the composition injects, where the guest is
+still named: a program's `people`, a weekly template's participants, or a list still open (v2 `open`, v1 `draft`
+or `published`). Held lists keep their own display snapshot and do not count. The entry is removed from
+`identity/named-guests.yml` and `people.guest.purged` is logged.
+
+| Refusal | Status | When |
+|---|---|---|
+| `not_archived` | 409 | The guest is still active. |
+| `referenced` | 409 | Agenda still names the guest; `references` lists `{seriesId, where, planId?}`. |
+| `revision_conflict` | 409 | The `If-Match` revision is stale. |
+| `not_found` | 404 | No such guest. |
+| `feature_unavailable` | 503 | No reference check is installed (Agenda off), so nothing is purged. |
+
+The CLI does the same through the installed server, reading the revision it needs first:
+
+```bash
+node __app_modules/household/agenda/cli/agenda.cli.mjs series archive --series ID
+node __app_modules/household/agenda/cli/agenda.cli.mjs series purge --series ID --confirm-title 'Exact Title'
+node __app_modules/household/agenda/cli/agenda.cli.mjs guests purge --id GUEST_ID
+```
 
 ## Screens
 
@@ -405,6 +443,8 @@ Server events reach the log store. Editor events carry `seriesId`, op ids, dates
 | `agenda.program.migrated`, `rolled_back` | info | A migration or rollback finished. |
 | `agenda.program.migration_failed`, `restore_failed` | error | A migration failed and was undone, or could not be. |
 | `agenda.program_migration.dry_run` | info | A dry run; blocker count. |
+| `agenda.series.archived`, `purged` | info | A series was archived, or moved to `agendas/_purged/`. |
+| `people.guest.purged`, `purge_refused` | info, warn | A named guest was removed from the people directory, or the purge was refused; code. |
 | `agenda.occurrence.written` | info | A list file was rewritten; date and list revision. |
 | `agenda.occurrence.held`, `backfilled` | info | A meeting was held, or filled in and held. |
 | `agenda.occurrence.held_without_source` | warn | A meeting was held after the 7-day source wait. |

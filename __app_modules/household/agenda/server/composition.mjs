@@ -12,6 +12,7 @@ import {OccurrenceWriter} from './application/OccurrenceWriter.mjs';
 import {AgendaProgramService} from './application/AgendaProgramService.mjs';
 import {ProgramMigration} from './application/ProgramMigration.mjs';
 import {ProgramJobs} from './application/ProgramJobs.mjs';
+import {PersonReferences} from './application/PersonReferences.mjs';
 
 /** Used when the caller wires no content sequences: every `next` source is refused. */
 const noSequences = {
@@ -118,7 +119,10 @@ export function createAgendaRuntime({
     logger,
   });
   programRuntime.jobs = jobs;
-  return {migration,migrationRouter,repository,adminRouter:createAdminAgendasRouter({householdId,planning,program:programRuntime.service,programMigration:programRuntime.migration,logger}),program:programRuntime,contentAdapter,contextProvider,launchStore,resourceAliases};
+  // Identity asks this before purging a guest; identity never imports Agenda.
+  const references = new PersonReferences({store: programRuntime.store});
+  const personReferences = ({householdId: id, person}) => references.find({householdId: id, person});
+  return {personReferences,migration,migrationRouter,repository,adminRouter:createAdminAgendasRouter({householdId,planning,program:programRuntime.service,programMigration:programRuntime.migration,logger}),program:programRuntime,contentAdapter,contextProvider,launchStore,resourceAliases};
 }
 
 export {AgendaResourceAliases};

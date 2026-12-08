@@ -99,6 +99,67 @@ async function runProgramCli(command, args, { fetchImpl, env, stdout }) {
   return result;
 }
 
+const LIFECYCLE_USAGE = 'Usage: agenda series archive --series ID | agenda series purge --series ID --confirm-title TITLE'
+  + ' | agenda guests purge --id ID   [--server URL]';
+const LIFECYCLE_OPTIONS = ['--server', '--series', '--confirm-title', '--id'];
+
+/** Archive or purge a series, or purge a guest, through the installed server. Never writes a file. */
+async function runLifecycleCli(group, command, args, { fetchImpl, env, stdout }) {
+  const known = (group === 'series' && ['archive', 'purge'].includes(command)) || (group === 'guests' && command === 'purge');
+  if (!known) {
+    throw Error(LIFECYCLE_USAGE);
+  }
+  const options = {};
+  for (let index = 0; index < args.length; index += 2) {
+    const name = args[index];
+    const value = args[index + 1];
+    if (!LIFECYCLE_OPTIONS.includes(name) || !value || options[name]) {
+      throw Error('Invalid CLI option');
+    }
+    options[name] = value;
+  }
+  const url = installedServer(options, env);
+  const call = async (method, pathname, { ifMatch, body } = {}) => {
+    const headers = { Authorization: `Bearer ${env.DAYLIGHT_AGENDA_TOKEN}` };
+    if (ifMatch) headers['If-Match'] = ifMatch;
+    if (body) headers['Content-Type'] = 'application/json';
+    const response = await fetchImpl(new URL(pathname, url), {
+      method, headers, redirect: 'error', ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      const error = Error(`${group} ${command} refused: ${result.code ?? response.status}`);
+      throw Object.assign(error, { code: result.code, references: result.references });
+    }
+    return { result, etag: response.headers?.get?.('ETag') ?? null };
+  };
+  const print = (line) => { stdout.write(`${JSON.stringify(line)}\n`); };
+
+  if (group === 'guests') {
+    if (!options['--id']) throw Error('--id required');
+    const guest = encodeURIComponent(options['--id']);
+    // The directory revision the delete must name.
+    const { etag } = await call('GET', '/api/v1/admin/people?includeArchived=true');
+    if (!etag) throw Error('The server sent no directory revision');
+    const { result } = await call('DELETE', `/api/v1/admin/people/guests/${guest}`, { ifMatch: etag });
+    print({ guest: options['--id'], purged: true });
+    return result;
+  }
+  if (!options['--series']) throw Error('--series required');
+  const series = `/api/v1/admin/content/agendas/${encodeURIComponent(options['--series'])}`;
+  if (command === 'archive') {
+    const { etag } = await call('GET', series);
+    if (!etag) throw Error('The server sent no series revision');
+    const { result } = await call('POST', `${series}/archive`, { ifMatch: etag, body: {} });
+    print({ series: options['--series'], status: result.status, revision: result.revision });
+    return result;
+  }
+  if (!options['--confirm-title']) throw Error('--confirm-title required: the series title, exactly');
+  const { result } = await call('DELETE', series, { body: { confirmTitle: options['--confirm-title'] } });
+  print({ series: options['--series'], purged: true, movedTo: result.purgedTo });
+  return result;
+}
+
 /** A client of the installed authority. This process never constructs a writable repository. */
 export async function runAgendaCli(argv, {
   fetchImpl = fetch,
@@ -107,6 +168,7 @@ export async function runAgendaCli(argv, {
 } = {}) {
   const [group, command, ...args] = argv;
   if (group === 'program') return runProgramCli(command, args, { fetchImpl, env, stdout });
+  if (group === 'series' || group === 'guests') return runLifecycleCli(group, command, args, { fetchImpl, env, stdout });
   if (group !== 'migration' || !['dry-run', 'apply', 'backout-preview', 'backout'].includes(command)) throw Error('Usage: agenda migration dry-run|apply|backout-preview|backout --server URL [--manifest FILE] [--output FILE] [--review-digest SHA256] [--plan-id ID] [--backout-review FILE] [--backout-digest SHA256]');
   const options = {};
   for (let i = 0; i < args.length; i += 2) {

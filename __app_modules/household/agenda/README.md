@@ -11,8 +11,8 @@ passed meetings and writes the list each screen plays per meeting date. A series
   content adapter and the participant launch provider.
 - `browser/admin/`: the planner (the shared Lists table with date columns) and its durable outbox; the weekly-plan
   pages for v1 series. `browser/` also holds the TV menu host.
-- `cli/agenda.cli.mjs`: the `program` group (move a series onto a program) and the `migration` group, both
-  through the installed server.
+- `cli/agenda.cli.mjs`: the `program` group (move a series onto a program), the `migration` group, and the
+  `series archive|purge` and `guests purge` commands, all through the installed server.
 
 See the [household Agenda reference](../../../__docs/reference/household/agenda.md), the
 [participant launch contract](../../../__docs/reference/content/participant-launch.md) and the

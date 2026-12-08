@@ -91,7 +91,25 @@ export class AgendaPlanningService {
   cancelPlan(args) { return this.transition(args,'cancelled',['draft','published']); }
   archivePlan(args) { return this.transition(args,'archived',['draft','published','cancelled']); }
   saveSeries({householdId,seriesId,expectedEtag,series}) { return this.repository.mutateSeries({householdId,seriesId,expectedEtag,mutate:old=>({...structuredClone(series),created_at:old?.created_at ?? new Date(this.clock()).toISOString(),updated_at:new Date(this.clock()).toISOString()})}); }
-  archiveSeries({householdId,seriesId,expectedEtag}) { return this.repository.mutateSeries({householdId,seriesId,expectedEtag,mutate:old=>{if (!old) throw fail('not_found','Series not found'); return {...old,status:'archived',updated_at:new Date(this.clock()).toISOString()};}}); }
+  async archiveSeries({householdId,seriesId,expectedEtag}) {
+    const result=await this.repository.mutateSeries({householdId,seriesId,expectedEtag,mutate:old=>{if (!old) throw fail('not_found','Series not found'); return {...old,status:'archived',updated_at:new Date(this.clock()).toISOString()};}});
+    this.logger.info?.('agenda.series.archived',{householdId,seriesId});
+    return result;
+  }
+  /**
+   * Move an archived series out of the household's series, recoverably: the
+   * folder goes to `agendas/_purged/`. The caller names the series by its
+   * exact title, so a purge is never one mistyped id away.
+   */
+  async purgeSeries({householdId,seriesId,confirmTitle}) {
+    const stamp=new Date(this.clock()).toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z');
+    const result=await this.repository.purgeSeries({householdId,seriesId,stamp,check:series=>{
+      if (series.status!=='archived') throw fail('not_archived','Archive the series before purging it');
+      if (typeof confirmTitle!=='string' || confirmTitle!==series.title) throw fail('title_mismatch','The confirmation does not match the series title');
+    }});
+    this.logger.info?.('agenda.series.purged',{householdId,seriesId,purgedTo:result.purgedTo});
+    return result;
+  }
   async listSeries(args) { return this.repository.listSeries(args); }
   async readSeries(args) { return this.repository.readSeries(args); }
   async readPlan(args) { return this.repository.readPlanInSeries(args); }

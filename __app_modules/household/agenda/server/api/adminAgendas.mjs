@@ -36,6 +36,13 @@ export function createAdminAgendasRouter({householdId,planning,program,programMi
     logger?.info?.('agenda.series.saved',{seriesId:req.params.seriesId}); sendRecord(res,result);
   }));
   router.post('/:seriesId/archive',route(async(req,res,service)=>{bodyFields(req.body ?? {},[]);const expectedEtag=precondition(req);sendRecord(res,await service.archiveSeries({...scope(req),expectedEtag}));}));
+  /** Purge an archived series, named by its exact title: its folder moves to `agendas/_purged/`. */
+  router.delete('/:seriesId',programHandler(logger,async(req,res)=>{
+    viewerFor(req,householdId,true);
+    const {confirmTitle}=bodyFields(req.body,['confirmTitle']);
+    if (typeof confirmTitle!=='string' || !confirmTitle) throw httpError('invalid_request','Confirmation required',[{field:'confirmTitle',message:'The series title, exactly'}]);
+    res.json(await installed(planning).purgeSeries({...scope(req),confirmTitle}));
+  }));
   router.post('/:seriesId/artwork/resolve',route(async(req,res,service)=>{
     const {itemUids}=bodyFields(req.body,['itemUids']);
     if (!Array.isArray(itemUids) || itemUids.length > 1000 || itemUids.some(id=>typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(id))) {
@@ -128,6 +135,8 @@ const PROGRAM_STATUS = {
   backup_corrupt: 500,
   verify_failed: 500,
   restore_failed: 500,
+  not_archived: 409,
+  title_mismatch: 422,
 };
 
 /** Program errors whose status the shared participant handler does not know. */

@@ -44,6 +44,23 @@ export class PeopleDirectory {
     const guests = [...doc.guests]; guests[index] = guest;
     return this.guestStore.write(householdId, expectedRevision, guests);
   }
+  /**
+   * Remove an archived guest that nothing names any more. `references` is
+   * injected by composition (the apps that name people); without it a purge is
+   * refused, since an unchecked purge could orphan a reference.
+   */
+  async purgeGuest({ householdId, id, expectedRevision, references }) {
+    const doc = this.guestStore.read(householdId);
+    const guest = doc.guests.find(g => g.id === id);
+    if (!guest) throw fail('not_found','Unknown guest');
+    if (guest.active) throw fail('not_archived','Archive the guest before purging');
+    if (!Number.isInteger(expectedRevision) || expectedRevision !== doc.revision) throw fail('revision_conflict','Named guest revision conflict');
+    if (typeof references !== 'function') throw fail('feature_unavailable','Reference check unavailable');
+    const found = await references({ householdId, person: { kind: 'guest', id } });
+    if (!Array.isArray(found)) throw fail('feature_unavailable','Reference check unavailable');
+    if (found.length) throw Object.assign(fail('referenced','The guest is still named'), { references: found });
+    return this.guestStore.write(householdId, expectedRevision, doc.guests.filter(g => g.id !== id));
+  }
   async archiveGuest({ householdId, id, expectedRevision }) {
     const doc = this.guestStore.read(householdId);
     if (!doc.guests.some(g => g.id === id)) throw fail('not_found','Unknown guest');

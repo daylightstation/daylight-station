@@ -1,7 +1,10 @@
 import express from 'express';
 import {bodyFields,handler,httpError,installed,precondition,viewerFor} from '#api/utils/participantHttp.mjs';
 
-export function createPeopleRouter({householdId,directory,logger}={}) {
+const PURGE_STATUS={not_archived:409,referenced:409};
+
+/** `references` answers where a person is still named; composition injects it from the apps that name people. */
+export function createPeopleRouter({householdId,directory,logger,references=null}={}) {
   const router=express.Router();
   router.use((_req,res,next)=>{res.set("Cache-Control","no-store");next();});
   const route=(host,fn)=>handler(logger,async(req,res)=>{viewerFor(req,householdId,host);await fn(req,res,installed(directory));});
@@ -23,6 +26,21 @@ export function createPeopleRouter({householdId,directory,logger}={}) {
   router.post('/guests/:id/archive',route(true,async(req,res,service)=>{
     const expectedRevision=revision(req);bodyFields(req.body ?? {},[]);const result=await service.archiveGuest({householdId,id:req.params.id,expectedRevision});const entry=identity(result,req.params.id);
     logger?.info?.('people.guest.archived',{guestId:req.params.id});res.set('ETag',`"${result.revision}"`).json(entry);
+  }));
+  router.delete('/guests/:id',handler(logger,async(req,res)=>{
+    viewerFor(req,householdId,true);
+    const service=installed(directory);
+    const expectedRevision=revision(req);bodyFields(req.body ?? {},[]);
+    try {
+      const result=await service.purgeGuest({householdId,id:req.params.id,expectedRevision,references});
+      logger?.info?.('people.guest.purged',{guestId:req.params.id});
+      res.set('ETag',`"${result.revision}"`).json({person:{kind:'guest',id:req.params.id},purged:true});
+    } catch (error) {
+      const status=PURGE_STATUS[error.code];
+      if (!status) throw error;
+      logger?.warn?.('people.guest.purge_refused',{guestId:req.params.id,code:error.code});
+      res.status(status).json({code:error.code,message:error.message,...(error.references ? {references:error.references} : {})});
+    }
   }));
   return router;
 }

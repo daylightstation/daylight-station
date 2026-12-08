@@ -210,3 +210,16 @@ it('guards normalized create names at the real list mutation boundary', async ()
  expect((await request(app).post('/admin/lists/menus').send({name:'Other List'})).status).toBe(201);
  expect(calls).toEqual([['menus','other-list','h']]);
 });
+
+it('hands the people router Agenda\'s reference check for guest purges', async () => {
+ const dir=mkdtempSync(join(tmpdir(),'installed-agenda-refs-'));
+ try {
+  let seen=null;
+  const peopleDirectory={resolve:()=>null,list:()=>[],revision:()=>0,purgeGuest:async({householdId,id,references})=>{seen=await references({householdId,person:{kind:'guest',id}});return {revision:1,guests:[]};}};
+  const runtime=installParticipantRuntime({enabled:true,configService:{getDefaultHouseholdId:()=> 'h',getHouseholdPath:()=>dir,getMediaDir:()=>dir},peopleDirectory,contentRegistry:{register(){}},contentServices:{contentIdResolver:{resolve:()=>null},contentCatalog:{getItem:async()=>null,capabilities:()=>[]}},gaming:{gamingApplication:{getLaunchDescriptor:async()=>null},definitions:{},manifestStore:{}},logger:{info(){},warn(){},error(){}}});
+  expect(typeof runtime.agenda.personReferences).toBe('function');
+  const app=express();app.use(express.json());app.use((req,_res,next)=>{req.user={sub:'host',roles:['parent']};next();});app.use('/people',runtime.peopleRouter);
+  expect((await request(app).delete('/people/guests/visitor').set('If-Match','"0"')).status).toBe(200);
+  expect(seen).toEqual([]);
+ } finally {rmSync(dir,{recursive:true,force:true});}
+});
