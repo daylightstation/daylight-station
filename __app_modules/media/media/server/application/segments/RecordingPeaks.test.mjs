@@ -93,4 +93,44 @@ describe('RecordingPeaks', () => {
     expect((await new RecordingPeaks({ plex, cacheDir: dir, runPcm: async () => pcm(), logger: quiet }).window('plex:7', 0, 1)).state).toBe('failed');
     expect((await new RecordingPeaks({ cacheDir: dir, logger: quiet }).window('plex:7', 0, 1)).state).toBe('failed');
   });
+
+  it('rejects ids that are not a plain numeric rating key', async () => {
+    const plex = fakePlex();
+    const rp = new RecordingPeaks({ plex, cacheDir: dir, runPcm: async () => pcm(), logger: quiet });
+    for (const id of ['plex:../../x', 'plex:1/2', 'plex:', 'plex:12a'])
+      expect(await rp.window(id, 0, 1)).toEqual({ state: 'failed', reason: 'unsupported source' });
+    expect(plex.getMetadata).not.toHaveBeenCalled();
+  });
+
+  it('an empty extraction is a failure, not a cached recording', async () => {
+    let t = 5_000_000;
+    const runPcm = vi.fn(async () => Buffer.alloc(0));
+    const rp = new RecordingPeaks({ plex: fakePlex(), cacheDir: dir, runPcm, now: () => t, logger: quiet });
+    await rp.window('plex:8', 0, 1); await settle();
+    expect((await rp.window('plex:8', 0, 1)).state).toBe('failed');
+    expect(readdirSync(dir)).toEqual([]);
+    t += 11 * 60_000;
+    expect((await rp.window('plex:8', 0, 1)).state).toBe('pending');
+  });
+
+  it('asks Plex for metadata once per recording within 5 minutes', async () => {
+    let t = 1;
+    const plex = fakePlex();
+    const rp = new RecordingPeaks({ plex, cacheDir: dir, runPcm: async () => pcm(), now: () => t, logger: quiet });
+    await rp.window('plex:9', 0, 1); await settle();
+    await rp.window('plex:9', 0, 0.5); await rp.window('plex:9', 0.5, 1);
+    expect(plex.getMetadata).toHaveBeenCalledTimes(1);
+    t += 6 * 60_000;
+    await rp.window('plex:9', 0, 1);
+    expect(plex.getMetadata).toHaveBeenCalledTimes(2);
+  });
+
+  it('clamps a wide window to 450 s from the start', async () => {
+    const rp = new RecordingPeaks({ plex: fakePlex(), cacheDir: dir, runPcm: async () => Buffer.alloc(16000 * 600), logger: quiet });
+    await rp.window('plex:10', 0, 1); await settle();
+    const r = await rp.window('plex:10', 10, 590);
+    expect(r.body.start).toBe(10);
+    expect(r.body.end).toBe(460);
+    expect(r.body.peaks.length).toBeLessThanOrEqual(120000);
+  });
 });

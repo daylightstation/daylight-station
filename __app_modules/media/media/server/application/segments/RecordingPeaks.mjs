@@ -12,6 +12,7 @@ import { peaksFromPcm, encodePeaks, PEAKS_PER_SEC, peakArgs, selectedAudioIndex 
 
 const execFileP = promisify(execFile);
 const RETRY_AFTER_MS = 10 * 60_000;
+const META_TTL_MS = 5 * 60_000; // Plex is fragile: resolve a recording's part once per 5 minutes
 // A body holds at most PEAKS_MAX_CHARS base64 chars = 90 000 bins = 450 s, so a window wider than
 // that is clamped to 450 s from `from` (the editor asks again for the next stretch).
 const MAX_WINDOW_S = 450;
@@ -30,6 +31,8 @@ export class RecordingPeaks {
   #failed = new Map();
   /** cache file path -> Uint8Array (last one read) */
   #bins = new Map();
+  /** ratingKey -> { at, part, file } */
+  #resolved = new Map();
 
   constructor({ plex = null, cacheDir, runPcm = defaultRunPcm, logger = console, now = () => Date.now() } = {}) {
     this.#plex = plex; this.#cacheDir = cacheDir; this.#runPcm = runPcm; this.#log = logger; this.#now = now;
@@ -37,7 +40,7 @@ export class RecordingPeaks {
 
   /** @returns {Promise<{state:'ready',body:object}|{state:'pending'}|{state:'failed',reason:string}>} */
   async window(contentId, from, to) {
-    const m = /^plex:(.+)$/.exec(String(contentId || ''));
+    const m = /^plex:(\d+)$/.exec(String(contentId || ''));
     if (!m) return { state: 'failed', reason: 'unsupported source' };
     const ratingKey = m[1];
     if (!this.#plex) return { state: 'failed', reason: 'plex unavailable' };
@@ -50,20 +53,26 @@ export class RecordingPeaks {
     if (this.#running.has(ratingKey)) return { state: 'pending' };
 
     let part, file;
-    try {
-      const meta = await this.#plex.getMetadata(ratingKey);
-      const item = meta?.MediaContainer?.Metadata?.[0];
-      part = item?.Media?.[0]?.Part?.[0];
-      if (!part) throw new Error('no media part');
-      file = path.join(this.#cacheDir, `${ratingKey}-${part.id}-${part.updatedAt ?? item.updatedAt ?? 0}.peaks`);
-    } catch (e) {
-      return this.#fail(ratingKey, e);
+    const hit = this.#resolved.get(ratingKey);
+    if (hit && this.#now() - hit.at < META_TTL_MS) ({ part, file } = hit);
+    else {
+      try {
+        const meta = await this.#plex.getMetadata(ratingKey);
+        const item = meta?.MediaContainer?.Metadata?.[0];
+        part = item?.Media?.[0]?.Part?.[0];
+        if (!part) throw new Error('no media part');
+        file = path.join(this.#cacheDir, `${ratingKey}-${part.id}-${part.updatedAt ?? item.updatedAt ?? 0}.peaks`);
+        this.#resolved.set(ratingKey, { at: this.#now(), part, file });
+      } catch (e) {
+        return this.#fail(ratingKey, e);
+      }
     }
 
     const bins = await this.#read(file);
     if (bins) return { state: 'ready', body: slice(bins, from, to) };
 
-    // Re-check: another caller may have started it while we awaited the metadata.
+    // Re-check after the awaits: another caller may have started it, or just finished it.
+    if (this.#bins.has(file)) return { state: 'ready', body: slice(this.#bins.get(file), from, to) };
     if (!this.#running.has(ratingKey)) {
       const run = chain.then(() => this.#extract(ratingKey, part, file));
       chain = run.catch(() => {});
@@ -78,6 +87,7 @@ export class RecordingPeaks {
       const audio = selectedAudioIndex(part);
       const pcm = await this.#runPcm(peakArgs({ src: this.#plex.buildUrl(part.key), whole: true, audio }));
       const peaks = peaksFromPcm(pcm);
+      if (!peaks.length) throw new Error('no audio extracted');
       await fs.mkdir(this.#cacheDir, { recursive: true });
       const tmp = `${file}.tmp`;
       await fs.writeFile(tmp, peaks);
