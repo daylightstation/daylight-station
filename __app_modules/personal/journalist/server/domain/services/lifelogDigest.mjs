@@ -15,8 +15,10 @@ const splitTime = line => {
 
 const READERS = {
   calendar: text => items(text).map(line => {
-    const { time, rest } = splitTime(line);
-    const title = rest.replace(/\s*\[[^\]]*\]\s*$/, '').replace(/\s*\(\d+(?:\.\d+)?h\)\s*$/, '').trim();
+    const allDay = line.match(/^all day:\s+(.+)$/i);
+    const { time, rest } = allDay ? { time: null, rest: allDay[1] } : splitTime(line);
+    // "Title (1.0h) at <place> [Calendar]": keep the title; the duration and place follow it.
+    const title = rest.replace(/\s*\[[^\]]*\]\s*$/, '').split(/\s+\(\d+(?:\.\d+)?h\)/)[0].trim();
     return title ? '📅 ' + clip(title) + (time ? `, ${time.split(/\s*-\s*/)[0]}` : '') : null;
   }),
   strava: text => items(text).map(line => {

@@ -4,23 +4,33 @@ const INTERROGATIVE=/[?？]|\b(why|what drove|how did you feel|what does that sa
 // Displacement and motive framing; matched as phrases so ordinary words ("a half marathon") pass.
 const FRAMING=/\b(crowded out|swallowed (?:up|by)|dominated by|a marathon of|deep into the night)\b/i;
 const COMMON=new Set(['a','an','the','you','your','it','this','that','there','morning','midday','afternoon','evening','other','commentary','facts','recorded','yesterday','today','tonight','monday','tuesday','wednesday','thursday','friday','saturday','sunday','i']);
-const sentences=text=>text.split(/(?<=[.!。])\s+|\n+/).map(part=>part.trim()).filter(Boolean);
+const sentences=line=>line.split(/(?<=[.!。])\s+/).map(part=>part.trim()).filter(Boolean);
 /** Capitalised words that appear nowhere in the grounding; a sentence's first word is exempt. */
 function ungroundedNames(sentence,grounding){
  const known=new Set((grounding.match(/[\p{L}\p{N}_'-]+/gu)??[]).map(word=>word.toLowerCase()));
  const words=sentence.replace(/^[^\p{L}\p{N}]*[\p{L}\p{N}_'-]+/u,'').match(/\b\p{Lu}[\p{L}\p{N}_'-]*/gu)??[];
  return words.some(word=>!COMMON.has(word.toLowerCase())&&!known.has(word.toLowerCase()));
 }
-/** Keeps the sentences that pass, so one bad sentence does not discard the whole summary. */
+/**
+ * Keeps the sentences that pass, line by line, so one bad sentence does not discard the
+ * summary and section headers, bullets and paragraphs keep their lines. A line left with
+ * nothing is dropped; blank separator lines are kept but never doubled.
+ */
 function screen(text,grounding){
- const dropped={question:0,framing:0,names:0},kept=[];
- for(const sentence of sentences(text)){
-  if(INTERROGATIVE.test(sentence))dropped.question++;
-  else if(FRAMING.test(sentence))dropped.framing++;
-  else if(ungroundedNames(sentence,grounding))dropped.names++;
-  else kept.push(sentence);
+ const dropped={question:0,framing:0,names:0},lines=[];
+ for(const line of text.split('\n')){
+  if(!line.trim()){if(lines.length&&lines.at(-1)!=='')lines.push('');continue;}
+  const indent=line.match(/^\s*/)[0],kept=[];
+  for(const sentence of sentences(line)){
+   if(INTERROGATIVE.test(sentence))dropped.question++;
+   else if(FRAMING.test(sentence))dropped.framing++;
+   else if(ungroundedNames(sentence,grounding))dropped.names++;
+   else kept.push(sentence);
+  }
+  if(kept.length)lines.push(indent+kept.join(' '));
  }
- return {text:kept.join(' '),dropped};
+ while(lines.at(-1)==='')lines.pop();
+ return {text:lines.join('\n'),dropped};
 }
 export function knowledgeQuestionPrompt(selection){
  if(selection?.mode!=='knowledge')return '';
@@ -38,6 +48,6 @@ export function presentKnowledgeQuestions({summary,headline,selection,fallbackFa
  const facts=screened.text||fallbackFacts||null;
  const questions=selection.questions.slice(0,2).map(q=>q.text);
  const head=typeof headline==='string'?screen(headline,grounding):null;
- const cleanHeadline=head&&head.text===sentences(headline).join(' ')?headline:null;
+ const cleanHeadline=head&&!head.dropped.question&&!head.dropped.framing&&!head.dropped.names?headline:null;
  return {knowledgeFacts:facts,summary:[facts,questions.map(text=>'• '+text).join('\n')].filter(Boolean).join('\n\n'),headline:cleanHeadline,screened:{...screened.dropped,usedFallback:!screened.text,blockValid:validBlock}};
 }

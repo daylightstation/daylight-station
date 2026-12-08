@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildQuestion, lintQuestion } from './questionForms.mjs';
+import { replyOutcome } from './questionForms.mjs';
 import { resolveDueDate, localDateFor, nextLocalTime } from './calendar.mjs';
 import { loop, TZ } from './fixtures.testHelpers.mjs';
 describe('literal calendar interpretation', () => {
@@ -40,7 +41,8 @@ describe('progress form', () => {
 describe('coarse due phrases', () => {
   it.each([
     ['next year', '2027-01-01'], ['next month', '2027-01-01'], ['by next week', '2026-12-14'], ['end of the month', '2026-12-31'],
-    ['in 2 weeks', '2026-12-21'], ['in a few days', '2026-12-10'], ['this weekend', '2026-12-12'], ['next weekend', '2026-12-19'], ['someday', null]
+    ['in 2 weeks', '2026-12-21'], ['in a few days', '2026-12-10'], ['this weekend', '2026-12-12'], ['next weekend', '2026-12-19'], ['someday', null],
+    ['by Friday', '2026-12-11'], ['before Thursday', '2026-12-10'], ['this Friday', '2026-12-11'], ['this week', '2026-12-13'], ['this month', '2026-12-31'], ['in January', '2027-01-01'], ['by March', '2027-03-01'], ['December', '2027-12-01'], ['in a couple of weeks', '2026-12-21']
   ])('resolves %s from a Monday', (text, expected) => {
     expect(resolveDueDate({ text, entryDate: '2026-12-07', timezone: TZ })).toBe(expected);
   });
@@ -55,5 +57,12 @@ describe('titles in owner words', () => {
   });
   it('still refuses a title that would add a question', () => {
     expect(buildQuestion({ object: loop({ title: 'Is it done?' }), form: 'status' })).toBeNull();
+  });
+});
+
+describe('confirm form', () => {
+  it('answers "Is this right?" with confirm wording, not Done', () => {
+    expect(buildQuestion({ object: loop(), form: 'confirm' }).choices.map(c => c.text)).toEqual(["That's right", 'Not quite', 'Later…', 'Let it go']);
+    expect(replyOutcome({ action: 'yes', form: 'confirm' })).toBe('confirmed');
   });
 });

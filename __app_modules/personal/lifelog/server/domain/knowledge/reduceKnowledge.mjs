@@ -85,7 +85,8 @@ export function reduceKnowledge({ snapshot, proposals, evidence, asOf, timezone,
  * A verified reply written directly to a loop's question message. The owner's own words
  * become evidence; on a progress loop they are the progress note and count as the check-in.
  */
-export function applyReplyNote({ object, evidence, cooldownFloor = 3 }) {
+export function applyReplyNote({ object, evidence, receiptId, asOf, cooldownFloor = 3 }) {
+  if (typeof receiptId !== 'string' || !receiptId || !Number.isFinite(asOf)) throw new TypeError('Invalid reply note');
   if (object?.kind !== 'loop' || !evidence?.ref || typeof evidence.content !== 'string' || !evidence.content.trim() || !Number.isFinite(evidence.at) || !evidence.localDate) throw new TypeError('Invalid reply note');
   if ((object.evidence ?? []).some(item => item.ref === evidence.ref)) return structuredClone(object);
   const next = structuredClone(object);
@@ -97,16 +98,24 @@ export function applyReplyNote({ object, evidence, cooldownFloor = 3 }) {
     next.loop.progress = [...progress, { ...today, noteRef: evidence.ref }].slice(-20);
     next.loop.ask.skip_count = 0;
     next.loop.ask.eligible_from = addDays(evidence.localDate, Math.max(cooldownFloor, next.loop.ask.cooldown_days ?? 7));
+    // A verified reply is an owner decision, like a tap, so it may move pinned ask dates.
+    next.user_edits = [...(next.user_edits ?? []), { path: 'loop', before: structuredClone(object.loop), after: structuredClone(next.loop), at: asOf, by: 'reply', receiptId }];
   }
   return next;
 }
 
 /** Reverts one tap decision to its recorded before-images; the undo is itself a tap decision. */
+/** A tap can be undone only while what it wrote is still what the object holds. */
+export function undoableTap({ object, receiptId }) {
+  const edits = (object?.user_edits ?? []).filter(edit => edit.by === 'tap' && edit.receiptId === receiptId);
+  return edits.length > 0 && edits.every(edit => JSON.stringify(object[edit.path] ?? null) === JSON.stringify(edit.after ?? null));
+}
 export function undoUserReply({ object, receiptId, undoReceiptId, asOf }) {
   if (object?.kind !== 'loop' || typeof receiptId !== 'string' || !receiptId || typeof undoReceiptId !== 'string' || !undoReceiptId) throw new TypeError('Invalid undo');
   if ((object.loop.appliedReceiptIds ?? []).includes(undoReceiptId)) return structuredClone(object);
   const edits = object.user_edits.filter(edit => edit.by === 'tap' && edit.receiptId === receiptId);
   if (!edits.length) throw new TypeError('Nothing to undo');
+  if (!undoableTap({ object, receiptId })) throw new TypeError('Changed since the tap');
   const next = structuredClone(object);
   for (const edit of edits) {
     const before = structuredClone(edit.before);

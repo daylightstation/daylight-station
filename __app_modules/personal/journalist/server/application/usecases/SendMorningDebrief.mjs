@@ -261,12 +261,13 @@ export class SendMorningDebrief {
         throw new Error('Failed to send message - no message ID returned');
       }
       if (knowledgeDelivery) {
-        const questionMessageIds = await this.#sendQuestionMessages(messaging, knowledgeDelivery.items ?? []);
+        const { questionMessageIds, unsentQuestionIds } = await this.#sendQuestionMessages(messaging, knowledgeDelivery.items ?? []);
         await this.#followUpSource.recordDelivery({
           username,
           deliveryId: knowledgeDelivery.deliveryId,
           botMessageId: result.messageId,
           questionMessageIds,
+          unsentQuestionIds,
           asOf: this.#clock()
         });
       }
@@ -387,21 +388,25 @@ export class SendMorningDebrief {
    * question and acknowledging the debrief cannot clear its buttons. A question whose
    * send fails stays bound to the debrief message.
    */
+  /** Sends each question as its own message, retrying once; reports which never arrived. */
   async #sendQuestionMessages(messaging, items) {
-    const ids = {};
+    const questionMessageIds = {}, unsentQuestionIds = [];
     for (const item of items) {
-      try {
-        const sent = await messaging.sendMessage(item.html ?? SendMorningDebrief.escapeHtml(item.text), {
-          parseMode: 'HTML',
-          inline: true,
-          choices: item.choices
-        });
-        if (sent?.messageId) ids[item.questionId] = String(sent.messageId);
-      } catch {
-        this.#logger.warn?.('debrief.knowledge.question-send-failed');
+      for (let attempt = 1; attempt <= 2 && !questionMessageIds[item.questionId]; attempt++) {
+        try {
+          const sent = await messaging.sendMessage(item.html ?? SendMorningDebrief.escapeHtml(item.text), {
+            parseMode: 'HTML',
+            inline: true,
+            choices: item.choices
+          });
+          if (sent?.messageId) questionMessageIds[item.questionId] = String(sent.messageId);
+        } catch (error) {
+          this.#logger.warn?.('debrief.knowledge.question-send-failed', { questionId: item.questionId, attempt, error: error?.message });
+        }
       }
+      if (!questionMessageIds[item.questionId]) unsentQuestionIds.push(item.questionId);
     }
-    return ids;
+    return { questionMessageIds, unsentQuestionIds };
   }
   static factsOnly(summary = '') {
     return (summary ?? '').split(/\n/).filter(line => !/[?？]/.test(line)).join('\n').trim();
@@ -499,7 +504,8 @@ export class SendMorningDebrief {
       const lower = trimmed.toLowerCase();
       if (section === 'facts') {
         // Commentary starts at first long prose line (not a bullet or header)
-        if (trimmed.length > 40 && !trimmed.startsWith('•') && !trimmed.startsWith('<b>')) {
+        // Digest lines (📅 / 🏃 / 📍) are facts, however long.
+        if (trimmed.length > 40 && !trimmed.startsWith('•') && !trimmed.startsWith('<b>') && !/^(📅|🏃|📍)/u.test(trimmed)) {
           section = 'commentary';
           blockLines.push(line);
           continue;

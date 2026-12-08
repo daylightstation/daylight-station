@@ -80,7 +80,7 @@ function protectPinned(current,next) {
   assertContinuity(current,next);
   for(const field of current.pinned??[]) {
     if(same(readField(current,field),readField(next,field)))continue;
-    const decision=(next.user_edits??[]).some(edit=>(edit.path===field||edit.path.startsWith(field+'.')||field.startsWith(edit.path+'.'))&&edit.by==='tap'&&edit.receiptId&&!current.user_edits.some(old=>same(old,edit)));
+    const decision=(next.user_edits??[]).some(edit=>(edit.path===field||edit.path.startsWith(field+'.')||field.startsWith(edit.path+'.'))&&['tap','reply'].includes(edit.by)&&edit.receiptId&&!current.user_edits.some(old=>same(old,edit)));
     if(!decision)throw knowledgeError('KNOWLEDGE_PINNED_FIELD');
   }
   next.pinned=[...new Set([...(current.pinned??[]),...(next.pinned??[])])];

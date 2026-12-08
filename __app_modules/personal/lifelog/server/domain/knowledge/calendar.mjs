@@ -11,18 +11,20 @@ export function localDateFor(asOf, timezone) {
 }
 export function resolveDueDate({ text, entryDate, timezone }) {
   if (!isLocalDate(entryDate) || !moment.tz.zone(timezone) || typeof text !== 'string') return null;
-  const value = text.trim().toLowerCase().replace(/^on\s+/, '');
+  // "by Friday", "before the end of the month": the prefix does not change the date.
+  const value = text.trim().toLowerCase().replace(/^(on|by|before|until|for)\s+/, '').replace(/^the\s+/, '').replace(/^(this|next)\s+coming\s+/, '$1 ');
   if (isLocalDate(value)) return value;
-  if (value === 'today' || value === 'tonight') return entryDate;
+  if (value === 'today' || value === 'tonight' || value === 'end of day' || value === 'end of the day') return entryDate;
   if (value === 'tomorrow') return addDays(entryDate, 1);
-  const coarse = coarseDueDate(value.replace(/^(by|before|until|for)\s+/, '').replace(/^the\s+/, ''), entryDate);
+  const coarse = coarseDueDate(value, entryDate);
   if (coarse) return coarse;
-  const weekday = WEEKDAYS.indexOf(value.replace(/^next\s+/, ''));
+  const weekday = WEEKDAYS.indexOf(value.replace(/^(next|this)\s+/, ''));
   if (weekday < 0) return null;
   const today = moment.utc(entryDate, 'YYYY-MM-DD', true).day();
   return addDays(entryDate, (weekday - today + 7) % 7 || 7);
 }
 const UNITS = { day: 'days', days: 'days', week: 'weeks', weeks: 'weeks', month: 'months', months: 'months', year: 'years', years: 'years' };
+const MONTHS = ['january','february','march','april','may','june','july','august','september','october','november','december'];
 const NUMBERS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, couple: 2, few: 3 };
 /** Coarse periods resolve to the start of the period named; "end of" phrases to its last day. */
 function coarseDueDate(value, entryDate) {
@@ -34,10 +36,14 @@ function coarseDueDate(value, entryDate) {
     case 'next weekend': return iso(day.day() === 0 ? day.clone().day(6) : day.clone().day(6).add(7, 'days'));
     case 'next month': return iso(day.clone().add(1, 'month').startOf('month'));
     case 'next year': return iso(day.clone().add(1, 'year').startOf('year'));
-    case 'end of the week': case 'end of week': case 'end of this week': return iso(day.clone().isoWeekday(7));
-    case 'end of the month': case 'end of month': case 'end of this month': return iso(day.clone().endOf('month'));
+    case 'this week': case 'end of the week': case 'end of week': case 'end of this week': return iso(day.clone().isoWeekday(7));
+    case 'this month': case 'end of the month': case 'end of month': case 'end of this month': return iso(day.clone().endOf('month'));
+    case 'end of next month': return iso(day.clone().add(1, 'month').endOf('month'));
     case 'end of the year': case 'end of year': case 'end of this year': return iso(day.clone().endOf('year'));
   }
+  // "in January", "January": the first of the next such month (this one if not yet begun).
+  const month = MONTHS.indexOf(value.replace(/^(in|by|next)\s+/, ''));
+  if (month >= 0) { const start = day.clone().month(month).startOf('month'); return iso(start.isAfter(day) ? start : start.add(1, 'year')); }
   const relative = value.match(/^in\s+(?:a\s+)?(\d+|a|an|one|two|three|four|five|six|couple|few)(?:\s+of)?\s+(days?|weeks?|months?|years?)$/);
   if (!relative) return null;
   const count = /^\d+$/.test(relative[1]) ? Number(relative[1]) : NUMBERS[relative[1]];

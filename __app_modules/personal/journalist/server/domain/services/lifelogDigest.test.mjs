@@ -13,3 +13,8 @@ it('returns nothing for unknown sources or malformed text, and caps the length',
   const many = { source: 'calendar', text: Array.from({ length: 6 }, (_, i) => `  - 9:00 AM: Event ${i}`).join('\n') };
   expect(lifelogDigest([many]).split('\n')).toHaveLength(4);
 });
+
+it('reads the stored calendar shape: duration, place and all-day events', () => {
+  const text = 'CALENDAR EVENTS (3):\n  - 6:30 AM-7:30 AM: Team Meeting (1.0h) at Sample Hall, 1 Sample St, Sample City [Work]\n  - All Day: Store trip [Family]\n  - 9:00 AM-11:00 AM: Service (2.0h) at Sample Hall';
+  expect(lifelogDigest([{ source: 'calendar', text }])).toBe('📅 Team Meeting, 6:30 AM\n📅 Store trip\n📅 Service, 9:00 AM');
+});

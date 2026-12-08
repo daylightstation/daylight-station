@@ -17,13 +17,14 @@ export function loopTapView(result) {
     choices: result.question.choices
   };
   if (result?.status === 'stale_form') return {
-    text: `${title}: this question changed after it was sent, so nothing was recorded. I'll ask the new one soon.`,
+    text: `${title}: this question changed after it was sent, so nothing was recorded.`,
     choices: []
   };
   return null;
 }
 const NOTICES = Object.freeze({
   undo_unavailable: 'That answer can no longer be undone.',
+  undo_unavailable_changed: 'That item has changed since, so the answer can no longer be undone here.',
   KNOWLEDGE_TOKEN_EXPIRED: 'That question has expired, so nothing was recorded.'
 });
 
@@ -130,7 +131,8 @@ export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
    * instead, so the debrief text is never overwritten.
    */
   async #showTap(principal, result, responseContext) {
-    if (NOTICES[result.status]) return this.#notify(principal, NOTICES[result.status], responseContext);
+    const notice = NOTICES[result.status + (result.reason ? '_' + result.reason : '')] ?? NOTICES[result.status];
+    if (notice) return this.#notify(principal, notice, responseContext);
     const view = loopTapView(result);
     if (!view) return;
     try {
@@ -143,12 +145,13 @@ export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
       // The answer is already recorded; a failed edit must not undo it.
     }
   }
-  async #notify(principal, text, responseContext) {
+  async #notify(principal, text, responseContext, choices = []) {
     try {
-      if (responseContext) await responseContext.sendMessage(text, {});else await this.#send({
+      if (responseContext) await responseContext.sendMessage(text, choices.length ? { choices, inline: true } : {});else await this.#send({
         username: principal.username,
         text,
-        parseMode: null
+        parseMode: null,
+        ...(choices.length ? { choices } : {})
       });
     } catch {
       // Informational only.
@@ -260,10 +263,15 @@ export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
         reason: error.code
       };
     }
-    if (result.channel === 'quiz' && result.status === 'applied' && result.action !== 'done') await this.nextQuiz({
-      principal: p,
-      responseContext
-    });else if (result.scope === 'loop' || NOTICES[result.status]) await this.#showTap(p, result, responseContext);
+    if (result.channel === 'quiz' && result.status === 'applied' && result.action !== 'done') {
+      // A quiz answer can close a loop, so it gets the same one-line receipt and Undo first.
+      const view = result.outcome ? loopTapView(result) : null;
+      if (view) await this.#notify(p, view.text, responseContext, view.choices);
+      await this.nextQuiz({
+        principal: p,
+        responseContext
+      });
+    } else if (result.channel === 'quiz' && result.status === 'undone') await this.#notify(p, `Undone: ${named(result.title)} is back as it was. Its buttons above work again.`, responseContext);else if (result.scope === 'loop' || NOTICES[result.status]) await this.#showTap(p, result, responseContext);
     return {
       handled: true,
       ...result

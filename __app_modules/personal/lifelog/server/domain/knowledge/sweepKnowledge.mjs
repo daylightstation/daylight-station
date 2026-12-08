@@ -33,7 +33,7 @@ export function sweepKnowledge({ snapshot, asOf, timezone }) {
     }
   }
   const messageReplyTimes=Object.values(snapshot.state?.messageReplies??{}).filter(reply=>reply.arm==='knowledge'&&reply.channel==='morning'&&Number.isFinite(reply.at)&&reply.at<=asOf&&['reply_to','window'].includes(reply.attribution)&&asks.some(ask=>ask.channel==='morning'&&ask.botMessageId===reply.botMessageId&&ask.deliveredAt<=reply.at)).map(reply=>reply.at);
-  const replyAt = Math.max(0,...messageReplyTimes, ...asks.filter(a => a.response && ['yes','not_yet','drop','progress','later_1d','later_1w','later_1m','text'].includes(a.response.action)).map(a => a.response.at ?? 0));
+  const replyAt = Math.max(0,...messageReplyTimes, ...asks.filter(a => a.response && ['yes','not_yet','drop','progress','later_1d','later_1w','later_1m','text','engaged'].includes(a.response.action)).map(a => a.response.at ?? 0));
   const previous = snapshot.state?.backoff ?? null;
   const mornings = new Map();
   for (const a of asks.filter(a => a.channel === 'morning' && a.deliveredAt > replyAt && asOf - a.deliveredAt >= REPLY_WINDOW_MS)) {

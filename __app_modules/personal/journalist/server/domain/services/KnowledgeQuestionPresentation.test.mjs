@@ -42,3 +42,13 @@ describe('per-sentence screening',()=>{
   expect(output.knowledgeFacts).toBe('Meeting with Sample.');expect(output.screened).toMatchObject({framing:1,usedFallback:false});
  });
 });
+
+describe('structure',()=>{
+ it('returns a clean multi-section summary byte-identical',()=>{
+  const prose='🌅 Morning\n• Meeting with Sample at the office.\n• Lunch with Sample.\n\n🌙 Evening\n• Reading.\n\nA steady day with Sample.';
+  expect(present(prose+'\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END').knowledgeFacts).toBe(prose);
+ });
+ it('drops a failing line without merging its neighbours',()=>{
+  expect(present('🌅 Morning\n• Meeting with Sample.\n• How did it go?\n🌙 Evening\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END').knowledgeFacts).toBe('🌅 Morning\n• Meeting with Sample.\n🌙 Evening');
+ });
+});

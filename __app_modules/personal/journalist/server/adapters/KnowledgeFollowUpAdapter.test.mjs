@@ -58,3 +58,18 @@ it('swaps in the Later menu as HTML without sending anything new',async()=>{
  await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:l',conversationId:principal.conversationId,responseContext});
  expect(edits).toEqual([{text:'<b>Sample</b>\n\nDone?',parseMode:'HTML',choices:[[{text:'Tomorrow',callback_data:'kb1:sample:t'}]]}]);expect(responseContext.sendMessage).not.toHaveBeenCalled();
 });
+it('explains an Undo refused because the item changed since',async()=>{
+ const d=setup(),responseContext={updateMessage:vi.fn(),sendMessage:vi.fn()};
+ d.runtime.companion.handleCallback=vi.fn(async()=>({status:'undo_unavailable',reason:'changed',channel:'morning'}));
+ await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:u',conversationId:principal.conversationId,responseContext});
+ expect(responseContext.updateMessage).not.toHaveBeenCalled();
+ expect(responseContext.sendMessage).toHaveBeenCalledWith(expect.stringMatching(/changed since/),{});
+});
+it('shows a one-line receipt with Undo before the next quiz question',async()=>{
+ const d=setup(),sent=[],responseContext={updateMessage:vi.fn(),sendMessage:vi.fn(async(text,opts)=>{sent.push([text,opts]);return {messageId:'200'};})};
+ d.runtime.companion.handleCallback=vi.fn(async()=>({status:'applied',channel:'quiz',scope:'loop',action:'drop',outcome:'let go',title:'Sample',undo:'kb1:sample:u'}));
+ const next=vi.spyOn(d.adapter,'nextQuiz').mockResolvedValue({});
+ await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:d',conversationId:principal.conversationId,responseContext});
+ expect(sent[0]).toEqual(['✓ Sample: let go.',{choices:[[{text:'Undo',callback_data:'kb1:sample:u'}]],inline:true}]);
+ expect(next).toHaveBeenCalled();
+});

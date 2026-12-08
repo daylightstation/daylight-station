@@ -3,6 +3,7 @@ const TEMPLATES = { status: title => 'Did you finish: ' + title + '?', outcome: 
 /** Ongoing efforts are not done when touched, so they get a progress answer distinct from closing. */
 export const LOOP_CHOICES = Object.freeze({
   progress: Object.freeze([{text:'Yes, some',action:'progress'},{text:'Not this week',action:'not_yet'},{text:'Wrapped up',action:'yes'},{text:'Let it go',action:'drop'}]),
+  confirm: Object.freeze([{text:"That's right",action:'yes'},{text:'Not quite',action:'not_yet'},{text:'Later…',action:'later'},{text:'Let it go',action:'drop'}]),
   outcome: Object.freeze([{text:'It happened',action:'yes'},{text:'Not yet',action:'not_yet'},{text:'Later…',action:'later'},{text:'Let it go',action:'drop'}]),
   default: Object.freeze([{text:'Done',action:'yes'},{text:'Not yet',action:'not_yet'},{text:'Later…',action:'later'},{text:'Let it go',action:'drop'}])
 });
@@ -19,7 +20,7 @@ export function loopKeyboardRows(form, menu = null) {
   return [choices.slice(0, 2), choices.slice(2)].filter(row => row.length);
 }
 /** What a recorded tap means, for the in-place confirmation. */
-const OUTCOMES = Object.freeze({ yes: { default: 'marked done', outcome: 'it happened', progress: 'wrapped up' }, not_yet: { default: 'still open', progress: 'no progress this time' }, progress: { progress: 'progress logged' }, drop: { default: 'let go' },
+const OUTCOMES = Object.freeze({ yes: { default: 'marked done', outcome: 'it happened', progress: 'wrapped up', confirm: 'confirmed' }, not_yet: { default: 'still open', progress: 'no progress this time', confirm: 'kept open to correct' }, progress: { progress: 'progress logged' }, drop: { default: 'let go' },
   later_1d: { default: 'asking again tomorrow' }, later_1w: { default: 'asking again next week' }, later_1m: { default: 'asking again next month' } });
 export function replyOutcome({ action, form }) {
   const row = OUTCOMES[action];

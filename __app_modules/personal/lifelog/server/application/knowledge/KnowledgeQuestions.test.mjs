@@ -632,7 +632,7 @@ describe('durable knowledge questions', () => {
       username: 'other'
     })).objects['loop.application-reply'].status).toBe('dropped');
   });
-  it('attributes direct replies first, a unique36h window second, and refuses ambiguous windows', async () => {
+  it('attributes direct replies first, then the 36h window; an ambiguous window is engagement without an answer', async () => {
     const d = setup(),
       delivery = await delivered(d);
     const p = d.principal('', {
@@ -665,7 +665,7 @@ describe('durable knowledge questions', () => {
       sourceId: 'source-new',
       length: 20,
       asOf: AS_OF + 1000
-    })).attribution).toBe('none');
+    })).attribution).toBe('window');
   });
 });
 it('rechecks due-date and morning ask-policy edits made after selection before preparing tokens', async () => {
@@ -805,7 +805,8 @@ it('records engagement and short-answer extraction eligibility for a two-questio
   const snapshot = await d.store.read({
     username: 'sample'
   });
-  expect(snapshot.asks.every(row => !row.response)).toBe(true);
+  // Engaged, not answered: neither loop's status or answer changes.
+  expect(snapshot.asks.map(row => row.response?.action)).toEqual(['engaged', 'engaged']);
   expect(Object.values(snapshot.state.messageReplies)).toHaveLength(1);
 });
 it('withdraws a selected question when a journal edit revokes its only evidence before delivery', async () => {
@@ -1297,6 +1298,18 @@ describe('per-question messages, undo and stale buttons', () => {
     expect(after.asks.find(a => a.objectId === item.id).response).toBeNull();
     expect(await tap(d, buttons[0][1].callback_data, 'not_yet', '100', AS_OF + 3000)).toMatchObject({ status: 'applied', outcome: 'still open' });
   });
+  it('refuses Undo once something else changed the item, keeping that change', async () => {
+    const item = loop({ loop: { ...loop().loop, kind_of: 'progress' } });
+    const d = setup({ objects: { [item.id]: item } });
+    const delivery = await prepared(d);
+    await d.service.recordDelivery({ username: 'sample', deliveryId: delivery.deliveryId, botMessageId: '99', questionMessageIds: { [delivery.items[0].questionId]: '100' }, asOf: AS_OF });
+    const applied = await tap(d, delivery.items[0].choices[0][0].callback_data, 'progress', '100', AS_OF + 1000);
+    const sourceId = 'after-tap';
+    const evidence = { ref: 'journalist:msg:' + sourceId, sourceId, localDate: '2026-11-03', at: AS_OF + 2000, content: 'Drafted the post.' };
+    await d.service.attributeEntry({ principal: d.principal('', { type: 'text', messageId: '130', replyToMessageId: '100' }), sourceId, length: 17, evidence, asOf: AS_OF + 2000 });
+    expect(await tap(d, applied.undo, 'undo', '100', AS_OF + 3000)).toMatchObject({ status: 'undo_unavailable', reason: 'changed' });
+    expect((await d.store.read({ username: 'sample' })).objects[item.id].loop.progress.at(-1)).toMatchObject({ noteRef: evidence.ref });
+  });
   it('refuses Undo after a day', async () => {
     const { d, buttons } = await ownMessage();
     const applied = await tap(d, buttons[0][0].callback_data, 'yes', '100', AS_OF + 1000);
@@ -1306,8 +1319,13 @@ describe('per-question messages, undo and stale buttons', () => {
     const { d, item, buttons } = await ownMessage();
     const snapshot = await d.store.read({ username: 'sample' });
     await d.store.commit({ username: 'sample', expectedRevision: snapshot.revision, runId: 'form-change', batch: { events: [], moves: [], statePatch: {}, previewOnly: false, upserts: [{ ...snapshot.objects[item.id], loop: { ...snapshot.objects[item.id].loop, kind_of: 'progress' } }] } });
-    expect(await tap(d, buttons[0][0].callback_data, 'yes', '100', AS_OF + 1000)).toMatchObject({ status: 'stale_form' });
+    const redrawn = await tap(d, buttons[0][0].callback_data, 'yes', '100', AS_OF + 1000);
+    expect(redrawn).toMatchObject({ status: 'menu', ownMessage: true });
+    expect(redrawn.question.text).toMatch(/Any progress\?$/);
+    expect(redrawn.question.choices.flat().map(b => b.text)).toEqual(['Yes, some', 'Not this week', 'Wrapped up', 'Let it go']);
     expect((await d.store.read({ username: 'sample' })).objects[item.id].status).toBe(item.status);
+    // The redrawn buttons answer the question in its current form.
+    expect(await tap(d, redrawn.question.choices[0][0].callback_data, 'progress', '100', AS_OF + 2000)).toMatchObject({ status: 'applied', outcome: 'progress logged' });
   });
 });
 
@@ -1326,6 +1344,23 @@ describe('reply notes', () => {
     expect(loopAfter.evidence.at(-1)).toMatchObject({ ref: evidence.ref, quote: 'Drafted the launch post.', source: 'user' });
     expect(loopAfter.loop.progress.at(-1)).toMatchObject({ on: '2026-11-03', noteRef: evidence.ref });
     expect(loopAfter.loop.ask.eligible_from).toBe('2026-11-10');
+  });
+});
+
+describe('reply notes on pinned loops', () => {
+  it('stores the note and moves a hand-pinned ask date, as an owner decision', async () => {
+    const base = loop({ loop: { ...loop().loop, kind_of: 'progress' } });
+    const item = { ...base, pinned: ['loop.kind_of', 'status', 'loop.ask.eligible_from'] };
+    const d = setup({ objects: { [item.id]: item } });
+    const delivery = await prepared(d);
+    await d.service.recordDelivery({ username: 'sample', deliveryId: delivery.deliveryId, botMessageId: '99', questionMessageIds: { [delivery.items[0].questionId]: '100' }, asOf: AS_OF });
+    const principal = d.principal(null, { type: 'text', messageId: '121', replyToMessageId: '100' });
+    const sourceId = 'pinned-reply';
+    const evidence = { ref: 'journalist:msg:' + sourceId, sourceId, localDate: '2026-11-04', at: AS_OF + 86400000, content: 'Sent the newsletter.' };
+    expect(await d.service.attributeEntry({ principal, sourceId, length: evidence.content.length, evidence, asOf: AS_OF + 86400000 })).toMatchObject({ attribution: 'reply_to', notedObjectId: item.id });
+    const after = (await d.store.read({ username: 'sample' })).objects[item.id];
+    expect(after.loop.ask.eligible_from).toBe('2026-11-11');
+    expect(after.user_edits.at(-1)).toMatchObject({ by: 'reply', path: 'loop' });
   });
 });
 
@@ -1368,4 +1403,57 @@ it('makes a fresh same-arm selection once for a numbered override', async () => 
   expect(fresh).toMatchObject({ mode: 'knowledge', override: true, overrideKey: 'knowledge:2' });
   expect(fresh.selectionId).not.toBe(first.selectionId);
   expect((await select(d)).selectionId).toBe(fresh.selectionId);
+});
+
+describe('engagement without a specific answer', () => {
+  const twoLoops = async () => {
+    const a = loop(), b = loop({ id: 'loop.second-sample', title: 'Second sample' });
+    const d = setup({ objects: { [a.id]: a, [b.id]: b } });
+    const delivery = await prepared(d);
+    expect(delivery.items).toHaveLength(2);
+    await d.service.recordDelivery({ username: 'sample', deliveryId: delivery.deliveryId, botMessageId: '99', questionMessageIds: Object.fromEntries(delivery.items.map((item, i) => [item.questionId, String(100 + i)])), asOf: AS_OF });
+    return { d, delivery };
+  };
+  const write = (d, extra, sourceId) => d.service.attributeEntry({ principal: d.principal('', { type: 'text', messageId: String(200 + sourceId.length), ...extra }), sourceId, length: 40, asOf: AS_OF + 5000 });
+  it('counts a reply to the debrief as engagement with every open question in it', async () => {
+    const { d } = await twoLoops();
+    expect(await write(d, { replyToMessageId: '99' }, 'debrief-reply')).toMatchObject({ attribution: 'reply_to', askIds: [], engagedAskIds: expect.any(Array) });
+    const asks = (await d.store.read({ username: 'sample' })).asks;
+    expect(asks.map(ask => ask.response?.action)).toEqual(['engaged', 'engaged']);
+  });
+  it('counts plain text on a two-question morning as engagement, and a later tap replaces it', async () => {
+    const { d, delivery } = await twoLoops();
+    expect(await write(d, {}, 'plain')).toMatchObject({ attribution: 'window', askIds: [] });
+    const data = delivery.items[0].choices[0][1].callback_data, decoded = d.tokens.decode(data), principal = d.principal(data, { messageId: '100', callbackId: 'cb-after-engaged' });
+    await d.service.reply({ principal, token: decoded.nonce, action: 'not_yet', botMessageId: '100', receiptId: principal.receiptId, asOf: AS_OF + 6000 });
+    const asks = (await d.store.read({ username: 'sample' })).asks;
+    expect(asks.map(ask => ask.response?.action)).toEqual(['not_yet', 'engaged']);
+  });
+});
+
+it('creates no ask and leaves no live buttons for a question whose message never arrived', async () => {
+  const a = loop(), b = loop({ id: 'loop.second-sample', title: 'Second sample' });
+  const d = setup({ objects: { [a.id]: a, [b.id]: b } });
+  const delivery = await prepared(d);
+  const [sent, lost] = delivery.items;
+  await d.service.recordDelivery({ username: 'sample', deliveryId: delivery.deliveryId, botMessageId: '99', questionMessageIds: { [sent.questionId]: '100' }, unsentQuestionIds: [lost.questionId], asOf: AS_OF });
+  const snapshot = await d.store.read({ username: 'sample' });
+  expect(snapshot.asks.map(ask => ask.questionId)).toEqual([sent.questionId]);
+  const lostNonce = d.tokens.decode(lost.choices[0][0].callback_data).nonce;
+  expect(snapshot.state.callbackTokens[lostNonce].status).toBe('unsent');
+});
+
+it('lets a quiz answer be undone, re-opening the loop', async () => {
+  const objects = Object.fromEntries(Array.from({ length: 4 }, (_, i) => { const item = loop({ id: 'loop.quiz-' + i, title: 'Quiz task ' + i }); return [item.id, item]; }));
+  const d = setup({ objects });
+  await delivered(d);
+  const quiz = await d.service.nextQuiz({ principal: d.principal('debrief:ask'), asOf: AS_OF + 1000 });
+  await d.service.recordDelivery({ username: 'sample', deliveryId: quiz.deliveryId, botMessageId: '100', asOf: AS_OF + 1000 });
+  const objectId = quiz.questions[0].objectId, before = (await d.store.read({ username: 'sample' })).objects[objectId];
+  const applied = await reply(d, quiz, 'drop', { messageId: '100', callbackId: 'quiz-drop', asOf: AS_OF + 2000 });
+  expect(applied).toMatchObject({ status: 'applied', channel: 'quiz', undo: expect.any(String) });
+  expect((await d.store.read({ username: 'sample' })).objects[objectId].status).not.toBe(before.status);
+  const undoData = applied.undo, decoded = d.tokens.decode(undoData), principal = d.principal(undoData, { messageId: '100', callbackId: 'quiz-undo' });
+  expect(await d.service.reply({ principal, token: decoded.nonce, action: 'undo', botMessageId: '100', receiptId: principal.receiptId, asOf: AS_OF + 3000 })).toMatchObject({ status: 'undone' });
+  expect((await d.store.read({ username: 'sample' })).objects[objectId].status).toBe(before.status);
 });

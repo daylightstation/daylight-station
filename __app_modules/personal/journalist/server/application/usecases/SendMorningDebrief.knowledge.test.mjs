@@ -105,6 +105,7 @@ it('prepares both question tokens before transport and binds them to the one ack
     deliveryId: 'delivery-1',
     botMessageId: '99',
     questionMessageIds: {},
+    unsentQuestionIds: [],
     asOf
   });
   const options = d.send.mock.calls[0][2];
@@ -172,6 +173,7 @@ it('records control-day questions against the acknowledged legacy message withou
     deliveryId: 'control-delivery',
     botMessageId: '99',
     questionMessageIds: {},
+    unsentQuestionIds: [],
     asOf
   });
   expect(d.send.mock.calls[0][2].choices.flat().some(b => b.callback_data.startsWith('kb1:'))).toBe(false);
@@ -297,5 +299,20 @@ it('sends each KB question as its own message after the debrief and binds each t
   expect(main[2].choices.flat().some(b => b.callback_data.startsWith('kb1:'))).toBe(false);
   expect([first[1], first[2].choices]).toEqual(['Did you finish: Sample reply?', items[0].choices]);
   expect(second[1]).toBe('Did you finish: Another reply?');
-  expect(d.source.recordDelivery).toHaveBeenCalledWith({ username: 'sample', deliveryId: 'delivery-1', botMessageId: '99', questionMessageIds: { q1: '100', q2: '101' }, asOf });
+  expect(d.source.recordDelivery).toHaveBeenCalledWith({ username: 'sample', deliveryId: 'delivery-1', botMessageId: '99', questionMessageIds: { q1: '100', q2: '101' }, unsentQuestionIds: [], asOf });
+});
+it('retries a failed question message once, and reports one that never arrived as unsent', async () => {
+  const d = setup();
+  const items = [{ questionId: 'q1', text: 'Did you finish: Sample reply?', choices: [] }, { questionId: 'q2', text: 'Did you finish: Another reply?', choices: [] }];
+  const prepare = d.source.prepareDelivery.getMockImplementation();
+  d.source.prepareDelivery.mockImplementation(async (...args) => ({ ...(await prepare(...args)), items }));
+  const replies = [{ messageId: '99' }, Error('flaky'), { messageId: '100' }, Error('down'), Error('down')];
+  d.send.mockImplementation(async () => { const next = replies.shift(); if (next instanceof Error) throw next; return next; });
+  await run(d);
+  expect(d.send).toHaveBeenCalledTimes(5);
+  expect(d.source.recordDelivery).toHaveBeenCalledWith({ username: 'sample', deliveryId: 'delivery-1', botMessageId: '99', questionMessageIds: { q1: '100' }, unsentQuestionIds: ['q2'], asOf });
+});
+it('keeps a long digest line as a fact, not a quote block', () => {
+  const styled = SendMorningDebrief.applyTelegramStyling('📅 Quarterly planning review with the whole team, 9:00 AM\n🏃 Morning Run, 32 min');
+  expect(styled).not.toContain('<blockquote>');
 });

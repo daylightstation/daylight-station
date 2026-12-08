@@ -3,11 +3,13 @@ import moment from 'moment-timezone';
 import { reviewKnowledge } from '../../domain/knowledge/reviewKnowledge.mjs';
 import { selectQuestions, morningArm } from '../../domain/knowledge/selectQuestions.mjs';
 import { buildQuestion, loopChoices, loopActions as questionActions, loopKeyboardRows, questionView, replyOutcome, DEFER_DAYS } from '../../domain/knowledge/questionForms.mjs';
-import { applyUserReply, applyReplyNote, reduceKnowledge, undoUserReply } from '../../domain/knowledge/reduceKnowledge.mjs';
+import { applyUserReply, applyReplyNote, reduceKnowledge, undoUserReply, undoableTap } from '../../domain/knowledge/reduceKnowledge.mjs';
 import { localDateFor } from '../../domain/knowledge/calendar.mjs';
 import { REPLY_WINDOW_MS, evidenceProblem, normalizeQuote } from '../../domain/knowledge/contracts.mjs';
 import { mutateKnowledge, stateBatch } from './knowledgeMutation.mjs';
 const DAY = 86400000;
+/** A token's question form: set when the question is redrawn, else from its question id. */
+const formOf = token => token.form ?? String(token.questionId ?? '').split(':').pop();
 const fail = code => {
   throw Object.assign(new Error(code), {
     code
@@ -762,7 +764,7 @@ export class KnowledgeQuestions {
               scope = q.scope ?? 'loop';
             nonces.push(nonce);
             const answers = loopChoices(q.form).map(choice => choice.action).filter(action => action !== 'later');
-            const actions = scope === 'echo' ? ['looks_right'] : scope === 'review' ? ['confirm', 'reject'] : channel === 'quiz' ? [...answers, 'skip'] : questionActions(q.form);
+            const actions = scope === 'echo' ? ['looks_right'] : scope === 'review' ? ['confirm', 'reject'] : channel === 'quiz' ? [...answers, 'skip', 'undo'] : questionActions(q.form);
             tokens[nonce] = {
               nonce,
               deliveryId: id,
@@ -903,9 +905,13 @@ export class KnowledgeQuestions {
     deliveryId,
     botMessageId,
     questionMessageIds = {},
+    unsentQuestionIds = [],
     asOf
   }) {
     const askDate = this.#date(username, asOf);
+    if (!Array.isArray(unsentQuestionIds)) fail('KNOWLEDGE_MESSAGE_ACK_REQUIRED');
+    // A question whose own message failed to send was never seen: no ask, no live buttons.
+    const unsent = new Set(unsentQuestionIds.map(String));
     if (!/^[1-9][0-9]*$/.test(String(botMessageId))) fail('KNOWLEDGE_MESSAGE_ACK_REQUIRED');
     // A question sent as its own message is bound to that message; the rest to the main one.
     if (!questionMessageIds || typeof questionMessageIds !== 'object' || Object.values(questionMessageIds).some(id => !/^[1-9][0-9]*$/.test(String(id)))) fail('KNOWLEDGE_MESSAGE_ACK_REQUIRED');
@@ -932,14 +938,17 @@ export class KnowledgeQuestions {
         const tokens = {
           ...(snapshot.state.callbackTokens ?? {})
         };
-        for (const nonce of delivery.nonces) tokens[nonce] = {
+        for (const nonce of delivery.nonces) tokens[nonce] = unsent.has(tokens[nonce]?.questionId) ? {
+          ...tokens[nonce],
+          status: 'unsent'
+        } : {
           ...tokens[nonce],
           status: 'delivered',
           botMessageId: messageFor(tokens[nonce]?.questionId)
         };
         const asks = [...snapshot.asks];
         for (const q of delivery.questions) {
-          if (q.scope && q.scope !== 'loop') continue;
+          if ((q.scope && q.scope !== 'loop') || unsent.has(q.id)) continue;
           const id = deliveryId + ':' + q.id;
           if (!asks.some(a => a.id === id)) asks.push({
             id,
@@ -1182,7 +1191,7 @@ export class KnowledgeQuestions {
             };
             return null;
           }
-          const form = String(token.questionId ?? '').split(':').pop();
+          const form = formOf(token);
           result = {
             status: 'menu',
             channel: token.channel,
@@ -1262,16 +1271,59 @@ export class KnowledgeQuestions {
           const object = snapshot.objects[token.objectId];
           if (!object) fail('KNOWLEDGE_TARGET_MISSING');
           // Buttons sent under an older question form must not apply that form's meaning.
-          const sentForm = String(token.questionId ?? '').split(':').pop();
-          if (sentForm !== (object.loop?.kind_of ?? 'status')) {
+          const sentForm = formOf(token);
+          const currentForm = object.loop?.kind_of ?? 'status';
+          if (sentForm !== currentForm) {
+            const ownMessage = this.#ownMessage(snapshot, token);
+            // On its own message the question is redrawn in its current form, same token,
+            // so the owner can answer it now; nothing is recorded for the outdated tap.
+            if (ownMessage && token.status === 'delivered') {
+              result = {
+                status: 'menu',
+                channel: token.channel,
+                scope: 'loop',
+                ownMessage,
+                title: object.title,
+                question: {
+                  ...questionView({
+                    object,
+                    form: currentForm
+                  }),
+                  choices: this.#loopRows(nonce, currentForm)
+                }
+              };
+              return stateBatch({
+                callbackTokens: {
+                  ...snapshot.state.callbackTokens,
+                  [nonce]: {
+                    ...token,
+                    form: currentForm,
+                    allowedActions: questionActions(currentForm)
+                  }
+                }
+              });
+            }
             result = {
               status: 'stale_form',
               channel: token.channel,
               scope: 'loop',
-              ownMessage: this.#ownMessage(snapshot, token),
+              ownMessage,
               title: object.title
             };
-            return null;
+            // Superseded, not ignored: it must not count toward retirement or backoff.
+            return stateBatch({
+              asks: snapshot.asks.map(ask => ask.deliveryId === token.deliveryId && ask.questionId === token.questionId && !ask.response ? {
+                ...ask,
+                response: {
+                  at: asOf,
+                  action: 'superseded',
+                  by: 'tap',
+                  length: 0,
+                  attribution: 'none',
+                  receiptId
+                }
+              } : ask)
+            });
           }
           batch.upserts = [applyUserReply({
             object,
@@ -1282,7 +1334,8 @@ export class KnowledgeQuestions {
           })];
           batch.statePatch.asks = snapshot.asks.map(ask => ask.deliveryId === token.deliveryId && ask.questionId === token.questionId ? {
             ...ask,
-            response: ask.response ?? {
+            // A tap after a general reply ("engaged") is the specific answer and replaces it.
+            response: ask.response && ask.response.action !== 'engaged' ? ask.response : {
               at: asOf,
               action,
               by: 'tap',
@@ -1325,7 +1378,7 @@ export class KnowledgeQuestions {
             title: snapshot.objects[token.objectId]?.title ?? null,
             outcome: action === 'skip' ? null : replyOutcome({
               action,
-              form: String(token.questionId ?? '').split(':').pop()
+              form: formOf(token)
             }),
             undo: token.allowedActions.includes('undo') ? this.#tokens.encode({
               nonce,
@@ -1355,6 +1408,12 @@ export class KnowledgeQuestions {
     };
     const object = snapshot.objects[token.objectId];
     if (!object) fail('KNOWLEDGE_TARGET_MISSING');
+    // A note, a hand edit or another answer since the tap would be lost by restoring it.
+    if (!undoableTap({ object, receiptId: token.receiptId })) return {
+      status: 'undo_unavailable',
+      reason: 'changed',
+      channel: token.channel
+    };
     const batch = stateBatch({
       callbackTokens: {
         ...snapshot.state.callbackTokens,
@@ -1391,7 +1450,7 @@ export class KnowledgeQuestions {
       undoReceiptId: receiptId,
       asOf
     })];
-    const form = String(token.questionId ?? '').split(':').pop();
+    const form = formOf(token);
     return {
       status: 'undone',
       channel: token.channel,
@@ -1709,15 +1768,22 @@ export class KnowledgeQuestions {
         const recent = snapshot.asks.filter(ask => ask.botMessageId && Number.isFinite(ask.deliveredAt) && asOf >= ask.deliveredAt && asOf - ask.deliveredAt <= REPLY_WINDOW_MS);
         const candidates = recent.filter(ask => !ask.response);
         const direct = p.replyToMessageId ? recent.filter(ask => ask.botMessageId === p.replyToMessageId) : [];
-        const found = p.replyToMessageId ? direct : candidates;
-        const attribution = direct.length ? 'reply_to' : !p.replyToMessageId && found.length === 1 ? 'window' : 'none';
+        // A reply to the debrief itself (its questions now arrive as separate messages).
+        const debriefId = p.replyToMessageId && !direct.length ? Object.entries(snapshot.state.deliveries ?? {}).find(([, row]) => row.status === 'delivered' && row.botMessageId === p.replyToMessageId && (!p.conversationId || !row.conversationId || row.conversationId === p.conversationId))?.[0] : null;
+        const debriefAsks = debriefId ? recent.filter(ask => ask.deliveryId === debriefId && !ask.response) : [];
+        const found = p.replyToMessageId ? direct.length ? direct : debriefAsks : candidates;
+        const attribution = direct.length || debriefAsks.length ? 'reply_to' : !p.replyToMessageId && found.length ? 'window' : 'none';
         // One message can contain independent loop questions. Engagement is known;
         // which loop was answered is not. Still extract a short explicitly linked reply.
-        const selected = attribution !== 'none' && found.length === 1 && !found[0].response ? found : [];
+        const selected = direct.length === 1 || (!p.replyToMessageId && found.length === 1) ? found.filter(ask => !ask.response) : [];
+        // Writing back on a morning with several open questions is engagement with all of
+        // them: none is answered, but none should age into "ignored" either.
+        const engaged = attribution !== 'none' && !selected.length ? found.filter(ask => !ask.response) : [];
         result = {
           attribution,
           attributedAnswer: attribution !== 'none',
-          askIds: selected.map(ask => ask.id)
+          askIds: selected.map(ask => ask.id),
+          ...(engaged.length ? { engagedAskIds: engaged.map(ask => ask.id) } : {})
         };
         const response = {
           messageKey: p.conversationId + ':message:' + p.messageId,
@@ -1729,10 +1795,16 @@ export class KnowledgeQuestions {
           sourceId,
           receiptId: p.receiptId
         };
-        const ids = new Set(result.askIds);
+        const ids = new Set(result.askIds), engagedIds = new Set(result.engagedAskIds ?? []);
         const asks = snapshot.asks.map(ask => ids.has(ask.id) ? {
           ...ask,
           response
+        } : engagedIds.has(ask.id) ? {
+          ...ask,
+          response: {
+            ...response,
+            action: 'engaged'
+          }
         } : ask);
         const messageReplies = {
           ...(snapshot.state.messageReplies ?? {})
@@ -1753,7 +1825,9 @@ export class KnowledgeQuestions {
         const noted = attribution === 'reply_to' && direct.length === 1 ? snapshot.objects[direct[0].objectId] : null;
         const note = noted?.kind === 'loop' && ['open', 'waiting'].includes(noted.status) && evidence?.ref === 'journalist:msg:' + sourceId ? applyReplyNote({
           object: noted,
-          evidence
+          evidence,
+          receiptId: p.receiptId,
+          asOf
         }) : null;
         if (note) result.notedObjectId = noted.id;
         const batch = stateBatch({
