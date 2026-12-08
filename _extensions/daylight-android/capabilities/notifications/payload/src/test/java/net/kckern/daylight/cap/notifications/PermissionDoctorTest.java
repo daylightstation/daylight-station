@@ -23,8 +23,8 @@ public class PermissionDoctorTest {
     }
 
     private static final List<SpecialPermissions.Entry> DECLARED = Arrays.asList(
-            new SpecialPermissions.Entry("full-screen", "fullScreenIntent", "Full-screen alerts", "Show alarms over the lock screen.", "", "", false, "push-receiver"),
-            new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "Keep the link in Doze.", "", "", false, "push-receiver"));
+            new SpecialPermissions.Entry("full-screen", "fullScreenIntent", "Full-screen alerts", "Show alarms over the lock screen.", "", "", false, java.util.Collections.<String>emptyList(), "push-receiver"),
+            new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "Keep the link in Doze.", "", "", false, java.util.Collections.<String>emptyList(), "push-receiver"));
 
     private final Set<String> granted = new HashSet<>();
     private final Set<String> switchedOff = new HashSet<>();
@@ -84,8 +84,8 @@ public class PermissionDoctorTest {
     }
 
     private static final List<SpecialPermissions.Entry> SWITCHABLE = Arrays.asList(
-            new SpecialPermissions.Entry("nfc", "nfcOn", "NFC", "Read stickers.", "Tap a sticker.", "Your home server only.", true, "nfc-tap"),
-            new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "Doze.", "On time.", "Stays on this phone.", false, "push-receiver"));
+            new SpecialPermissions.Entry("nfc", "nfcOn", "NFC", "Read stickers.", "Tap a sticker.", "Your home server only.", true, java.util.Collections.<String>emptyList(), "nfc-tap"),
+            new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "Doze.", "On time.", "Stays on this phone.", false, java.util.Collections.<String>emptyList(), "push-receiver"));
 
     @Test public void aFeatureSwitchedOffIsNotAskedForAndReportsOff() {
         PermissionDoctor d = new PermissionDoctor(SWITCHABLE, granted::contains, id -> !switchedOff.contains(id), notices, log::add);
@@ -111,5 +111,37 @@ public class PermissionDoctorTest {
         d.run();
         assertEquals(Arrays.asList("post perm-nfc | general | Allow NFC | Read stickers. | daylight://settings/permission/nfc"), notices.calls);
         assertEquals(Boolean.FALSE, d.states().get("nfc"));
+    }
+
+    private static final List<SpecialPermissions.Entry> TRAIL = Arrays.asList(
+            new SpecialPermissions.Entry("location", "fineLocation", "Location", "Trail.", "", "", true, Arrays.<String>asList(), "location"),
+            new SpecialPermissions.Entry("location-background", "backgroundLocation", "Location all the time", "Closed.", "", "", true,
+                    Arrays.asList("location"), "location"),
+            new SpecialPermissions.Entry("activity", "activityRecognition", "Physical activity", "Walking.", "", "", true,
+                    Arrays.asList("location", "location-background"), "location"),
+            new SpecialPermissions.Entry("location-on", "locationOn", "Location on", "Switch.", "", "", false,
+                    Arrays.asList("location", "location-background"), "location"));
+
+    /** Location or Location all the time switched off: none of the trail's grants is asked for. */
+    @Test public void anEntryWhoseRequiredSwitchIsOffIsNotAskedForAndItsNoticeIsCancelled() {
+        PermissionDoctor d = new PermissionDoctor(TRAIL, granted::contains, id -> !switchedOff.contains(id), notices, log::add);
+        d.run();
+        assertEquals("all four missing, all four asked for", 4, notices.calls.size());
+        notices.calls.clear();
+        switchedOff.add("location");
+        d.run();
+        assertEquals(Arrays.asList("cancel perm-location", "cancel perm-location-background", "cancel perm-activity", "cancel perm-location-on"),
+                notices.calls);
+        for (String id : new String[] { "location", "location-background", "activity", "location-on" }) {
+            assertEquals(id, PermissionDoctor.OFF, d.states().get(id));
+        }
+        notices.calls.clear();
+        switchedOff.clear();
+        switchedOff.add("location-background");
+        d.run();
+        assertEquals("only Location is asked for again", Arrays.asList(
+                "post perm-location | general | Allow Location | Trail. | daylight://settings/permission/location"), notices.calls);
+        assertEquals(PermissionDoctor.OFF, d.states().get("activity"));
+        assertEquals(PermissionDoctor.OFF, d.states().get("location-on"));
     }
 }

@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * The grants this build's capabilities need that a person gives in Settings, from their
@@ -27,10 +28,12 @@ public final class SpecialPermissions {
         public final String sendsTo;
         /** The person can turn the feature off in the app (setting feature.<id>.on). */
         public final boolean switchable;
+        /** The switches this entry is checked under (capability.yml requires:): while one is off it is not asked for. */
+        public final List<String> requires;
         public final String capability;
 
         public Entry(String id, String check, String label, String why, String uses, String sendsTo,
-                     boolean switchable, String capability) {
+                     boolean switchable, List<String> requires, String capability) {
             this.id = id;
             this.check = check;
             this.label = label;
@@ -38,6 +41,7 @@ public final class SpecialPermissions {
             this.uses = uses;
             this.sendsTo = sendsTo;
             this.switchable = switchable;
+            this.requires = Collections.unmodifiableList(new ArrayList<>(requires));
             this.capability = capability;
         }
     }
@@ -58,9 +62,15 @@ public final class SpecialPermissions {
                 if (o == null) continue;
                 String id = o.optString("id", ""), check = o.optString("check", "");
                 if (id.isEmpty() || check.isEmpty()) continue;
+                List<String> requires = new ArrayList<>();
+                JSONArray r = o.optJSONArray("requires");
+                for (int j = 0; r != null && j < r.length(); j++) {
+                    String needed = r.optString(j, "");
+                    if (!needed.isEmpty()) requires.add(needed);
+                }
                 out.add(new Entry(id, check, o.optString("label", id), o.optString("why", ""),
                         o.optString("uses", ""), o.optString("sendsTo", ""), o.optBoolean("switch", false),
-                        o.optString("capability", "")));
+                        requires, o.optString("capability", "")));
             }
         } catch (JSONException malformed) {
             // Generated at build time; a malformed list checks nothing rather than stopping the payload.
@@ -85,6 +95,16 @@ public final class SpecialPermissions {
         } catch (SettingsRegistry.UnknownSettingException noSwitch) {
             return true;
         }
+    }
+
+    /**
+     * Whether an entry's grant is asked for: its own switch (when it has one) and every
+     * switch it requires are on. switchedOn answers for a switchable id.
+     */
+    public static boolean checked(Entry e, Predicate<String> switchedOn) {
+        if (e.switchable && !switchedOn.test(e.id)) return false;
+        for (String needed : e.requires) if (!switchedOn.test(needed)) return false;
+        return true;
     }
 
     /** The entry with this id, or null. */

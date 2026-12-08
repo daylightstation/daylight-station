@@ -33,7 +33,8 @@ libraryComponents:
   - activity com.google.android.gms.common.api.GoogleApiActivity
 # Grants given in Settings. The notifications capability's PermissionDoctor checks each at
 # start and when the app comes to the front, and posts "Allow <label>" for a missing one.
-# Without fine and background location the trail requests nothing.
+# Without fine and background location the trail requests nothing. With either switched off
+# in Permissions & data no trail is kept, so the others (requires:) are not asked for either.
 specialPermissions:
   - id: location
     check: fineLocation
@@ -49,6 +50,7 @@ specialPermissions:
     uses: "Keeps the trail while the app is closed. Without it no trail is kept."
     sendsTo: "Your home server only: the same trail as Location."
     switch: true
+    requires: [location]
   - id: activity
     check: activityRecognition
     label: "Physical activity"
@@ -56,12 +58,14 @@ specialPermissions:
     uses: "Tells walking, driving and staying still apart, so the trail samples less often while you are still and saves battery."
     sendsTo: "Your home server only: the current activity goes with the trail."
     switch: true
+    requires: [location, location-background]
   - id: location-on
     check: locationOn
     label: "Location on"
     why: "The phone's location switch is off, so no trail is kept."
     uses: "Android's own location switch. While it is off no trail is kept."
     sendsTo: "Stays on this phone."
+    requires: [location, location-background]
 # The permission notices go through the notifications capability.
 requires:
   - notifications

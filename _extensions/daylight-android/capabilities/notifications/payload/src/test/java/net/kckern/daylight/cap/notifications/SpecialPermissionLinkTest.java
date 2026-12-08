@@ -46,9 +46,9 @@ public class SpecialPermissionLinkTest {
     @Before public void setUp() throws Exception {
         core = TestCore.create(tmp.newFolder());
         core.services().provide(SpecialPermissions.class, new SpecialPermissions(Arrays.asList(
-                new SpecialPermissions.Entry("full-screen", "fullScreenIntent", "Full-screen alerts", "Over the lock screen.", "", "", false, "push-receiver"),
-                new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "In Doze.", "", "", false, "push-receiver"),
-                new SpecialPermissions.Entry("nfc", "nfcOn", "NFC", "Read stickers.", "Tap a sticker.", "Your home server only.", true, "nfc-tap"))));
+                new SpecialPermissions.Entry("full-screen", "fullScreenIntent", "Full-screen alerts", "Over the lock screen.", "", "", false, java.util.Collections.<String>emptyList(), "push-receiver"),
+                new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "In Doze.", "", "", false, java.util.Collections.<String>emptyList(), "push-receiver"),
+                new SpecialPermissions.Entry("nfc", "nfcOn", "NFC", "Read stickers.", "Tap a sticker.", "Your home server only.", true, java.util.Collections.<String>emptyList(), "nfc-tap"))));
         sink = new FakeSink();
         platform = new FakePlatform();
         cap = new NotificationsCapability(sink, platform);

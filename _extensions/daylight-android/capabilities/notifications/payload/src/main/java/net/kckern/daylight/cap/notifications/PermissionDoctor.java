@@ -15,7 +15,8 @@ import java.util.function.Predicate;
  * "Allow <label>", with the capability's why, whose tap opens
  * daylight://settings/permission/<id>, Permissions & data at that permission's card; a granted one has its
  * notice removed. An entry the person switched off (`switch: true`, setting
- * feature.<id>.on false) is not checked: its notice is removed and its state is "off".
+ * feature.<id>.on false), or one with a switch it requires (`requires:`) off, is not
+ * checked: its notice is removed and its state is "off".
  * A line `permission.check <id> granted=<true|false>` (or `off`) is logged when an
  * answer changes, never on a run that changed nothing.
  */
@@ -30,7 +31,7 @@ final class PermissionDoctor {
 
     private final List<SpecialPermissions.Entry> entries;
     private final Checks checks;
-    /** Whether an id's feature is switched on (asked only of a switchable entry). */
+    /** Whether an id's feature is switched on (asked only of a switchable entry's own id or one it requires). */
     private final Predicate<String> switchedOn;
     private final LocalNotices notices;
     private final Consumer<String> log;
@@ -53,7 +54,7 @@ final class PermissionDoctor {
     /** One pass over every declared check. Answers each id's state. */
     synchronized Map<String, Object> run() {
         for (SpecialPermissions.Entry e : entries) {
-            if (e.switchable && !switchedOn.test(e.id)) {
+            if (!SpecialPermissions.checked(e, switchedOn)) {
                 Object before = last.put(e.id, OFF);
                 if (OFF.equals(before)) continue;
                 log.accept("permission.check " + e.id + " off");

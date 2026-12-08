@@ -119,8 +119,22 @@ public final class DeviceCatalog {
             if (!(switchable instanceof Boolean)) {
                 throw new CatalogException(where + " '" + id + "': switch must be true or false");
             }
+            Object requires = m.containsKey("requires") ? m.get("requires") : Collections.emptyList();
+            if (!(requires instanceof List)) throw new CatalogException(where + " '" + id + "': requires must be a list of ids");
+            List<String> required = new ArrayList<>();
+            for (Object r : (List<?>) requires) required.add(String.valueOf(r));
             out.add(new SpecialPermissionSpec((String) id, (String) permission, (String) check, label, why,
-                    uses, sendsTo, (Boolean) switchable, capability));
+                    uses, sendsTo, (Boolean) switchable, required, capability));
+        }
+        // A required switch is another switchable entry of this capability.
+        for (SpecialPermissionSpec s : out) {
+            for (String r : s.requires) {
+                SpecialPermissionSpec named = null;
+                for (SpecialPermissionSpec o : out) if (o.id.equals(r)) named = o;
+                if (named == null || named == s || !named.switchable) {
+                    throw new CatalogException(where + " '" + s.id + "': requires '" + r + "' is not a switchable entry of this capability");
+                }
+            }
         }
         return out;
     }

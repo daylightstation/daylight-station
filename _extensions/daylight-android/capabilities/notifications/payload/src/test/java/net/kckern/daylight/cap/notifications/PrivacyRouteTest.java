@@ -31,9 +31,9 @@ public class PrivacyRouteTest {
         core = TestCore.create(tmp.newFolder());
         core.services().provide(SpecialPermissions.class, new SpecialPermissions(Arrays.asList(
                 new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "In Doze.",
-                        "Keeps alerts on time.", "Nothing leaves the phone.", false, "push-receiver"),
+                        "Keeps alerts on time.", "Nothing leaves the phone.", false, java.util.Collections.<String>emptyList(), "push-receiver"),
                 new SpecialPermissions.Entry("nfc", "nfcOn", "NFC", "Read stickers.",
-                        "Tap a sticker.", "Your home server only.", true, "nfc-tap"))));
+                        "Tap a sticker.", "Your home server only.", true, java.util.Collections.<String>emptyList(), "nfc-tap"))));
         platform = new SpecialPermissionLinkTest.FakePlatform();
         platform.granted.add("nfcOn");
         cap = new NotificationsCapability(new SpecialPermissionLinkTest.FakeSink(), platform);

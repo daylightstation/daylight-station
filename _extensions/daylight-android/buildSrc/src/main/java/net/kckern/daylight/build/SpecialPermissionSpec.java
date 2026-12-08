@@ -1,8 +1,10 @@
 package net.kckern.daylight.build;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -18,6 +20,7 @@ import java.util.regex.Pattern;
  *       uses: "Approval requests and alarms show over the lock screen."   # at most 160; what it does for the person
  *       sendsTo: "Stays on this phone."                       # at most 120; where its data goes
  *       switch: false                                         # optional; true when it can be turned off in the app
+ *       requires: [location]                                  # optional; checked only while these switches are on
  *
  * The device's list is generated into DeviceConfig.SPECIAL_PERMISSIONS, and the
  * notifications capability's PermissionDoctor checks each one at run time.
@@ -36,7 +39,7 @@ public final class SpecialPermissionSpec {
     static final int MAX_USES = 160;
     static final int MAX_SENDS_TO = 120;
     static final Set<String> KEYS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
-            "id", "permission", "check", "label", "why", "uses", "sendsTo", "switch")));
+            "id", "permission", "check", "label", "why", "uses", "sendsTo", "switch", "requires")));
 
     public final String id;
     /** A manifest permission name, or null. */
@@ -50,11 +53,16 @@ public final class SpecialPermissionSpec {
     public final String sendsTo;
     /** The feature can be turned off inside the app (a payload setting feature.<id>.on). */
     public final boolean switchable;
+    /**
+     * The switches (ids of switchable entries of the same capability) this entry is checked
+     * under: while any of them is off its feature does nothing, so its grant is not asked for.
+     */
+    public final List<String> requires;
     /** The capability that declared it. */
     public final String capability;
 
     SpecialPermissionSpec(String id, String permission, String check, String label, String why,
-                          String uses, String sendsTo, boolean switchable, String capability) {
+                          String uses, String sendsTo, boolean switchable, List<String> requires, String capability) {
         this.id = id;
         this.permission = permission;
         this.check = check;
@@ -63,6 +71,7 @@ public final class SpecialPermissionSpec {
         this.uses = uses;
         this.sendsTo = sendsTo;
         this.switchable = switchable;
+        this.requires = Collections.unmodifiableList(new ArrayList<>(requires));
         this.capability = capability;
     }
 }

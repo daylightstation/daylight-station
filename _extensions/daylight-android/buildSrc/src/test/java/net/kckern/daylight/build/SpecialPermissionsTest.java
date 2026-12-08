@@ -151,6 +151,34 @@ public class SpecialPermissionsTest {
         assertTrue(none.contains("SPECIAL_PERMISSIONS = \"[]\";"));
     }
 
+    /** requires: names the switches of the same capability the entry is checked under. */
+    @Test public void anEntryMayRequireSwitchesOfItsCapabilityAndTheDeviceConfigCarriesThem() throws Exception {
+        DeviceCatalog c = DeviceCatalog.load(root(FULL_SCREEN + "    requires: [battery]\n" + BATTERY, null));
+        List<SpecialPermissionSpec> s = c.specialPermissions(c.device("phone"));
+        assertEquals(java.util.Arrays.asList("battery"), s.get(0).requires);
+        assertEquals("requires defaults to none", java.util.Collections.emptyList(), s.get(1).requires);
+        String src = DeviceConfigSource.render(c.device("phone"), c, "p1");
+        assertTrue(src, src.contains("\\\"switch\\\":false,\\\"requires\\\":[\\\"battery\\\"],"));
+        assertTrue(src, src.contains("\\\"switch\\\":true,\\\"requires\\\":[],"));
+    }
+
+    @Test public void requiresNamesOnlyAnotherSwitchableEntryOfTheSameCapability() throws Exception {
+        String[][] cases = {
+            { FULL_SCREEN + "    requires: battery\n" + BATTERY, "'full-screen': requires must be a list of ids" },
+            { FULL_SCREEN + "    requires: [nowhere]\n" + BATTERY, "'full-screen': requires 'nowhere' is not a switchable entry of this capability" },
+            { FULL_SCREEN + "    requires: [battery]\n" + BATTERY.replace("    switch: true\n", ""),
+                    "'full-screen': requires 'battery' is not a switchable entry of this capability" },
+            { BATTERY + "    requires: [battery]\n", "'battery': requires 'battery' is not a switchable entry of this capability" },
+        };
+        for (String[] c : cases) {
+            tmp.delete();
+            tmp.create();
+            File root = root(c[0], null);
+            String m = message(() -> DeviceCatalog.load(root));
+            assertTrue(m, m.contains(c[1]));
+        }
+    }
+
     @Test public void theClosedListMatchesTheRuntimeChecks() {
         // shell-kit SpecialPermissionChecks.CHECKS holds the same names (its own test checks the same list).
         assertEquals(java.util.Arrays.asList("postNotifications", "fullScreenIntent", "batteryUnrestricted", "nfcOn",
