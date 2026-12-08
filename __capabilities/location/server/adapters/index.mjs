@@ -7,3 +7,6 @@ export { YamlIngestLedger } from './YamlIngestLedger.mjs';
 export { EventBusLocationEvents, LOCATION_TOPIC } from './EventBusLocationEvents.mjs';
 export { DeviceTokenAuthorizer } from './DeviceTokenAuthorizer.mjs';
 export { createGeoPulseStore } from './geopulse/GeoPulseLocationStore.mjs';
+export { YamlPlaceRepository } from './YamlPlaceRepository.mjs';
+export { BackendScheduler } from './BackendScheduler.mjs';
+export { LifelogWaypointArchive } from './LifelogWaypointArchive.mjs';

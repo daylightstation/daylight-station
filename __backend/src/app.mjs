@@ -1,4 +1,4 @@
-import { createLocationHistory } from './5_composition/integrations/locationHistory.mjs';
+import { createSavedWaypointsReader } from '../../__capabilities/lifelog/server/composition.mjs';
 import { createLocationModule } from '../../__capabilities/location/server/public.mjs';
 import { JoplinAdapter } from '#adapters/joplin/JoplinAdapter.mjs';
 import { resolveNotesConfig } from '#adapters/joplin/notesConfig.mjs';
@@ -1489,6 +1489,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   // watch reports to the harvester health monitor, which is built further down;
   // the watch starts once that monitor exists.
   let locationHealthMonitor = null;
+  const loadLocationLifelog = (username, source) => dataService.user.readStrict(`lifelog/${source}`, username);
   const locationModule = createLocationModule({
     httpClient: axios,
     getUserAuth: (service, username) => configService.getUserAuth(service, username),
@@ -1510,23 +1511,20 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       logger: rootLogger.child?.({ module: 'location' }) ?? rootLogger,
     }),
     ledgerPath: () => configService.getHouseholdPath('location/ingest-ledger'),
+    placesPath: () => configService.getHouseholdPath('location/places'),
     publish: (topic, payload) => eventBus.publish(topic, payload),
-    logger: rootLogger,
-  });
-  const locationHistory = createLocationHistory({
-    httpClient: axios,
-    getUserAuth: (service, username) => configService.getUserAuth(service, username),
-    load: (username, source) => dataService.user.readStrict(`lifelog/${source}`, username),
-    save: (username, source, data) => {
+    loadLifelog: loadLocationLifelog,
+    saveLifelog: (username, source, data) => {
       if (!dataService.user.writeAtomic(`lifelog/${source}`, data, username)) {
         throw new Error('Could not save location history');
       }
     },
     timezoneFor: username => userService.getProfile(username)?.timezone || configService.getHouseholdTimezone() || 'UTC',
+    logger: rootLogger,
   });
   const lifeplanResult = bootstrapLifeplan({
-    readLocationHistory: locationHistory.readLocationHistory,
-    readSavedWaypoints: locationHistory.readSavedWaypoints,
+    readLocationHistory: locationModule.readLocationHistory,
+    readSavedWaypoints: createSavedWaypointsReader({ load: loadLocationLifelog }),
     triage: { run: (input) => (triageRuntime ? triageRuntime.pass.run(input) : Promise.resolve({ skipped: 'not_ready' })) },
     dataPath: path.join(dataBasePath, 'users'),
     aggregator: lifelogServices.lifelogAggregator,
@@ -1875,7 +1873,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   };
 
   const harvesterServices = createHarvesterServices({
-    locationHistory,    io: harvesterIo,
+    locationHarvester: locationModule.harvester,    io: harvesterIo,
     httpClient: axios,
     configService,
     dataService, // Required for YamlWeatherDatastore (sharedStore)

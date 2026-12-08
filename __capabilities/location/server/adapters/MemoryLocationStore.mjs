@@ -15,6 +15,30 @@ export class MemoryLocationData {
   unconfigured = new Set();
   /** @type {null|{kind: 'unavailable', reason?: string, retryAfterSeconds?: number}} answer every call with this */
   outage = null;
+  /** @type {Map<string, Array<Object>>} stays per user, set by tests */
+  stays = new Map();
+  /** the account partition the stays come from */
+  sourceKey = 'memory';
+  /** @type {Map<string, Map<string, Object>>} user -> mirror id -> the store's copy of a place */
+  mirrors = new Map();
+  /** @type {Array<Object>} every mirror call, for tests */
+  mirrorCalls = [];
+  #nextMirrorId = 1;
+
+  /** Apply a mirror request the way a store would; answers placeId → mirror id. */
+  mirror(user, places, retiredIds) {
+    const copies = this.mirrors.get(user) ?? new Map();
+    for (const id of retiredIds) copies.delete(String(id));
+    const mirrorIds = {};
+    for (const place of places) {
+      let id = place.mirrorId != null && copies.has(String(place.mirrorId)) ? String(place.mirrorId) : null;
+      if (!id) { id = String(this.#nextMirrorId); this.#nextMirrorId += 1; }
+      copies.set(id, { name: place.name, lat: place.lat, lng: place.lng, radiusM: place.radiusM });
+      mirrorIds[place.placeId] = id;
+    }
+    this.mirrors.set(user, copies);
+    return mirrorIds;
+  }
 
   pointsFor(user) { return this.#points.get(user) ?? []; }
 
@@ -79,6 +103,29 @@ export class MemoryTimelineSource extends ILocationTimelineSource {
       .sort()
       .at(-1) ?? null;
     return { kind: 'ok', at };
+  }
+
+  async stays({ user }) {
+    const refused = this.#data.refusal(user);
+    if (refused) return refused.kind === 'unconfigured' ? refused : { kind: 'unavailable' };
+    return { kind: 'ok', sourceKey: this.#data.sourceKey, stays: [...(this.#data.stays.get(user) ?? [])] };
+  }
+
+  async trail({ user, from, to }) {
+    const refused = this.#data.refusal(user);
+    if (refused) return refused.kind === 'unconfigured' ? refused : { kind: 'unavailable' };
+    const points = this.#data.pointsFor(user)
+      .filter((point) => point.at >= from && point.at < to)
+      .sort((a, b) => a.at.localeCompare(b.at))
+      .map(({ at, lat, lng }) => ({ at, lat, lng }));
+    return { kind: 'ok', segments: points.length ? [points] : [] };
+  }
+
+  async mirrorNamedPlaces({ user, places, retiredIds = [] }) {
+    this.#data.mirrorCalls.push({ user, places: places.map((place) => place.placeId), retiredIds: [...retiredIds] });
+    const refused = this.#data.refusal(user);
+    if (refused) return refused;
+    return { kind: 'ok', mirrorIds: this.#data.mirror(user, places, retiredIds) };
   }
 }
 

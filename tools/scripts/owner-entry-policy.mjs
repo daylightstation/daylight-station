@@ -395,7 +395,6 @@ export const OWNER_ENTRY_POLICY = Object.freeze({
   '__app_modules/personal/life/browser/kiosk.mjs': null,
   '__capabilities/agent-runtime/server/composition.mjs': 'composition',
   '__app_modules/personal/life/server/composition.mjs': 'composition',
-  '__app_modules/personal/life/server/application/ports/LocationHistoryReader.mjs': 'application',
   '__app_modules/personal/life/server/agent-registration.mjs': 'composition',
   '__app_modules/personal/life/server/maintenance.mjs': 'composition',
   '__app_modules/media/media/server/agent-registration.mjs': 'composition',

@@ -11,13 +11,21 @@ Code: `__capabilities/location/server`. Other owners import only its `public.mjs
 
 | Layer | Holds |
 |---|---|
-| `domain/` | `Point`, `Place`, `Stay`, `GeofenceTransition`, `Presence`, `IngestBatch`; the `SourceGap` rule; `geo` (distance, bounding box). Pure: no clock, no I/O, no vendor names |
-| `application/ports/` | `ILocationStore` (ingest), `ILocationTimelineSource` (reads), `IIngestLedger`, `ILocationEvents`, `IDeviceAuthorizer`, `IPresenceWitness`, `ISourceHealthSink`, `IClock` |
-| `application/usecases/` | `IngestPoints`, `AuthorizeLocationDevice`, `LocationSourceWatch` |
-| `adapters/` | `geopulse/GeoPulseLocationStore.mjs` (the only file with GeoPulse URLs and JSON), `YamlIngestLedger`, `EventBusLocationEvents`, `DeviceTokenAuthorizer`, `HomeAssistantPresenceWitness`, `HarvesterHealthSourceSink`, `MemoryLocationStore` (tests), `SystemClock` |
+| `domain/` | `Point`, `Place`, `Stay`, `GeofenceTransition`, `Presence`, `IngestBatch`; the `SourceGap` rule; `StayPlaceMatcher`; `geo` (distance, bounding box); `LifelogSources`. Pure: no clock, no I/O, no vendor names |
+| `application/ports/` | `ILocationStore` (ingest), `ILocationTimelineSource` (reads and the place mirror), `IPlaceRepository`, `IWaypointArchive`, `IIngestLedger`, `ILocationEvents`, `IDeviceAuthorizer`, `IPresenceWitness`, `ISourceHealthSink`, `IScheduler`, `IClock` |
+| `application/usecases/` | `IngestPoints`, `AuthorizeLocationDevice`, `ReadTimeline`, `ManagePlaces`, `SyncLocationWaypoints`, `LocationSourceWatch` |
+| `application/contracts/` | `locationHistory.mjs`: the `ReadLocationHistory` contract Life reads |
+| `adapters/` | `geopulse/GeoPulseLocationStore.mjs` (the only file with GeoPulse URLs and JSON), `YamlIngestLedger`, `YamlPlaceRepository`, `LifelogWaypointArchive`, `EventBusLocationEvents`, `DeviceTokenAuthorizer`, `HomeAssistantPresenceWitness`, `HarvesterHealthSourceSink`, `BackendScheduler`, `MemoryLocationStore` (tests), `SystemClock` |
 | `api/locationRouter.mjs` | `/api/v1/location/*`; receives wired use cases |
 | `composition.mjs` | `createLocationModule(deps)`: the only place adapters are built and wired |
 | `public.mjs` | The only entry for other owners |
+
+What other owners get from `public.mjs`: `createLocationModule` (for the
+backend composition root), the `ReadLocationHistory`, `LocationHistoryResult`,
+`Waypoint` and `RoutePoint` typedefs, and `LOCATION_LIFELOG_SOURCES`. The
+module returns `router`, `readLocationHistory` (Life's day view),
+`harvester` (registered as `location-history`), `managePlaces`, `sourceWatch`,
+`start` and `stop`.
 
 `vendorNeutral.test.mjs` fails if `geopulse` or `owntracks` appears in `domain/`,
 `application/` or `api/`.
@@ -103,6 +111,63 @@ How a batch is handled (`IngestPoints`):
 Batches for one user are handled one at a time. An unreadable or corrupt ledger
 answers 503 and nothing is processed twice.
 
+### `GET /:user/timeline?from=<iso>&to=<iso>&routes=1`
+
+The signed-in user reads their own location (`req.user.sub` must equal `:user`;
+another user is 403, nobody signed in is 401), or the phone bound to the user
+reads it with its device credentials. The window is at most 7 days and
+includes `from`, excludes `to`.
+
+```json
+{ "user": "<u>", "from": "...", "to": "...",
+  "stays": [ { "id": "...", "placeName": "Library", "arrivalAt": "...", "departureAt": "...",
+               "lat": 47.6, "lng": -122.3, "placeId": "school" } ],
+  "trail": [ [ { "at": "...", "lat": 47.6, "lng": -122.3 } ] ],
+  "checkins": [] }
+```
+
+`placeId` is the smallest household place the stay falls inside, or `null`.
+`trail` is filled only with `routes=1`. 503 `store_unconfigured` or
+`store_unavailable` when the store cannot answer.
+
+### Places
+
+The household's named places live in `household/location/places.yml`. That
+file is the source of truth; the store holds copies.
+
+| Route | Who | Answer |
+|---|---|---|
+| `GET /places` | A signed-in user: every place. A phone (`?user=` and device credentials): only the places that apply to that user and have `geofence: true` | `{places, etag}` with an `ETag` header; `If-None-Match` gives 304 |
+| `POST /places` | A signed-in admin or parent | 201 `{place}`; 400 `invalid_place` with `field`; 409 when a home already exists |
+| `PUT /places/:id` | A signed-in admin or parent | `{place}`; 404 for an unknown id; home stays kind `home` |
+| `DELETE /places/:id` | A signed-in admin or parent | 204; 409 `home_protected` for `home`; 404 for an unknown id |
+
+A place is `{id, name, kind, lat, lng, radiusM, geofence, users, updatedAt,
+version}`. `kind` is one of home, school, work, gym, shop, other; `radiusM` is
+50 to 2000 (default 100); `users: null` means every household user. Ids come
+from the name (`lincoln-elementary`, then `lincoln-elementary-2`); a place of
+kind home is always `home`.
+
+**Mirror to the store.** Every edit marks the users it touches. A user's
+places are copied to the store 60 seconds after the last edit, and at most once
+every 10 minutes, because each change makes the store rebuild that user's
+timeline. Twenty edits in a minute cost one rebuild. A store outage tries again
+later. Only copies Daylight made are changed or deleted: their store ids are
+kept per user in the places file, and a deleted place (or a user taken off a
+place) leaves its copy's id in `retired` until the store has deleted it.
+
+## Location history harvest
+
+The `location-history` harvester (`SyncLocationWaypoints`) saves the store's
+stays of the last 30 local days (`days` option) as the lifelog source
+`location-waypoints`, so the Life day view keeps them after the store forgets
+them. Saved waypoints from the current store account inside the window are
+replaced by what the store says now; waypoints from an earlier account
+(another `sourceKey`) or outside the window are kept. An unconfigured user is
+skipped; an unreachable store is an error and saves nothing. Life reads saved
+waypoints through `createSavedWaypointsReader` from the lifelog capability and
+live ones through `readLocationHistory`.
+
 ## The store adapter (GeoPulse)
 
 `adapters/geopulse/GeoPulseLocationStore.mjs`, credentials from the per-user auth
@@ -120,7 +185,11 @@ A user without this file answers `unconfigured`: `POST /points` is 503
 | Use | GeoPulse call |
 |---|---|
 | Ingest | `POST {url}/api/v1/gps/ingest/home-assistant/batch`, `Authorization: Bearer`, at most 500 items. Each point becomes `{device_id, timestamp, location: {latitude, longitude, accuracy, altitude, speed}, battery: {level}}` (level in percent), `null` for every unknown. A 413 splits the call in two once. A 404 switches the user to `POST /api/v1/gps/ingest/home-assistant`, one item a call, 10 at a time |
-| Newest point | `GET /api/v1/gps/points/path?from&to`, `X-API-Key` |
+| Newest point, trail | `GET /api/v1/gps/points/path?from&to`, `X-API-Key`. Segments stay apart |
+| Stays | `GET /api/v1/timeline?from&to`, `X-API-Key`. The answer must have a `userId` and `staysCount` equal to the stays it lists, or the read is unavailable. `sourceKey` is a hash of the store's address and that `userId` |
+| Place copies | `GET /api/v1/favorites`, then one `POST /api/v1/favorites/bulk-apply` with new areas (a bounding box around each place), updates and deletes. That call answers a job id, not the new ids, so the list is read again and new copies are matched by name. Names are cut to 100 characters |
+
+GeoPulse reads `to` as inclusive, so the adapter sends `to` minus 1 ms.
 
 Rules for every call: 7 s timeout, no redirects, the URL must be http(s) with no
 user or password in it. 401 or 403: `unavailable` with `reason: 'auth'`, logged as
@@ -150,4 +219,7 @@ harvester health monitor: see
   `location.ingest.ledger_unwritable` (error)
 - `location.device.refused` (warn): status, reason, device key and user; never a token
 - `location.store.auth_failed`, `location.store.rejected` (warn),
-  `location.store.unavailable`, `location.store.single_ingest` (info)
+  `location.store.unavailable`, `location.store.single_ingest`,
+  `location.store.places_mirrored` (info)
+- `location.places.mirrored` (info), `location.places.mirror_failed`,
+  `location.places.unreadable`, `location.timeline.read_failed` (warn)

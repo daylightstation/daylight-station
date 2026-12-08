@@ -86,6 +86,11 @@ Both static gates also traverse `__app_modules/<category>/<owner>/server/` and
 commands read Git index bytes. Destination adapters and composition have no
 direct-filesystem exemption; only the existing system root is allowed.
 The filesystem gate also checks owner server entries such as `public.mjs`.
+`__capabilities/location/server` is a worked example: vendor names (the
+GeoPulse store) appear only under `adapters/geopulse/`, a test fails if they
+reach `domain/`, `application/` or `api/`, the router receives its use cases
+from `composition.mjs`, and Life reads location history through the
+`ReadLocationHistory` contract exported from `public.mjs`.
 Legacy waivers tied to physical paths (including API `utils/internalError` and
 admin storage paths) are not automatically granted at new owner paths. This
 stricter destination behavior is intentional pending explicit review of each
@@ -181,7 +186,7 @@ Level 3 (aggregators):  health, journalist, lifelog, weekly-review
 
 **Rule:** Import DOWN only. Level 3 can use Level 2, but Level 2 cannot use Level 3.
 
-The table below assigns **every** domain folder in `2_domains/` a level (Decision D6, 2026-07-06). `content` is Level 1 (shared), which legalizes `fitness → content` and `barcode → content`. Every new domain must be added to this table in the same PR that creates it.
+The table below assigns **every** domain folder in `2_domains/` a level (Decision D6, 2026-07-06). It covers the legacy `2_domains/` tree only; domains that live under an owner (`__capabilities/<owner>/server/domain/`, such as location) are bounded by their owner and are not listed here. The table may lag behind folders added since. `content` is Level 1 (shared), which legalizes `fitness → content` and `barcode → content`. Every new domain must be added to this table in the same PR that creates it.
 
 | Level | Domain folders |
 |-------|----------------|

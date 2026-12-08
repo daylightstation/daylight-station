@@ -34,6 +34,14 @@ behavior without depending on application modules. Server domain, application,
 adapter, rendering, API, and composition boundaries remain enforced by the
 architecture checks.
 
+A capability's server is laid out as `domain/`, `application/` (`ports/`,
+`usecases/`, `contracts/`), `adapters/`, `api/`, one `composition.mjs` that
+builds and wires its adapters, and one `public.mjs` that other owners import.
+`__capabilities/state-gates/server` and `__capabilities/location/server` follow
+this shape. Location is the household location service: phone ingest, the
+timeline, named places and the phone gap watch; see
+[Location](../integrations/location.md).
+
 Root, frontend, and backend dependencies retain separate installations.
 `npm run prepare` links each owner's server and browser dependencies to the
 appropriate installation. `node tools/scripts/setup-owner-dependencies.mjs --check`

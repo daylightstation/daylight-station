@@ -21,7 +21,7 @@ function scopeRange(scope, at) {
 }
 
 export class LifeApiOperations {
-  /** @param {{ readLocationHistory?: import('./ports/LocationHistoryReader.mjs').ReadLocationHistory } & Object} options */
+  /** @param {{ readLocationHistory?: import('../../../../../__capabilities/location/server/public.mjs').ReadLocationHistory } & Object} options */
   constructor({ aggregator = null, userDirectory = null, listHouseholdUsers = null,
     defaultUsername = 'default', lifePlanOperations = null, readLocationHistory = null, readSavedWaypoints = null, timezone = 'UTC' } = {}) {
     this.aggregator = aggregator;

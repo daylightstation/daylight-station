@@ -162,3 +162,129 @@ describe('GeoPulseLocationStore.ingest', () => {
     expect(await s.store.ingest({ user: 'member', sourceId: 'd', points: [point(1)] })).toEqual({ kind: 'unavailable', retryAfterSeconds: 60 });
   });
 });
+
+// Carried over from the retired backend GeoPulseClient tests.
+describe('GeoPulseTimelineSource.stays and trail', () => {
+  const window = { user: 'member', from: '2026-06-01T00:00:00.000Z', to: '2026-06-02T00:00:00.000Z' };
+  const at = { timestamp: '2026-06-01T06:00:00Z', latitude: 47, longitude: -122 };
+  const timeline = {
+    userId: 'source-account', staysCount: 1,
+    stays: [{ ...at, id: 123, locationName: 'Library', stayDuration: 3600 }],
+  };
+
+  it('normalizes stays, with a source key for the store account', async () => {
+    const get = vi.fn().mockResolvedValue({ data: timeline });
+    const s = store({ get });
+    const answer = await s.timeline.stays(window);
+    expect(answer.kind).toBe('ok');
+    expect(answer.sourceKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(answer.stays).toEqual([{
+      id: '123', placeName: 'Library', arrivalAt: '2026-06-01T06:00:00.000Z',
+      departureAt: '2026-06-01T07:00:00.000Z', lat: 47, lng: -122, placeId: null,
+    }]);
+    const [url, options] = get.mock.calls[0];
+    expect(url).toBe('https://location.example/api/v1/timeline');
+    expect(options.params).toEqual({ from: window.from, to: '2026-06-01T23:59:59.999Z' });
+    const other = await store({ get: vi.fn().mockResolvedValue({ data: { ...timeline, userId: 'another' } }) }).timeline.stays(window);
+    expect(other.sourceKey).not.toBe(answer.sourceKey);
+  });
+
+  it('a stay without a name is an unknown place', async () => {
+    const get = vi.fn().mockResolvedValue({ data: { ...timeline, stays: [{ ...timeline.stays[0], locationName: '' }] } });
+    expect((await store({ get }).timeline.stays(window)).stays[0].placeName).toBe('Unknown place');
+  });
+
+  it('an incomplete or malformed timeline is unavailable', async () => {
+    for (const data of [
+      { ...timeline, staysCount: 2 },
+      { ...timeline, userId: null },
+      { ...timeline, stays: [{ ...timeline.stays[0], latitude: 99 }] },
+      { ...timeline, stays: [{ ...timeline.stays[0], stayDuration: -1 }] },
+    ]) {
+      expect(await store({ get: vi.fn().mockResolvedValue({ data }) }).timeline.stays(window)).toEqual({ kind: 'unavailable' });
+    }
+    expect(await store({ auth: () => null }).timeline.stays(window)).toEqual({ kind: 'unconfigured' });
+  });
+
+  it('keeps disjoint path segments apart', async () => {
+    const get = vi.fn().mockResolvedValue({ data: { segments: [[at], [{ ...at, timestamp: '2026-06-01T08:00:00Z' }]] } });
+    const answer = await store({ get }).timeline.trail(window);
+    expect(answer).toEqual({ kind: 'ok', segments: [
+      [{ at: '2026-06-01T06:00:00.000Z', lat: 47, lng: -122 }],
+      [{ at: '2026-06-01T08:00:00.000Z', lat: 47, lng: -122 }],
+    ] });
+    expect(get.mock.calls[0][0]).toBe('https://location.example/api/v1/gps/points/path');
+    const broken = vi.fn().mockResolvedValue({ data: { segments: [[{ ...at, longitude: 'x' }]] } });
+    expect(await store({ get: broken }).timeline.trail(window)).toEqual({ kind: 'unavailable' });
+  });
+});
+
+describe('GeoPulseTimelineSource.mirrorNamedPlaces', () => {
+  const home = { placeId: 'home', name: 'Home', lat: 47.6, lng: -122.3, radiusM: 150, mirrorId: null };
+  const school = { placeId: 'school', name: 'School', lat: 47.7, lng: -122.2, radiusM: 200, mirrorId: null };
+
+  function favoritesServer(initial = []) {
+    let areas = initial.map((area) => ({ ...area }));
+    let next = 100;
+    const get = vi.fn().mockImplementation(async () => ({ data: { points: [{ id: 1, name: 'A pin' }], areas: areas.map((a) => ({ ...a })) } }));
+    const post = vi.fn().mockImplementation(async (_url, body) => {
+      areas = areas.filter((area) => !body.deleteIds.includes(area.id));
+      for (const update of body.updates) {
+        areas = areas.map((area) => (area.id === update.favoriteId ? { ...area, ...update.changes } : area));
+      }
+      for (const area of body.areas) { areas.push({ ...area, id: next }); next += 1; }
+      return { data: { jobId: 'job-1' } };
+    });
+    return { get, post, areas: () => areas };
+  }
+
+  it('creates the missing copies and learns their ids by listing again', async () => {
+    const server = favoritesServer([{ id: 7, name: 'Made by hand', northEastLat: 1, northEastLon: 1, southWestLat: 0, southWestLon: 0 }]);
+    const s = store({ get: server.get, post: server.post });
+    const answer = await s.timeline.mirrorNamedPlaces({ user: 'member', places: [home, school], retiredIds: [] });
+    expect(answer).toEqual({ kind: 'ok', mirrorIds: { home: '100', school: '101' } });
+    const [url, body, options] = server.post.mock.calls[0];
+    expect(url).toBe('https://location.example/api/v1/favorites/bulk-apply');
+    expect(options.headers['X-API-Key']).toBe(TOKEN);
+    expect(body.points).toEqual([]);
+    expect(body.areas.map((area) => area.name)).toEqual(['Home', 'School']);
+    expect(body.areas[0].northEastLat).toBeGreaterThan(47.6);
+    expect(body.areas[0].southWestLon).toBeLessThan(-122.3);
+    expect(server.areas().map((area) => area.id)).toContain(7);
+  });
+
+  it('changes nothing when the copies match, and edits only its own copies', async () => {
+    const server = favoritesServer();
+    const s = store({ get: server.get, post: server.post });
+    const { mirrorIds } = await s.timeline.mirrorNamedPlaces({ user: 'member', places: [home], retiredIds: [] });
+    server.post.mockClear();
+    const same = await s.timeline.mirrorNamedPlaces({ user: 'member', places: [{ ...home, mirrorId: mirrorIds.home }], retiredIds: [] });
+    expect(same).toEqual({ kind: 'ok', mirrorIds: { home: '100' } });
+    expect(server.post).not.toHaveBeenCalled();
+
+    await s.timeline.mirrorNamedPlaces({ user: 'member', places: [{ ...home, name: 'House', mirrorId: '100' }], retiredIds: [] });
+    const body = server.post.mock.calls[0][1];
+    expect(body.areas).toEqual([]);
+    expect(body.updates).toEqual([expect.objectContaining({ favoriteId: 100, changes: expect.objectContaining({ name: 'House' }) })]);
+  });
+
+  it('deletes retired copies it made, never ids the store does not hold, and recreates a copy deleted by hand', async () => {
+    const server = favoritesServer([{ id: 55, name: 'Old gym', northEastLat: 1, northEastLon: 1, southWestLat: 0, southWestLon: 0 }]);
+    const s = store({ get: server.get, post: server.post });
+    const answer = await s.timeline.mirrorNamedPlaces({ user: 'member', places: [{ ...home, mirrorId: '99' }], retiredIds: ['55', '404'] });
+    expect(server.post.mock.calls[0][1].deleteIds).toEqual([55]);
+    expect(server.post.mock.calls[0][1].areas.map((area) => area.name)).toEqual(['Home']);
+    expect(answer.mirrorIds.home).toBe('100');
+  });
+
+  it('a refused credential or an outage is unavailable; no auth file is unconfigured', async () => {
+    expect(await store({ get: vi.fn().mockRejectedValue(httpError(401)) }).timeline.mirrorNamedPlaces({ user: 'member', places: [home], retiredIds: [] }))
+      .toEqual({ kind: 'unavailable', reason: 'auth', retryAfterSeconds: 300 });
+    const server = favoritesServer();
+    server.post.mockRejectedValue(httpError(502));
+    expect(await store({ get: server.get, post: server.post }).timeline.mirrorNamedPlaces({ user: 'member', places: [home], retiredIds: [] }))
+      .toEqual({ kind: 'unavailable', retryAfterSeconds: 60 });
+    expect(await store({ auth: () => null }).timeline.mirrorNamedPlaces({ user: 'member', places: [home], retiredIds: [] }))
+      .toEqual({ kind: 'unconfigured' });
+  });
+});
