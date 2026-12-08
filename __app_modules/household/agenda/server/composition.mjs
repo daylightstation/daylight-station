@@ -21,19 +21,23 @@ const noSequences = {
 
 /** The program model: one authored program per series, lists written per meeting date. */
 function createProgramRuntime({pathForHousehold, peopleDirectory, sequenceSource, clock, logger, ownership}) {
+  if (!sequenceSource) {
+    logger.warn?.('agenda.program.no_sequence_source', {reason: 'every "next" row will show as not playable'});
+  }
   const store = new YamlProgramStore({
     pathForHousehold,
     lanes: sharedAgendaWriteLanes,
     assertWritable: ownership?.assertAgendaWritable,
   });
-  const writer = new OccurrenceWriter({store, directory: peopleDirectory, sequenceSource, clock, logger});
+  const sequences = sequenceSource || noSequences;
+  const writer = new OccurrenceWriter({store, directory: peopleDirectory, sequenceSource: sequences, clock, logger});
   const service = new AgendaProgramService({store, writer, clock, logger});
   const migration = new ProgramMigration({store, clock});
   return {store, writer, service, migration};
 }
 
 /** Assemble the Agenda-owned parts; the shared launch service is installed by the caller. */
-export function createAgendaRuntime({configService,peopleDirectory,listCodec,listProjector,consumerRegistry,gaming,logger,clock=()=>new Date(),ownership,sequenceSource=noSequences}) {
+export function createAgendaRuntime({configService,peopleDirectory,listCodec,listProjector,consumerRegistry,gaming,logger,clock=()=>new Date(),ownership,sequenceSource}) {
   if (!configService || !peopleDirectory || !listCodec || !listProjector || !consumerRegistry || !gaming?.resolveTarget || !gaming?.resolveItemImage || !logger) throw Error('Agenda runtime dependencies required');
   const householdId=configService.getDefaultHouseholdId();
   const pathForHousehold=id=>configService.getHouseholdPath('',id);

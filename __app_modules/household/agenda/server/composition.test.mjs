@@ -31,3 +31,34 @@ it('rejects a series timezone outside the installed household policy', async () 
   expect((await request(app).post('/agendas').send({series})).status).toBe(422);
  } finally {rmSync(dir,{recursive:true,force:true});}
 });
+
+it('warns once, when the runtime is created, that no content sequences are wired', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agenda-composition-'));
+  try {
+    const warnings = [];
+    const logger = {
+      info() {},
+      error() {},
+      warn(event, data) {
+        warnings.push({ event, data });
+      },
+    };
+    const parts = {
+      configService: { getDefaultHouseholdId: () => 'h', getHouseholdPath: () => dir },
+      peopleDirectory: { resolve: () => null },
+      listCodec: ListConfigCodec,
+      listProjector: new ListMenuProjector(),
+      consumerRegistry: new ParticipantConsumerRegistry(),
+      gaming: { resolveTarget: async () => null, resolveItemImage: async () => null },
+      logger,
+    };
+    createAgendaRuntime(parts);
+    const noSource = warnings.filter((entry) => entry.event === 'agenda.program.no_sequence_source');
+    expect(noSource).toHaveLength(1);
+    warnings.length = 0;
+    createAgendaRuntime({ ...parts, sequenceSource: { sequence: async () => ({ ids: [] }) } });
+    expect(warnings.filter((entry) => entry.event === 'agenda.program.no_sequence_source')).toEqual([]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
