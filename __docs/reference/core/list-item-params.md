@@ -66,6 +66,45 @@ Then, in the Lists table:
 
 Rows whose type has no registration look and behave exactly as before.
 
+## Date columns in the list table
+
+`ListDraftEditor` can show one list over several dates. A host passes
+`columns`, an array of `{key, label, current?, readOnly?, skipped?}`, and the
+table repeats the Input column once per date. Without `columns` the table is an
+ordinary list and nothing below applies.
+
+- `cellFor(item, column)` gives each cell `{value, action, active, filledByRow,
+  marks}`. `marks` are `[{key, text}]` in the host's wording; a mark without text
+  is not shown.
+- A cell edit is emitted as `{type: 'update-cell', itemUid, column, changes}`.
+  The checkbox in a cell is "on this date" and does not delete anything.
+- Only whole date columns show, as many as fit the table's width (one below
+  700 px). The window opens on `focusColumn`, or the current date, with at most
+  one date before it. `renderColumnHeader(column, step)` draws a date heading;
+  `step.previous` (‹) arrives on the first date shown and `step.next` (›) on the
+  last. `onShownDates(keys)` hears the dates shown.
+- A read-only date (`readOnly`) and a skipped date (`skipped`) cannot be edited
+  and are passed over by Tab, which moves editing along a row.
+- Each cell draws a light card. The full editor (content search, app parameter
+  picker) mounts only in the one cell being edited.
+- `unresolvedMark` (`{key, text}`) marks a cell whose value the catalog cannot
+  resolve, from the moment it is committed.
+
+Host additions work with or without columns:
+
+- `indicatorsFor(item)` adds Config-column indicators (`[{key, icon, label}]`).
+- `paramSectionsFor(item)` adds sections to the parameters modal
+  (`[{key, title, render}]`).
+- `rowActionsFor(item)` adds entries to the row's ⋮ (`[{key, label, icon, onClick}]`).
+- `sectionEdits={false}` hides adding and keyboard-editing sections, for a host
+  whose sections are fixed.
+- `inlineAdd` ends each section with an empty row instead of the "Add item"
+  form. A pick there adds the row; with columns, the `add-item` edit carries the
+  `column` it was picked on.
+
+The Agenda planner (`__app_modules/household/agenda/browser/admin/`) is the
+host that uses all of these; see [Agenda](../household/agenda.md).
+
 ## Party Games (Charades)
 
 `__app_modules/games/party-games/browser/app/itemParams.js`:

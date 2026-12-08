@@ -1,5 +1,9 @@
 # Agenda migration and data backout
 
+This runbook covers the `migration` CLI group, which moves a legacy list into an Agenda series. Moving an
+Agenda series from weekly plans to a program (rows with per-date cells) is the separate `program` group, covered
+in [Program migration](#program-migration-weekly-plans-to-a-program) at the end.
+
 Migration moves one explicitly dated current-week list into an Agenda series and plan. It preserves sections, order, existing UIDs, artwork, active flags, and actions. Missing UIDs receive deterministic IDs. Existing game roster order and Charades clue modes become plan-local settings. It creates no future plans or extra attendees.
 
 This runbook does **not** authorize deployment or household data changes. Live operation requires independent review of the private dry-run manifest and backout preview, then an explicitly authorized deployment/data-change window. Keep manifests, identities, source bytes, and backups private. Synthetic tests do not establish Admin/TV/gameplay acceptance.
@@ -94,3 +98,40 @@ The installed server rechecks the plan and destination preconditions under the s
 Anonymous participants, newly introduced named guests unsupported by the original direct roster, differing per-activity setups, and unsupported consumers/subsets return `unsupported_downgrade`; Agenda remains authoritative. Recoverable export phases freeze edits. Completed-cutover backout retains shared identity support and Fitness references: retain that reader when rolling back code. Downgrading to a backend without guest-reference support requires a separately reviewed identity export and is not performed here.
 
 Commands never reset, rewrite, or delete direct-session journals, Agenda launch records, or existing sessions. Retained game resume authorization remains independent of authoring ownership. Browser journeys and whole-change regression remain release acceptance work.
+
+## Program migration: weekly plans to a program
+
+The `program` group moves one series from weekly plans to a program. The installed server does the work; the CLI
+is an authenticated client, as above. Behaviour and blockers are described in
+[Agenda: Migration from weekly plans](../reference/household/agenda.md#migration-from-weekly-plans).
+
+1. Pick a day at least two days before the next meeting; `apply` refuses with `too_close` otherwise.
+2. Run the dry run. It writes nothing but its private report, and prints the report's digest and blocker count:
+
+   ```sh
+   node __app_modules/household/agenda/cli/agenda.cli.mjs program dry-run \
+     --series "$SERIES" --meeting-day "$MEETING_DAY" --output "$PRIVATE_REVIEW_FILE"
+   ```
+
+3. Review the report: the rows and the rule each one gets, which past meetings go to history, which current and
+   later plans become planned cells, and the backup name. Resolve every blocker and run the dry run again.
+4. After the owner approves that report, apply it by digest:
+
+   ```sh
+   node __app_modules/household/agenda/cli/agenda.cli.mjs program apply \
+     --series "$SERIES" --meeting-day "$MEETING_DAY" --review-digest "$REVIEW_DIGEST"
+   ```
+
+   Apply backs the series up to `_backups/pre-program-<date>/`, installs the program and verifies it. A failed
+   verify restores the backup and answers `verify_failed`.
+5. Set `program_jobs: true` in the household's `agendas/config.yml` and restart, so rows that take turns or go
+   in order advance after each meeting. Until then `agenda.program.jobs_off` is logged at boot.
+6. Open the series in the admin and on the TV, and check that the current date shows what the last plan had.
+
+To undo it, restore the backup. Rollback first saves the tree as it is (`pre-rollback-<date>`), and near a meeting
+it needs `--force true`:
+
+```sh
+node __app_modules/household/agenda/cli/agenda.cli.mjs program rollback \
+  --series "$SERIES" --backup pre-program-<date>
+```
