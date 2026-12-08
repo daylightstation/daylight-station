@@ -1,0 +1,80 @@
+package net.kckern.daylight.cap.notifications.shell;
+
+/**
+ * The words on Permissions & data (PrivacyActivity) for what the payload's GET /privacy
+ * answers. Pure, so every state's wording is checked in a JVM test.
+ */
+final class PrivacyWords {
+    private PrivacyWords() { }
+
+    static final String TITLE = "Permissions & data";
+    static final String LOCATION_TITLE = "Location sharing";
+    static final String KEYS_TITLE = "This phone's keys";
+    static final String KEYS_NOTE = "Keys are confirmed on the home server, not on the phone.";
+    static final String ANDROID_SETTINGS = "Android settings";
+    static final String GOES_TO = "Goes to: ";
+
+    /** The focus of a permission's card: the path of its link, settings/permission/<id>. */
+    static String entryFocus(String id) { return "permission/" + id; }
+
+    /** The card a focus extra names: permission/<id>, location or keys; "" for anything else. */
+    static String focus(String extra) {
+        if (extra == null) return "";
+        if ("location".equals(extra) || "keys".equals(extra)) return extra;
+        if (extra.startsWith("permission/") && extra.substring("permission/".length()).matches("[a-z0-9-]{1,40}")) return extra;
+        return "";
+    }
+
+    static String statement(String server) {
+        String host = host(server);
+        return "Daylight is self-hosted. Everything on this page goes only to your home server"
+                + (host.isEmpty() ? "" : " (" + host + ")") + ". Nothing is sent to Daylight, Google or anyone else.";
+    }
+
+    /** The host of an origin, or "" when it is not one. */
+    static String host(String origin) {
+        if (origin == null || origin.isEmpty()) return "";
+        try {
+            String h = new java.net.URI(origin).getHost();
+            return h == null ? "" : h;
+        } catch (java.net.URISyntaxException notAnOrigin) {
+            return "";
+        }
+    }
+
+    /** One entry: Off (switched off), Allowed (Android grants it) or Not allowed. */
+    static String status(boolean switchable, boolean on, boolean granted) {
+        if (switchable && !on) return "Off";
+        return granted ? "Allowed" : "Not allowed";
+    }
+
+    /** The location capability's state and detail (LocationStatus). */
+    static String location(String state, String detail) {
+        switch (state == null ? "" : state) {
+            case "refused":
+                if ("not_allowed".equals(detail)) return "Home isn't taking location from this phone yet. The household's setup has to allow it.";
+                if ("device_token".equals(detail)) return "Home didn't accept this phone's sign-in. Location is kept on the phone until it does.";
+                return "Home turned location from this phone down. Location is kept on the phone.";
+            case "sending": return "Sending to your home server";
+            case "off": return "Off";
+            case "stopped": return "Not recording. Location has to be allowed all the time.";
+            default: return "Not known yet";
+        }
+    }
+
+    static String keyPurpose(String purpose) {
+        if ("device".equals(purpose)) return "Device key";
+        if ("biometric".equals(purpose)) return "Fingerprint key";
+        return "Key";
+    }
+
+    static String keyStatus(String status) {
+        switch (status == null ? "" : status) {
+            case "pending": return "Waiting to be confirmed on the home server.";
+            case "active": return "Confirmed.";
+            case "revoked": return "Turned off on the home server. The phone asks for a new one.";
+            case "refused": return "The home server turned this key down.";
+            default: return "Not known yet.";
+        }
+    }
+}

@@ -74,6 +74,7 @@ public class PrivacyRouteTest {
         assertTrue("a feature without a switch is on", battery.getBoolean("on"));
         assertFalse(battery.getBoolean("granted"));
         assertEquals("push-receiver", battery.getString("capability"));
+        assertEquals("the page's Android settings button opens this check's screen", "batteryUnrestricted", battery.getString("check"));
         JSONObject nfc = entries.getJSONObject(1);
         assertTrue(nfc.getBoolean("switchable"));
         assertTrue(nfc.getBoolean("on"));

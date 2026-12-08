@@ -288,7 +288,8 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
     // ── Permissions & data ────────────────────────────────────────────────────
 
     /**
-     * The page's whole state. "granted" is the check asked now (false where it cannot be
+     * The page's whole state. "check" names the Android grant (shell-kit
+     * SpecialPermissionChecks) the page's Android settings button opens. "granted" is the check asked now (false where it cannot be
      * asked); "on" is the switch, true for an entry without one. "location" is the
      * location capability's state and detail, null where it is not in this build; "keys"
      * the biometric capability's enrolled keys, empty where it is not.
@@ -300,7 +301,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
         if (declared != null) {
             for (SpecialPermissions.Entry e : declared.all()) {
                 entries.put(new JSONObject()
-                        .put("id", e.id).put("label", e.label).put("uses", e.uses).put("sendsTo", e.sendsTo)
+                        .put("id", e.id).put("check", e.check).put("label", e.label).put("uses", e.uses).put("sendsTo", e.sendsTo)
                         .put("switchable", e.switchable)
                         .put("on", !e.switchable || SpecialPermissions.switchedOn(core.settings(), e.id))
                         .put("granted", granted(p, e.check))

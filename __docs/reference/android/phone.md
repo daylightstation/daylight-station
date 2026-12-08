@@ -5012,6 +5012,38 @@ The checks the build knows: `postNotifications`, `fullScreenIntent`,
 `backgroundLocation`, `activityRecognition`, `locationOn`. A phone without the
 named screen opens the app's own page instead.
 
+### Permissions & data
+
+The page inside the app that says what the app uses, what for and where it goes
+(notifications shell `PrivacyActivity`, not exported). It reads and sets everything
+through the payload's `privacy` port, which answers as the control routes do:
+
+- `GET /privacy` → `{ok, server, entries, location, keys}`. `server` is the backend
+  origin; each entry is `{id, check, label, uses, sendsTo, switchable, on, granted,
+  capability}` (`granted` is the check asked now, `on` the switch, true for an entry
+  without one); `location` is `{state, detail}` from the location capability's
+  `LocationStatus` service, or null where location is not in the build; `keys` is
+  `[{purpose, keyId, status}]` from the biometric capability's `DeviceKeys` service,
+  empty where it is not.
+- `POST /privacy {id, on}` → `{ok, on}` sets `feature.<id>.on`; 400 for an unknown id,
+  an entry without a switch, or no boolean `on`.
+
+`GET /location/status` gives `state` (`sending`, `off`, `stopped`: not allowed all
+the time, or `refused` by the home server) and `detail` (`not_allowed`,
+`device_token`, only while refused).
+
+Top to bottom: the title, "Daylight is self-hosted. Everything on this page goes only
+to your home server (<host>). Nothing is sent to Daylight, Google or anyone else.", a
+card per entry (label; its use; "Goes to: <sendsTo>"; Allowed, Not allowed or Off; the
+switch where it has one; "Android settings", which opens the check's grant screen),
+"Location sharing" in plain words ("Home isn't taking location from this phone yet. The
+household's setup has to allow it.", "Sending to your home server", "Off", ...), and
+"This phone's keys", each key's purpose (Device key, Fingerprint key) and state
+("Waiting to be confirmed on the home server.", "Confirmed.", ...) under "Keys are
+confirmed on the home server, not on the phone." The words are `PrivacyWords`. The page
+is read again each time it comes back. The extra `focus` (`permission/<id>`,
+`location` or `keys`) scrolls that card into view and lights it up briefly.
+
 How a push relayed by Home Assistant can open a view (a push over the push link
 opens its page with the link key): a push whose tap target is a household https
 URL opens in the app once the host is turned on under "Open by default", and a
