@@ -162,4 +162,26 @@ public class ScreenLockedTest {
         assertEquals("Bedroom could not start it", NowPlayingActivity.startLine(
                 new JSONObject("{\"accepted\":false,\"code\":\"load\",\"error\":\"Timeout waiting for ack\"}"), "Bedroom"));
     }
+
+    @Test public void theSessionsLockedWordsAreReadOneByOne() {
+        assertTrue(NowPlayingActivity.locks("input,queueEdit,shuffle", "shuffle"));
+        assertTrue(NowPlayingActivity.locks(" shuffle , rate", "shuffle"));
+        assertFalse(NowPlayingActivity.locks("input,queueEdit", "shuffle"));
+        assertFalse(NowPlayingActivity.locks("", "shuffle"));
+        assertFalse(NowPlayingActivity.locks(null, "shuffle"));
+    }
+
+    @Test public void theSameSnapshotReadAgainIsNoNewsOfThePosition() throws Exception {
+        String stamped = SPEAKER.replace("\"config\":{", "\"meta\":{\"updatedAt\":\"2026-12-07T03:22:10.000Z\"},\"config\":{");
+        ScreenSnapshot first = ScreenSnapshot.parse(new JSONObject(stamped));
+        assertEquals("2026-12-07T03:22:10.000Z", first.updatedAt);
+        assertTrue(ScreenSnapshot.sameReport(first, ScreenSnapshot.parse(new JSONObject(stamped))));
+        // The next heartbeat: a new stamp and a new position.
+        ScreenSnapshot next = ScreenSnapshot.parse(new JSONObject(stamped.replace("03:22:10", "03:22:20").replace("\"position\":12", "\"position\":22")));
+        assertFalse(ScreenSnapshot.sameReport(first, next));
+        // A snapshot with no stamp is always news (the old behaviour).
+        ScreenSnapshot bare = ScreenSnapshot.parse(new JSONObject(SPEAKER));
+        assertFalse(ScreenSnapshot.sameReport(bare, ScreenSnapshot.parse(new JSONObject(SPEAKER))));
+        assertFalse(ScreenSnapshot.sameReport(null, first));
+    }
 }

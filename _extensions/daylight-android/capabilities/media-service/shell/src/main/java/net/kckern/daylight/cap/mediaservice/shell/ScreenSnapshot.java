@@ -106,6 +106,24 @@ final class ScreenSnapshot {
      * subtitles, input). A hub speaker sends it; a screen does not, and then it is empty.
      */
     java.util.Set<String> locked = Collections.emptySet();
+    /**
+     * The snapshot's own stamp ({@code meta.updatedAt}): when its owner last published it; "" when absent. A
+     * hub speaker publishes on a ~10 s heartbeat (HubFleetBridge) while the phone reads every second, so most
+     * answers are the same snapshot again, with the same, older position.
+     */
+    String updatedAt = "";
+
+    /**
+     * Whether {@code answer} is {@code before} read again: the same stamp, state, item and position. It says
+     * nothing new about where playback is, so the position is not re-based on it (ScreenPlayer.apply).
+     */
+    static boolean sameReport(ScreenSnapshot before, ScreenSnapshot answer) {
+        if (before == null || answer == null || answer.updatedAt.isEmpty() || !answer.updatedAt.equals(before.updatedAt)) return false;
+        if (answer.positionMs != before.positionMs || !answer.state.equals(before.state)) return false;
+        Entry a = before.currentEntry(), b = answer.currentEntry();
+        return a == null ? b == null : b != null && a.queueItemId.equals(b.queueItemId);
+    }
+
     /** The snapshot named its state (a missing one reads as "idle" in {@link #state}). */
     boolean stateGiven;
     /** The newest note the screen shows ("Paused by Phone"), or empty. */
@@ -233,6 +251,8 @@ final class ScreenSnapshot {
         parsed.rateLocked = cur != null && (cur.optBoolean("isLive", false) || cur.optBoolean("embed", false)
                 || "embed".equals(cur.optString("format", "")) || "iframe".equals(cur.optString("format", "")));
         parsed.locked = locked(config);
+        JSONObject meta = snap.optJSONObject("meta");
+        parsed.updatedAt = meta == null ? "" : meta.optString("updatedAt", "");
         parsed.stateGiven = !snap.optString("state", "").isEmpty();
         parsed.rate = rate > 0 && !Double.isNaN(rate) && !Double.isInfinite(rate) ? (float) rate : -1f;
         return parsed;

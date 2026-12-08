@@ -239,12 +239,18 @@ final class ScreenPlayer extends SimpleBasePlayer {
             missLine = "";
         }
         ScreenSnapshot.Entry before = snap.currentEntry(), now = answer.currentEntry();
+        // The same snapshot read again (a speaker's, between its heartbeats) is no news of the position: re-based on
+        // it, the bar went back to the old position and stood there as "stalled" until the next heartbeat jumped it on.
+        boolean repeat = ScreenSnapshot.sameReport(snap, answer);
+        long nowMs = SystemClock.elapsedRealtime();
         snap = answer;
-        snapAt = SystemClock.elapsedRealtime();
-        pendingSeek.onSnapshot(answer.positionMs, answer.state, snapAt);
-        reportIntents(answer, snapAt, false);
-        progress.onAnswer(now == null ? "" : now.queueItemId, "playing".equals(answer.state) && answer.online(), answer.positionMs, snapAt);
-        stalled = "playing".equals(answer.state) && !progress.moving();
+        if (!repeat) snapAt = nowMs;
+        pendingSeek.onSnapshot(answer.positionMs, answer.state, nowMs);
+        reportIntents(answer, nowMs, false);
+        if (!repeat) {
+            progress.onAnswer(now == null ? "" : now.queueItemId, "playing".equals(answer.state) && answer.online(), answer.positionMs, snapAt);
+            stalled = "playing".equals(answer.state) && !progress.moving();
+        }
         invalidateState();
         publishStatus();
     }
