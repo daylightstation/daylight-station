@@ -132,6 +132,9 @@ describe('applyCommands', () => {
     ]);
     expect(result.overwrote).toEqual([{ op_id: 'op-1', value: 'src:song/1' }]);
     expect(events('agenda.editor.overwrote')).toHaveLength(1);
+    const logged = events('agenda.editor.overwrote')[0].data;
+    expect(JSON.stringify(logged)).not.toContain('src:song');
+    expect(logged.replacedDigest).toMatch(/^sha256:[0-9a-f]+$/);
     expect(result.applied).toEqual(['op-1', 'op-2']);
   });
 
@@ -211,8 +214,9 @@ describe('undo', () => {
     expect((await stored()).rows.b.cells?.['2026-01-14']).toBeUndefined();
     const logged = events('agenda.editor.overwrote').at(-1).data;
     expect(logged).toMatchObject({ opId: 'undo-op-1', undoes: 'op-1' });
-    expect(JSON.stringify(logged.before)).toContain('src:song/3');
-    expect(logged.after).toBeDefined();
+    expect(JSON.stringify(logged)).not.toContain('src:song');
+    expect(logged.beforeDigest).toMatch(/^sha256:[0-9a-f]+$/);
+    expect(logged.afterDigest).toMatch(/^sha256:[0-9a-f]+$/);
   });
   it('refuses to undo a row change that later edits built on, naming the row', async () => {
     const addRow = { op_id: 'op-1', type: 'add-row', rowId: 'n', row: { title: 'New', item: {} }, section: 'main',

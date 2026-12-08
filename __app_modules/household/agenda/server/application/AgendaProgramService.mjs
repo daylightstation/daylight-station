@@ -363,7 +363,7 @@ export class AgendaProgramService {
             rowId: command.row,
             date: command.date,
             clientId: device,
-            replaced,
+            replacedDigest: digestOf(replaced),
           });
         }
         if (!check.clean) {
@@ -373,8 +373,8 @@ export class AgendaProgramService {
             opId,
             undoes: command.undoes,
             clientId: device,
-            before: check.current,
-            after: step.result.after,
+            beforeDigest: digestOf(check.current),
+            afterDigest: digestOf(step.result.after),
           });
         }
         program = step.result.program;
