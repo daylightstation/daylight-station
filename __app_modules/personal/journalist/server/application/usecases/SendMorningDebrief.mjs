@@ -158,7 +158,8 @@ export class SendMorningDebrief {
               reason: 'already_prepared'
             };
           }
-          if (knowledgeDelivery) debrief.summary = [facts, knowledgeDelivery.questions.map(q => '• ' + q.text).join('\n')].filter(Boolean).join('\n\n');
+          // Questions with their own messages are not repeated in the debrief text.
+          if (knowledgeDelivery) debrief.summary = knowledgeDelivery.items?.length ? facts : [facts, knowledgeDelivery.questions.map(q => '• ' + q.text).join('\n')].filter(Boolean).join('\n\n');
         } catch {
           this.#logger.warn?.('debrief.knowledge.prepare-failed');
           debrief = {
@@ -233,7 +234,7 @@ export class SendMorningDebrief {
       const keyboard = this.#buildMainKeyboard();
       if (debrief.knowledgeSelection?.mode === 'knowledge') {
         for (const button of keyboard.inline_keyboard.flat()) if (button.callback_data === 'debrief:ask') button.text = '💬 ' + Math.min(5, Math.max(0, debrief.knowledgeSelection.queuedCount ?? 0)) + ' more';
-        keyboard.inline_keyboard.unshift(...knowledgeDelivery.choices);
+        if (!knowledgeDelivery.items?.length) keyboard.inline_keyboard.unshift(...knowledgeDelivery.choices);
       }
       if (workDelivery) keyboard.inline_keyboard.unshift(...workDelivery.choices);
       // Send message with keyboard
@@ -260,10 +261,12 @@ export class SendMorningDebrief {
         throw new Error('Failed to send message - no message ID returned');
       }
       if (knowledgeDelivery) {
+        const questionMessageIds = await this.#sendQuestionMessages(messaging, knowledgeDelivery.items ?? []);
         await this.#followUpSource.recordDelivery({
           username,
           deliveryId: knowledgeDelivery.deliveryId,
           botMessageId: result.messageId,
+          questionMessageIds,
           asOf: this.#clock()
         });
       }
@@ -378,6 +381,27 @@ export class SendMorningDebrief {
       });
       throw error;
     }
+  }
+  /**
+   * Each KB question gets its own message and keyboard, so a tap can edit just that
+   * question and acknowledging the debrief cannot clear its buttons. A question whose
+   * send fails stays bound to the debrief message.
+   */
+  async #sendQuestionMessages(messaging, items) {
+    const ids = {};
+    for (const item of items) {
+      try {
+        const sent = await messaging.sendMessage(SendMorningDebrief.escapeHtml(item.text), {
+          parseMode: 'HTML',
+          inline: true,
+          choices: item.choices
+        });
+        if (sent?.messageId) ids[item.questionId] = String(sent.messageId);
+      } catch {
+        this.#logger.warn?.('debrief.knowledge.question-send-failed');
+      }
+    }
+    return ids;
   }
   static factsOnly(summary = '') {
     return (summary ?? '').split(/\n/).filter(line => !/[?？]/.test(line)).join('\n').trim();

@@ -2,8 +2,8 @@ import { knowledgeRevision } from '../../domain/knowledge/knowledgeRevision.mjs'
 import moment from 'moment-timezone';
 import { reviewKnowledge } from '../../domain/knowledge/reviewKnowledge.mjs';
 import { selectQuestions, experimentArm } from '../../domain/knowledge/selectQuestions.mjs';
-import { buildQuestion, loopChoices } from '../../domain/knowledge/questionForms.mjs';
-import { applyUserReply, reduceKnowledge } from '../../domain/knowledge/reduceKnowledge.mjs';
+import { buildQuestion, loopChoices, loopKeyboardRows, replyOutcome } from '../../domain/knowledge/questionForms.mjs';
+import { applyUserReply, reduceKnowledge, undoUserReply } from '../../domain/knowledge/reduceKnowledge.mjs';
 import { localDateFor } from '../../domain/knowledge/calendar.mjs';
 import { REPLY_WINDOW_MS, evidenceProblem, normalizeQuote } from '../../domain/knowledge/contracts.mjs';
 import { mutateKnowledge, stateBatch } from './knowledgeMutation.mjs';
@@ -90,6 +90,16 @@ export class KnowledgeQuestions {
       if (!Object.hasOwn(tokens, nonce)) return nonce;
     }
     fail('KNOWLEDGE_TOKEN_COLLISION');
+  }
+  /** One question's keyboard: two rows of its form's answers, all bound to one token. */
+  #loopRows(nonce, form) {
+    return loopKeyboardRows(form).map(row => row.map(choice => ({
+      text: choice.text,
+      callback_data: this.#tokens.encode({
+        nonce,
+        action: choice.action
+      })
+    })));
   }
   async #refreshRevocations(username) {
     if (typeof this.#evidence?.readRevocations !== 'function') return;
@@ -620,6 +630,7 @@ export class KnowledgeQuestions {
         deliveryId: live.id,
         questions: live.displayQuestions,
         choices: live.choices,
+        items: live.items ?? [],
         sendAllowed: false,
         status: live.status,
         attentionReservationId: live.attentionReservationId ?? null
@@ -676,6 +687,7 @@ export class KnowledgeQuestions {
               deliveryId: live.id,
               questions: live.displayQuestions,
               choices: live.choices,
+              items: live.items ?? [],
               sendAllowed: false,
               status: live.status
             };
@@ -738,14 +750,15 @@ export class KnowledgeQuestions {
             },
             choices = [],
             nonces = [];
-          const expiresAt = asOf + 7 * DAY;
+          const expiresAt = asOf + 7 * DAY,
+            items = [];
           for (const [index, q] of questions.entries()) {
             if (q.legacy) continue;
             const nonce = this.#nonce(tokens),
               scope = q.scope ?? 'loop';
             nonces.push(nonce);
             const loopActions = loopChoices(q.form).map(choice => choice.action);
-            const actions = scope === 'echo' ? ['looks_right'] : scope === 'review' ? ['confirm', 'reject'] : channel === 'quiz' ? [...loopActions, 'skip'] : loopActions;
+            const actions = scope === 'echo' ? ['looks_right'] : scope === 'review' ? ['confirm', 'reject'] : channel === 'quiz' ? [...loopActions, 'skip'] : [...loopActions, 'undo'];
             tokens[nonce] = {
               nonce,
               deliveryId: id,
@@ -768,7 +781,13 @@ export class KnowledgeQuestions {
               confirm: 'Confirm',
               reject: 'Reject'
             };
-            choices.push(actions.filter(a => a !== 'skip').map(action => ({
+            if (scope === 'loop' && channel === 'morning') items.push({
+              questionId: q.id,
+              objectId: q.objectId ?? null,
+              text: q.text,
+              choices: this.#loopRows(nonce, q.form)
+            });
+            choices.push(actions.filter(a => !['skip', 'undo'].includes(a)).map(action => ({
               text: (questions.length > 1 ? `${index + 1}. ` : '') + labels[action],
               callback_data: this.#tokens.encode({
                 nonce,
@@ -820,6 +839,7 @@ export class KnowledgeQuestions {
             questions,
             displayQuestions,
             choices,
+            items,
             nonces,
             createdAt: asOf,
             expiresAt,
@@ -831,6 +851,7 @@ export class KnowledgeQuestions {
             deliveryId: id,
             questions: displayQuestions,
             choices,
+            items,
             sendAllowed: true,
             status: 'prepared'
           };
@@ -873,10 +894,14 @@ export class KnowledgeQuestions {
     username,
     deliveryId,
     botMessageId,
+    questionMessageIds = {},
     asOf
   }) {
     const askDate = this.#date(username, asOf);
     if (!/^[1-9][0-9]*$/.test(String(botMessageId))) fail('KNOWLEDGE_MESSAGE_ACK_REQUIRED');
+    // A question sent as its own message is bound to that message; the rest to the main one.
+    if (!questionMessageIds || typeof questionMessageIds !== 'object' || Object.values(questionMessageIds).some(id => !/^[1-9][0-9]*$/.test(String(id)))) fail('KNOWLEDGE_MESSAGE_ACK_REQUIRED');
+    const messageFor = questionId => String(Object.hasOwn(questionMessageIds, questionId) ? questionMessageIds[questionId] : botMessageId);
     const attentionId = this.#attention ? (await this.#store.read({
       username
     })).state.deliveries?.[deliveryId]?.attentionReservationId : null;
@@ -902,7 +927,7 @@ export class KnowledgeQuestions {
         for (const nonce of delivery.nonces) tokens[nonce] = {
           ...tokens[nonce],
           status: 'delivered',
-          botMessageId: String(botMessageId)
+          botMessageId: messageFor(tokens[nonce]?.questionId)
         };
         const asks = [...snapshot.asks];
         for (const q of delivery.questions) {
@@ -918,7 +943,7 @@ export class KnowledgeQuestions {
             askDate,
             intendedAskDate: delivery.askDate,
             deliveredAt: asOf,
-            botMessageId: String(botMessageId),
+            botMessageId: messageFor(q.id),
             response: null
           });
         }
@@ -1139,6 +1164,11 @@ export class KnowledgeQuestions {
       build: snapshot => {
         this.#principal(p);
         const token = this.#callback(snapshot, p, nonce, action, botMessageId, receiptId, asOf);
+        if (action === 'undo') {
+          const { batch, ...outcome } = this.#undo(snapshot, token, nonce, receiptId, asOf);
+          result = outcome;
+          return batch ?? null;
+        }
         if (token.status === 'consumed' || snapshot.state.appliedReceipts?.[receiptId]) {
           result = {
             status: 'already_applied',
@@ -1188,13 +1218,26 @@ export class KnowledgeQuestions {
               ...token,
               status: 'consumed',
               receiptId,
-              action
+              action,
+              consumedAt: asOf
             }
           };
         if (token.scope === 'loop') {
           if (!['yes', 'not_yet', 'drop', 'skip', 'progress'].includes(action)) fail('KNOWLEDGE_TOKEN_SCOPE');
           const object = snapshot.objects[token.objectId];
           if (!object) fail('KNOWLEDGE_TARGET_MISSING');
+          // Buttons sent under an older question form must not apply that form's meaning.
+          const sentForm = String(token.questionId ?? '').split(':').pop();
+          if (sentForm !== (object.loop?.kind_of ?? 'status')) {
+            result = {
+              status: 'stale_form',
+              channel: token.channel,
+              scope: 'loop',
+              ownMessage: this.#ownMessage(snapshot, token),
+              title: object.title
+            };
+            return null;
+          }
           batch.upserts = [applyUserReply({
             object,
             action,
@@ -1243,13 +1286,93 @@ export class KnowledgeQuestions {
           action,
           ...(token.scope === 'loop' ? {
             scope: 'loop',
-            title: snapshot.objects[token.objectId]?.title ?? null
+            ownMessage: this.#ownMessage(snapshot, token),
+            title: snapshot.objects[token.objectId]?.title ?? null,
+            outcome: action === 'skip' ? null : replyOutcome({
+              action,
+              form: String(token.questionId ?? '').split(':').pop()
+            }),
+            undo: token.allowedActions.includes('undo') ? this.#tokens.encode({
+              nonce,
+              action: 'undo'
+            }) : null
           } : {})
         };
         return batch;
       }
     });
     return result;
+  }
+  /** True when the question has a message of its own, so it can be edited without touching the debrief. */
+  #ownMessage(snapshot, token) {
+    const main = snapshot.state.deliveries?.[token.deliveryId]?.botMessageId;
+    return !!token.botMessageId && !!main && token.botMessageId !== main;
+  }
+  /** Reverts the last tap on a loop question within a day and re-arms its buttons. */
+  #undo(snapshot, token, nonce, receiptId, asOf) {
+    if (token.scope !== 'loop' || token.status !== 'consumed' || !token.receiptId || !Number.isFinite(token.consumedAt) || asOf - token.consumedAt > DAY) return {
+      status: 'undo_unavailable',
+      channel: token.channel
+    };
+    if (snapshot.state.appliedReceipts?.[receiptId]) return {
+      status: 'already_applied',
+      channel: token.channel
+    };
+    const object = snapshot.objects[token.objectId];
+    if (!object) fail('KNOWLEDGE_TARGET_MISSING');
+    const batch = stateBatch({
+      callbackTokens: {
+        ...snapshot.state.callbackTokens,
+        [nonce]: {
+          ...token,
+          status: 'delivered',
+          receiptId: null,
+          action: null,
+          consumedAt: null
+        }
+      },
+      appliedReceipts: {
+        ...(snapshot.state.appliedReceipts ?? {}),
+        [receiptId]: {
+          deliveryId: token.deliveryId,
+          action: 'undo',
+          channel: token.channel
+        }
+      },
+      asks: snapshot.asks.map(ask => ask.deliveryId === token.deliveryId && ask.questionId === token.questionId && ask.response?.receiptId === token.receiptId ? {
+        ...ask,
+        response: null
+      } : ask)
+    }, [{
+      id: receiptId,
+      type: 'knowledge.reply.undone',
+      at: asOf,
+      objectId: token.objectId,
+      undoes: token.receiptId
+    }]);
+    batch.upserts = [undoUserReply({
+      object,
+      receiptId: token.receiptId,
+      undoReceiptId: receiptId,
+      asOf
+    })];
+    const form = String(token.questionId ?? '').split(':').pop();
+    const question = buildQuestion({
+      object,
+      form
+    });
+    return {
+      status: 'undone',
+      channel: token.channel,
+      scope: 'loop',
+      ownMessage: this.#ownMessage(snapshot, token),
+      title: object.title,
+      question: question ? {
+        text: question.text,
+        choices: this.#loopRows(nonce, form)
+      } : null,
+      batch
+    };
   }
   #askOrigin(snapshot, p, askDate, asOf) {
     const delivery = Object.values(snapshot.state.deliveries ?? {}).find(row => row.status === 'delivered' && row.channel === 'morning' && row.botMessageId === p.messageId && row.conversationId === p.conversationId);

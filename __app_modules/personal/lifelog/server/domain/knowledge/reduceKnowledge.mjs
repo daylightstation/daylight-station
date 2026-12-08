@@ -79,6 +79,22 @@ export function reduceKnowledge({ snapshot, proposals, evidence, asOf, timezone,
   return { batch, rejected };
 }
 
+/** Reverts one tap decision to its recorded before-images; the undo is itself a tap decision. */
+export function undoUserReply({ object, receiptId, undoReceiptId, asOf }) {
+  if (object?.kind !== 'loop' || typeof receiptId !== 'string' || !receiptId || typeof undoReceiptId !== 'string' || !undoReceiptId) throw new TypeError('Invalid undo');
+  if ((object.loop.appliedReceiptIds ?? []).includes(undoReceiptId)) return structuredClone(object);
+  const edits = object.user_edits.filter(edit => edit.by === 'tap' && edit.receiptId === receiptId);
+  if (!edits.length) throw new TypeError('Nothing to undo');
+  const next = structuredClone(object);
+  for (const edit of edits) {
+    const before = structuredClone(edit.before);
+    next.user_edits.push({ path: edit.path, before: structuredClone(next[edit.path]), after: before, at: asOf, by: 'tap', receiptId: undoReceiptId });
+    next[edit.path] = before;
+  }
+  next.loop.appliedReceiptIds = [...(next.loop.appliedReceiptIds ?? []), undoReceiptId];
+  return next;
+}
+
 /** Authority and delivered-token binding are checked by the application before this pure transition. */
 export function applyUserReply({ object, action, receiptId, asOf, timezone }) {
   const today = localDateFor(asOf,timezone);

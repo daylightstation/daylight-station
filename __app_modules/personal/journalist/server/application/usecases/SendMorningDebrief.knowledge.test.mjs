@@ -104,6 +104,7 @@ it('prepares both question tokens before transport and binds them to the one ack
     username: 'sample',
     deliveryId: 'delivery-1',
     botMessageId: '99',
+    questionMessageIds: {},
     asOf
   });
   const options = d.send.mock.calls[0][2];
@@ -170,6 +171,7 @@ it('records control-day questions against the acknowledged legacy message withou
     username: 'sample',
     deliveryId: 'control-delivery',
     botMessageId: '99',
+    questionMessageIds: {},
     asOf
   });
   expect(d.send.mock.calls[0][2].choices.flat().some(b => b.callback_data.startsWith('kb1:'))).toBe(false);
@@ -280,4 +282,20 @@ it('sends only the questions, with no filler line, when no facts are usable', as
   const text = d.send.mock.calls[0][1];
   expect(text).not.toMatch(/Recorded|Meeting\./);
   expect(text).toContain('Did you finish: Sample reply?');
+});
+it('sends each KB question as its own message after the debrief and binds each to its message', async () => {
+  const d = setup();
+  const items = [{ questionId: 'q1', text: 'Did you finish: Sample reply?', choices: [[{ text: 'Yes', callback_data: 'kb1:sample:y' }]] }, { questionId: 'q2', text: 'Did you finish: Another reply?', choices: [[{ text: 'Yes', callback_data: 'kb1:other:y' }]] }];
+  const prepare = d.source.prepareDelivery.getMockImplementation();
+  d.source.prepareDelivery.mockImplementation(async (...args) => ({ ...(await prepare(...args)), items }));
+  let id = 99;
+  d.send.mockImplementation(async () => ({ messageId: String(id++) }));
+  await run(d);
+  expect(d.send).toHaveBeenCalledTimes(3);
+  const [main, first, second] = d.send.mock.calls;
+  expect(main[1]).not.toContain('Sample reply');
+  expect(main[2].choices.flat().some(b => b.callback_data.startsWith('kb1:'))).toBe(false);
+  expect([first[1], first[2].choices]).toEqual(['Did you finish: Sample reply?', items[0].choices]);
+  expect(second[1]).toBe('Did you finish: Another reply?');
+  expect(d.source.recordDelivery).toHaveBeenCalledWith({ username: 'sample', deliveryId: 'delivery-1', botMessageId: '99', questionMessageIds: { q1: '100', q2: '101' }, asOf });
 });

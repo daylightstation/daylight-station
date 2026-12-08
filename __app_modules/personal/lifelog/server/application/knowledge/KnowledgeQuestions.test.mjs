@@ -1266,3 +1266,49 @@ it('offers progress buttons for an ongoing loop and keeps it open on Made progre
   expect(after.objects[item.id].status).toBe('open');
   expect(after.objects[item.id].loop.progress).toHaveLength(1);
 });
+
+describe('per-question messages, undo and stale buttons', () => {
+  const tap = (d, data, action, messageId, at) => {
+    const decoded = d.tokens.decode(data), principal = d.principal(data, { messageId, callbackId: 'cb-' + action + '-' + at });
+    return d.service.reply({ principal, token: decoded.nonce, action, botMessageId: messageId, receiptId: principal.receiptId, asOf: at });
+  };
+  async function ownMessage(objectOverrides = {}) {
+    const item = loop(objectOverrides);
+    const d = setup({ objects: { [item.id]: item } });
+    const delivery = await prepared(d);
+    await d.service.recordDelivery({ username: 'sample', deliveryId: delivery.deliveryId, botMessageId: '99', questionMessageIds: { [delivery.items[0].questionId]: '100' }, asOf: AS_OF });
+    return { d, item, delivery, buttons: delivery.items[0].choices };
+  }
+  it('returns each morning question as an item with a two-row keyboard and binds it to its own message', async () => {
+    const { d, delivery, buttons } = await ownMessage();
+    expect(buttons.map(row => row.map(b => b.text))).toEqual([['Yes', 'Not yet'], ['Drop it']]);
+    const snapshot = await d.store.read({ username: 'sample' });
+    expect(snapshot.asks.find(a => a.deliveryId === delivery.deliveryId).botMessageId).toBe('100');
+  });
+  it('applies a tap on the question message, then Undo restores the loop and re-arms the buttons', async () => {
+    const { d, item, buttons } = await ownMessage();
+    const yes = buttons[0][0].callback_data;
+    const applied = await tap(d, yes, 'yes', '100', AS_OF + 1000);
+    expect(applied).toMatchObject({ status: 'applied', ownMessage: true, outcome: 'marked done' });
+    expect((await d.store.read({ username: 'sample' })).objects[item.id].status).toBe('answered');
+    const undone = await tap(d, applied.undo, 'undo', '100', AS_OF + 2000);
+    expect(undone).toMatchObject({ status: 'undone', ownMessage: true });
+    expect(undone.question.choices).toEqual(buttons);
+    const after = await d.store.read({ username: 'sample' });
+    expect(after.objects[item.id].status).toBe(item.status);
+    expect(after.asks.find(a => a.objectId === item.id).response).toBeNull();
+    expect(await tap(d, buttons[0][1].callback_data, 'not_yet', '100', AS_OF + 3000)).toMatchObject({ status: 'applied', outcome: 'still open' });
+  });
+  it('refuses Undo after a day', async () => {
+    const { d, buttons } = await ownMessage();
+    const applied = await tap(d, buttons[0][0].callback_data, 'yes', '100', AS_OF + 1000);
+    expect(await tap(d, applied.undo, 'undo', '100', AS_OF + 1000 + 86400001)).toMatchObject({ status: 'undo_unavailable' });
+  });
+  it('does not apply a tap from buttons sent under a different question form', async () => {
+    const { d, item, buttons } = await ownMessage();
+    const snapshot = await d.store.read({ username: 'sample' });
+    await d.store.commit({ username: 'sample', expectedRevision: snapshot.revision, runId: 'form-change', batch: { events: [], moves: [], statePatch: {}, previewOnly: false, upserts: [{ ...snapshot.objects[item.id], loop: { ...snapshot.objects[item.id].loop, kind_of: 'progress' } }] } });
+    expect(await tap(d, buttons[0][0].callback_data, 'yes', '100', AS_OF + 1000)).toMatchObject({ status: 'stale_form' });
+    expect((await d.store.read({ username: 'sample' })).objects[item.id].status).toBe(item.status);
+  });
+});

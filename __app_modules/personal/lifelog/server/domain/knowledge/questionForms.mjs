@@ -6,6 +6,17 @@ export const LOOP_CHOICES = Object.freeze({
   default: Object.freeze([{text:'Yes',action:'yes'},{text:'Not yet',action:'not_yet'},{text:'Drop it',action:'drop'}])
 });
 export const loopChoices = form => LOOP_CHOICES[form] ?? LOOP_CHOICES.default;
+/** Two rows so labels fit a phone: the everyday answers first, the terminal ones apart. */
+export function loopKeyboardRows(form) {
+  const choices = loopChoices(form);
+  return [choices.slice(0, 2), choices.slice(2)].filter(row => row.length);
+}
+/** What a recorded tap means, for the in-place confirmation. */
+const OUTCOMES = Object.freeze({ yes: { default: 'marked done', progress: 'marked done' }, not_yet: { default: 'still open', progress: 'no progress this time' }, progress: { progress: 'progress logged' }, drop: { default: 'dropped' } });
+export function replyOutcome({ action, form }) {
+  const row = OUTCOMES[action];
+  return row ? row[form] ?? row.default ?? row.progress : null;
+}
 const BANNED = /\b(why|feel|feeling|motive|what drove|what does that say|hoping|should you)\b|\beither\b|\bor\b/i;
 export function lintQuestion({ text, form, subjectKind }) {
   const valid = Object.hasOwn(TEMPLATES, form) && ['loop','event','person'].includes(subjectKind) && typeof text === 'string' && text.length <= 300 && text.endsWith('?') && (text.match(/\?/g) ?? []).length === 1 && !BANNED.test(text) && !/[\r\n]/.test(text);

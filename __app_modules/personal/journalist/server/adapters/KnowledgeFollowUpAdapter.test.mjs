@@ -26,8 +26,29 @@ it('reports an old KB Ask as expired even when the latest conversation state is 
  expect(d.runtime.companion.nextQuiz).not.toHaveBeenCalled();expect(d.replies[0].text).toContain('expired');expect(d.runtime.followUps.recordDelivery).not.toHaveBeenCalled();
 });
 
-it('confirms a morning loop tap in the chat with what was recorded',async()=>{
- const d=setup();d.runtime.companion.handleCallback=vi.fn(async()=>({status:'applied',channel:'morning',scope:'loop',action:'progress',title:'Sample project'}));
- expect(await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:p',conversationId:principal.conversationId})).toMatchObject({handled:true,status:'applied'});
- expect(d.replies.map(r=>r.text)).toEqual(["Logged progress on Sample project. I'll check back in a week."]);
+it('edits a question with its own message in place, with Undo',async()=>{
+ const d=setup(),edits=[],responseContext={updateMessage:vi.fn(async(id,u)=>edits.push([id,u])),sendMessage:vi.fn()};
+ d.runtime.companion.handleCallback=vi.fn(async()=>({status:'applied',channel:'morning',scope:'loop',ownMessage:true,action:'progress',outcome:'progress logged',title:'Sample project',undo:'kb1:sample:u'}));
+ expect(await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:p',conversationId:principal.conversationId,responseContext})).toMatchObject({handled:true,status:'applied'});
+ expect(edits).toEqual([['99',{text:'✓ Sample project: progress logged.',choices:[[{text:'Undo',callback_data:'kb1:sample:u'}]]}]]);
+ expect(responseContext.sendMessage).not.toHaveBeenCalled();
+});
+it('replies instead of editing when the question shares the debrief message',async()=>{
+ const d=setup();d.runtime.companion.handleCallback=vi.fn(async()=>({status:'applied',channel:'morning',scope:'loop',ownMessage:false,action:'yes',outcome:'marked done',title:'Sample reply',undo:'kb1:sample:u'}));
+ await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:y',conversationId:principal.conversationId});
+ expect(d.replies.map(r=>r.text)).toEqual(['✓ Sample reply: marked done.']);
+});
+it('restores the question after Undo and explains a refused stale tap',async()=>{
+ const d=setup(),edits=[],responseContext={updateMessage:vi.fn(async(id,u)=>edits.push(u)),sendMessage:vi.fn()};
+ d.runtime.companion.handleCallback=vi.fn(async()=>({status:'undone',channel:'morning',scope:'loop',ownMessage:true,title:'Sample',question:{text:'Any progress on: Sample?',choices:[[{text:'Made progress',callback_data:'kb1:sample:p'}]]}}));
+ await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:u',conversationId:principal.conversationId,responseContext});
+ d.runtime.companion.handleCallback=vi.fn(async()=>({status:'stale_form',channel:'morning',scope:'loop',ownMessage:true,title:'Sample'}));
+ await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:y',conversationId:principal.conversationId,responseContext});
+ expect(edits[0]).toEqual({text:'Any progress on: Sample?',choices:[[{text:'Made progress',callback_data:'kb1:sample:p'}]]});
+ expect(edits[1].text).toContain('nothing was recorded');expect(edits[1].choices).toBeUndefined();
+});
+it('tells the owner when a tapped question has expired',async()=>{
+ const d=setup();d.runtime.companion.handleCallback=vi.fn(async()=>{throw Object.assign(Error('x'),{code:'KNOWLEDGE_TOKEN_EXPIRED'});});
+ expect(await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:y',conversationId:principal.conversationId})).toMatchObject({handled:true,status:'rejected'});
+ expect(d.replies[0].text).toContain('expired');
 });

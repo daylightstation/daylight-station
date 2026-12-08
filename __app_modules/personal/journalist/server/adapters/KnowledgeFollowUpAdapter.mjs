@@ -1,15 +1,27 @@
 import { IKnowledgeCompanion } from '../application/ports/IKnowledgeCompanion.mjs';
 /** Presentation/transport adapter. No cross-owner internal imports or identity fallbacks. */
-const ACKNOWLEDGEMENTS = Object.freeze({
-  yes: title => `Marked done: ${title}.`,
-  progress: title => `Logged progress on ${title}. I'll check back in a week.`,
-  not_yet: title => `Still open: ${title}. I'll ask again later.`,
-  drop: title => `Dropped: ${title}.`
-});
-export function loopAcknowledgement({ action, title }) {
-  const build = ACKNOWLEDGEMENTS[action];
-  return build ? build(typeof title === 'string' && title.trim() ? title.trim() : 'that') : null;
+const named = title => typeof title === 'string' && title.trim() ? title.trim() : 'That';
+/** What the chat shows after a tap on a loop question; null leaves the message alone. */
+export function loopTapView(result) {
+  const title = named(result?.title);
+  if (result?.status === 'applied' && result.outcome) return {
+    text: `✓ ${title}: ${result.outcome}.`,
+    choices: result.undo ? [[{ text: 'Undo', callback_data: result.undo }]] : []
+  };
+  if (result?.status === 'undone' && result.question) return {
+    text: result.question.text,
+    choices: result.question.choices
+  };
+  if (result?.status === 'stale_form') return {
+    text: `${title}: this question changed after it was sent, so nothing was recorded. I'll ask the new one soon.`,
+    choices: []
+  };
+  return null;
 }
+const NOTICES = Object.freeze({
+  undo_unavailable: 'That answer can no longer be undone.',
+  KNOWLEDGE_TOKEN_EXPIRED: 'That question has expired, so nothing was recorded.'
+});
 
 export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
   #runtime;
@@ -108,10 +120,25 @@ export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
       throw error;
     }
   }
-  /** A tap outside the quiz otherwise changes nothing visible; confirm what was recorded. */
-  async #acknowledge(principal, result, responseContext) {
-    const text = loopAcknowledgement(result);
-    if (!text) return;
+  /**
+   * A question with its own message is edited in place: the answer replaces the
+   * buttons, with Undo. A question sharing the debrief message gets a short reply
+   * instead, so the debrief text is never overwritten.
+   */
+  async #showTap(principal, result, responseContext) {
+    if (NOTICES[result.status]) return this.#notify(principal, NOTICES[result.status], responseContext);
+    const view = loopTapView(result);
+    if (!view) return;
+    try {
+      if (result.ownMessage && responseContext?.updateMessage) await responseContext.updateMessage(principal.messageId, {
+        text: view.text,
+        ...(view.choices.length ? { choices: view.choices } : {})
+      });else if (result.status !== 'undone') await this.#notify(principal, view.text, responseContext);
+    } catch {
+      // The answer is already recorded; a failed edit must not undo it.
+    }
+  }
+  async #notify(principal, text, responseContext) {
     try {
       if (responseContext) await responseContext.sendMessage(text, {});else await this.#send({
         username: principal.username,
@@ -119,7 +146,7 @@ export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
         parseMode: null
       });
     } catch {
-      // The reply is already recorded; a failed confirmation must not undo it.
+      // Informational only.
     }
   }
   async #expired(principal, responseContext) {
@@ -212,15 +239,26 @@ export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
     }))) return {
       handled: false
     };
-    const result = await this.#runtime.companion.handleCallback({
-      principal: p,
-      callbackData,
-      asOf: this.#clock()
-    });
+    let result;
+    try {
+      result = await this.#runtime.companion.handleCallback({
+        principal: p,
+        callbackData,
+        asOf: this.#clock()
+      });
+    } catch (error) {
+      if (!NOTICES[error?.code]) throw error;
+      await this.#notify(p, NOTICES[error.code], responseContext);
+      return {
+        handled: true,
+        status: 'rejected',
+        reason: error.code
+      };
+    }
     if (result.channel === 'quiz' && result.status === 'applied' && result.action !== 'done') await this.nextQuiz({
       principal: p,
       responseContext
-    });else if (result.status === 'applied' && result.scope === 'loop') await this.#acknowledge(p, result, responseContext);
+    });else if (result.scope === 'loop' || NOTICES[result.status]) await this.#showTap(p, result, responseContext);
     return {
       handled: true,
       ...result
