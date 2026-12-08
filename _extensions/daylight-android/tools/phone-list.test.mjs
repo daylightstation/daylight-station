@@ -22,13 +22,13 @@ const capabilities = Object.fromEntries(
 const BASE = ['INTERNET', 'FOREGROUND_SERVICE', 'RECEIVE_BOOT_COMPLETED', 'WAKE_LOCK', 'POST_NOTIFICATIONS',
   'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'ACCESS_WIFI_STATE', 'ACCESS_NETWORK_STATE'];
 
-test('the phone is a personal build that lists quick-input, car-actions, location, push-receiver and biometric', () => {
+test('the phone is a personal build that lists quick-input, car-actions, location, push-receiver, biometric and nfc-tap', () => {
   assert.equal(isPersonal(phone), true);
   assert.deepEqual(phone.capabilities, ['webview-host', 'volume', 'notifications', 'bookmarks', 'one-tap-actions', 'widgets',
-    'media-service', 'android-auto', 'quick-input', 'car-actions', 'location', 'push-receiver', 'biometric']);
+    'media-service', 'android-auto', 'quick-input', 'car-actions', 'location', 'push-receiver', 'biometric', 'nfc-tap']);
 });
 
-test('the phone asks for exactly these twenty-six permissions', () => {
+test('the phone asks for exactly these twenty-seven permissions', () => {
   const names = new Set([...BASE.map((p) => `android.permission.${p}`), ...permissionsFor(phone, capabilities).map((p) => p.name),
     ...(phone.permissions || [])]);
   assert.deepEqual([...names].sort(), [
@@ -52,6 +52,8 @@ test('the phone asks for exactly these twenty-six permissions', () => {
     // One-tap actions: a game's shortcut ends another game's RetroArch first (GameLaunchActivity). A normal permission.
     'android.permission.KILL_BACKGROUND_PROCESSES',
     'android.permission.MODIFY_AUDIO_SETTINGS',
+    // Stickers (nfc-tap): reading a tag's id when one is tapped (a normal permission).
+    'android.permission.NFC',
     'android.permission.POST_NOTIFICATIONS',
     'android.permission.RECEIVE_BOOT_COMPLETED',
     'android.permission.RECORD_AUDIO',
@@ -88,6 +90,20 @@ test('device trust adds one closed component, the prompt, and exports nothing', 
   assert.deepEqual(capabilities.biometric.permissions, ['android.permission.USE_BIOMETRIC']);
 });
 
+test('stickers add one component, the tap activity, exported for Android\'s tag dispatch', () => {
+  assert.deepEqual(capabilities['nfc-tap'].exported, ['net.kckern.daylight.cap.nfctap.shell.TapActivity']);
+  const own = Object.entries(EXPECTED_COMPONENTS).filter(([key]) => key.includes('.cap.nfctap.'));
+  assert.deepEqual(own.map(([key, row]) => `${key} exported=${row.exported} permission=${row.permission}`), [
+    'activity net.kckern.daylight.cap.nfctap.shell.TapActivity exported=true permission=null',
+  ]);
+  assert.deepEqual(capabilities['nfc-tap'].permissions, ['android.permission.NFC']);
+  assert.deepEqual(capabilities['nfc-tap'].specialPermissions.map((p) => p.check), ['nfcOn']);
+});
+
+test('the lock setting for stickers is on the device file, allow by default', () => {
+  assert.equal(phone.defaults['nfc.whenLocked'], 'allow');
+});
+
 test('a photo is taken by the meal camera or the system camera app, so the phone asks for no storage permission', () => {
   const names = permissionsFor(phone, capabilities).map((p) => p.name);
   for (const p of ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'READ_MEDIA_IMAGES', 'ACCESS_MEDIA_LOCATION']) {
@@ -103,12 +119,13 @@ test('a photo is taken by the meal camera or the system camera app, so the phone
     'android.permission.FOREGROUND_SERVICE_MICROPHONE', 'android.permission.ACCESS_NETWORK_STATE']);
 });
 
-test('another app can reach exactly these thirteen components of the phone build', () => {
+test('another app can reach exactly these fourteen components of the phone build', () => {
   const exported = ['net.kckern.daylight.shell.BootReceiver', ...phone.capabilities.flatMap((name) => capabilities[name]?.exported || [])];
   assert.deepEqual(exported.sort(), [
     'androidx.media3.session.MediaButtonReceiver',
     'net.kckern.daylight.cap.caractions.shell.CarHostGateService',
     'net.kckern.daylight.cap.mediaservice.shell.DaylightMediaService',
+    'net.kckern.daylight.cap.nfctap.shell.TapActivity',
     'net.kckern.daylight.cap.notifications.shell.LinkActivity',
     'net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile1',
     'net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile2',

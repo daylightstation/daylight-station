@@ -4980,6 +4980,59 @@ unavailable}, biometric: {...}}`. Log lines: `BIOMETRIC` notes in `files/shell.l
 (400): <reason>`, `confirm <context>: CONFIRMED by <keyId>`), never a signature,
 nonce or token.
 
+## Stickers: `nfc-tap`
+
+The phone reads the household's fixed NFC stickers. What a sticker does, who may use it
+and what the phone shows are configured at home (`bindings/nfc/stickers.yml`, see
+[Phone stickers](../trigger/schema.md#phone-stickers)); the phone only reads the tag's id
+and sends it.
+
+**The path.** Android's tag dispatch starts the shell's `TapActivity` (translucent, shown
+over the lock screen, takes no touches). It reads the id from the system's `Tag` object
+only, and hands `{op: tap, uid, lockState, screen}` to the payload on the port `nfc`. The
+payload applies `nfc.whenLocked`, then posts
+`POST /api/v1/device/<id>/nfc/taps {tapId, uid, at, lockState, proof}` with the inbox
+token, and shows home's card at its attention level through push-receiver (or as a plain
+notice without it).
+
+| Intent filter | Matches |
+|---|---|
+| `NDEF_DISCOVERED`, scheme `daylight`, host `tap` | a sticker written with the URI record `daylight://tap` (plus an Android Application Record, so the app opens instead of "New tag collected") |
+| `TECH_DISCOVERED`, NfcA together with MifareUltralight | a blank NTAG/Ultralight sticker. A bank card or a transit card (IsoDep) does not match |
+
+**When the phone is locked: `nfc.whenLocked`** (device file, default `allow`).
+
+| Value | A tap on a locked phone |
+|---|---|
+| `allow` | is sent as it is, with `lockState: locked`; home's `require:` still applies |
+| `unlock` | asks for the lock screen to be dismissed (`requestDismissKeyguard`), then sends the same tap as unlocked. Cancelled, nothing is sent |
+| `biometric` | asks for a fingerprint (no proof) first; without an enrolled Class 3 biometric, `unlock` instead |
+
+An unlocked phone always sends. If the phone turns out not to read tags at the lock
+screen at all, set `nfc.whenLocked: unlock` in `devices/phone.yml`: one line, and the
+setting then says what happens anyway. With `biometric` here and `require: biometric` on
+a sticker, a locked tap asks for two fingerprints.
+
+**What home can answer.** `UNLOCK_REQUIRED` (a sticker with `require: unlock`): the
+activity asks for the lock screen and the same `tapId` is sent again. `428` with a
+challenge (`require: biometric`): `ConfirmActivity` asks for a fingerprint and signs the
+`nfc:tap` statement (subject the `tapId`) with the biometric key; the tap is posted once
+more with `proof`. A tap home did not answer is sent once more with the same `tapId`
+(home answers a repeated `tapId` from memory and fires nothing twice); a tap carrying a
+proof is never sent twice.
+
+**Log lines.** `NFC` notes in `files/shell.log`, one per tap with its lock state:
+`tap …e5f6 lock=locked screen=on whenLocked=allow -> send`, then
+`tap …e5f6 -> triggered (200)` (or `unknown`, `CONDITION_NOT_MET`, `unauthorized (401
+NONCE_USED)`, `not sent: ...`). A uid appears as its last four characters; the token,
+nonce and signature never appear. Logcat tag `DaylightNfc` has the same lock line from the
+shell half.
+
+**Still to check on the phone.** Whether this phone reads tags with the screen on and
+locked (Android reads with the screen on; with it off, not at all), and whether the
+translucent activity over the lock screen shows home's card. Until checked, `allow` is
+the spec's default, not an observed fact.
+
 ## Telemetry: what is tapped, kept until it is sent
 
 Every native screen (Now playing, the phone home, the capture screens, the D-pad) is
@@ -5169,6 +5222,7 @@ What another app on the phone can reach, and what stands in the way.
 | `DaylightMediaService` (`media-service`) | A car, the system's media controls and Bluetooth bind it | No permission exists that only they hold. `ControllerPolicy` accepts this app, a system uid, a platform-signed package and a package whose certificate is pinned, each checked against the caller's uid, per connection. A controller hands over media ids; what plays is the backend's answer |
 | `CarHostGateService` (`car-actions`) | Android Auto binds it | No permission exists that only Android Auto holds. Every transaction is judged by its own calling uid (`CarGate`): only Android Auto's package, owned by that uid and signed with the certificate pinned in `car.hostPins`, gets through to the library's binder; every other transaction is refused before the library reads it |
 | `DaylightCarAppService` (`car-actions`) | Not exported | The Car App Library's service; bound only by the gate, in process |
+| `TapActivity` (`nfc-tap`) | Android's tag dispatch starts it for a `daylight://tap` sticker or a blank NfcA + MIFARE Ultralight tag | No permission exists that only the NFC service holds. It takes a uid only from the system's `Tag` object under a tag-dispatch action, so another app cannot name one. The payload applies `nfc.whenLocked`; home decides what the sticker does, as the device's owner, and a sticker with `require: biometric` needs the biometric key |
 | `ButtonWidgetConfigActivity` (`widgets`) | The launcher starts it when a one-action button is placed | No permission exists that only a launcher holds. It reads the widget id, uses it only when Android says that widget is this app's button, lists the action labels and stores the owner's choice. It runs nothing |
 | `ActionWidgetProvider`, `ButtonWidgetProvider` | Not exported | Reached by the system's widget host and by the app only |
 | `PlayActivity`, `RecordActivity`, `TextInputActivity`, `PhotoCaptureActivity`, `CaptureStatusActivity`, `MemoRecorderService` | Not exported | Started by this app only, by the payload on a keyed link |

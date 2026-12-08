@@ -375,6 +375,12 @@ export const EXPECTED_COMPONENTS = {
   'receiver net.kckern.daylight.cap.pushreceiver.shell.PushBootReceiver': { exported: false, permission: null },
   // The biometric prompt for one IdentityConfirmation: started only by this app's payload.
   'activity net.kckern.daylight.cap.biometric.shell.ConfirmActivity': { exported: false, permission: null },
+  // Exported with no permission: Android's tag dispatch starts it (NDEF_DISCOVERED for a
+  // daylight://tap sticker, TECH_DISCOVERED for NfcA + MIFARE Ultralight), and no permission
+  // exists that only the NFC service holds. It takes a tag id only from the system's Tag
+  // object, and the payload applies the lock setting before anything is sent; home decides
+  // what the sticker does, and a sticker that needs a fingerprint needs the biometric key.
+  'activity net.kckern.daylight.cap.nfctap.shell.TapActivity': { exported: true, permission: null },
   // Merged in by Play services (play-services-base); not exported. Shown by Play services itself
   // when it has to ask for an update or to be enabled.
   'activity com.google.android.gms.common.api.GoogleApiActivity': { exported: false, permission: null },
