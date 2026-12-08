@@ -222,7 +222,11 @@ export default function AgendaTable({
   const [changesDate, setChangesDate] = useState(null);
   const overlay = useOverlay();
   const revision = useRef(null);
-  const context = useCallback(() => ({ programRevision: revision.current, surface: 'wide' }), []);
+  // The layout in use, for logs: the phone's one date ("narrow") or the dates that fit ("wide").
+  const narrow = useMediaQuery(NARROW_QUERY, false, { getInitialValueInEffect: false });
+  const surface = useRef('wide');
+  surface.current = narrow ? 'narrow' : 'wide';
+  const context = useCallback(() => ({ programRevision: revision.current, surface: surface.current }), []);
   const { outbox, state } = useProgramOutbox({ seriesId, client, storage, log, context });
 
   useSeriesBreadcrumb(seriesId, serverTable?.series?.title);
@@ -304,7 +308,7 @@ export default function AgendaTable({
       return;
     }
     const pending = outbox.pendingCommands();
-    log.info?.('agenda.editor.opened', { seriesId, outbox: pending.length, surface: 'wide' });
+    log.info?.('agenda.editor.opened', { seriesId, outbox: pending.length, surface: surface.current });
     const restored = outbox.getState().restored;
     if (!restored) {
       return;
@@ -386,7 +390,6 @@ export default function AgendaTable({
     icon: IconCalendarEvent,
     onClick: () => onEdit({ type: 'row-this-week-only', itemUid: item.uid }),
   }], [onEdit]);
-  const narrow = useMediaQuery(NARROW_QUERY, false, { getInitialValueInEffect: false });
   const seriesTitle = table?.series.title;
   const shownDate = focusDate || table?.current.date;
 

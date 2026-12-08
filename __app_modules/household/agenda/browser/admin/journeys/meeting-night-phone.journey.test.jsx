@@ -54,6 +54,10 @@ describe('meeting night on a phone', () => {
     await cellShows(TONIGHT, 'Opening song', 'River Song');
     window.dispatchEvent(new Event('pagehide'));
     expect(first.names()).toContain('agenda.editor.abandoned_dirty');
+    // The logs name the phone layout.
+    const surfaces = first.events.filter((entry) => entry.data?.surface).map((entry) => entry.data.surface);
+    expect(surfaces.length).toBeGreaterThan(0);
+    expect(new Set(surfaces)).toEqual(new Set(['narrow']));
     view.unmount();
 
     server.offline = false;
