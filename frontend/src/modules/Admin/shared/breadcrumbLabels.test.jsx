@@ -79,6 +79,11 @@ describe('breadcrumb labels', () => {
     expect(crumbs()).toBe('Admin/Things/…');
   });
 
+  it('renders an id with a word prefix as an ellipsis', () => {
+    renderHeaderAt('/admin/things/migration-3ab790f41cc59b01cbf7f1f608cf9747');
+    expect(crumbs()).toBe('Admin/Things/…');
+  });
+
   it('leaves ordinary segments as they are today', () => {
     renderHeaderAt('/admin/content/lists/menus');
     expect(crumbs()).toBe('Admin/Content/Lists/Menus');
