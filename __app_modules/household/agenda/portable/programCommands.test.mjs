@@ -224,4 +224,8 @@ describe('affected dates', () => {
     expect(run(carry).dates).toBeNull();
     expect(run({ type: 'update-row', row: 'a', changes: { title: 'T' } }).dates).toBeNull();
   });
+  it('a checkbox on one date of a rule row affects every later date', () => {
+    expect(run({ type: 'set-cell-on', row: 'b', date: '2026-01-18', on: false }).dates).toBeNull();
+    expect(run({ type: 'set-cell-on', row: 'a', date: '2026-01-18', on: false }).dates).toEqual(['2026-01-18']);
+  });
 });

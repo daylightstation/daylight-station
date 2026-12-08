@@ -244,7 +244,8 @@ const handlers = {
       }
     };
     const paths = [['rows', command.row, 'off'], ['rows', command.row, 'on']];
-    return { paths, apply, dates: cellDates(row, command.date) };
+    const dates = row.rule?.kind === 'repeat' ? [command.date] : null;
+    return { paths, apply, dates };
   },
 
   'set-row-on'({ program, command, currentDate }) {
