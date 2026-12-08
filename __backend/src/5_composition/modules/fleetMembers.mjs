@@ -12,6 +12,9 @@
  *   Readers that report through Home Assistant
  *                     household `hardware/fleet.yml` `readers:` (an entity id is
  *                     household data, never code)
+ *   Boards with an HTTP health page (the office IR blaster), polled
+ *                     household `hardware/fleet.yml` `polled:` (an address is
+ *                     household data, never code)
  *   E-ink panels      every panel in `hardware/eink/telemetry`, with its wake
  *                     interval from `screens/<id>.yml` refresh.interval
  */
@@ -147,6 +150,42 @@ export function createFleetStatus({ eventBus, playbackHubContainer, haGateway, d
         ];
       },
       logs: r.trigger_location ? `"data.location":"${String(r.trigger_location).replace(/"/g, '')}"` : null });
+  }
+
+  // Boards that never connect to the server but answer a health page: asked when the pane is read.
+  for (const b of Array.isArray(fleetConfig.polled) ? fleetConfig.polled : []) {
+    if (!b?.id || !/^https?:\/\//.test(b?.health || '')) continue;
+    let last = null; // { at, body }: the last answer, kept for "last heard"
+    const ask = async () => {
+      const res = await fetch(b.health, { signal: AbortSignal.timeout(2500) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = await res.json().catch(() => ({}));
+      last = { at: Date.now(), body };
+      return body;
+    };
+    members.push({ id: b.id, name: b.name || b.id, kind: b.kind || 'relay',
+      read: async (now) => {
+        try {
+          const body = await ask();
+          const up = Number.isFinite(body.uptime_ms) ? `Board up ${duration(body.uptime_ms)}` : '';
+          return { state: 'online', lastSeenAt: now, detail: up };
+        } catch {
+          return last ? { state: 'offline', lastSeenAt: last.at, detail: '' } : { state: 'offline', detail: 'Did not answer' };
+        }
+      },
+      info: async () => {
+        let body = null;
+        try { body = await ask(); } catch { body = null; }
+        if (!body) return [{ label: 'Health page', value: last ? `No answer; last answered ${new Date(last.at).toLocaleString('en-US')}` : 'No answer' }];
+        const rows = [];
+        if (Number.isFinite(body.uptime_ms)) rows.push({ label: 'Board up', value: duration(body.uptime_ms) });
+        if (Number.isFinite(body.sends)) rows.push({ label: 'Sent since boot', value: `${body.sends}${body.last_code ? ` (last: ${body.last_code})` : ''}` });
+        if (Array.isArray(body.codes)) rows.push({ label: 'Codes', value: body.codes.join(', ') });
+        if (b.via) rows.push({ label: 'Called by', value: b.via });
+        rows.push({ label: 'Liveness', value: 'Asked over HTTP each time this list is read; the board does not report in' });
+        return rows;
+      },
+      logs: null });
   }
 
   // E-ink panels: each check-in leaves telemetry; it wakes on its refresh interval.

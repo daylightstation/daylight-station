@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createFleetStatus } from './fleetMembers.mjs';
 
 const bus = { onClientMessage() {}, onClientDisconnection() {} };
@@ -29,5 +29,38 @@ describe('fleet members', () => {
     expect(by['upstairs-eink']).toMatchObject({ name: 'Upstairs e-ink panel', state: 'online', detail: 'Battery 41% · wakes every 6 h' });
     const hub = await fleet.detail('playback-hub');
     expect(hub.info.map((i) => i.label)).not.toContain('Yoto lane');
+  });
+
+  describe('a board polled over HTTP', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    const make = () => createFleetStatus({
+      eventBus: bus,
+      dataService: household({ 'hardware/fleet': { polled: [
+        { id: 'office-ir', name: 'Office IR blaster', health: 'http://board.example/health', via: 'Home Assistant' },
+        { id: 'bad', name: 'Bad', health: 'file:///etc/passwd' },
+      ] } }),
+    });
+
+    it('is online while its health page answers, with its uptime and what it sent', async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ uptime_ms: 7_200_000, sends: 3, last_code: 'power', codes: ['power', 'hdmi1'] }) })));
+      const fleet = make();
+      const { members } = await fleet.status();
+      expect(members.map((m) => m.id)).not.toContain('bad');
+      expect(members.find((m) => m.id === 'office-ir')).toMatchObject({ state: 'online', detail: 'Board up 2 h' });
+      const d = await fleet.detail('office-ir');
+      expect(d.info).toContainEqual({ label: 'Sent since boot', value: '3 (last: power)' });
+      expect(d.logs.available).toBe(false);
+    });
+
+    it('is offline when it does not answer, keeping when it last did', async () => {
+      const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ uptime_ms: 60_000 }) }));
+      vi.stubGlobal('fetch', fetch);
+      const fleet = make();
+      await fleet.status();
+      fetch.mockRejectedValue(new Error('timeout'));
+      const row = (await fleet.status()).members.find((m) => m.id === 'office-ir');
+      expect(row.state).toBe('offline');
+      expect(row.lastSeenAt).not.toBeNull();
+    });
   });
 });
