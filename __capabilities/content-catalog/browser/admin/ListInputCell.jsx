@@ -3,7 +3,7 @@
 // when the picked app needs a parameter, and the capability warning under it.
 // Moved unchanged out of ListsItemRow so a row renders it once (an ordinary
 // list), and a date cell mounts it while that cell is being edited.
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Tooltip } from '@mantine/core';
 import ContentCombobox from '../combobox/ContentCombobox.jsx';
 import { useAutoResolve } from '../combobox/useAutoResolve.js';
@@ -38,7 +38,8 @@ function adminLog(component) {
  * @param {{key: string, text: string}[]} [props.marks] - the host's marks, one small mark after the title
  * @param {string} [props.emptyLabel] - text of the empty placeholder
  * @param {boolean} [props.autoOpen] - open the search as soon as the cell mounts
- * @param {() => void} [props.onIdle] - the editor closed again (after autoOpen)
+ * @param {() => void} [props.onIdle] - after autoOpen: the search has closed and no
+ *   parameter prompt is pending
  * @param {(direction: 1|-1) => boolean} [props.canTabOut] - is there a cell to Tab to
  * @param {(direction: 1|-1) => void} [props.onTabOut] - Tab (1) or Shift+Tab (-1) closed the search
  */
@@ -131,7 +132,23 @@ export default function ListInputCell({
     if (reason === 'tab' && direction) onTabOut(direction);
   };
 
+  // After autoOpen, the cell is idle once the search shows its card again and
+  // no work is pending: a parameter prompt keeps the editor (and its state)
+  // mounted.
   const wasOpened = useRef(false);
+  const [closed, setClosed] = useState(false);
+  const busy = !!pendingApp;
+  useEffect(() => {
+    if (!autoOpen || !closed || busy) return;
+    onIdle?.();
+    // onIdle is the host's; only the cell's own state decides when to call it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpen, closed, busy]);
+  const startEdit = (onStartEdit) => {
+    setClosed(false);
+    cancelAutoResolve();
+    onStartEdit();
+  };
   const card = (onStartEdit) => (
     <ContentValueCard
       value={value}
@@ -154,8 +171,8 @@ export default function ListInputCell({
       selectContainers
       renderValue={({ onStartEdit }) => (
         <>
-          {card(() => { cancelAutoResolve(); onStartEdit(); })}
-          {autoOpen && <OpenOnMount opened={wasOpened} open={onStartEdit} onIdle={onIdle} />}
+          {card(() => startEdit(onStartEdit))}
+          {autoOpen && <OpenOnMount opened={wasOpened} open={onStartEdit} onClosed={() => setClosed(true)} />}
         </>
       )}
     />
@@ -202,16 +219,16 @@ export function CellMark({ marks }) {
 /**
  * For a cell that mounts its editor on demand: the first time the closed
  * combobox shows its card, open the search; any later time, the search has
- * closed again, so report the editor idle.
+ * closed again, so report that.
  */
-function OpenOnMount({ opened, open, onIdle }) {
+function OpenOnMount({ opened, open, onClosed }) {
   useEffect(() => {
     if (!opened.current) {
       opened.current = true;
       open();
       return;
     }
-    onIdle?.();
+    onClosed();
     // Runs when this card (re)appears, which is when the combobox is closed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -431,3 +431,70 @@ describe('cell keyboard and rendering', () => {
     });
   });
 });
+
+// A host that keeps each cell's value and applies the cell edits it receives,
+// as a real host does, so a commit shows up as the cell's new value.
+function StatefulHost({ onEdit, cols = columns }) {
+  const [values, setValues] = React.useState({});
+  const statefulCellFor = (item, column) => {
+    const key = `${item.uid}:${column.key}`;
+    if (key in values) return { value: values[key], active: true };
+    return cellFor(item, column);
+  };
+  const handleEdit = (edit) => {
+    onEdit(edit);
+    if (edit.type !== 'update-cell' || !edit.changes.input) return;
+    setValues((old) => ({ ...old, [`${edit.itemUid}:${edit.column}`]: edit.changes.input }));
+  };
+  return <ListDraftEditor list={list} columns={cols} cellFor={statefulCellFor} onEdit={handleEdit} />;
+}
+
+function renderStateful(props = {}) {
+  const onEdit = vi.fn();
+  render(
+    <MantineProvider env="test">
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <StatefulHost onEdit={onEdit} {...props} />
+      </MemoryRouter>
+    </MantineProvider>,
+  );
+  return { onEdit };
+}
+
+// Search answers from the batch endpoint (no EventSource): `searchItems` for
+// a picker query, `resolveItems` for the background resolve (take=1).
+function answerSearch({ searchItems = [], resolveItems = [] } = {}) {
+  vi.stubGlobal('EventSource', undefined);
+  const answer = globalThis.fetch.getMockImplementation();
+  globalThis.fetch.mockImplementation(async (url) => {
+    const parsed = new URL(url, location.origin);
+    if (parsed.pathname !== '/api/v1/content/query/search') return answer(url);
+    const items = parsed.searchParams.get('take') === '1' ? resolveItems : searchItems;
+    return Response.json({ items });
+  });
+}
+
+describe('a date cell keeps its editor while work is pending', () => {
+  it('an app that needs a parameter shows its picker and saves the full value', async () => {
+    answerSearch();
+    const { onEdit } = renderStateful();
+    const input = await openCell('d1', 0);
+    fireEvent.change(input, { target: { value: 'glympse' } });
+    await screen.findByText('Glympse');
+    fireEvent.keyDown(input, { key: 'ArrowDown', code: 'ArrowDown' });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    });
+    const paramInput = await within(cellAt('d1', 0)).findByPlaceholderText('Type id...');
+    fireEvent.change(paramInput, { target: { value: 'abc' } });
+    await act(async () => {
+      fireEvent.keyDown(paramInput, { key: 'Enter', code: 'Enter' });
+    });
+    expect(onEdit).toHaveBeenCalledWith({
+      type: 'update-cell',
+      itemUid: 'row-a',
+      column: 'd1',
+      changes: { input: 'app:glympse/abc' },
+    });
+  });
+});
