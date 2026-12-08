@@ -118,14 +118,14 @@ export class AgendaContentAdapter {
     return this.currentList(request);
   }
 
-  /** A written list, or null when it is missing or broken by hand. */
+  /** A written list, or null when it is missing, broken by hand or cannot be read at all. */
   async readWritten({householdId, seriesId, planId}) {
     try {
       const found = await this.repository.readPlanInSeries({householdId, seriesId, planId});
       return found?.document ?? null;
     } catch (error) {
       if (error.code !== 'invalid_document') {
-        throw error;
+        this.logger.warn?.('agenda.occurrence.unreadable', {seriesId, planId, code: error.code ?? null});
       }
       return null;
     }

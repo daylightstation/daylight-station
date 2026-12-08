@@ -167,6 +167,15 @@ describe('a program series on screens', () => {
     expect(fallback.data).toMatchObject({ seriesId: 'midweek', date: '2026-01-14', served: '2026-01-07', code: 'EIO' });
   });
 
+  it('rewrites tonight\'s list when it was broken by hand, and starts', async () => {
+    await install();
+    await list('agenda:midweek');
+    writeFileSync(path.join(seriesDir(), 'plans', 'occ-2026-01-07.yml'), 'rows: [');
+    const menu = await list('agenda:midweek');
+    expect(menu.title).toBe('Midweek · Tonight');
+    expect(titles(menu)).toEqual(['Song', 'Video']);
+  });
+
   it('serves a list even when the program cannot be read', async () => {
     await install();
     await list('agenda:midweek');

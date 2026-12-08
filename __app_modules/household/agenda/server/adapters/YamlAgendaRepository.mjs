@@ -11,7 +11,23 @@ const safe = value => { if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-
 const digest = value => createHash('sha256').update(value).digest('hex');
 const clone = value => structuredClone(value);
 const list = directory => { try { return readDirectory(directory, {withFileTypes:true}); } catch (error) { if (error.code === 'ENOENT') return []; throw error; } };
-const read = file => { try { const raw=readTextFromPath(file); const document=yaml.load(raw); return {document,etag:`"${digest(raw)}"`}; } catch(error) { if (error.code === 'ENOENT') return null; throw error; } };
+/** A document and its etag; null when missing; a file that is not YAML is an invalid document. */
+function read(file) {
+  let raw;
+  try {
+    raw = readTextFromPath(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  let document;
+  try {
+    document = yaml.load(raw);
+  } catch {
+    throw fail('invalid_document', 'Unreadable document');
+  }
+  return {document, etag: `"${digest(raw)}"`};
+}
 
 const sharedLanes = new AgendaWriteLanes();
 
