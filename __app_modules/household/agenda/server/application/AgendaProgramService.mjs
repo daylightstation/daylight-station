@@ -17,7 +17,7 @@ import { applyCommand, undoCheck } from '../../portable/programCommands.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
 import { validateProgram } from '../domain/programContract.mjs';
 import { readHeldState } from './heldHistory.mjs';
-import { loadSequences, openDates } from './OccurrenceWriter.mjs';
+import { buildWrittenPlan, loadSequences, openDates } from './OccurrenceWriter.mjs';
 
 const HELD_COLUMNS_BEFORE = 2;
 /**
@@ -215,7 +215,50 @@ export class AgendaProgramService {
         revision: document.revision,
       });
     }
-    return toHold.map(({ document }) => document.meeting_on);
+    const backfilled = await this.backfillPassed({ ids, series, program, currentDate });
+    return [...toHold.map(({ document }) => document.meeting_on), ...backfilled];
+  }
+
+  /**
+   * Meetings that passed after the last held one without a list (nobody
+   * opened the planner) are written from the program and held, oldest first,
+   * so history is complete and every rule moves on once per meeting. Nothing
+   * is invented before the first meeting the planner held.
+   */
+  async backfillPassed({ ids, series, program, currentDate }) {
+    const occurrences = program.occurrences || {};
+    const heldState = await readHeldState({ store: this.store, ...ids, occurrences });
+    if (!heldState.lastHeldDate) {
+      return [];
+    }
+    const calendar = series.calendar;
+    const through = addDays(currentDate, -1);
+    const dates = openDates({ calendar, lastHeldDate: heldState.lastHeldDate, current: currentDate, through });
+    const missing = dates.filter((date) => !occurrences[date]?.skipped);
+    if (!missing.length) {
+      return [];
+    }
+    const sequences = await loadSequences({ program, sequenceSource: this.writer.sequenceSource, logger: this.logger });
+    const { held, history: played } = heldState;
+    const table = resolveTable({ program, dates, held, sequences, history: played });
+    const plans = [];
+    for (const date of missing) {
+      const column = table.find((entry) => entry.date === date);
+      const directory = this.writer.directory;
+      const plan = await buildWrittenPlan({ series, program, column, previous: null, directory });
+      plans.push({ ...plan, status: 'held' });
+    }
+    // Held files first: a crash before history is saved is repaired by the next freeze.
+    for (const plan of plans) {
+      await this.store.writeOccurrence({ ...ids, plan });
+      this.logger.info?.('agenda.occurrence.backfilled', { seriesId: ids.seriesId, date: plan.meeting_on });
+    }
+    const history = await this.store.readHistory(ids);
+    for (const plan of plans) {
+      history.held[plan.meeting_on] = historyEntry(plan);
+    }
+    await this.store.writeHistory({ ...ids, history });
+    return missing;
   }
 
   /** The current meeting as if nothing were skipped: dates before it have passed. */

@@ -484,3 +484,33 @@ describe('a crash part way through saving', () => {
     expect(Object.keys((await stored()).applied_ops)).toEqual(['op-2']);
   });
 });
+
+describe('meetings that passed while nobody opened the planner', () => {
+  it('are written and held in order, so each turn moves on once per meeting', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    now = new Date('2026-02-02T20:00:00Z');
+    await apply([setCell('op-2', 'b', '2026-02-11', 'src:song/3')]);
+    const history = await store.readHistory(ids);
+    expect(Object.keys(history.held)).toEqual(['2026-01-07', '2026-01-14', '2026-01-21', '2026-01-28']);
+    const turnOn = async (date) => {
+      const list = (await store.readOccurrence({ ...ids, date })).document;
+      expect(list.status).toBe(date < '2026-02-04' ? 'held' : 'open');
+      return list.list.sections[0].items.find((item) => item.uid === 'r').input;
+    };
+    const turns = [];
+    for (const date of ['2026-01-07', '2026-01-14', '2026-01-21', '2026-01-28', '2026-02-04']) {
+      turns.push(await turnOn(date));
+    }
+    expect(turns).toEqual(['x:1', 'x:2', 'x:3', 'x:1', 'x:2']);
+    const table = await service.table({ ...ids, from: '2026-01-21', count: 2 });
+    expect(table.columns.map((column) => column.rows.length)).toEqual([3, 3]);
+    const backfilled = events('agenda.occurrence.backfilled').map((entry) => entry.data.date);
+    expect(backfilled).toEqual(['2026-01-21', '2026-01-28']);
+  });
+
+  it('are not invented before the first meeting the planner wrote', async () => {
+    now = new Date('2026-02-02T20:00:00Z');
+    await apply([setCell('op-1', 'b', '2026-02-11', 'src:song/3')]);
+    expect((await store.readHistory(ids)).held).toEqual({});
+  });
+});
