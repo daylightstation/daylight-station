@@ -1,6 +1,6 @@
 // Example only. The REAL config.h is generated (gitignored) from the household
 // SSOT by:
-//   node tools/gen-config.mjs <dataDir>/household/config/ir-blasters.yml [blaster-id]
+//   node tools/gen-config.mjs <dataDir>/household/hardware/ir-blasters.yml [blaster-id]
 // Never put real Wi-Fi credentials in this committed example.
 //
 // Everything here is compile-time bootstrap. Changing Wi-Fi, the IR pin, or the

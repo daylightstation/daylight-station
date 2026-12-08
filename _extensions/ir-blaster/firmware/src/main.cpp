@@ -10,6 +10,10 @@
 //   GET /health      → JSON: same, for liveness checks
 //   GET /send?code=NAME  → transmit the named code; JSON {ok, code}
 //
+// Over-the-air updates (OTA_ENABLED): ArduinoOTA / espota on UDP :3232,
+// password-gated (tools/flash.mjs --ota). The first image with this code has
+// to go over USB; every one after it can go over Wi-Fi.
+//
 // The high-level "turn the TV on and verify with the power sensor, retry, plug-
 // cycle as fallback" orchestration stays in HA (office_tv_on/off scripts). This
 // device only needs to reliably emit the raw codes on demand.
@@ -22,6 +26,15 @@
 #include <IRsend.h>
 #include <FastLED.h>
 #include "config.h"
+
+// A config.h generated before OTA existed does not define these: default off.
+#ifndef OTA_ENABLED
+#define OTA_ENABLED 0
+#endif
+#if OTA_ENABLED
+#include <ArduinoOTA.h>
+#endif
+static volatile bool g_otaActive = false;
 
 // ---- onboard RGB status LED (SK6812 on GPIO27) --------------------------
 #define LED_PIN 27
@@ -62,6 +75,8 @@ static void writeStatusJson(JsonDocument& doc) {
   doc["uptime_ms"] = (uint32_t)millis();
   doc["sends"] = g_sendCount;
   doc["last_code"] = g_lastCode;
+  doc["ota"] = (bool)OTA_ENABLED;
+  doc["build"] = __DATE__ " " __TIME__;   // which image is running, after an OTA
   JsonArray codes = doc["codes"].to<JsonArray>();
   for (int i = 0; i < IR_CODE_COUNT; i++) codes.add(IR_CODES[i].name);
 }
@@ -137,10 +152,38 @@ void setup() {
   server.begin();
   Serial.println("[http] listening on :80  (GET /send?code=NAME)");
 
+#if OTA_ENABLED
+  String otaHost = String("ir-") + BLASTER_ID;
+  ArduinoOTA.setHostname(otaHost.c_str());
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.setMdnsEnabled(false);   // MDNS.begin() already ran above
+  ArduinoOTA.onStart([]() {
+    // The flash writer gets the board to itself: no HTTP while the image arrives.
+    g_otaActive = true;
+    server.stop();
+    setLed(CRGB(30, 0, 30));
+    Serial.println("[ota] update starting; http stopped");
+  });
+  ArduinoOTA.onEnd([]() { Serial.println("[ota] update complete, rebooting"); });
+  ArduinoOTA.onError([](ota_error_t e) {
+    // Half-stopped (no HTTP) looks alive and does nothing: reboot into the old image,
+    // which a failed OTA never leaves.
+    Serial.printf("[ota] FAILED, error %u -- restarting\n", (unsigned)e);
+    delay(200);
+    ESP.restart();
+  });
+  ArduinoOTA.begin();
+  Serial.println("[ota] listening (espota :3232)");
+#endif
+
   updateLed();
 }
 
 void loop() {
+#if OTA_ENABLED
+  ArduinoOTA.handle();
+  if (g_otaActive) return;
+#endif
   server.handleClient();
 
   // Wi-Fi self-heal

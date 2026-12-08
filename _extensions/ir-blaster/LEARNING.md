@@ -43,7 +43,7 @@ once a learner is online.
 ## Step 2 — Add the device to `ir-blasters.yml`
 
 A ready-to-fill `ceiling-fan:` block is already stubbed (commented) in
-`data/household/config/ir-blasters.yml`. Uncomment it, paste the captured codes,
+`data/household/hardware/ir-blasters.yml`. Uncomment it, paste the captured codes,
 and name them to match the remote (`fan_power`, `fan_light`, `fan_low/medium/high`,
 `fan_reverse`, …). Different room ⇒ its own board, so keep it as a separate
 blaster key (one ATOM per key).
@@ -54,7 +54,7 @@ Each blaster key = one physical ATOM Lite. With a second Atom Lite on USB:
 
 ```bash
 cd _extensions/ir-blaster/firmware
-node tools/flash.mjs "$DAYLIGHT_BASE_PATH/data/household/config/ir-blasters.yml" ceiling-fan
+node tools/flash.mjs "$DAYLIGHT_BASE_PATH/data/household/hardware/ir-blasters.yml" ceiling-fan
 ```
 
 It'll join Wi-Fi and come up at `http://ir-ceiling-fan.local` (mDNS) / its DHCP

@@ -8,7 +8,7 @@ raw microsecond timings, and replayed via IRremoteESP8266's `sendRaw` at a
 38 kHz carrier.
 
 No host daemon — **firmware only**, config-driven from
-`data/household/config/ir-blasters.yml`. Nothing is hardcoded.
+`data/household/hardware/ir-blasters.yml`. Nothing is hardcoded.
 
 ```
 HTTP GET /send?code=power ──▶ ATOM Lite ──IR LED(G12, 38kHz)──▶ Office TV
@@ -56,10 +56,10 @@ Prereqs: PlatformIO (`pio`), Node, the ATOM on USB (`/dev/cu.usbserial-*`).
 ```bash
 cd firmware
 # one shot: gen config from SSOT, build, upload (autodetects port)
-node tools/flash.mjs "$DAYLIGHT_BASE_PATH/data/household/config/ir-blasters.yml" office-tv
+node tools/flash.mjs "$DAYLIGHT_BASE_PATH/data/household/hardware/ir-blasters.yml" office-tv
 
 # or step by step
-node tools/gen-config.mjs "$DAYLIGHT_BASE_PATH/data/household/config/ir-blasters.yml" office-tv
+node tools/gen-config.mjs "$DAYLIGHT_BASE_PATH/data/household/hardware/ir-blasters.yml" office-tv
 pio run -e m5-atom -t upload --upload-port /dev/cu.usbserial-XXXX
 pio device monitor -b 115200        # watch [wifi]/[http]/[ir] logs
 ```
@@ -72,7 +72,7 @@ pio device monitor -b 115200        # watch [wifi]/[http]/[ir] logs
 | green | Wi-Fi up, idle |
 | blue flash | IR code transmitted |
 
-## Config — `data/household/config/ir-blasters.yml`
+## Config — `data/household/hardware/ir-blasters.yml`
 
 Keyed by blaster id (plural — a second TV/projector is just another key + another
 ATOM). Holds Wi-Fi creds and a `codes:` map of name → Tuya base64 (or a raw µs
