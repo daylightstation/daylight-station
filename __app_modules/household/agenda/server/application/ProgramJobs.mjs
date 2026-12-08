@@ -1,0 +1,126 @@
+/**
+ * Keeps the lists screens read written for every active program series: once
+ * at boot, and again each time a series passes its rollover (checked every
+ * quarter hour on the application scheduler, so a changed clock or a series
+ * moved onto a program later is picked up without a restart).
+ *
+ * Per series it holds the meetings that have passed and writes the current
+ * and next lists, then checks that what those lists play still resolves.
+ * A series still on weekly plans is left alone. Nothing here throws into the
+ * scheduler: every failure is logged for its series and the others go on.
+ */
+import { rolloverDate } from '../../portable/occurrences.mjs';
+
+const TICK_MS = 15 * 60 * 1000;
+
+function itemsOf(plan) {
+  return (plan.list?.sections || []).flatMap((section) => section.items || []);
+}
+
+export class ProgramJobs {
+  constructor({ householdId, store, service, clock = () => new Date(), logger = console, playability = null }) {
+    if (!householdId || !store || typeof service?.keepCurrent !== 'function') {
+      throw new Error('ProgramJobs requires a household, a program store and the program service');
+    }
+    this.householdId = householdId;
+    this.store = store;
+    this.service = service;
+    this.clock = clock;
+    this.logger = logger;
+    this.playability = playability;
+    // series id -> the rollover date it was last kept for
+    this.keptFor = new Map();
+    this.running = null;
+  }
+
+  /** Run once now, then on every tick. Returns { booted, stop }. */
+  start({ scheduler, tickMs = TICK_MS }) {
+    const booted = this.run('boot');
+    const stop = scheduler.every(tickMs, () => {
+      this.run('daily');
+    });
+    this.logger.info?.('agenda.program.jobs_started', { tickMs });
+    return { booted, stop };
+  }
+
+  /** One pass over every series; a pass still running is not started twice. */
+  run(reason) {
+    if (!this.running) {
+      this.running = this.runSeries(reason)
+        .catch((error) => {
+          const failure = { reason, code: error.code ?? null, message: error.message };
+          this.logger.error?.('agenda.program.job_failed', failure);
+        })
+        .finally(() => {
+          this.running = null;
+        });
+    }
+    return this.running;
+  }
+
+  async runSeries(reason) {
+    const seriesIds = await this.store.listSeriesIds({ householdId: this.householdId });
+    for (const seriesId of seriesIds) {
+      await this.keepSeries({ seriesId, reason });
+    }
+  }
+
+  async keepSeries({ seriesId, reason }) {
+    const ids = { householdId: this.householdId, seriesId };
+    try {
+      const found = await this.store.readSeries(ids);
+      const series = found?.document;
+      if (series?.schema !== 'agenda-series/v2' || series.status !== 'active') {
+        return;
+      }
+      const day = rolloverDate({ now: this.clock(), calendar: series.calendar });
+      if (this.keptFor.get(seriesId) === day) {
+        return;
+      }
+      const result = await this.service.keepCurrent(ids);
+      this.keptFor.set(seriesId, day);
+      this.logger.info?.('agenda.program.job_ran', {
+        seriesId,
+        reason,
+        current: result.current.date,
+        held: result.held,
+        written: result.written,
+      });
+      await this.checkPlayable(ids);
+    } catch (error) {
+      this.logger.error?.('agenda.program.job_failed', {
+        seriesId,
+        reason,
+        code: error.code ?? null,
+        message: error.message,
+      });
+    }
+  }
+
+  /** Warn about each row of an open list whose content no longer resolves. */
+  async checkPlayable(ids) {
+    if (!this.playability) {
+      return;
+    }
+    const lists = await this.store.listOccurrences(ids);
+    for (const { date, document } of lists) {
+      if (document?.status !== 'open') {
+        continue;
+      }
+      for (const item of itemsOf(document)) {
+        if (item.active === false || typeof item.input !== 'string') {
+          continue;
+        }
+        const playable = await this.playability.canPlay(item.input);
+        if (playable === false) {
+          this.logger.warn?.('agenda.occurrence.cannot_play', {
+            seriesId: ids.seriesId,
+            date,
+            rowId: item.uid,
+            input: item.input,
+          });
+        }
+      }
+    }
+  }
+}

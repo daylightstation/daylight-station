@@ -11,6 +11,7 @@ import {YamlProgramStore} from './adapters/YamlProgramStore.mjs';
 import {OccurrenceWriter} from './application/OccurrenceWriter.mjs';
 import {AgendaProgramService} from './application/AgendaProgramService.mjs';
 import {ProgramMigration} from './application/ProgramMigration.mjs';
+import {ProgramJobs} from './application/ProgramJobs.mjs';
 
 /** Used when the caller wires no content sequences: every `next` source is refused. */
 const noSequences = {
@@ -36,8 +37,29 @@ function createProgramRuntime({pathForHousehold, peopleDirectory, sequenceSource
   return {store, writer, service, migration};
 }
 
+/**
+ * The jobs that keep program series written, started only when `enabled` (the
+ * household's `agenda.program_jobs`), so a dev backend on a shared data tree
+ * writes nothing in the background. Returns { booted, stop } or null.
+ */
+function startProgramJobs({enabled, scheduler, householdId, programRuntime, playability, clock, logger}) {
+  if (enabled !== true || !scheduler) {
+    logger.info?.('agenda.program.jobs_off', {reason: enabled === true ? 'no scheduler' : 'program_jobs is not on'});
+    return null;
+  }
+  const jobs = new ProgramJobs({
+    householdId,
+    store: programRuntime.store,
+    service: programRuntime.service,
+    clock,
+    logger,
+    playability,
+  });
+  return jobs.start({scheduler});
+}
+
 /** Assemble the Agenda-owned parts; the shared launch service is installed by the caller. */
-export function createAgendaRuntime({configService,peopleDirectory,listCodec,listProjector,consumerRegistry,gaming,logger,clock=()=>new Date(),ownership,sequenceSource}) {
+export function createAgendaRuntime({configService,peopleDirectory,listCodec,listProjector,consumerRegistry,gaming,logger,clock=()=>new Date(),ownership,sequenceSource,scheduler=null,programJobs=false,playability=null}) {
   if (!configService || !peopleDirectory || !listCodec || !listProjector || !consumerRegistry || !gaming?.resolveTarget || !gaming?.resolveItemImage || !logger) throw Error('Agenda runtime dependencies required');
   const householdId=configService.getDefaultHouseholdId();
   const pathForHousehold=id=>configService.getHouseholdPath('',id);
@@ -61,6 +83,8 @@ export function createAgendaRuntime({configService,peopleDirectory,listCodec,lis
     migration=new AgendaMigration({...configuration,store,repository,listCodec,clock,timezone:configService.getHouseholdTimezone(householdId),resolvePerson:person=>peopleDirectory.resolve({householdId,person}),validateActivities:createAgendaActivityValidator({provider:contextProvider,setupResolver})});
   }
   const migrationRouter=createAgendaMigrationRouter({householdId,migration,logger});
+  const jobs = startProgramJobs({enabled: programJobs, scheduler, householdId, programRuntime, playability, clock, logger});
+  programRuntime.jobs = jobs;
   return {migration,migrationRouter,repository,adminRouter:createAdminAgendasRouter({householdId,planning,program:programRuntime.service,programMigration:programRuntime.migration,logger}),program:programRuntime,contentAdapter,contextProvider,launchStore,resourceAliases};
 }
 

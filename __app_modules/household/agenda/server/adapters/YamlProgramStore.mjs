@@ -237,6 +237,24 @@ export class YamlProgramStore {
 
   /* ---------- series ---------- */
 
+  /** The ids of every series folder of a household. */
+  async listSeriesIds({ householdId }) {
+    const root = path.join(this.pathForHousehold(safe(householdId)), 'agendas', 'series');
+    let entries;
+    try {
+      entries = readDirectory(root, { withFileTypes: true });
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        return [];
+      }
+      throw error;
+    }
+    return entries
+      .filter((entry) => entry.isDirectory() && SAFE_ID.test(entry.name))
+      .map((entry) => entry.name)
+      .sort();
+  }
+
   /** A v2 series is validated; any other schema is returned as read, for the caller to refuse. */
   async readSeries(ids) {
     const raw = readText(this.file(ids, 'series.yml'));

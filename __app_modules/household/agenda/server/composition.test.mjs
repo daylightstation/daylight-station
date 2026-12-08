@@ -1,7 +1,8 @@
-import {it,expect} from 'vitest';
+import {it,expect,describe,beforeEach,afterEach} from 'vitest';
 import express from 'express';
 import request from '../../../../tests/_lib/memory-http/request.mjs';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,mkdirSync,writeFileSync,existsSync,readdirSync} from 'node:fs';
+import yaml from 'js-yaml';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createAgendaRuntime} from './composition.mjs';
@@ -61,4 +62,115 @@ it('warns once, when the runtime is created, that no content sequences are wired
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe('the jobs that keep program series written', () => {
+  const span = { from: '2026-01-07', until: null };
+  const calendar = { frequency: 'weekly', timezone: 'America/Los_Angeles', meeting_day: 'wednesday', rollover: '03:00' };
+  const seriesV2 = {
+    schema: 'agenda-series/v2',
+    household_id: 'h',
+    series_id: 'midweek',
+    revision: 0,
+    title: 'Midweek',
+    status: 'active',
+    calendar,
+  };
+  const program = {
+    schema: 'agenda-program/v1',
+    household_id: 'h',
+    series_id: 'midweek',
+    revision: 1,
+    people: [],
+    sections: [{ uid: 'main', rows: ['a'] }],
+    rows: { a: { title: 'Song', item: { input: 'src:song/1' }, rule: { kind: 'repeat' }, span } },
+    occurrences: {},
+  };
+  const weekly = {
+    schema: 'agenda-series/v1',
+    series_id: 'weekly',
+    household_id: 'h',
+    revision: 0,
+    title: 'Weekly',
+    calendar: { frequency: 'weekly', timezone: 'UTC', week_starts_on: 'monday', default_day: 'monday' },
+    status: 'active',
+    defaults: { participants: [], list: { sections: [] }, activity_settings: {} },
+  };
+  let dir;
+  let logs;
+  let ticks;
+  const seriesDir = (seriesId) => join(dir, 'agendas', 'series', seriesId);
+  const scheduler = {
+    every(intervalMs, task) {
+      ticks.push({ intervalMs, task });
+      return () => {};
+    },
+  };
+  const runtimeWith = (options) => createAgendaRuntime({
+    configService: { getDefaultHouseholdId: () => 'h', getHouseholdPath: () => dir },
+    peopleDirectory: { resolve: async () => null },
+    listCodec: ListConfigCodec,
+    listProjector: new ListMenuProjector(),
+    consumerRegistry: new ParticipantConsumerRegistry(),
+    gaming: { resolveTarget: async () => null, resolveItemImage: async () => null },
+    logger: {
+      info: (event, data) => logs.push({ event, data }),
+      warn: (event, data) => logs.push({ event, data }),
+      error: (event, data) => logs.push({ event, data }),
+    },
+    clock: () => new Date('2026-01-05T20:00:00Z'),
+    sequenceSource: { sequence: async () => ({ ids: [] }) },
+    scheduler,
+    ...options,
+  });
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'agenda-jobs-'));
+    logs = [];
+    ticks = [];
+    mkdirSync(seriesDir('midweek'), { recursive: true });
+    writeFileSync(join(seriesDir('midweek'), 'series.yml'), yaml.dump(seriesV2));
+    writeFileSync(join(seriesDir('midweek'), 'program.yml'), yaml.dump(program));
+    mkdirSync(seriesDir('weekly'), { recursive: true });
+    writeFileSync(join(seriesDir('weekly'), 'series.yml'), yaml.dump(weekly));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('writes nothing and schedules nothing when program_jobs is not on', () => {
+    const runtime = runtimeWith({ programJobs: false });
+    expect(runtime.program.jobs).toBeNull();
+    expect(ticks).toEqual([]);
+    expect(existsSync(join(seriesDir('midweek'), 'plans'))).toBe(false);
+  });
+
+  it('writes the current and next list at boot and schedules the daily pass', async () => {
+    const weeklyBefore = readdirSync(seriesDir('weekly'));
+    const runtime = runtimeWith({ programJobs: true });
+    await runtime.program.jobs.booted;
+    const written = readdirSync(join(seriesDir('midweek'), 'plans')).sort();
+    expect(written).toEqual(['occ-2026-01-07.yml', 'occ-2026-01-14.yml']);
+    expect(ticks).toHaveLength(1);
+    const ran = logs.filter((entry) => entry.event === 'agenda.program.job_ran');
+    expect(ran.map((entry) => entry.data.seriesId)).toEqual(['midweek']);
+    // A series still on weekly plans is left exactly as it was.
+    expect(readdirSync(seriesDir('weekly'))).toEqual(weeklyBefore);
+  });
+
+  it('logs a failing series and goes on, never throwing into the scheduler', async () => {
+    writeFileSync(join(seriesDir('midweek'), 'program.yml'), 'rows: [');
+    const runtime = runtimeWith({ programJobs: true });
+    await runtime.program.jobs.booted;
+    await expect(Promise.resolve(ticks[0].task())).resolves.toBeUndefined();
+    const failed = logs.filter((entry) => entry.event === 'agenda.program.job_failed');
+    expect(failed[0].data).toMatchObject({ seriesId: 'midweek', reason: 'boot' });
+  });
+
+  it('warns about a row whose content no longer resolves', async () => {
+    const playability = { canPlay: async (input) => input !== 'src:song/1' };
+    const runtime = runtimeWith({ programJobs: true, playability });
+    await runtime.program.jobs.booted;
+    const warnings = logs.filter((entry) => entry.event === 'agenda.occurrence.cannot_play');
+    expect(warnings.map((entry) => entry.data.date)).toEqual(['2026-01-07', '2026-01-14']);
+    expect(warnings[0].data).toMatchObject({ seriesId: 'midweek', rowId: 'a', input: 'src:song/1' });
+  });
 });
