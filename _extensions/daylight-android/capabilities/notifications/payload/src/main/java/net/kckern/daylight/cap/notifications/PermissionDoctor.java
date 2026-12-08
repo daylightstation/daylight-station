@@ -78,7 +78,8 @@ final class PermissionDoctor {
             if (Boolean.valueOf(granted).equals(before)) continue;
             log.accept("permission.check " + e.id + " granted=" + granted);
             try {
-                if (granted) {
+                // Asked by the feature when it is first used (a microphone, a camera): never nagged for here.
+                if (granted || e.onUse) {
                     notices.cancel(noticeId(e.id));
                 } else {
                     notices.post(noticeId(e.id), LocalNotices.GENERAL, "Allow " + e.label, e.why, link(e.id));

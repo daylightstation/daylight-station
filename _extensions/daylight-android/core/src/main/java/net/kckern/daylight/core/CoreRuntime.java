@@ -188,8 +188,10 @@ public final class CoreRuntime implements CoreContext {
         // The installed screens' telemetry goes to the backend through this port (any device).
         if (shell.context() != null) {
             net.kckern.daylight.core.backend.Backend backend = net.kckern.daylight.core.backend.Backend.from(this);
+            // The usage log's switch on This device (notifications' "usage-log" entry): off, batches are dropped, not sent.
             telemetry = new net.kckern.daylight.core.backend.TelemetryRelay(backend,
-                    new net.kckern.daylight.core.backend.BackendHttp(backend::deviceHeader));
+                    new net.kckern.daylight.core.backend.BackendHttp(backend::deviceHeader),
+                    () -> SpecialPermissions.switchedOn(settings, net.kckern.daylight.core.backend.TelemetryRelay.SWITCH));
             telemetry.attach();
         }
         shell.note("CORE", "started " + payloadVersion + " with " + capabilities.size() + " capabilities");

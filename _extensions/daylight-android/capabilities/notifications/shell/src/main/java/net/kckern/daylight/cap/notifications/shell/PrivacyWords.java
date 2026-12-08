@@ -13,6 +13,9 @@ final class PrivacyWords {
     static final String KEYS_TITLE = "This device's keys";
     static final String KEYS_NOTE = "Keys are confirmed on the home server, not on the device.";
     static final String ANDROID_SETTINGS = "Android settings";
+    /** A row whose only off is Android's grant: its switch opens Android's screen. */
+    static final String ANDROID_SWITCH = "changed in Android settings";
+    static final String ANDROID_SWITCH_NOTE = "Android holds this one. The switch opens its screen in Android settings.";
     static final String GOES_TO = "Goes to: ";
 
     /** The focus of a permission's card: the path of its link, settings/permission/<id>. */
@@ -28,8 +31,9 @@ final class PrivacyWords {
 
     static String statement(String server) {
         String host = host(server);
-        return "Daylight is self-hosted. Everything on this page goes only to your home server"
-                + (host.isEmpty() ? "" : " (" + host + ")") + ". Nothing is sent to Daylight, Google or anyone else.";
+        return "Daylight is self-hosted. What this phone sends goes to your home server"
+                + (host.isEmpty() ? "" : " (" + host + ")") + ", never to Daylight. "
+                + "Where something reaches anyone else, its row says who: Google for positions and call routing, OpenAI for memos.";
     }
 
     /** The host of an origin, or "" when it is not one. */
@@ -45,8 +49,14 @@ final class PrivacyWords {
 
     /** One entry: Off (switched off), Allowed (Android grants it) or Not allowed. */
     static String status(boolean switchable, boolean on, boolean granted) {
+        return status(switchable, on, granted, false);
+    }
+
+    /** {@code onUse}: Android asks the first time the feature is used, so not granted yet is not a fault. */
+    static String status(boolean switchable, boolean on, boolean granted, boolean onUse) {
         if (switchable && !on) return "Off";
-        return granted ? "Allowed" : "Not allowed";
+        if (granted) return "Allowed";
+        return onUse ? "Asked when used" : "Not allowed";
     }
 
     /** The location capability's state and detail (LocationStatus). */

@@ -31,9 +31,16 @@ public final class SpecialPermissions {
         /** The switches this entry is checked under (capability.yml requires:): while one is off it is not asked for. */
         public final List<String> requires;
         public final String capability;
+        /** Asked when the feature is first used: shown on This device, never posted as an "Allow" notice. */
+        public final boolean onUse;
 
         public Entry(String id, String check, String label, String why, String uses, String sendsTo,
                      boolean switchable, List<String> requires, String capability) {
+            this(id, check, label, why, uses, sendsTo, switchable, requires, capability, false);
+        }
+
+        public Entry(String id, String check, String label, String why, String uses, String sendsTo,
+                     boolean switchable, List<String> requires, String capability, boolean onUse) {
             this.id = id;
             this.check = check;
             this.label = label;
@@ -43,6 +50,7 @@ public final class SpecialPermissions {
             this.switchable = switchable;
             this.requires = Collections.unmodifiableList(new ArrayList<>(requires));
             this.capability = capability;
+            this.onUse = onUse;
         }
     }
 
@@ -70,7 +78,7 @@ public final class SpecialPermissions {
                 }
                 out.add(new Entry(id, check, o.optString("label", id), o.optString("why", ""),
                         o.optString("uses", ""), o.optString("sendsTo", ""), o.optBoolean("switch", false),
-                        requires, o.optString("capability", "")));
+                        requires, o.optString("capability", ""), o.optBoolean("onUse", false)));
             }
         } catch (JSONException malformed) {
             // Generated at build time; a malformed list checks nothing rather than stopping the payload.

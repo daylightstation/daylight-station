@@ -72,6 +72,7 @@ public final class DeviceConfigSource {
                     .append(",\"uses\":").append(quote(p.uses))
                     .append(",\"sendsTo\":").append(quote(p.sendsTo))
                     .append(",\"switch\":").append(p.switchable)
+                    .append(",\"onUse\":").append(p.onUse)
                     .append(",\"requires\":[");
             for (int r = 0; r < p.requires.size(); r++) s.append(r > 0 ? "," : "").append(quote(p.requires.get(r)));
             s.append(']')

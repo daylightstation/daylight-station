@@ -28,12 +28,16 @@ public final class SpecialPermissionChecks {
     /** The closed list. buildSrc SpecialPermissionSpec.CHECKS holds the same names. */
     public static final List<String> CHECKS = Collections.unmodifiableList(Arrays.asList(
             "postNotifications", "fullScreenIntent", "batteryUnrestricted", "nfcOn", "biometricEnrolled",
-            "fineLocation", "backgroundLocation", "activityRecognition", "locationOn"));
+            "fineLocation", "backgroundLocation", "activityRecognition", "locationOn",
+            "microphone", "camera", "nearbyDevices", "installApps", "appOnly"));
 
     static final String POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS";
     static final String FINE = "android.permission.ACCESS_FINE_LOCATION";
     static final String BACKGROUND = "android.permission.ACCESS_BACKGROUND_LOCATION";
     static final String ACTIVITY = "android.permission.ACTIVITY_RECOGNITION";
+    static final String MICROPHONE = "android.permission.RECORD_AUDIO";
+    static final String CAMERA = "android.permission.CAMERA";
+    static final String BLUETOOTH_CONNECT = "android.permission.BLUETOOTH_CONNECT";
 
     /** What the checks read from Android. */
     public interface Platform {
@@ -48,6 +52,8 @@ public final class SpecialPermissionChecks {
         boolean strongBiometricReady();
         boolean granted(String permission);
         boolean locationEnabled();
+        /** PackageManager.canRequestPackageInstalls(): "Install unknown apps" allowed for this app. */
+        default boolean canInstallPackages() { return false; }
     }
 
     private SpecialPermissionChecks() { }
@@ -67,6 +73,13 @@ public final class SpecialPermissionChecks {
             // Before Android 10 activity recognition is not a runtime grant.
             case "activityRecognition": return sdk < 29 || p.granted(ACTIVITY);
             case "locationOn": return p.locationEnabled();
+            case "microphone": return p.granted(MICROPHONE);
+            case "camera": return p.granted(CAMERA);
+            // Before Android 12 Bluetooth is an install-time permission.
+            case "nearbyDevices": return sdk < 31 || p.granted(BLUETOOTH_CONNECT);
+            case "installApps": return sdk < 26 || p.canInstallPackages();
+            // An app-only feature (the usage log): no Android grant, only its switch on This device.
+            case "appOnly": return true;
             default: throw new IllegalArgumentException("unknown check");
         }
     }
@@ -105,9 +118,15 @@ public final class SpecialPermissionChecks {
                 return new Intent(Settings.ACTION_SECURITY_SETTINGS);
             case "locationOn":
                 return new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS);
+            case "installApps":
+                return new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkgUri);
             case "fineLocation":
             case "backgroundLocation":
             case "activityRecognition":
+            case "microphone":
+            case "camera":
+            case "nearbyDevices":
+            case "appOnly":
                 // Runtime permissions: the app's own page, Permissions (location: "Allow all the time").
                 return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri);
             default:
@@ -183,6 +202,11 @@ public final class SpecialPermissionChecks {
                 try {
                     return app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
                 } catch (RuntimeException unknown) { return false; }
+            }
+
+            @Override public boolean canInstallPackages() {
+                try { return Build.VERSION.SDK_INT < 26 || app.getPackageManager().canRequestPackageInstalls(); }
+                catch (RuntimeException unknown) { return false; }
             }
 
             @Override public boolean locationEnabled() {

@@ -8,3 +8,13 @@ permissions: []
 exported:
   # Links from other apps and web pages; every one is checked by the payload.
   - net.kckern.daylight.cap.notifications.shell.LinkActivity
+# The app's own usage log (UiTelemetry): no Android grant (appOnly), only its switch here.
+# Off, the payload's telemetry relay drops every batch instead of sending it.
+specialPermissions:
+  - id: usage-log
+    check: appOnly
+    label: "Usage log"
+    why: "Helps find what is slow or broken in the app."
+    uses: "Records which screens you open, what you tap and for how long, and the app's errors."
+    sendsTo: "Your home server only, as app logs. Off: nothing is sent."
+    switch: true

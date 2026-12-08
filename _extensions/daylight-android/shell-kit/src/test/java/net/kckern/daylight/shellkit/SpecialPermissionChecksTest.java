@@ -29,7 +29,8 @@ public class SpecialPermissionChecksTest {
     @Test public void theListIsTheBuildsList() {
         // buildSrc SpecialPermissionSpec.CHECKS: the same names in the same order.
         assertEquals(Arrays.asList("postNotifications", "fullScreenIntent", "batteryUnrestricted", "nfcOn",
-                "biometricEnrolled", "fineLocation", "backgroundLocation", "activityRecognition", "locationOn"),
+                "biometricEnrolled", "fineLocation", "backgroundLocation", "activityRecognition", "locationOn",
+                "microphone", "camera", "nearbyDevices", "installApps", "appOnly"),
                 SpecialPermissionChecks.CHECKS);
     }
 

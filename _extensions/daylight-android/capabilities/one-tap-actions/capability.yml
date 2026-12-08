@@ -9,6 +9,14 @@ permissions:
   # The Games tab installs the emulator app home offers (EmulatorInstallActivity, shell manifest),
   # each time with Android's own confirmation; the owner allows "Install unknown apps" once.
   - android.permission.REQUEST_INSTALL_PACKAGES
+specialPermissions:
+  - id: install-apps
+    check: installApps
+    label: "Install unknown apps"
+    why: "Install the game emulator from the Games tab. Android confirms each install."
+    uses: "Installs the emulator app home offers on the Games tab, with Android's own confirmation each time."
+    sendsTo: "Stays on this phone. The app file comes from your home server."
+    onUse: true
 exported:
   # Bound by the system only (BIND_QUICK_SETTINGS_TILE).
   - net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile1

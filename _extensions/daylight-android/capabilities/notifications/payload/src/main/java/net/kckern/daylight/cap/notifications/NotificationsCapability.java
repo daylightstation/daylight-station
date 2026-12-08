@@ -299,7 +299,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
             for (SpecialPermissions.Entry e : declared.all()) {
                 entries.put(new JSONObject()
                         .put("id", e.id).put("check", e.check).put("label", e.label).put("uses", e.uses).put("sendsTo", e.sendsTo)
-                        .put("switchable", e.switchable)
+                        .put("switchable", e.switchable).put("onUse", e.onUse)
                         .put("on", !e.switchable || SpecialPermissions.switchedOn(core.settings(), e.id))
                         .put("granted", granted(p, e.check))
                         .put("capability", e.capability));

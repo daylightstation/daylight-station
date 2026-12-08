@@ -512,6 +512,11 @@ public final class PrivacyActivity extends Activity {
             case "biometricEnrolled": return R_FINGERPRINT;
             case "activityRecognition": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_walk;
             case "fineLocation": case "backgroundLocation": case "locationOn": return R_LOCATION;
+            case "microphone": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_mic;
+            case "camera": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_camera;
+            case "nearbyDevices": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_bluetooth;
+            case "installApps": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_download;
+            case "appOnly": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_list;
             default: return net.kckern.daylight.shellkit.R.drawable.daylight_ic_shield;
         }
     }
@@ -523,12 +528,24 @@ public final class PrivacyActivity extends Activity {
     private View entryRow(JSONObject e) {
         String id = e.optString("id"), label = e.optString("label", id), check = e.optString("check", "");
         boolean switchable = e.optBoolean("switchable"), on = e.optBoolean("on", true), granted = e.optBoolean("granted");
-        String status = PrivacyWords.status(switchable, on, granted);
-        Switch control = null;
+        boolean onUse = e.optBoolean("onUse");
+        String status = PrivacyWords.status(switchable, on, granted, onUse);
+        Switch control;
         if (switchable) {
             control = Toggle.create(this, on, label);
             // Set before the listener, and the page is drawn anew after each change: only the person moves it.
             control.setOnCheckedChangeListener((button, checked) -> setSwitch(id, label, checked, (Switch) button));
+        } else {
+            // Every row has a switch. Where the only off is Android's own grant, it shows the grant and
+            // moving it opens Android's screen for it; the page redraws from the real state on return.
+            control = Toggle.create(this, granted, label);
+            control.setContentDescription(label + ", " + PrivacyWords.ANDROID_SWITCH);
+            control.setOnCheckedChangeListener((button, checked) -> {
+                button.setChecked(!checked);
+                if (!SpecialPermissionChecks.openGrantScreen(this, check)) {
+                    Toast.makeText(this, "Open Settings to change " + label, Toast.LENGTH_SHORT).show();
+                }
+            });
         }
         LinearLayout details = column();
         details.setPadding(dp(Space.M + 40 + Space.M), 0, dp(Space.M), dp(Space.XS));
@@ -549,6 +566,7 @@ public final class PrivacyActivity extends Activity {
             details.addView(settings, lp);
         }
         details.setVisibility(View.GONE);
+        if (!switchable) details.addView(line(PrivacyWords.ANDROID_SWITCH_NOTE, Type.LABEL, t.inkMuted, Space.XS), 0);
         return row(PrivacyWords.entryFocus(id), iconFor(check), label, status, "Not allowed".equals(status), control, details);
     }
 

@@ -158,8 +158,8 @@ public class SpecialPermissionsTest {
         assertEquals(java.util.Arrays.asList("battery"), s.get(0).requires);
         assertEquals("requires defaults to none", java.util.Collections.emptyList(), s.get(1).requires);
         String src = DeviceConfigSource.render(c.device("phone"), c, "p1");
-        assertTrue(src, src.contains("\\\"switch\\\":false,\\\"requires\\\":[\\\"battery\\\"],"));
-        assertTrue(src, src.contains("\\\"switch\\\":true,\\\"requires\\\":[],"));
+        assertTrue(src, src.contains("\\\"switch\\\":false,\\\"onUse\\\":false,\\\"requires\\\":[\\\"battery\\\"],"));
+        assertTrue(src, src.contains("\\\"switch\\\":true,\\\"onUse\\\":false,\\\"requires\\\":[],"));
     }
 
     @Test public void requiresNamesOnlyAnotherSwitchableEntryOfTheSameCapability() throws Exception {
@@ -179,10 +179,18 @@ public class SpecialPermissionsTest {
         }
     }
 
+    @Test public void onUseIsCarriedAndDefaultsToFalse() {
+        assertFalse(DeviceCatalog.specialPermissions(new org.yaml.snakeyaml.Yaml().load(
+                "- {id: battery, check: batteryUnrestricted, label: B, why: W, uses: U, sendsTo: S}"), "push").get(0).onUse);
+        assertTrue(DeviceCatalog.specialPermissions(new org.yaml.snakeyaml.Yaml().load(
+                "- {id: microphone, check: microphone, label: M, why: W, uses: U, sendsTo: S, onUse: true}"), "quick-input").get(0).onUse);
+    }
+
     @Test public void theClosedListMatchesTheRuntimeChecks() {
         // shell-kit SpecialPermissionChecks.CHECKS holds the same names (its own test checks the same list).
         assertEquals(java.util.Arrays.asList("postNotifications", "fullScreenIntent", "batteryUnrestricted", "nfcOn",
-                "biometricEnrolled", "fineLocation", "backgroundLocation", "activityRecognition", "locationOn"),
+                "biometricEnrolled", "fineLocation", "backgroundLocation", "activityRecognition", "locationOn",
+                "microphone", "camera", "nearbyDevices", "installApps", "appOnly"),
                 new java.util.ArrayList<>(SpecialPermissionSpec.CHECKS));
     }
 }

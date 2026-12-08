@@ -40,8 +40,8 @@ specialPermissions:
     check: fineLocation
     label: "Location"
     why: "Keep this phone's trail for the household. Tap, then Permissions, Location."
-    uses: "Keeps a trail of where this phone goes, and notes when you reach home or leave it."
-    sendsTo: "Your home server only: where and when, with speed and battery level."
+    uses: "Keeps a trail of where this phone goes and notes when you reach home or leave. Google Play services works out each position."
+    sendsTo: "Your home server only: position, speed, altitude, heading, battery, arrivals and leaves, on home Wi-Fi or not."
     switch: true
   - id: location-background
     check: backgroundLocation

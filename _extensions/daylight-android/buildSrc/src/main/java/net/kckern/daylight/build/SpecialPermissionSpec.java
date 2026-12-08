@@ -32,14 +32,15 @@ public final class SpecialPermissionSpec {
      */
     public static final Set<String> CHECKS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
             "postNotifications", "fullScreenIntent", "batteryUnrestricted", "nfcOn", "biometricEnrolled",
-            "fineLocation", "backgroundLocation", "activityRecognition", "locationOn")));
+            "fineLocation", "backgroundLocation", "activityRecognition", "locationOn",
+            "microphone", "camera", "nearbyDevices", "installApps", "appOnly")));
     static final Pattern ID = Pattern.compile("[a-z-]{1,32}");
     static final int MAX_LABEL = 40;
     static final int MAX_WHY = 200;
     static final int MAX_USES = 160;
     static final int MAX_SENDS_TO = 120;
     static final Set<String> KEYS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
-            "id", "permission", "check", "label", "why", "uses", "sendsTo", "switch", "requires")));
+            "id", "permission", "check", "label", "why", "uses", "sendsTo", "switch", "requires", "onUse")));
 
     public final String id;
     /** A manifest permission name, or null. */
@@ -60,9 +61,19 @@ public final class SpecialPermissionSpec {
     public final List<String> requires;
     /** The capability that declared it. */
     public final String capability;
+    /**
+     * Asked by the feature the first time it is used (a microphone, a camera): listed on This device,
+     * never posted as an "Allow" notice while it is not granted.
+     */
+    public final boolean onUse;
 
     SpecialPermissionSpec(String id, String permission, String check, String label, String why,
                           String uses, String sendsTo, boolean switchable, List<String> requires, String capability) {
+        this(id, permission, check, label, why, uses, sendsTo, switchable, requires, capability, false);
+    }
+
+    SpecialPermissionSpec(String id, String permission, String check, String label, String why,
+                          String uses, String sendsTo, boolean switchable, List<String> requires, String capability, boolean onUse) {
         this.id = id;
         this.permission = permission;
         this.check = check;
@@ -73,5 +84,6 @@ public final class SpecialPermissionSpec {
         this.switchable = switchable;
         this.requires = Collections.unmodifiableList(new ArrayList<>(requires));
         this.capability = capability;
+        this.onUse = onUse;
     }
 }

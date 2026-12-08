@@ -21,6 +21,23 @@ permissions:
   - android.permission.FOREGROUND_SERVICE_MICROPHONE
   # To try the queue only when a network is up, and again when one returns.
   - android.permission.ACCESS_NETWORK_STATE
+# Disclosed on This device. Android asks for each the first time it is used (onUse), so no
+# "Allow" notice is posted for them; the Call page (webview-host) uses the same two grants.
+specialPermissions:
+  - id: microphone
+    check: microphone
+    label: "Microphone"
+    why: "Record voice memos and talk on Call pages. Android asks the first time."
+    uses: "Records the voice memos you start, on this phone and in the car, and your voice on Call pages."
+    sendsTo: "Your home server, which has OpenAI write memos out. Calls find a route through a Google server."
+    onUse: true
+  - id: camera
+    check: camera
+    label: "Camera"
+    why: "Take meal photos and show your picture on Call pages. Android asks the first time."
+    uses: "Takes the meal photos you start, and your picture on Call pages."
+    sendsTo: "Your home server: the photos you send. Call video goes to the other person on the call."
+    onUse: true
 # An input link is keyed and arrives through the link activity.
 requires:
   - notifications

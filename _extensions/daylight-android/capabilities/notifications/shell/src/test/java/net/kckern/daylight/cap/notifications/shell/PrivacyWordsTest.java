@@ -6,12 +6,19 @@ import org.junit.Test;
 
 public class PrivacyWordsTest {
     @Test public void theStatementNamesTheHomeServersHost() {
-        assertEquals("Daylight is self-hosted. Everything on this page goes only to your home server (home.example). "
-                + "Nothing is sent to Daylight, Google or anyone else.", PrivacyWords.statement("https://home.example:3111"));
-        assertEquals("Daylight is self-hosted. Everything on this page goes only to your home server. "
-                + "Nothing is sent to Daylight, Google or anyone else.", PrivacyWords.statement(""));
+        String others = "Where something reaches anyone else, its row says who: Google for positions and call routing, OpenAI for memos.";
+        assertEquals("Daylight is self-hosted. What this phone sends goes to your home server (home.example), never to Daylight. "
+                + others, PrivacyWords.statement("https://home.example:3111"));
+        assertEquals("Daylight is self-hosted. What this phone sends goes to your home server, never to Daylight. "
+                + others, PrivacyWords.statement(""));
         assertEquals("home.example", PrivacyWords.host("http://home.example"));
         assertEquals("", PrivacyWords.host("not a url"));
+    }
+
+    @Test public void aGrantAskedOnUseIsNotAFault() {
+        assertEquals("Asked when used", PrivacyWords.status(false, true, false, true));
+        assertEquals("Allowed", PrivacyWords.status(false, true, true, true));
+        assertEquals("Off", PrivacyWords.status(true, false, false, true));
     }
 
     @Test public void anEntryIsOffAllowedOrNotAllowed() {

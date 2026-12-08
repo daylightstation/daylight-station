@@ -6,6 +6,14 @@ entry: net.kckern.daylight.cap.widgets.WidgetsCapability
 permissions:
   - { name: android.permission.BLUETOOTH, maxSdkVersion: 30 }
   - android.permission.BLUETOOTH_CONNECT
+specialPermissions:
+  - id: nearby-devices
+    check: nearbyDevices
+    label: "Nearby devices"
+    why: "Connect to the car's Freematics reader over Bluetooth. Android asks the first time."
+    uses: "Connects to the car's Freematics reader over Bluetooth when you pair it on the car page."
+    sendsTo: "The car's readings go to your home server only."
+    onUse: true
 exported:
   - net.kckern.daylight.cap.widgets.shell.PhoneHomeActivity
   # The 1x1 button's chooser. The launcher starts it when a button is placed, and no

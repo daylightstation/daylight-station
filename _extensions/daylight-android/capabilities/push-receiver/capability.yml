@@ -32,7 +32,7 @@ specialPermissions:
     label: "Notifications"
     why: "Show household notifications on this phone. Without it they arrive through Home Assistant only."
     uses: "Shows the household's notifications and approval requests on this phone."
-    sendsTo: "Stays on this phone. Notifications come from your home server; the phone only says each one was shown."
+    sendsTo: "Your home server: that each one was shown, and whether Do Not Disturb or notifications are off."
   - id: full-screen
     permission: android.permission.USE_FULL_SCREEN_INTENT
     check: fullScreenIntent

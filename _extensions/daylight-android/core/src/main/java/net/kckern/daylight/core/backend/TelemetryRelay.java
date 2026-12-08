@@ -15,16 +15,23 @@ import org.json.JSONObject;
  */
 public final class TelemetryRelay {
     public static final String PORT = "telemetry";
+    /** The usage log's switch id on This device (SpecialPermissions.switchKey). */
+    public static final String SWITCH = "usage-log";
     static final int MAX_EVENTS = 200;
 
     private final PayloadPort port = PayloadPort.named(PORT);
     private final Backend backend;
     private final Http http;
     private final PayloadPort.Handler onCall = this::handle;
+    private final java.util.function.BooleanSupplier on;
 
-    public TelemetryRelay(Backend backend, Http http) {
+    public TelemetryRelay(Backend backend, Http http) { this(backend, http, () -> true); }
+
+    /** {@code on}: the usage log's switch. Off, every batch is answered as taken and dropped: nothing leaves the phone. */
+    public TelemetryRelay(Backend backend, Http http, java.util.function.BooleanSupplier on) {
         this.backend = backend;
         this.http = http;
+        this.on = on;
     }
 
     public void attach() { port.attach(onCall); }
@@ -61,6 +68,8 @@ public final class TelemetryRelay {
         JSONArray events = in.optJSONArray("events");
         if (events == null || events.length() == 0) return new JSONObject().put("ok", true).put("accepted", 0).toString();
         if (events.length() > MAX_EVENTS) return new JSONObject().put("ok", false).put("status", 413).toString();
+        // Switched off: the phone deletes the batch (ok) and nothing is sent.
+        if (!on.getAsBoolean()) return new JSONObject().put("ok", true).put("accepted", 0).put("dropped", events.length()).toString();
         String url;
         try {
             url = backend.url("/api/v1/client-log");
