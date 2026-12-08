@@ -21,6 +21,8 @@ import { rowState } from './presence.mjs';
 
 const ROW_SETTINGS = ['title', 'label', 'item', 'rule', 'setup'];
 const DATE_PATTERN = /^\d{4}-\d\d-\d\d$/;
+// Row ids end up in list uids and file paths: plain ids only.
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 // Maps at this depth or deeper (rows.<id>.cells) are removed when an undo empties them.
 const MIN_PRUNED_DEPTH = 3;
 
@@ -384,7 +386,10 @@ const handlers = {
   'add-row'({ program, command, currentDate }) {
     requireOpenDate(command.date, currentDate);
     const rowId = command.rowId;
-    if (typeof rowId !== 'string' || !rowId || Object.hasOwn(program.rows, rowId)) {
+    if (typeof rowId !== 'string' || !SAFE_ID.test(rowId)) {
+      fail('invalid_command', 'A row id is letters, digits, dot, dash or underscore');
+    }
+    if (Object.hasOwn(program.rows, rowId)) {
       fail('invalid_command', 'A new row needs an unused id');
     }
     if (!isObject(command.row) || Object.hasOwn(command.row, 'uid')) {

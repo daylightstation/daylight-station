@@ -312,3 +312,12 @@ describe('undo touches only the date it changed', () => {
     expect(undoCheck(second.program, first.after)).toMatchObject({ clean: false, structural: false });
   });
 });
+
+describe('add-row ids', () => {
+  it('refuses a row id that is not a plain id', () => {
+    for (const rowId of ['../x', 'a b', '-lead', 'x'.repeat(129), '']) {
+      expect(() => run(addRow(rowId, 'main'))).toThrow(expect.objectContaining({ code: 'invalid_command' }));
+    }
+    expect(run(addRow('row_2.b-c', 'main')).program.rows['row_2.b-c']).toBeDefined();
+  });
+});
