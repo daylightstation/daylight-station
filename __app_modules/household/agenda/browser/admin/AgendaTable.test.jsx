@@ -155,6 +155,36 @@ describe('AgendaTable', () => {
     expect(await screen.findByText('Not saved on this device')).toBeTruthy();
   });
 
+  it('a slow read answered after a newer one does not put old values back', async () => {
+    const server = createFakeServer(eveningSeries());
+    const table = server.table;
+    let calls = 0;
+    let releaseSlow;
+    server.table = async (...args) => {
+      calls += 1;
+      const answer = await table(...args);
+      if (calls === 2) {
+        await new Promise((resolve) => {
+          releaseSlow = resolve;
+        });
+      }
+      return answer;
+    };
+    renderPlanner({ server });
+    await waitForTable();
+    await cellShows('2026-01-11', 'Opening song', 'Morning Light');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(releaseSlow).toBeTypeOf('function'));
+    const value = { input: 'src:song/2' };
+    const op = { op_id: 'elsewhere', type: 'set-cell', row: 'opening', date: '2026-01-11', value };
+    await server.commands('x', [op]);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await cellShows('2026-01-11', 'Opening song', 'Evening Song');
+    releaseSlow();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await cellShows('2026-01-11', 'Opening song', 'Evening Song');
+  });
+
   it('shows no system word, id or ISO date', async () => {
     renderPlanner({ fixture: eveningSeries() });
     await waitForTable();

@@ -213,16 +213,26 @@ export default function AgendaTable({
   useSeriesBreadcrumb(seriesId, serverTable?.series?.title);
 
   const { readStarted, readDone } = overlay;
+  // Reads are numbered: an answer older than one already applied, or for an
+  // older revision, is dropped, so a slow poll never puts old values back.
+  const reads = useRef({ started: 0, applied: 0 });
   const read = useCallback(async () => {
+    reads.current.started += 1;
+    const number = reads.current.started;
     const startedAt = readStarted();
     try {
       const { document } = await client.table(seriesId, { from });
+      const stale = number < reads.current.applied || document.revision < revision.current;
+      if (stale) {
+        return;
+      }
+      reads.current.applied = number;
       revision.current = document.revision;
       setServerTable(document);
       setLoadError('');
       readDone(startedAt);
-    } catch (error) {
-      setLoadError(error.message || 'Could not load the list');
+    } catch {
+      setLoadError('Could not load the list');
     }
   }, [client, seriesId, readStarted, readDone, from]);
 
