@@ -229,12 +229,18 @@ export class YamlProgramStore {
     return parseJournalLines(readText(this.file(ids, 'journal', `${month}.ndjson`)));
   }
 
-  /** Whether an op id was already applied: checked in this month's and last month's files. */
-  async hasOp({ householdId, seriesId, opId, now = new Date() }) {
+  /**
+   * Whether the journal ever recorded an op id. The program's applied_ops
+   * decides whether a recent op was applied; this finds older ones.
+   */
+  async hasOp({ householdId, seriesId, opId }) {
     const ids = { householdId, seriesId };
-    const month = monthOf(now);
-    for (const candidate of [month, previousMonth(month)]) {
-      if (this.readJournalMonth(ids, candidate).some((entry) => entry.op_id === opId)) {
+    const months = listNames(this.file(ids, 'journal'))
+      .filter((name) => JOURNAL_FILE.test(name))
+      .map((name) => name.slice(0, 7));
+    for (const month of months) {
+      const entries = this.readJournalMonth(ids, month);
+      if (entries.some((entry) => entry.op_id === opId || entry.op_ids?.includes(opId))) {
         return true;
       }
     }

@@ -114,6 +114,7 @@ describe('journal', () => {
     expect(await store.hasOp({ ...ids, opId: 'op-1', now })).toBe(true);
     expect(await store.hasOp({ ...ids, opId: 'op-2', now })).toBe(true);
     expect(await store.hasOp({ ...ids, opId: 'op-3', now })).toBe(false);
+    expect(await store.hasOp({ ...ids, opId: 'op-1', now: new Date('2026-09-01T00:00:00Z') })).toBe(true);
   });
   it('reads newest first, by date, with a limit', async () => {
     await store.appendJournal({

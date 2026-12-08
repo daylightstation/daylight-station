@@ -259,9 +259,13 @@ export class AgendaProgramService {
           this.reject({ rejected, seriesId, command, code: 'invalid_command' });
           continue;
         }
-        const known = seen.has(opId) || Object.hasOwn(appliedOps, opId);
-        if (known || await this.store.hasOp({ ...ids, opId, now })) {
+        if (seen.has(opId) || Object.hasOwn(appliedOps, opId)) {
           applied.push(opId);
+          continue;
+        }
+        if (await this.store.hasOp({ ...ids, opId })) {
+          const message = 'This change is too old to apply again; reload and make it afresh';
+          this.reject({ rejected, seriesId, command, code: 'stale_op', message });
           continue;
         }
         if (command.type === 'restore' && !allowRestore) {

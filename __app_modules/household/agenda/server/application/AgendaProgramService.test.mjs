@@ -445,6 +445,16 @@ describe('a crash part way through saving', () => {
     expect(events('agenda.program.journal_gap')).toHaveLength(1);
   });
 
+  it('refuses an op id older than 90 days instead of applying it again', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    now = new Date('2026-04-10T20:00:00Z');
+    await apply([setCell('op-2', 'b', '2026-04-15', 'src:song/3')]);
+    const late = await apply([setCell('op-1', 'b', '2026-04-22', 'src:song/2')]);
+    expect(late.applied).toEqual([]);
+    expect(late.rejected).toEqual([{ op_id: 'op-1', code: 'stale_op', message: expect.stringMatching(/too old/) }]);
+    expect((await stored()).rows.b.cells['2026-04-22']).toBeUndefined();
+  });
+
   it('keeps op ids for 90 days only', async () => {
     await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
     now = new Date('2026-04-10T20:00:00Z');
