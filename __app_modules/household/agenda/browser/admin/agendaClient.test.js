@@ -62,3 +62,22 @@ it('forwards the agenda read signal without changing the response envelope', asy
   ]);
   for (const [, options] of fetcher.mock.calls) expect(options.signal).toBe(signal);
 });
+
+it('reaches the program routes, with keepalive and the undo op id in the body', async () => {
+  const fetcher = vi.fn(async () => Response.json({ revision: 1 }));
+  const client = createAgendaClient(fetcher);
+  await client.table('series-a', { from: '2026-01-04', count: 9 });
+  await client.commands('series-a', [{ op_id: 'op-1', type: 'set-cell' }], { keepalive: true });
+  await client.undo('series-a', 'op-1', 'op-2');
+  await client.journal('series-a', { date: '2026-01-11' });
+  await client.checkRule('series-a', 'src:item/1');
+  expect(fetcher.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
+    ['/api/v1/admin/content/agendas/series-a/table?from=2026-01-04&count=9', 'GET'],
+    ['/api/v1/admin/content/agendas/series-a/commands', 'POST'],
+    ['/api/v1/admin/content/agendas/series-a/commands/op-1/undo', 'POST'],
+    ['/api/v1/admin/content/agendas/series-a/journal?date=2026-01-11', 'GET'],
+    ['/api/v1/admin/content/agendas/series-a/rules/check', 'POST'],
+  ]);
+  expect(fetcher.mock.calls[1][1].keepalive).toBe(true);
+  expect(JSON.parse(fetcher.mock.calls[2][1].body)).toEqual({ op_id: 'op-2' });
+});

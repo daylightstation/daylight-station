@@ -1,0 +1,261 @@
+// programOutbox.js — the planner's durable outbox. Every edit is a small
+// command; it is written to local storage before anything else happens, sent
+// at once (600 ms after the last keystroke for typed text), and leaves the
+// queue only when the server has acknowledged or refused its op id. A tab
+// discard, a reload or a closed lid therefore never loses an edit: the next
+// outbox over the same storage sends what is left.
+
+const BACKOFF_MS = [1000, 2000, 5000, 15000];
+const TYPED_DELAY_MS = 600;
+const REFUSED_MESSAGE = 'The change was refused';
+
+const silentLog = { info() {}, warn() {} };
+
+export function outboxKey(seriesId) {
+  return `agenda.outbox.${seriesId}`;
+}
+
+function defaultId() {
+  return globalThis.crypto.randomUUID();
+}
+
+function readQueue(storage, key) {
+  try {
+    const parsed = JSON.parse(storage?.getItem(key) || '[]');
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter((entry) => entry?.command?.op_id);
+  } catch {
+    return [];
+  }
+}
+
+function datesOf(commands) {
+  const dates = commands.map((command) => command.date).filter(Boolean);
+  return [...new Set(dates)];
+}
+
+function rowOf(commands) {
+  const rows = [...new Set(commands.map((command) => command.row ?? command.rowId).filter(Boolean))];
+  if (rows.length === 1) {
+    return rows[0];
+  }
+  return null;
+}
+
+function backoffFor(attempt) {
+  const index = Math.min(attempt, BACKOFF_MS.length) - 1;
+  return BACKOFF_MS[Math.max(index, 0)];
+}
+
+/**
+ * createOutbox({ seriesId, storage, send, now, log, newId, context })
+ * - send(commands, { keepalive }) resolves to { revision, applied, rejected, overwrote };
+ *   throwing means "not delivered, try again later".
+ * - context() adds fields to every log line ({ programRevision, surface }).
+ */
+export function createOutbox({
+  seriesId,
+  storage,
+  send,
+  now = () => Date.now(),
+  log = silentLog,
+  newId = defaultId,
+  context = () => ({}),
+}) {
+  const key = outboxKey(seriesId);
+  let queue = readQueue(storage, key);
+  let state = { status: 'saved', pending: queue.length, savedAt: null, failure: null, noLocalCopy: false };
+  let timer = null;
+  let inFlight = null;
+  let again = false;
+  let attempts = 0;
+  let disposed = false;
+  const stateListeners = new Set();
+  const resultListeners = new Set();
+
+  function fields(commands) {
+    return {
+      seriesId,
+      opIds: commands.map((command) => command.op_id),
+      dates: datesOf(commands),
+      rowId: rowOf(commands),
+      ...context(),
+    };
+  }
+
+  function setState(changes) {
+    state = { ...state, ...changes, pending: queue.length };
+    for (const listener of stateListeners) {
+      listener(state);
+    }
+  }
+
+  function persist() {
+    try {
+      storage.setItem(key, JSON.stringify(queue));
+      return true;
+    } catch {
+      setState({ noLocalCopy: true });
+      return false;
+    }
+  }
+
+  function schedule(delay) {
+    if (disposed) {
+      return;
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      flush();
+    }, delay);
+  }
+
+  function enqueue(command, { typed = false } = {}) {
+    const queued = { ...command, op_id: command.op_id || newId() };
+    queue = [...queue, { command: queued, queuedAt: now() }];
+    const stored = persist();
+    log.info('agenda.editor.dirty', { ...fields([queued]), pending: queue.length });
+    setState({ status: 'saving' });
+    const waitForTyping = typed && stored;
+    schedule(waitForTyping ? TYPED_DELAY_MS : 0);
+    return queued;
+  }
+
+  function settle(result, sent, startedAt) {
+    const applied = new Set(result?.applied || []);
+    const rejected = result?.rejected || [];
+    const done = new Set([...applied, ...rejected.map((entry) => entry.op_id)]);
+    queue = queue.filter((entry) => !done.has(entry.command.op_id));
+    persist();
+    const acknowledged = sent.filter((command) => applied.has(command.op_id));
+    log.info('agenda.editor.autosaved', {
+      ...fields(acknowledged),
+      count: acknowledged.length,
+      latencyMs: now() - startedAt,
+      programRevision: result?.revision ?? context().programRevision,
+    });
+    attempts = 0;
+    if (rejected.length) {
+      setState({ status: 'failed', failure: rejected[0].message || REFUSED_MESSAGE });
+    } else if (queue.length) {
+      setState({ status: 'saving' });
+    } else {
+      setState({ status: 'saved', savedAt: now(), failure: null });
+    }
+    for (const listener of resultListeners) {
+      listener({ ...result, rejected, sent });
+    }
+  }
+
+  function failed(error, sent) {
+    attempts += 1;
+    log.warn('agenda.editor.save_failed', {
+      ...fields(sent),
+      reason: error?.message || 'unknown',
+      retry: attempts,
+    });
+    setState({ status: 'waiting' });
+    schedule(backoffFor(attempts));
+  }
+
+  async function sendKeepalive() {
+    const sent = queue.map((entry) => entry.command);
+    const startedAt = now();
+    try {
+      settle(await send(sent, { keepalive: true }), sent, startedAt);
+    } catch {
+      // The page is going away; the stored queue sends on the next visit.
+    }
+  }
+
+  async function sendQueue() {
+    const sent = queue.map((entry) => entry.command);
+    const startedAt = now();
+    setState({ status: 'saving' });
+    try {
+      const result = await send(sent, { keepalive: false });
+      settle(result, sent, startedAt);
+    } catch (error) {
+      failed(error, sent);
+      return;
+    }
+    const unanswered = queue.some((entry) => sent.includes(entry.command));
+    if (unanswered) {
+      attempts += 1;
+      schedule(backoffFor(attempts));
+    }
+  }
+
+  function flush({ keepalive = false } = {}) {
+    if (!queue.length) {
+      return Promise.resolve();
+    }
+    if (keepalive) {
+      return sendKeepalive();
+    }
+    if (inFlight) {
+      again = true;
+      return inFlight;
+    }
+    clearTimeout(timer);
+    timer = null;
+    inFlight = sendQueue().finally(() => {
+      inFlight = null;
+      if (again && !disposed) {
+        again = false;
+        flush();
+      }
+    });
+    return inFlight;
+  }
+
+  /** Send now, after a failure the person asked to retry. */
+  function retry() {
+    attempts = 0;
+    if (state.status === 'failed' && !queue.length) {
+      setState({ status: 'saved', failure: null });
+      return Promise.resolve();
+    }
+    setState({ failure: null });
+    return flush();
+  }
+
+  function restore() {
+    if (!queue.length) {
+      state = { ...state, restored: null };
+      return;
+    }
+    const commands = queue.map((entry) => entry.command);
+    const oldestAt = Math.min(...queue.map((entry) => entry.queuedAt ?? now()));
+    state = { ...state, restored: { count: queue.length, oldestAt } };
+    log.info('agenda.editor.draft_restored', { ...fields(commands), count: queue.length, oldestAt });
+    schedule(0);
+  }
+
+  restore();
+
+  return {
+    enqueue,
+    flush,
+    retry,
+    getState: () => state,
+    pendingCommands: () => queue.map((entry) => entry.command),
+    subscribe(listener) {
+      stateListeners.add(listener);
+      return () => stateListeners.delete(listener);
+    },
+    onResult(listener) {
+      resultListeners.add(listener);
+      return () => resultListeners.delete(listener);
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(timer);
+      stateListeners.clear();
+      resultListeners.clear();
+    },
+  };
+}

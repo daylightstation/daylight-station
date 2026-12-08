@@ -1,0 +1,202 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createOutbox, outboxKey } from './programOutbox.js';
+
+function memoryStorage() {
+  const values = new Map();
+  return {
+    values,
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => values.set(key, String(value)),
+    removeItem: (key) => values.delete(key),
+  };
+}
+
+function throwingStorage() {
+  return {
+    getItem: () => null,
+    setItem: () => {
+      throw new Error('quota');
+    },
+    removeItem: () => {},
+  };
+}
+
+function acknowledge(commands) {
+  return { revision: 2, applied: commands.map((command) => command.op_id), rejected: [], overwrote: [] };
+}
+
+function recorder() {
+  const events = [];
+  const log = {
+    info: (event, data) => events.push({ event, data }),
+    warn: (event, data) => events.push({ event, data }),
+  };
+  return { events, log, names: () => events.map((entry) => entry.event) };
+}
+
+let ids = 0;
+const newId = () => {
+  ids += 1;
+  return `op-${ids}`;
+};
+
+beforeEach(() => {
+  ids = 0;
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const pick = { type: 'set-cell', row: 'row-a', date: '2026-01-11', value: { input: 'src:item/9' } };
+
+describe('the outbox', () => {
+  it('writes the queue to storage before enqueue returns, then sends', async () => {
+    const storage = memoryStorage();
+    const send = vi.fn(async (commands) => acknowledge(commands));
+    const outbox = createOutbox({ seriesId: 'series-a', storage, send, newId });
+    const command = outbox.enqueue(pick);
+    expect(command.op_id).toBe('op-1');
+    const stored = JSON.parse(storage.getItem(outboxKey('series-a')));
+    expect(stored.map((entry) => entry.command.op_id)).toEqual(['op-1']);
+    expect(send).not.toHaveBeenCalled();
+    await vi.runOnlyPendingTimersAsync();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).toEqual([{ ...pick, op_id: 'op-1' }]);
+    expect(JSON.parse(storage.getItem(outboxKey('series-a')))).toEqual([]);
+    expect(outbox.getState()).toMatchObject({ status: 'saved', pending: 0 });
+  });
+
+  it('waits for typing to settle before sending a typed change', async () => {
+    const send = vi.fn(async (commands) => acknowledge(commands));
+    const outbox = createOutbox({ seriesId: 'series-a', storage: memoryStorage(), send, newId });
+    outbox.enqueue({ type: 'update-row', row: 'row-a', changes: { title: 'A' } }, { typed: true });
+    await vi.advanceTimersByTimeAsync(300);
+    outbox.enqueue({ type: 'update-row', row: 'row-a', changes: { title: 'AB' } }, { typed: true });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).toHaveLength(2);
+  });
+
+  it('a new outbox over the same storage restores the queue and sends it once', async () => {
+    const storage = memoryStorage();
+    const offline = vi.fn(async () => {
+      throw new Error('offline');
+    });
+    const first = createOutbox({ seriesId: 'series-a', storage, send: offline, newId, now: () => 1000 });
+    first.enqueue(pick);
+    first.dispose();
+    const { events, log, names } = recorder();
+    const send = vi.fn(async (commands) => acknowledge(commands));
+    const second = createOutbox({ seriesId: 'series-a', storage, send, log, newId, now: () => 5000 });
+    expect(second.getState().restored).toEqual({ count: 1, oldestAt: 1000 });
+    await vi.runOnlyPendingTimersAsync();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0][0].op_id).toBe('op-1');
+    expect(names()).toContain('agenda.editor.draft_restored');
+    const restored = events.find((entry) => entry.event === 'agenda.editor.draft_restored');
+    expect(restored.data).toMatchObject({ seriesId: 'series-a', count: 1, opIds: ['op-1'] });
+  });
+
+  it('keeps the queue when a send fails and retries with backoff', async () => {
+    const { log, names } = recorder();
+    let fail = true;
+    const send = vi.fn(async (commands) => {
+      if (fail) {
+        throw new Error('Failed to fetch');
+      }
+      return acknowledge(commands);
+    });
+    const storage = memoryStorage();
+    const outbox = createOutbox({ seriesId: 'series-a', storage, send, log, newId });
+    outbox.enqueue(pick);
+    await vi.runOnlyPendingTimersAsync();
+    expect(outbox.getState()).toMatchObject({ status: 'waiting', pending: 1 });
+    expect(names()).toContain('agenda.editor.save_failed');
+    await vi.advanceTimersByTimeAsync(999);
+    expect(send).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    fail = false;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(outbox.getState()).toMatchObject({ status: 'saved', pending: 0 });
+    expect(JSON.parse(storage.getItem(outboxKey('series-a')))).toEqual([]);
+  });
+
+  it('removes acknowledged and refused commands, and keeps the rest', async () => {
+    const send = vi.fn(async (commands) => ({
+      revision: 3,
+      applied: [commands[0].op_id],
+      rejected: [{ op_id: commands[1].op_id, code: 'held_occurrence', message: 'That meeting has already happened' }],
+      overwrote: [],
+    }));
+    const outbox = createOutbox({ seriesId: 'series-a', storage: memoryStorage(), send, newId });
+    const results = [];
+    outbox.onResult((result) => results.push(result));
+    outbox.enqueue(pick);
+    outbox.enqueue({ ...pick, row: 'row-b' });
+    await vi.runOnlyPendingTimersAsync();
+    expect(outbox.getState()).toMatchObject({ status: 'failed', pending: 0 });
+    expect(outbox.getState().failure).toBe('That meeting has already happened');
+    expect(results[0].rejected[0].op_id).toBe('op-2');
+  });
+
+  it('a duplicate acknowledgement is harmless', async () => {
+    const send = vi.fn(async (commands) => ({
+      revision: 2,
+      applied: [...commands.map((command) => command.op_id), 'op-1', 'op-unknown'],
+      rejected: [],
+      overwrote: [],
+    }));
+    const outbox = createOutbox({ seriesId: 'series-a', storage: memoryStorage(), send, newId });
+    outbox.enqueue(pick);
+    await vi.runOnlyPendingTimersAsync();
+    outbox.enqueue({ ...pick, row: 'row-b' });
+    await vi.runOnlyPendingTimersAsync();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0].map((command) => command.op_id)).toEqual(['op-2']);
+    expect(outbox.getState()).toMatchObject({ status: 'saved', pending: 0 });
+  });
+
+  it('still sends, at once, when storage throws', async () => {
+    const send = vi.fn(async (commands) => acknowledge(commands));
+    const outbox = createOutbox({ seriesId: 'series-a', storage: throwingStorage(), send, newId });
+    outbox.enqueue({ type: 'update-row', row: 'row-a', changes: { title: 'A' } }, { typed: true });
+    expect(outbox.getState().noLocalCopy).toBe(true);
+    await vi.runOnlyPendingTimersAsync();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs dirty and autosaved with the series, op ids, dates and row', async () => {
+    const { events, log } = recorder();
+    const send = vi.fn(async (commands) => acknowledge(commands));
+    const context = () => ({ programRevision: 7, surface: 'wide' });
+    const outbox = createOutbox({ seriesId: 'series-a', storage: memoryStorage(), send, log, newId, context });
+    outbox.enqueue(pick);
+    await vi.runOnlyPendingTimersAsync();
+    const dirty = events.find((entry) => entry.event === 'agenda.editor.dirty');
+    expect(dirty.data).toMatchObject({
+      seriesId: 'series-a',
+      opIds: ['op-1'],
+      dates: ['2026-01-11'],
+      rowId: 'row-a',
+      programRevision: 7,
+      surface: 'wide',
+    });
+    const saved = events.find((entry) => entry.event === 'agenda.editor.autosaved');
+    expect(saved.data).toMatchObject({ seriesId: 'series-a', count: 1, opIds: ['op-1'] });
+    expect(typeof saved.data.latencyMs).toBe('number');
+  });
+
+  it('a keepalive flush sends the queue with keepalive', async () => {
+    const send = vi.fn(async (commands) => acknowledge(commands));
+    const outbox = createOutbox({ seriesId: 'series-a', storage: memoryStorage(), send, newId });
+    outbox.enqueue({ type: 'update-row', row: 'row-a', changes: { title: 'A' } }, { typed: true });
+    await outbox.flush({ keepalive: true });
+    expect(send).toHaveBeenCalledWith([expect.objectContaining({ op_id: 'op-1' })], { keepalive: true });
+  });
+});
