@@ -209,6 +209,11 @@ describe('AgendaTable', () => {
     await typeAndEnter(await searchInput(cellAt('2026-01-11', 'Opening song')), 'src:gone/1');
     const cell = cellAt('2026-01-11', 'Opening song');
     expect(await within(cell).findByLabelText("This can't be played any more. Choose another.")).toBeTruthy();
+    // The id is never on the card, nor in any tooltip but after the plain sentence.
+    expect(cell.textContent).toContain('Not found');
+    expect(cell.textContent).not.toContain('gone');
+    const titles = [...cell.querySelectorAll('[title]')].map((element) => element.getAttribute('title'));
+    expect(titles.filter((title) => title.includes('gone'))).toEqual(['This could not be found. src:gone/1']);
   });
 
   it('a cell the server marks as gone says so', async () => {

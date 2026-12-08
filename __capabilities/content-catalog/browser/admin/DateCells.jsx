@@ -188,7 +188,8 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
 
 /** "Title · Source" on hover: a date cell shows no source badge of its own. */
 function sourceTooltip(contentInfo) {
-  if (!contentInfo?.title) return undefined;
+  // Content that cannot be found carries its own tooltip; its title is only an id.
+  if (!contentInfo?.title || contentInfo.unresolved) return undefined;
   const source = contentInfo.source;
   if (!source) return contentInfo.title;
   return `${contentInfo.title} · ${source.charAt(0).toUpperCase()}${source.slice(1)}`;

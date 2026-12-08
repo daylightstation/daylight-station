@@ -96,3 +96,25 @@ it('keeps the resolving label still while hidden and resumes elapsed time from t
   expect(label).toHaveTextContent('Resolving... 9s');
   view.unmount();
 });
+
+it('content that cannot be found reads "Not found" with its source glyph; the id is only in the tooltip', () => {
+  const info = { value: 'plex:99999', title: '99999', source: 'plex', type: null, unresolved: true };
+  const { container } = render(<MantineProvider>
+    <ContentValueCard value="plex:99999" contentInfo={info} />
+  </MantineProvider>);
+  const display = container.querySelector('.content-display--unresolved');
+  expect(display.textContent).toContain('Not found');
+  expect(display.textContent).not.toContain('99999');
+  expect(display.getAttribute('title')).toBe('This could not be found. plex:99999');
+  const avatar = display.querySelector('.mantine-Avatar-root');
+  expect(avatar.querySelector('svg')).not.toBeNull();
+  expect(avatar.textContent).toBe('');
+});
+
+it('content that cannot be found shows the last title known for it', () => {
+  const info = { value: 'plex:99999', title: '99999', source: 'plex', type: null, unresolved: true };
+  render(<MantineProvider>
+    <ContentValueCard value="plex:99999" contentInfo={info} knownTitle="The Old Film" />
+  </MantineProvider>);
+  expect(screen.getByText('Not found: The Old Film')).toBeTruthy();
+});

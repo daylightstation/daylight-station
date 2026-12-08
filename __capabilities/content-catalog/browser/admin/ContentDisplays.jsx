@@ -214,38 +214,40 @@ export function ContentDisplay({ item, onClick, loading, muted = false, mark = n
   );
 }
 
-/**
- * Display for unresolved content - warning state
- */
-export function UnresolvedContentDisplay({ item, onClick, mark }) {
-  const source = normalizeListSource(parseSource(item.value));
+/** "Not found", or "Not found: <the last title known for it>". */
+function notFoundText(knownTitle) {
+  return knownTitle ? `Not found: ${knownTitle}` : 'Not found';
+}
 
+/**
+ * Content its source no longer has (or that never resolved): the source's
+ * glyph and "Not found", with the last known title when there is one. The
+ * content id is never shown on the card; it follows the plain sentence in
+ * the tooltip, for whoever needs to trace it.
+ */
+export function UnresolvedContentDisplay({ item, onClick, mark, knownTitle }) {
+  const source = normalizeListSource(parseSource(item.value));
   return (
     <div
       onClick={onClick}
       className="content-display content-display--unresolved"
+      title={`This could not be found. ${item.value}`}
       style={{ cursor: 'pointer' }}
     >
-      <Group gap={6} wrap="nowrap" style={{ flex: 1 }}>
+      <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
         <Avatar size={28} radius="sm" color="yellow">
-          <IconAlertTriangle size={16} />
+          <SourceGlyph input={item.value} source={source} size={18} />
         </Avatar>
         <Box style={{ flex: 1, minWidth: 0 }}>
           <Group gap={4} wrap="nowrap">
-            <Text size="xs" truncate fw={500}>
-              {item.value}
+            <Text size="xs" truncate fw={500} c="yellow" className="content-title" style={{ minWidth: 0 }}>
+              {notFoundText(knownTitle)}
             </Text>
             {mark}
-            <Box style={{ flex: 1 }} />
-            <Badge size="xs" variant="light" color="yellow" style={{ flexShrink: 0 }}>
-              {source}
-            </Badge>
           </Group>
-          <Group gap={4} wrap="nowrap">
-            <IconAlertTriangle size={14} color="var(--mantine-color-yellow-6)" />
-            <Text size="xs" c="yellow">
-              Unknown • Unresolved
-            </Text>
+          <Group gap={4} wrap="nowrap" className="content-subtitle">
+            <IconAlertTriangle size={12} color="var(--mantine-color-yellow-6)" />
+            <Text size="xs" c="dimmed" truncate>Choose it again or pick another</Text>
           </Group>
         </Box>
       </Group>
@@ -312,6 +314,7 @@ export function ContentValueCard({
   muted = false,
   mark = null,
   emptyLabel = 'Click to select content...',
+  knownTitle = null,
 }) {
   const paramDisplay = useAppParamDisplay(value);
   if (paramDisplay) {
@@ -325,7 +328,9 @@ export function ContentValueCard({
 
   if (contentInfo) {
     if (contentInfo.unresolved) {
-      return <UnresolvedContentDisplay item={contentInfo} onClick={onStartEdit} mark={mark} />;
+      return (
+        <UnresolvedContentDisplay item={contentInfo} onClick={onStartEdit} mark={mark} knownTitle={knownTitle} />
+      );
     }
     return <ContentDisplay item={contentInfo} onClick={onStartEdit} muted={muted} mark={mark} />;
   }
