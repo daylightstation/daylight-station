@@ -60,6 +60,8 @@ public final class PrivacyActivity extends Activity {
     private LinearLayout cards;
     private String rendered = "";
     private String focus = "";
+    /** The scroll position to put back after the next render (a switch moved); -1 for none. */
+    private int keepScrollY = -1;
     private boolean active;
     private boolean loading;
 
@@ -177,6 +179,8 @@ public final class PrivacyActivity extends Activity {
                 if (result == null || !result.optBoolean("ok")) {
                     Toast.makeText(this, label + " could not be turned " + (on ? "on" : "off") + ". Try again.", Toast.LENGTH_SHORT).show();
                 }
+                // Drawn anew from the answer: the page stays where the person was.
+                keepScrollY = scroll.getScrollY();
                 rendered = "";
                 load();
             });
@@ -206,6 +210,9 @@ public final class PrivacyActivity extends Activity {
         if (location != null) cards.addView(locationCard(location), cardParams());
         JSONArray keys = page.optJSONArray("keys");
         if (keys != null && keys.length() > 0) cards.addView(keysCard(keys), cardParams());
+        int y = keepScrollY;
+        keepScrollY = -1;
+        if (y >= 0) scroll.post(() -> scroll.scrollTo(0, y));
         bringFocusIntoView();
     }
 
@@ -291,11 +298,13 @@ public final class PrivacyActivity extends Activity {
     }
 
     /** Once per open (or per notice tapped while open): scroll to the card and light it up briefly. */
+    /** Once, at the first render after the focus was set: a card that is not on the page is not waited for. */
     private void bringFocusIntoView() {
-        if (focus.isEmpty()) return;
-        View target = cards.findViewWithTag(focus);
-        if (target == null) return;
+        String wanted = focus;
         focus = "";
+        if (wanted.isEmpty()) return;
+        View target = cards.findViewWithTag(wanted);
+        if (target == null) return;
         scroll.post(() -> {
             int y = 0;
             for (View v = target; v != null && v != scroll; v = (View) v.getParent()) y += v.getTop();
