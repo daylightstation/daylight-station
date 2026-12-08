@@ -60,28 +60,33 @@ function AnotherDayModal({ opened, column, onClose, onMove }) {
   );
 }
 
+/** ‹ and › around a heading; each only where the table gives it (the first and last date shown). */
 function Stepper({ step, children }) {
   return (
     <Group gap={2} wrap="nowrap" justify="space-between" w="100%">
-      <ActionIcon
-        variant="subtle"
-        size="sm"
-        aria-label="Earlier date"
-        disabled={!step.previous}
-        onClick={step.previous || undefined}
-      >
-        <IconChevronLeft size={14} />
-      </ActionIcon>
+      {'previous' in step && (
+        <ActionIcon
+          variant="subtle"
+          size="sm"
+          aria-label="Earlier date"
+          disabled={!step.previous}
+          onClick={step.previous || undefined}
+        >
+          <IconChevronLeft size={14} />
+        </ActionIcon>
+      )}
       {children}
-      <ActionIcon
-        variant="subtle"
-        size="sm"
-        aria-label="Later date"
-        disabled={!step.next}
-        onClick={step.next || undefined}
-      >
-        <IconChevronRight size={14} />
-      </ActionIcon>
+      {'next' in step && (
+        <ActionIcon
+          variant="subtle"
+          size="sm"
+          aria-label="Later date"
+          disabled={!step.next}
+          onClick={step.next || undefined}
+        >
+          <IconChevronRight size={14} />
+        </ActionIcon>
+      )}
     </Group>
   );
 }
@@ -129,7 +134,8 @@ function SkippedHeading({ column, seriesTitle, narrow, onRestore }) {
 
 /**
  * column: {key, label, current, readOnly, skipped, heldOn}
- * step: at narrow width, {previous, next} (functions or null) for the stepper
+ * step: from the table, ‹ (previous) on the first date shown and › (next) on the last;
+ *   each a function, or null at the end of the dates
  * onCommand(command): a change to the meeting (skip, restore, another day)
  */
 export default function DateColumnHeader({ column, seriesTitle, narrow = false, step, onCommand, onShowChanges }) {
@@ -159,7 +165,7 @@ export default function DateColumnHeader({ column, seriesTitle, narrow = false, 
 
   return (
     <>
-      {narrow && step ? <Stepper step={step}>{heading}</Stepper> : heading}
+      {step ? <Stepper step={step}>{heading}</Stepper> : heading}
       {anotherDay && (
         <AnotherDayModal opened column={column} onClose={() => setAnotherDay(false)} onMove={move} />
       )}

@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ListDraftEditor from './ListDraftEditor.jsx';
 import { clearCache } from '../lib/siblingsCache.js';
+import { DATE_COLUMN_WIDTH } from './dateWindow.js';
 
 vi.mock('./CapabilityWarning.jsx', () => ({ CapabilityWarning: () => null }));
 vi.mock('./ImagePickerModal.jsx', () => ({ default: () => null }));
@@ -618,5 +619,53 @@ describe('a passed date', () => {
     await within(cellAt('d0', 0)).findByText('Item One');
     expect(within(cellAt('d0', 1)).queryByText('Choose…')).toBeNull();
     expect(within(cellAt('d1', 1)).queryByText('Choose…')).toBeNull();
+  });
+});
+
+describe('the dates that fit', () => {
+  const many = [
+    { key: 'w0', label: 'Dec 6', readOnly: true },
+    { key: 'w1', label: 'Dec 13', current: true },
+    { key: 'w2', label: 'Dec 20' },
+    { key: 'w3', label: 'Dec 27' },
+    { key: 'w4', label: 'Jan 3' },
+    { key: 'w5', label: 'Jan 10' },
+  ];
+  const fill = () => ({ value: 'src:item/1', active: true });
+
+  // The table measures as wide as three date columns, its row columns taking no room.
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function rect() {
+      const width = this.classList?.contains('lists-view') ? 3 * DATE_COLUMN_WIDTH + 20 : 0;
+      return { width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0 };
+    });
+  });
+
+  function headings() {
+    return [...document.querySelectorAll('[data-column-heading]')].map((cell) => cell.dataset.columnHeading);
+  }
+
+  it('shows whole columns only, from the current date while three do not fit after it', async () => {
+    renderEditor({ columns: many, cellFor: fill });
+    await waitFor(() => expect(headings()).toEqual(['w1', 'w2', 'w3']));
+    expect(document.querySelectorAll('[data-column="w4"]')).toHaveLength(0);
+  });
+
+  it('‹ and › in the outer headings move the dates by one', async () => {
+    const arrow = (go, text) => <button type="button" disabled={!go} onClick={go}>{text}</button>;
+    const renderColumnHeader = (column, step) => (
+      <span>
+        {step && 'previous' in step && arrow(step.previous, '‹')}
+        {column.label}
+        {step && 'next' in step && arrow(step.next, '›')}
+      </span>
+    );
+    renderEditor({ columns: many, cellFor: fill, renderColumnHeader });
+    await waitFor(() => expect(headings()).toEqual(['w1', 'w2', 'w3']));
+    fireEvent.click(screen.getByRole('button', { name: '‹' }));
+    await waitFor(() => expect(headings()).toEqual(['w0', 'w1', 'w2']));
+    expect(screen.getByRole('button', { name: '‹' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '›' }));
+    await waitFor(() => expect(headings()).toEqual(['w1', 'w2', 'w3']));
   });
 });

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button, Collapse, Group, Select, Stack, Text, TextInput } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useMediaQuery } from '@mantine/hooks';
@@ -10,6 +10,7 @@ import ListsItemEditor from './ListsItemEditor.jsx';
 import { EmptyItemRow } from './EmptyItemRow.jsx';
 import { ListsContext } from './ListsContext.js';
 import { columnStateAttributes } from './dateColumns.js';
+import { fittingCount, visibleWindow } from './dateWindow.js';
 import { DateCellActions, DateCellContentInfo, DateCellOpenRequest } from './DateCells.jsx';
 import { useDateCellActions } from './dateCellActions.js';
 import './ContentLists.scss';
@@ -49,25 +50,72 @@ function changesFor(item, changes) {
 }
 const NARROW_QUERY = '(max-width: 700px)';
 
-/** All columns, or at narrow width the one in focus (else the current one, else the first). */
-function useVisibleColumns(columns, focusColumn) {
+/** The room the date columns have: the table's width less its row columns'. */
+function measureAvailable(view) {
+  const header = view.querySelector(':scope > .table-header');
+  const fixed = header
+    ? [...header.children]
+      .filter((cell) => !cell.classList.contains('col-input'))
+      .reduce((sum, cell) => sum + cell.getBoundingClientRect().width, 0)
+    : 0;
+  return view.getBoundingClientRect().width - fixed;
+}
+
+/** The view's room for dates, measured before paint and again on resize. */
+function useAvailableWidth(viewRef, enabled) {
+  const [available, setAvailable] = useState(0);
+  useLayoutEffect(() => {
+    const view = viewRef.current;
+    if (!enabled || !view) return undefined;
+    const measure = () => setAvailable(measureAvailable(view));
+    measure();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(view);
+    return () => observer.disconnect();
+  }, [viewRef, enabled]);
+  return available;
+}
+
+/**
+ * The date columns shown and how to step them: as many whole dates as fit
+ * (one at narrow width), opening one date before the focused or current one.
+ * step = {previous, next} (functions, or null at an end), or null when every date shows.
+ */
+function useDateWindow(columns, focusColumn, viewRef) {
   // Read on the first render, so a phone never flashes every column first.
   const narrow = useMediaQuery(NARROW_QUERY, false, { getInitialValueInEffect: false });
+  const available = useAvailableWidth(viewRef, Boolean(columns));
+  const [start, setStart] = useState(null);
+  useEffect(() => setStart(null), [focusColumn]);
+  const count = narrow ? 1 : fittingCount({ available });
   return useMemo(() => {
-    if (!columns || !narrow || columns.length <= 1) return columns;
-    const focused = columns.find((column) => column.key === focusColumn)
-      || columns.find((column) => column.current)
-      || columns[0];
-    return [focused];
-  }, [columns, narrow, focusColumn]);
+    if (!columns) return { visibleColumns: null, step: null };
+    const shown = visibleWindow({ columns, count, focusKey: focusColumn, start });
+    if (!shown.canPrevious && !shown.canNext) return { visibleColumns: shown.columns, step: null };
+    const step = {
+      previous: shown.canPrevious ? () => setStart(shown.start - 1) : null,
+      next: shown.canNext ? () => setStart(shown.start + 1) : null,
+    };
+    return { visibleColumns: shown.columns, step };
+  }, [columns, count, focusColumn, start]);
+}
+
+/** The stepping a heading carries: ‹ on the first date shown, › on the last. */
+function headingStep(step, index, count) {
+  if (!step) return null;
+  const own = {};
+  if (index === 0) own.previous = step.previous;
+  if (index === count - 1) own.next = step.next;
+  return Object.keys(own).length ? own : null;
 }
 
 /** The Input heading: one plain heading, or one per date column. */
-function InputHeadings({ columns, renderColumnHeader }) {
+function InputHeadings({ columns, renderColumnHeader, step }) {
   if (!columns) {
     return <div className="col-input"><Text size="xs" fw={600} c="dimmed">Input</Text></div>;
   }
-  return columns.map((column) => (
+  return columns.map((column, index) => (
     <div
       key={column.key}
       className="col-input"
@@ -75,7 +123,9 @@ function InputHeadings({ columns, renderColumnHeader }) {
       data-column-heading={column.key}
       {...columnStateAttributes(column)}
     >
-      {renderColumnHeader ? renderColumnHeader(column) : <Text size="xs" fw={600} c="dimmed">{column.label}</Text>}
+      {renderColumnHeader
+        ? renderColumnHeader(column, headingStep(step, index, columns.length))
+        : <Text size="xs" fw={600} c="dimmed">{column.label}</Text>}
     </div>
   ));
 }
@@ -89,7 +139,10 @@ function InputHeadings({ columns, renderColumnHeader }) {
  * wording), and a cell edit is
  * emitted as `{type:'update-cell', itemUid, column, changes}`. Without
  * `columns` the table renders and behaves exactly as an ordinary list.
- * Below 700 px one column shows: `focusColumn`, else the current one.
+ * Only whole date columns show, as many as fit (one below 700 px), opening on
+ * `focusColumn` (else the current date) with at most one date before it.
+ * `renderColumnHeader(column, step)` gets ‹ (`step.previous`) on the first
+ * date shown and › (`step.next`) on the last; `onShownDates(keys)` hears the dates shown.
  *
  * Host additions per row, with or without columns: `indicatorsFor(item)`
  * gives Config-column indicators ([{key, icon, label}]) and
@@ -103,9 +156,14 @@ function InputHeadings({ columns, renderColumnHeader }) {
 export default function ListDraftEditor({
   list, onEdit, renderItemSettings, readOnly = false, allowParams = false,
   columns = null, cellFor, renderColumnHeader, focusColumn, indicatorsFor, paramSectionsFor,
-  sectionEdits = true, inlineAdd = false,
+  sectionEdits = true, inlineAdd = false, onShownDates,
 }) {
-  const visibleColumns = useVisibleColumns(columns, focusColumn);
+  const viewRef = useRef(null);
+  const { visibleColumns, step } = useDateWindow(columns, focusColumn, viewRef);
+  const shownKeys = visibleColumns ? visibleColumns.map((column) => column.key).join('\n') : '';
+  useEffect(() => {
+    if (shownKeys) onShownDates?.(shownKeys.split('\n'));
+  }, [shownKeys]); // eslint-disable-line react-hooks/exhaustive-deps
   const [editing, setEditing] = useState(null);
   const [cache, setCache] = useState(new Map());
   const [collapsed, setCollapsed] = useState(() => new Set());
@@ -176,13 +234,13 @@ export default function ListDraftEditor({
     <DateCellActions.Provider value={dateCellActions}>
     <DateCellOpenRequest.Provider value={openRequest}>
     <DateCellContentInfo.Provider value={cache}>
-    <Stack className={viewClass} gap="xs">
+    <Stack ref={viewRef} className={viewClass} gap="xs">
     {flatItems.length > 0 && <div className="table-header">
       <div className="col-active"></div><div className="col-drag"></div>
       <div className="col-index"><Text size="xs" fw={600} c="dimmed">#</Text></div><div className="col-icon"></div>
       <div className="col-label"><Text size="xs" fw={600} c="dimmed">Label</Text></div><div className="col-divider"></div><div className="col-content-drag"></div>
       <div className="col-action"><Text size="xs" fw={600} c="dimmed">Action</Text></div><div className="col-preview"></div>
-      <InputHeadings columns={visibleColumns} renderColumnHeader={renderColumnHeader}/>
+      <InputHeadings columns={visibleColumns} renderColumnHeader={renderColumnHeader} step={step}/>
       <div className="col-config"><Text size="xs" fw={600} c="dimmed">Config</Text></div><div className="col-menu"></div>
     </div>}<DndContext sensors={sensors} collisionDetection={collisionDetection} onDragEnd={dragEnd}><Stack gap="md">{sections.map((section, si) => <section key={section.uid} className="section-container">
     <div inert={readOnly ? '' : undefined}><SectionHeader showSettings={false} section={section} sectionIndex={si} collapsed={collapsed.has(section.uid)} onToggleCollapse={()=>toggle(section.uid)} onUpdate={(_,updates)=>updates && emit({type:'update-section',sectionUid:section.uid,changes:{title:updates.title || ''}})} onDelete={()=>emit({type:'delete-section',sectionUid:section.uid})} onDuplicate={()=>emit({type:'duplicate-section',sectionUid:section.uid})} onMoveUp={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si-1].uid})} onMoveDown={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si+2]?.uid ?? null})} isFirst={si===0} isLast={si===sections.length-1} itemCount={section.items.length}/></div>

@@ -174,6 +174,14 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
   );
 }, sameCellProps);
 
+/** "Title · Source" on hover: a date cell shows no source badge of its own. */
+function sourceTooltip(contentInfo) {
+  if (!contentInfo?.title) return undefined;
+  const source = contentInfo.source;
+  if (!source) return contentInfo.title;
+  return `${contentInfo.title} · ${source.charAt(0).toUpperCase()}${source.slice(1)}`;
+}
+
 /** The cell at rest: its value as a card, a button that opens the editor. */
 const CellCard = forwardRef(function CellCard({ name, value, contentInfo, filledByRow, marks, onOpen }, ref) {
   // A date that has passed with nothing in it stays blank: nothing can be chosen there.
@@ -187,9 +195,15 @@ const CellCard = forwardRef(function CellCard({ name, value, contentInfo, filled
       emptyLabel="Choose…"
     />
   );
-  if (!onOpen) return card;
+  if (!onOpen) return <div title={sourceTooltip(contentInfo)}>{card}</div>;
   return (
-    <UnstyledButton ref={ref} className="cell-card" aria-label={`Change ${name}`} onClick={onOpen}>
+    <UnstyledButton
+      ref={ref}
+      className="cell-card"
+      aria-label={`Change ${name}`}
+      title={sourceTooltip(contentInfo)}
+      onClick={onOpen}
+    >
       {card}
     </UnstyledButton>
   );

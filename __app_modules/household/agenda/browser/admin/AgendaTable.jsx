@@ -151,7 +151,8 @@ export default function AgendaTable({
   const from = tableStart(searchParams.get('date'));
   const [serverTable, setServerTable] = useState(initialTable);
   const [loadError, setLoadError] = useState('');
-  const [focusDate, setFocusDate] = useState(() => searchParams.get('date'));
+  const [focusDate] = useState(() => searchParams.get('date'));
+  const [shownDates, setShownDates] = useState([]);
   const [changesDate, setChangesDate] = useState(null);
   const overlay = useOverlay();
   const revision = useRef(null);
@@ -278,8 +279,10 @@ export default function AgendaTable({
       return;
     }
     const currentDate = table.current.date;
-    send(toCommands(edit, { table, currentDate, focusDate: focusDate || currentDate }));
-  }, [table, focusDate, send]);
+    // With one date shown (a phone), that date is the one being planned.
+    const planned = shownDates.length === 1 ? shownDates[0] : focusDate || currentDate;
+    send(toCommands(edit, { table, currentDate, focusDate: planned }));
+  }, [table, focusDate, shownDates, send]);
 
   const sendOne = useCallback((command) => send([command]), [send]);
   const onRowChange = useCallback((rowId, changes) => {
@@ -298,17 +301,7 @@ export default function AgendaTable({
   const seriesTitle = table?.series.title;
   const shownDate = focusDate || table?.current.date;
 
-  const renderColumnHeader = useCallback((column) => {
-    let step = null;
-    if (narrow) {
-      const index = model.columns.findIndex((entry) => entry.key === column.key);
-      const previous = model.columns[index - 1];
-      const next = model.columns[index + 1];
-      step = {
-        previous: previous ? () => setFocusDate(previous.key) : null,
-        next: next ? () => setFocusDate(next.key) : null,
-      };
-    }
+  const renderColumnHeader = useCallback((column, step) => {
     return (
       <DateColumnHeader
         column={column}
@@ -319,7 +312,7 @@ export default function AgendaTable({
         onShowChanges={setChangesDate}
       />
     );
-  }, [model, narrow, seriesTitle, sendOne]);
+  }, [narrow, seriesTitle, sendOne]);
 
   if (!table) {
     if (loadError) {
@@ -353,6 +346,7 @@ export default function AgendaTable({
         cellFor={model.cellFor}
         focusColumn={shownDate}
         renderColumnHeader={renderColumnHeader}
+        onShownDates={setShownDates}
         onEdit={onEdit}
         sectionEdits={false}
         inlineAdd

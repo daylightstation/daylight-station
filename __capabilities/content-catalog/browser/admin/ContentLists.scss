@@ -594,20 +594,20 @@ $config-col-width-params: 80px;
 // The Input column repeats once per date at a fixed width and the table
 // scrolls sideways inside the content panel. The row's own columns stay put:
 // those left of the dates stick to the left edge, Config and ⋮ to the right.
-$date-col-width: 260px;
+$date-col-width: 170px; // dateWindow.js DATE_COLUMN_WIDTH
 $date-col-skipped-width: 24px;
-$sticky-label-width: 160px;
+$sticky-label-width: 128px;
 
 // Left-hand row columns in order, with the widths used in date-column mode.
 $sticky-left-columns: (
   col-active: 28px,
   col-drag: 24px,
-  col-index: 28px,
+  col-index: 0px, // hidden: the dates carry the order
   col-icon: 40px,
   col-label: $sticky-label-width,
   col-divider: 1px,
   col-content-drag: 24px,
-  col-action: 96px,
+  col-action: 64px,
   col-preview: 32px,
 );
 
@@ -646,11 +646,18 @@ $sticky-left-columns: (
       min-width: $sticky-label-width;
     }
 
+    // A date is at least its width and shares any room left over, so the
+    // dates shown always fill the table and none is ever cut off.
     .col-input {
-      flex: 0 0 $date-col-width;
+      flex: 1 0 $date-col-width;
       width: $date-col-width;
       min-width: $date-col-width;
       padding: 0 8px 0 4px;
+
+      // The source shows on the row and in the cell's tooltip, not on every cell.
+      .mantine-Badge-root {
+        display: none;
+      }
 
       &[data-current] {
         background-color: color-mix(in srgb, var(--ds-accent) 8%, transparent);
@@ -674,8 +681,27 @@ $sticky-left-columns: (
     }
 
     .col-config {
-      width: $config-col-width-params;
+      width: 52px;
+      min-width: 52px;
       gap: 2px;
+    }
+
+    // Room for the dates: the order shows in the rows themselves, and the
+    // action chip is compact.
+    .col-index {
+      display: none;
+    }
+
+    .col-action {
+      width: 64px;
+      min-width: 64px;
+      overflow: hidden;
+
+      // The chip's own width is set inline for the ordinary list.
+      .mantine-Badge-root {
+        width: 60px !important;
+        padding-inline: 4px;
+      }
     }
   }
 
@@ -688,7 +714,9 @@ $sticky-left-columns: (
           position: sticky;
           left: $offset;
           z-index: 1;
-          @include fills-row-height;
+          @if $column != col-index {
+            @include fills-row-height;
+          }
           // The divider keeps its own line colour.
           @if $column != col-divider {
             background: inherit;
@@ -744,11 +772,6 @@ $sticky-left-columns: (
         flex: 1 1 auto;
         width: auto;
         min-width: 0;
-
-        // The title needs the room more than the source does.
-        .mantine-Badge-root {
-          display: none;
-        }
       }
 
       .col-config {
