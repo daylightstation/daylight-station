@@ -23,6 +23,7 @@ import {
   dirExists,
   fileExists,
   getFileStats,
+  confirmAbsent,
   findMediaFileByPrefix,
   readDirectoryAsync,
   fileExistsAsync,
@@ -270,6 +271,12 @@ function buildLocalThumbnailUrl(relativePath) {
  * Adapter for local content (talks, scriptures)
  */
 export class LocalContentAdapter {
+  /**
+   * `getItem(id, { strict: true })` answers null only for an item whose files
+   * are not there; it throws when its store cannot be read (confirmAbsent).
+   */
+  reportsMissing = true;
+
   /**
    * @param {Object} config
    * @param {string} config.dataPath - Path to data files (YAML metadata)
@@ -532,7 +539,14 @@ export class LocalContentAdapter {
    * @param {string} id - e.g., "talk:general/test-talk"
    * @returns {Promise<PlayableItem|ListableItem|null>}
    */
-  async getItem(id) {
+  async getItem(id, options = {}) {
+    const item = await this._readItem(id);
+    if (item || !options?.strict) return item;
+    confirmAbsent({ roots: [this.dataPath], paths: [this.mediaPath] });
+    return null;
+  }
+
+  async _readItem(id) {
     // The queue and the catalog gateway ask with the resolved compound id
     // ("local-content:talk:…"); without stripping it no single talk queued (0 items).
     const [prefix, localId] = String(id).replace(/^local-content:/, '').split(':');

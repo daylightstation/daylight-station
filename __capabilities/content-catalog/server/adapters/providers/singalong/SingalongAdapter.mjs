@@ -10,7 +10,8 @@ import {
   listDirs,
   listYamlFiles,
   loadYamlFromPathAsync,
-  fileSignature
+  fileSignature,
+  confirmAbsent
 } from '#system/utils/FileIO.mjs';
 import { PlayableItem } from "../../../domain/capabilities/Playable.mjs";
 import { textMetadata } from "../../../domain/text/textMetadata.mjs";
@@ -65,6 +66,12 @@ function withNameMatch(item) {
  */
 export class SingalongAdapter {
   /**
+   * `getItem(id, { strict: true })` answers null only for an item whose files
+   * are not there; it throws when its store cannot be read (confirmAbsent).
+   */
+  reportsMissing = true;
+
+  /**
    * @param {Object} config
    * @param {string} config.dataPath - Path to data files (YAML metadata)
    * @param {string} config.mediaPath - Path to media files
@@ -101,7 +108,15 @@ export class SingalongAdapter {
    * @param {string} localId - e.g., "hymn/2" or "primary/custom-song"
    * @returns {Promise<Object|null>}
    */
-  async getItem(id) {
+  async getItem(id, options = {}) {
+    const item = await this._readItem(id);
+    if (item || !options?.strict) return item;
+    const [collection] = id.replace(/^singalong:/, '').split('/');
+    confirmAbsent({ roots: [this.dataPath], paths: [path.join(this.dataPath, collection), this.mediaPath] });
+    return null;
+  }
+
+  async _readItem(id) {
     // Strip source prefix if present (router passes compound ID)
     const localId = id.replace(/^singalong:/, '');
     const [collection, ...rest] = localId.split('/');

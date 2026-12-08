@@ -14,7 +14,8 @@ import {
   readDirectoryAsync,
   fileExistsAsync,
   loadYamlFromPathAsync,
-  fileSignature
+  fileSignature,
+  confirmAbsent
 } from '#system/utils/FileIO.mjs';
 import { ItemSelectionService } from "../../../domain/services/ItemSelectionService.mjs";
 import { PlayableItem } from "../../../items.mjs";
@@ -104,6 +105,14 @@ function readalongTextMetadata(id, metadata, title) {
  */
 export class ReadalongAdapter {
   /**
+   * `getItem(id, { strict: true })` answers null only for an item whose files
+   * are not there; it throws when its store cannot be read (confirmAbsent).
+   * A talk is resolved elsewhere (resolveTalk), so a missing talk cannot be
+   * told from an unreachable one here: strict throws for it.
+   */
+  reportsMissing = true;
+
+  /**
    * @param {Object} config
    * @param {string} config.dataPath - Path to data files (YAML metadata)
    * @param {string} config.mediaPath - Default path to media files
@@ -164,7 +173,18 @@ export class ReadalongAdapter {
    * @param {string} localId - e.g., "scripture/alma-32" or "talks/ldsgc202410/smith"
    * @returns {Promise<Object|null>}
    */
-  async getItem(id) {
+  async getItem(id, options = {}) {
+    const item = await this._readItem(id);
+    if (item || !options?.strict) return item;
+    const [collection, ...rest] = id.replace(/^readalong:/, '').split('/');
+    if (collection === 'talks' && rest.length) {
+      throw Object.assign(new Error('A talk is resolved elsewhere: absence cannot be told'), { code: 'cannot_tell' });
+    }
+    confirmAbsent({ roots: [this.dataPath], paths: [path.join(this.dataPath, collection), this.mediaPath] });
+    return null;
+  }
+
+  async _readItem(id) {
     // Strip source prefix if present (router passes compound ID)
     const localId = id.replace(/^readalong:/, '');
     // The whole id, collection included: "readalong:../decoy/secret" read outside the tree.

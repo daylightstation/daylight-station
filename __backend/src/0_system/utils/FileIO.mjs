@@ -1046,6 +1046,29 @@ export function getStats(filePath) {
   }
 }
 
+const ABSENT_CODES = new Set(['ENOENT', 'ENOTDIR']);
+
+/**
+ * For a file-backed source that found nothing: confirms the item is absent,
+ * or throws. Each root must stat cleanly (the store is there). Each path may
+ * be absent (ENOENT/ENOTDIR). Any other error (EIO, ESTALE, EACCES,
+ * ETIMEDOUT: an unavailable mount) is thrown as it is, so the caller answers
+ * "could not be reached" and never "gone".
+ * @param {{roots?: string[], paths?: string[]}} where
+ */
+export function confirmAbsent({ roots = [], paths = [] } = {}) {
+  for (const root of roots.filter(Boolean)) {
+    fs.statSync(root);
+  }
+  for (const filePath of paths.filter(Boolean)) {
+    try {
+      fs.statSync(filePath);
+    } catch (error) {
+      if (!ABSENT_CODES.has(error?.code)) throw error;
+    }
+  }
+}
+
 /** Read filesystem metadata while preserving native filesystem errors. */
 export function getFileStats(filePath) {
   return fs.statSync(filePath);

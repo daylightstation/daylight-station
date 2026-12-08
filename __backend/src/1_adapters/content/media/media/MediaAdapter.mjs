@@ -11,6 +11,7 @@ import {
   dirExists,
   listEntries,
   getStats,
+  confirmAbsent,
   loadYamlSafe
 } from '#system/utils/FileIO.mjs';
 
@@ -48,6 +49,12 @@ const MAX_COVER_SIZE = 10 * 1024 * 1024; // 10MB
  * Supports watch state integration via MediaProgressMemory for resume position tracking.
  */
 export class MediaAdapter {
+  /**
+   * `getItem(id, { strict: true })` answers null only for an item whose files
+   * are not there; it throws when its store cannot be read (confirmAbsent).
+   */
+  reportsMissing = true;
+
   /**
    * @param {Object} config
    * @param {string} config.mediaBasePath - Base path for media files
@@ -347,7 +354,23 @@ export class MediaAdapter {
    * @param {string} id - Compound ID like "media:path/to/file.mp3"
    * @returns {Promise<PlayableItem|ListableItem|null>}
    */
-  async getItem(id) {
+  async getItem(id, options = {}) {
+    const item = await this._readItem(id);
+    if (item || !options?.strict) return item;
+    confirmAbsent(this._presencePaths(id));
+    return null;
+  }
+
+  /** The media root, and where the id would sit under each media prefix. */
+  _presencePaths(id) {
+    const localId = id.replace(/^(files|media|local):/, '').replace(/^\//, '');
+    const key = path.normalize(localId).replace(/^(\.\.[/\\])+/, '');
+    const under = MEDIA_PREFIXES.map((prefix) => path.join(this.mediaBasePath, prefix, key));
+    const prefixDirs = MEDIA_PREFIXES.filter(Boolean).map((prefix) => path.join(this.mediaBasePath, prefix));
+    return { roots: [this.mediaBasePath], paths: [...prefixDirs, ...under] };
+  }
+
+  async _readItem(id) {
     // Strip source prefix if present (supports media: and local:)
     const localId = id.replace(/^(files|media|local):/, '');
     const resolved = this.resolvePath(localId);
