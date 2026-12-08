@@ -1,8 +1,9 @@
 # Household Agenda
 
 Agenda plans a recurring household meeting. A series planned as one **program** has one authored document; each
-meeting date is a column, and the server writes the list a screen plays for each date. A series not yet moved onto
-a program keeps the older weekly-plan model, described at the end.
+meeting date is a column, and the server writes the list a screen plays for each date. Every new series is a
+program series. Weekly plans (the older model) are retired: a series still on them is read and played, but not
+edited; see the end.
 
 Code: [`__app_modules/household/agenda/`](../../../__app_modules/household/agenda/README.md). The shared resolver and
 command functions live in `portable/` and run unchanged in the server and the browser.
@@ -15,7 +16,7 @@ Under the household's `agendas/series/<series id>/`:
 
 | File | Contents |
 |---|---|
-| `series.yml` | `agenda-series/v2`: identity, title, `status` and the calendar. |
+| `series.yml` | `agenda-series/v2`: identity, title, `status`, the calendar and, optionally, `image` (the series picture). |
 | `program.yml` | `agenda-program/v1`: people, sections, rows, per-date cells and unusual dates. The only authored file. |
 | `program.digest` | The digest of the `program.yml` bytes the server last wrote. |
 | `history.yml` | `held`: each held meeting date, its list file and a map from row id to that file's item uid. `aliases`: retired weekly-plan ids mapped to meeting dates. |
@@ -26,9 +27,22 @@ Under the household's `agendas/series/<series id>/`:
 | `_backups/<name>/` | Byte copies of the series taken by the migration and by rollback, each with `receipt.yml`. |
 
 The series calendar is `{frequency: weekly, timezone, meeting_day, rollover, since}`. `meeting_day` is a weekday name
-and `rollover` is an `HH:MM` time; the migration sets it to `03:00`. `since` is set only when the meeting day was
+and `rollover` is an `HH:MM` time; a new series and the migration set it to `03:00`. `since` is set only when the meeting day was
 changed (see "Changing the meeting day"): the first meeting on the current day. Nothing in the code names a weekday
 as a constant.
+
+`image` is a media path (`/media/img/lists/<file>`, as the Lists image picker uploads it) or a web address. It is
+shown on the series card, in the planner header, as the picture of every list of the series (`thumbnail` and
+`image` of `/api/v1/list/agenda:<series>…`), and on a menu row that points at `agenda:<series>` and has no picture
+of its own (the menu tile asks the agenda source's `getThumbnailUrl`).
+
+## Creating a series
+
+Content → Agendas → "New Agenda" asks for a title and a meeting day (the day it is created, until another is
+picked) and sends `POST /api/v1/admin/content/agendas`. The server writes, under the series write lane, an empty
+program (one section, `main`, no rows, nobody in it), an empty `history.yml` and the v2 `series.yml` last, in the
+household's timezone. The series id is made from the title (`Game Night` → `game-night`, then `game-night-2`, …)
+unless one is given. The browser then opens the new series' planner. Logged as `agenda.series.created`.
 
 ## The program
 
@@ -365,8 +379,10 @@ change that was refused is dropped without being named.
 
 ## The admin planner
 
-Content → Agendas opens the planner directly when there is exactly one active series and it is planned as a
-program; otherwise it lists the series. The planner (`browser/admin/AgendaTable.jsx`) is the shared Lists table
+Content → Agendas always lists the series, as cards like the Lists index: the series picture (or a calendar glyph),
+the title, a badge with the meeting day ("Sundays") and the next meeting ("Next: Sun Dec 13", or "Tonight"),
+worked out from the series calendar without further reads. A series still on weekly plans shows "Weekly plans".
+Archived series sit in a collapsed "Archived" group. The planner (`browser/admin/AgendaTable.jsx`) is the shared Lists table
 with one Input column per meeting date. The table's date-column props (`columns`, `cellFor`,
 `renderColumnHeader`, `focusColumn`, `indicatorsFor`, `paramSectionsFor`, `rowActionsFor`) are documented on
 `ListDraftEditor` in `__capabilities/content-catalog/browser/admin/ListDraftEditor.jsx`.
@@ -376,10 +392,14 @@ with one Input column per meeting date. The table's date-column props (`columns`
 - The cell checkbox is "on this date"; the row checkbox in the first column is "on from the current date onward".
   An unchecked row stays in its place, dimmed.
 - Row settings, players and "Over time" open from the Config column and ⋮, through the list parameters modal.
-- The series ⋮ at the top right offers "Changes this week" and "Meeting day…".
+- The series ⋮ at the top right offers "Changes this week", "Meeting day…" and "Picture…". "Picture…", or a click
+  on the picture left of the title, opens the Lists image picker (upload, browse, web address, remove); each pick
+  is saved at once with `PUT …/:seriesId/image`.
 - The planner re-reads the table when the tab becomes visible and every 30 seconds while it is visible.
 - `?date=<date>` opens the table with that date in view. Old weekly-plan addresses of a program series
   (`…/plans/<plan id>` and `…/weeks/<week>`) redirect to the planner at that meeting's date.
+- A series still on weekly plans opens to one note at any of its addresses: "This series uses weekly plans, which
+  are retired. Migrate it to the planner." There are no weekly-plan editors.
 
 ## Admin API
 
@@ -388,6 +408,11 @@ weekly plans.
 
 | Route | Purpose |
 |---|---|
+| `GET /` | Every series, either schema, as `{series: [{document, etag}]}`. |
+| `POST /` | `{title, meeting_day, series_id?, people?}`: a new program series (see "Creating a series"). 201 with the series and its `ETag`; 409 `identity_conflict` for a `series_id` in use; 422 `invalid_request` for a missing title, an unknown day, an unsafe id or malformed `people` (program people entries). |
+| `GET /:seriesId` | The series document and its `ETag`. |
+| `PUT /:seriesId/image` | `{image}` (a media path or web address) or `{image: null}`, with `If-Match` the series ETag. Program series only (409 `series_not_migrated`). Logs `agenda.series.image`. |
+| `GET /:seriesId/plans`, `GET /:seriesId/plans/:planId` | Reads of the lists kept in `plans/`, either schema. |
 | `GET /_environment` | `{dataRoot: 'shadow' \| 'household'}`: `shadow` only when the server was started with `DAYLIGHT_DATA_PATH` set, `DAYLIGHT_BASE_PATH` unset or empty, and the marker file `system/config/shadow.yml` in that data directory (decided at boot, in `serverMain`). A container always answers `household`. The marker disarms nothing: a shadow copy's config must have Home Assistant, MQTT and device integrations removed. Read-only; registered before the `/:seriesId` routes. The live tests in `tests/live/flow/agenda/` refuse to run unless it answers `shadow`. |
 | `GET /:seriesId/table?from=&count=` | Columns for `count` (1 to 60) meeting dates. Also holds passed meetings, so it waits on the write lane. |
 | `POST /:seriesId/commands` | Apply up to 200 commands. `X-Daylight-Client` names the device in the journal. |
@@ -399,9 +424,8 @@ weekly plans.
 | `POST /:seriesId/archive` | `If-Match` the series ETag. Sets `status: archived`, for either schema; logs `agenda.series.archived`. |
 | `DELETE /:seriesId` | `{confirmTitle}`. Purges an archived series; see Purging. |
 
-For a program series the weekly-plan writes answer **410** `retired` ("This series is planned in the table.") and
-log `agenda.http.retired`: `PUT /:seriesId`, `POST /:seriesId/plans`, `PUT /:seriesId/plans/:planId`, and the
-plan `publish`, `withdraw`, `cancel` and `archive` transitions. Reads of the series and its plans still work.
+The weekly-plan writes are gone for every series: there is no `PUT /:seriesId`, no plan create, save or validate,
+no `publish`, `withdraw`, `cancel` or plan `archive`, and no `planning-context` or artwork routes.
 
 ### Purging
 
@@ -581,23 +605,21 @@ Server events reach the log store. Editor events carry `seriesId`, op ids, dates
 | `agenda.occurrence.unavailable`, `unreadable` | warn | A screen read failed; a list file could not be read. |
 | `agenda.series.unreadable` | warn | A series file could not be read for a screen. |
 | `agenda.plan.external_write` | warn | `program.yml` or a list changed outside the server. |
-| `agenda.http.retired` | info | A weekly-plan write was refused with 410. |
+| `agenda.series.created` | info | A new program series was created; its id and meeting day. |
+| `agenda.series.image` | info | The series picture was set or cleared. |
 | `agenda.http.refused` | warn | A program route refused a request; code and status. |
 
 ## Series still on weekly plans
 
-A series whose `series.yml` is `agenda-series/v1` keeps the weekly-plan model until it is migrated. The program
-routes, the planner, the background job and the 410s do not apply to it.
+A series whose `series.yml` is `agenda-series/v1` is from before programs. Weekly plans are retired: there is no
+editor, no create, copy, save or publish, and its admin pages show only the note to migrate it (see "Migration from
+weekly plans"). What stays is reading:
 
-- A v1 series holds a Monday-based weekly calendar and defaults; each plan has its own week, people, ordered
-  activities and a draft or published state. Content → Agendas lists its weeks; the plan editor stages edits until
-  Save or Publish, mirrors unsaved edits to local storage keyed by plan, and offers them back after a reload
-  ("Restored unsaved changes"). Publish saves the draft and checks activity setup first.
 - Screens get the published plan of the current Monday week. Other weeks are previews. A missing, draft, cancelled
   or archived plan shows a notice ("No plan exists for this week.", "This week is not published.") and the link to
   published weeks; it never runs another week. A launch is accepted only from the published plan of the current
   week.
-- Named people come from the shared people directory; anonymous guests are plan-local. Participant-aware
-  activities use everyone on the plan or an explicit ordered subset, set through the activity's registered editor.
+- The migration reads its plans and defaults, and the legacy-list migration's backout keeps working.
+- It can be archived and purged like any series.
 
 The [participant launch contract](../content/participant-launch.md) describes the shared extension points.
