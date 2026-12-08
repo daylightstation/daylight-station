@@ -61,22 +61,35 @@ const PEOPLE = [
   { id: 'owen', name: 'Owen' },
 ];
 
-/** Cover art for an invented title: a gradient with its initials. */
+/** Titles with no artwork, as real catalog items sometimes are: they show the source glyph. */
+const WITHOUT_ARTWORK = new Set(['plex:5104']);
+
+/**
+ * Placeholder cover art for an invented title: a small landscape (sky, sun,
+ * two hills) whose colours follow the title. Pictures only, never letters.
+ */
 function artwork(title) {
   let hash = 0;
   for (const letter of title) {
     hash = (hash * 31 + letter.charCodeAt(0)) % 360;
   }
-  const initials = title.replace(/[^A-Za-z ]/g, '').split(' ').filter(Boolean).slice(0, 2)
-    .map((word) => word[0]).join('');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">`
-    + `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">`
-    + `<stop offset="0" stop-color="hsl(${hash},55%,48%)"/>`
-    + `<stop offset="1" stop-color="hsl(${(hash + 50) % 360},60%,28%)"/></linearGradient></defs>`
-    + `<rect width="64" height="64" fill="url(#g)"/>`
-    + `<text x="32" y="40" font-family="sans-serif" font-size="22" font-weight="700" fill="white" `
-    + `text-anchor="middle">${initials}</text></svg>`;
+  const sky = `hsl(${hash},55%,62%)`;
+  const dusk = `hsl(${(hash + 40) % 360},60%,38%)`;
+  const near = `hsl(${(hash + 160) % 360},35%,26%)`;
+  const far = `hsl(${(hash + 140) % 360},30%,40%)`;
+  const sunX = 14 + (hash % 36);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    + '<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1">'
+    + `<stop offset="0" stop-color="${sky}"/><stop offset="1" stop-color="${dusk}"/></linearGradient></defs>`
+    + '<rect width="64" height="64" fill="url(#s)"/>'
+    + `<circle cx="${sunX}" cy="22" r="8" fill="hsl(45,90%,80%)" opacity="0.9"/>`
+    + `<path d="M0 46 Q18 30 34 42 T64 38 V64 H0Z" fill="${far}"/>`
+    + `<path d="M0 54 Q22 42 40 52 T64 50 V64 H0Z" fill="${near}"/></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function artworkOf(id) {
+  return WITHOUT_ARTWORK.has(id) ? undefined : artwork(TITLES[id]);
 }
 
 /** Where an invented title sits in the library, as the catalog reports it. */
@@ -98,7 +111,7 @@ function contentItem(id) {
     title: TITLES[id],
     source: 'plex',
     type: metadata.type,
-    thumbnail: artwork(TITLES[id]),
+    thumbnail: artworkOf(id),
     parent: metadata.parentTitle,
     grandparent: metadata.grandparentTitle,
     library: metadata.librarySectionTitle,
@@ -112,7 +125,7 @@ function answer(url) {
   if (info) {
     const id = `${decodeURIComponent(info[1])}:${decodeURIComponent(info[2])}`;
     if (!TITLES[id]) return { title: id };
-    return { title: TITLES[id], thumbnail: artwork(TITLES[id]), metadata: metadataOf(id) };
+    return { title: TITLES[id], thumbnail: artworkOf(id), metadata: metadataOf(id) };
   }
   if (url.pathname === '/api/v1/content/query/search') {
     const text = (url.searchParams.get('text') || '').toLowerCase();
@@ -166,7 +179,7 @@ function familyNight() {
         cells: {
           '2026-12-13': { input: 'plex:5102' },
           '2026-12-20': { input: 'plex:5103' },
-          '2027-01-03': { input: 'plex:5105' },
+          '2027-01-03': { input: 'plex:5104' },
         },
       }),
       spotlight: row(
