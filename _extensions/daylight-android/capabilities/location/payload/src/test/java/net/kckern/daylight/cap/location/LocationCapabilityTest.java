@@ -221,6 +221,27 @@ public class LocationCapabilityTest {
         }
     }
 
+    /** A backlog of batches stops at the batch on its way when the person switches off. */
+    @Test public void switchedOffWhileABacklogIsSendingSendsNoFurtherBatch() throws Exception {
+        FakeEngine engine = new FakeEngine(true);
+        FakeHttp http = new FakeHttp().get(200, PLACES)
+                .post(200, "{\"ok\":true,\"stored\":true,\"duplicate\":false}")
+                .post(200, "{\"ok\":true,\"stored\":true,\"duplicate\":false}");
+        LocationCapability cap = capability(engine, http);
+        // Two batches wait while the phone is offline.
+        engine.network = false;
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+        cap.pass();
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "enter", now.get() + 1, 47.6, -122.3, 25f));
+        cap.pass();
+        assertEquals(2, TestCore.get(core, "/location/status").getInt("batches"));
+        engine.network = true;
+        http.onPost = () -> core.settings().set(SpecialPermissions.switchKey("location"), false);
+        cap.pass();
+        assertEquals("the batch already on its way, and no other", 1, http.posts().size());
+        assertEquals(1, TestCore.get(core, "/location/status").getInt("batches"));
+    }
+
     @Test public void activitySwitchedOffWatchesNoTransitionsAndSamplesAsUnknown() throws Exception {
         FakeEngine engine = new FakeEngine(true);
         engine.activity = "in_vehicle";

@@ -249,6 +249,8 @@ public final class LocationCapability implements Capability {
         if (!e.networkUp()) return now + IDLE_MS;
         LocationQueue.Batch batch;
         while ((batch = q.next()) != null) {
+            // Switched off while a backlog is going: the batch on its way finishes, no other starts.
+            if (!trailSwitchedOn()) return now + IDLE_MS;
             LocationUploader.Result r = uploader.send(batch, (String) core.settings().get(DEVICE_ID), client(e, q));
             lastResult = r.outcome + " " + r.detail;
             blocked = r.outcome == LocationUploader.Outcome.BLOCKED ? r.detail : "";
