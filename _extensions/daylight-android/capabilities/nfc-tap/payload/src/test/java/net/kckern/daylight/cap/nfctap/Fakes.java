@@ -66,6 +66,7 @@ final class Fakes {
         final List<Request> requests = new ArrayList<>();
         Status strong = Status.CONFIRMED;
         String keyId = "bio-1";
+        String reason = NONE_ENROLLED;
 
         @Override public void confirm(Request request, Consumer<Result> done) {
             requests.add(request);
@@ -75,7 +76,7 @@ final class Fakes {
 
         @Override public Status availability(Strength strength) { return strength == Strength.STRONG ? strong : Status.CONFIRMED; }
 
-        @Override public String unavailableReason(Strength strength) { return strong == Status.CONFIRMED ? null : NONE_ENROLLED; }
+        @Override public String unavailableReason(Strength strength) { return strong == Status.CONFIRMED ? null : reason; }
 
         @Override public String keyId(Strength strength) { return keyId; }
     }
