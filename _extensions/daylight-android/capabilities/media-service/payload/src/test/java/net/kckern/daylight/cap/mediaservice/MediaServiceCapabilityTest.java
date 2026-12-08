@@ -456,6 +456,58 @@ public class MediaServiceCapabilityTest {
         assertTrue(sent.get(4), sent.get(4).endsWith("/session/queue/clear"));
     }
 
+    /** A player's shelf: its pins and its grouped plays, from home; a pin goes to home scoped to the player. */
+    @Test public void aPlayersShelfAndPinsAreHomes() throws Exception {
+        List<String> sent = new ArrayList<>();
+        cap.screens = new ScreenRemote(new net.kckern.daylight.core.backend.Http() {
+            @Override public Reply get(String url) {
+                sent.add("GET " + url);
+                if (url.contains("/favourites?deviceId=office-tv")) return new Reply(200, "{\"items\":[{\"id\":\"plex:9\",\"title\":\"Pinned\"}]}");
+                if (url.contains("/screens/office-tv/played-here?limit=8")) return new Reply(200, "{\"items\":[{\"id\":\"plex:show\",\"kind\":\"collection\",\"title\":\"Show\"}]}");
+                return new Reply(500, "");
+            }
+            @Override public Reply postJson(String url, String json) { sent.add("POST " + url + " " + json); return new Reply(200, "{}"); }
+            @Override public Reply delete(String url) { sent.add("DELETE " + url); return new Reply(200, "{}"); }
+            @Override public Reply postFile(String url, String type, java.io.File f, Map<String, String> h) { throw new AssertionError(); }
+        }, path -> "https://kiosk.example" + path, () -> "Phone");
+        JSONObject shelf = cap.call(new JSONObject().put("op", "screen-shelf").put("device", "office-tv")).body;
+        assertEquals("Pinned", shelf.getJSONArray("pinned").getJSONObject(0).getString("title"));
+        assertEquals("Show", shelf.getJSONArray("played").getJSONObject(0).getString("title"));
+        cap.call(new JSONObject().put("op", "screen-pin").put("device", "office-tv").put("on", true)
+                .put("item", new JSONObject().put("id", "plex:show").put("kind", "collection").put("title", "Show")));
+        assertTrue(sent.get(2), sent.get(2).startsWith("POST https://kiosk.example/api/v1/media/household/favourites "));
+        assertTrue(sent.get(2), sent.get(2).contains("\"deviceId\":\"office-tv\"") && sent.get(2).contains("\"kind\":\"collection\""));
+        cap.call(new JSONObject().put("op", "screen-pin").put("device", "office-tv").put("on", false).put("item", new JSONObject().put("id", "plex:show")));
+        assertEquals("DELETE https://kiosk.example/api/v1/media/household/favourites?deviceId=office-tv&id=plex%3Ashow", sent.get(3));
+        assertEquals(400, cap.call(new JSONObject().put("op", "screen-shelf").put("device", "../x")).status);
+    }
+
+    /** Each player carries home's own wake path (media/screens wakeable), and screen-wake asks home's power route. */
+    @Test public void thePlayerListCarriesHomesWakePath() throws Exception {
+        List<String> sent = new ArrayList<>();
+        cap.screens = new ScreenRemote(new net.kckern.daylight.core.backend.Http() {
+            @Override public Reply get(String url) {
+                sent.add("GET " + url);
+                if (url.endsWith("/config")) return new Reply(200, "{\"devices\":{\"office-tv\":{\"fleet\":true,\"name\":\"Office\"},"
+                        + "\"gametab\":{\"fleet\":true,\"name\":\"Game tablet\"},\"garage-tv\":{\"fleet\":true}}}");
+                if (url.endsWith("/media/screens")) return new Reply(200, "{\"screens\":[{\"id\":\"fleet:office-tv\",\"screenId\":\"office-tv\",\"wakeable\":true},"
+                        + "{\"id\":\"fleet:gametab\",\"screenId\":\"gametab\",\"wakeable\":false}]}");
+                return new Reply(200, "{\"ok\":true}");
+            }
+            @Override public Reply postJson(String url, String json) { throw new AssertionError(); }
+            @Override public Reply postFile(String url, String type, java.io.File f, Map<String, String> h) { throw new AssertionError(); }
+        }, path -> "https://kiosk.example" + path, () -> "Phone");
+        org.json.JSONArray items = cap.call(new JSONObject().put("op", "screens")).body.getJSONArray("items");
+        java.util.Map<String, JSONObject> byId = new java.util.HashMap<>();
+        for (int i = 0; i < items.length(); i++) byId.put(items.getJSONObject(i).getString("id"), items.getJSONObject(i));
+        assertTrue(byId.get("office-tv").getBoolean("wakeable"));
+        assertFalse(byId.get("gametab").getBoolean("wakeable"));
+        assertFalse("home did not say", byId.get("garage-tv").has("wakeable"));
+        assertEquals(2, sent.size());
+        assertTrue(cap.call(new JSONObject().put("op", "screen-wake").put("device", "office-tv")).body.getBoolean("woken"));
+        assertTrue(sent.get(2), sent.get(2).endsWith("/api/v1/device/office-tv/on"));
+    }
+
     @Test public void aKeyedMediaLinkStartsThePlayerWithAContentIdAndNothingElse() throws Exception {
         JSONObject r = mediaLink().handle("play", Collections.singletonMap("id", "plex:11"));
         assertTrue(r.getBoolean("ok"));

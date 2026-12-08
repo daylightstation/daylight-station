@@ -32,6 +32,7 @@ import { stampIso } from "../../../../../__capabilities/playback/server/public.m
 import {
   addFavourite,
   removeFavourite,
+  favouritesIn,
   markRemoved,
   restoreRemoved,
   isHiddenByRemoval,
@@ -626,8 +627,9 @@ export class HouseholdMediaMemoryService {
     return this.#readNowPlaying();
   }
 
-  async listFavourites(householdId) {
-    return { items: await this.#listsStore.loadFavourites(householdId) };
+  /** The household's favourites, or with `device` that player's pins (never mixed). */
+  async listFavourites(householdId, { device = null } = {}) {
+    return { items: favouritesIn(await this.#listsStore.loadFavourites(householdId), device) };
   }
 
   async listRemoved(householdId) {
@@ -650,16 +652,17 @@ export class HouseholdMediaMemoryService {
     }
     const next = addFavourite(await this.#listsStore.loadFavourites(householdId), enriched, this.#nowTimestamp());
     await this.#listsStore.saveFavourites(next, householdId);
-    this.#logger.info?.('media.favourite.added', { householdId: householdId ?? null, id: next[0].id, kind: next[0].kind });
-    return { item: next[0], items: next };
+    const device = next[0].device ?? null;
+    this.#logger.info?.('media.favourite.added', { householdId: householdId ?? null, id: next[0].id, kind: next[0].kind, device });
+    return { item: next[0], items: favouritesIn(next, device) };
   }
 
-  async removeFavourite(householdId, id) {
+  async removeFavourite(householdId, id, device = null) {
     const before = await this.#listsStore.loadFavourites(householdId);
-    const next = removeFavourite(before, id);
+    const next = removeFavourite(before, id, device);
     if (next.length !== before.length) await this.#listsStore.saveFavourites(next, householdId);
-    this.#logger.info?.('media.favourite.removed', { householdId: householdId ?? null, id, existed: next.length !== before.length });
-    return { removed: next.length !== before.length, items: next };
+    this.#logger.info?.('media.favourite.removed', { householdId: householdId ?? null, id, device: device ?? null, existed: next.length !== before.length });
+    return { removed: next.length !== before.length, items: favouritesIn(next, device) };
   }
 
   async removeFromList(householdId, id) {

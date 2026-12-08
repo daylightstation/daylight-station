@@ -1151,6 +1151,15 @@ public final class MediaServiceCapability implements Capability {
                     Json.str(request, "q"), request.optInt("hours", 24)));
             if ("screen-session".equals(op)) return new Outcome(200, ScreenThumbs.absolutize(screens.session(Json.str(request, "device")), ref -> backend.absolute(ref)));
             // A screen is the household's: an emulator not opted in drives none (EmulatorProgress).
+            if ("screen-shelf".equals(op)) return new Outcome(200, ScreenThumbs.absolutizeLists(
+                    screens.shelf(Json.str(request, "device"), request.optInt("limit", 8)), ref -> backend.absolute(ref), "pinned", "played"));
+            // A pin is the household's (every phone sees it): the same guard as a command.
+            if ("screen-pin".equals(op)) return writesHousehold()
+                    ? new Outcome(200, screens.pin(Json.str(request, "device"), request.optJSONObject("item"), request.optBoolean("on", true)))
+                    : failure(403, EMULATOR_READ_ONLY);
+            // Waking a player changes the household (a TV turns on): the same guard as a command.
+            if ("screen-wake".equals(op)) return writesHousehold() ? new Outcome(200, screens.wake(Json.str(request, "device")))
+                    : failure(403, EMULATOR_READ_ONLY);
             if ("screen-command".equals(op)) return writesHousehold() ? new Outcome(200, screens.command(request))
                     : failure(403, EMULATOR_READ_ONLY);
             return failure(400, "bad_request");

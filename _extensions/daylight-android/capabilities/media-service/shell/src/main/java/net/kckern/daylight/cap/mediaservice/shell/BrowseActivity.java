@@ -128,6 +128,8 @@ public final class BrowseActivity extends Activity {
     private String mode, parent, kind, title, subtitle, art, group;
     /** The device this Browse plays on (EXTRA_ON), "" for this phone. */
     private String onTarget = "", onTargetName = "";
+    /** The shelf of the player search plays on (null until shown). */
+    private DeviceShelf shelf;
     private final List<JSONObject> rows = new ArrayList<>();
     private final List<View> rowViews = new ArrayList<>();
     /** Search: each group's rows, for paging a page opened from one through the rest of its group. */
@@ -656,6 +658,14 @@ public final class BrowseActivity extends Activity {
         main.removeCallbacks(retryTimer);
         clearResults();
         JSONArray recent = recent();
+        // Searching to play on a player: its shelf (pinned, played here) sits above Recent searches.
+        if (!onTarget.isEmpty()) {
+            if (shelf == null) shelf = new DeviceShelf(this, t, media, io, onTarget, (how, id, title, art) ->
+                    playOnTarget("queue".equals(how) ? "c:" + id : id, false, title, "", art, false));
+            if (shelf.view().getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) shelf.view().getParent()).removeView(shelf.view());
+            results.addFullSpan(shelf.view());
+            shelf.refresh();
+        }
         status.setText(recent.length() == 0 ? "Search the household's books, talks, music and playlists." : "Recent searches");
         for (int i = 0; i < recent.length(); i++) {
             String q = recent.optString(i);

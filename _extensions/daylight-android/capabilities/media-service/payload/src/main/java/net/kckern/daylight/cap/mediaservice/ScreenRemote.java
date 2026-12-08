@@ -86,8 +86,75 @@ final class ScreenRemote {
                         .put("type", type.matches("[a-z0-9-]{1,32}") ? type : ""));
             }
         }
-        addLiveBrowsers(items);
+        // Home's screen list, read once: the browsers open as screens, and each player's wake path.
+        JSONArray household = householdScreens();
+        addLiveBrowsers(items, household);
+        addWakeable(items, household);
         return Replies.ok().put("items", items);
+    }
+
+    /**
+     * Whether home can wake each player, as home's own screen list says ({@code wakeable}: power
+     * control in devices.yml), never worked out again here. Left out when that list cannot be read:
+     * the phone then calls a player that does not answer "Not answering" rather than guessing.
+     */
+    private static void addWakeable(JSONArray items, JSONArray screens) throws org.json.JSONException {
+        if (screens == null) return;
+        java.util.Map<String, Boolean> wakeable = new java.util.HashMap<>();
+        for (int i = 0; i < screens.length(); i++) {
+            JSONObject s = screens.optJSONObject(i);
+            String id = s == null ? "" : s.optString("screenId", "");
+            if (!id.isEmpty() && s.has("wakeable")) wakeable.put(id, s.optBoolean("wakeable"));
+        }
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            Boolean w = item == null ? null : wakeable.get(item.optString("id"));
+            if (w != null) item.put("wakeable", w);
+        }
+    }
+
+    /**
+     * A player's shelf, shared by every phone because home keeps it: its pins (household favourites
+     * scoped to it) and what was played on it, grouped by show / album / film, newest first.
+     * {pinned:[{id, kind, title, thumbnail, type}], played:[{id, kind, title, thumbnail, type, lastContentId}]}.
+     * A side that cannot be read is empty; the other still answers.
+     */
+    JSONObject shelf(String device, int limit) throws Exception {
+        String id = checked(device);
+        int max = Math.max(1, Math.min(48, limit));
+        JSONArray pinned = new JSONArray(), played = new JSONArray();
+        Http.Reply p = http.get(url.apply("/api/v1/media/household/favourites?deviceId=" + id));
+        if (p.ok()) pinned = new JSONObject(p.body).optJSONArray("items");
+        Http.Reply h = http.get(url.apply("/api/v1/media/screens/" + id + "/played-here?limit=" + max));
+        if (h.ok()) played = new JSONObject(h.body).optJSONArray("items");
+        return Replies.ok().put("pinned", pinned == null ? new JSONArray() : pinned).put("played", played == null ? new JSONArray() : played);
+    }
+
+    /** Pins an item to a player, or takes the pin off (the household's own favourite is never touched). */
+    JSONObject pin(String device, JSONObject item, boolean on) throws Exception {
+        String id = checked(device), contentId = item == null ? "" : item.optString("id", "");
+        if (contentId.isEmpty() || contentId.length() > 200) throw new IllegalArgumentException("id");
+        Http.Reply r;
+        if (on) {
+            JSONObject body = new JSONObject().put("id", contentId).put("deviceId", id)
+                    .put("kind", "collection".equals(item.optString("kind")) ? "collection" : "item");
+            for (String k : new String[] { "title", "thumbnail", "type" }) {
+                String v = item.optString(k, "");
+                if (!v.isEmpty() && v.length() <= 500) body.put(k, v);
+            }
+            r = http.postJson(url.apply("/api/v1/media/household/favourites"), body.toString());
+        } else {
+            r = http.delete(url.apply("/api/v1/media/household/favourites?deviceId=" + id
+                    + "&id=" + java.net.URLEncoder.encode(contentId, "UTF-8")));
+        }
+        if (!r.ok()) throw new MediaApi.Refused("pin", r.status);
+        return Replies.ok().put("pinned", on);
+    }
+
+    /** Turns a player on (GET /api/v1/device/<id>/on: home runs its power control). {ok, status}. */
+    JSONObject wake(String device) throws Exception {
+        Http.Reply r = http.get(url.apply("/api/v1/device/" + checked(device) + "/on"));
+        return Replies.ok().put("woken", r.ok()).put("status", r.status);
     }
 
     /**
@@ -139,11 +206,19 @@ final class ScreenRemote {
      * reported online. Type "browser". When the list cannot be read the configured
      * screens still answer.
      */
-    private void addLiveBrowsers(JSONArray items) {
+    /** Home's screen list (GET /api/v1/media/screens), or null when it cannot be read. */
+    private JSONArray householdScreens() {
         try {
             Http.Reply r = http.get(url.apply("/api/v1/media/screens"));
-            if (!r.ok()) return;
-            JSONArray screens = new JSONObject(r.body).optJSONArray("screens");
+            return r.ok() ? new JSONObject(r.body).optJSONArray("screens") : null;
+        } catch (Exception listUnavailable) {
+            return null;
+        }
+    }
+
+    private void addLiveBrowsers(JSONArray items, JSONArray screens) {
+        if (screens == null) return;
+        try {
             long now = clock.getAsLong();
             for (int i = 0; screens != null && i < screens.length(); i++) {
                 JSONObject sc = screens.optJSONObject(i);

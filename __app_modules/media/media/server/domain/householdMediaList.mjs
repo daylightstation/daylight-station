@@ -32,9 +32,26 @@ export const FAVOURITE_KINDS = Object.freeze(['item', 'collection']);
 
 // ── Favourites ────────────────────────────────────────────────────────────
 
+/** A pin's device: a player id, or null for a household favourite. */
+export function favouriteDevice(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+const sameFavourite = (f, id, device) => f.id === id && favouriteDevice(f.device) === device;
+
+/**
+ * The favourites in one scope: a device's pins, or (no device) the household's own,
+ * which never include a device's pins.
+ */
+export function favouritesIn(list, device = null) {
+  const scope = favouriteDevice(device);
+  return (list || []).filter((f) => favouriteDevice(f.device) === scope);
+}
+
 /**
  * @param {Array<Object>} list
- * @param {{id:string, kind?:string, title?:string, thumbnail?:string, type?:string}} entry
+ * @param {{id:string, kind?:string, title?:string, thumbnail?:string, type?:string, device?:string}} entry
+ *   `device` pins it to one player (its page's Pinned row) instead of the household's favourites.
  * @param {string} at - timestamp the caller stamps
  * @returns {Array<Object>} new list, newest first
  */
@@ -46,19 +63,23 @@ export function addFavourite(list, entry, at) {
   if (!FAVOURITE_KINDS.includes(kind)) {
     throw new ValidationError(`Favourite kind must be one of ${FAVOURITE_KINDS.join(', ')}`, { code: 'INVALID_KIND', field: 'kind' });
   }
+  const device = favouriteDevice(entry.device);
   const record = {
     id,
     kind,
     title: entry.title ?? null,
     thumbnail: entry.thumbnail ?? null,
     type: entry.type ?? null,
+    ...(device ? { device } : {}),
     addedAt: at,
   };
-  return [record, ...(list || []).filter((f) => f.id !== id)];
+  return [record, ...(list || []).filter((f) => !sameFavourite(f, id, device))];
 }
 
-export function removeFavourite(list, id) {
-  return (list || []).filter((f) => f.id !== id);
+/** Removes one favourite: the household's (no device) or one device's pin. */
+export function removeFavourite(list, id, device = null) {
+  const scope = favouriteDevice(device);
+  return (list || []).filter((f) => !sameFavourite(f, id, scope));
 }
 
 // ── Removal from the household list ───────────────────────────────────────

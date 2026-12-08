@@ -24,6 +24,15 @@ final class ScreenThumbs {
         return reply;
     }
 
+    /** Each item of the named lists ({pinned:[{thumbnail}], played:[…]}): a player's shelf. */
+    static JSONObject absolutizeLists(JSONObject reply, UnaryOperator<String> absolute, String... keys) {
+        for (String key : keys) {
+            JSONArray items = reply == null ? null : reply.optJSONArray(key);
+            for (int i = 0; items != null && i < items.length(); i++) fix(items.optJSONObject(i), absolute);
+        }
+        return reply;
+    }
+
     private static void fix(JSONObject item, UnaryOperator<String> absolute) {
         if (item == null) return;
         String t = item.optString("thumbnail", "");

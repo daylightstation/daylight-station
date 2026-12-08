@@ -2564,6 +2564,15 @@ public class PhoneHomeActivity extends Activity {
         });
     }
 
+    /** The screen list's wake path for a player: null when home did not say. */
+    private static Boolean wakeableOf(JSONObject sc) { return sc.has("wakeable") ? sc.optBoolean("wakeable") : null; }
+
+    /** A player's state from its last answer (UNKNOWN before one). */
+    private DeviceState stateOf(String id, Boolean wakeable) {
+        JSONObject reply = liveStates.get(id);
+        return reply == null ? DeviceState.UNKNOWN : DeviceState.of(reply.optInt("status", 0), reply.optJSONObject("snapshot"), wakeable);
+    }
+
     /** The Devices tab's view while it is shown: the live poll asks only then. */
     private View devicesView;
     /** The last state line per player id, so a redraw keeps it until the next answer. */
@@ -2617,9 +2626,12 @@ public class PhoneHomeActivity extends Activity {
         into.removeAllViews();
         if (players.isEmpty()) { into.addView(label(none, Type.LABEL, t.inkMuted)); return; }
         AdaptiveGrid tiles = new AdaptiveGrid(this, 148, 4).gutter(Space.S).rowGap(Space.S);
+        // Off players last (DeviceState.rank), from the last answers: the order holds between polls.
+        players = new java.util.ArrayList<>(players);
+        players.sort(java.util.Comparator.comparingInt(sc -> stateOf(sc.optString("id"), wakeableOf(sc)).rank()));
         for (JSONObject sc : players) {
             String id = sc.optString("id"), name = sc.optString("name", id);
-            DeviceTile tile = new DeviceTile(id, name, sc.optString("type"), remote);
+            DeviceTile tile = new DeviceTile(id, name, sc.optString("type"), remote, wakeableOf(sc));
             deviceTiles.put(id, tile);
             JSONObject known = liveStates.get(id);
             if (known != null) tile.show(known);
@@ -2632,8 +2644,8 @@ public class PhoneHomeActivity extends Activity {
      * One player as a short tile: its picture (the cover of what it plays, else the kind of device:
      * TV, PC, tablet, speaker, headset) with what the phone does with it as a small badge on the
      * corner (the D-pad for a screen, volume for a speaker), its name, and what it is doing now
-     * ("Flows", "Flows · paused", "Idle", "Off"). An off player is dimmed. A screen opens with its
-     * D-pad, a speaker opens its player.
+     * ("Flows", "Flows · paused", "Ready", "Asleep", "Off": DeviceState). An off player is dimmed and
+     * listed last. A tap opens what its state calls for ({@link #tapped}).
      */
     private final class DeviceTile {
         final View root;
@@ -2642,9 +2654,16 @@ public class PhoneHomeActivity extends Activity {
         final int kind;
         final ImageView picture;
         final TextView state;
+        final String id;
+        final Boolean wakeable;
+        final Intent remote;
+        DeviceState now = DeviceState.UNKNOWN;
 
-        DeviceTile(String id, String name, String type, Intent remote) {
+        DeviceTile(String id, String name, String type, Intent remote, Boolean wakeable) {
             this.name = name;
+            this.id = id;
+            this.wakeable = wakeable;
+            this.remote = remote;
             speaker = "speaker".equals(type);
             switch (type) {
                 case "shield-tv": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_tv; break;
@@ -2700,10 +2719,65 @@ public class PhoneHomeActivity extends Activity {
 
             tile.setContentDescription(name);
             net.kckern.daylight.shellkit.UiTelemetry.tag(tile, speaker ? "connect.speaker" : "connect.remote");
-            tile.setOnClickListener(v -> startActivity(new Intent(remote)
-                    .putExtra("target", id).putExtra("targetName", name).putExtra("pad", !speaker)
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)));
+            tile.setOnClickListener(v -> tapped());
             root = tile;
+        }
+
+        /**
+         * What a tap opens follows the state: playing or paused, Now playing with the pad folded; ready, the
+         * D-pad first; asleep, a choice of Play something or Turn on (both wake it); off, why the phone cannot
+         * turn it on and where else to play; not answering, a wake attempt, then the pad.
+         */
+        void tapped() {
+            switch (now) {
+                case PLAYING: case PAUSED: open(false); return;
+                case READY: open(!speaker); return;
+                case ASLEEP: {
+                    net.kckern.daylight.shellkit.ItemSheet.of(PhoneHomeActivity.this, "Home")
+                            .heading(name, "Asleep. Home can turn it on.")
+                            .row(net.kckern.daylight.shellkit.R.drawable.daylight_ic_play, "Play something", "Turns it on, then pick what to play",
+                                    () -> { wake(); open(false); })
+                            .row(net.kckern.daylight.shellkit.R.drawable.daylight_ic_power, "Turn on", speaker ? null : "Then the D-pad, from its menu",
+                                    () -> { wake(); open(!speaker); })
+                            .show();
+                    return;
+                }
+                case OFF: {
+                    net.kckern.daylight.shellkit.ItemSheet.of(PhoneHomeActivity.this, "Home")
+                            .heading(name, "Off. Home can't turn it on: it has to be switched on where it is.")
+                            .row(net.kckern.daylight.shellkit.R.drawable.daylight_ic_cast, "Play on another device", null, this::openPicker)
+                            .row(net.kckern.daylight.shellkit.R.drawable.daylight_ic_expand, "Open anyway", null, () -> open(!speaker))
+                            .show();
+                    return;
+                }
+                default:
+                    wake();
+                    open(!speaker);
+            }
+        }
+
+        /** Now playing on this player with its target picker open (Play on…). */
+        private void openPicker() {
+            startActivity(new Intent(remote).putExtra("target", id).putExtra("targetName", name)
+                    .putExtra(net.kckern.daylight.shellkit.MiniPlayer.EXTRA_PICKER, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        }
+
+        private void open(boolean pad) {
+            try {
+                net.kckern.daylight.shellkit.UiTelemetry.event("Home", "device.open",
+                        new JSONObject().put("state", now.name().toLowerCase(java.util.Locale.ROOT)).put("pad", pad));
+            } catch (org.json.JSONException ignored) { }
+            startActivity(new Intent(remote).putExtra("target", id).putExtra("targetName", name).putExtra("pad", pad)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        }
+
+        /** Asks home to turn it on (its power control); the next answer says whether it did. */
+        private void wake() {
+            String body;
+            try { body = new JSONObject().put("op", "screen-wake").put("device", id).toString(); }
+            catch (Exception impossible) { return; }
+            call("media", body, reply -> askLive(id), failure -> toast("Couldn't reach home to turn " + name + " on"));
         }
 
         private void showKind() {
@@ -2719,10 +2793,11 @@ public class PhoneHomeActivity extends Activity {
             int status = reply.optInt("status", 0);
             JSONObject snap = reply.optJSONObject("snapshot");
             JSONObject item = snap == null ? null : snap.optJSONObject("currentItem");
+            now = DeviceState.of(status, snap, wakeable);
             String line;
-            boolean live = false, off = false;
-            if (status == 200 && item != null) {
-                boolean playing = "playing".equals(snap.optString("state"));
+            boolean live = false, off = now.dimmed();
+            if (now == DeviceState.PLAYING || now == DeviceState.PAUSED) {
+                boolean playing = now == DeviceState.PLAYING;
                 String title = item.optString("title", "").trim();
                 if (title.isEmpty()) title = playing ? "Playing" : "Paused";
                 else if (!playing) title += " · paused";
@@ -2736,8 +2811,7 @@ public class PhoneHomeActivity extends Activity {
                     loadCover(picture, art);
                 } else showKind();
             } else {
-                line = status == 200 || status == 204 ? "Idle" : status == 503 || status == 404 ? "Off" : "";
-                off = status == 503 || status == 404;
+                line = now.word();
                 showKind();
             }
             state.setText(line.isEmpty() ? " " : line);

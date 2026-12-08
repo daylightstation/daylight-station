@@ -261,6 +261,16 @@ final class PayloadMedia {
         return port.call(new JSONObject().put("op", "screen-session").put("device", device).toString(), waitMs);
     }
 
+    /** A player's shelf: {ok, pinned:[…], played:[…]} (ShelfTiles reads it). */
+    String screenShelf(String device, long waitMs) throws Exception {
+        return port.call(new JSONObject().put("op", "screen-shelf").put("device", device).put("limit", ShelfTiles.MAX).toString(), waitMs);
+    }
+
+    /** Pins {@code item} to a player, or takes the pin off: {ok, pinned}. */
+    String screenPin(String device, JSONObject item, boolean on, long waitMs) throws Exception {
+        return port.call(new JSONObject().put("op", "screen-pin").put("device", device).put("item", item).put("on", on).toString(), waitMs);
+    }
+
     /** One command to a screen (built by ScreenCommands): {ok, status, accepted, commandId, code?, error?}. */
     String screenCommand(JSONObject request, long waitMs) throws Exception {
         return port.call(request.toString(), waitMs);

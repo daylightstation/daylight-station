@@ -202,6 +202,11 @@ export function createMediaHouseRouter({ screenRegistry = null, routineCatalog =
     res.json(await screenPlayback.startedBy({ householdId: hid(req), deviceId: req.params.id }));
   }));
 
+  // Played here: the player's plays grouped by show / album / film, newest first (its page's rail).
+  router.get('/screens/:id/played-here', playback, guarded(async (req, res) => {
+    res.json(await screenPlayback.playedHere({ householdId: hid(req), deviceId: req.params.id, limit: req.query.limit }));
+  }));
+
   router.get('/screens/:id/played-earlier', playback, guarded(async (req, res) => {
     const before = str(req.query.before);
     if (before && !Number.isFinite(Date.parse(before))) {

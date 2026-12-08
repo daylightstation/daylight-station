@@ -321,7 +321,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private TextView reachLabel;
     /** Under the deck (or the queue's strip): the device controls row and the D-pad that opens under it. */
     private LinearLayout deviceBox, controlsRow;
-    private TextView padChip;
+    /** The switch under the deck on a screen: Player (the transport) or D-pad (the pad in its place). */
+    private LinearLayout padSwitch;
+    private TextView playerSide, padSide;
     private TextView leftEdgeNumber, rightEdgeNumber, clearButton;
     /** In the shuffle slot for long items: the speed ("1.2×"); music has no speed. */
     private TextView speedButton;
@@ -2772,7 +2774,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // A failure or a volume change still speaks on a bare deck; the idle state itself is the title's.
         boolean quietStatus = bareDeck && failedStart == null && volumeLine.isEmpty();
         if (quietStatus) status.setVisibility(View.GONE);
-        int deckRows = bareDeck ? View.GONE : View.VISIBLE;
+        // The player's rows and the D-pad are never on screen together: the pad takes their place.
+        int deckRows = bareDeck || padShown ? View.GONE : View.VISIBLE;
         deck.getChildAt(0).setVisibility(deckRows);   // the seek row
         transport.setVisibility(deckRows);
         bottom.setVisibility(deckRows);
@@ -4191,6 +4194,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * Continue listening and your playlists, each started there with one tap (its own menu is
      * the D-pad under the transport). An off screen offers this phone instead. "" hides it.
      */
+    /** The start panel's shelf for {@link #shelfFor} (kept while the target stays). */
+    private DeviceShelf shelf;
+    private String shelfFor = "";
+
     private void showStart(String mode) {
         String key = mode.isEmpty() ? "" : mode + ":" + target;
         // Same panel as shown: its rows stand, but the stage is still applied (a stage change since may have hidden it).
@@ -4214,6 +4221,17 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             return;
         }
         boolean here = mode.equals("here");
+        // A screen's own shelf first: what is pinned to it, then what was played on it (home's, every phone's).
+        if (mode.equals("idle")) {
+            if (shelf == null || !target.equals(shelfFor)) {
+                shelfFor = target;
+                shelf = new DeviceShelf(this, theme, media, io, target,
+                        (how, id, title, art) -> startOnScreen(how, id, false, title, art, false));
+            }
+            if (shelf.view().getParent() instanceof ViewGroup) ((ViewGroup) shelf.view().getParent()).removeView(shelf.view());
+            startList.addView(shelf.view());
+            shelf.refresh();
+        }
         net.kckern.daylight.shellkit.DrivingRadioSettings radio = new net.kckern.daylight.shellkit.DrivingRadioSettings(this);
         if (here) {
             // This phone, nothing loaded: what played last first, one tap to carry on.
@@ -4537,6 +4555,36 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         pick.setContentDescription(name + ", " + doing + ". Switch device");
         searchButton.setContentDescription(DeviceSurface.scopedSearch(kind) ? "Search, plays on " + name : "Search");
         renderDevice(kind);
+    }
+
+    /** One side of the Player / D-pad switch. */
+    private TextView switchSide(String label, int icon, boolean pad) {
+        TextView side = new TextView(this);
+        side.setText(label);
+        side.setGravity(Gravity.CENTER);
+        side.setPadding(dp(Space.L), 0, dp(Space.L), 0);
+        side.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+        side.setCompoundDrawablePadding(dp(Space.S));
+        side.setOnClickListener(v -> { if (pad != padShown) { tick(v); showPad(pad); } });
+        UiTelemetry.tag(side, pad ? "device.pad" : "device.player");
+        return side;
+    }
+
+    /** The side that is up is filled; the other reads as a tap target. */
+    private void paintPadSwitch() {
+        if (padSwitch == null || theme == null) return;
+        DaylightTheme t = theme;
+        padSwitch.setBackground(DaylightTheme.round(t.surfaceVariant, dp(23)));
+        for (TextView side : new TextView[] { playerSide, padSide }) {
+            boolean on = (side == padSide) == padShown;
+            int fill = on ? t.primary : 0x00000000;
+            int ink = on ? ThemeColors.readableOn(t.primary) : t.ink;
+            t.style(side, Type.LABEL, ink, true);
+            side.setBackground(t.pressable(DaylightTheme.round(fill, dp(20))));
+            side.setCompoundDrawableTintList(ColorStateList.valueOf(ink));
+            side.setSelected(on);
+            side.setContentDescription(side.getText() + (on ? ", showing" : ""));
+        }
     }
 
     /** The controls row under the transport, and the pad under it while open: a screen only. */
@@ -4973,8 +5021,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     // ── the D-pad: the phone as a TV remote for a screen-framework screen ─────
 
     /**
-     * Opens or closes the D-pad under the transport (DeviceSurface). It is part of the player, not a mode in its
-     * place: it slides in under the deck and the stage gives up the height, so the transport stays in view.
+     * Switches between the player and the D-pad (DeviceSurface): never both on screen. The pad takes the place of
+     * the seek row, the transport and the row under it; the title and the status line stay, so it is clear what is
+     * playing. The Player / D-pad switch under the deck shows which side is up.
      */
     private void showPad(boolean on) {
         boolean want = on && remote() && DeviceSurface.controls(deviceKind()).pad;
@@ -4991,8 +5040,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             pad.setTranslationY(0f);
             pad.setVisibility(View.GONE);
         }
-        // Open, the pad's own hide key closes it: the chip gives its row back.
-        controlsRow.setVisibility(padShown ? View.GONE : View.VISIBLE);
+        // The switch stays: it says which side is up and goes back to the other.
+        paintPadSwitch();
         if (was != padShown) {
             note("device.pad", "open", padShown);
             Log.i(TAG, "now playing pad " + (padShown ? "shown" : "hidden") + " for " + target);
@@ -5009,18 +5058,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         box.setOrientation(LinearLayout.VERTICAL);
         controlsRow = new LinearLayout(this);
         controlsRow.setGravity(Gravity.CENTER);
-        padChip = new TextView(this);
-        padChip.setText("D-pad");
-        padChip.setGravity(Gravity.CENTER);
-        padChip.setMinHeight(dp(40));
-        padChip.setPadding(dp(Space.L), 0, dp(Space.L), 0);
-        padChip.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.daylight_np_dpad, 0, 0, 0);
-        padChip.setCompoundDrawablePadding(dp(Space.S));
-        padChip.setContentDescription("D-pad");
+        padSwitch = new LinearLayout(this);
+        padSwitch.setPadding(dp(3), dp(3), dp(3), dp(3));
+        playerSide = switchSide("Player", R.drawable.daylight_np_play, false);
+        padSide = switchSide("D-pad", R.drawable.daylight_np_dpad, true);
+        padSwitch.addView(playerSide, new LinearLayout.LayoutParams(-2, dp(40)));
+        padSwitch.addView(padSide, new LinearLayout.LayoutParams(-2, dp(40)));
         // The pad does not need the player: it may be the only way to reach the screen.
-        padChip.setOnClickListener(v -> showPad(!padShown));
-        UiTelemetry.tag(padChip, "device.pad");
-        controlsRow.addView(padChip, new LinearLayout.LayoutParams(-2, -2));
+        controlsRow.addView(padSwitch, new LinearLayout.LayoutParams(-2, -2));
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
         rowLp.topMargin = dp(Space.S);
         box.addView(controlsRow, rowLp);
@@ -5947,9 +5992,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         t.style(reachLabel, Type.CAPTION, t.inkMuted, false);
         pick.setBackground(t.pressable(null));
         searchButton.setImageTintList(ColorStateList.valueOf(t.ink));
-        t.style(padChip, Type.LABEL, t.ink, true);
-        padChip.setBackground(t.pressable(DaylightTheme.round(t.surfaceVariant, dp(20))));
-        padChip.setCompoundDrawableTintList(ColorStateList.valueOf(t.ink));
+        paintPadSwitch();
         t.style(elapsed, Type.CAPTION, t.inkMuted, false);
         t.style(remaining, Type.CAPTION, t.inkMuted, false);
         elapsed.setFontFeatureSettings("tnum");

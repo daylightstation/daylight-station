@@ -25,9 +25,9 @@
  *                                     not yet decided
  * - POST   /household/continue/review — Decide {contentId, decision: keep|clear} or
  *                                     {all: true, decision}; answers {decided, decision}
- * - GET    /household/favourites   — Household favourites
- * - POST   /household/favourites   — Add {id, kind?, title?, thumbnail?, type?}
- * - DELETE /household/favourites   — Remove {id} (body or ?id=)
+ * - GET    /household/favourites   — Household favourites; ?deviceId= that player's pins instead
+ * - POST   /household/favourites   — Add {id, kind?, title?, thumbnail?, type?, deviceId?} (deviceId: a pin)
+ * - DELETE /household/favourites   — Remove {id, deviceId?} (body or query)
  * - GET    /household/removed      — Ids removed from the household list
  * - POST   /household/removed      — Remove {id} from the household list
  * - DELETE /household/removed      — Restore {id} (undo)
@@ -355,22 +355,24 @@ export function createMediaRouter(config) {
 
   router.get('/household/favourites', asyncHandler(async (req, res) => {
     if (!requireHouseholdMemory(res)) return;
-    res.json(await householdMediaMemory.listFavourites(resolveHid(req)));
+    const device = typeof req.query.deviceId === 'string' && req.query.deviceId ? req.query.deviceId : null;
+    res.json(await householdMediaMemory.listFavourites(resolveHid(req), { device }));
   }));
 
   router.post('/household/favourites', asyncHandler(async (req, res) => {
     if (!requireHouseholdMemory(res)) return;
     const id = idFrom(req);
     if (!id) return res.status(400).json({ error: 'id is required' });
-    const { kind, title, thumbnail, type } = req.body || {};
-    res.json(await householdMediaMemory.addFavourite(resolveHid(req), { id, kind, title, thumbnail, type }));
+    const { kind, title, thumbnail, type, deviceId } = req.body || {};
+    res.json(await householdMediaMemory.addFavourite(resolveHid(req), { id, kind, title, thumbnail, type, device: deviceId }));
   }));
 
   router.delete('/household/favourites', asyncHandler(async (req, res) => {
     if (!requireHouseholdMemory(res)) return;
     const id = idFrom(req);
     if (!id) return res.status(400).json({ error: 'id is required' });
-    res.json(await householdMediaMemory.removeFavourite(resolveHid(req), id));
+    const deviceId = req.body?.deviceId ?? req.query.deviceId;
+    res.json(await householdMediaMemory.removeFavourite(resolveHid(req), id, typeof deviceId === 'string' && deviceId ? deviceId : null));
   }));
 
   router.get('/household/removed', asyncHandler(async (req, res) => {

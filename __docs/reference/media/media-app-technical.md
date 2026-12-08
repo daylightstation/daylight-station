@@ -1122,9 +1122,14 @@ only. Fifty History items build a URL of about 5 KB (25 KB before), under the
 
 | Route | Body / query | Response |
 |---|---|---|
-| `GET /household/favourites` | — | `{ items: [Favourite] }` newest first |
-| `POST /household/favourites` | `{ id, kind?: "item" \| "collection", title?, thumbnail?, type? }` | `{ item, items }` |
-| `DELETE /household/favourites` | `id` (body or query) | `{ removed: boolean, items }` |
+| `GET /household/favourites` | `deviceId?` (query) | `{ items: [Favourite] }` newest first: the household's own, or with `deviceId` that player's pins |
+| `POST /household/favourites` | `{ id, kind?: "item" \| "collection", title?, thumbnail?, type?, deviceId? }` | `{ item, items }` (`items` in the same scope) |
+| `DELETE /household/favourites` | `id`, `deviceId?` (body or query) | `{ removed: boolean, items }` |
+
+A favourite with `deviceId` is a **pin**: it is stored with `device` in the same
+`favourites.yml` and shows only on that player's shelf. The household's favourites
+(suggestions, picks, the web list) never include pins, and the same item can be a
+household favourite and a pin at once (`householdMediaList.favouritesIn`).
 
 `Favourite`: `{ id, kind, title, thumbnail, type, addedAt }`. Adding an id
 already present refreshes it (no duplicates). Missing `title`/`thumbnail` are
@@ -1512,6 +1517,15 @@ Plex adapter describes such an id by its recording (`PlexAdapter.getItem`).
 Before 2026-11-27 it fell into the container branch, the `#` cut the request,
 and the title became the raw id ("349220#11"), which the ledger stored. The
 client never shows an id as a title either (`householdModel.readableTitle`).
+
+`GET /screens/:id/played-here?limit=8 (≤48)` → the player's shelf: its plays
+of the last 90 days grouped by what they belong to (an episode under its show, a
+track under its album, anything else itself; `ScreenPlaybackService.playGroupOf`),
+newest first, one entry per group:
+`{ deviceId, items: [{ id, kind: "collection"|"item", title, thumbnail, type,
+lastPlayedAt, lastContentId, lastTitle, plays }] }`. Title and cover are the
+group's (`describeMany`); a group with no title is left out. The phone shows it
+under the player's pins (four across, two rows).
 
 `GET /screens/:id/played-earlier?limit=50 (≤200)&before=<ISO>` →
 

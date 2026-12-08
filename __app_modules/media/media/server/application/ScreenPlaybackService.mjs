@@ -261,6 +261,35 @@ export class ScreenPlaybackService {
    * The item playing now is left out (it is not "earlier").
    * @param {{householdId?, deviceId:string, limit?:number, before?:string}} q
    */
+  /**
+   * Played here: the player's plays of the last 90 days grouped by what they belong to (a show,
+   * an album, a film), newest first, with title and cover. Every phone reads the same list.
+   */
+  async playedHere({ householdId, deviceId, limit } = {}) {
+    const { screenId, aliases } = await this.#ids(deviceId, householdId);
+    const max = clampLimit(limit, 8, 48);
+    const rows = await this.#rows(aliases, this.#clock.now() - 90 * DAY_MS, 1000);
+    const groups = groupPlays(rows, max);
+    const display = this.#memory?.describeMany ? await this.#memory.describeMany(groups.map((g) => g.id)) : new Map();
+    return {
+      deviceId: screenId,
+      items: groups.map((g) => {
+        const d = display.get(g.id) || {};
+        return {
+          id: g.id,
+          kind: g.kind,
+          title: d.title ?? (g.kind === 'item' ? g.lastTitle : null),
+          thumbnail: d.thumbnail ?? null,
+          type: d.type ?? null,
+          lastPlayedAt: g.lastPlayedAt,
+          lastContentId: g.lastContentId,
+          lastTitle: g.lastTitle,
+          plays: g.plays,
+        };
+      }).filter((item) => item.title),
+    };
+  }
+
   async playedEarlier({ householdId, deviceId, limit, before = null } = {}) {
     const { screenId, aliases } = await this.#ids(deviceId, householdId);
     const max = clampLimit(limit, 50, 200);
@@ -294,6 +323,31 @@ export class ScreenPlaybackService {
       }),
     };
   }
+}
+
+/**
+ * What a play groups under on a player's page: an episode under its show, a track under its
+ * album, anything else itself. Pure.
+ */
+export function playGroupOf(row) {
+  const kind = row?.kind ?? null;
+  if (kind === 'episode' && row.grandparentId) return { id: row.grandparentId, kind: 'collection' };
+  if (kind === 'track' && row.parentId) return { id: row.parentId, kind: 'collection' };
+  return { id: row?.contentId ?? null, kind: 'item' };
+}
+
+/** Plays grouped (playGroupOf), newest first: one entry per group, with its newest play and count. Pure. */
+export function groupPlays(rows, limit) {
+  const groups = new Map();
+  for (const row of rows || []) {
+    const g = playGroupOf(row);
+    if (!g.id) continue;
+    const had = groups.get(g.id);
+    if (had) { had.plays += 1; continue; }
+    if (groups.size >= limit) continue;
+    groups.set(g.id, { id: g.id, kind: g.kind, lastPlayedAt: row.startedAt, lastContentId: row.contentId, lastTitle: row.title ?? null, plays: 1 });
+  }
+  return [...groups.values()];
 }
 
 export default ScreenPlaybackService;

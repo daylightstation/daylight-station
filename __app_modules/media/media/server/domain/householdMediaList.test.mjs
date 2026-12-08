@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   addFavourite,
   removeFavourite,
+  favouritesIn,
   markRemoved,
   restoreRemoved,
   isHiddenByRemoval,
@@ -29,6 +30,24 @@ describe('favourites (RQ-FIND-14)', () => {
     const list = addFavourite([], { id: 'plex:1' }, 't');
     expect(removeFavourite(list, 'plex:1')).toEqual([]);
     expect(removeFavourite(list, 'plex:9')).toEqual(list);
+  });
+});
+
+describe('device pins (a favourite scoped to one player)', () => {
+  it('keeps a pin apart from the household favourite of the same item', () => {
+    let list = addFavourite([], { id: 'plex:1' }, 't1');
+    list = addFavourite(list, { id: 'plex:1', device: 'office-tv' }, 't2');
+    list = addFavourite(list, { id: 'plex:2', device: 'livingroom-tv' }, 't3');
+    expect(list).toHaveLength(3);
+    expect(favouritesIn(list).map((f) => f.id)).toEqual(['plex:1']);
+    expect(favouritesIn(list, 'office-tv')).toEqual([{ id: 'plex:1', kind: 'item', title: null, thumbnail: null, type: null, device: 'office-tv', addedAt: 't2' }]);
+  });
+
+  it('removes only the pin of the device asked, never the household favourite', () => {
+    let list = addFavourite([], { id: 'plex:1' }, 't1');
+    list = addFavourite(list, { id: 'plex:1', device: 'office-tv' }, 't2');
+    expect(removeFavourite(list, 'plex:1', 'office-tv').map((f) => f.device ?? null)).toEqual([null]);
+    expect(removeFavourite(list, 'plex:1').map((f) => f.device)).toEqual(['office-tv']);
   });
 });
 

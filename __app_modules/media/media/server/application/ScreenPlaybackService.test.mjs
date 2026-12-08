@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ScreenPlaybackService, readOrigin } from "./ScreenPlaybackService.mjs";
+import { ScreenPlaybackService, readOrigin, groupPlays } from "./ScreenPlaybackService.mjs";
 import { selectPlays } from "../domain/playLedger.mjs";
 
 const NOW = Date.parse('2026-10-03T15:00:00.000Z');
@@ -239,5 +239,33 @@ describe('ScreenPlaybackService.playedEarlier', () => {
     const { service } = build({ rows });
     const page = await service.playedEarlier({ deviceId: 'fleet:tv', before: at(15), limit: 2 });
     expect(page.items.map((i) => i.contentId)).toEqual(['plex:2', 'plex:3']);
+  });
+});
+
+describe('played here (a player page rail)', () => {
+  const play = (minAgo, contentId, kind, over = {}) => ({ startedAt: at(minAgo), deviceId: 'fleet:office-tv', contentId, kind, title: contentId, parentId: null, grandparentId: null, ...over });
+
+  it('groups episodes by show and tracks by album, newest first, counting plays', () => {
+    const rows = [
+      play(1, 'plex:e2', 'episode', { parentId: 'plex:s1', grandparentId: 'plex:show' }),
+      play(5, 'plex:m1', 'movie'),
+      play(9, 'plex:e1', 'episode', { parentId: 'plex:s1', grandparentId: 'plex:show' }),
+      play(12, 'plex:t1', 'track', { parentId: 'plex:album', grandparentId: 'plex:artist' }),
+    ];
+    expect(groupPlays(rows, 8).map((g) => [g.id, g.kind, g.plays])).toEqual([
+      ['plex:show', 'collection', 2], ['plex:m1', 'item', 1], ['plex:album', 'collection', 1],
+    ]);
+    expect(groupPlays(rows, 2).map((g) => g.id)).toEqual(['plex:show', 'plex:m1']);
+  });
+
+  it('reads the player plays only, with each group title and cover', async () => {
+    const { service, memory } = build({ rows: [
+      play(1, 'plex:e2', 'episode', { grandparentId: 'plex:show' }),
+      play(2, 'plex:x', 'movie', { deviceId: 'fleet:garage-tv' }),
+    ] });
+    const out = await service.playedHere({ deviceId: 'office-tv' });
+    expect(out.deviceId).toBe('fleet:office-tv');
+    expect(out.items.map((i) => [i.id, i.title, i.thumbnail, i.lastContentId])).toEqual([['plex:show', 'Title plex:show', '/thumb/plex:show', 'plex:e2']]);
+    expect(memory.describeMany).toHaveBeenCalledWith(['plex:show']);
   });
 });
