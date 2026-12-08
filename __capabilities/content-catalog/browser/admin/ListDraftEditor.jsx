@@ -49,7 +49,8 @@ const NARROW_QUERY = '(max-width: 700px)';
 
 /** All columns, or at narrow width the one in focus (else the current one, else the first). */
 function useVisibleColumns(columns, focusColumn) {
-  const narrow = useMediaQuery(NARROW_QUERY);
+  // Read on the first render, so a phone never flashes every column first.
+  const narrow = useMediaQuery(NARROW_QUERY, false, { getInitialValueInEffect: false });
   return useMemo(() => {
     if (!columns || !narrow || columns.length <= 1) return columns;
     const focused = columns.find((column) => column.key === focusColumn)

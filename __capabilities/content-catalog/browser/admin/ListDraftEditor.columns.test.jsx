@@ -310,6 +310,23 @@ describe('layout', () => {
     expect(plain.container.querySelector('.has-columns')).toBeNull();
   });
 
+  it('at narrow width the other columns are never rendered, not even once', () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: query.includes('max-width: 700px'),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }));
+    // Row B holds item 3 only on Jan 11, the column that stays hidden.
+    renders.delete('src:item/3');
+    renderEditor({ columns, cellFor, focusColumn: 'd1' });
+    expect(renders.get('src:item/3')).toBeUndefined();
+  });
+
   it('at narrow width shows one column: the focused one', () => {
     vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
       matches: query.includes('max-width: 700px'),
