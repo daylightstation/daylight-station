@@ -186,6 +186,35 @@ describe('undo', () => {
   it('refuses an unknown op id', async () => {
     await expect(service.undo({ ...ids, opId: 'nope' })).rejects.toMatchObject({ code: 'not_found' });
   });
+  it('restores a cell changed since, and reports what it replaced', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    await apply([setCell('op-2', 'b', '2026-01-14', 'src:song/3')]);
+    const result = await service.undo({ ...ids, opId: 'op-1' });
+    expect(result.applied).toEqual(['undo-op-1']);
+    expect(result.overwrote).toHaveLength(1);
+    expect((await stored()).rows.b.cells?.['2026-01-14']).toBeUndefined();
+    const logged = events('agenda.editor.overwrote').at(-1).data;
+    expect(logged).toMatchObject({ opId: 'undo-op-1', undoes: 'op-1' });
+    expect(JSON.stringify(logged.before)).toContain('src:song/3');
+    expect(logged.after).toBeDefined();
+  });
+  it('refuses to undo a row change that later edits built on, naming the row', async () => {
+    const addRow = { op_id: 'op-1', type: 'add-row', rowId: 'n', row: { title: 'New', item: {} }, section: 'main',
+      date: '2026-01-14' };
+    await apply([addRow]);
+    await apply([setCell('op-2', 'n', '2026-01-14', 'src:song/9')]);
+    await expect(service.undo({ ...ids, opId: 'op-1' })).rejects.toMatchObject({ code: 'undo_conflict', row: 'n' });
+    expect((await stored()).rows.n).toBeDefined();
+  });
+  it('undoes an added row while keeping a later move of another row', async () => {
+    const addRow = { op_id: 'op-1', type: 'add-row', rowId: 'n', row: { title: 'New', item: {} }, section: 'main',
+      date: '2026-01-14' };
+    await apply([addRow]);
+    await apply([{ op_id: 'op-2', type: 'move-row', row: 'a', section: 'main' }]);
+    await service.undo({ ...ids, opId: 'op-1' });
+    expect((await stored()).sections[0].rows).toEqual(['b', 'r', 'a']);
+    expect((await stored()).rows.n).toBeUndefined();
+  });
 });
 
 describe('freezing', () => {

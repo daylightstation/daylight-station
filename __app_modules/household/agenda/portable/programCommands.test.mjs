@@ -229,3 +229,60 @@ describe('affected dates', () => {
     expect(run({ type: 'set-cell-on', row: 'a', date: '2026-01-18', on: false }).dates).toEqual(['2026-01-18']);
   });
 });
+
+const addRow = (rowId, section) => ({
+  type: 'add-row',
+  rowId,
+  row: { title: rowId.toUpperCase(), item: {} },
+  section,
+  date: '2026-01-18',
+});
+
+describe('undoing an older structural edit', () => {
+  const undo = (program, done) => run({ type: 'restore', ...done.before }, program);
+  const rowsOf = (program) => program.sections.map((section) => section.rows);
+
+  it('undoing an added row keeps a later move of another row', () => {
+    const added = run(addRow('d', 'main'));
+    const moved = run({ type: 'move-row', row: 'a', section: 'extra' }, added.program);
+    expect(rowsOf(undo(moved.program, added).program)).toEqual([['b'], ['c', 'a']]);
+  });
+  it('undoing a removal puts the row back beside its neighbour, keeping later additions', () => {
+    const removed = run({ type: 'delete-row', row: 'c', date: '2026-01-18' });
+    const added = run(addRow('e', 'extra'), removed.program);
+    const restored = undo(added.program, removed).program;
+    expect(rowsOf(restored)).toEqual([['a', 'b'], ['c', 'e']]);
+    expect(restored.rows.c).toEqual(fixture().rows.c);
+  });
+  it('undoing a move returns the row to its old place by id', () => {
+    const moved = run({ type: 'move-row', row: 'a', section: 'extra' });
+    const added = run({ type: 'add-row', rowId: 'e', row: { title: 'E', item: {} }, section: 'main', before: 'b',
+      date: '2026-01-18' }, moved.program);
+    expect(rowsOf(undo(added.program, moved).program)).toEqual([['a', 'e', 'b'], ['c']]);
+  });
+  it('records placements by row id, never whole section arrays', () => {
+    const moved = run({ type: 'move-row', row: 'a', section: 'extra' });
+    expect(JSON.stringify(moved.before)).not.toContain('"sections"');
+    expect(moved.before.placements).toEqual([{ row: 'a', section: 'main', prev: null, next: 'b' }]);
+  });
+});
+
+describe('undoCheck', () => {
+  it('is clean when the program still holds what the edit wrote', async () => {
+    const { undoCheck } = await import('./programCommands.mjs');
+    const done = run({ type: 'set-cell', row: 'a', date: '2026-01-18', value: { input: 'x' } });
+    expect(undoCheck(done.program, done.after)).toEqual({ clean: true, structural: false, current: [] });
+    const changed = run({ type: 'set-cell', row: 'a', date: '2026-01-18', value: { input: 'y' } }, done.program);
+    const check = undoCheck(changed.program, done.after);
+    expect(check.clean).toBe(false);
+    expect(check.current).toEqual([{ path: ['rows', 'a', 'cells'], value: { '2026-01-18': { input: 'y' } } }]);
+  });
+  it('treats a row or its place as structural', async () => {
+    const { undoCheck } = await import('./programCommands.mjs');
+    const added = run(addRow('d', 'main'));
+    const touched = run({ type: 'set-cell', row: 'd', date: '2026-01-18', value: { input: 'x' } }, added.program);
+    expect(undoCheck(touched.program, added.after)).toMatchObject({ clean: false, structural: true });
+    const moved = run({ type: 'move-row', row: 'd', section: 'extra' }, added.program);
+    expect(undoCheck(moved.program, added.after)).toMatchObject({ clean: false, structural: true });
+  });
+});

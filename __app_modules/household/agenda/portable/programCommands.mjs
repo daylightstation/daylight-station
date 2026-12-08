@@ -5,9 +5,11 @@
  * applyCommand(program, command, { currentDate })
  *   -> { program, before, after, dates }
  *
- * Never mutates its input. `before` and `after` are restore payloads
- * ({ path, value } for one change, { changes: [...] } for several) that undo
- * and redo the edit. `dates` lists the meeting dates whose columns changed,
+ * Never mutates its input. `before` and `after` are restore payloads that
+ * undo and redo the edit: { path, value } for one change, otherwise
+ * { changes: [{ path, value }], placements: [{ row, section, prev, next }] }.
+ * A row's place is recorded by row id and neighbours, never by index, so an
+ * undo puts back only that row. `dates` lists the meeting dates whose columns changed,
  * or null when the edit can change every open date.
  *
  * Throws an Error with `code`: 'held_occurrence' for a date before
@@ -94,12 +96,115 @@ function changePath(document, path) {
   return path;
 }
 
-function restorePayload(document, paths) {
+/* ---------- placements: where a row sits, by row id ---------- */
+
+/** { row, section, prev, next }: the row's section and its neighbours; section null when placed nowhere. */
+function placementOf(program, rowId) {
+  for (const section of program.sections) {
+    const index = section.rows.indexOf(rowId);
+    if (index >= 0) {
+      return {
+        row: rowId,
+        section: section.uid,
+        prev: section.rows[index - 1] ?? null,
+        next: section.rows[index + 1] ?? null,
+      };
+    }
+  }
+  return { row: rowId, section: null, prev: null, next: null };
+}
+
+function removeFromSections(program, rowId) {
+  for (const section of program.sections) {
+    const index = section.rows.indexOf(rowId);
+    if (index >= 0) {
+      section.rows.splice(index, 1);
+    }
+  }
+}
+
+/**
+ * Put a row back by its neighbours: after `prev`; first when it had no `prev`;
+ * before `next` when `prev` has gone; otherwise at the end.
+ */
+function place(program, placement) {
+  removeFromSections(program, placement.row);
+  if (placement.section === null) {
+    return;
+  }
+  const section = program.sections.find((entry) => entry.uid === placement.section);
+  if (!section) {
+    fail('invalid_command', 'The row\'s section no longer exists');
+  }
+  let position = section.rows.length;
+  if (placement.prev === null) {
+    position = 0;
+  } else if (section.rows.includes(placement.prev)) {
+    position = section.rows.indexOf(placement.prev) + 1;
+  } else if (placement.next !== null && section.rows.includes(placement.next)) {
+    position = section.rows.indexOf(placement.next);
+  }
+  section.rows.splice(position, 0, placement.row);
+}
+
+function restorePayload(document, paths, placedRows) {
   const changes = paths.map((path) => ({ path, value: clone(readAt(document, path)) }));
-  if (changes.length === 1) {
+  if (!placedRows.length && changes.length === 1) {
     return changes[0];
   }
-  return { changes };
+  const payload = {};
+  if (changes.length) {
+    payload.changes = changes;
+  }
+  if (placedRows.length) {
+    payload.placements = placedRows.map((rowId) => placementOf(document, rowId));
+  }
+  return payload;
+}
+
+function payloadChanges(payload) {
+  if (payload.changes) {
+    return payload.changes;
+  }
+  if (payload.path) {
+    return [{ path: payload.path, value: payload.value }];
+  }
+  return [];
+}
+
+/** A row itself, its settings or its place: undoing these over later edits would lose them. */
+function isStructural(payload) {
+  if (payload.placements?.length) {
+    return true;
+  }
+  return payloadChanges(payload).some(({ path }) => {
+    if (path[0] === 'sections') {
+      return true;
+    }
+    return path[0] === 'rows' && (path.length <= 2 || ROW_SETTINGS.includes(path[2]));
+  });
+}
+
+/**
+ * Whether the program still holds what an edit wrote (its `after`), before
+ * undoing it. Returns { clean, structural, current } where `current` lists
+ * the values now at the edit's paths that differ.
+ */
+export function undoCheck(program, after) {
+  const current = [];
+  for (const change of payloadChanges(after)) {
+    const value = readAt(program, change.path);
+    if (JSON.stringify(value) !== JSON.stringify(change.value)) {
+      current.push({ path: change.path, value: clone(value) });
+    }
+  }
+  let placed = true;
+  for (const placement of after.placements || []) {
+    if (placementOf(program, placement.row).section !== placement.section) {
+      placed = false;
+    }
+  }
+  return { clean: placed && current.length === 0, structural: isStructural(after), current };
 }
 
 /* ---------- checks ---------- */
@@ -136,15 +241,6 @@ function requireSection(program, sectionUid) {
     fail('invalid_command', 'No such section');
   }
   return section;
-}
-
-function sectionIndexOf(program, rowId) {
-  return program.sections.findIndex((section) => section.rows.includes(rowId));
-}
-
-function sectionRowsPath(program, sectionUid) {
-  const index = program.sections.findIndex((section) => section.uid === sectionUid);
-  return ['sections', index, 'rows'];
 }
 
 /* ---------- affected dates ---------- */
@@ -289,20 +385,18 @@ const handlers = {
       const position = command.before === undefined ? section.rows.length : section.rows.indexOf(command.before);
       section.rows.splice(position, 0, rowId);
     };
-    return { paths: [['rows', rowId], sectionRowsPath(program, command.section)], apply, dates: null };
+    return { paths: [['rows', rowId]], placed: [rowId], apply, dates: null };
   },
 
   'delete-row'({ program, command, currentDate }) {
     requireOpenDate(command.date, currentDate);
     const row = requireRow(program, command.row);
-    const sectionIndex = sectionIndexOf(program, command.row);
     const spanStartedBefore = Boolean(row.span) && row.span.from < command.date;
     const playedBefore = spanStartedBefore || (row.on || []).some((date) => date < command.date);
     const apply = () => {
       if (!playedBefore) {
         delete program.rows[command.row];
-        const rows = program.sections[sectionIndex].rows;
-        rows.splice(rows.indexOf(command.row), 1);
+        removeFromSections(program, command.row);
         return;
       }
       const target = program.rows[command.row];
@@ -311,7 +405,8 @@ const handlers = {
       }
       setList(target, 'on', (target.on || []).filter((date) => date < command.date));
     };
-    return { paths: [['rows', command.row], ['sections', sectionIndex, 'rows']], apply, dates: null };
+    const placed = playedBefore ? [] : [command.row];
+    return { paths: [['rows', command.row]], placed, apply, dates: null };
   },
 
   'update-row'({ program, command }) {
@@ -341,19 +436,12 @@ const handlers = {
         fail('invalid_command', 'The row to move before is not in that section');
       }
     }
-    const fromIndex = sectionIndexOf(program, command.row);
-    const toPath = sectionRowsPath(program, command.section);
-    const paths = [['sections', fromIndex, 'rows']];
-    if (toPath[1] !== fromIndex) {
-      paths.push(toPath);
-    }
     const apply = () => {
-      const from = program.sections[fromIndex].rows;
-      from.splice(from.indexOf(command.row), 1);
+      removeFromSections(program, command.row);
       const position = command.before === undefined ? target.rows.length : target.rows.indexOf(command.before);
       target.rows.splice(position, 0, command.row);
     };
-    return { paths, apply, dates: null };
+    return { paths: [], placed: [command.row], apply, dates: null };
   },
 
   'swap-cells'({ program, command, currentDate }) {
@@ -414,7 +502,11 @@ const handlers = {
   },
 
   restore({ program, command, currentDate }) {
-    const changes = command.changes || [{ path: command.path, value: command.value }];
+    const changes = payloadChanges(command);
+    const placements = command.placements || [];
+    if (!changes.length && !placements.length) {
+      fail('invalid_command', 'Nothing to restore');
+    }
     for (const change of changes) {
       if (!Array.isArray(change.path) || !change.path.length) {
         fail('invalid_command', 'Restore needs a path');
@@ -429,8 +521,12 @@ const handlers = {
       for (const change of changes) {
         writeAt(program, change.path, change.value);
       }
+      for (const placement of placements) {
+        place(program, placement);
+      }
     };
-    return { paths: changes.map((change) => change.path), apply, dates: null };
+    const placed = placements.map((placement) => placement.row);
+    return { paths: changes.map((change) => change.path), placed, apply, dates: null };
   },
 };
 
@@ -444,8 +540,9 @@ export function applyCommand(program, command, { currentDate } = {}) {
   const next = structuredClone(program);
   const plan = handler({ program: next, command, currentDate });
   const paths = plan.paths.map((path) => changePath(program, path));
-  const before = restorePayload(program, paths);
+  const placed = plan.placed || [];
+  const before = restorePayload(program, paths, placed);
   plan.apply();
-  const after = restorePayload(next, paths);
+  const after = restorePayload(next, paths, placed);
   return { program: next, before, after, dates: plan.dates };
 }

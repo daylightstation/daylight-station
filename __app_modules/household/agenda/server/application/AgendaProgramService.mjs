@@ -13,7 +13,7 @@
  */
 import { createHash } from 'node:crypto';
 import { currentOccurrence, meetingDatesFrom, addDays } from '../../portable/occurrences.mjs';
-import { applyCommand } from '../../portable/programCommands.mjs';
+import { applyCommand, undoCheck } from '../../portable/programCommands.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
 import { validateProgram } from '../domain/programContract.mjs';
 import { readHeldState } from './heldHistory.mjs';
@@ -24,6 +24,17 @@ const OPEN_COLUMNS_AFTER = 6;
 
 function fail(code, message) {
   return Object.assign(new Error(message), { code });
+}
+
+/** An undo refused because later edits built on the row or its place; names the row and date. */
+function undoConflict(command) {
+  const changes = command.expect.changes || (command.expect.path ? [command.expect] : []);
+  const placements = command.expect.placements || [];
+  const rowPath = changes.find(({ path }) => path[0] === 'rows');
+  const row = placements[0]?.row ?? rowPath?.path[1] ?? null;
+  const date = changes.flatMap(({ path }) => path).find((key) => /^\d{4}-\d\d-\d\d$/.test(key)) ?? null;
+  const error = fail('undo_conflict', 'That change has been built on since; undo the later changes first');
+  return Object.assign(error, { row, date, undoes: command.undoes });
 }
 
 function digestOf(value) {
@@ -180,7 +191,7 @@ export class AgendaProgramService {
     if (!entry) {
       throw fail('not_found', 'Nothing to undo');
     }
-    const command = { op_id: `undo-${opId}`, type: 'restore', undoes: opId, ...entry.before };
+    const command = { op_id: `undo-${opId}`, type: 'restore', undoes: opId, expect: entry.after, ...entry.before };
     return this.applyBatch({ householdId, seriesId, commands: [command], actor, device, allowRestore: true });
   }
 
@@ -225,6 +236,10 @@ export class AgendaProgramService {
           this.reject({ rejected, seriesId, command, code: 'invalid_command' });
           continue;
         }
+        const check = command.expect ? undoCheck(program, command.expect) : { clean: true };
+        if (!check.clean && check.structural) {
+          throw undoConflict(command);
+        }
         const step = this.tryCommand({ program, command, currentDate: openFrom });
         if (step.code) {
           this.reject({ rejected, seriesId, command, code: step.code });
@@ -240,6 +255,17 @@ export class AgendaProgramService {
             date: command.date,
             clientId: device,
             replaced,
+          });
+        }
+        if (!check.clean) {
+          overwrote.push({ op_id: opId, value: check.current });
+          this.logger.info?.('agenda.editor.overwrote', {
+            seriesId,
+            opId,
+            undoes: command.undoes,
+            clientId: device,
+            before: check.current,
+            after: step.result.after,
           });
         }
         program = step.result.program;

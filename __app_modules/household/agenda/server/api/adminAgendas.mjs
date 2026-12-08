@@ -85,6 +85,7 @@ const PROGRAM_STATUS = {
   not_sequenceable: 422,
   held_occurrence: 422,
   unknown_row: 422,
+  undo_conflict: 409,
 };
 
 /** Program errors whose status the shared participant handler does not know. */
@@ -98,7 +99,11 @@ function programHandler(logger, operation) {
         throw error;
       }
       logger?.warn?.('agenda.http.refused', { code: error.code, status });
-      res.status(status).json({ code: error.code, message: error.message });
+      const body = { code: error.code, message: error.message };
+      if (error.code === 'undo_conflict') {
+        Object.assign(body, { row: error.row, date: error.date, undoes: error.undoes });
+      }
+      res.status(status).json(body);
     }
   });
 }
