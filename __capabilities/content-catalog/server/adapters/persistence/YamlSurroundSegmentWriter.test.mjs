@@ -62,7 +62,7 @@ describe('YamlSurroundSegmentWriter', () => {
     const loaded = await writer().load(FOLDER, FILE);
     expect(loaded.contentId).toBe('plex:457910');
     expect(leavesOf(loaded.model.root)).toHaveLength(11);
-    expect(loaded.kinds).toEqual(['song']);
+    expect(loaded.kinds).toEqual(['instrumental', 'introduction', 'narration', 'reading', 'song', 'speech']);
     expect(loaded.versions.sidecar).toMatch(/^[0-9a-f]{64}$/);
     expect(loaded.sharedBy).toEqual([]);
   });
@@ -297,5 +297,85 @@ describe('YamlSurroundSegmentWriter', () => {
     findGroup(loaded.model.root, 'Jingle Bells').children.push(...finale.children);
     loaded.model.root.splice(loaded.model.root.indexOf(finale), 1);
     expect(await rejection(save(w, loaded))).toMatchObject({ status: 400, code: 'invalid' });
+  });
+
+  it('runs overlapping saves one at a time: one lands, the other is 409 changed', async () => {
+    const w = writer();
+    const a = await w.load(FOLDER, FILE);
+    const b = await w.load(FOLDER, FILE);
+    Object.assign(leaf(a.model, 's0'), { name: 'AAA' });
+    Object.assign(leaf(a.model, 's1'), { end: 397.25, handSet: true });
+    Object.assign(leaf(b.model, 's0'), { name: 'BBB' });
+    Object.assign(leaf(b.model, 's2'), { end: 500.5, handSet: true });
+    const [ra, rb] = await Promise.allSettled([save(w, a), save(w, b)]);
+    expect(ra.status).toBe('fulfilled');
+    expect(rb).toMatchObject({ status: 'rejected', reason: { status: 409, code: 'changed' } });
+    expect(rb.reason.current.versions).toEqual(ra.value.versions);
+    expect(read(workPath)).toContain('name: AAA');
+    expect(read(workPath)).not.toContain('BBB');
+    expect(read(sidecarPath)).toContain('[168.6, 397.25]');
+    expect(read(sidecarPath)).not.toContain('500.5');
+  });
+
+  it('offers the base kinds plus every kind used across the library domain', async () => {
+    fs.mkdirSync(path.join(libraryDir, 'christmas', 'other'), { recursive: true });
+    fs.writeFileSync(path.join(libraryDir, 'christmas', 'other', 'w.yml'), 'segments:\n  - { n: 1, name: A, kind: medley }\n');
+    fs.mkdirSync(path.join(libraryDir, 'drama', 'x'), { recursive: true });
+    fs.writeFileSync(path.join(libraryDir, 'drama', 'x', 'w.yml'), 'segments:\n  - { n: 1, name: A, kind: scene }\n');
+    const { kinds } = await writer().load(FOLDER, FILE);
+    expect(kinds).toEqual(['instrumental', 'introduction', 'medley', 'narration', 'reading', 'song', 'speech']);
+  });
+
+  it('rejects empty, dot and dot-dot file names', async () => {
+    for (const name of ['', ' ', '.', '..', '../tabernacle']) {
+      expect(await rejection(writer().load(FOLDER, name))).toMatchObject({ status: 404, code: 'not-found' });
+    }
+  });
+
+  it('reports unreadable YAML as 422', async () => {
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    fs.writeFileSync(workPath, 'title: [broken\n');
+    expect(await rejection(save(w, loaded))).toMatchObject({ status: 422, code: 'unreadable' });
+    fs.writeFileSync(sidecarPath, 'work: tabernacle/x\nspans: [\n');
+    expect(await rejection(w.load(FOLDER, FILE))).toMatchObject({ status: 422, code: 'unreadable' });
+  });
+
+  it('keeps a landed save when pruning backups fails', async () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const w = writer({ logger, fsp: { ...fs.promises, readdir: () => Promise.reject(new Error('EACCES')) } });
+    const loaded = await w.load(FOLDER, FILE);
+    leaf(loaded.model, 's0').name = 'Adeste';
+    await save(w, loaded);
+    expect(YAML.parse(read(workPath)).groups[0].segments[0].name).toBe('Adeste');
+    expect(logger.warn).toHaveBeenCalledWith('content-segments.backups.prune-failed', expect.anything());
+  });
+
+  it('restores the sidecar with its original mode after a failed work rename', async () => {
+    fs.chmodSync(sidecarPath, 0o640);
+    const failing = { ...fs.promises, rename: (from, to) => (to === workPath ? Promise.reject(new Error('EIO')) : fs.promises.rename(from, to)) };
+    const w = writer({ fsp: failing });
+    const loaded = await w.load(FOLDER, FILE);
+    Object.assign(leaf(loaded.model, 's0'), { name: 'Adeste', end: 160, handSet: true });
+    await expect(save(w, loaded)).rejects.toThrow('EIO');
+    expect(fs.statSync(sidecarPath).mode & 0o777).toBe(0o640);
+  });
+
+  it('finds sharers by the work file they resolve to, not the string', async () => {
+    fs.rmSync(workPath);
+    place(`extra/tabernacle/${FILE}.yml`);
+    fs.writeFileSync(path.join(rootDir, FOLDER, 'direct.yml'), `work: extra/tabernacle/${FILE}\nmatch:\n  contentId: plex:2\n`);
+    fs.mkdirSync(path.join(rootDir, 'drama'), { recursive: true });
+    fs.writeFileSync(path.join(rootDir, 'drama', 'same-string.yml'), `work: tabernacle/${FILE}\nmatch:\n  contentId: plex:3\n`);
+    const { sharedBy } = await writer().load(FOLDER, FILE);
+    expect(sharedBy).toEqual(['christmas/tabernacle/direct']);
+  });
+
+  it('stores times in hundredths', async () => {
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    Object.assign(leaf(loaded.model, 's1'), { end: 397.256, handSet: true });
+    await save(w, loaded);
+    expect(read(sidecarPath)).toContain('  - [168.6, 397.26]  # 2 O Little Town');
   });
 });
