@@ -45,7 +45,6 @@ function changesFor(item, changes) {
   }
   return result;
 }
-/** Emits UID-addressed list commands; the parent owns all mutations and IDs. */
 const NARROW_QUERY = '(max-width: 700px)';
 
 /** All columns, or at narrow width the one in focus (else the current one, else the first). */
@@ -182,7 +181,7 @@ export default function ListDraftEditor({
       emit({type:'move-item',itemUid:item.uid,toSectionUid:sections[target].uid,beforeUid:null});
     }
   };
-    const collisionDetection = args => {
+  const collisionDetection = args => {
     const kind = String(args.active.id).split(':')[0];
     return closestCenter({...args, droppableContainers:args.droppableContainers.filter(container => String(container.id).startsWith(`${kind}:`) && container.id !== args.active.id)});
   };
