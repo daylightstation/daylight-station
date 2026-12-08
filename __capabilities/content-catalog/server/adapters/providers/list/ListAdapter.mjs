@@ -1322,6 +1322,15 @@ export class ListAdapter {
   // See __backend/src/1_adapters/content/query/QueryAdapter.mjs
 
   /**
+   * What a search may ask of the lists: free text. Without this the query service
+   * treats the source as unable to answer a text search and skips it.
+   * @returns {{canonical: string[], specific: string[]}}
+   */
+  getSearchCapabilities() {
+    return { canonical: ['text'], specific: [] };
+  }
+
+  /**
    * Search the household's own lists (watchlists, programs, menus) from memory.
    *
    * Lists are few and hand-made, so a hit is the likeliest thing the person meant.

@@ -149,3 +149,29 @@ describe('ListAdapter.search', () => {
     expect(r.filter(x => x.metadata?.match?.kind === 'listItem')).toHaveLength(2);
   });
 });
+
+describe('ListAdapter search capabilities', () => {
+  it('declares a text search, so the query service asks it (an undeclared source is skipped)', () => {
+    const { a } = makeAdapter();
+    expect(a.getSearchCapabilities().canonical).toContain('text');
+  });
+
+  it('answers a text search routed through the query service', async () => {
+    const { ContentQueryService } = await import('../../../application/ContentQueryService.mjs');
+    const { RegistryContentCatalogGateway } = await import('../../RegistryContentCatalogGateway.mjs');
+    const { a } = makeAdapter();
+    // The real gateway answers which query keys the list source takes.
+    const gateway = new RegistryContentCatalogGateway({ registry: { get: (n) => (n === 'list' ? a : null) } });
+    const contentCatalog = {
+      hasSource: () => true,
+      sourcesFor: () => ['list'],
+      searchCapabilities: (n) => gateway.searchCapabilities(n),
+      queryMappings: () => ({}),
+      parseDirectReference: () => null,
+      search: async (_n, q) => ({ items: await a.search(q) }),
+    };
+    const service = new ContentQueryService({ contentCatalog, logger: { debug() {}, info() {}, warn() {} } });
+    const r = await service.search({ source: 'list', text: 'kids' });
+    expect(r.items.map(x => x.id)).toContain('menu:kids');
+  });
+});
