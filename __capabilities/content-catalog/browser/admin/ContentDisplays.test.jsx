@@ -35,7 +35,9 @@ it('expires a shared metadata read during body parsing and lets the same key rec
   expect(signal.aborted).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
   expect(signal.aborted).toBe(true);
-  const unresolved = { value, title: 'metadata-deadline', source: 'plex', type: null, unresolved: true };
+  const unresolved = {
+    value, title: 'metadata-deadline', source: 'plex', type: null, unresolved: true, unreachable: true,
+  };
   await expect(Promise.all([first, concurrent])).resolves.toEqual([unresolved, unresolved]);
 
   const recovered = await fetchContentMetadata(value);
@@ -117,4 +119,29 @@ it('content that cannot be found shows the last title known for it', () => {
     <ContentValueCard value="plex:99999" contentInfo={info} knownTitle="The Old Film" />
   </MantineProvider>);
   expect(screen.getByText('Not found: The Old Film')).toBeTruthy();
+});
+
+it('content whose source cannot be reached says so, with no instruction', () => {
+  const info = { value: 'plex:99999', title: '99999', source: 'plex', type: null, unresolved: true, unreachable: true };
+  const { container } = render(<MantineProvider>
+    <ContentValueCard value="plex:99999" contentInfo={info} knownTitle="The Old Film" />
+  </MantineProvider>);
+  const display = container.querySelector('.content-display--unreachable');
+  expect(display.textContent).toContain('Can\'t reach Plex right now');
+  expect(display.textContent).not.toContain('Not found');
+  expect(display.textContent).not.toContain('Choose');
+  expect(display.textContent).not.toContain('99999');
+});
+
+it('only a definite "no such item" reads as not found; any other failure is unreachable', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url) => {
+    if (String(url).includes('gone')) return Response.json({ message: 'Not found' }, { status: 404 });
+    return Response.json({ message: 'Unavailable' }, { status: 500 });
+  }));
+  const gone = await fetchContentMetadata('plex:gone-77');
+  expect(gone.unresolved).toBe(true);
+  expect(gone.unreachable).toBeFalsy();
+  const down = await fetchContentMetadata('plex:down-77');
+  expect(down.unresolved).toBe(true);
+  expect(down.unreachable).toBe(true);
 });

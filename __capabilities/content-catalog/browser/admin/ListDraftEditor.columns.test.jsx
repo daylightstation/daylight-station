@@ -65,6 +65,7 @@ beforeEach(() => {
     const path = new URL(url, location.origin).pathname;
     const match = path.match(/^\/api\/v1\/info\/src\/(.*)$/);
     if (match?.[1].startsWith('gone')) return Response.json({ message: 'Not found' }, { status: 404 });
+    if (match?.[1].startsWith('down')) return Response.json({ message: 'Unavailable' }, { status: 500 });
     if (match) return Response.json({ title: titles[`src:${decodeURIComponent(match[1])}`] || 'Unknown' });
     return Response.json({ items: [] });
   });
@@ -225,6 +226,30 @@ describe('cells across dates', () => {
     expect(await within(cellAt('d2', 0)).findByLabelText('Cannot play')).toBeInTheDocument();
     await within(cellAt('d1', 0)).findByText('Item One');
     expect(within(cellAt('d1', 0)).queryByLabelText('Cannot play')).toBeNull();
+  });
+
+  it('a source that cannot be reached is not called gone, and gets no mark', async () => {
+    const down = (item, column) => (item.uid === 'row-a' && column.key === 'd2'
+      ? { value: 'src:down/1', active: true }
+      : cellFor(item, column));
+    const unresolvedMark = { key: 'cannot_play', text: 'Cannot play' };
+    renderEditor({ columns, cellFor: down, unresolvedMark });
+    const cell = cellAt('d2', 0);
+    expect(await within(cell).findByText('Can\'t reach Src right now')).toBeInTheDocument();
+    expect(cell.textContent).not.toContain('Not found');
+    expect(cell.textContent).not.toContain('Choose it again');
+    expect(within(cell).queryByLabelText('Cannot play')).toBeNull();
+  });
+
+  it('a cell the server marks as gone reads "Not found" even when its source cannot be reached', async () => {
+    const down = (item, column) => (item.uid === 'row-a' && column.key === 'd2'
+      ? { value: 'src:down/2', active: true, marks: [{ key: 'cannot_play' }] }
+      : cellFor(item, column));
+    const unresolvedMark = { key: 'cannot_play', text: 'Cannot play' };
+    renderEditor({ columns, cellFor: down, unresolvedMark });
+    const cell = cellAt('d2', 0);
+    expect(await within(cell).findByText('Not found')).toBeInTheDocument();
+    expect(cell.textContent).not.toContain('Can\'t reach');
   });
 
   it('a mark without host text shows nothing', async () => {

@@ -30,12 +30,25 @@ export const DateCellContentInfo = createContext(new Map());
 /** The host's mark for a value the catalog cannot resolve ({key, text}), or null. */
 export const DateCellUnresolvedMark = createContext(null);
 
-/** The cell's marks, plus the host's unresolved mark when its value does not resolve. */
+/**
+ * The cell's marks, plus the host's unresolved mark when its value is known
+ * to be gone. A source that could not be reached adds no mark.
+ */
 function shownMarks(marks, value, contentInfo, unresolvedMark) {
   const own = marks || [];
-  if (!unresolvedMark || !value || !contentInfo?.unresolved) return own;
+  if (!unresolvedMark || !value || !contentInfo?.unresolved || contentInfo.unreachable) return own;
   if (own.some((mark) => mark.key === unresolvedMark.key)) return own;
   return [...own, unresolvedMark];
+}
+
+/**
+ * When the host's own data marks the cell gone (the server's unresolved mark),
+ * an unreachable source still reads as gone: the host already knows.
+ */
+function knownGone(contentInfo, marks, unresolvedMark) {
+  if (!contentInfo?.unreachable || !unresolvedMark) return contentInfo;
+  if (!(marks || []).some((mark) => mark.key === unresolvedMark.key)) return contentInfo;
+  return { ...contentInfo, unreachable: false };
 }
 
 /** One Input cell per date column, for one row. */
@@ -102,8 +115,9 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
   const [editing, setEditing] = useState(false);
   const value = cell.value || '';
   const readOnly = !!column.readOnly;
-  const contentInfo = useCatalogContentInfo(value, contentInfoMap.get(value));
+  const rawContentInfo = useCatalogContentInfo(value, contentInfoMap.get(value));
   const unresolvedMark = useContext(DateCellUnresolvedMark);
+  const contentInfo = knownGone(rawContentInfo, cell.marks, unresolvedMark);
   const marks = shownMarks(cell.marks, value, contentInfo, unresolvedMark);
   const cellName = `${rowLabel} on ${column.label}`;
 

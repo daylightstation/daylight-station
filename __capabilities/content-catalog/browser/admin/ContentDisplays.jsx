@@ -255,6 +255,43 @@ export function UnresolvedContentDisplay({ item, onClick, mark, knownTitle }) {
   );
 }
 
+/** The source's name for the sentence, from the item or its value's prefix. */
+function sourceLabel(item) {
+  const source = item.source || item.value?.match(/^([a-z][a-z0-9-]*):/i)?.[1];
+  if (!source) return 'its source';
+  return source.charAt(0).toUpperCase() + source.slice(1);
+}
+
+/**
+ * Content whose source could not be reached just now (a failed or timed-out
+ * read, not a "no such item"): neutral, with no instruction, since nothing is
+ * known to be wrong with the choice. The id is only in the tooltip.
+ */
+export function UnreachableContentDisplay({ item, onClick, mark }) {
+  const source = normalizeListSource(parseSource(item.value));
+  const sentence = `Can't reach ${sourceLabel(item)} right now`;
+  return (
+    <div
+      onClick={onClick}
+      className="content-display content-display--unreachable"
+      title={`${sentence}. ${item.value}`}
+      style={{ cursor: 'pointer' }}
+    >
+      <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+        <Avatar size={28} radius="sm" color="gray">
+          <SourceGlyph input={item.value} source={source} size={18} />
+        </Avatar>
+        <Group gap={4} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
+          <Text size="xs" truncate c="dimmed" className="content-title" style={{ minWidth: 0 }}>
+            {sentence}
+          </Text>
+          {mark}
+        </Group>
+      </Group>
+    </div>
+  );
+}
+
 /**
  * An app input with a parameter, shown as the option it names: its picture
  * and label, with the app as the secondary line. While the options load the
@@ -327,6 +364,9 @@ export function ContentValueCard({
   }
 
   if (contentInfo) {
+    if (contentInfo.unreachable) {
+      return <UnreachableContentDisplay item={contentInfo} onClick={onStartEdit} mark={mark} />;
+    }
     if (contentInfo.unresolved) {
       return (
         <UnresolvedContentDisplay item={contentInfo} onClick={onStartEdit} mark={mark} knownTitle={knownTitle} />

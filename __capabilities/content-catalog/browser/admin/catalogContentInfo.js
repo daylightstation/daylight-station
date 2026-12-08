@@ -24,6 +24,23 @@ function catalogContentInfo(value, parsed, data) {
   };
 }
 
+/**
+ * Whether a failed read means the source has no such item: a 404 or a
+ * `not_found` answer. Anything else (a 5xx, a timeout, no network) only
+ * means the source could not be reached, and says nothing about the item.
+ */
+function isDefinitelyGone(error) {
+  if (!error) return true;
+  return error.status === 404 || error.body?.code === 'not_found';
+}
+
+/** The info for a value whose read failed: gone, or its source unreachable. */
+function failedContentInfo(value, parsed, error) {
+  const info = catalogContentInfo(value, parsed, null);
+  if (isDefinitelyGone(error)) return info;
+  return { ...info, unreachable: true };
+}
+
 async function resolveAppContentInfo(value) {
   const { resolveAppDisplay, getApp } = await import('../../../../frontend/src/lib/appRegistry.js');
   const appInfo = resolveAppDisplay(value);
@@ -41,7 +58,7 @@ async function resolveAppContentInfo(value) {
 export function useCatalogContentInfo(value, pickedInfo) {
   const isApp = value?.startsWith('app:');
   const descriptor = isApp ? null : parseCatalogDescriptor(value);
-  const { data, loading } = useApiResource(descriptor?.path, recentCatalogDescriptorOptions);
+  const { data, loading, error } = useApiResource(descriptor?.path, recentCatalogDescriptorOptions);
   const [appInfo, setAppInfo] = useState(null);
   useEffect(() => {
     if (!isApp || pickedInfo) return undefined;
@@ -53,7 +70,8 @@ export function useCatalogContentInfo(value, pickedInfo) {
   if (!value) return null;
   if (descriptor) {
     if (data) return catalogContentInfo(value, descriptor, data);
-    return pickedInfo ?? (loading ? undefined : catalogContentInfo(value, descriptor, null));
+    if (pickedInfo) return pickedInfo;
+    return loading ? undefined : failedContentInfo(value, descriptor, error);
   }
   if (pickedInfo) return pickedInfo;
   if (isApp) return appInfo?.value === value ? appInfo : undefined;
@@ -79,6 +97,6 @@ export async function fetchContentMetadata(value) {
     const log = getChildLogger({ app: 'admin', component: 'fetchContentMetadata', sessionLog: true });
     if (err.status >= 400) log.warn('content_api.error_status', { value, status: err.status });
     else if (err.name !== 'AbortError') log.error('content_info.fetch_error', { value, error: err.message });
-    return catalogContentInfo(value, descriptor, null);
+    return failedContentInfo(value, descriptor, err);
   }
 }
