@@ -7,19 +7,22 @@ import { getApp, resolveAppDisplay, resolveParamOptions } from '../../../../fron
 // The picker offers "Random" ahead of an app's own options (useAppParamOptions).
 const RANDOM_VALUE = 'random';
 
-// One read per parameter spec, shared by every card on the page.
+// One read per parameter spec, shared by every card on the page. A read is
+// kept for five minutes, so options added since (a new playlist, a new
+// person) appear without a page reload.
+const OPTIONS_TTL_MS = 5 * 60 * 1000;
 const optionsBySpec = new Map();
 
-function loadOptions(param) {
+export function loadParamOptions(param) {
   const key = JSON.stringify(param);
-  if (!optionsBySpec.has(key)) {
-    const pending = Promise.resolve(resolveParamOptions(param)).catch((error) => {
-      optionsBySpec.delete(key);
-      throw error;
-    });
-    optionsBySpec.set(key, pending);
-  }
-  return optionsBySpec.get(key);
+  const cached = optionsBySpec.get(key);
+  if (cached && Date.now() - cached.readAt < OPTIONS_TTL_MS) return cached.pending;
+  const pending = Promise.resolve(resolveParamOptions(param)).catch((error) => {
+    optionsBySpec.delete(key);
+    throw error;
+  });
+  optionsBySpec.set(key, { pending, readAt: Date.now() });
+  return pending;
 }
 
 /** The app input's parts when it carries a parameter value, else null. */
@@ -63,7 +66,7 @@ export function useAppParamDisplay(value) {
   useEffect(() => {
     if (!hasOptions) return undefined;
     let current = true;
-    loadOptions(parsed.param)
+    loadParamOptions(parsed.param)
       .then((options) => {
         if (current) setResolved({ value, options: options || [] });
       })
