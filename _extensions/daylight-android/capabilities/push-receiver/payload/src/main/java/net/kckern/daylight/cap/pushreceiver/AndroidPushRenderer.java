@@ -162,7 +162,7 @@ final class AndroidPushRenderer implements PushRenderer {
             PendingIntent full = PendingIntent.getActivity(context, ("full:" + id).hashCode(),
                     AttentionActivity.intent(context, view), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             b.setFullScreenIntent(full, true)
-                    .setCategory(plan.critical ? Notification.CATEGORY_CALL : Notification.CATEGORY_ALARM);
+                    .setCategory(Notification.CATEGORY_ALARM); // alarms pass Do Not Disturb by default; calls depend on "calls from"
             tap = full;
         } else if (plan.wakesScreen()) {
             b.setCategory(Notification.CATEGORY_REMINDER);
