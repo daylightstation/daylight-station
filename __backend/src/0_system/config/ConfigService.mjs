@@ -14,7 +14,7 @@ import { loadYaml, loadYamlFromPath, resolveYamlPath } from '#system/utils/FileI
 import { ConfigurationError } from '#system/utils/errors/index.mjs';
 import { DEFAULT_TIMEZONE } from '#domains/core/utils/timezone.mjs';
 import { appConfigRelPath } from '#shared/contracts/householdConfig.mjs';
-import { resolveYamlRefs } from './resolveYamlRefs.mjs';
+import { resolveAppConfigRefs } from './resolveYamlRefs.mjs';
 
 export class ConfigService {
   #config;
@@ -272,9 +272,9 @@ export class ConfigService {
     // read stays loadYaml so a parse error still throws to the caller.
     const file = base ? resolveYamlPath(base) : null;
     const fresh = (file
-      ? resolveYamlRefs(loadYaml(file), {
+      ? resolveAppConfigRefs(loadYaml(file), {
         file,
-        rootDir: path.join(dataDir, folderName),
+        householdDir: path.join(dataDir, folderName),
         readYaml: loadYamlFromPath,
       })
       : null) ?? null;

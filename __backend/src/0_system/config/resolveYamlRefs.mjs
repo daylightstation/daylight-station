@@ -14,6 +14,11 @@
  *
  * Every failure resolves to null with a warning instead of throwing: one bad
  * reference should cost the app that one setting, not the whole config load.
+ *
+ * Symlinks are not resolved before the root check, since these are files the
+ * owner writes, and a writer that saves a loaded config back to disk (the
+ * notifications config repository does) would inline the referenced file and
+ * lose the `$ref`.
  */
 
 import path from 'path';
@@ -38,11 +43,33 @@ export function resolveYamlRefs(doc, opts) {
   }
 }
 
+/**
+ * The one way a household app config gets its refs resolved, shared by the
+ * boot loader and the runtime reload so the two cannot drift. Refs may not
+ * leave the household folder.
+ * @param {unknown} doc
+ * @param {{file: string, householdDir: string, readYaml: (p: string) => unknown, logger?: {warn?: Function}}} opts
+ * @returns {unknown}
+ */
+export function resolveAppConfigRefs(doc, { file, householdDir, readYaml, logger } = {}) {
+  return resolveYamlRefs(doc, { file, rootDir: householdDir, readYaml, logger });
+}
+
+// Only plain mappings are rebuilt. js-yaml hands back Dates for unquoted
+// timestamps, and rebuilding one from its (empty) own keys would turn it into {}.
+function isPlainObject(node) {
+  if (!node || typeof node !== 'object') return false;
+  const proto = Object.getPrototypeOf(node);
+  return proto === Object.prototype || proto === null;
+}
+
 function isRef(node) {
-  if (!node || typeof node !== 'object' || Array.isArray(node)) return false;
   const keys = Object.keys(node);
-  return keys.length === 1 && keys[0] === '$ref'
-    && typeof node.$ref === 'string' && REF_PATTERN.test(node.$ref);
+  return keys.length === 1 && keys[0] === '$ref';
+}
+
+function isFollowable(ref) {
+  return typeof ref === 'string' && REF_PATTERN.test(ref);
 }
 
 // `chain` holds the files on the current path from the root config down, so a
@@ -50,12 +77,19 @@ function isRef(node) {
 // ancestor is a cycle.
 function walk(node, file, chain, ctx) {
   if (Array.isArray(node)) return node.map(item => walk(item, file, chain, ctx));
-  if (!node || typeof node !== 'object') return node;
-  if (isRef(node)) return follow(node.$ref, file, chain, ctx);
+  if (!isPlainObject(node)) return node;
+  if (isRef(node)) {
+    // Still a reference, just one that cannot be followed; a bare `{ $ref }`
+    // left in place would be unreadable to every consumer.
+    if (!isFollowable(node.$ref)) return warn(ctx, 'config.ref.invalid', { file, ref: node.$ref });
+    return follow(node.$ref, file, chain, ctx);
+  }
 
-  const out = {};
-  for (const [key, value] of Object.entries(node)) out[key] = walk(value, file, chain, ctx);
-  return out;
+  // fromEntries defines own properties, so a YAML key named __proto__ survives
+  // where `out[key] =` would set the prototype instead.
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => [key, walk(value, file, chain, ctx)]),
+  );
 }
 
 function follow(ref, file, chain, ctx) {
@@ -64,7 +98,8 @@ function follow(ref, file, chain, ctx) {
   if (path.isAbsolute(ref)) return warn(ctx, 'config.ref.outside_root', info);
   const target = path.resolve(path.dirname(file), ref);
   const rel = path.relative(ctx.rootDir, target);
-  if (rel.startsWith('..') || path.isAbsolute(rel)) return warn(ctx, 'config.ref.outside_root', info);
+  // Compare path segments, not a prefix: `..odd.yml` is a file inside the root.
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return warn(ctx, 'config.ref.outside_root', info);
 
   if (chain.includes(target)) return warn(ctx, 'config.ref.cycle', { ...info, chain });
   // The root config is chain[0], so chain.length is how many refs deep the

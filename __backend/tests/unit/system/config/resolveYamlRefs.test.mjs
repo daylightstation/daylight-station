@@ -2,7 +2,7 @@ import { promises as fs, readFileSync, existsSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import yaml from 'js-yaml';
-import { resolveYamlRefs } from '#system/config/resolveYamlRefs.mjs';
+import { resolveYamlRefs, resolveAppConfigRefs } from '#system/config/resolveYamlRefs.mjs';
 
 let rootDir;
 let logger;
@@ -42,9 +42,35 @@ describe('resolveYamlRefs', () => {
     expect(resolve(doc, 'media/config.yml')).toEqual({ a: { $ref: 'x.yml', extra: true } });
   });
 
-  it('leaves a $ref whose value is not a .yml/.yaml string alone', async () => {
-    const doc = { a: { $ref: 'x.json' }, b: { $ref: 42 } };
-    expect(resolve(doc, 'media/config.yml')).toEqual(doc);
+  // A lone $ref is still a reference, just one that cannot be followed; a bare
+  // `{ $ref }` handed to a consumer would be unreadable, so it becomes null.
+  it('resolves a lone $ref that is not a .yml/.yaml string to null and warns', async () => {
+    const doc = { a: { $ref: 'x.json' }, b: { $ref: 42 }, c: { $ref: 'noext' } };
+    expect(resolve(doc, 'media/config.yml')).toEqual({ a: null, b: null, c: null });
+    expect(warned('config.ref.invalid')).toHaveLength(3);
+    expect(warned('config.ref.invalid')[0][1]).toMatchObject({ ref: 'x.json' });
+  });
+
+  it('keeps non-plain values such as Dates as the same object', () => {
+    const when = new Date('2026-01-02T00:00:00Z');
+    const out = resolve({ start: when, list: [when] }, 'media/config.yml');
+    expect(out.start).toBe(when);
+    expect(out.list[0]).toBe(when);
+  });
+
+  it('keeps a YAML key named __proto__ as an own property', () => {
+    const doc = yaml.load('__proto__:\n  x: 1\nother: 2\n');
+    const out = resolve(doc, 'media/config.yml');
+    expect(Object.prototype.hasOwnProperty.call(out, '__proto__')).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(out, '__proto__').value).toEqual({ x: 1 });
+    expect(out.other).toBe(2);
+  });
+
+  it('resolves an in-root file whose name starts with two dots', async () => {
+    // At the root, so its path relative to rootDir is `..odd.yml` itself.
+    await write('..odd.yml', 'v: 3\n');
+    expect(resolve({ a: { $ref: '../..odd.yml' } }, 'media/config.yml')).toEqual({ a: { v: 3 } });
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('resolves nested refs against the nested file\'s own directory', async () => {
@@ -143,5 +169,18 @@ describe('resolveYamlRefs', () => {
     expect(() => resolve(doc, 'media/config.yml', { logger: { warn: () => { throw new Error('x'); } } })).not.toThrow();
     expect(() => resolve(doc, 'media/config.yml', { logger: undefined })).not.toThrow();
     expect(() => resolveYamlRefs(doc, undefined)).not.toThrow();
+  });
+
+  describe('resolveAppConfigRefs', () => {
+    it('resolves refs with the household folder as the root', async () => {
+      await write('media/x.yml', 'v: 1\n');
+      const file = path.join(rootDir, 'media/config.yml');
+      const out = resolveAppConfigRefs(
+        { a: { $ref: 'x.yml' }, b: { $ref: '../../escape.yml' } },
+        { file, householdDir: rootDir, readYaml, logger },
+      );
+      expect(out).toEqual({ a: { v: 1 }, b: null });
+      expect(warned('config.ref.outside_root')).toHaveLength(1);
+    });
   });
 });
