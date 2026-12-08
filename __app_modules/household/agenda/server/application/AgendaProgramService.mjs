@@ -59,6 +59,17 @@ function recordOps({ appliedOps, opIds, revision, now }) {
   return kept;
 }
 
+/** history.held entry for a written list: each row's item is the row itself. */
+function historyEntry(document) {
+  const rows = {};
+  for (const section of document.list.sections) {
+    for (const item of section.items) {
+      rows[item.uid] = item.uid;
+    }
+  }
+  return { plan_id: document.plan_id, rows };
+}
+
 function digestOf(value) {
   const json = JSON.stringify(value ?? null);
   return `sha256:${createHash('sha256').update(json).digest('hex')}`;
@@ -176,26 +187,34 @@ export class AgendaProgramService {
         this.logger.info?.('agenda.occurrence.skipped', { seriesId: ids.seriesId, date: document.meeting_on });
       }
     }
-    if (!toHold.length) {
-      return [];
-    }
+    // History is written first and is idempotent: a crash after it leaves open
+    // lists the next call flips, and a held list missing from history is put back.
     const history = await this.store.readHistory(ids);
+    const missingFromHistory = lists.filter(({ document }) => {
+      const date = document.meeting_on;
+      return document.status === 'held' && !occurrences[date]?.skipped && !history.held[date];
+    });
+    for (const { document } of missingFromHistory) {
+      history.held[document.meeting_on] = historyEntry(document);
+      this.logger.warn?.('agenda.occurrence.history_repaired', {
+        seriesId: ids.seriesId,
+        date: document.meeting_on,
+      });
+    }
+    for (const { document } of toHold) {
+      history.held[document.meeting_on] = historyEntry(document);
+    }
+    if (toHold.length || missingFromHistory.length) {
+      await this.store.writeHistory({ ...ids, history });
+    }
     for (const { document } of toHold) {
       await this.store.writeOccurrence({ ...ids, plan: { ...document, status: 'held' } });
-      const rows = {};
-      for (const section of document.list.sections) {
-        for (const item of section.items) {
-          rows[item.uid] = item.uid;
-        }
-      }
-      history.held[document.meeting_on] = { plan_id: document.plan_id, rows };
       this.logger.info?.('agenda.occurrence.held', {
         seriesId: ids.seriesId,
         date: document.meeting_on,
         revision: document.revision,
       });
     }
-    await this.store.writeHistory({ ...ids, history });
     return toHold.map(({ document }) => document.meeting_on);
   }
 

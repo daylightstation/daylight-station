@@ -455,6 +455,28 @@ describe('a crash part way through saving', () => {
     expect((await stored()).rows.b.cells['2026-04-22']).toBeUndefined();
   });
 
+  it('a crash while freezing, after history is saved, is finished by the next call', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    now = new Date('2026-01-08T20:00:00Z');
+    failOnce('writeOccurrence');
+    await expect(apply([setCell('op-2', 'b', '2026-01-21', 'src:song/3')])).rejects.toMatchObject({ code: 'EIO' });
+    expect((await store.readHistory(ids)).held['2026-01-07']).toBeDefined();
+    await apply([setCell('op-2', 'b', '2026-01-21', 'src:song/3')]);
+    expect((await store.readOccurrence({ ...ids, date: '2026-01-07' })).document.status).toBe('held');
+    expect(Object.keys((await store.readHistory(ids)).held)).toEqual(['2026-01-07']);
+  });
+
+  it('a held list missing from history is put back into history', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    now = new Date('2026-01-08T20:00:00Z');
+    await apply([setCell('op-2', 'b', '2026-01-21', 'src:song/3')]);
+    await store.writeHistory({ ...ids, history: { held: {}, aliases: {} } });
+    await apply([setCell('op-3', 'b', '2026-01-28', 'src:song/4')]);
+    const held = (await store.readHistory(ids)).held['2026-01-07'];
+    expect(held).toEqual({ plan_id: 'occ-2026-01-07', rows: { a: 'a', b: 'b', r: 'r' } });
+    expect(events('agenda.occurrence.history_repaired')).toHaveLength(1);
+  });
+
   it('keeps op ids for 90 days only', async () => {
     await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
     now = new Date('2026-04-10T20:00:00Z');
