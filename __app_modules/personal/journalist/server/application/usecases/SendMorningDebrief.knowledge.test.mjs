@@ -316,3 +316,14 @@ it('keeps a long digest line as a fact, not a quote block', () => {
   const styled = SendMorningDebrief.applyTelegramStyling('📅 Quarterly planning review with the whole team, 9:00 AM\n🏃 Morning Run, 32 min');
   expect(styled).not.toContain('<blockquote>');
 });
+it('sends a one-line greeting, not a bare header, when there are no facts and the questions have their own messages', async () => {
+  const d = setup();
+  d.debrief.knowledgeFacts = null;
+  const items = [{ questionId: 'q1', text: 'Did you finish: Sample reply?', choices: [] }];
+  const prepare = d.source.prepareDelivery.getMockImplementation();
+  d.source.prepareDelivery.mockImplementation(async (...args) => ({ ...(await prepare(...args)), items }));
+  let id = 99;
+  d.send.mockImplementation(async () => ({ messageId: String(id++) }));
+  await run(d);
+  expect(d.send.mock.calls[0][1]).toContain('Good morning. One question for you below.');
+});

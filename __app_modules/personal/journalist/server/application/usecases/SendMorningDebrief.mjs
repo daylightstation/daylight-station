@@ -159,7 +159,8 @@ export class SendMorningDebrief {
             };
           }
           // Questions with their own messages are not repeated in the debrief text.
-          if (knowledgeDelivery) debrief.summary = knowledgeDelivery.items?.length ? facts : [facts, knowledgeDelivery.questions.map(q => '• ' + q.text).join('\n')].filter(Boolean).join('\n\n');
+          // With nothing to report the debrief is one line, not a bare header over buttons.
+          if (knowledgeDelivery) debrief.summary = knowledgeDelivery.items?.length ? facts || `Good morning. ${knowledgeDelivery.items.length === 1 ? 'One question' : knowledgeDelivery.items.length + ' questions'} for you below.` : [facts, knowledgeDelivery.questions.map(q => '• ' + q.text).join('\n')].filter(Boolean).join('\n\n');
         } catch {
           this.#logger.warn?.('debrief.knowledge.prepare-failed');
           debrief = {

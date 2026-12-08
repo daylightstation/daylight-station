@@ -3,7 +3,8 @@ import moment from 'moment-timezone';
 import { reviewKnowledge } from '../../domain/knowledge/reviewKnowledge.mjs';
 import { selectQuestions, morningArm } from '../../domain/knowledge/selectQuestions.mjs';
 import { buildQuestion, loopChoices, loopActions as questionActions, loopKeyboardRows, questionView, replyOutcome, DEFER_DAYS } from '../../domain/knowledge/questionForms.mjs';
-import { applyUserReply, applyReplyNote, reduceKnowledge, undoUserReply, undoableTap } from '../../domain/knowledge/reduceKnowledge.mjs';
+import { applyUserReply, applyReplyNote, reduceKnowledge, reviveLoop, undoUserReply, undoableTap } from '../../domain/knowledge/reduceKnowledge.mjs';
+import { selectCardItems, cardView } from '../../domain/knowledge/openLoopsCard.mjs';
 import { localDateFor } from '../../domain/knowledge/calendar.mjs';
 import { REPLY_WINDOW_MS, evidenceProblem, normalizeQuote } from '../../domain/knowledge/contracts.mjs';
 import { mutateKnowledge, stateBatch } from './knowledgeMutation.mjs';
@@ -535,6 +536,154 @@ export class KnowledgeQuestions {
       asOf,
       reviewGrant
     });
+  }
+  /**
+   * The Monday open-items card: open loops to close or let go, recent retirements to revive.
+   * One per local date; nothing is asked, so it creates no asks and never counts as ignored.
+   */
+  async prepareOpenLoopsCard({
+    username,
+    asOf
+  }) {
+    if (!this.#enabled) return {
+      status: 'disabled',
+      sendAllowed: false
+    };
+    const local = moment.tz(asOf, this.#timezone(username)),
+      askDate = this.#date(username, asOf);
+    if (local.isoWeekday() !== 1 || local.hour() < 5) return {
+      status: 'not_due',
+      sendAllowed: false
+    };
+    const conversationId = this.#identity(username)?.conversationId;
+    if (!conversationId) fail('KNOWLEDGE_CONVERSATION_MISMATCH');
+    let output;
+    await mutateKnowledge({
+      store: this.#store,
+      username,
+      runId: this.#id(),
+      build: snapshot => {
+        if (!this.#fresh(snapshot, asOf)) fail('KNOWLEDGE_UNAVAILABLE');
+        if (snapshot.state.openLoopCards?.[askDate]) {
+          output = {
+            status: 'already_prepared',
+            sendAllowed: false
+          };
+          return null;
+        }
+        const selected = selectCardItems({
+          objects: snapshot.objects,
+          today: askDate
+        });
+        if (!selected.length) {
+          output = {
+            status: 'empty',
+            sendAllowed: false
+          };
+          return null;
+        }
+        const id = this.#id(),
+          tokens = {
+            ...(snapshot.state.callbackTokens ?? {})
+          },
+          expiresAt = asOf + 7 * DAY;
+        const cardItems = selected.map(({
+          objectId,
+          section
+        }) => {
+          const nonce = this.#nonce(tokens);
+          tokens[nonce] = {
+            nonce,
+            deliveryId: id,
+            selectionId: null,
+            username,
+            conversationId,
+            channel: 'card',
+            scope: 'loop',
+            objectId,
+            questionId: objectId + ':' + (snapshot.objects[objectId].loop?.kind_of ?? 'status'),
+            proposalId: null,
+            runId: null,
+            allowedActions: section === 'retired' ? ['revive', 'undo'] : ['yes', 'drop', 'undo'],
+            status: 'prepared',
+            expiresAt
+          };
+          return {
+            objectId,
+            section,
+            nonce
+          };
+        });
+        const view = this.#cardView(snapshot.objects, tokens, cardItems, askDate, asOf);
+        output = {
+          deliveryId: id,
+          sendAllowed: true,
+          status: 'prepared',
+          html: view.html,
+          choices: view.choices
+        };
+        return stateBatch({
+          callbackTokens: tokens,
+          deliveries: {
+            ...(snapshot.state.deliveries ?? {}),
+            [id]: {
+              id,
+              channel: 'card',
+              kind: 'card',
+              askDate,
+              selectionId: null,
+              questions: [],
+              displayQuestions: [],
+              choices: view.choices,
+              items: [],
+              nonces: cardItems.map(item => item.nonce),
+              cardItems,
+              createdAt: asOf,
+              expiresAt,
+              status: 'prepared',
+              attempt: 1
+            }
+          },
+          openLoopCards: {
+            ...(snapshot.state.openLoopCards ?? {}),
+            [askDate]: id
+          }
+        });
+      }
+    });
+    return output;
+  }
+  /** The card as it stands: each row reflects its token (answered, undoable) and its object. */
+  #cardView(objects, tokens, cardItems, today, asOf) {
+    const rows = cardItems.filter(item => objects[item.objectId]).map(item => {
+      const token = tokens[item.nonce],
+        answered = token?.status === 'consumed';
+      return {
+        ...item,
+        object: objects[item.objectId],
+        outcome: answered ? token.action === 'revive' ? 'brought back, asking from tomorrow' : replyOutcome({
+          action: token.action,
+          form: formOf(token)
+        }) : null,
+        undoable: answered && Number.isFinite(token.consumedAt) && asOf - token.consumedAt <= DAY
+      };
+    });
+    return cardView({
+      rows,
+      today,
+      encode: data => this.#tokens.encode(data)
+    });
+  }
+  /** After a card tap or undo, the whole card redrawn from the new state. */
+  #cardResult(snapshot, token, batch, asOf) {
+    const delivery = snapshot.state.deliveries?.[token.deliveryId];
+    if (!delivery?.cardItems) return null;
+    const objects = {
+      ...snapshot.objects,
+      ...Object.fromEntries((batch?.upserts ?? []).map(object => [object.id, object]))
+    };
+    const tokens = batch?.statePatch?.callbackTokens ?? snapshot.state.callbackTokens;
+    return this.#cardView(objects, tokens, delivery.cardItems, this.#date(token.username, asOf), asOf);
   }
   async prepareWeeklyReview({
     username,
@@ -1211,6 +1360,7 @@ export class KnowledgeQuestions {
         if (action === 'undo') {
           const { batch, ...outcome } = this.#undo(snapshot, token, nonce, receiptId, asOf);
           result = outcome;
+          if (token.channel === 'card' && batch) result.card = this.#cardResult(snapshot, token, batch, asOf);
           return batch ?? null;
         }
         if (token.status === 'consumed' || snapshot.state.appliedReceipts?.[receiptId]) {
@@ -1267,13 +1417,14 @@ export class KnowledgeQuestions {
             }
           };
         if (token.scope === 'loop') {
-          if (!['yes', 'not_yet', 'drop', 'skip', 'progress'].includes(action) && !Object.hasOwn(DEFER_DAYS, action)) fail('KNOWLEDGE_TOKEN_SCOPE');
+          if (!['yes', 'not_yet', 'drop', 'skip', 'progress', 'revive'].includes(action) && !Object.hasOwn(DEFER_DAYS, action)) fail('KNOWLEDGE_TOKEN_SCOPE');
           const object = snapshot.objects[token.objectId];
           if (!object) fail('KNOWLEDGE_TARGET_MISSING');
           // Buttons sent under an older question form must not apply that form's meaning.
           const sentForm = formOf(token);
           const currentForm = object.loop?.kind_of ?? 'status';
-          if (sentForm !== currentForm) {
+          // Card buttons (close, let go, revive) do not depend on the question form.
+          if (token.channel !== 'card' && sentForm !== currentForm) {
             const ownMessage = this.#ownMessage(snapshot, token);
             // On its own message the question is redrawn in its current form, same token,
             // so the owner can answer it now; nothing is recorded for the outdated tap.
@@ -1325,7 +1476,12 @@ export class KnowledgeQuestions {
               } : ask)
             });
           }
-          batch.upserts = [applyUserReply({
+          batch.upserts = [action === 'revive' ? reviveLoop({
+            object,
+            receiptId,
+            asOf,
+            timezone: this.#timezone(p.username)
+          }) : applyUserReply({
             object,
             action,
             receiptId,
@@ -1388,6 +1544,10 @@ export class KnowledgeQuestions {
             }) : null
           } : {})
         };
+        if (token.channel === 'card') {
+          result.outcome = action === 'revive' ? 'brought back' : result.outcome;
+          result.card = this.#cardResult(snapshot, token, batch, asOf);
+        }
         return batch;
       }
     });

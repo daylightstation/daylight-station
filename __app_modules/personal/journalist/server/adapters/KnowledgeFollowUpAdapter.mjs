@@ -267,7 +267,11 @@ export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
         reason: error.code
       };
     }
-    if (result.channel === 'quiz' && result.status === 'applied' && result.action !== 'done') {
+    if (result.channel === 'card' && result.card && responseContext?.updateMessage) await responseContext.updateMessage(p.messageId, {
+      text: result.card.html,
+      parseMode: 'HTML',
+      ...(result.card.choices.length ? { choices: result.card.choices } : {})
+    });else if (result.channel === 'quiz' && result.status === 'applied' && result.action !== 'done') {
       // A quiz answer can close a loop, so its message becomes the receipt with Undo, edited
       // in place: the Undo token is bound to that message, not to a new one.
       const view = result.outcome ? loopTapView(result) : null;

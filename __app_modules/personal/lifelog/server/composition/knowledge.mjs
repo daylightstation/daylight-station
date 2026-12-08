@@ -180,6 +180,59 @@ export function createKnowledgeRuntime(options = {}) {
       throw error;
     }
   }
+  /** Monday: the review questions, then the open-items card; a failed review does not stop the card. */
+  async function weekly(username) {
+    try {
+      await deliverReview(username);
+    } catch (error) {
+      logger?.warn?.('lifelog.knowledge.review-failed', {
+        reason: error.code ?? 'review_failed'
+      });
+    }
+    await deliverCard(username);
+  }
+  /** The Monday open-items card, after the weekly review; one per local date. */
+  async function deliverCard(username) {
+    const card = await questions.prepareOpenLoopsCard({
+      username,
+      asOf: clock()
+    });
+    if (!card?.sendAllowed || stopped) return null;
+    try {
+      if (!(await questions.dispatchDelivery({
+        username,
+        deliveryId: card.deliveryId,
+        asOf: clock()
+      })).allowed) return null;
+      const receipt = await send({
+        username,
+        text: card.html,
+        choices: card.choices,
+        parseMode: 'HTML'
+      });
+      if (!receipt?.messageId) throw Error('missing_ack');
+      await questions.recordDelivery({
+        username,
+        deliveryId: card.deliveryId,
+        botMessageId: receipt.messageId,
+        asOf: clock()
+      });
+      return receipt;
+    } catch (error) {
+      logger?.warn?.('lifelog.knowledge.card-failed', {
+        reason: error.code ?? error.message ?? 'send_failed'
+      });
+      try {
+        await questions.recordDeliveryFailure({
+          username,
+          deliveryId: card.deliveryId,
+          uncertain: true,
+          asOf: clock()
+        });
+      } catch {/* The card stays prepared and is not resent today. */}
+      return null;
+    }
+  }
   async function deliverReview(username) {
     if (typeof options.reviewInvitations === 'function') {
       const handled = await options.reviewInvitations({
@@ -240,7 +293,7 @@ export function createKnowledgeRuntime(options = {}) {
             asOf: clock()
           });
           if (result.status === 'completed' && !stopped) ready.add(username);
-        } else await deliverReview(username);
+        } else await weekly(username);
       } catch (error) {
         logger?.warn?.('lifelog.knowledge.scheduled-failed', {
           reason: error.code ?? 'run_failed'
@@ -462,7 +515,7 @@ export function createKnowledgeRuntime(options = {}) {
             await entry.restore({
               username
             });
-            if (local.isoWeekday() === 1 && local.hour() >= 5) await deliverReview(username);
+            if (local.isoWeekday() === 1 && local.hour() >= 5) await weekly(username);
           } catch (error) {
             ready.delete(username);
             logger?.warn?.('lifelog.knowledge.start-failed', {

@@ -1360,7 +1360,8 @@ describe('reply notes on pinned loops', () => {
     expect(await d.service.attributeEntry({ principal, sourceId, length: evidence.content.length, evidence, asOf: AS_OF + 86400000 })).toMatchObject({ attribution: 'reply_to', notedObjectId: item.id });
     const after = (await d.store.read({ username: 'sample' })).objects[item.id];
     expect(after.loop.ask.eligible_from).toBe('2026-11-11');
-    expect(after.user_edits.at(-1)).toMatchObject({ by: 'reply', path: 'loop' });
+    expect(after.user_edits.filter(e => e.by === 'reply').map(e => e.path)).toContain('loop.ask');
+    expect(after.user_edits.some(e => e.path === 'loop')).toBe(false);
   });
 });
 
@@ -1472,4 +1473,60 @@ it('restores an earlier engagement on Undo, and lets a direct reply upgrade one'
   const result = await d.service.attributeEntry({ principal: d.principal('', { type: 'text', messageId: '141', replyToMessageId: '101' }), sourceId: 'direct', length: 20, asOf: AS_OF + 4000 });
   expect(result.askIds).toHaveLength(1);
   expect((await d.store.read({ username: 'sample' })).asks.map(ask => ask.response?.action)).toEqual(['engaged', 'text']);
+});
+
+describe('Monday open-items card', () => {
+  const monday = Date.parse('2026-11-09T15:00Z');
+  const cardSetup = () => {
+    const open = loop({ id: 'loop.open-sample', title: 'Open sample' });
+    const retired = loop({ id: 'loop.retired-sample', title: 'Retired sample', status: 'stale', closedOn: '2026-11-05' });
+    const old = loop({ id: 'loop.old-sample', title: 'Old sample', status: 'stale', closedOn: '2026-10-01' });
+    const d = setup({ objects: { [open.id]: open, [retired.id]: retired, [old.id]: old }, health: { available: true, conflicted: false, recovering: false, lastSweepAt: monday } });
+    return { d, open, retired };
+  };
+  const press = async (d, data, action, at) => {
+    const decoded = d.tokens.decode(data), principal = d.principal(data, { messageId: '300', callbackId: 'card-' + action + '-' + at });
+    return d.service.reply({ principal, token: decoded.nonce, action, botMessageId: '300', receiptId: principal.receiptId, asOf: at });
+  };
+  it('lists open items and recent retirements once per Monday, and asks nothing', async () => {
+    const { d } = cardSetup();
+    expect(await d.service.prepareOpenLoopsCard({ username: 'sample', asOf: monday - 3 * 3600000 })).toMatchObject({ status: 'not_due' });
+    const card = await d.service.prepareOpenLoopsCard({ username: 'sample', asOf: monday });
+    expect(card.sendAllowed).toBe(true);
+    expect(card.html).toMatch(/<b>Open items \(1\)<\/b>\n• Open sample/);
+    expect(card.html).toMatch(/Recently retired or let go \(1\)<\/b>\n• Retired sample <i>\(retired Nov 5, unanswered\)<\/i>/);
+    expect(card.html).not.toContain('Old sample');
+    expect(card.choices.map(row => row.map(b => b.text))).toEqual([['✓ Open sample', 'Let go'], ['↺ Revive: Retired sample']]);
+    expect(await d.service.prepareOpenLoopsCard({ username: 'sample', asOf: monday + 1000 })).toMatchObject({ sendAllowed: false });
+    await d.service.recordDelivery({ username: 'sample', deliveryId: card.deliveryId, botMessageId: '300', asOf: monday });
+    expect((await d.store.read({ username: 'sample' })).asks).toHaveLength(0);
+  });
+  it('closes, revives and undoes from the card, redrawing it each time', async () => {
+    const { d, open, retired } = cardSetup();
+    const card = await d.service.prepareOpenLoopsCard({ username: 'sample', asOf: monday });
+    await d.service.recordDelivery({ username: 'sample', deliveryId: card.deliveryId, botMessageId: '300', asOf: monday });
+    const done = await press(d, card.choices[0][0].callback_data, 'yes', monday + 1000);
+    expect(done).toMatchObject({ status: 'applied', channel: 'card' });
+    expect(done.card.html).toContain('• <s>Open sample</s>: marked done');
+    expect(done.card.choices[0].map(b => b.text)).toEqual(['Undo: Open sample']);
+    const revived = await press(d, card.choices[1][0].callback_data, 'revive', monday + 2000);
+    expect(revived.card.html).toContain('<s>Retired sample</s>: brought back');
+    let state = await d.store.read({ username: 'sample' });
+    expect(state.objects[open.id].status).toBe('answered');
+    expect(state.objects[retired.id]).toMatchObject({ status: 'open', closedOn: null });
+    expect(state.objects[retired.id].loop.ask.eligible_from).toBe('2026-11-10');
+    const undone = await press(d, revived.card.choices[1][0].callback_data, 'undo', monday + 3000);
+    expect(undone).toMatchObject({ status: 'undone' });
+    expect(undone.card.choices[1].map(b => b.text)).toEqual(['↺ Revive: Retired sample']);
+    state = await d.store.read({ username: 'sample' });
+    expect(state.objects[retired.id]).toMatchObject({ status: 'stale', closedOn: '2026-11-05' });
+  });
+  it('keeps tap history small: each tap records only the fields it changed', async () => {
+    const item = loop({ loop: { ...loop().loop, kind_of: 'progress' } });
+    const { applyUserReply } = await import('../../domain/knowledge/reduceKnowledge.mjs');
+    let object = item;
+    for (let i = 0; i < 12; i++) object = applyUserReply({ object, action: 'progress', receiptId: 'r' + i, asOf: AS_OF + i * 7 * 86400000, timezone: 'America/Los_Angeles' });
+    expect(object.user_edits.some(edit => edit.path === 'loop')).toBe(false);
+    expect(JSON.stringify(object.user_edits).length).toBeLessThan(12000);
+  });
 });

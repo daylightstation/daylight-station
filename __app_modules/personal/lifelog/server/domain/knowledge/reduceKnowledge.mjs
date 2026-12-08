@@ -99,17 +99,38 @@ export function applyReplyNote({ object, evidence, receiptId, asOf, cooldownFloo
     next.loop.ask.skip_count = 0;
     next.loop.ask.eligible_from = addDays(evidence.localDate, Math.max(cooldownFloor, next.loop.ask.cooldown_days ?? 7));
     // A verified reply is an owner decision, like a tap, so it may move pinned ask dates.
-    next.user_edits = [...(next.user_edits ?? []), { path: 'loop', before: structuredClone(object.loop), after: structuredClone(next.loop), at: asOf, by: 'reply', receiptId }];
+    next.user_edits = [...(next.user_edits ?? []), ...loopEdits(object.loop, next.loop, { at: asOf, by: 'reply', receiptId })];
   }
   return next;
 }
 
-/** Reverts one tap decision to its recorded before-images; the undo is itself a tap decision. */
+const readPath = (object, path) => path.split('.').reduce((value, key) => value?.[key], object);
+function writePath(object, path, value) {
+  const keys = path.split('.'), last = keys.pop();
+  const parent = keys.reduce((node, key) => node[key] ??= {}, object);
+  if (value === null || value === undefined) delete parent[last];else parent[last] = value;
+}
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/**
+ * One user_edits entry per loop field a decision changed, so the append-only history grows
+ * by what changed rather than by a full copy of the loop each time.
+ */
+function loopEdits(before, after, meta) {
+  const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])];
+  return keys.filter(key => !same(before?.[key], after?.[key])).map(key => {
+    const old = before?.[key], now = after?.[key];
+    // Lists that only grew (receipts, progress) record just the new items, not two copies.
+    if (Array.isArray(old) && Array.isArray(now) && now.length > old.length && same(now.slice(0, old.length), old)) return { path: 'loop.' + key, op: 'append', length: old.length, items: structuredClone(now.slice(old.length)), ...meta };
+    return { path: 'loop.' + key, before: structuredClone(old ?? null), after: structuredClone(now ?? null), ...meta };
+  });
+}
+const appended = (value, edit) => Array.isArray(value) && value.length === edit.length + edit.items.length && same(value.slice(edit.length), edit.items);
 /** A tap can be undone only while what it wrote is still what the object holds. */
 export function undoableTap({ object, receiptId }) {
   const edits = (object?.user_edits ?? []).filter(edit => edit.by === 'tap' && edit.receiptId === receiptId);
-  return edits.length > 0 && edits.every(edit => JSON.stringify(object[edit.path] ?? null) === JSON.stringify(edit.after ?? null));
+  return edits.length > 0 && edits.every(edit => edit.op === 'append' ? appended(readPath(object, edit.path), edit) : same(readPath(object, edit.path), edit.after));
 }
+/** Reverts one tap decision to its recorded before-images; the undo is itself a tap decision. */
 export function undoUserReply({ object, receiptId, undoReceiptId, asOf }) {
   if (object?.kind !== 'loop' || typeof receiptId !== 'string' || !receiptId || typeof undoReceiptId !== 'string' || !undoReceiptId) throw new TypeError('Invalid undo');
   if ((object.loop.appliedReceiptIds ?? []).includes(undoReceiptId)) return structuredClone(object);
@@ -118,11 +139,32 @@ export function undoUserReply({ object, receiptId, undoReceiptId, asOf }) {
   if (!undoableTap({ object, receiptId })) throw new TypeError('Changed since the tap');
   const next = structuredClone(object);
   for (const edit of edits) {
-    const before = structuredClone(edit.before);
-    next.user_edits.push({ path: edit.path, before: structuredClone(next[edit.path]), after: before, at: asOf, by: 'tap', receiptId: undoReceiptId });
-    next[edit.path] = before;
+    const current = readPath(next, edit.path);
+    const before = edit.op === 'append' ? current.slice(0, edit.length) : structuredClone(edit.before);
+    next.user_edits.push(edit.op === 'append' ? { path: edit.path, op: 'truncate', length: edit.length, items: structuredClone(edit.items), at: asOf, by: 'tap', receiptId: undoReceiptId } : { path: edit.path, before: structuredClone(current ?? null), after: before, at: asOf, by: 'tap', receiptId: undoReceiptId });
+    writePath(next, edit.path, edit.op === 'append' && !before.length ? null : before);
   }
   next.loop.appliedReceiptIds = [...(next.loop.appliedReceiptIds ?? []), undoReceiptId];
+  return next;
+}
+
+/**
+ * The owner brings back a loop that was retired or let go: open again, asked from tomorrow,
+ * with its ignored-ask history reset. A tap decision, so it may change pinned fields.
+ */
+export function reviveLoop({ object, receiptId, asOf, timezone }) {
+  if (object?.kind !== 'loop' || !['stale', 'dropped'].includes(object.status) || typeof receiptId !== 'string' || !receiptId) throw new TypeError('Invalid revive');
+  if ((object.loop.appliedReceiptIds ?? []).includes(receiptId)) return structuredClone(object);
+  const today = localDateFor(asOf, timezone), next = structuredClone(object);
+  next.status = 'open';
+  next.closedOn = null;
+  next.loop.appliedReceiptIds = [...(next.loop.appliedReceiptIds ?? []), receiptId];
+  next.loop.answer = { at: asOf, by: 'tap', result: 'revive', receiptId };
+  next.loop.ask = { ...next.loop.ask, reopenedAt: asOf, eligible_from: addDays(today, 1), skip_count: 0 };
+  delete next.loop.ask.deferred_until;
+  next.user_edits.push({ path: 'status', before: object.status, after: 'open', at: asOf, by: 'tap', receiptId });
+  next.user_edits.push({ path: 'closedOn', before: object.closedOn ?? null, after: null, at: asOf, by: 'tap', receiptId });
+  next.user_edits.push(...loopEdits(object.loop, next.loop, { at: asOf, by: 'tap', receiptId }));
   return next;
 }
 
@@ -155,7 +197,7 @@ export function applyUserReply({ object, action, receiptId, asOf, timezone }) {
   }
   next.closedOn=['answered','dropped','stale'].includes(next.status)?today:null;
   next.user_edits.push({path:'status',before,after:next.status,at:asOf,by:'tap',receiptId});
-  next.user_edits.push({path:'loop',before:structuredClone(object.loop),after:structuredClone(next.loop),at:asOf,by:'tap',receiptId});
+  next.user_edits.push(...loopEdits(object.loop,next.loop,{at:asOf,by:'tap',receiptId}));
   if(object.closedOn!==next.closedOn)next.user_edits.push({path:'closedOn',before:object.closedOn??null,after:next.closedOn,at:asOf,by:'tap',receiptId});
   return next;
 }
