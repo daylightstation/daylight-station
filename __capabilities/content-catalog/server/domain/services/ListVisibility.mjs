@@ -25,7 +25,12 @@ export function isShownNow(item, ctx = {}) {
       warn('list.show_when.invalid', { show_when: rule });
       return true;
     }
-    const today = localDay(ctx.now ?? new Date(), ctx.timeZone);
+    // The caller gives the time: a domain rule reads no clock. Without one, fail open.
+    if (!(ctx.now instanceof Date)) {
+      warn('list.show_when.no-clock', {});
+      return true;
+    }
+    const today = localDay(ctx.now, ctx.timeZone);
 
     if (rule.days !== undefined && rule.days !== null) {
       const raw = rule.days;
