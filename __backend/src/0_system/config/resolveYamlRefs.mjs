@@ -15,10 +15,11 @@
  * Every failure resolves to null with a warning instead of throwing: one bad
  * reference should cost the app that one setting, not the whole config load.
  *
- * Symlinks are not resolved before the root check, since these are files the
- * owner writes, and a writer that saves a loaded config back to disk (the
- * notifications config repository does) would inline the referenced file and
- * lose the `$ref`.
+ * Symlinks are not resolved before the root check; these are files the owner
+ * writes.
+ *
+ * A writer that saves a loaded config back to disk (the notifications config
+ * repository does) inlines the referenced file and loses the `$ref`.
  */
 
 import path from 'path';
