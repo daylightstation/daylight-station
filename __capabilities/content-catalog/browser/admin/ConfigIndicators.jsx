@@ -75,7 +75,7 @@ function ConfigIndicators({ item, onClick, extra = [] }) {
   const ownIndicators = CONFIG_INDICATORS
     .filter(indicator => isIndicatorActive(indicator, item))
     .map(indicator => ({ key: indicator.field, Icon: ICON_MAP[indicator.icon], label: indicator.label }));
-  const hostIndicators = extra.map(indicator => ({ key: indicator.key, Icon: indicator.icon, label: indicator.label }));
+  const hostIndicators = (extra || []).map(indicator => ({ key: indicator.key, Icon: indicator.icon, label: indicator.label }));
   const activeIndicators = [...ownIndicators, ...hostIndicators];
 
   // If no active indicators, return null

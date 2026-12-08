@@ -29,3 +29,8 @@ it('renders nothing without settings or host indicators', () => {
   const { container } = renderIndicators({ item: { label: 'Row A' }, extra: [] });
   expect(container.querySelector('svg')).toBeNull();
 });
+
+it('a host that returns null indicators gets the same as none', () => {
+  const { container } = renderIndicators({ item: { label: 'Row A' }, extra: null });
+  expect(container.querySelector('svg')).toBeNull();
+});
