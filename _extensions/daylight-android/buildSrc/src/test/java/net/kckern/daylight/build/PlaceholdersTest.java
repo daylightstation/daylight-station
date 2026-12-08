@@ -16,7 +16,7 @@ public class PlaceholdersTest {
     @Rule public TemporaryFolder tmp = new TemporaryFolder();
 
     private Placeholders load(String text) throws Exception {
-        File f = tmp.newFile("private.yml");
+        File f = tmp.newFile();
         Files.write(f.toPath(), text.getBytes(StandardCharsets.UTF_8));
         return Placeholders.load(f);
     }
@@ -40,6 +40,15 @@ public class PlaceholdersTest {
             assertTrue(e.getMessage().contains("unknown placeholder '{piano_midi_mac}' in piano.yml defaults 'midi.targetMac'"));
             assertFalse(e.getMessage().contains("secret-ish"));
         }
+    }
+
+    @Test public void anOptionalPlaceholderIsEmptyWhenMissingAndResolvedWhenPresent() throws Exception {
+        Placeholders without = load("placeholders:\n  other: x\n");
+        assertEquals("", without.resolve("{phone_home_ssid?}", "phone.yml"));
+        Placeholders with = load("placeholders:\n  phone_home_ssid: home-net\n");
+        assertEquals("home-net", with.resolve("{phone_home_ssid?}", "phone.yml"));
+        try { without.resolve("{phone_home_ssid}", "phone.yml"); fail("expected CatalogException"); }
+        catch (CatalogException expected) { }
     }
 
     @Test public void aMissingFileMeansNoPlaceholders() {

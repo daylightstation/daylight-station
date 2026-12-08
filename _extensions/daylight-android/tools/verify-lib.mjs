@@ -352,6 +352,20 @@ export const EXPECTED_COMPONENTS = {
   // makes; the provider itself is closed, and grants are limited to /capture/.
   'provider net.kckern.daylight.cap.quickinput.shell.InputFileProvider': { exported: false, permission: null, grantsOnly: '/capture/' },
   'service net.kckern.daylight.cap.quickinput.shell.MemoRecorderService': { exported: false, permission: null, foregroundServiceType: ['microphone'] },
+  // The trail (location). Fixes, activity transitions and geofence transitions reach these
+  // only through this app's own explicit PendingIntents; none is exported.
+  'receiver net.kckern.daylight.cap.location.shell.FixReceiver': { exported: false, permission: null },
+  'receiver net.kckern.daylight.cap.location.shell.ActivityReceiver': { exported: false, permission: null },
+  'receiver net.kckern.daylight.cap.location.shell.GeofenceReceiver': { exported: false, permission: null },
+  // BOOT_COMPLETED, MY_PACKAGE_REPLACED: sent by the system, which reaches a receiver that is not exported.
+  'receiver net.kckern.daylight.cap.location.shell.RestoreReceiver': { exported: false, permission: null },
+  // Only the job scheduler binds it: the upload pass and the hourly heartbeat.
+  'service net.kckern.daylight.cap.location.shell.LocationUploadJob': { exported: false, permission: 'android.permission.BIND_JOB_SERVICE' },
+  // Opened by this app's own "Location needs" notice.
+  'activity net.kckern.daylight.cap.location.shell.LocationSetupActivity': { exported: false, permission: null },
+  // Merged in by Play services (play-services-base); not exported. Shown by Play services itself
+  // when it has to ask for an update or to be enabled.
+  'activity com.google.android.gms.common.api.GoogleApiActivity': { exported: false, permission: null },
   // Exported with no permission: Android Auto binds it, and no permission exists that only
   // Android Auto holds. Every transaction is judged by its own calling uid (CarGate): only
   // Android Auto's package owned by that uid and signed with the certificate pinned in

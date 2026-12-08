@@ -227,6 +227,13 @@ token never appears in a log line.
 3. To rotate: create the new token, replace it in the file, then revoke the old
    one in GeoPulse. The file is read on every call, so no restart is needed.
 
+## The phone app
+
+The Android side is the `location` capability of the phone build: capture, the
+on-disk queue, batching, the answers above and the adb checks are in
+[the phone reference](../android/phone.md#location). It registers the home place
+only, for now (the other geofenced places and "On my way" come later).
+
 ## Gap watch
 
 `LocationSourceWatch` notices a phone that stopped reporting and pushes through the

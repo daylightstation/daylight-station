@@ -21,8 +21,8 @@ pinning media from the site) with Android Auto (`android-auto`), a list of house
 actions and a voice memo in the car (`car-actions`), quick inputs for the
 Journalist and Nutribot (`quick-input`: a recording, typed text or a photo), a share
 target in Android's share sheet (`quick-input`: a shared link goes to the share
-router; a video plays on a screen) and
-the app's own local notifications. What it does not have is
+router; a video plays on a screen), the phone's trail sent home to the household
+location API (`location`), and the app's own local notifications. What it does not have is
 under "What the phone does not have".
 
 ## Phone home
@@ -107,9 +107,11 @@ random token made up for that process, which nothing can present.
 
 It does compile one other token: the **inbox token** (`BuildConfig.INBOX_TOKEN`), the
 device's entry in the private tokens file, which the payload sends as a bearer token
-when it polls the backend's command inbox (Play on Phone, Keep on Phone). Its scope is
-only this device's inbox: its own commands, acks and keeps report, never a control API
-and never another device. It is readable by other apps on the phone, the same as any
+when it polls the backend's command inbox (Play on Phone, Keep on Phone) and when it
+sends its trail (`location`). Its scope is this device's inbox (its own commands, acks
+and keeps report) and its bound user's location (`POST /api/v1/location/points`, and
+the places and timeline of that user only, as `devices.yml` binds the device with
+`location: {users: [...]}`), never a control API and never another device. It is readable by other apps on the phone, the same as any
 compiled value; that is the accepted risk for what it guards. Rotating it means a new
 value in the tokens file and a rebuild and install (the backend reloads its copy). A
 build for an emulator (`-PemulatorInbox`) carries the `<id>-emulator` entry instead,
@@ -506,18 +508,15 @@ files there unowned; delete them by hand.
 now and the feature later. The action is listed everywhere an action can be placed
 (the action list, the long-press and tile lists if its id is added to them, the
 one-action button's chooser, and the car list), and a tap answers "Location
-sharing is not built yet" and nothing more: no permission is declared for it, no
-request is sent, nothing is written. It is keyed like every action link. It is on
+sharing is not built yet" and nothing more: no request is sent, nothing is
+written. The trail (`location`, below) is built and declares the location
+permissions; "On my way" uses none of them yet. It is keyed like every action link. It is on
 no launcher shortcut, tile or four-button widget by default; the car list has it
 (see `car-actions`).
 
-What the real feature needs, none of which is built: a location permission (fine
-location, and the foreground-service location type for sharing that runs while the
-phone is in a pocket), a foreground service that shares for a fixed time and then
-stops on its own, a backend endpoint that takes the position and decides who sees
-it, and a decision about who that is. Each of those changes the phone's exact
-permission list, which is why none of it is declared for a button that does
-nothing.
+What the real feature still needs: a foreground service of type location that
+shares for a fixed time and then stops on its own (`FOREGROUND_SERVICE_LOCATION` is
+already declared by `location`), the backend's share routes, and the arrival check.
 
 ### The surfaces
 
@@ -4589,6 +4588,153 @@ photographed, and no transcript, is read, kept or logged on the phone outside
 the one file that waits to be sent, and that file is deleted on the intake's
 200. A notice holds counts, a state and destination labels.
 
+## `location`
+
+The phone's trail: where it is, sent home to the household location API
+(`POST /api/v1/location/points`, see
+[the location reference](../integrations/location.md)), which keeps it in the
+location store. The phone never talks to the store and holds none of its
+credentials. Google Play services location is a dependency of this capability's
+shell half and of nothing else.
+
+### Who does what
+
+The shell half captures, with no payload loaded:
+
+| Component | Does |
+|---|---|
+| `LocationEngineGms` | Every Play services call: fused updates, activity transitions and geofences, each delivered to a receiver below through an explicit, mutable `PendingIntent` (so it arrives while the app is stopped, and in Doze maintenance windows) |
+| `FixReceiver` | Fused fixes (often a batch at once) to the spool, then schedules the upload job |
+| `ActivityReceiver` | An activity transition: records the activity and asks for updates again with that activity's row of the request table |
+| `GeofenceReceiver` | A home fence transition to the spool as an event, and the upload job at once |
+| `RestoreReceiver` | `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED` (and `PROVIDERS_CHANGED`, which Android may not deliver to a manifest receiver): puts back the requests, transitions and fences from the request table, and the heartbeat job |
+| `LocationUploadJob` | Two jobs. The upload pass (network required; a fix waits 15 minutes for others to join its batch, an event goes at once) keeps the shell bound for a minute so the payload can send. The heartbeat (periodic, `location.heartbeatMin`, persisted) spools the last position Play services knows as kind `heartbeat`, with no new fix, and starts a pass |
+| `LocationPermissionCheck`, `LocationSetupActivity` | What the trail needs and the screen that asks for it |
+
+The spool and the files the two halves share are in `files/location/`:
+`spool.jsonl` (one point or event a line, synced before the receiver returns),
+`requests.json` (the request table the payload writes), `activity`, `install-id`.
+
+The payload decides and sends:
+
+| Class | Does |
+|---|---|
+| `LocationCapability` | On every start, and when a `location.*` setting changes: writes the request table, asks for the current activity's updates, the activity transitions and the home fence, and schedules the heartbeat. A worker takes the spool into the queue and uploads |
+| `Profiles` | The sampling table (pure) |
+| `LocationQueue` | The on-disk queue, `files/payloads/state/location-queue/` |
+| `LocationUploader` | One batch to `POST /points` and what its answer means |
+| `PlaceSync` | `GET /api/v1/location/places?user=` with the device credentials and the last ETag. This phase registers the home place only, when it has `geofence: true`. Asked again at most every 6 hours; an unreachable home keeps the last fence |
+
+`stop()` leaves the Play services requests in place: on the phone the payload stops
+whenever the app's service is not needed, and the trail goes on without it. Only
+`location.trail: false` stops them (and cancels the jobs); what is already queued is
+still sent.
+
+### Sampling
+
+| Activity | balanced (default) | precise |
+|---|---|---|
+| still | No updates; the fence and the heartbeat carry on | the same |
+| walking, running, on a bicycle | balanced power, every 2 min, 50 m, held up to 10 min | high accuracy, 1 min, 25 m, 5 min |
+| in a vehicle | high accuracy, 30 s, 100 m, held up to 5 min | high accuracy, 15 s, 50 m, 2 min |
+| not known yet (before the first transition) | as walking | as walking |
+
+"Held" is how long Play services may batch fixes before it delivers them. The home
+fence has a 2 minute notification responsiveness and no initial trigger, so
+registering it again (every start, after a reboot) reports nothing.
+
+### The queue and the upload
+
+- A batch closes at 200 points, when its oldest point is 15 minutes old, or at once
+  for a geofence event. Each batch has its own id (`b-<install>-<n>`); each point and
+  event id is `p-`, `h-` or `e-<install>-<time>`, so a point taken twice is added
+  once.
+- One batch at a time, oldest first. Every change is written before the call
+  returns: a batch that was out when the process died is sent again with the same
+  id, which the backend answers as a duplicate.
+- At most 50,000 points: above that the heartbeats go first, then the oldest
+  fixes are thinned to one every 5 minutes. Nothing else is deleted before a 200.
+
+| Answer | The phone |
+|---|---|
+| 200 (stored, or a duplicate) | Drops the batch |
+| 400 `invalid_batch` | Keeps it aside (`parked-<id>.json`), never sent again |
+| 413 | Splits it in two under new ids |
+| 422 with `rejected` | Keeps the refused points aside, drops the rest (they were stored) |
+| 401 `device_token_invalid` | Holds 5 minutes; one notice, "Location not sent" |
+| 403 `device_not_allowed` | Holds with backoff (1 minute doubling to 1 hour); the same notice, once |
+| 503 `store_unconfigured`, `store_unavailable`, `ledger_unavailable` | Keeps the queue and waits `retryAfterSeconds` (one hour for a store that is not set up) |
+| No connection, a timeout, any other answer | Backoff from 5 seconds to 1 hour |
+
+With no network nothing is tried and nothing is counted. Each batch's `client`
+reports the app version, the profile, the activity, the permission states (below),
+`onHomeWifi` (the phone compares the Wi-Fi name with `location.homeWifi`; the name
+is never sent) and the queue depth. The request carries `Authorization: Bearer
+<inbox token>`, `X-Daylight-Device: fleet:phone` and `?user=<identity.user>`; a
+build with no inbox token sends nothing and says so in `GET /location/status`.
+
+The backend's permission gate passes these requests to the location router, whose
+device check decides (see "The permission gate" in the location reference), so a
+phone off the house network is answered by that check.
+
+### Permissions and setup
+
+Checked on every start: fine location, background ("Allow all the time"), physical
+activity, notifications, "Unrestricted" battery and location turned on. Anything
+missing is one notice, "Location needs: ..." (posted again only when the list
+changes), whose tap opens `LocationSetupActivity` through the keyed link
+`daylight://location/setup`. The screen asks for the first missing step on each
+Continue, in Android's order: fine location first, then background (from Android 11
+the system's own settings page, where the person picks "Allow all the time"), then
+activity recognition, notifications, the battery exemption
+(`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) and the location setting. Nothing is asked
+at install. Without fine and background location nothing is requested from Play
+services. The battery exemption is asked for because a tracker in a low standby
+bucket stops reporting with nothing to say so.
+
+### Settings (`devices/phone.yml`)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `location.trail` | true | Off stops every location request and the jobs |
+| `location.profile` | balanced | `balanced` or `precise` (the table above) |
+| `location.shareDefaultMin` | 120 | For "On my way" (not built yet) |
+| `location.heartbeatMin` | 60 | 15 to 720 |
+| `location.homeWifi` | `{phone_home_ssid?}` | Private: an optional placeholder, empty until the owner adds `phone_home_ssid` under `placeholders:` in the private tokens file |
+| `location.deviceId` | daylight-phone | The source name the store files the points under |
+
+An optional placeholder (`{name?}`) resolves to an empty string when the private
+file does not have it; a plain `{name}` still fails the build.
+
+### Checking it on the phone
+
+After an install, over adb:
+
+```bash
+# fine, background and activity recognition granted after the setup screen
+adb shell dumpsys package net.kckern.daylight.phone | grep -A30 "runtime permissions"
+# a fused request only while moving; none while still
+adb shell dumpsys location | grep -A5 net.kckern.daylight.phone
+# the queue grows offline (airplane mode) and drains on reconnect
+adb shell run-as net.kckern.daylight.phone ls files/payloads/state/location-queue/
+adb shell run-as net.kckern.daylight.phone ls -l files/location/
+# Doze: force idle, wait, release; then the upload job has run
+adb shell dumpsys deviceidle force-idle
+adb shell dumpsys deviceidle unforce
+adb shell dumpsys jobscheduler | grep -A5 daylight
+# standby bucket; with "rare", the next day still has points
+adb shell am get-standby-bucket net.kckern.daylight.phone
+adb shell am set-standby-bucket net.kckern.daylight.phone rare
+# after a reboot and an unlock: the fence is back (geofence section) and uploads resume
+adb reboot
+adb shell dumpsys location | grep -i -A5 geofence
+```
+
+Until the store's token exists, uploads answer 503 `store_unconfigured` and the
+queue holds (about a week at the balanced profile). Log lines: tag
+`DaylightLocation` for the shell half, `LOCATION` notes in `files/shell.log` for
+the payload.
+
 ## Local notifications
 
 The app posts its own notifications for things it owns. There is no push
@@ -4604,6 +4750,8 @@ transport: household pushes keep arriving through the Home Assistant relay.
 | "The daily allowance for <label> is used up. Sending resumes at about <day and time>. ..." | `daylight_uploads` | `quick-input`, after a 429, for each destination held |
 | "N recordings were cut off and cannot be played. They are kept on this phone and not sent." | `daylight_uploads` | `quick-input`, while `memos/cutoff/` holds any |
 | "Quick inputs are not set up: identity not configured. N inputs are kept on this phone (Journal 1)." | `daylight_uploads` | `quick-input` |
+| "Location needs: Allow all the time, ..." (opens the setup screen) | `general` | `location`, when a step is missing; posted again only when the list changes |
+| "Location not sent": home refused the device token or the user binding | `general` | `location`, once; removed by the next batch home accepts |
 
 A notice is a count, a state and the label of a destination, never anything of
 what an input holds. A tap opens a `daylight://` link through the link
@@ -4700,7 +4848,8 @@ Debugging: `adb logcat --pid=$(adb shell pidof -s net.kckern.daylight.phone)` (t
 `Daylight`, `Daylight-Link`, `Daylight-Media`, `Daylight-Memo`, `Daylight-Input`,
 `Daylight-Action`, `Daylight-Car`), and
 `adb shell run-as net.kckern.daylight.phone` for `files/shell.log`,
-`files/payloads/state/`, `files/memos/inbox/` and `files/inputs/inbox/`.
+`files/payloads/state/`, `files/memos/inbox/`, `files/inputs/inbox/` and the trail's
+spool, `files/location/`. The trail's shell half logs under `DaylightLocation`.
 
 ## The exact list
 
@@ -4732,9 +4881,16 @@ Twelve:
 | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | `media-service` | The media library service |
 | `FOREGROUND_SERVICE_DATA_SYNC` | `media-service` | The downloads kept on this phone (`KeepService`, type `dataSync`; needed from target 34) |
 | `FOREGROUND_SERVICE_MICROPHONE` | `quick-input` | The recorder service |
+| `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | `location` | The trail, kept while the app is not on screen |
+| `ACTIVITY_RECOGNITION` | `location` | Activity transitions choose the sampling profile |
+| `FOREGROUND_SERVICE_LOCATION` | `location` | Declared for "On my way" (needed from target 34); no location service exists yet |
 
-The phone keeps meal photos in its own files and requires no media-library,
-storage or location permission. Kiosk-only permissions include
+`location` also lists `RECEIVE_BOOT_COMPLETED`, `ACCESS_WIFI_STATE`,
+`ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE` and
+`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, which the base already declares. The full
+list is 23 (`tools/phone-list.test.mjs`). The phone keeps meal photos in its own
+files and requires no media-library or storage permission; the location
+permissions come from `location` alone. Kiosk-only permissions include
 `SYSTEM_ALERT_WINDOW`, `REQUEST_INSTALL_PACKAGES` and `WRITE_SECURE_SETTINGS`.
 
 ### Application settings
@@ -4810,6 +4966,11 @@ What another app on the phone can reach, and what stands in the way.
 | `InputFileProvider` (`quick-input`) | Not exported | Reached by the camera app through a grant for the one file of a capture, made by the photo screen and withdrawn when the camera returns. Grants are limited to `/capture/` in the manifest, and the provider serves a capture file's exact name and nothing else |
 | `PinResultReceiver` (`one-tap-actions`) | Not exported | Reached only through the immutable, one-shot `PendingIntent` the payload hands `requestPinShortcut`, which the system sends once the owner has pinned a media shortcut. It passes a single-use token to the payload and nothing else |
 | `CarAppPermissionActivity`, `CarAppNotificationBroadcastReceiver`, `CarAppMetadataHolderService` (Car App Library) | Not exported (the last also disabled) | Merged in by the library; named in `car-actions`' `libraryComponents:` and the verifier's table |
+| `FixReceiver`, `ActivityReceiver`, `GeofenceReceiver` (`location`) | Not exported | Reached only through this app's own explicit `PendingIntent`s, which Play services fills in |
+| `RestoreReceiver` (`location`) | Not exported | The system sends it boot and package-replaced broadcasts, which reach a receiver that is not exported |
+| `LocationUploadJob` (`location`) | Not exported | `BIND_JOB_SERVICE`: only the job scheduler binds it |
+| `LocationSetupActivity` (`location`) | Not exported | Opened by the app's own "Location needs" notice |
+| `GoogleApiActivity` (Play services) | Not exported | Merged in by `play-services-base`; named in `location`'s `libraryComponents:` and the verifier's table |
 | `ShellService`, `InstallReceiver` | Not exported | |
 
 Thirteen components are exported: `LinkActivity`, `ShareActivity`, `KioskActivity`,
@@ -4829,7 +4990,9 @@ added no permission. Playing with no window added one, the play service, which i
 not exported, and no permission (it is a `mediaPlayback` foreground service, and
 `FOREGROUND_SERVICE_MEDIA_PLAYBACK` was already declared). Recording a pin only on
 the owner's confirmation added one, its receiver, which is not exported. In all, 27
-components.
+components. The trail (`location`) added seven, none exported: six of its own and
+Play services' `GoogleApiActivity`. `tools/verify-build.mjs phone` counts 50 in the
+build.
 
 ## Not covered by JVM tests
 
@@ -4880,6 +5043,12 @@ components.
   launcher sends it, and sends it for an immutable `PendingIntent`. The decisions
   (token, slots, limits, unrecorded shortcuts) are tested in `SurfaceRoutesTest`,
   `PinnedMediaTest`, `SurfacePlanTest` and `PinConfirmationTest`.
+- The `location` shell half against Play services: whether fixes, transitions and
+  fence events arrive at the receivers in Doze and with the app stopped, the
+  setup screen's permission pages, the jobs. The decisions are in `Profiles`,
+  `LocationQueue`, `LocationUploader`, `PlaceSync`, `LocationSpool` and
+  `LocationPermissionCheck`, which are tested, and `LocationCapability` is tested
+  over a fake engine. The adb checks under "Checking it on the phone" cover the rest.
 - `AndroidNotices`: a notification on a screen. On the JVM it runs over a context
   with no notification service, which shows only that it does nothing there.
 - The backend's side of every media and quick-input request. The tests use a fake backend
