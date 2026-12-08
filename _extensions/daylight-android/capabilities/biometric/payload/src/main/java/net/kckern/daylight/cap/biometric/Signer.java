@@ -23,7 +23,8 @@ import java.util.function.Consumer;
  * turn down. A STRONG request without a statement is a biometric check with no proof.
  * While the person has the fingerprint switched off (setting feature.biometric.on), every
  * STRONG request is answered UNAVAILABLE (SWITCHED_OFF) without a prompt; DEVICE is not
- * affected.
+ * affected. The switch is read again when the prompt begins and when it reports, so a
+ * request made just before the switch-off ends the same way and its signature is dropped.
  *
  * The activity reaches back through the payload port `identity` (JSON, see {@link #handle}):
  *   {"op":"begin","id"}                         -> {"ok", "alias"?, "statement"?, "title", "subtitle"}
@@ -137,8 +138,7 @@ final class Signer implements IdentityConfirmation {
             return;
         }
         if (!switchedOn.getAsBoolean()) {
-            log.accept(request.context + " refused: fingerprint switched off");
-            done.accept(Result.of(Status.UNAVAILABLE, null, null, SWITCHED_OFF));
+            done.accept(switchedOff(request));
             return;
         }
         boolean proof = request.statement != null;
@@ -172,6 +172,11 @@ final class Signer implements IdentityConfirmation {
         timer.after(PROMPT_TIMEOUT_MS, () -> finish(id, Result.of(Status.CANCELLED, null, null, null)));
     }
 
+    private Result switchedOff(Request request) {
+        log.accept(request.context + " refused: fingerprint switched off");
+        return Result.of(Status.UNAVAILABLE, null, null, SWITCHED_OFF);
+    }
+
     private Result signWithDeviceKey(Request request) {
         if (request.statement == null) return Result.of(Status.FAILED, null, null, null);
         String why = unavailableReason(Strength.DEVICE);
@@ -194,6 +199,11 @@ final class Signer implements IdentityConfirmation {
         switch (in.optString("op", "")) {
             case "begin": {
                 if (p == null) return new JSONObject().put("ok", false).toString();
+                // Switched off between the request and the prompt: no prompt is shown.
+                if (!switchedOn.getAsBoolean()) {
+                    finish(id, switchedOff(p.request));
+                    return new JSONObject().put("ok", false).toString();
+                }
                 JSONObject out = new JSONObject().put("ok", true)
                         .put("title", "Confirm it's you")
                         .put("subtitle", p.request.reason == null ? "" : p.request.reason);
@@ -202,6 +212,11 @@ final class Signer implements IdentityConfirmation {
             }
             case "result": {
                 if (p == null) return new JSONObject().put("ok", false).toString();
+                // Switched off while the prompt was open: whatever it signed is not passed on.
+                if (!switchedOn.getAsBoolean()) {
+                    finish(id, switchedOff(p.request));
+                    return new JSONObject().put("ok", true).toString();
+                }
                 Result r = fromReport(in, p.keyId, p.alias != null);
                 if (KEY_INVALIDATED.equals(r.unavailableReason)) onBiometricInvalidated.run();
                 finish(id, r);

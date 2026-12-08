@@ -193,6 +193,33 @@ public class SignerTest {
         assertEquals(Status.CONFIRMED, results.get(0).status);
     }
 
+    /** A prompt started just before the switch-off is not shown. */
+    @Test public void switchedOffBeforeThePromptBeginsFinishesSwitchedOff() throws Exception {
+        activeKeys();
+        signer.confirm(request(Strength.STRONG, "the statement"), results::add);
+        String id = started.get(0);
+        switchedOn = false;
+        JSONObject begin = new JSONObject(signer.handle(new JSONObject().put("op", "begin").put("id", id).toString()));
+        assertEquals("the activity shows no prompt", false, begin.getBoolean("ok"));
+        assertEquals(1, results.size());
+        assertEquals(Status.UNAVAILABLE, results.get(0).status);
+        assertEquals(IdentityConfirmation.SWITCHED_OFF, results.get(0).unavailableReason);
+    }
+
+    /** A prompt open while the switch goes off: its signature is not passed on. */
+    @Test public void switchedOffWhileThePromptIsOpenFinishesSwitchedOffAndSignsNothing() throws Exception {
+        activeKeys();
+        signer.confirm(request(Strength.STRONG, "the statement"), results::add);
+        String id = started.get(0);
+        signer.handle(new JSONObject().put("op", "begin").put("id", id).toString());
+        switchedOn = false;
+        signer.handle(new JSONObject().put("op", "result").put("id", id).put("outcome", "succeeded").put("signature", "c2ln").toString());
+        assertEquals(1, results.size());
+        assertEquals(Status.UNAVAILABLE, results.get(0).status);
+        assertEquals(IdentityConfirmation.SWITCHED_OFF, results.get(0).unavailableReason);
+        assertNull(results.get(0).signature);
+    }
+
     @Test public void switchedOnAgainTheFingerprintIsAskedFor() {
         activeKeys();
         switchedOn = false;
