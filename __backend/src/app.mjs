@@ -1,4 +1,5 @@
-import { createLocationHistory } from './5_composition/integrations/locationHistory.mjs';
+import { createSavedWaypointsReader } from '../../__capabilities/lifelog/server/composition.mjs';
+import { createLocationModule } from '../../__capabilities/location/server/public.mjs';
 import { JoplinAdapter } from '#adapters/joplin/JoplinAdapter.mjs';
 import { resolveNotesConfig } from '#adapters/joplin/notesConfig.mjs';
 import { createNotesRouter } from './4_api/v1/routers/notes.mjs';
@@ -177,7 +178,7 @@ import { KioskFrictionTracker } from '#apps/devices/services/KioskFrictionTracke
 
 // AI router import
 import { createAIRouter } from "./4_api/v1/routers/ai.mjs";
-import { withStateGatesAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
+import { withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
 
 // Health mentions router (CoachChat autocomplete)
 
@@ -668,7 +669,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     authentication: new NodeAuthenticationPrimitives(),
     logger: rootLogger.child({ module: 'auth' }),
   });
-  const authConfig = withStateGatesAuthenticationConfiguration(dataService.system.read('config/auth') || {});
+  const authConfig = withLocationAuthenticationConfiguration(withStateGatesAuthenticationConfiguration(dataService.system.read('config/auth') || {}));
   const jwtSecret = authConfig?.jwt?.secret || '';
   const jwtConfig = authConfig?.jwt || { issuer: 'daylight-station', expiry: '10y', algorithm: 'HS256' };
 
@@ -1487,20 +1488,46 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   // Lifeplan domain
   // Triage is built much later in boot; the coach's handle resolves it at call time.
   let triageRuntime = null;
-  const locationHistory = createLocationHistory({
+  // Location capability (__docs/reference/integrations/location.md). Its gap
+  // watch reports to the harvester health monitor, which is built further down;
+  // the watch starts once that monitor exists.
+  let locationHealthMonitor = null;
+  const loadLocationLifelog = (username, source) => dataService.user.readStrict(`lifelog/${source}`, username);
+  const locationModule = createLocationModule({
     httpClient: axios,
     getUserAuth: (service, username) => configService.getUserAuth(service, username),
-    load: (username, source) => dataService.user.readStrict(`lifelog/${source}`, username),
-    save: (username, source, data) => {
+    listUsers: () => (configService.getHouseholdUsers(configService.getDefaultHouseholdId()) || [])
+      .map((u) => (typeof u === 'string' ? u : (u?.username || u?.userId || u?.name))).filter(Boolean),
+    trackerFor: (username) => userService.getProfile(username)?.identities?.homeassistant?.device_tracker ?? null,
+    haGateway: () => (householdAdapters?.has?.('home_automation') ? householdAdapters.get('home_automation') : null),
+    recordSourceHealth: (event) => locationHealthMonitor?.record(event),
+    scheduler: new NodeApplicationScheduler(),
+    // The phone sends its own device token (the inbox token) and names itself;
+    // devices.yml binds it to users with `location: {users: [...]}`.
+    deviceConfig: (deviceKey) => configService.getDeviceConfig?.(deviceKey) ?? null,
+    checkDeviceToken: createDeviceTokenCheck({
+      tokenFor: createHouseholdTokenLookup({
+        configService,
+        readFresh: (ref) => householdAuthReader.read(ref),
+        authRefFor: (deviceId) => configService.getDeviceConfig?.(deviceId)?.content_control?.auth_ref,
+      }),
+      logger: rootLogger.child?.({ module: 'location' }) ?? rootLogger,
+    }),
+    ledgerPath: () => configService.getHouseholdPath('location/ingest-ledger'),
+    placesPath: () => configService.getHouseholdPath('location/places'),
+    publish: (topic, payload) => eventBus.publish(topic, payload),
+    loadLifelog: loadLocationLifelog,
+    saveLifelog: (username, source, data) => {
       if (!dataService.user.writeAtomic(`lifelog/${source}`, data, username)) {
         throw new Error('Could not save location history');
       }
     },
     timezoneFor: username => userService.getProfile(username)?.timezone || configService.getHouseholdTimezone() || 'UTC',
+    logger: rootLogger,
   });
   const lifeplanResult = bootstrapLifeplan({
-    readLocationHistory: locationHistory.readLocationHistory,
-    readSavedWaypoints: locationHistory.readSavedWaypoints,
+    readLocationHistory: locationModule.readLocationHistory,
+    readSavedWaypoints: createSavedWaypointsReader({ load: loadLocationLifelog }),
     triage: { run: (input) => (triageRuntime ? triageRuntime.pass.run(input) : Promise.resolve({ skipped: 'not_ready' })) },
     dataPath: path.join(dataBasePath, 'users'),
     aggregator: lifelogServices.lifelogAggregator,
@@ -1616,6 +1643,8 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   });
 
   const v1Routers = {
+    // Location capability: phone ingest (POST /location/points), places, timeline.
+    location: locationModule.router,
     // Client log events over HTTP, for clients with no WebSocket (the Android app's
     // native screens): the same ingestion and rate limiter as the WS `logging` topic.
     clientLog: createClientLogRouter({ ingest: ingestFrontendLogs, logger: rootLogger.child({ module: 'client-log' }) }),
@@ -1847,7 +1876,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   };
 
   const harvesterServices = createHarvesterServices({
-    locationHistory,    io: harvesterIo,
+    locationHarvester: locationModule.harvester,    io: harvesterIo,
     httpClient: axios,
     configService,
     dataService, // Required for YamlWeatherDatastore (sharedStore)
@@ -1881,12 +1910,20 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     failureThreshold: 3, // keep ≤ the harvesters' circuit-breaker maxFailures
     staleAfterDays: { withings: 7 },
     skip: ['strava'], // StravaSyncHealth already pushes for Strava
+    // Phone location is one entry per person (location-<user>): name them in the push.
+    subjectNameFor: (serviceId) => (String(serviceId).startsWith('location-')
+      ? userService.getProfile(String(serviceId).slice('location-'.length))?.display_name ?? null
+      : null),
     logger: harvesterHealthLogger,
   });
   // Record (and push) only in the copy that owns the data; elsewhere GET /harvest
   // still reads the shared state.
   const { canRotateOAuthTokens } = await import("#system/runtime/runtimeEnvironment.mjs");
   harvesterHealth.watch(harvesterServices.harvesterService, { enabled: canRotateOAuthTokens() });
+  // The location gap watch reports to the same monitor, under the same rule.
+  locationHealthMonitor = harvesterHealth;
+  locationModule.start({ watch: canRotateOAuthTokens() });
+  process.on('SIGTERM', () => locationModule.stop());
 
   // Create harvest router using HarvesterService
   const { DefaultPrincipalResolver } = await import("./3_applications/common/context/DefaultPrincipalResolver.mjs");

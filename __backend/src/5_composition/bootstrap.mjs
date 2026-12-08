@@ -1,4 +1,3 @@
-import { LocationHistoryHarvester } from '../1_adapters/harvester/social/LocationHistoryHarvester.mjs';
 import {registerPianoJamCorderHarvester} from '../../../__app_modules/learning/piano/server/composition/jamcorder-harvester.mjs';
 import { DEFAULT_TIMEZONE } from "#domains/core/utils/timezone.mjs";
 import { registerPianoAudioHarvesters } from "../../../__app_modules/learning/piano/server/composition/audio-harvesters.mjs";
@@ -1716,7 +1715,7 @@ export function createHarvesterServices(config) {
     authStore: authStoreParam,
     currentStore,
     workScopeForUser,
-    locationHistory,
+    locationHarvester,
     aiGateway,
     rssParser,
     sharedStore: sharedStoreParam,
@@ -1932,8 +1931,9 @@ export function createHarvesterServices(config) {
     logger,
   }));
 
-  if (locationHistory) {
-    registerHarvester('location-history', () => new LocationHistoryHarvester(locationHistory));
+  // Location history: the location capability's waypoint harvest.
+  if (locationHarvester) {
+    registerHarvester('location-history', () => locationHarvester);
   }
 
   // Foursquare - requires httpClient

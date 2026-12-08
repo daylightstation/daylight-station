@@ -129,6 +129,34 @@ describe('HarvesterHealthMonitor', () => {
     expect(await m.record(ok('2026-10-13'))).toBe(null);
     expect((await m.report()).withings).toMatchObject({ status: 'healthy' });
   });
+  describe('staleOverride (per-person location sources)', () => {
+    const loc = (staleOverride, latestAt = '2026-10-20T15:12:00.000Z') =>
+      ({ serviceId: 'location-member', result: { status: 'success', latestAt, staleOverride } });
+    it('a result that says stale goes stale regardless of the day rule, and records latestAt', async () => {
+      const { m, sendPush } = monitor({ subjectNameFor: (id) => (id === 'location-member' ? 'Member' : null) });
+      expect(await m.record(loc(true))).toBe('stale');
+      expect(await m.record(loc(true))).toBe(null);
+      expect((await m.report())['location-member']).toMatchObject({ status: 'stale', latestAt: '2026-10-20T15:12:00.000Z' });
+      await vi.waitFor(() => expect(sendPush).toHaveBeenCalledTimes(1));
+      expect(sendPush.mock.calls[0][0]).toMatchObject({ title: '⚠️ Phone location for Member stopped reporting', message: 'Last point 8:12 AM.' });
+    });
+    it('a result that says fresh recovers, even with an old latestDate', async () => {
+      const { m } = monitor();
+      await m.record(loc(true));
+      expect(await m.record({ serviceId: 'location-member', result: { status: 'success', latestDate: '2026-01-01', staleOverride: false } })).toBe('recovered');
+    });
+    it('without staleOverride the day rule still applies', async () => {
+      const { m } = monitor();
+      expect(await m.record(ok('2026-10-01'))).toBe('stale');
+    });
+    it('a throwing name lookup still pushes', async () => {
+      const { m, sendPush } = monitor({ subjectNameFor: () => { throw new Error('no profile'); } });
+      await m.record(loc(true));
+      await vi.waitFor(() => expect(sendPush).toHaveBeenCalledTimes(1));
+      expect(sendPush.mock.calls[0][0].title).toBe('⚠️ Phone location for Member stopped reporting');
+    });
+  });
+
   describe('watch', () => {
     const service = () => { const listeners = []; return { listeners, onResult: vi.fn((l) => { listeners.push(l); return () => {}; }) }; };
     it('subscribes to harvest results when this copy owns the data', async () => {

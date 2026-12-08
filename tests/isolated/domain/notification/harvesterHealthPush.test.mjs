@@ -83,4 +83,34 @@ describe('composeHarvesterHealthPush', () => {
     expect(p.data).toMatchObject({ importance: 'low', alert_once: true });
     clean(p);
   });
+
+  describe('phone location sources (location-<user>)', () => {
+    const at = '2026-10-20T15:12:00.000Z';
+    it('stale today gives the clock time of the last point', () => {
+      const p = composeHarvesterHealthPush({ serviceId: 'location-member', status: 'stale', latestAt: at, subjectName: 'Member', now, timezone: tz });
+      expect(p).toMatchObject({ title: '⚠️ Phone location for Member stopped reporting', message: 'Last point 8:12 AM.' });
+      expect(p.data).toMatchObject({ tag: 'harvester-health-location-member', importance: 'high' });
+      clean(p);
+    });
+    it('stale on an earlier day gives the day and time', () => {
+      const p = composeHarvesterHealthPush({ serviceId: 'location-member', status: 'stale', latestAt: '2026-10-18T15:12:00.000Z', subjectName: 'Member', now, timezone: tz });
+      expect(p.message).toBe('Last point Sun Oct 18, 8:12 AM.');
+      clean(p);
+    });
+    it('stale with no point at all says so', () => {
+      const p = composeHarvesterHealthPush({ serviceId: 'location-member', status: 'stale', subjectName: 'Member', now, timezone: tz });
+      expect(p.message).toBe('No point in the last 2 days.');
+      clean(p);
+    });
+    it('recovered reads as reporting again', () => {
+      const p = composeHarvesterHealthPush({ serviceId: 'location-member', status: 'recovered', subjectName: 'Member', now, timezone: tz });
+      expect(p.title).toBe('✅ Phone location for Member is reporting again');
+      expect(p.data).toMatchObject({ importance: 'low', alert_once: true });
+      clean(p);
+    });
+    it('without a display name the username is title-cased', () => {
+      const p = composeHarvesterHealthPush({ serviceId: 'location-member', status: 'recovered', now, timezone: tz });
+      expect(p.title).toBe('✅ Phone location for Member is reporting again');
+    });
+  });
 });

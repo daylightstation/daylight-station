@@ -33,15 +33,15 @@ export function createDefaultAuthenticationConfiguration(jwtSecret) {
 }
 
 /**
- * Preserve authored authentication configuration while ensuring the new
- * State Gates routes are never left unmapped (unmapped routes are public in
- * permissionGate). Existing households pick this up before their YAML is next
- * saved through the admin surface.
+ * Preserve authored authentication configuration while ensuring a built-in
+ * capability's routes are never left unmapped (unmapped routes are public in
+ * permissionGate) and the household roles can reach them. Existing households
+ * pick this up before their YAML is next saved through the admin surface.
  */
-export function withStateGatesAuthenticationConfiguration(configuration = {}) {
+function withCapabilityRoutes(configuration, { app, routes, roleIds = ['admin', 'parent', 'member', 'kiosk'] }) {
   const roles = Object.fromEntries(Object.entries(configuration.roles ?? {}).map(([id, definition]) => {
     const apps = [...new Set(definition.apps ?? [])];
-    if (['admin', 'parent', 'member', 'kiosk'].includes(id)) apps.push('state-gates');
+    if (roleIds.includes(id)) apps.push(app);
     return [id, { ...definition, apps: [...new Set(apps)] }];
   }));
   return {
@@ -49,7 +49,21 @@ export function withStateGatesAuthenticationConfiguration(configuration = {}) {
     roles,
     app_routes: {
       ...(configuration.app_routes ?? {}),
-      'state-gates': ['state-gates/*', 'entitlements/*'],
+      [app]: routes,
     },
   };
+}
+
+/** State Gates and entitlement routes (see withCapabilityRoutes). */
+export function withStateGatesAuthenticationConfiguration(configuration = {}) {
+  return withCapabilityRoutes(configuration, { app: 'state-gates', routes: ['state-gates/*', 'entitlements/*'] });
+}
+
+/**
+ * Location routes (see withCapabilityRoutes). The location router still checks
+ * every caller itself: a phone's device token and user binding, a browser's
+ * own user, a parent or admin for place edits.
+ */
+export function withLocationAuthenticationConfiguration(configuration = {}) {
+  return withCapabilityRoutes(configuration, { app: 'location', routes: ['location/*'] });
 }

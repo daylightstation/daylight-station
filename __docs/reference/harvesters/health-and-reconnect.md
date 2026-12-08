@@ -54,6 +54,36 @@ service in `data/household/harvester-health.yml` (`status`, `failures`,
 To clear a stuck state by hand, delete the service's entry from
 `harvester-health.yml`; the next harvest starts it fresh.
 
+A result may decide staleness itself. `staleOverride: true|false` replaces the
+day rule, and `latestAt` (an ISO instant) is stored beside `latestDate` for the
+push copy. The phone location watch below reports this way.
+
+## Phone location watch
+
+A phone that stops sending positions looks the same as a phone sitting at home,
+so nothing noticed when the household's tracking app stopped for four days. The
+location capability (`__capabilities/location/server`, use case
+`LocationSourceWatch`) checks every 15 minutes, in the same copy that owns the
+data, and reports to this monitor with one entry per person: `location-<user>`.
+
+- It checks each household user whose location store answers. A user with no
+  store account set up is skipped and never recorded.
+- It reads the newest stored point of the last 48 hours and a witness: the
+  Home Assistant companion app's tracker for the same phone, named in the user
+  profile as `identities.homeassistant.device_tracker`. The witness "moved" when
+  its state changed or its position moved more than 100 m; battery updates do
+  not count.
+- A gap is: no point for 3 hours while the witness moved more than 30 minutes
+  after the last point; or no point for 24 hours, witness or not. A user with no
+  witness gets only the 24-hour rule until the phone sends hourly heartbeats.
+- The push reads "⚠️ Phone location for <name> stopped reporting. Last point
+  3:12 PM." (the day as well when it was not today), and "✅ Phone location for
+  <name> is reporting again." when points resume. The name is the profile's
+  `display_name`.
+- A location store that refuses its credential is a failure. Three in a row push
+  "Phone location for <name> stopped syncing: sign-in expired". Any other store
+  outage is skipped until the next check.
+
 ## Rotating refresh tokens
 
 Withings, Strava and FitnessSyncer issue a new refresh token on every refresh and
@@ -112,6 +142,9 @@ Setup:
 - `harvester.health.pushed` (info), `harvester.health.push_failed`,
   `harvester.health.store_failed`, `harvester.health.record_failed`,
   `harvester.health.no_push_target` (warn), `harvester.health.disabled_non_production` (info)
+- `location.watch.started`, `location.watch.disabled`, `location.watch.gap`,
+  `location.watch.store_unavailable` (info), `location.watch.check_failed`,
+  `location.store.auth_failed` (warn)
 - `harvest.failed` (warn): an API-triggered harvest answered 502
 - `oauth.withings.connected` (info), `oauth.withings.exchange_failed`,
   `oauth.withings.save_failed` (error), `oauth.withings.first_harvest_failed` (warn)

@@ -11,6 +11,11 @@
  * time, so concurrent harvests can't overwrite each other's state; the store may
  * be sync or async. record() never rejects: a push or store failure is logged and
  * the harvest carries on. Pushes are sent after the queue step, never inside it.
+ *
+ * A result may decide staleness itself: `staleOverride` (boolean) replaces the
+ * day rule, and `latestAt` (ISO) records the newest entry's instant for the
+ * push copy. The location gap watch reports this way, one entry per user
+ * (`location-<user>`), because "no point for 3 hours" is not a calendar-day rule.
  */
 import { isFailedHarvest, describeHarvestFailure } from './ports/IHarvester.mjs';
 import { composeHarvesterHealthPush, localDay } from '#domains/notification/push/harvesterHealthPush.mjs';
@@ -22,7 +27,7 @@ const DAY_KEY = /^\d{4}-\d{2}-\d{2}/;
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 
 export class HarvesterHealthMonitor {
-  #store; #sendPush; #now; #timezone; #failureThreshold; #staleAfterDays; #skip; #logger;
+  #store; #sendPush; #now; #timezone; #failureThreshold; #staleAfterDays; #skip; #subjectNameFor; #logger;
   #chain = Promise.resolve();
 
   /**
@@ -34,13 +39,15 @@ export class HarvesterHealthMonitor {
    * @param {number} [deps.failureThreshold] - consecutive failures before 'failing'; keep ≤ breaker maxFailures
    * @param {Object<string, number>} [deps.staleAfterDays] - per service; unset means never stale
    * @param {string[]} [deps.skip] - services watched elsewhere (e.g. Strava)
+   * @param {(serviceId: string) => (string|null)} [deps.subjectNameFor] - the person a per-person
+   *   service id is about (`location-<user>` → display name), for the push copy
    * @param {Object} [deps.logger]
    */
-  constructor({ store, sendPush, now = () => new Date(), timezone = null, failureThreshold = 3, staleAfterDays = {}, skip = [], logger = console }) {
+  constructor({ store, sendPush, now = () => new Date(), timezone = null, failureThreshold = 3, staleAfterDays = {}, skip = [], subjectNameFor = () => null, logger = console }) {
     if (!store || typeof sendPush !== 'function') throw new TypeError('HarvesterHealthMonitor requires store and sendPush');
     this.#store = store; this.#sendPush = sendPush; this.#now = now; this.#timezone = timezone;
     this.#failureThreshold = failureThreshold; this.#staleAfterDays = staleAfterDays;
-    this.#skip = new Set(skip); this.#logger = logger;
+    this.#skip = new Set(skip); this.#subjectNameFor = subjectNameFor; this.#logger = logger;
   }
 
   /**
@@ -108,7 +115,10 @@ export class HarvesterHealthMonitor {
       } else {
         s.failures = 0; s.lastError = null; s.lastSuccessAt = nowIso;
         if (result.latestDate) s.latestDate = result.latestDate;
-        const stale = this.#isStale(serviceId, s.latestDate, nowIso);
+        if (result.latestAt) s.latestAt = result.latestAt;
+        const stale = typeof result.staleOverride === 'boolean'
+          ? result.staleOverride
+          : this.#isStale(serviceId, s.latestDate, nowIso);
         if (stale && s.status !== 'stale') { s.status = 'stale'; transition = 'stale'; }
         else if (!stale && s.status !== 'healthy') { s.status = 'healthy'; transition = 'recovered'; }
       }
@@ -137,8 +147,11 @@ export class HarvesterHealthMonitor {
 
   async #push({ serviceId, status, snapshot: s, now }) {
     try {
+      let subjectName = null;
+      try { subjectName = this.#subjectNameFor(serviceId) ?? null; } catch { subjectName = null; }
       await this.#sendPush(composeHarvesterHealthPush({
-        serviceId, status, error: s.lastError, lastSuccessAt: s.lastSuccessAt, latestDate: s.latestDate, now, timezone: this.#timezone,
+        serviceId, status, error: s.lastError, lastSuccessAt: s.lastSuccessAt, latestDate: s.latestDate,
+        latestAt: s.latestAt ?? null, subjectName, now, timezone: this.#timezone,
       }));
       this.#logger.info?.('harvester.health.pushed', { serviceId, status });
     } catch (err) {
