@@ -116,3 +116,56 @@ describe('columns', () => {
     expect(program).toEqual(before);
   });
 });
+
+describe('rotate', () => {
+  const people = [1, 2, 3].map((n) => ({ id: `p${n}`, person: { kind: 'user', id: `person-${n}` } }));
+  const guest = { id: 'g', person: { kind: 'guest', id: 'visitor' }, on: ['2026-01-11'] };
+  const rule = { kind: 'rotate', over: 'people', value: 'app:chooser/{person.id}' };
+  const program = (extra = {}) => ({
+    ...base({ r: { item: { action: 'Open' }, rule, span, ...extra } }),
+    people: [...people, guest],
+  });
+  const inputs = (table) => table.map((column) => column.rows[0].item.input);
+
+  it('walks the standing people in order and wraps, never a one-date guest', () => {
+    const table = resolveTable({
+      program: program(),
+      dates: [...dates, '2026-01-25'],
+      held: { r: 'app:chooser/person-2' },
+    });
+    expect(inputs(table)).toEqual([
+      'app:chooser/person-3', 'app:chooser/person-1', 'app:chooser/person-2', 'app:chooser/person-3',
+    ]);
+  });
+  it('starts with the first person when nothing was held', () => {
+    expect(resolveTable({ program: program(), dates })[0].rows[0].item.input).toBe('app:chooser/person-1');
+  });
+  it('a planned cell re-anchors the rotation', () => {
+    const cells = { '2026-01-04': { input: 'app:chooser/person-1' } };
+    const table = resolveTable({ program: program({ cells }), dates });
+    expect(table[1].rows[0].item.input).toBe('app:chooser/person-2');
+  });
+  it('does not advance through an off date', () => {
+    const offOnce = program({ off: ['2026-01-11'] });
+    const table = resolveTable({ program: offOnce, dates, held: { r: 'app:chooser/person-1' } });
+    expect(table[0].rows[0].item.input).toBe('app:chooser/person-2');
+    expect(table[1].rows[0].state).toBe('off');
+    expect(table[2].rows[0].item.input).toBe('app:chooser/person-3');
+  });
+  it('does not advance through a skipped date', () => {
+    const skipped = { ...program(), occurrences: { '2026-01-11': { skipped: true } } };
+    const table = resolveTable({ program: skipped, dates, held: { r: 'app:chooser/person-1' } });
+    expect(table[0].rows[0].item.input).toBe('app:chooser/person-2');
+    expect(table[2].rows[0].item.input).toBe('app:chooser/person-3');
+  });
+  it('accepts an explicit values list', () => {
+    const explicit = base({ r: { item: {}, rule: { kind: 'rotate', values: ['x:1', 'x:2'] }, span } });
+    expect(inputs(resolveTable({ program: explicit, dates }))).toEqual(['x:1', 'x:2', 'x:1']);
+  });
+  it('with no one to walk, holds and flags the cell', () => {
+    const empty = { ...base({ r: { item: {}, rule, span } }), people: [guest] };
+    const resolved = resolveTable({ program: empty, dates, held: { r: 'app:chooser/person-1' } })[0].rows[0];
+    expect(resolved.item.input).toBe('app:chooser/person-1');
+    expect(resolved.flags).toContain('not_picked');
+  });
+});

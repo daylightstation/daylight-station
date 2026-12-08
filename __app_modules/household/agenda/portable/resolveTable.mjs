@@ -8,7 +8,7 @@
  * `dates` are consecutive meeting dates, ascending, starting right after the
  * last held meeting. `held` maps a row id to the input it ended with there.
  */
-import { rowState } from './presence.mjs';
+import { rowState, standingPeople } from './presence.mjs';
 
 const CELL_FLAGS = new Set(['once', 'carry']);
 
@@ -35,11 +35,35 @@ function repeatValue({ row, memory }) {
   return { input, flags: [] };
 }
 
+/** The entries a rotation walks: its own values, or the standing people through the value template. */
+function rotationEntries(rule, people) {
+  if (rule.values) {
+    return rule.values;
+  }
+  return people.map((person) => {
+    const id = person.person?.id ?? person.id;
+    return rule.value.replaceAll('{person.id}', id);
+  });
+}
+
+/** The entry after the one this row last played; the first when it has played none. */
+function rotateValue({ rule, memory, people }) {
+  const entries = rotationEntries(rule, people);
+  if (!entries.length) {
+    return pickValue({ rule: { when_empty: 'hold' }, memory });
+  }
+  const index = entries.indexOf(memory.last);
+  return { input: entries[(index + 1) % entries.length], flags: [] };
+}
+
 /** What the row's rule puts in a cell the owner has not planned. Returns { input, flags } or { off: true }. */
-function ruleValue({ row, memory }) {
+function ruleValue({ row, memory, people }) {
   const rule = row.rule || { kind: 'repeat' };
   if (rule.kind === 'repeat') {
     return repeatValue({ row, memory });
+  }
+  if (rule.kind === 'rotate') {
+    return rotateValue({ rule, memory, people });
   }
   return pickValue({ rule, memory });
 }
@@ -58,7 +82,7 @@ function buildItem(row, cell, input) {
 }
 
 /** Resolve one row on one date, and move the row's memory forward when it plays. */
-function resolveRow({ row, rowId, date, memory }) {
+function resolveRow({ row, rowId, date, memory, people }) {
   const state = rowState(row, date);
   if (state === 'absent') {
     return null;
@@ -74,7 +98,7 @@ function resolveRow({ row, rowId, date, memory }) {
     value = { input: cell.input, flags: [] };
     source = 'planned';
   } else {
-    value = ruleValue({ row, memory });
+    value = ruleValue({ row, memory, people });
   }
 
   if (value.off) {
@@ -108,6 +132,7 @@ function startingMemory(order, held) {
 /** One column per date. */
 export function resolveTable({ program, dates, held = {} }) {
   const order = rowOrder(program);
+  const people = standingPeople(program);
   const memory = startingMemory(order, held);
   return dates.map((date) => {
     const occurrence = program.occurrences?.[date] || {};
@@ -116,7 +141,8 @@ export function resolveTable({ program, dates, held = {} }) {
     }
     const rows = [];
     for (const rowId of order) {
-      const resolved = resolveRow({ row: program.rows[rowId], rowId, date, memory: memory[rowId] });
+      const row = program.rows[rowId];
+      const resolved = resolveRow({ row, rowId, date, memory: memory[rowId], people });
       if (resolved) {
         rows.push(resolved);
       }
