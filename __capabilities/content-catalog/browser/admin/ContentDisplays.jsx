@@ -8,6 +8,7 @@ import {
   IconSearch, IconList,
 } from '@tabler/icons-react';
 import { ShimmerAvatar } from "./ShimmerAvatar.jsx";
+import SourceGlyph from "./SourceGlyph.jsx";
 import { useAppParamDisplay } from "./appParamDisplay.js";
 import {
   isContainerItem, normalizeListSource, SOURCE_COLORS, getTypeIcon, TYPE_LABELS, parseSource,
@@ -40,7 +41,7 @@ function getSeededColor(str) {
 const SEEDED_COLOR_TYPES = ['query', 'watchlist', 'program', 'menu'];
 
 /**
- * Get avatar content (icon or letter) based on item type
+ * Get avatar content (an icon, never a letter) based on item type and source
  */
 function getAvatarContent(item) {
   const type = item.type;
@@ -49,7 +50,7 @@ function getAvatarContent(item) {
   if (type === 'watchlist') return <IconList size={18} />;
   if (type === 'program') return <IconPlayerPlay size={18} />;
   if (type === 'menu') return <IconList size={18} />;
-  return item.title?.[0];
+  return <SourceGlyph input={item.value || item.id} source={item.source} size={18} />;
 }
 
 // Build subtitle showing type • parent

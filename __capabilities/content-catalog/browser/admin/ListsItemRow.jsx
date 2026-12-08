@@ -16,6 +16,7 @@ import ProgressDisplay from "./ProgressDisplay.jsx";
 import { hasCacheEntry, loadSiblings } from "../lib/siblingsCache.js";
 import { useListsContext } from "./ListsContext.js";
 import { ShimmerAvatar } from "./ShimmerAvatar.jsx";
+import SourceGlyph from "./SourceGlyph.jsx";
 import { getCachedCatalogContentInfo, useCatalogContentInfo } from './catalogContentInfo.js';
 import { ItemDetailsDrawer } from "./ItemDetailsDrawer.jsx";
 import { ActionChipSelect } from "./ActionChipSelect.jsx";
@@ -308,7 +309,7 @@ function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, i
 
       <UnstyledButton type="button" className="col-icon" aria-label={`Edit image for ${item.label || item.input || 'item'}`} onClick={() => { log.info('image_picker.open', { index: item.index }); setImagePickerOpen(true); }}>
         <ShimmerAvatar src={rowThumbnail} size={28} radius="sm">
-          {item.label ? item.label.charAt(0).toUpperCase() : '#'}
+          <SourceGlyph input={item.input} source={contentInfo?.source} size={16} />
         </ShimmerAvatar>
       </UnstyledButton>
       <ImagePickerModal
