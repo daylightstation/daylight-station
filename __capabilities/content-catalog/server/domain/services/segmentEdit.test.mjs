@@ -47,6 +47,23 @@ describe('toEditModel', () => {
     const { spans, ...rest } = doc;
     expect(toEditModel({ doc: { ...rest, starts: [0, 10] }, work }).readOnly).toBe('times stored as starts');
   });
+  it('musicEndsAt: is read-only, with or without starts', () => {
+    const { spans, ...rest } = doc;
+    expect(toEditModel({ doc: { ...rest, musicEndsAt: 99 }, work }).readOnly).toBe('times stored as starts');
+    expect(toEditModel({ doc: { ...rest, starts: [0], musicEndsAt: 99 }, work }).readOnly).toBe('times stored as starts');
+  });
+  it('a sidecar with no timing key is editable with untimed leaves', () => {
+    const { spans, confidence, ...rest } = doc;
+    const m = toEditModel({ doc: rest, work });
+    expect(m.readOnly).toBeNull();
+    expect(leavesOf(m.root).every((l) => l.start === null && l.end === null)).toBe(true);
+  });
+  it('a malformed span makes the model read-only at its 1-based position', () => {
+    const at = (i, v) => toEditModel({ doc: { ...doc, spans: doc.spans.map((s, j) => (j === i ? v : s)) }, work }).readOnly;
+    expect(at(2, [5])).toBe('malformed time at 3');
+    expect(at(0, ['a', 1])).toBe('malformed time at 1');
+    expect(at(4, [1, NaN])).toBe('malformed time at 5');
+  });
   it('inline parts and parts/scenes works are read-only', () => {
     expect(toEditModel({ doc: { ...doc, parts: ['plex:1'] }, work }).readOnly).toBe('inline parts');
     expect(toEditModel({ doc, work: { parts: [{ scenes: [{ segments: [{ name: 'x' }] }] }] } }).readOnly).toBe('parts/scenes work');

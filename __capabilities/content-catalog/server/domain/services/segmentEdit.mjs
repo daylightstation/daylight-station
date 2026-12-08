@@ -54,11 +54,15 @@ export function toEditModel({ doc, work }) {
   }
 
   const leaves = leavesOf(root).length;
+  const isTime = (v) => typeof v === 'number' && Number.isFinite(v);
+  const malformed = spans.findIndex((e) => e !== null && e !== undefined
+    && !(Array.isArray(e) && e.length === 2 && isTime(e[0]) && isTime(e[1])));
   let readOnly = null;
-  if (doc?.starts !== undefined) readOnly = 'times stored as starts';
+  if (doc?.starts !== undefined || doc?.musicEndsAt !== undefined) readOnly = 'times stored as starts';
   else if (asArray(doc?.parts).length) readOnly = 'inline parts';
   else if (!root.length && asArray(w.parts).length) readOnly = 'parts/scenes work';
-  else if (spans.length !== leaves) readOnly = `${spans.length} times for ${leaves} segments`;
+  else if (malformed >= 0) readOnly = `malformed time at ${malformed + 1}`;
+  else if (doc?.spans !== undefined && spans.length !== leaves) readOnly = `${spans.length} times for ${leaves} segments`;
 
   return { shape, listKey, readOnly, root };
 }
