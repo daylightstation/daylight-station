@@ -497,4 +497,21 @@ describe('a date cell keeps its editor while work is pending', () => {
       changes: { input: 'app:glympse/abc' },
     });
   });
+
+  it('typed text is saved, then replaced by the item it resolves to', async () => {
+    answerSearch({ resolveItems: [{ id: 'src:item/5', title: 'Item Five', source: 'src', type: 'track' }] });
+    const { onEdit } = renderStateful();
+    const input = await openCell('d1', 0);
+    fireEvent.change(input, { target: { value: 'evening song' } });
+    await screen.findByText(/No results/);
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    });
+    expect(onEdit).toHaveBeenCalledWith({
+      type: 'update-cell', itemUid: 'row-a', column: 'd1', changes: { input: 'evening song' },
+    });
+    await waitFor(() => expect(onEdit).toHaveBeenCalledWith({
+      type: 'update-cell', itemUid: 'row-a', column: 'd1', changes: { input: 'src:item/5' },
+    }));
+  });
 });

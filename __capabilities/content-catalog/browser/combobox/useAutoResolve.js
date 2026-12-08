@@ -6,7 +6,7 @@ import { daylightApiResponse } from '../../../../frontend/src/lib/api.mjs';
 // is still that exact text — replace it with the top hit and toast.
 // Timeout, staleness guard, and log
 // event names (`search.auto_resolve.*`) are unchanged.
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getChildLogger } from "../../../../frontend/src/lib/logging/singleton.js";
 import { showUndoToast } from "./notify.js";
 
@@ -24,7 +24,8 @@ const CONTENT_ID_RE = /^[^:]+:\s*.+$/;
  * @param {(id: string, item?: object) => void} args.onChange - called with the
  *   resolved content id when the guard passes
  * @returns {{ maybeResolve: (freeformText: string, trigger?: string) => boolean,
- *             cancel: () => void }}
+ *             cancel: () => void, pending: boolean }}
+ *   pending is true while a resolve is in flight.
  *   maybeResolve returns true when a background resolve was started
  *   (non-id-like text), false otherwise. cancel aborts any in-flight resolve
  *   (call it when the user re-enters edit mode, as the twin did).
@@ -43,13 +44,20 @@ export function useAutoResolve({ value, onChange } = {}) {
 
   // {query, controller, startedAt} of the in-flight resolve, or null.
   const autoResolveRef = useRef(null);
+  // Mirrors autoResolveRef for rendering: true while a resolve is in flight.
+  const [pending, setPending] = useState(false);
+  const settle = useCallback((entry) => {
+    if (entry && autoResolveRef.current !== entry) return;
+    autoResolveRef.current = null;
+    setPending(false);
+  }, []);
 
   const cancel = useCallback(() => {
     if (autoResolveRef.current) {
       autoResolveRef.current.controller.abort();
-      autoResolveRef.current = null;
+      settle();
     }
-  }, []);
+  }, [settle]);
 
   // Abort on unmount (twin parity: cleanup effect aborted autoResolveRef).
   useEffect(() => cancel, [cancel]);
@@ -62,10 +70,11 @@ export function useAutoResolve({ value, onChange } = {}) {
     const timeout = setTimeout(() => {
       log.warn('search.auto_resolve.timeout', { query: freeformText, timeoutMs: AUTO_RESOLVE_TIMEOUT_MS });
       controller.abort();
-      if (autoResolveRef.current === entry) autoResolveRef.current = null;
+      settle(entry);
     }, AUTO_RESOLVE_TIMEOUT_MS);
     const entry = { query: freeformText, controller, startedAt: Date.now() };
     autoResolveRef.current = entry;
+    setPending(true);
     log.info('search.auto_resolve.start', { query: freeformText, trigger, timeoutMs: AUTO_RESOLVE_TIMEOUT_MS });
 
     daylightApiResponse(
@@ -104,17 +113,17 @@ export function useAutoResolve({ value, onChange } = {}) {
         } else {
           log.info('search.auto_resolve.no_results', { query: freeformText });
         }
-        autoResolveRef.current = null;
+        settle(entry);
       })
       .catch(() => {
-        if (autoResolveRef.current === entry) autoResolveRef.current = null;
+        settle(entry);
       })
       .finally(() => clearTimeout(timeout));
 
     return true;
-  }, [cancel, log]);
+  }, [cancel, settle, log]);
 
-  return { maybeResolve, cancel };
+  return { maybeResolve, cancel, pending };
 }
 
 export default useAutoResolve;

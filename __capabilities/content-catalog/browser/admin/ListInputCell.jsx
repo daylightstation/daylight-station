@@ -38,8 +38,8 @@ function adminLog(component) {
  * @param {{key: string, text: string}[]} [props.marks] - the host's marks, one small mark after the title
  * @param {string} [props.emptyLabel] - text of the empty placeholder
  * @param {boolean} [props.autoOpen] - open the search as soon as the cell mounts
- * @param {() => void} [props.onIdle] - after autoOpen: the search has closed and no
- *   parameter prompt is pending
+ * @param {() => void} [props.onIdle] - after autoOpen: the search has closed and
+ *   nothing is pending (no parameter prompt, no background resolve)
  * @param {(direction: 1|-1) => boolean} [props.canTabOut] - is there a cell to Tab to
  * @param {(direction: 1|-1) => void} [props.onTabOut] - Tab (1) or Shift+Tab (-1) closed the search
  */
@@ -83,7 +83,7 @@ export default function ListInputCell({
 
   // Phase 0 auto-resolve: freeform commits search in the background and
   // replace the value only if it hasn't changed since.
-  const { maybeResolve, cancel: cancelAutoResolve } = useAutoResolve({
+  const { maybeResolve, cancel: cancelAutoResolve, pending: resolving } = useAutoResolve({
     value,
     onChange: (id, choice) => {
       if (choice?.title) setContentInfo(id, contentInfoFromPick(id, choice));
@@ -133,11 +133,11 @@ export default function ListInputCell({
   };
 
   // After autoOpen, the cell is idle once the search shows its card again and
-  // no work is pending: a parameter prompt keeps the editor (and its state)
-  // mounted.
+  // no work is pending: a parameter prompt, or a background resolve, keeps
+  // the editor (and that work) mounted.
   const wasOpened = useRef(false);
   const [closed, setClosed] = useState(false);
-  const busy = !!pendingApp;
+  const busy = !!pendingApp || resolving;
   useEffect(() => {
     if (!autoOpen || !closed || busy) return;
     onIdle?.();
