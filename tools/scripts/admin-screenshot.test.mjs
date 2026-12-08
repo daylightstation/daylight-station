@@ -56,7 +56,15 @@ describe('output directory', () => {
 
 describe('credentials', () => {
   it('names the missing variables', () => {
-    expect(missingEnv({ DAYLIGHT_BASE_URL: 'https://example.test' })).toEqual(['DAYLIGHT_ADMIN_TOKEN_FILE']);
+    expect(missingEnv({ DAYLIGHT_BASE_URL: 'https://example.test' })).toEqual([
+      'DAYLIGHT_ADMIN_TOKEN_FILE (or DAYLIGHT_AGENT_USERNAME and DAYLIGHT_AGENT_PASSWORD)',
+    ]);
+    expect(missingEnv({ DAYLIGHT_ADMIN_TOKEN_FILE: '/tmp/token' })).toEqual(['DAYLIGHT_BASE_URL']);
+  });
+
+  it('accepts a token file, or the login pair in its place', () => {
+    expect(missingEnv({ DAYLIGHT_BASE_URL: 'x', DAYLIGHT_ADMIN_TOKEN_FILE: '/tmp/token' })).toEqual([]);
+    expect(missingEnv({ DAYLIGHT_BASE_URL: 'x', DAYLIGHT_AGENT_USERNAME: 'a', DAYLIGHT_AGENT_PASSWORD: 'b' })).toEqual([]);
   });
 
   it('reads the token from its file and refuses an empty one', () => {
@@ -73,13 +81,15 @@ describe('credentials', () => {
     expect(scrub('bad token abc.def here', ['abc.def'])).toBe('bad token *** here');
   });
 
-  it('exits 64 naming the missing variables when one is missing', () => {
+  it('exits 64 naming the missing variables, never their values', () => {
     const result = spawnSync(process.execPath, [script, '--out', os.tmpdir(), '--shot', 'a=/admin'], {
-      env: { PATH: process.env.PATH, DAYLIGHT_BASE_URL: 'https://example.test' },
+      env: { PATH: process.env.PATH, DAYLIGHT_BASE_URL: 'https://example.test', DAYLIGHT_AGENT_PASSWORD: 'secret-123' },
       encoding: 'utf8',
     });
     expect(result.status).toBe(EXIT_USAGE);
     expect(result.stderr).toContain('DAYLIGHT_ADMIN_TOKEN_FILE');
+    expect(result.stderr).toContain('DAYLIGHT_AGENT_USERNAME');
+    expect(result.stderr).not.toContain('secret-123');
     expect(result.stdout).toBe('');
   });
 });

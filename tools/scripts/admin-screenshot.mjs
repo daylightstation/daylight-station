@@ -2,19 +2,22 @@
 // admin-screenshot.mjs — screenshots of admin pages as a signed-in person
 // sees them, for checking a change on the rendered screen.
 //
-//   DAYLIGHT_BASE_URL=<origin> DAYLIGHT_ADMIN_TOKEN_FILE=<path to a 0600 file holding a session token> \
+//   DAYLIGHT_BASE_URL=<origin> DAYLIGHT_ADMIN_TOKEN_FILE=<0600 file holding a session token> \
+//   (or, with no token file: DAYLIGHT_AGENT_USERNAME=… DAYLIGHT_AGENT_PASSWORD=…, exported by the caller
+//   from the secret store, never typed on the command line) \
 //     node tools/scripts/admin-screenshot.mjs --out <dir> --shot name=/admin/path[@WIDTHxHEIGHT] [--shot …]
 //       [--wait <selector>] [--element <selector>] [--scroll-x <px> [--track <selector>]]
 //
 // Read only: it logs in, loads pages and saves pictures. Any request the page
-// makes other than GET/HEAD is blocked, and it never clicks or types. It does
-// not log in: it reads an existing admin session token from the file named by
-// DAYLIGHT_ADMIN_TOKEN_FILE, and never prints, logs or copies that token.
+// makes other than GET/HEAD is blocked, and it never clicks or types. It uses
+// the session token in DAYLIGHT_ADMIN_TOKEN_FILE when given, else logs in with
+// the agent account. Credentials and token are never printed, logged or written.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const ENV_VARS = ['DAYLIGHT_BASE_URL', 'DAYLIGHT_ADMIN_TOKEN_FILE'];
+const LOGIN_VARS = ['DAYLIGHT_AGENT_USERNAME', 'DAYLIGHT_AGENT_PASSWORD'];
 export const EXIT_USAGE = 64;
 
 const DEFAULT_VIEWPORT = { width: 1440, height: 900 };
@@ -29,6 +32,7 @@ export const USAGE = [
   `usage: ${ENV_VARS.map((name) => `${name}=…`).join(' ')} \\`,
   '  node tools/scripts/admin-screenshot.mjs --out <dir outside the repo> --shot name=/admin/path[@WIDTHxHEIGHT]',
   '  [--shot …] [--wait <selector>] [--element <selector>] [--scroll-x <px> [--track <selector>]]',
+  `  (no token file: export ${LOGIN_VARS.join(' and ')} from the secret store instead)`,
 ].join('\n');
 
 class UsageError extends Error {}
@@ -76,9 +80,16 @@ export function resolveOutDir(out, repoRoot = REPO_ROOT) {
   return resolved;
 }
 
-/** Names of the required variables that are missing (never their values). */
+/**
+ * Names of the required variables that are missing (never their values): the
+ * base URL, and either a token file or both login variables.
+ */
 export function missingEnv(env) {
-  return ENV_VARS.filter((name) => !env[name]);
+  const missing = env.DAYLIGHT_BASE_URL ? [] : ['DAYLIGHT_BASE_URL'];
+  if (env.DAYLIGHT_ADMIN_TOKEN_FILE) return missing;
+  const login = LOGIN_VARS.filter((name) => !env[name]);
+  if (login.length === 0) return missing;
+  return [...missing, `DAYLIGHT_ADMIN_TOKEN_FILE (or ${login.join(' and ')})`];
 }
 
 /** Replaces every secret in a message with "***". */
@@ -95,6 +106,18 @@ export function readTokenFile(file) {
   const token = fs.readFileSync(file, 'utf8').trim();
   if (!token) throw new Error('the token file is empty');
   return token;
+}
+
+async function logIn(baseUrl, username, password) {
+  const response = await fetch(new URL('/api/v1/auth/token', baseUrl), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!response.ok) throw new Error(`login failed: HTTP ${response.status}`);
+  const body = await response.json();
+  if (!body?.token) throw new Error('login failed: no token in the response');
+  return body.token;
 }
 
 /** A token the server no longer accepts: say so plainly, without the token. */
@@ -189,9 +212,11 @@ async function run(argv, env) {
   fs.mkdirSync(options.outDir, { recursive: true });
 
   const baseUrl = env.DAYLIGHT_BASE_URL;
-  const secrets = [];
+  const secrets = [env.DAYLIGHT_AGENT_PASSWORD];
   try {
-    const token = readTokenFile(env.DAYLIGHT_ADMIN_TOKEN_FILE);
+    const token = env.DAYLIGHT_ADMIN_TOKEN_FILE
+      ? readTokenFile(env.DAYLIGHT_ADMIN_TOKEN_FILE)
+      : await logIn(baseUrl, env.DAYLIGHT_AGENT_USERNAME, env.DAYLIGHT_AGENT_PASSWORD);
     secrets.push(token);
     await checkToken(baseUrl, token);
     const { chromium } = await import('playwright');
@@ -216,6 +241,7 @@ async function run(argv, env) {
 }
 
 async function main() {
+  const secrets = [process.env.DAYLIGHT_AGENT_PASSWORD];
   try {
     await run(process.argv.slice(2), process.env);
   } catch (error) {
@@ -224,7 +250,7 @@ async function main() {
       console.error(USAGE);
       process.exit(EXIT_USAGE);
     }
-    console.error(`admin-screenshot: ${error.message}`);
+    console.error(`admin-screenshot: ${scrub(error.message, secrets)}`);
     process.exit(1);
   }
 }
