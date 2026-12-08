@@ -2,7 +2,7 @@
 // (ListDraftEditor `columns`). Each cell shows a light card with its "on this
 // date" checkbox; the full editor (ContentCombobox, app parameter picker,
 // auto-resolve) mounts only while that one cell is being edited.
-import React, { createContext, memo, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, forwardRef, memo, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Checkbox, UnstyledButton } from '@mantine/core';
 import ListInputCell, { CellMark } from './ListInputCell.jsx';
 import { ContentValueCard } from './ContentDisplays.jsx';
@@ -108,6 +108,20 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
     if (readOnly) setEditing(false);
   }, [readOnly]);
 
+  // When the editor goes idle, keyboard focus comes back to this cell's card,
+  // unless Tab sent it on to the next date.
+  const cardRef = useRef(null);
+  const refocusCard = useRef(false);
+  const handleIdle = (reason) => {
+    refocusCard.current = reason !== 'tab';
+    setEditing(false);
+  };
+  useEffect(() => {
+    if (editing || !refocusCard.current) return;
+    refocusCard.current = false;
+    cardRef.current?.focus();
+  }, [editing]);
+
   const body = editing && !readOnly ? (
     <ListInputCell
       value={value}
@@ -121,12 +135,13 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
       marks={cell.marks}
       emptyLabel="Choose…"
       autoOpen
-      onIdle={() => setEditing(false)}
+      onIdle={handleIdle}
       canTabOut={(direction) => !!actions.neighbor(column.key, direction)}
       onTabOut={(direction) => actions.tabOut(itemUid, column.key, direction)}
     />
   ) : (
     <CellCard
+      ref={cardRef}
       name={cellName}
       value={value}
       contentInfo={contentInfo}
@@ -151,7 +166,7 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
 }, sameCellProps);
 
 /** The cell at rest: its value as a card, a button that opens the editor. */
-function CellCard({ name, value, contentInfo, filledByRow, marks, onOpen }) {
+const CellCard = forwardRef(function CellCard({ name, value, contentInfo, filledByRow, marks, onOpen }, ref) {
   const card = (
     <ContentValueCard
       value={value}
@@ -163,8 +178,8 @@ function CellCard({ name, value, contentInfo, filledByRow, marks, onOpen }) {
   );
   if (!onOpen) return card;
   return (
-    <UnstyledButton className="cell-card" aria-label={`Change ${name}`} onClick={onOpen}>
+    <UnstyledButton ref={ref} className="cell-card" aria-label={`Change ${name}`} onClick={onOpen}>
       {card}
     </UnstyledButton>
   );
-}
+});

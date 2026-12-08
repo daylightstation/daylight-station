@@ -38,8 +38,9 @@ function adminLog(component) {
  * @param {{key: string, text: string}[]} [props.marks] - the host's marks, one small mark after the title
  * @param {string} [props.emptyLabel] - text of the empty placeholder
  * @param {boolean} [props.autoOpen] - open the search as soon as the cell mounts
- * @param {() => void} [props.onIdle] - after autoOpen: the search has closed and
- *   nothing is pending (no parameter prompt, no background resolve)
+ * @param {(reason: string|null) => void} [props.onIdle] - after autoOpen: the search has
+ *   closed and nothing is pending (no parameter prompt, no background resolve); reason is
+ *   the combobox's close reason ('tab', 'escape', …) or null
  * @param {(direction: 1|-1) => boolean} [props.canTabOut] - is there a cell to Tab to
  * @param {(direction: 1|-1) => void} [props.onTabOut] - Tab (1) or Shift+Tab (-1) closed the search
  */
@@ -116,6 +117,7 @@ export default function ListInputCell({
   // the search box counts; it is remembered at keydown (capture), acted on
   // when the combobox closes, and forgotten once the key event is over.
   const tabDirection = useRef(null);
+  const closeReason = useRef(null);
   const handleKeyDownCapture = (event) => {
     if (event.key !== 'Tab' || !onTabOut || event.target.tagName !== 'INPUT') return;
     const direction = event.shiftKey ? -1 : 1;
@@ -127,6 +129,7 @@ export default function ListInputCell({
     tabDirection.current = null;
   };
   const handleClose = (reason) => {
+    closeReason.current = reason;
     const direction = tabDirection.current;
     tabDirection.current = null;
     if (reason === 'tab' && direction) onTabOut(direction);
@@ -140,11 +143,12 @@ export default function ListInputCell({
   const busy = !!pendingApp || resolving;
   useEffect(() => {
     if (!autoOpen || !closed || busy) return;
-    onIdle?.();
+    onIdle?.(closeReason.current);
     // onIdle is the host's; only the cell's own state decides when to call it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoOpen, closed, busy]);
   const startEdit = (onStartEdit) => {
+    closeReason.current = null;
     setClosed(false);
     cancelAutoResolve();
     onStartEdit();

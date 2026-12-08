@@ -515,3 +515,24 @@ describe('a date cell keeps its editor while work is pending', () => {
     }));
   });
 });
+
+describe('focus after a date cell closes', () => {
+  it('Escape returns focus to the cell', async () => {
+    renderEditor({ columns, cellFor });
+    const input = await openCell('d1', 0);
+    fireEvent.keyDown(input, { key: 'Escape', code: 'Escape' });
+    const card = await within(cellAt('d1', 0)).findByRole('button', { name: 'Change Row A on Jan 4' });
+    await waitFor(() => expect(document.activeElement).toBe(card));
+  });
+
+  it('Enter returns focus to the cell', async () => {
+    renderStateful();
+    const input = await openCell('d1', 0);
+    fireEvent.change(input, { target: { value: 'src:item/7' } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    });
+    const card = await within(cellAt('d1', 0)).findByRole('button', { name: 'Change Row A on Jan 4' });
+    await waitFor(() => expect(document.activeElement).toBe(card));
+  });
+});
