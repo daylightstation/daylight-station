@@ -4,14 +4,10 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgendaPlanRoute, AgendaSeriesRoute, AgendaWeekRoute } from './AgendaRoutes.jsx';
-import AgendasIndex from './AgendasIndex.jsx';
 import { createFakeServer } from './journeys/fakeServer.js';
 import { eveningSeries } from './journeys/fixtures.js';
 import { stubCatalog } from './journeys/harness.jsx';
 
-vi.mock('./AgendaSeriesPage.jsx', () => ({ default: () => <div>Weekly series page</div> }));
-vi.mock('./AgendaPlanEditor.jsx', () => ({ default: () => <div>Weekly plan editor</div> }));
-vi.mock('./AgendaWeekRedirect.jsx', () => ({ AgendaWeekRedirect: () => <div>Weekly week redirect</div> }));
 vi.mock('../../../../../__capabilities/content-catalog/browser/admin/CapabilityWarning.jsx', () => ({
   CapabilityWarning: () => null,
 }));
@@ -26,7 +22,6 @@ function renderAt(path, client) {
     <MantineProvider env="test">
       <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
-          <Route path="/admin/content/agendas" element={<AgendasIndex client={client} />} />
           <Route
             path="/admin/content/agendas/:seriesId"
             element={<><Where /><AgendaSeriesRoute client={client} /></>}
@@ -62,9 +57,10 @@ describe('agenda routes', () => {
     expect(document.querySelector('.lists-view.has-columns')).toBeTruthy();
   });
 
-  it('a weekly series keeps its page', async () => {
+  it('a weekly series shows that weekly plans are retired, with no editors', async () => {
     renderAt('/admin/content/agendas/series-w', weeklyClient());
-    expect(await screen.findByText('Weekly series page')).toBeTruthy();
+    expect(await screen.findByText(/uses weekly plans, which are retired/)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('an old week address opens the planner at that week\'s meeting', async () => {
@@ -93,42 +89,13 @@ describe('agenda routes', () => {
     expect(client.plan).not.toHaveBeenCalled();
   });
 
-  it('weekly series keep their plan and week pages', async () => {
+  it('a weekly series\' plan and week addresses show the same note', async () => {
     renderAt('/admin/content/agendas/series-w/plans/p', weeklyClient());
-    expect(await screen.findByText('Weekly plan editor')).toBeTruthy();
+    expect(await screen.findByText(/Migrate it to the planner/)).toBeTruthy();
   });
 
-  it('the agendas page opens the one active table series directly', async () => {
-    const server = createFakeServer(eveningSeries());
-    server.seriesList = vi.fn(async () => ({
-      document: {
-        series: [
-          { document: { series_id: 'series-a', title: 'Family Night', status: 'active', schema: 'agenda-series/v2' } },
-          { document: { series_id: 'old', title: 'Old', status: 'archived' } },
-        ],
-      },
-    }));
-    renderAt('/admin/content/agendas', server);
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/admin/content/agendas/series-a'));
-  });
-
-  it('with a program series beside a weekly one, both are listed and the program series reads no plans', async () => {
-    const client = {
-      seriesList: vi.fn(async () => ({
-        document: {
-          series: [
-            { document: { series_id: 'series-a', title: 'Family Night', status: 'active', schema: 'agenda-series/v2' } },
-            { document: { series_id: 'series-w', title: 'Weekday Plan', status: 'active' } },
-          ],
-        },
-      })),
-      plans: vi.fn(async () => ({ document: { plans: [] } })),
-      planningContext: vi.fn(async () => ({ document: { thisWeek: '2026-01-05', nextWeek: '2026-01-12' } })),
-    };
-    renderAt('/admin/content/agendas', client);
-    expect(await screen.findByRole('link', { name: 'Family Night' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Weekday Plan' })).toBeTruthy();
-    expect(client.plans.mock.calls.map(([seriesId]) => seriesId)).toEqual(['series-w']);
-    expect(client.planningContext.mock.calls.map(([seriesId]) => seriesId)).toEqual(['series-w']);
+  it('a weekly series\' week address shows the note too', async () => {
+    renderAt('/admin/content/agendas/series-w/weeks/2026-01-05', weeklyClient());
+    expect(await screen.findByText(/Migrate it to the planner/)).toBeTruthy();
   });
 });

@@ -1,16 +1,13 @@
-// AgendaRoutes.jsx — the agenda admin pages by series kind. A series planned
-// in the table (its table reads) opens the planner; a weekly-plan series keeps
-// its pages until it moves over. Old plan and week addresses of a table
-// series open the planner at that meeting's date.
+// AgendaRoutes.jsx — the agenda admin pages. A series planned in the table
+// (its table reads) opens the planner; old plan and week addresses open the
+// planner at that meeting's date. A series still on weekly plans, which are
+// retired, shows only a note that it needs moving to the planner.
 import React, { useEffect, useState } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { Alert, Text } from '@mantine/core';
 import { addDays, meetingDatesFrom } from '../../portable/occurrences.mjs';
 import { agendaClient } from './agendaClient.js';
 import AgendaTable from './AgendaTable.jsx';
-import AgendaSeriesPage from './AgendaSeriesPage.jsx';
-import AgendaPlanEditor from './AgendaPlanEditor.jsx';
-import { AgendaWeekRedirect } from './AgendaWeekRedirect.jsx';
 
 const WEEKLY = 'series_not_migrated';
 const WRITTEN_LIST = /^occ-(\d{4}-\d\d-\d\d)$/;
@@ -73,6 +70,15 @@ function Waiting({ result }) {
   return <Text size="sm" c="dimmed">Loading…</Text>;
 }
 
+/** A weekly-plan series: its editors are retired, so there is nothing to open. */
+function WeeklyRetired() {
+  return (
+    <Alert color="yellow" variant="light" data-testid="agenda-weekly-retired">
+      This series uses weekly plans, which are retired. Migrate it to the planner.
+    </Alert>
+  );
+}
+
 function plannerPath(seriesId, date) {
   const base = `/admin/content/agendas/${encodeURIComponent(seriesId)}`;
   return date ? `${base}?date=${encodeURIComponent(date)}` : base;
@@ -87,7 +93,7 @@ export function AgendaSeriesRoute({ client = agendaClient, editors }) {
     return <AgendaTable key={seriesId} client={client} editors={editors} initialTable={result.table} />;
   }
   if (result?.kind === 'weekly') {
-    return <AgendaSeriesPage client={client} editors={editors} />;
+    return <WeeklyRetired />;
   }
   return <Waiting result={result} />;
 }
@@ -106,7 +112,7 @@ async function planDate({ client, seriesId, planId, calendar }) {
 }
 
 /** content/agendas/:seriesId/plans/:planId */
-export function AgendaPlanRoute({ client = agendaClient, editors }) {
+export function AgendaPlanRoute({ client = agendaClient }) {
   const { seriesId, planId } = useParams();
   const result = useSeriesKind(client, seriesId);
   const [date, setDate] = useState(null);
@@ -124,7 +130,7 @@ export function AgendaPlanRoute({ client = agendaClient, editors }) {
     };
   }, [client, seriesId, planId, calendar]);
   if (result?.kind === 'weekly') {
-    return <AgendaPlanEditor client={client} editors={editors} />;
+    return <WeeklyRetired />;
   }
   if (calendar && date !== null) {
     return <Navigate replace to={plannerPath(seriesId, date)} />;
@@ -137,7 +143,7 @@ export function AgendaWeekRoute({ client = agendaClient }) {
   const { seriesId, weekOf } = useParams();
   const result = useSeriesKind(client, seriesId);
   if (result?.kind === 'weekly') {
-    return <AgendaWeekRedirect client={client} />;
+    return <WeeklyRetired />;
   }
   if (result?.kind === 'table') {
     const calendar = result.table.series.calendar;

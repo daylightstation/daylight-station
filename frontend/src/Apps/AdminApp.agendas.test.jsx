@@ -10,21 +10,20 @@ it('renders the canonical agenda overview within the Admin shell',async()=>{
  expect(screen.getByRole('link',{name:'Agendas'})).toHaveAttribute('href','/admin/content/agendas');
  vi.unstubAllGlobals();
 });
-// A weekly-plan series: its table is refused, so its weekly pages open.
+// A weekly-plan series: its table is refused. Its editors are retired, so every address shows the same note.
 function weeklySeries() {
   const body = { code: 'series_not_migrated', message: 'This series still uses weekly plans' };
   return new Response(JSON.stringify(body), { status: 409, headers: { 'Content-Type': 'application/json' } });
 }
 
 it.each([
- ['/content/agendas/s','Series title'],
- ['/content/agendas/s/plans/p','Next week'],
-])('renders canonical route %s',async(path,heading)=>{
- const series={series_id:'s',title:'Series title',revision:1,calendar:{timezone:'UTC'},defaults:{participants:[],list:{sections:[]},activity_settings:{}}};
- const plan={plan_id:'p',series_id:'s',title:'Week',revision:1,week_of:'2026-11-23',scheduled_on:'2026-11-23',calendar:{timezone:'UTC'},state:'draft',participants:[],list:{sections:[]},activity_settings:{}};
- vi.stubGlobal('fetch',vi.fn(async url=>{const path=String(url);let body;if(path.includes('/table'))return weeklySeries();if(path.endsWith('/planning-context'))body={thisWeek:'2026-11-16',nextWeek:'2026-11-23'};else if(path.includes('/people'))body={people:[]};else if(path.endsWith('/plans/p'))body=plan;else if(path.endsWith('/plans'))body={plans:[{document:plan,etag:'"p"'}]};else body=series;return new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json',ETag:'"1"'}});}));
+ '/content/agendas/s',
+ '/content/agendas/s/plans/p',
+ '/content/agendas/s/weeks/2026-11-23',
+])('a weekly-plan series at %s says it needs moving to the planner',async(path)=>{
+ vi.stubGlobal('fetch',vi.fn(async url=>String(url).includes('/table')?weeklySeries():new Response(JSON.stringify({people:[]}),{status:200,headers:{'Content-Type':'application/json'}})));
  render(<MemoryRouter initialEntries={[path]}><AdminApp/></MemoryRouter>);
- expect(await screen.findByRole('heading',{name:heading})).toBeTruthy();
+ expect(await screen.findByText(/uses weekly plans, which are retired/)).toBeTruthy();
  vi.unstubAllGlobals();
 });
 

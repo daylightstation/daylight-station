@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Real controlled editor + Agenda reducer in Chromium, with all network blocked. */
+/** Real controlled editor + Agenda plan edits (bindings follow swapped content) in Chromium, with all network blocked. */
 import assert from 'node:assert/strict';
 import {mkdtempSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -21,15 +21,17 @@ const bundle=await build({stdin:{resolveDir:repo,loader:'jsx',contents:`
  import {MemoryRouter} from 'react-router-dom';
  import ListDraftEditor from './__capabilities/content-catalog/browser/admin/ListDraftEditor.jsx';
  import AgendasIndex from './__app_modules/household/agenda/browser/admin/AgendasIndex.jsx';
- import {planDraftReducer} from './__app_modules/household/agenda/browser/admin/planDraftReducer.js';
+ import {applyPlanEdit} from './__app_modules/household/agenda/portable/planEdits.mjs';
  import {remapParticipantKeys} from './__app_modules/games/party-games/portable/participantSettings.mjs';
  const binding=mode=>({schema:'agenda-activity-setup/v1',action:'open',consumer:{id:'party-games',version:1},participants:{mode:'explicit',ids:['visitor']},settings:{schema:'party-games-participant-setup/v1',autostart:false,charades:{default_clue_mode:mode,clue_modes:{visitor:mode}}}});
  const plan={participants:[{id:'visitor',anonymous:true,display:{name:'Visitor',avatar:null}}],list:{sections:[{uid:'section',title:'Activities',items:[{uid:'alpha',label:'Alpha',open:'party-games/charades:alpha',image:'/neutral-alpha.png'},{uid:'beta',label:'Beta',open:'party-games/charades:beta',image:'/neutral-beta.png'},{uid:'gamma',label:'Gamma',open:'party-games/charades:gamma',image:'/neutral-gamma.png'}]}]},activity_settings:{alpha:binding('text'),beta:binding('image'),gamma:binding('reader')}};
  window.commands=[];
+ // The edit loop the retired weekly editors ran: apply each command to the draft, keep the draft on a refused one.
+ const reduce=(state,{command,options})=>{try{return {...state,draft:applyPlanEdit(state.draft,command,options)};}catch(error){return {...state,error:error.message};}};
  function Editor(){
-  const [state,dispatch]=useReducer(planDraftReducer,null,()=>planDraftReducer(null,{type:'load',document:plan,etag:'fixture'}));
+  const [state,dispatch]=useReducer(reduce,null,()=>({draft:structuredClone(plan)}));
   const [readOnly,setReadOnly]=useState(false);window.state=state;
-  return <><button onClick={()=>setReadOnly(value=>!value)}>Toggle read only</button><ListDraftEditor list={state.draft.list} readOnly={readOnly} onEdit={command=>{window.commands.push(command);dispatch({type:'edit',command,options:{remapActivitySettings:({settings,participantKeyMap})=>remapParticipantKeys({settings,keyMap:participantKeyMap})}});}} renderItemSettings={({item})=><output data-uid={item.uid}>{item.uid}: {state.draft.activity_settings[item.uid]?.settings.charades.default_clue_mode}</output>}/></>;
+  return <><button onClick={()=>setReadOnly(value=>!value)}>Toggle read only</button><ListDraftEditor list={state.draft.list} readOnly={readOnly} onEdit={command=>{window.commands.push(command);dispatch({command,options:{remapActivitySettings:({settings,participantKeyMap})=>remapParticipantKeys({settings,keyMap:participantKeyMap})}});}} renderItemSettings={({item})=><output data-uid={item.uid}>{item.uid}: {state.draft.activity_settings[item.uid]?.settings.charades.default_clue_mode}</output>}/></>;
  }
  const historyClient={seriesList:async()=>({document:{series:['unrelated','owned'].map(series_id=>({document:{series_id,title:'Acceptance',status:'archived'}}))}})};
  const root=createRoot(document.getElementById('root'));

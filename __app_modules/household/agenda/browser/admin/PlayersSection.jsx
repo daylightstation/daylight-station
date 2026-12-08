@@ -1,7 +1,6 @@
 // PlayersSection.jsx — who plays an activity and the activity's own settings
 // for them: everyone, or a chosen few by portrait, then the activity's
-// participant editor. Shared by the planner's parameters modal and the weekly
-// editors' activity accordion (ActivitySettings.jsx).
+// participant editor, in the planner's row settings (useRowSettings.jsx).
 import React, { useEffect, useState } from 'react';
 import { Avatar, Checkbox, Combobox, Group, Radio, Stack, Text, TextInput, useCombobox } from '@mantine/core';
 import { DaylightMediaPath } from '../../../../../frontend/src/lib/api.mjs';

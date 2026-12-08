@@ -82,7 +82,7 @@ function AdminApp() {
               <Route path="content/agendas" element={<AgendasIndex />} />
               <Route path="content/agendas/:seriesId" element={<AgendaSeriesRoute editors={participantEditors} />} />
               <Route path="content/agendas/:seriesId/weeks/:weekOf" element={<AgendaWeekRoute />} />
-              <Route path="content/agendas/:seriesId/plans/:planId" element={<AgendaPlanRoute editors={participantEditors} />} />
+              <Route path="content/agendas/:seriesId/plans/:planId" element={<AgendaPlanRoute />} />
               <Route path="content/games" element={<GamesIndex />} />
               <Route path="content/games/:consoleId" element={<ConsoleDetail />} />
               <Route path="content/art" element={<ArtLibrary />} />
