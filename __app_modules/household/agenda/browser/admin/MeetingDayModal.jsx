@@ -3,7 +3,7 @@
 // the move); the modal previews where the next meeting lands.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Group, Modal, Select, Stack, Text } from '@mantine/core';
-import { WEEKDAYS, addDays } from '../../portable/occurrences.mjs';
+import { WEEKDAYS } from '../../portable/occurrences.mjs';
 import { meetingDayChange } from '../../portable/meetingDay.mjs';
 
 const MONTH_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
@@ -14,16 +14,27 @@ const DAY_OPTIONS = WEEKDAYS.map((day) => ({ value: day, label: day[0].toUpperCa
 const REFUSALS = {
   meeting_tonight: 'The meeting is tonight. Change the day once it is over.',
   revision_conflict: 'The series changed on another device. Close this and try again.',
+  meeting_not_held: 'A past meeting is still being filled in. Try again later.',
+  meeting_day_too_far: 'That would move the next meeting more than six days. Choose a nearer day.',
+  date_conflict: 'Two plans would land on the same date. Clear one of them, then try again.',
+  series_archived: 'This series is archived.',
 };
 
 function asDate(date) {
   return new Date(`${date}T00:00:00Z`);
 }
 
-/** "Dec 14 becomes Sun, Dec 13" */
-function previewText(from, to) {
-  const target = asDate(to);
-  return `${MONTH_DAY.format(asDate(from))} becomes ${WEEKDAY.format(target)}, ${MONTH_DAY.format(target)}`;
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+/** "Dec 14 becomes Sun, Dec 13. Every meeting from Dec 14 on moves 1 day earlier." */
+function previewText({ from, first, shift }) {
+  const target = asDate(first);
+  const moved = `${MONTH_DAY.format(asDate(from))} becomes ${WEEKDAY.format(target)}, ${MONTH_DAY.format(target)}.`;
+  const direction = shift < 0 ? 'earlier' : 'later';
+  const every = `Every meeting from ${MONTH_DAY.format(asDate(from))} on moves ${plural(Math.abs(shift), 'day')} ${direction}.`;
+  return `${moved} ${every}`;
 }
 
 /** What choosing `day` would do now, or null when it cannot be worked out. */
@@ -35,14 +46,17 @@ function useChange(table, day, now) {
     try {
       const calendar = table.series.calendar;
       const occurrences = table.program?.occurrences || {};
-      return meetingDayChange({ now: now(), calendar, occurrences, meetingDay: day });
+      // The server places the next meeting after the last held one; the table's held columns show it.
+      const held = (table.columns || []).filter((column) => column.held && !column.skipped);
+      const lastHeld = held.length ? held[held.length - 1].date : null;
+      return meetingDayChange({ now: now(), calendar, occurrences, meetingDay: day, lastHeld });
     } catch {
       return null;
     }
   }, [table, day, now]);
 }
 
-function Preview({ table, change }) {
+function Preview({ change }) {
   if (!change) {
     return null;
   }
@@ -52,12 +66,14 @@ function Preview({ table, change }) {
   if (change.unchanged) {
     return <Text size="sm" c="dimmed">The series meets on this day now.</Text>;
   }
-  const next = table.current.date;
-  return <Text size="sm" data-testid="meeting-day-preview">{previewText(next, addDays(next, change.shift))}</Text>;
+  if (change.tooFar) {
+    return <Text size="sm" c="red">{REFUSALS.meeting_day_too_far}</Text>;
+  }
+  return <Text size="sm" data-testid="meeting-day-preview">{previewText(change)}</Text>;
 }
 
 export default function MeetingDayModal({
-  opened, table, client, seriesId, onSaved, onClose, now = () => new Date(),
+  opened, table, client, seriesId, onSaved, onClose, pendingChanges = false, now = () => new Date(),
 }) {
   const currentDay = table?.series.calendar.meeting_day ?? null;
   const [day, setDay] = useState(currentDay);
@@ -72,7 +88,8 @@ export default function MeetingDayModal({
   }, [opened, currentDay]);
 
   const change = useChange(table, day, now);
-  const canSave = Boolean(change) && !change.unchanged && !change.tonight && !saving;
+  const allowed = Boolean(change) && !change.unchanged && !change.tonight && !change.tooFar;
+  const canSave = allowed && !pendingChanges && !saving;
 
   const save = async () => {
     setSaving(true);
@@ -99,7 +116,10 @@ export default function MeetingDayModal({
           allowDeselect={false}
           w={180}
         />
-        <Preview table={table} change={change} />
+        <Preview change={change} />
+        {allowed && pendingChanges && (
+          <Text size="sm" c="dimmed">Waiting for your other changes to save first.</Text>
+        )}
         {error && <Text size="sm" c="red" role="alert">{error}</Text>}
         <Group justify="flex-end" gap="xs">
           <Button variant="subtle" size="xs" onClick={onClose}>Cancel</Button>

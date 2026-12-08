@@ -18,7 +18,9 @@ const table = {
   program: { occurrences: {} },
 };
 
-function renderModal({ now = thursdayEvening, client = { changeMeetingDay: vi.fn(async () => ({})) } } = {}) {
+function renderModal({
+  now = thursdayEvening, client = { changeMeetingDay: vi.fn(async () => ({})) }, pendingChanges = false,
+} = {}) {
   const onSaved = vi.fn();
   const onClose = vi.fn();
   render(
@@ -31,6 +33,7 @@ function renderModal({ now = thursdayEvening, client = { changeMeetingDay: vi.fn
         onSaved={onSaved}
         onClose={onClose}
         now={now}
+        pendingChanges={pendingChanges}
       />
     </MantineProvider>,
   );
@@ -58,7 +61,9 @@ describe('MeetingDayModal', () => {
   it('previews where the next meeting lands and sends the change with the series ETag', async () => {
     const { client, onSaved, onClose } = renderModal();
     await choose('Sunday');
-    expect(screen.getByTestId('meeting-day-preview')).toHaveTextContent('Dec 14 becomes Sun, Dec 13');
+    expect(screen.getByTestId('meeting-day-preview')).toHaveTextContent(
+      'Dec 14 becomes Sun, Dec 13. Every meeting from Dec 14 on moves 1 day earlier.',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(client.changeMeetingDay).toHaveBeenCalledWith('weekly', 'sunday', '"series-1"');
@@ -70,10 +75,19 @@ describe('MeetingDayModal', () => {
     const client = { changeMeetingDay: vi.fn(async () => { throw failure; }) };
     const { onSaved } = renderModal({ client });
     await choose('Friday');
-    expect(screen.getByTestId('meeting-day-preview')).toHaveTextContent('Dec 14 becomes Fri, Dec 11');
+    expect(screen.getByTestId('meeting-day-preview')).toHaveTextContent(
+      'Dec 14 becomes Fri, Dec 11. Every meeting from Dec 14 on moves 3 days earlier.',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('changed on another device');
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('waits for this tab\'s unsaved changes before saving', async () => {
+    renderModal({ pendingChanges: true });
+    await choose('Sunday');
+    expect(screen.getByText('Waiting for your other changes to save first.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
   it('does not offer a change during the meeting', async () => {

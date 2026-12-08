@@ -14,7 +14,9 @@
 import { UnplayableInputs } from './UnplayableInputs.mjs';
 import { sha256Text } from '#system/utils/sha256.mjs';
 import { currentOccurrence, meetingDatesFrom, addDays, rolloverDate } from '../../portable/occurrences.mjs';
-import { meetingDayChange, moveProgramDates, openFromDate } from '../../portable/meetingDay.mjs';
+import {
+  meetingDayChange, moveProgramDates, openFromDate, programCalendar,
+} from '../../portable/meetingDay.mjs';
 import { applyCommand, undoCheck } from '../../portable/programCommands.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
 import { validateProgram } from '../domain/programContract.mjs';
@@ -242,7 +244,12 @@ export class AgendaProgramService {
 
   /* ---------- reading ---------- */
 
-  async loadSeries(ids) {
+  /**
+   * The series and its program. A meeting-day change whose program was saved
+   * but whose `series.yml` was not is read with the program's day; with
+   * `settle` (callers holding the series lane) `series.yml` is finished too.
+   */
+  async loadSeries(ids, { settle = false } = {}) {
     const series = await this.store.readSeries(ids);
     if (!series) {
       throw fail('not_found', 'Series not found');
@@ -254,7 +261,33 @@ export class AgendaProgramService {
     if (!program) {
       throw fail('not_found', 'Program not found');
     }
-    return { series: series.document, program: program.document, seriesDigest: series.digest };
+    const calendar = programCalendar(series.document.calendar, program.document);
+    if (calendar === series.document.calendar) {
+      return { series: series.document, program: program.document, seriesDigest: series.digest };
+    }
+    if (!settle) {
+      return { series: { ...series.document, calendar }, program: program.document, seriesDigest: series.digest };
+    }
+    const finished = await this.finishDayChange(ids, series.document, calendar);
+    return { series: finished.document, program: program.document, seriesDigest: finished.digest };
+  }
+
+  /** Write the program's meeting day into `series.yml`. Callers hold the series lane. */
+  async finishDayChange(ids, series, calendar) {
+    const document = {
+      ...series,
+      calendar,
+      revision: series.revision + 1,
+      updated_at: this.clock().toISOString(),
+    };
+    await this.store.writeSeries({ ...ids, document });
+    this.logger.warn?.('agenda.series.meeting_day_finished', {
+      seriesId: ids.seriesId,
+      from: series.calendar.meeting_day,
+      to: calendar.meeting_day,
+      since: calendar.since,
+    });
+    return this.store.readSeries(ids);
   }
 
   currentFor(series, program, now) {
@@ -281,7 +314,7 @@ export class AgendaProgramService {
   async keepCurrent(ids) {
     return this.store.withSeriesLane(ids, async () => {
       const now = this.clock();
-      const { series, program } = await this.loadSeries(ids);
+      const { series, program } = await this.loadSeries(ids, { settle: true });
       const current = this.currentFor(series, program, now);
       const held = await this.freezeElapsed({ ids, series, program, now, currentDate: current.date });
       const result = await this.writer.writeOpen({ ...ids, now });
@@ -394,9 +427,7 @@ export class AgendaProgramService {
     }
     const through = addDays(currentDate, -1);
     const dates = openDates({ calendar: series.calendar, lastHeldDate: null, current: starts[0], through });
-    // After a change of meeting day, the new day's dates before `since` were never meetings.
-    const since = series.calendar.since ?? '';
-    return dates.filter((date) => date >= since && !occurrences[date]?.skipped && !history.held[date]);
+    return dates.filter((date) => !occurrences[date]?.skipped && !history.held[date]);
   }
 
   /** A held list joins history first, then its file; a filled-in meeting is written first, then history. */
@@ -480,7 +511,7 @@ export class AgendaProgramService {
     }
     return this.store.withSeriesLane(ids, async () => {
       const now = this.clock();
-      const loaded = await this.loadSeries(ids);
+      const loaded = await this.loadSeries(ids, { settle: true });
       let program = loaded.program;
       const current = this.currentFor(loaded.series, program, now);
       await this.freezeElapsed({ ids, series: loaded.series, program, now, currentDate: current.date });
@@ -719,9 +750,10 @@ export class AgendaProgramService {
    * the series repository (`expectedEtag` is the series ETag), and inside its
    * write lane every date from the current meeting on moves to the new day
    * (portable/meetingDay.mjs), the open lists of the old dates are set aside
-   * in `plans/_rescheduled/`, and the program is saved with revision + 1.
-   * Held meetings and history do not change. Refused as `meeting_tonight`
-   * while the current meeting is being held.
+   * in `plans/_rescheduled/`, and the program is saved with revision + 1 and
+   * the day it now meets on. Held meetings and history do not change.
+   * A change whose program was saved but whose series was not is finished,
+   * never repeated.
    */
   async changeMeetingDay({ householdId, seriesId, meetingDay, expectedEtag, actor = null }) {
     if (!this.seriesRepository) {
@@ -735,7 +767,7 @@ export class AgendaProgramService {
       expectedEtag,
       movesDates: true,
       mutate: async (series) => {
-        change = await this.moveDates({ ids, series, meetingDay });
+        change = await this.moveDates({ ids, series, meetingDay, actor });
         const calendar = { ...series.calendar, meeting_day: meetingDay, since: change.since };
         return { ...series, calendar, updated_at: this.clock().toISOString() };
       },
@@ -744,9 +776,11 @@ export class AgendaProgramService {
       seriesId,
       from: change.fromDay,
       to: meetingDay,
+      since: change.since,
       shift: change.shift,
       dates: change.dateMap,
       programRevision: change.revision,
+      resumed: change.resumed,
       actor,
     });
     try {
@@ -762,36 +796,59 @@ export class AgendaProgramService {
     return { series: saved, revision: change.revision, shift: change.shift, dates: change.dateMap };
   }
 
-  /** The program's part of a meeting-day change; runs inside the series repository's lane. */
-  async moveDates({ ids, series, meetingDay }) {
-    if (!series) {
+  /**
+   * The program's part of a meeting-day change; runs inside the series
+   * repository's lane. When the program already records `meetingDay` (an
+   * earlier attempt saved it, then failed before `series.yml`), nothing moves
+   * again: the series write is all that is left.
+   */
+  async moveDates({ ids, series: stored, meetingDay, actor }) {
+    if (!stored) {
       throw fail('not_found', 'Series not found');
     }
-    if (series.schema !== 'agenda-series/v2') {
+    if (stored.schema !== 'agenda-series/v2') {
       throw fail('series_not_migrated', 'This series still uses weekly plans');
     }
-    if (series.status !== 'active') {
+    if (stored.status !== 'active') {
       throw fail('series_archived', 'This series is archived');
     }
     const programFile = await this.store.readProgram(ids);
     if (!programFile) {
       throw fail('not_found', 'Program not found');
     }
-    const now = this.clock();
     const program = programFile.document;
+    const calendar = programCalendar(stored.calendar, program);
+    if (calendar.meeting_day === meetingDay) {
+      if (stored.calendar.meeting_day === meetingDay) {
+        throw fail('same_meeting_day', 'The series already meets on that day');
+      }
+      const since = program.meeting_day.since;
+      return { fromDay: stored.calendar.meeting_day, since, shift: null, dateMap: {}, revision: program.revision, resumed: true };
+    }
+    const series = { ...stored, calendar };
+    const now = this.clock();
     const current = this.currentFor(series, program, now);
     await this.freezeElapsed({ ids, series, program, now, currentDate: current.date });
     const occurrences = program.occurrences || {};
-    const plan = meetingDayChange({ now, calendar: series.calendar, occurrences, meetingDay });
-    if (plan.unchanged) {
-      throw fail('same_meeting_day', 'The series already meets on that day');
-    }
+    const history = await this.store.readHistory(ids);
+    const lastHeld = Object.keys(history.held).sort().pop() ?? null;
+    const plan = meetingDayChange({ now, calendar, occurrences, meetingDay, lastHeld });
     if (plan.tonight) {
       throw fail('meeting_tonight', 'The meeting is tonight; change the day once it is over');
     }
-    const oldDay = series.calendar.meeting_day;
+    if (await this.meetingsNotHeld({ ids, series, program, history, before: plan.from })) {
+      throw fail('meeting_not_held', 'A meeting that has passed is not held yet; try again later');
+    }
+    if (plan.tooFar) {
+      throw fail('meeting_day_too_far', 'The next meeting would move more than six days');
+    }
+    const oldDay = calendar.meeting_day;
     const moved = moveProgramDates(program, { from: plan.from, shift: plan.shift, oldDay });
-    const next = { ...moved.program, revision: program.revision + 1 };
+    const next = {
+      ...moved.program,
+      revision: program.revision + 1,
+      meeting_day: { day: meetingDay, since: plan.first },
+    };
     if (!validateProgram(next).valid) {
       throw fail('invalid_document', 'The moved program would be invalid');
     }
@@ -802,7 +859,51 @@ export class AgendaProgramService {
       }
     }
     await this.store.writeProgram({ ...ids, document: next });
-    return { fromDay: oldDay, since: plan.first, shift: plan.shift, dateMap: moved.dateMap, revision: next.revision };
+    await this.journalDayChange({ ids, actor, now, revision: next.revision, from: oldDay, to: meetingDay, plan, dateMap: moved.dateMap });
+    return {
+      fromDay: oldDay, since: plan.first, shift: plan.shift, dateMap: moved.dateMap, revision: next.revision, resumed: false,
+    };
+  }
+
+  /**
+   * Whether a passed meeting before `before` is still not held (a backfill
+   * waiting for a content source): its date would be lost once the day moves.
+   */
+  async meetingsNotHeld({ ids, series, program, history, before }) {
+    const openLists = new Map();
+    for (const entry of await this.store.listOccurrences(ids)) {
+      const document = entry.document;
+      if (document?.status === 'open' && !program.occurrences?.[document.meeting_on]?.skipped) {
+        openLists.set(document.meeting_on, document);
+      }
+    }
+    return this.passedMeetings({ series, program, history, openLists, currentDate: before }).length > 0;
+  }
+
+  /** One journal line for the move, so the series' history of changes names it. */
+  async journalDayChange({ ids, actor, now, revision, from, to, plan, dateMap }) {
+    const entry = {
+      op_id: `meeting-day-${revision}`,
+      at: now.toISOString(),
+      actor,
+      device: null,
+      type: 'meeting-day',
+      target: {},
+      dates: null,
+      before: { meeting_day: from },
+      after: { meeting_day: to, since: plan.first, shift: plan.shift, dates: dateMap },
+      revision,
+    };
+    try {
+      await this.store.appendJournal({ ...ids, entries: [entry] });
+    } catch (error) {
+      this.logger.error?.('agenda.program.journal_failed', {
+        seriesId: ids.seriesId,
+        revision,
+        code: error.code ?? null,
+        message: error.message,
+      });
+    }
   }
 
   /* ---------- table ---------- */
@@ -825,7 +926,7 @@ export class AgendaProgramService {
     const { seriesId } = ids;
     return this.store.withSeriesLane(ids, async () => {
       const now = this.clock();
-      const { series, program, seriesDigest } = await this.loadSeries(ids);
+      const { series, program, seriesDigest } = await this.loadSeries(ids, { settle: true });
       const calendar = series.calendar;
       const current = this.currentFor(series, program, now);
       await this.freezeElapsed({ ids, series, program, now, currentDate: current.date });

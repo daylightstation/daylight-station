@@ -21,7 +21,7 @@ const SERIES_FIELDS = [
 const CALENDAR_FIELDS = ['frequency', 'timezone', 'meeting_day', 'rollover', 'since'];
 const PROGRAM_FIELDS = [
   'schema', 'household_id', 'series_id', 'revision', 'metadata', 'people', 'sections', 'rows', 'occurrences',
-  'applied_ops', 'created_at', 'updated_at',
+  'applied_ops', 'meeting_day', 'created_at', 'updated_at',
 ];
 const PERSON_FIELDS = ['id', 'person', 'anonymous', 'name', 'on', 'away'];
 const SECTION_FIELDS = ['uid', 'title', 'rows'];
@@ -375,6 +375,11 @@ export function validateProgram(program) {
     errors.need(isObject(program.metadata), 'metadata', 'List metadata is an object');
   }
   checkAppliedOps(program.applied_ops, errors);
+  // Set by a change of meeting day, in the same write as the moved dates.
+  if (program.meeting_day !== undefined && errors.fields(program.meeting_day, ['day', 'since'], 'meeting_day')) {
+    errors.need(WEEKDAYS.includes(program.meeting_day.day), 'meeting_day.day');
+    errors.need(isDate(program.meeting_day.since), 'meeting_day.since');
+  }
   return errors.result();
 }
 

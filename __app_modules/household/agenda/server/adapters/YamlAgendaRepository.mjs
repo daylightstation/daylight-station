@@ -33,6 +33,15 @@ function read(file) {
 
 const sharedLanes = new AgendaWriteLanes();
 
+/** Whether `next` differs from `old` only in its calendar's meeting day and `since` (and its stamps). */
+function onlyMeetingDayChanged(old, next) {
+  const strip = ({revision, updated_at, calendar, ...rest}) => {
+    const {meeting_day, since, ...kept} = calendar || {};
+    return {...rest, calendar: kept};
+  };
+  return JSON.stringify(strip(old)) === JSON.stringify(strip(next));
+}
+
 // A program series (v2) is read beside weekly plans (v1); a v2 series carries no list of its own.
 function isV1Series(document) {
   return document?.schema !== 'agenda-series/v2';
@@ -158,6 +167,7 @@ export class YamlAgendaRepository {
       if (!old && !v1) throw fail('invalid_document','Program series are created by migration');
       if (v1) this.validateEmbeddedList(next.defaults?.list);
       if (!(v1 ? validateSeries(next) : validateAnySeries(next)).valid) throw fail('invalid_document','Invalid series');
+      if (movesDates && old && !onlyMeetingDayChanged(old.document,next)) throw fail('invalid_document','Only the meeting day may change here');
       const calendarChanged=old && JSON.stringify(old.document.calendar)!==JSON.stringify(next.calendar);
       if (calendarChanged && !(movesDates && !v1) && (await this.listPlans({householdId,seriesId})).length) throw fail('calendar_locked','Calendar migration required');
       const file=path.join(this.seriesDir(householdId,seriesId),'series.yml');

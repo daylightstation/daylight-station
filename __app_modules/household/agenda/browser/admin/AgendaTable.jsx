@@ -520,6 +520,7 @@ export default function AgendaTable({
         client={client}
         seriesId={seriesId}
         onSaved={read}
+        pendingChanges={(state?.pending ?? 0) > 0 || state?.status === 'saving'}
         onClose={() => setMeetingDayOpen(false)}
       />
     </Stack>

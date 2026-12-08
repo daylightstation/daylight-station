@@ -10,6 +10,7 @@ import { personPresent } from '../../portable/presence.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
 import { writtenItemAction } from '../domain/programContract.mjs';
 import { readHeldState } from './heldHistory.mjs';
+import { programCalendar } from '../../portable/meetingDay.mjs';
 
 const MAX_RESOLVED_DATES = 520;
 const NEXT_DATES_LOOKAHEAD = 60;
@@ -157,10 +158,13 @@ export async function buildWrittenPlan({ series, program, column, previous, dire
 
 /**
  * Consecutive meeting dates from the one after the last held meeting (or
- * from `current` when nothing is held yet) through `through`.
+ * from `current` when nothing is held yet) through `through`. After a change
+ * of meeting day, never before `calendar.since`: the new day's dates before
+ * it were never meetings, so they neither play nor move a rule along.
  */
 export function openDates({ calendar, lastHeldDate, current, through }) {
-  const from = lastHeldDate ? addDays(lastHeldDate, 1) : current;
+  const after = lastHeldDate ? addDays(lastHeldDate, 1) : current;
+  const from = calendar.since && calendar.since > after ? calendar.since : after;
   const dates = [];
   for (const date of meetingDatesFrom({ calendar, from, count: MAX_RESOLVED_DATES })) {
     if (date > through) {
@@ -271,7 +275,8 @@ export class OccurrenceWriter {
       return null;
     }
     const program = programFile.document;
-    const calendar = series.document.calendar;
+    // A day change not yet written to series.yml: the program's day is the series' day.
+    const calendar = programCalendar(series.document.calendar, program);
     const current = currentOccurrence({ now, calendar, occurrences: program.occurrences });
     const next = followingDate({ calendar, date: current.date, occurrences: program.occurrences });
     const heldState = await readHeldState({

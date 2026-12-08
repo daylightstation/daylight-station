@@ -271,6 +271,21 @@ export class YamlProgramStore {
     return { document, digest: sha256(raw) };
   }
 
+  /**
+   * Write a v2 series document. Only for finishing a meeting-day change the
+   * program already records; callers hold the series lane. Other series
+   * writes go through the series repository, which checks the ETag.
+   */
+  async writeSeries({ householdId, seriesId, document }) {
+    const ids = { householdId, seriesId };
+    this.assertWritable(ids);
+    if (document?.schema !== 'agenda-series/v2' || !validateSeriesV2(document).valid) {
+      throw fail('invalid_document', 'Invalid series');
+    }
+    this.checkOwner(document, ids);
+    saveYamlToPathAtomic(this.file(ids, 'series.yml'), document, { durable: true });
+  }
+
   /* ---------- program ---------- */
 
   async readProgram(ids) {

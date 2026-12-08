@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { meetingDayChange, moveProgramDates } from './meetingDay.mjs';
+import { meetingDayChange, moveProgramDates, programCalendar } from './meetingDay.mjs';
+import { applyCommand } from './programCommands.mjs';
 import { validateProgram } from '../server/domain/programContract.mjs';
 
 const calendarOn = (day) => ({ frequency: 'weekly', timezone: 'America/Los_Angeles', meeting_day: day, rollover: '03:00' });
@@ -39,6 +40,26 @@ describe('meetingDayChange', () => {
     for (const now of [evening, lateNight]) {
       expect(meetingDayChange({ now, calendar: calendarOn('monday'), meetingDay: 'sunday' }).tonight).toBe(true);
     }
+  });
+
+  it('puts the new first meeting after the last held one', () => {
+    // Sun Dec 13, 20:00: Mon Dec 14 was held early, on Sat Dec 12.
+    const now = new Date('2026-12-14T04:00:00Z');
+    const occurrences = { '2026-12-14': { held_on: '2026-12-12' } };
+    const args = { now, calendar: calendarOn('monday'), occurrences, meetingDay: 'sunday' };
+    expect(meetingDayChange({ ...args, lastHeld: '2026-12-14' })).toMatchObject({
+      from: '2026-12-21', first: '2026-12-20', shift: -1, tooFar: false,
+    });
+    // Without it, tonight's date would land before the held meeting.
+    expect(meetingDayChange(args)).toMatchObject({ first: '2026-12-13', tooFar: true });
+  });
+
+  it('marks a shift of more than six days as too far', () => {
+    // Sat Dec 19: the Dec 14 meeting is held on Sun Dec 20.
+    const now = new Date('2026-12-19T20:00:00Z');
+    const occurrences = { '2026-12-14': { held_on: '2026-12-20' } };
+    const change = meetingDayChange({ now, calendar: calendarOn('monday'), occurrences, meetingDay: 'friday' });
+    expect(change).toMatchObject({ from: '2026-12-14', first: '2026-12-25', shift: 11, tooFar: true });
   });
 
   it('marks the same day as unchanged and refuses an unknown day', () => {
@@ -151,5 +172,40 @@ describe('moveProgramDates', () => {
     const copy = structuredClone(program);
     moveProgramDates(program, { from: '2026-12-14', shift: -1, oldDay: 'monday' });
     expect(program).toEqual(copy);
+  });
+});
+
+describe('programCalendar', () => {
+  it('reads the day a program was moved to before its series was written', () => {
+    const calendar = calendarOn('monday');
+    expect(programCalendar(calendar, {})).toBe(calendar);
+    const moved = { meeting_day: { day: 'sunday', since: '2026-12-13' } };
+    expect(programCalendar(calendar, moved)).toEqual({ ...calendar, meeting_day: 'sunday', since: '2026-12-13' });
+    const settled = { ...calendar, meeting_day: 'sunday', since: '2026-12-13' };
+    expect(programCalendar(settled, moved)).toBe(settled);
+  });
+});
+
+describe('commands after a change of meeting day', () => {
+  const sunday = calendarOn('sunday');
+  const context = { currentDate: '2026-12-13', calendar: sunday };
+
+  it('refuses a date that is no longer a meeting', () => {
+    const program = mondayProgram();
+    const command = { op_id: 'op-1', type: 'set-cell', row: 'a', date: '2026-12-14', value: { input: 'x:3' } };
+    expect(() => applyCommand(program, command, context)).toThrow(expect.objectContaining({ code: 'not_a_meeting_date' }));
+    const onSunday = { ...command, date: '2026-12-20' };
+    expect(applyCommand(program, onSunday, context).program.rows.a.cells['2026-12-20']).toEqual({ input: 'x:3' });
+  });
+
+  it('refuses a restore whose paths or checkboxes name such a date', () => {
+    const program = mondayProgram();
+    const byPath = { op_id: 'u-1', type: 'restore', path: ['rows', 'a', 'cells', '2026-12-21'], value: { input: 'x' } };
+    expect(() => applyCommand(program, byPath, context)).toThrow(expect.objectContaining({ code: 'not_a_meeting_date' }));
+    const byMembership = {
+      op_id: 'u-2', type: 'restore', memberships: [{ row: 'a', date: '2026-12-21', list: 'off', member: true }],
+    };
+    expect(() => applyCommand(program, byMembership, context))
+      .toThrow(expect.objectContaining({ code: 'not_a_meeting_date' }));
   });
 });

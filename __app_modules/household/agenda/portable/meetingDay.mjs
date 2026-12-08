@@ -3,17 +3,22 @@
  * it) and the planner (which previews it).
  *
  * The rule: the new current meeting is the first date on the new day on or
- * after today (today being yesterday until the rollover time), and every
- * date from the current meeting on moves by the same number of days. So the
- * next meeting becomes the nearest upcoming date on the new day, and each
- * later week keeps its place in the order. The shift is never more than six
- * days either way. Dates before the current meeting (held meetings) do not
- * move.
+ * after today (today being yesterday until the rollover time) and after the
+ * last held meeting, and every date from the current meeting on moves by the
+ * same number of days. So the next meeting becomes the nearest upcoming date
+ * on the new day, and each later week keeps its place in the order. A shift
+ * of more than six days either way is refused. Dates before the current
+ * meeting (held meetings) do not move.
+ *
+ * The program records the day it was moved to (`program.meeting_day`:
+ * { day, since }) in the same write as its moved dates, so a change
+ * interrupted before `series.yml` was written is finished, never repeated.
  */
 import { WEEKDAYS, addDays, currentOccurrence, rolloverDate } from './occurrences.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK = 7;
+const MAX_SHIFT = 6;
 
 function fail(code, message) {
   throw Object.assign(new Error(message), { code });
@@ -47,25 +52,42 @@ export function openFromDate({ now, calendar, occurrences = {} }) {
 }
 
 /**
+ * The series calendar as the program records it: a program moved to another
+ * day whose `series.yml` was not written yet meets on the program's day.
+ */
+export function programCalendar(calendar, program) {
+  const recorded = program?.meeting_day;
+  if (!recorded || (recorded.day === calendar.meeting_day && recorded.since === calendar.since)) {
+    return calendar;
+  }
+  return { ...calendar, meeting_day: recorded.day, since: recorded.since };
+}
+
+/**
  * What moving to `meetingDay` would do now:
- *   { from, first, shift, current, tonight, unchanged }
+ *   { from, first, shift, current, tonight, unchanged, tooFar }
  * `from` is the first meeting date that moves (the current meeting, counting
  * a skipped one), `first` the date it moves to, `shift` the days every moving
  * date moves by. `tonight` is true while the current meeting is being held,
- * when the day must not change.
+ * when the day must not change. `lastHeld` is the last held meeting date:
+ * `first` is always after it. `tooFar` marks a shift over six days.
  */
-export function meetingDayChange({ now, calendar, occurrences = {}, meetingDay }) {
+export function meetingDayChange({ now, calendar, occurrences = {}, meetingDay, lastHeld = null }) {
   const day = WEEKDAYS.indexOf(meetingDay);
   if (day < 0) {
     fail('invalid_request', 'Unknown meeting day');
   }
   const current = currentOccurrence({ now, calendar, occurrences });
   const from = openFromDate({ now, calendar, occurrences });
-  const first = onOrAfter(rolloverDate({ now, calendar }), day);
+  const today = rolloverDate({ now, calendar });
+  const afterHeld = lastHeld ? addDays(lastHeld, 1) : today;
+  const first = onOrAfter(afterHeld > today ? afterHeld : today, day);
+  const shift = daysBetween(from, first);
   return {
     from,
     first,
-    shift: daysBetween(from, first),
+    shift,
+    tooFar: Math.abs(shift) > MAX_SHIFT,
     current,
     tonight: Boolean(current.isToday),
     unchanged: meetingDay === calendar.meeting_day,

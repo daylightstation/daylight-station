@@ -55,6 +55,7 @@ export function describeChange(change, { rowTitle, dateLabel, seriesTitle, perso
 
 const REFUSALS = {
   held_occurrence: 'That date has already been held.',
+  not_a_meeting_date: 'The meeting day changed, so that date is no longer a meeting.',
   undo_conflict: 'A later change has to be undone first.',
   unknown_row: 'That item is no longer here.',
   not_found: 'That is no longer here.',

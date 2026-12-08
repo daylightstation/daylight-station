@@ -18,10 +18,11 @@
  * or null when the edit can change every open date.
  *
  * Throws an Error with `code`: 'held_occurrence' for a date before
- * `currentDate`, 'unknown_row', or 'invalid_command'.
+ * `currentDate`, 'not_a_meeting_date' for an open date off the calendar's
+ * meeting day (when a calendar is given), 'unknown_row', or 'invalid_command'.
  */
 import { rowState } from './presence.mjs';
-import { addDays, meetingDatesFrom } from './occurrences.mjs';
+import { WEEKDAYS, addDays, meetingDatesFrom } from './occurrences.mjs';
 
 const ROW_SETTINGS = ['title', 'label', 'item', 'rule', 'setup'];
 const DATE_PATTERN = /^\d{4}-\d\d-\d\d$/;
@@ -308,10 +309,19 @@ function requireDate(date, field = 'date') {
   }
 }
 
-function requireOpenDate(date, currentDate) {
+/**
+ * An open date, and with the calendar known, a date the series meets on: a
+ * command made before the meeting day changed names a date that is no
+ * longer a meeting.
+ */
+function requireOpenDate(date, currentDate, calendar) {
   requireDate(date);
   if (currentDate && date < currentDate) {
     fail('held_occurrence', 'That meeting has already happened');
+  }
+  const day = WEEKDAYS.indexOf(calendar?.meeting_day);
+  if (day >= 0 && new Date(`${date}T00:00:00Z`).getUTCDay() !== day) {
+    fail('not_a_meeting_date', 'The series does not meet on that date');
   }
 }
 
@@ -425,8 +435,8 @@ function setOccurrenceField(program, date, key, value) {
  */
 
 const handlers = {
-  'set-cell'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'set-cell'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     const row = requireRow(program, command.row);
     requireCellValue(command.value);
     const previous = row.cells?.[command.date];
@@ -436,8 +446,8 @@ const handlers = {
     return { paths: [path], apply, dates: cellDates(row, command.date, previous, next) };
   },
 
-  'clear-cell'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'clear-cell'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     const row = requireRow(program, command.row);
     const previous = row.cells?.[command.date];
     const path = ['rows', command.row, 'cells', command.date];
@@ -445,8 +455,8 @@ const handlers = {
     return { paths: [path], apply, dates: cellDates(row, command.date, previous) };
   },
 
-  'set-cell-on'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'set-cell-on'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     const row = requireRow(program, command.row);
     if (typeof command.on !== 'boolean') {
       fail('invalid_command', 'on must be true or false');
@@ -473,8 +483,8 @@ const handlers = {
     return { paths: [], members, apply, dates };
   },
 
-  'set-row-on'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'set-row-on'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     requireRow(program, command.row);
     if (typeof command.on !== 'boolean') {
       fail('invalid_command', 'on must be true or false');
@@ -484,8 +494,8 @@ const handlers = {
     return { paths: [path], apply: () => writeAt(program, path, value), dates: null };
   },
 
-  'add-row'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'add-row'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     const rowId = command.rowId;
     if (typeof rowId !== 'string' || !SAFE_ID.test(rowId)) {
       fail('invalid_command', 'A row id is letters, digits, dot, dash or underscore');
@@ -522,8 +532,8 @@ const handlers = {
 
   // A person here for one date (a guest): someone already here for other
   // dates gains the date; someone always here needs nothing added.
-  'add-person'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'add-person'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     const person = requirePerson(command.person);
     const existing = findPerson(program, person);
     if (existing && !existing.on) {
@@ -576,8 +586,8 @@ const handlers = {
     return { paths: [], presence: [presence], apply, dates: null };
   },
 
-  'delete-row'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'delete-row'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     const row = requireRow(program, command.row);
     const spanStartedBefore = Boolean(row.span) && row.span.from < command.date;
     const playedBefore = spanStartedBefore || (row.on || []).some((date) => date < command.date);
@@ -632,8 +642,8 @@ const handlers = {
     return { paths: [], placed: [command.row], apply, dates: null };
   },
 
-  'swap-cells'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'swap-cells'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     const first = requireRow(program, command.first);
     const second = requireRow(program, command.second);
     if (command.first === command.second) {
@@ -659,8 +669,8 @@ const handlers = {
     return { paths: [firstPath, secondPath], apply, dates };
   },
 
-  'skip-occurrence'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'skip-occurrence'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     if (typeof command.skipped !== 'boolean') {
       fail('invalid_command', 'skipped must be true or false');
     }
@@ -670,7 +680,7 @@ const handlers = {
   },
 
   'move-occurrence'({ program, command, currentDate, calendar }) {
-    requireOpenDate(command.date, currentDate);
+    requireOpenDate(command.date, currentDate, calendar);
     if (command.held_on !== null && command.held_on !== undefined) {
       requireDate(command.held_on, 'held_on');
       requireBetweenMeetings(command.date, command.held_on, calendar);
@@ -680,8 +690,8 @@ const handlers = {
     return { paths: [['occurrences', command.date]], apply, dates: [command.date] };
   },
 
-  'set-note'({ program, command, currentDate }) {
-    requireOpenDate(command.date, currentDate);
+  'set-note'({ program, command, currentDate, calendar }) {
+    requireOpenDate(command.date, currentDate, calendar);
     if (command.note !== null && command.note !== undefined && typeof command.note !== 'string') {
       fail('invalid_command', 'A note is text');
     }
@@ -690,7 +700,7 @@ const handlers = {
     return { paths: [['occurrences', command.date]], apply, dates: [command.date] };
   },
 
-  restore({ program, command, currentDate }) {
+  restore({ program, command, currentDate, calendar }) {
     const changes = payloadChanges(command);
     const placements = command.placements || [];
     const memberships = command.memberships || [];
@@ -704,13 +714,13 @@ const handlers = {
       }
       for (const key of change.path) {
         if (isDate(key)) {
-          requireOpenDate(key, currentDate);
+          requireOpenDate(key, currentDate, calendar);
         }
       }
     }
     for (const membership of memberships) {
       requireRow(program, membership.row);
-      requireOpenDate(membership.date, currentDate);
+      requireOpenDate(membership.date, currentDate, calendar);
       if (!['on', 'off'].includes(membership.list) || typeof membership.member !== 'boolean') {
         fail('invalid_command', 'A restored checkbox needs its list and state');
       }

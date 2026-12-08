@@ -148,6 +148,8 @@ const PROGRAM_STATUS = {
   title_mismatch: 422,
   alias_registered: 409,
   meeting_tonight: 409,
+  meeting_not_held: 409,
+  meeting_day_too_far: 409,
   same_meeting_day: 422,
   series_archived: 409,
   date_conflict: 409,

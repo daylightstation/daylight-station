@@ -73,6 +73,7 @@ occurrences:
   '2026-12-31': {skipped: true}
   '2027-01-07': {held_on: '2027-01-08'}
 applied_ops: {…}                   # op ids applied in the last 90 days: {at, revision}
+meeting_day: {day: thursday, since: '2026-11-05'}   # only after a change of meeting day
 ```
 
 ### Rows and per-date cells
@@ -198,8 +199,9 @@ preview of where the next meeting lands ("Dec 14 becomes Sun, Dec 13"). Save sen
 Only `meeting_day` changes (and `since` is set); the frequency, timezone and rollover stay.
 
 The rule (`portable/meetingDay.mjs`, shared by the preview and the server): the new current meeting is the first
-date on the new day on or after today (today being yesterday until rollover), and every date from the current
-meeting on (counting a skipped current meeting) moves by the same number of days, at most six either way. Moving a
+date on the new day on or after today (today being yesterday until rollover) and after the last held meeting, and
+every date from the current meeting on (counting a skipped current meeting) moves by the same number of days. A
+shift of more than six days is refused. Moving a
 Thursday series to Sunday while today is Tuesday Dec 8 makes Thu Dec 10 Sun Dec 13 and Thu Dec 17 Sun Dec 20;
 moving it to Wednesday makes Thu Dec 10 Wed Dec 9. The next meeting is therefore always the nearest upcoming date
 on the new day, and no moved date falls in the past.
@@ -212,15 +214,33 @@ dropped when it is the new date, and otherwise moves with the meeting. Anything 
 held lists and `history.yml` do not change.
 
 Under the series write lane: passed meetings are held first (on the old day), the open lists of the old dates from
-the current meeting on are moved to `plans/_rescheduled/`, the program is saved with `revision` + 1, then
-`series.yml` (through the series repository's `mutateSeries`, which checks `If-Match`). The current and next lists
-on the new day are written straight after. Past columns before `since` show the meetings held (or skipped) then,
-not the new day's dates, and backfill never fills a date before `since`.
+the current meeting on are moved to `plans/_rescheduled/`, the program is saved with `revision` + 1 and
+`meeting_day: {day, since}` (the day it now meets on, in the same write as the moved dates), one journal line of
+type `meeting-day` is appended, then `series.yml` is written (through the series repository's `mutateSeries`, which
+checks `If-Match` and, for this write, refuses any change but `meeting_day` and `since`). The current and next lists
+on the new day are written straight after.
+
+A program whose `meeting_day` differs from `series.yml` (the series write failed after the program was saved) is
+read with the program's day everywhere, and the next write under the lane (a table read, a command batch, the
+background job) finishes `series.yml` and logs `agenda.series.meeting_day_finished`. Retrying the change finishes
+it too; the dates are never moved twice.
+
+Past columns before `since` show the meetings held (or skipped) then, not the new day's dates. Open dates are never
+resolved before `since`, so the new day's dates between the last held meeting and `since` neither play nor move a
+rotation or a sequence along, and backfill never fills them.
+
+Commands name dates on the meeting day only: once the calendar is known, a command, an undo's restore paths or a
+restored checkbox naming an open date on another weekday is refused per command with `not_a_meeting_date` ("The
+meeting day changed, so that date is no longer a meeting."), and the planner reads the table again. The planner's
+modal waits for the tab's queued changes to save before it offers Save.
 
 Refused with 409 `meeting_tonight` while the current meeting is "Tonight" (its date, or after midnight before
-rollover); with 422 `same_meeting_day` for the day the series already meets on; with 409 `revision_conflict` for a
-stale series ETag; with 409 `series_archived` for an archived series. The change logs
-`agenda.series.meeting_day_changed` with `from`, `to`, `shift` and `dates` (old date to new date).
+rollover); with 409 `meeting_not_held` while a passed meeting is still waiting to be filled in (its content source
+is down); with 409 `meeting_day_too_far` for a shift over six days; with 422 `same_meeting_day` for the day the
+series already meets on; with 409 `revision_conflict` for a stale series ETag; with 409 `series_archived` for an
+archived series; with 409 `date_conflict` when two dated entries would land on one date. The change logs
+`agenda.series.meeting_day_changed` with `from`, `to`, `since`, `shift`, `dates` (old date to new date) and
+`resumed` (a retry that only finished the series write).
 
 ## Held history and backfill
 
@@ -302,7 +322,7 @@ and next lists are rewritten. The answer is `{revision, applied, overwrote, reje
 
 - **Op ids.** An op id already applied is answered as applied and not applied again. `applied_ops` keeps op ids
   for 90 days; an older op id still found in the journal is refused as `stale_op`.
-- **Refusals** are per command, in `rejected`: `held_occurrence`, `unknown_row`, `invalid_command`,
+- **Refusals** are per command, in `rejected`: `held_occurrence`, `not_a_meeting_date`, `unknown_row`, `invalid_command`,
   `invalid_document` (the change would leave the program invalid) and `stale_op`.
 - **Two devices.** The last write wins. When a `set-cell` replaces a value that is neither its `prev` nor its new
   value, the answer lists it in `overwrote` and the planner shows "Replaced '<title>' set on another device · Undo".
@@ -539,7 +559,8 @@ Server events reach the log store. Editor events carry `seriesId`, op ids, dates
 | `agenda.program.migration_failed`, `restore_failed` | error | A migration failed and was undone, or could not be. |
 | `agenda.program_migration.dry_run` | info | A dry run; blocker count. |
 | `agenda.series.archived`, `purged` | info | A series was archived, or moved to `agendas/_purged/`. |
-| `agenda.series.meeting_day_changed` | info | The meeting day changed; from, to, shift and the date map. |
+| `agenda.series.meeting_day_changed` | info | The meeting day changed; from, to, since, shift and the date map. |
+| `agenda.series.meeting_day_finished` | warn | `series.yml` was brought up to the day its program records. |
 | `agenda.series.purge_unsynced` | warn | A purge moved the folder but could not sync the directories. |
 | `people.guest.purged`, `purge_refused` | info, warn | A named guest was removed from the people directory, or the purge was refused; code. |
 | `agenda.occurrence.written` | info | A list file was rewritten; date and list revision. |
