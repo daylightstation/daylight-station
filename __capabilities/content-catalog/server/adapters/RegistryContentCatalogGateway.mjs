@@ -59,9 +59,10 @@ function siblingItem(item, sourceOverride = null) {
 }
 
 /** Anti-corruption adapter around ContentSourceRegistry and its source plugins. */
-/** A source's definite "no such item". */
+/** A source's definite "no such item": not found, or an id that cannot name one. */
 function isNotFoundError(error) {
-  return error?.code === 'not_found' || error?.status === 404 || error?.statusCode === 404;
+  if (error?.code === 'not_found' || error?.code === 'invalid_id') return true;
+  return error?.status === 404 || error?.statusCode === 404;
 }
 
 export class RegistryContentCatalogGateway extends IContentCatalogGateway {

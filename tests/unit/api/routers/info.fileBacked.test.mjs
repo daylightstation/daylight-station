@@ -149,3 +149,12 @@ describe.each(families)('$name: gone versus unreachable', ({ name, make, id, ite
     expect(response.body.code).toBe('source_unreachable');
   });
 });
+
+describe('readalong: an id whose collection leaves the data root', () => {
+  it('answers 404 not_found, as an id that names nothing', async () => {
+    const adapter = new ReadalongAdapter({ dataPath: readableStore(), mediaPath: readableStore() });
+    const response = await request(appFor('readalong', adapter)).get('/info/readalong:po..etry/x');
+    expect(response.status).toBe(404);
+    expect(response.body.code).toBe('not_found');
+  });
+});

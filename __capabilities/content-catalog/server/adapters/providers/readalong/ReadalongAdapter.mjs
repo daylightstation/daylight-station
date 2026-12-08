@@ -36,6 +36,12 @@ function hasUnsafeSegment(itemPath) {
   return itemPath.split('/').some(seg => seg === '' || seg === '.' || seg === '..');
 }
 
+/** A collection is one plain folder name: no `..`, no path separator. */
+function isSafeCollection(collection) {
+  return Boolean(collection) && !collection.includes('..') && !/[\\/]/.test(collection)
+    && !collection.includes(path.sep);
+}
+
 /** How long the scripture chapter index is reused before it is read again. */
 const SCRIPTURE_INDEX_TTL_MS = 10 * 60 * 1000;
 
@@ -174,9 +180,14 @@ export class ReadalongAdapter {
    * @returns {Promise<Object|null>}
    */
   async getItem(id, options = {}) {
+    const [collection, ...rest] = id.replace(/^readalong:/, '').split('/');
+    // Refused before any read, so no path built from it leaves the data root.
+    if (!isSafeCollection(collection)) {
+      if (!options?.strict) return null;
+      throw Object.assign(new Error(`Not a readalong id: ${id}`), { code: 'invalid_id' });
+    }
     const item = await this._readItem(id);
     if (item || !options?.strict) return item;
-    const [collection, ...rest] = id.replace(/^readalong:/, '').split('/');
     if (collection === 'talks' && rest.length) {
       throw Object.assign(new Error('A talk is resolved elsewhere: absence cannot be told'), { code: 'cannot_tell' });
     }
