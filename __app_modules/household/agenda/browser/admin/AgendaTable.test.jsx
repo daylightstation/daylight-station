@@ -115,6 +115,8 @@ describe('AgendaTable', () => {
     expect(header).not.toMatch(/Saved/);
     expectOwnerWords({ also: ['Server internals'] });
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    // Nothing was saved, so there is nothing to undo.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull(), { timeout: 200 });
     await clicks.click(screen.getByRole('button', { name: 'Dismiss' }));
     await waitFor(() => expect(screen.getByTestId('save-state').textContent).toMatch(/^Saved/));
   });

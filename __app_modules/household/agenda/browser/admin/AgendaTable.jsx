@@ -200,6 +200,10 @@ function rememberReplaced(replaced, table, commands) {
   }
 }
 
+function undoToastId(opId) {
+  return `agenda-undo-${opId}`;
+}
+
 /** The date being planned: the one date shown on a phone, else the focused or current date. */
 function plannedDateOf(table, shownDates, focusDate) {
   if (shownDates.length === 1) {
@@ -293,6 +297,8 @@ export default function AgendaTable({
 
   // What each change replaced, so its Undo shows at once (kept for this visit).
   const replacedBy = useRef(new Map());
+  // The Undo toast each change is part of.
+  const toastOf = useRef(new Map());
   const undo = useCallback((opId) => {
     if (!outbox) {
       return;
@@ -330,6 +336,10 @@ export default function AgendaTable({
     return outbox.onResult((result) => {
       const rejectedIds = new Set(result.rejected.map((entry) => entry.op_id));
       overlay.acknowledge(new Set(result.applied || []), rejectedIds);
+      // A refused change was never saved: its Undo goes (the header names it).
+      for (const opId of rejectedIds) {
+        notifications.hide(toastOf.current.get(opId) || undoToastId(opId));
+      }
       if (Number.isInteger(result.revision)) {
         revision.current = result.revision;
       }
@@ -352,7 +362,10 @@ export default function AgendaTable({
     overlay.add(queued);
     const last = queued[queued.length - 1];
     const text = describeChange(last, wordsRef.current);
-    const id = `agenda-undo-${last.op_id}`;
+    const id = undoToastId(last.op_id);
+    for (const command of queued) {
+      toastOf.current.set(command.op_id, id);
+    }
     const onUndo = () => {
       notifications.hide(id);
       queued.slice().reverse().forEach((command) => undo(command.op_id));
