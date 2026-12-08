@@ -6,6 +6,9 @@
 //
 //   ?view=planner  the planner for an invented weekly series (default)
 //   ?view=list     a plain list in the same table
+//   &refuse=1      the server refuses every change (to see the refusal header)
+//
+// Portraits come from a preview-only service worker; see servePortraits.
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -222,14 +225,24 @@ function familyNight() {
   const people = [...household, ...guests];
   // Sunday evening, 7 pm in the series' timezone: the meeting is tonight.
   const now = () => new Date('2026-12-14T03:00:00Z');
-  const server = createFakeServer({ series, program, held, sequences, now, people, sources: { 'plex:7000': 'Winter Tales' } });
+  const sources = { 'plex:7000': 'Winter Tales' };
+  const server = createFakeServer({ series, program, held, sequences, now, people, sources });
   server.describe = async (target) => {
-    const isGame = target.value === 'gratitude';
-    const document = isGame ? { consumer: GAME_CONSUMER, editorKey: 'games', selectorSupport: ['all', 'explicit'] } : null;
-    return { document };
+    if (target.value !== 'gratitude') {
+      return { document: null };
+    }
+    return { document: { consumer: GAME_CONSUMER, editorKey: 'games', selectorSupport: ['all', 'explicit'] } };
   };
+  if (REFUSE) {
+    server.commands = async () => {
+      throw Object.assign(new Error('Refused in the preview'), { status: 409, code: 'revision_conflict' });
+    };
+  }
   return server;
 }
+
+const PAGE_PARAMS = new URLSearchParams(window.location.search);
+const REFUSE = PAGE_PARAMS.has('refuse');
 
 /* ---------- an activity editor, so the game row shows Players ---------- */
 
@@ -292,6 +305,25 @@ function Preview({ view }) {
   );
 }
 
+/**
+ * The household's portraits come from a preview-only service worker
+ * (/_agenda-planner-preview-portraits.js), so the page loads them as the app
+ * does. The page renders once the worker controls it.
+ */
+async function servePortraits() {
+  if (!('serviceWorker' in navigator)) {
+    return;
+  }
+  await navigator.serviceWorker.register('/_agenda-planner-preview-portraits.js', { scope: '/' });
+  if (navigator.serviceWorker.controller) {
+    return;
+  }
+  await new Promise((resolve) => {
+    navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
+  });
+}
+
 stubCatalog();
-const view = new URLSearchParams(window.location.search).get('view') || 'planner';
+await servePortraits();
+const view = PAGE_PARAMS.get('view') || 'planner';
 createRoot(document.getElementById('root')).render(<Preview view={view} />);
