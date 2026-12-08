@@ -161,9 +161,11 @@ export function toListAndColumns(table) {
   });
   const columns = table.columns.filter(isShown).map((column) => {
     const current = column.date === currentDate;
+    const heldOn = column.heldOn || column.date;
     return {
       key: column.date,
-      label: formatMeetingLabel(column.date, { tonight: current && Boolean(table.current.isToday) }),
+      heldOn,
+      label: formatMeetingLabel(heldOn, { tonight: current && Boolean(table.current.isToday) }),
       current,
       readOnly: Boolean(column.held),
       skipped: Boolean(column.skipped),

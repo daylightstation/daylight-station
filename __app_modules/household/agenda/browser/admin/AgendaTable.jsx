@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom';
 import { ActionIcon, Alert, Button, Group, Menu, Stack, Text, Title } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { useMediaQuery } from '@mantine/hooks';
 import { IconDotsVertical, IconHistory } from '@tabler/icons-react';
 import ListDraftEditor from '../../../../../__capabilities/content-catalog/browser/admin/ListDraftEditor.jsx';
 import {
@@ -19,10 +20,13 @@ import { useProgramOutbox } from './useProgramOutbox.js';
 import { applyOptimistic, formatMeetingLabel, toCommands, toListAndColumns } from './tableModel.js';
 import { describeChange } from './commandWords.js';
 import ChangesModal from './ChangesModal.jsx';
+import DateColumnHeader from './DateColumnHeader.jsx';
 
 const REFRESH_MS = 30_000;
 const UNDO_TOAST_MS = 10_000;
 const TYPED_FIELDS = new Set(['title', 'label']);
+// The list table shows one date column below this width (ListDraftEditor).
+const NARROW_QUERY = '(max-width: 700px)';
 
 let plannerLog;
 function logger() {
@@ -229,12 +233,10 @@ export default function AgendaTable({
     });
   }, [outbox, overlay, read, undo]);
 
-  const onEdit = useCallback((edit) => {
-    if (!outbox || !table) {
+  const send = useCallback((commands) => {
+    if (!outbox) {
       return;
     }
-    const currentDate = table.current.date;
-    const commands = toCommands(edit, { table, currentDate, focusDate: focusDate || currentDate });
     const queued = commands.map((command) => outbox.enqueue(command, { typed: isTyped(command) }));
     if (!queued.length) {
       return;
@@ -248,9 +250,45 @@ export default function AgendaTable({
       queued.slice().reverse().forEach((command) => undo(command.op_id));
     };
     notifications.show({ id, message: undoMessage(text, onUndo), autoClose: UNDO_TOAST_MS });
-  }, [outbox, table, focusDate, overlay, undo]);
+  }, [outbox, overlay, undo]);
+
+  const onEdit = useCallback((edit) => {
+    if (!table) {
+      return;
+    }
+    const currentDate = table.current.date;
+    send(toCommands(edit, { table, currentDate, focusDate: focusDate || currentDate }));
+  }, [table, focusDate, send]);
+
+  const sendOne = useCallback((command) => send([command]), [send]);
 
   const model = useMemo(() => (table ? toListAndColumns(table) : null), [table]);
+  const narrow = useMediaQuery(NARROW_QUERY, false, { getInitialValueInEffect: false });
+  const seriesTitle = table?.series.title;
+  const shownDate = focusDate || table?.current.date;
+
+  const renderColumnHeader = useCallback((column) => {
+    let step = null;
+    if (narrow) {
+      const index = model.columns.findIndex((entry) => entry.key === column.key);
+      const previous = model.columns[index - 1];
+      const next = model.columns[index + 1];
+      step = {
+        previous: previous ? () => setFocusDate(previous.key) : null,
+        next: next ? () => setFocusDate(next.key) : null,
+      };
+    }
+    return (
+      <DateColumnHeader
+        column={column}
+        seriesTitle={seriesTitle}
+        narrow={narrow}
+        step={step}
+        onCommand={sendOne}
+        onShowChanges={setChangesDate}
+      />
+    );
+  }, [model, narrow, seriesTitle, sendOne]);
 
   if (!table) {
     if (loadError) {
@@ -260,7 +298,6 @@ export default function AgendaTable({
   }
 
   const currentDate = table.current.date;
-  const focusColumn = focusDate || currentDate;
   const changesLabel = table.current.isToday ? 'Changes tonight' : 'Changes this week';
   return (
     <Stack gap="sm" className="agenda-table">
@@ -283,7 +320,8 @@ export default function AgendaTable({
         list={model.list}
         columns={model.columns}
         cellFor={model.cellFor}
-        focusColumn={focusColumn}
+        focusColumn={shownDate}
+        renderColumnHeader={renderColumnHeader}
         onEdit={onEdit}
         sectionEdits={false}
       />
