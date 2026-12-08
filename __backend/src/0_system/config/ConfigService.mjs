@@ -14,6 +14,7 @@ import { loadYaml, loadYamlFromPath, resolveYamlPath } from '#system/utils/FileI
 import { ConfigurationError } from '#system/utils/errors/index.mjs';
 import { DEFAULT_TIMEZONE } from '#domains/core/utils/timezone.mjs';
 import { appConfigRelPath } from '#shared/contracts/householdConfig.mjs';
+import { resolveYamlRefs } from './resolveYamlRefs.mjs';
 
 export class ConfigService {
   #config;
@@ -266,7 +267,17 @@ export class ConfigService {
     const folderName = household._folderName || hid;
     const dataDir = this.getDataDir();
     const base = this.#resolveHouseholdAppConfigPath(dataDir, folderName, appName);
-    const fresh = (base ? loadYaml(base) : null) ?? null;
+    // Inline `$ref` blocks exactly as configLoader does at boot, so a reload
+    // never swaps a consumer's policy for a bare `{ $ref }` mapping. The root
+    // read stays loadYaml so a parse error still throws to the caller.
+    const file = base ? resolveYamlPath(base) : null;
+    const fresh = (file
+      ? resolveYamlRefs(loadYaml(file), {
+        file,
+        rootDir: path.join(dataDir, folderName),
+        readYaml: loadYamlFromPath,
+      })
+      : null) ?? null;
     // Write back into the served snapshot: getHouseholdAppConfig() reads
     // #config, and without this the reload only ever returned the fresh copy
     // to its direct caller while every other consumer kept the boot-time

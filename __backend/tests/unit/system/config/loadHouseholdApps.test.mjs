@@ -43,6 +43,14 @@ describe('loadHouseholdApps', () => {
     expect(apps().scales).toEqual({ unit: 'g' });
   });
 
+  // A config can move one block into its own file; the loader inlines it so
+  // consumers never see the $ref.
+  it('resolves a $ref to a sibling YAML file', async () => {
+    await write('media/config.yml', 'continue_watching:\n  $ref: continue-watching.yml\n');
+    await write('media/continue-watching.yml', 'rules:\n  - id: tv\n  - id: movies\n');
+    expect(apps().media.continue_watching.rules).toEqual([{ id: 'tv' }, { id: 'movies' }]);
+  });
+
   it('does not invent an app for a registered path with no file', async () => {
     expect(apps().scales).toBeUndefined();
   });

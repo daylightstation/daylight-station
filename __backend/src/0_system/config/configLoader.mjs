@@ -8,6 +8,7 @@
 import path from 'path';
 import yaml from 'js-yaml';
 import { deepMerge } from '../utils/deepMerge.mjs';
+import { resolveYamlRefs } from './resolveYamlRefs.mjs';
 import { listHouseholdDirs, parseHouseholdId, toFolderName } from '../utils/householdDirs.mjs';
 import { resolveYamlPath, fileExists, readTextFromPath, listEntries, getStats } from '../utils/FileIO.mjs';
 import { HOUSEHOLD_APP_CONFIGS, COLOCATED_ONLY_HOUSEHOLD_APPS } from '#shared/contracts/householdConfig.mjs';
@@ -160,7 +161,12 @@ function loadHouseholdApps(dataDir, folderName) {
   const appsFromRegistry = {};
   for (const [appName, relPath] of Object.entries(HOUSEHOLD_APP_CONFIGS)) {
     const resolved = resolveYamlPath(path.join(householdDir, relPath));
-    const config = resolved ? readYaml(resolved) : null;
+    // `{ $ref: other.yml }` blocks are inlined here, so a config can keep a
+    // piece of policy in its own file without any consumer knowing. Refs may
+    // not leave the household folder.
+    const config = resolved
+      ? resolveYamlRefs(readYaml(resolved), { file: resolved, rootDir: householdDir, readYaml })
+      : null;
     if (config) appsFromRegistry[appName] = config;
   }
 
