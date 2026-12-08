@@ -4,13 +4,14 @@ import org.json.JSONObject;
 
 /**
  * What the link activity does with the payload's answer (the shape is documented on
- * net.kckern.daylight.core.LinkEffect). Pure. There are three things it can do: nothing,
- * bring this app's own window to the front, or show a short message. An answer names
- * one of them and can carry nothing to start or open, and an effect this installed
- * shell does not know does nothing.
+ * net.kckern.daylight.core.LinkEffect). Pure. There are four things it can do: nothing,
+ * bring this app's own window to the front, show a short message, or open this app's
+ * Permissions & data page at one of its cards. An answer names one of them and can carry
+ * nothing to start or open (a focus that is not a card's name is dropped), and an effect
+ * this installed shell does not know does nothing.
  */
 final class LinkAnswer {
-    enum Kind { NONE, FRONT, TOAST }
+    enum Kind { NONE, FRONT, TOAST, PERMISSIONS }
 
     static final String NOT_READY = "Still starting up. Try again in a moment.";
     private static final String FAILED = "That did not work";
@@ -18,10 +19,17 @@ final class LinkAnswer {
 
     final Kind kind;
     final String message;
+    /** For PERMISSIONS: the card to bring into view (PrivacyWords.focus), "" for the top. */
+    final String focus;
 
     private LinkAnswer(Kind kind, String message) {
+        this(kind, message, "");
+    }
+
+    private LinkAnswer(Kind kind, String message, String focus) {
         this.kind = kind;
         this.message = message;
+        this.focus = focus;
     }
 
     /** The fallback when no payload answered within the wait (the loader's own start deadline). */
@@ -40,6 +48,7 @@ final class LinkAnswer {
         if (!o.optBoolean("ok", false)) return new LinkAnswer(Kind.TOAST, cut(o.optString("message", ""), FAILED));
         String effect = o.optString("effect", "none");
         if ("front".equals(effect)) return new LinkAnswer(Kind.FRONT, "");
+        if ("permissions".equals(effect)) return new LinkAnswer(Kind.PERMISSIONS, "", PrivacyWords.focus(o.optString("focus", "")));
         if ("toast".equals(effect)) return new LinkAnswer(Kind.TOAST, cut(o.optString("message", ""), ""));
         return new LinkAnswer(Kind.NONE, "");
     }

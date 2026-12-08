@@ -32,11 +32,8 @@ public class SpecialPermissionLinkTest {
 
     static final class FakePlatform implements NotificationsCapability.PermissionPlatform {
         final Set<String> granted = new HashSet<>();
-        final List<String> opened = new ArrayList<>();
         Runnable foreground;
-        boolean screens = true;
         @Override public boolean granted(String check) { return granted.contains(check); }
-        @Override public boolean openGrantScreen(String check) { opened.add(check); return screens; }
         @Override public void watchForeground(Runnable r) { foreground = r; }
         @Override public void unwatchForeground() { foreground = null; }
     }
@@ -73,28 +70,31 @@ public class SpecialPermissionLinkTest {
         assertEquals(Arrays.asList(Notice.androidId("perm-battery")), sink.cancelled);
     }
 
-    @Test public void theLinkOpensTheGrantScreenWithoutTheKey() {
+    @Test public void theLinkOpensPermissionsAndDataAtTheEntryWithoutTheKey() {
         NotificationsCapability.Outcome o = cap.handle("daylight://settings/permission/full-screen");
         assertEquals(200, o.status);
-        assertEquals("none", o.body.optString("effect"));
-        assertEquals(Arrays.asList("fullScreenIntent"), platform.opened);
+        assertEquals("permissions", o.body.optString("effect"));
+        assertEquals("permission/full-screen", o.body.optString("focus"));
+    }
+
+    @Test public void theBareLinkLocationAndKeysOpenThePageToo() {
+        String[][] cases = { { "daylight://settings", "" }, { "daylight://settings/location", "location" },
+                { "daylight://settings/keys", "keys" } };
+        for (String[] c : cases) {
+            NotificationsCapability.Outcome o = cap.handle(c[0]);
+            assertEquals(c[0], 200, o.status);
+            assertEquals(c[0], "permissions", o.body.optString("effect"));
+            assertEquals(c[0], c[1], o.body.optString("focus"));
+        }
     }
 
     @Test public void theLinkRefusesAnUnknownIdAndAnyOtherSettingsPath() {
         for (String link : new String[] { "daylight://settings/permission/telepathy", "daylight://settings/permission/",
-                "daylight://settings/wifi", "daylight://settings" }) {
+                "daylight://settings/wifi", "daylight://settings/location/extra" }) {
             NotificationsCapability.Outcome o = cap.handle(link);
             assertEquals(link, 400, o.status);
             assertFalse(o.body.optBoolean("ok"));
         }
-        assertTrue(platform.opened.isEmpty());
-    }
-
-    @Test public void withNoSettingsScreenTheLinkSaysWhereToGo() {
-        platform.screens = false;
-        NotificationsCapability.Outcome o = cap.handle("daylight://settings/permission/battery");
-        assertEquals("toast", o.body.optString("effect"));
-        assertEquals("Open Settings to allow Unrestricted battery", o.body.optString("message"));
     }
 
     @Test public void theStatusRouteNamesEachId() throws Exception {

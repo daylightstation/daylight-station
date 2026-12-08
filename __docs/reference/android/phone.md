@@ -258,9 +258,9 @@ the phone can send it anything. What happens to a link:
    a first segment that is never `api` in any case. A link can therefore never make
    the app send a request to an API route, which matters because the backend trusts
    the phone's address.
-5. **The answer** tells the activity to do one of three things: nothing, bring the
-   app's own window to the front, or show a short message. An answer cannot name an
-   activity, an intent or a URL. An effect an older installed shell does not know
+5. **The answer** tells the activity to do one of four things: nothing, bring the
+   app's own window to the front, show a short message, or open Permissions & data at
+   one of its cards. An answer cannot name an activity, an intent or a URL. An effect an older installed shell does not know
    does nothing.
 
 Every refusal is written to the shell log as `LINK refused: <reason>`. The reason
@@ -4954,8 +4954,8 @@ periods, and send nothing for one period to see it turn off.
 | "The daily allowance for <label> is used up. Sending resumes at about <day and time>. ..." | `daylight_uploads` | `quick-input`, after a 429, for each destination held |
 | "N recordings were cut off and cannot be played. They are kept on this phone and not sent." | `daylight_uploads` | `quick-input`, while `memos/cutoff/` holds any |
 | "Quick inputs are not set up: identity not configured. N inputs are kept on this phone (Journal 1)." | `daylight_uploads` | `quick-input` |
-| "Allow <label>", one per missing special permission (opens its grant screen) | `general` | `notifications`' permission doctor; removed once granted |
-| "Location not sent": home refused the device token or the user binding | `general` | `location`, once; removed by the next batch home accepts |
+| "Allow <label>", one per missing special permission (opens Permissions & data at its card) | `general` | `notifications`' permission doctor; removed once granted |
+| "Location not sent": home refused the device token or the user binding (opens Permissions & data at Location sharing, `daylight://settings/location`) | `general` | `location`, once; removed by the next batch home accepts |
 
 A notice is a count, a state and the label of a destination, never anything of
 what an input holds. A tap opens a `daylight://` link through the link
@@ -4984,8 +4984,14 @@ window of the app comes to the front; a missing one is one notice, "Allow <label
 with the capability's why, and a granted one has its notice removed. A line
 `permission.check <id> granted=<true|false>` is logged (`NOTIFY` in `shell.log`)
 when an answer changes. The notice's tap opens `daylight://settings/permission/<id>`,
-which needs no link key: it only opens Android's own Settings screen for this app,
-and any id the build did not declare is refused.
+Permissions & data at that permission's card, whose "Android settings" button opens
+the grant screen. The `settings` links need no link key: the page only shows, and every
+change on it is the person's own tap. `daylight://settings` opens the page at the top,
+`settings/location` and `settings/keys` at those cards; any other path, and any id the
+build did not declare, is refused. The payload answers the link activity with the
+effect `{"effect":"permissions","focus":"<card>"}` (`LinkEffect.permissions`), and the
+link activity opens `PrivacyActivity` in a task of its own; a focus that is not a
+card's name is dropped.
 
 An entry with `switch: true` (`location`, `location-background`, `activity`, `nfc`,
 `biometric`) has a payload setting `feature.<id>.on`, declared by the notifications

@@ -59,7 +59,8 @@ import java.util.function.Supplier;
  * for by the notifications capability's PermissionDoctor, one notice per missing grant.
  * Without fine and background location nothing is requested. GET /location/status (also
  * provided as the LocationStatus service, for Permissions & data) says what the trail is
- * doing as one state. Owns the link kind
+ * doing as one state. A refusal by the home server posts the "Location not sent" notice,
+ * whose tap opens daylight://settings/location. Owns the link kind
  * daylight://location/status.
  */
 public final class LocationCapability implements Capability {
@@ -72,6 +73,8 @@ public final class LocationCapability implements Capability {
     static final String HOME_WIFI = "location.homeWifi";
     static final String DEVICE_ID = "location.deviceId";
     static final String REFUSED_NOTICE = "location-refused";
+    /** A tap on the refused notice opens Permissions & data at its location card. */
+    static final String REFUSED_LINK = "daylight://settings/location";
     /** The switchable special permissions of capability.yml that gate the trail and the activity. */
     static final String[] TRAIL_SWITCHES = { "location", "location-background" };
     static final String ACTIVITY_SWITCH = "activity";
@@ -395,7 +398,7 @@ public final class LocationCapability implements Capability {
         if (refusedShown) return;
         refusedShown = true;
         LocalNotices notices = core.services().find(LocalNotices.class);
-        try { if (notices != null) notices.post(REFUSED_NOTICE, LocalNotices.GENERAL, "Location not sent", text, ""); }
+        try { if (notices != null) notices.post(REFUSED_NOTICE, LocalNotices.GENERAL, "Location not sent", text, REFUSED_LINK); }
         catch (RuntimeException ignored) { }
     }
 

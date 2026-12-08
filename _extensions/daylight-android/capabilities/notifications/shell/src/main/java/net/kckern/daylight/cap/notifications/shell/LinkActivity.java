@@ -19,7 +19,7 @@ import net.kckern.daylight.shellkit.ShellStart;
  *
  * Rule for editing this file: forward, do not decide. Which links are allowed is the
  * payload's decision (the notifications capability); this class reads the intent's
- * action and data and nothing else (see LinkRequest), and can do three things with the
+ * action and data and nothing else (see LinkRequest), and can do four things with the
  * answer (see LinkAnswer).
  *
  * Cold start: Android may create this activity in a process with no payload. It is
@@ -124,6 +124,11 @@ public class LinkActivity extends ComponentActivity {
                 Intent page = new Intent().setClassName(this, "net.kckern.daylight.cap.webviewhost.shell.KioskActivity");
                 if (page.resolveActivity(getPackageManager()) != null) front = page;
                 if (front != null) startActivity(front.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            } else if (answer.kind == LinkAnswer.Kind.PERMISSIONS) {
+                // This app's own page, named here; the answer gives only which card to show.
+                // A new task: this pass-through's own task is left out of recents.
+                startActivity(new Intent(this, PrivacyActivity.class).putExtra(PrivacyActivity.FOCUS, answer.focus)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "could not perform the link's effect: " + e.getClass().getSimpleName());

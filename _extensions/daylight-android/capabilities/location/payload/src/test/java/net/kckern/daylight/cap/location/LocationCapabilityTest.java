@@ -272,4 +272,18 @@ public class LocationCapabilityTest {
         cap.pass();
         assertEquals("stopped", TestCore.get(core, "/location/status").getString("state"));
     }
+
+    @Test public void aRefusedNoticeOpensPermissionsAndData() throws Exception {
+        FakeEngine engine = new FakeEngine(true);
+        FakeHttp http = new FakeHttp().get(200, PLACES).post(403, "{\"ok\":false,\"error\":\"device_not_allowed\"}");
+        LocationCapability cap = capability(engine, http);
+        List<String> posted = new ArrayList<>();
+        core.services().provide(net.kckern.daylight.core.spi.LocalNotices.class, new net.kckern.daylight.core.spi.LocalNotices() {
+            @Override public void post(String id, String channel, String title, String text, String linkUri) { posted.add(id + " " + linkUri); }
+            @Override public void cancel(String id) { }
+        });
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+        cap.pass();
+        assertEquals(java.util.Arrays.asList("location-refused daylight://settings/location"), posted);
+    }
 }

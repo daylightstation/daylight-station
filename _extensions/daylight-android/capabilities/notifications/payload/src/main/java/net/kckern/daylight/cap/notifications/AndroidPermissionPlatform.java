@@ -5,7 +5,7 @@ import android.content.Context;
 import net.kckern.daylight.shellkit.AppVisibility;
 import net.kckern.daylight.shellkit.SpecialPermissionChecks;
 
-/** The phone: shell-kit's checks and grant screens, and the app's windows coming to the front. */
+/** The phone: shell-kit's checks, and the app's windows coming to the front. */
 final class AndroidPermissionPlatform implements NotificationsCapability.PermissionPlatform {
     private final Context context;
     private AppVisibility.Listener listener;
@@ -18,8 +18,6 @@ final class AndroidPermissionPlatform implements NotificationsCapability.Permiss
     }
 
     @Override public boolean granted(String check) { return SpecialPermissionChecks.granted(context, check); }
-
-    @Override public boolean openGrantScreen(String check) { return SpecialPermissionChecks.openGrantScreen(context, check); }
 
     @Override public synchronized void watchForeground(Runnable onForeground) {
         unwatchForeground();

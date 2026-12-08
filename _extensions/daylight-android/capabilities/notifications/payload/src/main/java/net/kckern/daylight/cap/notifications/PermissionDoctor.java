@@ -13,7 +13,7 @@ import java.util.function.Predicate;
  * Runs each special permission this build declares (capability.yml `specialPermissions:`)
  * at payload start and every time the app comes to the front. A missing one is one notice,
  * "Allow <label>", with the capability's why, whose tap opens
- * daylight://settings/permission/<id> and so the grant screen; a granted one has its
+ * daylight://settings/permission/<id>, Permissions & data at that permission's card; a granted one has its
  * notice removed. An entry the person switched off (`switch: true`, setting
  * feature.<id>.on false) is not checked: its notice is removed and its state is "off".
  * A line `permission.check <id> granted=<true|false>` (or `off`) is logged when an

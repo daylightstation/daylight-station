@@ -86,8 +86,6 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
 
     /** The special permissions' Android side (shell-kit), behind an interface so the doctor runs in JVM tests. */
     interface PermissionPlatform extends PermissionDoctor.Checks {
-        /** Opens the check's grant screen. False when no screen could be opened. */
-        boolean openGrantScreen(String check);
         /** Calls back each time a window of the app comes on screen. */
         void watchForeground(Runnable onForeground);
         void unwatchForeground();
@@ -142,20 +140,19 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
         });
         core.services().provide(LinkKeySource.class, this);
         core.services().provide(LocalNotices.class, this);
-        // daylight://settings/permission/<id>: the grant screen of one of this build's
-        // special permissions. No key: it only opens Settings. Any other id is refused.
+        // daylight://settings: Permissions & data, at the top; settings/permission/<id> at
+        // one of this build's special permissions, settings/location and settings/keys at
+        // those cards. Every setup notice opens one. No key: the page only shows. Any other
+        // path or id is refused. Android's own grant screen is the page's button.
         core.services().provide(LinkHandler.class, new LinkHandler() {
             @Override public String kind() { return "settings"; }
             @Override public JSONObject handle(String arg, java.util.Map<String, String> query) throws Exception {
+                if (arg.isEmpty() || "location".equals(arg) || "keys".equals(arg)) return LinkEffect.permissions(arg);
                 String id = arg.startsWith("permission/") ? arg.substring("permission/".length()) : "";
                 SpecialPermissions declared = core.services().find(SpecialPermissions.class);
                 SpecialPermissions.Entry entry = declared == null || id.isEmpty() ? null : declared.byId(id);
-                if (entry == null) throw new IllegalArgumentException("expected settings/permission/<a declared id>");
-                PermissionPlatform p = permissionPlatform();
-                if (p == null || !p.openGrantScreen(entry.check)) {
-                    return LinkEffect.toast("Open Settings to allow " + entry.label);
-                }
-                return LinkEffect.none();
+                if (entry == null) throw new IllegalArgumentException("expected settings, settings/location, settings/keys or settings/permission/<a declared id>");
+                return LinkEffect.permissions("permission/" + entry.id);
             }
         });
 
