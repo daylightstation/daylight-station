@@ -137,6 +137,7 @@ const PROGRAM_STATUS = {
   restore_failed: 500,
   not_archived: 409,
   title_mismatch: 422,
+  alias_registered: 409,
 };
 
 /** Program errors whose status the shared participant handler does not know. */
@@ -156,6 +157,9 @@ function programHandler(logger, operation) {
       }
       if (error.code === 'blocked') {
         body.blockers = error.blockers;
+      }
+      if (error.code === 'alias_registered') {
+        body.aliases = error.aliases;
       }
       res.status(status).json(body);
     }

@@ -92,7 +92,8 @@ export function createAgendaRuntime({
   });
   const setupResolver=new ParticipantSetupResolver({registry:consumerRegistry});
   const ids=Object.fromEntries(['plan','section','item','rosterEntry'].map(key=>[key,()=>randomUUID()]));
-  const planning=new AgendaPlanningService({repository,clock,ids,validateActivities:createAgendaActivityValidator({provider:contextProvider,setupResolver}),logger,resolveDisplay:args=>peopleDirectory.resolve(args),remapActivitySettings:args=>consumerRegistry.remapActivitySettings(args),householdTimezone:configService.getHouseholdTimezone?.(householdId),resolveItemImage:gaming.resolveItemImage});
+  const resourceAliases=gaming.resourceAliases ?? ownership?.aliases ?? new AgendaResourceAliases();
+  const planning=new AgendaPlanningService({repository,clock,ids,programStore:programRuntime.store,aliases:resourceAliases,validateActivities:createAgendaActivityValidator({provider:contextProvider,setupResolver}),logger,resolveDisplay:args=>peopleDirectory.resolve(args),remapActivitySettings:args=>consumerRegistry.remapActivitySettings(args),householdTimezone:configService.getHouseholdTimezone?.(householdId),resolveItemImage:gaming.resolveItemImage});
   const projector=new AgendaMenuProjector({listProjector,codec,resolveTarget:gaming.resolveTarget,registry:consumerRegistry,logger});
   const programs={store:programRuntime.store,service:programRuntime.service};
   const resolveHousehold = async ({viewer, seriesId}) => {
@@ -101,7 +102,6 @@ export function createAgendaRuntime({
     return householdId;
   };
   const contentAdapter = new AgendaContentAdapter({repository, projector, clock, programs, logger, resolveHousehold});
-  const resourceAliases=gaming.resourceAliases ?? ownership?.aliases ?? new AgendaResourceAliases();
   let migration=null;
   if(ownership?.configuration){
     const configuration=ownership.configuration;

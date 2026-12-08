@@ -4,11 +4,11 @@ import { weekOf } from '../domain/calendar.mjs';
 
 const fail=(code,message,errors)=>Object.assign(new Error(message),{code,...(errors ? {errors} : {})});
 export class AgendaPlanningService {
-  constructor({repository,clock,ids,validateActivities,logger,resolveDisplay,remapActivitySettings,resolveItemImage,householdTimezone}) {
+  constructor({repository,clock,ids,validateActivities,logger,resolveDisplay,remapActivitySettings,resolveItemImage,householdTimezone,programStore=null,aliases=null}) {
     if (!repository || typeof clock !== 'function' || !ids || typeof validateActivities !== 'function' || !logger) {
       throw new Error('Repository, clock, IDs, activity validation and logger required');
     }
-    Object.assign(this,{repository,clock,ids,validateActivities,logger,resolveDisplay,remapActivitySettings,resolveItemImage,householdTimezone});
+    Object.assign(this,{repository,clock,ids,validateActivities,logger,resolveDisplay,remapActivitySettings,resolveItemImage,householdTimezone,programStore,aliases});
   }
 
   async createPlan({householdId,seriesId,weekOf:week,requestId,sourcePlanId=null,sourceRevision=null}) {
@@ -103,11 +103,18 @@ export class AgendaPlanningService {
    */
   async purgeSeries({householdId,seriesId,confirmTitle}) {
     const stamp=new Date(this.clock()).toISOString().replace(/[-:]/g,'').replace(/\.\d+Z$/,'Z');
-    const result=await this.repository.purgeSeries({householdId,seriesId,stamp,check:series=>{
+    const check=series=>{
       if (series.status!=='archived') throw fail('not_archived','Archive the series before purging it');
       if (typeof confirmTitle!=='string' || confirmTitle!==series.title) throw fail('title_mismatch','The confirmation does not match the series title');
-    }});
-    this.logger.info?.('agenda.series.purged',{householdId,seriesId,purgedTo:result.purgedTo});
+      // A legacy list alias still names this series: purging would leave it pointing at nothing.
+      const registered=this.aliases?.registrationsFor?.(seriesId) ?? [];
+      if (registered.length) throw Object.assign(fail('alias_registered','A list alias still points at this series'),{aliases:registered});
+    };
+    // The program store remembers op ids per series; a series re-created under this id starts fresh.
+    const afterMove=()=>this.programStore?.forgetSeries?.({householdId,seriesId});
+    const result=await this.repository.purgeSeries({householdId,seriesId,stamp,check,afterMove});
+    this.logger.info?.('agenda.series.purged',{householdId,seriesId,purgedTo:result.purgedTo,durable:result.durable});
+    if (!result.durable) this.logger.warn?.('agenda.series.purge_unsynced',{householdId,seriesId,purgedTo:result.purgedTo});
     return result;
   }
   async listSeries(args) { return this.repository.listSeries(args); }

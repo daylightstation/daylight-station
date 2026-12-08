@@ -406,6 +406,11 @@ export class YamlProgramStore {
     return index.ops.get(opId) ?? null;
   }
 
+  /** Drop what this store remembers of a series (its journal index), e.g. once its folder was purged. */
+  forgetSeries(ids) {
+    this.journalIndex.delete(this.laneKey(ids));
+  }
+
   /** The journal index of a series, built from every month the first time it is asked for. */
   journalOps(ids) {
     const key = this.laneKey(ids);

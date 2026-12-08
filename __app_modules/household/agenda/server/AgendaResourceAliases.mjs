@@ -15,6 +15,10 @@ export class AgendaResourceAliases {
       this.#aliases.set(key,Object.freeze({...entry}));
     }
   }
+  /** Every registration whose canonical id is this series, whatever the ownership decision. */
+  registrationsFor(seriesId) {
+    return [...this.#aliases.values()].filter(entry=>entry.canonicalContentId===`agenda:${seriesId}`).map(({kind,id})=>({kind,id}));
+  }
   resolve({kind,id} = {}) {
     const entry=this.#aliases.get(JSON.stringify([kind,id]));
     if (!entry) return null;

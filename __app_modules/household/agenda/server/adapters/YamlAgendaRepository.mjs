@@ -140,13 +140,37 @@ export class YamlAgendaRepository {
     }
     return found;
   }
-  async mutateSeries({householdId,seriesId,expectedEtag,mutate}) { return this.withSeriesLane(this.laneKey(householdId,seriesId),async()=>{ this.assertWritable({householdId,seriesId}); const old=await this.readSeries({householdId,seriesId}); if ((old?.etag ?? null)!==expectedEtag) throw fail('revision_conflict','Series changed'); const next=await mutate(clone(old?.document ?? null)); if (!next || next.household_id!==householdId || next.series_id!==seriesId) throw fail('invalid_document','Invalid series identity'); next.revision=(old?.document.revision ?? -1)+1; const v1=isV1Series(next); if (old && isV1Series(old.document)!==v1) throw fail('invalid_document','Series schema is immutable'); if (!old && !v1) throw fail('invalid_document','Program series are created by migration'); if (v1) this.validateEmbeddedList(next.defaults?.list); if (!(v1 ? validateSeries(next) : validateAnySeries(next)).valid) throw fail('invalid_document','Invalid series'); if (old && JSON.stringify(old.document.calendar)!==JSON.stringify(next.calendar) && (await this.listPlans({householdId,seriesId})).length) throw fail('calendar_locked','Calendar migration required'); saveYamlToPathAtomic(path.join(this.seriesDir(householdId,seriesId),'series.yml'),v1 ? this.encodeDocument(next,true) : next,{durable:true}); return this.readSeries({householdId,seriesId}); }); }
+  async mutateSeries({householdId,seriesId,expectedEtag,mutate}) {
+    return this.withSeriesLane(this.laneKey(householdId,seriesId),async()=>{
+      this.assertWritable({householdId,seriesId});
+      const old=await this.readSeries({householdId,seriesId});
+      if ((old?.etag ?? null)!==expectedEtag) throw fail('revision_conflict','Series changed');
+      const next=await mutate(clone(old?.document ?? null));
+      if (!next || next.household_id!==householdId || next.series_id!==seriesId) throw fail('invalid_document','Invalid series identity');
+      next.revision=(old?.document.revision ?? -1)+1;
+      const v1=isV1Series(next);
+      if (old && isV1Series(old.document)!==v1) throw fail('invalid_document','Series schema is immutable');
+      if (!old && !v1) throw fail('invalid_document','Program series are created by migration');
+      if (v1) this.validateEmbeddedList(next.defaults?.list);
+      if (!(v1 ? validateSeries(next) : validateAnySeries(next)).valid) throw fail('invalid_document','Invalid series');
+      const calendarChanged=old && JSON.stringify(old.document.calendar)!==JSON.stringify(next.calendar);
+      if (calendarChanged && (await this.listPlans({householdId,seriesId})).length) throw fail('calendar_locked','Calendar migration required');
+      const file=path.join(this.seriesDir(householdId,seriesId),'series.yml');
+      saveYamlToPathAtomic(file,v1 ? this.encodeDocument(next,true) : next,{durable:true});
+      return this.readSeries({householdId,seriesId});
+    });
+  }
+  /** Rename a folder, then fsync both parent directories. */
+  moveFolder(source,target) { renameFile(source,target,{durable:true}); }
   purgedRoot(householdId) { return path.join(this.pathForHousehold(safe(householdId)),'agendas','_purged'); }
   /**
    * Move a whole series folder to `agendas/_purged/<seriesId>-<stamp>/` under its
    * lane, after `check` accepts the current series document. A move, never a delete.
+   * `afterMove` runs inside the lane once the folder has moved. When the move
+   * happened but its directory fsync failed, the result says `durable: false`
+   * rather than reporting a purge that did take place as a failure.
    */
-  async purgeSeries({householdId,seriesId,stamp,check}) {
+  async purgeSeries({householdId,seriesId,stamp,check,afterMove=()=>{}}) {
     if (typeof stamp !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(stamp)) throw fail('invalid_id','Invalid purge stamp');
     return this.withSeriesLane(this.laneKey(householdId,seriesId),async()=>{
       this.assertWritable({householdId,seriesId});
@@ -157,8 +181,18 @@ export class YamlAgendaRepository {
       ensureDir(root);
       let name=`${seriesId}-${stamp}`;
       for (let suffix=1; dirExists(path.join(root,name)); suffix+=1) name=`${seriesId}-${stamp}.${suffix}`;
-      renameFile(this.seriesDir(householdId,seriesId),path.join(root,name),{durable:true});
-      return {seriesId,title:current.document.title,purgedTo:`agendas/_purged/${name}`};
+      const source=this.seriesDir(householdId,seriesId);
+      const target=path.join(root,name);
+      let durable=true;
+      try {
+        this.moveFolder(source,target);
+      } catch (error) {
+        const moved=!dirExists(source) && dirExists(target);
+        if (!moved) throw error;
+        durable=false;
+      }
+      await afterMove();
+      return {seriesId,title:current.document.title,purgedTo:`agendas/_purged/${name}`,durable};
     });
   }
   async mutatePlan({householdId,planId,expectedEtag,mutate}) { const located=await this.readPlan({householdId,planId}); if (!located) throw fail('not_found','Plan not found'); const seriesId=located.document.series_id; return this.withSeriesLane(this.laneKey(householdId,seriesId),async()=>{ this.assertWritable({householdId,seriesId}); const old=await this.readPlanInSeries({householdId,seriesId,planId}); if (!old || old.etag!==expectedEtag) throw fail('revision_conflict','Plan changed'); const next=await mutate(clone(old.document)); if (!next || next.plan_id!==planId || next.household_id!==householdId || next.series_id!==seriesId || next.week_of!==old.document.week_of || JSON.stringify(next.calendar)!==JSON.stringify(old.document.calendar) || JSON.stringify(next.seeded_from)!==JSON.stringify(old.document.seeded_from)) throw fail('invalid_document','Plan identity and calendar are immutable'); next.revision=old.document.revision+1; this.validateEmbeddedList(next.list); if (!validatePlan(next).valid) throw fail('invalid_document','Invalid plan'); saveYamlToPathAtomic(path.join(this.seriesDir(householdId,seriesId),'plans',`${planId}.yml`),this.encodeDocument(next,false),{durable:true}); return this.readPlanInSeries({householdId,seriesId,planId}); }); }

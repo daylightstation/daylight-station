@@ -719,3 +719,24 @@ describe('journal reads', () => {
     expect(reads).toBe(1);
   });
 });
+
+describe('adding an archived guest', () => {
+  it('refuses add-person for a guest the people directory has archived', async () => {
+    const original = directory.resolve;
+    directory.resolve = async ({ person }) => ({
+      display: { name: person.id, avatar: null },
+      active: person.id !== 'gone',
+    });
+    try {
+      const addGuest = (opId, id) => ({
+        op_id: opId, type: 'add-person', id: `g-${id}`, date: '2026-01-14', person: { kind: 'guest', id },
+      });
+      const result = await apply([addGuest('op-a', 'gone'), addGuest('op-b', 'here')]);
+      expect(result.rejected).toEqual([expect.objectContaining({ op_id: 'op-a', code: 'person_archived' })]);
+      expect(result.applied).toEqual(['op-b']);
+      expect((await stored()).people.map((entry) => entry.person.id)).toEqual(['person-1', 'here']);
+    } finally {
+      directory.resolve = original;
+    }
+  });
+});

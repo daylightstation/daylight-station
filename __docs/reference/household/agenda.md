@@ -210,7 +210,7 @@ The planner never sends the whole program. Each edit is a small command (`portab
 | `delete-row` | Ends the row the day before the date; a row that never appeared before that date is removed. |
 | `update-row` | A row's own `title`, `label`, `item`, `rule` or `setup`. |
 | `move-row`, `swap-cells` | Reorder a row; swap two rows' values on one date. |
-| `add-person` | A guest for one date. |
+| `add-person` | A guest for one date. Rejected with `person_archived` for a guest the people directory has archived. |
 | `skip-occurrence`, `move-occurrence`, `set-note` | Unusual dates. |
 | `restore` | Undo's write-back; accepted only through the undo route. |
 
@@ -308,19 +308,33 @@ A series is purged in two steps: archive it, then purge it naming its exact titl
 series folder, under the series write lane, to `agendas/_purged/<seriesId>-<yyyymmddThhmmssZ>/` (a `.1`, `.2` …
 suffix when taken). Nothing is deleted: moving the folder back into `agendas/series/` restores the series. A purged
 series is gone from the series list and its reads answer 404; folders under `agendas/series/` whose names start
-with `_` or `.` are never listed as series. The purge logs `agenda.series.purged` with the path it moved to.
+with `_` or `.` are never listed as series. The purge logs `agenda.series.purged` with the path it moved to and
+`durable`. If the folder moved but syncing its parent directories failed, the purge still answers 200 with
+`durable: false` and also logs `agenda.series.purge_unsynced`. The purge also clears the server's in-memory journal
+index for the series id, so a series created later under the same id does not treat its op ids as already applied.
+
+Archiving has no undo route. To bring an archived series back, set `status: active` in its `series.yml` by hand.
+Until the series is purged, its program and its open lists still count as references to the guests they name (see below).
+
+A series that a legacy list alias still points at (an alias registration whose `canonicalContentId` is
+`agenda:<seriesId>`) is refused. Records of the earlier list-to-Agenda migration (manifests, backups, launch ledger
+entries) that name a purged series id stay where they are. They are history and are not rewritten.
 
 | Refusal | Status | When |
 |---|---|---|
 | `not_archived` | 409 | The series is still `active`. |
 | `title_mismatch` | 422 | `confirmTitle` is not the series title, character for character. |
+| `alias_registered` | 409 | A list alias still points at the series; `aliases` lists `{kind, id}`. |
 | `not_found` | 404 | No such series. |
 
 A named guest is purged through the people directory (`DELETE /api/v1/admin/people/guests/:id`, `If-Match` the
 directory revision). The directory asks Agenda, through a check the composition injects, where the guest is
 still named: a program's `people`, a weekly template's participants, or a list still open (v2 `open`, v1 `draft`
 or `published`). Held lists keep their own display snapshot and do not count. The entry is removed from
-`identity/named-guests.yml` and `people.guest.purged` is logged.
+`identity/named-guests.yml` and `people.guest.purged` is logged. Agenda refuses to add an archived guest to a
+program (`add-person` is rejected with `person_archived`), so no new reference can appear for a guest that is
+being purged. The reference scan and the directory write are still two steps. Nothing else gets between them
+because Agenda's program store reads files synchronously.
 
 | Refusal | Status | When |
 |---|---|---|
@@ -444,6 +458,7 @@ Server events reach the log store. Editor events carry `seriesId`, op ids, dates
 | `agenda.program.migration_failed`, `restore_failed` | error | A migration failed and was undone, or could not be. |
 | `agenda.program_migration.dry_run` | info | A dry run; blocker count. |
 | `agenda.series.archived`, `purged` | info | A series was archived, or moved to `agendas/_purged/`. |
+| `agenda.series.purge_unsynced` | warn | A purge moved the folder but could not sync the directories. |
 | `people.guest.purged`, `purge_refused` | info, warn | A named guest was removed from the people directory, or the purge was refused; code. |
 | `agenda.occurrence.written` | info | A list file was rewritten; date and list revision. |
 | `agenda.occurrence.held`, `backfilled` | info | A meeting was held, or filled in and held. |

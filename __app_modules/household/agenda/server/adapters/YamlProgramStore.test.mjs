@@ -133,6 +133,15 @@ describe('journal', () => {
     target: { row: 'row-a', date },
   });
 
+  it('forgets a purged series, so a series re-created under its id reuses no op ids', async () => {
+    await store.appendJournal({ ...ids, entries: [entry('op-1', '2026-01-02T10:00:00.000Z')] });
+    expect(await store.hasOp({ ...ids, opId: 'op-1' })).toBe(true);
+    rmSync(seriesDir(), { recursive: true, force: true });
+    expect(await store.hasOp({ ...ids, opId: 'op-1' })).toBe(true);
+    store.forgetSeries(ids);
+    expect(await store.hasOp({ ...ids, opId: 'op-1' })).toBe(false);
+  });
+
   it('finds an entry another writer appended after the index was built', async () => {
     await store.appendJournal({ ...ids, entries: [entry('op-1', '2026-01-02T10:00:00.000Z')] });
     expect(await store.hasOp({ ...ids, opId: 'op-9' })).toBe(false);

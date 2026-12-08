@@ -111,3 +111,72 @@ describe('purging a series', () => {
     expect((await listed()).sort()).toEqual(['midweek', 'together']);
   });
 });
+
+describe('purge side effects', () => {
+  function service({ aliases = null, programStore = null } = {}) {
+    const logger = { info: (event, data) => logged.push({ event, data }), warn: (event, data) => logged.push({ event, data }) };
+    return new AgendaPlanningService({
+      repository, clock: () => new Date('2026-12-08T15:30:00Z'), ids: {},
+      validateActivities: async () => ({ valid: true, errors: [] }), logger, aliases, programStore,
+    });
+  }
+  const archiveDirect = async (planning, seriesId) => {
+    const current = await repository.readSeries({ householdId: 'home', seriesId });
+    await planning.archiveSeries({ householdId: 'home', seriesId, expectedEtag: current.etag });
+  };
+
+  it('refuses a series a list alias still points at', async () => {
+    const { AgendaResourceAliases } = await import('../AgendaResourceAliases.mjs');
+    const aliases = new AgendaResourceAliases({ registrations: [{
+      kind: 'list', id: 'old-list', owner: 'agenda', canonicalContentId: 'agenda:together',
+      adminUrl: '/admin/content/agendas/together',
+    }] });
+    const planning = service({ aliases });
+    await archiveDirect(planning, 'together');
+    await expect(planning.purgeSeries({ householdId: 'home', seriesId: 'together', confirmTitle: 'Together' }))
+      .rejects.toMatchObject({ code: 'alias_registered', aliases: [{ kind: 'list', id: 'old-list' }] });
+    expect(await listed()).toContain('together');
+  });
+
+  it('forgets the program store\'s memory of the series inside the lane', async () => {
+    const forgotten = [];
+    const planning = service({ programStore: { forgetSeries: (ids) => forgotten.push(ids) } });
+    await archiveDirect(planning, 'midweek');
+    await planning.purgeSeries({ householdId: 'home', seriesId: 'midweek', confirmTitle: 'Midweek' });
+    expect(forgotten).toEqual([{ householdId: 'home', seriesId: 'midweek' }]);
+  });
+
+  it('reports a purge whose directory sync failed as done, not durable, and logs it', async () => {
+    const { renameSync } = await import('node:fs');
+    // The rename lands, then the directory fsync throws.
+    class UnsyncedRepository extends YamlAgendaRepository {
+      moveFolder(source, target) {
+        renameSync(source, target);
+        throw Object.assign(new Error('fsync failed'), { code: 'EIO' });
+      }
+    }
+    repository = new UnsyncedRepository({ pathForHousehold: () => dir, lanes: new AgendaWriteLanes() });
+    const planning = service();
+    await archiveDirect(planning, 'together');
+    const result = await planning.purgeSeries({ householdId: 'home', seriesId: 'together', confirmTitle: 'Together' });
+    expect(result).toMatchObject({ purgedTo: 'agendas/_purged/together-20261208T153000Z', durable: false });
+    expect(logged.find((entry) => entry.event === 'agenda.series.purged').data).toMatchObject({ durable: false });
+    expect(logged.map((entry) => entry.event)).toContain('agenda.series.purge_unsynced');
+    expect(await listed()).toEqual(['midweek']);
+  });
+
+  it('still fails a purge whose rename did not happen', async () => {
+    class BrokenRepository extends YamlAgendaRepository {
+      moveFolder() {
+        throw Object.assign(new Error('rename failed'), { code: 'EXDEV' });
+      }
+    }
+    repository = new BrokenRepository({ pathForHousehold: () => dir, lanes: new AgendaWriteLanes() });
+    const planning = service();
+    await archiveDirect(planning, 'together');
+    await expect(planning.purgeSeries({ householdId: 'home', seriesId: 'together', confirmTitle: 'Together' }))
+      .rejects.toMatchObject({ code: 'EXDEV' });
+    expect(logged.map((entry) => entry.event)).not.toContain('agenda.series.purged');
+    expect((await listed()).sort()).toEqual(['midweek', 'together']);
+  });
+});

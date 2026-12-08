@@ -56,6 +56,10 @@ export class PeopleDirectory {
     if (guest.active) throw fail('not_archived','Archive the guest before purging');
     if (!Number.isInteger(expectedRevision) || expectedRevision !== doc.revision) throw fail('revision_conflict','Named guest revision conflict');
     if (typeof references !== 'function') throw fail('feature_unavailable','Reference check unavailable');
+    // The scan and the write below are not one transaction. Two things keep a new
+    // reference out of the gap: Agenda refuses to add an archived guest
+    // (person_archived), and Agenda's program store reads synchronously, so no
+    // other request's program write runs between the scan finishing and this write.
     const found = await references({ householdId, person: { kind: 'guest', id } });
     if (!Array.isArray(found)) throw fail('feature_unavailable','Reference check unavailable');
     if (found.length) throw Object.assign(fail('referenced','The guest is still named'), { references: found });

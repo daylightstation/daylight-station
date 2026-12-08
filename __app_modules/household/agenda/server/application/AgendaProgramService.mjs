@@ -453,6 +453,11 @@ export class AgendaProgramService {
           this.reject({ rejected, seriesId, command, code: 'invalid_command' });
           continue;
         }
+        if (await this.isArchivedGuest({ householdId, command })) {
+          const message = 'This guest is archived; restore them in the people directory first';
+          this.reject({ rejected, seriesId, command, code: 'person_archived', message });
+          continue;
+        }
         const check = command.expect ? undoCheck(program, command.expect) : { clean: true };
         if (!check.clean && check.structural) {
           throw undoConflict(command);
@@ -503,6 +508,19 @@ export class AgendaProgramService {
       await this.writeLists({ ids, now });
       return { revision: program.revision, applied, overwrote, rejected };
     });
+  }
+
+  /**
+   * An archived guest is not added to a program: the people directory (read
+   * through the writer's injected directory) says who is archived. This keeps
+   * a guest purge's reference check from racing a new reference.
+   */
+  async isArchivedGuest({ householdId, command }) {
+    if (command?.type !== 'add-person' || command.person?.kind !== 'guest') {
+      return false;
+    }
+    const entry = await this.writer.directory.resolve({ householdId, person: command.person });
+    return entry?.active === false;
   }
 
   tryCommand({ program, command, currentDate, calendar }) {
