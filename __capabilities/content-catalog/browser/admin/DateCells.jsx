@@ -54,6 +54,10 @@ export function DateColumnCells({ item, columns, cells }) {
 
 const EMPTY_CELL = Object.freeze({});
 
+// Close reasons after which focus returns to the cell. A pick or Enter that
+// commits closes the search without a reason (null).
+const REFOCUS_REASONS = new Set([null, undefined, 'escape', 'enter', 'select']);
+
 function sameColumn(a, b) {
   return a.key === b.key
     && a.label === b.label
@@ -108,18 +112,23 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
     if (readOnly) setEditing(false);
   }, [readOnly]);
 
-  // When the editor goes idle, keyboard focus comes back to this cell's card,
-  // unless Tab sent it on to the next date.
+  // When the editor goes idle after a keyboard close (Escape, Enter, a pick),
+  // focus comes back to this cell's card, but only if it has not gone
+  // anywhere else meanwhile: Tab, a click outside, or the person moving on
+  // during a slow resolve all leave focus where it is.
+  const cellRef = useRef(null);
   const cardRef = useRef(null);
   const refocusCard = useRef(false);
   const handleIdle = (reason) => {
-    refocusCard.current = reason !== 'tab';
+    refocusCard.current = REFOCUS_REASONS.has(reason);
     setEditing(false);
   };
   useEffect(() => {
     if (editing || !refocusCard.current) return;
     refocusCard.current = false;
-    cardRef.current?.focus();
+    const focused = document.activeElement;
+    const focusIsFree = !focused || focused === document.body || cellRef.current?.contains(focused);
+    if (focusIsFree) cardRef.current?.focus();
   }, [editing]);
 
   const body = editing && !readOnly ? (
@@ -152,7 +161,7 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
   );
 
   return (
-    <div className="input-cell" data-off={cell.active === false ? '' : undefined}>
+    <div ref={cellRef} className="input-cell" data-off={cell.active === false ? '' : undefined}>
       <Checkbox
         size="xs"
         checked={cell.active !== false}

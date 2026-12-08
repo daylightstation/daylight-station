@@ -536,3 +536,47 @@ describe('focus after a date cell closes', () => {
     await waitFor(() => expect(document.activeElement).toBe(card));
   });
 });
+
+describe('focus is left where the person put it', () => {
+  it('a click outside the open cell keeps focus where it went', async () => {
+    renderEditor({ columns, cellFor });
+    const input = await openCell('d1', 0);
+    const elsewhere = within(cellAt('d1', 1)).getByRole('checkbox', { name: 'Row B on Jan 4' });
+    elsewhere.focus();
+    fireEvent.blur(input);
+    await searchInputGone(cellAt('d1', 0));
+    await within(cellAt('d1', 0)).findByRole('button', { name: 'Change Row A on Jan 4' });
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('a slow resolve after Enter does not pull focus back from elsewhere', async () => {
+    vi.stubGlobal('EventSource', undefined);
+    let finishResolve;
+    const resolveAnswer = new Promise((resolve) => { finishResolve = resolve; });
+    const answer = globalThis.fetch.getMockImplementation();
+    globalThis.fetch.mockImplementation(async (url) => {
+      const parsed = new URL(url, location.origin);
+      if (parsed.pathname !== '/api/v1/content/query/search') return answer(url);
+      if (parsed.searchParams.get('take') !== '1') return Response.json({ items: [] });
+      await resolveAnswer;
+      return Response.json({ items: [{ id: 'src:item/5', title: 'Item Five', source: 'src', type: 'track' }] });
+    });
+    const { onEdit } = renderStateful();
+    const input = await openCell('d1', 0);
+    fireEvent.change(input, { target: { value: 'evening song' } });
+    await screen.findByText(/No results/);
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    });
+    const elsewhere = within(cellAt('d1', 1)).getByRole('checkbox', { name: 'Row B on Jan 4' });
+    elsewhere.focus();
+    await act(async () => {
+      finishResolve();
+    });
+    await waitFor(() => expect(onEdit).toHaveBeenCalledWith({
+      type: 'update-cell', itemUid: 'row-a', column: 'd1', changes: { input: 'src:item/5' },
+    }));
+    await within(cellAt('d1', 0)).findByRole('button', { name: 'Change Row A on Jan 4' });
+    expect(document.activeElement).toBe(elsewhere);
+  });
+});
