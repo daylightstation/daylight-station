@@ -94,7 +94,7 @@ function DateColumnCells({ item, columns, cells, onCellUpdate, navigation }) {
   });
 }
 
-function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, isWatchlist, onEdit, onSplit, sectionIndex, sectionCount, sections, itemCount, onMoveItem, activeContentDrag, swapFlashKey, dragId, allowSublistNavigation = true, allowNewSection = true, allowParams = true, columns = null, cells = null, onCellUpdate, cellNavigation }) {
+function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, isWatchlist, onEdit, onSplit, sectionIndex, sectionCount, sections, itemCount, onMoveItem, activeContentDrag, swapFlashKey, dragId, allowSublistNavigation = true, allowNewSection = true, allowParams = true, columns = null, cells = null, onCellUpdate, cellNavigation, extraIndicators, paramSections }) {
   const log = useMemo(() => adminLog('ListsItemRow'), []);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: dragId ? `row:${dragId}` : `row-${sectionIndex}-${item.index}`
@@ -121,10 +121,15 @@ function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, i
   // then the row renders exactly as it did before parameters existed.
   // Hosts whose launches ignore item params (agenda weeks) hide the editor.
   const paramsType = allowParams ? paramsTypeFor(item) : null;
+  // A host may add its own sections to the parameters modal (date columns).
+  const hostSections = paramSections?.length ? paramSections : null;
+  const hasParamsModal = !!(paramsType || hostSections);
   const itemName = item.label || item.input || 'item';
-  const paramsSummary = paramsType ? paramsType.summary(item.params || {}) : '';
+  const paramsSummary = paramsType
+    ? paramsType.summary(item.params || {})
+    : (hostSections ? hostSections.map(section => section.title).join(', ') : '');
   const openParams = (from) => {
-    log.info('lists.item.params.open', { index: item.index, type: paramsType.id, from });
+    log.info('lists.item.params.open', { index: item.index, type: paramsType?.id, from });
     setParamsOpen(true);
   };
 
@@ -498,7 +503,7 @@ function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, i
       )}
 
       <div className="col-config">
-        {paramsType && (
+        {hasParamsModal && (
           <Tooltip label={paramsSummary} withArrow position="top">
             <ActionIcon
               size="sm"
@@ -513,9 +518,9 @@ function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, i
             </ActionIcon>
           </Tooltip>
         )}
-        <ConfigIndicators item={item} onClick={onEdit ? () => onEdit() : undefined} />
+        <ConfigIndicators item={item} extra={extraIndicators} onClick={onEdit ? () => onEdit() : undefined} />
       </div>
-      {paramsType && (
+      {hasParamsModal && (
         <ItemParamsModal
           opened={paramsOpen}
           onClose={() => setParamsOpen(false)}
@@ -524,6 +529,7 @@ function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, i
           itemLabel={itemName}
           onUpdate={onUpdate}
           log={log}
+          sections={hostSections || undefined}
         />
       )}
 
@@ -536,7 +542,7 @@ function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, i
           <Menu.Item leftSection={<IconInfoCircle size={14} />} onClick={() => { log.info('menu.more_info', { index: item.index, input: item.input }); setDrawerOpen(true); }}>
             More Info
           </Menu.Item>
-          {paramsType && (
+          {hasParamsModal && (
             <Menu.Item leftSection={<IconSettings size={14} />} onClick={() => openParams('menu')}>
               Parameters…
             </Menu.Item>

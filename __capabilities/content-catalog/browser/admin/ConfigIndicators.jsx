@@ -61,18 +61,22 @@ function isIndicatorActive(indicator, item) {
  * Props:
  * - item: The list item object
  * - onClick: Optional click handler (opens editor in Full mode)
+ * - extra: Optional host indicators [{ key, icon, label }] (icon is a Tabler
+ *   icon component), shown after the item's own and named the same way
  *
  * Example:
  * - Item with shuffle=true, continuous=true, days="Weekend" shows: shuffle icon, repeat icon, +1
  * - Hover tooltip: "Shuffle, Continuous, Scheduled"
  */
-function ConfigIndicators({ item, onClick }) {
+function ConfigIndicators({ item, onClick, extra = [] }) {
   if (!item) return null;
 
-  // Get all active indicators in priority order
-  const activeIndicators = CONFIG_INDICATORS.filter(indicator =>
-    isIndicatorActive(indicator, item)
-  );
+  // Get all active indicators in priority order, then the host's own
+  const ownIndicators = CONFIG_INDICATORS
+    .filter(indicator => isIndicatorActive(indicator, item))
+    .map(indicator => ({ key: indicator.field, Icon: ICON_MAP[indicator.icon], label: indicator.label }));
+  const hostIndicators = extra.map(indicator => ({ key: indicator.key, Icon: indicator.icon, label: indicator.label }));
+  const activeIndicators = [...ownIndicators, ...hostIndicators];
 
   // If no active indicators, return null
   if (activeIndicators.length === 0) {
@@ -99,12 +103,12 @@ function ConfigIndicators({ item, onClick }) {
         onClick={onClick}
       >
         {visibleIndicators.map(indicator => {
-          const IconComponent = ICON_MAP[indicator.icon];
+          const IconComponent = indicator.Icon;
           if (!IconComponent) return null;
 
           return (
             <ThemeIcon component="span" aria-hidden="true"
-              key={indicator.field}
+              key={indicator.key}
               size="xs"
               variant="subtle"
               color="dimmed"

@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Button, Collapse, Group, Select, Stack, Text, TextInput } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
+import { useMediaQuery } from '@mantine/hooks';
 import SectionHeader from './SectionHeader.jsx';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
@@ -44,6 +45,20 @@ function changesFor(item, changes) {
   return result;
 }
 /** Emits UID-addressed list commands; the parent owns all mutations and IDs. */
+const NARROW_QUERY = '(max-width: 700px)';
+
+/** All columns, or at narrow width the one in focus (else the current one, else the first). */
+function useVisibleColumns(columns, focusColumn) {
+  const narrow = useMediaQuery(NARROW_QUERY);
+  return useMemo(() => {
+    if (!columns || !narrow || columns.length <= 1) return columns;
+    const focused = columns.find((column) => column.key === focusColumn)
+      || columns.find((column) => column.current)
+      || columns[0];
+    return [focused];
+  }, [columns, narrow, focusColumn]);
+}
+
 /** The next editable column from `key` in `direction` (1 or -1), or null. */
 function editableNeighbor(columns, key, direction) {
   const index = columns.findIndex((column) => column.key === key);
@@ -101,8 +116,17 @@ function InputHeadings({ columns, renderColumnHeader }) {
  * cell's `{value, action, active, filledByRow, flags}`, and a cell edit is
  * emitted as `{type:'update-cell', itemUid, column, changes}`. Without
  * `columns` the table renders and behaves exactly as an ordinary list.
+ * Below 700 px one column shows: `focusColumn`, else the current one.
+ *
+ * Host additions per row, with or without columns: `indicatorsFor(item)`
+ * gives Config-column indicators ([{key, icon, label}]) and
+ * `paramSectionsFor(item)` gives parameters-modal sections ([{key, title, render}]).
  */
-export default function ListDraftEditor({list, onEdit, renderItemSettings, readOnly = false, columns = null, cellFor, renderColumnHeader, allowParams = false}) {
+export default function ListDraftEditor({
+  list, onEdit, renderItemSettings, readOnly = false, allowParams = false,
+  columns = null, cellFor, renderColumnHeader, focusColumn, indicatorsFor, paramSectionsFor,
+}) {
+  const visibleColumns = useVisibleColumns(columns, focusColumn);
   const [editing, setEditing] = useState(null);
   const [cache, setCache] = useState(new Map());
   const [collapsed, setCollapsed] = useState(() => new Set());
@@ -116,12 +140,17 @@ export default function ListDraftEditor({list, onEdit, renderItemSettings, readO
   const context = useMemo(() => ({sections,flatItems,contentInfoMap:cache,setContentInfo,inUseImages:new Set()}),[sections,flatItems,cache,setContentInfo]);
   const sensors = useSensors(useSensor(PointerSensor),useSensor(KeyboardSensor,{coordinateGetter:sortableKeyboardCoordinates}));
   const emit = edit => { if (!readOnly) onEdit(edit); };
-  const cellNavigation = useCellNavigation(columns);
+  const cellNavigation = useCellNavigation(visibleColumns);
   const columnProps = (item) => {
-    if (!columns) return {};
+    const host = {
+      extraIndicators: indicatorsFor?.(item),
+      paramSections: paramSectionsFor?.(item),
+    };
+    if (!visibleColumns) return host;
     return {
-      columns,
-      cells: columns.map((column) => cellFor?.(item, column) || {}),
+      ...host,
+      columns: visibleColumns,
+      cells: visibleColumns.map((column) => cellFor?.(item, column) || {}),
       onCellUpdate: (column, changes) => emit({ type: 'update-cell', itemUid: item.uid, column, changes }),
       cellNavigation,
     };
@@ -145,12 +174,12 @@ export default function ListDraftEditor({list, onEdit, renderItemSettings, readO
     if (a.type === 'content') emit({type:'swap-items',firstUid:first.uid,secondUid:second.uid});
     else emit({type:'move-item',itemUid:first.uid,...(a.section !== b.section ? {toSectionUid:sections[b.section].uid}:{}),beforeUid:a.section === b.section && a.index < b.index ? sections[b.section].items[b.index+1]?.uid ?? null : second.uid});
   };
-  return <ListsContext.Provider value={context}><Stack className="lists-view" gap="xs">{flatItems.length > 0 && <div className="table-header">
+  return <ListsContext.Provider value={context}><Stack className={columns ? 'lists-view has-columns' : 'lists-view'} gap="xs">{flatItems.length > 0 && <div className="table-header">
       <div className="col-active"></div><div className="col-drag"></div>
       <div className="col-index"><Text size="xs" fw={600} c="dimmed">#</Text></div><div className="col-icon"></div>
       <div className="col-label"><Text size="xs" fw={600} c="dimmed">Label</Text></div><div className="col-divider"></div><div className="col-content-drag"></div>
       <div className="col-action"><Text size="xs" fw={600} c="dimmed">Action</Text></div><div className="col-preview"></div>
-      <InputHeadings columns={columns} renderColumnHeader={renderColumnHeader}/>
+      <InputHeadings columns={visibleColumns} renderColumnHeader={renderColumnHeader}/>
       <div className="col-config"><Text size="xs" fw={600} c="dimmed">Config</Text></div><div className="col-menu"></div>
     </div>}<DndContext sensors={sensors} collisionDetection={collisionDetection} onDragEnd={dragEnd}><Stack gap="md">{sections.map((section, si) => <section key={section.uid} className="section-container">
     <div inert={readOnly ? '' : undefined}><SectionHeader showSettings={false} section={section} sectionIndex={si} collapsed={collapsed.has(section.uid)} onToggleCollapse={()=>toggle(section.uid)} onUpdate={(_,updates)=>updates && emit({type:'update-section',sectionUid:section.uid,changes:{title:updates.title || ''}})} onDelete={()=>emit({type:'delete-section',sectionUid:section.uid})} onDuplicate={()=>emit({type:'duplicate-section',sectionUid:section.uid})} onMoveUp={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si-1].uid})} onMoveDown={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si+2]?.uid ?? null})} isFirst={si===0} isLast={si===sections.length-1} itemCount={section.items.length}/></div>

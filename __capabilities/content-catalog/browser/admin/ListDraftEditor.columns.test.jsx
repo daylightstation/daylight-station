@@ -224,3 +224,44 @@ describe('cells across dates', () => {
     expect(onEdit).not.toHaveBeenCalled();
   });
 });
+
+describe('layout', () => {
+  it('marks the table as having columns only when it has them', () => {
+    const { container, unmount } = renderEditor({ columns, cellFor });
+    expect(container.querySelector('.lists-view.has-columns')).not.toBeNull();
+    unmount();
+    const plain = renderEditor({});
+    expect(plain.container.querySelector('.has-columns')).toBeNull();
+  });
+
+  it('at narrow width shows one column: the focused one', () => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: query.includes('max-width: 700px'),
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    }));
+    renderEditor({ columns, cellFor, focusColumn: 'd1' });
+    expect(screen.getAllByTestId('column-heading').map((node) => node.textContent)).toEqual(['Jan 4']);
+    expect(document.querySelectorAll('[data-column="d2"]').length).toBe(0);
+    expect(document.querySelectorAll('[data-column="d1"]').length).toBe(2);
+  });
+
+  it('host indicators and modal sections reach each row', async () => {
+    const { IconRepeat } = await import('@tabler/icons-react');
+    renderEditor({
+      columns,
+      cellFor,
+      indicatorsFor: (item) => (item.uid === 'row-a' ? [{ key: 'fills', icon: IconRepeat, label: 'Fills itself' }] : []),
+      paramSectionsFor: () => [{ key: 'over-time', title: 'Over time', render: () => <p>How it fills</p> }],
+    });
+    const rowA = within(screen.getByTestId('item-row-0-0'));
+    expect(rowA.getByRole('button', { name: 'Edit settings for Row A (Fills itself)' })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('item-row-0-1')).getByRole('button', { name: /^Parameters for Row B/ }));
+    expect(await screen.findByText('How it fills')).toBeInTheDocument();
+  });
+});
