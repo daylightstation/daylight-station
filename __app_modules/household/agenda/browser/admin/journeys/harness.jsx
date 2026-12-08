@@ -1,12 +1,12 @@
 // harness.jsx — renders the planner (AgendaTable) over the in-memory fake
-// server, for the journey tests. Clicks are counted through `click`; typing
-// and Enter in the picker are not clicks (spec section 4).
+// server, for the journey tests. Clicks are counted as the document receives
+// them; typing and Enter in the picker are not clicks (spec section 4).
 import React from 'react';
 import { MantineProvider } from '@mantine/core';
 import { Notifications, cleanNotifications } from '@mantine/notifications';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { expect, vi } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
 import AgendaTable from '../AgendaTable.jsx';
 import { createFakeServer } from './fakeServer.js';
 
@@ -113,11 +113,19 @@ export function expectOwnerWords({ also = [] } = {}) {
   }
 }
 
-/** Pointer clicks, counted. */
+/**
+ * Clicks, counted where the page receives them: a capture-phase listener on
+ * the document sees every click event from the moment the counter starts,
+ * whoever dispatches it, so a click made outside `counter.click` still counts.
+ */
 export function clickCounter() {
   const counter = { count: 0 };
-  counter.click = async (element) => {
+  const onClick = () => {
     counter.count += 1;
+  };
+  document.addEventListener('click', onClick, true);
+  onTestFinished(() => document.removeEventListener('click', onClick, true));
+  counter.click = async (element) => {
     fireEvent.click(element);
   };
   return counter;
