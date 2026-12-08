@@ -24,6 +24,11 @@ describe('InMemoryPushDeviceRegistry', () => {
     r.recordHello({ username: 'u', deviceId: 'phone', connectionId: 'c1', atMs: 1, helloEverySec: 600 });
     expect(r.currentFor('u').freshMs).toBe(900_000);
   });
+  it('keeps a device saving battery fresh for two and a half of its 15 min hellos', () => {
+    const r = new InMemoryPushDeviceRegistry();
+    r.recordHello({ username: 'u', deviceId: 'phone', connectionId: 'c1', atMs: 1, helloEverySec: 900, economy: true });
+    expect(r.currentFor('u').freshMs).toBe(2_250_000);
+  });
   it('keeps the caps and economy a hello carried', () => {
     const r = new InMemoryPushDeviceRegistry();
     r.recordHello({ username: 'u', deviceId: 'phone', connectionId: 'c1', atMs: 1, caps: { attentionMax: 'full-screen' }, economy: true });

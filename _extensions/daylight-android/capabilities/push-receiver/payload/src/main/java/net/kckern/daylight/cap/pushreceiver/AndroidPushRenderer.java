@@ -34,6 +34,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -63,6 +64,8 @@ final class AndroidPushRenderer implements PushRenderer {
     private final Supplier<String> installKey;
     private final Supplier<String> attentionMax;
     private final Supplier<String> baseUrl;
+    /** Saving battery: AttentionRenderer lowers wake and full-screen (BatteryWatch). */
+    private final BooleanSupplier economy;
     private final boolean viewInstalled;
     private final boolean approvalsInstalled;
     private final Set<String> made = Collections.synchronizedSet(new HashSet<>());
@@ -71,11 +74,13 @@ final class AndroidPushRenderer implements PushRenderer {
         @Override protected boolean removeEldestEntry(Map.Entry<String, JSONObject> eldest) { return size() > 32; }
     });
 
-    AndroidPushRenderer(Context context, Supplier<String> installKey, Supplier<String> attentionMax, Supplier<String> baseUrl) {
+    AndroidPushRenderer(Context context, Supplier<String> installKey, Supplier<String> attentionMax, Supplier<String> baseUrl,
+                        BooleanSupplier economy) {
         this.context = context;
         this.installKey = installKey;
         this.attentionMax = attentionMax;
         this.baseUrl = baseUrl;
+        this.economy = economy;
         this.viewInstalled = viewInstalled();
         this.approvalsInstalled = approvalsInstalled();
     }
@@ -148,7 +153,7 @@ final class AndroidPushRenderer implements PushRenderer {
         boolean dnd = filter != NotificationManager.INTERRUPTION_FILTER_ALL && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN;
         Object audio = context.getSystemService(Context.AUDIO_SERVICE);
         boolean ringerOff = audio instanceof AudioManager && ((AudioManager) audio).getRingerMode() == AudioManager.RINGER_MODE_SILENT;
-        return new AttentionRenderer.DeviceState(attentionMax.get(), fsi, viewInstalled, dnd, ringerOff);
+        return new AttentionRenderer.DeviceState(attentionMax.get(), fsi, viewInstalled, dnd, ringerOff, economy.getAsBoolean());
     }
 
     @Override public Result post(JSONObject n) {

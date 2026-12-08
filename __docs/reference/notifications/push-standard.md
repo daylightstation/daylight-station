@@ -220,12 +220,16 @@ dismissed | hello-refused | hello-unauthorized`.
 - **Per-device registry.** `InMemoryPushDeviceRegistry` keys by `deviceId`, so one
   user may hold the phone and the game tablet at once (`devicesFor(username)`;
   `currentFor` is the newest). A device is fresh for 2.5 × its own
-  `helloEverySec`, at most 900 s (`PushRoute.helloFreshMs`).
+  `helloEverySec`, at most 900 s (`PushRoute.helloFreshMs`); a device saving
+  battery (`economy: true`, its background hello every 15 min) at most 2250 s.
 - **Send and ack.** `AndroidAppPushAdapter` sends `push.notification` to
   `recipient.deviceId` when the intent names one, else to every fresh device of the
   user, and counts it delivered when any of them answers `push.ack` from the
   connection it was sent on: within 4 s, or 10 s for a device whose last hello had
-  `helloEverySec > 60` (a dozing radio answers slower). The ack may carry
+  `helloEverySec > 60` (a dozing radio answers slower). A device saving battery
+  gets the 4 s for an ordinary push, so Home Assistant shows it instead of the
+  phone being kept awake for it; a critical push or an approval card still waits
+  the 10 s (`notification.android.ack-timeout` lists `economy` devices). The ack may carry
   `{rendered, requested, reason}`, logged as `notification.android.rendered {id,
   deviceId, rendered, requested, reason}`. When no device acks, each device it went
   to (and its newest connection, if it reconnected) is sent `push.cancel`, so only
@@ -288,7 +292,9 @@ asked and says so in its ack: `push.ack {rendered, requested, reason}` with
 `reason` one of `device_max` (above the device's `push.attentionMax`),
 `fsi_not_granted` (full-screen without the person's full-screen grant),
 `dnd` (wake or full-screen under Do Not Disturb, not critical),
-`notifications_off`, and `economy` (battery saving, not built yet). The backend
+`notifications_off`, and `economy` (the phone is saving battery: `wake` and
+`full-screen` shown as heads-up, never for a critical push or an approval; see
+"Battery budget" in `__docs/reference/android/phone.md`). The backend
 logs it as `notification.android.rendered`.
 
 ## The full-screen view

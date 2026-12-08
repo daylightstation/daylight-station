@@ -42,6 +42,12 @@ import java.util.concurrent.TimeUnit;
  * An approval push is answered on the phone: the shell's approval screens hand a press to
  * the port `push-approval` (ApprovalPort), which signs the decision with this phone's
  * confirmed key (a fingerprint for a high-tier request) and posts it home.
+ *
+ * Battery: BatteryWatch keeps the link within push.budget.*. Over budget it turns economy
+ * on: the background hello every 15 min with economy: true, and wake or full-screen pushes
+ * shown as heads-up unless critical or an approval. The port `push-battery` answers
+ * {"op":"status"} for the Battery row on the phone's home; GET /push/status carries the
+ * same under "battery".
  */
 public final class PushReceiverCapability implements Capability {
     static final String INSTALL_ID_FILE = "push-install-id";
@@ -54,6 +60,8 @@ public final class PushReceiverCapability implements Capability {
         boolean fullScreenAllowed();
         /** Starts or stops the link's foreground service. */
         void keepInBackground(boolean on);
+        /** The screen is on (PowerManager.isInteractive). */
+        boolean interactive();
         void watchVisibility(Runnable onChange);
         void unwatchVisibility();
     }
@@ -70,15 +78,24 @@ public final class PushReceiverCapability implements Capability {
     private AttentionNotices localAttention;
     private final PayloadPort approvalPort = PayloadPort.named(ApprovalPort.NAME);
     private PayloadPort.Handler approvalHandler;
+    static final String BATTERY_PORT = "push-battery";
+    private final PayloadPort batteryPort = PayloadPort.named(BATTERY_PORT);
+    private PayloadPort.Handler batteryHandler;
+    private UidHealthSource health;
+    private BatteryWatch.Clock clock;
+    private volatile BatteryWatch battery;
 
     public PushReceiverCapability() { }
 
     /** For tests: everything Android replaced. */
-    PushReceiverCapability(Device device, PushLink.Transport transport, PushRenderer renderer, PushLink.Scheduler scheduler) {
+    PushReceiverCapability(Device device, PushLink.Transport transport, PushRenderer renderer, PushLink.Scheduler scheduler,
+                           UidHealthSource health, BatteryWatch.Clock clock) {
         this.device = device;
         this.transport = transport;
         this.renderer = renderer;
         this.scheduler = scheduler;
+        this.health = health;
+        this.clock = clock;
     }
 
     @Override public String name() { return "push-receiver"; }
@@ -99,13 +116,19 @@ public final class PushReceiverCapability implements Capability {
             Object context = core.shell().context();
             if (context == null) return;
             try {
-                AndroidDevice d = new AndroidDevice((android.content.Context) context);
-                AndroidPushRenderer r = new AndroidPushRenderer((android.content.Context) context, this::installKey,
-                        () -> (String) core.settings().get(PushSettings.ATTENTION_MAX), this::baseUrl);
+                android.content.Context c = (android.content.Context) context;
+                AndroidDevice d = new AndroidDevice(c);
+                AndroidPushRenderer r = new AndroidPushRenderer(c, this::installKey,
+                        () -> (String) core.settings().get(PushSettings.ATTENTION_MAX), this::baseUrl, this::economy);
                 r.ensureChannels();
                 device = d;
                 renderer = r;
                 transport = new WebSocketTransport();
+                health = new AndroidUidHealth(c);
+                clock = new BatteryWatch.Clock() {
+                    @Override public long elapsedMs() { return android.os.SystemClock.elapsedRealtime(); }
+                    @Override public long wallMs() { return System.currentTimeMillis(); }
+                };
             } catch (LinkageError olderShell) {
                 // An installed shell without the push-receiver half: nothing to drive.
                 core.shell().note(NOTE, "the installed app has no push half");
@@ -113,12 +136,19 @@ public final class PushReceiverCapability implements Capability {
             }
         }
         if (scheduler == null) scheduler = executorScheduler();
-        // A card with no push behind it (a sticker tap's answer), clamped like a push.
+        BatteryWatch b = new BatteryWatch(health, new File(PayloadState.dir(core.shell().payloadDir()), BatteryWatch.STATE_FILE),
+                () -> PushSettings.budgets(core.settings()), () -> PushSettings.sampleMs(core.settings()),
+                device::interactive, clock, java.time.ZoneId.systemDefault(), line -> core.shell().note(NOTE, line));
+        battery = b;
+        batteryHandler = this::batteryRequest;
+        batteryPort.attach(batteryHandler);
+        // A card with no push behind it (a sticker tap's answer), clamped like a push, not metered.
         localAttention = new LocalAttention(renderer);
         core.services().provide(AttentionNotices.class, localAttention);
         HelloProver prover = new HelloProver(() -> core.services().find(IdentityConfirmation.class), ProofStatement::signedAtNow);
-        link = new PushLink(transport, scheduler, this::busUrl, this::hello, renderer,
+        link = new PushLink(transport, scheduler, this::busUrl, this::hello, b.meter(renderer),
                 line -> core.shell().note(NOTE, line), Math::random, prover);
+        link.whenOpened(b::connected);
         ApprovalPresser presser = new ApprovalPresser(() -> core.services().find(IdentityConfirmation.class),
                 approvalPoster(), this::fleetId, ProofStatement::signedAtNow, line -> core.shell().note(NOTE, line));
         ApprovalPort approvals = new ApprovalPort(presser, renderer);
@@ -135,6 +165,9 @@ public final class PushReceiverCapability implements Capability {
         PayloadPort.Handler h = approvalHandler;
         approvalHandler = null;
         if (h != null) approvalPort.detach(h);
+        PayloadPort.Handler bh = batteryHandler;
+        batteryHandler = null;
+        if (bh != null) batteryPort.detach(bh);
         PushLink l = link;
         link = null;
         if (localAttention != null) core.services().withdraw(AttentionNotices.class, localAttention);
@@ -196,8 +229,30 @@ public final class PushReceiverCapability implements Capability {
         }
     }
 
-    /** The hello as of now: the interval follows whether a window of the app is on screen. */
+    /** Saving battery (BatteryWatch). False before the link starts. */
+    boolean economy() {
+        BatteryWatch b = battery;
+        return b != null && b.economy();
+    }
+
+    /** The port push-battery: {"op":"status"} answers the budget's state, its headline and the last downgrades. */
+    private String batteryRequest(String request) throws JSONException {
+        JSONObject in = new JSONObject(request);
+        BatteryWatch b = battery;
+        if (b == null) return new JSONObject().put("ok", false).put("error", "not_started").toString();
+        if (!"status".equals(in.optString("op"))) return new JSONObject().put("ok", false).put("error", "unknown_op").toString();
+        return b.describe().put("ok", true).toString();
+    }
+
+    /**
+     * The hello as of now: the interval follows whether a window of the app is on screen, and
+     * in the background whether the phone is saving battery. A battery sample is taken here
+     * when one is due, so its verdict goes out with this hello.
+     */
     WireFormat.Hello hello() {
+        BatteryWatch b = battery;
+        if (b != null) b.tick();
+        boolean economy = economy();
         boolean visible = device.visible();
         JSONObject caps = new JSONObject();
         try {
@@ -208,7 +263,7 @@ public final class PushReceiverCapability implements Capability {
             throw new IllegalStateException(impossible);
         }
         return new WireFormat.Hello(backend.user(), fleetId(), installId(), inboxToken(),
-                PushSettings.helloSec(core.settings(), visible), caps, false,
+                PushSettings.helloSec(core.settings(), visible, economy), caps, economy,
                 core.payloadVersion() + "+" + core.shell().shellVersionCode());
     }
 
@@ -256,7 +311,8 @@ public final class PushReceiverCapability implements Capability {
         return Replies.ok()
                 .put("enabled", core.settings().get(PushSettings.ENABLED))
                 .put("background", core.settings().get(PushSettings.BACKGROUND))
-                .put("link", l == null ? JSONObject.NULL : l.describe());
+                .put("link", l == null ? JSONObject.NULL : l.describe())
+                .put("battery", battery == null ? JSONObject.NULL : battery.describe());
     }
 
     private PushLink.Scheduler executorScheduler() {

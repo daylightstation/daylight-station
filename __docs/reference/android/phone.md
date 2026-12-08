@@ -4782,10 +4782,15 @@ Settings → Battery → Background usage limits → Never sleeping apps → add
 | `push.background` | true | Keep the link with the app closed (the foreground service) |
 | `push.attentionMax` | `full-screen` | The loudest a push may be here (`passive`, `heads-up`, `wake`, `full-screen`), told to home in the hello; anything louder is lowered and acked `device_max` (gametab: `heads-up`) |
 | `push.helloSec` | 30 | Hello interval with a window on screen, 15 to 120 |
-| `push.helloBackgroundSec` | 240 | Hello interval otherwise, 60 to 360 (home allows 2.5 intervals, at most 900 s) |
+| `push.helloBackgroundSec` | 240 | Hello interval otherwise, 60 to 360 (home allows 2.5 intervals, at most 900 s). Saving battery it is 900 (Battery budget, below) |
+| `push.budget.wakeupsPerHour` | 30 | Pushes received with the screen off plus socket reconnects, per hour (1 to 3600) |
+| `push.budget.wakeLockMinPerDay` | 10 | The app's partial wake locks plus the screen kept on by `wake` pushes, minutes a day (1 to 1440) |
+| `push.budget.cpuMinPerDay` | 20 | The app's CPU time, minutes a day (1 to 1440) |
+| `push.budget.sampleMin` | 60 | How often the counters are sampled, 5 to 240 minutes |
 
 `GET /push/status` (in process; the phone has no control API) answers `{enabled,
-background, link: {connected, failures, helloEverySec, shown, proofsSent}}`, never the token.
+background, link: {connected, failures, helloEverySec, shown, proofsSent}, battery}`, never
+the token (`battery` is the budget's state, below).
 Log lines: `PUSH` notes in `files/shell.log` (`connected`, `disconnected`, `push <id>
 shown heads-up`, or `push <id> shown heads-up (asked full-screen: fsi_not_granted)` when
 it was lowered), and the backend's `notification.android.connected`,
@@ -4801,6 +4806,7 @@ first reason for the ack:
 | Asked | Shown | Ack reason |
 |---|---|---|
 | Louder than `push.attentionMax` | `push.attentionMax` | `device_max` |
+| `wake` or `full-screen` while saving battery, not critical and not an approval | `heads-up` | `economy` |
 | `full-screen` without the "Full-screen alerts" grant (or on a shell without the view) | `heads-up`, plus the doctor's "Allow Full-screen alerts" notice | `fsi_not_granted` |
 | `wake` or `full-screen` under Do Not Disturb, not critical | `heads-up` | `dnd` |
 | Anything else | as asked | none |
@@ -4876,6 +4882,65 @@ settings decide, as for any app.
 The Home Assistant fallback sends the same numbers as the companion app's
 `vibrationPattern`; change `VibrationCatalog.java` and `HA_VIBRATION_PATTERNS`
 together.
+
+### Battery budget
+
+Android gives an app no share of the battery, so the push link is held to a budget on
+what the app can measure of itself (`BatteryWatch` and `BatteryBudget` in
+`push-receiver`). The platform's figures come from
+`SystemHealthManager.takeMyUidSnapshot()` (`AndroidUidHealth`: CPU time, partial wake-lock
+time, network bytes; no permission needed); the app counts the rest itself. A sample is
+taken at the first hello after `push.budget.sampleMin` (60 min), and each measure becomes a
+rate over the time since the last sample:
+
+| Measure | Counted | Budget |
+|---|---|---|
+| Wake-ups | Pushes received with the screen off, plus socket reconnects | `push.budget.wakeupsPerHour` (30 an hour) |
+| Wake-lock time | Partial wake locks, plus 10 s for each push shown as `wake` | `push.budget.wakeLockMinPerDay` (10 min a day) |
+| CPU time | User and system CPU | `push.budget.cpuMinPerDay` (20 min a day) |
+
+Over any budget for two samples in a row turns **economy** on; one sample under every
+budget turns it off. A sample whose counters went back (a reboot, or the platform's battery
+statistics reset on a charge) is a new starting point with no verdict, and the count of
+samples over starts again. A measure the platform will not give is left out. The state is
+kept in `files/payloads/state/push-battery.json`, so a restart or a payload swap carries on.
+
+While economy is on:
+
+- The background hello is every 15 min (900 s) and says `economy: true`. Home then counts
+  the phone fresh for 2.5 of those (2250 s), and gives an ordinary push 4 s for its ack
+  instead of 10, after which Home Assistant shows it (push-standard "Send and ack").
+- `wake` and `full-screen` are shown as `heads-up`, acked with reason `economy`. **Never
+  lowered:** a push with `critical: true` and an approval card (`category: approval`), at any
+  level. `heads-up` and `passive` are left as they are, and the vibration still plays.
+
+Each change is a `PUSH` line in `files/shell.log` (`economy on: 41.0 wake-ups an hour,
+budget 30; ...`, `economy off: under every budget again; 3 shown smaller meanwhile`). The
+**Battery** row on the home's Connect tab says "Within the battery budget" or "Saving
+battery since 2:05 PM: wake-ups over budget, 3 notifications shown smaller"; a tap shows the
+last sample against each budget and the last 20 pushes shown smaller (time, title, the level
+asked). The row reads the payload's port `push-battery` (`{"op":"status"}`); `GET
+/push/status` carries the same under `battery`. Phone versionCode 314.
+
+Location keeps its own sampling (`location.profile`); economy does not change it.
+
+Checking it on the phone, over adb:
+
+```bash
+# the budget's state: economy, since, the measure over, the last rates and downgrades
+adb shell run-as net.kckern.daylight.phone cat files/payloads/state/push-battery.json
+# its changes, and the pushes acked economy
+adb shell run-as net.kckern.daylight.phone cat files/shell.log | grep -E "PUSH.*(economy|asked)"
+# what the platform counts for the app (the same figures takeMyUidSnapshot reads)
+adb shell dumpsys batterystats net.kckern.daylight.phone | grep -i -E "wake lock|cpu:|mobile|wifi" | head -20
+# start a fresh measurement: battery stats reset (the next sample starts again)
+adb shell dumpsys batterystats --reset
+```
+
+To see economy turn on without waiting hours, build with low budgets and a short period
+under `defaults:` in `devices/phone.yml` (for example `push.budget.wakeupsPerHour: 5`,
+`push.budget.sampleMin: 5`), send a burst of pushes with the screen off in each of two
+periods, and send nothing for one period to see it turn off.
 
 ### Local notices
 

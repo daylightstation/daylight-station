@@ -12,6 +12,12 @@
 # heads-up without the full-screen grant or under Do Not Disturb (critical excepted), and
 # the ack says what was shown and why. A full-screen push opens the shell's
 # AttentionActivity over the lock screen.
+#
+# Battery: BatteryWatch holds the link to push.budget.* (wake-ups an hour, wake-lock and
+# CPU minutes a day, from SystemHealthManager and the app's own counts). Over budget two
+# samples running turns economy on: the background hello every 15 min with economy: true,
+# and wake or full-screen shown as heads-up (ack reason economy) unless critical or an
+# approval. The home's Battery row reads it from the port push-battery.
 entry: net.kckern.daylight.cap.pushreceiver.PushReceiverCapability
 permissions:
   - android.permission.VIBRATE

@@ -10,11 +10,12 @@ export class InMemoryPushDeviceRegistry extends IPushDeviceRegistry {
 
   recordHello({ username, deviceId, connectionId, atMs, helloEverySec, caps = null, economy = false }) {
     const every = normalizeHelloEverySec(helloEverySec);
+    const saving = economy === true;
     this.#byDevice.set(deviceId, {
       username, deviceId, connectionId, lastSeenMs: atMs,
-      helloEverySec: every, freshMs: helloFreshMs(every),
+      helloEverySec: every, freshMs: helloFreshMs(every, { economy: saving }),
       caps: caps && typeof caps === 'object' ? { ...caps } : null,
-      economy: economy === true,
+      economy: saving,
     });
   }
 
