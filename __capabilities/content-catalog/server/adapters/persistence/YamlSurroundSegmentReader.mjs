@@ -30,7 +30,7 @@ import {
 const asArray = (v) => (Array.isArray(v) ? v : []);
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isReserved = (relPath) => relPath.split('/').some((part) => part.startsWith('_'));
-const SEGMENT_KEYS = ['segments', 'chapters', 'movements'];
+export const SEGMENT_KEYS = ['segments', 'chapters', 'movements'];
 
 /**
  * A work's segments in play order: the first non-empty flat list, else the

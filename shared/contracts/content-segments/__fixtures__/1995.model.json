@@ -1,0 +1,190 @@
+{
+  "shape": "groups",
+  "listKey": "groups",
+  "readOnly": null,
+  "root": [
+    {
+      "type": "group",
+      "id": "g0",
+      "title": "Opening",
+      "kind": "section",
+      "children": [
+        {
+          "type": "segment",
+          "id": "s0",
+          "origin": 0,
+          "name": "O Come, All Ye Faithful",
+          "kind": "song",
+          "song": "oh-come-all-ye-faithful",
+          "start": 0,
+          "end": 164.3,
+          "confidence": "guessed",
+          "handSet": false,
+          "confidenceSet": false
+        },
+        {
+          "type": "segment",
+          "id": "s1",
+          "origin": 1,
+          "name": "O Little Town of Bethlehem",
+          "kind": "song",
+          "song": "o-little-town-of-bethlehem",
+          "start": 168.6,
+          "end": 398.6,
+          "confidence": "guessed",
+          "handSet": false,
+          "confidenceSet": false
+        },
+        {
+          "type": "segment",
+          "id": "s2",
+          "origin": 2,
+          "name": "Joy to the World",
+          "kind": "song",
+          "song": "joy-to-the-world",
+          "start": 401.1,
+          "end": 570.9,
+          "confidence": "derived",
+          "handSet": false,
+          "confidenceSet": false
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "id": "g1",
+      "title": "Carols",
+      "kind": "section",
+      "children": [
+        {
+          "type": "segment",
+          "id": "s3",
+          "origin": 3,
+          "name": "Carol of the Birds",
+          "kind": "song",
+          "song": "carol-of-the-birds",
+          "start": 574.5,
+          "end": 749.6,
+          "confidence": "guessed",
+          "handSet": false,
+          "confidenceSet": false
+        },
+        {
+          "type": "segment",
+          "id": "s4",
+          "origin": 4,
+          "name": "Angels We Have Heard on High",
+          "kind": "song",
+          "song": "angels-we-have-heard-on-high",
+          "start": 753.6,
+          "end": 974.3,
+          "confidence": "derived",
+          "handSet": false,
+          "confidenceSet": false
+        },
+        {
+          "type": "segment",
+          "id": "s5",
+          "origin": 5,
+          "name": "O Tannenbaum",
+          "kind": "song",
+          "song": "o-christmas-tree",
+          "start": 977.3,
+          "end": 1168.7,
+          "confidence": "derived",
+          "handSet": false,
+          "confidenceSet": false
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "id": "g2",
+      "title": "Carols from Many Lands",
+      "kind": "section",
+      "children": [
+        {
+          "type": "segment",
+          "id": "s6",
+          "origin": 6,
+          "name": "The First Nowell",
+          "kind": "song",
+          "song": "the-first-nowell",
+          "start": 1170.5,
+          "end": 1401.8,
+          "confidence": "derived",
+          "handSet": false,
+          "confidenceSet": false
+        },
+        {
+          "type": "segment",
+          "id": "s7",
+          "origin": 7,
+          "name": "Lippai; Upon the Mountains",
+          "kind": "song",
+          "song": "lippai-upon-the-mountains",
+          "start": 1403.1,
+          "end": 1722.9,
+          "confidence": "guessed",
+          "handSet": false,
+          "confidenceSet": false
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "id": "g3",
+      "title": "Jingle Bells",
+      "kind": "section",
+      "children": [
+        {
+          "type": "segment",
+          "id": "s8",
+          "origin": 8,
+          "name": "Jingle Bells",
+          "kind": "song",
+          "song": "jingle-bells",
+          "start": 1725.3,
+          "end": 1843.8,
+          "confidence": "derived",
+          "handSet": false,
+          "confidenceSet": false
+        }
+      ]
+    },
+    {
+      "type": "group",
+      "id": "g4",
+      "title": "Finale",
+      "kind": "section",
+      "children": [
+        {
+          "type": "segment",
+          "id": "s9",
+          "origin": 9,
+          "name": "Silent Night",
+          "kind": "song",
+          "song": "silent-night",
+          "start": 1846.2,
+          "end": 2105.8,
+          "confidence": "guessed",
+          "handSet": false,
+          "confidenceSet": false
+        },
+        {
+          "type": "segment",
+          "id": "s10",
+          "origin": 10,
+          "name": "Hark! The Herald Angels Sing",
+          "kind": "song",
+          "song": "hark-the-herald-angels-sing",
+          "start": 2108.2,
+          "end": 2282.1,
+          "confidence": "guessed",
+          "handSet": false,
+          "confidenceSet": false
+        }
+      ]
+    }
+  ]
+}
