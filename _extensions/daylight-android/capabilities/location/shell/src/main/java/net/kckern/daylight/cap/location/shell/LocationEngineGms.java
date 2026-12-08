@@ -160,11 +160,24 @@ public final class LocationEngineGms {
         java.io.File dir = LocationSpool.dir(context.getFilesDir());
         JSONObject table = LocationSpool.requests(dir);
         if (!table.optBoolean("trail", false)) return false;
-        watchActivity(context, true);
-        apply(context, rowFor(table, LocationSpool.activity(dir)));
+        watchActivity(context, watchesActivity(table));
+        apply(context, rowFor(table, restoreActivity(table, LocationSpool.activity(dir))));
         setFences(context, table.optJSONArray("fences"));
         LocationUploadJob.scheduleHeartbeat(context, table.optInt("heartbeatMin", 60));
         return true;
+    }
+
+    /**
+     * Whether the table asks for activity transitions: false while Physical activity is
+     * switched off. A table written before the field existed always watched them.
+     */
+    static boolean watchesActivity(JSONObject table) {
+        return table.optBoolean("activity", true);
+    }
+
+    /** The activity whose row restore() applies: the last one reported, or "unknown" while none is watched. */
+    static String restoreActivity(JSONObject table, String last) {
+        return watchesActivity(table) ? last : "unknown";
     }
 
     /** The table's row for an activity: null for one with no updates ("still"). An unknown activity takes "unknown". */

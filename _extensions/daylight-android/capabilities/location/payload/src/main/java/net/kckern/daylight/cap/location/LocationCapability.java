@@ -350,6 +350,8 @@ public final class LocationCapability implements Capability {
         try {
             e.writeTable(new JSONObject()
                     .put("trail", trail)
+                    // The shell half watches transitions after a reboot only while this is true.
+                    .put("activity", activitySwitchedOn())
                     .put("profile", core.settings().get(PROFILE))
                     .put("requests", Profiles.table((String) core.settings().get(PROFILE)))
                     .put("fences", fences)

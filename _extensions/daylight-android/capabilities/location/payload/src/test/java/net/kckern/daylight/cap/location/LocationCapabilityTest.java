@@ -99,6 +99,7 @@ public class LocationCapabilityTest {
         // Unknown samples as walking (balanced).
         assertEquals(Profiles.BALANCED_POWER, engine.applied.getInt("priority"));
         assertTrue(engine.table.getBoolean("trail"));
+        assertTrue("the shell half watches the activity after a reboot", engine.table.getBoolean("activity"));
         // The shell half applies the same rows by itself on each transition.
         for (String activity : Profiles.ACTIVITIES) {
             Profiles.Request want = Profiles.forState("balanced", activity, false);
@@ -229,6 +230,7 @@ public class LocationCapabilityTest {
         engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
         cap.pass();
         assertFalse(engine.watching);
+        assertFalse("the shell half watches no activity after a reboot either", engine.table.getBoolean("activity"));
         assertEquals(Profiles.forState("balanced", "unknown", false).toJson().toString(), engine.applied.toString());
         assertEquals("the trail is still kept", 1, http.posts().size());
         assertEquals("unknown", new JSONObject(http.posts().get(0).body).getJSONObject("client").getString("activity"));
@@ -237,6 +239,7 @@ public class LocationCapabilityTest {
         core.settings().set(SpecialPermissions.switchKey("activity"), true);
         cap.pass();
         assertTrue(engine.watching);
+        assertTrue(engine.table.getBoolean("activity"));
     }
 
     /** The Permissions & data page reads this through the LocationStatus service. */
