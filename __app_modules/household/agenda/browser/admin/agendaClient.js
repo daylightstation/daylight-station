@@ -44,6 +44,12 @@ export function createAgendaClient(fetcher) {
     },
     journal: (id, { date, signal } = {}) => request(`${seriesPath(id)}/journal${query({ date })}`, { signal }),
     checkRule: (id, within) => request(`${seriesPath(id)}/rules/check`, { method: 'POST', body: { within } }),
+    // `etag` is the series ETag the table carries (`series.etag`).
+    changeMeetingDay: (id, meetingDay, etag) => request(`${seriesPath(id)}/calendar`, {
+      method: 'PUT',
+      body: { meeting_day: meetingDay },
+      etag,
+    }),
   };
   const post = (path, body, etag) => request(path, { method: 'POST', body, etag });
   return {

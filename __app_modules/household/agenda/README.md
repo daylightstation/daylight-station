@@ -5,8 +5,8 @@ program of rows, rules and per-date cells; the server applies the planner's comm
 passed meetings and writes the list each screen plays per meeting date. A series still on weekly plans
 (`agenda-series/v1`) keeps its weekly plans, draft and publish, until it is migrated.
 
-- `portable/`: meeting dates, row presence, the table resolver and the program commands, shared by server and
-  browser.
+- `portable/`: meeting dates, changing the meeting day, row presence, the table resolver and the program
+  commands, shared by server and browser.
 - `server/`: contracts, the program service, list writer, background job, migration, the admin API, the screen
   content adapter and the participant launch provider.
 - `browser/admin/`: the planner (the shared Lists table with date columns) and its durable outbox; the weekly-plan

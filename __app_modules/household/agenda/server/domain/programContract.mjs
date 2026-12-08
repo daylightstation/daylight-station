@@ -17,7 +17,8 @@ const ROLLOVER = /^([01]\d|2[0-3]):[0-5]\d$/;
 const SERIES_FIELDS = [
   'schema', 'household_id', 'series_id', 'revision', 'title', 'status', 'calendar', 'created_at', 'updated_at',
 ];
-const CALENDAR_FIELDS = ['frequency', 'timezone', 'meeting_day', 'rollover'];
+// `since`: set when the meeting day changed, the first meeting on this day.
+const CALENDAR_FIELDS = ['frequency', 'timezone', 'meeting_day', 'rollover', 'since'];
 const PROGRAM_FIELDS = [
   'schema', 'household_id', 'series_id', 'revision', 'metadata', 'people', 'sections', 'rows', 'occurrences',
   'applied_ops', 'created_at', 'updated_at',
@@ -148,6 +149,9 @@ export function validateSeriesV2(series) {
     errors.need(isTimezone(calendar.timezone), 'calendar.timezone');
     errors.need(WEEKDAYS.includes(calendar.meeting_day), 'calendar.meeting_day');
     errors.need(typeof calendar.rollover === 'string' && ROLLOVER.test(calendar.rollover), 'calendar.rollover');
+    if (calendar.since !== undefined) {
+      errors.need(isDate(calendar.since), 'calendar.since');
+    }
   }
   return errors.result();
 }

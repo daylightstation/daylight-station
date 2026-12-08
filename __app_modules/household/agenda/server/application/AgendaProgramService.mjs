@@ -14,6 +14,7 @@
 import { UnplayableInputs } from './UnplayableInputs.mjs';
 import { sha256Text } from '#system/utils/sha256.mjs';
 import { currentOccurrence, meetingDatesFrom, addDays, rolloverDate } from '../../portable/occurrences.mjs';
+import { meetingDayChange, moveProgramDates, openFromDate } from '../../portable/meetingDay.mjs';
 import { applyCommand, undoCheck } from '../../portable/programCommands.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
 import { validateProgram } from '../domain/programContract.mjs';
@@ -31,6 +32,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // A missed meeting waits this long past its rollover for a failing content source.
 const SOURCE_WAIT_DAYS = 7;
 const OPEN_COLUMNS_AFTER = 6;
+// Lists of meetings moved to another day are set aside here, as skipped ones go to `_skipped`.
+const RESCHEDULED_FOLDER = '_rescheduled';
 
 function fail(code, message) {
   return Object.assign(new Error(message), { code });
@@ -190,8 +193,42 @@ function gainedGuests(beforePeople = [], afterPeople = []) {
   return gained;
 }
 
+/**
+ * The series ETag the admin API sends with `series.yml` (the series
+ * repository's: the sha256 of the file's bytes, quoted), from the store's digest.
+ */
+function seriesEtag(digest) {
+  if (typeof digest !== 'string' || !digest.startsWith('sha256:')) {
+    return null;
+  }
+  return `"${digest.slice('sha256:'.length)}"`;
+}
+
+/**
+ * The table's dates. After a change of meeting day (`calendar.since`), the
+ * calendar's dates before `since` on the new day were never meetings: those
+ * columns are the held and skipped meetings of that time instead.
+ */
+function datesBeforeSince({ dates, since, held, occurrences }) {
+  if (!since || dates[0] >= since) {
+    return dates;
+  }
+  const first = dates[0];
+  const skipped = Object.keys(occurrences).filter((date) => occurrences[date]?.skipped);
+  const past = [...held, ...skipped].filter((date) => date >= first && date < since);
+  const later = dates.filter((date) => date >= since);
+  return [...new Set([...past, ...later])].sort();
+}
+
 export class AgendaProgramService {
-  constructor({ store, writer, clock = () => new Date(), logger = console, playability = null, after = null }) {
+  /**
+   * `seriesRepository` writes `series.yml` (its `mutateSeries` checks the
+   * series ETag); only changing the meeting day needs it.
+   */
+  constructor({
+    store, writer, clock = () => new Date(), logger = console, playability = null, after = null,
+    seriesRepository = null,
+  }) {
     if (!store || typeof writer?.writeOpen !== 'function') {
       throw new Error('AgendaProgramService requires a store and an occurrence writer');
     }
@@ -200,6 +237,7 @@ export class AgendaProgramService {
     this.clock = clock;
     this.logger = logger;
     this.unplayable = new UnplayableInputs({ playability, clock, logger, after });
+    this.seriesRepository = seriesRepository;
   }
 
   /* ---------- reading ---------- */
@@ -216,7 +254,7 @@ export class AgendaProgramService {
     if (!program) {
       throw fail('not_found', 'Program not found');
     }
-    return { series: series.document, program: program.document };
+    return { series: series.document, program: program.document, seriesDigest: series.digest };
   }
 
   currentFor(series, program, now) {
@@ -356,7 +394,9 @@ export class AgendaProgramService {
     }
     const through = addDays(currentDate, -1);
     const dates = openDates({ calendar: series.calendar, lastHeldDate: null, current: starts[0], through });
-    return dates.filter((date) => !occurrences[date]?.skipped && !history.held[date]);
+    // After a change of meeting day, the new day's dates before `since` were never meetings.
+    const since = series.calendar.since ?? '';
+    return dates.filter((date) => date >= since && !occurrences[date]?.skipped && !history.held[date]);
   }
 
   /** A held list joins history first, then its file; a filled-in meeting is written first, then history. */
@@ -407,11 +447,7 @@ export class AgendaProgramService {
 
   /** The current meeting as if nothing were skipped: dates before it have passed. */
   dateIgnoringSkips(series, program, now) {
-    const occurrences = {};
-    for (const [date, entry] of Object.entries(program.occurrences || {})) {
-      occurrences[date] = { ...entry, skipped: false };
-    }
-    return currentOccurrence({ now, calendar: series.calendar, occurrences }).date;
+    return openFromDate({ now, calendar: series.calendar, occurrences: program.occurrences || {} });
   }
 
   /* ---------- commands ---------- */
@@ -676,6 +712,99 @@ export class AgendaProgramService {
     }
   }
 
+  /* ---------- meeting day ---------- */
+
+  /**
+   * Move the series to another meeting day: `series.yml` is written through
+   * the series repository (`expectedEtag` is the series ETag), and inside its
+   * write lane every date from the current meeting on moves to the new day
+   * (portable/meetingDay.mjs), the open lists of the old dates are set aside
+   * in `plans/_rescheduled/`, and the program is saved with revision + 1.
+   * Held meetings and history do not change. Refused as `meeting_tonight`
+   * while the current meeting is being held.
+   */
+  async changeMeetingDay({ householdId, seriesId, meetingDay, expectedEtag, actor = null }) {
+    if (!this.seriesRepository) {
+      throw fail('feature_unavailable', 'The meeting day cannot be changed here');
+    }
+    const ids = { householdId, seriesId };
+    let change = null;
+    const saved = await this.seriesRepository.mutateSeries({
+      householdId,
+      seriesId,
+      expectedEtag,
+      movesDates: true,
+      mutate: async (series) => {
+        change = await this.moveDates({ ids, series, meetingDay });
+        const calendar = { ...series.calendar, meeting_day: meetingDay, since: change.since };
+        return { ...series, calendar, updated_at: this.clock().toISOString() };
+      },
+    });
+    this.logger.info?.('agenda.series.meeting_day_changed', {
+      seriesId,
+      from: change.fromDay,
+      to: meetingDay,
+      shift: change.shift,
+      dates: change.dateMap,
+      programRevision: change.revision,
+      actor,
+    });
+    try {
+      await this.keepCurrent(ids);
+    } catch (error) {
+      // The move is saved; screens and the next job write the new lists.
+      this.logger.error?.('agenda.occurrence.write_failed', {
+        seriesId,
+        code: error.code ?? null,
+        message: error.message,
+      });
+    }
+    return { series: saved, revision: change.revision, shift: change.shift, dates: change.dateMap };
+  }
+
+  /** The program's part of a meeting-day change; runs inside the series repository's lane. */
+  async moveDates({ ids, series, meetingDay }) {
+    if (!series) {
+      throw fail('not_found', 'Series not found');
+    }
+    if (series.schema !== 'agenda-series/v2') {
+      throw fail('series_not_migrated', 'This series still uses weekly plans');
+    }
+    if (series.status !== 'active') {
+      throw fail('series_archived', 'This series is archived');
+    }
+    const programFile = await this.store.readProgram(ids);
+    if (!programFile) {
+      throw fail('not_found', 'Program not found');
+    }
+    const now = this.clock();
+    const program = programFile.document;
+    const current = this.currentFor(series, program, now);
+    await this.freezeElapsed({ ids, series, program, now, currentDate: current.date });
+    const occurrences = program.occurrences || {};
+    const plan = meetingDayChange({ now, calendar: series.calendar, occurrences, meetingDay });
+    if (plan.unchanged) {
+      throw fail('same_meeting_day', 'The series already meets on that day');
+    }
+    if (plan.tonight) {
+      throw fail('meeting_tonight', 'The meeting is tonight; change the day once it is over');
+    }
+    const oldDay = series.calendar.meeting_day;
+    const moved = moveProgramDates(program, { from: plan.from, shift: plan.shift, oldDay });
+    const next = { ...moved.program, revision: program.revision + 1 };
+    if (!validateProgram(next).valid) {
+      throw fail('invalid_document', 'The moved program would be invalid');
+    }
+    for (const entry of await this.store.listOccurrences(ids)) {
+      const open = entry.broken || entry.document.status === 'open';
+      if (open && entry.date >= plan.from) {
+        await this.store.moveOccurrenceAside({ ...ids, date: entry.date, folder: RESCHEDULED_FOLDER });
+      }
+    }
+    await this.store.writeProgram({ ...ids, document: next });
+    return { fromDay: oldDay, since: plan.first, shift: plan.shift, dateMap: moved.dateMap, revision: next.revision };
+  }
+
   /* ---------- table ---------- */
 
   /**
@@ -696,15 +825,20 @@ export class AgendaProgramService {
     const { seriesId } = ids;
     return this.store.withSeriesLane(ids, async () => {
       const now = this.clock();
-      const { series, program } = await this.loadSeries(ids);
+      const { series, program, seriesDigest } = await this.loadSeries(ids);
       const calendar = series.calendar;
       const current = this.currentFor(series, program, now);
       await this.freezeElapsed({ ids, series, program, now, currentDate: current.date });
       const openFrom = this.dateIgnoringSkips(series, program, now);
 
       const start = from ?? addDays(current.date, -7 * HELD_COLUMNS_BEFORE);
-      const dates = meetingDatesFrom({ calendar, from: start, count });
       const heldState = await readHeldState({ store: this.store, ...ids, occurrences: program.occurrences });
+      const dates = datesBeforeSince({
+        dates: meetingDatesFrom({ calendar, from: start, count }),
+        since: calendar.since,
+        held: heldState.columns.map((column) => column.date),
+        occurrences: program.occurrences || {},
+      });
       const heldByDate = new Map(heldState.columns.map((column) => [column.date, column]));
 
       const lastDate = dates[dates.length - 1];
@@ -734,7 +868,7 @@ export class AgendaProgramService {
       });
 
       return {
-        series: { series_id: series.series_id, title: series.title, calendar },
+        series: { series_id: series.series_id, title: series.title, calendar, etag: seriesEtag(seriesDigest) },
         revision: program.revision,
         current,
         program,

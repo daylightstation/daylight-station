@@ -7,7 +7,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { ActionIcon, Alert, Button, Group, Menu, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconCalendarEvent, IconDotsVertical, IconHistory } from '@tabler/icons-react';
+import { IconCalendarEvent, IconCalendarRepeat, IconDotsVertical, IconHistory } from '@tabler/icons-react';
 import ListDraftEditor from '../../../../../__capabilities/content-catalog/browser/admin/ListDraftEditor.jsx';
 import {
   fetchContentMetadata,
@@ -24,6 +24,7 @@ import { describeChange, describeRefusal } from './commandWords.js';
 import { addDays } from '../../portable/occurrences.mjs';
 import ChangesModal from './ChangesModal.jsx';
 import DateColumnHeader from './DateColumnHeader.jsx';
+import MeetingDayModal from './MeetingDayModal.jsx';
 import { useRowSettings } from './useRowSettings.jsx';
 import { usePeopleDirectory } from './usePeopleDirectory.js';
 import { personName, unusualPeople } from './whosHere.js';
@@ -237,6 +238,7 @@ export default function AgendaTable({
   const [shownDates, setShownDates] = useState([]);
   const [changesDate, setChangesDate] = useState(null);
   const [whosHereDate, setWhosHereDate] = useState(null);
+  const [meetingDayOpen, setMeetingDayOpen] = useState(false);
   const overlay = useOverlay();
   const revision = useRef(null);
   // The layout in use, for logs: the phone's one date ("narrow") or the dates that fit ("wide").
@@ -471,6 +473,9 @@ export default function AgendaTable({
             <Menu.Item leftSection={<IconHistory size={14} />} onClick={() => setChangesDate(currentDate)}>
               {changesLabel}
             </Menu.Item>
+            <Menu.Item leftSection={<IconCalendarRepeat size={14} />} onClick={() => setMeetingDayOpen(true)}>
+              Meeting day…
+            </Menu.Item>
           </ActionMenu>
         </Group>
       </Group>
@@ -508,6 +513,14 @@ export default function AgendaTable({
         words={words}
         onRestore={undo}
         onClose={() => setChangesDate(null)}
+      />
+      <MeetingDayModal
+        opened={meetingDayOpen}
+        table={serverTable}
+        client={client}
+        seriesId={seriesId}
+        onSaved={read}
+        onClose={() => setMeetingDayOpen(false)}
       />
     </Stack>
   );

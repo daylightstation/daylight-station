@@ -529,7 +529,8 @@ export class YamlProgramStore {
 
   /**
    * Move a meeting's list out of `plans/` into `plans/<folder>/`: `_skipped`
-   * for a skipped meeting, `_broken` for a file broken by hand.
+   * for a skipped meeting, `_broken` for a file broken by hand, `_rescheduled`
+   * for an open list whose meeting moved to another day.
    */
   async moveOccurrenceAside({ householdId, seriesId, date, folder: name = '_skipped' }) {
     const ids = { householdId, seriesId };

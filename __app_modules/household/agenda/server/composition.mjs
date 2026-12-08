@@ -24,6 +24,7 @@ const noSequences = {
 /** The program model: one authored program per series, lists written per meeting date. */
 function createProgramRuntime({
   pathForHousehold, peopleDirectory, sequenceSource, clock, logger, ownership, playability, scheduler,
+  seriesRepository,
 }) {
   if (!sequenceSource) {
     logger.warn?.('agenda.program.no_sequence_source', {reason: 'every "next" row will show as not playable'});
@@ -38,7 +39,7 @@ function createProgramRuntime({
   // The table marks content a source says is gone (cannot_play), as the daily job logs it.
   // The unplayable check's read deadline runs on the application scheduler.
   const after = scheduler ? (ms, task) => scheduler.after(ms, task) : null;
-  const service = new AgendaProgramService({store, writer, clock, logger, playability, after});
+  const service = new AgendaProgramService({store, writer, clock, logger, playability, after, seriesRepository});
   const migration = new ProgramMigration({store, writer, clock, logger});
   return {store, writer, service, migration};
 }
@@ -76,6 +77,7 @@ export function createAgendaRuntime({
   const repository=new YamlAgendaRepository({pathForHousehold,listCodec,lanes:sharedAgendaWriteLanes,assertWritable:ownership?.assertAgendaWritable});
   const programRuntime = createProgramRuntime({
     pathForHousehold, peopleDirectory, sequenceSource, clock, logger, ownership, playability, scheduler,
+    seriesRepository: repository,
   });
   const launchStore=new YamlAgendaLaunchLedger({repository,pathForHousehold});
   const codec=new AgendaLaunchRefCodec();

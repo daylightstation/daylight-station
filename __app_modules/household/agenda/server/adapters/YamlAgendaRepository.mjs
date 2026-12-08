@@ -140,7 +140,12 @@ export class YamlAgendaRepository {
     }
     return found;
   }
-  async mutateSeries({householdId,seriesId,expectedEtag,mutate}) {
+  /**
+   * `movesDates`: the caller moves every dated document to the new calendar
+   * inside `mutate` (a program series changing its meeting day), so a calendar
+   * change is not refused for the lists the series already has.
+   */
+  async mutateSeries({householdId,seriesId,expectedEtag,mutate,movesDates=false}) {
     return this.withSeriesLane(this.laneKey(householdId,seriesId),async()=>{
       this.assertWritable({householdId,seriesId});
       const old=await this.readSeries({householdId,seriesId});
@@ -154,7 +159,7 @@ export class YamlAgendaRepository {
       if (v1) this.validateEmbeddedList(next.defaults?.list);
       if (!(v1 ? validateSeries(next) : validateAnySeries(next)).valid) throw fail('invalid_document','Invalid series');
       const calendarChanged=old && JSON.stringify(old.document.calendar)!==JSON.stringify(next.calendar);
-      if (calendarChanged && (await this.listPlans({householdId,seriesId})).length) throw fail('calendar_locked','Calendar migration required');
+      if (calendarChanged && !(movesDates && !v1) && (await this.listPlans({householdId,seriesId})).length) throw fail('calendar_locked','Calendar migration required');
       const file=path.join(this.seriesDir(householdId,seriesId),'series.yml');
       saveYamlToPathAtomic(file,v1 ? this.encodeDocument(next,true) : next,{durable:true});
       return this.readSeries({householdId,seriesId});

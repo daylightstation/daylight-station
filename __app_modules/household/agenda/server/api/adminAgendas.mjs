@@ -1,5 +1,6 @@
 import express from 'express';
 import {bodyFields,found,handler,httpError,installed,precondition,sendRecord,viewerFor} from '#api/utils/participantHttp.mjs';
+import {WEEKDAYS} from '../../portable/occurrences.mjs';
 
 /**
  * The installed household is injected by composition, never supplied by the client.
@@ -146,6 +147,10 @@ const PROGRAM_STATUS = {
   not_archived: 409,
   title_mismatch: 422,
   alias_registered: 409,
+  meeting_tonight: 409,
+  same_meeting_day: 422,
+  series_archived: 409,
+  date_conflict: 409,
 };
 
 /** Program errors whose status the shared participant handler does not know. */
@@ -247,6 +252,27 @@ function installProgramRoutes({ router, householdId, program, programMigration, 
     const actor = viewer.participant_id;
     const result = await service.undo({ ...scope, opId: req.params.opId, undoOpId, actor, device });
     res.json(result);
+  }));
+
+  /**
+   * Move the series to another meeting day, with every date from the current
+   * meeting on. `If-Match` is the series ETag; the answer carries the new one.
+   */
+  router.put('/:seriesId/calendar', route(async ({ req, res, service, viewer, scope }) => {
+    const expectedEtag = precondition(req);
+    const { meeting_day: meetingDay } = bodyFields(req.body, ['meeting_day']);
+    if (!WEEKDAYS.includes(meetingDay)) {
+      const details = [{ field: 'meeting_day', message: 'A day of the week' }];
+      throw httpError('invalid_request', 'Invalid meeting day', details);
+    }
+    const result = await service.changeMeetingDay({ ...scope, meetingDay, expectedEtag, actor: viewer.participant_id });
+    res.set('ETag', result.series.etag);
+    res.json({
+      series: result.series.document,
+      revision: result.revision,
+      shift: result.shift,
+      dates: result.dates,
+    });
   }));
 
   router.get('/:seriesId/journal', route(async ({ req, res, service, scope }) => {
