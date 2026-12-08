@@ -55,12 +55,14 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
 
     private CoreContext core;
     private Backend backend;
-    private volatile String key;
-    /** The key of the run before, honoured until previousUntilMs: the tap that woke the app carries it. */
-    private volatile String previousKey = "";
-    private volatile long previousUntilMs;
-    /** How long after a start a link under the previous key is still honoured. */
-    static final long PREVIOUS_KEY_MS = 60_000L;
+    /**
+     * The key in force and the one before it, with when it was replaced (LinkKey). Read from
+     * the stored state the first time it is needed, so a link that arrives before start()
+     * still has the key before's grace; start() replaces the key when it is a day old.
+     */
+    private volatile LinkKey.Rotation keys;
+    /** How long after a replacement a link under the key before it is still honoured. */
+    static final long PREVIOUS_KEY_MS = LinkKey.PREVIOUS_KEY_MS;
     java.util.function.LongSupplier clock = System::currentTimeMillis;
     private volatile NoticeSink sink;
 
@@ -131,15 +133,14 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
      * payload too. Nothing here can fail on a bad setting.
      */
     @Override public void start() {
-        // A new key for every run. This capability starts before the ones that build
-        // links (one-tap-actions, widgets, quick-input), so every surface and notice they
-        // publish at start carries it. A cold start is itself caused by a tap on a link
-        // built under the key before, so that one is honoured for a minute more.
+        // A new key once a day, not at every start: background jobs start and stop the
+        // payload many times an hour, often too briefly for the shortcuts and the widget to
+        // be rewritten. This capability starts before the ones that build links
+        // (one-tap-actions, widgets, quick-input), and they rebuild their surfaces at every
+        // start with the key in force, so a rewrite cut short heals at the next start. The
+        // key before a replacement is honoured for a day after it (kept on disk).
         synchronized (this) {
-            LinkKey.Rotation r = LinkKey.rotate(keyFile());
-            key = r.current;
-            previousKey = r.previous;
-            previousUntilMs = clock.getAsLong() + PREVIOUS_KEY_MS;
+            keys = LinkKey.atStart(keyFile(), clock.getAsLong());
         }
         port.attach(onLink);
         // A device that refuses a channel must not take the whole payload down with it.
@@ -197,12 +198,15 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
         if (s != null && id != null) s.cancel(Notice.androidId(id));
     }
 
-    @Override public String installKey() {
-        String k = key;
+    @Override public String installKey() { return keys().current; }
+
+    /** The keys, read from the stored state (never replaced here) before start() has run. */
+    private LinkKey.Rotation keys() {
+        LinkKey.Rotation k = keys;
         if (k == null) {
             synchronized (this) {
-                if (key == null) key = LinkKey.loadOrCreate(keyFile());
-                k = key;
+                if (keys == null) keys = LinkKey.load(keyFile(), clock.getAsLong());
+                k = keys;
             }
         }
         return k;
@@ -210,11 +214,11 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
 
     private File keyFile() { return new File(PayloadState.dir(core.shell().payloadDir()), "link-key"); }
 
-    /** Whether the link carries the key in force, or within a minute of a start the one before it. */
+    /** Whether the link carries the key in force, or within a day of its replacement the one before it. */
     private boolean keyed(DeepLink link) {
-        if (link.presentsKey(installKey())) return true;
-        String before = previousKey;
-        return !before.isEmpty() && clock.getAsLong() < previousUntilMs && link.presentsKey(before);
+        LinkKey.Rotation k = keys();
+        if (link.presentsKey(k.current)) return true;
+        return k.previousHonoured(clock.getAsLong()) && link.presentsKey(k.previous);
     }
 
     Outcome handle(String uri) {

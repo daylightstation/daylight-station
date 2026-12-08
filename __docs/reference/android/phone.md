@@ -268,22 +268,30 @@ answers 200 with the effect, 400 `bad_link`, 403 `forbidden` or 500 `failed`.
 ### The link key
 
 32 hex characters, made on the phone and kept in the app's private storage
-(`files/payloads/state/link-key`).
+(`files/payloads/state/link-key`). Beside it, `link-key.state` keeps when the key
+was last replaced and the key before it.
 
 - **It travels in the fragment.** When Android starts a link it writes a line to
   the system log, `START ... dat=daylight://action/<id>?...`, with the scheme,
   path and query of a `daylight://` link and without its fragment. A key in the
   query would be in that log; a key in the fragment is not. A `k` in the query
   is not a key and is refused where one is needed.
-- **It is replaced at every payload start.** `notifications` starts before the
+- **It is replaced once a day.** The first payload start a day (24 h) after the
+  last replacement makes a new key; the starts in between keep it. Background
+  jobs (the inbox poll, the keep job) start and stop the payload many times an
+  hour, often for under a second, and a key replaced at each of those starts
+  left shortcuts and the widget under a key the app no longer took. A clock that
+  reads earlier than the last replacement also replaces it.
+- **Surfaces are rebuilt at every start.** `notifications` starts before the
   capabilities that build links, and each of them builds its links again at
-  start: the launcher shortcuts and the tile cache (`one-tap-actions`), the
-  widget (`widgets`), and the quick-input notices when they are next posted. A link
-  seen once, in a log or over a shoulder, stops working at the next start.
-- **The key before is honoured for one minute after a start.** A cold start is
-  caused by a tap on a tile, a shortcut or the widget, and that tap carries the
-  key of the run before, which is the only key those surfaces had. After the
-  minute it is refused.
+  start with the key in force: the launcher shortcuts and the tile cache
+  (`one-tap-actions`), the widget (`widgets`), and the quick-input notices when
+  they are next posted. A rewrite cut short by a stop heals at the next start.
+  A link seen once, in a log or over a shoulder, stops working within two days.
+- **The key before is honoured for a day after it was replaced.** It is read
+  from `link-key.state`, so it holds across restarts and for a tap that
+  cold-starts the app before the payload's start has run. After the day it is
+  refused, and a key from two replacements ago never works.
 - **Pinned shortcuts.** The launcher keeps a pinned shortcut's intent, key
   included. A shortcut pinned by `POST /actions/pin` has an id of its own
   (`pin-<action id>`). At each start and each publish, every pinned shortcut is
@@ -3963,6 +3971,18 @@ thread (draft, EXIF removed, prepared, queued), so the camera is ready for the n
 once. A chip shows how many were sent; tapping it opens the capture status screen, where a
 capture is replaced or retried afterwards. Nothing is asked before a photo is sent.
 
+A shortcut that cold-starts the app opens the camera screen before the payload has bound
+the capture's account. The camera and the photo screen then show "Starting up…" (or
+"Checking capture setup…" once the payload is up) and wait for the binding
+(`CaptureScopeWait`) before the camera opens or the permission is asked; only when the wait
+runs out do they close with "Could not verify this capture's account…". A launch for
+another account than the bound one is refused at once. During a session, a shutter pressed
+while the payload restarts (nothing bound for a moment) still takes the shot and waits for
+the binding before sending it; a shot whose account does not come back stays a draft on the
+phone ("kept on phone" on the chip): sent when the binding is back while the camera is
+open, otherwise left as that destination's photo draft for the photo screen. Only another
+account bound closes the camera.
+
 The camera permission is asked for once, in the camera screen. If it is refused, or the
 phone has no usable back camera, the capture opens the phone's camera app instead and the
 older review flow below applies: Android's camera app writes to a single-URI grant provided
@@ -4518,8 +4538,7 @@ a bookmarked page only: the https URL's path, or the `path` of a
 `daylight://open` link, must be exactly a configured bookmark's. A push that
 should open any other page needs that page added as a bookmark (`bookmarks.1` to
 `bookmarks.8`). A push cannot run an action, start a recording, open the camera or the text screen, or start playback:
-those need the link key, which never leaves the phone and changes at every
-start. Which field of the Home Assistant companion app
+those need the link key, which never leaves the phone and changes every day. Which field of the Home Assistant companion app
 carries a tap target is not confirmed, and no producer sets one.
 
 ## Telemetry: what is tapped, kept until it is sent

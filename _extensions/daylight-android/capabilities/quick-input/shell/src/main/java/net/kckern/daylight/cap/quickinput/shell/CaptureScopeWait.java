@@ -45,6 +45,29 @@ final class CaptureScopeWait {
         return now - Math.max(began, upAt) < BINDING_MS ? Step.WAIT_CHECKING : Step.UNAVAILABLE;
     }
 
+    /** What a camera's shutter does, by the account bound when it is pressed. */
+    enum Shutter { TAKE, TAKE_AND_WAIT, REFUSE }
+
+    /**
+     * The shutter during a session. Background jobs restart the payload often, and between its
+     * stop and its next start nothing is bound for a moment: the shot is still taken (and kept
+     * on this phone, see {@link #keepWaiting}) while the screen waits for the binding to come
+     * back. Only another account bound now refuses it.
+     */
+    static Shutter shutter(String owner, String current) {
+        if (current == null) return CaptureScope.valid(owner) ? Shutter.TAKE_AND_WAIT : Shutter.REFUSE;
+        return current.equals(owner) ? Shutter.TAKE : Shutter.REFUSE;
+    }
+
+    /**
+     * A taken shot is held, off the main thread, until its account is bound again: for as long
+     * as a screen would wait for the payload to start and then confirm the account. Past that
+     * (or once another account is bound) the shot stays a draft on this phone, unsent.
+     */
+    static boolean keepWaiting(String current, long now, long began) {
+        return current == null && now - began < PayloadStart.WAIT_MS + BINDING_MS;
+    }
+
     /** The words for the last unavailable answer. */
     String why() { return why; }
 

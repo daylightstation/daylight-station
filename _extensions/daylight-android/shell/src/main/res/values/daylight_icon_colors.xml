@@ -1,3 +1,4 @@
 <resources>
-    <color name="daylight_launcher_background">#17465A</color>
+    <!-- The launcher icon's ground: white, as the web app's touch icon. -->
+    <color name="daylight_launcher_background">#FFFFFF</color>
 </resources>

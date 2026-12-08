@@ -38,4 +38,31 @@ public class CaptureScopeWaitTest {
         org.junit.Assert.assertEquals("Your photo is saved on this phone. Could not start.",
                 CaptureScopeWait.heldWords("Your photo", "Could not start."));
     }
+
+    @Test public void aColdStartedShortcutOpensTheCameraScreenToWait() {
+        assertTrue("nothing bound yet: open and wait", CaptureScope.canOpenCameraSession(ME, null, false));
+        assertTrue(CaptureScope.canOpenCameraSession(ME, ME, false));
+        assertFalse("another account bound: refused at once", CaptureScope.canOpenCameraSession(ME, OTHER, false));
+        assertTrue("a restored request stages its result for its own account",
+                CaptureScope.canOpenCameraSession(ME, OTHER, true));
+        assertFalse(CaptureScope.canOpenCameraSession("not-a-key", null, false));
+        assertFalse(CaptureScope.canOpenCameraSession(null, null, true));
+    }
+
+    @Test public void theShutterKeepsAShotWhileThePayloadRestarts() {
+        assertEquals(CaptureScopeWait.Shutter.TAKE, CaptureScopeWait.shutter(ME, ME));
+        assertEquals("unbound for a moment: take it and wait",
+                CaptureScopeWait.Shutter.TAKE_AND_WAIT, CaptureScopeWait.shutter(ME, null));
+        assertEquals(CaptureScopeWait.Shutter.REFUSE, CaptureScopeWait.shutter(ME, OTHER));
+        assertEquals(CaptureScopeWait.Shutter.REFUSE, CaptureScopeWait.shutter(null, null));
+    }
+
+    @Test public void aTakenShotWaitsAsLongAsAColdStartThenIsKept() {
+        long window = net.kckern.daylight.api.PayloadStart.WAIT_MS + CaptureScopeWait.BINDING_MS;
+        assertTrue(CaptureScopeWait.keepWaiting(null, 1_000, 0));
+        assertTrue(CaptureScopeWait.keepWaiting(null, window - 1, 0));
+        assertFalse("past the window the shot stays a draft", CaptureScopeWait.keepWaiting(null, window, 0));
+        assertFalse("bound again: stop waiting", CaptureScopeWait.keepWaiting(ME, 1_000, 0));
+        assertFalse(CaptureScopeWait.keepWaiting(OTHER, 1_000, 0));
+    }
 }

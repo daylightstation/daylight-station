@@ -40,11 +40,50 @@ public class LinkKeyTest {
     @Test public void rotatingMakesANewKeyAndRemembersTheOneBefore() throws Exception {
         File f = new File(tmp.newFolder(), "state/link-key");
         String first = LinkKey.loadOrCreate(f);
-        LinkKey.Rotation r = LinkKey.rotate(f);
+        LinkKey.Rotation r = LinkKey.rotate(f, 1_000);
         assertEquals(first, r.previous);
         assertTrue(r.current.matches("[0-9a-f]{32}"));
         assertNotEquals(first, r.current);
         assertEquals("the new key is the stored one", r.current, LinkKey.loadOrCreate(f));
-        assertEquals("", LinkKey.rotate(new File(tmp.newFolder(), "fresh")).previous);
+        assertEquals("", LinkKey.rotate(new File(tmp.newFolder(), "fresh"), 1_000).previous);
+    }
+
+    @Test public void theKeyBeforeAndTheReplacementTimeSurviveARestart() throws Exception {
+        File f = new File(tmp.newFolder(), "state/link-key");
+        String first = LinkKey.load(f, 1_000).current;
+        LinkKey.Rotation r = LinkKey.rotate(f, 50_000);
+        LinkKey.Rotation read = LinkKey.load(f, 60_000);
+        assertEquals(r.current, read.current);
+        assertEquals(first, read.previous);
+        assertEquals(50_000, read.rotatedAtMs);
+        assertTrue(read.previousHonoured(50_000 + LinkKey.PREVIOUS_KEY_MS - 1));
+        assertFalse(read.previousHonoured(50_000 + LinkKey.PREVIOUS_KEY_MS));
+    }
+
+    @Test public void aStartReplacesTheKeyOnlyWhenItIsADayOld() throws Exception {
+        File f = new File(tmp.newFolder(), "state/link-key");
+        LinkKey.Rotation made = LinkKey.atStart(f, 1_000);
+        assertEquals("", made.previous);
+        assertEquals(made.current, LinkKey.atStart(f, 1_000 + LinkKey.ROTATE_MS - 1).current);
+        LinkKey.Rotation next = LinkKey.atStart(f, 1_000 + LinkKey.ROTATE_MS);
+        assertNotEquals(made.current, next.current);
+        assertEquals(made.current, next.previous);
+        assertEquals(1_000 + LinkKey.ROTATE_MS, next.rotatedAtMs);
+    }
+
+    @Test public void aKeyFromABuildWithoutStateIsDatedByItsFile() throws Exception {
+        File f = new File(tmp.newFolder(), "link-key");
+        Files.write(f.toPath(), "0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8));
+        assertTrue(f.setLastModified(2_000_000L));
+        LinkKey.Rotation read = LinkKey.load(f, 2_500_000L);
+        assertEquals("0123456789abcdef0123456789abcdef", read.current);
+        assertEquals("", read.previous);
+        assertEquals(2_000_000L, read.rotatedAtMs);
+        assertFalse(read.previousHonoured(2_500_000L));
+    }
+
+    @Test public void aKeyIsNeverItsOwnPrevious() {
+        LinkKey.Rotation same = new LinkKey.Rotation("a".repeat(32), "a".repeat(32), 0);
+        assertFalse(same.previousHonoured(1));
     }
 }
