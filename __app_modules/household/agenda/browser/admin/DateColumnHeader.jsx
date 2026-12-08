@@ -133,21 +133,19 @@ function SkippedHeading({ column, seriesTitle, narrow, onRestore }) {
 }
 
 /**
- * column: {key, label, current, readOnly, skipped, heldOn}
- * step: from the table, ‹ (previous) on the first date shown and › (next) on the last;
- *   each a function, or null at the end of the dates
- * onCommand(command): a change to the meeting (skip, restore, another day)
+ * One date's heading, with its menu and "another day" calendar. Keyed by the
+ * date, so a step to another date closes anything left open on this one
+ * instead of carrying it over to the next.
  */
-export default function DateColumnHeader({ column, seriesTitle, narrow = false, step, onCommand, onShowChanges }) {
+function DateHeading({ column, seriesTitle, narrow, onCommand, onShowChanges }) {
   const [anotherDay, setAnotherDay] = useState(false);
   const restore = () => onCommand({ type: 'skip-occurrence', date: column.key, skipped: false });
   const move = (heldOn) => onCommand({ type: 'move-occurrence', date: column.key, held_on: heldOn });
-
-  let heading;
   if (column.skipped) {
-    heading = <SkippedHeading column={column} seriesTitle={seriesTitle} narrow={narrow} onRestore={restore} />;
-  } else {
-    heading = (
+    return <SkippedHeading column={column} seriesTitle={seriesTitle} narrow={narrow} onRestore={restore} />;
+  }
+  return (
+    <>
       <Group gap={4} wrap="nowrap" justify="space-between" w="100%">
         <Text size="xs" fw={600} c={column.current ? undefined : 'dimmed'} truncate>{column.label}</Text>
         {!column.readOnly && (
@@ -160,15 +158,29 @@ export default function DateColumnHeader({ column, seriesTitle, narrow = false, 
           />
         )}
       </Group>
-    );
-  }
-
-  return (
-    <>
-      {step ? <Stepper step={step}>{heading}</Stepper> : heading}
       {anotherDay && (
         <AnotherDayModal opened column={column} onClose={() => setAnotherDay(false)} onMove={move} />
       )}
     </>
   );
+}
+
+/**
+ * column: {key, label, current, readOnly, skipped, heldOn}
+ * step: from the table, ‹ (previous) on the first date shown and › (next) on the last;
+ *   each a function, or null at the end of the dates
+ * onCommand(command): a change to the meeting (skip, restore, another day)
+ */
+export default function DateColumnHeader({ column, seriesTitle, narrow = false, step, onCommand, onShowChanges }) {
+  const heading = (
+    <DateHeading
+      key={column.key}
+      column={column}
+      seriesTitle={seriesTitle}
+      narrow={narrow}
+      onCommand={onCommand}
+      onShowChanges={onShowChanges}
+    />
+  );
+  return step ? <Stepper step={step}>{heading}</Stepper> : heading;
 }

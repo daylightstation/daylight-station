@@ -121,4 +121,22 @@ describe('the planner at narrow width', () => {
     fireEvent.click(await cardIn(cellAt('2026-01-11', 'Opening song')));
     await searchInput(cellAt('2026-01-11', 'Opening song'));
   });
+
+  it('stepping closes a date menu or "another day" left open, so it never acts on the next date', async () => {
+    narrowScreen();
+    renderPlanner({ fixture: eveningSeries() });
+    await waitForTable();
+    fireEvent.click(screen.getByRole('button', { name: 'More for Tonight' }));
+    expect(await screen.findByRole('menuitem', { name: 'Hold on another day…' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Later date', hidden: true }));
+    await waitFor(() => expect(columnKeys()).toEqual(['2026-01-11']));
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Hold on another day…' })).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: /^More for / }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Hold on another day…' }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Earlier date', hidden: true }));
+    await waitFor(() => expect(columnKeys()).toEqual(['2026-01-04']));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
 });
