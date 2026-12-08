@@ -145,9 +145,12 @@ export class KnowledgeQuestions {
           return null;
         }
         const previous = snapshot.state.morningSelections?.[askDate];
-        // An owner-set override for this date replaces a stored selection of the other arm.
-        const override = Object.hasOwn(this.#overrides, askDate) ? this.#overrides[askDate] : null;
-        if (previous && snapshot.state.selections?.[previous] && (!override || snapshot.state.selections[previous].mode === override)) {
+        // An owner-set override for this date ("knowledge", or "knowledge:2" for a fresh
+        // selection after one was already made) replaces a stored selection made under another.
+        const overrideKey = Object.hasOwn(this.#overrides, askDate) ? this.#overrides[askDate] : null;
+        const override = overrideKey ? overrideKey.split(':')[0] : null;
+        const stored = previous ? snapshot.state.selections?.[previous] : null;
+        if (stored && (!overrideKey || (stored.overrideKey ?? stored.mode) === overrideKey)) {
           selected = snapshot.state.selections[previous];
           return null;
         }
@@ -195,7 +198,7 @@ export class KnowledgeQuestions {
           createdAt: asOf,
           kind: 'morning',
           reason: mode === 'legacy' ? 'control' : result.reason,
-          ...(override ? { override: true } : {})
+          ...(override ? { override: true, overrideKey } : {})
         };
         return stateBatch({
           selections: {

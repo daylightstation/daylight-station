@@ -1,6 +1,6 @@
 import moment from 'moment-timezone';
 export const KNOWLEDGE_DEFAULTS=Object.freeze({enabled:false,write:false,writer_env:null,writer_host:null,timezone:null,max_runs_per_day:4,post_entry_minutes:15,min_entry_chars:200,echo_enabled:true,echo_min_chars:600,sweep_at:'03:30',quiz_max:5,quiz_expiry_days:7,arm_overrides:{}});
-const validOverrides=value=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.entries(value).every(([date,arm])=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&moment(date,'YYYY-MM-DD',true).isValid()&&['knowledge','legacy'].includes(arm));
+const validOverrides=value=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.entries(value).every(([date,arm])=>/^\d{4}-\d{2}-\d{2}$/.test(date)&&moment(date,'YYYY-MM-DD',true).isValid()&&typeof arm==='string'&&/^(knowledge|legacy)(:[1-9][0-9]{0,2})?$/.test(arm));
 /** Invalid or unauthorized KB configuration never prevents the ordinary app booting. */
 export function resolveKnowledgeConfig({configuration={},environment,hostId,platform=process.platform}={}){
  const raw=configuration?.knowledge??configuration,config={...KNOWLEDGE_DEFAULTS,...raw};

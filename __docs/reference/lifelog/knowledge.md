@@ -210,7 +210,9 @@ without alternating days. `arm_overrides` in the knowledge config maps a
 local ask date to `knowledge` or `legacy` for that morning only, for example to
 test delivery on a control day. An override replaces a stored selection of the
 other arm, and the new selection carries `override: true`, so metrics can leave
-the day out. Control-day messages retain their ordinary text
+the day out. A numbered value such as `knowledge:2` makes one more fresh selection
+that day even if one of the same arm already exists, for example to send a test
+question again. Control-day messages retain their ordinary text
 and keyboard while recording acknowledged exposure for metrics. Unknown rates
 stay null; skips do not count as answers. No deployment, activation, human
 precision acceptance or reply-rate improvement is implied by passing source tests.

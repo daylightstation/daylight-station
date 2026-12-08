@@ -1356,3 +1356,16 @@ describe('owner-worded question messages and Later', () => {
     expect(after.objects[item.id].loop.ask.deferred_until).toBe('2026-11-10');
   });
 });
+
+it('makes a fresh same-arm selection once for a numbered override', async () => {
+  const armOverrides = {};
+  const d = setup({ armOverrides });
+  const first = await select(d);
+  armOverrides['2026-11-03'] = 'knowledge';
+  expect((await select(d)).selectionId).toBe(first.selectionId);
+  armOverrides['2026-11-03'] = 'knowledge:2';
+  const fresh = await select(d);
+  expect(fresh).toMatchObject({ mode: 'knowledge', override: true, overrideKey: 'knowledge:2' });
+  expect(fresh.selectionId).not.toBe(first.selectionId);
+  expect((await select(d)).selectionId).toBe(fresh.selectionId);
+});
