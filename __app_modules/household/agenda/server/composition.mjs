@@ -10,6 +10,7 @@ import {sharedAgendaWriteLanes} from './adapters/AgendaWriteLanes.mjs';
 import {YamlProgramStore} from './adapters/YamlProgramStore.mjs';
 import {OccurrenceWriter} from './application/OccurrenceWriter.mjs';
 import {AgendaProgramService} from './application/AgendaProgramService.mjs';
+import {ProgramMigration} from './application/ProgramMigration.mjs';
 
 /** Used when the caller wires no content sequences: every `next` source is refused. */
 const noSequences = {
@@ -27,7 +28,8 @@ function createProgramRuntime({pathForHousehold, peopleDirectory, sequenceSource
   });
   const writer = new OccurrenceWriter({store, directory: peopleDirectory, sequenceSource, clock, logger});
   const service = new AgendaProgramService({store, writer, clock, logger});
-  return {store, writer, service};
+  const migration = new ProgramMigration({store, clock});
+  return {store, writer, service, migration};
 }
 
 /** Assemble the Agenda-owned parts; the shared launch service is installed by the caller. */
@@ -54,7 +56,7 @@ export function createAgendaRuntime({configService,peopleDirectory,listCodec,lis
     migration=new AgendaMigration({...configuration,store,repository,listCodec,clock,timezone:configService.getHouseholdTimezone(householdId),resolvePerson:person=>peopleDirectory.resolve({householdId,person}),validateActivities:createAgendaActivityValidator({provider:contextProvider,setupResolver})});
   }
   const migrationRouter=createAgendaMigrationRouter({householdId,migration,logger});
-  return {migration,migrationRouter,repository,adminRouter:createAdminAgendasRouter({householdId,planning,program:programRuntime.service,logger}),program:programRuntime,contentAdapter,contextProvider,launchStore,resourceAliases};
+  return {migration,migrationRouter,repository,adminRouter:createAdminAgendasRouter({householdId,planning,program:programRuntime.service,programMigration:programRuntime.migration,logger}),program:programRuntime,contentAdapter,contextProvider,launchStore,resourceAliases};
 }
 
 export {AgendaResourceAliases};

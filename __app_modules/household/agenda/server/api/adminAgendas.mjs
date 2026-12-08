@@ -2,10 +2,10 @@ import express from 'express';
 import {bodyFields,found,handler,httpError,installed,precondition,sendRecord,viewerFor} from '#api/utils/participantHttp.mjs';
 
 /** The installed household is injected by composition, never supplied by the client. */
-export function createAdminAgendasRouter({householdId,planning,program,logger}={}) {
+export function createAdminAgendasRouter({householdId,planning,program,programMigration,logger}={}) {
   const router=express.Router();
   router.use((_req,res,next)=>{res.set("Cache-Control","no-store");next();});
-  installProgramRoutes({router,householdId,program,logger});
+  installProgramRoutes({router,householdId,program,programMigration,logger});
   const route=fn=>handler(logger,async(req,res)=>{
     const viewer=viewerFor(req,householdId,true);
     await fn(req,res,installed(planning),viewer);
@@ -136,7 +136,7 @@ function commandList(body) {
   return commands;
 }
 
-function installProgramRoutes({ router, householdId, program, logger }) {
+function installProgramRoutes({ router, householdId, program, programMigration, logger }) {
   const route = (fn) => programHandler(logger, async (req, res) => {
     const viewer = viewerFor(req, householdId, true);
     const scope = { householdId, seriesId: req.params.seriesId };
@@ -176,5 +176,18 @@ function installProgramRoutes({ router, householdId, program, logger }) {
       throw httpError('invalid_request', 'Invalid source', [{ field: 'within', message: 'Content id required' }]);
     }
     res.json(await service.checkSequence({ ...scope, within }));
+  }));
+
+  /** What moving a weekly-plan series to one program would do. Writes nothing. */
+  router.post('/:seriesId/program-migration/dry-run', programHandler(logger, async (req, res) => {
+    viewerFor(req, householdId, true);
+    const { meetingDay } = bodyFields(req.body, ['meetingDay']);
+    const migration = installed(programMigration);
+    const result = await migration.plan({ householdId, seriesId: req.params.seriesId, meetingDay });
+    logger?.info?.('agenda.program_migration.dry_run', {
+      seriesId: req.params.seriesId,
+      blockers: result.report.blockers.length,
+    });
+    res.json(result);
   }));
 }

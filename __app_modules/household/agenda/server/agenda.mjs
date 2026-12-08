@@ -9,3 +9,4 @@ export { createAdminAgendasRouter } from './api/adminAgendas.mjs';
 export { YamlProgramStore } from './adapters/YamlProgramStore.mjs';
 export { OccurrenceWriter } from './application/OccurrenceWriter.mjs';
 export { AgendaProgramService } from './application/AgendaProgramService.mjs';
+export { ProgramMigration } from './application/ProgramMigration.mjs';

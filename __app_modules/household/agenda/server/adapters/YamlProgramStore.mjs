@@ -333,6 +333,19 @@ export class YamlProgramStore {
     return result;
   }
 
+  /** Every plan file of the series, parsed but not validated, ordered by file name. */
+  async listPlanFiles(ids) {
+    const names = listNames(this.file(ids, 'plans'))
+      .filter((name) => name.endsWith('.yml') && !name.startsWith('.'))
+      .sort();
+    const result = [];
+    for (const name of names) {
+      const planId = name.slice(0, -'.yml'.length);
+      result.push({ planId, document: await this.readPlanFile({ ...ids, planId }) });
+    }
+    return result;
+  }
+
   /** Any plan file by id, parsed but not validated (held history of either schema). */
   async readPlanFile({ householdId, seriesId, planId }) {
     const raw = readText(this.file({ householdId, seriesId }, 'plans', `${safe(planId)}.yml`));

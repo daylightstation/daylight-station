@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import express from 'express';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, cpSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import yaml from 'js-yaml';
@@ -9,7 +9,12 @@ import { YamlProgramStore } from '../adapters/YamlProgramStore.mjs';
 import { AgendaWriteLanes } from '../adapters/AgendaWriteLanes.mjs';
 import { OccurrenceWriter } from '../application/OccurrenceWriter.mjs';
 import { AgendaProgramService } from '../application/AgendaProgramService.mjs';
+import { ProgramMigration } from '../application/ProgramMigration.mjs';
 import { createAdminAgendasRouter } from './adminAgendas.mjs';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const fixtures = path.join(here, '..', 'application', '__fixtures__', 'program-migration');
 
 const span = { from: '2025-12-31', until: null };
 const calendar = { frequency: 'weekly', timezone: 'America/Los_Angeles', meeting_day: 'wednesday', rollover: '03:00' };
@@ -69,7 +74,15 @@ beforeEach(async () => {
     req.user = { sub: 'host', roles: ['parent'] };
     next();
   });
-  app.use('/agendas', createAdminAgendasRouter({ householdId: 'home', planning: null, program: service, logger }));
+  const programMigration = new ProgramMigration({ store, clock });
+  const router = createAdminAgendasRouter({
+    householdId: 'home',
+    planning: null,
+    program: service,
+    programMigration,
+    logger,
+  });
+  app.use('/agendas', router);
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -125,6 +138,19 @@ describe('program routes', () => {
     expect(ok).toMatchObject({ status: 200, body: { ok: true, title: 'Box' } });
     const refused = await request(app).post(`${base}/rules/check`).send({ within: 'src:song/1' });
     expect(refused).toMatchObject({ status: 422, body: { code: 'not_sequenceable' } });
+  });
+
+  it('dry-runs a move to the program model without writing', async () => {
+    cpSync(fixtures, path.join(dir, 'agendas', 'series', 'together'), { recursive: true });
+    const before = readdirSync(path.join(dir, 'agendas', 'series', 'together')).sort();
+    const dryRun = '/agendas/together/program-migration/dry-run';
+    const response = await request(app).post(dryRun).send({ meetingDay: 'sunday' });
+    expect(response.status).toBe(200);
+    expect(response.body.report.blockers).toEqual([]);
+    expect(response.body.program.schema).toBe('agenda-program/v1');
+    expect(readdirSync(path.join(dir, 'agendas', 'series', 'together')).sort()).toEqual(before);
+    const bad = await request(app).post(dryRun).send({ meetingDay: 'someday' });
+    expect(bad.status).toBe(422);
   });
 
   it('is unavailable when the program service is not installed', async () => {

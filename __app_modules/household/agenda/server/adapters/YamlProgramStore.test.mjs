@@ -160,6 +160,8 @@ describe('history and occurrences', () => {
     writeFileSync(path.join(plansDir, 'old-1.yml'), 'schema: agenda-plan/v1\nplan_id: old-1\n');
     expect((await store.readPlanFile({ ...ids, planId: 'old-1' })).plan_id).toBe('old-1');
     expect(await store.readPlanFile({ ...ids, planId: 'missing' })).toBeNull();
+    const listed = await store.listPlanFiles(ids);
+    expect(listed.map((entry) => entry.planId)).toEqual(['occ-2026-01-11', 'old-1']);
   });
 });
 
