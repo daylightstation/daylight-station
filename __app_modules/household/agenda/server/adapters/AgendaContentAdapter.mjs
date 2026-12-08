@@ -64,7 +64,12 @@ export class AgendaContentAdapter {
     const [seriesId, route, planId] = parts;
     if (!seriesId || parts.length > 3 || (route && !['current','weeks','plans'].includes(route)) || (route === 'plans' ? !planId : !!planId)) throw Object.assign(new Error('Invalid Agenda address'),{code:'not_found'});
     const householdId = await this.resolveHousehold({viewer,seriesId});
-    const programSeries = await this.readProgramSeries({householdId,seriesId});
+    let programSeries;
+    try {
+      programSeries = await this.readProgramSeries({householdId,seriesId});
+    } catch (error) {
+      return this.unreadableSeries({householdId, seriesId, route}, error);
+    }
     if (programSeries) {
       const request = {householdId, seriesId, series:programSeries, route, planId, viewer, participantLaunchVersion};
       return this.programList(request);
@@ -99,6 +104,20 @@ export class AgendaContentAdapter {
       return null;
     }
     return found.document;
+  }
+
+  /**
+   * A series file broken by hand still leaves the screen a way out: a notice,
+   * and past weeks, which are read from history rather than the series file.
+   */
+  async unreadableSeries({householdId, seriesId, route}, error) {
+    this.logger.warn?.('agenda.series.unreadable', {seriesId, code: error.code ?? null});
+    const series = {title: seriesId};
+    if (route === 'weeks') {
+      return this.guarded({seriesId, series, route}, () => this.pastWeeks({householdId, seriesId, series}));
+    }
+    const notice = "This list can't be read right now.";
+    return this.noListMenu({seriesId, series, notice});
   }
 
   /** Past weeks stay reachable on an archived series; only the current list is withdrawn. */

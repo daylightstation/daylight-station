@@ -299,6 +299,29 @@ describe('a program series on screens', () => {
     expect((await list(weeks.items[1].id)).preview).toBe(true);
   });
 
+  it('serves a notice with past weeks when the series file is broken by hand', async () => {
+    await install();
+    await list('agenda:midweek');
+    at(THU_JAN_15_NOON);
+    await list('agenda:midweek');
+    writeFileSync(path.join(seriesDir(), 'series.yml'), 'calendar: [');
+    const menu = await list('agenda:midweek');
+    expect(menu.notice).toBe("This list can't be read right now.");
+    expect(menu.items.map((item) => item.id)).toEqual(['agenda:midweek/weeks']);
+    const warning = logs.find((entry) => entry.event === 'agenda.series.unreadable');
+    expect(warning.data).toEqual({ seriesId: 'midweek', code: 'invalid_document' });
+    expect(titles(await list('agenda:midweek/weeks'))).toEqual(['Wed Jan 14', 'Wed Jan 7']);
+  });
+
+  it('still refuses a viewer without authority, and an invalid address', async () => {
+    await install();
+    adapter.resolveHousehold = async () => {
+      throw Object.assign(new Error('Agenda authority required'), { code: 'authorization_denied' });
+    };
+    await expect(list('agenda:midweek')).rejects.toMatchObject({ code: 'authorization_denied' });
+    await expect(list('agenda:midweek/nowhere')).rejects.toMatchObject({ code: 'not_found' });
+  });
+
   it('reads a weekly-plan series exactly as before', async () => {
     cpSync(fixtures, seriesDir('together'), { recursive: true });
     at('2026-12-08T20:00:00Z');
