@@ -305,21 +305,33 @@ function Preview({ view }) {
   );
 }
 
+// The worker controls this page only (its scope is the page itself), and the
+// page waits for it at most this long, so it never stays blank.
+const PORTRAIT_WAIT_MS = 2000;
+
 /**
  * The household's portraits come from a preview-only service worker
  * (/_agenda-planner-preview-portraits.js), so the page loads them as the app
- * does. The page renders once the worker controls it.
+ * does. The page renders once the worker controls it, or after two seconds
+ * without portraits.
  */
 async function servePortraits() {
   if (!('serviceWorker' in navigator)) {
     return;
   }
-  await navigator.serviceWorker.register('/_agenda-planner-preview-portraits.js', { scope: '/' });
+  try {
+    await navigator.serviceWorker.register('/_agenda-planner-preview-portraits.js', {
+      scope: '/_agenda-planner-preview.html',
+    });
+  } catch {
+    return;
+  }
   if (navigator.serviceWorker.controller) {
     return;
   }
   await new Promise((resolve) => {
     navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
+    setTimeout(resolve, PORTRAIT_WAIT_MS);
   });
 }
 

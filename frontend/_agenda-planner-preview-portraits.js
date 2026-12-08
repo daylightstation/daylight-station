@@ -1,8 +1,9 @@
 // Dev-only service worker for /_agenda-planner-preview.html: the invented
 // household's portraits. The page asks for them where the app does
 // (/api/v1/static/img/users/<id>); with no backend in the preview, this
-// answers those requests with a drawn portrait per person, and only for the
-// preview page. Every other request, and every other page, goes to the network.
+// answers those requests with a drawn portrait per person. It is registered
+// with the preview page as its scope, so it controls no other page; it still
+// checks the page asking. Every other request goes to the network.
 
 const PORTRAIT_PATH = /\/static\/img\/users\/([^/?]+)/;
 const PREVIEW_PAGE = '/_agenda-planner-preview.html';
