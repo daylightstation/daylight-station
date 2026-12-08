@@ -39,8 +39,18 @@ describe('RespondToNotificationAction.register', () => {
 describe('RespondToNotificationAction device auth seam', () => {
   it('refuses a press the device auth refuses, before any handler runs', async () => {
     const h = handler('DONOW_');
-    const uc = new RespondToNotificationAction({ handlers: [h], deviceAuth: { allowPress: () => false } });
-    expect(await uc.execute(input)).toEqual({ ok: false, code: 'DEVICE_UNAUTHORIZED' });
+    const uc = new RespondToNotificationAction({ handlers: [h], deviceAuth: { allowPress: async () => ({ ok: false, code: 'NONCE_USED' }) } });
+    expect(await uc.execute(input)).toEqual({ ok: false, code: 'DEVICE_UNAUTHORIZED', reason: 'NONCE_USED' });
     expect(h.handle).not.toHaveBeenCalled();
+  });
+  it('hands the proof to the device auth and the proven actor to the handler', async () => {
+    const h = handler('DONOW_');
+    const actor = { deviceId: 'phone', userId: 'u', keyId: 'device-1', biometric: false };
+    const allowPress = vi.fn(async () => ({ ok: true, actor }));
+    const uc = new RespondToNotificationAction({ handlers: [h], deviceAuth: { allowPress } });
+    const proof = { keyId: 'device-1', nonceId: 'c-1', signedAt: '2026-12-08T10:00:00Z', signature: 'sig' };
+    expect(await uc.execute({ ...input, deviceId: 'phone', proof })).toEqual({ ok: true });
+    expect(allowPress).toHaveBeenCalledWith({ ...input, deviceId: 'phone', proof });
+    expect(h.handle).toHaveBeenCalledWith({ ...input, actor });
   });
 });

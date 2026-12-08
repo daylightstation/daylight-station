@@ -1,0 +1,198 @@
+# Device trust
+
+Device trust answers one question for the rest of the backend: did this enrolled
+device, with a key the owner confirmed, sign this exact statement just now? An
+inbox token only says which device is asking (any app on the phone can read it),
+so nothing that approves, unlocks or spends may rest on it. A device-trust proof
+can carry that weight.
+
+Code: `__capabilities/device-trust/server/` (domain, application, adapters, api,
+`composition.mjs`, `public.mjs`), the owner's CLI in `__capabilities/device-trust/cli/`
+(run as `tools/cli/device-keys.cli.mjs`), and on the phone the `biometric` capability
+(`_extensions/daylight-android/capabilities/biometric/`) with core's
+`ProofStatement` and `spi/IdentityConfirmation`.
+
+## The model
+
+| Thing | What it is |
+|---|---|
+| Device | A household device in `devices.yml` (`phone`, `gametab`). Its calls carry `X-Daylight-Device: fleet:<id>` and its inbox token as the bearer |
+| Key | An EC P-256 key made in the device's Android Keystore. The private half never leaves the Keystore; home keeps the public key (SPKI, base64url) and what its attestation said |
+| Purpose | `device`: signs without the person (hellos, taps). `biometric`: signs only inside a Class 3 biometric prompt, once per signature, and ends when a fingerprint is added |
+| Status | `pending` after enrollment, `active` once the owner confirms it, `revoked` after a revoke or when a newer key of the same purpose is confirmed (reason `replaced`) |
+| Challenge | A single-use nonce (32 random bytes, base64url) with an id `c-…`, for one device and one context. Kept in memory, at most 32 per device; it expires after 2 minutes (enroll challenges too) |
+| Proof | `{keyId, nonceId, signedAt, signature}`: a signature over a proof statement that names the device, key, context, subject, the decision's digest, the nonce and the time |
+
+Keys live in household data, `household/device-trust/keys.yml` under the data
+directory, through `YamlDeviceKeyStore` (written atomically):
+
+```yaml
+devices:
+  phone:
+    keys:
+      device-20261208-101500-a1b2c3:
+        purpose: device
+        publicKeySpki: MFkwEwYH...        # public half only
+        attestation: { securityLevel: StrongBox, verifiedBoot: true, packageName: net.kckern.daylight.phone, signerDigest: <hex>, userAuth: none }
+        status: active
+        enrolledAt: 2026-12-08T10:15:00.000-08:00
+        confirmedAt: 2026-12-08T10:20:12.000-08:00
+        confirmedBy: owner
+```
+
+## Enrollment
+
+1. The device asks for a challenge: `POST /api/v1/device-trust/devices/<id>/challenges
+   {"context":"enroll"}`, answered `{id, nonce, expiresAt}`.
+2. It makes the key with the nonce as the attestation challenge (StrongBox when the
+   phone has it, else the TEE) and sends `POST /api/v1/device-trust/devices/<id>/keys
+   {keyId, purpose, challengeId, publicKey, attestationChain}`, the chain as base64
+   DER, leaf first.
+3. Home checks the chain (below), consumes the challenge and stores the key
+   `pending`: `202`. A chain that fails is `400 ATTESTATION_INVALID {reason}`; a key id
+   already used is `409 KEY_EXISTS`. A challenge that is unknown, used or expired is a
+   `400` too (`challenge_unknown`, `challenge_used`, `challenge_expired`).
+4. The owner gets a push, "Device key waiting", naming the device and key id, and
+   confirms or revokes it (CLI or API below). Nothing the device signs counts until then.
+
+The phone enrolls at payload start, and again every 30 minutes while a key waits.
+It asks `GET /api/v1/device-trust/devices/<id>/keys` what home thinks of its keys and
+enrolls a new one where home has none, has revoked it, or a new fingerprint ended it.
+A refused enrollment is tried again on the next start, not before.
+
+## Attestation checks
+
+`AndroidKeyAttestationVerifier` reads the chain and `ProofPolicy.attestationRefusal`
+decides. The first that fails is the reason:
+
+| Reason | Check |
+|---|---|
+| (chain) | Every certificate is signed by the next; the last one's public key is one of the pinned Google roots (the RSA root and the 2025 ECDSA root) |
+| `public_key_mismatch` | The leaf's key is the key being enrolled |
+| `challenge_mismatch` | The attestation challenge is the enrollment nonce |
+| `software_key` | Attested by the TEE or StrongBox, not software |
+| `not_a_signing_key` | The key's purposes include sign |
+| `no_packages_configured`, `package_not_allowed` | The attested package is in `allowed_packages` |
+| `no_signers_configured`, `signer_not_allowed` | One of the attested signing certificate digests is in `allowed_signers` |
+| `boot_not_verified` | Verified boot state is Verified |
+| `biometric_key_needs_no_auth`, `biometric_key_not_biometric`, `biometric_key_has_timeout` | A biometric key requires user auth, by biometric, for every use (no timeout) |
+
+Not checked: certificate dates and Google's revocation list. Revoking a key at home
+is the remedy for a device you no longer trust.
+
+The policy is household config, `household/device-trust/config.yml`. With either list
+missing or empty, every enrollment is refused:
+
+```yaml
+# Packages whose keys may enroll.
+allowed_packages:
+  - net.kckern.daylight.phone
+# SHA-256 of the APK signing certificate, hex (colons and case are ignored).
+# apksigner verify --print-certs <apk>  →  "Signer #1 certificate SHA-256 digest"
+allowed_signers:
+  - "<64 hex characters>"
+```
+
+## The statement
+
+Eight UTF-8 lines joined by `\n`, no trailing newline:
+
+```text
+daylight-proof/v1
+<deviceId>
+<keyId>
+<context>          approval:decide | nfc:tap | push:hello | notification:press
+<subject>          what is decided: a challenge id, a sticker, a notification id
+<digest>           base64url SHA-256 of canonical JSON
+<nonce>            the challenge's nonce
+<signedAt>         ISO-8601 with an offset, e.g. 2026-12-08T10:15:00-08:00
+```
+
+Each field is one line of 1 to 200 characters. The digest is of
+`{"decision":…,"message":…,"terms":…}` (absent ones `null`) when there is a decision,
+else of `{}`. Canonical JSON sorts keys, has no whitespace, escapes strings as
+`JSON.stringify` does and holds safe integers only. The signature is DER ECDSA
+(SHA256withECDSA) over the statement's bytes, base64url.
+
+Backend (`domain/ProofStatement.mjs`) and phone (`core/ProofStatement.java`) test
+against the same fixture, `shared/contracts/fixtures/proof-statement.json`: canonical
+JSON cases, four statements, and a signature the phone verifies.
+
+## Verifying a proof
+
+`VerifyDeviceProof` (in the module: `verifyProof({deviceId, context, subject, decision,
+proof, needs})`) answers `{ok:true, keyId}` or `{ok:false, code}`, checking in this order:
+
+| Code | Means |
+|---|---|
+| `PROOF_MISSING`, `PROOF_MALFORMED` | No proof, or a field of the wrong shape |
+| `KEY_UNKNOWN`, `KEY_WRONG_DEVICE` | No such key, or it is another device's |
+| `KEY_NOT_ACTIVE`, `KEY_PURPOSE` | Pending or revoked; or a device key where a biometric one is needed |
+| `NONCE_UNKNOWN`, `NONCE_USED`, `NONCE_MISMATCH`, `NONCE_EXPIRED` | The challenge is consumed here, before the signature is checked, so a failed proof cannot be retried with the same nonce |
+| `SIGNED_AT_SKEW` | `signedAt` more than 2 minutes from home's clock |
+| `SIGNATURE_INVALID` | The statement home builds does not verify under the key |
+
+Every verdict is logged `device-trust.proof {deviceId, context, subject, ok, code}`.
+No key material, signature or token is ever logged.
+
+## Who uses it
+
+| Use | How |
+|---|---|
+| Push link hello | A device with an active `device` key must prove each connection. An unsigned hello is refused and home sends `push.challenge {id, nonce, expiresAt}`; the phone answers with a hello carrying a `push:hello` proof (subject the challenge id). Later hellos on that connection need none. A device with no active key is accepted on its token, as before |
+| Notification press | `POST /api/v1/notifications/actions` needs a `notification:press` proof by the device key (subject the notification id, decision `{decision: actionId, message: reply}`). Without one it is `401 DEVICE_UNAUTHORIZED` |
+| Approvals, stickers | Planned: `approval:decide` and `nfc:tap` proofs, the first with the biometric key |
+
+The Android wire still strips button and reply actions, so presses reach the backend
+through Home Assistant until approvals issue press challenges.
+
+## API
+
+All under `/api/v1/device-trust`.
+
+| Route | Who | Answers |
+|---|---|---|
+| `POST /devices/:id/challenges {context:"enroll"}` | The device (`X-Daylight-Device: fleet:<id>`, inbox token bearer) | `{id, nonce, expiresAt}` |
+| `POST /devices/:id/keys` | The device | `202` pending, `400`, `409` |
+| `GET /devices/:id/keys` | The device, or the owner | `{keys: [{keyId, purpose, status, attestation summary, dates}]}`, no key material |
+| `GET /keys` | Owner | Every device's keys |
+| `POST /devices/:id/keys/:keyId/confirm` | Owner | The key, now `active`; an older active key of the same purpose is revoked (`replaced`) |
+| `POST /devices/:id/keys/:keyId/revoke {reason?}` | Owner | The key, now `revoked` |
+
+Owner means a household user with the `admin` or `sysadmin` role. A device route with
+another device's header, or without the right token, is `401`.
+
+## CLI
+
+On the prod host, inside the container (the data directory is found as the app finds it;
+`--keys <file>` overrides):
+
+```bash
+sudo docker exec daylight-station node tools/cli/device-keys.cli.mjs list [device]
+sudo docker exec daylight-station node tools/cli/device-keys.cli.mjs confirm <device> <keyId> [--by <name>]
+sudo docker exec daylight-station node tools/cli/device-keys.cli.mjs revoke <device> <keyId> [--reason <text>]
+```
+
+`list` prints one line per key: device, key id, purpose, status, security level and
+when it last changed.
+
+## Rotation and recovery
+
+- **A new fingerprint.** Android ends the biometric key. The phone notices (at start,
+  or when a prompt finds it ended), enrolls a new `biometric` key and it waits for the
+  owner. Confirm it; confirming revokes the old one. Until then biometric
+  confirmations answer `key_not_active`.
+- **A new phone or a reinstall.** The Keystore keys are gone. The new install enrolls
+  fresh keys; confirm them. Revoke the old phone's keys if they are still `active`.
+- **A lost phone.** Revoke both keys. Its next hello is refused once its connection
+  closes; a connection already proven stays accepted until it closes, so restart the
+  backend's link (or wait for the phone to drop) when that matters.
+- **A new signing key for the APK.** Add its digest to `allowed_signers` before
+  installing; keep the old one until every device has re-enrolled.
+
+## Log events
+
+`device-trust.key.enrolled | refused | exists | invalid-request | confirmed | revoked |
+notify-failed`, `device-trust.proof`, `device-trust.caller.refused`, and on the push
+link `notification.android.hello-refused {reason: proof_required | proof_<code>}` and
+`notification.android.hello-proven`.

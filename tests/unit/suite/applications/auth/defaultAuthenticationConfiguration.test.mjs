@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createDefaultAuthenticationConfiguration, withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration, LOCATION_DEVICE_ROUTES } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
+import { createDefaultAuthenticationConfiguration, withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration, LOCATION_DEVICE_ROUTES, withDeviceTrustAuthenticationConfiguration, DEVICE_TRUST_DEVICE_ROUTES } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
 
 describe('createDefaultAuthenticationConfiguration', () => {
   it('defines the default application access policy without changing its persisted shape', () => {
@@ -43,5 +43,17 @@ describe('createDefaultAuthenticationConfiguration', () => {
     expect(config.device_routes).toEqual(['GET other/thing', ...LOCATION_DEVICE_ROUTES]);
     expect(LOCATION_DEVICE_ROUTES).toContain('POST location/points');
     expect(withLocationAuthenticationConfiguration(config).device_routes).toEqual(config.device_routes);
+  });
+
+  it('maps device-trust to admins only, keeping the location device routes beside its own', () => {
+    const config = withDeviceTrustAuthenticationConfiguration(withLocationAuthenticationConfiguration({
+      roles: { admin: { apps: ['admin'] }, parent: { apps: ['fitness'] }, kiosk: { apps: ['tv'] } },
+    }));
+    expect(config.roles.admin.apps).toContain('device-trust');
+    expect(config.roles.parent.apps).not.toContain('device-trust');
+    expect(config.roles.kiosk.apps).not.toContain('device-trust');
+    expect(config.app_routes['device-trust']).toEqual(['device-trust/*']);
+    expect(config.device_routes).toEqual([...LOCATION_DEVICE_ROUTES, ...DEVICE_TRUST_DEVICE_ROUTES]);
+    expect(DEVICE_TRUST_DEVICE_ROUTES).toContain('POST device-trust/devices/*/keys');
   });
 });

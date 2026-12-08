@@ -32,7 +32,10 @@ function requireDataDir() {
 // Agenda is disabled without its colocated config; its loader/runtime tests cover that default.
 // Feedback review runs on code defaults (FeedbackReview.mjs DEFAULT_REVIEW_POLICY)
 // until a household writes feedback/config.yml to tune it.
-const OPTIONAL_CONFIGS = new Set(['state-gates', 'libby', 'supervision', 'agenda', 'feedback']);
+// Device trust fails closed without its config: with no allowed packages or
+// signers every key enrollment is refused (ATTESTATION_INVALID), so a household
+// that has not set up device keys needs no file.
+const OPTIONAL_CONFIGS = new Set(['state-gates', 'libby', 'supervision', 'agenda', 'feedback', 'device-trust']);
 
 it('every registered app config exists on disk at its registered path', () => {
   const dataDir = requireDataDir();

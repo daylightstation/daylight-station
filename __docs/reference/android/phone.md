@@ -4752,15 +4752,16 @@ exactly one of the two.
 
 | Step | What happens |
 |---|---|
-| Hello | On connect, and then every `push.helloSec` (30 s) while a window of the app is on screen or every `push.helloBackgroundSec` (240 s) otherwise, the phone sends `push.hello` with its user (`identity.user`), its device id (`phone`), an install id, this build's inbox token, the interval, its `caps` (`attentionMax`, `notifications`, `fullScreen`) and `economy`. The backend checks the token and that the user is the device's `owner:` in the household `devices.yml`, and counts the phone gone after 2.5 intervals |
+| Hello | On connect, and then every `push.helloSec` (30 s) while a window of the app is on screen or every `push.helloBackgroundSec` (240 s) otherwise, the phone sends `push.hello` with its user (`identity.user`), its device id (`phone`), an install id, this build's inbox token, the interval, its `caps` (`attentionMax`, `notifications`, `fullScreen`) and `economy`. The backend checks the token and that the user is the device's `owner:` in the household `devices.yml`, and counts the phone gone after 2.5 intervals. Once the phone's device key is active at home, the first hello on each socket must also be signed: home answers an unsigned one with `push.challenge {id, nonce}` and the phone sends the hello again with a `push:hello` proof by the device key (Device trust, below); later hellos on that socket go unsigned |
 | Push | `push.notification`: shown at its attention level, lowered to what this phone may do (Attention levels, below), on its family's channel. A tag replaces the card shown under it. A tap opens the push's page through the link activity, with the link key; a full-screen push's tap opens its view again |
 | Ack | `push.ack {id, rendered, requested, reason}` after the card is up. A push that showed nothing (notifications off, its channel blocked) is not acked, and Home Assistant shows it |
 | Cancel, dismiss | `push.cancel {id}` removes that card (home timed out waiting for the ack); `push.dismiss {tag}` removes the card shown under a tag |
 | Reconnect | A closed socket is opened again after 2 s, doubling to at most 5 min, the delay jittered within its upper half. A peer that stops answering is found by the library's ping within 90 s |
 
 Nothing the link carries can approve anything: the inbox token only says which
-phone is asking. Every action press is refused by the backend until presses carry
-a device-key signature.
+phone is asking. An action press counts only with a `notification:press` proof by
+the device key, and nothing issues press challenges yet, so the wire carries `open`
+actions only.
 
 **In the background.** With `push.background` on (the default), `PushLinkService`
 runs in the foreground with one "Connected to home" notice on its own channel
@@ -4784,7 +4785,7 @@ Settings → Battery → Background usage limits → Never sleeping apps → add
 | `push.helloBackgroundSec` | 240 | Hello interval otherwise, 60 to 360 (home allows 2.5 intervals, at most 900 s) |
 
 `GET /push/status` (in process; the phone has no control API) answers `{enabled,
-background, link: {connected, failures, helloEverySec, shown}}`, never the token.
+background, link: {connected, failures, helloEverySec, shown, proofsSent}}`, never the token.
 Log lines: `PUSH` notes in `files/shell.log` (`connected`, `disconnected`, `push <id>
 shown heads-up`, or `push <id> shown heads-up (asked full-screen: fsi_not_granted)` when
 it was lowered), and the backend's `notification.android.connected`,
@@ -4908,6 +4909,7 @@ and any id the build did not declare is refused.
 | `location-background` | `location` | "Allow all the time" (fine location before Android 10) | The app's page: Permissions, Location, Allow all the time |
 | `activity` | `location` | Physical activity (always on before Android 10) | The app's page: Permissions, Physical activity |
 | `location-on` | `location` | The location switch | Location settings |
+| `biometric` | `biometric` | A Class 3 (strong) biometric enrolled | Security settings, to add a fingerprint |
 
 The checks the build knows: `postNotifications`, `fullScreenIntent`,
 `batteryUnrestricted`, `nfcOn`, `biometricEnrolled`, `fineLocation`,
@@ -4924,6 +4926,59 @@ should open any other page needs that page added as a bookmark (`bookmarks.1` to
 `bookmarks.8`). A push cannot run an action, start a recording, open the camera or the text screen, or start playback:
 those need the link key, which never leaves the phone and changes every day. Which field of the Home Assistant companion app
 carries a tap target is not confirmed, and no producer sets one.
+
+## Device trust: `biometric`
+
+Two Android Keystore keys prove what this phone, and the person holding it, agreed
+to. The backend's side, the statement format and the owner's CLI are in
+`__docs/reference/device-trust/README.md`.
+
+| Key | Alias | Signs |
+|---|---|---|
+| Device key | `daylight.device.v1` | Without the person: the push link's hello, low-tier presses, and (later) NFC taps |
+| Biometric key | `daylight.biometric.v1` | Only inside a Class 3 biometric prompt, one fingerprint per signature (no time window). A fingerprint added in Settings ends it |
+
+Both are EC P-256 signing keys, StrongBox when the phone has it, else the TEE, each
+attested with a nonce from home. Private keys never leave the Keystore.
+
+**Enrollment.** At payload start the capability asks home (`GET
+/api/v1/device-trust/devices/phone/keys`, with the inbox token) what it thinks of each
+key and enrolls where home has none, revoked it, or the key was ended: a challenge,
+a new key attested with the nonce, then the public key and the attestation chain. A
+new key is `pending` until the owner confirms it; the owner gets a "Device key
+waiting" push. While a key waits the capability asks again every 30 minutes. The
+biometric key is enrolled only once a strong biometric is set up. What it knows (key
+ids and home's last answer, no key material) is kept in
+`files/payloads/state/device-trust.json`.
+
+**Asking for a confirmation.** Other capabilities use core's `IdentityConfirmation`
+(`core.services().find(IdentityConfirmation.class)`, absent on a device without this
+capability). They build the statement with core's `ProofStatement`, naming the key
+`keyId(strength)` returns, and call `confirm`:
+
+| Strength | What happens | Needs |
+|---|---|---|
+| `DEVICE` | Signs at once with the device key, no prompt | A device key home has not revoked or refused (pending is allowed: home decides) |
+| `STRONG` | Opens `ConfirmActivity` over the lock screen: the platform BiometricPrompt, Class 3 only, signing the statement inside its `CryptoObject` | An `active` biometric key; a request with no statement is a biometric check without a proof |
+
+The answer is `CONFIRMED` (with the key id and the base64url DER signature),
+`CANCELLED` (dismissed, Cancel, two minutes without an answer), `FAILED` (lockout,
+the Keystore refused) or `UNAVAILABLE` with one of `no_hardware`, `none_enrolled`,
+`key_invalidated`, `key_not_active`. `ConfirmActivity` is not exported and reaches
+the payload through the payload port `identity` (JSON), so a payload swap cannot
+break it.
+
+**After a new fingerprint.** Android ends the biometric key. The next confirmation
+(or the next start) finds it ended, answers `key_invalidated` and enrolls a new
+biometric key, which waits for the owner. Confirm it at home (`device-keys confirm
+phone <keyId>`); until then strong confirmations answer `key_not_active`. The device
+key is not affected.
+
+`GET /biometric/status` (in process) answers `{device: {keyId, status, reason,
+unavailable}, biometric: {...}}`. Log lines: `BIOMETRIC` notes in `files/shell.log`
+(`device key <id> enrolled: waiting for the owner`, `... is active`, `... refused
+(400): <reason>`, `confirm <context>: CONFIRMED by <keyId>`), never a signature,
+nonce or token.
 
 ## Telemetry: what is tapped, kept until it is sent
 
@@ -5037,12 +5092,13 @@ Twelve:
 | `FOREGROUND_SERVICE_LOCATION` | `location` | Declared for "On my way" (needed from target 34); no location service exists yet |
 | `USE_FULL_SCREEN_INTENT` | `push-receiver` | Approval requests and alarms over the lock screen. A special permission: the person can revoke it in Settings, and the permission doctor asks for it back |
 | `VIBRATE` | `push-receiver` | A push's vibration (a normal permission) |
+| `USE_BIOMETRIC` | `biometric` | The platform BiometricPrompt for the biometric key (a normal permission) |
 
 `location` also lists `RECEIVE_BOOT_COMPLETED`, `ACCESS_WIFI_STATE`,
 `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE` and
 `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, which the base already declares, and
 `push-receiver` lists `FOREGROUND_SERVICE` and `RECEIVE_BOOT_COMPLETED`. The full
-list is 25 (`tools/phone-list.test.mjs`). The phone keeps meal photos in its own
+list is 26 (`tools/phone-list.test.mjs`). The phone keeps meal photos in its own
 files and requires no media-library or storage permission; the location
 permissions come from `location` alone. Kiosk-only permissions include
 `SYSTEM_ALERT_WINDOW`, `REQUEST_INSTALL_PACKAGES` and `WRITE_SECURE_SETTINGS`.
@@ -5125,6 +5181,7 @@ What another app on the phone can reach, and what stands in the way.
 | `LocationUploadJob` (`location`) | Not exported | `BIND_JOB_SERVICE`: only the job scheduler binds it |
 | `PushLinkService` (`push-receiver`) | Not exported | Started by this app's payload and its boot receiver only |
 | `PushBootReceiver` (`push-receiver`) | Not exported | The system sends it boot and package-replaced broadcasts, which reach a receiver that is not exported |
+| `ConfirmActivity` (`biometric`) | Not exported | Started by this app's payload only. It asks the payload what to confirm through the `identity` port and shows only the platform prompt |
 | `GoogleApiActivity` (Play services) | Not exported | Merged in by `play-services-base`; named in `location`'s `libraryComponents:` and the verifier's table |
 | `ShellService`, `InstallReceiver` | Not exported | |
 
@@ -5147,8 +5204,10 @@ not exported, and no permission (it is a `mediaPlayback` foreground service, and
 the owner's confirmation added one, its receiver, which is not exported. In all, 27
 components. The trail (`location`) added seven, none exported: six of its own and
 Play services' `GoogleApiActivity`. The push link (`push-receiver`) added two, its
-service and its boot receiver, neither exported. `tools/verify-build.mjs phone`
-counts 51 in the build.
+service and its boot receiver, neither exported, and later its full-screen view.
+Device trust (`biometric`) added one, `ConfirmActivity`, not exported, and one
+permission, `USE_BIOMETRIC`. `tools/verify-build.mjs phone` counts 53 in the build
+and 26 permissions.
 
 ## Not covered by JVM tests
 
@@ -5208,6 +5267,12 @@ counts 51 in the build.
   Settings page on a given phone. The checks are tested in
   `SpecialPermissionChecksTest` over a fake platform, the notices and the link in
   `PermissionDoctorTest` and `SpecialPermissionLinkTest`.
+- `KeystoreKeys`, `ConfirmActivity` and `AndroidBiometrics`: key generation in
+  StrongBox or the TEE, the attestation chain a real phone returns, the prompt over
+  the lock screen, invalidation after a new fingerprint. Their decisions are in
+  `KeyEnrollment`, `Signer` and core's `ProofStatement`, which are tested; the
+  backend verifies its chain logic against synthetic chains. The first real chain
+  is checked on the phone (enrollment answers `202`, or `400` with the reason).
 - `AndroidNotices`: a notification on a screen. On the JVM it runs over a context
   with no notification service, which shows only that it does nothing there.
 - The backend's side of every media and quick-input request. The tests use a fake backend

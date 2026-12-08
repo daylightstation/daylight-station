@@ -3,6 +3,11 @@ import { bootstrapNotifications } from '#composition/modules/notifications.mjs';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { createDeviceTrustModule } from '../../../__capabilities/device-trust/server/public.mjs';
+import { DeviceKey } from '../../../__capabilities/device-trust/server/domain/DeviceKey.mjs';
+import { buildProofStatement, decisionDigest } from '../../../__capabilities/device-trust/server/domain/ProofStatement.mjs';
+import { MemoryKeyStore } from '../../../__capabilities/device-trust/server/application/usecases/fixtures/testPorts.mjs';
 
 function fakeBus() {
   const msg = [], disc = [], sent = [];
@@ -11,7 +16,7 @@ function fakeBus() {
     publish() {}, broadcast() {},
     onClientMessage: cb => msg.push(cb),
     onClientDisconnection: cb => disc.push(cb),
-    message: (id, m) => msg.forEach(cb => cb(id, m)),
+    message: (id, m) => Promise.all(msg.map(cb => cb(id, m))),
     sendToClient(connectionId, m) {
       sent.push({ connectionId, m });
       if (m.type === 'push.notification') setTimeout(() => msg.forEach(cb => cb(connectionId, { type: 'push.ack', id: m.notification.id })), 5);
@@ -37,9 +42,9 @@ describe('bootstrapNotifications Android push wiring', () => {
         dataPath: dir, logger: { debug() {}, warn() {}, info() {}, child: () => ({ debug() {}, warn() {}, info() {} }) },
         checkDeviceToken, deviceOwner,
       });
-      eventBus.message('c1', { type: 'push.hello', username: 'u', deviceId: 'phone', token: 'nope' });
-      eventBus.message('c2', { type: 'push.hello', username: 'u', deviceId: 'phone' });
-      eventBus.message('c3', { type: 'push.hello', username: 'other', deviceId: 'phone', token: TOKEN });
+      await eventBus.message('c1', { type: 'push.hello', username: 'u', deviceId: 'phone', token: 'nope' });
+      await eventBus.message('c2', { type: 'push.hello', username: 'u', deviceId: 'phone' });
+      await eventBus.message('c3', { type: 'push.hello', username: 'other', deviceId: 'phone', token: TOKEN });
       const results = await notificationService.send({ title: 'T', body: 'b', category: 'approval', urgency: 'high', metadata: { username: 'u', deliveryRequired: 'push' } });
       expect(results[0]).toMatchObject({ transport: 'ha' });
       expect(eventBus.sent).toEqual([]);
@@ -55,7 +60,7 @@ describe('bootstrapNotifications Android push wiring', () => {
         dataPath: dir, logger: { debug() {}, warn() {}, info() {}, child: () => ({ debug() {}, warn() {}, info() {} }) },
         deviceOwner,
       });
-      eventBus.message('c1', { type: 'push.hello', username: 'u', deviceId: 'phone', token: TOKEN });
+      await eventBus.message('c1', { type: 'push.hello', username: 'u', deviceId: 'phone', token: TOKEN });
       expect(pushDevices.devicesFor('u')).toEqual([]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
@@ -71,7 +76,7 @@ describe('bootstrapNotifications Android push wiring', () => {
         dataPath: dir, logger: { debug() {}, warn() {}, info() {}, child: () => ({ debug() {}, warn() {}, info() {} }) },
         checkDeviceToken, deviceOwner,
       });
-      eventBus.message('c1', { type: 'push.hello', username: 'u', deviceId: 'phone', token: TOKEN });
+      await eventBus.message('c1', { type: 'push.hello', username: 'u', deviceId: 'phone', token: TOKEN });
       const results = await notificationService.send({ title: 'Approval needed', body: 'b', category: 'approval', urgency: 'high', metadata: { username: 'u', deliveryRequired: 'push' } });
       expect(results[0]).toMatchObject({ delivered: true, channel: 'push', transport: 'android' });
       expect(callService).not.toHaveBeenCalled();
@@ -95,8 +100,44 @@ describe('bootstrapNotifications Android push wiring', () => {
   });
 });
 
+describe('bootstrapNotifications with device trust', () => {
+  it('a phone with an active key gets push.challenge for an unsigned hello and is registered once it signs', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'notif-'));
+    try {
+      const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+      const keys = new MemoryKeyStore([new DeviceKey({
+        deviceId: 'phone', keyId: 'device-1', purpose: 'device', status: 'active',
+        publicKeySpki: pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
+        attestation: { securityLevel: 'StrongBox', verifiedBoot: 'Verified', packageName: 'p', signerDigest: 'd', userAuth: 'none' },
+        enrolledAt: '2026-12-08T17:00:00.000Z', confirmedAt: '2026-12-08T17:01:00.000Z', confirmedBy: 'u',
+      })]);
+      const quiet = { debug() {}, warn() {}, info() {}, error() {} };
+      const deviceProofs = createDeviceTrustModule({ ownerOf: deviceOwner, checkDeviceToken, adapters: { keys }, logger: quiet });
+      const eventBus = fakeBus();
+      const cfg = { quiet_hours: { enabled: false }, cooldowns: {} };
+      const { pushDevices } = bootstrapNotifications({
+        eventBus, configService: { getHouseholdAppConfig: () => cfg, reloadHouseholdAppConfig: () => cfg },
+        dataPath: dir, logger: { ...quiet, child: () => quiet }, checkDeviceToken, deviceOwner, deviceProofs,
+      });
+      const base = { type: 'push.hello', username: 'u', deviceId: 'phone', token: TOKEN };
+      await eventBus.message('c1', base);
+      expect(pushDevices.devicesFor('u')).toEqual([]);
+      const challenge = eventBus.sent.find((s) => s.m.type === 'push.challenge');
+      expect(challenge).toMatchObject({ connectionId: 'c1', m: { id: expect.any(String), nonce: expect.any(String), expiresAt: expect.any(String) } });
+      const signedAt = new Date().toISOString();
+      const text = buildProofStatement({
+        deviceId: 'phone', keyId: 'device-1', context: 'push:hello', subject: challenge.m.id,
+        digest: decisionDigest(null), nonce: challenge.m.nonce, signedAt,
+      });
+      const signature = sign('sha256', Buffer.from(text, 'utf8'), { key: pair.privateKey, dsaEncoding: 'der' }).toString('base64url');
+      await eventBus.message('c1', { ...base, proof: { keyId: 'device-1', nonceId: challenge.m.id, signedAt, signature } });
+      expect(pushDevices.devicesFor('u')).toEqual([expect.objectContaining({ connectionId: 'c1' })]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
 describe('bootstrapNotifications action presses', () => {
-  it('refuses every press until presses carry a device-key signature, even with a handler registered', async () => {
+  it('refuses a press without a device-key proof, even with a handler registered', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'notif-'));
     try {
       const cfg = { quiet_hours: { enabled: false }, cooldowns: {} };
@@ -107,7 +148,7 @@ describe('bootstrapNotifications action presses', () => {
       const press = { notificationId: 'n1', actionId: 'DONOW_APPROVE_7', reply: null, username: 'u' };
       const handle = vi.fn(async () => ({ ok: true }));
       notificationActions.register({ matches: id => id.startsWith('DONOW_'), handle });
-      expect(await notificationActions.execute(press)).toEqual({ ok: false, code: 'DEVICE_UNAUTHORIZED' });
+      expect(await notificationActions.execute(press)).toEqual({ ok: false, code: 'DEVICE_UNAUTHORIZED', reason: 'PROOF_REQUIRED' });
       expect(handle).not.toHaveBeenCalled();
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });

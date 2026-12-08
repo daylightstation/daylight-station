@@ -17,10 +17,22 @@ import java.util.function.Supplier;
  * Every change of state runs on the scheduler's one thread; the transport's callbacks
  * are posted onto it, and a callback from a socket that is no longer the current one is
  * dropped. A log line never holds a frame: a hello carries the inbox token.
+ *
+ * Device trust: when home knows an active device key for this phone it refuses a hello
+ * without a proof and sends push.challenge. The link answers with one hello carrying a
+ * proof over the nonce (from the Prover); later hellos on that socket go without one. At
+ * most {@link #MAX_PROOFS_PER_SOCKET} challenges are answered per socket, so a key home
+ * turns down cannot keep the phone signing.
  */
 final class PushLink {
     static final long BACKOFF_BASE_MS = 2_000L;
     static final long BACKOFF_CAP_MS = 5 * 60_000L;
+    static final int MAX_PROOFS_PER_SOCKET = 3;
+
+    /** Signs a push:hello for a challenge; null when this phone cannot (no device key). */
+    interface Prover {
+        JSONObject prove(String deviceId, String challengeId, String nonce);
+    }
 
     interface Transport {
         /** Opens a socket to the URL. The events may arrive on any thread. */
@@ -52,6 +64,7 @@ final class PushLink {
     private final PushRenderer renderer;
     private final Consumer<String> log;
     private final DoubleSupplier random;
+    private final Prover prover;
 
     private boolean running;
     private int generation;
@@ -63,9 +76,16 @@ final class PushLink {
     private volatile int helloEverySec;
     private volatile boolean connected;
     private volatile int shown;
+    private int proofsThisSocket;
+    private volatile int proofsSent;
 
     PushLink(Transport transport, Scheduler scheduler, Supplier<String> url, Supplier<WireFormat.Hello> hello,
              PushRenderer renderer, Consumer<String> log, DoubleSupplier random) {
+        this(transport, scheduler, url, hello, renderer, log, random, null);
+    }
+
+    PushLink(Transport transport, Scheduler scheduler, Supplier<String> url, Supplier<WireFormat.Hello> hello,
+             PushRenderer renderer, Consumer<String> log, DoubleSupplier random, Prover prover) {
         this.transport = transport;
         this.scheduler = scheduler;
         this.url = url;
@@ -73,6 +93,7 @@ final class PushLink {
         this.renderer = renderer;
         this.log = log;
         this.random = random;
+        this.prover = prover;
     }
 
     void start() {
@@ -112,6 +133,7 @@ final class PushLink {
     int failures() { return failures; }
     int helloEverySec() { return helloEverySec; }
     int shown() { return shown; }
+    int proofsSent() { return proofsSent; }
 
     /** The delay before reconnect attempt {@code n} (from 1): doubling, capped, the upper half jittered. */
     static long backoffMs(int n, double random) {
@@ -150,17 +172,33 @@ final class PushLink {
         open = true;
         connected = true;
         failures = 0;
+        proofsThisSocket = 0;
         log.accept("connected");
         sayHello();
     }
 
     private void sayHello() {
+        sayHello(null, null);
+    }
+
+    /** A hello now; with a challenge, signed over its nonce. */
+    private void sayHello(String challengeId, String nonce) {
         if (helloTimer != null) { helloTimer.run(); helloTimer = null; }
         WireFormat.Hello h = hello.get();
         Connection c = connection;
         if (h == null || c == null) return;
         helloEverySec = h.helloEverySec;
-        if (!c.send(WireFormat.hello(h))) {
+        JSONObject proof = null;
+        if (challengeId != null) {
+            try {
+                proof = prover.prove(h.deviceId, challengeId, nonce);
+                if (proof == null) log.accept("challenge not answered: no device key to sign with");
+                else proofsSent++;
+            } catch (RuntimeException broke) {
+                log.accept("challenge not answered: " + broke.getClass().getSimpleName());
+            }
+        }
+        if (!c.send(WireFormat.hello(h, proof))) {
             dropAndRetry("hello not sent");
             return;
         }
@@ -197,6 +235,16 @@ final class PushLink {
                 return;
             case WireFormat.DISMISS:
                 try { renderer.dismiss(in.key); } catch (RuntimeException ignored) { }
+                return;
+            case WireFormat.CHALLENGE:
+                if (prover == null || !open) return;
+                if (proofsThisSocket >= MAX_PROOFS_PER_SOCKET) {
+                    if (proofsThisSocket++ == MAX_PROOFS_PER_SOCKET) log.accept("home keeps refusing this phone's proofs: no more answered on this socket");
+                    return;
+                }
+                proofsThisSocket++;
+                log.accept("challenge " + in.key + ": signing the hello");
+                sayHello(in.key, in.nonce);
                 return;
             default:
         }
@@ -241,7 +289,7 @@ final class PushLink {
     JSONObject describe() {
         try {
             return new JSONObject().put("connected", connected).put("failures", failures)
-                    .put("helloEverySec", helloEverySec).put("shown", shown);
+                    .put("helloEverySec", helloEverySec).put("shown", shown).put("proofsSent", proofsSent);
         } catch (org.json.JSONException impossible) {
             throw new IllegalStateException(impossible);
         }

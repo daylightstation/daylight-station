@@ -207,6 +207,15 @@ dismissed | hello-refused | hello-unauthorized`.
   is the device's `owner:` in devices.yml. A wrong or missing token, no `owner:`, or
   another user is refused and logged with the reason; the token is never logged.
   Without a token check (a composition that passes none) every hello is refused.
+- **Device proof.** When the device has an active `device` key in device trust
+  (`__docs/reference/device-trust/README.md`), a valid token is not enough: the first
+  hello on each connection must carry `proof {keyId, nonceId, signedAt, signature}`, a
+  `push:hello` proof whose subject is the challenge id. An unsigned hello is refused
+  (`hello-refused {reason: proof_required}`) and the bus sends that connection
+  `push.challenge {id, nonce, expiresAt}`; the phone answers with a signed hello
+  (`hello-proven`). A bad proof is refused as `proof_<code>` with a fresh challenge;
+  the phone answers at most three per connection. Later hellos on a proven connection
+  carry no proof. A device with no active key is accepted on its token.
 - **Per-device registry.** `InMemoryPushDeviceRegistry` keys by `deviceId`, so one
   user may hold the phone and the game tablet at once (`devicesFor(username)`;
   `currentFor` is the newest). A device is fresh for 2.5 × its own
@@ -227,11 +236,15 @@ dismissed | hello-refused | hello-unauthorized`.
 action always goes through HA, and the Android wire carries `open` actions only.
 The inbox token identifies a device for low-risk calls only (any app on the phone
 can read it), so it never approves anything: `InboxTokenPushDeviceAuth.allowPress`
-refuses every press until presses carry a signature from the device's Keystore key.
-`POST /api/v1/notifications/actions {notificationId, actionId, reply?, username?}`
-exists (200 / 400 / 401 `DEVICE_UNAUTHORIZED` / 404 `ACTION_UNKNOWN` / 409 / 502)
-and answers 401 to every press until then. DoNow's `DoNowActionHandler` is built and
-not registered.
+accepts a press only with a device-key proof (context `notification:press`, subject
+the notification id, decision `{decision: actionId, message: reply}`) that device
+trust verifies, from a device whose `owner:` is the presser.
+`POST /api/v1/notifications/actions {notificationId, actionId, reply?, username?,
+deviceId, proof}` answers 200 / 400 / 401 `DEVICE_UNAUTHORIZED {reason}` (no proof:
+`PROOF_REQUIRED`; a failed one: its device-trust code; another owner:
+`OWNER_MISMATCH`) / 404 `ACTION_UNKNOWN` / 409 / 502. Nothing issues press
+challenges yet, so the Android wire still strips button and reply actions. DoNow's
+`DoNowActionHandler` is built and not registered.
 
 **Producers bypass governance on purpose.** The migrated senders already decide
 when to push, so `createPushSender` sends each one `critical` (quiet hours never
