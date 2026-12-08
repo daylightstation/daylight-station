@@ -88,6 +88,8 @@ config.app-local.yml
 !tools/scripts/config/
 !tools/scripts/test-env.sh
 !tools/scripts/gen-sheet.mjs
+!tools/scripts/admin-screenshot.mjs
+!tools/scripts/admin-screenshot.test.mjs
 !tools/scripts/audit-baseline.unit.txt
 !tools/scripts/audit-layer-imports.mjs
 !tools/scripts/audit-jeopardy-content.mjs
