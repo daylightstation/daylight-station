@@ -62,6 +62,18 @@ describe('UnplayableInputs', () => {
     expect(playability.canPlay).toHaveBeenCalledTimes(20);
   });
 
+  it('keeps answers per household and drops expired ones', async () => {
+    let at = 0;
+    const playability = answers({ 'src:gone': 'missing' });
+    const unplayable = new UnplayableInputs({ playability, clock: () => at });
+    await unplayable.find(['src:gone'], { householdId: 'a' });
+    await unplayable.find(['src:gone'], { householdId: 'b' });
+    expect(playability.canPlay).toHaveBeenCalledTimes(2);
+    at = 11 * 60 * 1000;
+    await unplayable.find(['src:other'], { householdId: 'a' });
+    expect([...unplayable.answers.keys()]).toEqual(['a|src:other']);
+  });
+
   it('with no playability, nothing is ever flagged', async () => {
     const unplayable = new UnplayableInputs({ playability: null });
     expect([...(await unplayable.find(['src:x']))]).toEqual([]);

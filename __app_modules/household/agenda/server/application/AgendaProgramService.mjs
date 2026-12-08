@@ -631,7 +631,7 @@ export class AgendaProgramService {
     const table = await this.readTable({ ids, from, count });
     // Asked outside the write lane, so a slow source never holds a save.
     const shown = table.columns.filter((column) => !column.held);
-    const unplayable = await this.unplayable.find(shownInputs(shown));
+    const unplayable = await this.unplayable.find(shownInputs(shown), { householdId });
     return withUnplayable(table, unplayable);
   }
 
