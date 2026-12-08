@@ -110,8 +110,14 @@ final class ApprovalPresser {
             return;
         }
         String keyId = id.keyId(strength);
+        // Switched off is said first: with no key yet, it is still why nothing is asked for.
+        String reason = id.unavailableReason(strength);
+        if (IdentityConfirmation.SWITCHED_OFF.equals(reason)) {
+            finish(p, done, new Outcome(false, "UNAVAILABLE", unavailableText(reason, strength)));
+            return;
+        }
         if (keyId == null || id.availability(strength) != IdentityConfirmation.Status.CONFIRMED) {
-            String why = keyId == null ? IdentityConfirmation.KEY_NOT_ACTIVE : id.unavailableReason(strength);
+            String why = keyId == null ? IdentityConfirmation.KEY_NOT_ACTIVE : reason;
             finish(p, done, new Outcome(false, "UNAVAILABLE", unavailableText(why, strength)));
             return;
         }

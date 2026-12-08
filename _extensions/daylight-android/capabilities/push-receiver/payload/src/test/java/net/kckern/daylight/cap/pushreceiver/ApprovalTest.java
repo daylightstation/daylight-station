@@ -273,6 +273,7 @@ public class ApprovalTest {
     static final class SwitchedOff implements IdentityConfirmation {
         final boolean saysSoUpFront;
         final List<Request> asked = new ArrayList<>();
+        String keyId = "key-1";
         SwitchedOff(boolean saysSoUpFront) { this.saysSoUpFront = saysSoUpFront; }
         @Override public void confirm(Request request, java.util.function.Consumer<Result> done) {
             asked.add(request);
@@ -284,7 +285,7 @@ public class ApprovalTest {
         @Override public String unavailableReason(Strength strength) {
             return saysSoUpFront && strength == Strength.STRONG ? SWITCHED_OFF : null;
         }
-        @Override public String keyId(Strength strength) { return "key-1"; }
+        @Override public String keyId(Strength strength) { return keyId; }
     }
 
     @Test public void aFingerprintSwitchedOffRefusesAHighTierPressOnThePhoneAndSaysWhy() throws Exception {
@@ -301,6 +302,20 @@ public class ApprovalTest {
             assertEquals("Turned off in Permissions & data.", o.text);
             assertTrue("nothing is sent home", poster.bodies.isEmpty());
         }
+    }
+
+    /** Switched off says so even when no fingerprint key was ever made active. */
+    @Test public void aFingerprintSwitchedOffWithNoKeySaysItIsTurnedOff() throws Exception {
+        SwitchedOff id = new SwitchedOff(true);
+        id.keyId = null;
+        FakePoster poster = new FakePoster();
+        AtomicReference<ApprovalPresser.Outcome> out = new AtomicReference<>();
+        new ApprovalPresser(() -> id, poster, () -> "phone", () -> AT, line -> { })
+                .press(new ApprovalPresser.Press("n-1", P + "APPROVE", prompt("high", "optional"), null, null), out::set);
+        assertEquals("UNAVAILABLE", out.get().code);
+        assertEquals("Turned off in Permissions & data.", out.get().text);
+        assertTrue(id.asked.isEmpty());
+        assertTrue(poster.bodies.isEmpty());
     }
 
     @Test public void homesRefusalIsReported() throws Exception {
