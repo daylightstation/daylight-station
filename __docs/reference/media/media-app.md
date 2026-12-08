@@ -1810,7 +1810,8 @@ item with `playContext: {initiation: 'queue', launchedFrom: {kind, id}}`
 song. A context the item already has wins. A show's or season's queue is not
 stamped: its episodes resume as themselves.
 
-**Rules.** First match wins: the household's, then the built-in ones.
+**Rules.** The household's policy is one ordered list; the first match wins.
+Two rules are built in:
 
 1. Launched from a household list with no entry point (no pick at a place in
    an app) → `parent`. A Media tile picked on a list page carries an entry point
@@ -1820,6 +1821,10 @@ stamped: its episodes resume as themselves.
    list explains → `history`. These are plays recorded before queues carried
    context.
 
+The built-ins apply only when the household has no valid rule. A policy with
+any valid rule replaces them, so a household that wants them lists them
+itself, in the place it wants them.
+
 Continue listening rows (books, talks) are not judged by these rules: listened
 time decides them, and a book heard from a list or in bed is still resumed. A
 `parent` rule meeting a play with no list id counts it as `history`. Kinds
@@ -1827,21 +1832,45 @@ of play still apply after the rules (an app play, a routine, a song are left
 out as before). A next episode left out by a rule is not offered by Something
 for now either.
 
-**Household rules** live in the household media config:
+**The household's policy** lives in its own file. The media config
+(`household/media/config.yml`) holds a reference:
 
 ```yaml
 continue_watching:
-  rules:
-    - device: fleet:speaker-*      # ledger device id; * is a wildcard
-      hours: 20:00-07:00           # local time of the play; may wrap midnight
-      count: history               # continue | parent | history
+  $ref: continue-watching.yml
 ```
 
-A rule matches on any of `device`, `list` (the launched-from id, e.g. a
-timer's `query:christmas-ambiance`), `surface`, `from` (launched-from kind),
-`initiation` (a value or a list each), `hours`, `clip: true` and `entry:
-true|false`, and needs at least one matcher other than `entry`. Invalid rules
-are skipped; missing config means the built-in rules alone.
+and `household/media/continue-watching.yml` is the whole ordered policy:
+
+```yaml
+rules:
+  - device: [fleet:speaker-red, fleet:speaker-yellow, fleet:speaker-white, fleet:speaker-green, fleet:speaker-blue]
+    hours: 20:00-07:00
+    count: history
+  - list: query:christmas-ambiance
+    count: history
+  - from: [menu, program, programme, watchlist, query, list]   # built-in
+    entry: false
+    count: parent
+  - clip: true                                                  # built-in
+    count: history
+```
+
+A rule matches on any of `device` (ledger device id, `*` wildcard), `list`
+(the launched-from id, e.g. a timer's `query:christmas-ambiance`), `surface`,
+`from` (launched-from kind), `initiation` (a value or a list each), `hours`
+(local time of the play; may wrap midnight), `clip: true` and `entry:
+true|false`, and needs at least one matcher other than `entry`. `count` is
+`continue`, `parent` or `history`. Invalid rules are skipped.
+
+The built-ins apply when there is no file, the `$ref` does not resolve (a
+`config.ref.*` warning, see `__docs/reference/core/configuration.md`,
+"Referencing another YAML"), or every rule is invalid. The last case logs
+`media.carry-on.policy_invalid` with the number of rules given. Without the
+built-in `from` rule, a play queued from a list is judged as itself: no
+`parent` row is offered for the list. Its kind still applies after the rules:
+a play from a household list reads as an occasion, which carry on leaves out.
+The policy is read per request, so `/system/reload` applies an edit.
 
 A saved query is named by its file's `title:` (without one, its id), which is
 what the parent row shows.

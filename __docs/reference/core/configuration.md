@@ -531,6 +531,25 @@ Two things stay at the household root because they are not domains: `auth/`
 (the bootstrap loads it before any path resolver exists) and `screens/` +
 `assets/` (a different scope — per-surface and shared static).
 
+**There is no `apps/`, `common/`, `shared/`, `history/` or `state/` root.**
+Those five sat side by side with no rule saying which one a domain belonged in,
+so domains drifted into several at once: `fitness`, `gaming`, `piano`, `media`,
+`komga`, `school`, `weather` and `automotive` each lived under two roots
+simultaneously. The ambiguity was not cosmetic — it produced real bugs,
+including a `getHouseholdSharedPath` that hardcoded `'shared'` and made **every
+household calendar read return null**, because the file was in `common/`.
+
+Two rules follow:
+
+- **Resolve through `ConfigService.getHouseholdPath(rel, hid)`** (or
+  `DataService.household.read/write`). Building `<dataDir>/household/...` by
+  hand silently ignores `hid` and always resolves the default household.
+- **Per-user data is NOT household data.** It stays at `users/{id}/apps/{app}/`
+  and is reached with `getUserDir(userId)`. A domain can have both — `school`
+  keeps household assignments and syllabi while each learner's attempts, report
+  cards and sittings stay under their own user directory. Renaming one must
+  never rename the other.
+
 ### Where an app config lives: `shared/contracts/householdConfig.mjs`
 
 There is no `household/config/` directory. `shared/contracts/householdConfig.mjs`
@@ -585,27 +604,110 @@ the Plex host and protocol and has no admin editor of its own. The admin ID
 `shopping` resolves to the app name `harvest` — the admin calls it Shopping;
 the app is `harvest`. Every other admin ID matches its app name directly.
 
-**`continue_watching.rules` (media DOMAIN config, `household/media/config.yml`).**
-Plays carry on (the phone's Continue watching) leaves out, or offers as the
-list they were queued from. First match wins, then the built-in rules:
+Configs that are NOT in the registry, deliberately:
+- `home/dashboard` and `player/config` are read directly via
+  `dataService.household.read()` rather than through the app union.
+- `triggers/` is bindings, not app config.
+- `gaming/retroarch/catalog.yml` is read and written via
+  `dataService.household` (the RetroArch sync regenerates its `games:` list).
+  Its `overrides:` map survives sync and carries per-game settings, including
+  `resume` (savestate auto-load). Per-console `core_name` and
+  `launch.game_overrides` live in the registered `games` config. See
+  `__docs/reference/gaming/retroarch-game-overrides.md`.
+- `household.yml`, `integrations.yml` and `hardware/devices.yml` are not app
+  configs either. The first two are loaded by `configLoader`'s own dedicated
+  loaders (household identity at the household root, `loadHouseholdIntegrations`
+  for integrations), not through the `HOUSEHOLD_APP_CONFIGS` union.
+  `integrations.yml` is still reachable through the admin YAML browser — it's
+  one of the few entries added to `ALLOWED_FILES` by hand rather than derived,
+  because `IntegrationsQueryService` is read-only and the file would otherwise
+  be editable only by shelling into the container. `household.yml` and
+  `hardware/devices.yml` deliberately stay off `ALLOWED_FILES`: both have a
+  dedicated admin write surface (`HouseholdAdminService`, including device
+  CRUD) instead of the generic YAML browser.
+
+### Referencing another YAML (`$ref`)
+
+A household app config can hand a piece of itself to another file. A mapping
+whose only key is `$ref` is replaced by that file's document:
+
+```yaml
+# household/media/config.yml
+continue_watching:
+  $ref: continue-watching.yml
+```
+
+- The value is a relative path ending in `.yml` or `.yaml`, resolved against
+  the directory of the file that holds the `$ref`.
+- The referenced file may hold refs of its own; they resolve the same way,
+  up to 8 levels deep.
+- A `$ref` beside other keys is left as written; nothing is merged.
+- Every target must stay inside the household folder.
+
+Each failure costs that one setting, never the whole load: the mapping
+resolves to `null` and a warning is logged.
+
+| Case | Warning |
+|---|---|
+| Value is not a string ending in `.yml`/`.yaml` | `config.ref.invalid` |
+| Absolute path, or a path that leaves the household folder | `config.ref.outside_root` |
+| A file that refers to itself or to a file above it | `config.ref.cycle` |
+| More than 8 levels deep | `config.ref.too_deep` |
+| Missing, unreadable or empty file | `config.ref.unreadable` |
+
+Symlinks are not resolved before the folder check. A writer that saves a loaded
+config back to disk (the notifications config repository does) writes the
+referenced file's content inline and loses the `$ref`.
+
+Refs apply to household app configs: the ones `configLoader.loadHouseholdApps`
+loads at boot and `ConfigService.reloadHouseholdAppConfig` reloads on
+`/system/reload`. Both go through `resolveAppConfigRefs`
+(`__backend/src/0_system/config/resolveYamlRefs.mjs`). Other YAML reads do not
+follow `$ref`.
+
+### Media DOMAIN config keys (`household/media/config.yml`)
+
+**`continue_watching`.**
+Decides which plays carry on (the phone's Continue watching) leaves out, or
+offers as the list they were queued from. The media config holds only a
+reference:
 
 ```yaml
 continue_watching:
-  rules:
-    - device: [fleet:<speaker>]   # ledger device ids, * wildcard
-      hours: 20:00-07:00          # local; may wrap midnight
-      count: history              # continue | parent | history
-    - list: query:<name>          # a list whose queued plays count for nothing
-      count: history
+  $ref: continue-watching.yml
 ```
 
-Matchers: `device`, `list`, `surface`, `from`, `initiation`, `hours`, `clip`,
-`entry`. Invalid rules are dropped. Read per request (`readContinueRules`,
-`__app_modules/media/media/server/domain/continuePolicy.mjs`). Rules and
-built-ins: `__docs/reference/media/media-app.md`, "Why a play counts toward
-carry on".
+`household/media/continue-watching.yml` is the whole policy: an ordered list
+of rules, first match wins. When the file has any valid rule, the built-in
+rules do not apply, so the household writes them out itself where it wants
+them:
 
-**`play_reading.app_screens` (media DOMAIN config, `household/media/config.yml`).**
+```yaml
+rules:
+  - device: [fleet:speaker-red, fleet:speaker-yellow, fleet:speaker-white, fleet:speaker-green, fleet:speaker-blue]
+    hours: 20:00-07:00
+    count: history
+  - list: query:christmas-ambiance
+    count: history
+  - from: [menu, program, programme, watchlist, query, list]   # built-in
+    entry: false
+    count: parent
+  - clip: true                                                  # built-in
+    count: history
+```
+
+`count` is `continue`, `parent` or `history`. Matchers: `device`, `list`,
+`surface`, `from`, `initiation`, `hours` (local, may wrap midnight), `clip`,
+`entry`; `device` and `list` take `*` wildcards. Invalid rules are dropped.
+The built-ins apply only when there is no valid rule: no file, an unresolved
+`$ref`, or every rule invalid. In the last case the service logs
+`media.carry-on.policy_invalid` with `{ rules: <count given> }`. Read per
+request (`readContinueRules`,
+`__app_modules/media/media/server/domain/continuePolicy.mjs`), so
+`/system/reload` applies an edit. Rules and built-ins:
+`__docs/reference/media/media-app.md`, "Why a play counts toward carry on".
+
+**`play_reading.app_screens`.**
 Names the screens that belong to an app, so the Media app reads their plays as
 app plays (Fitness, piano, school) rather than household watching:
 
@@ -631,47 +733,6 @@ More in every destination list, never becomes the learned destination, and is
 let go when a stored destination names it; only a person picking it aims at
 it (`__docs/reference/media/media-app.md`, "Looking and watching"). A kiosk
 screen needs its `fleet:` key here, not only its browser's.
-
-Configs that are NOT in the registry, deliberately:
-- `home/dashboard` and `player/config` are read directly via
-  `dataService.household.read()` rather than through the app union.
-- `triggers/` is bindings, not app config.
-- `gaming/retroarch/catalog.yml` is read and written via
-  `dataService.household` (the RetroArch sync regenerates its `games:` list).
-  Its `overrides:` map survives sync and carries per-game settings, including
-  `resume` (savestate auto-load). Per-console `core_name` and
-  `launch.game_overrides` live in the registered `games` config. See
-  `__docs/reference/gaming/retroarch-game-overrides.md`.
-- `household.yml`, `integrations.yml` and `hardware/devices.yml` are not app
-  configs either. The first two are loaded by `configLoader`'s own dedicated
-  loaders (household identity at the household root, `loadHouseholdIntegrations`
-  for integrations), not through the `HOUSEHOLD_APP_CONFIGS` union.
-  `integrations.yml` is still reachable through the admin YAML browser — it's
-  one of the few entries added to `ALLOWED_FILES` by hand rather than derived,
-  because `IntegrationsQueryService` is read-only and the file would otherwise
-  be editable only by shelling into the container. `household.yml` and
-  `hardware/devices.yml` deliberately stay off `ALLOWED_FILES`: both have a
-  dedicated admin write surface (`HouseholdAdminService`, including device
-  CRUD) instead of the generic YAML browser.
-
-**There is no `apps/`, `common/`, `shared/`, `history/` or `state/` root.**
-Those five sat side by side with no rule saying which one a domain belonged in,
-so domains drifted into several at once: `fitness`, `gaming`, `piano`, `media`,
-`komga`, `school`, `weather` and `automotive` each lived under two roots
-simultaneously. The ambiguity was not cosmetic — it produced real bugs,
-including a `getHouseholdSharedPath` that hardcoded `'shared'` and made **every
-household calendar read return null**, because the file was in `common/`.
-
-Two rules follow:
-
-- **Resolve through `ConfigService.getHouseholdPath(rel, hid)`** (or
-  `DataService.household.read/write`). Building `<dataDir>/household/...` by
-  hand silently ignores `hid` and always resolves the default household.
-- **Per-user data is NOT household data.** It stays at `users/{id}/apps/{app}/`
-  and is reached with `getUserDir(userId)`. A domain can have both — `school`
-  keeps household assignments and syllabi while each learner's attempts, report
-  cards and sittings stay under their own user directory. Renaming one must
-  never rename the other.
 
 ## Household Configuration
 
