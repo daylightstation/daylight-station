@@ -201,6 +201,24 @@ describe('AgendaTable', () => {
     expect(server.program().rows.opening.cells['2026-01-11']).toEqual({ input: 'src:song/2' });
   });
 
+  it('a value that cannot be played is marked as soon as it is chosen', async () => {
+    renderPlanner({ fixture: eveningSeries() });
+    await waitForTable();
+    const clicks = clickCounter();
+    await clicks.click(await cardIn(cellAt('2026-01-11', 'Opening song')));
+    await typeAndEnter(await searchInput(cellAt('2026-01-11', 'Opening song')), 'src:gone/1');
+    const cell = cellAt('2026-01-11', 'Opening song');
+    expect(await within(cell).findByLabelText("This can't be played any more. Choose another.")).toBeTruthy();
+  });
+
+  it('a cell the server marks as gone says so', async () => {
+    const server = createFakeServer({ ...eveningSeries(), unplayable: ['src:song/1'] });
+    renderPlanner({ server });
+    await waitForTable();
+    const marked = screen.getAllByLabelText("This can't be played any more. Choose another.");
+    expect(marked.length).toBeGreaterThan(0);
+  });
+
   it('says "Not saved on this device" when the browser keeps no copy', async () => {
     const storage = { getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => {} };
     renderPlanner({ fixture: eveningSeries(), storage });

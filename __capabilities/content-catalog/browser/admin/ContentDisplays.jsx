@@ -217,7 +217,7 @@ export function ContentDisplay({ item, onClick, loading, muted = false, mark = n
 /**
  * Display for unresolved content - warning state
  */
-export function UnresolvedContentDisplay({ item, onClick }) {
+export function UnresolvedContentDisplay({ item, onClick, mark }) {
   const source = normalizeListSource(parseSource(item.value));
 
   return (
@@ -235,6 +235,7 @@ export function UnresolvedContentDisplay({ item, onClick }) {
             <Text size="xs" truncate fw={500}>
               {item.value}
             </Text>
+            {mark}
             <Box style={{ flex: 1 }} />
             <Badge size="xs" variant="light" color="yellow" style={{ flexShrink: 0 }}>
               {source}
@@ -324,7 +325,7 @@ export function ContentValueCard({
 
   if (contentInfo) {
     if (contentInfo.unresolved) {
-      return <UnresolvedContentDisplay item={contentInfo} onClick={onStartEdit} />;
+      return <UnresolvedContentDisplay item={contentInfo} onClick={onStartEdit} mark={mark} />;
     }
     return <ContentDisplay item={contentInfo} onClick={onStartEdit} muted={muted} mark={mark} />;
   }

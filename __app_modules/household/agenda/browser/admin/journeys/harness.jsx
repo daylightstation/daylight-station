@@ -61,6 +61,10 @@ export function stubCatalog() {
     const match = url.pathname.match(/^\/api\/v1\/info\/([^/]+)\/(.*)$/);
     if (match) {
       const id = `${decodeURIComponent(match[1])}:${decodeURIComponent(match[2])}`;
+      // Content a source no longer has (src:gone/…) answers not found.
+      if (id.startsWith('src:gone/')) {
+        return Response.json({ message: 'Not found' }, { status: 404 });
+      }
       return Response.json({ title: TITLES[id] || 'Something else' });
     }
     if (url.pathname === '/api/v1/content/query/search') {

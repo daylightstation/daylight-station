@@ -11,7 +11,7 @@ import { EmptyItemRow } from './EmptyItemRow.jsx';
 import { ListsContext } from './ListsContext.js';
 import { columnStateAttributes } from './dateColumns.js';
 import { fittingCount, visibleWindow } from './dateWindow.js';
-import { DateCellActions, DateCellContentInfo, DateCellOpenRequest } from './DateCells.jsx';
+import { DateCellActions, DateCellContentInfo, DateCellOpenRequest, DateCellUnresolvedMark } from './DateCells.jsx';
 import { useDateCellActions } from './dateCellActions.js';
 import './ContentLists.scss';
 
@@ -161,6 +161,8 @@ function ShownDates({ columns, step }) {
  * gives Config-column indicators ([{key, icon, label}]) and
  * `paramSectionsFor(item)` gives parameters-modal sections ([{key, title, render}]),
  * and `rowActionsFor(item)` adds items to the row's ⋮ ([{key, label, icon, onClick}]).
+ * `unresolvedMark` ({key, text}) marks a date cell whose value the catalog
+ * cannot resolve, from the moment it is committed.
  * `sectionEdits={false}` hides adding and keyboard-editing sections, for a
  * host whose sections are fixed.
  * `inlineAdd` ends each section with the Lists table's empty row instead of
@@ -170,7 +172,7 @@ function ShownDates({ columns, step }) {
 export default function ListDraftEditor({
   list, onEdit, renderItemSettings, readOnly = false, allowParams = false,
   columns = null, cellFor, renderColumnHeader, focusColumn, indicatorsFor, paramSectionsFor,
-  sectionEdits = true, inlineAdd = false, onShownDates, rowActionsFor,
+  sectionEdits = true, inlineAdd = false, onShownDates, rowActionsFor, unresolvedMark = null,
 }) {
   const viewRef = useRef(null);
   const { visibleColumns, step } = useDateWindow(columns, focusColumn, viewRef);
@@ -249,6 +251,7 @@ export default function ListDraftEditor({
     <DateCellActions.Provider value={dateCellActions}>
     <DateCellOpenRequest.Provider value={openRequest}>
     <DateCellContentInfo.Provider value={cache}>
+    <DateCellUnresolvedMark.Provider value={unresolvedMark}>
     <Stack ref={viewRef} className={viewClass} gap="xs">
     {flatItems.length > 0 && <div className="table-header">
       <div className="col-active"></div><div className="col-drag"></div>
@@ -294,6 +297,7 @@ export default function ListDraftEditor({
     {!readOnly && sectionEdits && <Group><Button size="xs" variant="light" leftSection={<IconPlus size={14}/>} onClick={()=>emit({type:'add-section',section:{title:`Section ${sections.length+1}`,items:[]}})}>Add section</Button></Group>}
     <ListsItemEditor hideSection opened={!!editing && !readOnly} item={editingView} sections={sections} onClose={()=>setEditing(null)} onSave={payload=>{if(editing.item) { emit({type:'update-item',itemUid:editing.item.uid,changes:changesFor(editing.item,payload)}); } else emit({type:'add-item',sectionUid:editing.sectionUid,item:changesFor({},payload)}); setEditing(null);}}/>
     </Stack>
+    </DateCellUnresolvedMark.Provider>
     </DateCellContentInfo.Provider>
     </DateCellOpenRequest.Provider>
     </DateCellActions.Provider>

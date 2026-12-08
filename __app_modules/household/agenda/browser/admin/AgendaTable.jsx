@@ -17,7 +17,9 @@ import { getChildLogger } from '../../../../../frontend/src/lib/logging/singleto
 import { agendaClient } from './agendaClient.js';
 import { useSeriesBreadcrumb } from './agendaBreadcrumbs.js';
 import { useProgramOutbox } from './useProgramOutbox.js';
-import { applyOptimistic, beforeOf, formatMeetingLabel, toCommands, toListAndColumns } from './tableModel.js';
+import {
+  FLAG_TEXT, applyOptimistic, beforeOf, formatMeetingLabel, toCommands, toListAndColumns,
+} from './tableModel.js';
 import { describeChange, describeRefusal } from './commandWords.js';
 import { addDays } from '../../portable/occurrences.mjs';
 import ChangesModal from './ChangesModal.jsx';
@@ -202,6 +204,9 @@ function rememberReplaced(replaced, table, commands) {
     }
   }
 }
+
+/** A value the catalog cannot resolve is marked as the server marks gone content. */
+const UNRESOLVED_MARK = Object.freeze({ key: 'cannot_play', text: FLAG_TEXT.cannot_play });
 
 function undoToastId(opId) {
   return `agenda-undo-${opId}`;
@@ -463,6 +468,7 @@ export default function AgendaTable({
         renderColumnHeader={renderColumnHeader}
         onShownDates={setShownDates}
         rowActionsFor={rowActionsFor}
+        unresolvedMark={UNRESOLVED_MARK}
         onEdit={onEdit}
         sectionEdits={false}
         inlineAdd

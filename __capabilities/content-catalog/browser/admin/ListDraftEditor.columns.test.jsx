@@ -64,6 +64,7 @@ beforeEach(() => {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
     const path = new URL(url, location.origin).pathname;
     const match = path.match(/^\/api\/v1\/info\/src\/(.*)$/);
+    if (match?.[1].startsWith('gone')) return Response.json({ message: 'Not found' }, { status: 404 });
     if (match) return Response.json({ title: titles[`src:${decodeURIComponent(match[1])}`] || 'Unknown' });
     return Response.json({ items: [] });
   });
@@ -213,6 +214,17 @@ describe('cells across dates', () => {
     renderEditor({ columns, cellFor: marked });
     expect(await within(cellAt('d2', 0)).findByLabelText('Host wording')).toBeInTheDocument();
     expect(within(cellAt('d1', 0)).queryByLabelText('Host wording')).toBeNull();
+  });
+
+  it('a value that cannot be resolved shows the host\'s mark for it at once', async () => {
+    const gone = (item, column) => (item.uid === 'row-a' && column.key === 'd2'
+      ? { value: 'src:gone/1', active: true }
+      : cellFor(item, column));
+    const unresolvedMark = { key: 'cannot_play', text: 'Cannot play' };
+    renderEditor({ columns, cellFor: gone, unresolvedMark });
+    expect(await within(cellAt('d2', 0)).findByLabelText('Cannot play')).toBeInTheDocument();
+    await within(cellAt('d1', 0)).findByText('Item One');
+    expect(within(cellAt('d1', 0)).queryByLabelText('Cannot play')).toBeNull();
   });
 
   it('a mark without host text shows nothing', async () => {

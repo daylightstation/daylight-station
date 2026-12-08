@@ -17,7 +17,7 @@ export const FLAG_TEXT = {
   not_picked: 'Not chosen yet: last time\'s stays',
   used_recently: 'Played in the last few weeks',
   sequence_finished: 'Nothing left in order: choose what comes after',
-  cannot_play: 'This can\'t be played',
+  cannot_play: 'This can\'t be played any more. Choose another.',
 };
 
 /* ---------- dates ---------- */
@@ -467,6 +467,19 @@ function visibleSequences(table, program) {
   return sequences;
 }
 
+/** Inputs the server marked as gone, so a cell the browser re-resolves keeps the mark. */
+function unplayableInputs(table) {
+  const gone = new Set();
+  for (const column of table.columns) {
+    for (const entry of column.rows || []) {
+      if (entry.flags?.includes('cannot_play') && entry.item?.input) {
+        gone.add(entry.item.input);
+      }
+    }
+  }
+  return gone;
+}
+
 function localColumns(program, dates, context) {
   const resolved = resolveTable({ program, dates, ...context });
   return new Map(resolved.map((column) => [column.date, column]));
@@ -511,7 +524,11 @@ export function applyOptimistic(table, commands) {
     return table;
   }
   const openDates = table.columns.filter((column) => !column.held).map((column) => column.date);
-  const context = { held: heldInputs(table), sequences: visibleSequences(table, table.program) };
+  const context = {
+    held: heldInputs(table),
+    sequences: visibleSequences(table, table.program),
+    unplayable: unplayableInputs(table),
+  };
   const before = localColumns(table.program, openDates, context);
   const after = localColumns(program, openDates, context);
   const columns = table.columns.map((column) => {

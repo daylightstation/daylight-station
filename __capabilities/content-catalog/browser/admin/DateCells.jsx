@@ -27,6 +27,16 @@ export const DateCellOpenRequest = createContext(null);
  * not re-rendered by every change to the table's other shared state.
  */
 export const DateCellContentInfo = createContext(new Map());
+/** The host's mark for a value the catalog cannot resolve ({key, text}), or null. */
+export const DateCellUnresolvedMark = createContext(null);
+
+/** The cell's marks, plus the host's unresolved mark when its value does not resolve. */
+function shownMarks(marks, value, contentInfo, unresolvedMark) {
+  const own = marks || [];
+  if (!unresolvedMark || !value || !contentInfo?.unresolved) return own;
+  if (own.some((mark) => mark.key === unresolvedMark.key)) return own;
+  return [...own, unresolvedMark];
+}
 
 /** One Input cell per date column, for one row. */
 export function DateColumnCells({ item, columns, cells }) {
@@ -93,6 +103,8 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
   const value = cell.value || '';
   const readOnly = !!column.readOnly;
   const contentInfo = useCatalogContentInfo(value, contentInfoMap.get(value));
+  const unresolvedMark = useContext(DateCellUnresolvedMark);
+  const marks = shownMarks(cell.marks, value, contentInfo, unresolvedMark);
   const cellName = `${rowLabel} on ${column.label}`;
 
   const update = useCallback(
@@ -141,7 +153,7 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
       logIndex={rowIndex}
       logColumn={column.key}
       filledByRow={!!cell.filledByRow}
-      marks={cell.marks}
+      marks={marks}
       emptyLabel="Choose…"
       autoOpen
       onIdle={handleIdle}
@@ -155,7 +167,7 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
       value={value}
       contentInfo={contentInfo}
       filledByRow={!!cell.filledByRow}
-      marks={cell.marks}
+      marks={marks}
       onOpen={readOnly ? null : () => setEditing(true)}
     />
   );

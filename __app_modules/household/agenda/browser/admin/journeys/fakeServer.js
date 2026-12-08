@@ -39,14 +39,17 @@ function heldInputs(held) {
 }
 
 /**
- * createFakeServer({ series, program, held, sequences, now, people })
+ * createFakeServer({ series, program, held, sequences, now, people, unplayable })
+ * - unplayable: inputs a content source answers are gone (cannot_play)
  * - held: { date: { rowId: item } } for meetings that have passed
  * - sequences: { rowId: [input, …] } for rows that walk a source in order
  * - now(): the clock
  * Returns a client with the agenda client's program methods, plus
  * `requests` (every call, in order) and `offline` (set true to fail sends).
  */
-export function createFakeServer({ series, program, held = {}, sequences = {}, now, people = [], sources = {} }) {
+export function createFakeServer({
+  series, program, held = {}, sequences = {}, now, people = [], sources = {}, unplayable = [],
+}) {
   const state = { program: structuredClone(program), applied: new Set(), journal: [], offline: false };
   const requests = [];
 
@@ -60,7 +63,9 @@ export function createFakeServer({ series, program, held = {}, sequences = {}, n
     const dates = meetingDatesFrom({ calendar: series.calendar, from: start, count });
     const openCount = dates.filter((date) => date >= meeting.date).length;
     const open = meetingDatesFrom({ calendar: series.calendar, from: meeting.date, count: openCount });
-    const resolved = resolveTable({ program: state.program, dates: open, held: heldInputs(held), sequences });
+    const gone = new Set(unplayable);
+    const context = { held: heldInputs(held), sequences, unplayable: gone };
+    const resolved = resolveTable({ program: state.program, dates: open, ...context });
     const byDate = new Map(resolved.map((column) => [column.date, column]));
     const columns = dates.map((date) => {
       if (date < meeting.date) {

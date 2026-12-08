@@ -236,3 +236,31 @@ describe('undo shows at once', () => {
     expect(valueOn(shown)).toBeUndefined();
   });
 });
+
+describe('cannot be played', () => {
+  const gone = { input: 'src:song/2' };
+
+  async function goneTable() {
+    const server = createFakeServer({ ...eveningSeries(), unplayable: ['src:song/2'] });
+    await server.commands('x', [{ op_id: 'g', type: 'set-cell', row: 'opening', date: '2026-01-11', value: gone }]);
+    return (await server.table('x')).document;
+  }
+
+  it('a cell the server marks shows the mark in the household\'s words', async () => {
+    const { list, columns, cellFor } = toListAndColumns(await goneTable());
+    const opening = list.sections[0].items[0];
+    const date = columns.find((column) => column.key === '2026-01-11');
+    expect(cellFor(opening, date).marks).toEqual([
+      { key: 'cannot_play', text: 'This can\'t be played any more. Choose another.' },
+    ]);
+  });
+
+  it('the mark stays on a cell the browser re-resolves while a change is on its way', async () => {
+    const table = await goneTable();
+    const move = { op_id: 'm', type: 'set-cell', row: 'opening', date: '2026-01-18', value: gone };
+    const { list, columns, cellFor } = toListAndColumns(applyOptimistic(table, [move]));
+    const opening = list.sections[0].items[0];
+    const date = columns.find((column) => column.key === '2026-01-18');
+    expect(cellFor(opening, date).marks.map((mark) => mark.key)).toContain('cannot_play');
+  });
+});
