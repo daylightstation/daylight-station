@@ -1,6 +1,7 @@
 /** Applies only quoted proposals. User decisions use a separate explicit entry point. */
 import { KNOWLEDGE_SCHEMA, evidenceProblem, proposalProblem, normalizeQuote, newBatch, isPinned } from './contracts.mjs';
 import { addDays, localDateFor, resolveDueDate } from './calendar.mjs';
+import { DEFER_DAYS } from './questionForms.mjs';
 
 export function reduceKnowledge({ snapshot, proposals, evidence, asOf, timezone, mode = 'commit', allowedImportRefs = [], importJobId }) {
   localDateFor(asOf, timezone);
@@ -119,7 +120,7 @@ export function undoUserReply({ object, receiptId, undoReceiptId, asOf }) {
 /** Authority and delivered-token binding are checked by the application before this pure transition. */
 export function applyUserReply({ object, action, receiptId, asOf, timezone }) {
   const today = localDateFor(asOf,timezone);
-  if (object?.kind !== 'loop' || !['yes','not_yet','drop','skip','progress'].includes(action) || typeof receiptId !== 'string' || !receiptId) throw new TypeError('Invalid user decision');
+  if (object?.kind !== 'loop' || !(['yes','not_yet','drop','skip','progress'].includes(action) || Object.hasOwn(DEFER_DAYS, action)) || typeof receiptId !== 'string' || !receiptId) throw new TypeError('Invalid user decision');
   if ((object.loop.appliedReceiptIds ?? []).includes(receiptId)) return structuredClone(object);
   const next = structuredClone(object); const before = next.status;
   next.loop.appliedReceiptIds = [...(next.loop.appliedReceiptIds ?? []),receiptId];
@@ -127,6 +128,10 @@ export function applyUserReply({ object, action, receiptId, asOf, timezone }) {
     next.loop.ask.skip_count = (next.loop.ask.skip_count ?? 0) + 1;
     next.loop.ask.deferred_until = addDays(today,3);
     if (next.loop.ask.skip_count >= 2) next.status = 'stale';
+  } else if (Object.hasOwn(DEFER_DAYS, action)) {
+    // The owner chose when to be asked again; this is an answer, not an ignored ask.
+    next.loop.answer = {at:asOf,by:'tap',result:action,receiptId};
+    next.loop.ask.deferred_until = addDays(today, DEFER_DAYS[action]);
   } else if (action === 'progress') {
     // Progress keeps an ongoing loop open and asks again after the cooldown.
     next.status = 'open';

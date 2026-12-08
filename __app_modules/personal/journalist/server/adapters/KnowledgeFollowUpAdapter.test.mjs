@@ -52,3 +52,9 @@ it('tells the owner when a tapped question has expired',async()=>{
  expect(await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:y',conversationId:principal.conversationId})).toMatchObject({handled:true,status:'rejected'});
  expect(d.replies[0].text).toContain('expired');
 });
+it('swaps in the Later menu as HTML without sending anything new',async()=>{
+ const d=setup(),edits=[],responseContext={updateMessage:vi.fn(async(id,u)=>edits.push(u)),sendMessage:vi.fn()};
+ d.runtime.companion.handleCallback=vi.fn(async()=>({status:'menu',channel:'morning',scope:'loop',ownMessage:true,title:'Sample',question:{text:'Sample\nDone?',html:'<b>Sample</b>\n\nDone?',choices:[[{text:'Tomorrow',callback_data:'kb1:sample:t'}]]}}));
+ await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:l',conversationId:principal.conversationId,responseContext});
+ expect(edits).toEqual([{text:'<b>Sample</b>\n\nDone?',parseMode:'HTML',choices:[[{text:'Tomorrow',callback_data:'kb1:sample:t'}]]}]);expect(responseContext.sendMessage).not.toHaveBeenCalled();
+});

@@ -35,9 +35,11 @@ export function selectQuestions({ snapshot, askDate, asOf, timezone, max = 2 }) 
     const mine = asks.filter(a => a.objectId === object.id && (policy.reopenedAt == null || a.deliveredAt > policy.reopenedAt));
     const ignored = unansweredAsks(snapshot, object.id, asOf, policy.reopenedAt).length;
     if (ignored >= (policy.max_asks ?? 2) || mine.filter(a => a.response?.action === 'skip').length >= 2) continue;
-    const lastAskDate = mine.map(a => a.askDate).filter(Boolean).sort().at(-1);
+    // An ask the owner deferred ("Later… Tomorrow") sets its own date; the spacing rules skip it.
+    const spaced = mine.filter(a => !/^later_/.test(a.response?.action ?? ''));
+    const lastAskDate = spaced.map(a => a.askDate).filter(Boolean).sort().at(-1);
     if (lastAskDate && daysBetween(lastAskDate,askDate) < 3) continue;
-    const lastOrdinaryAskDate=mine.filter(a=>a.response?.action!=='skip').map(a=>a.askDate).filter(Boolean).sort().at(-1);
+    const lastOrdinaryAskDate=spaced.filter(a=>a.response?.action!=='skip').map(a=>a.askDate).filter(Boolean).sort().at(-1);
     if(lastOrdinaryAskDate&&daysBetween(lastOrdinaryAskDate,askDate)<Math.max(3,policy.cooldown_days??7))continue;
     // Writing about an ongoing effort is itself a check-in; do not ask about it again so soon.
     const lastMention = (object.evidence ?? []).filter(e => e.source === 'user' && !e.retracted).map(e => e.date).filter(Boolean).sort().at(-1);

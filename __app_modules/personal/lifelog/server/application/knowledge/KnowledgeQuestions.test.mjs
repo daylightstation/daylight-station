@@ -1258,7 +1258,7 @@ it('offers progress buttons for an ongoing loop and keeps it open on Made progre
   const item = loop({ loop: { ...loop().loop, kind_of: 'progress' } });
   const d = setup({ objects: { [item.id]: item } });
   const delivery = await delivered(d);
-  expect(delivery.choices.flat().map(button => button.text)).toEqual(['Made progress', 'No progress', "It's done", 'Drop it']);
+  expect(delivery.choices.flat().map(button => button.text)).toEqual(['Yes, some', 'Not this week', 'Wrapped up', 'Let it go']);
   await reply(d, delivery, 'progress');
   const after = await d.store.read({ username: 'sample' });
   expect(after.objects[item.id].status).toBe('open');
@@ -1279,7 +1279,7 @@ describe('per-question messages, undo and stale buttons', () => {
   }
   it('returns each morning question as an item with a two-row keyboard and binds it to its own message', async () => {
     const { d, delivery, buttons } = await ownMessage();
-    expect(buttons.map(row => row.map(b => b.text))).toEqual([['Yes', 'Not yet'], ['Drop it']]);
+    expect(buttons.map(row => row.map(b => b.text))).toEqual([['Done', 'Not yet'], ['Later…', 'Let it go']]);
     const snapshot = await d.store.read({ username: 'sample' });
     expect(snapshot.asks.find(a => a.deliveryId === delivery.deliveryId).botMessageId).toBe('100');
   });
@@ -1326,5 +1326,33 @@ describe('reply notes', () => {
     expect(loopAfter.evidence.at(-1)).toMatchObject({ ref: evidence.ref, quote: 'Drafted the launch post.', source: 'user' });
     expect(loopAfter.loop.progress.at(-1)).toMatchObject({ on: '2026-11-03', noteRef: evidence.ref });
     expect(loopAfter.loop.ask.eligible_from).toBe('2026-11-10');
+  });
+});
+
+describe('owner-worded question messages and Later', () => {
+  it('shows the title, the latest words with their date, and a short question', async () => {
+    const d = setup();
+    const item = (await prepared(d)).items[0];
+    expect(item.text.split('\n')).toEqual([expect.any(String), expect.stringMatching(/^You wrote on Oct 26: “.+”$/), 'Done?']);
+    expect(item.html).toMatch(/^<b>.+<\/b>\n<i>You wrote on Oct 26: .+<\/i>\n\nDone\?$/);
+  });
+  it('opens the Later menu without recording anything, then defers without counting as ignored', async () => {
+    const item = loop();
+    const d = setup({ objects: { [item.id]: item } });
+    const delivery = await prepared(d);
+    await d.service.recordDelivery({ username: 'sample', deliveryId: delivery.deliveryId, botMessageId: '99', questionMessageIds: { [delivery.items[0].questionId]: '100' }, asOf: AS_OF });
+    const press = (data, action, at) => {
+      const decoded = d.tokens.decode(data), principal = d.principal(data, { messageId: '100', callbackId: 'cb-' + action + '-' + at });
+      return d.service.reply({ principal, token: decoded.nonce, action, botMessageId: '100', receiptId: principal.receiptId, asOf: at });
+    };
+    const menu = await press(delivery.items[0].choices[1][0].callback_data, 'later', AS_OF + 1000);
+    expect(menu).toMatchObject({ status: 'menu', ownMessage: true });
+    expect(menu.question.choices.map(row => row.map(b => b.text))).toEqual([['Tomorrow', 'Next week', 'Next month'], ['‹ Back']]);
+    expect((await d.store.read({ username: 'sample' })).asks[0].response).toBeNull();
+    const deferred = await press(menu.question.choices[0][1].callback_data, 'later_1w', AS_OF + 2000);
+    expect(deferred).toMatchObject({ status: 'applied', outcome: 'asking again next week' });
+    const after = await d.store.read({ username: 'sample' });
+    expect(after.objects[item.id].status).toBe(item.status);
+    expect(after.objects[item.id].loop.ask.deferred_until).toBe('2026-11-10');
   });
 });

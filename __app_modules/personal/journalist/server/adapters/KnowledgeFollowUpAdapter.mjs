@@ -8,7 +8,11 @@ export function loopTapView(result) {
     text: `✓ ${title}: ${result.outcome}.` + (result.action === 'progress' && result.ownMessage ? '\nWhat moved? Reply to this message with a line and I\'ll note it.' : ''),
     choices: result.undo ? [[{ text: 'Undo', callback_data: result.undo }]] : []
   };
-  if (result?.status === 'undone' && result.question) return {
+  if (['undone', 'menu'].includes(result?.status) && result.question) return result.question.html ? {
+    text: result.question.html,
+    parseMode: 'HTML',
+    choices: result.question.choices
+  } : {
     text: result.question.text,
     choices: result.question.choices
   };
@@ -132,8 +136,9 @@ export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
     try {
       if (result.ownMessage && responseContext?.updateMessage) await responseContext.updateMessage(principal.messageId, {
         text: view.text,
+        ...(view.parseMode ? { parseMode: view.parseMode } : {}),
         ...(view.choices.length ? { choices: view.choices } : {})
-      });else if (result.status !== 'undone') await this.#notify(principal, view.text, responseContext);
+      });else if (!['undone', 'menu'].includes(result.status)) await this.#notify(principal, view.text, responseContext);
     } catch {
       // The answer is already recorded; a failed edit must not undo it.
     }

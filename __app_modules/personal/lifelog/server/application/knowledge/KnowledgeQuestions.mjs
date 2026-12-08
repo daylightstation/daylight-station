@@ -2,7 +2,7 @@ import { knowledgeRevision } from '../../domain/knowledge/knowledgeRevision.mjs'
 import moment from 'moment-timezone';
 import { reviewKnowledge } from '../../domain/knowledge/reviewKnowledge.mjs';
 import { selectQuestions, morningArm } from '../../domain/knowledge/selectQuestions.mjs';
-import { buildQuestion, loopChoices, loopKeyboardRows, replyOutcome } from '../../domain/knowledge/questionForms.mjs';
+import { buildQuestion, loopChoices, loopActions as questionActions, loopKeyboardRows, questionView, replyOutcome, DEFER_DAYS } from '../../domain/knowledge/questionForms.mjs';
 import { applyUserReply, applyReplyNote, reduceKnowledge, undoUserReply } from '../../domain/knowledge/reduceKnowledge.mjs';
 import { localDateFor } from '../../domain/knowledge/calendar.mjs';
 import { REPLY_WINDOW_MS, evidenceProblem, normalizeQuote } from '../../domain/knowledge/contracts.mjs';
@@ -92,8 +92,8 @@ export class KnowledgeQuestions {
     fail('KNOWLEDGE_TOKEN_COLLISION');
   }
   /** One question's keyboard: two rows of its form's answers, all bound to one token. */
-  #loopRows(nonce, form) {
-    return loopKeyboardRows(form).map(row => row.map(choice => ({
+  #loopRows(nonce, form, menu = null) {
+    return loopKeyboardRows(form, menu).map(row => row.map(choice => ({
       text: choice.text,
       callback_data: this.#tokens.encode({
         nonce,
@@ -758,8 +758,8 @@ export class KnowledgeQuestions {
             const nonce = this.#nonce(tokens),
               scope = q.scope ?? 'loop';
             nonces.push(nonce);
-            const loopActions = loopChoices(q.form).map(choice => choice.action);
-            const actions = scope === 'echo' ? ['looks_right'] : scope === 'review' ? ['confirm', 'reject'] : channel === 'quiz' ? [...loopActions, 'skip'] : [...loopActions, 'undo'];
+            const answers = loopChoices(q.form).map(choice => choice.action).filter(action => action !== 'later');
+            const actions = scope === 'echo' ? ['looks_right'] : scope === 'review' ? ['confirm', 'reject'] : channel === 'quiz' ? [...answers, 'skip'] : questionActions(q.form);
             tokens[nonce] = {
               nonce,
               deliveryId: id,
@@ -782,13 +782,17 @@ export class KnowledgeQuestions {
               confirm: 'Confirm',
               reject: 'Reject'
             };
-            if (scope === 'loop' && channel === 'morning') items.push({
+            if (scope === 'loop' && channel === 'morning' && snapshot.objects[q.objectId]) items.push({
               questionId: q.id,
-              objectId: q.objectId ?? null,
-              text: q.text,
+              objectId: q.objectId,
+              ...questionView({
+                object: snapshot.objects[q.objectId],
+                form: q.form
+              }),
               choices: this.#loopRows(nonce, q.form)
             });
-            choices.push(actions.filter(a => !['skip', 'undo'].includes(a)).map(action => ({
+            // The shared-message keyboard has one row per question: answers only, no menus.
+            choices.push(actions.filter(a => answers.includes(a) || ['looks_right', 'confirm', 'reject'].includes(a)).map(action => ({
               text: (questions.length > 1 ? `${index + 1}. ` : '') + labels[action],
               callback_data: this.#tokens.encode({
                 nonce,
@@ -1165,6 +1169,33 @@ export class KnowledgeQuestions {
       build: snapshot => {
         this.#principal(p);
         const token = this.#callback(snapshot, p, nonce, action, botMessageId, receiptId, asOf);
+        if (action === 'later' || action === 'back') {
+          // Menu navigation on an unanswered question; nothing is recorded.
+          const object = snapshot.objects[token.objectId];
+          if (token.scope !== 'loop' || token.status === 'consumed' || !object) {
+            result = {
+              status: 'already_applied',
+              channel: token.channel
+            };
+            return null;
+          }
+          const form = String(token.questionId ?? '').split(':').pop();
+          result = {
+            status: 'menu',
+            channel: token.channel,
+            scope: 'loop',
+            ownMessage: this.#ownMessage(snapshot, token),
+            title: object.title,
+            question: {
+              ...questionView({
+                object,
+                form
+              }),
+              choices: this.#loopRows(nonce, form, action === 'later' ? 'later' : null)
+            }
+          };
+          return null;
+        }
         if (action === 'undo') {
           const { batch, ...outcome } = this.#undo(snapshot, token, nonce, receiptId, asOf);
           result = outcome;
@@ -1224,7 +1255,7 @@ export class KnowledgeQuestions {
             }
           };
         if (token.scope === 'loop') {
-          if (!['yes', 'not_yet', 'drop', 'skip', 'progress'].includes(action)) fail('KNOWLEDGE_TOKEN_SCOPE');
+          if (!['yes', 'not_yet', 'drop', 'skip', 'progress'].includes(action) && !Object.hasOwn(DEFER_DAYS, action)) fail('KNOWLEDGE_TOKEN_SCOPE');
           const object = snapshot.objects[token.objectId];
           if (!object) fail('KNOWLEDGE_TARGET_MISSING');
           // Buttons sent under an older question form must not apply that form's meaning.
@@ -1358,20 +1389,19 @@ export class KnowledgeQuestions {
       asOf
     })];
     const form = String(token.questionId ?? '').split(':').pop();
-    const question = buildQuestion({
-      object,
-      form
-    });
     return {
       status: 'undone',
       channel: token.channel,
       scope: 'loop',
       ownMessage: this.#ownMessage(snapshot, token),
       title: object.title,
-      question: question ? {
-        text: question.text,
+      question: {
+        ...questionView({
+          object: batch.upserts[0],
+          form
+        }),
         choices: this.#loopRows(nonce, form)
-      } : null,
+      },
       batch
     };
   }

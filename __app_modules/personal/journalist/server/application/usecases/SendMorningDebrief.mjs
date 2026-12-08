@@ -391,7 +391,7 @@ export class SendMorningDebrief {
     const ids = {};
     for (const item of items) {
       try {
-        const sent = await messaging.sendMessage(SendMorningDebrief.escapeHtml(item.text), {
+        const sent = await messaging.sendMessage(item.html ?? SendMorningDebrief.escapeHtml(item.text), {
           parseMode: 'HTML',
           inline: true,
           choices: item.choices
