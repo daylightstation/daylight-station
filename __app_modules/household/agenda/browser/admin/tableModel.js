@@ -192,17 +192,12 @@ function shownInput(table, rowId, date) {
   return itemInput(entryFor(column, rowId)?.item) || null;
 }
 
-/** On a row that walks a source in order, a value it would not reach is for that date only. */
-function outsideOrder(table, rowId, input) {
-  const row = table.program.rows[rowId];
-  if (row?.rule?.kind !== 'next') {
-    return false;
-  }
-  const walked = table.columns
-    .map((column) => entryFor(column, rowId))
-    .filter((entry) => entry && entry.source !== 'planned')
-    .map((entry) => itemInput(entry.item));
-  return !walked.includes(input);
+/**
+ * On a row that walks a source in order, a pick is for that date only: the
+ * run carries on as it was on the dates after.
+ */
+function goesInOrder(table, rowId) {
+  return table.program.rows[rowId]?.rule?.kind === 'next';
 }
 
 function withoutUndefined(object) {
@@ -217,7 +212,7 @@ function cellCommands(edit, table) {
   }
   const value = withoutUndefined({ ...changes, active: undefined });
   if (Object.keys(value).length) {
-    if (value.input && outsideOrder(table, row, value.input)) {
+    if (value.input && goesInOrder(table, row)) {
       value.once = true;
     }
     const prev = { input: shownInput(table, row, date) };

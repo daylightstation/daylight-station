@@ -76,11 +76,11 @@ describe('toCommands', () => {
     }]);
   });
 
-  it('a value a walked row would not reach plays that date only', async () => {
+  it('on a row that goes in order, a pick plays that date only, even one the row reaches later', async () => {
     const edit = { type: 'update-cell', itemUid: 'story', column: '2026-01-11', changes: { input: 'src:film/1' } };
     expect(toCommands(edit, await context())[0].value).toEqual({ input: 'src:film/1', once: true });
-    const inOrder = { ...edit, changes: { input: 'src:episode/4' } };
-    expect(toCommands(inOrder, await context())[0].value).toEqual({ input: 'src:episode/4' });
+    const later = { ...edit, changes: { input: 'src:episode/5' } };
+    expect(toCommands(later, await context())[0].value).toEqual({ input: 'src:episode/5', once: true });
   });
 
   it('the cell checkbox is that date; the row checkbox is from the current meeting on', async () => {
