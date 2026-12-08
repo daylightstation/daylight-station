@@ -8,6 +8,7 @@ import {
   IconSearch, IconList,
 } from '@tabler/icons-react';
 import { ShimmerAvatar } from "./ShimmerAvatar.jsx";
+import { useAppParamDisplay } from "./appParamDisplay.js";
 import {
   isContainerItem, normalizeListSource, SOURCE_COLORS, getTypeIcon, TYPE_LABELS, parseSource,
 } from "./contentDisplaysUtils.jsx";
@@ -249,6 +250,47 @@ export function UnresolvedContentDisplay({ item, onClick }) {
 }
 
 /**
+ * An app input with a parameter, shown as the option it names: its picture
+ * and label, with the app as the secondary line. While the options load the
+ * app's name shows with a shimmer; an unmatched value reads "Not found".
+ */
+function AppParamValueDisplay({ display, onClick, muted, mark }) {
+  if (display.phase === 'found' || display.phase === 'label') {
+    const item = {
+      title: display.title,
+      thumbnail: display.thumbnail,
+      source: 'app',
+      type: display.phase === 'label' ? 'app' : null,
+      library: display.appLabel,
+    };
+    return <ContentDisplay item={item} onClick={onClick} muted={muted} mark={mark} />;
+  }
+
+  const className = muted ? 'content-display content-value--muted' : 'content-display';
+  const loading = display.phase === 'loading';
+  return (
+    <div onClick={onClick} className={className} style={{ cursor: 'pointer' }}>
+      <Group gap={6} wrap="nowrap" style={{ flex: 1 }}>
+        {loading
+          ? <div className="avatar-shimmer" style={{ width: 28, height: 28, minWidth: 28 }} />
+          : <ShimmerAvatar src={display.thumbnail} size={28} radius="sm"><IconPhoto size={16} /></ShimmerAvatar>}
+        <Box style={{ flex: 1, minWidth: 0 }}>
+          <Group gap={4} wrap="nowrap">
+            <Text size="xs" truncate c={loading ? undefined : 'dimmed'}>
+              {loading ? display.appLabel : 'Not found'}
+            </Text>
+            {mark}
+          </Group>
+          {loading
+            ? <div className="text-shimmer" style={{ height: 10, width: '55%', marginTop: 4 }} />
+            : <Text size="xs" c="dimmed" truncate>{display.appLabel}</Text>}
+        </Box>
+      </Group>
+    </div>
+  );
+}
+
+/**
  * Display-mode card for a row's committed content value: resolving spinner,
  * unresolved warning, resolved card, or empty placeholder. Passed to the
  * unified ContentCombobox as `renderValue` — clicking any card enters edit
@@ -267,6 +309,11 @@ export function ContentValueCard({
   mark = null,
   emptyLabel = 'Click to select content...',
 }) {
+  const paramDisplay = useAppParamDisplay(value);
+  if (paramDisplay) {
+    return <AppParamValueDisplay display={paramDisplay} onClick={onStartEdit} muted={muted} mark={mark} />;
+  }
+
   // Loading state - show user's input text with a spinner and countup so intent is visible
   if (value && contentInfo === undefined) {
     return <ResolvingDisplay value={value} onClick={onStartEdit} />;
