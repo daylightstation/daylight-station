@@ -2,7 +2,7 @@ import React from 'react';
 import { MantineProvider } from '@mantine/core';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import AdminHeader from '../../../../../frontend/src/modules/Admin/AdminHeader.jsx';
 import { BreadcrumbLabelsProvider } from '../../../../../frontend/src/modules/Admin/shared/breadcrumbLabels.jsx';
 import { meetingDateLabel, usePlanBreadcrumbs, useSeriesBreadcrumb } from './agendaBreadcrumbs.js';
@@ -71,5 +71,13 @@ describe('agenda breadcrumbs', () => {
     renderAt(`/admin/content/agendas/series-a/plans/${planId}`, <PlanPage client={client} date="2026-12-13" />);
     await waitFor(() => expect(crumbs()).toContain('Sun Dec 13'));
     expect(crumbs()).not.toMatch(/ap_0123|Plans|Series a/);
+  });
+
+  it('a plan page opened from its series takes the title along and reads nothing more', () => {
+    const client = { series: vi.fn(() => new Promise(() => {})) };
+    const entry = { pathname: `/admin/content/agendas/series-a/plans/${planId}`, state: { seriesTitle: 'Evening' } };
+    renderAt(entry, <PlanPage client={client} date="2026-12-13" />);
+    expect(crumbs()).toBe('Admin/Content/Agendas/Evening/Sun Dec 13');
+    expect(client.series).not.toHaveBeenCalled();
   });
 });

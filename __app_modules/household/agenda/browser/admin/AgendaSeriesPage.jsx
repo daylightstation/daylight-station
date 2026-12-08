@@ -3,7 +3,7 @@ import {Alert, Badge, Button, Group, Stack, Text, Title} from '@mantine/core';
 import {Link,useNavigate,useParams} from 'react-router-dom';
 import {agendaClient} from './agendaClient.js';
 import AgendaDefaultsEditor from './AgendaDefaultsEditor.jsx';
-import { useSeriesBreadcrumb } from './agendaBreadcrumbs.js';
+import { seriesLinkState, useSeriesBreadcrumb } from './agendaBreadcrumbs.js';
 
 export default function AgendaSeriesPage({client=agendaClient,editors={}}) {
   const {seriesId}=useParams();
@@ -59,7 +59,8 @@ export default function AgendaSeriesPage({client=agendaClient,editors={}}) {
       const result=await client.createPlan(seriesId,{weekOf:week,requestId:createIntent.current.requestId,sourceRevision,...(source?{sourcePlanId:source.plan_id}:{})});
       if (!isCurrent(token) || pendingCreate.current!==operation) return;
       createIntent.current=null;
-      navigate(`/admin/content/agendas/${encodeURIComponent(seriesId)}/plans/${encodeURIComponent(result.document.plan_id)}`);
+      const planPath = `/admin/content/agendas/${encodeURIComponent(seriesId)}/plans/${encodeURIComponent(result.document.plan_id)}`;
+      navigate(planPath, { state: seriesLinkState(loadedTitle) });
     } catch (error) {
       if (isCurrent(token) && pendingCreate.current===operation) setFailure({token,message:error.message});
     } finally {
@@ -80,7 +81,10 @@ export default function AgendaSeriesPage({client=agendaClient,editors={}}) {
       onClose={()=>{if(isCurrent({id:seriesId,generation})) setDefaultsScope(null);}}
       onSaved={value=>{if(isCurrent({id:seriesId,generation})){setData(previous=>({...previous,series:value}));setDefaultsScope(null);}}}/>}
     {!defaultsOpen && <><Title order={3}>Weeks</Title>{plans.slice().sort((a,b)=>a.document.week_of.localeCompare(b.document.week_of)).map(({document:plan})=><Group key={plan.plan_id}>
-      <Link to={`/admin/content/agendas/${encodeURIComponent(seriesId)}/plans/${encodeURIComponent(plan.plan_id)}`}>{plan.week_of}</Link><Badge>{plan.state}</Badge>
+      <Link
+        to={`/admin/content/agendas/${encodeURIComponent(seriesId)}/plans/${encodeURIComponent(plan.plan_id)}`}
+        state={seriesLinkState(series.document.title)}
+      >{plan.week_of}</Link><Badge>{plan.state}</Badge>
       {plan.week_of===context.thisWeek && <Badge>This week</Badge>}{plan.week_of===context.nextWeek && <Badge>Next week</Badge>}
       <Button disabled={nextExists || creating} onClick={()=>create(context.nextWeek,plan)}>Copy this week</Button>
     </Group>)}</>}

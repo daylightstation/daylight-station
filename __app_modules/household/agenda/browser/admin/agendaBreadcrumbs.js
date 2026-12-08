@@ -1,6 +1,7 @@
 // agendaBreadcrumbs.js — the agenda pages name their breadcrumb segments:
 // the series by its title, a plan by its meeting date, never by an id.
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useBreadcrumbLabel } from '../../../../../frontend/src/modules/Admin/shared/breadcrumbLabels.jsx';
 
 const AGENDAS_PATH = '/admin/content/agendas';
@@ -26,11 +27,23 @@ export function useSeriesBreadcrumb(seriesId, title) {
   useBreadcrumbLabel(seriesId ? seriesPath(seriesId) : null, title || PENDING_LABEL);
 }
 
-/** The series title for a page that does not load the series itself. */
+/**
+ * Navigation state for a link from the series page to one of its plans: the
+ * plan page then names the series without reading it again.
+ */
+export function seriesLinkState(title) {
+  return title ? { seriesTitle: title } : undefined;
+}
+
+/**
+ * The series title for a page that does not load the series itself: the
+ * title the series page passed along, else one read of the series.
+ */
 function useSeriesTitle(client, seriesId) {
+  const passedTitle = useLocation().state?.seriesTitle || null;
   const [loaded, setLoaded] = useState(null);
   useEffect(() => {
-    if (!seriesId || typeof client?.series !== 'function') return undefined;
+    if (passedTitle || !seriesId || typeof client?.series !== 'function') return undefined;
     let current = true;
     Promise.resolve()
       .then(() => client.series(seriesId))
@@ -39,7 +52,8 @@ function useSeriesTitle(client, seriesId) {
       })
       .catch(() => {});
     return () => { current = false; };
-  }, [client, seriesId]);
+  }, [client, seriesId, passedTitle]);
+  if (passedTitle) return passedTitle;
   return loaded?.seriesId === seriesId ? loaded.title : null;
 }
 
