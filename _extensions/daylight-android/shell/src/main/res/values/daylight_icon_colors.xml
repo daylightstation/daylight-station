@@ -1,4 +1,4 @@
 <resources>
-    <!-- The launcher icon's ground: white, as the web app's touch icon. -->
-    <color name="daylight_launcher_background">#FFFFFF</color>
+    <!-- The launcher icon's ground: transparent, so the mark stands on its own. -->
+    <color name="daylight_launcher_background">#00000000</color>
 </resources>
