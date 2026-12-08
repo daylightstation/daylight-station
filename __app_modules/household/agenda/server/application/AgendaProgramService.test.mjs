@@ -103,8 +103,8 @@ describe('applyCommands', () => {
     ]);
     expect(result.applied).toEqual(['op-2']);
     expect(result.rejected).toEqual([
-      { op_id: 'op-1', code: 'held_occurrence' },
-      { op_id: 'op-3', code: 'unknown_row' },
+      { op_id: 'op-1', code: 'held_occurrence', message: 'That meeting has already happened' },
+      { op_id: 'op-3', code: 'unknown_row', message: 'No such row' },
     ]);
     expect(events('agenda.program.rejected')).toHaveLength(2);
     expect((await stored()).rows.b.cells['2026-01-14']).toEqual({ input: 'src:song/2' });
@@ -122,7 +122,7 @@ describe('applyCommands', () => {
 
   it('refuses a command that would leave the program invalid', async () => {
     const result = await apply([{ op_id: 'op-1', type: 'update-row', row: 'a', changes: { rule: { kind: 'magic' } } }]);
-    expect(result.rejected).toEqual([{ op_id: 'op-1', code: 'invalid_document' }]);
+    expect(result.rejected).toEqual([{ op_id: 'op-1', code: 'invalid_document', message: expect.any(String) }]);
   });
 
   it('reports a value replaced from another device', async () => {
@@ -233,7 +233,9 @@ describe('freezing', () => {
     expect(readFileSync(frozenFile, 'utf8')).toBe(bytes);
     expect(events('agenda.occurrence.held')).toHaveLength(1);
     const rejected = await apply([setCell('op-4', 'b', '2026-01-07', 'src:song/8')]);
-    expect(rejected.rejected).toEqual([{ op_id: 'op-4', code: 'held_occurrence' }]);
+    expect(rejected.rejected).toEqual([
+      { op_id: 'op-4', code: 'held_occurrence', message: 'That meeting has already happened' },
+    ]);
   });
 });
 
@@ -325,6 +327,27 @@ describe('skipping the current meeting', () => {
     expect(await turnOn('2026-01-07')).toBe('x:1');
     expect(await turnOn('2026-01-14')).toBe('x:2');
     expect((await store.readHistory(ids)).held).toEqual({});
+  });
+
+  it('skipping a later meeting leaves the current one and moves its turn to the next', async () => {
+    await apply([{ op_id: 'op-1', type: 'skip-occurrence', date: '2026-01-14', skipped: true }]);
+    const table = await service.table({ ...ids, from: '2026-01-07', count: 3 });
+    expect(table.columns[1]).toMatchObject({ date: '2026-01-14', skipped: true, rows: [] });
+    const turns = [table.columns[0], table.columns[2]].map((column) => {
+      return column.rows.find((row) => row.rowId === 'r').item.input;
+    });
+    expect(turns).toEqual(['x:1', 'x:2']);
+    expect(await turnOn('2026-01-07')).toBe('x:1');
+  });
+
+  it('cannot be un-skipped once its date has passed', async () => {
+    await skip('op-1', true);
+    now = new Date('2026-01-08T20:00:00Z');
+    const result = await skip('op-2', false);
+    expect(result.applied).toEqual([]);
+    expect(result.rejected).toEqual([
+      { op_id: 'op-2', code: 'held_occurrence', message: 'That meeting has already happened' },
+    ]);
   });
 
   it('moves the list of a skipped meeting aside once its date has passed', async () => {

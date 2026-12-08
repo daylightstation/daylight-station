@@ -242,7 +242,7 @@ export class AgendaProgramService {
         }
         const step = this.tryCommand({ program, command, currentDate: openFrom });
         if (step.code) {
-          this.reject({ rejected, seriesId, command, code: step.code });
+          this.reject({ rejected, seriesId, command, code: step.code, message: step.message });
           continue;
         }
         const replaced = replacedValue(program, command);
@@ -289,17 +289,21 @@ export class AgendaProgramService {
     try {
       result = applyCommand(program, command, { currentDate });
     } catch (error) {
-      return { code: error.code || 'invalid_command' };
+      return { code: error.code || 'invalid_command', message: error.message };
     }
     if (!validateProgram(result.program).valid) {
-      return { code: 'invalid_document' };
+      return { code: 'invalid_document', message: 'The change would leave the program invalid' };
     }
     return { result };
   }
 
-  reject({ rejected, seriesId, command, code }) {
+  reject({ rejected, seriesId, command, code, message }) {
     const opId = command?.op_id ?? null;
-    rejected.push({ op_id: opId, code });
+    const entry = { op_id: opId, code };
+    if (message) {
+      entry.message = message;
+    }
+    rejected.push(entry);
     this.logger.warn?.('agenda.program.rejected', {
       seriesId,
       opId,
