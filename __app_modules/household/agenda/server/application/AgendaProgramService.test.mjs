@@ -335,6 +335,23 @@ describe('table', () => {
     expect(asked.length).toBe(count);
   });
 
+  it('a source that never answers neither holds a save nor the read, and is not flagged', async () => {
+    const playability = { canPlay: () => new Promise(() => {}) };
+    const writer = new OccurrenceWriter({ store, directory, sequenceSource, clock: () => now, logger });
+    service = new AgendaProgramService({ store, writer, clock: () => now, logger, playability });
+    const started = Date.now();
+    const reading = service.table({ ...ids, from: '2025-12-31', count: 3 });
+    // A save made while the read waits on the source goes through at once.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const saveStarted = Date.now();
+    await apply([setCell('op-hung', 'b', '2026-01-14', 'src:song/2')]);
+    expect(Date.now() - saveStarted).toBeLessThan(500);
+    const table = await reading;
+    expect(Date.now() - started).toBeLessThan(2000);
+    const flagged = table.columns.flatMap((column) => column.rows).filter((row) => row.flags?.includes('cannot_play'));
+    expect(flagged).toEqual([]);
+  });
+
   it('reports the last held value of each row', async () => {
     expect(await service.heldValues(ids)).toEqual({ a: 'app:game', r: 'x:2' });
   });

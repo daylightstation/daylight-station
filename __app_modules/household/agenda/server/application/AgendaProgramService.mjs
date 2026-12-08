@@ -132,14 +132,30 @@ function heldRows(program, column) {
   return rows;
 }
 
-/** The inputs of the rows that play on the dates shown, for the playability check. */
-function shownInputs(columns, dates) {
-  const shown = new Set(dates);
+/** The inputs of the rows that play on the open dates shown, for the playability check. */
+function shownInputs(columns) {
   return columns
-    .filter((column) => shown.has(column.date))
     .flatMap((column) => column.rows)
     .filter((row) => row.state === 'on')
     .map((row) => row.item?.input);
+}
+
+/**
+ * The table with `cannot_play` on each open cell whose input is in
+ * `unplayable`, as resolveTable would set it. Pure; held dates are untouched.
+ */
+function withUnplayable(table, unplayable) {
+  if (!unplayable.size) {
+    return table;
+  }
+  const flag = (row) => {
+    if (!unplayable.has(row.item?.input) || row.flags?.includes('cannot_play')) {
+      return row;
+    }
+    return { ...row, flags: [...(row.flags || []), 'cannot_play'] };
+  };
+  const columns = table.columns.map((column) => (column.held ? column : { ...column, rows: column.rows.map(flag) }));
+  return { ...table, columns };
 }
 
 export class AgendaProgramService {
@@ -612,6 +628,15 @@ export class AgendaProgramService {
    */
   async table({ householdId, seriesId, from, count = HELD_COLUMNS_BEFORE + 1 + OPEN_COLUMNS_AFTER }) {
     const ids = { householdId, seriesId };
+    const table = await this.readTable({ ids, from, count });
+    // Asked outside the write lane, so a slow source never holds a save.
+    const shown = table.columns.filter((column) => !column.held);
+    const unplayable = await this.unplayable.find(shownInputs(shown));
+    return withUnplayable(table, unplayable);
+  }
+
+  async readTable({ ids, from, count }) {
+    const { seriesId } = ids;
     return this.store.withSeriesLane(ids, async () => {
       const now = this.clock();
       const { series, program } = await this.loadSeries(ids);
@@ -636,9 +661,7 @@ export class AgendaProgramService {
         });
         const { sequences } = await this.writer.loadSequences({ program, seriesId });
         const { held, history } = heldState;
-        const plain = resolveTable({ program, dates: open, held, sequences, history });
-        const unplayable = await this.unplayable.find(shownInputs(plain, dates));
-        resolved = resolveTable({ program, dates: open, held, sequences, history, unplayable });
+        resolved = resolveTable({ program, dates: open, held, sequences, history });
       }
       const resolvedByDate = new Map(resolved.map((column) => [column.date, column]));
 

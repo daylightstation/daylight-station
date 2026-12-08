@@ -1,17 +1,28 @@
 /**
  * Which inputs can no longer be played, for the planner's `cannot_play` mark.
  * A finding is only a source's definite "no such item" (ContentPlayability's
- * `missing`); an unreachable source or a failed check is unknown and never
- * flagged. Answers are kept for ten minutes, so a table read asks each source
- * about an input at most once in that time, and checks run side by side.
+ * `missing`); an unreachable source, a failed check or one that does not
+ * answer in time is unknown and never flagged.
+ *
+ * Settled answers are kept for ten minutes, so a table read asks each source
+ * about an input at most once in that time. A check that times out is not
+ * kept, and is asked again on the next read. At most six checks run at once.
  */
 const ANSWER_KEPT_MS = 10 * 60 * 1000;
+const CHECK_TIMEOUT_MS = 1500;
+const CHECKS_AT_ONCE = 6;
+const TIMED_OUT = Symbol('timed out');
+
+function toMs(value) {
+  return value instanceof Date ? value.getTime() : value;
+}
 
 export class UnplayableInputs {
-  constructor({ playability, clock = () => Date.now(), logger = null }) {
+  constructor({ playability, clock = () => Date.now(), logger = null, timeoutMs = CHECK_TIMEOUT_MS }) {
     this.playability = playability;
     this.clock = clock;
     this.logger = logger;
+    this.timeoutMs = timeoutMs;
     this.answers = new Map();
   }
 
@@ -21,32 +32,61 @@ export class UnplayableInputs {
       return new Set();
     }
     const distinct = [...new Set(inputs.filter((input) => typeof input === 'string' && input))];
-    const states = await Promise.all(distinct.map((input) => this.stateOf(input)));
-    return new Set(distinct.filter((input, index) => states[index] === 'missing'));
+    const states = new Map();
+    const unknown = [];
+    for (const input of distinct) {
+      const kept = this.keptAnswer(input);
+      if (kept) {
+        states.set(input, kept);
+      } else {
+        unknown.push(input);
+      }
+    }
+    await this.askAll(unknown, states);
+    return new Set(distinct.filter((input) => states.get(input) === 'missing'));
   }
 
-  stateOf(input) {
-    const now = this.toMs(this.clock());
+  keptAnswer(input) {
     const kept = this.answers.get(input);
-    if (kept && now - kept.at <= ANSWER_KEPT_MS) {
+    if (kept && toMs(this.clock()) - kept.at <= ANSWER_KEPT_MS) {
       return kept.state;
     }
-    const state = this.ask(input);
-    this.answers.set(input, { at: now, state });
-    return state;
+    return null;
+  }
+
+  /** Asks the sources, at most CHECKS_AT_ONCE at a time. */
+  async askAll(inputs, states) {
+    let next = 0;
+    const worker = async () => {
+      while (next < inputs.length) {
+        const input = inputs[next];
+        next += 1;
+        states.set(input, await this.ask(input));
+      }
+    };
+    const workers = Array.from({ length: Math.min(CHECKS_AT_ONCE, inputs.length) }, worker);
+    await Promise.all(workers);
   }
 
   async ask(input) {
+    let timer;
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(TIMED_OUT), this.timeoutMs);
+    });
     try {
-      const { state } = await this.playability.canPlay(input);
+      const answer = await Promise.race([this.playability.canPlay(input), timeout]);
+      if (answer === TIMED_OUT) {
+        this.logger?.debug?.('agenda.table.playability_timeout', { input });
+        return 'unknown';
+      }
+      const state = answer?.state ?? 'unknown';
+      this.answers.set(input, { at: toMs(this.clock()), state });
       return state;
     } catch (error) {
       this.logger?.debug?.('agenda.table.playability_unknown', { input, reason: error?.message });
       return 'unknown';
+    } finally {
+      clearTimeout(timer);
     }
-  }
-
-  toMs(value) {
-    return value instanceof Date ? value.getTime() : value;
   }
 }
