@@ -659,6 +659,17 @@ is fixed when the item is first resolved: an audience that changes mid-item
 (a rider joining) shows only in the app's own reports, and the row keeps
 whichever context opened it.
 
+**A household list's queue.** `GET /api/v1/queue/<list>` on a household list
+(`menu:`, `program:`, `watchlist:`, `query:`, or `list:<kind>:`) gives each item
+it expands `playContext: {initiation: "queue", launchedFrom: {kind, id, name:
+null}}` unless the item already has one (playback
+`domain/services/queuedPlayContext.mjs`, applied in
+`QueuePresentationService.prepare`; `toQueueItem` passes it on). The Player
+reports it like any item context, so a TV menu's queue is recorded as the
+list's plays, never as picks of each item. A plain media container (a show, a
+season) is not stamped. A queue's `name` is null: carry on names the list from
+the catalog (a saved query's `title:`).
+
 The Media app builds its context once per play in `useContentDispatch`
 (`lib/mediaPlayContext.js`): `surface: media`, the initiation, `entry` from
 the surface that was tapped and `launchedFrom` for a container. A local play
@@ -948,7 +959,8 @@ A bad decision, a missing id, or `all` with `keep` answers 400. Log events:
 #### `GET /household/carry-on?limit=20&deviceId=`
 
 ```json
-{ "items": [HouseholdEntry & { "reason": "unfinished" | "next-episode" }],
+{ "items": [HouseholdEntry & { "reason": "unfinished" | "next-episode" | "resume-parent" }],
+  "dropped": [{ "contentId", "reason" }],
   "nowOn": [HouseholdEntry & { "deviceId", "screenId", "state", "position" }],
   "nowPlayingKnown": true, "degraded": false }
 ```
@@ -960,7 +972,28 @@ A bad decision, a missing id, or `all` with `keep` answers 400. Log events:
   `afterPlayedAt`, and empty `spots`. At most one per show and 8 in all,
   scanning up to 40 recently finished items (24 lookups) so finished songs
   cannot hide an episode.
-- Up to 40 candidates of both kinds (newest first) are qualified and ranked by
+- Before ranking, each candidate (not a Continue listening row; a next episode
+  by the episode it follows) is judged by the carry-on policy
+  (`domain/continuePolicy.mjs`, read per request from the media config's
+  `continue_watching`, normally `{ $ref: continue-watching.yml }`) against its
+  newest ledger row: `continue`, `parent` or `history`. Rules and the policy
+  file: media-app.md, "Why a play counts toward carry on". A `history` or
+  `parent` verdict drops the item as `policy:<reason>` (`policy:clip`,
+  `policy:from:query`, `policy:device:<pattern>`, ...); a matched `continue`
+  keeps it past the kind drop below (never past `not-household`). A policy
+  whose rules are all invalid falls back to the built-ins and warns
+  `media.carry-on.policy_invalid {rules}` (sampled).
+- `resume-parent`: the household list a `parent` verdict's plays were queued
+  from, one entry per list as of its newest such play: `contentId` is the list
+  (`query:tabernacle-songs`), `type` the catalog's (or the list kind), `title`
+  the catalog's, `lastPlayed`, `playedOn`, and `from: {kind, contentId}` (the
+  play that put it there). Kept until stale (14 days); hidden like any entry by
+  a removal after that play. The phone keeps films and episodes only, so it
+  shows on the web.
+- `dropped`: what ranking left out and why (`kind:app`, `policy:clip`,
+  `same-series`, `stale`, ...). Something for now does not offer a next episode
+  dropped as `kind:*` or `policy:*`.
+- Up to 40 candidates of all kinds (newest first) are qualified and ranked by
   `domain/carryOnRules.mjs` (`rankCarryOn`): only media plays someone would
   resume (the newest ledger row's `kindOfPlay`, 45 days, with
   `play_reading.app_screens`; no ledger row = kept), not songs, finished,
