@@ -26,6 +26,10 @@ public class LocalAttentionTest {
         @Override public void cancel(String id) { }
 
         @Override public void dismiss(String tag) { }
+
+        @Override public void outcome(String tag, String notificationId, String text) { }
+
+        @Override public void restore(String tag) { }
     }
 
     private static AttentionNotices.Notice notice(String title) {
