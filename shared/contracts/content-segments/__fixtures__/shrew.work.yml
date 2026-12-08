@@ -1,0 +1,178 @@
+title: The Taming of the Shrew
+genre: Comedy
+setting: "Padua, Italy"
+composed: "1590-1592"
+year: 1592
+aspectRatio: "4 / 3"
+summary: >
+  A comedy of wit and cruelty: a fortune-hunter tames a fiercely independent
+  woman into an obedient wife — or she performs having become one — while a
+  quieter subplot marries off her younger sister through a tangle of
+  disguised identities. Staged throughout as a play-within-a-play, performed
+  for the entertainment of a duped drunkard who believes himself a lord.
+
+# Baseline roster — shown whenever no nearer Act/Scene re-describes a name.
+# Verified against the Cliffs Complete character map and the offline
+# Wikipedia service's "The Taming of the Shrew" article (character list
+# agrees exactly).
+characters:
+  - { name: "Christopher Sly", role: "a drunken tinker", description: "Thrown out of an alehouse, found asleep by a Lord, and tricked into believing he has always been a nobleman — the play's whole story is performed for his benefit." }
+  - { name: "Lord", role: "the nobleman who plays the prank on Sly", description: "Stages Sly's entire false life as an aristocrat purely for his own amusement, then hires a troupe of traveling players to perform the Kate-and-Petruchio story for him." }
+  - { name: "Baptista Minola", role: "a rich gentleman of Padua", description: "Father to Katherina and Bianca; will not let the younger marry before the elder, which sets every suitor in Padua scheming." }
+  - { name: "Katherina", role: "his elder daughter, called Kate — \"the shrew\"", description: "Sharp-tongued and open about her refusal to be bartered into marriage; the play never quite settles whether her later obedience is genuine or a performance of her own." }
+  - { name: "Bianca", role: "his younger daughter", description: "Courted by three men through elaborate disguise; plays the modest, obedient daughter in public while quietly choosing exactly whom she wants." }
+  - { name: "Petruchio", role: "a gentleman of Verona, suitor to Kate", description: "Arrives in Padua announcing flatly that he has \"come to wive it wealthily,\" and sets out to tame Kate through calculated deprivation he insists is kindness." }
+  - { name: "Gremio", role: "an elderly, wealthy suitor to Bianca", description: "A comic stock \"pantaloon\" figure, out-maneuvered by younger rivals for Bianca's hand." }
+  - { name: "Hortensio", role: "a suitor to Bianca and friend to Petruchio", description: "Disguises himself as the music tutor \"Litio\" to gain access to Bianca, gives up on her once he sees her preference for Cambio, and marries a widow instead." }
+  - { name: "Lucentio", role: "a young scholar newly arrived in Padua, suitor to Bianca", description: "Falls for Bianca at first sight and disguises himself as the Latin tutor \"Cambio\" to court her under her father's nose." }
+  - { name: "Tranio", role: "Lucentio's servant", description: "Impersonates his own master to negotiate Bianca's dowry with Baptista — the servant playing the gentleman while the gentleman plays the servant." }
+  - { name: "Biondello", role: "Lucentio's other servant", description: "Keeps track of the disguise plot's moving pieces and finds the pedant willing to impersonate Vincentio." }
+  - { name: "Vincentio", role: "Lucentio's real father, a merchant of Pisa", description: "Arrives in Padua to find a stranger — the Pedant — already impersonating him." }
+  - { name: "Pedant", role: "a traveling schoolmaster", description: "Talked into impersonating Vincentio to guarantee Lucentio's (really Tranio's) financial credibility to Baptista." }
+  - { name: "Widow", role: "eventually married by Hortensio" }
+  - { name: "Grumio", role: "Petruchio's manservant", description: "Bears the brunt of his master's temper on the road to the wedding and narrates Petruchio's cruelty to Kate with open unease." }
+
+# Sparse and general on purpose — most commentary lives at Act/Scene level.
+facts:
+  - "First printed in the 1623 First Folio. A closely related, anonymously printed 1594 play, A Pleasant Conceited Historie called The Taming of A Shrew, complicates the dating and textual history — current scholarship treats it as a later, garbled memorial reconstruction of Shakespeare's own play, not its source."
+  - "Likely one of Shakespeare's earliest plays, written in the early 1590s — its many references to real places and people from Stratford-upon-Avon and the surrounding Warwickshire countryside (dropped into the mouths of Italian characters) have led some scholars to speculate it may even be his first."
+  - "The Induction's Christopher Sly frame — a commoner tricked into believing he is a lord — draws on Simon Goulart's story \"The Sleeper Awakened\"; the separate Bianca/Lucentio courtship subplot is adapted from George Gascoigne's Supposes (1566), itself a translation of Ariosto's Italian comedy I Suppositi."
+  - "This BBC Television Shakespeare production (1980, directed by Jonathan Miller) casts John Cleese, then known almost entirely for comedy, as a deliberately sober and undemonstrative Petruchio — critics at the time noted it plays the taming as quiet psychological pressure rather than the broad physical comedy the role usually gets."
+
+groups:
+  # `kind:` and `title:` are this WORK's own choice, never read by code — a
+  # different drama could use `kind: movement`, `kind: part`, or omit groups
+  # entirely for a one-act piece.
+  - kind: induction
+    title: "Induction"
+    facts:
+      - "Unusually for its era, the play opens on a loud off-stage quarrel and breaking glass rather than a Prologue setting the scene — the audience is thrown into the argument between Sly and the Hostess with no framing at all."
+      - "The Induction sets up every major theme before Padua even appears: class friction (a drunk tinker granted a lord's authority he never earns), and the question of what is real versus performed, which the Kate-and-Petruchio plot then plays out in earnest."
+    segments:
+      - n: 1
+        label: "Scene 1"
+        heading: "Before an alehouse on a heath."
+        listen:
+          - "Sly claims noble descent from \"Richard Conqueror,\" garbling William the Conqueror and Richard the Lionheart into one made-up ancestor — his ignorance and posturing are established before the Lord even arrives."
+      - n: 2
+        label: "Scene 2"
+        heading: "A bedchamber in the Lord's house."
+        listen:
+          - "The Lord's own page, dressed as Sly's \"wife,\" stalls off consummation with a doctor's excuse — a joke that only works because everyone on this stage, in Shakespeare's theatre, was played by a man or boy."
+
+  - kind: act
+    title: "Act I"
+    facts:
+      - "The moment Lucentio and Tranio arrive in Padua, master and servant swap identities — the disguise-driven role reversal that structures the whole Bianca subplot starts within the play's first hundred lines."
+    segments:
+      - n: 1
+        label: "Scene 1"
+        heading: "Padua. A public place."
+        listen:
+          - "Lucentio falls for Bianca mid-sentence while eavesdropping on Baptista forbidding her to marry before Kate does — watch how fast the disguise plan follows the infatuation."
+      - n: 2
+        label: "Scene 2"
+        heading: "Padua. Before Hortensio's house."
+        listen:
+          - "Petruchio states his terms to Hortensio before he has met Kate at all: he has \"come to wive it wealthily in Padua.\" Everything that follows is a negotiation, not a courtship."
+
+  - kind: act
+    title: "Act II"
+    facts:
+      - "The whole of Act II is a single scene — the only time Kate and Petruchio meet before their wedding day, and their entire courtship is conducted as a duel of wordplay rather than anything resembling romance."
+    segments:
+      - n: 1
+        label: "Scene 1"
+        heading: "Padua. A room in Baptista's house."
+        listen:
+          - "Kate insults Petruchio before he finishes greeting her, and he answers by reframing every insult as a compliment — a technique he never once drops for the rest of the scene."
+
+  - kind: act
+    title: "Act III"
+    facts:
+      - "Act III stages the Bianca subplot's wooing — conducted through music and poetry, laced with double entendre — as a deliberately quieter, subtler contrast to Petruchio's loud, physical pursuit of Kate happening in parallel."
+    segments:
+      - n: 1
+        label: "Scene 1"
+        heading: "Padua. A room in Baptista's house."
+        listen:
+          - "Lucentio smuggles his real name and intentions into a Latin translation exercise line by line, while Bianca pretends to be checking only his grammar."
+      - n: 2
+        label: "Scene 2"
+        heading: "The same. Before Baptista's house."
+        listen:
+          - "Petruchio arrives to his own wedding in deliberately mismatched, ridiculous clothes — a public humiliation of Kate that previews exactly the tactics he uses on her once they are alone."
+
+  - kind: act
+    title: "Act IV"
+    mini: "IV"
+    # BOTH facts are carried across unchanged. The Act authors two, and the
+    # second is the longest and most substantive in the work — dropping it
+    # while "restructuring" would be a silent content loss disguised as a
+    # shape change.
+    facts:
+      - "Petruchio's taming escalates methodically across all five scenes of this Act: denying Kate food, sleep, and even her wedding gown, all under what he repeatedly calls the name of perfect kindness."
+      - "Scholars are sharply divided on how to read this Act. Some (following Emily Detmer's 1997 Shakespeare Quarterly article) compare Petruchio's methods directly to the psychology of hostage-taking; others read Kate as recognizing Petruchio's behavior as a mirror of her own and choosing to out-maneuver him at his own game."
+    groups:
+      - kind: scene
+        title: "Starved at Her Own Table"
+        heading: "A hall in Petruchio's country house."
+        listen:
+          - "Petruchio's falconry speech — \"my falcon now is sharp and passing empty\" — is the moment he tells the audience outright what he is doing: starving Kate into obedience exactly as a trainer starves a hawk."
+        segments:
+          - { n: 1, name: "Grumio arrives frozen", start: 3913 }
+          - { n: 2, name: "The servants are dressed down", start: 4091 }
+          - { n: 3, name: "The meal is thrown out", start: 4395 }
+          - { n: 4, name: "The bride is denied her bed", start: 4516 }
+          - { n: 5, name: "The falconry soliloquy", start: 4613 }
+      - kind: scene
+        title: "The Tutor Unmasked"
+        heading: "Padua. Before Baptista's house."
+        listen:
+          - "Hortensio abandons his pursuit of Bianca the instant he sees her flirt with \"Cambio\" — played for comedy here, but it is the same taming logic Petruchio is applying to Kate in the very next scene."
+        segments:
+          - { n: 1, name: "Hortensio gives up on Bianca", start: 4695 }
+      - kind: scene
+        title: "The Gown Torn Up"
+        heading: "A room in Petruchio's house."
+        listen:
+          - "Petruchio rejects the tailor's gown and the haberdasher's cap on principle, not because either is actually wrong — \"this doth fit the time,\" he insists of a cap he has already decided to hate."
+        segments:
+          - { n: 1, name: "The cap and gown refused", start: 5067 }
+      - kind: scene
+        title: "A Father Counterfeited"
+        heading: "Padua. Before Baptista's house."
+        listen:
+          - "The Pedant, dressed as Vincentio, negotiates Bianca's dowry with Baptista while the real Vincentio is still on the road to Padua — the disguise plot's riskiest bluff yet."
+        segments:
+          - { n: 1, name: "The Pedant bargains as Vincentio", start: 5687 }
+      - kind: scene
+        title: "The Sun and the Moon"
+        heading: "A public road."
+        # CARRIED FROM THE OLD SEGMENT, NOT INVENTED. This scene re-describes
+        # ONE name, which replaces the work-level Petruchio card from here on
+        # while every other character keeps its baseline. Losing it would quietly
+        # revert the card to the generic description at the play's hinge —
+        # precisely where the sharper one earns its place.
+        characters:
+          - { name: "Petruchio", role: "a gentleman of Verona, suitor to Kate", description: "Deep into the taming — has spent this Act starving and sleep-depriving Kate under the banner of \"kindness,\" and now tests how far her compliance goes by insisting the sun is the moon." }
+        listen:
+          - "The \"sun or moon\" exchange is the hinge of the whole play — Kate agrees the sun is the moon the instant Petruchio insists on it, and by the scene's end she is playing his same game, unprompted, on a total stranger."
+        segments:
+          - { n: 1, name: "Kate agrees the sun is the moon", start: 5962 }
+
+  - kind: act
+    title: "Act V"
+    facts:
+      - "The final Act turns the play's whole argument literal: three husbands wager money on which wife is most obedient. Kate's closing speech, at 44 uninterrupted lines the longest single speech by any character in the play, is the most debated passage in it — read by different productions and critics as sincere submission, deft irony, or simple coercion."
+    segments:
+      - n: 1
+        label: "Scene 1"
+        heading: "Padua. Before Lucentio's house."
+        listen:
+          - "The real Vincentio nearly gets arrested as an impostor of himself when the Pedant, mid-bluff, refuses to break character — watch how fast the whole disguise plot unravels once he actually shows up."
+      - n: 2
+        label: "Scene 2"
+        heading: "A room in Lucentio's house."
+        listen:
+          - "Kate is the only wife who comes when called, and the only one who speaks a word in her own defense once she does — worth noticing before deciding what her long final speech actually means."

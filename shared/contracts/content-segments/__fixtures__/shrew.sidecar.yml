@@ -1,0 +1,50 @@
+work: shakespeare/taming-of-the-shrew
+surround: playhouse
+match:
+  contentId: plex:697661
+  title: "The Taming of the Shrew"   # safe — Plex's season metadata was fixed (see the spec's "Seed case")
+performance: "BBC Television Shakespeare · dir. Jonathan Miller, 1980 · John Cleese, Sarah Badel"
+
+# TIMING METHOD: this production (BBC 1980) cuts the Induction entirely —
+# confirmed both by the SRT's ASR transcript opening directly on Act I Scene
+# 1 dialogue, and by the total absence anywhere in it of Sly/the Lord/the
+# alehouse framing device. Both Induction segments are therefore `null`,
+# not a gap to fill.
+#
+# Every other entry was placed by fuzzy-matching each scene's known opening
+# line (from the Cliffs Complete edition) against the SRT — a raw,
+# unlabeled ASR transcript tolerant of transcription noise (e.g. "Tranio"
+# renders as "Trollio" in places, "Fiddler" as "Hitler"). Sanity-checked
+# for monotonic order and proportion against the file's real 7567.5s
+# runtime and Act IV's five-scene length (the longest Act, and it measures
+# longest here too, ~2049s).
+#
+# Two entries anchor a few lines INTO their scene rather than at the very
+# first word, because the true opening line was too short/generic to match
+# reliably via text search: Act IV Scene 3 (anchored at Kate's "am starved
+# for meat," a few lines after Grumio's brief opening exchange) and Act V
+# Scene 1 (anchored at Gremio's "I marvel Cambio comes not all this while,"
+# a few seconds after Biondello's short opening line). Both are within a
+# few seconds of the true scene start, not independently re-verified
+# against the audio.
+starts:
+  - null   # Induction, Scene 1 — cut in this production
+  - null   # Induction, Scene 2 — cut in this production
+  - 41     # Act I, Scene 1 — "since for the great desire I had to see Fair Padua" (SRT cue 2, 00:00:41)
+  - 653    # Act I, Scene 2 — "Verona, for a while I take my leave" (00:10:53)
+  - 1384   # Act II, Scene 1 — "wrong me not, nor wrong yourself...bondmaid" (00:23:04)
+  - 2859   # Act III, Scene 1 — "Fiddler, forbear. You grow too forward, sir." (00:47:39)
+  - 3216   # Act III, Scene 2 — "this is the pointed day that Katherine and Petruchio should be married" (00:53:36)
+  # --- Act IV, Scene 1 — five beats, each snapped to a subtitle cue ---
+  - 3913   # IV.1 beat 1 — "And all mad masters and all foul ways."
+  - 4091   # IV.1 beat 2 — "I call forth Nathaniel, Joseph, Nicholas, Philip…"
+  - 4395   # IV.1 beat 3 — "What dogs are these?"
+  - 4516   # IV.1 beat 4 — "Where is he?" / "In her chamber…"
+  - 4613   # IV.1 beat 5 — "She eat no meat today, nor none shall eat."
+  # --- Act IV, Scenes 2-5 — one segment each, at their existing starts ---
+  - 4695   # Act IV, Scene 2 — "Mistress Bianca doth fancy any other but Lucentio" (01:18:15)
+  - 5067   # Act IV, Scene 3 — "am starved for meat" (01:24:27) — a few lines into the scene, see note above
+  - 5687   # Act IV, Scene 4 — "near twenty years ago in Genoa...lodgers at the Pegasus" (01:34:47)
+  - 5962   # Act IV, Scene 5 — "bright and goodly shines the moon" (01:39:22)
+  - 6208   # Act V, Scene 1 — "I marvel Cambio comes not all this while" (01:43:28) — a few seconds in, see note above
+  - 6660   # Act V, Scene 2 — "At last, though long, our jarring notes agree" (01:51:00)

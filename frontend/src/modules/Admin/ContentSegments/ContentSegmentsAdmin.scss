@@ -171,3 +171,5 @@ li.is-readonly .cs-shelf__title, li.is-readonly .cs-shelf__year { color: var(--d
 .cs-history__row { display: grid; grid-template-columns: 11em minmax(80px, 1fr) 7em auto; align-items: center; gap: var(--ds-space-md); padding: 6px 0; border-bottom: 1px solid var(--ds-border); font-size: 13px; }
 .cs-history__when { font-variant-numeric: tabular-nums; color: var(--ds-text-high); }
 .cs-history__count { color: var(--ds-text-mid); text-align: right; }
+
+.cs-head__note { font-size: 12px; color: var(--ds-text-mid); }

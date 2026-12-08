@@ -126,7 +126,7 @@ const GRAB_PX = 16;
  */
 export function RangeEditor({ span, saved = span, onChange = () => {}, onNotice = () => {}, disabled = false, lockedText = null, saving = false, minGap = MIN_GAP, onEdgeMove = null, neighbours = [], onNeighbourChange = () => {},
   row = null, onPartMenu = null, onPick = null, applying = false, onDragging = () => {},
-  activeEdge = 0, onActiveEdge = () => {}, apiRef = null, channel = null }) {
+  activeEdge = 0, onActiveEdge = () => {}, apiRef = null, channel = null, joinedEdges = false }) {
   const [win, setWin] = useState(() => windowFor(saved));
   const usePeaksHook = usePeaksSource();
   const segments = usePeaksHook(win[0], win[1]);
@@ -244,9 +244,11 @@ export function RangeEditor({ span, saved = span, onChange = () => {}, onNotice 
     if (!cur) return false;
     // A part never crosses another one in the window (review 2026-11-22: neighbours overlapped).
     const others = limitsFor(id, cur);
-    const floor = Math.max(0, ...others.filter((x) => x.span[1] <= cur[0] + 1e-6).map((x) => x.span[1]));
-    const ceil = Math.min(Infinity, ...others.filter((x) => x.span[0] >= cur[1] - 1e-6).map((x) => x.span[0]));
     const gap = parts.find((x) => x.id === id)?.minGap ?? MIN_GAP;
+    // `joinedEdges`: neighbours share their boundaries (one part ends where the next begins), so an
+    // edge may travel up to the far edge of the neighbour it shares, which the owner then moves too.
+    const floor = Math.max(0, ...others.filter((x) => x.span[1] <= cur[0] + 1e-6).map((x) => (joinedEdges ? x.span[0] + gap : x.span[1])));
+    const ceil = Math.min(Infinity, ...others.filter((x) => x.span[0] >= cur[1] - 1e-6).map((x) => (joinedEdges ? x.span[1] - gap : x.span[0])));
     let v = edge === 0 ? Math.min(Math.max(floor, t), cur[1] - gap) : Math.min(Math.max(t, cur[0] + gap), ceil);
     v = round3(v);
     if (grow && v <= win[0]) setWin([Math.max(0, Math.floor(v - 3)), win[1]]);

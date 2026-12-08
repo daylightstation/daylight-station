@@ -1,0 +1,134 @@
+title: "Nocturnes"
+short_title: "Chopin's Nocturnes"
+genre: Piano miniature
+opus: "Opp. 9, 15, 27, 32, 37, 48, 55, 62 and posthumous"
+composed: 1827-1846
+year: 1832
+period: Romantic
+city: Paris
+set: nocturnes
+tier: flagship
+summary: >
+  Twenty-one night pieces that took a form invented by the Irish composer John Field
+  and made it profound. A singing right-hand melody floats over a spread left-hand
+  accompaniment, decorated with ornaments that sound improvised and are written out
+  to the last note.
+scoring: "Piano"
+segments:
+  - n: 1
+    label: "In B-flat minor, Op. 9 No. 1"
+    listen:
+      - "A long right-hand melody unfolds above rolling left-hand arpeggios, expanding rather than hurrying its phrases."
+      - "The ornaments arrive as extensions of the singing line, not as separate flashes of virtuosity."
+  - n: 2
+    label: "In E-flat major, Op. 9 No. 2"
+    listen:
+      - "The tune returns repeatedly, each time carrying a more elaborate veil of ornament."
+      - "Keep the simple E-flat-major melody audible beneath the decoration; the embellishment grows from the line."
+  - n: 3
+    label: "In B major, Op. 9 No. 3"
+    listen:
+      - "Short, graceful phrases keep the B-major nocturne light on its feet instead of broadly declamatory."
+      - "The closing twirl gathers the final gesture into one quick, unmistakably pianistic flourish."
+  - n: 4
+    label: "In F major, Op. 15 No. 1"
+    listen:
+      - "The tender opening is broken by a sudden impetuous middle section that changes the scale of the music."
+      - "When the F-major calm returns, listen for the contrast rather than expecting the earlier serenity to be unchanged."
+  - n: 5
+    label: "In F-sharp major, Op. 15 No. 2"
+    listen:
+      - "Fine ornaments flit around the F-sharp-major melody with a weightless, suspended touch."
+      - "The ending does not announce itself; the music recedes into a hazy distance."
+  - n: 6
+    label: "In G minor, Op. 15 No. 3"
+    listen:
+      - "The G-minor outer sections keep a grave, searching character around the melodic line."
+      - "The religioso middle section changes the tone to a simple, trustful prayer before the darkness returns."
+  - n: 7
+    label: "In C-sharp minor, Op. 27 No. 1"
+    listen:
+      - "The left hand casts wide-spaced arpeggios beneath the melody; keep that netting soft enough to remain background."
+      - "The right-hand line must sing freely over the accompaniment instead of competing with its breadth."
+  - n: 8
+    label: "In D-flat major, Op. 27 No. 2"
+    listen:
+      - "Thirds and sixths soften the D-flat-major melody into a richly blended, almost vocal texture."
+      - "The ending asks for extreme delicacy: let the sweetness thin away rather than swell into a climax."
+  - n: 9
+    label: "In B major, Op. 32 No. 1"
+    listen:
+      - "The B-major melody begins with unusual simplicity and very little ornament."
+      - "Near the end, an interrupted cadence and a sudden drum-like intrusion overturn the music's poised surface."
+  - n: 10
+    label: "In A-flat major, Op. 32 No. 2"
+    listen:
+      - "The A-flat-major melody moves in long, unbroken arcs above a constantly changing accompaniment."
+      - "Listen for the inner voices answering the main line before the texture settles again."
+  - n: 11
+    label: "In G minor, Op. 37 No. 1"
+    listen:
+      - "A plaintive melody leans over a wailing accompaniment in the G-minor outer sections."
+      - "The middle section glides like a hymn, creating a still centre before the earlier lament returns."
+  - n: 12
+    label: "In G major, Op. 37 No. 2"
+    listen:
+      - "The G-major melody is soft and rounded, with harmony that seems to delay every arrival."
+      - "Keep the languor moving forward; the nocturne's charm depends on flow rather than lingering."
+  - n: 13
+    label: "In C minor, Op. 48 No. 1"
+    listen:
+      - "A quiet lament begins in C minor, then gathers weight until the texture becomes a chorale."
+      - "The chorale's pressure breaks into a storm, making the return of the opening material feel transformed."
+  - n: 14
+    label: "In F-sharp minor, Op. 48 No. 2"
+    listen:
+      - "The opening chords command in short, hard phrases while the answering line seems to plead beneath them."
+      - "The slow middle section should sound like recitative: speech-like, flexible, and exposed."
+  - n: 15
+    label: "In F minor, Op. 55 No. 1"
+    listen:
+      - "The outer sections carry a flebile dolcezza: a weeping sweetness held inside the F-minor melody."
+      - "Let the ornaments soften the grief rather than turn the line into decorative display."
+  - n: 16
+    label: "In E-flat major, Op. 55 No. 2"
+    listen:
+      - "The melody flows without a sharply contrasting middle section, creating one continuous E-flat-major span."
+      - "Notice how the accompaniment changes colour while the main line keeps the same unbroken direction."
+  - n: 17
+    label: "In B major, Op. 62 No. 1"
+    listen:
+      - "Tender flutings, trills, and roulades decorate the B-major melody with a late, intricate refinement."
+      - "The ornaments keep opening new corners of the phrase instead of simply repeating a familiar cadence."
+  - n: 18
+    label: "In E major, Op. 62 No. 2"
+    listen:
+      - "The E-major nocturne balances a broad singing line against restless inner motion."
+      - "Listen for how late-style ornamentation loosens the phrase boundaries without losing the melody."
+  - n: 19
+    label: "In E minor, Op. 72 No. 1"
+    listen:
+      - "The E-minor melody sings over a simple accompaniment that leaves wide space around each phrase."
+      - "The return of the melody gains weight through ornament and harmony rather than a faster pulse."
+  - n: 20
+    label: "In C-sharp minor, Op. posth."
+    translation: "Slow, with great expression"
+    listen:
+      - "The C-sharp-minor opening states a grave melody in plain chords before the texture begins to move."
+      - "Treat the Lento as speech with long pauses: each harmonic turn carries more weight than the surface activity."
+  - n: 21
+    label: "In C minor, Op. posth."
+    listen:
+      - "The C-minor line alternates between a simple cantabile phrase and more agitated answering figures."
+      - "Hear the contrast between the songful surface and the darker harmony pressing underneath it."
+facts:
+  - "These are twenty-one separate pieces, not movements of one work."
+  - "John Field invented the nocturne; Chopin took the form and deepened it beyond recognition."
+  - "Op. 9 No. 2 became the best-known nocturne through its ever-changing ornamented refrain."
+  - "Op. 48 No. 1 grows from a quiet lament into a chorale and then a storm."
+  - "Many nocturne melodies borrow the ornamented, singing profile of Italian opera."
+  - "Chopin published eighteen nocturnes in eight sets between 1833 and 1846. The rest reached print after his death."
+  - "The first three nocturnes establish song above a murmuring piano accompaniment."
+  - "The critic Rellstab wrote of the Op. 9 Nocturnes: 'Where Field smiles, Chopin makes a grinning grimace; where Field sighs, Chopin groans; where Field puts some seasoning into the food, Chopin empties a handful of Cayenne pepper.'"
+  - "Chopin's English publisher Wessel infuriated him by retitling the Op. 9 Nocturnes 'Murmures de la Seine' without permission."
+themes: [night, bel-canto, salon, piano]

@@ -65,6 +65,9 @@ export function validateModel(model, { duration = null, kinds = [] } = {}) {
   for (const leaf of leavesOf(model?.root)) {
     if (typeof leaf.name !== 'string' || !leaf.name.trim()) add(leaf.id, 'name-empty', 'A segment needs a name.');
     if (leaf.kind && known.size && !known.has(leaf.kind)) add(leaf.id, 'kind-unknown', `Unknown kind "${leaf.kind}".`);
+    // A start with no end (the last start-timed segment of a sidecar without musicEndsAt) still
+    // has to come after the one before it.
+    if (isNum(leaf.start) && !isNum(leaf.end) && prev && leaf.start <= prev.start) add(leaf.id, 'out-of-order', 'A span starts before the previous one.');
     if (!isNum(leaf.start) || !isNum(leaf.end)) continue;
     if (leaf.start >= leaf.end) add(leaf.id, 'span-order', 'A span must start before it ends.');
     if (leaf.start < 0 || (isNum(duration) && leaf.end > duration)) add(leaf.id, 'span-range', 'A span must lie within the video.');

@@ -182,3 +182,49 @@ export function gapsOf(root, { min = 5, duration = null } = {}) {
   if (Number.isFinite(duration)) push(edge, duration, prev, null);
   return out;
 }
+
+// ---- start-timed recordings ------------------------------------------------
+// A start-timed sidecar stores only in points: each segment ends where the next one starts (the
+// last at the recording's end of music). Its boundaries are shared, so moving one edge moves the
+// neighbour's too, and only the segment whose START moved counts as hand-set.
+
+/**
+ * Set segment `id` to `[start, end]` on a start-timed recording. A moved start is this segment's
+ * (hand-set) and also the previous segment's end; a moved end is the next segment's start (that
+ * segment becomes hand-set), or, on the last segment, the end of music (it becomes hand-set).
+ */
+export function setSpanJoined(root, id, [start, end]) {
+  const ls = leavesOf(root);
+  const k = ls.findIndex((l) => l.id === id);
+  if (k < 0) return root;
+  const me = ls[k];
+  let out = root;
+  if (start !== me.start) {
+    out = mapSegment(out, id, (n) => ({ ...n, start, handSet: true }));
+    if (k > 0) out = mapSegment(out, ls[k - 1].id, (n) => ({ ...n, end: start }));
+  }
+  if (end !== me.end) {
+    if (k + 1 < ls.length) {
+      out = mapSegment(out, id, (n) => ({ ...n, end }));
+      out = mapSegment(out, ls[k + 1].id, (n) => ({ ...n, start: end, handSet: true }));
+    } else {
+      out = mapSegment(out, id, (n) => ({ ...n, end, handSet: true }));
+    }
+  }
+  return out;
+}
+
+/**
+ * Re-derive every end of a start-timed recording from the next segment's start (after a segment
+ * was added, split or deleted). The last segment keeps its own end. Nothing is marked hand-set.
+ */
+export function joinStarts(root) {
+  const ls = leavesOf(root);
+  let out = root;
+  ls.forEach((l, k) => {
+    if (k + 1 >= ls.length || !Number.isFinite(l.start)) return;
+    const end = Number.isFinite(ls[k + 1].start) ? ls[k + 1].start : null;
+    if (end !== l.end) out = mapSegment(out, l.id, (n) => ({ ...n, end }));
+  });
+  return out;
+}

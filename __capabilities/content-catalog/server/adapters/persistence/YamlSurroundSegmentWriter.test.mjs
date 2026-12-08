@@ -219,9 +219,9 @@ describe('YamlSurroundSegmentWriter', () => {
     const bad = structuredClone(loaded.model);
     leaf(bad, 's1').start = 100;
     expect(await rejection(save(w, loaded, bad))).toMatchObject({ status: 400, code: 'invalid' });
-    fs.writeFileSync(sidecarPath, `${read(sidecarPath)}musicEndsAt: 2280\n`);
+    fs.writeFileSync(sidecarPath, `${read(sidecarPath)}starts: [0]\n`);
     const ro = await w.load(FOLDER, FILE);
-    expect(ro.model.readOnly).toBe('times stored as starts');
+    expect(ro.model.readOnly).toBe('both spans and starts');
     const err = await rejection(save(w, ro, { ...ro.model, readOnly: null }));
     expect(err).toMatchObject({ status: 400, code: 'invalid' });
     expect(err.errors[0].code).toBe('read-only');

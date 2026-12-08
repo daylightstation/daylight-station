@@ -16,7 +16,7 @@ import { RangeEditor, MIN_GAP, fineTimecode } from '../shared/media/RangeEditor.
 import { PeaksContext } from '../shared/media/PeaksContext.jsx';
 import { markStore, usePendingMark } from '../shared/media/markStore.js';
 import { useUnsavedGuard } from '../shared/useUnsavedGuard.js';
-import { setSpan, setFields, addSegment, deleteSegment, groupSegments, ungroup, renameGroup, leavesOf, neighboursOf, splitSegment, gapsOf } from './segmentTree.js';
+import { setSpan, setSpanJoined, joinStarts, setFields, addSegment, deleteSegment, groupSegments, ungroup, renameGroup, leavesOf, neighboursOf, splitSegment, gapsOf } from './segmentTree.js';
 import { SEGMENTS_API, useSegmentRecording } from './useSegmentRecording.js';
 import { useRecordingPeaks } from './useRecordingPeaks.js';
 import { useSegmentKeys } from './useSegmentKeys.js';
@@ -151,7 +151,17 @@ function useClockText() {
 }
 
 function Editor({ rec }) {
-  const { data, root, saved, setRoot } = rec;
+  const { data, root, saved } = rec;
+  // A start-timed recording (classical, drama) stores only in points: each piece ends where the next
+  // begins. Its boundaries are shared, so a time edit moves the neighbour's edge too, and every other
+  // edit re-derives the ends from the starts.
+  const joined = data.model.timing === 'starts';
+  const spanOp = joined ? setSpanJoined : setSpan;
+  // The last piece of a start-timed recording with no end of music runs to the end of the video.
+  const endOf = (l) => (Number.isFinite(l.end) ? l.end : (Number.isFinite(data.duration) ? data.duration : l.start + 60));
+  const setRoot = useMemo(() => (joined
+    ? (fn) => rec.setRoot((r) => { const n = typeof fn === 'function' ? fn(r) : fn; return n === r ? r : joinStarts(n); })
+    : rec.setRoot), [joined, rec.setRoot]);
   const readOnly = data.model.readOnly || null;
   // A work shared with other recordings: times and names change here; adding, removing and
   // grouping are refused by the server, so they are off from the start.
@@ -217,11 +227,18 @@ function Editor({ rec }) {
     if (t == null) return 'Play the recording first.';
     const v = round2(t);
     const { prev, next } = neighboursOf(root, seg.id);
-    if (edge === 0 && v > seg.end - MIN_GAP) return 'The in point must come before the out point.';
-    if (edge === 1 && v < seg.start + MIN_GAP) return 'The out point must come after the in point.';
-    if (edge === 0 && prev && v < prev.end) return `That crosses ${prev.name || 'the segment before'}.`;
-    if (edge === 1 && next && v > next.start) return `That crosses ${next.name || 'the segment after'}.`;
-    setRoot((r) => setSpan(r, seg.id, edge === 0 ? [v, seg.end] : [seg.start, v]));
+    if (edge === 0 && Number.isFinite(seg.end) && v > seg.end - MIN_GAP) return 'The in point must come before the out point.';
+    if (edge === 1 && Number.isFinite(seg.start) && v < seg.start + MIN_GAP) return 'The out point must come after the in point.';
+    if (edge === 1 && !Number.isFinite(seg.start)) return 'Set its in point first.';
+    // Shared boundaries (start-timed): an edge may move up to the far edge of the neighbour it shares.
+    if (joined) {
+      if (edge === 0 && prev && v < prev.start + MIN_GAP) return `That crosses ${prev.name || 'the segment before'}.`;
+      if (edge === 1 && next && Number.isFinite(next.end) && v > next.end - MIN_GAP) return `That crosses ${next.name || 'the segment after'}.`;
+    } else {
+      if (edge === 0 && prev && v < prev.end) return `That crosses ${prev.name || 'the segment before'}.`;
+      if (edge === 1 && next && v > next.start) return `That crosses ${next.name || 'the segment after'}.`;
+    }
+    setRoot((r) => spanOp(r, seg.id, edge === 0 ? [v, seg.end] : [seg.start, v]));
     setActiveEdge(edge);
     return null;
   };
@@ -436,6 +453,7 @@ function Editor({ rec }) {
         <Link to="/admin/content/segments" className="cs-head__back">Content Segments</Link>
         <Text component="h2" fw={700} className="cs-head__title" title={data.title}>{data.title || 'Recording'}</Text>
         {readOnly ? <span className="cs-head__readonly">{`Read only: ${readOnly}`}</span> : null}
+        {joined && !readOnly ? <span className="cs-head__note" title="This recording stores only where each piece starts">Start points: each piece ends where the next one begins</span> : null}
         {headError ? <span className="cs-head__error" role="alert">{headError.message}</span> : null}
         <span className="cs-head__spacer" />
         <span className={`cs-head__status${rec.saving ? ' is-saving' : rec.dirty ? ' is-waiting' : ''}`} role="status" aria-live="polite">
@@ -465,7 +483,7 @@ function Editor({ rec }) {
             <span className="cs-transport__clock" aria-label="Playhead">{clockText}</span>
           </div>
           {seg ? (
-            <SegmentFields segment={seg} kinds={data.kinds || []} disabled={Boolean(readOnly)} deleteDisabled={rec.saving || Boolean(shared)} nameRef={nameRef}
+            <SegmentFields segment={seg} joined={joined} kinds={data.kinds || []} disabled={Boolean(readOnly)} deleteDisabled={rec.saving || Boolean(shared)} nameRef={nameRef}
               onChange={(f) => setRoot((r) => setFields(r, seg.id, f))} onDelete={() => setConfirmDelete(true)}
               onSetIn={() => say(setEdge(0, previewStore.currentTime()))} onSetOut={() => say(setEdge(1, previewStore.currentTime()))}
               onPlayCut={() => previewStore.playSpan(seg.start, seg.end)}
@@ -492,10 +510,10 @@ function Editor({ rec }) {
       <SegmentLane root={root} duration={data.duration} chapters={chapters} selectedId={hand} selected={run} onSelect={(id, o) => select(id, o)}
         gaps={gaps} onAddGap={structureOff ? null : fillGap} onMenu={openMenu} />
       <div className="cs-strip">
-        {seg ? (
+        {seg && Number.isFinite(seg.start) ? (
           <PeaksContext.Provider value={peaksHook}>
-            <RangeEditor key={seg.id} saving={rec.saving} span={[seg.start, seg.end]} saved={savedSeg ? [savedSeg.start, savedSeg.end] : [seg.start, seg.end]} disabled={Boolean(readOnly)}
-              onChange={(s) => setRoot((r) => setSpan(r, seg.id, s))} neighbours={neighbours} onNeighbourChange={(id, s) => setRoot((r) => setSpan(r, id, s))}
+            <RangeEditor key={seg.id} saving={rec.saving} span={[seg.start, endOf(seg)]} saved={savedSeg ? [savedSeg.start, endOf(savedSeg)] : [seg.start, endOf(seg)]} disabled={Boolean(readOnly)} joinedEdges={joined}
+              onChange={(s) => setRoot((r) => spanOp(r, seg.id, s))} neighbours={neighbours} onNeighbourChange={(id, s) => setRoot((r) => spanOp(r, id, s))}
               onPick={(id) => select(id, { seek: false })} minGap={MIN_GAP} activeEdge={activeEdge} onActiveEdge={setActiveEdge} onNotice={say} row={{ label: seg.name }} />
           </PeaksContext.Provider>
         ) : <div className="cs-strip__empty">Pick a segment to set its times. With none in hand, I then O marks a new one.</div>}

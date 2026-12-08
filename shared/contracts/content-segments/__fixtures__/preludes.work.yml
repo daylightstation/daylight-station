@@ -1,0 +1,303 @@
+title: "24 Préludes, Op. 28"
+short_title: "Chopin's 24 Préludes"
+genre: Piano miniature
+opus: Op. 28
+composed: 1835-1839
+year: 1839
+period: Romantic
+city: Majorca
+premiered: Salle Pleyel, Paris, 1839
+tier: flagship
+summary: >
+  Twenty-four pieces, one in each major and minor key, arranged in pairs around the
+  circle of fifths — a deliberate homage to Bach. But where Bach's preludes introduce
+  fugues, Chopin's introduce nothing: they are complete in themselves, some barely
+  thirty seconds long, others stretching to six minutes. Written largely in a
+  Carthusian monastery on Majorca during the winter of 1838–39, they carry the
+  atmosphere of that haunted place — George Sand reported that Chopin saw visions
+  of dead monks and heard funeral chants in the cloisters.
+scoring: "Piano"
+segments:
+  - n: 1
+    label: "In C major - Agitato"
+    translation: "Agitated"
+    listen:
+      - "Rolling arpeggios fuse melody and accompaniment: the tune emerges at the peak of each wave, where the hand lifts off the notes that led up to it."
+      - "The whole piece arches in a single breath — swelling through the first eight bars, pressing to a climax at the fortissimo, then dropping back to quiet in a precipitous recovery."
+      - "A hidden inner voice pre-announces each melody note an octave below; try following the second struck note in each bar to hear this shadow."
+      - "The climax pitch may be an overshoot — the line has steadily gained force and seems to leap just past its target, like a cat overleaping its goal."
+      - "C major — the simplest, most affirmative key — opens the cycle with optimism. Nothing in these first bars prepares the listener for what follows."
+    facts:
+      - "Chopin very rarely wrote in C major; this key seems chosen deliberately to launch the twenty-four-key odyssey from the most fundamental starting point."
+      - "The arpeggiated texture invites comparison with Bach's C-major Prelude from the Well-Tempered Clavier, the work Chopin brought to Majorca as his only score."
+      - "The final chord ends on the third degree rather than the root — an imperfect cadence that makes the next prelude feel like a continuation rather than a new beginning."
+  - n: 2
+    label: "In A minor - Lento"
+    translation: "Slow"
+    listen:
+      - "A rigid, almost monotonous melody drifts above an accompaniment of bizarre alternating intervals — hollow fifths giving way to sharply dissonant clashes."
+      - "The harmony wanders without settling: A minor does not materialize as a key until two-thirds of the way through, as though the music cannot find its footing."
+      - "Listen for the accompaniment dropping out entirely, leaving the melody to wander alone in the A-minor scale — forlorn and exposed."
+      - "The final three chords arrive with sudden, church-like clarity, as if an outside force has gathered the scattered thoughts and imposed order on them."
+      - "The dotted rhythm ending each phrase is rhythmically and melodically identical to the opening of Chopin's funeral march from the B-flat-minor Sonata."
+    facts:
+      - "Of all Chopin's works, none was so objectionable to critics as this prelude. André Gide declared it 'not a concert piece' and said no audience could like it."
+      - "The piece converges four separate death-related musical signals: the Dies irae chant, a funeral march rhythm, a chorale ending, and a swaying motion evoking funeral bell-tolling."
+      - "The remarkable disintegration of tonal structure — the key barely existing — parallels its symbolic meaning: death as disintegration."
+  - n: 3
+    label: "In G major - Vivace"
+    translation: "Lively"
+    listen:
+      - "A serene stream of fast notes ripples in the left hand while a light melody floats above — the texture resembles Schubert's depictions of running water."
+      - "The accompaniment figure overshoots the chord on its highest note, creating a gentle bump that gives each wave its character."
+      - "The piece moves at a slow harmonic pace beneath the busy surface, visiting only the most basic chords — a simplicity that makes it feel weightless."
+      - "At the end, a full bar of silent treble recaptures the opening accompaniment alone, then doublings in octaves shorten successively until the music evaporates."
+    facts:
+      - "The rippling accompaniment may allude to Lamartine's poem Les Préludes, which references murmuring streams — a connection Liszt himself suggested when reviewing Chopin's preludes."
+  - n: 4
+    label: "In E minor - Largo"
+    translation: "Broadly"
+    listen:
+      - "A long-breathed melody sinks slowly over obsessively repeated chords that descend in half steps — each harmonic change exposed and deliberate."
+      - "The piece splits clearly in two: the chugging accompaniment stops, the melody wanders alone, then the opening music restarts with renewed force."
+      - "The climax arrives as a deceptive resolution — a chord replacing the one so painstakingly prepared, emotionally charged precisely because it is not what was expected."
+      - "The low E at the very end generously supplies the root so provocatively missing at the start, and the ongoing motion gives way to calm half-note cadential pronouncement."
+      - "The chromatic descent in the accompaniment is the same pattern Bach used in the Crucifixus of the B-minor Mass — written in the same key, with the same obsessive falling bass."
+    facts:
+      - "One of Chopin's most celebrated pieces. The descending chromatic bass (passus duriusculus) has symbolised grief in Western music since the Baroque."
+      - "Chopin's response to the Crucifixus reverses its meaning: in Bach, the descent leads from death to resurrection; here, it leads only downward."
+      - "The semitone B–C that dominates the melody's opening has a long association with the affect of grief."
+  - n: 5
+    label: "In D major - Molto allegro"
+    translation: "Very fast"
+    listen:
+      - "A continual mixing of major and minor pervades the piece — tiny details blend the openness of D major with the darker colouring of D minor."
+      - "Quick groups flicker above a nearly weightless pulse, with chords changing as often as three times per rapid measure."
+      - "Listen for the alternating B-natural and B-flat in the opening bars — the normal sixth degree clashing with its minor-mode twin, making the emotional slant ambiguous."
+      - "The miniature is over before the ear can settle, ending abruptly with a terse cadence that spits out the same imperfect chord heard at the close of earlier preludes."
+  - n: 6
+    label: "In B minor - Lento assai"
+    translation: "Very slow"
+    listen:
+      - "A cello-like melody unfolds in the bass while the treble taps out repeated notes above — the texture is the reverse of what the ear expects."
+      - "The rising arpeggio motive gently backs down by step each time, as though unable to sustain its reach."
+      - "A broad, warm chord suddenly flushes out the opening minor — a substitution rather than a move forward, creating a moment of luxurious repose at the midpoint."
+      - "The last arpeggio starts from a tied note, lending it a sweetly tentative quality, and the accompaniment flutters limply into silence."
+    facts:
+      - "Chopin's pupil Jane Stirling called this prelude 'La Prière' — the prayer."
+      - "Frederick Niecks argued this, not No. 15, was the prelude George Sand heard Chopin playing during the famous rainstorm hallucination."
+  - n: 7
+    label: "In A major - Andantino"
+    translation: "A little walking pace"
+    listen:
+      - "All sixteen measures are rhythmically identical — a mazurka-like phrase that repeats with only subtle harmonic variation, like a music box winding through its pattern."
+      - "The climactic chord in bar twelve is the one moment that breaks free of the key entirely, and the crescendo leading into it is the piece's only dynamic marking."
+      - "Beneath the dance rhythm, block chords sound not with a mazurka's lilt but as a gently reflective chorale — two genres fused in miniature."
+      - "The piece divides evenly into two halves with a full restart; the first half leaves the third degree unresolved, the second delivers it decisively home."
+    facts:
+      - "Often described as mazurka-like, but in fact it blends two genres: the mazurka and the chorale. Play it as a pure dance and the devotional quality vanishes."
+  - n: 8
+    label: "In F-sharp minor - Molto agitato"
+    translation: "Very agitated"
+    listen:
+      - "Three simultaneous layers compete: a singing melody carried by the thumb, a slower countermelody in the bass, and arpeggiated chords striking on offbeats."
+      - "The hands never agree on where the weight belongs — the syncopation creates the prelude's relentless anxiety."
+      - "A registral and dynamic climax builds steadily; after it breaks, the harmonic language and melodic motion both simplify greatly, as if the storm is moving out."
+      - "The final two bars settle into a dead stillness that forms an unexpectedly sobering conclusion after such sustained energy."
+    facts:
+      - "The melody is carried by the right-hand thumb and reverberates in upper octaves — the same technique used in No. 1, connecting the two preludes across the set."
+      - "Despite its etude-like virtuosity, every textural layer carries independent melodic richness — a contrapuntal density unusual in a Romantic miniature."
+  - n: 9
+    label: "In E major - Largo"
+    translation: "Broadly"
+    listen:
+      - "Twelve slow bars turn simple chord changes into a grave procession — the thickest, deepest texture in the entire set."
+      - "The opening three chords are a direct quotation from the church-like ending of No. 2, now expanded and transformed."
+      - "Three phrases build in intensity: the first two aim for the tonic and are deflected; the third finally arrives, bolstered by double-dotted rhythms that give the conclusion prodigious vitality."
+      - "A mixing of major and minor modes enriches the E-major harmony — borrowed mediants from the parallel minor darken the surface without abandoning the key."
+      - "Listen for the slow, quarter-note melody sharing space with triplet subdivisions in the accompaniment — whether these rhythms align or pull apart is a question Chopin may have left deliberately ambiguous."
+    facts:
+      - "The rhythmic pattern — long-short-short in slow duple time — is a pavane, a courtly dance associated with ceremony and death. Beethoven used the same rhythm in the slow movement of his Seventh Symphony."
+      - "One of only two major-mode preludes that end with a truly conclusive perfect cadence; most others leave the ending deliberately open."
+  - n: 10
+    label: "In C-sharp minor - Molto allegro"
+    translation: "Very fast"
+    listen:
+      - "Fast delicate cascades alternate with slower, mazurka-like responses — two sharply contrasting gestures in dialogue, even confrontational."
+      - "The piece is built from only two kinds of utterance, repeated at different key levels: the tumbling descent and the crisp chordal roundup."
+      - "Running barely twenty seconds, this is among the most succinct statements in the group — its skittishness a refreshing contrast after the weight of No. 9."
+      - "A charming backward glance near the end — a musical 'but wait a minute' — is immediately dismissed with 'oh, never mind.'"
+  - n: 11
+    label: "In B major - Vivace"
+    translation: "Lively"
+    listen:
+      - "A graceful flow of triplets occasionally gives way to duple division — the texture resembles the beginning of an impromptu."
+      - "The opening F-sharp is offered in solo, elaborated by neighbours on both sides, before the body of the piece begins — a quiet, confident assertion of the key's fifth degree."
+      - "The piece-long story is the descent from that opening F-sharp to a final B — a quest for the tonic that falters, returns to start, and eventually arrives with a true regathering of forces."
+      - "Two registrally separate melody strands weave together in the upper line; try following the higher notes separately from the lower ones."
+  - n: 12
+    label: "In G-sharp minor - Presto"
+    translation: "Very fast"
+    listen:
+      - "The leading melody is not in the rapid treble but in the tenor, played by the left-hand thumb — the busy upper notes are accompaniment, not the main event."
+      - "Wide leaps in the bass arpeggiations and relentless repetitions in the right hand give the surface an etude-like energy."
+      - "The closing bars separate into pairs of slow eighth notes — a sudden new melody superimposed over the fading energy, straining to produce the tonic interval."
+      - "A descending four-note lament figure appears near the end — the same pattern used for centuries to signify grief."
+    facts:
+      - "Usually described as an etude, but what most assessments miss is its contrapuntal complexity — multiple hidden voices that emerge when the performer shapes the dynamics carefully."
+  - n: 13
+    label: "In F-sharp major - Lento"
+    translation: "Slow"
+    listen:
+      - "A nocturne with an unusually busy accompaniment — the bass line carries its own thematic weight rather than merely supporting the melody."
+      - "The melody moves remarkably slowly compared to the active bass; successive notes appear at great distance from each other, measured against the accompaniment's motion."
+      - "In each harmony, the second and third notes distort the chord until the remaining tones bring it into smooth focus — a pattern of gentle dissonance resolving into clarity."
+      - "The middle section inverts the texture: the melody, previously a block sonority, becomes a single line, while the accompaniment changes from a single line to pulsing clusters."
+      - "A coda suddenly reintroduces the warm submediant chord in the texture of the middle section — a farewell gesture that is a model of what the device at its best can be."
+    facts:
+      - "Originally marked 'espressivo' in the manuscript; Chopin later replaced it with 'legato' — a change that shifts the performer's emphasis from emotion to line."
+      - "The sustain pedal is used sparingly because of the polyphonic density in the lower voices — an unusual instruction for a nocturne."
+  - n: 14
+    label: "In E-flat minor - Allegro"
+    translation: "Fast"
+    listen:
+      - "Both hands race in restless unison octaves — one of only two pieces in all of Chopin written entirely in parallel octaves, the other being the finale of the Funeral March Sonata."
+      - "The rush of sound isolates no melodic units; it comprises a single breathless motion for the entire duration."
+      - "The dynamics rise and fall within individual measures, predicting a similar arc in the piece as a whole — a fractal quality where the small mirrors the large."
+      - "By the end, the music seems to have dropped off a cliff — the long decrescendo proceeds as if stability were receding rather than asserting itself."
+    facts:
+      - "The tessitura corresponds to the cello range and contains hidden melodic lines typical of Bach's monophonic works for solo cello — polyphony implied within a single line."
+  - n: 15
+    label: "In D-flat major - Sostenuto"
+    translation: "Sustained"
+    listen:
+      - "One repeated note persists through the entire prelude — first as a gentle pulse in the melody's shadow, then as a sinister obsession in the dark middle section."
+      - "Follow the ostinato A-flat throughout: it serves different roles as the harmonies change around it — backdrop, pedal tone, heartbeat, and finally the sole survivor at the end."
+      - "The middle section switches to the parallel minor and the repeated note, now spelled as G-sharp, takes on a more prominent and menacing quality — the same pitch, utterly transformed."
+      - "When the opening melody returns, listen for how it has been subtly altered — the ornamental neighbour note comes back, but the serenity cannot be fully restored."
+      - "The piece ends with the ostinato holding sway alone under a fading, unresolved dominant seventh — the heartbeat outlasting the music."
+    facts:
+      - "Known as the 'Raindrop' Prelude — the nickname refers to the persistent A-flat, though Chopin denied any programmatic intent."
+      - "George Sand recounted finding Chopin weeping at the piano during a rainstorm, hallucinating that he was dead, drowned in a lake, with heavy drops of cold water falling on his chest."
+      - "Chopin told his student Camille Dubois that the prelude depicts the sound of an old clock in a castle striking the eleventh hour. The bass note must always be struck with the same strength — no diminuendo. The clock knows no diminuendo. An earlier draft had ten strikes; the final version has eleven — just before midnight, the Gothic hour of dread."
+      - "The longest prelude by far — about five minutes against the twenty seconds of the shortest. No other collection of the genre shows such proportional disparity."
+      - "By far the most suitable for standalone performance, and the only prelude to have acquired a lasting nickname."
+  - n: 16
+    label: "In B-flat minor - Presto con fuoco"
+    translation: "Very fast, with fire"
+    listen:
+      - "The right-hand runs are not the main melody — the most important line is in the middle voice, played by the left-hand thumb, often doubled in the bass."
+      - "Chopin's manuscript shows he crossed out short pedal markings and replaced them with spans up to three measures long, meant to blur the runs into the background while the bass line trumpets through."
+      - "Performed with the original long pedal and the bass voice projected, the character changes dramatically — from a lighthearted technical display to a terrifying vision."
+      - "A descending chromatic line appears in the bass beneath the whirlwind — the same lament pattern heard in Nos. 4, 12, and 15."
+    facts:
+      - "One of the most misconstrued pieces in the set. Most performances treat the rapid runs as the main event; Chopin's pedal markings suggest the opposite — the runs are a veil over a bass-voice melody."
+      - "Chopin's extended pedalling was so unusual that most editors and performers have ignored it for over a century, substituting shorter, 'cleaner' changes."
+  - n: 17
+    label: "In A-flat major - Allegretto"
+    translation: "Moderately fast"
+    listen:
+      - "A luscious cantabile melody sings over rich inner-voice detail — the accompaniment figure establishes itself before the melody enters, like Schumann's 'Ich grolle nicht.'"
+      - "The piece avoids its home chord throughout the entire opening period, driving the music onward until the full tonic finally arrives after eighteen bars."
+      - "A stunning harmonic surprise ushers in the middle section: the melodic A-flat is restruck and suddenly reharmonised by a chord from an entirely different world."
+      - "In the hushed reprise, a deep bass A-flat is struck like a bell on every downbeat in sforzando, conflicting with the sotto voce around it — insistent and rather solemn."
+      - "The piece ends with the gentle patter of the opening sonority over that tolling bass — the bell and the prayer coexisting."
+      - "The sustained opening chord hovering before the melody enters recalls the slow movement of Beethoven's Seventh Symphony — both pieces let an ambiguous sonority establish itself before the tune begins."
+    facts:
+      - "A favourite of Mendelssohn and Clara Schumann, who admired its graceful chromatic inner voices."
+      - "Chopin told his student that the forzando bass note represents the same old clock striking the eleventh hour — the same image he attributed to the Raindrop prelude."
+  - n: 18
+    label: "In F minor - Molto allegro"
+    translation: "Very fast"
+    listen:
+      - "Short, violent figures burst through F minor in a piece that sounds more like an outcry than a song — the gestures are impulsive, separated by erratic pauses."
+      - "The opening minor ninth seems spat at the listener — an unapologetically harsh sonority that sets the tone for everything that follows."
+      - "A long silence separates the body of the piece from its terse cadence, as if the ending aims at erasing what came before."
+      - "The initial two notes are lifted directly off the end of the previous prelude — the same pitches, utterly changed in mood."
+    facts:
+      - "In the Gothic literary context of the monastery, the incoherent, raving quality makes sense — speakers in Gothic fiction become incoherent, uttering fragments derived from their own breakdown into madness."
+      - "Chopin experienced terrifying hallucinations at the Valldemossa monastery; the piece's wild character may reflect that psychological state."
+  - n: 19
+    label: "In E-flat major - Vivace"
+    translation: "Lively"
+    listen:
+      - "Wide-spread chords ripple through E-flat major with a harp-like lightness — the registral dispersal of the triplets produces a marvellous buoyancy."
+      - "The serene surface is interrupted by two sudden explosive crescendos that reveal a disquieting undercurrent — most performances underplay or overlook them."
+      - "Listen for the hemiola near the midpoint: the music suddenly seems to move in two-four metre across the notated three-four, propelling itself toward a structural break."
+      - "The broken-chord texture should glow as one gesture rather than sound like separate jumps — the melody rides in quarter notes over the puffy accompaniment."
+    facts:
+      - "The harp-like texture may reference the harp in Lamartine's poem Les Préludes — 'the obedient harp trembled indolently under its cadenced flight.'"
+      - "The indicated tempo Vivace historically meant the slowest of the fast tempos; played at this gentler pace, the tenderness is beguiling."
+  - n: 20
+    label: "In C minor - Largo"
+    translation: "Broadly"
+    listen:
+      - "Funereal majesty in the first phrase is softened to hushed mourning in the second, which is then echoed at a further distance for a third — the dynamics alone tell the story."
+      - "The first measure presents the entire key in four chords: tonic, subdominant, dominant, tonic. Only the tonic chords are pure; the others contain suspended tones that resolve by step."
+      - "An inner voice suddenly blossoms into notice in the quiet second phrase — previously hidden, it now carries the emotional weight."
+      - "The final chord's identity is disputed: some editions print E-flat (staying in minor), others E-natural (turning to major). The ambiguity may be deliberate."
+    facts:
+      - "Originally just eight bars plus a final chord. Chopin's publisher Pleyel complained it was 'outrageously short,' so Chopin extended it by repeating the second phrase."
+      - "Chopin's pupil Jane Stirling called this one 'La Prière' — the prayer — the same name she gave to No. 6."
+      - "Combines three genres in thirteen bars: chorale, lament, and funeral march — the most compressed intersection of death-related forms in the entire set."
+  - n: 21
+    label: "In B-flat major - Cantabile"
+    translation: "Singing"
+    listen:
+      - "A calming melody sings above a contrapuntal accompaniment whose contrary-motion lines gradually unfold the tonic chord from a single note."
+      - "A grand borrowed chord suddenly breaks out from the orbit of the parallel minor — and then refuses to leave, holding for a remarkable sixteen bars of static harmony."
+      - "Over that sustained harmony, an unhurried new melody grows from the original theme — the same shape and rhythm, transplanted into a new harmonic world."
+      - "After all that stillness, the resolution arrives in a single bar of stark octave F — sixteen bars of tension dispatched in one beat."
+      - "A thin shadow of the accompaniment is left in the coda, which suddenly rises in a twisted sequential motion to reach a lone, rather proud high note."
+  - n: 22
+    label: "In G minor - Molto agitato"
+    translation: "Very agitated"
+    listen:
+      - "A strong bass melody in octaves drives the piece while thick mid-register chords swipe from offbeat positions — the aggression is more convincing than in No. 18."
+      - "The bass lifts its opening note directly from the bottom of the previous prelude's fading sound — a frank link between two pieces beyond key and mood."
+      - "The key sinks by whole steps through a chromatic sequence, pulling the music through ever-darker regions before dominant harmony takes hold."
+      - "A deceptive chord breaks out to crash squarely on the downbeat — defying a piece-long ban on downbeat accents — then space and silence dramatically separate it from its resolution."
+    facts:
+      - "The turbulence is sustained by a multiplicity of diminished sevenths and other cramped sonorities — chord types native only to minor scales, piling darkness on darkness."
+  - n: 23
+    label: "In F major - Moderato"
+    translation: "Moderately"
+    listen:
+      - "Filigrees of trills and rippling arpeggios compose an airy texture, reaching upward through a series of transpositions — each statement higher and more delicate than the last."
+      - "The tonic chord is coloured throughout with a recurring added sixth, whose gentle dissonance gives the sound its distinctive warmth."
+      - "The famous surprise ending: a single E-flat, accented for emphasis, recasts the final chord into a dominant seventh — suggesting yet another statement that never arrives."
+      - "The harmony changes like passing light while the accompaniment maintains one unbroken shimmering current."
+    facts:
+      - "The closing dominant seventh echoes a trick used twice earlier in the piece, where the tonic of each statement was turned into a dominant seventh to launch the next. The ending plays the same card with no next hand to deal."
+  - n: 24
+    label: "In D minor - Allegro appassionato"
+    translation: "Fast and passionate"
+    listen:
+      - "The final prelude drives through D minor with a marching bass and fierce right-hand declamation — the widest, most forceful writing in the entire set."
+      - "The bass pattern repeats nineteen times without variation in the opening bars — a relentless ostinato that pins the harmony in place while the treble rages."
+      - "Spectacular scalar and arpeggiated runs cascade through the keyboard, and at the end, three massive descents traverse nearly the entire range of the instrument."
+      - "The final three bell-like bass notes ring with all the finality missing from every earlier prelude ending — a deliberate, thunderous closure for the entire cycle."
+      - "Chopin's last pedal marking holds for five measures without release, blending a dissonant cluster of six notes over six octaves — most pianists clean this up, but the apocalyptic blur is the point."
+    facts:
+      - "The three tolling bass notes at the end follow a centuries-old Catholic tradition: when someone was at the point of death, a bell was tolled once for a woman, three times for a man."
+      - "The heavily pedalled final cascades intentionally clash against the bass chord — the same gesture of terminal dissonance used to end No. 18."
+      - "The heaving bass waves may allude to a terrifying storm at sea from Lamartine's poem, with the ship plunging down at the end — and indeed, at the end of the entire opus."
+facts:
+  - "Chopin completed much of the set in a Carthusian monastery on Majorca during the winter of 1838–39, after the monks had been expelled. His cell had a vaulted ceiling that sloped to a flat rectangle, creating the impression of a coffin lid."
+  - "George Sand reported that Chopin experienced terrifying hallucinations at the monastery — seeing phantoms in the cloister, believing he was already dead."
+  - "Bach's Well-Tempered Clavier was the only musical score Chopin brought to Majorca. His first teacher had introduced him to Bach, who remained central to his creative world throughout his life."
+  - "The key scheme follows the circle of fifths in pairs: each major key is followed by its relative minor, then the pair moves up a fifth. The route through the keys is itself musical — shared scale tones link each transition."
+  - "Eleven of the twenty-four preludes end without the tonic note on top of the final chord — an unusually high percentage of imperfect cadences that makes each ending feel incomplete and the next prelude desired."
+  - "The French edition was dedicated to Camille Pleyel, the piano manufacturer who probably commissioned the work. The German edition was dedicated to Joseph Kessler, who had dedicated his own set of twenty-four preludes to Chopin."
+  - "Schumann described them as 'strange pieces, sketches, ruins, a wild motley containing the morbid, the feverish, the repellent.'"
+  - "Franz Liszt called them 'compositions of an order entirely apart; they are not merely, as the title would indicate, introductions to other morceaux.'"
+  - "André Gide declared: 'I admit that I do not wholly understand the title that Chopin chose to give these short pieces: Préludes. Préludes to what?'"
+  - "Liszt suggested in 1841 that Chopin's preludes were 'poetic preludes similar to those of a great contemporary poet' — an allusion to Lamartine, whose poem Les Préludes treats life as a series of preludes to death."
+  - "Chopin never played the entire set in a public concert. He performed groups of preludes, but programmes from the period do not specify which ones."
+  - "The proportional disparities are extreme: No. 15 lasts about five minutes, while No. 14 lasts barely twenty seconds. No other collection of the genre shows such range."
+  - "The preludes simultaneously function as twenty-four small pieces and one large one — individually they are almost too brief to stand alone, but each works best alongside the others, in the intended order."
+  - "A scholarly analysis by Anatole Leikin argues that fragments of the Dies irae plainchant permeate all twenty-four preludes, making the set essentially a piano requiem — monothematic compositions saturated with the medieval chant that symbolises death."
+  - "The preludes are organised as twelve diptychs: each major-mode prelude serves as a preamble to the following minor-mode piece — a prelude to death. Most major preludes end with open cadences, reinforcing the sense that the minor piece completes them."
+  - "George Sand observed that several preludes 'bring to mind the visions of dead monks and echoes of funeral chants' that besieged the composer at the monastery."
+  - "Both the Preludes and Schubert's Winterreise are cycles of twenty-four pieces reflecting a bleak winter journey — one through keys, the other through landscapes. Shared musical gestures link the two cycles in ways that may not be coincidental."
+themes: [miniature, bach-homage, majorca, illness, death, circle-of-fifths]

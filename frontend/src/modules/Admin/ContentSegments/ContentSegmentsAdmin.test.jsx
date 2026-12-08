@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within, cleanup, act } from '@testi
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import fixture from '../../../../../shared/contracts/content-segments/__fixtures__/1995.model.json';
+import preludes from '../../../../../shared/contracts/content-segments/__fixtures__/preludes.model.json';
 
 const calls = [];
 let putReply = null;
@@ -44,6 +45,7 @@ let now = 0;
 const rows = () => document.querySelectorAll('[data-row-id]');
 const row = (id) => document.querySelector(`[data-row-id="${id}"]`);
 const puts = () => calls.filter((c) => c.method === 'PUT');
+const leavesOfSent = (root) => root.flatMap((n) => (n.type === 'group' ? leavesOfSent(n.children) : [n]));
 // Live editing: an edit saves itself a second after the last change.
 const autosaved = (n = 1) => waitFor(() => expect(puts()).toHaveLength(n), { timeout: 3000 });
 
@@ -386,5 +388,23 @@ describe('Content Segments editor', () => {
     press('Tab');
     expect(row('s3').className).toContain('is-hand');
     expect(previewStore.jumpToCue).toHaveBeenLastCalledWith({ in: 574.5 });
+  });
+
+  it('a start-timed recording: boundaries are shared, so an out point moves the next piece\'s start', async () => {
+    current = { ...recording(preludes), duration: 2450 };
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(24));
+    expect(screen.getByText('Start points: each piece ends where the next one begins')).toBeTruthy();
+    fireEvent.click(row('s1'));
+    now = 180.5; press('o');
+    expect(row('s1').getAttribute('data-end')).toBe('180.5');
+    await waitFor(() => expect(row('s2').getAttribute('data-dirty')).toBe('true'));
+    // The in point may move earlier than the old boundary (into the previous piece, not past its start).
+    now = 40; press('i');
+    expect(row('s0').getAttribute('data-end')).toBe('40');
+    await autosaved();
+    const sent = leavesOfSent(puts()[0].body.model.root);
+    expect(sent.slice(0, 3).map((l) => [l.start, l.end])).toEqual([[0, 40], [40, 180.5], [180.5, 246]]);
+    expect(sent[2].handSet).toBe(true);
   });
 });

@@ -43,14 +43,32 @@ describe('toEditModel', () => {
     expect(leavesOf(m.root)[2]).toMatchObject({ start: null, end: null });
     expect(validateModel(m, { kinds: ['song'] }).errors).toEqual([]);
   });
-  it('starts: is read-only', () => {
-    const { spans, ...rest } = doc;
-    expect(toEditModel({ doc: { ...rest, starts: [0, 10] }, work }).readOnly).toBe('times stored as starts');
+  it('a starts-timed sidecar is editable: each piece ends where the next starts, the last at musicEndsAt', () => {
+    const m = toEditModel({ doc: load('preludes.sidecar.yml'), work: load('preludes.work.yml') });
+    expect(m.readOnly).toBeNull();
+    expect(m.timing).toBe('starts');
+    const ls = leavesOf(m.root);
+    expect(ls).toHaveLength(24);
+    expect(ls[0]).toMatchObject({ start: 0, end: 47, nameKey: 'label', name: 'In C major - Agitato' });
+    expect(ls[23]).toMatchObject({ start: 2284, end: 2434 });
+    expect(validateModel(m).errors.filter((e) => e.code !== 'kind-unknown')).toEqual([]);
   });
-  it('musicEndsAt: is read-only, with or without starts', () => {
-    const { spans, ...rest } = doc;
-    expect(toEditModel({ doc: { ...rest, musicEndsAt: 99 }, work }).readOnly).toBe('times stored as starts');
-    expect(toEditModel({ doc: { ...rest, starts: [0], musicEndsAt: 99 }, work }).readOnly).toBe('times stored as starts');
+  it('a null start is an untimed piece, and leaves the piece before it without an end', () => {
+    const m = toEditModel({ doc: load('shrew.sidecar.yml'), work: load('shrew.work.yml') });
+    expect(m.readOnly).toBeNull();
+    const ls = leavesOf(m.root);
+    expect(ls[0]).toMatchObject({ start: null, end: null });
+    expect(ls[1]).toMatchObject({ start: null, end: null });
+    expect(ls[2]).toMatchObject({ start: 41, end: 653 });
+    expect(ls.at(-1).end).toBeNull(); // no musicEndsAt
+  });
+  it('a starts list of the wrong length, or a bad entry, is read-only', () => {
+    const doc2 = load('preludes.sidecar.yml');
+    const work2 = load('preludes.work.yml');
+    expect(toEditModel({ doc: { ...doc2, starts: doc2.starts.slice(1) }, work: work2 }).readOnly).toBe('23 starts for 24 segments');
+    expect(toEditModel({ doc: { ...doc2, starts: [...doc2.starts.slice(0, 23), 'x'] }, work: work2 }).readOnly).toBe('malformed start at 24');
+    expect(toEditModel({ doc: { ...doc2, musicEndsAt: 'end' }, work: work2 }).readOnly).toBe('malformed musicEndsAt');
+    expect(toEditModel({ doc: { ...doc2, spans: [] }, work: work2 }).readOnly).toBe('both spans and starts');
   });
   it('a sidecar with no timing key is editable with untimed leaves', () => {
     const { spans, confidence, ...rest } = doc;

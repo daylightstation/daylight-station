@@ -16,7 +16,7 @@ const length = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? `${(b - a).
  * shown is the one a save writes (a hand-moved edge reads verified until another is chosen here,
  * and a choice here wins). `onSetIn` / `onSetOut` / `onPlayCut` are the same actions as I / O / P.
  */
-export function SegmentFields({ segment, kinds = [], onChange, onDelete, onSetIn, onSetOut, onPlayCut, onSplit = null, onCheck = null,
+export function SegmentFields({ segment, kinds = [], onChange, onDelete, onSetIn, onSetOut, onPlayCut, onSplit = null, onCheck = null, joined = false,
   disabled = false, deleteDisabled = false, nameRef = null }) {
   const kindData = [...new Set([...kinds, ...(segment.kind ? [segment.kind] : [])])];
   const conf = effectiveConfidence(segment);
@@ -24,9 +24,9 @@ export function SegmentFields({ segment, kinds = [], onChange, onDelete, onSetIn
   const edge = (label, value, onSet, key) => (
     <div className="cs-cut__edge">
       <span className="cs-cut__edge-label">{label}</span>
-      <span className="cs-cut__edge-time" data-edge={label}>{fineTimecode(value) || '–'}</span>
+      <span className="cs-cut__edge-time" data-edge={label.split(' ')[0]}>{fineTimecode(value) || '–'}</span>
       <Button size="compact-xs" variant="default" disabled={disabled || !onSet} onClick={onSet}
-        rightSection={<Kbd keys={key} />}>{`Set ${label.toLowerCase()}`}</Button>
+        rightSection={<Kbd keys={key} />}>{`Set ${label.split(' ')[0].toLowerCase()}`}</Button>
     </div>
   );
   return (
@@ -35,7 +35,7 @@ export function SegmentFields({ segment, kinds = [], onChange, onDelete, onSetIn
         placeholder="What is it called?" onChange={(e) => onChange({ name: e.currentTarget.value })} />
       <div className="cs-cut__times">
         {edge('In', segment.start, onSetIn, 'I')}
-        {edge('Out', segment.end, onSetOut, 'O')}
+        {edge(joined ? 'Out (next starts)' : 'Out', segment.end, onSetOut, 'O')}
         <div className="cs-cut__edge">
           <span className="cs-cut__edge-label">Length</span>
           <span className="cs-cut__edge-time is-quiet">{length(segment.start, segment.end)}</span>

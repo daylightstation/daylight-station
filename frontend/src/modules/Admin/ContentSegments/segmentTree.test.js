@@ -179,3 +179,33 @@ describe('splitSegment and gapsOf', () => {
     expect(gaps.at(-1)).toMatchObject({ start: 2282.1, end: 2353.5, after: null });
   });
 });
+
+describe('start-timed recordings: joined boundaries', () => {
+  // Three pieces end to end: [0, 47], [47, 183], [183, 246].
+  const startsRoot = [
+    { type: 'segment', id: 's0', origin: 0, name: 'A', start: 0, end: 47, handSet: false },
+    { type: 'segment', id: 's1', origin: 1, name: 'B', start: 47, end: 183, handSet: false },
+    { type: 'segment', id: 's2', origin: 2, name: 'C', start: 183, end: 246, handSet: false },
+  ];
+  it('moving an in point moves the previous piece\'s end; only the moved piece is hand-set', async () => {
+    const { setSpanJoined } = await import('./segmentTree.js');
+    const r = setSpanJoined(startsRoot, 's1', [50, 183]);
+    expect(r[0]).toMatchObject({ end: 50, handSet: false });
+    expect(r[1]).toMatchObject({ start: 50, end: 183, handSet: true });
+  });
+  it('moving an out point moves the next piece\'s start, which becomes hand-set', async () => {
+    const { setSpanJoined } = await import('./segmentTree.js');
+    const r = setSpanJoined(startsRoot, 's1', [47, 180]);
+    expect(r[1]).toMatchObject({ end: 180, handSet: false });
+    expect(r[2]).toMatchObject({ start: 180, handSet: true });
+  });
+  it('the last piece\'s end is its own (the end of music)', async () => {
+    const { setSpanJoined } = await import('./segmentTree.js');
+    expect(setSpanJoined(startsRoot, 's2', [183, 250])[2]).toMatchObject({ end: 250, handSet: true });
+  });
+  it('joinStarts re-derives ends after a delete', async () => {
+    const { joinStarts, deleteSegment } = await import('./segmentTree.js');
+    const r = joinStarts(deleteSegment(startsRoot, 's1'));
+    expect(r.map((l) => [l.start, l.end])).toEqual([[0, 183], [183, 246]]);
+  });
+});

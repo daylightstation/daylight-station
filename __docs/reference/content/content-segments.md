@@ -80,10 +80,32 @@ surround playback store read them unchanged.
   was loaded, and the page keeps your edits. Saves are serialized, so a double-click or a
   second tab gets a clean 409.
 
+## Start-timed recordings (classical, drama)
+
+Sidecars timed with `starts:` (+ `musicEndsAt`) store only in points: each piece ends where the next
+one begins, and the last ends at `musicEndsAt`, exactly as the playback store's `toSpans` reads them.
+The editor works in that form (the header says "Start points: each piece ends where the next one
+begins"). It never converts these files to `spans`, because the playback store reads the work's
+`note:` cues from `starts`.
+
+- **Shared boundaries.** Moving a piece's in point also moves the previous piece's end. Moving its
+  out point ("Out (next starts)") moves the next piece's start. Only the piece whose start moved
+  counts as checked by ear. The last piece's end is `musicEndsAt`; it is added if missing and you
+  set it.
+- **Saving in place.** A one-line `starts: [..]` stays one line. A block list (e.g. the Shrew, with
+  its `null`s and per-scene comments) keeps every line and comment, and a moved start gets
+  ` · hand-set <date>`. A `null` start (a scene the production cuts) stays `null` and is untimed.
+- **Performers stay in step.** The positional `performers:` list follows add, split and delete: a
+  split repeats the piece's performer, and a delete removes its entry. Time-stamped `cues:` are left
+  as they are.
+- **Names.** A piece's name is written back to the key it came from (`name`, `label` or `title`). New
+  pieces use the key most of their work's pieces use (`label` in classical works).
+
 ## Read-only and refused cases
 
 - **Opens read-only:**
-  - sidecars timed with `starts:` / `musicEndsAt:` (classical, drama);
+  - a sidecar with both `spans:` and `starts:`, a `starts` list of the wrong length, or a malformed
+    start or `musicEndsAt`;
   - inline `parts:`;
   - `parts:`/`scenes:` works;
   - a span count that differs from the segment count;

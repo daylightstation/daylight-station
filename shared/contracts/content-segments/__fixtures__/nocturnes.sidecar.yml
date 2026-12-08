@@ -1,0 +1,41 @@
+work: chopin/nocturnes
+surround: concert-hall
+match:
+  contentId: plex:696230
+  title: "Nocturnes"
+performance: "Klasse Michail Lifits . Festsaal Fürstenhaus, Weimar . 15 December 2023"
+source: "https://www.youtube.com/watch?v=3AIxf7CFToQ"
+starts: [30, 347, 578, 1007, 1266, 1469, 1813, 2152, 2582, 2878, 3191, 3523, 3886, 4291, 4814, 5129, 5474, 6030, 6430, 6679, 6932]
+musicEndsAt: 7139
+performers:
+  - "Artemy Sokolovsky"
+  - "Artemy Sokolovsky"
+  - "Artemy Sokolovsky"
+  - "Tiankai Yu"
+  - "Tiankai Yu"
+  - "Tiankai Yu"
+  - "Matei Labunt"
+  - "Matei Labunt"
+  - "Ben Lepetit"
+  - "Ben Lepetit"
+  - "Egor Oparin"
+  - "Egor Oparin"
+  - "Yuze Zheng"
+  - "Yuze Zheng"
+  - "Mikhail Kambarov"
+  - "Mikhail Kambarov"
+  - "Veronika Voloshyna"
+  - "Veronika Voloshyna"
+  - "Janick Čech"
+  - "Janick Čech"
+  - "Janick Čech"
+cues:
+  - { at: 30, render: docked, text: "Artemy Sokolovsky" }
+  - { at: 1007, render: docked, text: "Tiankai Yu" }
+  - { at: 1813, render: docked, text: "Matei Labunt" }
+  - { at: 2582, render: docked, text: "Ben Lepetit" }
+  - { at: 3191, render: docked, text: "Egor Oparin" }
+  - { at: 3890, render: docked, text: "Yuze Zheng" }
+  - { at: 4814, render: docked, text: "Mikhail Kambarov" }
+  - { at: 5474, render: docked, text: "Veronika Voloshyna" }
+  - { at: 6434, render: docked, text: "Janick Čech" }
