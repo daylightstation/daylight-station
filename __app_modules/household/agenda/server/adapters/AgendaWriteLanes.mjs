@@ -11,3 +11,6 @@ export class AgendaWriteLanes {
     try { return await fn(); } finally { release(); if (this.#tails.get(key) === tail) this.#tails.delete(key); }
   }
 }
+
+/** The one lane set every agenda writer in this process shares. */
+export const sharedAgendaWriteLanes = new AgendaWriteLanes();

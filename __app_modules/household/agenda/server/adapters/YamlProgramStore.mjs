@@ -1,0 +1,344 @@
+/**
+ * Files of a program series:
+ *
+ *   series.yml             identity and calendar
+ *   program.yml            the one authored document (+ program.digest sidecar)
+ *   history.yml            held meetings and aliases of retired plan ids
+ *   plans/occ-<date>.yml   the list written for one meeting date
+ *   journal/<yyyy-mm>.ndjson  one line per applied command
+ *
+ * One installed process owns writes; callers take the series lane
+ * (`withSeriesLane`) around read-modify-write sequences.
+ */
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import yaml from 'js-yaml';
+import {
+  appendTextFile,
+  readDirectory,
+  readTextFromPath,
+  saveYamlToPathAtomic,
+  writeFileAtomic,
+} from '#system/utils/FileIO.mjs';
+import { validateProgram, validateSeriesV2, validateWrittenPlan } from '../domain/programContract.mjs';
+import { sharedAgendaWriteLanes } from './AgendaWriteLanes.mjs';
+
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+const DATE_ID = /^\d{4}-\d\d-\d\d$/;
+const OCCURRENCE_FILE = /^occ-(\d{4}-\d\d-\d\d)\.yml$/;
+const JOURNAL_FILE = /^\d{4}-\d\d\.ndjson$/;
+const DEFAULT_JOURNAL_LIMIT = 50;
+
+function fail(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+function safe(value) {
+  if (typeof value !== 'string' || !SAFE_ID.test(value) || value === '..') {
+    throw fail('invalid_id', 'Invalid path identity');
+  }
+  return value;
+}
+
+function sha256(text) {
+  return `sha256:${createHash('sha256').update(text).digest('hex')}`;
+}
+
+function readText(file) {
+  try {
+    return readTextFromPath(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return null;
+    }
+    throw error;
+  }
+}
+
+function parseYaml(raw) {
+  try {
+    return yaml.load(raw);
+  } catch {
+    throw fail('invalid_document', 'Unreadable document');
+  }
+}
+
+function listNames(directory) {
+  try {
+    return readDirectory(directory, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+}
+
+function monthOf(instant) {
+  return new Date(instant).toISOString().slice(0, 7);
+}
+
+function previousMonth(month) {
+  const [year, number] = month.split('-').map(Number);
+  const date = new Date(Date.UTC(year, number - 2, 1));
+  return date.toISOString().slice(0, 7);
+}
+
+function parseJournalLines(raw) {
+  if (!raw) {
+    return [];
+  }
+  const entries = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) {
+      continue;
+    }
+    try {
+      entries.push(JSON.parse(line));
+    } catch {
+      // A torn last line from a crash mid-append is skipped, never fatal.
+    }
+  }
+  return entries;
+}
+
+function entryTouchesDate(entry, date) {
+  if (entry.target?.date === date) {
+    return true;
+  }
+  return Array.isArray(entry.dates) && entry.dates.includes(date);
+}
+
+export class YamlProgramStore {
+  constructor({ pathForHousehold, lanes = sharedAgendaWriteLanes, assertWritable = () => {} }) {
+    if (typeof pathForHousehold !== 'function') {
+      throw new Error('pathForHousehold required');
+    }
+    this.pathForHousehold = pathForHousehold;
+    this.lanes = lanes;
+    this.assertWritable = assertWritable;
+  }
+
+  /* ---------- paths and lane ---------- */
+
+  seriesDir({ householdId, seriesId }) {
+    const householdDir = this.pathForHousehold(safe(householdId));
+    return path.join(householdDir, 'agendas', 'series', safe(seriesId));
+  }
+
+  file(ids, ...parts) {
+    return path.join(this.seriesDir(ids), ...parts);
+  }
+
+  /** Same key as the plan repository, so both writers share one lane per series. */
+  laneKey({ householdId, seriesId }) {
+    return JSON.stringify([safe(householdId), safe(seriesId)]);
+  }
+
+  withSeriesLane(ids, fn) {
+    return this.lanes.withSeriesLane(this.laneKey(ids), fn);
+  }
+
+  checkOwner(document, { householdId, seriesId }) {
+    if (document?.household_id !== householdId || document?.series_id !== seriesId) {
+      throw fail('invalid_document', 'Document belongs to another series');
+    }
+  }
+
+  /* ---------- series ---------- */
+
+  /** A v2 series is validated; any other schema is returned as read, for the caller to refuse. */
+  async readSeries(ids) {
+    const raw = readText(this.file(ids, 'series.yml'));
+    if (raw === null) {
+      return null;
+    }
+    const document = parseYaml(raw);
+    if (document?.schema === 'agenda-series/v2') {
+      if (!validateSeriesV2(document).valid) {
+        throw fail('invalid_document', 'Invalid series');
+      }
+      this.checkOwner(document, ids);
+    }
+    return { document, digest: sha256(raw) };
+  }
+
+  /* ---------- program ---------- */
+
+  async readProgram(ids) {
+    const raw = readText(this.file(ids, 'program.yml'));
+    if (raw === null) {
+      return null;
+    }
+    const document = parseYaml(raw);
+    if (!validateProgram(document).valid) {
+      throw fail('invalid_document', 'Invalid program');
+    }
+    this.checkOwner(document, ids);
+    return { document, digest: sha256(raw) };
+  }
+
+  async writeProgram({ householdId, seriesId, document }) {
+    const ids = { householdId, seriesId };
+    this.assertWritable(ids);
+    const validation = validateProgram(document);
+    if (!validation.valid) {
+      throw Object.assign(fail('invalid_document', 'Invalid program'), { errors: validation.errors });
+    }
+    this.checkOwner(document, ids);
+    const file = this.file(ids, 'program.yml');
+    saveYamlToPathAtomic(file, document, { durable: true });
+    const digest = sha256(readTextFromPath(file));
+    writeFileAtomic(this.file(ids, 'program.digest'), `${digest}\n`);
+    return { digest };
+  }
+
+  /** True when program.yml is not the file this store last wrote. */
+  async externalWrite(ids) {
+    const raw = readText(this.file(ids, 'program.yml'));
+    if (raw === null) {
+      return false;
+    }
+    const recorded = readText(this.file(ids, 'program.digest'));
+    return recorded === null || recorded.trim() !== sha256(raw);
+  }
+
+  /* ---------- journal ---------- */
+
+  async appendJournal({ householdId, seriesId, entries }) {
+    const ids = { householdId, seriesId };
+    this.assertWritable(ids);
+    const byMonth = new Map();
+    for (const entry of entries) {
+      const month = monthOf(entry.at);
+      const lines = byMonth.get(month) || [];
+      lines.push(JSON.stringify(entry));
+      byMonth.set(month, lines);
+    }
+    for (const [month, lines] of byMonth) {
+      const file = this.file(ids, 'journal', `${month}.ndjson`);
+      appendTextFile(file, `${lines.join('\n')}\n`, { durable: true });
+    }
+  }
+
+  readJournalMonth(ids, month) {
+    return parseJournalLines(readText(this.file(ids, 'journal', `${month}.ndjson`)));
+  }
+
+  /** Whether an op id was already applied: checked in this month's and last month's files. */
+  async hasOp({ householdId, seriesId, opId, now = new Date() }) {
+    const ids = { householdId, seriesId };
+    const month = monthOf(now);
+    for (const candidate of [month, previousMonth(month)]) {
+      if (this.readJournalMonth(ids, candidate).some((entry) => entry.op_id === opId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Newest first; optionally only entries that touch one meeting date. */
+  async readJournal({ householdId, seriesId, date, limit = DEFAULT_JOURNAL_LIMIT }) {
+    const ids = { householdId, seriesId };
+    const months = listNames(this.file(ids, 'journal'))
+      .filter((name) => JOURNAL_FILE.test(name))
+      .map((name) => name.slice(0, 7))
+      .sort()
+      .reverse();
+    const result = [];
+    for (const month of months) {
+      const entries = this.readJournalMonth(ids, month).reverse();
+      for (const entry of entries) {
+        if (date && !entryTouchesDate(entry, date)) {
+          continue;
+        }
+        result.push(entry);
+        if (result.length >= limit) {
+          return result;
+        }
+      }
+    }
+    return result;
+  }
+
+  async readJournalEntry({ householdId, seriesId, opId }) {
+    const entries = await this.readJournal({ householdId, seriesId, limit: Number.MAX_SAFE_INTEGER });
+    return entries.find((entry) => entry.op_id === opId) || null;
+  }
+
+  /* ---------- history ---------- */
+
+  async readHistory(ids) {
+    const raw = readText(this.file(ids, 'history.yml'));
+    if (raw === null) {
+      return { held: {}, aliases: {} };
+    }
+    const document = parseYaml(raw) || {};
+    return { held: document.held || {}, aliases: document.aliases || {} };
+  }
+
+  async writeHistory({ householdId, seriesId, history }) {
+    const ids = { householdId, seriesId };
+    this.assertWritable(ids);
+    const document = { held: history.held || {}, aliases: history.aliases || {} };
+    saveYamlToPathAtomic(this.file(ids, 'history.yml'), document, { durable: true });
+  }
+
+  /* ---------- written lists ---------- */
+
+  occurrenceFile(ids, date) {
+    if (typeof date !== 'string' || !DATE_ID.test(date)) {
+      throw fail('invalid_id', 'Invalid meeting date');
+    }
+    return this.file(ids, 'plans', `occ-${date}.yml`);
+  }
+
+  async readOccurrence({ householdId, seriesId, date }) {
+    const ids = { householdId, seriesId };
+    const raw = readText(this.occurrenceFile(ids, date));
+    if (raw === null) {
+      return null;
+    }
+    const document = parseYaml(raw);
+    if (!validateWrittenPlan(document).valid || document.meeting_on !== date) {
+      throw fail('invalid_document', 'Invalid written list');
+    }
+    this.checkOwner(document, ids);
+    return { document, digest: sha256(raw) };
+  }
+
+  async writeOccurrence({ householdId, seriesId, plan }) {
+    const ids = { householdId, seriesId };
+    this.assertWritable(ids);
+    const validation = validateWrittenPlan(plan);
+    if (!validation.valid || plan.plan_id !== `occ-${plan.meeting_on}`) {
+      throw Object.assign(fail('invalid_document', 'Invalid written list'), { errors: validation.errors });
+    }
+    this.checkOwner(plan, ids);
+    saveYamlToPathAtomic(this.occurrenceFile(ids, plan.meeting_on), plan, { durable: true });
+  }
+
+  /** Every written list of the series, oldest first. */
+  async listOccurrences(ids) {
+    const dates = listNames(this.file(ids, 'plans'))
+      .map((name) => OCCURRENCE_FILE.exec(name)?.[1])
+      .filter(Boolean)
+      .sort();
+    const result = [];
+    for (const date of dates) {
+      result.push(await this.readOccurrence({ ...ids, date }));
+    }
+    return result;
+  }
+
+  /** Any plan file by id, parsed but not validated (held history of either schema). */
+  async readPlanFile({ householdId, seriesId, planId }) {
+    const raw = readText(this.file({ householdId, seriesId }, 'plans', `${safe(planId)}.yml`));
+    if (raw === null) {
+      return null;
+    }
+    return parseYaml(raw);
+  }
+}
