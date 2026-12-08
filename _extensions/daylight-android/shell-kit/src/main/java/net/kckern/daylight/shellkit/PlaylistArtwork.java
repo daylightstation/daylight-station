@@ -199,6 +199,8 @@ public final class PlaylistArtwork {
 
     /** A cover fetch that follows up to {@code hops} https redirects (a CDN's), never to http. */
     private static byte[] fetchFollowing(String url, int hops) {
+        // A Plex image comes resized by the proxy (CoverUrl); the caches stay keyed by the item's own URL.
+        url = CoverUrl.sized(url);
         String at = url;
         for (int i = 0; i <= hops; i++) {
             javax.net.ssl.HttpsURLConnection c = null;
@@ -213,7 +215,7 @@ public final class PlaylistArtwork {
                     if (next == null) return null;
                     next = new java.net.URL(new java.net.URL(at), next).toString();
                     if (!next.startsWith("https://")) return null;
-                    at = next;
+                    at = CoverUrl.sized(next);
                     continue;
                 }
                 if (code != 200) return null;

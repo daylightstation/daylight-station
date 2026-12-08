@@ -3797,6 +3797,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // A tiny copy drawn large and filtered is a blur on every Android version.
         Bitmap soft = Bitmap.createScaledBitmap(bitmap, 12, 12, true);
         art.setImageTintList(null);
+        glyphShown = false;
         art.setPadding(0, 0, 0, 0);
         // The box is square from the first draw and stays so (no jump when a picture
         // arrives): a square cover fills it; a video's wide still sits letterboxed in it.
@@ -3815,13 +3816,32 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     private void placeholder(int icon) {
         textStage.transport().setCover(null);
-        art.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        art.setScaleType(ImageView.ScaleType.FIT_CENTER);
         art.setImageResource(icon);
         art.setImageTintList(ColorStateList.valueOf(theme.inkMuted));
-        int pad = dp(72);
-        art.setPadding(pad, pad, pad, pad);
+        glyphShown = true;
+        padGlyph();
         artFrame.setRatio(1f);
     }
+
+    /** A stand-in glyph is in the box (not a picture): it is sized to the box, see {@link #padGlyph}. */
+    private boolean glyphShown;
+
+    /**
+     * The stand-in glyph at {@link #GLYPH_SHARE} of the box's shorter side, centred: the same
+     * weight in a square cover's box and a film poster's narrow one (a fixed padding left a
+     * speck in the narrow one). Again whenever the box changes size.
+     */
+    private void padGlyph() {
+        if (!glyphShown) return;
+        int w = art.getWidth(), h = art.getHeight();
+        if (w == 0 || h == 0) return;   // the layout listener sizes it once the box is laid out
+        int glyph = Math.round(Math.min(w, h) * GLYPH_SHARE);
+        int px = Math.max(0, (w - glyph) / 2), py = Math.max(0, (h - glyph) / 2);
+        if (art.getPaddingLeft() != px || art.getPaddingTop() != py) art.setPadding(px, py, px, py);
+    }
+
+    private static final float GLYPH_SHARE = 0.4f;
 
     private void setAccent(int accent, Bitmap soft) {
         backdrop.setImageBitmap(soft);
@@ -5359,6 +5379,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         });
         art = new ImageView(this);
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        // The stand-in glyph follows the box's size (a poster frame lands after the first draw).
+        art.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != or - ol || b - t != ob - ot) padGlyph(); });
         art.setClipToOutline(true);
         art.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         // The picture, under the cover (the poster): a SurfaceView, never a TextureView. It is gone
