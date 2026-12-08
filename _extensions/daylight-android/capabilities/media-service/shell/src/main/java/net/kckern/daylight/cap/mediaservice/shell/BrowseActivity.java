@@ -79,6 +79,11 @@ public final class BrowseActivity extends Activity {
     static final String EXTRA_NEIGHBOURS = "neighbours", EXTRA_INDEX = "index", EXTRA_PAGES_IN = "pagesIn", EXTRA_SHOWN = "shownId";
     /** A film's or an episode's page opened for Play on… (Continue watching's sheet): the screen picker is up at once. */
     static final String EXTRA_PLAY_ON = "playOn";
+    /**
+     * Browse scoped to a device (Now playing's header search, DeviceSurface): its id and name. A tap that plays
+     * opens Now playing on that device with the item starting there; pages opened from here keep the scope.
+     */
+    static final String EXTRA_ON = "browse.on", EXTRA_ON_NAME = "browse.onName";
     /** A video page's watch state from its row (VideoHeader.watched / resumeSec), and the result extras that carry a mark back to the level. */
     static final String EXTRA_ROW_WATCHED = "rowWatched", EXTRA_ROW_RESUME = "rowResumeSec", EXTRA_MARKED_ID = "markedId", EXTRA_MARKED = "marked";
     private static final int REQ_DETAIL = 41;
@@ -121,6 +126,8 @@ public final class BrowseActivity extends Activity {
     private AdaptiveGrid results;
     private TextView status;
     private String mode, parent, kind, title, subtitle, art, group;
+    /** The device this Browse plays on (EXTRA_ON), "" for this phone. */
+    private String onTarget = "", onTargetName = "";
     private final List<JSONObject> rows = new ArrayList<>();
     private final List<View> rowViews = new ArrayList<>();
     /** Search: each group's rows, for paging a page opened from one through the rest of its group. */
@@ -180,6 +187,23 @@ public final class BrowseActivity extends Activity {
         c.startActivity(i);
     }
 
+    /** Search scoped to a device: a result tapped plays on {@code device} (Now playing's header search). */
+    static void searchOn(Context c, String device, String name) {
+        Intent i = new Intent(c, BrowseActivity.class).putExtra("mode", MODE_SEARCH).putExtra("query", "")
+                .putExtra(EXTRA_ON, device).putExtra(EXTRA_ON_NAME, name);
+        if (!(c instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        c.startActivity(i);
+    }
+
+    /** A page opened from a scoped Browse is scoped too: every start goes through here (startActivity included). */
+    @Override public void startActivityForResult(Intent intent, int requestCode, Bundle options) {
+        if (intent != null && !onTarget.isEmpty() && !intent.hasExtra(EXTRA_ON) && intent.getComponent() != null
+                && BrowseActivity.class.getName().equals(intent.getComponent().getClassName())) {
+            intent.putExtra(EXTRA_ON, onTarget).putExtra(EXTRA_ON_NAME, onTargetName);
+        }
+        super.startActivityForResult(intent, requestCode, options);
+    }
+
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         if (field != null) out.putString("typed", field.getText().toString());
@@ -197,6 +221,9 @@ public final class BrowseActivity extends Activity {
         subtitle = nz(in.getStringExtra("subtitle"));
         art = nz(in.getStringExtra("art"));
         group = nz(in.getStringExtra("group"));
+        onTarget = nz(in.getStringExtra(EXTRA_ON));
+        onTargetName = nz(in.getStringExtra(EXTRA_ON_NAME));
+        if (onTargetName.isEmpty()) onTargetName = onTarget;
         rowWatched = in.getBooleanExtra(EXTRA_ROW_WATCHED, false);
         rowResumeSec = in.getLongExtra(EXTRA_ROW_RESUME, 0);
         if (mode == null) mode = parent == null ? MODE_LIBRARY : "level";
@@ -552,7 +579,7 @@ public final class BrowseActivity extends Activity {
 
     private EditText searchField(String query) {
         field = new EditText(this);
-        field.setHint("Books, talks, albums, artists, playlists");
+        field.setHint(onTarget.isEmpty() ? "Books, talks, albums, artists, playlists" : "Play on " + onTargetName);
         field.setSingleLine(true);
         field.setInputType(InputType.TYPE_CLASS_TEXT);
         field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -2670,7 +2697,14 @@ public final class BrowseActivity extends Activity {
     private void playText(JSONObject n, long atMs, int block) {
         String cid = n.optString("contentId", "");
         String shown = "p:" + cid;
-        if (cid.isEmpty() || !playGuard.admit("play|" + shown, SystemClock.elapsedRealtime())) return;
+        if (cid.isEmpty()) return;
+        if (!onTarget.isEmpty()) {
+            if (!playGuard.admit("play|" + shown, SystemClock.elapsedRealtime())) return;
+            action("play_on_screen");
+            playOnTarget(shown, false, n.optString("title", "Untitled"), TextRows.byline(n), n.optString("artUrl", ""), MediaKind.spoken(n.optString("kind", "")));
+            return;
+        }
+        if (!playGuard.admit("play|" + shown, SystemClock.elapsedRealtime())) return;
         action("play");
         String textKind = n.optString("textKind", "");
         String rowKind = n.optString("kind", "");
@@ -2880,6 +2914,11 @@ public final class BrowseActivity extends Activity {
         final boolean video = MediaKind.isVideo(kind) && !shuffle;
         // A second tap on the same item within a second, or while the first is starting, is dropped.
         if (!playGuard.admit((shuffle ? "shuffle|" : "play|") + mediaId, SystemClock.elapsedRealtime())) return;
+        if (!onTarget.isEmpty()) {
+            action("play_on_screen");
+            playOnTarget(mediaId, shuffle, name, by, cover, longItem);
+            return;
+        }
         action(shuffle ? "shuffle" : "play");
         // One Now playing: an open one takes the new item (onNewIntent reads the Starting extras).
         Intent now = Starting.put(new Intent(this, NowPlayingActivity.class)
@@ -2907,6 +2946,20 @@ public final class BrowseActivity extends Activity {
             c.prepare();
             c.play();
         });
+    }
+
+    /**
+     * A scoped Browse's play: Now playing opens on the device with the item starting there, and the load is sent
+     * from there (as Play on… does for a picked screen).
+     */
+    private void playOnTarget(String mediaId, boolean shuffle, String name, String by, String cover, boolean longItem) {
+        startActivity(Starting.put(new Intent(this, NowPlayingActivity.class)
+                .putExtra(NowPlayingActivity.EXTRA_TARGET, onTarget)
+                .putExtra(Starting.EXTRA_TARGET_NAME, onTargetName)
+                .putExtra(Starting.EXTRA_PLAY, true)
+                .putExtra(Starting.EXTRA_SHUFFLE, shuffle)
+                .putExtra(Starting.EXTRA_LONG, longItem)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), mediaId, name, by, cover));
     }
 
     private void enqueue(String mediaId, boolean next, String name) {

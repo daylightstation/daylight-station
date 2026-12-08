@@ -87,6 +87,12 @@ final class QueueStage {
     private final Map<String, Boolean> offlineMemo = new HashMap<>();
     private boolean online = true;
 
+    /** Now playing's Move to… (the picker, then QueueVerbs.handOff), or null for none. */
+    private Runnable moveTo;
+
+    /** The ⋮'s Move to…: offered while this phone plays (DeviceSurface.moveOffered). */
+    void onMoveTo(Runnable move) { this.moveTo = move; }
+
     QueueStage(Activity activity, Supplier<DaylightTheme> theme) {
         this.activity = activity;
         this.theme = theme;
@@ -712,12 +718,14 @@ final class QueueStage {
         });
     }
 
-    /** The screen's ⋮: Clear all but now playing, Save as playlist. */
+    /** The screen's ⋮: Move to… (while this phone plays), Clear all but now playing, Save as playlist. */
     private void openMore() {
         QueueController q = queue();
         if (q == null) return;
         ItemSheet sheet = ItemSheet.of(activity, "Queue")
                 .heading("Queue", q.model().label().isEmpty() ? "" : "Next from " + q.model().label());
+        if (moveTo != null && DeviceSurface.moveOffered(remote, q.isPlaying()))
+            sheet.row(R.drawable.daylight_np_cast, "Move to\u2026", "Another device plays it from here", moveTo);
         sheet.row(R.drawable.daylight_q_save, "Save as playlist", this::savePlaylist);
         if (q.model().size() > q.model().nowIndex() + 1) {
             sheet.destructive(net.kckern.daylight.shellkit.R.drawable.daylight_ic_clear_all, "Clear all but now playing", () -> {
