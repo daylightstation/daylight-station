@@ -54,7 +54,8 @@ const THU_JAN_8_0400 = '2026-01-08T12:00:00Z';
 const SUN_JAN_11_NOON = '2026-01-11T20:00:00Z';
 const THU_JAN_15_NOON = '2026-01-15T20:00:00Z';
 
-const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'application', '__fixtures__', 'program-migration');
+const here = path.dirname(fileURLToPath(import.meta.url));
+const fixtures = path.join(here, '..', 'application', '__fixtures__', 'program-migration');
 
 let dir;
 let now;
@@ -89,7 +90,8 @@ beforeEach(() => {
   store = new YamlProgramStore({ pathForHousehold: () => dir, lanes });
   const repository = new YamlAgendaRepository({ pathForHousehold: () => dir, lanes, listCodec: EmbeddedListCodec });
   const sequenceSource = { sequence: async () => ({ ids: [] }) };
-  const writer = new OccurrenceWriter({ store, directory: { resolve: async () => null }, sequenceSource, clock, logger });
+  const directory = { resolve: async () => null };
+  const writer = new OccurrenceWriter({ store, directory, sequenceSource, clock, logger });
   service = new AgendaProgramService({ store, writer, clock, logger });
   const projector = new AgendaMenuProjector({
     listProjector: new ListMenuProjector(),
