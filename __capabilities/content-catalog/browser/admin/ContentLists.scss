@@ -611,6 +611,14 @@ $sticky-left-columns: (
   col-preview: 32px,
 );
 
+// A sticky cell fills its row's height, so dates scrolling beneath it never
+// show above or below its contents.
+@mixin fills-row-height {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+
 .lists-view.has-columns {
   max-width: none;
   overflow-x: auto;
@@ -680,6 +688,7 @@ $sticky-left-columns: (
           position: sticky;
           left: $offset;
           z-index: 1;
+          @include fills-row-height;
           // The divider keeps its own line colour.
           @if $column != col-divider {
             background: inherit;
@@ -693,6 +702,10 @@ $sticky-left-columns: (
         right: 32px;
         z-index: 1;
         background: inherit;
+        @include fills-row-height;
+        // A line where the dates pass under the row's own columns.
+        box-shadow: -1px 0 0 var(--ds-border);
+        padding-left: 6px;
       }
 
       .col-menu {
@@ -700,16 +713,23 @@ $sticky-left-columns: (
         right: 0;
         z-index: 1;
         background: inherit;
+        @include fills-row-height;
       }
     }
   }
 
   // One date column at narrow width (ListDraftEditor shows only the focused one).
+  // The row fits the screen and gives the date what the label leaves: on a
+  // phone the date's content is what is read, so artwork and action step back.
   @media (max-width: 700px) {
     .table-header,
     .item-row {
+      width: 100%;
+
       .col-index,
       .col-drag,
+      .col-icon,
+      .col-action,
       .col-preview,
       .col-content-drag {
         display: none;
@@ -723,7 +743,17 @@ $sticky-left-columns: (
       .col-input {
         flex: 1 1 auto;
         width: auto;
-        min-width: 140px;
+        min-width: 0;
+
+        // The title needs the room more than the source does.
+        .mantine-Badge-root {
+          display: none;
+        }
+      }
+
+      .col-config {
+        width: auto;
+        min-width: 0;
       }
     }
   }

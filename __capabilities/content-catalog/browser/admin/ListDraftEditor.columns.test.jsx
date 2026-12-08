@@ -606,3 +606,17 @@ describe('adding a row in the table', () => {
     expect(document.querySelector('.item-row.empty-row')).toBeNull();
   });
 });
+
+describe('a passed date', () => {
+  it('shows nothing where nothing was played, rather than a prompt to choose', async () => {
+    const passed = [{ key: 'd0', label: 'Dec 28', readOnly: true }, ...columns];
+    const sparse = (item, column) => {
+      if (column.key === 'd0' && item.uid === 'row-b') return { value: '', active: false };
+      return cellFor(item, column);
+    };
+    renderEditor({ columns: passed, cellFor: sparse });
+    await within(cellAt('d0', 0)).findByText('Item One');
+    expect(within(cellAt('d0', 1)).queryByText('Choose…')).toBeNull();
+    expect(within(cellAt('d1', 1)).queryByText('Choose…')).toBeNull();
+  });
+});

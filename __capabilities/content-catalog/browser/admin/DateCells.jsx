@@ -176,6 +176,8 @@ const DateCell = memo(function DateCell({ itemUid, rowLabel, rowAction, rowIndex
 
 /** The cell at rest: its value as a card, a button that opens the editor. */
 const CellCard = forwardRef(function CellCard({ name, value, contentInfo, filledByRow, marks, onOpen }, ref) {
+  // A date that has passed with nothing in it stays blank: nothing can be chosen there.
+  if (!onOpen && !value) return null;
   const card = (
     <ContentValueCard
       value={value}

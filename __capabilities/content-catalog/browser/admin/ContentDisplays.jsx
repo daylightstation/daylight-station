@@ -106,13 +106,13 @@ function ContentItemDisplay({
   const avatarColor = SEEDED_COLOR_TYPES.includes(item.type) ? getSeededColor(item.title) : undefined;
 
   return (
-    <Group gap={6} wrap="nowrap" style={{ flex: 1 }}>
+    <Group gap={6} wrap="nowrap" style={{ flex: 1, minWidth: 0 }}>
       <ShimmerAvatar src={item.thumbnail} size={size} radius="sm" color={avatarColor}>
         {getAvatarContent(item)}
       </ShimmerAvatar>
       <Box style={{ flex: 1, minWidth: 0 }}>
         <Group gap={4} wrap="nowrap">
-          <Text size="xs" truncate fw={isCurrent ? 600 : undefined}>
+          <Text size="xs" truncate fw={isCurrent ? 600 : undefined} style={{ minWidth: 0 }}>
             {item.title}
           </Text>
           {isCurrent && (
