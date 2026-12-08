@@ -11,7 +11,21 @@ const NAMES = {
   letterboxd: 'Letterboxd', goodreads: 'Goodreads', foursquare: 'Foursquare', buxfer: 'Buxfer',
   weather: 'Weather', shopping: 'Shopping', jamcorder: 'Jamcorder',
 };
-export const harvesterDisplayName = (serviceId) => NAMES[serviceId] || titleCaseId(serviceId) || 'A data source';
+// One phone location entry per person: `location-<user>`, from the location gap watch.
+const LOCATION_PREFIX = 'location-';
+const isLocationSource = (serviceId) => String(serviceId ?? '').startsWith(LOCATION_PREFIX);
+
+/**
+ * The push name for a service id. A per-person location source reads
+ * "Phone location for <name>": the given display name, else the username title-cased.
+ */
+export const harvesterDisplayName = (serviceId, subjectName = null) => {
+  if (isLocationSource(serviceId)) {
+    const person = subjectName || titleCaseId(String(serviceId).slice(LOCATION_PREFIX.length)) || 'someone';
+    return `Phone location for ${person}`;
+  }
+  return NAMES[serviceId] || titleCaseId(serviceId) || 'A data source';
+};
 
 // Services with a reconnect button in Admin, Integrations.
 const RECONNECTABLE = new Set(['withings']);
@@ -57,6 +71,17 @@ function sinceClause(lastSuccessAt, now, timezone) {
   return span && clock ? ` for ${span} (last worked ${clock})` : '';
 }
 
+// 'Last point 3:12 PM.' today; 'Last point Thu Oct 1, 3:12 PM.' on an earlier day.
+function lastPointClause(latestAt, now, timezone) {
+  if (!latestAt) return 'No point in the last 2 days.';
+  const clock = formatClockTime(latestAt, timezone);
+  const day = localDay(latestAt, timezone);
+  if (!clock || !day) return 'No recent point.';
+  if (day === localDay(now, timezone)) return `Last point ${clock}.`;
+  const dayText = formatStudyDay(day);
+  return dayText ? `Last point ${dayText}, ${clock}.` : `Last point ${clock}.`;
+}
+
 /**
  * @param {Object} t
  * @param {string} t.serviceId
@@ -64,18 +89,27 @@ function sinceClause(lastSuccessAt, now, timezone) {
  * @param {string} [t.error] - raw error; rendered through plainHarvestError
  * @param {string} [t.lastSuccessAt] - ISO
  * @param {string} [t.latestDate] - 'YYYY-MM-DD' of the newest entry
+ * @param {string} [t.latestAt] - ISO instant of the newest entry (location sources)
+ * @param {string} [t.subjectName] - the person a per-person source is about
  * @param {string} t.now - ISO
  * @param {string} [t.timezone]
  * @returns {{title: string, message: string, data: Object}}
  */
-export function composeHarvesterHealthPush({ serviceId, status, error = null, lastSuccessAt = null, latestDate = null, now, timezone = null }) {
-  const name = harvesterDisplayName(serviceId);
+export function composeHarvesterHealthPush({ serviceId, status, error = null, lastSuccessAt = null, latestDate = null, latestAt = null, subjectName = null, now, timezone = null }) {
+  const name = harvesterDisplayName(serviceId, subjectName);
   const data = pushData({
     tag: `harvester-health-${serviceId}`,
     channel: 'Household alerts',
     importance: status === 'recovered' ? 'low' : 'high',
     alertOnce: status === 'recovered',
   });
+
+  if (isLocationSource(serviceId) && status === 'recovered') {
+    return { title: `✅ ${name} is reporting again`, message: 'New points are coming in.', data };
+  }
+  if (isLocationSource(serviceId) && status === 'stale') {
+    return { title: `⚠️ ${name} stopped reporting`, message: lastPointClause(latestAt, now, timezone), data };
+  }
 
   if (status === 'recovered') return { title: `✅ ${name} syncing again`, message: `New ${name} data is coming in.`, data };
 

@@ -1,4 +1,5 @@
 import { createLocationHistory } from './5_composition/integrations/locationHistory.mjs';
+import { createLocationModule } from '../../__capabilities/location/server/public.mjs';
 import { JoplinAdapter } from '#adapters/joplin/JoplinAdapter.mjs';
 import { resolveNotesConfig } from '#adapters/joplin/notesConfig.mjs';
 import { createNotesRouter } from './4_api/v1/routers/notes.mjs';
@@ -1484,6 +1485,21 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   // Lifeplan domain
   // Triage is built much later in boot; the coach's handle resolves it at call time.
   let triageRuntime = null;
+  // Location capability (__docs/reference/integrations/location.md). Its gap
+  // watch reports to the harvester health monitor, which is built further down;
+  // the watch starts once that monitor exists.
+  let locationHealthMonitor = null;
+  const locationModule = createLocationModule({
+    httpClient: axios,
+    getUserAuth: (service, username) => configService.getUserAuth(service, username),
+    listUsers: () => (configService.getHouseholdUsers(configService.getDefaultHouseholdId()) || [])
+      .map((u) => (typeof u === 'string' ? u : (u?.username || u?.userId || u?.name))).filter(Boolean),
+    trackerFor: (username) => userService.getProfile(username)?.identities?.homeassistant?.device_tracker ?? null,
+    haGateway: () => (householdAdapters?.has?.('home_automation') ? householdAdapters.get('home_automation') : null),
+    recordSourceHealth: (event) => locationHealthMonitor?.record(event),
+    scheduler: new NodeApplicationScheduler(),
+    logger: rootLogger,
+  });
   const locationHistory = createLocationHistory({
     httpClient: axios,
     getUserAuth: (service, username) => configService.getUserAuth(service, username),
@@ -1878,12 +1894,20 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     failureThreshold: 3, // keep ≤ the harvesters' circuit-breaker maxFailures
     staleAfterDays: { withings: 7 },
     skip: ['strava'], // StravaSyncHealth already pushes for Strava
+    // Phone location is one entry per person (location-<user>): name them in the push.
+    subjectNameFor: (serviceId) => (String(serviceId).startsWith('location-')
+      ? userService.getProfile(String(serviceId).slice('location-'.length))?.display_name ?? null
+      : null),
     logger: harvesterHealthLogger,
   });
   // Record (and push) only in the copy that owns the data; elsewhere GET /harvest
   // still reads the shared state.
   const { canRotateOAuthTokens } = await import("#system/runtime/runtimeEnvironment.mjs");
   harvesterHealth.watch(harvesterServices.harvesterService, { enabled: canRotateOAuthTokens() });
+  // The location gap watch reports to the same monitor, under the same rule.
+  locationHealthMonitor = harvesterHealth;
+  locationModule.start({ watch: canRotateOAuthTokens() });
+  process.on('SIGTERM', () => locationModule.stop());
 
   // Create harvest router using HarvesterService
   const { DefaultPrincipalResolver } = await import("./3_applications/common/context/DefaultPrincipalResolver.mjs");
