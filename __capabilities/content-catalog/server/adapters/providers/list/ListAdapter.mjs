@@ -85,6 +85,21 @@ function wordsStartWith(field, tokens) {
   return tokens.every(t => words.some(w => w.startsWith(t)));
 }
 
+/** At most this many lists found only by an entry inside them, when a list matched by title or keyword is also found. */
+const LIST_ITEM_CAP_WITH_STRONG = 2;
+/** At most this many entry-only list hits otherwise. */
+const LIST_ITEM_CAP = 5;
+
+/**
+ * Whether every dated entry of the list is past (`skip_after` before today): a season
+ * that is over, such as last year's study plan. Undated lists are never ended.
+ */
+function listHasEnded(listData, today) {
+  const dates = (listData?.sections || []).flatMap(sec => (sec.items || []).map(it => it?.skip_after))
+    .filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d));
+  return dates.length > 0 && dates.every(d => d.slice(0, 10) < today);
+}
+
 /** A list's declared keywords (`metadata.keywords`: a list or one string), folded. */
 function keywordsOf(listData) {
   const raw = listData?.metadata?.keywords;
@@ -1336,7 +1351,8 @@ export class ListAdapter {
     const index = this._searchIndex ?? await this.prepareSearch().then(() => this._searchIndex);
     if (Date.now() - this._searchIndexBuiltAt > SEARCH_INDEX_STALE_MS) this._refreshSearchIndexInBackground();
 
-    const results = [];
+    const strong = [];
+    const byEntry = [];
     for (const entry of index) {
       let kind = null;
       if (containsAll(entry.title, tokens)) kind = undefined;               // the scorer rates the title
@@ -1345,11 +1361,17 @@ export class ListAdapter {
       else if (entry.itemTitles.some(t => wholeWords(t, tokens))) kind = 'listItem';
       else continue;
 
-      results.push(kind
-        ? { ...entry.item, metadata: { ...entry.item.metadata, match: { kind } } }
-        : entry.item);
+      const metadata = { ...entry.item.metadata };
+      if (kind) metadata.match = { kind };
+      // An ended list (every dated entry past) still shows, below the current ones.
+      if (entry.ended) metadata.listEnded = true;
+      const result = (kind || entry.ended) ? { ...entry.item, metadata } : entry.item;
+      (kind === 'listItem' ? byEntry : strong).push(result);
     }
-    return results;
+    // A list that merely holds an entry with these words is clutter beside a list the
+    // person named: keep a few, current lists first.
+    byEntry.sort((x, y) => Number(!!x.metadata?.listEnded) - Number(!!y.metadata?.listEnded));
+    return [...strong, ...byEntry.slice(0, strong.length ? LIST_ITEM_CAP_WITH_STRONG : LIST_ITEM_CAP)];
   }
 
   /**
@@ -1363,6 +1385,7 @@ export class ListAdapter {
     if (this._searchIndexBuild) return this._searchIndexBuild;
     this._searchIndexBuild = (async () => {
       const entries = [];
+      const today = getCurrentDate(this._visibilityCtx().timeZone);
       for (const prefix of ['watchlist', 'program', 'menu']) {
         const listType = this._getListType(prefix);
         for (const name of this._getAllListNames(listType)) {
@@ -1376,6 +1399,7 @@ export class ListAdapter {
             fileName: foldForMatch(name),
             keywords: keywordsOf(listData),
             itemTitles: (listData.sections || []).flatMap(sec => (sec.items || []).map(it => foldForMatch(it.title || it.label))).filter(Boolean),
+            ended: listHasEnded(listData, today),
           });
         }
       }

@@ -49,4 +49,17 @@ describe('RelevanceScoringService: household lists lead', () => {
     expect(RelevanceScoringService.score(id, 'x')).toBeGreaterThan(
       RelevanceScoringService.score(list('Parenting'), 'parenting'));
   });
+
+  it('ranks this year\'s list above an ended one with the same title words', () => {
+    const current = RelevanceScoringService.score(list('Come Follow Me 2026 — Old Testament'), 'come follow me');
+    const ended = RelevanceScoringService.score(list('Come Follow Me 2025', { listEnded: true }), 'come follow me');
+    expect(current).toBeGreaterThan(ended);
+    expect(ended).toBeGreaterThan(0);
+  });
+
+  it('lowers an ended list found by keyword below a current one', () => {
+    const current = RelevanceScoringService.score(list('X', { match: { kind: 'listKeyword' } }), 'cfm');
+    const ended = RelevanceScoringService.score(list('Y', { match: { kind: 'listKeyword' }, listEnded: true }), 'cfm');
+    expect(current).toBeGreaterThan(ended);
+  });
 });

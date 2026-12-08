@@ -209,7 +209,13 @@ export class RelevanceScoringService {
     if (item._idMatch) return ID_MATCH_SCORE;
 
     const matchKind = item?.metadata?.match?.kind;
-    if (matchKind && Object.hasOwn(MATCH_RANK, matchKind)) return MATCH_RANK[matchKind];
+    // An ended list (ListAdapter: every dated entry past) loses the list lift, so this
+    // year's plan leads last year's when both match.
+    const listEnded = item?.metadata?.category === 'list' && item.metadata?.listEnded === true;
+    if (matchKind && Object.hasOwn(MATCH_RANK, matchKind)) {
+      const rank = MATCH_RANK[matchKind];
+      return listEnded && (matchKind === 'listKeyword' || matchKind === 'listItem') ? rank - LIST_TITLE_BAND : rank;
+    }
 
     const childCount = item.childCount || item.metadata?.childCount || 0;
     const childBonus = childCount > 0
@@ -249,7 +255,7 @@ export class RelevanceScoringService {
     // list with whatever the adapters happened to return.
     if (!base) return 0;
 
-    const listBand = item.metadata?.category === 'list' ? LIST_TITLE_BAND : 0;
+    const listBand = item.metadata?.category === 'list' && !listEnded ? LIST_TITLE_BAND : 0;
 
     return base
       + listBand

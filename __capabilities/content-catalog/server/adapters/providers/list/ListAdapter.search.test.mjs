@@ -86,10 +86,10 @@ describe('ListAdapter.search', () => {
     expect(ids(r).filter(i => i === 'watchlist:scriptures2026')).toHaveLength(1);
   });
 
-  it('lists watchlists before programs before menus', async () => {
+  it('lists a list named by the words before one that only holds an entry with them', async () => {
     const { a } = makeAdapter();
     const r = ids(await a.search({ text: 'kids' }));
-    expect(r.indexOf('watchlist:parenting')).toBeLessThan(r.indexOf('menu:kids'));
+    expect(r.indexOf('menu:kids')).toBeLessThan(r.indexOf('watchlist:parenting'));
   });
 
   it('never asks the registry (no network for a thumbnail)', async () => {
@@ -122,5 +122,30 @@ describe('ListAdapter.search', () => {
     await a.search({ text: 'zorblax' });                                            // triggers the background rebuild
     await a.prepareSearch();
     expect(kind(await a.search({ text: 'zorblax' }), 'menu:kids')).toBe('listItem');
+  });
+
+  it('marks a list whose dated entries are all past as ended, and a current one not', async () => {
+    const a = new ListAdapter({ dataPath: '/fake', registry: { resolve: vi.fn() }, now: () => new Date('2026-12-07T12:00:00Z') });
+    const dated = (title, skips) => ({ title, metadata: {}, sections: [{ items: skips.map((d, i) => ({ title: `Week ${i}`, skip_after: d, play: { contentId: 'plex:1' } })) }] });
+    a._listCache.set('watchlists:comefollowme2025', { mtime: 1, data: dated('Come Follow Me 2025', ['2025-05-04', '2025-12-28']) });
+    a._listCache.set('watchlists:scriptures2026', { mtime: 1, data: dated('Come Follow Me 2026', ['2026-01-11', '2026-12-20']) });
+    a._listCache.set('watchlists:parenting', { mtime: 1, data: list('Parenting', ['Come follow me talk']) });
+    const r = await a.search({ text: 'come follow me' });
+    const ended = (id) => r.find(x => x.id === id)?.metadata?.listEnded === true;
+    expect(ended('watchlist:comefollowme2025')).toBe(true);
+    expect(ended('watchlist:scriptures2026')).toBe(false);
+  });
+
+  it('keeps only a few lists found by an entry when a list is named outright', async () => {
+    const a = new ListAdapter({ dataPath: '/fake', registry: { resolve: vi.fn() } });
+    a._listCache.set('watchlists:scriptures2026', { mtime: 1, data: list('Come Follow Me 2026', ['Moses 1']) });
+    a._listCache.set('watchlists:comefollowme2025', { mtime: 1, data: list('Old plan', ['Come Follow Me week 1']) });
+    a._listCache.set('watchlists:parenting', { mtime: 1, data: list('Parenting', ['Come Follow Me family night']) });
+    a._listCache.set('programs:morning-program', { mtime: 1, data: list('Morning Program', ['Come Follow Me']) });
+    a._listCache.set('menus:bible', { mtime: 1, data: list('Bible', ['Come Follow Me']) });
+    a._listCache.set('menus:kids', { mtime: 1, data: list('Kids', ['Come Follow Me for kids']) });
+    const r = await a.search({ text: 'come follow me' });
+    expect(r[0].id).toBe('watchlist:scriptures2026');
+    expect(r.filter(x => x.metadata?.match?.kind === 'listItem')).toHaveLength(2);
   });
 });
