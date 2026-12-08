@@ -797,6 +797,31 @@ $sticky-left-columns: (
       opacity: 0.45;
     }
 
+    // The date's own checkbox stays out of the way while it is on, so the eye
+    // reads the content; off, it shows at full contrast. The row's checkbox
+    // (col-active) is unchanged.
+    > .mantine-Checkbox-root {
+      flex-shrink: 0;
+      transform: scale(0.8);
+      opacity: 0.3;
+      filter: grayscale(1);
+      transition: opacity var(--ds-transition-fast), filter var(--ds-transition-fast);
+    }
+
+    &:hover > .mantine-Checkbox-root,
+    > .mantine-Checkbox-root:focus-within {
+      opacity: 0.8;
+    }
+
+    &[data-off] > .mantine-Checkbox-root {
+      opacity: 1;
+      filter: none;
+
+      .mantine-Checkbox-input {
+        border-color: var(--ds-text-secondary, var(--ds-text-muted));
+      }
+    }
+
     // The closed cell: the value card as a full-width button.
     .cell-card {
       display: block;
