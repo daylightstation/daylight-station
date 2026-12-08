@@ -64,6 +64,22 @@ pio run -e m5-atom -t upload --upload-port /dev/cu.usbserial-XXXX
 pio device monitor -b 115200        # watch [wifi]/[http]/[ir] logs
 ```
 
+### Over the air
+
+A board whose config sets `device.ota.enabled: true` with a `device.ota.password`
+takes updates over Wi-Fi (ArduinoOTA, espota on UDP :3232), so it can stay where it
+is mounted:
+
+```bash
+node tools/flash.mjs "$DAYLIGHT_BASE_PATH/data/household/hardware/ir-blasters.yml" office-tv --ota
+```
+
+It sends to `device.ip`, else `ir-<id>.local` (`--port` overrides). The password
+travels in the environment and is redacted from PlatformIO's output. `GET /health`
+reports `ota` and the `build` time, which is how to confirm the new image is running.
+A board still on an image without OTA, or a change to the partition table, needs one
+USB flash first. A failed update reboots into the image it had.
+
 ## Status LED (onboard SK6812, GPIO27)
 
 | Color | Meaning |
