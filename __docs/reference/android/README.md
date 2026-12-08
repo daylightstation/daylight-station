@@ -370,7 +370,7 @@ missing provider is a normal state.
 | `InputLock` | `lockdown` | `volume-keys`: while the lock is active a volume key does nothing |
 | `PageOpener` | `webview-host` | `bookmarks`: show a URL in the app's page, now or in the window that attaches next |
 | `LinkHandler` (one per link kind) | `bookmarks` (`open`, `bookmark`), `one-tap-actions` (`action`) | `notifications`: hands a checked link to the handler of its kind |
-| `LinkKeySource` | `notifications` | `one-tap-actions`: the link key for the links its surfaces launch (carried in the fragment, replaced once a day at a payload start) |
+| `LinkKeySource` | `notifications` | `one-tap-actions`: the link key for the links its surfaces launch (carried in the fragment, kept for the life of the install) |
 | `ActionList` | `one-tap-actions` | `widgets`: the actions and their keyed links, in process only |
 | `PackageGate` | `lockdown` | `lease-gate`: a closed package is kept from the front, and hidden as well where this app is device owner |
 | `KioskSurface` | `webview-host` | `lockdown`, `screen-power`, `app-launcher` and `debug-tools`: the kiosk window, its page, evaluate and capture |

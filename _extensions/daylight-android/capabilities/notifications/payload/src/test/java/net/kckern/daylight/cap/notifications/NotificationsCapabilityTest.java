@@ -213,7 +213,7 @@ public class NotificationsCapabilityTest {
         assertFalse(port.ready());
     }
 
-    // ── the key rotates once a day, and the key before is kept for a day ─────
+    // ── the key is made once and kept for the life of the install ─────
 
     /** A capability on its own core and clock: {@code now[0]} is its wall clock. */
     private NotificationsCapability onClock(File payloads, long[] now) throws Exception {
@@ -230,60 +230,28 @@ public class NotificationsCapabilityTest {
         return c.handle(uri).status;
     }
 
-    @Test public void startsWithinADayKeepTheKeySoARewriteCutShortStillWorks() throws Exception {
+    @Test public void restartsAndDaysKeepTheKeySoPinnedShortcutsKeepWorking() throws Exception {
         final long[] now = { 1_000_000_000L };
         File payloads = tmp.newFolder();
         NotificationsCapability c = onClock(payloads, now);
         c.start();
         String first = c.installKey();
         c.stop();
-        // Background jobs restart the payload many times a day: the key stays.
-        for (int i = 0; i < 96; i++) {
-            now[0] += 15 * 60_000L - 1;
+        // Background jobs restart the payload many times a day, for weeks: the key stays.
+        for (int i = 0; i < 96 * 30; i++) {
+            now[0] += 15 * 60_000L;
             NotificationsCapability again = onClock(payloads, now);
             again.start();
             assertEquals("start " + i, first, again.installKey());
             again.stop();
         }
-    }
-
-    @Test public void theKeyRotatesADayOnAndTheOneBeforeIsHonouredForADay() throws Exception {
-        final long[] now = { 1_000_000_000L };
-        File payloads = tmp.newFolder();
-        NotificationsCapability c = onClock(payloads, now);
-        c.start();
-        String before = c.installKey();
-        c.stop();
-
-        now[0] += LinkKey.ROTATE_MS;
-        NotificationsCapability next = onClock(payloads, now);
-        next.start();
-        String after = next.installKey();
-        assertNotEquals("a day on, a start replaces the key", before, after);
-        assertEquals(200, status(next, "daylight://action/lights-off#k=" + after));
-        assertEquals("a shortcut not rewritten yet still works", 200, status(next, "daylight://action/lights-off#k=" + before));
-        next.stop();
-
-        // A cold start: the tap reaches a payload that has not run start() yet. The key
-        // before is read from disk, with its grace, and the key is not replaced by reading.
-        now[0] += 60 * 60_000L;
+        // A cold start: the tap reaches a payload that has not run start() yet.
         NotificationsCapability cold = onClock(payloads, now);
-        assertEquals(200, status(cold, "daylight://action/lights-off#k=" + before));
-        assertEquals(after, cold.installKey());
-
-        now[0] += NotificationsCapability.PREVIOUS_KEY_MS;
-        NotificationsCapability late = onClock(payloads, now);
-        assertEquals("a day after the replacement the old key is no key", 403,
-                status(late, "daylight://action/lights-off#k=" + before));
-        late.start();   // and this start, a day on, replaces the key again
-        assertNotEquals(after, late.installKey());
-        assertEquals("the key from two replacements ago never works", 403,
-                status(late, "daylight://action/lights-off#k=" + before));
-        assertEquals(200, status(late, "daylight://action/lights-off#k=" + after));
-        late.stop();
+        assertEquals(200, status(cold, "daylight://action/lights-off#k=" + first));
+        assertEquals(first, cold.installKey());
     }
 
-    @Test public void aClockSetBackDoesNotStretchAKeysLife() throws Exception {
+    @Test public void aClockSetBackKeepsTheKey() throws Exception {
         final long[] now = { 5_000_000_000L };
         File payloads = tmp.newFolder();
         NotificationsCapability c = onClock(payloads, now);
@@ -293,7 +261,7 @@ public class NotificationsCapabilityTest {
         now[0] -= 60 * 60_000L;
         NotificationsCapability back = onClock(payloads, now);
         back.start();
-        assertNotEquals(first, back.installKey());
+        assertEquals(first, back.installKey());
         back.stop();
     }
 

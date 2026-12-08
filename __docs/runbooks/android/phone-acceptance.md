@@ -33,8 +33,8 @@ holds what was said, typed or photographed; the files in the two inboxes do, so 
 not copy them off the phone for a check that a listing answers.
 
 The link key is needed to send a keyed link from adb. It is in
-`files/payloads/state/link-key` and is replaced once a day (at the first payload
-start a day after the last replacement), so read it again before each session. Read it with `run-as` (a debug
+`files/payloads/state/link-key` and stays the same for the life of the install
+(a reinstall or cleared app data makes a new one). Read it with `run-as` (a debug
 build) into a shell variable and do not paste it anywhere. It goes in the link's
 fragment:
 

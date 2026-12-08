@@ -60,15 +60,13 @@ public class LinkKeyTest {
         assertFalse(read.previousHonoured(50_000 + LinkKey.PREVIOUS_KEY_MS));
     }
 
-    @Test public void aStartReplacesTheKeyOnlyWhenItIsADayOld() throws Exception {
+    @Test public void aStartNeverReplacesTheKey() throws Exception {
         File f = new File(tmp.newFolder(), "state/link-key");
         LinkKey.Rotation made = LinkKey.atStart(f, 1_000);
         assertEquals("", made.previous);
-        assertEquals(made.current, LinkKey.atStart(f, 1_000 + LinkKey.ROTATE_MS - 1).current);
-        LinkKey.Rotation next = LinkKey.atStart(f, 1_000 + LinkKey.ROTATE_MS);
-        assertNotEquals(made.current, next.current);
-        assertEquals(made.current, next.previous);
-        assertEquals(1_000 + LinkKey.ROTATE_MS, next.rotatedAtMs);
+        long year = 365L * 24 * 60 * 60 * 1000;
+        assertEquals("a year on", made.current, LinkKey.atStart(f, 1_000 + year).current);
+        assertEquals("with the clock set back", made.current, LinkKey.atStart(f, 0).current);
     }
 
     @Test public void aKeyFromABuildWithoutStateIsDatedByItsFile() throws Exception {

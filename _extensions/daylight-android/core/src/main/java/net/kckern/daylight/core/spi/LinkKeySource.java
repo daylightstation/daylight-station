@@ -6,10 +6,9 @@ package net.kckern.daylight.core.spi;
  * own surfaces (shortcuts, tiles, the widget) ask for it here when they build a link.
  * It is never sent to a page, written to a log or returned by a route.
  *
- * The key is replaced once a day, at a payload start. A capability that builds links
- * starts after `notifications` and builds them again at each start with the key in
- * force; a link built under the key before keeps working for a day after the
- * replacement, and one from two replacements ago never works.
+ * The key is made once per install and kept: a new install (or cleared app data) makes
+ * a new one. A capability that builds links starts after `notifications` and builds
+ * them again at each start, so its surfaces always carry the key in force.
  */
 public interface LinkKeySource {
     /** 32 or more characters. */

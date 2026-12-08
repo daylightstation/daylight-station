@@ -276,29 +276,29 @@ was last replaced and the key before it.
   path and query of a `daylight://` link and without its fragment. A key in the
   query would be in that log; a key in the fragment is not. A `k` in the query
   is not a key and is refused where one is needed.
-- **It is replaced once a day.** The first payload start a day (24 h) after the
-  last replacement makes a new key; the starts in between keep it. Background
-  jobs (the inbox poll, the keep job) start and stop the payload many times an
-  hour, often for under a second, and a key replaced at each of those starts
-  left shortcuts and the widget under a key the app no longer took. A clock that
-  reads earlier than the last replacement also replaces it.
+- **It is kept for the life of the install.** It is made at the first start of
+  an install and never replaced by a start; a new install, or clearing the app's
+  data, makes a new one. Pinned shortcuts and the widget carry it, and a key that
+  changed broke them: background jobs start and stop the payload many times an
+  hour, often for under a second, too briefly for every surface to be rewritten.
+  The key is only a guard against other apps on the phone sending `daylight://`
+  links; it never leaves the phone except inside the app's own links, and it is
+  never logged. If one ever leaks, clear the app's data or reinstall.
 - **Surfaces are rebuilt at every start.** `notifications` starts before the
   capabilities that build links, and each of them builds its links again at
   start with the key in force: the launcher shortcuts and the tile cache
   (`one-tap-actions`), the widget (`widgets`), and the quick-input notices when
-  they are next posted. A rewrite cut short by a stop heals at the next start.
-  A link seen once, in a log or over a shoulder, stops working within two days.
-- **The key before is honoured for a day after it was replaced.** It is read
-  from `link-key.state`, so it holds across restarts and for a tap that
-  cold-starts the app before the payload's start has run. After the day it is
-  refused, and a key from two replacements ago never works.
+  they are next posted.
+- **A key before a reset.** `link-key.state` keeps the key before the last
+  replacement and when it was replaced; that key is honoured for a day after. No
+  start replaces the key today, so this only matters for an explicit reset.
 - **Pinned shortcuts.** The launcher keeps a pinned shortcut's intent, key
   included. A shortcut pinned by `POST /actions/pin` has an id of its own
   (`pin-<action id>`). At each start and each publish, every pinned shortcut is
   found by its shortcut id and rewritten with a link under the key in force
   (`ShortcutManager.updateShortcuts`); one whose action no longer exists is
   disabled. So the key in the launcher is never older than the run the app is
-  in, and a pinned shortcut keeps working across rotations. Android does not
+  in, and a pinned shortcut always carries the key in force. Android does not
   tell an activity which shortcut started it, so the shortcut id alone cannot
   stand in for a key in the intent: any app could send the same id.
 - A notice that was posted before a restart carries the key of that run. The

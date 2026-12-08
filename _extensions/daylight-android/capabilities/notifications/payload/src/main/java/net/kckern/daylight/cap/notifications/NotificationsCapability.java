@@ -133,12 +133,9 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
      * payload too. Nothing here can fail on a bad setting.
      */
     @Override public void start() {
-        // A new key once a day, not at every start: background jobs start and stop the
-        // payload many times an hour, often too briefly for the shortcuts and the widget to
-        // be rewritten. This capability starts before the ones that build links
-        // (one-tap-actions, widgets, quick-input), and they rebuild their surfaces at every
-        // start with the key in force, so a rewrite cut short heals at the next start. The
-        // key before a replacement is honoured for a day after it (kept on disk).
+        // The key is made once per install and kept: pinned shortcuts and the widget carry
+        // it. The capabilities that build links (one-tap-actions, widgets, quick-input) start
+        // after this one and rebuild their surfaces at every start with the key in force.
         synchronized (this) {
             keys = LinkKey.atStart(keyFile(), clock.getAsLong());
         }
