@@ -302,6 +302,12 @@ public final class NowPlayingNote {
         if (changed) tell();
     }
 
+    /** The two places something plays: this phone, and the one screen or speaker the phone is remote for. */
+    public enum Slot { LOCAL, REMOTE }
+
+    /** One slot's entry, null for nothing loaded there. The mini player draws a rail for each that has one. */
+    public static Entry in(Slot slot) { return slot == Slot.LOCAL ? local : remote; }
+
     /** What the strip shows: the one playing (the newer, if both are), else the newer paused one; null for none. */
     public static Entry current() {
         Entry a = local, b = remote;

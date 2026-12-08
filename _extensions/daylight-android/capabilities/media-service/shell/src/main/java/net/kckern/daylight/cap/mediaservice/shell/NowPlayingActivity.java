@@ -632,6 +632,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private android.view.VelocityTracker dismissVelocity;
     private float dismissX, dismissY;
     private boolean dismissArmed, dismissDragging, dismissSeeThrough;
+    /** The status bar's tint (the header's top color), put back when a drag springs back. */
+    private int statusTop = android.graphics.Color.BLACK;
 
     /**
      * Swipe down anywhere on the screen closes it (DismissGesture has the rules): the sheet
@@ -752,6 +754,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * sheet moves over the page color. Undone when it springs back.
      */
     private void seeThrough(boolean on) {
+        // The window paints the status bar in the header's tint (applyTheme). Left painted, it stays at the
+        // top while the sheet moves down: a strip of the header trailing the drag. Clear while dragged.
+        getWindow().setStatusBarColor(on ? android.graphics.Color.TRANSPARENT : statusTop);
         if (on == dismissSeeThrough || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return;
         dismissSeeThrough = on;
         try {
@@ -5875,7 +5880,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         backdropFade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] { DaylightTheme.withAlpha(t.background, 0x40), DaylightTheme.withAlpha(t.background, 0xd0), t.background }));
         Window w = getWindow();
-        w.setStatusBarColor(top);
+        statusTop = top;
+        // Mid-drag the status bar stays clear (seeThrough); it takes the new tint when the sheet settles.
+        if (!dismissDragging) w.setStatusBarColor(top);
         w.setNavigationBarColor(t.background);
         View decor = w.getDecorView();
         int flags = decor.getSystemUiVisibility();

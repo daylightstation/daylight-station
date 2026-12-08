@@ -33,6 +33,16 @@ public class NowPlayingNoteTest {
         org.junit.Assert.assertNull(NowPlayingNote.forTarget("garage-tv"));
     }
 
+    @Test public void bothSlotsHoldTheirOwnEntrySoBothRailsShow() {
+        NowPlayingNote.update("local", "This phone", "A talk", true, 1);
+        NowPlayingNote.update("office-tv", "Office", "A song", true, 2);
+        assertEquals("A talk", NowPlayingNote.in(NowPlayingNote.Slot.LOCAL).title);
+        assertEquals("A song", NowPlayingNote.in(NowPlayingNote.Slot.REMOTE).title);
+        NowPlayingNote.update("office-tv", "Office", "", false, 3);
+        assertNull(NowPlayingNote.in(NowPlayingNote.Slot.REMOTE));
+        assertEquals("A talk", NowPlayingNote.in(NowPlayingNote.Slot.LOCAL).title);
+    }
+
     @Test public void anEmptyTitleClearsItsTarget() {
         NowPlayingNote.update("office-tv", "Office", "A song", true, 1);
         NowPlayingNote.update("office-tv", "Office", "", false, 2);
