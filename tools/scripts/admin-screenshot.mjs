@@ -2,18 +2,19 @@
 // admin-screenshot.mjs — screenshots of admin pages as a signed-in person
 // sees them, for checking a change on the rendered screen.
 //
-//   DAYLIGHT_BASE_URL=<origin> DAYLIGHT_AGENT_USERNAME=… DAYLIGHT_AGENT_PASSWORD=… \
+//   DAYLIGHT_BASE_URL=<origin> DAYLIGHT_ADMIN_TOKEN_FILE=<path to a 0600 file holding a session token> \
 //     node tools/scripts/admin-screenshot.mjs --out <dir> --shot name=/admin/path[@WIDTHxHEIGHT] [--shot …]
 //       [--wait <selector>] [--element <selector>] [--scroll-x <px> [--track <selector>]]
 //
 // Read only: it logs in, loads pages and saves pictures. Any request the page
-// makes other than GET/HEAD is blocked, and it never clicks or types. The
-// credentials and the token are never printed, logged or written to disk.
+// makes other than GET/HEAD is blocked, and it never clicks or types. It does
+// not log in: it reads an existing admin session token from the file named by
+// DAYLIGHT_ADMIN_TOKEN_FILE, and never prints, logs or copies that token.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const ENV_VARS = ['DAYLIGHT_BASE_URL', 'DAYLIGHT_AGENT_USERNAME', 'DAYLIGHT_AGENT_PASSWORD'];
+export const ENV_VARS = ['DAYLIGHT_BASE_URL', 'DAYLIGHT_ADMIN_TOKEN_FILE'];
 export const EXIT_USAGE = 64;
 
 const DEFAULT_VIEWPORT = { width: 1440, height: 900 };
@@ -89,16 +90,21 @@ export function scrub(message, secrets) {
   return text;
 }
 
-async function logIn(baseUrl, username, password) {
-  const response = await fetch(new URL('/api/v1/auth/token', baseUrl), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
+/** The session token from its file; refuses an empty file. */
+export function readTokenFile(file) {
+  const token = fs.readFileSync(file, 'utf8').trim();
+  if (!token) throw new Error('the token file is empty');
+  return token;
+}
+
+/** A token the server no longer accepts: say so plainly, without the token. */
+async function checkToken(baseUrl, token) {
+  const response = await fetch(new URL('/api/v1/admin/content/lists', baseUrl), {
+    headers: { Authorization: `Bearer ${token}` },
   });
-  if (!response.ok) throw new Error(`login failed: HTTP ${response.status}`);
-  const body = await response.json();
-  if (!body?.token) throw new Error('login failed: no token in the response');
-  return body.token;
+  if (response.status === 401 || response.status === 403) {
+    throw new Error(`the admin session token was rejected (HTTP ${response.status})`);
+  }
 }
 
 function groupByViewport(shots) {
@@ -183,10 +189,11 @@ async function run(argv, env) {
   fs.mkdirSync(options.outDir, { recursive: true });
 
   const baseUrl = env.DAYLIGHT_BASE_URL;
-  const secrets = [env.DAYLIGHT_AGENT_PASSWORD];
+  const secrets = [];
   try {
-    const token = await logIn(baseUrl, env.DAYLIGHT_AGENT_USERNAME, env.DAYLIGHT_AGENT_PASSWORD);
+    const token = readTokenFile(env.DAYLIGHT_ADMIN_TOKEN_FILE);
     secrets.push(token);
+    await checkToken(baseUrl, token);
     const { chromium } = await import('playwright');
     const browser = await chromium.launch();
     try {
@@ -209,7 +216,6 @@ async function run(argv, env) {
 }
 
 async function main() {
-  const secrets = [process.env.DAYLIGHT_AGENT_PASSWORD];
   try {
     await run(process.argv.slice(2), process.env);
   } catch (error) {
@@ -218,7 +224,7 @@ async function main() {
       console.error(USAGE);
       process.exit(EXIT_USAGE);
     }
-    console.error(`admin-screenshot: ${scrub(error.message, secrets)}`);
+    console.error(`admin-screenshot: ${error.message}`);
     process.exit(1);
   }
 }

@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { EXIT_USAGE, missingEnv, parseArgs, parseShot, resolveOutDir, scrub } from './admin-screenshot.mjs';
+import fs from 'node:fs';
+import { EXIT_USAGE, missingEnv, parseArgs, parseShot, readTokenFile, resolveOutDir, scrub } from './admin-screenshot.mjs';
 
 const script = fileURLToPath(new URL('./admin-screenshot.mjs', import.meta.url));
 const repoRoot = path.resolve(path.dirname(script), '..', '..');
@@ -55,25 +56,30 @@ describe('output directory', () => {
 
 describe('credentials', () => {
   it('names the missing variables', () => {
-    expect(missingEnv({ DAYLIGHT_BASE_URL: 'https://example.test' })).toEqual([
-      'DAYLIGHT_AGENT_USERNAME',
-      'DAYLIGHT_AGENT_PASSWORD',
-    ]);
+    expect(missingEnv({ DAYLIGHT_BASE_URL: 'https://example.test' })).toEqual(['DAYLIGHT_ADMIN_TOKEN_FILE']);
+  });
+
+  it('reads the token from its file and refuses an empty one', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-shot-'));
+    const file = path.join(dir, 'token');
+    fs.writeFileSync(file, 'abc.def\n', { mode: 0o600 });
+    expect(readTokenFile(file)).toBe('abc.def');
+    fs.writeFileSync(file, '  \n');
+    expect(() => readTokenFile(file)).toThrow(/empty/);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it('scrubs secrets out of a message', () => {
-    expect(scrub('bad password hunter2 and token abc.def', ['hunter2', 'abc.def'])).toBe('bad password *** and token ***');
+    expect(scrub('bad token abc.def here', ['abc.def'])).toBe('bad token *** here');
   });
 
-  it('exits 64 naming the variables, never their values, when one is missing', () => {
+  it('exits 64 naming the missing variables when one is missing', () => {
     const result = spawnSync(process.execPath, [script, '--out', os.tmpdir(), '--shot', 'a=/admin'], {
-      env: { PATH: process.env.PATH, DAYLIGHT_AGENT_PASSWORD: 'secret-value-123' },
+      env: { PATH: process.env.PATH, DAYLIGHT_BASE_URL: 'https://example.test' },
       encoding: 'utf8',
     });
     expect(result.status).toBe(EXIT_USAGE);
-    expect(result.stderr).toContain('DAYLIGHT_BASE_URL');
-    expect(result.stderr).toContain('DAYLIGHT_AGENT_USERNAME');
-    expect(result.stderr).not.toContain('secret-value-123');
+    expect(result.stderr).toContain('DAYLIGHT_ADMIN_TOKEN_FILE');
     expect(result.stdout).toBe('');
   });
 });
