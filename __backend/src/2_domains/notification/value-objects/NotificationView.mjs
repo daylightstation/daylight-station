@@ -64,10 +64,6 @@ export class NotificationView {
     Object.freeze(this);
   }
 
-  toJSON() {
-    return { blocks: this.blocks.map(b => ({ ...b })), deepLink: this.deepLink };
-  }
-
   /** Null for no view. */
   static from(value) {
     if (value == null) return null;

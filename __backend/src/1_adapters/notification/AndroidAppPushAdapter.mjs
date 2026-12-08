@@ -9,6 +9,9 @@ export const ANDROID_ACK_TIMEOUT_MS = 4000;
 export const ANDROID_BACKGROUND_ACK_TIMEOUT_MS = 10_000;
 export const BACKGROUND_HELLO_SEC = 60;
 
+const attentionWire = a => ({ level: a.level, vibration: a.vibration, sound: a.sound, timeoutSec: a.timeoutSec, critical: a.critical });
+const viewWire = v => (v ? { blocks: v.blocks.map(b => ({ ...b })), deepLink: v.deepLink } : null);
+
 /** The notification as the DaylightStation Android app reads it (push-receiver capability). */
 export function toAndroidWire(intent) {
   const p = intent.presentation || {};
@@ -30,9 +33,9 @@ export function toAndroidWire(intent) {
       replyPlaceholder: a.replyPlaceholder, deepLink: a.deepLink,
     })),
     // How hard to ask for attention; each device lowers it to what it may do and says so in its ack.
-    attention: NotificationAttention.from(intent.attention, { importance: p.importance || 'default' }).toJSON(),
+    attention: attentionWire(NotificationAttention.from(intent.attention, { importance: p.importance || 'default' })),
     // What a full-screen view draws; null: the phone draws title, body and actions.
-    view: NotificationView.from(intent.view ?? null)?.toJSON() ?? null,
+    view: viewWire(NotificationView.from(intent.view ?? null)),
     createdAt: intent.createdAt ?? null,
   };
 }

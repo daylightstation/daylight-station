@@ -13,7 +13,8 @@ const ride = {
 describe('NotificationView', () => {
   it('holds the blocks in order, and no view-level link by default', () => {
     const v = new NotificationView(ride);
-    expect(v.toJSON()).toEqual({ ...ride, deepLink: null });
+    expect(v.blocks).toEqual(ride.blocks);
+    expect(v.deepLink).toBeNull();
   });
   it('the closed list of block types', () => {
     expect(VIEW_BLOCK_TYPES).toEqual(['title', 'body', 'image', 'countdown', 'actions', 'link']);
@@ -23,10 +24,8 @@ describe('NotificationView', () => {
       blocks: [{ type: 'image', url: '/api/v1/img/car.jpg' }, { type: 'link', label: 'Open the map', deepLink: '/home' }],
       deepLink: '/home',
     });
-    expect(v.toJSON()).toEqual({
-      blocks: [{ type: 'image', url: '/api/v1/img/car.jpg' }, { type: 'link', label: 'Open the map', deepLink: '/home' }],
-      deepLink: '/home',
-    });
+    expect(v.blocks).toEqual([{ type: 'image', url: '/api/v1/img/car.jpg' }, { type: 'link', label: 'Open the map', deepLink: '/home' }]);
+    expect(v.deepLink).toBe('/home');
   });
   it('drops keys a block type does not hold', () => {
     const v = new NotificationView({ blocks: [{ type: 'title', text: 'Dinner', colour: 'red' }] });

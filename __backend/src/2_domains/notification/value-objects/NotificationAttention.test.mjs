@@ -4,10 +4,10 @@ import { NotificationAttention, ATTENTION_LEVELS, VIBRATIONS } from './Notificat
 describe('NotificationAttention', () => {
   it('holds a level, a vibration, a sound, a timeout and critical', () => {
     const a = new NotificationAttention({ level: 'full-screen', vibration: 'car-here', sound: 'alarm', timeoutSec: 120, critical: true });
-    expect(a.toJSON()).toEqual({ level: 'full-screen', vibration: 'car-here', sound: 'alarm', timeoutSec: 120, critical: true });
+    expect({ ...a }).toEqual({ level: 'full-screen', vibration: 'car-here', sound: 'alarm', timeoutSec: 120, critical: true });
   });
   it('defaults: no vibration of its own, the default sound, stays until dismissed, not critical', () => {
-    expect(new NotificationAttention({ level: 'wake' }).toJSON()).toEqual({ level: 'wake', vibration: 'none', sound: 'default', timeoutSec: 0, critical: false });
+    expect(new NotificationAttention({ level: 'wake' })).toEqual({ level: 'wake', vibration: 'none', sound: 'default', timeoutSec: 0, critical: false });
   });
   it('the closed lists', () => {
     expect(ATTENTION_LEVELS).toEqual(['passive', 'heads-up', 'wake', 'full-screen']);
@@ -39,11 +39,11 @@ describe('NotificationAttention', () => {
       expect(NotificationAttention.from(undefined).level).toBe('passive');
     });
     it('a given level without other fields keeps the defaults', () => {
-      expect(NotificationAttention.from({ level: 'full-screen' }, { importance: 'low' }).toJSON())
+      expect(NotificationAttention.from({ level: 'full-screen' }, { importance: 'low' }))
         .toEqual({ level: 'full-screen', vibration: 'none', sound: 'default', timeoutSec: 0, critical: false });
     });
     it('a block without a level takes the level from importance', () => {
-      expect(NotificationAttention.from({ vibration: 'double' }, { importance: 'high' }).toJSON())
+      expect(NotificationAttention.from({ vibration: 'double' }, { importance: 'high' }))
         .toMatchObject({ level: 'heads-up', vibration: 'double' });
     });
     it('passes an instance through', () => {

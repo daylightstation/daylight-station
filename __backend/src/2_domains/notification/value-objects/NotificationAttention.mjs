@@ -39,10 +39,6 @@ export class NotificationAttention {
   /** Wake and full-screen ask for more than a card: a transport that cannot do them shows less. */
   get isLoud() { return this.level === 'wake' || this.level === 'full-screen'; }
 
-  toJSON() {
-    return { level: this.level, vibration: this.vibration, sound: this.sound, timeoutSec: this.timeoutSec, critical: this.critical };
-  }
-
   /**
    * The attention a producer gave, or the one its presentation implies: heads-up
    * for high importance, else passive. So a producer that never names attention
