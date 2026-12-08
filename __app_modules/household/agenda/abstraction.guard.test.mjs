@@ -1,42 +1,74 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/**
+ * Agenda knows no series by name. Every source file of the agenda module is
+ * scanned, plus the shared-table files that carry the date columns. The
+ * content catalog's own source-display code is not scanned: knowing content
+ * sources is the catalog's job.
+ */
 const root = path.dirname(fileURLToPath(import.meta.url));
-// The shared Lists table: its planner files are checked against `banned` only.
-const shared = path.resolve(root, '../../../__capabilities/content-catalog/browser/admin');
+const repo = path.resolve(root, '../../..');
 const banned = /\b(fhe|hymn|spotlight|lesson|clip|singalong|plex|family-selector)\b/i;
 const weekday = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i;
-const governed = [
+const SOURCE = /\.(mjs|js|jsx)$/;
+const SKIPPED_FOLDERS = new Set(['node_modules', '__fixtures__']);
+
+// The weekday enum, and the weekly-plan (Monday-week) code retired with the weekly-plan editors.
+const weekdayAllowed = new Set([
   'portable/occurrences.mjs',
-  'portable/presence.mjs',
-  'portable/resolveTable.mjs',
-  'portable/programCommands.mjs',
-  'server/domain/programContract.mjs',
-  'server/adapters/YamlProgramStore.mjs',
-  'server/application/OccurrenceWriter.mjs',
-  'server/application/heldHistory.mjs',
-  'server/application/AgendaProgramService.mjs',
-  'server/application/ProgramMigration.mjs',
-  '../../../__capabilities/content-catalog/server/application/services/ContentSequenceService.mjs',
+  'server/domain/calendar.mjs',
+  'server/domain/contracts.mjs',
+  'server/domain/copyPlan.mjs',
+  'server/application/AgendaMigration.mjs',
+]);
+
+// Shared-table files with the date-column behaviour; scanned when present on this branch.
+const sharedTable = [
+  '__capabilities/content-catalog/browser/admin/ListInputCell.jsx',
+  '__capabilities/content-catalog/browser/admin/dateColumns.js',
 ];
 
-const sharedGoverned = [];
+function isTest(name) {
+  return /\.test\.(mjs|js|jsx)$/.test(name) || name === 'abstraction.guard.test.mjs';
+}
+
+function sourceFiles(folder, prefix = '') {
+  const files = [];
+  for (const name of readdirSync(folder).sort()) {
+    const full = path.join(folder, name);
+    const relative = prefix ? `${prefix}/${name}` : name;
+    if (statSync(full).isDirectory()) {
+      if (!SKIPPED_FOLDERS.has(name)) {
+        files.push(...sourceFiles(full, relative));
+      }
+      continue;
+    }
+    if (SOURCE.test(name) && !isTest(name)) {
+      files.push(relative);
+    }
+  }
+  return files;
+}
 
 describe('agenda code knows no series by name', () => {
-  for (const file of sharedGoverned) {
-    it(`shared table: ${file}`, () => {
-      expect(readFileSync(path.join(shared, file), 'utf8')).not.toMatch(banned);
-    });
-  }
-  for (const file of governed) {
+  for (const file of sourceFiles(root)) {
     it(file, () => {
       const text = readFileSync(path.join(root, file), 'utf8');
       expect(text).not.toMatch(banned);
-      if (!file.endsWith('occurrences.mjs')) {
+      if (!weekdayAllowed.has(file)) {
         expect(text).not.toMatch(weekday);
       }
+    });
+  }
+
+  for (const file of sharedTable.filter((entry) => existsSync(path.join(repo, entry)))) {
+    it(`shared table: ${file}`, () => {
+      const text = readFileSync(path.join(repo, file), 'utf8');
+      expect(text).not.toMatch(banned);
+      expect(text).not.toMatch(weekday);
     });
   }
 });
