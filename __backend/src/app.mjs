@@ -217,6 +217,9 @@ import { createDevProxy } from '#api/v1/middleware/createDevProxy.mjs';
 import { createFrontendStaticRouter, frameAncestorsPolicy } from '#api/middleware/platformHttp.mjs';
 import { DevRequestForwarder } from '#adapters/http/DevRequestForwarder.mjs';
 import { createAdminRouter } from "./4_api/v1/routers/admin/index.mjs";
+import { createAdminContentSegmentsRouter } from "../../__capabilities/content-catalog/server/api/admin/contentSegments.mjs";
+import { YamlSurroundSegmentWriter } from "../../__capabilities/content-catalog/server/adapters/persistence/YamlSurroundSegmentWriter.mjs";
+import { RecordingPeaks } from "../../__app_modules/media/media/server/application/segments/RecordingPeaks.mjs";
 import { createOAuthRouter } from "./4_api/v1/routers/admin/oauth.mjs";
 // Admin app-services (constructed HERE at the composition root and injected into
 // the admin router; keeps 4_api/**/admin/* free of #apps imports).
@@ -4840,8 +4843,39 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     adminApiLogger.info?.('oauth.withings.disabled', { reason: 'Withings client_id/client_secret not configured' });
   }
 
+  // Content Segments admin: surround sidecar editor (writer + whole-recording peaks).
+  const segmentsPlex = contentRegistry.get('plex');
+  const segmentsSurroundDir = path.join(dataBasePath, 'content', 'surround');
+  const contentSegmentsRouter = createAdminContentSegmentsRouter({
+    writer: new YamlSurroundSegmentWriter({
+      rootDir: segmentsSurroundDir,
+      libraryDir: path.join(dataBasePath, 'content', 'library'),
+      backupDir: path.join(segmentsSurroundDir, '_backups', 'segments'),
+      logger: adminApiLogger.child?.({ submodule: 'content-segments' }) || adminApiLogger,
+    }),
+    peaks: new RecordingPeaks({
+      plex: segmentsPlex?.client ?? null,
+      cacheDir: path.join(mediaBasePath, 'content-segments', 'peaks'),
+      logger: adminApiLogger.child?.({ submodule: 'content-segments-peaks' }) || adminApiLogger,
+    }),
+    chapters: async (ratingKey) => {
+      if (!segmentsPlex) return { chapters: [], duration: null };
+      const [tc, meta] = await Promise.all([
+        segmentsPlex.getTrackChapters?.(ratingKey),
+        segmentsPlex.client.getMetadata(ratingKey).catch(() => null),
+      ]);
+      const ms = Number(meta?.MediaContainer?.Metadata?.[0]?.duration);
+      return {
+        chapters: (tc?.chapters ?? []).map((c) => ({ title: c.title, start: c.startMs / 1000, end: c.endMs / 1000 })),
+        duration: Number.isFinite(ms) && ms > 0 ? ms / 1000 : null,
+      };
+    },
+    logger: adminApiLogger,
+  });
+
   // Admin router - combined content, images, and eventbus management
   v1Routers.admin = createAdminRouter({
+    contentSegmentsRouter,
     shutdownDiagnostics:{householdId,read:()=>shutdownService.diagnostics()},
     resourceAliases:agendaResourceAliases,
     agendaRouter:participantRuntime.agenda.adminRouter,

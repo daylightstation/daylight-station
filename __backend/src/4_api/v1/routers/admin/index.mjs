@@ -48,6 +48,7 @@ import { createAdminDeviceRemoteRouter } from './device-remote.mjs';
  * @param {Object} config.adminArtService - Injected AdminArtService
  * @param {Object} [config.sheetMusicAdminService] - Injected piano SheetMusicAdminService (optional)
  * @param {express.Router} [config.economyAdminRouter] - Prebuilt economy Admin router (optional)
+ * @param {express.Router} [config.contentSegmentsRouter] - Prebuilt Content Segments router (optional)
  * @param {express.Router} [config.oauthRouter] - Prebuilt OAuth reconnect router (optional)
  * @param {Object} [config.logger=console] - Logger instance
  * @returns {express.Router}
@@ -59,6 +60,7 @@ export function createAdminRouter(config) {
     healthCoachAdminRouter,
     economyAdminRouter,
     peopleRouter,
+    contentSegmentsRouter,
     resourceAliases,
     adminMediaService,
     eventBusAdministration,
@@ -82,6 +84,7 @@ export function createAdminRouter(config) {
   const router = express.Router();
 
   if (agendaRouter) router.use('/content/agendas', agendaRouter);
+  if (contentSegmentsRouter) router.use('/content/segments', contentSegmentsRouter);
   if (healthCoachAdminRouter) router.use('/health-coach', healthCoachAdminRouter);
   if (economyAdminRouter) router.use('/economy', economyAdminRouter);
   if (peopleRouter) router.use('/people', peopleRouter);
@@ -200,7 +203,7 @@ export function createAdminRouter(config) {
     }));
   }
 
-  logger.info?.('admin.router.mounted', { subroutes: ['/content', '/config', '/scheduler', '/household', '/integrations', '/apps', '/art', ...(sheetMusicAdminService ? ['/sheet-music'] : []), '/images', '/media', '/ws', '/notifications', '/state-gates'] });
+  logger.info?.('admin.router.mounted', { subroutes: [...(contentSegmentsRouter ? ['/content/segments'] : []), '/content', '/config', '/scheduler', '/household', '/integrations', '/apps', '/art', ...(sheetMusicAdminService ? ['/sheet-music'] : []), '/images', '/media', '/ws', '/notifications', '/state-gates'] });
   return router;
 }
 
