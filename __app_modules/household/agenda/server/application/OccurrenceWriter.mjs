@@ -227,7 +227,12 @@ export class OccurrenceWriter {
     const calendar = series.document.calendar;
     const current = currentOccurrence({ now, calendar, occurrences: program.occurrences });
     const next = followingDate({ calendar, date: current.date, occurrences: program.occurrences });
-    const heldState = await readHeldState({ store: this.store, householdId, seriesId });
+    const heldState = await readHeldState({
+      store: this.store,
+      householdId,
+      seriesId,
+      occurrences: program.occurrences,
+    });
     const through = next ?? current.date;
     const dates = openDates({ calendar, lastHeldDate: heldState.lastHeldDate, current: current.date, through });
     const sequences = await loadSequences({ program, sequenceSource: this.sequenceSource, logger: this.logger });

@@ -15,7 +15,9 @@ import { createHash } from 'node:crypto';
 import yaml from 'js-yaml';
 import {
   appendTextFile,
+  ensureDir,
   readDirectory,
+  renameFile,
   readTextFromPath,
   saveYamlToPathAtomic,
   writeFileAtomic,
@@ -318,6 +320,16 @@ export class YamlProgramStore {
     }
     this.checkOwner(plan, ids);
     saveYamlToPathAtomic(this.occurrenceFile(ids, plan.meeting_on), plan, { durable: true });
+  }
+
+  /** Move the list of a skipped meeting out of `plans/` into `plans/_skipped/`. */
+  async moveOccurrenceAside({ householdId, seriesId, date }) {
+    const ids = { householdId, seriesId };
+    this.assertWritable(ids);
+    const source = this.occurrenceFile(ids, date);
+    const folder = this.file(ids, 'plans', '_skipped');
+    ensureDir(folder);
+    renameFile(source, path.join(folder, path.basename(source)), { durable: true });
   }
 
   /** Every written list of the series, oldest first. */

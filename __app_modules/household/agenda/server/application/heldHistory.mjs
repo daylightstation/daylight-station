@@ -33,10 +33,13 @@ function playedInput(item) {
  *   history: Object<string, string[]>  // row id -> inputs it played, newest first
  * }>}
  */
-export async function readHeldState({ store, householdId, seriesId }) {
+export async function readHeldState({ store, householdId, seriesId, occurrences = {} }) {
   const ids = { householdId, seriesId };
   const record = await store.readHistory(ids);
-  const dates = Object.keys(record.held).sort();
+  // A skipped meeting was never played, whatever a file says.
+  const dates = Object.keys(record.held)
+    .filter((date) => !occurrences[date]?.skipped)
+    .sort();
   const columns = [];
   for (const date of dates) {
     const entry = record.held[date];

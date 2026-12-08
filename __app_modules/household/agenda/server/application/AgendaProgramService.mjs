@@ -114,15 +114,29 @@ export class AgendaProgramService {
 
   /* ---------- freezing ---------- */
 
-  /** Mark every open list whose meeting is before the current one as held, once. */
-  async freezeElapsed({ ids, currentDate }) {
+  /**
+   * Mark every open list whose meeting is before the current one as held, once.
+   * A skipped meeting is never held: its list stays open (so un-skipping it
+   * before its date restores it) and is moved aside once its date has passed.
+   */
+  async freezeElapsed({ ids, series, program, now, currentDate }) {
+    const occurrences = program.occurrences || {};
     const lists = await this.store.listOccurrences(ids);
     const elapsed = lists.filter(({ document }) => document.status === 'open' && document.meeting_on < currentDate);
-    if (!elapsed.length) {
+    const toHold = elapsed.filter(({ document }) => !occurrences[document.meeting_on]?.skipped);
+    const skipped = elapsed.filter(({ document }) => occurrences[document.meeting_on]?.skipped);
+    const passedDate = this.dateIgnoringSkips(series, program, now);
+    for (const { document } of skipped) {
+      if (document.meeting_on < passedDate) {
+        await this.store.moveOccurrenceAside({ ...ids, date: document.meeting_on });
+        this.logger.info?.('agenda.occurrence.skipped', { seriesId: ids.seriesId, date: document.meeting_on });
+      }
+    }
+    if (!toHold.length) {
       return [];
     }
     const history = await this.store.readHistory(ids);
-    for (const { document } of elapsed) {
+    for (const { document } of toHold) {
       await this.store.writeOccurrence({ ...ids, plan: { ...document, status: 'held' } });
       const rows = {};
       for (const section of document.list.sections) {
@@ -138,7 +152,16 @@ export class AgendaProgramService {
       });
     }
     await this.store.writeHistory({ ...ids, history });
-    return elapsed.map(({ document }) => document.meeting_on);
+    return toHold.map(({ document }) => document.meeting_on);
+  }
+
+  /** The current meeting as if nothing were skipped: dates before it have passed. */
+  dateIgnoringSkips(series, program, now) {
+    const occurrences = {};
+    for (const [date, entry] of Object.entries(program.occurrences || {})) {
+      occurrences[date] = { ...entry, skipped: false };
+    }
+    return currentOccurrence({ now, calendar: series.calendar, occurrences }).date;
   }
 
   /* ---------- commands ---------- */
@@ -167,7 +190,9 @@ export class AgendaProgramService {
       const loaded = await this.loadSeries(ids);
       let program = loaded.program;
       const current = this.currentFor(loaded.series, program, now);
-      await this.freezeElapsed({ ids, currentDate: current.date });
+      await this.freezeElapsed({ ids, series: loaded.series, program, now, currentDate: current.date });
+      // Dates before this one have passed and are held; a skipped date after it is still open.
+      const openFrom = this.dateIgnoringSkips(loaded.series, program, now);
 
       if (await this.store.externalWrite(ids)) {
         this.logger.warn?.('agenda.plan.external_write', {
@@ -196,7 +221,7 @@ export class AgendaProgramService {
           this.reject({ rejected, seriesId, command, code: 'invalid_command' });
           continue;
         }
-        const step = this.tryCommand({ program, command, currentDate: current.date });
+        const step = this.tryCommand({ program, command, currentDate: openFrom });
         if (step.code) {
           this.reject({ rejected, seriesId, command, code: step.code });
           continue;
@@ -311,20 +336,21 @@ export class AgendaProgramService {
       const { series, program } = await this.loadSeries(ids);
       const calendar = series.calendar;
       const current = this.currentFor(series, program, now);
-      await this.freezeElapsed({ ids, currentDate: current.date });
+      await this.freezeElapsed({ ids, series, program, now, currentDate: current.date });
+      const openFrom = this.dateIgnoringSkips(series, program, now);
 
       const start = from ?? addDays(current.date, -7 * HELD_COLUMNS_BEFORE);
       const dates = meetingDatesFrom({ calendar, from: start, count });
-      const heldState = await readHeldState({ store: this.store, ...ids });
+      const heldState = await readHeldState({ store: this.store, ...ids, occurrences: program.occurrences });
       const heldByDate = new Map(heldState.columns.map((column) => [column.date, column]));
 
       const lastDate = dates[dates.length - 1];
       let resolved = [];
-      if (lastDate >= current.date) {
+      if (lastDate >= openFrom) {
         const open = openDates({
           calendar,
           lastHeldDate: heldState.lastHeldDate,
-          current: current.date,
+          current: openFrom,
           through: lastDate,
         });
         const sequenceSource = this.writer.sequenceSource;
@@ -335,7 +361,7 @@ export class AgendaProgramService {
       const resolvedByDate = new Map(resolved.map((column) => [column.date, column]));
 
       const columns = dates.map((date) => {
-        if (date < current.date) {
+        if (date < openFrom) {
           const held = heldByDate.get(date);
           const rows = held ? heldRows(program, held) : [];
           const skipped = Boolean(program.occurrences?.[date]?.skipped);
@@ -370,7 +396,8 @@ export class AgendaProgramService {
 
   /** The input each row played at the last held meeting where it played. */
   async heldValues({ householdId, seriesId }) {
-    const state = await readHeldState({ store: this.store, householdId, seriesId });
+    const { program } = await this.loadSeries({ householdId, seriesId });
+    const state = await readHeldState({ store: this.store, householdId, seriesId, occurrences: program.occurrences });
     return state.held;
   }
 }

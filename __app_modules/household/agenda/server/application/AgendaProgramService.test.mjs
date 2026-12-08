@@ -265,3 +265,46 @@ describe('table', () => {
     expect(await service.heldValues(ids)).toEqual({ a: 'app:game', r: 'x:2' });
   });
 });
+
+describe('skipping the current meeting', () => {
+  const turnOn = async (date) => {
+    const list = await store.readOccurrence({ ...ids, date });
+    return list?.document.list.sections[0].items.find((item) => item.uid === 'r')?.input;
+  };
+  const skip = (opId, skipped) => apply([{ op_id: opId, type: 'skip-occurrence', date: '2026-01-07', skipped }]);
+
+  it('does not count the skipped meeting as played', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    expect(await turnOn('2026-01-07')).toBe('x:1');
+    await skip('op-2', true);
+    await apply([setCell('op-3', 'b', '2026-01-21', 'src:song/3')]);
+    const history = await store.readHistory(ids);
+    expect(history.held['2026-01-07']).toBeUndefined();
+    expect(await turnOn('2026-01-14')).toBe('x:1');
+    const table = await service.table({ ...ids, from: '2026-01-07', count: 2 });
+    expect(table.columns[0]).toMatchObject({ date: '2026-01-07', skipped: true, rows: [] });
+    expect(table.columns[1].rows.find((row) => row.rowId === 'r').item.input).toBe('x:1');
+  });
+
+  it('un-skipping before the date passes is the same as never skipping', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    const never = await service.table({ ...ids, from: '2026-01-07', count: 3 });
+    await skip('op-2', true);
+    await skip('op-3', false);
+    const restored = await service.table({ ...ids, from: '2026-01-07', count: 3 });
+    expect(restored.columns).toEqual(never.columns);
+    expect(await turnOn('2026-01-07')).toBe('x:1');
+    expect(await turnOn('2026-01-14')).toBe('x:2');
+    expect((await store.readHistory(ids)).held).toEqual({});
+  });
+
+  it('moves the list of a skipped meeting aside once its date has passed', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    await skip('op-2', true);
+    now = new Date('2026-01-08T20:00:00Z');
+    await apply([setCell('op-3', 'b', '2026-01-21', 'src:song/3')]);
+    expect(await store.readOccurrence({ ...ids, date: '2026-01-07' })).toBeNull();
+    expect((await store.readHistory(ids)).held['2026-01-07']).toBeUndefined();
+    expect(await turnOn('2026-01-14')).toBe('x:1');
+  });
+});
