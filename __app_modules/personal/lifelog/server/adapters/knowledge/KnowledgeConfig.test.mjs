@@ -13,3 +13,12 @@ it('requires exact writer environment and host plus Linux before participation',
 it.each([{post_entry_minutes:0},{sweep_at:'25:99'},{max_runs_per_day:5},{quiz_max:6},{echo_enabled:'yes'},{timezone:'Not/AZone'},{timezone:{}},{timezone:123}])('disables invalid enabled configuration without throwing: %o',over=>{
  const result=resolveKnowledgeConfig({configuration:{...writer,...over},...context});expect(result.active).toBe(false);expect(result.reason).toBe('invalid_configuration');
 });
+
+it('accepts dated arm overrides and disables on malformed ones',()=>{
+ const base={enabled:true,write:true,writer_env:'docker',writer_host:'daylight-station'};
+ const ok=resolveKnowledgeConfig({configuration:{...base,arm_overrides:{'2026-12-08':'knowledge'}},...context});
+ expect(ok.config.arm_overrides).toEqual({'2026-12-08':'knowledge'});
+ for(const arm_overrides of [{'2026-12-8':'knowledge'},{'2026-02-30':'knowledge'},{'2026-12-08':'treatment'},['2026-12-08']]){
+  expect(resolveKnowledgeConfig({configuration:{...base,arm_overrides},...context}).reason).toBe('invalid_configuration');
+ }
+});

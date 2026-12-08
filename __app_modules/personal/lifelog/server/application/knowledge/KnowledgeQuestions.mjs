@@ -40,6 +40,7 @@ export class KnowledgeQuestions {
   #timezone;
   #id;
   #activation;
+  #overrides;
   #attention;
   #reviewGrants = new WeakMap();
   constructor({
@@ -52,6 +53,7 @@ export class KnowledgeQuestions {
     userTimezone,
     nextId,
     activationDate,
+    armOverrides = {},
     attentionBudget = null
   }) {
     if (!store?.commit || !tokens?.mint || typeof verifyPrincipal !== 'function' || typeof identityForUser !== 'function' || typeof userTimezone !== 'function' || typeof nextId !== 'function') throw new TypeError('Invalid knowledge question dependencies');
@@ -64,6 +66,7 @@ export class KnowledgeQuestions {
     this.#timezone = userTimezone;
     this.#id = nextId;
     this.#activation = activationDate;
+    this.#overrides = armOverrides ?? {};
     this.#attention = attentionBudget;
   }
   #date(username, asOf) {
@@ -132,12 +135,14 @@ export class KnowledgeQuestions {
           return null;
         }
         const previous = snapshot.state.morningSelections?.[askDate];
-        if (previous && snapshot.state.selections?.[previous]) {
+        // An owner-set override for this date replaces a stored selection of the other arm.
+        const override = Object.hasOwn(this.#overrides, askDate) ? this.#overrides[askDate] : null;
+        if (previous && snapshot.state.selections?.[previous] && (!override || snapshot.state.selections[previous].mode === override)) {
           selected = snapshot.state.selections[previous];
           return null;
         }
         const activation = this.#activation?.(username) ?? this.#date(username, snapshot.state.activationAt ?? asOf);
-        const mode = experimentArm({
+        const mode = override ?? experimentArm({
           activationDate: activation,
           askDate
         });
@@ -178,7 +183,8 @@ export class KnowledgeQuestions {
           askDate,
           createdAt: asOf,
           kind: 'morning',
-          reason: mode === 'legacy' ? 'control' : result.reason
+          reason: mode === 'legacy' ? 'control' : result.reason,
+          ...(override ? { override: true } : {})
         };
         return stateBatch({
           selections: {

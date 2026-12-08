@@ -11,7 +11,8 @@ function setup({
   health,
   state,
   attentionBudget = null,
-  activationDate = '2026-11-03'
+  activationDate = '2026-11-03',
+  armOverrides
 } = {}) {
   const item = loop(),
     store = memoryStore({
@@ -50,6 +51,7 @@ function setup({
     userTimezone: () => TZ,
     nextId: nextId(),
     activationDate: () => activationDate,
+    armOverrides,
     logger: {
       warn() {}
     }
@@ -1238,4 +1240,18 @@ it('withdrawn review evidence is revalidated after an opt-in selection and befor
     asOf: AS_OF
   });
   expect(result.questions).toHaveLength(0);
+});
+
+it('lets a dated arm override replace a stored selection of the other arm, once', async () => {
+  const armOverrides = {};
+  const d = setup({ armOverrides });
+  const first = await select(d);
+  expect(first.mode).toBe('knowledge');
+  expect(first.override).toBeUndefined();
+  armOverrides['2026-11-03'] = 'legacy';
+  const forced = await select(d);
+  expect(forced).toMatchObject({ mode: 'legacy', reason: 'control', override: true, questions: [] });
+  expect(forced.selectionId).not.toBe(first.selectionId);
+  const again = await select(d);
+  expect(again.selectionId).toBe(forced.selectionId);
 });

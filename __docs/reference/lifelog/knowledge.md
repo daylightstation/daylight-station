@@ -199,7 +199,11 @@ node tools/cli/knowledge.cli.mjs metrics --username sample --since 2026-11-01 --
 ```
 
 The first fourteen activated days alternate odd local ask dates (KB) and even
-local dates (ordinary questions). Control-day messages retain their ordinary text
+local dates (ordinary questions). `arm_overrides` in the knowledge config maps a
+local ask date to `knowledge` or `legacy` for that morning only, for example to
+test delivery on a control day. An override replaces a stored selection of the
+other arm, and the new selection carries `override: true`, so metrics can leave
+the day out. Control-day messages retain their ordinary text
 and keyboard while recording acknowledged exposure for metrics. Unknown rates
 stay null; skips do not count as answers. No deployment, activation, human
 precision acceptance or reply-rate improvement is implied by passing source tests.

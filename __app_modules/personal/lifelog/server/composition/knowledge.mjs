@@ -119,6 +119,7 @@ export function createKnowledgeRuntime(options = {}) {
     identityForUser,
     userTimezone,
     nextId,
+    armOverrides: c.arm_overrides,
     attentionBudget: options.attentionBudget
   });
   const maintenance = new MaintainKnowledgeBase({

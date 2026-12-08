@@ -16,7 +16,7 @@
 import https from 'https';
 import path from 'path';
 import { spawn } from 'child_process';
-import { pipeline } from 'stream/promises';
+import { pipeline } from 'node:stream/promises';
 import { createWriteStream, removeFileAsync, renameFileAsync, writeTextFileAsync } from '#system/utils/FileIO.mjs';
 
 /**
