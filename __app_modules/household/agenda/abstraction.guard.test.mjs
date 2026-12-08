@@ -11,7 +11,11 @@ import { fileURLToPath } from 'node:url';
  */
 const root = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(root, '../../..');
-const banned = /\b(fhe|hymn|spotlight|lesson|clip|singalong|plex|family-selector)\b/i;
+// Stems, matched anywhere in a word and in any case, so plurals and camelCase are caught.
+const BANNED_STEMS = ['fhe', 'hymn', 'spotlight', 'lesson', 'clip', 'singalong', 'plex', 'family-selector'];
+// Everyday words that happen to contain a stem.
+const ALLOWED_WORDS = new Set(['complex', 'clipboard']);
+const WORD = /[a-z0-9_-]+/gi;
 const weekday = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i;
 const SOURCE = /\.(mjs|js|jsx)$/;
 const SKIPPED_FOLDERS = new Set(['node_modules', '__fixtures__']);
@@ -30,6 +34,18 @@ const sharedTable = [
   '__capabilities/content-catalog/browser/admin/ListInputCell.jsx',
   '__capabilities/content-catalog/browser/admin/dateColumns.js',
 ];
+
+/** The words in `text` that contain a banned stem, other than the allowed everyday words. */
+function bannedTerms(text) {
+  const words = text.match(WORD) || [];
+  return words.filter((word) => {
+    const lower = word.toLowerCase();
+    if (ALLOWED_WORDS.has(lower)) {
+      return false;
+    }
+    return BANNED_STEMS.some((stem) => lower.includes(stem));
+  });
+}
 
 function isTest(name) {
   return /\.test\.(mjs|js|jsx)$/.test(name) || name === 'abstraction.guard.test.mjs';
@@ -53,11 +69,22 @@ function sourceFiles(folder, prefix = '') {
   return files;
 }
 
+describe('the banned-term matcher', () => {
+  it('finds a stem inside plurals, camelCase and compound names', () => {
+    expect(bannedTerms('const hymns = [];')).toEqual(['hymns']);
+    expect(bannedTerms('spotlightRow, LessonPlan')).toEqual(['spotlightRow', 'LessonPlan']);
+    expect(bannedTerms('fheSeries')).toEqual(['fheSeries']);
+  });
+  it('lets through only the listed everyday words that contain a stem', () => {
+    expect(bannedTerms('a complex clipboard')).toEqual([]);
+  });
+});
+
 describe('agenda code knows no series by name', () => {
   for (const file of sourceFiles(root)) {
     it(file, () => {
       const text = readFileSync(path.join(root, file), 'utf8');
-      expect(text).not.toMatch(banned);
+      expect(bannedTerms(text)).toEqual([]);
       if (!weekdayAllowed.has(file)) {
         expect(text).not.toMatch(weekday);
       }
@@ -67,7 +94,7 @@ describe('agenda code knows no series by name', () => {
   for (const file of sharedTable.filter((entry) => existsSync(path.join(repo, entry)))) {
     it(`shared table: ${file}`, () => {
       const text = readFileSync(path.join(repo, file), 'utf8');
-      expect(text).not.toMatch(banned);
+      expect(bannedTerms(text)).toEqual([]);
       expect(text).not.toMatch(weekday);
     });
   }
