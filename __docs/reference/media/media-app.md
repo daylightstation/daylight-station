@@ -1827,9 +1827,11 @@ itself, in the place it wants them.
 
 Continue listening rows (books, talks) are not judged by these rules: listened
 time decides them, and a book heard from a list or in bed is still resumed. A
-`parent` rule meeting a play with no list id counts it as `history`. Kinds
-of play still apply after the rules (an app play, a routine, a song are left
-out as before). A next episode left out by a rule is not offered by Something
+`parent` rule meeting a play with no list id counts it as `history`. A rule
+that matches and says `continue` wins over the kind of play: the item is
+offered even if it was an occasion, an app play, a routine or ambient (the
+song, finished, too-short, barely-started, credits and stale checks still
+apply). With no matching rule, kinds apply as before. A next episode left out by a rule is not offered by Something
 for now either.
 
 **The household's policy** lives in its own file. The media config
@@ -1868,8 +1870,10 @@ The built-ins apply when there is no file, the `$ref` does not resolve (a
 "Referencing another YAML"), or every rule is invalid. The last case logs
 `media.carry-on.policy_invalid` with the number of rules given. Without the
 built-in `from` rule, a play queued from a list is judged as itself: no
-`parent` row is offered for the list. Its kind still applies after the rules:
-a play from a household list reads as an occasion, which carry on leaves out.
+`parent` row is offered for the list. If no other rule matches it, its kind
+then decides: a play from a household list reads as an occasion, which carry
+on leaves out. A rule such as `from: query` with `count: continue` offers it
+as itself instead.
 The policy is read per request, so `/system/reload` applies an edit.
 
 A saved query is named by its file's `title:` (without one, its id), which is

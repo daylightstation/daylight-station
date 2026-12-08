@@ -42,6 +42,10 @@ export function carryOnVerdict(entry, { kind, now, rules = CARRY_ON_RULES }) {
   // query belongs to the query, a clip nobody picked to nothing.
   const policy = entry.continuePolicy;
   if (policy && policy.count !== 'continue') return drop(`policy:${policy.reason}`);
+  // A rule that matched and said continue is the household's choice: it wins
+  // over the kind of play (an occasion, an app). With no matching rule (no
+  // reason) the kind still decides. The other checks below still apply.
+  const chosen = policy?.count === 'continue' && policy.reason != null;
   // A list offered in place of its plays: no playhead of its own, only its age.
   if (entry.reason === 'resume-parent') {
     const age = ageDays(entry, now);
@@ -55,7 +59,7 @@ export function carryOnVerdict(entry, { kind, now, rules = CARRY_ON_RULES }) {
   if (entry.continueListening === true) {
     return CONTINUE_DROPPED_KINDS.has(kind) ? drop(`kind:${kind}`) : { keep: true, reason: null };
   }
-  if (kind && kind !== 'media') return drop(`kind:${kind}`);
+  if (!chosen && kind && kind !== 'media') return drop(`kind:${kind}`);
   if (entry.type === 'track') return drop('song');
   const age = ageDays(entry, now);
   const staleAfter = rules.staleDays[entry.type] ?? rules.staleDays.default;

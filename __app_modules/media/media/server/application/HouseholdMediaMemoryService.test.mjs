@@ -694,6 +694,17 @@ describe('carry on keeps only plays someone would resume, ranked (Phase 4)', () 
       expect(deps.logger.warn).not.toHaveBeenCalledWith('media.carry-on.policy_invalid', expect.anything());
     });
 
+    it('a rule that says continue for plays from a query offers a film queued from one as itself', async () => {
+      const config = { continue_watching: { rules: [{ from: 'query', count: 'continue' }] } };
+      const { deps } = build({ records: [filmRecord()] });
+      describeQuery(deps);
+      const playLedger = { plays: vi.fn(async () => [row({ context: fromQuery })]) };
+      const service = new HouseholdMediaMemoryService({ ...deps, playLedger, playReadingConfig: () => config });
+      const { items } = await service.carryOn({});
+      expect(items.map((i) => i.contentId)).toEqual(['plex:film']);
+      expect(items[0]).toMatchObject({ continuePolicy: { count: 'continue', reason: 'from:query' } });
+    });
+
     it('a policy whose rules are all invalid falls back to the built-ins and warns', async () => {
       const config = { continue_watching: { rules: [{ device: 'fleet:test-speaker', count: 'hide' }, { count: 'history' }] } };
       const { service, deps } = withLedger([clip(1)], [clipRow(1)], { deps: { playReadingConfig: () => config } });

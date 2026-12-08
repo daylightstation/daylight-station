@@ -768,7 +768,8 @@ export class HouseholdMediaMemoryService {
   /**
    * Each candidate judged by its newest ledger row (a next episode by the one it
    * follows; a Continue listening row is left to its own rules). One left out carries `continuePolicy`
-   * ({count, reason, parent?}); one counted as itself is unchanged.
+   * ({count, reason, parent?}); one a rule counted as itself carries {count: 'continue', reason};
+   * one no rule matched is unchanged.
    * @param {Array<{item: Object, at: string}>} candidates
    * @param {Map<string, Object>} [latestRow]
    */
@@ -780,7 +781,11 @@ export class HouseholdMediaMemoryService {
       if (item.continueListening === true) return { item, at };
       const id = item.playContentId ?? (item.reason === 'next-episode' ? (item.after ?? item.contentId) : item.contentId);
       const verdict = continueVerdict(latestRow.get(id) ?? null, { rules, contentId: id });
-      if (verdict.count === 'continue') return { item, at };
+      // A rule that matched and said continue travels with the item: it wins
+      // over the kind of play in carryOnVerdict. No match leaves it unchanged.
+      if (verdict.count === 'continue') {
+        return verdict.reason === null ? { item, at } : { item: { ...item, continuePolicy: { count: 'continue', reason: verdict.reason } }, at };
+      }
       return { item: { ...item, continuePolicy: { ...verdict, playedAt: latestRow.get(id)?.localTime ?? at, deviceId: latestRow.get(id)?.deviceId ?? null } }, at };
     });
   }

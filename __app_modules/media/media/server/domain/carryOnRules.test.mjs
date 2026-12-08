@@ -81,6 +81,19 @@ describe('carryOnVerdict: why the play happened (continuePolicy)', () => {
   it('keeps an item the policy counts as itself', () => {
     expect(carryOnVerdict(film({ continuePolicy: { count: 'continue', reason: null } }), { kind: 'media', now: NOW }).keep).toBe(true);
   });
+  it('a rule that matched and says continue wins over the kind of play; the other checks still apply', () => {
+    const chosen = { continuePolicy: { count: 'continue', reason: 'from:query' } };
+    expect(carryOnVerdict(film(chosen), { kind: 'occasion', now: NOW })).toEqual({ keep: true, reason: null });
+    expect(carryOnVerdict(film({ ...chosen, playhead: 20, percent: 0 }), { kind: 'occasion', now: NOW }))
+      .toEqual({ keep: false, reason: 'barely-started' });
+    expect(carryOnVerdict(film({ ...chosen, type: 'track' }), { kind: 'ambient', now: NOW }))
+      .toEqual({ keep: false, reason: 'song' });
+  });
+  it('with no matching rule the kind of play still decides', () => {
+    expect(carryOnVerdict(film(), { kind: 'occasion', now: NOW })).toEqual({ keep: false, reason: 'kind:occasion' });
+    expect(carryOnVerdict(film({ continuePolicy: { count: 'continue', reason: null } }), { kind: 'occasion', now: NOW }))
+      .toEqual({ keep: false, reason: 'kind:occasion' });
+  });
   it('keeps a list offered in place of its plays, whatever its kind, until it is stale', () => {
     const list = { contentId: 'query:tabernacle-songs', reason: 'resume-parent', type: 'query', lastPlayed: '2026-11-30 21:00:00' };
     expect(carryOnVerdict(list, { kind: 'occasion', now: NOW })).toEqual({ keep: true, reason: null });
