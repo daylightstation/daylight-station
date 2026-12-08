@@ -118,6 +118,7 @@ const PROGRAM_STATUS = {
   backup_not_found: 404,
   backup_corrupt: 500,
   verify_failed: 500,
+  restore_failed: 500,
 };
 
 /** Program errors whose status the shared participant handler does not know. */

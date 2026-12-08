@@ -164,7 +164,7 @@ export class ProgramMigration {
         written = await this.writer.writeOpen({ ...ids, now });
         await this.verifyApplied({ ids, receipt: backup.receipt, held, upcoming, written });
       } catch (error) {
-        await this.store.restoreBackup(ids, backup.name);
+        await this.restoreAfterFailure({ ids, backup: backup.name, error });
         this.logger.error?.('agenda.program.migration_failed', {
           seriesId,
           backup: backup.name,
@@ -177,6 +177,24 @@ export class ProgramMigration {
       this.logger.info?.('agenda.program.migrated', summary);
       return { ...summary, backup: backup.name, written: written?.written ?? [] };
     });
+  }
+
+  /** Put the backup back after a failed move; if that fails too, say so loudly with both causes. */
+  async restoreAfterFailure({ ids, backup, error }) {
+    try {
+      await this.store.restoreBackup(ids, backup);
+    } catch (restoreError) {
+      this.logger.error?.('agenda.program.restore_failed', {
+        seriesId: ids.seriesId,
+        backup,
+        code: error.code ?? null,
+        message: error.message,
+        restoreCode: restoreError.code ?? null,
+        restoreMessage: restoreError.message,
+      });
+      const message = `The move failed and the backup ${backup} could not be put back; restore it by hand`;
+      throw Object.assign(fail('restore_failed', message), { backup, cause: error, restoreError });
+    }
   }
 
   /** Never within a day of a meeting: the current meeting must be at least two days away. */

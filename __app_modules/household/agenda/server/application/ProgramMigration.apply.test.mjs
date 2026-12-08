@@ -149,6 +149,19 @@ describe('ProgramMigration.apply', () => {
     expect(logs.some((entry) => entry.event === 'agenda.program.migration_failed')).toBe(true);
   });
 
+  it('says so when the backup cannot be put back either', async () => {
+    writer.writeOpen = async () => {
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    };
+    store.restoreBackup = async () => {
+      throw Object.assign(new Error('read-only'), { code: 'EROFS' });
+    };
+    await expect(apply()).rejects.toMatchObject({ code: 'restore_failed', backup: 'pre-program-2026-12-08' });
+    const failed = logs.find((entry) => entry.event === 'agenda.program.restore_failed');
+    const expected = { seriesId: 'together', backup: 'pre-program-2026-12-08', code: 'ENOSPC', restoreCode: 'EROFS' };
+    expect(failed.data).toMatchObject(expected);
+  });
+
   it('rolls back to a named backup', async () => {
     const before = treeHash();
     const { backup } = await apply();
