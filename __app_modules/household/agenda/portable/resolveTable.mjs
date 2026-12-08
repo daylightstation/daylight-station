@@ -9,10 +9,14 @@
  * last held meeting. `held` maps a row id to the input it ended with there.
  * `sequences` maps a row id to the ordered inputs its `next` rule walks.
  * A cell marked `once` plays on its date without moving the row's rule along.
+ * `history` maps a row id to its inputs at the last held meetings, newest
+ * first (for `used_recently`). `unplayable` is a Set of inputs that no longer
+ * resolve (for `cannot_play`). Flags never block anything.
  */
 import { rowState, standingPeople } from './presence.mjs';
 
 const CELL_FLAGS = new Set(['once', 'carry']);
+const DEFAULT_RECENT = 4;
 
 /** The list-item fields a cell sets, without its own flags. */
 function cellFields(cell) {
@@ -106,8 +110,26 @@ function buildItem(row, cell, input) {
   return item;
 }
 
+/** A picked value that played within the rule's recent count of meetings. */
+function usedRecently({ row, memory, input }) {
+  if (row.rule?.kind !== 'pick' || input === undefined) {
+    return false;
+  }
+  const count = row.rule.recent ?? DEFAULT_RECENT;
+  return memory.recent.slice(0, count).includes(input);
+}
+
+/** The row played `input`: a `once` value shows but does not move the rule along. */
+function remember({ memory, input, once }) {
+  memory.shown = input;
+  memory.recent.unshift(input);
+  if (!once) {
+    memory.last = input;
+  }
+}
+
 /** Resolve one row on one date, and move the row's memory forward when it plays. */
-function resolveRow({ row, rowId, date, memory, people, sequences }) {
+function resolveRow({ row, rowId, date, memory, people, sequences, unplayable }) {
   const state = rowState(row, date);
   if (state === 'absent') {
     return null;
@@ -135,12 +157,15 @@ function resolveRow({ row, rowId, date, memory, people, sequences }) {
   if (state === 'on' && repeats) {
     flags.push('repeats_last');
   }
+  if (source === 'planned' && usedRecently({ row, memory, input: value.input })) {
+    flags.push('used_recently');
+  }
+  if (unplayable?.has(value.input)) {
+    flags.push('cannot_play');
+  }
   const item = buildItem(row, cell, value.input);
   if (state === 'on') {
-    memory.shown = value.input;
-    if (!cell?.once) {
-      memory.last = value.input;
-    }
+    remember({ memory, input: value.input, once: cell?.once });
   }
   return { rowId, state, item, source, flags };
 }
@@ -149,16 +174,30 @@ function rowOrder(program) {
   return program.sections.flatMap((section) => section.rows);
 }
 
-function startingMemory(order, held) {
-  const entries = order.map((rowId) => [rowId, { last: held[rowId], shown: held[rowId] }]);
+/** Recent inputs, newest first: the given history, else the last held value. */
+function startingRecent(rowId, held, history) {
+  if (history[rowId]) {
+    return [...history[rowId]];
+  }
+  if (held[rowId] !== undefined) {
+    return [held[rowId]];
+  }
+  return [];
+}
+
+function startingMemory(order, held, history) {
+  const entries = order.map((rowId) => {
+    const memory = { last: held[rowId], shown: held[rowId], recent: startingRecent(rowId, held, history) };
+    return [rowId, memory];
+  });
   return Object.fromEntries(entries);
 }
 
 /** One column per date. */
-export function resolveTable({ program, dates, held = {}, sequences = {} }) {
+export function resolveTable({ program, dates, held = {}, sequences = {}, history = {}, unplayable }) {
   const order = rowOrder(program);
   const people = standingPeople(program);
-  const memory = startingMemory(order, held);
+  const memory = startingMemory(order, held, history);
   return dates.map((date) => {
     const occurrence = program.occurrences?.[date] || {};
     if (occurrence.skipped) {
@@ -167,7 +206,8 @@ export function resolveTable({ program, dates, held = {}, sequences = {} }) {
     const rows = [];
     for (const rowId of order) {
       const row = program.rows[rowId];
-      const resolved = resolveRow({ row, rowId, date, memory: memory[rowId], people, sequences });
+      const context = { row, rowId, date, memory: memory[rowId], people, sequences, unplayable };
+      const resolved = resolveRow(context);
       if (resolved) {
         rows.push(resolved);
       }

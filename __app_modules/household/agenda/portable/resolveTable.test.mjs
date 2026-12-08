@@ -210,3 +210,51 @@ describe('next', () => {
     expect(resolved.flags).toContain('sequence_finished');
   });
 });
+
+describe('used_recently', () => {
+  const pick = (cells, rule = {}) => base({
+    h: { item: {}, rule: { kind: 'pick', when_empty: 'hold', ...rule }, span, cells },
+  });
+
+  it('flags a planned pick used at a recent held meeting, and not one used longer ago', () => {
+    const history = { h: ['src:1', 'src:2', 'src:3', 'src:4', 'src:5'] };
+    const cells = { '2026-01-04': { input: 'src:4' }, '2026-01-11': { input: 'src:5' } };
+    const table = resolveTable({ program: pick(cells), dates, history });
+    expect(cell(table, '2026-01-04', 'h').flags).toContain('used_recently');
+    expect(cell(table, '2026-01-11', 'h').flags).not.toContain('used_recently');
+  });
+  it('counts earlier columns and honours the rule recent count', () => {
+    const cells = {
+      '2026-01-04': { input: 'src:8' },
+      '2026-01-11': { input: 'src:9' },
+      '2026-01-18': { input: 'src:8' },
+    };
+    const table = resolveTable({ program: pick(cells), dates });
+    expect(cell(table, '2026-01-18', 'h').flags).toContain('used_recently');
+    const short = resolveTable({ program: pick(cells, { recent: 1 }), dates });
+    expect(cell(short, '2026-01-18', 'h').flags).not.toContain('used_recently');
+  });
+  it('is not reported on rule-filled cells or other rule kinds', () => {
+    const history = { h: ['src:1'], a: ['src:1'] };
+    const program = base({
+      h: { item: {}, rule: { kind: 'pick', when_empty: 'hold' }, span },
+      a: { item: { input: 'src:1' }, rule: { kind: 'repeat' }, span, cells: { '2026-01-04': { input: 'src:1' } } },
+    });
+    const table = resolveTable({ program, dates, held: { h: 'src:1' }, history });
+    expect(cell(table, '2026-01-04', 'h').flags).not.toContain('used_recently');
+    expect(cell(table, '2026-01-04', 'a').flags).not.toContain('used_recently');
+  });
+});
+
+describe('cannot_play', () => {
+  it('flags a planned or rule-filled cell whose content no longer plays', () => {
+    const program = base({
+      a: { item: { input: 'src:gone' }, rule: { kind: 'repeat' }, span },
+      b: { item: { input: 'src:1' }, rule: { kind: 'repeat' }, span, cells: { '2026-01-11': { input: 'src:gone' } } },
+    });
+    const table = resolveTable({ program, dates, unplayable: new Set(['src:gone']) });
+    expect(cell(table, '2026-01-04', 'a').flags).toContain('cannot_play');
+    expect(cell(table, '2026-01-04', 'b').flags).not.toContain('cannot_play');
+    expect(cell(table, '2026-01-11', 'b').flags).toContain('cannot_play');
+  });
+});
