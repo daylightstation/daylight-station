@@ -580,3 +580,29 @@ describe('focus is left where the person put it', () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 });
+
+describe('adding a row in the table', () => {
+  it('an empty last row takes a pick on the current date and adds the row there', async () => {
+    const { onEdit } = renderEditor({ columns, cellFor, inlineAdd: true });
+    expect(screen.queryByRole('button', { name: 'Add item' })).toBeNull();
+    const empty = document.querySelector('.item-row.empty-row');
+    expect(empty.querySelectorAll('.col-input')).toHaveLength(columns.length);
+    const where = empty.querySelector('[data-column="d2"]');
+    fireEvent.click(within(where).getByRole('button', { name: 'Add a row on Jan 11' }));
+    const input = await searchInputIn(where);
+    fireEvent.change(input, { target: { value: 'src:item/3' } });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    await waitFor(() => expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'add-item',
+      sectionUid: 's1',
+      column: 'd2',
+      item: expect.objectContaining({ title: 'Item Three', play: { contentId: 'src:item/3' } }),
+    })));
+  });
+
+  it('without inlineAdd the list keeps its Add item button', () => {
+    renderEditor({ columns, cellFor });
+    expect(screen.getByRole('button', { name: 'Add item' })).toBeTruthy();
+    expect(document.querySelector('.item-row.empty-row')).toBeNull();
+  });
+});

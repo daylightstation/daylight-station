@@ -355,6 +355,7 @@ export default function AgendaTable({
         renderColumnHeader={renderColumnHeader}
         onEdit={onEdit}
         sectionEdits={false}
+        inlineAdd
         indicatorsFor={indicatorsFor}
         paramSectionsFor={paramSectionsFor}
       />

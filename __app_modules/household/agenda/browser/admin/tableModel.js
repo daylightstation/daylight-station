@@ -316,7 +316,7 @@ export function toCommands(edit, { table, currentDate, focusDate }) {
       type: 'add-row',
       rowId: newRowId(),
       section: edit.sectionUid,
-      date: onDate,
+      date: edit.column || onDate,
       row: newRowSettings(edit.item || {}),
     };
     return [command];

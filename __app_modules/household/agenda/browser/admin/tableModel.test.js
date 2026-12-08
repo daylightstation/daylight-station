@@ -114,6 +114,8 @@ describe('toCommands', () => {
     expect(add).toMatchObject({ type: 'add-row', section: 'main', date: '2026-01-04' });
     expect(add.row.item).toEqual({ input: 'src:item/7', action: 'Play' });
     expect(add.rowId).toMatch(/^row-/);
+    const [onLater] = toCommands({ ...addItem, column: '2026-01-18' }, ctx);
+    expect(onLater).toMatchObject({ type: 'add-row', date: '2026-01-18' });
     expect(toCommands({ type: 'delete-item', itemUid: 'game' }, ctx))
       .toEqual([{ type: 'delete-row', row: 'game', date: '2026-01-04' }]);
     const [copy] = toCommands({ type: 'duplicate-item', itemUid: 'review' }, ctx);

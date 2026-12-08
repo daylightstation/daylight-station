@@ -2,7 +2,7 @@
 // plus the between-rows InsertRowButton. Extracted verbatim from
 // ListsItemRow.jsx (Task 14).
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { Text, Checkbox, ActionIcon, TextInput, Avatar } from '@mantine/core';
+import { Text, Checkbox, ActionIcon, TextInput, Avatar, UnstyledButton } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { getChildLogger } from "../../../../frontend/src/lib/logging/singleton.js";
 import { useListsContext } from "./ListsContext.js";
@@ -13,6 +13,7 @@ import { ContentValueCard, contentInfoFromPick } from './ContentDisplays.jsx';
 import { getCachedCatalogContentInfo, useCatalogContentInfo } from './catalogContentInfo.js';
 import { AppParamPicker, AppParamResolutionNotice } from "./AppParamPicker.jsx";
 import { useAppParamOptions } from "./useAppParamOptions.js";
+import { columnStateAttributes } from './dateColumns.js';
 import { ActionChipSelect } from "./ActionChipSelect.jsx";
 
 // Lazy admin logger with session logging enabled
@@ -22,8 +23,15 @@ function adminLog(component) {
   return component ? _adminLog.child({ component }) : _adminLog;
 }
 
-// Empty row for adding new items at the bottom
-export function EmptyItemRow({ onAdd, nextIndex, isWatchlist }) {
+/** With date columns, the date a new row is added on: the current one, else the first that can change. */
+export function addColumnOf(columns) {
+  const editable = (columns || []).filter((column) => !column.readOnly && !column.skipped);
+  return editable.find((column) => column.current) || editable[0] || null;
+}
+
+// Empty row for adding new items at the bottom. With date columns, the search
+// sits in the date the row is added on and the other dates stay blank.
+export function EmptyItemRow({ onAdd, nextIndex, isWatchlist, columns = null }) {
   const log = useMemo(() => adminLog('EmptyItemRow'), []);
   const { contentInfoMap, setContentInfo } = useListsContext();
   const [label, setLabel] = useState('');
@@ -75,19 +83,24 @@ export function EmptyItemRow({ onAdd, nextIndex, isWatchlist }) {
       || resolvedInfo?.title
       || currentInput.replace(/^[^:]+:\s*/, '');
     log.info('item.add', { nextIndex, label: derivedLabel, action: currentAction, input: currentInput });
-    onAdd({
+    const added = {
       label: derivedLabel,
       action: currentAction,
       input: currentInput,
-      active: true
-    });
+      active: true,
+    };
+    const addColumn = addColumnOf(columns);
+    if (addColumn) {
+      added.column = addColumn.key;
+    }
+    onAdd(added);
     // Reset fields
     setLabel('');
     setAction('Play');
     setInput('');
     // Allow next add after reset settles
     setTimeout(() => { addedRef.current = false; }, 100);
-  }, [onAdd, nextIndex, contentInfoMap, log]);
+  }, [onAdd, nextIndex, contentInfoMap, log, columns]);
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && (label.trim() || input)) {
@@ -104,6 +117,34 @@ export function EmptyItemRow({ onAdd, nextIndex, isWatchlist }) {
     // deliberately gated on input alone — label/action/doAdd would re-fire the add on every keystroke
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [input]);
+
+  const search = pendingApp?.phase === 'ready' ? (
+    <AppParamPicker
+      appId={pendingApp.appId}
+      param={pendingApp.param}
+      options={pendingApp.options}
+      onCommit={(fullId) => { clearAppParam(); setInput(fullId); }}
+      onCancel={clearAppParam}
+    />
+  ) : (
+    <>
+      <AppParamResolutionNotice resolution={pendingApp} onRetry={retryAppParam} onCancel={clearAppParam} />
+      <ContentCombobox
+        value={input}
+        onChange={handleComboboxChange}
+        appResults
+        selectContainers
+        renderValue={({ onStartEdit }) => (
+          <EmptyRowCard
+            value={input}
+            contentInfo={contentInfo}
+            addColumn={addColumnOf(columns)}
+            onStartEdit={() => { cancelAutoResolve(); onStartEdit(); }}
+          />
+        )}
+      />
+    </>
+  );
 
   return (
     <div className="item-row empty-row">
@@ -136,34 +177,11 @@ export function EmptyItemRow({ onAdd, nextIndex, isWatchlist }) {
         <ActionChipSelect value={action} onChange={setAction} />
       </div>
       <div className="col-preview"></div>
-      <div className="col-input">
-        {pendingApp?.phase === 'ready' ? (
-          <AppParamPicker
-            appId={pendingApp.appId}
-            param={pendingApp.param}
-            options={pendingApp.options}
-            onCommit={(fullId) => { clearAppParam(); setInput(fullId); }}
-            onCancel={clearAppParam}
-          />
-        ) : (
-          <>
-            <AppParamResolutionNotice resolution={pendingApp} onRetry={retryAppParam} onCancel={clearAppParam} />
-            <ContentCombobox
-              value={input}
-              onChange={handleComboboxChange}
-              appResults
-              selectContainers
-              renderValue={({ onStartEdit }) => (
-                <ContentValueCard
-                  value={input}
-                  contentInfo={contentInfo}
-                  onStartEdit={() => { cancelAutoResolve(); onStartEdit(); }}
-                />
-              )}
-            />
-          </>
-        )}
-      </div>
+      {columns ? (
+        <EmptyDateCells columns={columns}>{search}</EmptyDateCells>
+      ) : (
+        <div className="col-input">{search}</div>
+      )}
       {isWatchlist && (
         <div className="col-progress"></div>
       )}
@@ -171,6 +189,28 @@ export function EmptyItemRow({ onAdd, nextIndex, isWatchlist }) {
       <div className="col-menu"></div>
     </div>
   );
+}
+
+/** The empty row's value; with dates, a button like a date cell's, named for the date. */
+function EmptyRowCard({ value, contentInfo, addColumn, onStartEdit }) {
+  if (!addColumn) {
+    return <ContentValueCard value={value} contentInfo={contentInfo} onStartEdit={onStartEdit} />;
+  }
+  return (
+    <UnstyledButton className="cell-card" aria-label={`Add a row on ${addColumn.label}`} onClick={onStartEdit}>
+      <ContentValueCard value={value} contentInfo={contentInfo} emptyLabel="Add…" />
+    </UnstyledButton>
+  );
+}
+
+/** The date columns of the empty row: the search in the date a row is added on, the rest blank. */
+function EmptyDateCells({ columns, children }) {
+  const addColumn = addColumnOf(columns);
+  return columns.map((column) => (
+    <div key={column.key} className="col-input" data-column={column.key} {...columnStateAttributes(column)}>
+      {column === addColumn ? children : null}
+    </div>
+  ));
 }
 
 // Insert button that appears between rows on hover

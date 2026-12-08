@@ -7,6 +7,7 @@ import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, us
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import ListsItemRow from './ListsItemRow.jsx';
 import ListsItemEditor from './ListsItemEditor.jsx';
+import { EmptyItemRow } from './EmptyItemRow.jsx';
 import { ListsContext } from './ListsContext.js';
 import { columnStateAttributes } from './dateColumns.js';
 import { DateCellActions, DateCellContentInfo, DateCellOpenRequest } from './DateCells.jsx';
@@ -95,11 +96,14 @@ function InputHeadings({ columns, renderColumnHeader }) {
  * `paramSectionsFor(item)` gives parameters-modal sections ([{key, title, render}]).
  * `sectionEdits={false}` hides adding and keyboard-editing sections, for a
  * host whose sections are fixed.
+ * `inlineAdd` ends each section with the Lists table's empty row instead of
+ * the "Add item" form: a pick there adds the row (on the current date, with
+ * columns: `add-item` then carries `column`).
  */
 export default function ListDraftEditor({
   list, onEdit, renderItemSettings, readOnly = false, allowParams = false,
   columns = null, cellFor, renderColumnHeader, focusColumn, indicatorsFor, paramSectionsFor,
-  sectionEdits = true,
+  sectionEdits = true, inlineAdd = false,
 }) {
   const visibleColumns = useVisibleColumns(columns, focusColumn);
   const [editing, setEditing] = useState(null);
@@ -115,6 +119,14 @@ export default function ListDraftEditor({
   const context = useMemo(() => ({sections,flatItems,contentInfoMap:cache,setContentInfo,inUseImages:new Set()}),[sections,flatItems,cache,setContentInfo]);
   const sensors = useSensors(useSensor(PointerSensor),useSensor(KeyboardSensor,{coordinateGetter:sortableKeyboardCoordinates}));
   const emit = edit => { if (!readOnly) onEdit(edit); };
+  const emitInlineAdd = (section, added) => {
+    const { column, ...item } = added;
+    const edit = { type: 'add-item', sectionUid: section.uid, item: changesFor({}, item) };
+    if (column) {
+      edit.column = column;
+    }
+    emit(edit);
+  };
   const { actions: dateCellActions, request: openRequest } = useDateCellActions(visibleColumns, emit);
   const columnProps = (item) => {
     const host = {
@@ -197,7 +209,14 @@ export default function ListDraftEditor({
       /></div>
       {!readOnly && <div className="draft-kbd-actions" role="group" aria-label={`Keyboard actions for ${label}`}><Group gap="xs"><Button size="xs" variant="subtle" disabled={index===0} onClick={()=>move(section,index,'up')}>Move {label} up</Button><Button size="xs" variant="subtle" disabled={index===section.items.length-1} onClick={()=>move(section,index,'down')}>Move {label} down</Button><Button size="xs" variant="subtle" onClick={()=>setEditing({item,sectionUid:section.uid})}>Edit {label}</Button><Button size="xs" variant="subtle" onClick={()=>emit({type:'delete-item',itemUid:item.uid})}>Delete {label}</Button><Select size="xs" w={180} comboboxProps={{withinPortal:false}} aria-label={`Swap ${label} with`} placeholder="Swap with" value={null} data={sections.flatMap(s=>s.items.filter(other=>other.uid!==item.uid).map(other=>({value:other.uid,label:other.label || other.title || other.uid})))} onChange={uid=>uid && emit({type:'swap-items',firstUid:item.uid,secondUid:uid})}/></Group></div>}
       {renderItemSettings?.({item,readOnly})}</div>; })}</div></SortableContext>
-    {!readOnly && <Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconPlus size={14}/>} mt={4} onClick={()=>setEditing({item:null,sectionUid:section.uid})}>Add item</Button>}</Collapse></section>)}</Stack></DndContext>
+    {!readOnly && inlineAdd && (
+      <EmptyItemRow
+        columns={visibleColumns}
+        nextIndex={section.items.length}
+        onAdd={(added) => emitInlineAdd(section, added)}
+      />
+    )}
+    {!readOnly && !inlineAdd && <Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconPlus size={14}/>} mt={4} onClick={()=>setEditing({item:null,sectionUid:section.uid})}>Add item</Button>}</Collapse></section>)}</Stack></DndContext>
     {!readOnly && sectionEdits && <Group><Button size="xs" variant="light" leftSection={<IconPlus size={14}/>} onClick={()=>emit({type:'add-section',section:{title:`Section ${sections.length+1}`,items:[]}})}>Add section</Button></Group>}
     <ListsItemEditor hideSection opened={!!editing && !readOnly} item={editingView} sections={sections} onClose={()=>setEditing(null)} onSave={payload=>{if(editing.item) { emit({type:'update-item',itemUid:editing.item.uid,changes:changesFor(editing.item,payload)}); } else emit({type:'add-item',sectionUid:editing.sectionUid,item:changesFor({},payload)}); setEditing(null);}}/>
     </Stack>
