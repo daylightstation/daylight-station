@@ -45,4 +45,17 @@ describe('NotificationService pending list', () => {
     for (let i = 0; i < 105; i++) await svc.send({ ...plain, dedupeKey: `k${i}` });
     expect(svc.getPending()).toHaveLength(100);
   });
+  it('keeps attention and view when it addresses a house alert', async () => {
+    const seen = [];
+    const svc = new NotificationService({
+      adapters: [{ channel: 'push', send: async i => { seen.push(i); return { delivered: true }; } }],
+      makeId: () => 'id-1', resolveDefaultRecipient: () => 'head',
+    });
+    await svc.send({ title: 'Garage door open', body: 'B', category: 'household_alert', urgency: 'high',
+      attention: { level: 'wake', vibration: 'long' }, view: { blocks: [{ type: 'title', text: 'Garage door open' }] },
+      metadata: { deliveryRequired: 'push' } });
+    expect(seen[0].recipient).toEqual({ username: 'head' });
+    expect(seen[0].attention).toMatchObject({ level: 'wake', vibration: 'long' });
+    expect(seen[0].view.blocks[0].text).toBe('Garage door open');
+  });
 });

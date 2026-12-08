@@ -72,3 +72,36 @@ describe('toHaNotifyData legacy passthrough', () => {
     expect(toHaNotifyData({ title: 'T', body: 'B', metadata: { pushData: legacy } }, { publicUrl })).toEqual({ title: 'T', message: 'B', data: legacy });
   });
 });
+
+describe('toHaNotifyData attention', () => {
+  const base = { title: 'T', body: 'B', category: 'household_alert', urgency: 'high' };
+  it('maps wake and full-screen to high priority with no time to live', () => {
+    for (const level of ['wake', 'full-screen']) {
+      const data = toHaNotifyData(new NotificationIntent({ ...base, attention: { level } })).data;
+      expect(data).toMatchObject({ priority: 'high', ttl: 0 });
+    }
+  });
+  it('maps a vibration pattern to the companion app\'s vibrationPattern', () => {
+    const data = toHaNotifyData(new NotificationIntent({ ...base, attention: { level: 'heads-up', vibration: 'double' } })).data;
+    expect(data.vibrationPattern).toBe('0, 80, 120, 80');
+  });
+  it('adds nothing for the attention a producer never named', () => {
+    expect(toHaNotifyData(new NotificationIntent({ ...base, presentation: { importance: 'high' } })).data).toEqual({ priority: 'high', importance: 'high' });
+    expect(toHaNotifyData(new NotificationIntent(base))).toEqual({ title: 'T', message: 'B' });
+  });
+  it('adds the attention keys on top of a legacy pushData block', () => {
+    const legacy = { tag: 'h-1', channel: 'Household' };
+    const data = toHaNotifyData(new NotificationIntent({ ...base, attention: { level: 'full-screen', vibration: 'long' }, metadata: { pushData: legacy } })).data;
+    expect(data).toEqual({ ...legacy, priority: 'high', ttl: 0, vibrationPattern: '0, 700' });
+  });
+});
+
+describe('PushNotificationAdapter attention fallback', () => {
+  it('logs that a wake or full-screen push went out as a heads-up card', async () => {
+    const logger = { info: vi.fn(), warn: vi.fn() };
+    const adapter = new PushNotificationAdapter({ haGateway: { callService: vi.fn().mockResolvedValue({}) }, resolveNotifyService: () => 'mobile_app_x', logger });
+    await adapter.send(new NotificationIntent({ id: 'n1', title: 'T', body: 'B', category: 'household_alert', urgency: 'high', recipient: { username: 'p' }, attention: { level: 'full-screen' } }));
+    expect(logger.info).toHaveBeenCalledWith('notification.push.attention-lowered', { id: 'n1', username: 'p', requested: 'full-screen', rendered: 'heads-up' });
+  });
+});
+

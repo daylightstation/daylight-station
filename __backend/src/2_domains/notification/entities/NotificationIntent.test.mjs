@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { NotificationIntent } from './NotificationIntent.mjs';
 import { NotificationAction } from '../value-objects/NotificationAction.mjs';
 import { NotificationPresentation } from '../value-objects/NotificationPresentation.mjs';
+import { NotificationAttention } from '../value-objects/NotificationAttention.mjs';
+import { NotificationView } from '../value-objects/NotificationView.mjs';
 
 const base = { title: 'T', body: 'B', category: 'approval', urgency: 'high' };
 
@@ -41,5 +43,24 @@ describe('NotificationIntent legacy in-app actions', () => {
     const i = new NotificationIntent({ ...base, actions: [legacy, { id: 'A', label: 'Go' }] });
     expect(i.actions[0]).toBe(legacy);
     expect(i.actions[1]).toBeInstanceOf(NotificationAction);
+  });
+
+  it('derives attention from importance when none is given', () => {
+    expect(new NotificationIntent({ ...base, presentation: { importance: 'high' } }).attention).toMatchObject({ level: 'heads-up', vibration: 'none' });
+    expect(new NotificationIntent(base).attention.level).toBe('passive');
+    expect(new NotificationIntent({ ...base, metadata: { pushData: { priority: 'high' } } }).attention.level).toBe('heads-up');
+  });
+  it('normalizes a plain attention and view', () => {
+    const i = new NotificationIntent({ ...base, attention: { level: 'full-screen', vibration: 'car-here' }, view: { blocks: [{ type: 'title', text: 'Your ride is here' }] } });
+    expect(i.attention).toBeInstanceOf(NotificationAttention);
+    expect(i.attention.level).toBe('full-screen');
+    expect(i.view).toBeInstanceOf(NotificationView);
+  });
+  it('has no view unless one is given', () => {
+    expect(new NotificationIntent(base).view).toBeNull();
+  });
+  it('refuses an invalid attention or view', () => {
+    expect(() => new NotificationIntent({ ...base, attention: { level: 'loud' } })).toThrow(/level/);
+    expect(() => new NotificationIntent({ ...base, view: { blocks: [{ type: 'video' }] } })).toThrow(/block type/);
   });
 });

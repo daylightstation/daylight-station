@@ -152,6 +152,22 @@ describe('toAndroidWire', () => {
       actions: [{ id: 'A', label: 'Approve' }, { id: 'R', label: 'Reply', kind: 'reply' }, { id: 'O', label: 'Open', kind: 'open', deepLink: '/school' }] });
     expect(toAndroidWire(i).actions.map(a => a.id)).toEqual(['O']);
   });
+  it('carries the attention, defaulted from importance', () => {
+    const quiet = new NotificationIntent({ id: 'n', title: 'T', body: 'B', category: 'school', urgency: 'normal' });
+    expect(toAndroidWire(quiet).attention).toEqual({ level: 'passive', vibration: 'none', sound: 'default', timeoutSec: 0, critical: false });
+    expect(toAndroidWire(intent()).attention.level).toBe('heads-up');
+  });
+  it('carries a full-screen attention and its view', () => {
+    const i = new NotificationIntent({ id: 'n', title: 'Your ride is here', body: 'Blue Prius', category: 'household_alert', urgency: 'high',
+      attention: { level: 'full-screen', vibration: 'car-here', timeoutSec: 120 },
+      view: { blocks: [{ type: 'title', text: 'Your ride is here' }, { type: 'countdown', until: '2026-12-07T18:05:00-08:00', label: 'Waits until' }, { type: 'actions' }] } });
+    const w = toAndroidWire(i);
+    expect(w.attention).toEqual({ level: 'full-screen', vibration: 'car-here', sound: 'default', timeoutSec: 120, critical: false });
+    expect(w.view).toEqual({ blocks: [{ type: 'title', text: 'Your ride is here' }, { type: 'countdown', until: '2026-12-07T18:05:00-08:00', label: 'Waits until' }, { type: 'actions' }], deepLink: null });
+  });
+  it('sends no view when the producer gave none', () => {
+    expect(toAndroidWire(intent()).view).toBeNull();
+  });
 });
 
 describe('AndroidAppPushAdapter reconnect during the ack wait', () => {

@@ -2,11 +2,13 @@ import { NotificationCategory } from '../value-objects/NotificationCategory.mjs'
 import { NotificationUrgency } from '../value-objects/NotificationUrgency.mjs';
 import { NotificationAction } from '../value-objects/NotificationAction.mjs';
 import { NotificationPresentation } from '../value-objects/NotificationPresentation.mjs';
+import { NotificationAttention } from '../value-objects/NotificationAttention.mjs';
+import { NotificationView } from '../value-objects/NotificationView.mjs';
 
 const DEVICE_ID = /^[A-Za-z0-9_.-]{1,64}$/;
 
 export class NotificationIntent {
-  constructor({ id = null, title, body, category, urgency, recipient = null, presentation = null, actions = [], metadata = {}, dedupeKey, createdAt } = {}) {
+  constructor({ id = null, title, body, category, urgency, recipient = null, presentation = null, attention = null, view = null, actions = [], metadata = {}, dedupeKey, createdAt } = {}) {
     if (!NotificationCategory.isValid(category)) {
       throw new Error(`Invalid notification category: "${category}". Valid: ${NotificationCategory.values().join(', ')}`);
     }
@@ -25,6 +27,10 @@ export class NotificationIntent {
       : metadata?.username ? { username: metadata.username } : null;
     this.presentation = presentation ? NotificationPresentation.from(presentation)
       : NotificationPresentation.fromPushData(metadata?.pushData);
+    // How hard it asks for attention (absent: what the importance implies), and what
+    // a full-screen view shows (absent: the phone draws title, body and actions).
+    this.attention = NotificationAttention.from(attention, { importance: this.presentation.importance });
+    this.view = NotificationView.from(view);
     // An action with an id is a push action (NotificationAction). One without is
     // an older in-app action ({label, action, data}) the frontend reads; it stays
     // as given and push adapters skip it.

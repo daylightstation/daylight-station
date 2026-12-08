@@ -1,6 +1,8 @@
 import { INotificationChannel } from '#apps/notification/ports/INotificationChannel.mjs';
 import { NotificationAction } from '#domains/notification/value-objects/NotificationAction.mjs';
 import { isFreshDevice } from '#domains/notification/services/PushRoute.mjs';
+import { NotificationAttention } from '#domains/notification/value-objects/NotificationAttention.mjs';
+import { NotificationView } from '#domains/notification/value-objects/NotificationView.mjs';
 
 export const ANDROID_ACK_TIMEOUT_MS = 4000;
 /** A device whose last hello said it is in the background (helloEverySec > 60): a dozing radio answers slower. */
@@ -27,6 +29,10 @@ export function toAndroidWire(intent) {
       id: a.id, kind: a.kind, label: a.label, requiresUnlock: a.requiresUnlock, destructive: a.destructive,
       replyPlaceholder: a.replyPlaceholder, deepLink: a.deepLink,
     })),
+    // How hard to ask for attention; each device lowers it to what it may do and says so in its ack.
+    attention: NotificationAttention.from(intent.attention, { importance: p.importance || 'default' }).toJSON(),
+    // What a full-screen view draws; null: the phone draws title, body and actions.
+    view: NotificationView.from(intent.view ?? null)?.toJSON() ?? null,
     createdAt: intent.createdAt ?? null,
   };
 }
