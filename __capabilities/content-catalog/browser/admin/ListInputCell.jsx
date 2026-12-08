@@ -62,7 +62,10 @@ export default function ListInputCell({
   onTabOut,
   openRequest,
 }) {
-  const log = useMemo(() => adminLog('ListInputCell'), []);
+  // Logged under the row's component name: these events (input.change,
+  // app_param.prompt) were the row's before the cell was extracted, and
+  // log-store queries match on it.
+  const log = useMemo(() => adminLog('ListsItemRow'), []);
   const { setContentInfo } = useListsContext();
   const {
     resolution: pendingApp,
