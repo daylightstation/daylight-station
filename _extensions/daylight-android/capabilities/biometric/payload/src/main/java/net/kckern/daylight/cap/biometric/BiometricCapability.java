@@ -10,8 +10,10 @@ import net.kckern.daylight.core.SpecialPermissions;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.backend.BackendHttp;
 import net.kckern.daylight.core.backend.Http;
+import net.kckern.daylight.core.spi.DeviceKeys;
 import net.kckern.daylight.core.spi.IdentityConfirmation;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -30,7 +32,8 @@ import java.util.concurrent.TimeUnit;
  *
  * At start, and every 30 minutes while a key waits for the owner, it asks home what it
  * thinks of each key and enrolls a new one where home has none, revoked it, or a new
- * fingerprint ended it. GET /biometric/status answers the keys' ids and states.
+ * fingerprint ended it. GET /biometric/status answers the keys' ids and states; the
+ * DeviceKeys service answers the same for Permissions & data.
  */
 public final class BiometricCapability implements Capability {
     static final String NOTE = "BIOMETRIC";
@@ -45,7 +48,7 @@ public final class BiometricCapability implements Capability {
     private Signer.Platform platform;
     private Signer.Prompt prompt;
     private Http http;
-    private KeyState state;
+    private volatile KeyState state;
     private Signer signer;
     private KeyEnrollment enrollment;
     private ScheduledExecutorService executor;
@@ -68,6 +71,23 @@ public final class BiometricCapability implements Capability {
     @Override public void register(CoreContext core) {
         this.core = core;
         core.router().route("GET", "/biometric/status", req -> Router.Response.json(200, status()));
+        core.services().provide(DeviceKeys.class, this::enrolledKeys);
+    }
+
+    /** DeviceKeys: each key enrolled so far, device first. Empty before start. */
+    private JSONArray enrolledKeys() {
+        JSONArray out = new JSONArray();
+        KeyState s = state;
+        if (s == null) return out;
+        try {
+            for (String purpose : new String[] { KeyState.DEVICE, KeyState.BIOMETRIC }) {
+                KeyState.Entry e = s.get(purpose);
+                if (e != null) out.put(new JSONObject().put("purpose", purpose).put("keyId", e.keyId).put("status", e.status));
+            }
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        return out;
     }
 
     @Override public void start() {

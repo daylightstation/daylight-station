@@ -11,9 +11,11 @@ import net.kckern.daylight.core.SettingsRegistry;
 import net.kckern.daylight.core.SpecialPermissions;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.kiosk.Origins;
+import net.kckern.daylight.core.spi.DeviceKeys;
 import net.kckern.daylight.core.spi.LinkHandler;
 import net.kckern.daylight.core.spi.LinkKeySource;
 import net.kckern.daylight.core.spi.LocalNotices;
+import net.kckern.daylight.core.spi.LocationStatus;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -35,9 +37,24 @@ import java.util.Set;
  */
 public final class NotificationsCapability implements Capability, LinkKeySource, LocalNotices {
     static final String ORIGINS = "links.origins";
+    /** The port the Permissions & data page (shell PrivacyActivity) reads and sets the page through. */
+    static final String PRIVACY_PORT = "privacy";
 
     private final RefusalLog refusals = new RefusalLog();
     private final PayloadPort port = PayloadPort.named(PayloadPort.LINKS);
+    private final PayloadPort privacyPort = PayloadPort.named(PRIVACY_PORT);
+    /** {"op":"get"} answers GET /privacy; {"op":"set","id","on"} answers POST /privacy, with ok false for a refused id. */
+    private final PayloadPort.Handler onPrivacy = request -> {
+        JSONObject body = new JSONObject(request);
+        if ("set".equals(body.optString("op"))) {
+            try {
+                return setSwitch(body).toString();
+            } catch (IllegalArgumentException refused) {
+                return new JSONObject().put("ok", false).put("message", refused.getMessage()).toString();
+            }
+        }
+        return privacy().toString();
+    };
     private final PayloadPort.Handler onLink = request -> {
         String uri;
         try { uri = new JSONObject(request).optString("uri", ""); }
@@ -169,6 +186,11 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
                     .put("channels", new JSONArray(java.util.Arrays.asList(Notice.CHANNELS)))
                     .put("specialPermissions", new JSONObject(specialPermissionStates())));
         });
+
+        // The Permissions & data page (shell PrivacyActivity, through PRIVACY_PORT): every
+        // special permission, what it is for, where its data goes and its switch.
+        core.router().route("GET", "/privacy", req -> Router.Response.json(200, privacy()));
+        core.router().route("POST", "/privacy", req -> Router.Response.json(200, setSwitch(Requests.body(req))));
     }
 
     private static String str(JSONObject o, String key) {
@@ -188,6 +210,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
             keys = LinkKey.atStart(keyFile(), clock.getAsLong());
         }
         port.attach(onLink);
+        privacyPort.attach(onPrivacy);
         startDoctor();
         // A device that refuses a channel must not take the whole payload down with it.
         try {
@@ -201,6 +224,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
     /** May be called twice. Detaches only this payload's handler: a successor may already be attached. */
     @Override public void stop() {
         port.detach(onLink);
+        privacyPort.detach(onPrivacy);
         PermissionPlatform p = permissions;
         if (p != null) {
             try { p.unwatchForeground(); } catch (RuntimeException | LinkageError ignored) { }
@@ -259,6 +283,72 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
     private java.util.Map<String, Object> specialPermissionStates() {
         PermissionDoctor d = doctor;
         return d == null ? new java.util.LinkedHashMap<>() : d.states();
+    }
+
+    // ── Permissions & data ────────────────────────────────────────────────────
+
+    /**
+     * The page's whole state. "granted" is the check asked now (false where it cannot be
+     * asked); "on" is the switch, true for an entry without one. "location" is the
+     * location capability's state and detail, null where it is not in this build; "keys"
+     * the biometric capability's enrolled keys, empty where it is not.
+     */
+    private JSONObject privacy() throws org.json.JSONException {
+        JSONArray entries = new JSONArray();
+        SpecialPermissions declared = core.services().find(SpecialPermissions.class);
+        PermissionPlatform p = permissionPlatform();
+        if (declared != null) {
+            for (SpecialPermissions.Entry e : declared.all()) {
+                entries.put(new JSONObject()
+                        .put("id", e.id).put("label", e.label).put("uses", e.uses).put("sendsTo", e.sendsTo)
+                        .put("switchable", e.switchable)
+                        .put("on", !e.switchable || SpecialPermissions.switchedOn(core.settings(), e.id))
+                        .put("granted", granted(p, e.check))
+                        .put("capability", e.capability));
+            }
+        }
+        Object location = JSONObject.NULL;
+        LocationStatus where = core.services().find(LocationStatus.class);
+        if (where != null) {
+            try {
+                JSONObject s = where.status();
+                location = new JSONObject().put("state", s.optString("state", "")).put("detail", s.optString("detail", ""));
+            } catch (RuntimeException unreadable) {
+                core.shell().note("NOTIFY", "location state unreadable: " + unreadable.getClass().getSimpleName());
+            }
+        }
+        JSONArray keys = new JSONArray();
+        DeviceKeys enrolled = core.services().find(DeviceKeys.class);
+        if (enrolled != null) {
+            try {
+                JSONArray k = enrolled.keys();
+                if (k != null) keys = k;
+            } catch (RuntimeException unreadable) {
+                core.shell().note("NOTIFY", "key state unreadable: " + unreadable.getClass().getSimpleName());
+            }
+        }
+        String server;
+        try { server = backend.baseUrl(); } catch (IllegalStateException notConfigured) { server = ""; }
+        return new JSONObject().put("ok", true).put("server", server).put("entries", entries)
+                .put("location", location).put("keys", keys);
+    }
+
+    private static boolean granted(PermissionPlatform p, String check) {
+        if (p == null) return false;
+        try { return p.granted(check); } catch (RuntimeException | LinkageError unknown) { return false; }
+    }
+
+    /** {id, on}: turns a switchable entry's feature on or off. IllegalArgumentException (400) for anything else. */
+    private JSONObject setSwitch(JSONObject body) throws org.json.JSONException {
+        String id = str(body, "id");
+        Object on = body.opt("on");
+        SpecialPermissions declared = core.services().find(SpecialPermissions.class);
+        SpecialPermissions.Entry e = declared == null || id.isEmpty() ? null : declared.byId(id);
+        if (e == null) throw new IllegalArgumentException("unknown id");
+        if (!e.switchable) throw new IllegalArgumentException(id + " has no switch");
+        if (!(on instanceof Boolean)) throw new IllegalArgumentException("body needs 'on' true or false");
+        core.settings().set(SpecialPermissions.switchKey(id), on);
+        return new JSONObject().put("ok", true).put("on", on);
     }
 
     // ── LocalNotices ──────────────────────────────────────────────────────────

@@ -238,4 +238,38 @@ public class LocationCapabilityTest {
         cap.pass();
         assertTrue(engine.watching);
     }
+
+    /** The Permissions & data page reads this through the LocationStatus service. */
+    @Test public void theStatusSaysWhatTheTrailIsDoingAndTheServiceAnswersTheSame() throws Exception {
+        FakeEngine engine = new FakeEngine(true);
+        FakeHttp http = new FakeHttp().get(200, PLACES)
+                .post(403, "{\"ok\":false,\"error\":\"device_not_allowed\"}")
+                .post(200, "{\"ok\":true,\"stored\":true,\"duplicate\":false}");
+        LocationCapability cap = capability(engine, http);
+        net.kckern.daylight.core.spi.LocationStatus service = core.services().find(net.kckern.daylight.core.spi.LocationStatus.class);
+        assertNotNull(service);
+        cap.pass();
+        assertEquals("sending", service.status().getString("state"));
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+        cap.pass();
+        JSONObject refused = TestCore.get(core, "/location/status");
+        assertEquals("refused", refused.getString("state"));
+        assertEquals("not_allowed", refused.getString("detail"));
+        // Accepted later: sending again, the refusal forgotten.
+        now.addAndGet(RETRY_WAIT_MS);
+        cap.pass();
+        assertEquals("sending", service.status().getString("state"));
+        assertEquals("", service.status().getString("detail"));
+        core.settings().set(SpecialPermissions.switchKey("location"), false);
+        cap.pass();
+        assertEquals("off", service.status().getString("state"));
+    }
+
+    private static final long RETRY_WAIT_MS = LocationCapability.RETRY_CAP_MS + 1;
+
+    @Test public void withoutAllTheTimeTheStateIsStopped() throws Exception {
+        LocationCapability cap = capability(new FakeEngine(false), new FakeHttp().get(200, PLACES));
+        cap.pass();
+        assertEquals("stopped", TestCore.get(core, "/location/status").getString("state"));
+    }
 }

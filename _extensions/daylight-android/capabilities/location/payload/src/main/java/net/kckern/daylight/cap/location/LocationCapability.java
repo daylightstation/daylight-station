@@ -17,6 +17,7 @@ import net.kckern.daylight.core.backend.Backoff;
 import net.kckern.daylight.core.backend.Http;
 import net.kckern.daylight.core.spi.LinkHandler;
 import net.kckern.daylight.core.spi.LocalNotices;
+import net.kckern.daylight.core.spi.LocationStatus;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -56,7 +57,9 @@ import java.util.function.Supplier;
  *
  * What it needs from Android is declared in capability.yml (specialPermissions:) and asked
  * for by the notifications capability's PermissionDoctor, one notice per missing grant.
- * Without fine and background location nothing is requested. Owns the link kind
+ * Without fine and background location nothing is requested. GET /location/status (also
+ * provided as the LocationStatus service, for Permissions & data) says what the trail is
+ * doing as one state. Owns the link kind
  * daylight://location/status.
  */
 public final class LocationCapability implements Capability {
@@ -100,6 +103,8 @@ public final class LocationCapability implements Capability {
     private volatile String lastResult = "";
     private volatile String blocked = "";
     private boolean refusedShown;
+    /** Why the home server last turned the batches down (not_allowed, device_token); "" once one is taken. */
+    private volatile String refusal = "";
     private volatile boolean armed;
     /** The switches as the last pass found them; a change arms again. */
     private String switches = "";
@@ -158,6 +163,7 @@ public final class LocationCapability implements Capability {
             }
         });
         core.router().route("GET", "/location/status", req -> Router.Response.json(200, status()));
+        core.services().provide(LocationStatus.class, this::status);
         core.router().route("POST", "/location/pass", req -> { wake(); return Router.Response.json(200, Replies.ok()); });
     }
 
@@ -247,6 +253,7 @@ public final class LocationCapability implements Capability {
                 case DONE:
                     q.done(batch.batchId);
                     attempts = 0;
+                    refusal = "";
                     clearRefused();
                     continue;
                 case PARK:
@@ -262,11 +269,13 @@ public final class LocationCapability implements Capability {
                     continue;
                 case HOLD_AUTH:
                     notBeforeMs = now + r.waitMs;
+                    refusal = "device_token";
                     showRefused("Home did not accept this phone's device token. The trail is kept on the phone.");
                     return notBeforeMs;
                 case NOT_ALLOWED:
                     attempts++;
                     notBeforeMs = now + Backoff.delayMs(attempts, 60_000L, RETRY_CAP_MS);
+                    refusal = "not_allowed";
                     showRefused("Home does not take location from this phone for this user yet. The trail is kept on the phone.");
                     return notBeforeMs;
                 case WAIT:
@@ -425,8 +434,11 @@ public final class LocationCapability implements Capability {
     private JSONObject status() {
         LocationQueue q = queue;
         LocationEngine e = engine;
+        String state = state();
         try {
             return Replies.ok()
+                    .put("state", state)
+                    .put("detail", "refused".equals(state) ? refusal : "")
                     .put("trail", core.settings().get(TRAIL))
                     .put("armed", armed)
                     .put("activity", e == null ? "unknown" : activity(e))
@@ -439,6 +451,13 @@ public final class LocationCapability implements Capability {
         } catch (JSONException impossible) {
             throw new IllegalStateException(impossible);
         }
+    }
+
+    /** The LocationStatus states: off, refused, sending or stopped. */
+    private String state() {
+        if (!trailSwitchedOn() || !Boolean.TRUE.equals(core.settings().get(TRAIL))) return "off";
+        if (!refusal.isEmpty()) return "refused";
+        return armed ? "sending" : "stopped";
     }
 
     private String summary() {
