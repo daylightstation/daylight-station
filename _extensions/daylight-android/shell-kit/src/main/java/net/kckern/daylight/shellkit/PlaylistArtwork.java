@@ -73,7 +73,8 @@ public final class PlaylistArtwork {
             long now = System.currentTimeMillis();
             long[] f = FAILED.get(thumbnail);
             if (!CoverCache.mayTry(f, now)) return null;
-            encoded = fetch(thumbnail);
+            // A cover may answer with a redirect (the display route sends its Plex art to the proxy).
+            encoded = fetchFollowing(thumbnail, 3);
             if (encoded == null) {
                 FAILED.put(thumbnail, CoverCache.failedAgain(f, now));
                 return null;
@@ -299,30 +300,6 @@ public final class PlaylistArtwork {
         for (File f : files) all.add(new DiskCovers.Entry(f.getName(), f.length(), f.lastModified()));
         for (String gone : DiskCovers.evict(all, DiskCovers.BUDGET_BYTES)) //noinspection ResultOfMethodCallIgnored
             new File(dir, gone).delete();
-    }
-
-    private static byte[] fetch(String thumbnail) {
-        javax.net.ssl.HttpsURLConnection connection = null;
-        try {
-            connection = (javax.net.ssl.HttpsURLConnection) new java.net.URL(thumbnail).openConnection();
-            connection.setConnectTimeout(4000);
-            connection.setReadTimeout(4000);
-            connection.setInstanceFollowRedirects(false);
-            if (connection.getResponseCode() != 200) return null;
-            try (java.io.InputStream input = connection.getInputStream();
-                    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
-                byte[] buffer = new byte[8192];
-                for (int count; (count = input.read(buffer)) != -1;) {
-                    if (bytes.size() + count > MAX_BYTES) return null;
-                    bytes.write(buffer, 0, count);
-                }
-                return bytes.toByteArray();
-            }
-        } catch (java.io.IOException ignored) {
-            return null;
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
     }
 
     private static Bitmap decode(byte[] encoded, int maxSide) {
