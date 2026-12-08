@@ -9,7 +9,7 @@ import { buildProofStatement, decisionDigest } from '../domain/ProofStatement.mj
 
 const TOKEN = 'phone-inbox-token';
 const SIGNER = Buffer.alloc(32, 0x5a);
-const PACKAGE = 'net.kckern.daylight.phone';
+const PACKAGE = 'dev.daylightstation.daylight.phone';
 const NOW = Date.parse('2026-12-08T18:00:00.000Z');
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };
 

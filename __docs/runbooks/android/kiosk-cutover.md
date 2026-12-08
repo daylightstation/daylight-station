@@ -50,7 +50,7 @@ order to try things. `dd` is the fleet CLI for the device (see Placeholders).
      Portal drops off the network with its display off unless this app holds its
      locks; a dark Portal that does not answer may only need its screen touched.
    - ADB, where it is still up (`adb connect {device-address}:5555`):
-     `adb -s <serial> shell am broadcast -n <package>/net.kckern.daylight.shell.BootReceiver -a net.kckern.daylight.KEEPALIVE`
+     `adb -s <serial> shell am broadcast -n <package>/dev.daylightstation.daylight.shell.BootReceiver -a dev.daylightstation.daylight.KEEPALIVE`
      starts the shell service without starting an Activity. Then go to 1.
    - ADB over WiFi does **not** survive a reboot on the Portal. After a reboot
      there the lifeline and the app's own `POST /update` are the only remote ways
@@ -241,7 +241,7 @@ Nothing here changes the device.
 ### Installing changes no home candidate. Verify it
 
 A build that lists `lockdown` carries its HOME filter on an activity-alias
-(`net.kckern.daylight.cap.lockdown.shell.KioskHome`) that is declared disabled.
+(`dev.daylightstation.daylight.cap.lockdown.shell.KioskHome`) that is declared disabled.
 A disabled component is not a home candidate, so installing must leave the
 device's home resolution exactly as it was. The build checks the merged manifest
 for this and `verify-build` checks the APK; this is the check on the device.
@@ -286,7 +286,7 @@ block for every device, then the device's own lines.
       `RECORD_AUDIO`, `CAMERA`, `READ_LOGS`, `DUMP`, `REQUEST_INSTALL_PACKAGES`,
       the battery-optimization exemption.
 - [ ] Piano tablet and Portal: device admin
-      (`dpm set-active-admin <package>/net.kckern.daylight.cap.lockdown.shell.DaylightAdminReceiver`).
+      (`dpm set-active-admin <package>/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver`).
       On the piano tablet Fully holds a device admin too; both may be active.
 - [ ] The location permission the device's Bluetooth capability scans with.
 - [ ] **Not yet:** the home alias and the home activity. That is stage 10.
@@ -295,7 +295,7 @@ block for every device, then the device's own lines.
 
 - [ ] Start the service without an Activity. This works on every device, also
       where another app's kiosk mode refuses or kills a new Activity:
-      `adb -s <serial> shell am broadcast -n <package>/net.kckern.daylight.shell.BootReceiver -a net.kckern.daylight.KEEPALIVE`
+      `adb -s <serial> shell am broadcast -n <package>/dev.daylightstation.daylight.shell.BootReceiver -a dev.daylightstation.daylight.KEEPALIVE`
       `dd lifeline status` then answers. Everything in this stage that does not
       need the page can be checked from here.
 - [ ] **Where Fully's kiosk mode is on** (it brings itself back over other apps,
@@ -315,7 +315,7 @@ block for every device, then the device's own lines.
       relaxed for the test (`pkctl transfer-owner` in the prerequisite's rehearsal
       leaves exactly that state between its steps 2 and 4).
 - [ ] Where an Activity can be started, start it by hand:
-      `adb -s <serial> shell am start -n <package>/net.kckern.daylight.cap.webviewhost.shell.KioskActivity`
+      `adb -s <serial> shell am start -n <package>/dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity`
       The start page appears. Fully is still the home app; pressing Home goes back
       to it.
 - [ ] `dd lifeline status`: answers, with the shell's version code from stage 0.
@@ -670,10 +670,10 @@ the device and time to spare. Stage 8 is complete on this device.
        rehearsed). `dd lockdown`: `deviceOwner: true`, `mode: app`, `ownerHold` set.
 6. [ ] Make this app a home candidate, then the home app.
        `dd lockdown home on` (`homeAlias: enabled`), then
-       `adb -s <serial> shell cmd package set-home-activity <package>/net.kckern.daylight.cap.lockdown.shell.KioskHome`
+       `adb -s <serial> shell cmd package set-home-activity <package>/dev.daylightstation.daylight.cap.lockdown.shell.KioskHome`
        Resolve HOME again (stage 1's command): it names this app's alias.
        **Then at once, if the device declares `device_control.home` in devices.yml**:
-       set its `component` to `<package>/net.kckern.daylight.cap.lockdown.shell.KioskHome`
+       set its `component` to `<package>/dev.daylightstation.daylight.cap.lockdown.shell.KioskHome`
        (or `watch: false` for the sitting) and restart the backend. Device first:
        the restarted watchdog then finds HOME already right at boot, and never
        tries to set the alias while it is disabled (that would use up its repair

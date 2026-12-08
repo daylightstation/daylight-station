@@ -3,7 +3,7 @@ apply from: rootProject.file('gradle/shell-lib.gradle')
 apply from: rootProject.file('gradle/compose-lib.gradle')
 
 android {
-    namespace 'net.kckern.daylight.cap.notifications.shell'
+    namespace 'dev.daylightstation.daylight.cap.notifications.shell'
 }
 
 dependencies {

@@ -36,9 +36,9 @@ public class OwnerTransferTest {
 
     @Test public void wrongTargetIsRefusedAndNothingIsCalled() {
         for (String to : new String[]{null, "", "com.example/.Admin",
-                "net.kckern.daylight.portal/.DaylightAdminReceiver",
+                "dev.daylightstation.daylight.portal/.DaylightAdminReceiver",
                 OwnerTransfer.TARGET + " ", OwnerTransfer.TARGET.toUpperCase(),
-                "net.kckern.daylight.portal/net.kckern.daylight.cap.lockdown.shell.DaylightAdminReceiver2"}) {
+                "dev.daylightstation.daylight.portal/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver2"}) {
             FakeDevice device = new FakeDevice();
             OwnerTransfer.Result r = OwnerTransfer.run(device, to);
             assertFalse(String.valueOf(to), r.ok);

@@ -1,6 +1,6 @@
 # Piano tablet (Samsung SM-T590, Android 10). Helpers, the kiosk window, lockdown (built in, off until the home app is switched), screen power, volume and the app launcher.
 id: piano
-package: net.kckern.daylight.piano
+package: dev.daylightstation.daylight.piano
 android: { minSdk: 29, targetSdk: 29 }
 # armeabi-v7a is the tablet. arm64-v8a is for an emulator or a replacement tablet.
 abis: [armeabi-v7a, arm64-v8a]

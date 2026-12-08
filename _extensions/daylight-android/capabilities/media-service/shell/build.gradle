@@ -1,7 +1,7 @@
 apply from: rootProject.file('gradle/shell-lib.gradle')
 
 android {
-    namespace 'net.kckern.daylight.cap.mediaservice.shell'
+    namespace 'dev.daylightstation.daylight.cap.mediaservice.shell'
 
     // Media3 marks parts of its API @UnstableApi and ships a lint check that fails the
     // build when they are used without an opt-in. The library session's callbacks

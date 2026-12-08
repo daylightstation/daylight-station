@@ -18,7 +18,7 @@
 # samples running turns economy on: the background hello every 15 min with economy: true,
 # and wake or full-screen shown as heads-up (ack reason economy) unless critical or an
 # approval. The home's Battery row reads it from the port push-battery.
-entry: net.kckern.daylight.cap.pushreceiver.PushReceiverCapability
+entry: dev.daylightstation.daylight.cap.pushreceiver.PushReceiverCapability
 permissions:
   - android.permission.VIBRATE
   # The link's foreground service, and its start after a reboot or an update.

@@ -3,11 +3,11 @@
 # push-receiver (or the Home Assistant relay); this capability carries no push transport. It also posts
 # the app's own local notifications for the other capabilities (LocalNotices); the
 # permission to show them is asked for in the app, on Android 13 and later.
-entry: net.kckern.daylight.cap.notifications.NotificationsCapability
+entry: dev.daylightstation.daylight.cap.notifications.NotificationsCapability
 permissions: []
 exported:
   # Links from other apps and web pages; every one is checked by the payload.
-  - net.kckern.daylight.cap.notifications.shell.LinkActivity
+  - dev.daylightstation.daylight.cap.notifications.shell.LinkActivity
 # The app's own usage log (UiTelemetry): no Android grant (appOnly), only its switch here.
 # Off, the payload's telemetry relay drops every batch instead of sending it.
 specialPermissions:

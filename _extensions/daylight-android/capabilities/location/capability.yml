@@ -7,7 +7,7 @@
 # Nothing is deleted from the queue before the backend answered 200 for its batch.
 # Google Play services location is a dependency of the shell half only.
 # Owns the link kind daylight://location/status.
-entry: net.kckern.daylight.cap.location.LocationCapability
+entry: dev.daylightstation.daylight.cap.location.LocationCapability
 permissions:
   - android.permission.ACCESS_FINE_LOCATION
   - android.permission.ACCESS_COARSE_LOCATION

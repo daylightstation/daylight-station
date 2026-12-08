@@ -33,7 +33,7 @@ devices:
       device-20261208-101500-a1b2c3:
         purpose: device
         publicKeySpki: MFkwEwYH...        # public half only
-        attestation: { securityLevel: StrongBox, verifiedBoot: true, packageName: net.kckern.daylight.phone, signerDigest: <hex>, userAuth: none }
+        attestation: { securityLevel: StrongBox, verifiedBoot: true, packageName: dev.daylightstation.daylight.phone, signerDigest: <hex>, userAuth: none }
         status: active
         enrolledAt: 2026-12-08T10:15:00.000-08:00
         confirmedAt: 2026-12-08T10:20:12.000-08:00
@@ -86,7 +86,7 @@ missing or empty, every enrollment is refused:
 ```yaml
 # Packages whose keys may enroll.
 allowed_packages:
-  - net.kckern.daylight.phone
+  - dev.daylightstation.daylight.phone
 # SHA-256 of the APK signing certificate, hex (colons and case are ignored).
 # apksigner verify --print-certs <apk>  →  "Signer #1 certificate SHA-256 digest"
 allowed_signers:

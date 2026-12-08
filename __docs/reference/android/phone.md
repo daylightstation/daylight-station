@@ -122,7 +122,7 @@ know is treated as `none`; the build accepts only `lan`, `loopback` and `none`.
 
 **Debugging a phone build is over adb.** `adb logcat` for the app's log lines
 (tags starting `Daylight`), and, because every build is debuggable,
-`adb shell run-as net.kckern.daylight.phone` for its files: the shell log is
+`adb shell run-as dev.daylightstation.daylight.phone` for its files: the shell log is
 `files/shell.log`, the payload's state is under `files/payloads/state`. The fleet
 CLI cannot reach the phone. Settings on the phone are the ones compiled from
 `devices/phone.yml`; changing one means a rebuild and an install.
@@ -604,7 +604,7 @@ listed). With no speaker in the list the chip is not drawn and the row is as bef
   service from the background) to media-service's `SpeakerStartService`, with the widget
   id, `target`, `targetName`, `starting.id` = `c:<id>`, `starting.shuffle` = the
   playlist's saved shuffle, title and art. Its intent has its own action
-  (`net.kckern.daylight.action.SPEAKER_WIDGET`) and data
+  (`dev.daylightstation.daylight.action.SPEAKER_WIDGET`) and data
   (`daylight-widget://speaker/<widgetId>`), so its PendingIntent never matches another
   widget's or the media notifications' (request codes 0 and 1, Now playing, no action or
   data). A local widget keeps the play service path, unchanged. The service:
@@ -1753,7 +1753,7 @@ and the screen remote.
   no analysis plays at full volume. The sleep timer's fade multiplies with it.
 - **Sleep timer** (⋮, this phone only): off, 15, 30, 45 or 60 minutes, or at the end
   of this item. It lives in the phone's media session (`SleepTimer`, custom command
-  `net.kckern.daylight.media.SLEEP` with `minutes`, -1 for the end of the item), so it
+  `dev.daylightstation.daylight.media.SLEEP` with `minutes`, -1 for the end of the item), so it
   holds with Now playing closed; stopping playback or clearing the queue cancels it.
   A playback error does not (the player is left idle by an error too, and a lost
   connection that comes back keeps the timer).
@@ -2634,7 +2634,7 @@ One screen, `BrowseActivity` (not exported), in three modes:
   (or "Video") with the picture YouTube serves for the id (`https://i.ytimg.com/vi/<id>/hqdefault.jpg`,
   `PreviewFallback`), never the link; a late preview still fills the card until Send.
 - **Direct Share: the screens in the top row of the share sheet.** `res/xml/share_shortcuts.xml` declares
-  a `share-target` for `text/plain` (category `net.kckern.daylight.phone.SHARE_TARGET`) on the launcher
+  a `share-target` for `text/plain` (category `dev.daylightstation.daylight.phone.SHARE_TARGET`) on the launcher
   activity; the app publishes one long-lived dynamic shortcut per playable target ("This phone" and every
   screen the sheet lists, labelled with the screen's own name, at most 4, the most recently used first,
   `DirectShare`) with the framework's `ShortcutManager` (the app has no androidx.core). They are
@@ -4200,12 +4200,12 @@ except the duration):
 
 | Extra | Type | |
 |---|---|---|
-| `net.kckern.daylight.EXTRA_SHARE_JOB` | String | the job id, `s` and twelve hex digits. Required |
-| `net.kckern.daylight.EXTRA_SHARE_TARGET` | String | the backend's target id, or `phone`. Required |
-| `net.kckern.daylight.EXTRA_SHARE_TITLE` | String | the preview's title; absent when there was no preview |
-| `net.kckern.daylight.EXTRA_SHARE_ART` | String | the preview's thumbnail URL; optional |
-| `net.kckern.daylight.EXTRA_SHARE_CHANNEL` | String | the channel; optional |
-| `net.kckern.daylight.EXTRA_SHARE_DURATION_SEC` | int | the length in seconds; absent when unknown |
+| `dev.daylightstation.daylight.EXTRA_SHARE_JOB` | String | the job id, `s` and twelve hex digits. Required |
+| `dev.daylightstation.daylight.EXTRA_SHARE_TARGET` | String | the backend's target id, or `phone`. Required |
+| `dev.daylightstation.daylight.EXTRA_SHARE_TITLE` | String | the preview's title; absent when there was no preview |
+| `dev.daylightstation.daylight.EXTRA_SHARE_ART` | String | the preview's thumbnail URL; optional |
+| `dev.daylightstation.daylight.EXTRA_SHARE_CHANNEL` | String | the channel; optional |
+| `dev.daylightstation.daylight.EXTRA_SHARE_DURATION_SEC` | int | the length in seconds; absent when unknown |
 
 With neither a job (an older ledger record answers without `share`) nor Now playing in the
 build, the sheet toasts "Sent to <label>" instead. An activity that does not know the extras
@@ -4767,19 +4767,19 @@ After an install, over adb:
 
 ```bash
 # fine, background and activity recognition granted from the permission notices
-adb shell dumpsys package net.kckern.daylight.phone | grep -A30 "runtime permissions"
+adb shell dumpsys package dev.daylightstation.daylight.phone | grep -A30 "runtime permissions"
 # a fused request only while moving; none while still
-adb shell dumpsys location | grep -A5 net.kckern.daylight.phone
+adb shell dumpsys location | grep -A5 dev.daylightstation.daylight.phone
 # the queue grows offline (airplane mode) and drains on reconnect
-adb shell run-as net.kckern.daylight.phone ls files/payloads/state/location-queue/
-adb shell run-as net.kckern.daylight.phone ls -l files/location/
+adb shell run-as dev.daylightstation.daylight.phone ls files/payloads/state/location-queue/
+adb shell run-as dev.daylightstation.daylight.phone ls -l files/location/
 # Doze: force idle, wait, release; then the upload job has run
 adb shell dumpsys deviceidle force-idle
 adb shell dumpsys deviceidle unforce
 adb shell dumpsys jobscheduler | grep -A5 daylight
 # standby bucket; with "rare", the next day still has points
-adb shell am get-standby-bucket net.kckern.daylight.phone
-adb shell am set-standby-bucket net.kckern.daylight.phone rare
+adb shell am get-standby-bucket dev.daylightstation.daylight.phone
+adb shell am set-standby-bucket dev.daylightstation.daylight.phone rare
 # after a reboot and an unlock: the fence is back (geofence section) and uploads resume
 adb reboot
 adb shell dumpsys location | grep -i -A5 geofence
@@ -4983,11 +4983,11 @@ Checking it on the phone, over adb:
 
 ```bash
 # the budget's state: economy, since, the measure over, the last rates and downgrades
-adb shell run-as net.kckern.daylight.phone cat files/payloads/state/push-battery.json
+adb shell run-as dev.daylightstation.daylight.phone cat files/payloads/state/push-battery.json
 # its changes, and the pushes acked economy
-adb shell run-as net.kckern.daylight.phone cat files/shell.log | grep -E "PUSH.*(economy|asked)"
+adb shell run-as dev.daylightstation.daylight.phone cat files/shell.log | grep -E "PUSH.*(economy|asked)"
 # what the platform counts for the app (the same figures takeMyUidSnapshot reads)
-adb shell dumpsys batterystats net.kckern.daylight.phone | grep -i -E "wake lock|cpu:|mobile|wifi" | head -20
+adb shell dumpsys batterystats dev.daylightstation.daylight.phone | grep -i -E "wake lock|cpu:|mobile|wifi" | head -20
 # start a fresh measurement: battery stats reset (the next sample starts again)
 adb shell dumpsys batterystats --reset
 ```
@@ -5303,7 +5303,7 @@ a batch refused for good dropped. Batches are tiny, so any network will do. The 
 and the next batch reports how many events were lost. Logcat: `adb logcat -s
 Daylight-Telemetry` (`telemetry sent: n batch(es)`, `telemetry kept for later`,
 `telemetry job started|finished`, `telemetry job scheduled in n s (failed runs k)`). To exercise the job on a
-device: `adb shell cmd jobscheduler run -f net.kckern.daylight.phone 7102` (`am force-stop` cancels the
+device: `adb shell cmd jobscheduler run -f dev.daylightstation.daylight.phone 7102` (`am force-stop` cancels the
 job; `kill -9` does not).
 
 Reading it: `context.source:android AND _msg:"ui.tap" | stats by ("data.control") count()`
@@ -5324,10 +5324,10 @@ Reading it: `context.source:android AND _msg:"ui.tap" | stats by ("data.control"
 - **No queue for progress reports or `api:` actions**: with no connection they are
   dropped.
 
-Debugging: `adb logcat --pid=$(adb shell pidof -s net.kckern.daylight.phone)` (tags
+Debugging: `adb logcat --pid=$(adb shell pidof -s dev.daylightstation.daylight.phone)` (tags
 `Daylight`, `Daylight-Link`, `Daylight-Media`, `Daylight-Memo`, `Daylight-Input`,
 `Daylight-Action`, `Daylight-Car`), and
-`adb shell run-as net.kckern.daylight.phone` for `files/shell.log`,
+`adb shell run-as dev.daylightstation.daylight.phone` for `files/shell.log`,
 `files/payloads/state/`, `files/memos/inbox/`, `files/inputs/inbox/` and the trail's
 spool, `files/location/`. The trail's shell half logs under `DaylightLocation`.
 

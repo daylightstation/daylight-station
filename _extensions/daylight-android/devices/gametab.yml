@@ -5,7 +5,7 @@
 # anything that needs the camera (disabled on this tablet) or a location.
 # See __docs/runbooks/android/game-tablet.md and __docs/reference/android/phone.md.
 id: gametab
-package: net.kckern.daylight.gametab
+package: dev.daylightstation.daylight.gametab
 label: Daylight
 android: { minSdk: 29, targetSdk: 33 }
 abis: []

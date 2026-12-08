@@ -304,7 +304,7 @@ mode leaves lock task and gives the status bar back without a payload restart.
 
 **The home app.** Installing a build that lists `lockdown` adds no home candidate.
 The HOME filter is on an activity-alias of the kiosk Activity
-(`<package>/net.kckern.daylight.cap.lockdown.shell.KioskHome`) that is declared
+(`<package>/dev.daylightstation.daylight.cap.lockdown.shell.KioskHome`) that is declared
 disabled, and a disabled component is not offered as a home app. A HOME filter
 live at install would give the device a second candidate; on Android 9 that can
 clear the current default and put a chooser in front of an unattended kiosk at
@@ -499,16 +499,16 @@ None has been run. The complete list per device is under "One-time grants" below
 
 ```bash
 # Screen off through a device admin (piano tablet, Portal). Not possible on the Shield.
-adb shell dpm set-active-admin <package>/net.kckern.daylight.cap.lockdown.shell.DaylightAdminReceiver
+adb shell dpm set-active-admin <package>/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver
 # The accessibility service: the watcher, and the Shield's screen off. Append to the existing value.
 adb shell settings get secure enabled_accessibility_services
-adb shell settings put secure enabled_accessibility_services <existing>:<package>/net.kckern.daylight.cap.accessibility.shell.DaylightAccessibilityService
+adb shell settings put secure enabled_accessibility_services <existing>:<package>/dev.daylightstation.daylight.cap.accessibility.shell.DaylightAccessibilityService
 adb shell settings put secure accessibility_enabled 1
 adb shell pm grant <package> android.permission.WRITE_SECURE_SETTINGS
 # The status-bar shield and the overlay layers
 adb shell appops set <package> SYSTEM_ALERT_WINDOW allow
 # Home app, when a device is switched (not before). First POST /lockdown/home {"enabled":true}.
-adb shell cmd package set-home-activity <package>/net.kckern.daylight.cap.lockdown.shell.KioskHome
+adb shell cmd package set-home-activity <package>/dev.daylightstation.daylight.cap.lockdown.shell.KioskHome
 ```
 
 Device owner on the Portal arrives by `DevicePolicyManager.transferOwnership` from
@@ -723,7 +723,7 @@ Every device:
 # The accessibility service: the lockdown watcher, recall, key filtering, the update tap.
 # APPEND to the existing value; do not replace another service.
 adb -s <serial> shell settings get secure enabled_accessibility_services
-adb -s <serial> shell settings put secure enabled_accessibility_services <existing>:<package>/net.kckern.daylight.cap.accessibility.shell.DaylightAccessibilityService
+adb -s <serial> shell settings put secure enabled_accessibility_services <existing>:<package>/dev.daylightstation.daylight.cap.accessibility.shell.DaylightAccessibilityService
 adb -s <serial> shell settings put secure accessibility_enabled 1
 # Lets the app put its own service back when Android unbinds it.
 adb -s <serial> shell pm grant <package> android.permission.WRITE_SECURE_SETTINGS
@@ -745,15 +745,15 @@ adb -s <serial> shell dumpsys deviceidle whitelist +<package>
 
 | Device | Also |
 |---|---|
-| Piano tablet | `dpm set-active-admin <package>/net.kckern.daylight.cap.lockdown.shell.DaylightAdminReceiver` (screen off); `pm grant <package> android.permission.ACCESS_FINE_LOCATION` (Bluetooth scans); `pm grant <package> android.permission.READ_EXTERNAL_STORAGE` |
-| Portal | `dpm set-active-admin <package>/net.kckern.daylight.cap.lockdown.shell.DaylightAdminReceiver` until ownership is transferred; `pm grant <package> android.permission.ACCESS_COARSE_LOCATION` (Bluetooth keyboard diagnostics). Device owner arrives by `transferOwnership` from the old helper; no command here sets it |
+| Piano tablet | `dpm set-active-admin <package>/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver` (screen off); `pm grant <package> android.permission.ACCESS_FINE_LOCATION` (Bluetooth scans); `pm grant <package> android.permission.READ_EXTERNAL_STORAGE` |
+| Portal | `dpm set-active-admin <package>/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver` until ownership is transferred; `pm grant <package> android.permission.ACCESS_COARSE_LOCATION` (Bluetooth keyboard diagnostics). Device owner arrives by `transferOwnership` from the old helper; no command here sets it |
 | Shield | `pm grant <package> android.permission.ACCESS_FINE_LOCATION` (controller pairing scans). No device admin and no device owner are possible |
 
 When a device is switched, and not before. The alias is enabled first, with
 `POST /lockdown/home {"enabled":true}` (`daylight-device <device> lockdown home on`):
 
 ```bash
-adb -s <serial> shell cmd package set-home-activity <package>/net.kckern.daylight.cap.lockdown.shell.KioskHome
+adb -s <serial> shell cmd package set-home-activity <package>/dev.daylightstation.daylight.cap.lockdown.shell.KioskHome
 ```
 
 `GET /status` (`a11yBound`, `batteryOptExempt`, `switches`, `settingsProblem`) and
@@ -792,8 +792,8 @@ inferred: no block, or `watch` other than `true`, and the device is not read.
 ```
 
 After a device is switched to this app the component becomes
-`<package>/net.kckern.daylight.cap.lockdown.shell.KioskHome` (on the Shield,
-`net.kckern.daylight.shield/net.kckern.daylight.cap.lockdown.shell.KioskHome`).
+`<package>/dev.daylightstation.daylight.cap.lockdown.shell.KioskHome` (on the Shield,
+`dev.daylightstation.daylight.shield/dev.daylightstation.daylight.cap.lockdown.shell.KioskHome`).
 A device that declares `watch: true` with no `content_control.fallback` of
 `provider: adb`, or a `component` that is not `package/class`, is skipped with
 `device.home.not_watched {deviceId, reason}` at startup.

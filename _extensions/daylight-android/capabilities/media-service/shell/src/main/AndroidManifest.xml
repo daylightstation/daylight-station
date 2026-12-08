@@ -16,7 +16,7 @@
 
     <!-- Android Settings → this app → Storage → "Manage space" opens On this phone, so Clear
          storage is not the only way to free room. -->
-    <application android:manageSpaceActivity="net.kckern.daylight.cap.mediaservice.shell.DownloadsActivity">
+    <application android:manageSpaceActivity="dev.daylightstation.daylight.cap.mediaservice.shell.DownloadsActivity">
         <!-- Exported: a car (Android Auto), the system's media controls and Bluetooth reach
              it by binding it, and no permission exists that only they hold. So any app can
              try: who is accepted is decided per connection (ControllerPolicy: this app, the
@@ -24,7 +24,7 @@
              media ids only; what an id plays is the payload's answer from the backend.
              The second action is the platform browser interface those clients use. -->
         <service
-            android:name="net.kckern.daylight.cap.mediaservice.shell.DaylightMediaService"
+            android:name="dev.daylightstation.daylight.cap.mediaservice.shell.DaylightMediaService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
@@ -48,7 +48,7 @@
              PendingIntent.getForegroundService) and tiles, with one action id. It plays a
              configured or pinned media action with no window. -->
         <service
-            android:name="net.kckern.daylight.cap.mediaservice.shell.PlayActionService"
+            android:name="dev.daylightstation.daylight.cap.mediaservice.shell.PlayActionService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
@@ -56,7 +56,7 @@
              PendingIntent.getForegroundService, one per widget). Starts the list on the
              speaker with no window and says how it went on the widget's card. -->
         <service
-            android:name="net.kckern.daylight.cap.mediaservice.shell.SpeakerStartService"
+            android:name="dev.daylightstation.daylight.cap.mediaservice.shell.SpeakerStartService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
@@ -64,7 +64,7 @@
              Started only by this app's own Now playing menu; Media3's DownloadService runs
              in the foreground with a progress notification while it works. -->
         <service
-            android:name="net.kckern.daylight.cap.mediaservice.shell.KeepService"
+            android:name="dev.daylightstation.daylight.cap.mediaservice.shell.KeepService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
@@ -77,19 +77,19 @@
         <!-- Not exported: lookup and browse (search, the library, a collection's page),
              opened by this app (the Play tab, Now playing's artist and album lines) and by
              the media/open link through the link activity. -->
-        <activity android:name="net.kckern.daylight.cap.mediaservice.shell.BrowseActivity"
+        <activity android:name="dev.daylightstation.daylight.cap.mediaservice.shell.BrowseActivity"
             android:exported="false"
             android:label="Library"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Daylight.WithTitle" />
         <!-- Not exported: On this phone (kept items, room, Remove), opened by this app, the
              download notification and Android Settings' Manage space (the system). -->
-        <activity android:name="net.kckern.daylight.cap.mediaservice.shell.DownloadsActivity"
+        <activity android:name="dev.daylightstation.daylight.cap.mediaservice.shell.DownloadsActivity"
             android:exported="false"
             android:label="On this phone"
             android:launchMode="singleTop"
             android:theme="@style/Theme.Daylight.WithTitle" />
-        <service android:name="net.kckern.daylight.cap.mediaservice.shell.KeepJob"
+        <service android:name="dev.daylightstation.daylight.cap.mediaservice.shell.KeepJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
@@ -98,7 +98,7 @@
              system reaches it only through its media notification. The action lets a
              SessionToken find it; with exported="false" no other app can bind it. -->
         <service
-            android:name="net.kckern.daylight.cap.mediaservice.shell.RemoteControlService"
+            android:name="dev.daylightstation.daylight.cap.mediaservice.shell.RemoteControlService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
@@ -110,7 +110,7 @@
              Opened by this app only: the setup screen, a player: one-tap action through the
              payload, and both media notifications. -->
         <activity
-            android:name="net.kckern.daylight.cap.mediaservice.shell.NowPlayingActivity"
+            android:name="dev.daylightstation.daylight.cap.mediaservice.shell.NowPlayingActivity"
             android:exported="false"
             android:label="Now playing"
             android:launchMode="singleTask"
@@ -122,7 +122,7 @@
              keyed media link. No window of its own: it opens Now playing, which starts the
              item, and finishes. -->
         <activity
-            android:name="net.kckern.daylight.cap.mediaservice.shell.PlayActivity"
+            android:name="dev.daylightstation.daylight.cap.mediaservice.shell.PlayActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"

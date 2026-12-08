@@ -5,7 +5,7 @@
     <application>
         <!-- Runs at process start, before any service or receiver, and publishes the engine. -->
         <provider
-            android:name="net.kckern.daylight.cap.synth.shell.SynthEngineProvider"
+            android:name="dev.daylightstation.daylight.cap.synth.shell.SynthEngineProvider"
             android:authorities="${applicationId}.synth-engine"
             android:exported="false" />
     </application>

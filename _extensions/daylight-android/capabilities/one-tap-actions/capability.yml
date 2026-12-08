@@ -1,7 +1,7 @@
 # One-tap actions, defined once in settings (actions.1 to actions.16) and surfaced as
 # launcher shortcuts, pinned shortcuts and quick-settings tiles (and, through the
 # widgets capability, a home-screen widget). Owns the link kind daylight://action/<id>.
-entry: net.kckern.daylight.cap.onetap.OneTapActionsCapability
+entry: dev.daylightstation.daylight.cap.onetap.OneTapActionsCapability
 permissions:
   # A game's pinned shortcut ends another game's RetroArch in the background before it starts its own
   # (GameLaunchActivity, shell manifest): RetroArch cannot swap games in one process. A normal permission.
@@ -19,10 +19,10 @@ specialPermissions:
     onUse: true
 exported:
   # Bound by the system only (BIND_QUICK_SETTINGS_TILE).
-  - net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile1
-  - net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile2
-  - net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile3
-  - net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile4
+  - dev.daylightstation.daylight.cap.onetap.shell.ActionTileService$Tile1
+  - dev.daylightstation.daylight.cap.onetap.shell.ActionTileService$Tile2
+  - dev.daylightstation.daylight.cap.onetap.shell.ActionTileService$Tile3
+  - dev.daylightstation.daylight.cap.onetap.shell.ActionTileService$Tile4
 # Every surface launches a keyed daylight://action link through the link activity.
 requires:
   - notifications

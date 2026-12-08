@@ -493,7 +493,7 @@ The command sends the admin token and calls the operations payload:
 ```
 POST http://<portal-ip>:8773/owner/transfer
 X-Portal-Token: <admin token>
-{"to":"net.kckern.daylight.portal/net.kckern.daylight.cap.lockdown.shell.DaylightAdminReceiver"}
+{"to":"dev.daylightstation.daylight.portal/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver"}
 ```
 
 The route needs the admin token like every other route on `:8773`. In order, it:

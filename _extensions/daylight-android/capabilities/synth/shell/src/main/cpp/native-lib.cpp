@@ -45,7 +45,7 @@ std::string jstr(JNIEnv* env, jstring s) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeInit(JNIEnv* /*env*/, jclass /*clazz*/) {
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeInit(JNIEnv* /*env*/, jclass /*clazz*/) {
     auto* b = new NativeBundle();
     b->host = std::make_unique<VoiceHost>(kSampleRate);
     b->output = std::make_unique<OboeOutput>(b->host.get());
@@ -54,20 +54,20 @@ Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeInit(JNIEnv* /*env*/,
 }
 
 JNIEXPORT jboolean JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeStart(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeStart(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
     auto* b = fromHandle(handle);
     if (!b || !b->output) return JNI_FALSE;
     return b->output->start() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeStop(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeStop(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
     auto* b = fromHandle(handle);
     if (b && b->output) b->output->stop();
 }
 
 JNIEXPORT jboolean JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeLoadPreset(
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeLoadPreset(
         JNIEnv* env, jclass /*clazz*/, jlong handle,
         jstring engine, jstring assetPath, jint patch, jfloat gainDb,
         jint transpose, jint tune, jstring velocityCurve, jfloat reverbMix) {
@@ -86,34 +86,34 @@ Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeLoadPreset(
 }
 
 JNIEXPORT void JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeSetParam(
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeSetParam(
         JNIEnv* env, jclass /*clazz*/, jlong handle, jstring path, jfloat value) {
     auto* b = fromHandle(handle);
     if (b && b->host) b->host->setParam(jstr(env, path), value);
 }
 
 JNIEXPORT void JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeNoteOn(
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeNoteOn(
         JNIEnv* /*env*/, jclass /*clazz*/, jlong handle, jint note, jint velocity) {
     auto* b = fromHandle(handle);
     if (b && b->host) b->host->noteOn(note, velocity);
 }
 
 JNIEXPORT void JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeNoteOff(
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeNoteOff(
         JNIEnv* /*env*/, jclass /*clazz*/, jlong handle, jint note) {
     auto* b = fromHandle(handle);
     if (b && b->host) b->host->noteOff(note);
 }
 
 JNIEXPORT void JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativePanic(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativePanic(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
     auto* b = fromHandle(handle);
     if (b && b->host) b->host->panic();
 }
 
 JNIEXPORT void JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeRelease(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeRelease(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
     auto* b = fromHandle(handle);
     if (!b) return;
     if (b->output) b->output->stop();
@@ -122,26 +122,26 @@ Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeRelease(JNIEnv* /*env
 }
 
 JNIEXPORT jfloat JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeCpuLoad(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeCpuLoad(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
     auto* b = fromHandle(handle);
     return (b && b->output) ? b->output->cpuLoad() : -1.0f;
 }
 
 JNIEXPORT jint JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeXruns(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeXruns(JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
     auto* b = fromHandle(handle);
     return (b && b->output) ? b->output->xruns() : -1;
 }
 
 JNIEXPORT void JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeSetOutputGate(
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeSetOutputGate(
         JNIEnv* /*env*/, jclass /*clazz*/, jlong handle, jboolean open) {
     auto* b = fromHandle(handle);
     if (b && b->host) b->host->setOutputGate(open == JNI_TRUE);
 }
 
 JNIEXPORT jboolean JNICALL
-Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeIsStreamRunning(
+Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeIsStreamRunning(
         JNIEnv* /*env*/, jclass /*clazz*/, jlong handle) {
     auto* b = fromHandle(handle);
     return (b && b->output && b->output->isRunning()) ? JNI_TRUE : JNI_FALSE;

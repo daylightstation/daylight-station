@@ -1,6 +1,6 @@
 # NVIDIA Shield TV (Android 11). Helpers, the kiosk window, lockdown (built in, off until the home app is switched), screen power, volume and the app launcher.
 id: shield
-package: net.kckern.daylight.shield
+package: dev.daylightstation.daylight.shield
 android: { minSdk: 30, targetSdk: 33 }
 abis: []
 control: { port: 8780, lifelinePort: 8781 }

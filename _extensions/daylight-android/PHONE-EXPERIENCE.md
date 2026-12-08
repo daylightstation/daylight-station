@@ -130,7 +130,7 @@ are saved together when a widget is confirmed. Older assignments have no
 timestamps, so widget ID order approximates their recency until the user
 places a widget again. The owning code is in [widgets](capabilities/widgets),
 [media-service](capabilities/media-service), and
-[DrivingRadioSettings](shell-kit/src/main/java/net/kckern/daylight/shellkit/DrivingRadioSettings.java).
+[DrivingRadioSettings](shell-kit/src/main/java/dev/daylightstation/daylight/shellkit/DrivingRadioSettings.java).
 
 ## Verification and remaining checks
 

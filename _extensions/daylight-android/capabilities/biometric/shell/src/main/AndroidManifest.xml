@@ -7,7 +7,7 @@
              the lock screen for one confirmation; it shows nothing of its own. Its own task,
              out of Recents, so it never surfaces the app behind it. -->
         <activity
-            android:name="net.kckern.daylight.cap.biometric.shell.ConfirmActivity"
+            android:name="dev.daylightstation.daylight.cap.biometric.shell.ConfirmActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:launchMode="singleTop"

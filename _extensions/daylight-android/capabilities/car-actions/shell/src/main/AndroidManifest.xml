@@ -13,7 +13,7 @@
              DaylightCarAppService; everything else is refused before the library reads it.
              IOT: the templated category for household controls. -->
         <service
-            android:name="net.kckern.daylight.cap.caractions.shell.CarHostGateService"
+            android:name="dev.daylightstation.daylight.cap.caractions.shell.CarHostGateService"
             android:exported="true">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
@@ -23,7 +23,7 @@
         <!-- The Car App Library's service. Not exported and no intent filter: bound only by
              the gate above, in process, with the host's own intent. -->
         <service
-            android:name="net.kckern.daylight.cap.caractions.shell.DaylightCarAppService"
+            android:name="dev.daylightstation.daylight.cap.caractions.shell.DaylightCarAppService"
             android:exported="false" />
         <!-- The oldest Car API level the list needs: a ListTemplate with rows, a
              MessageTemplate and a car toast are all level 1. -->

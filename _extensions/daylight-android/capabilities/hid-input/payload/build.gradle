@@ -1,7 +1,7 @@
 apply from: rootProject.file('gradle/payload-lib.gradle')
 
 android {
-    namespace 'net.kckern.daylight.cap.hidinput'
+    namespace 'dev.daylightstation.daylight.cap.hidinput'
 }
 
 dependencies {

@@ -1,0 +1,683 @@
+package dev.daylightstation.daylight.cap.notifications.shell;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import dev.daylightstation.daylight.api.PayloadPort;
+import dev.daylightstation.daylight.shellkit.Buttons;
+import dev.daylightstation.daylight.shellkit.DaylightTheme;
+import dev.daylightstation.daylight.shellkit.DaylightTheme.Radius;
+import dev.daylightstation.daylight.shellkit.DaylightTheme.Type;
+import dev.daylightstation.daylight.shellkit.MaxWidthFrame;
+import dev.daylightstation.daylight.shellkit.PayloadReady;
+import dev.daylightstation.daylight.shellkit.ShellStart;
+import dev.daylightstation.daylight.shellkit.Space;
+import dev.daylightstation.daylight.shellkit.SpecialPermissionChecks;
+import dev.daylightstation.daylight.shellkit.Toggle;
+import dev.daylightstation.daylight.shellkit.WindowClass;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * This device: everything about managing the device the app runs on, phone or tablet. First its
+ * connections (the Freematics, the car's OBD dongle, where the build has it), then its battery
+ * budget drawn as meters (the push link's, where the build has one), then Privacy & permissions:
+ * every special permission this build asks for, what it is for, where
+ * its data goes, whether Android allows it, and, where the person may turn the feature
+ * off, its switch. Then the location trail's state and this phone's keys. Everything is
+ * read from the payload's "privacy" port (the notifications capability, GET /privacy) and
+ * read again each time the screen comes back.
+ *
+ * Opened from the Devices tab's header and from every setup notice (daylight://settings,
+ * settings/permission/<id>, settings/location, settings/keys, through the link activity).
+ * The extra {@link #FOCUS} names the card to scroll to and light up briefly:
+ * permission/<id>, location or keys (PrivacyWords.focus).
+ */
+public final class PrivacyActivity extends Activity {
+    /** The card to bring into view: permission/<id>, location or keys. */
+    public static final String FOCUS = "focus";
+    static final String PORT = "privacy";
+    private static final long WAIT_MS = 6000;
+    private static final long HIGHLIGHT_MS = 1600;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private DaylightTheme t;
+    private ScrollView scroll;
+    private TextView statement;
+    private LinearLayout cards;
+    /** Connections and Battery, above the statement. */
+    private LinearLayout deviceCards;
+    private LinearLayout batteryBox;
+    private String batteryShown = "";
+    private String rendered = "";
+    private String focus = "";
+    /** The scroll position to put back after the next render (a switch moved); -1 for none. */
+    private int keepScrollY = -1;
+    private boolean active;
+    private boolean loading;
+
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(DaylightTheme.wrap(base));
+    }
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(true);
+        dev.daylightstation.daylight.shellkit.UiTelemetry.install(this);
+        setTitle(PrivacyWords.TITLE);
+        focus = state == null ? PrivacyWords.focus(getIntent().getStringExtra(FOCUS)) : "";
+        t = DaylightTheme.of(this);
+        scroll = new ScrollView(this);
+        scroll.setBackgroundColor(t.background);
+        scroll.setFillViewport(true);
+        getWindow().setStatusBarColor(t.background);
+        getWindow().setNavigationBarColor(t.background);
+        getWindow().getDecorView().setSystemUiVisibility(t.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        LinearLayout page = column();
+        page.setPadding(0, dp(Space.XL), 0, dp(Space.XL));
+        // The title is the action bar's: the page opens on the statement, then the groups.
+        page.setPadding(0, dp(Space.S), 0, dp(Space.XL));
+        deviceCards = column();
+        page.addView(deviceCards);
+        addConnections();
+        TextView privacy = t.text(this, PrivacyWords.PRIVACY_TITLE, Type.LABEL, t.inkMuted, true);
+        privacy.setPadding(dp(Space.XS), dp(Space.L), 0, dp(Space.XS));
+        if (android.os.Build.VERSION.SDK_INT >= 28) privacy.setAccessibilityHeading(true);
+        page.addView(privacy);
+        statement = t.text(this, PrivacyWords.statement(""), Type.LABEL, t.inkMuted, false);
+        statement.setPadding(dp(Space.XS), 0, dp(Space.XS), 0);
+        page.addView(statement);
+        cards = column();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(Space.L);
+        page.addView(cards, lp);
+        scroll.addView(MaxWidthFrame.centred(this, page, WindowClass.READABLE_MAX_DP));
+        setContentView(scroll);
+        ShellStart.ensure(this);
+    }
+
+    /** A notice tapped while the page is open: the new card comes into view. */
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        focus = PrivacyWords.focus(intent.getStringExtra(FOCUS));
+        rendered = "";
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        active = true;
+        load();
+        loadBattery();
+        // Drawn again on each return: a category may have been switched in Settings meanwhile.
+        renderCategories();
+    }
+
+    @Override protected void onPause() {
+        active = false;
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        worker.shutdownNow();
+        main.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    @Override public boolean onOptionsItemSelected(android.view.MenuItem item) {
+        if (item.getItemId() == android.R.id.home) { finish(); return true; }
+        return super.onOptionsItemSelected(item);
+    }
+
+    // ── the payload ───────────────────────────────────────────────────────────
+
+    private void load() {
+        if (loading) return;
+        loading = true;
+        ShellStart.ensure(this);
+        if (cards.getChildCount() == 0) showWaiting(PayloadReady.now(PORT).ready() ? "Loading…" : PayloadReady.now(PORT).words());
+        worker.execute(() -> {
+            JSONObject answer = ask("{\"op\":\"get\"}");
+            main.post(() -> {
+                loading = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (answer == null || !answer.optBoolean("ok")) {
+                    // Cards already shown stay; an empty page says why.
+                    if (rendered.isEmpty()) {
+                        PayloadReady.Answer now = PayloadReady.now(PORT);
+                        showWaiting(now.ready() ? "This page did not load. Try again in a moment." : now.words());
+                    }
+                    return;
+                }
+                render(answer);
+            });
+        });
+    }
+
+    /** Null when the payload did not answer. Never on the main thread. */
+    private JSONObject ask(String request) {
+        try {
+            return new JSONObject(PayloadPort.named(PORT).call(request, WAIT_MS));
+        } catch (Exception unavailable) {
+            return null;
+        }
+    }
+
+    private void setSwitch(String id, String label, boolean on, Switch control) {
+        dev.daylightstation.daylight.shellkit.UiTelemetry.note("Privacy", "privacy.switch", "id", id, "on", on);
+        Buttons.enable(control, false);
+        worker.execute(() -> {
+            JSONObject answer = null;
+            try {
+                answer = ask(new JSONObject().put("op", "set").put("id", id).put("on", on).toString());
+            } catch (org.json.JSONException impossible) { /* answered as a failure below */ }
+            JSONObject result = answer;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Buttons.enable(control, true);
+                // The page is drawn again from the payload's answer, so the switch shows what holds.
+                if (result == null || !result.optBoolean("ok")) {
+                    Toast.makeText(this, label + " could not be turned " + (on ? "on" : "off") + ". Try again.", Toast.LENGTH_SHORT).show();
+                }
+                // Drawn anew from the answer: the page stays where the person was.
+                keepScrollY = scroll.getScrollY();
+                rendered = "";
+                load();
+            });
+        });
+    }
+
+    // ── connections and battery ───────────────────────────────────────────────
+
+    private static final String FREEMATICS = "dev.daylightstation.daylight.cap.widgets.shell.FreematicsActivity";
+    private static final String BATTERY_PORT = "push-battery";
+    private static final int R_SPEED = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_speed;
+    private static final int R_BATTERY = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_battery;
+
+    private LinearLayout connections;
+    private LinearLayout categoriesBox;
+    private boolean categoriesOpen;
+
+    /** What this device links to: the Freematics where the build has it. Nothing else yet, so no group without it. */
+    private void addConnections() {
+        Intent freematics = new Intent().setClassName(this, FREEMATICS);
+        if (getPackageManager().resolveActivity(freematics, 0) == null) return;
+        LinearLayout g = connections();
+        LinearLayout row = row(null, R_SPEED, "Freematics", "The car's OBD dongle over Bluetooth, for the car screen", false, null, null);
+        View r = row.getChildAt(0);
+        android.widget.ImageView chevron = new android.widget.ImageView(this);
+        chevron.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_chevron);
+        chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ((LinearLayout) r).addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        r.setBackground(t.pressable(null));
+        r.setContentDescription("Freematics, the car's OBD dongle over Bluetooth. Manage the connection");
+        r.setOnClickListener(v -> startActivity(freematics));
+        dev.daylightstation.daylight.shellkit.UiTelemetry.tag(r, "device.freematics");
+        addRow(g, row);
+    }
+
+    private LinearLayout connections() {
+        if (connections == null) connections = group(deviceCards, "Connections");
+        return connections;
+    }
+
+    /**
+     * Every notification category this app has on this device, under the group Android files it in
+     * (Household alerts, Calendar, General...): what it is for, and whether it is Urgent, Sound, Silent
+     * or Off. A tap opens that one category's setting: Android lets only the person switch a category,
+     * and switching one leaves the others as they are. Drawn again on each return from Settings.
+     */
+    private void renderCategories() {
+        android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+        java.util.List<android.app.NotificationChannel> all = nm == null ? null : nm.getNotificationChannels();
+        if (all == null || all.isEmpty()) return;
+        if (categoriesBox == null) {
+            categoriesBox = column();
+            deviceCards.addView(categoriesBox);
+        }
+        categoriesBox.removeAllViews();
+        java.util.Map<String, String> groupNames = new java.util.HashMap<>();
+        for (android.app.NotificationChannelGroup g : nm.getNotificationChannelGroups()) groupNames.put(g.getId(), String.valueOf(g.getName()));
+        java.util.List<android.app.NotificationChannel> sorted = new java.util.ArrayList<>(all);
+        sorted.sort((x, y) -> {
+            int byGroup = NotificationCategories.groupLabel(groupNames.get(x.getGroup())).compareTo(NotificationCategories.groupLabel(groupNames.get(y.getGroup())));
+            return byGroup != 0 ? byGroup : String.valueOf(x.getName()).compareTo(String.valueOf(y.getName()));
+        });
+        java.util.List<String> offNames = new java.util.ArrayList<>();
+        for (android.app.NotificationChannel c : sorted) {
+            if (c.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE) offNames.add(String.valueOf(c.getName()));
+        }
+        LinearLayout outer = group(categoriesBox, "Notifications");
+        String summary = offNames.isEmpty() ? "All on" : offNames.size() + " off: " + String.join(", ", offNames);
+        LinearLayout head = row(null, dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_notifications,
+                sorted.size() + " categories", summary + ". Tap to see each and choose", false, null, null);
+        View top = head.getChildAt(0);
+        android.widget.ImageView chevron = new android.widget.ImageView(this);
+        chevron.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_chevron);
+        chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ((LinearLayout) top).addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        LinearLayout g = column();
+        g.setVisibility(categoriesOpen ? View.VISIBLE : View.GONE);
+        chevron.setRotation(categoriesOpen ? -90 : 90);
+        top.setBackground(t.pressable(null));
+        top.setContentDescription("Notifications, " + sorted.size() + " categories. " + summary + (categoriesOpen ? ". Hide them" : ". Show them"));
+        top.setOnClickListener(v -> {
+            categoriesOpen = !categoriesOpen;
+            g.setVisibility(categoriesOpen ? View.VISIBLE : View.GONE);
+            chevron.setRotation(categoriesOpen ? -90 : 90);
+        });
+        dev.daylightstation.daylight.shellkit.UiTelemetry.tag(top, "device.notification-categories");
+        addRow(outer, head);
+        addRow(outer, g);
+        for (android.app.NotificationChannel c : sorted) {
+            String group = NotificationCategories.groupLabel(groupNames.get(c.getGroup()));
+            String name = group.isEmpty() || group.equals(String.valueOf(c.getName())) ? String.valueOf(c.getName()) : group + " · " + c.getName();
+            String level = NotificationCategories.level(c.getImportance());
+            String what = NotificationCategories.purpose(c.getId(), c.getDescription() == null ? "" : c.getDescription());
+            boolean isOff = c.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE;
+            LinearLayout row = row(null, isOff ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_notifications_off
+                    : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_notifications, name, level + (what.isEmpty() ? "" : " · " + what), false, null, null);
+            View r = row.getChildAt(0);
+            r.setAlpha(isOff ? 0.6f : 1f);
+            r.setBackground(t.pressable(null));
+            r.setContentDescription(name + ", " + level + ". " + what + ". Change it");
+            final String channel = c.getId();
+            r.setOnClickListener(v -> {
+                Intent open = new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())
+                        .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, channel);
+                try { startActivity(open); } catch (RuntimeException noSettings) {
+                    Toast.makeText(this, "Open Settings, Notifications, to change it", Toast.LENGTH_SHORT).show();
+                }
+            });
+            dev.daylightstation.daylight.shellkit.UiTelemetry.tag(r, "device.notification-category");
+            addRow(g, row);
+        }
+    }
+
+    /** The battery budget, where the build has a push link; a device without one shows no Battery group. */
+    private void loadBattery() {
+        worker.execute(() -> {
+            JSONObject status;
+            try {
+                status = new JSONObject(PayloadPort.named(BATTERY_PORT).call("{\"op\":\"status\"}", WAIT_MS));
+            } catch (Exception noPushLink) {
+                status = null;
+            }
+            JSONObject answer = status;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed() || answer == null) return;
+                String next = answer.toString();
+                if (next.equals(batteryShown)) return;
+                batteryShown = next;
+                renderBattery(answer);
+            });
+        });
+    }
+
+    /** Whether the Battery card is open; kept across a re-render. */
+    private boolean batteryOpen;
+
+    /**
+     * One row, collapsed: the headline, the measure nearest its budget as a percentage, and its bar. A tap opens
+     * every measure against its budget and the notifications shown smaller.
+     */
+    private void renderBattery(JSONObject status) {
+        if (batteryBox == null) batteryBox = group(deviceCards, "Battery");
+        batteryBox.removeAllViews();
+        boolean saving = DeviceBattery.saving(status);
+        java.util.List<DeviceBattery.Meter> meters = DeviceBattery.meters(status);
+        DeviceBattery.Meter closest = DeviceBattery.closest(meters);
+        boolean over = closest != null && closest.over;
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setMinimumHeight(dp(64));
+        top.setPadding(dp(Space.M), dp(Space.S), dp(Space.M), dp(Space.S));
+        android.widget.ImageView badge = new android.widget.ImageView(this);
+        badge.setImageResource(R_BATTERY);
+        badge.setImageTintList(android.content.res.ColorStateList.valueOf(saving ? t.attention : t.primary));
+        badge.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
+        badge.setPadding(dp(8), dp(8), dp(8), dp(8));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        top.addView(badge, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout words = column();
+        words.setPaddingRelative(dp(Space.M), 0, dp(Space.S), 0);
+        String headline = DeviceBattery.headline(status), summary = DeviceBattery.summary(closest);
+        words.addView(t.text(this, headline, Type.BODY, t.ink, true));
+        words.addView(t.text(this, summary, Type.LABEL, over ? t.attention : t.inkMuted, false));
+        if (closest != null) {
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, dp(10));
+            bp.topMargin = dp(Space.XS);
+            words.addView(new MeterBar(this, closest), bp);
+        }
+        top.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        android.widget.ImageView chevron = new android.widget.ImageView(this);
+        chevron.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_chevron);
+        chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        top.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        top.setBackground(t.pressable(null));
+        batteryBox.addView(top);
+
+        LinearLayout open = column();
+        open.setPadding(dp(Space.M + 40 + Space.M), 0, dp(Space.M), dp(Space.M));
+        String detail = DeviceBattery.detail(status);
+        if (!detail.isEmpty()) open.addView(t.text(this, detail, Type.LABEL, t.attention, false));
+        for (DeviceBattery.Meter m : meters) {
+            LinearLayout labels = new LinearLayout(this);
+            labels.setPadding(0, dp(Space.S), 0, 0);
+            labels.addView(t.text(this, m.name, Type.LABEL, t.ink, false), new LinearLayout.LayoutParams(0, -2, 1));
+            labels.addView(t.text(this, m.reading, Type.LABEL, m.over ? t.attention : t.inkMuted, false));
+            labels.setContentDescription(m.name + ", " + m.reading + (m.over ? ", over budget" : ""));
+            open.addView(labels);
+            open.addView(new MeterBar(this, m), new LinearLayout.LayoutParams(-1, dp(10)));
+        }
+        JSONArray downs = DeviceBattery.downgrades(status);
+        java.text.DateFormat time = android.text.format.DateFormat.getTimeFormat(this);
+        TextView smaller = t.text(this, downs.length() == 0
+                ? "No notification shown smaller. The mark on each bar is its budget."
+                : "Shown smaller to save battery:", Type.LABEL, t.inkMuted, false);
+        smaller.setPadding(0, dp(Space.M), 0, 0);
+        open.addView(smaller);
+        for (int i = 0; i < Math.min(5, downs.length()); i++) {
+            JSONObject d = downs.optJSONObject(i);
+            if (d == null) continue;
+            open.addView(t.text(this, DeviceBattery.downgradeTitle(d) + " · "
+                    + DeviceBattery.downgradeAsked(d, time.format(new java.util.Date(d.optLong("at")))), Type.LABEL, t.ink, false));
+        }
+        open.setVisibility(batteryOpen ? View.VISIBLE : View.GONE);
+        chevron.setRotation(batteryOpen ? -90 : 90);
+        batteryBox.addView(open);
+        String said = "Battery, " + headline + ". " + summary;
+        top.setContentDescription(said + (batteryOpen ? ". Hide details" : ". Show details"));
+        top.setOnClickListener(v -> {
+            batteryOpen = !batteryOpen;
+            open.setVisibility(batteryOpen ? View.VISIBLE : View.GONE);
+            chevron.setRotation(batteryOpen ? -90 : 90);
+            top.setContentDescription(said + (batteryOpen ? ". Hide details" : ". Show details"));
+        });
+        dev.daylightstation.daylight.shellkit.UiTelemetry.tag(top, "device.battery");
+    }
+
+    /** A measure's bar: the track, the fill (attention past the budget), and a mark at the budget. */
+    private final class MeterBar extends View {
+        private final DeviceBattery.Meter m;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF box = new android.graphics.RectF();
+
+        MeterBar(Context c, DeviceBattery.Meter m) {
+            super(c);
+            this.m = m;
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            float w = getWidth(), h = getHeight(), bar = dp(8), top = (h - bar) / 2, r = bar / 2;
+            paint.setColor(t.surfaceVariant);
+            box.set(0, top, w, top + bar);
+            canvas.drawRoundRect(box, r, r, paint);
+            if (m.measured && m.fill > 0) {
+                paint.setColor(m.over ? t.attention : t.primary);
+                box.set(0, top, Math.max(bar, w * m.fill), top + bar);
+                canvas.drawRoundRect(box, r, r, paint);
+            }
+            if (m.budgetAt > 0) {
+                paint.setColor(t.ink);
+                float x = w * m.budgetAt, half = Math.max(1, dp(1));
+                canvas.drawRect(x - half, 0, x + half, h, paint);
+            }
+        }
+    }
+
+    // ── the page ──────────────────────────────────────────────────────────────
+
+    private void showWaiting(String words) {
+        cards.removeAllViews();
+        rendered = "";
+        cards.addView(t.text(this, words, Type.BODY, t.inkMuted, false));
+    }
+
+    private void render(JSONObject page) {
+        String next = page.toString();
+        if (next.equals(rendered)) return;
+        rendered = next;
+        statement.setText(PrivacyWords.statement(page.optString("server", "")));
+        cards.removeAllViews();
+        JSONArray entries = page.optJSONArray("entries");
+        if (entries != null && entries.length() > 0) {
+            LinearLayout group = group("Permissions");
+            for (int i = 0; i < entries.length(); i++) {
+                JSONObject e = entries.optJSONObject(i);
+                if (e != null) addRow(group, entryRow(e));
+            }
+        }
+        JSONObject location = page.optJSONObject("location");
+        if (location != null) {
+            String state = location.optString("state", "");
+            LinearLayout group = group(PrivacyWords.LOCATION_TITLE);
+            addRow(group, row("location", R_LOCATION, PrivacyWords.LOCATION_TITLE,
+                    PrivacyWords.location(state, location.optString("detail", "")), "refused".equals(state), null, null));
+        }
+        JSONArray keys = page.optJSONArray("keys");
+        if (keys != null && keys.length() > 0) {
+            LinearLayout group = group(PrivacyWords.KEYS_TITLE);
+            group.setTag("keys");
+            for (int i = 0; i < keys.length(); i++) {
+                JSONObject k = keys.optJSONObject(i);
+                if (k == null) continue;
+                String purpose = k.optString("purpose");
+                addRow(group, row(null, "biometric".equals(purpose) ? R_FINGERPRINT : R_KEY, PrivacyWords.keyPurpose(purpose),
+                        PrivacyWords.keyStatus(k.optString("status")), false, null, null));
+            }
+            TextView note = line(PrivacyWords.KEYS_NOTE, Type.LABEL, t.inkMuted, Space.XS);
+            note.setPadding(dp(Space.XS), dp(Space.XS), dp(Space.XS), 0);
+            cards.addView(note);
+        }
+        int y = keepScrollY;
+        keepScrollY = -1;
+        if (y >= 0) scroll.post(() -> scroll.scrollTo(0, y));
+        bringFocusIntoView();
+    }
+
+    private static final int R_LOCATION = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_location;
+    private static final int R_FINGERPRINT = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_fingerprint;
+    private static final int R_KEY = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_key;
+
+    /** The Material icon for a permission's check (Apache 2.0, shell-kit). */
+    private static int iconFor(String check) {
+        switch (check) {
+            case "postNotifications": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_notifications;
+            case "fullScreenIntent": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_fullscreen;
+            case "batteryUnrestricted": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_battery;
+            case "nfcOn": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_nfc;
+            case "biometricEnrolled": return R_FINGERPRINT;
+            case "activityRecognition": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_walk;
+            case "fineLocation": case "backgroundLocation": case "locationOn": return R_LOCATION;
+            case "microphone": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_mic;
+            case "camera": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_camera;
+            case "nearbyDevices": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_bluetooth;
+            case "installApps": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_download;
+            case "appOnly": return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_list;
+            default: return dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_shield;
+        }
+    }
+
+    /**
+     * A permission as one row: its icon, its name, Allowed / Not allowed / Off, and its switch where it has one.
+     * A tap opens what it is for, where its data goes and the Android settings button under it.
+     */
+    private View entryRow(JSONObject e) {
+        String id = e.optString("id"), label = e.optString("label", id), check = e.optString("check", "");
+        boolean switchable = e.optBoolean("switchable"), on = e.optBoolean("on", true), granted = e.optBoolean("granted");
+        boolean onUse = e.optBoolean("onUse");
+        String status = PrivacyWords.status(switchable, on, granted, onUse);
+        Switch control;
+        if (switchable) {
+            control = Toggle.create(this, on, label);
+            // Set before the listener, and the page is drawn anew after each change: only the person moves it.
+            control.setOnCheckedChangeListener((button, checked) -> setSwitch(id, label, checked, (Switch) button));
+        } else {
+            // Every row has a switch. Where the only off is Android's own grant, it shows the grant and
+            // moving it opens Android's screen for it; the page redraws from the real state on return.
+            control = Toggle.create(this, granted, label);
+            control.setContentDescription(label + ", " + PrivacyWords.ANDROID_SWITCH);
+            control.setOnCheckedChangeListener((button, checked) -> {
+                button.setChecked(!checked);
+                dev.daylightstation.daylight.shellkit.UiTelemetry.note("Privacy", "privacy.grant-screen", "check", check, "granted", granted);
+                if (!SpecialPermissionChecks.openGrantScreen(this, check)) {
+                    Toast.makeText(this, "Open Settings to change " + label, Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+        LinearLayout details = column();
+        details.setPadding(dp(Space.M + 40 + Space.M), 0, dp(Space.M), dp(Space.XS));
+        String uses = e.optString("uses", "");
+        if (!uses.isEmpty()) details.addView(line(uses, Type.LABEL, t.ink, 0));
+        String sendsTo = e.optString("sendsTo", "");
+        if (!sendsTo.isEmpty()) details.addView(line(PrivacyWords.GOES_TO + sendsTo, Type.LABEL, t.inkMuted, Space.XS));
+        if (!check.isEmpty()) {
+            TextView settings = Buttons.text(this, PrivacyWords.ANDROID_SETTINGS);
+            settings.setContentDescription(PrivacyWords.ANDROID_SETTINGS + ", " + label);
+            settings.setOnClickListener(v -> {
+                if (!SpecialPermissionChecks.openGrantScreen(this, check)) {
+                    Toast.makeText(this, "Open Settings to allow " + label, Toast.LENGTH_SHORT).show();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMarginStart(-dp(Space.M));
+            details.addView(settings, lp);
+        }
+        details.setVisibility(View.GONE);
+        if (!switchable) details.addView(line(PrivacyWords.ANDROID_SWITCH_NOTE, Type.LABEL, t.inkMuted, Space.XS), 0);
+        return row(PrivacyWords.entryFocus(id), iconFor(check), label, status, "Not allowed".equals(status), control, details);
+    }
+
+    /**
+     * One row: a 40 dp icon tile, the name over its state, and at the end a switch, or a chevron when the row
+     * opens details. {@code tag} names it for a notice's focus (null for none).
+     */
+    private LinearLayout row(String tag, int icon, String name, String state, boolean attention, Switch control, View details) {
+        LinearLayout wrap = column();
+        if (tag != null) wrap.setTag(tag);
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setMinimumHeight(dp(64));
+        r.setPadding(dp(Space.M), dp(Space.S), dp(Space.M), dp(Space.S));
+        android.widget.ImageView badge = new android.widget.ImageView(this);
+        badge.setImageResource(icon);
+        badge.setImageTintList(android.content.res.ColorStateList.valueOf(attention ? t.attention : t.primary));
+        badge.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
+        badge.setPadding(dp(8), dp(8), dp(8), dp(8));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        r.addView(badge, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout words = column();
+        words.setPaddingRelative(dp(Space.M), 0, dp(Space.S), 0);
+        words.addView(t.text(this, name, Type.BODY, t.ink, true));
+        if (state != null && !state.isEmpty()) words.addView(t.text(this, state, Type.LABEL, attention ? t.attention : t.inkMuted, false));
+        r.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        if (control != null) r.addView(control);
+        wrap.addView(r);
+        if (details != null) {
+            android.widget.ImageView chevron = new android.widget.ImageView(this);
+            chevron.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_chevron);
+            chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+            chevron.setRotation(90);
+            chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            if (control == null) r.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            else {
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(24), dp(24));
+                clp.setMarginStart(dp(Space.S));
+                r.addView(chevron, 2, clp);
+            }
+            wrap.addView(details);
+            r.setBackground(t.pressable(null));
+            r.setContentDescription(name + ", " + state + ". Details");
+            r.setOnClickListener(v -> {
+                boolean open = details.getVisibility() != View.VISIBLE;
+                details.setVisibility(open ? View.VISIBLE : View.GONE);
+                chevron.setRotation(open ? -90 : 90);
+            });
+        } else {
+            r.setContentDescription(name + ", " + state);
+        }
+        return wrap;
+    }
+
+    /** A titled group: a small heading over one rounded container whose rows are split by hairlines. */
+    private LinearLayout group(String heading) { return group(cards, heading); }
+
+    private LinearLayout group(LinearLayout into, String heading) {
+        TextView h = t.text(this, heading, Type.LABEL, t.inkMuted, true);
+        h.setPadding(dp(Space.XS), dp(Space.L), 0, dp(Space.XS));
+        if (android.os.Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);
+        into.addView(h);
+        LinearLayout g = column();
+        g.setBackground(t.round(t.surface, Radius.MEDIUM));
+        g.setClipToOutline(true);
+        into.addView(g, new LinearLayout.LayoutParams(-1, -2));
+        return g;
+    }
+
+    private void addRow(LinearLayout group, View row) {
+        if (group.getChildCount() > 0) {
+            View rule = new View(this);
+            rule.setBackgroundColor(t.background);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2));
+            lp.setMarginStart(dp(Space.M + 40 + Space.M));
+            group.addView(rule, lp);
+        }
+        group.addView(row);
+    }
+
+    private TextView line(String words, Type type, int color, int topDp) {
+        TextView v = t.text(this, words, type, color, false);
+        v.setPadding(0, dp(topDp), 0, 0);
+        return v;
+    }
+
+    /** Once per open (or per notice tapped while open): scroll to the card and light it up briefly. */
+    /** Once, at the first render after the focus was set: a card that is not on the page is not waited for. */
+    private void bringFocusIntoView() {
+        String wanted = focus;
+        focus = "";
+        if (wanted.isEmpty()) return;
+        View target = cards.findViewWithTag(wanted);
+        if (target == null) return;
+        scroll.post(() -> {
+            int y = 0;
+            for (View v = target; v != null && v != scroll; v = (View) v.getParent()) y += v.getTop();
+            scroll.smoothScrollTo(0, Math.max(0, y - dp(Space.L)));
+            android.graphics.drawable.Drawable was = target.getBackground();
+            target.setBackground(t.round(t.attentionContainer, Radius.MEDIUM));
+            main.postDelayed(() -> target.setBackground(was), HIGHLIGHT_MS);
+        });
+    }
+
+    private LinearLayout column() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private int dp(int v) { return Space.px(this, v); }
+}

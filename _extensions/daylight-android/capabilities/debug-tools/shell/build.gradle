@@ -1,5 +1,5 @@
 apply from: rootProject.file('gradle/shell-lib.gradle')
 
 android {
-    namespace 'net.kckern.daylight.cap.debugtools.shell'
+    namespace 'dev.daylightstation.daylight.cap.debugtools.shell'
 }

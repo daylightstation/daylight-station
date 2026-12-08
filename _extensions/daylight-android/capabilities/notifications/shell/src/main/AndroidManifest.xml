@@ -11,7 +11,7 @@
              taskAffinity "" and excludeFromRecents: it is a pass-through with no window of
              its own, and must not drag the app's task to the front by being started. -->
         <activity
-            android:name="net.kckern.daylight.cap.notifications.shell.LinkActivity"
+            android:name="dev.daylightstation.daylight.cap.notifications.shell.LinkActivity"
             android:showWhenLocked="true"
             android:exported="true"
             android:excludeFromRecents="true"
@@ -28,7 +28,7 @@
         <!-- This device (connections, battery, permissions): opened by the link activity (daylight://settings/...) and by
              the phone's Connect tab, both inside this app. Not exported. -->
         <activity
-            android:name="net.kckern.daylight.cap.notifications.shell.PrivacyActivity"
+            android:name="dev.daylightstation.daylight.cap.notifications.shell.PrivacyActivity"
             android:exported="false"
             android:label="This device"
             android:launchMode="singleTop"

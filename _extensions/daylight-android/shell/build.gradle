@@ -4,10 +4,10 @@ def catalog = rootProject.ext.catalog
 
 // Private per-device control tokens: -PcontrolTokens=<file>, or $DAYLIGHT_ANDROID_TOKENS.
 def tokensPath = project.findProperty('controlTokens') ?: System.getenv('DAYLIGHT_ANDROID_TOKENS')
-def tokens = net.kckern.daylight.build.ControlTokens.load(tokensPath ? new File(tokensPath.toString()) : null)
+def tokens = dev.daylightstation.daylight.build.ControlTokens.load(tokensPath ? new File(tokensPath.toString()) : null)
 
 android {
-    namespace 'net.kckern.daylight.shell'
+    namespace 'dev.daylightstation.daylight.shell'
     compileSdk rootProject.ext.compileSdk
     // Without an NDK the packaging step cannot strip a capability's native libraries and
     // ships them with debug symbols, several times their size. Only used when a device has ABIs.
@@ -109,7 +109,7 @@ catalog.devices().each { d ->
     // Rendered when the task runs, not when the build is configured: a device with
     // appLinks resolves its host from the private file, and building another device
     // must not need that value.
-    def xml = { net.kckern.daylight.build.DeviceManifestSource.render(d, rootProject.ext.placeholders, catalog.kioskOnlyPermissions(d)) }
+    def xml = { dev.daylightstation.daylight.build.DeviceManifestSource.render(d, rootProject.ext.placeholders, catalog.kioskOnlyPermissions(d)) }
     def gen = tasks.create("generate${d.id.capitalize()}Manifest") {
         inputs.property('xml', providers.provider(xml))
         outputs.dir dir
@@ -127,7 +127,7 @@ catalog.devices().each { d ->
 // and res/values-night). A device with no block gets empty files: the defaults stand.
 catalog.devices().each { d ->
     def dir = new File(buildDir, "generated/theme/${d.id}")
-    def files = net.kckern.daylight.build.ThemeSource.render(d.theme)
+    def files = dev.daylightstation.daylight.build.ThemeSource.render(d.theme)
     def gen = tasks.create("generate${d.id.capitalize()}Theme") {
         inputs.property('files', files.toString())
         outputs.dir dir
@@ -172,8 +172,8 @@ def mergedManifestChecks = catalog.devices().collect { d ->
             if (!merged.isFile()) throw new GradleException("no merged manifest at ${merged}")
             // A device with control.bind none is also held to its exact list of permissions
             // and exported components; every device to the backup rules.
-            def failures = net.kckern.daylight.build.MergedManifestCheck.failures(merged.getText('UTF-8'), d,
-                    net.kckern.daylight.build.PersonalBuild.expectation(d, catalog))
+            def failures = dev.daylightstation.daylight.build.MergedManifestCheck.failures(merged.getText('UTF-8'), d,
+                    dev.daylightstation.daylight.build.PersonalBuild.expectation(d, catalog))
             if (!failures.isEmpty()) {
                 throw new GradleException("${d.id}: merged manifest check failed:\n  " + failures.join('\n  '))
             }

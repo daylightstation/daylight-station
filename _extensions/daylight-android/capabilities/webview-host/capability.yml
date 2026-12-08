@@ -1,6 +1,6 @@
 # The fullscreen WebView, the window.daylight page bridge, page-load recovery.
 # The kiosk Activity is declared in shell/; everything it does is in payload/.
-entry: net.kckern.daylight.cap.webviewhost.WebViewHostCapability
+entry: dev.daylightstation.daylight.cap.webviewhost.WebViewHostCapability
 permissions:
   - android.permission.ACCESS_NETWORK_STATE
   - android.permission.ACCESS_WIFI_STATE
@@ -15,4 +15,4 @@ permissions:
 # when its APK exports anything no listed capability names here.
 exported:
   # The launcher icon. It reads nothing from the intent that starts it.
-  - net.kckern.daylight.cap.webviewhost.shell.KioskActivity
+  - dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity

@@ -1,7 +1,7 @@
 # The owner's phone. Sideloaded. Not a kiosk: no lockdown, so it is never offered as the
 # home app. Reaches the backend over the always-on VPN at the address the kiosks use.
 id: phone
-package: net.kckern.daylight.phone
+package: dev.daylightstation.daylight.phone
 # The name Android shows for the app: the launcher, Settings, the share sheet, the
 # notification group and the car. The app's own screens never name a brand.
 label: Daylight

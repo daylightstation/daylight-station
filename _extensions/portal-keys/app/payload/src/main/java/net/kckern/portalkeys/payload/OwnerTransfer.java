@@ -12,8 +12,8 @@ import java.util.List;
  */
 final class OwnerTransfer {
     /** The only component ownership may move to. Compared exactly; nothing is trimmed or normalised. */
-    static final String TARGET_PACKAGE = "net.kckern.daylight.portal";
-    static final String TARGET_RECEIVER = "net.kckern.daylight.cap.lockdown.shell.DaylightAdminReceiver";
+    static final String TARGET_PACKAGE = "dev.daylightstation.daylight.portal";
+    static final String TARGET_RECEIVER = "dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver";
     static final String TARGET = TARGET_PACKAGE + "/" + TARGET_RECEIVER;
     /** DevicePolicyManager.transferOwnership was added in API 28. */
     static final int MIN_SDK = 28;

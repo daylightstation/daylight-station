@@ -190,7 +190,7 @@ try {
   failures.push('assets/payload-baked.jar is missing or has no classes.dex');
 }
 const descriptor = (entry) => `L${entry.replaceAll('.', '/')};`;
-check(dex.includes(descriptor('net.kckern.daylight.payload.Main')), 'payload has no entry class net.kckern.daylight.payload.Main');
+check(dex.includes(descriptor('dev.daylightstation.daylight.payload.Main')), 'payload has no entry class dev.daylightstation.daylight.payload.Main');
 for (const [name, meta] of Object.entries(capabilities)) {
   if (!meta.entry) continue;
   const listed = device.capabilities.includes(name);

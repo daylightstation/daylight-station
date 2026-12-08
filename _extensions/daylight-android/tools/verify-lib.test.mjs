@@ -54,7 +54,7 @@ const synthLibrary = (parts, size = 1024 * 1024) => {
   return body;
 };
 const SFIZZ = 'SfizzEngine created (sfizz vendored) sr=%.0f';
-const JNI = 'Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeLoadPreset';
+const JNI = 'Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeLoadPreset';
 
 test('a synth library with the JNI exports and sfizz linked in passes', () => {
   assert.equal(synthLibraryFailure(synthLibrary([JNI, SFIZZ])), null);
@@ -97,7 +97,7 @@ test('a synth library that names the build machine home directory is refused', (
 // ── permissions ───────────────────────────────────────────────────────────
 
 const BADGING = [
-  "package: name='net.kckern.daylight.example' versionCode='3' versionName='0.1'",
+  "package: name='dev.daylightstation.daylight.example' versionCode='3' versionName='0.1'",
   "sdkVersion:'26'",
   "uses-permission: name='android.permission.INTERNET'",
   "uses-permission: name='android.permission.BLUETOOTH' maxSdkVersion='30'",
@@ -242,7 +242,7 @@ const homeFilter = (pad) => [
 ];
 const KIOSK_ACTIVITY_LINES = [
   '          E: activity (line=76)',
-  `            A: ${NS}:name(0x01010003)="net.kckern.daylight.cap.webviewhost.shell.KioskActivity" (Raw: "x")`,
+  `            A: ${NS}:name(0x01010003)="dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity" (Raw: "x")`,
   `            A: ${NS}:exported(0x01010010)=true`,
   `            A: ${NS}:resizeableActivity(0x010104f6)=false`,
   `            A: ${NS}:supportsPictureInPicture(0x010104f7)=false`,
@@ -252,7 +252,7 @@ const aliasLines = (enabled) => [
   `            A: ${NS}:name(0x01010003)="${HOME_ALIAS}" (Raw: "${HOME_ALIAS}")`,
   ...(enabled == null ? [] : [`            A: ${NS}:enabled(0x0101000e)=${enabled}`]),
   `            A: ${NS}:exported(0x01010010)=true`,
-  `            A: ${NS}:targetActivity(0x01010202)="net.kckern.daylight.cap.webviewhost.shell.KioskActivity" (Raw: "x")`,
+  `            A: ${NS}:targetActivity(0x01010202)="dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity" (Raw: "x")`,
   ...homeFilter('              '),
 ];
 const tree = (...parts) => ['N: android=http://schemas.android.com/apk/res/android (line=2)', '  E: manifest (line=2)', '      E: application (line=60)', ...parts.flat()].join('\n');
@@ -262,7 +262,7 @@ test('a build that lists lockdown expects the generated alias as a component', (
   assert.deepEqual(generatedComponents(KIOSK_CAPS), [`activity-alias ${HOME_ALIAS}`]);
   assert.deepEqual(generatedComponents(['webview-host', 'notifications']), []);
   assert.deepEqual(parseApkComponents(tree(KIOSK_ACTIVITY_LINES, aliasLines('false'))).sort(),
-    [`activity net.kckern.daylight.cap.webviewhost.shell.KioskActivity`, `activity-alias ${HOME_ALIAS}`].sort());
+    [`activity dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity`, `activity-alias ${HOME_ALIAS}`].sort());
 });
 
 test('the HOME filter on a disabled alias passes', () => {
@@ -301,19 +301,19 @@ const component = (kind, name, exported, permission) => [
   ...(exported == null ? [] : [`            A: ${NS}:exported(0x01010010)=${exported}`]),
   ...(permission == null ? [] : [`            A: ${NS}:permission(0x01010006)="${permission}" (Raw: "${permission}")`]),
 ];
-const ADMIN = 'net.kckern.daylight.cap.lockdown.shell.DaylightAdminReceiver';
+const ADMIN = 'dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver';
 
 test('components that match the table pass', () => {
   const apk = tree(
-    component('service', 'net.kckern.daylight.shell.ShellService', 'false', null),
+    component('service', 'dev.daylightstation.daylight.shell.ShellService', 'false', null),
     component('receiver', ADMIN, 'true', 'android.permission.BIND_DEVICE_ADMIN'),
     KIOSK_ACTIVITY_LINES, aliasLines('false'));
   assert.deepEqual(componentAttributeFailures(apk), []);
 });
 
 test('a service that became exported fails', () => {
-  assert.deepEqual(componentAttributeFailures(tree(component('service', 'net.kckern.daylight.shell.ShellService', 'true', null))),
-    ['service net.kckern.daylight.shell.ShellService is exported=true, expected exported=false']);
+  assert.deepEqual(componentAttributeFailures(tree(component('service', 'dev.daylightstation.daylight.shell.ShellService', 'true', null))),
+    ['service dev.daylightstation.daylight.shell.ShellService is exported=true, expected exported=false']);
 });
 
 test('an admin receiver that lost its bind permission fails', () => {
@@ -324,8 +324,8 @@ test('an admin receiver that lost its bind permission fails', () => {
 
 test('a component with no row, or one that does not say whether it is exported, fails', () => {
   assert.match(componentAttributeFailures(tree(component('service', 'net.example.New', 'false', null)))[0], /no expected exported\/permission entry for service net\.example\.New/);
-  assert.deepEqual(componentAttributeFailures(tree(component('service', 'net.kckern.daylight.shell.ShellService', null, null))),
-    ['service net.kckern.daylight.shell.ShellService does not state android:exported']);
+  assert.deepEqual(componentAttributeFailures(tree(component('service', 'dev.daylightstation.daylight.shell.ShellService', null, null))),
+    ['service dev.daylightstation.daylight.shell.ShellService does not state android:exported']);
 });
 
 // ── permissions only a kiosk asks for ─────────────────────────────────────
@@ -351,7 +351,7 @@ test('a phone APK that still asks to install packages fails the permission check
 
 // ── foreground service types ──────────────────────────────────────────────
 
-const MEDIA_SERVICE = 'net.kckern.daylight.cap.mediaservice.shell.DaylightMediaService';
+const MEDIA_SERVICE = 'dev.daylightstation.daylight.cap.mediaservice.shell.DaylightMediaService';
 const typed = (kind, name, exported, permission, type) => [
   ...component(kind, name, exported, permission),
   ...(type == null ? [] : [`            A: ${NS}:foregroundServiceType(0x01010599)=${type}`]),
@@ -360,10 +360,10 @@ const typed = (kind, name, exported, permission, type) => [
 test('a service\'s foreground type is read for that service and not for the first one in the manifest', () => {
   const apk = tree(
     typed('service', MEDIA_SERVICE, 'true', null, '0x00000002'),
-    typed('service', 'net.kckern.daylight.shell.ShellService', 'false', null, '(type 0x11)0x88'),
+    typed('service', 'dev.daylightstation.daylight.shell.ShellService', 'false', null, '(type 0x11)0x88'),
     typed('service', 'net.example.Plain', 'false', null, null));
   assert.equal(foregroundTypeMask(apk, MEDIA_SERVICE), 2);
-  assert.equal(foregroundTypeMask(apk, 'net.kckern.daylight.shell.ShellService'), 0x88);
+  assert.equal(foregroundTypeMask(apk, 'dev.daylightstation.daylight.shell.ShellService'), 0x88);
   assert.equal(foregroundTypeMask(apk, 'net.example.Plain'), 0);
   assert.equal(foregroundTypeMask(apk, 'net.example.Absent'), 0);
   assert.equal(FOREGROUND_TYPE_BITS.mediaPlayback, 2);
@@ -379,14 +379,14 @@ test('the media service is exported with no permission and runs as a media playb
 });
 
 test('a service the table gives no foreground type must not have one; the shell service\'s is the device file\'s', () => {
-  const TILE = 'net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile1';
+  const TILE = 'dev.daylightstation.daylight.cap.onetap.shell.ActionTileService$Tile1';
   assert.deepEqual(componentAttributeFailures(tree(typed('service', TILE, 'true', 'android.permission.BIND_QUICK_SETTINGS_TILE', '0x00000080'))),
     [`service ${TILE} has foregroundServiceType mask 128, expected 0 (none)`]);
-  assert.deepEqual(componentAttributeFailures(tree(typed('service', 'net.kckern.daylight.shell.ShellService', 'false', null, '0x00000088'))), []);
+  assert.deepEqual(componentAttributeFailures(tree(typed('service', 'dev.daylightstation.daylight.shell.ShellService', 'false', null, '0x00000088'))), []);
 });
 
 test('the play screen is not exported', () => {
-  const PLAY = 'net.kckern.daylight.cap.mediaservice.shell.PlayActivity';
+  const PLAY = 'dev.daylightstation.daylight.cap.mediaservice.shell.PlayActivity';
   assert.deepEqual(componentAttributeFailures(tree(component('activity', PLAY, 'false', null))), []);
   assert.deepEqual(componentAttributeFailures(tree(component('activity', PLAY, 'true', null))),
     [`activity ${PLAY} is exported=true, expected exported=false`]);
@@ -434,8 +434,8 @@ const manifestWithQueries = (...parts) => ['N: android=http://schemas.android.co
   ...queriesProvider('androidx.car.app.connection.provider'), ...appLine(GOOD_APP), ...parts.flat(Infinity)].join('\n');
 
 test('a provider named in <queries> is not one of the APK components', () => {
-  const apk = manifestWithQueries(component('service', 'net.kckern.daylight.shell.ShellService', 'false', null));
-  assert.deepEqual(parseApkComponents(apk), ['service net.kckern.daylight.shell.ShellService']);
+  const apk = manifestWithQueries(component('service', 'dev.daylightstation.daylight.shell.ShellService', 'false', null));
+  assert.deepEqual(parseApkComponents(apk), ['service dev.daylightstation.daylight.shell.ShellService']);
   assert.deepEqual(componentAttributeFailures(apk), []);
   assert.deepEqual(personalBuildFailures(manifestWithQueries(PHONE_COMPONENTS), PHONE, CAPS), []);
 });
@@ -457,7 +457,7 @@ const carAppService = (name) => [
   `                  A: ${NS}:name(0x01010003)="androidx.car.app.category.IOT" (Raw: "androidx.car.app.category.IOT")`,
 ];
 const CAR_ACTIONS_CAPS = ['media-service', 'android-auto', 'car-actions'];
-const CAR_SERVICE = 'net.kckern.daylight.cap.caractions.shell.CarHostGateService';
+const CAR_SERVICE = 'dev.daylightstation.daylight.cap.caractions.shell.CarHostGateService';
 
 test('a build that lists car-actions declares one IOT car app service; any other build declares none', () => {
   assert.deepEqual(carDeclarationFailures(tree(metaData(CAR), carAppService(CAR_SERVICE)), CAR_ACTIONS_CAPS, CAR_XML), []);
@@ -468,8 +468,8 @@ test('a build that lists car-actions declares one IOT car app service; any other
 });
 
 test('the recorder and its screen are not exported, and the recorder is a microphone foreground service', () => {
-  const REC = 'net.kckern.daylight.cap.quickinput.shell.MemoRecorderService';
-  const SCREEN = 'net.kckern.daylight.cap.quickinput.shell.RecordActivity';
+  const REC = 'dev.daylightstation.daylight.cap.quickinput.shell.MemoRecorderService';
+  const SCREEN = 'dev.daylightstation.daylight.cap.quickinput.shell.RecordActivity';
   assert.deepEqual(componentAttributeFailures(tree(typed('service', REC, 'false', null, '0x00000080'), component('activity', SCREEN, 'false', null))), []);
   assert.deepEqual(componentAttributeFailures(tree(typed('service', REC, 'true', null, '0x00000080'))),
     [`service ${REC} is exported=true, expected exported=false`]);
@@ -485,18 +485,18 @@ const PHONE = { capabilities: ['webview-host', 'notifications'], control: { port
 const WALL = { capabilities: ['webview-host', 'accessibility', 'lockdown'], control: { port: 8780, lifelinePort: 8781 } };
 const CAPS = {
   'webview-host': { permissions: ['android.permission.RECORD_AUDIO', { name: 'android.permission.CAMERA', kioskOnly: true }],
-    exported: ['net.kckern.daylight.cap.webviewhost.shell.KioskActivity'] },
-  notifications: { permissions: [], exported: ['net.kckern.daylight.cap.notifications.shell.LinkActivity'] },
+    exported: ['dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity'] },
+  notifications: { permissions: [], exported: ['dev.daylightstation.daylight.cap.notifications.shell.LinkActivity'] },
 };
 const appLine = (attrs) => ['      E: application (line=60)', ...Object.entries(attrs).map(([k, v]) => `        A: ${NS}:${k}(0x0101)=${v}`)];
 const phoneTree = (attrs, ...parts) => ['N: android=http://schemas.android.com/apk/res/android (line=2)', '  E: manifest (line=2)', ...appLine(attrs), ...parts.flat(Infinity)].join('\n');
 const GOOD_APP = { allowBackup: 'false', usesCleartextTraffic: 'false', dataExtractionRules: '@0x7f100001', fullBackupContent: '@0x7f100000' };
 const PHONE_COMPONENTS = [
-  component('activity', 'net.kckern.daylight.shell.MainActivity', 'false', null),
-  component('activity', 'net.kckern.daylight.cap.webviewhost.shell.KioskActivity', 'true', null),
-  component('activity', 'net.kckern.daylight.cap.notifications.shell.LinkActivity', 'true', null),
-  component('service', 'net.kckern.daylight.shell.ShellService', 'false', null),
-  component('receiver', 'net.kckern.daylight.shell.BootReceiver', 'true', null),
+  component('activity', 'dev.daylightstation.daylight.shell.MainActivity', 'false', null),
+  component('activity', 'dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity', 'true', null),
+  component('activity', 'dev.daylightstation.daylight.cap.notifications.shell.LinkActivity', 'true', null),
+  component('service', 'dev.daylightstation.daylight.shell.ShellService', 'false', null),
+  component('receiver', 'dev.daylightstation.daylight.shell.BootReceiver', 'true', null),
 ];
 
 test('a kiosk-only permission is expected of a kiosk and not of the phone', () => {
@@ -517,10 +517,10 @@ test('a special permission\'s manifest permission is expected of every device th
 });
 
 test('the setup activity is not exported where the kiosk window is the launcher of a personal build', () => {
-  assert.equal(expectedComponentTable(PHONE)['activity net.kckern.daylight.shell.MainActivity'].exported, false);
-  assert.equal(expectedComponentTable(WALL)['activity net.kckern.daylight.shell.MainActivity'].exported, true);
+  assert.equal(expectedComponentTable(PHONE)['activity dev.daylightstation.daylight.shell.MainActivity'].exported, false);
+  assert.equal(expectedComponentTable(WALL)['activity dev.daylightstation.daylight.shell.MainActivity'].exported, true);
   assert.deepEqual(componentAttributeFailures(phoneTree(GOOD_APP, PHONE_COMPONENTS), expectedComponentTable(PHONE)), []);
-  assert.match(componentAttributeFailures(phoneTree(GOOD_APP, component('activity', 'net.kckern.daylight.shell.MainActivity', 'true', null)),
+  assert.match(componentAttributeFailures(phoneTree(GOOD_APP, component('activity', 'dev.daylightstation.daylight.shell.MainActivity', 'true', null)),
     expectedComponentTable(PHONE))[0], /MainActivity is exported=true, expected exported=false/);
 });
 
@@ -533,7 +533,7 @@ test('an exported component no capability declares fails a personal build, and s
   const extra = personalBuildFailures(phoneTree(GOOD_APP, PHONE_COMPONENTS, component('service', 'com.example.Lib', 'true', null)), PHONE, CAPS);
   assert.deepEqual(extra, ['exported component not declared by the base shell or a listed capability: com.example.Lib']);
   const missing = personalBuildFailures(phoneTree(GOOD_APP, PHONE_COMPONENTS.slice(0, 4)), PHONE, CAPS);
-  assert.deepEqual(missing, ['a declared exported component is not exported in the APK: net.kckern.daylight.shell.BootReceiver']);
+  assert.deepEqual(missing, ['a declared exported component is not exported in the APK: dev.daylightstation.daylight.shell.BootReceiver']);
 });
 
 test('cleartext traffic, the TV launcher category and lock task fail a personal build', () => {
@@ -541,12 +541,12 @@ test('cleartext traffic, the TV launcher category and lock task fail a personal 
   const leanback = ['              E: intent-filter (line=1)', '                  E: category (line=2)',
     `                    A: ${NS}:name(0x01010003)="android.intent.category.LEANBACK_LAUNCHER" (Raw: "x")`];
   assert.match(personalBuildFailures(phoneTree(GOOD_APP, PHONE_COMPONENTS, leanback), PHONE, CAPS)[0], /LEANBACK_LAUNCHER/);
-  const locked = [...component('activity', 'net.kckern.daylight.cap.webviewhost.shell.KioskActivity', 'true', null), `            A: ${NS}:lockTaskMode(0x010104ed)=2`];
+  const locked = [...component('activity', 'dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity', 'true', null), `            A: ${NS}:lockTaskMode(0x010104ed)=2`];
   assert.match(personalBuildFailures(phoneTree(GOOD_APP, [PHONE_COMPONENTS[0], locked, ...PHONE_COMPONENTS.slice(2)]), PHONE, CAPS)[0], /lockTaskMode/);
 });
 
 test('no component of a personal build declares itself over the lock screen', () => {
-  const TEXT = 'net.kckern.daylight.cap.quickinput.shell.TextInputActivity';
+  const TEXT = 'dev.daylightstation.daylight.cap.quickinput.shell.TextInputActivity';
   const screen = (attr) => [...component('activity', TEXT, 'false', null), ...(attr ? [`            A: ${NS}:${attr}(0x01010001)=true`] : [])];
   assert.deepEqual(personalBuildFailures(phoneTree(GOOD_APP, PHONE_COMPONENTS, screen(null)), PHONE, CAPS), []);
   for (const attr of ['showWhenLocked', 'turnScreenOn', 'showOnLockScreen']) {
@@ -556,22 +556,22 @@ test('no component of a personal build declares itself over the lock screen', ()
 });
 
 test('the capture screens a tile starts may show over the lock screen, but not wake it', () => {
-  const REC = 'net.kckern.daylight.cap.quickinput.shell.RecordActivity';
+  const REC = 'dev.daylightstation.daylight.cap.quickinput.shell.RecordActivity';
   const withAttr = (attr) => [...component('activity', REC, 'false', null), `            A: ${NS}:${attr}(0x01010001)=true`];
   assert.deepEqual(personalBuildFailures(phoneTree(GOOD_APP, PHONE_COMPONENTS, withAttr('showWhenLocked')), PHONE, CAPS), []);
   assert.equal(personalBuildFailures(phoneTree(GOOD_APP, PHONE_COMPONENTS, withAttr('turnScreenOn')), PHONE, CAPS).length, 1);
 });
 
 test('the text screen is not exported', () => {
-  const TEXT = 'net.kckern.daylight.cap.quickinput.shell.TextInputActivity';
+  const TEXT = 'dev.daylightstation.daylight.cap.quickinput.shell.TextInputActivity';
   assert.deepEqual(componentAttributeFailures(tree(component('activity', TEXT, 'false', null))), []);
   assert.deepEqual(componentAttributeFailures(tree(component('activity', TEXT, 'true', null))),
     [`activity ${TEXT} is exported=true, expected exported=false`]);
 });
 
 test('the photo screen is not exported, and its provider is closed with grants for the capture path only', () => {
-  const SCREEN = 'net.kckern.daylight.cap.quickinput.shell.PhotoCaptureActivity';
-  const PROVIDER = 'net.kckern.daylight.cap.quickinput.shell.InputFileProvider';
+  const SCREEN = 'dev.daylightstation.daylight.cap.quickinput.shell.PhotoCaptureActivity';
+  const PROVIDER = 'dev.daylightstation.daylight.cap.quickinput.shell.InputFileProvider';
   const grant = (attr, value) => ['              E: grant-uri-permission (line=11)', `                A: ${NS}:${attr}(0x0101016a)="${value}" (Raw: "${value}")`];
   const provider = (exported, blanket, ...grants) => [...component('provider', PROVIDER, exported, null),
     ...(blanket == null ? [] : [`            A: ${NS}:grantUriPermissions(0x0101001b)=${blanket}`]), ...grants.flat()];
@@ -591,7 +591,7 @@ test('the photo screen is not exported, and its provider is closed with grants f
 });
 
 test('a provider with no grant path in its row allows no grants at all', () => {
-  const ANCHOR = 'net.kckern.daylight.cap.micbridge.shell.MicAnchorProvider';
+  const ANCHOR = 'dev.daylightstation.daylight.cap.micbridge.shell.MicAnchorProvider';
   assert.deepEqual(componentAttributeFailures(tree(component('provider', ANCHOR, 'false', null))), []);
   assert.deepEqual(componentAttributeFailures(tree([...component('provider', ANCHOR, 'false', null), `            A: ${NS}:grantUriPermissions(0x0101001b)=true`])),
     [`provider ${ANCHOR} declares android:grantUriPermissions="true": access could be granted to any path it serves`]);

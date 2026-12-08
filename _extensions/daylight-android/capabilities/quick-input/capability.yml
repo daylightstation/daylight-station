@@ -9,10 +9,10 @@
 # keeps it until the backend has answered 200 for it.
 # Owns the link kinds daylight://input/<voice|text|photo|queue|discard> and, as the
 # earlier name of a voice input for the journal, daylight://memo/<new|queue|discard>.
-entry: net.kckern.daylight.cap.quickinput.QuickInputCapability
+entry: dev.daylightstation.daylight.cap.quickinput.QuickInputCapability
 exported:
   # The share sheet: plain text from another app; nothing is sent until the owner taps a target.
-  - net.kckern.daylight.cap.quickinput.shell.ShareActivity
+  - dev.daylightstation.daylight.cap.quickinput.shell.ShareActivity
 # No CAMERA: a photo is taken by the system's camera app (ACTION_IMAGE_CAPTURE), which
 # an app may use without the permission as long as it does not declare it.
 permissions:

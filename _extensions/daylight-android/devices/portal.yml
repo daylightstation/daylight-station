@@ -1,6 +1,6 @@
 # Facebook Portal panel (Android 9, API 28). Helpers, the kiosk window, lockdown (built in, off until the home app is switched), screen power, volume and the app launcher.
 id: portal
-package: net.kckern.daylight.portal
+package: dev.daylightstation.daylight.portal
 android: { minSdk: 26, targetSdk: 28 }
 abis: []
 control: { port: 8780, lifelinePort: 8781 }

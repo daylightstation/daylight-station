@@ -20,7 +20,7 @@ describe('parseResolvedHome', () => {
 
 describe('isComponentName', () => {
   it('accepts components and refuses shell text', () => {
-    expect(isComponentName('net.kckern.daylight.shield/net.kckern.daylight.cap.lockdown.shell.KioskHome')).toBe(true);
+    expect(isComponentName('dev.daylightstation.daylight.shield/dev.daylightstation.daylight.cap.lockdown.shell.KioskHome')).toBe(true);
     expect(isComponentName('a/.B; reboot')).toBe(false);
     expect(isComponentName('noslash')).toBe(false);
   });

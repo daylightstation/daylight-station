@@ -10,7 +10,7 @@
              window of its own: translucent, over the lock screen, out of Recents, its own task.
              Not noHistory: it must outlive the lock screen's bouncer when a tap asks to unlock. -->
         <activity
-            android:name="net.kckern.daylight.cap.nfctap.shell.TapActivity"
+            android:name="dev.daylightstation.daylight.cap.nfctap.shell.TapActivity"
             android:exported="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:launchMode="singleTop"

@@ -7,7 +7,7 @@
     <application>
         <!-- Runs at process start, before the shell service is started. See MicAnchorProvider. -->
         <provider
-            android:name="net.kckern.daylight.cap.micbridge.shell.MicAnchorProvider"
+            android:name="dev.daylightstation.daylight.cap.micbridge.shell.MicAnchorProvider"
             android:authorities="${applicationId}.mic-anchor"
             android:exported="false" />
     </application>

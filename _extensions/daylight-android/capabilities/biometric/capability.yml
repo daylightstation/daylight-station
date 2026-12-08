@@ -5,7 +5,7 @@
 # Class 3 biometric prompt, once per signature, and ends when a fingerprint is added, after
 # which a new one is enrolled and waits for the owner again. Other capabilities ask through
 # core's IdentityConfirmation; the shell's ConfirmActivity runs the prompt.
-entry: net.kckern.daylight.cap.biometric.BiometricCapability
+entry: dev.daylightstation.daylight.cap.biometric.BiometricCapability
 permissions:
   - android.permission.USE_BIOMETRIC
 # A grant given in Settings: a strong biometric enrolled. The notifications capability's

@@ -3,7 +3,7 @@ apply from: rootProject.file('gradle/payload-lib.gradle')
 def catalog = rootProject.ext.catalog
 
 android {
-    namespace 'net.kckern.daylight.payload'
+    namespace 'dev.daylightstation.daylight.payload'
 
     flavorDimensions 'device'
     productFlavors {
@@ -25,9 +25,9 @@ android {
             // Placeholder values live outside the project, so Gradle cannot track them.
             outputs.upToDateWhen { false }
             doLast {
-                def source = net.kckern.daylight.build.DeviceConfigSource.render(
+                def source = dev.daylightstation.daylight.build.DeviceConfigSource.render(
                         device, catalog, rootProject.ext.payloadVersion, rootProject.ext.placeholders)
-                def f = new File(outDir, 'net/kckern/daylight/generated/DeviceConfig.java')
+                def f = new File(outDir, 'dev/daylightstation/daylight/generated/DeviceConfig.java')
                 f.parentFile.mkdirs()
                 f.setText(source, 'UTF-8')
             }

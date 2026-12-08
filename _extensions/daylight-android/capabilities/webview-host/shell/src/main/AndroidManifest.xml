@@ -30,7 +30,7 @@
              The HOME intent filter is NOT here. The lockdown capability adds it, so a build
              without lockdown is not offered as a home app. -->
         <activity
-            android:name="net.kckern.daylight.cap.webviewhost.shell.KioskActivity"
+            android:name="dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity"
             android:exported="true"
             android:label="${appLabel}"
             android:banner="@drawable/daylight_kiosk_banner"

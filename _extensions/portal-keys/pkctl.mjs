@@ -34,7 +34,7 @@ const OPS_BASE = `http://${DEVICE}:8773`;
 const TOKEN_CACHE = process.env.PK_TOKEN_FILE || join(homedir(), '.config', 'daylight', 'portal-keys-token');
 const LEGACY_TOKEN_CACHE = '/tmp/portal_keys_admin_token';
 // The only component the device accepts for `transfer-owner` (OwnerTransfer.java).
-const OWNER_TRANSFER_TARGET = 'net.kckern.daylight.portal/net.kckern.daylight.cap.lockdown.shell.DaylightAdminReceiver';
+const OWNER_TRANSFER_TARGET = 'dev.daylightstation.daylight.portal/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver';
 
 
 // Keyboard identities are hardware facts, so they live in the household device

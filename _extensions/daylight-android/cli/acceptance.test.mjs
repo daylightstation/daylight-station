@@ -23,7 +23,7 @@ async function fakeDevice({ id = 'portal', capabilities, faults = {}, settings =
     screenOn: true, startedAt: Date.now() - 60_000, bootAt: Date.now() - 3_600_000, down: false, loadSeq: 0,
     lastLoad: { loadId: 'l0', ok: true }, volume: { level: 40, index: 6, maxIndex: 15 },
     payload: { active: 'p-abc.jar', current: 'p-abc.jar', previous: 'baked.jar', lastFailed: null },
-    front: 'net.kckern.daylight.portal', calls: [],
+    front: 'dev.daylightstation.daylight.portal', calls: [],
     settings: { 'debug.execEnabled': false, 'logstore.app': '', 'webview.startUrl': 'https://kiosk.invalid/', ...settings },
   };
   const routes = [...CORE_ROUTES, ...caps.flatMap((c) => CAPABILITY_ROUTES[c] || [])].filter((r) => !(faults.missingRoute === r));
@@ -86,7 +86,7 @@ async function fakeDevice({ id = 'portal', capabilities, faults = {}, settings =
       case 'GET /log': res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('events');
       case 'GET /kiosk/status': return json(res, 200, {
         ok: true, ready: true, rendererAlive: true, bridge: faults.noBridge ? 'unavailable' : 'available', bridgeReason: null,
-        screenOn: s.screenOn, kioskInForeground: s.front.startsWith('net.kckern'), foreground: s.front, lastLoad: s.lastLoad, batteryLevel: 90, ramFreeMb: 900,
+        screenOn: s.screenOn, kioskInForeground: s.front.startsWith('dev.daylightstation'), foreground: s.front, lastLoad: s.lastLoad, batteryLevel: 90, ramFreeMb: 900,
       });
       case 'POST /kiosk/reload': return json(res, 200, { ok: true, loaded: true, loadTimeMs: 812, loadId: 'l1' });
       case 'POST /kiosk/load-start': {
@@ -98,7 +98,7 @@ async function fakeDevice({ id = 'portal', capabilities, faults = {}, settings =
       case 'POST /kiosk/load':
         if (faults.originOpen) return json(res, 200, { ok: true, loaded: true, url: body.url });
         return json(res, 400, { ok: false, error: 'bad_request', message: 'origin_not_allowed: https://www.example.org' });
-      case 'POST /kiosk/foreground': s.front = 'net.kckern.daylight.portal'; return json(res, 200, { ok: true, kioskInForeground: true, foreground: s.front });
+      case 'POST /kiosk/foreground': s.front = 'dev.daylightstation.daylight.portal'; return json(res, 200, { ok: true, kioskInForeground: true, foreground: s.front });
       case 'POST /kiosk/renderer/reset': return json(res, 200, { ok: true, rendererAlive: true });
       case 'POST /kiosk/restart': json(res, 200, { ok: true, restarting: true }); setTimeout(() => { s.startedAt = Date.now(); }, 20); return undefined;
       case 'POST /kiosk/overlay': return json(res, 200, { ok: true, shown: !!body.text, kind: body.text ? 'text' : 'none', text: { shown: !!body.text } });
@@ -760,7 +760,7 @@ test('each kiosk device file builds checks for its own helpers only', () => {
   assert.ok(ids('portal').includes('keys.volume') && !ids('portal').includes('speaker.status'));
 });
 
-const PHONE_ONLY = ['android-auto', 'bookmarks', 'car-actions', 'media-service', 'notifications', 'one-tap-actions', 'quick-input', 'widgets'];
+const PHONE_ONLY = ['android-auto', 'biometric', 'bookmarks', 'car-actions', 'media-service', 'notifications', 'one-tap-actions', 'quick-input', 'widgets'];
 
 test('CORE_ROUTES matches the routes the core sources register', () => {
   const dir = join(HERE, '..', 'core', 'src', 'main');

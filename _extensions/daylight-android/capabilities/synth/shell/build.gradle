@@ -15,7 +15,7 @@ def sfizzDir = props.getProperty('sfizz.dir') ?: System.getenv('DAYLIGHT_SFIZZ_D
 def haveSfizz = !sfizzDir.isEmpty() && new File(sfizzDir, 'CMakeLists.txt').exists()
 
 android {
-    namespace 'net.kckern.daylight.cap.synth.shell'
+    namespace 'dev.daylightstation.daylight.cap.synth.shell'
     // Must be installed under $ANDROID_HOME/ndk/.
     ndkVersion rootProject.ext.ndkVersion
 

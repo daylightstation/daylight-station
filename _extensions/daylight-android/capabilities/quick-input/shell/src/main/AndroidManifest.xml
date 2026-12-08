@@ -17,7 +17,7 @@
              memo link, or from the recording's own notification. Opening it is what starts
              a recording, so nothing outside this app may open it. -->
         <activity
-            android:name="net.kckern.daylight.cap.quickinput.shell.RecordActivity"
+            android:name="dev.daylightstation.daylight.cap.quickinput.shell.RecordActivity"
             android:showWhenLocked="true"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -30,7 +30,7 @@
              input link. Typed text leaves it only on Send. Kept out of the recents list, and
              not shown over the lock screen (it never asks to be). -->
         <activity
-            android:name="net.kckern.daylight.cap.quickinput.shell.TextInputActivity"
+            android:name="dev.daylightstation.daylight.cap.quickinput.shell.TextInputActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:label="Quick input"
@@ -45,7 +45,7 @@
         <!-- Not exported: started by this app only, from a keyed photo link. A viewfinder and a
              shutter; each shot goes to the private draft queue with no review step. -->
         <activity
-            android:name="net.kckern.daylight.cap.quickinput.shell.MealCameraActivity"
+            android:name="dev.daylightstation.daylight.cap.quickinput.shell.MealCameraActivity"
             android:showWhenLocked="true"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
@@ -56,7 +56,7 @@
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
 
         <activity
-            android:name="net.kckern.daylight.cap.quickinput.shell.PhotoCaptureActivity"
+            android:name="dev.daylightstation.daylight.cap.quickinput.shell.PhotoCaptureActivity"
             android:showWhenLocked="true"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
@@ -69,7 +69,7 @@
              dynamic shortcuts (DirectSharePublisher) are offered in the top row of the share sheet. Merged
              into the phone's launcher activity (the widgets capability's PhoneHomeActivity) only in builds that carry both.
              Lint sees this module alone, where that class is not on the classpath (MissingClass). -->
-        <activity android:name="net.kckern.daylight.cap.widgets.shell.PhoneHomeActivity" tools:ignore="MissingClass">
+        <activity android:name="dev.daylightstation.daylight.cap.widgets.shell.PhoneHomeActivity" tools:ignore="MissingClass">
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/share_shortcuts" />
         </activity>
 
@@ -78,7 +78,7 @@
              taps where it goes, and it is written into the private quick-input queue like a
              typed note. Not over the lock screen. See ShareActivity. -->
         <activity
-            android:name="net.kckern.daylight.cap.quickinput.shell.ShareActivity"
+            android:name="dev.daylightstation.daylight.cap.quickinput.shell.ShareActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="true"
             android:excludeFromRecents="true"
@@ -95,12 +95,12 @@
 
         <!-- Not exported: only the system's job scheduler binds it. Sends a queued capture after the app was stopped. -->
         <service
-            android:name="net.kckern.daylight.cap.quickinput.shell.UploadJob"
+            android:name="dev.daylightstation.daylight.cap.quickinput.shell.UploadJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <activity
-            android:name="net.kckern.daylight.cap.quickinput.shell.CaptureStatusActivity"
+            android:name="dev.daylightstation.daylight.cap.quickinput.shell.CaptureStatusActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:label="Capture status"
@@ -110,7 +110,7 @@
              grant the photo screen makes for that file alone; grants can be made for
              /capture/ and for nothing else. See InputFileProvider and CaptureFiles.served. -->
         <provider
-            android:name="net.kckern.daylight.cap.quickinput.shell.InputFileProvider"
+            android:name="dev.daylightstation.daylight.cap.quickinput.shell.InputFileProvider"
             android:authorities="${applicationId}.inputs"
             android:exported="false"
             android:grantUriPermissions="false">
@@ -120,7 +120,7 @@
         <!-- Not exported: started and stopped by this app only. A foreground service of
              type microphone, with a notification for as long as it records. -->
         <service
-            android:name="net.kckern.daylight.cap.quickinput.shell.MemoRecorderService"
+            android:name="dev.daylightstation.daylight.cap.quickinput.shell.MemoRecorderService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
     </application>

@@ -1,6 +1,6 @@
 /**
  * ProofStatement: the exact text a device signs to prove a decision, and the
- * phone builds the same bytes (net.kckern.daylight.core.ProofStatement). Both
+ * phone builds the same bytes (dev.daylightstation.daylight.core.ProofStatement). Both
  * suites read shared/contracts/fixtures/proof-statement.json.
  *
  * Eight UTF-8 lines joined by "\n", no trailing newline:

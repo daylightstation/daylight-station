@@ -3,7 +3,7 @@
 # is picked at run time. The device-admin receiver is declared in shell/; the HOME filter
 # is added to the kiosk Activity by the device manifest of a build that lists this.
 # The accessibility service belongs to the `accessibility` capability.
-entry: net.kckern.daylight.cap.lockdown.LockdownCapability
+entry: dev.daylightstation.daylight.cap.lockdown.LockdownCapability
 requires: [webview-host, accessibility]
 permissions:
   # The status-bar shield. Granted once: appops set <package> SYSTEM_ALERT_WINDOW allow

@@ -240,7 +240,7 @@ the build runs no `git submodule update` there.
 
 `tools/verify-build.mjs` reads `lib/<abi>/libpianobridge.so` out of the APK for
 each ABI and fails unless it holds the JNI exports for
-`net.kckern.daylight.cap.synth.shell.PianoEngine`, the log line that is compiled
+`dev.daylightstation.daylight.cap.synth.shell.PianoEngine`, the log line that is compiled
 only with sfizz, a size between 512 KiB and 2 MiB, and no path under the build
 machine's home directory; `liboboe.so` and `libc++_shared.so` must be beside it.
 
@@ -336,7 +336,7 @@ Bump `shell.versionCode` each time a new shell is installed on the device.
 ## Add a capability
 
 1. Create `capabilities/<name>/capability.yml` with `entry:` set to the fully
-   qualified class that implements `net.kckern.daylight.core.Capability`. A
+   qualified class that implements `dev.daylightstation.daylight.core.Capability`. A
    capability with a `payload/` half must have an `entry`.
 2. Put the logic in `capabilities/<name>/payload/` (copy the `build.gradle` from
    `debug-tools`). The entry class needs a public no-argument constructor. In
@@ -351,7 +351,7 @@ Bump `shell.versionCode` each time a new shell is installed on the device.
    resources, native code, a library, or a class Android creates by name, add a
    `capabilities/<name>/shell/` Android library module: a `build.gradle` that starts
    with `apply from: rootProject.file('gradle/shell-lib.gradle')` and sets its
-   `namespace` (`net.kckern.daylight.cap.<name>.shell`), and its own manifest. List
+   `namespace` (`dev.daylightstation.daylight.cap.<name>.shell`), and its own manifest. List
    each permission under `permissions:` in `capability.yml` so the verifier expects
    it. A shell half is part of the installed APK: it may use `shell-api` and nothing
    from the core or a payload, and changing it means a new install (bump the

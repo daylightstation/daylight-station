@@ -12,7 +12,7 @@
              push's view over the lock screen (it turns the screen on and shows when locked, set in
              code for API 26). Its own task, out of Recents, so it never surfaces the app behind it. -->
         <activity
-            android:name="net.kckern.daylight.cap.pushreceiver.shell.AttentionActivity"
+            android:name="dev.daylightstation.daylight.cap.pushreceiver.shell.AttentionActivity"
             android:exported="false"
             android:launchMode="singleTop"
             android:taskAffinity=""
@@ -22,7 +22,7 @@
              it. One answer to an approval push: translucent, over the lock screen, it asks for
              the unlock when the request needs it and hands the press to the payload to sign. -->
         <activity
-            android:name="net.kckern.daylight.cap.pushreceiver.shell.ApprovalActivity"
+            android:name="dev.daylightstation.daylight.cap.pushreceiver.shell.ApprovalActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:taskAffinity=""
@@ -31,7 +31,7 @@
         <!-- Not exported: only ApprovalActivity starts it. The native terms sheet of an
              approval push (presets, minutes, until, scope) and the deny message. -->
         <activity
-            android:name="net.kckern.daylight.cap.pushreceiver.shell.TermsActivity"
+            android:name="dev.daylightstation.daylight.cap.pushreceiver.shell.TermsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:taskAffinity=""
@@ -41,14 +41,14 @@
              the process, and so the push link's socket, while the screen is off. At target 33
              no foregroundServiceType is required. -->
         <service
-            android:name="net.kckern.daylight.cap.pushreceiver.shell.PushLinkService"
+            android:name="dev.daylightstation.daylight.cap.pushreceiver.shell.PushLinkService"
             android:exported="false" />
 
         <!-- Not exported: the system sends these, and a broadcast from the system reaches a
              receiver that is not exported. Starts the link again after a reboot or an update,
              when the payload last left it on. -->
         <receiver
-            android:name="net.kckern.daylight.cap.pushreceiver.shell.PushBootReceiver"
+            android:name="dev.daylightstation.daylight.cap.pushreceiver.shell.PushBootReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

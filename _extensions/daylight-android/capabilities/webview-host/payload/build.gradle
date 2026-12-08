@@ -1,7 +1,7 @@
 apply from: rootProject.file('gradle/payload-lib.gradle')
 
 android {
-    namespace 'net.kckern.daylight.cap.webviewhost'
+    namespace 'dev.daylightstation.daylight.cap.webviewhost'
 }
 
 dependencies {

@@ -57,8 +57,8 @@ export const SYNTH_LIBRARY_MAX_BYTES = 2 * 1024 * 1024;
 
 export function synthLibraryFailure(bytes, homeDir) {
   if (!bytes || bytes.length === 0) return 'the synth library is missing';
-  if (!bytes.includes('Java_net_kckern_daylight_cap_synth_shell_PianoEngine_nativeLoadPreset')) {
-    return 'the synth library has no JNI exports for net.kckern.daylight.cap.synth.shell.PianoEngine';
+  if (!bytes.includes('Java_dev_daylightstation_daylight_cap_synth_shell_PianoEngine_nativeLoadPreset')) {
+    return 'the synth library has no JNI exports for dev.daylightstation.daylight.cap.synth.shell.PianoEngine';
   }
   if (!bytes.includes(SYNTH_SFIZZ_MARKER)) return 'sfizz is not linked into the synth library: it would make no sound';
   if (bytes.length < SYNTH_LIBRARY_MIN_BYTES) return `the synth library is too small to hold the sampler (${bytes.length} bytes)`;
@@ -192,9 +192,9 @@ export function buildTypeLine(badging, signerText) {
 }
 
 /** The alias the generated device manifest adds to a build that lists lockdown (DeviceManifestSource.HOME_ALIAS). */
-export const HOME_ALIAS = 'net.kckern.daylight.cap.lockdown.shell.KioskHome';
+export const HOME_ALIAS = 'dev.daylightstation.daylight.cap.lockdown.shell.KioskHome';
 
-export const KIOSK_ACTIVITY = 'net.kckern.daylight.cap.webviewhost.shell.KioskActivity';
+export const KIOSK_ACTIVITY = 'dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity';
 
 /** Components that come from the generated device manifest and so are in no module's source manifest. */
 export function generatedComponents(capabilities) {
@@ -274,119 +274,119 @@ const BIND_TILE = 'android.permission.BIND_QUICK_SETTINGS_TILE';
  */
 export const EXPECTED_COMPONENTS = {
   // The setup screen and the kiosk window are started by the launcher and by adb.
-  'activity net.kckern.daylight.shell.MainActivity': { exported: true, permission: null },
-  'activity net.kckern.daylight.cap.webviewhost.shell.KioskActivity': { exported: true, permission: null },
+  'activity dev.daylightstation.daylight.shell.MainActivity': { exported: true, permission: null },
+  'activity dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity': { exported: true, permission: null },
   // The HOME alias: the system starts it as the home app once it is enabled.
   [`activity-alias ${HOME_ALIAS}`]: { exported: true, permission: null },
   // Opened by a link in another app; every link is checked by the payload before anything happens.
-  'activity net.kckern.daylight.cap.notifications.shell.LinkActivity': { exported: true, permission: null },
+  'activity dev.daylightstation.daylight.cap.notifications.shell.LinkActivity': { exported: true, permission: null },
   // Permissions & data: opened by the link activity and the Connect tab, inside the app.
-  'activity net.kckern.daylight.cap.notifications.shell.PrivacyActivity': { exported: false, permission: null },
-  'service net.kckern.daylight.shell.ShellService': { exported: false, permission: null },
-  'receiver net.kckern.daylight.shell.InstallReceiver': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.notifications.shell.PrivacyActivity': { exported: false, permission: null },
+  'service dev.daylightstation.daylight.shell.ShellService': { exported: false, permission: null },
+  'receiver dev.daylightstation.daylight.shell.InstallReceiver': { exported: false, permission: null },
   // BOOT_COMPLETED and MY_PACKAGE_REPLACED are protected broadcasts: only the system sends them.
-  'receiver net.kckern.daylight.shell.BootReceiver': { exported: true, permission: null },
-  'receiver net.kckern.daylight.cap.lockdown.shell.DaylightAdminReceiver': { exported: true, permission: BIND_ADMIN },
-  'service net.kckern.daylight.cap.lockdown.shell.DaylightOwnerService': { exported: true, permission: BIND_ADMIN },
-  'service net.kckern.daylight.cap.accessibility.shell.DaylightAccessibilityService': { exported: true, permission: 'android.permission.BIND_ACCESSIBILITY_SERVICE' },
-  'provider net.kckern.daylight.cap.micbridge.shell.MicAnchorProvider': { exported: false, permission: null },
-  'provider net.kckern.daylight.cap.synth.shell.SynthEngineProvider': { exported: false, permission: null },
-  'activity net.kckern.daylight.cap.widgets.shell.FreematicsActivity': { exported: false, permission: null },
-  'activity net.kckern.daylight.cap.widgets.shell.PhoneHomeActivity': { exported: true, permission: null },
-  'receiver net.kckern.daylight.cap.widgets.shell.ButtonWidgetProvider': { exported: false, permission: null },
+  'receiver dev.daylightstation.daylight.shell.BootReceiver': { exported: true, permission: null },
+  'receiver dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver': { exported: true, permission: BIND_ADMIN },
+  'service dev.daylightstation.daylight.cap.lockdown.shell.DaylightOwnerService': { exported: true, permission: BIND_ADMIN },
+  'service dev.daylightstation.daylight.cap.accessibility.shell.DaylightAccessibilityService': { exported: true, permission: 'android.permission.BIND_ACCESSIBILITY_SERVICE' },
+  'provider dev.daylightstation.daylight.cap.micbridge.shell.MicAnchorProvider': { exported: false, permission: null },
+  'provider dev.daylightstation.daylight.cap.synth.shell.SynthEngineProvider': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.widgets.shell.FreematicsActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.widgets.shell.PhoneHomeActivity': { exported: true, permission: null },
+  'receiver dev.daylightstation.daylight.cap.widgets.shell.ButtonWidgetProvider': { exported: false, permission: null },
   // Sends held telemetry with the app closed; only the job scheduler binds it.
-  'service net.kckern.daylight.cap.widgets.shell.TelemetryJob': { exported: false, permission: 'android.permission.BIND_JOB_SERVICE' },
+  'service dev.daylightstation.daylight.cap.widgets.shell.TelemetryJob': { exported: false, permission: 'android.permission.BIND_JOB_SERVICE' },
   // Exported with no permission: the launcher starts it when a one-action button is
   // placed (APPWIDGET_CONFIGURE), and no permission exists that only a launcher holds.
   // It reads the widget id and nothing else, uses it only for a widget Android says is
   // this app's button, lists the configured actions and stores the choice. It runs no
   // action and starts nothing.
-  'activity net.kckern.daylight.cap.widgets.shell.ButtonWidgetConfigActivity': { exported: true, permission: null },
-  'service net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile1': { exported: true, permission: BIND_TILE },
-  'service net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile2': { exported: true, permission: BIND_TILE },
-  'service net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile3': { exported: true, permission: BIND_TILE },
-  'service net.kckern.daylight.cap.onetap.shell.ActionTileService$Tile4': { exported: true, permission: BIND_TILE },
+  'activity dev.daylightstation.daylight.cap.widgets.shell.ButtonWidgetConfigActivity': { exported: true, permission: null },
+  'service dev.daylightstation.daylight.cap.onetap.shell.ActionTileService$Tile1': { exported: true, permission: BIND_TILE },
+  'service dev.daylightstation.daylight.cap.onetap.shell.ActionTileService$Tile2': { exported: true, permission: BIND_TILE },
+  'service dev.daylightstation.daylight.cap.onetap.shell.ActionTileService$Tile3': { exported: true, permission: BIND_TILE },
+  'service dev.daylightstation.daylight.cap.onetap.shell.ActionTileService$Tile4': { exported: true, permission: BIND_TILE },
   // Reached only through the immutable PendingIntent the payload gives requestPinShortcut:
   // the system sends it when the owner has pinned a media shortcut, with a single-use token.
-  'receiver net.kckern.daylight.cap.onetap.shell.PinResultReceiver': { exported: false, permission: null },
+  'receiver dev.daylightstation.daylight.cap.onetap.shell.PinResultReceiver': { exported: false, permission: null },
   // Where a game's pinned shortcut lands (no window, its own task): the launcher starts a pinned shortcut as this app.
-  'activity net.kckern.daylight.cap.onetap.shell.GameLaunchActivity': { exported: false, permission: null },
-  'activity net.kckern.daylight.cap.onetap.shell.EmulatorInstallActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.onetap.shell.GameLaunchActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.onetap.shell.EmulatorInstallActivity': { exported: false, permission: null },
   // Exported with no permission: a car (Android Auto), the system's media controls and
   // Bluetooth reach it by binding it, and no permission exists that only they hold. Who is
   // accepted is decided per connection (ControllerPolicy), and a controller hands over
   // media ids only; what an id plays is the payload's answer from the backend.
-  'service net.kckern.daylight.cap.mediaservice.shell.DaylightMediaService': { exported: true, permission: null, foregroundServiceType: ['mediaPlayback'] },
+  'service dev.daylightstation.daylight.cap.mediaservice.shell.DaylightMediaService': { exported: true, permission: null, foregroundServiceType: ['mediaPlayback'] },
   // A media button (headset, car, the system's resume card) reaches this receiver, which only
   // starts the service above; the session still judges the controller.
   'receiver androidx.media3.session.MediaButtonReceiver': { exported: true, permission: null },
   // Started by this app only, when the payload has accepted a keyed media link.
-  'activity net.kckern.daylight.cap.mediaservice.shell.PlayActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.mediaservice.shell.PlayActivity': { exported: false, permission: null },
   // The phone as a remote for a screen's session: a second Media3 session, bound by this
   // app's Now playing screen only; the system reaches it through its notification.
-  'service net.kckern.daylight.cap.mediaservice.shell.RemoteControlService': { exported: false, permission: null, foregroundServiceType: ['mediaPlayback'] },
+  'service dev.daylightstation.daylight.cap.mediaservice.shell.RemoteControlService': { exported: false, permission: null, foregroundServiceType: ['mediaPlayback'] },
   // The Now playing screen: opened by this app only (setup, a player: action, the notifications).
-  'activity net.kckern.daylight.cap.mediaservice.shell.NowPlayingActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.mediaservice.shell.NowPlayingActivity': { exported: false, permission: null },
   // Started by this app only: a widget button's immutable PendingIntent and a tile, with
   // one action id that the payload resolves against the configured and pinned actions.
-  'service net.kckern.daylight.cap.mediaservice.shell.PlayActionService': { exported: false, permission: null, foregroundServiceType: ['mediaPlayback'] },
-  'service net.kckern.daylight.cap.mediaservice.shell.KeepService': { exported: false, permission: null, foregroundServiceType: ['dataSync'] },
-  'service net.kckern.daylight.cap.mediaservice.shell.SpeakerStartService': { exported: false, permission: null, foregroundServiceType: ['mediaPlayback'] },
+  'service dev.daylightstation.daylight.cap.mediaservice.shell.PlayActionService': { exported: false, permission: null, foregroundServiceType: ['mediaPlayback'] },
+  'service dev.daylightstation.daylight.cap.mediaservice.shell.KeepService': { exported: false, permission: null, foregroundServiceType: ['dataSync'] },
+  'service dev.daylightstation.daylight.cap.mediaservice.shell.SpeakerStartService': { exported: false, permission: null, foregroundServiceType: ['mediaPlayback'] },
   // Bound only by the job scheduler: downloads kept in line with the app closed, and run
   // while Wi-Fi and storage allow (KeepScheduler, in place of Media3's PlatformScheduler).
-  'service net.kckern.daylight.cap.mediaservice.shell.KeepJob': { exported: false, permission: 'android.permission.BIND_JOB_SERVICE' },
+  'service dev.daylightstation.daylight.cap.mediaservice.shell.KeepJob': { exported: false, permission: 'android.permission.BIND_JOB_SERVICE' },
   // On this phone: opened by this app, its notification, and Settings' Manage space (the system).
-  'activity net.kckern.daylight.cap.mediaservice.shell.DownloadsActivity': { exported: false, permission: null },
-  'activity net.kckern.daylight.cap.mediaservice.shell.BrowseActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.mediaservice.shell.DownloadsActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.mediaservice.shell.BrowseActivity': { exported: false, permission: null },
   // Opening the record screen starts a recording, so only this app can: the payload on a
   // keyed memo link, and the recording's own notification.
-  'activity net.kckern.daylight.cap.quickinput.shell.RecordActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.quickinput.shell.RecordActivity': { exported: false, permission: null },
   // The text screen sends what is typed on it, so only this app can open it: the payload
   // on a keyed input link.
-  'activity net.kckern.daylight.cap.quickinput.shell.TextInputActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.quickinput.shell.TextInputActivity': { exported: false, permission: null },
   // Opening the photo screen opens the camera, so only this app can: the payload on a
   // keyed input link.
-  'activity net.kckern.daylight.cap.quickinput.shell.MealCameraActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.quickinput.shell.MealCameraActivity': { exported: false, permission: null },
   // Only the job scheduler binds it: it sends a queued capture after the app was stopped.
-  'service net.kckern.daylight.cap.quickinput.shell.UploadJob': { exported: false, permission: 'android.permission.BIND_JOB_SERVICE' },
-  'activity net.kckern.daylight.cap.quickinput.shell.PhotoCaptureActivity': { exported: false, permission: null },
-  'activity net.kckern.daylight.cap.quickinput.shell.CaptureStatusActivity': { exported: false, permission: null },
+  'service dev.daylightstation.daylight.cap.quickinput.shell.UploadJob': { exported: false, permission: 'android.permission.BIND_JOB_SERVICE' },
+  'activity dev.daylightstation.daylight.cap.quickinput.shell.PhotoCaptureActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.quickinput.shell.CaptureStatusActivity': { exported: false, permission: null },
   // Exported with no permission: Android's share sheet starts it for the app the owner is
   // sharing from, and no permission exists that only the share sheet holds. It takes plain
   // text, sends nothing until the owner taps a target, and queues it like a typed note.
-  'activity net.kckern.daylight.cap.quickinput.shell.ShareActivity': { exported: true, permission: null },
+  'activity dev.daylightstation.daylight.cap.quickinput.shell.ShareActivity': { exported: true, permission: null },
   // The camera app reaches the one file of a capture through a grant the photo screen
   // makes; the provider itself is closed, and grants are limited to /capture/.
-  'provider net.kckern.daylight.cap.quickinput.shell.InputFileProvider': { exported: false, permission: null, grantsOnly: '/capture/' },
-  'service net.kckern.daylight.cap.quickinput.shell.MemoRecorderService': { exported: false, permission: null, foregroundServiceType: ['microphone'] },
+  'provider dev.daylightstation.daylight.cap.quickinput.shell.InputFileProvider': { exported: false, permission: null, grantsOnly: '/capture/' },
+  'service dev.daylightstation.daylight.cap.quickinput.shell.MemoRecorderService': { exported: false, permission: null, foregroundServiceType: ['microphone'] },
   // The trail (location). Fixes, activity transitions and geofence transitions reach these
   // only through this app's own explicit PendingIntents; none is exported.
-  'receiver net.kckern.daylight.cap.location.shell.FixReceiver': { exported: false, permission: null },
-  'receiver net.kckern.daylight.cap.location.shell.ActivityReceiver': { exported: false, permission: null },
-  'receiver net.kckern.daylight.cap.location.shell.GeofenceReceiver': { exported: false, permission: null },
+  'receiver dev.daylightstation.daylight.cap.location.shell.FixReceiver': { exported: false, permission: null },
+  'receiver dev.daylightstation.daylight.cap.location.shell.ActivityReceiver': { exported: false, permission: null },
+  'receiver dev.daylightstation.daylight.cap.location.shell.GeofenceReceiver': { exported: false, permission: null },
   // BOOT_COMPLETED, MY_PACKAGE_REPLACED: sent by the system, which reaches a receiver that is not exported.
-  'receiver net.kckern.daylight.cap.location.shell.RestoreReceiver': { exported: false, permission: null },
+  'receiver dev.daylightstation.daylight.cap.location.shell.RestoreReceiver': { exported: false, permission: null },
   // Only the job scheduler binds it: the upload pass and the hourly heartbeat.
-  'service net.kckern.daylight.cap.location.shell.LocationUploadJob': { exported: false, permission: 'android.permission.BIND_JOB_SERVICE' },
+  'service dev.daylightstation.daylight.cap.location.shell.LocationUploadJob': { exported: false, permission: 'android.permission.BIND_JOB_SERVICE' },
   // The push link (push-receiver): started by this app's payload only; it keeps the process
   // up for the link's socket while the screen is off.
-  'service net.kckern.daylight.cap.pushreceiver.shell.PushLinkService': { exported: false, permission: null },
+  'service dev.daylightstation.daylight.cap.pushreceiver.shell.PushLinkService': { exported: false, permission: null },
   // A full-screen push's view: started only by this app's own full-screen PendingIntent.
-  'activity net.kckern.daylight.cap.pushreceiver.shell.AttentionActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.pushreceiver.shell.AttentionActivity': { exported: false, permission: null },
   // One answer to an approval push: started only by this app's own card actions and full-screen view.
-  'activity net.kckern.daylight.cap.pushreceiver.shell.ApprovalActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.pushreceiver.shell.ApprovalActivity': { exported: false, permission: null },
   // An approval push's terms sheet and deny message: started only by ApprovalActivity.
-  'activity net.kckern.daylight.cap.pushreceiver.shell.TermsActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.pushreceiver.shell.TermsActivity': { exported: false, permission: null },
   // BOOT_COMPLETED, MY_PACKAGE_REPLACED: sent by the system, which reaches a receiver that is not exported.
-  'receiver net.kckern.daylight.cap.pushreceiver.shell.PushBootReceiver': { exported: false, permission: null },
+  'receiver dev.daylightstation.daylight.cap.pushreceiver.shell.PushBootReceiver': { exported: false, permission: null },
   // The biometric prompt for one IdentityConfirmation: started only by this app's payload.
-  'activity net.kckern.daylight.cap.biometric.shell.ConfirmActivity': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.biometric.shell.ConfirmActivity': { exported: false, permission: null },
   // Exported with no permission: Android's tag dispatch starts it (NDEF_DISCOVERED for a
   // daylight://tap sticker, TECH_DISCOVERED for NfcA + MIFARE Ultralight), and no permission
   // exists that only the NFC service holds. It takes a tag id only from the system's Tag
   // object, and the payload applies the lock setting before anything is sent; home decides
   // what the sticker does, and a sticker that needs a fingerprint needs the biometric key.
-  'activity net.kckern.daylight.cap.nfctap.shell.TapActivity': { exported: true, permission: null },
+  'activity dev.daylightstation.daylight.cap.nfctap.shell.TapActivity': { exported: true, permission: null },
   // Merged in by Play services (play-services-base); not exported. Shown by Play services itself
   // when it has to ask for an update or to be enabled.
   'activity com.google.android.gms.common.api.GoogleApiActivity': { exported: false, permission: null },
@@ -394,9 +394,9 @@ export const EXPECTED_COMPONENTS = {
   // Android Auto holds. Every transaction is judged by its own calling uid (CarGate): only
   // Android Auto's package owned by that uid and signed with the certificate pinned in
   // car.hostPins gets through, in process, to the library's binder; any other is refused.
-  'service net.kckern.daylight.cap.caractions.shell.CarHostGateService': { exported: true, permission: null },
+  'service dev.daylightstation.daylight.cap.caractions.shell.CarHostGateService': { exported: true, permission: null },
   // The Car App Library's service. Bound only by the gate above, in process.
-  'service net.kckern.daylight.cap.caractions.shell.DaylightCarAppService': { exported: false, permission: null },
+  'service dev.daylightstation.daylight.cap.caractions.shell.DaylightCarAppService': { exported: false, permission: null },
   // Merged in by the Car App Library (androidx.car.app:app); neither is exported.
   'activity androidx.car.app.CarAppPermissionActivity': { exported: false, permission: null },
   'receiver androidx.car.app.notification.CarAppNotificationBroadcastReceiver': { exported: false, permission: null },
@@ -408,7 +408,7 @@ export const EXPECTED_COMPONENTS = {
 export const FOREGROUND_TYPE_BITS = { dataSync: 1, mediaPlayback: 2, phoneCall: 4, location: 8, connectedDevice: 16, mediaProjection: 32, camera: 64, microphone: 128 };
 
 /** The shell's own service: its foreground types come from the device file, and verify-build checks them. */
-export const SHELL_SERVICE = 'net.kckern.daylight.shell.ShellService';
+export const SHELL_SERVICE = 'dev.daylightstation.daylight.shell.ShellService';
 
 const typeMaskOf = (node) => {
   const m = /(0x[0-9a-f]+|\d+)$/i.exec(node?.attrs.foregroundServiceType ?? '');
@@ -433,7 +433,7 @@ export function foregroundTypeMask(xmltree, serviceName) {
 export function expectedComponentTable(device) {
   const table = { ...EXPECTED_COMPONENTS };
   if (isPersonal(device) && (device.capabilities || []).includes('webview-host')) {
-    table['activity net.kckern.daylight.shell.MainActivity'] = { exported: false, permission: null };
+    table['activity dev.daylightstation.daylight.shell.MainActivity'] = { exported: false, permission: null };
   }
   return table;
 }
@@ -443,7 +443,7 @@ export function isPersonal(device) {
   return (device.control?.bind ?? 'lan') === 'none';
 }
 
-const BOOT_RECEIVER = 'net.kckern.daylight.shell.BootReceiver';
+const BOOT_RECEIVER = 'dev.daylightstation.daylight.shell.BootReceiver';
 
 /** Manifest attributes that put a window over the lock screen or wake the screen for it. */
 const LOCK_SCREEN_ATTRIBUTES = ['showWhenLocked', 'turnScreenOn', 'showOnLockScreen'];
@@ -455,10 +455,10 @@ const LOCK_SCREEN_ATTRIBUTES = ['showWhenLocked', 'turnScreenOn', 'showOnLockScr
  * hop that starts them.
  */
 const OVER_LOCK_ALLOWED = new Set([
-  'net.kckern.daylight.cap.notifications.shell.LinkActivity',
-  'net.kckern.daylight.cap.quickinput.shell.RecordActivity',
-  'net.kckern.daylight.cap.quickinput.shell.MealCameraActivity',
-  'net.kckern.daylight.cap.quickinput.shell.PhotoCaptureActivity',
+  'dev.daylightstation.daylight.cap.notifications.shell.LinkActivity',
+  'dev.daylightstation.daylight.cap.quickinput.shell.RecordActivity',
+  'dev.daylightstation.daylight.cap.quickinput.shell.MealCameraActivity',
+  'dev.daylightstation.daylight.cap.quickinput.shell.PhotoCaptureActivity',
 ]);
 
 /**
@@ -472,7 +472,7 @@ export function personalBuildFailures(xmltree, device, capabilities) {
   const nodes = parseXmlTree(xmltree);
   const caps = device.capabilities || [];
   const wanted = new Set([BOOT_RECEIVER, ...caps.flatMap((name) => capabilities[name]?.exported || [])]);
-  if (!caps.includes('webview-host')) wanted.add('net.kckern.daylight.shell.MainActivity');
+  if (!caps.includes('webview-host')) wanted.add('dev.daylightstation.daylight.shell.MainActivity');
   const exported = new Set(nodes.filter((n) => COMPONENT_KINDS.includes(n.name) && n.attrs.name && !inQueries(n) && n.attrs.exported !== 'false').map((n) => n.attrs.name));
   for (const name of [...exported].sort()) {
     if (!wanted.has(name)) failures.push(`exported component not declared by the base shell or a listed capability: ${name}`);

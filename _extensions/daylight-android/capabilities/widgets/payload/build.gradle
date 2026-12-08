@@ -1,7 +1,7 @@
 apply from: rootProject.file('gradle/payload-lib.gradle')
 
 android {
-    namespace 'net.kckern.daylight.cap.widgets'
+    namespace 'dev.daylightstation.daylight.cap.widgets'
 }
 
 dependencies {

@@ -1,5 +1,5 @@
 apply from: rootProject.file('gradle/shell-lib.gradle')
 
 android {
-    namespace 'net.kckern.daylight.cap.midibridge.shell'
+    namespace 'dev.daylightstation.daylight.cap.midibridge.shell'
 }

@@ -11,21 +11,21 @@ was not run is "not run".
 See the [phone capabilities](../../reference/android/phone.md) and [build instructions](../../../_extensions/daylight-android/README.md).
 
 Needs the owner's go-ahead before step A2. What installing does: the package
-`net.kckern.daylight.phone` is added to the owner's phone (no permanent
+`dev.daylightstation.daylight.phone` is added to the owner's phone (no permanent
 notification: the shell service starts on demand), four quick-settings tiles the owner may add, two widgets
 (four buttons, and a one-action button), launcher shortcuts, and a list of actions
-in Android Auto. `adb uninstall net.kckern.daylight.phone` removes all of it,
+in Android Auto. `adb uninstall dev.daylightstation.daylight.phone` removes all of it,
 including any quick input (a recording, typed text, a photo) not yet uploaded.
 
 There is no control API on the phone. Every check is by hand on the phone, or over
 adb:
 
 ```bash
-adb logcat --pid=$(adb shell pidof -s net.kckern.daylight.phone)
-adb shell run-as net.kckern.daylight.phone cat files/shell.log
-adb shell run-as net.kckern.daylight.phone cat files/payloads/state/input-queue.json
-adb shell run-as net.kckern.daylight.phone ls -l files/memos/inbox      # recordings
-adb shell run-as net.kckern.daylight.phone ls -l files/inputs/inbox     # typed text and photos
+adb logcat --pid=$(adb shell pidof -s dev.daylightstation.daylight.phone)
+adb shell run-as dev.daylightstation.daylight.phone cat files/shell.log
+adb shell run-as dev.daylightstation.daylight.phone cat files/payloads/state/input-queue.json
+adb shell run-as dev.daylightstation.daylight.phone ls -l files/memos/inbox      # recordings
+adb shell run-as dev.daylightstation.daylight.phone ls -l files/inputs/inbox     # typed text and photos
 ```
 
 The queue file names every waiting input by its id, kind and destination. It never
@@ -39,7 +39,7 @@ build) into a shell variable and do not paste it anywhere. It goes in the link's
 fragment:
 
 ```bash
-K=$(adb shell run-as net.kckern.daylight.phone cat files/payloads/state/link-key)
+K=$(adb shell run-as dev.daylightstation.daylight.phone cat files/payloads/state/link-key)
 adb shell am start -a android.intent.action.VIEW -d "'daylight://input/queue#k=$K'"
 ```
 
@@ -103,10 +103,10 @@ From the plan's list of what was unverified; each is answered only on the phone.
    `--bypass-low-target-sdk-block`.
 3. Open Daylight from the launcher. The site's start page loads. The launcher lists
    the app once, and the phone does not offer it as a home app.
-   `adb shell am start -n net.kckern.daylight.phone/net.kckern.daylight.shell.MainActivity`
+   `adb shell am start -n dev.daylightstation.daylight.phone/dev.daylightstation.daylight.shell.MainActivity`
    is refused: the setup activity is not exported.
 4. `files/shell.log` has a `CONTROL control.bind is none: no control server` line.
-   `adb shell run-as net.kckern.daylight.phone sh -c 'cat /proc/net/tcp /proc/net/tcp6'`
+   `adb shell run-as dev.daylightstation.daylight.phone sh -c 'cat /proc/net/tcp /proc/net/tcp6'`
    (or `ss -ltn` where the phone has it) shows no listening socket of the app.
 5. In the phone's settings for the app, under "Open by default", turn on the
    household site's host. An https link to the site in another app then opens in
@@ -162,7 +162,7 @@ From the plan's list of what was unverified; each is answered only on the phone.
    "Meal", "Meal photo" and "Journal note".
 3. Add the "Daylight actions" widget. Four buttons (Journal, Meal, Meal photo,
    Media), each works. There is no Feed button anywhere.
-4. Cold: `adb shell am force-stop net.kckern.daylight.phone`, then tap the widget's
+4. Cold: `adb shell am force-stop dev.daylightstation.daylight.phone`, then tap the widget's
    Media button. The page opens within the wait, or "Daylight is still starting"
    shows and the next tap works.
 
@@ -177,13 +177,13 @@ From the plan's list of what was unverified; each is answered only on the phone.
 8. Long-press a button: on Android 9 and later its menu offers to reconfigure
    it. Pick another action; the button changes.
 9. The chooser cannot be used from outside for anything but its list:
-   `adb shell am start -n net.kckern.daylight.phone/net.kckern.daylight.cap.widgets.shell.ButtonWidgetConfigActivity --ei appWidgetId 99999`
+   `adb shell am start -n dev.daylightstation.daylight.phone/dev.daylightstation.daylight.cap.widgets.shell.ButtonWidgetConfigActivity --ei appWidgetId 99999`
    closes at once (`adb logcat -s Daylight-Widget` says the widget is not a
    Daylight button), and the same with no id.
 10. "On my way": add a one-action button and pick On my way. A tap shows "Location
     sharing is not built yet" and nothing else happens: no permission prompt, and
     Settings > Apps > Daylight > Permissions lists no location permission.
-11. Uninstalled-payload state: after `adb shell pm clear net.kckern.daylight.phone`
+11. Uninstalled-payload state: after `adb shell pm clear dev.daylightstation.daylight.phone`
     add a button before opening the app. The chooser says it has no actions yet;
     after the app has been opened once, adding a button lists them.
 
@@ -241,7 +241,7 @@ install.
    background: audio starts, the app's window does not come to the front, a
    "Starting playback" notice shows briefly and the media notification stays.
    `adb logcat -s Daylight-Media` has `play action <id>` and no content id.
-2. The same from a cold process (`adb shell am force-stop net.kckern.daylight.phone`
+2. The same from a cold process (`adb shell am force-stop dev.daylightstation.daylight.phone`
    first). Record the time from the tap to sound, or "Could not start playback".
 3. The same with the phone locked, from a widget on the lock screen if the launcher
    has one; record what happens.
@@ -256,7 +256,7 @@ install.
    With the second line present, audio must still play, and the "Starting
    playback" notice stays until it stops.
 7. The play service cannot be reached from outside:
-   `adb shell am startservice -n net.kckern.daylight.phone/net.kckern.daylight.cap.mediaservice.shell.PlayActionService --es action radio`
+   `adb shell am startservice -n dev.daylightstation.daylight.phone/dev.daylightstation.daylight.cap.mediaservice.shell.PlayActionService --es action radio`
    is refused (not exported).
 
 ## D3. Pinning media from the site
@@ -414,18 +414,18 @@ category built on Car App Library 1.3.0-rc01. Record the result either way.
 3. Reconnect. The list reads "Journal" and "On my way". Tap On my way: a car toast
    "Location sharing is not built yet", and nothing else (no permission prompt on
    the phone).
-4. Cold: quit the head unit, `adb shell am force-stop net.kckern.daylight.phone`,
+4. Cold: quit the head unit, `adb shell am force-stop dev.daylightstation.daylight.phone`,
    start the head unit and open the car list. Expected: the list, or one row
    "Daylight is starting" that is replaced by the list within two minutes.
 5. Another app cannot drive the car screen. This needs a small test app that binds
-   `net.kckern.daylight.phone/net.kckern.daylight.cap.caractions.shell.CarHostGateService`
+   `dev.daylightstation.daylight.phone/dev.daylightstation.daylight.cap.caractions.shell.CarHostGateService`
    with the action `androidx.car.app.CarAppService` and calls `getManager("app", ...)`
    on what it gets; none is in this repository. If one is at hand, run it with the
    head unit connected: every call fails, `adb logcat -s Daylight-Car` has one
    "refused car host <package>: the binding app is not Android Auto" line a minute,
    and the head unit's list keeps working. Otherwise record "not run".
 6. Opening, refreshing or reconnecting the list runs nothing: `adb shell run-as
-   net.kckern.daylight.phone cat files/shell.log | grep CAR` shows a "run" line
+   dev.daylightstation.daylight.phone cat files/shell.log | grep CAR` shows a "run" line
    only after a tap.
 7. While driving (the head unit's "driving" state, if the version offers it), the
    list stays usable: rows only, no text field.
@@ -442,7 +442,7 @@ for an IOT app on this library, what the PCM is, the encoder's file).
    Record whether the clock moves every second or less often. The Desktop Head Unit
    takes its microphone from the workstation; record which one it used.
 3. Speak for about ten seconds, tap Stop. A car toast "Saved for Journal"; the list
-   is back. `adb shell run-as net.kckern.daylight.phone ls -l files/memos/inbox`
+   is back. `adb shell run-as dev.daylightstation.daylight.phone ls -l files/memos/inbox`
    shows the memo (or the queue already took it); `adb logcat -s Daylight-Car` has
    "car memo began, OGG_OPUS" (or MP4_SEGMENTS) and "ended after <n> s, kept", and
    no words. It arrives in the Journalist like a memo recorded on the phone.
@@ -496,7 +496,7 @@ The steps below use the Journal button. Step 18 repeats the first two for Meal.
 8. Record a memo with airplane mode on, restart the phone, airplane mode off: the
    memo uploads.
 9. **Cut-off recording.** Start a memo, speak for thirty seconds, and force-stop
-   the app (`adb shell am force-stop net.kckern.daylight.phone`). The inbox holds
+   the app (`adb shell am force-stop dev.daylightstation.daylight.phone`). The inbox holds
    `<id>.journal.ogg.part`. Open the app again. Within a pass the file is `<id>.journal.ogg`,
    it uploads, and the transcript holds what was said before the stop, journaled
    at the time the recording started. Logcat and the shell log say "cut-off
@@ -580,7 +580,7 @@ The steps below use the Journal button. Step 18 repeats the first two for Meal.
    "Sending to Meal photo" and nothing else is shown. Within a pass Nutribot
    answers in Telegram as it does for a Telegram photo.
 3. Before it uploads (airplane mode on), check the queued file:
-   `adb shell run-as net.kckern.daylight.phone ls -l files/inputs/inbox` shows one
+   `adb shell run-as dev.daylightstation.daylight.phone ls -l files/inputs/inbox` shows one
    `<id>.meal-photo.jpg` and no `.part` file. Pull that one file and read its
    metadata on the workstation (`exiftool` or `identify -verbose`): **no GPS
    fields, no camera model, no capture time**; its long edge is at most 2048
@@ -595,12 +595,12 @@ The steps below use the Journal button. Step 18 repeats the first two for Meal.
 6. Open the camera, take a photo, and reject it in the camera's own review (the
    retake or cancel control): the same as 5.
 7. Open the camera with "Meal photo", and with the camera in front run
-   `adb shell am kill net.kckern.daylight.phone` (or let a heavy camera app push
+   `adb shell am kill dev.daylightstation.daylight.phone` (or let a heavy camera app push
    the app out of memory). Take the photo: it is still prepared and queued.
 8. The app's permissions in the system settings still list no camera. `adb shell
-   dumpsys package net.kckern.daylight.phone | grep -i camera` shows nothing.
+   dumpsys package dev.daylightstation.daylight.phone | grep -i camera` shows nothing.
 9. From another app, try to read the provider:
-   `adb shell content read --uri content://net.kckern.daylight.phone.inputs/capture/x`
+   `adb shell content read --uri content://dev.daylightstation.daylight.phone.inputs/capture/x`
    is refused (the provider is not exported), and so is a query of it.
 10. With the phone locked, tap the Meal photo tile: the unlock is asked for first.
 11. A very large capture (the camera's highest resolution): it still arrives, and
@@ -641,7 +641,7 @@ not on"); local Talks played, the media notification opened Now playing, Next mo
 the next talk and Stop cleared the phone's queue. Android's media card showed the
 screen as **Other device**. Still to do on the real phone: the lock-screen card, and
 the hardware volume keys with the screen off. An emulator only takes a new payload
-under the same shell version after `adb shell pm clear net.kckern.daylight.phone`.
+under the same shell version after `adb shell pm clear dev.daylightstation.daylight.phone`.
 
 1. Open Daylight, the **Play** tab, **Now playing**. The strip reads **This phone**, then
    the screens. With nothing playing on the phone it says "Nothing playing on this phone".
