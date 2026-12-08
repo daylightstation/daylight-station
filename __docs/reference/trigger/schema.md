@@ -83,6 +83,8 @@ If a tag has an object-valued key whose name does NOT match a registered reader,
 
 Inside the tag body (and inside any per-reader override block), these keys are consumed as first-class intent fields rather than passing through as load-query params: `action`, `target`, `content`, `scene`, `service`, `entity`, `data`, `school_learner`. (Same `RESERVED_KEYS` set used by the previous `TriggerIntent.resolveIntent`.)
 
+The **binding keys** `home`, `when`, `variants`, `require` and `phone_response` are the tag's own and never load-query params. Their values are maps and lists, yet they are never read as reader overrides (no `UNKNOWN_READER_OVERRIDE`). See [Phone stickers](#phone-stickers).
+
 ---
 
 ## Learner cards
@@ -171,6 +173,91 @@ When omitted/null: the placeholder is still written and the broadcast still fire
 - `nfc_unknown_tag_reply` automation listens for `mobile_app_notification_action` events whose `action` starts with `NFC_REPLY|`, parses out location + uid, and calls the rest_command with the user's `reply_text`.
 
 **Caveat**: the YAML round-trip via `js-yaml` strips top-of-file comments. The first placeholder write to `tags.yml` removes any header comment block. The schema documented here is the canonical source.
+
+---
+
+## Phone stickers
+
+A **sticker** is an NFC tag stuck somewhere in the house (a table, a door frame) that does one fixed thing when tapped with the phone. The phone is the reader: one NFC source, `phone`, in `sources.yml`. A sticker is an ordinary tag in `bindings/nfc/` (by convention `bindings/nfc/stickers.yml`), keyed by its UID, so it is also recognized at any other reader.
+
+A tap arrives as `POST /api/v1/device/<deviceId>/nfc/taps` (the phone's inbox token as bearer) and becomes `TriggerEvent {source: nfc, location: phone, value: <uid>, meta: {actor: {userId, deviceId}, transport: phone, tapId, lockState}}`. The actor is the device's `owner:` in `devices.yml`, never a user the phone names. `trigger.fired` log lines carry `actor` and `transport`.
+
+### The `phone` source
+
+| Key | Value | Notes |
+|---|---|---|
+| `modality` | `nfc` | |
+| `target` | a device id | the target of a sticker that names none |
+| `action` | an action | the default action of a sticker that names none (e.g. `scene`) |
+| `notify_unknown` | an HA notify service | the "New tag tapped" push with its "Add note" reply, for an unknown sticker |
+| `guards.authenticate.secret` | a long random string | **required in practice.** Only the tap ingress holds it (composition reads it from the live registry); without it `GET /api/v1/trigger/phone/nfc/<uid>` would fire any sticker as the phone |
+
+### Sticker fields
+
+| Key | Value | Meaning |
+|---|---|---|
+| `note` | text | what the sticker is; the card's title when there is no `phone_response` |
+| `home` | a room id | the room the sticker is in, for labels and logs; never the reader location |
+| `action`, `target`, `scene`, `content`, ... | as any tag | what the sticker does |
+| `when` | conditions (below) | outside them nothing fires: `CONDITION_NOT_MET` |
+| `require` | `none` (default), `unlock`, `biometric` | what the tap must prove, enforced at home |
+| `phone_response` | a card (below) | what the phone shows when it fires |
+| `variants` | a list | the first whose `when` holds overrides the sticker's own fields, `require` and `phone_response` |
+
+### `when` conditions
+
+Every condition given must hold. A condition the tap cannot answer does not hold. An unknown key fails the parse, so the sticker is skipped (`trigger.config.entry.skipped`) rather than read as "always".
+
+| Key | Value | Holds when |
+|---|---|---|
+| `users` | a user id or a list | the tap's actor is listed |
+| `time` | `"HH:MM-HH:MM"` | the household's wall clock is inside the window (start inclusive, end exclusive; an end before the start runs overnight, `"22:00-06:00"`; `24:00` may end one) |
+| `days` | a list of `sun` ... `sat` | today is listed (household timezone) |
+| `target_state` | `playing`, `idle`, `off`, or a list | the sticker's own target (before a variant) as last seen: `off` is not reporting, `playing` is playing, loading or buffering, `idle` anything else. Unknown state does not hold |
+
+### `phone_response`
+
+| Key | Value | Default |
+|---|---|---|
+| `title` | 1 to 80 characters | required |
+| `body` | at most 200 characters | none |
+| `attention` | `passive`, `heads-up`, `wake`, `full-screen` | `heads-up` |
+| `vibration` | `none`, `tick`, `double`, `long`, `car-here`, `alarm` | `none` |
+| `timeoutSec` | 0 to 60; the card goes after this long | 0 (stays) |
+
+The phone shows it with the same attention rules as a household push (its `push.attentionMax`, Do Not Disturb). It is shown on a lock screen: name the action, not what was played.
+
+### `require`
+
+| Value | Met by |
+|---|---|
+| `none` | any tap |
+| `unlock` | a tap from an unlocked phone (`lockState: unlocked`, self-reported: a guard against accidents, not an attacker), or a verified biometric |
+| `biometric` | a proof signed by the phone's owner-confirmed biometric key (device trust, context `nfc:tap`, subject the `tapId`) |
+
+A tap that does not meet it fires nothing and releases its debounce, so the retry goes through. Home answers `UNLOCK_REQUIRED` (the phone asks for the lock screen to be dismissed and sends the same tap again) or `428 CONFIRMATION_REQUIRED` with a single-use challenge (the phone asks for a fingerprint, signs, and sends once more with `proof`). A replayed proof is `401 NONCE_USED`. An event with no tap meta (a fixed reader, the GET route) meets neither, so a sticker that requires one fires only from the phone.
+
+### Tap answers
+
+| HTTP | `status` | Phone shows |
+|---|---|---|
+| 200 | `triggered` | the sticker's `phone_response`, else its `note` |
+| 200 | `debounced` | "already sent" (a second tap inside the 30 s window) |
+| 200 | `unknown` | "New sticker noted" (the placeholder is written to `unsorted.yml`, `notify_unknown` pushes) |
+| 200 | `CONDITION_NOT_MET` | "<label>: not now" |
+| 200 | `UNLOCK_REQUIRED` | nothing; the phone asks to unlock and sends again |
+| 200 | `NOT_SET_UP` | "Stickers are not set up at home" (no `phone` source, or its secret refused) |
+| 428 | `CONFIRMATION_REQUIRED` | the fingerprint prompt |
+| 401 | `PROOF_REFUSED` / `UNAUTHORIZED` | "Fingerprint not accepted" / "Home refused this phone" |
+
+A final answer is kept for two minutes per `tapId`: the phone retries once with the same `tapId` when home was not reached, and that retry gets the first answer and fires nothing again. A tap that carries a proof is never answered from memory and never retried.
+
+### Registering a sticker
+
+1. Tap the new sticker with the phone. Its UID is not in any binding, so home writes a placeholder to `bindings/nfc/unsorted.yml` (`scanned_at:`), the phone shows "New sticker noted", and `notify_unknown` pushes "New tag tapped" with an **Add note** reply.
+2. Name it with the reply (it writes `note:` on the placeholder), or read the UID from `unsorted.yml` or from the `trigger.fired` log line (`location: phone`, `error: trigger-not-registered`, `value`).
+3. Move the entry into `bindings/nfc/stickers.yml` with its fields. The next tap re-reads the files and fires it; the stub in `unsorted.yml` is swept.
+4. Write the sticker's two NDEF records (any NFC writer app): a URI record `daylight://tap` and an Android Application Record for the phone's package. Android then opens the app instead of "New tag collected". The UID stays the binding key; the records only route the tap. A blank sticker is read through the NfcA + MIFARE Ultralight tech filter.
 
 ---
 
@@ -309,8 +396,11 @@ For an NFC scan at reader `R` of tag `T`, the final load query is built by sprea
 final = {}
       ← reader[R].defaults              (from nfc/locations.yml — shader, volume, etc.)
       ← tag[T].global                   (from nfc/tags.yml — top-level scalar/array values)
+      ← tag[T] first matching variant   (a sticker's `variants:`, judged against the tap)
       ← tag[T].overrides[R]             (from nfc/tags.yml — reader-id-keyed object value)
 ```
+
+A sticker's `when:` is judged before any of this: outside it nothing resolves.
 
 `action` and `target` follow the same chain — reserved keys can be overridden too. Useful for an "audio-only" tag that forces a different target even from a video-capable reader.
 
@@ -341,7 +431,8 @@ No changes needed to `TriggerDispatchService`, `responseHandlers`, the WebSocket
 - **Application:** `__backend/src/3_applications/trigger/{TriggerDispatchService,mapIntentToResponse,responseHandlers,VoiceCommandMatcher,VoiceTriggerService}.mjs`
 - **API router:** `__backend/src/4_api/v1/routers/trigger.mjs`
 - **Composition:** `__backend/src/5_composition/modules/{triggerApi,voiceTrigger}.mjs`
-- **Tests:** `tests/isolated/{adapter,domain,application,api}/trigger/` plus colocated `*.test.mjs` for the voice modules
+- **Phone stickers:** `__capabilities/device-dispatch/server/domain/{TagBinding,PhoneResponse,services/BindingConditions}.mjs`, `application/PhoneNfcTapIngress.mjs`, `application/ports/ITargetStateReader.mjs`, `adapters/LivenessTargetStateReader.mjs`, `composition/phoneNfcTaps.mjs`; route `POST /api/v1/device/:deviceId/nfc/taps` in `__backend/src/4_api/v1/routers/device.mjs`
+- **Tests:** `tests/isolated/{adapter,domain,application,api}/trigger/` plus colocated `*.test.mjs` for the voice modules; stickers in `tests/isolated/composition/phoneNfcTaps.test.mjs`, `tests/isolated/domain/trigger/services/NfcResolver.stickers.test.mjs`, `tests/isolated/application/trigger/TriggerDispatchService.stickers.test.mjs`
 
 ## See also
 

@@ -208,6 +208,7 @@ export const OWNER_ENTRY_POLICY = Object.freeze({
   '__app_modules/money/economy/server/application/ports/IEarningEvidenceSource.mjs': 'application',
   '__capabilities/device-dispatch/server/composition/triggerApi.mjs': 'composition',
   '__capabilities/device-dispatch/server/composition/phoneDial.mjs': 'composition',
+  '__capabilities/device-dispatch/server/composition/phoneNfcTaps.mjs': 'composition',
   '__capabilities/device-dispatch/server/application/MediaPolicyInterceptor.mjs': 'application',
   '__capabilities/device-dispatch/server/application/learnerActions.mjs': 'application',
   '__capabilities/device-dispatch/server/application/ContentDispatcher.mjs': 'application',

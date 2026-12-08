@@ -4,6 +4,7 @@
 import { YamlTriggerConfigRepository } from "../adapters/YamlTriggerConfigRepository.mjs";
 import { YamlObservedStateStore } from '#adapters/persistence/yaml/YamlObservedStateStore.mjs';
 import { HttpEndpointGateway } from "../adapters/HttpEndpointGateway.mjs";
+import { LivenessTargetStateReader } from "../adapters/LivenessTargetStateReader.mjs";
 import { TriggerActuationGateway } from "../adapters/TriggerActuationGateway.mjs";
 import { createTriggerRouter } from "../api/trigger.mjs";
 import { dispatchSideEffect, TriggerSideEffectExecutor, UnknownSideEffectError } from "../application/sideEffectHandlers.mjs";
@@ -44,6 +45,8 @@ import { createVoiceTriggerService } from "./voiceTrigger.mjs";
  * @param {Function} [config.commandResolver] - Resolves a raw scan/value string to a known command (e.g. resolveCommand)
  * @param {Object} [config.learnerActions] - Registry of what a school learner card DOES per reader (createLearnerActions). Absent, a learner tap answers `no_handler` by name.
  * @param {Object} [config.decisionGateway] - IDecisionGateway for voice transcripts (optional; null keeps voice exact-keyword only)
+ * @param {string|Function} [config.timezone] - the household timezone a sticker's `when.time`/`when.days` are read in
+ * @param {Object} [config.livenessService] - DeviceLivenessService, for a sticker's `when.target_state` (null: never holds)
  * @param {Object} [config.logger] - Logger instance
  * @returns {{ triggerDispatchService: TriggerDispatchService, router: import('express').Router, triggerConfig: object, contentTags: () => Array<{uid: string, contentId: string, note: string|null}> }}
  */
@@ -65,6 +68,8 @@ export function createTriggerApiRouter(config) {
     commandResolver = null,
     learnerActions = null,
     decisionGateway = null,
+    timezone = null,
+    livenessService = null,
     logger = console,
   } = config;
 
@@ -123,6 +128,8 @@ export function createTriggerApiRouter(config) {
     broadcast,
     createDispatchId: randomUUID,
     scheduler: new NodeApplicationScheduler(),
+    timezone,
+    targetStateReader: livenessService ? new LivenessTargetStateReader({ liveness: livenessService }) : null,
     logger,
   });
 

@@ -140,6 +140,7 @@ import { createDeviceApiRouter, createDeviceFleetControlService } from '#composi
 import { startHomeActivityWatchdog } from '#composition/modules/homeActivityWatchdog.mjs';
 import { createDeviceStartStatusService } from '#composition/modules/deviceStartStatus.mjs';
 import { createTriggerApiRouter } from "../../__capabilities/device-dispatch/server/composition/triggerApi.mjs";
+import { createPhoneNfcTapIngress } from "../../__capabilities/device-dispatch/server/composition/phoneNfcTaps.mjs";
 import { MediaPolicyInterceptor, listedPhoneContentIds } from "../../__capabilities/device-dispatch/server/application/MediaPolicyInterceptor.mjs";
 import { MediaPolicyGate, RegistryMediaPolicyCatalog } from "../../__capabilities/content-catalog/server/media-policy.mjs";
 import { startPhoneDialInputs } from "../../__capabilities/device-dispatch/server/composition/phoneDial.mjs";
@@ -3195,7 +3196,11 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   // media load recorder can tell a Home Assistant routine from a person, name
   // the routine, record its outcome and stamp the screen's next start.
   // See __docs/reference/media/media-app-technical.md §2.6.
+  // The phone's sticker taps reach trigger dispatch, which is built further down;
+  // a tap before then answers 503.
+  let phoneNfcTapIngress = null;
   v1Routers.device = withRequestContext(createDeviceApiRouter({
+    phoneNfcTaps: { get handleTap() { return phoneNfcTapIngress ? (tap) => phoneNfcTapIngress.handleTap(tap) : undefined; } },
     presenceStore,
     // "It locked and I don't know why" needs an endpoint, not a log grep.
     readGate: () => languageStudyService.describeGate(),
@@ -3445,7 +3450,20 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     // Voice transcripts (POST /trigger/:location/voice) match free text to a
     // location's commands with this; null leaves voice exact-keyword only.
     decisionGateway: scopedGateway(decisionGateway, { app: 'trigger' }),
+    // A sticker's `when:` reads the household clock and its target's last state.
+    timezone: () => configService.getHouseholdTimezone?.(householdId) ?? null,
+    livenessService: deviceLivenessService,
     logger: rootLogger.child({ module: 'trigger' }),
+  });
+  // The phone's NFC sticker taps (POST /api/v1/device/:id/nfc/taps): fired at the
+  // `phone` reader location as the device's owner; `require: biometric` stickers
+  // are proven with the device-trust biometric key.
+  phoneNfcTapIngress = createPhoneNfcTapIngress({
+    triggerDispatchService,
+    triggerConfig,
+    ownerOf: (deviceId) => configService.getDeviceConfig?.(deviceId)?.owner ?? null,
+    deviceProofs: deviceTrustModule,
+    logger: rootLogger.child({ module: 'nfc-phone' }),
   });
   // The school reachability check can now answer for real (it has been
   // returning "could not tell" for every projection until this line).

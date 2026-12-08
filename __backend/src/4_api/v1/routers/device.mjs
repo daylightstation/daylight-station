@@ -127,7 +127,7 @@ function requireSessions(service, res) {
 
 export function createDeviceRouter({ fleetService, presenceService, sessionService, screenService,
   dispatchService, recoveryService, kioskFrictionTracker, excursionGuard, startStatusService, prepareService,
-  phoneInbox = null } = {}) {
+  phoneInbox = null, phoneNfcTaps = null } = {}) {
   const router = express.Router();
 
   // An ad-hoc screen is a browser (`browser:<token>`, /screen/adhoc): its commands and
@@ -207,6 +207,36 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
     });
     return res.status(204).end();
   });
+
+  /**
+   * A sticker tapped with the phone (__docs/reference/trigger/schema.md "Phone
+   * stickers"): {tapId, uid, lockState, at?, proof?}. The tap fires as the device's
+   * owner, never a user the body names. Needs the device's own token: unlike the
+   * inbox's polls, a tap with none is refused, since it acts on the house.
+   *   200 {ok, status, label?, response}   triggered, unknown, CONDITION_NOT_MET, ...
+   *   428 {ok: false, code: CONFIRMATION_REQUIRED, challenge}   sign it and tap again
+   *   401 {code: UNAUTHORIZED} the token; {ok: false, code: <device trust code>} the proof
+   *   400 a malformed tap; 404 a device the inbox does not serve; 503 not wired
+   */
+  router.post('/:deviceId/nfc/taps', asyncHandler(async (req, res) => {
+    const { deviceId } = req.params;
+    if (!phoneInbox?.serves(deviceId)) return notFound(res);
+    const verdict = phoneInbox.authorize(deviceId, req.get?.('authorization') ?? req.headers?.authorization);
+    if (!verdict.ok || verdict.unauthenticated) {
+      return res.status(401).json(buildErrorBody({ error: 'This device must send its token', code: 'UNAUTHORIZED', details: [verdict.reason ?? 'no_token'] }));
+    }
+    if (typeof phoneNfcTaps?.handleTap !== 'function') {
+      return res.status(503).json(buildErrorBody({ error: 'Sticker taps are not available yet', code: 'NOT_READY' }));
+    }
+    const body = isRecord(req.body) ? req.body : {};
+    const out = await phoneNfcTaps.handleTap({
+      deviceId, uid: body.uid, tapId: body.tapId, lockState: body.lockState, proof: body.proof ?? null,
+    });
+    if (out.status === 'BAD_REQUEST') return badRequest(res, out.message || 'Malformed tap');
+    if (out.status === 'CONFIRMATION_REQUIRED') return res.status(428).json(out);
+    if (out.status === 'PROOF_REFUSED') return res.status(401).json(out);
+    return res.status(200).json(out);
+  }));
 
   /**
    * "Keep on this phone", asked from another device (the web's Media app): a durable
