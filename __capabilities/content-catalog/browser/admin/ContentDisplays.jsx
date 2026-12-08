@@ -112,7 +112,7 @@ function ContentItemDisplay({
       </ShimmerAvatar>
       <Box style={{ flex: 1, minWidth: 0 }}>
         <Group gap={4} wrap="nowrap">
-          <Text size="xs" truncate fw={isCurrent ? 600 : undefined} style={{ minWidth: 0 }}>
+          <Text size="xs" truncate className="content-title" fw={isCurrent ? 600 : undefined} style={{ minWidth: 0 }}>
             {item.title}
           </Text>
           {isCurrent && (
@@ -131,7 +131,7 @@ function ContentItemDisplay({
             </Badge>
           )}
         </Group>
-        <Group gap={4} wrap="nowrap">
+        <Group gap={4} wrap="nowrap" className="content-subtitle">
           {getTypeIcon(item.type)}
           <Text size="xs" c="dimmed" truncate>
             {subtitle}

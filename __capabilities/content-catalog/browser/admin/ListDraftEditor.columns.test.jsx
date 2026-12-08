@@ -311,6 +311,15 @@ describe('layout', () => {
     expect(plain.container.querySelector('.has-columns')).toBeNull();
   });
 
+  it('a label that may be cut short carries its full text as a tooltip', () => {
+    const { container } = renderEditor({ columns, cellFor });
+    const labels = [...container.querySelectorAll('.col-label .editable-text')];
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) {
+      expect(label.getAttribute('title')).toBe(label.textContent);
+    }
+  });
+
   it('at narrow width the other columns are never rendered, not even once', () => {
     vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
       matches: query.includes('max-width: 700px'),

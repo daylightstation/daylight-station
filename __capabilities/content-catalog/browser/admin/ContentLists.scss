@@ -778,6 +778,22 @@ $sticky-left-columns: (
         width: auto;
         min-width: 0;
       }
+
+      // The title is what is read: it takes the cell's two lines, and the
+      // secondary line steps back.
+      .col-input .content-title {
+        white-space: normal;
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        line-height: 1.25;
+        word-break: break-word;
+      }
+
+      .col-input .content-subtitle {
+        display: none;
+      }
     }
   }
 

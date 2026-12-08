@@ -308,7 +308,7 @@ function ListsItemRow({
             />
           </div>
         ) : (
-          <Text size="sm" truncate className="editable-text" onClick={handleLabelClick}>
+          <Text size="sm" truncate className="editable-text" title={item.label || undefined} onClick={handleLabelClick}>
             {item.label}
           </Text>
         )}
