@@ -5000,7 +5000,9 @@ grant (its notice is removed, `permission.check <id> off` is logged) and
 `GET /notify/status` shows the id as `"off"` instead of true or false. The owning
 capability reads the switch when the feature is used: location takes no fixes and
 sends nothing, a sticker tap is ignored, and a fingerprint confirmation is refused
-with "Turned off in Permissions & data".
+with "Turned off in Permissions & data". The fingerprint key is still enrolled while
+the switch is off: a key alone signs nothing, and it is ready the moment the person
+switches the fingerprint back on.
 
 | Id | Capability | Check | Grant screen |
 |---|---|---|---|

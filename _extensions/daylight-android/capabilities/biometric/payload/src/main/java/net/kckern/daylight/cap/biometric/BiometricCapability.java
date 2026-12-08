@@ -112,6 +112,7 @@ public final class BiometricCapability implements Capability {
             t.setDaemon(true);
             return t;
         });
+        // Enrollment runs with the fingerprint switched off: a key alone signs nothing, and it is ready when the person switches back on.
         enrollment = new KeyEnrollment(http, backend::url, () -> fleetId(backend), this::inboxToken, keys, state,
                 line -> core.shell().note(NOTE, line), () -> UUID.randomUUID().toString().substring(0, 6));
         signer = new Signer(keys, state, platform, prompt, this::after,
