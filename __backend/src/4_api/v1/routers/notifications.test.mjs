@@ -58,3 +58,35 @@ describe('POST /actions unauthorized device', () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe('POST /actions device and proof', () => {
+  const proof = { keyId: 'device-1', nonceId: 'c-abc', signedAt: '2026-12-08T10:00:00-08:00', signature: 'sig' };
+
+  it('passes the header device and the proof to the use case', async () => {
+    const { a, respond } = app();
+    const res = await request(a).post('/actions').set('X-Daylight-Device', 'fleet:phone').send({ ...body, proof });
+    expect(res.status).toBe(200);
+    expect(respond.execute).toHaveBeenCalledWith({ ...body, reply: null, deviceId: 'phone', proof });
+  });
+  it('takes the body device when there is no header', async () => {
+    const { a, respond } = app();
+    await request(a).post('/actions').send({ ...body, deviceId: 'gametab', proof });
+    expect(respond.execute.mock.calls[0][0].deviceId).toBe('gametab');
+  });
+  it('400 when the body device disagrees with the header', async () => {
+    const { a, respond } = app();
+    const res = await request(a).post('/actions').set('X-Daylight-Device', 'fleet:phone').send({ ...body, deviceId: 'gametab', proof });
+    expect(res.status).toBe(400);
+    expect(respond.execute).not.toHaveBeenCalled();
+  });
+  it('400 for a header that is not a fleet id, and for a proof that is not an object', async () => {
+    expect((await request(app().a).post('/actions').set('X-Daylight-Device', 'phone').send(body)).status).toBe(400);
+    expect((await request(app().a).post('/actions').send({ ...body, proof: 'sig' })).status).toBe(400);
+    expect((await request(app().a).post('/actions').send({ ...body, proof: [proof] })).status).toBe(400);
+  });
+  it('401 carries the refusal reason', async () => {
+    const res = await request(app({ ok: false, code: 'DEVICE_UNAUTHORIZED', reason: 'NONCE_USED' }).a).post('/actions').send({ ...body, proof });
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ ok: false, code: 'DEVICE_UNAUTHORIZED', reason: 'NONCE_USED' });
+  });
+});
