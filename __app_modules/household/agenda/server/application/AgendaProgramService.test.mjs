@@ -498,6 +498,22 @@ describe('a crash part way through saving', () => {
     expect(events('agenda.occurrence.history_repaired')).toHaveLength(1);
   });
 
+  it('a journal still down when the gap is recorded does not stop the next batch', async () => {
+    failOnce('appendJournal');
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    const original = store.appendJournal.bind(store);
+    store.appendJournal = async () => {
+      throw Object.assign(new Error('disk gone'), { code: 'EIO' });
+    };
+    const second = await apply([setCell('op-2', 'b', '2026-01-21', 'src:song/3')]);
+    expect(second).toMatchObject({ revision: 6, applied: ['op-2'] });
+    expect(events('agenda.program.journal_failed').length).toBeGreaterThanOrEqual(2);
+    store.appendJournal = original;
+    await apply([setCell('op-3', 'b', '2026-01-28', 'src:song/4')]);
+    const gaps = journalLines().map((line) => JSON.parse(line)).filter((entry) => entry.type === 'journal-gap');
+    expect(gaps.flatMap((entry) => entry.op_ids)).toEqual(['op-1', 'op-2']);
+  });
+
   it('keeps op ids for 90 days only', async () => {
     await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
     now = new Date('2026-04-10T20:00:00Z');

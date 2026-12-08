@@ -510,7 +510,18 @@ export class AgendaProgramService {
     const opIds = missing.map(([opId]) => opId);
     const revision = missing[missing.length - 1][1].revision;
     const entry = { type: 'journal-gap', at: now.toISOString(), op_ids: opIds, revision, target: {}, dates: null };
-    await this.store.appendJournal({ ...ids, entries: [entry] });
+    try {
+      await this.store.appendJournal({ ...ids, entries: [entry] });
+    } catch (error) {
+      // Still down: the gap stays in applied_ops and is recorded by a later batch.
+      this.logger.error?.('agenda.program.journal_failed', {
+        seriesId: ids.seriesId,
+        revision,
+        code: error.code ?? null,
+        message: error.message,
+      });
+      return;
+    }
     this.logger.warn?.('agenda.program.journal_gap', { seriesId: ids.seriesId, opIds, revision });
   }
 
