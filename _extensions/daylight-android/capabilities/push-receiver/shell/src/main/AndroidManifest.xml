@@ -8,6 +8,16 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application>
+        <!-- Not exported: only this app's own full-screen PendingIntent starts it. A full-screen
+             push's view over the lock screen (it turns the screen on and shows when locked, set in
+             code for API 26). Its own task, out of Recents, so it never surfaces the app behind it. -->
+        <activity
+            android:name="net.kckern.daylight.cap.pushreceiver.shell.AttentionActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:excludeFromRecents="true" />
+
         <!-- Not exported: started by this app's payload (and its boot receiver) only. It keeps
              the process, and so the push link's socket, while the screen is off. At target 33
              no foregroundServiceType is required. -->

@@ -10,8 +10,9 @@ import net.kckern.daylight.core.SettingsRegistry;
  *                              "high-priority push" setting): a foreground service with a
  *                              "Connected to home" notice. Off: pushes reach the app only
  *                              while it is open, and Home Assistant covers the rest.
- *   push.attentionMax          the loudest a push may be on this device. Told to home in the
- *                              hello; the renderer that honours it comes with attention levels.
+ *   push.attentionMax          the loudest a push may be on this device (passive, heads-up,
+ *                              wake, full-screen). Told to home in the hello; AttentionRenderer
+ *                              lowers anything louder and the ack says device_max.
  *   push.helloSec              the hello interval while the app is on screen.
  *   push.helloBackgroundSec    the hello interval otherwise. Home counts a device gone after
  *                              2.5 intervals (at most 900 s), so 360 is the longest allowed.

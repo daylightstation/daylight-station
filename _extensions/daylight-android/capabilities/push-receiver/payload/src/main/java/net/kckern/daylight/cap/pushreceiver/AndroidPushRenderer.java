@@ -7,24 +7,41 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.RingtoneManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.service.notification.StatusBarNotification;
+
+import net.kckern.daylight.cap.pushreceiver.shell.AttentionActivity;
+import net.kckern.daylight.shellkit.SpecialPermissionChecks;
 
 import org.json.JSONObject;
 
 import java.net.URLEncoder;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * Shows a household push as an Android notification: heads-up on the alerts channel,
- * passive on the household channel. A tag replaces the card shown under it. A tap opens
- * the push's page through this app's link activity, where the link is checked like any
- * other; with no page it opens the app.
+ * Shows a household push as an Android notification at the level AttentionRenderer
+ * decides: passive on the family's low channel, heads-up on one of its alert channels,
+ * wake as heads-up that also turns the screen on for 10 s, full-screen as a full-screen
+ * intent to the shell's AttentionActivity. The catalog vibration is played here, not by the
+ * channel. A tag replaces the card shown under it. A tap opens the push's page through this
+ * app's link activity, where the link is checked like any other; with no page it opens the
+ * app. A full-screen push's tap opens its view again.
  */
 final class AndroidPushRenderer implements PushRenderer {
-    static final String ALERTS = "daylight_push_alerts";
-    static final String PASSIVE = "daylight_push";
+    /** The two channels before attention levels; removed so Settings lists only the families. */
+    static final String[] OLD_CHANNELS = { "daylight_push_alerts", "daylight_push" };
+    static final long WAKE_MS = 10_000L;
     private static final String ICON = "ic_daylight_notice";
     private static final String EXTRA_ID = "net.kckern.daylight.push.id";
     /** Every card of this renderer has Android id 1; the tag tells them apart. */
@@ -32,10 +49,27 @@ final class AndroidPushRenderer implements PushRenderer {
 
     private final Context context;
     private final Supplier<String> installKey;
+    private final Supplier<String> attentionMax;
+    private final Supplier<String> baseUrl;
+    private final boolean viewInstalled;
+    private final Set<String> made = Collections.synchronizedSet(new HashSet<>());
 
-    AndroidPushRenderer(Context context, Supplier<String> installKey) {
+    AndroidPushRenderer(Context context, Supplier<String> installKey, Supplier<String> attentionMax, Supplier<String> baseUrl) {
         this.context = context;
         this.installKey = installKey;
+        this.attentionMax = attentionMax;
+        this.baseUrl = baseUrl;
+        this.viewInstalled = viewInstalled();
+    }
+
+    /** An installed shell from before the full-screen view lacks the activity: full-screen then shows heads-up. */
+    private static boolean viewInstalled() {
+        try {
+            AttentionActivity.class.getName();
+            return true;
+        } catch (LinkageError olderShell) {
+            return false;
+        }
     }
 
     private NotificationManager manager() {
@@ -43,33 +77,66 @@ final class AndroidPushRenderer implements PushRenderer {
         return m instanceof NotificationManager ? (NotificationManager) m : null;
     }
 
-    /** Creating a channel that exists changes nothing, so this is safe on every start. */
+    /** Removes the channels from before attention levels. Safe on every start. */
     void ensureChannels() {
         NotificationManager m = manager();
         if (m == null) return;
-        String group = "daylight";
-        m.createNotificationChannelGroup(new NotificationChannelGroup(group,
-                context.getApplicationInfo().loadLabel(context.getPackageManager())));
-        NotificationChannel alerts = new NotificationChannel(ALERTS, "Household alerts", NotificationManager.IMPORTANCE_HIGH);
-        alerts.setGroup(group);
-        m.createNotificationChannel(alerts);
-        NotificationChannel passive = new NotificationChannel(PASSIVE, "Household", NotificationManager.IMPORTANCE_LOW);
-        passive.setGroup(group);
-        m.createNotificationChannel(passive);
+        for (String old : OLD_CHANNELS) {
+            if (m.getNotificationChannel(old) != null) m.deleteNotificationChannel(old);
+        }
+    }
+
+    /** The family's group and the tier's channel, made the first time a push needs them. */
+    private String channel(NotificationManager m, String producerChannel, ChannelPlan.Tier tier) {
+        String family = ChannelPlan.family(producerChannel);
+        String id = ChannelPlan.channelId(family, tier);
+        if (made.contains(id)) return id;
+        String group = ChannelPlan.groupId(family);
+        m.createNotificationChannelGroup(new NotificationChannelGroup(group, ChannelPlan.familyLabel(producerChannel)));
+        NotificationChannel ch = new NotificationChannel(id, tier.label,
+                tier.high() ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_LOW);
+        ch.setGroup(group);
+        ch.enableVibration(false);
+        if (tier == ChannelPlan.Tier.ALERT_MUTE) {
+            ch.setSound(null, null);
+        } else if (tier == ChannelPlan.Tier.ALARM) {
+            ch.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+        }
+        if (tier.high()) ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        m.createNotificationChannel(ch);
+        made.add(id);
+        return id;
+    }
+
+    private AttentionRenderer.DeviceState state(NotificationManager m) {
+        boolean fsi;
+        try {
+            fsi = SpecialPermissionChecks.granted(context, "fullScreenIntent");
+        } catch (LinkageError olderShell) {
+            fsi = false;
+        }
+        int filter = m.getCurrentInterruptionFilter();
+        boolean dnd = filter != NotificationManager.INTERRUPTION_FILTER_ALL && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN;
+        Object audio = context.getSystemService(Context.AUDIO_SERVICE);
+        boolean silent = audio instanceof AudioManager && ((AudioManager) audio).getRingerMode() == AudioManager.RINGER_MODE_SILENT;
+        return new AttentionRenderer.DeviceState(attentionMax.get(), fsi, viewInstalled, dnd, silent);
     }
 
     @Override public Result post(JSONObject n) {
-        String requested = PushRenderer.requested(n);
+        Attention asked = Attention.of(n);
         NotificationManager m = manager();
-        if (m == null || !m.areNotificationsEnabled()) return Result.notShown(requested, "notifications_off");
-        String channel = "heads-up".equals(requested) ? ALERTS : PASSIVE;
-        NotificationChannel ch = m.getNotificationChannel(channel);
-        if (ch != null && ch.getImportance() == NotificationManager.IMPORTANCE_NONE) {
-            return Result.notShown(requested, "notifications_off");
-        }
+        if (m == null || !m.areNotificationsEnabled()) return Result.notShown(asked.level, "notifications_off");
+        AttentionRenderer.Plan plan = AttentionRenderer.plan(asked, state(m));
         JSONObject p = n.optJSONObject("presentation");
         if (p == null) p = new JSONObject();
+        String producerChannel = p.isNull("channel") ? null : p.optString("channel", null);
+        String channel = channel(m, producerChannel, plan.tier);
+        if (blocked(m, channel, ChannelPlan.groupId(ChannelPlan.family(producerChannel)))) {
+            return Result.notShown(plan.requested, "notifications_off");
+        }
         String id = n.optString("id");
+        String key = androidTag(id, p.optString("tag", ""));
         String title = clip(n.optString("title", ""), 120);
         String body = clip(n.optString("body", ""), 1000);
         int icon = context.getResources().getIdentifier(ICON, "drawable", context.getPackageName());
@@ -87,16 +154,73 @@ final class AndroidPushRenderer implements PushRenderer {
         if (ttl > 0) b.setTimeoutAfter(ttl * 1000L);
         String group = p.optString("group", "");
         if (!group.isEmpty() && !"null".equals(group)) b.setGroup(group);
-        Intent tap = tapIntent(p.optString("deepLink", ""));
-        if (tap != null) {
-            b.setContentIntent(PendingIntent.getActivity(context, id.hashCode(), tap,
-                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        if (Attention.rank(plan.rendered) >= Attention.rank(Attention.WAKE)) b.setVisibility(Notification.VISIBILITY_PUBLIC);
+
+        PendingIntent tap = null;
+        if (plan.fullScreen()) {
+            String view = AttentionView.build(n, key, asked.timeoutSec, this::linkTo, this::absolute).toString();
+            PendingIntent full = PendingIntent.getActivity(context, ("full:" + id).hashCode(),
+                    AttentionActivity.intent(context, view), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            b.setFullScreenIntent(full, true)
+                    .setCategory(plan.critical ? Notification.CATEGORY_CALL : Notification.CATEGORY_ALARM);
+            tap = full;
+        } else if (plan.wakesScreen()) {
+            b.setCategory(Notification.CATEGORY_REMINDER);
         }
-        m.notify(androidTag(id, p.optString("tag", "")), ANDROID_ID, b.build());
-        return new Result(true, requested, requested, null);
+        if (tap == null) {
+            Intent open = tapIntent(p.optString("deepLink", ""));
+            if (open != null) {
+                tap = PendingIntent.getActivity(context, id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            }
+        }
+        if (tap != null) b.setContentIntent(tap);
+        m.notify(key, ANDROID_ID, b.build());
+        if (plan.wakesScreen()) wake();
+        if (plan.vibration != null) vibrate(plan.vibration, plan.critical);
+        return new Result(true, plan.rendered, plan.requested, plan.reason);
+    }
+
+    /** A channel or its family turned off in Settings: nothing would show. */
+    private static boolean blocked(NotificationManager m, String channel, String group) {
+        NotificationChannel ch = m.getNotificationChannel(channel);
+        if (ch != null && ch.getImportance() == NotificationManager.IMPORTANCE_NONE) return true;
+        if (Build.VERSION.SDK_INT >= 28) {
+            NotificationChannelGroup g = m.getNotificationChannelGroup(group);
+            return g != null && g.isBlocked();
+        }
+        return false;
+    }
+
+    /** The screen on for WAKE_MS. Honoured at targetSdk 33 (ignored from 34, where wake must become a full-screen card). */
+    @SuppressWarnings("deprecation")
+    private void wake() {
+        Object pm = context.getSystemService(Context.POWER_SERVICE);
+        if (!(pm instanceof PowerManager)) return;
+        try {
+            PowerManager.WakeLock lock = ((PowerManager) pm).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                    | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "Daylight:push-wake");
+            lock.setReferenceCounted(false);
+            lock.acquire(WAKE_MS);
+        } catch (RuntimeException refused) {
+            // No wake lock: the card still shows.
+        }
+    }
+
+    private void vibrate(String pattern, boolean critical) {
+        long[] waveform = VibrationCatalog.waveform(pattern);
+        Object v = context.getSystemService(Context.VIBRATOR_SERVICE);
+        if (waveform == null || !(v instanceof Vibrator) || !((Vibrator) v).hasVibrator()) return;
+        AudioAttributes usage = new AudioAttributes.Builder()
+                .setUsage(critical ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_NOTIFICATION_EVENT).build();
+        try {
+            ((Vibrator) v).vibrate(VibrationEffect.createWaveform(waveform, -1), usage);
+        } catch (RuntimeException refused) {
+            // No vibration: the card still shows.
+        }
     }
 
     @Override public void cancel(String id) {
+        closeView(id);
         NotificationManager m = manager();
         if (m == null) return;
         for (StatusBarNotification s : m.getActiveNotifications()) {
@@ -105,8 +229,15 @@ final class AndroidPushRenderer implements PushRenderer {
     }
 
     @Override public void dismiss(String tag) {
+        String key = androidTag("", tag);
+        closeView(key);
         NotificationManager m = manager();
-        if (m != null) m.cancel(androidTag("", tag), ANDROID_ID);
+        if (m != null) m.cancel(key, ANDROID_ID);
+    }
+
+    private void closeView(String idOrKey) {
+        if (!viewInstalled) return;
+        AttentionActivity.close(idOrKey);
     }
 
     /** One card per tag; a push without a tag is its own card. */
@@ -114,18 +245,29 @@ final class AndroidPushRenderer implements PushRenderer {
         return tag != null && !tag.isEmpty() && !"null".equals(tag) ? "push-tag:" + tag : "push-id:" + id;
     }
 
-    /** A page of the site through the link activity, with this install's key; null: open the app. */
-    private Intent tapIntent(String deepLink) {
-        if (deepLink != null && deepLink.startsWith("/") && !deepLink.startsWith("//")) {
-            try {
-                String link = "daylight://open?path=" + URLEncoder.encode(deepLink, "UTF-8");
-                String key = installKey.get();
-                if (key != null && !key.isEmpty()) link += "#k=" + key;
-                return new Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(context.getPackageName());
-            } catch (Exception unencodable) {
-                // Falls through to opening the app.
-            }
+    /** This app's link to a page of the site, with this install's key; null when it cannot be made. */
+    private String linkTo(String deepLink) {
+        if (deepLink == null || !deepLink.startsWith("/") || deepLink.startsWith("//")) return null;
+        try {
+            String link = "daylight://open?path=" + URLEncoder.encode(deepLink, "UTF-8");
+            String key = installKey.get();
+            return key != null && !key.isEmpty() ? link + "#k=" + key : link;
+        } catch (Exception unencodable) {
+            return null;
         }
+    }
+
+    /** A backend path as an address the view can load; null without a backend address. */
+    private String absolute(String path) {
+        String base = baseUrl.get();
+        if (base == null || base.isEmpty()) return null;
+        return base.replaceAll("/+$", "") + path;
+    }
+
+    /** A page of the site through the link activity; null: open the app. */
+    private Intent tapIntent(String deepLink) {
+        String link = linkTo(deepLink);
+        if (link != null) return new Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(context.getPackageName());
         return context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
     }
 

@@ -187,7 +187,9 @@ final class PushLink {
                 shown++;
                 Connection c = connection;
                 boolean acked = c != null && c.send(WireFormat.ack(in.key, r.rendered, r.requested, r.reason));
-                log.accept("push " + in.key + " shown " + r.rendered + (acked ? "" : ", ack not sent"));
+                log.accept("push " + in.key + " shown " + r.rendered
+                        + (r.reason == null ? "" : " (asked " + r.requested + ": " + r.reason + ")")
+                        + (acked ? "" : ", ack not sent"));
                 return;
             }
             case WireFormat.CANCEL:

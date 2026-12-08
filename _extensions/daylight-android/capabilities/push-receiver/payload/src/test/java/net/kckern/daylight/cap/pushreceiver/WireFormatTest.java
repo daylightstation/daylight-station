@@ -40,13 +40,6 @@ public class WireFormatTest {
         assertNull(WireFormat.parse(big.append("\"}").toString()));
     }
 
-    @Test public void theRequestedLevelFollowsImportanceAndUrgency() throws Exception {
-        assertEquals("heads-up", PushRenderer.requested(new JSONObject().put("presentation", new JSONObject().put("importance", "high"))));
-        assertEquals("heads-up", PushRenderer.requested(new JSONObject().put("urgency", "critical")));
-        assertEquals("passive", PushRenderer.requested(new JSONObject().put("urgency", "normal")));
-        assertEquals("passive", PushRenderer.requested(null));
-    }
-
     @Test public void busUrlFollowsTheBackendScheme() {
         assertEquals("wss://home.example/ws", WebSocketTransport.busUrl("https://home.example"));
         assertEquals("ws://10.0.0.5:3111/ws", WebSocketTransport.busUrl("http://10.0.0.5:3111"));

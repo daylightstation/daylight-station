@@ -87,7 +87,8 @@ public final class PushReceiverCapability implements Capability {
             if (context == null) return;
             try {
                 AndroidDevice d = new AndroidDevice((android.content.Context) context);
-                AndroidPushRenderer r = new AndroidPushRenderer((android.content.Context) context, this::installKey);
+                AndroidPushRenderer r = new AndroidPushRenderer((android.content.Context) context, this::installKey,
+                        () -> (String) core.settings().get(PushSettings.ATTENTION_MAX), this::baseUrl);
                 r.ensureChannels();
                 device = d;
                 renderer = r;
@@ -134,6 +135,14 @@ public final class PushReceiverCapability implements Capability {
             device.keepInBackground(enabled && background);
         } catch (RuntimeException | LinkageError refused) {
             core.shell().note(NOTE, "background link not started: " + refused.getClass().getSimpleName());
+        }
+    }
+
+    private String baseUrl() {
+        try {
+            return backend.baseUrl();
+        } catch (IllegalStateException notConfigured) {
+            return null;
         }
     }
 

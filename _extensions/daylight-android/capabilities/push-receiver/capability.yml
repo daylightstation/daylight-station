@@ -6,6 +6,12 @@
 # only when the phone answers push.ack after showing it. With the link down, Home
 # Assistant shows the push instead. Nothing here can approve anything: the inbox token
 # only says which phone is asking.
+#
+# Each push asks for an attention level (passive, heads-up, wake, full-screen) and may name
+# a vibration from a closed catalog. AttentionRenderer lowers it to push.attentionMax, to
+# heads-up without the full-screen grant or under Do Not Disturb (critical excepted), and
+# the ack says what was shown and why. A full-screen push opens the shell's
+# AttentionActivity over the lock screen.
 entry: net.kckern.daylight.cap.pushreceiver.PushReceiverCapability
 permissions:
   - android.permission.VIBRATE

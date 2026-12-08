@@ -150,6 +150,24 @@ public class PushLinkTest {
         assertEquals(30, new JSONObject(s.sent.get(3)).getInt("helloEverySec"));
     }
 
+    @Test public void aLoweredPushIsAckedWithWhatWasAskedAndWhy() throws Exception {
+        renderer = new FakeRenderer() {
+            @Override public Result post(JSONObject n) {
+                return new Result(true, "heads-up", "full-screen", "fsi_not_granted");
+            }
+        };
+        link = new PushLink(transport, clock, () -> "wss://home.example/ws", this::hello, renderer, log::add, () -> 0.5);
+        FakeSocket s = connect();
+        s.sent.clear();
+        s.events.message(new JSONObject().put("type", "push.notification")
+                .put("notification", new JSONObject().put("id", "n2")).toString());
+        JSONObject ack = new JSONObject(s.sent.get(0));
+        assertEquals("heads-up", ack.getString("rendered"));
+        assertEquals("full-screen", ack.getString("requested"));
+        assertEquals("fsi_not_granted", ack.getString("reason"));
+        assertTrue(log.contains("push n2 shown heads-up (asked full-screen: fsi_not_granted)"));
+    }
+
     @Test public void acksAfterTheNotificationIsShown() throws Exception {
         FakeSocket s = connect();
         s.sent.clear();

@@ -369,6 +369,8 @@ export const EXPECTED_COMPONENTS = {
   // The push link (push-receiver): started by this app's payload only; it keeps the process
   // up for the link's socket while the screen is off.
   'service net.kckern.daylight.cap.pushreceiver.shell.PushLinkService': { exported: false, permission: null },
+  // A full-screen push's view: started only by this app's own full-screen PendingIntent.
+  'activity net.kckern.daylight.cap.pushreceiver.shell.AttentionActivity': { exported: false, permission: null },
   // BOOT_COMPLETED, MY_PACKAGE_REPLACED: sent by the system, which reaches a receiver that is not exported.
   'receiver net.kckern.daylight.cap.pushreceiver.shell.PushBootReceiver': { exported: false, permission: null },
   // Merged in by Play services (play-services-base); not exported. Shown by Play services itself
