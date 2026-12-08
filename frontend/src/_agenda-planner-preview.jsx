@@ -1,0 +1,252 @@
+// Dev-only preview: the agenda planner and a plain list, both through the
+// Lists table, inside the admin shell. Everything is invented and in memory:
+// the agenda API is the journey tests' fake server, and the content catalog
+// is answered here. Opened through /_agenda-planner-preview.html, which the
+// production build never includes.
+//
+//   ?view=planner  the planner for an invented weekly series (default)
+//   ?view=list     a plain list in the same table
+import React, { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Notifications } from '@mantine/notifications';
+import '@mantine/core/styles.css';
+import '@mantine/notifications/styles.css';
+import './Apps/AdminApp.scss';
+import { AppThemeProvider } from './lib/ui/AppThemeProvider.jsx';
+import { ADMIN_PACK } from './modules/Admin/adminTheme.js';
+import AdminLayout from './modules/Admin/AdminLayout.jsx';
+import AgendaTable from '../../__app_modules/household/agenda/browser/admin/AgendaTable.jsx';
+import { createFakeServer } from '../../__app_modules/household/agenda/browser/admin/journeys/fakeServer.js';
+import ListDraftEditor from '../../__capabilities/content-catalog/browser/admin/ListDraftEditor.jsx';
+
+/* ---------- invented content ---------- */
+
+const SONGS = {
+  'plex:5101': 'Hearth and Home',
+  'plex:5102': 'Little Lanterns',
+  'plex:5103': 'Paper Boats',
+  'plex:5104': 'The Long Road',
+  'plex:5105': 'Morning on the Hill',
+};
+
+const EPISODES = {
+  'plex:7001': 'Winter Tales 1: The Fox and the Lantern',
+  'plex:7002': 'Winter Tales 2: The Frozen Mill',
+  'plex:7003': 'Winter Tales 3: A Coat for the Moon',
+  'plex:7004': 'Winter Tales 4: The Snow Bell',
+  'plex:7005': 'Winter Tales 5: Home by Starlight',
+  'plex:7006': 'Winter Tales 6: The Last Sleigh',
+};
+
+const TREATS = {
+  'plex:8101': 'Cocoa and Cookies',
+  'plex:8102': 'Popcorn Bar',
+};
+
+const FILMS = {
+  'plex:9101': 'The Kite Makers',
+  'plex:9102': 'Harbor Lights',
+  'plex:9103': 'A Year of Small Things',
+  'plex:9104': 'The Paper Garden',
+  'plex:9105': 'North Wind',
+};
+
+const TITLES = { ...SONGS, ...EPISODES, ...TREATS, ...FILMS, 'plex:7000': 'Winter Tales' };
+
+const PEOPLE = [
+  { id: 'mara', name: 'Mara' },
+  { id: 'theo', name: 'Theo' },
+  { id: 'june', name: 'June' },
+  { id: 'owen', name: 'Owen' },
+];
+
+/** Cover art for an invented title: a gradient with its initials. */
+function artwork(title) {
+  let hash = 0;
+  for (const letter of title) {
+    hash = (hash * 31 + letter.charCodeAt(0)) % 360;
+  }
+  const initials = title.replace(/[^A-Za-z ]/g, '').split(' ').filter(Boolean).slice(0, 2)
+    .map((word) => word[0]).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">`
+    + `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">`
+    + `<stop offset="0" stop-color="hsl(${hash},55%,48%)"/>`
+    + `<stop offset="1" stop-color="hsl(${(hash + 50) % 360},60%,28%)"/></linearGradient></defs>`
+    + `<rect width="64" height="64" fill="url(#g)"/>`
+    + `<text x="32" y="40" font-family="sans-serif" font-size="22" font-weight="700" fill="white" `
+    + `text-anchor="middle">${initials}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/** Where an invented title sits in the library, as the catalog reports it. */
+function metadataOf(id) {
+  if (SONGS[id]) return { type: 'track', parentTitle: 'Songs for Evenings', grandparentTitle: 'The Fireside Choir' };
+  if (EPISODES[id]) {
+    const itemIndex = Object.keys(EPISODES).indexOf(id) + 1;
+    return { type: 'episode', parentTitle: 'Season 1', grandparentTitle: 'Winter Tales', itemIndex };
+  }
+  if (id === 'plex:7000') return { type: 'show', librarySectionTitle: 'Family Shows', childCount: 6 };
+  if (TREATS[id]) return { type: 'movie', librarySectionTitle: 'Kitchen Videos' };
+  return { type: 'movie', librarySectionTitle: 'Family Films' };
+}
+
+function contentItem(id) {
+  const metadata = metadataOf(id);
+  return {
+    id,
+    title: TITLES[id],
+    source: 'plex',
+    type: metadata.type,
+    thumbnail: artwork(TITLES[id]),
+    parent: metadata.parentTitle,
+    grandparent: metadata.grandparentTitle,
+    library: metadata.librarySectionTitle,
+  };
+}
+
+/* ---------- the content catalog, answered in the page ---------- */
+
+function answer(url) {
+  const info = url.pathname.match(/^\/api\/v1\/info\/([^/]+)\/(.*)$/);
+  if (info) {
+    const id = `${decodeURIComponent(info[1])}:${decodeURIComponent(info[2])}`;
+    if (!TITLES[id]) return { title: id };
+    return { title: TITLES[id], thumbnail: artwork(TITLES[id]), metadata: metadataOf(id) };
+  }
+  if (url.pathname === '/api/v1/content/query/search') {
+    const text = (url.searchParams.get('text') || '').toLowerCase();
+    const items = Object.keys(TITLES)
+      .filter((id) => text && TITLES[id].toLowerCase().includes(text))
+      .map(contentItem);
+    return { items };
+  }
+  if (url.pathname === '/api/v1/gratitude/bootstrap') {
+    return { users: PEOPLE };
+  }
+  return {};
+}
+
+function stubCatalog() {
+  window.EventSource = undefined;
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (request, init) => {
+    const url = new URL(String(request?.url || request), window.location.origin);
+    if (!url.pathname.startsWith('/api/')) {
+      return realFetch(request, init);
+    }
+    return new Response(JSON.stringify(answer(url)), { headers: { 'Content-Type': 'application/json' } });
+  };
+}
+
+/* ---------- an invented weekly series ---------- */
+
+const SPAN = { from: '2026-11-01', until: null };
+
+function row(title, item, rule, extra = {}) {
+  return { title, item, rule, span: SPAN, ...extra };
+}
+
+function familyNight() {
+  const series = {
+    series_id: 'family-night',
+    title: 'Family Night',
+    status: 'active',
+    calendar: { frequency: 'weekly', timezone: 'America/Los_Angeles', meeting_day: 'sunday', rollover: '03:00' },
+  };
+  const program = {
+    schema: 'agenda-program/v2',
+    household_id: 'household-1',
+    series_id: 'family-night',
+    revision: 12,
+    people: PEOPLE.map((person, index) => ({ id: `p${index + 1}`, person: { kind: 'user', id: person.id } })),
+    sections: [{ uid: 'main', rows: ['opening', 'spotlight', 'story', 'review', 'game', 'treat'] }],
+    rows: {
+      opening: row('Opening song', { action: 'Play' }, { kind: 'pick', when_empty: 'hold' }, {
+        cells: {
+          '2026-12-13': { input: 'plex:5102' },
+          '2026-12-20': { input: 'plex:5103' },
+          '2027-01-03': { input: 'plex:5105' },
+        },
+      }),
+      spotlight: row(
+        'Spotlight',
+        { action: 'Open' },
+        { kind: 'rotate', over: 'people', value: 'app:family-selector/{person.id}' },
+      ),
+      story: row('Story', { action: 'Play' }, { kind: 'next', within: 'plex:7000' }, {
+        cells: { '2026-12-27': { input: 'plex:9105', once: true } },
+      }),
+      review: row('Weekly review', { input: 'app:weekly-review', action: 'Open' }, { kind: 'repeat' }),
+      game: row('Game', { input: 'app:gratitude', action: 'Open' }, { kind: 'repeat' }),
+      treat: row('Treat', { action: 'Play' }, { kind: 'pick', when_empty: 'off' }, {
+        cells: { '2026-12-13': { input: 'plex:8101' }, '2026-12-20': { input: 'plex:8102' } },
+      }),
+    },
+    occurrences: {},
+  };
+  const held = {
+    '2026-12-06': {
+      opening: { input: 'plex:5101', action: 'Play' },
+      spotlight: { input: 'app:family-selector/owen', action: 'Open' },
+      story: { input: 'plex:7001', action: 'Play' },
+      review: { input: 'app:weekly-review', action: 'Open' },
+      game: { input: 'app:gratitude', action: 'Open' },
+    },
+  };
+  const sequences = { story: Object.keys(EPISODES) };
+  const people = PEOPLE.map((person, index) => ({
+    id: `p${index + 1}`,
+    display: { name: person.name, avatar: { kind: 'user-avatar', userId: person.id } },
+  }));
+  // Sunday evening, 7 pm in the series' timezone: the meeting is tonight.
+  const now = () => new Date('2026-12-14T03:00:00Z');
+  return createFakeServer({ series, program, held, sequences, now, people, sources: { 'plex:7000': 'Winter Tales' } });
+}
+
+/* ---------- a plain list in the same table ---------- */
+
+const MOVIE_NIGHT = {
+  sections: [{
+    uid: 'films',
+    title: 'Movie night',
+    items: Object.keys(FILMS).map((id, index) => ({
+      uid: `film-${index + 1}`,
+      title: FILMS[id],
+      play: { contentId: id },
+      active: index !== 3,
+    })),
+  }],
+};
+
+function PlainList() {
+  const [list] = useState(MOVIE_NIGHT);
+  return <ListDraftEditor list={list} onEdit={() => {}} />;
+}
+
+/* ---------- the page ---------- */
+
+function Preview({ view }) {
+  const [server] = useState(familyNight);
+  const entry = view === 'list' ? '/admin/content/lists/movie-night' : '/admin/content/agendas/family-night';
+  return (
+    <AppThemeProvider pack={ADMIN_PACK} className="admin-theme" scopeId="admin-theme" forceColorScheme="dark">
+      <Notifications position="bottom-right" autoClose={3000} />
+      <MemoryRouter initialEntries={[entry]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes>
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route
+              path="content/agendas/:seriesId"
+              element={<AgendaTable client={server} storage={window.sessionStorage} />}
+            />
+            <Route path="content/lists/:name" element={<PlainList />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </AppThemeProvider>
+  );
+}
+
+stubCatalog();
+const view = new URLSearchParams(window.location.search).get('view') || 'planner';
+createRoot(document.getElementById('root')).render(<Preview view={view} />);

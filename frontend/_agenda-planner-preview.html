@@ -1,0 +1,18 @@
+<!doctype html>
+<!--
+  Dev-only preview of the agenda planner and a plain list in the admin shell,
+  over an in-memory fake with invented content. Served by the Vite dev server
+  at /_agenda-planner-preview.html?view=planner|list; production builds only
+  index.html, so this page is never in the bundle.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agenda planner preview (dev only)</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/_agenda-planner-preview.jsx"></script>
+  </body>
+</html>
