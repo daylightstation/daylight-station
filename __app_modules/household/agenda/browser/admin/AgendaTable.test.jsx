@@ -185,6 +185,34 @@ describe('AgendaTable', () => {
     await cellShows('2026-01-11', 'Opening song', 'Evening Song');
   });
 
+  it('Undo shows the old value at once, before the server answers', async () => {
+    const server = createFakeServer(eveningSeries());
+    const undo = server.undo;
+    let release;
+    server.undo = async (...args) => {
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+      return undo(...args);
+    };
+    renderPlanner({ server });
+    await waitForTable();
+    const clicks = clickCounter();
+    await clicks.click(await cardIn(cellAt('2026-01-11', 'Opening song')));
+    const input = await searchInput(cellAt('2026-01-11', 'Opening song'));
+    await pick(input, 'Evening Song');
+    enter(input);
+    await waitFor(() => expect(server.program().rows.opening.cells?.['2026-01-11']).toBeTruthy());
+    // The table has read the change back from the server before Undo.
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await clicks.click(await screen.findByRole('button', { name: 'Undo' }));
+    await cellShows('2026-01-11', 'Opening song', 'Morning Light');
+    expect(release).toBeTypeOf('function');
+    release();
+    await waitFor(() => expect(server.program().rows.opening.cells?.['2026-01-11']).toBeUndefined());
+  });
+
   it('shows no system word, id or ISO date', async () => {
     renderPlanner({ fixture: eveningSeries() });
     await waitForTable();

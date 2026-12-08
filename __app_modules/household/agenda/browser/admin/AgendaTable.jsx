@@ -17,7 +17,7 @@ import { getChildLogger } from '../../../../../frontend/src/lib/logging/singleto
 import { agendaClient } from './agendaClient.js';
 import { useSeriesBreadcrumb } from './agendaBreadcrumbs.js';
 import { useProgramOutbox } from './useProgramOutbox.js';
-import { applyOptimistic, formatMeetingLabel, toCommands, toListAndColumns } from './tableModel.js';
+import { applyOptimistic, beforeOf, formatMeetingLabel, toCommands, toListAndColumns } from './tableModel.js';
 import { describeChange, describeRefusal } from './commandWords.js';
 import { addDays } from '../../portable/occurrences.mjs';
 import ChangesModal from './ChangesModal.jsx';
@@ -185,6 +185,21 @@ function useOverlay() {
   );
 }
 
+/** Keeps, per change, what it replaced in the table as shown, applying them in order. */
+function rememberReplaced(replaced, table, commands) {
+  if (!table) {
+    return;
+  }
+  let shown = table;
+  for (const command of commands) {
+    const before = beforeOf(shown, command);
+    if (before) {
+      replaced.set(command.op_id, before);
+      shown = applyOptimistic(shown, [command]);
+    }
+  }
+}
+
 /** The date being planned: the one date shown on a phone, else the focused or current date. */
 function plannedDateOf(table, shownDates, focusDate) {
   if (shownDates.length === 1) {
@@ -266,15 +281,20 @@ export default function AgendaTable({
     }
     return applyOptimistic(serverTable, overlay.commands);
   }, [serverTable, overlay.commands]);
+  const tableRef = useRef(table);
+  tableRef.current = table;
   const words = useWords(table);
   const wordsRef = useRef(words);
   wordsRef.current = words;
 
+  // What each change replaced, so its Undo shows at once (kept for this visit).
+  const replacedBy = useRef(new Map());
   const undo = useCallback((opId) => {
     if (!outbox) {
       return;
     }
-    const command = outbox.enqueue({ type: 'undo', undoes: opId });
+    const restore = replacedBy.current.get(opId);
+    const command = outbox.enqueue({ type: 'undo', undoes: opId, ...(restore ? { restore } : {}) });
     overlay.add([command]);
   }, [outbox, overlay]);
 
@@ -324,6 +344,7 @@ export default function AgendaTable({
     if (!queued.length) {
       return;
     }
+    rememberReplaced(replacedBy.current, tableRef.current, queued);
     overlay.add(queued);
     const last = queued[queued.length - 1];
     const text = describeChange(last, wordsRef.current);

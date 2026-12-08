@@ -386,10 +386,43 @@ export function toCommands(edit, { table, currentDate, focusDate }) {
 
 /* ---------- optimistic display ---------- */
 
+/**
+ * What a command would replace in `table`: the restore payload an undo of it
+ * shows at once, before the server answers. Null when it would not apply.
+ */
+export function beforeOf(table, command) {
+  try {
+    const context = { currentDate: table.current.date, calendar: table.series?.calendar };
+    return applyCommand(table.program, command, context).before;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * An undo of a change still in `commands` drops the change; an undo of one
+ * the server already shows applies what it replaced (`restore`), if known.
+ */
+function shownCommand(command, pendingIds) {
+  if (command.type !== 'undo') {
+    return command;
+  }
+  if (pendingIds.has(command.undoes) || !command.restore) {
+    return null;
+  }
+  return { type: 'restore', undoes: command.undoes, ...command.restore };
+}
+
 function applyAll(program, commands, currentDate, calendar) {
+  const undone = new Set(commands.filter((command) => command.type === 'undo').map((command) => command.undoes));
+  const pendingIds = new Set(commands.map((command) => command.op_id));
   let next = program;
-  for (const command of commands) {
-    if (command.type === 'undo') {
+  for (const queued of commands) {
+    if (undone.has(queued.op_id)) {
+      continue;
+    }
+    const command = shownCommand(queued, pendingIds);
+    if (!command) {
       continue;
     }
     try {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyOptimistic, formatMeetingLabel, itemInput, rowChanges, toCommands, toListAndColumns,
+  applyOptimistic, beforeOf, formatMeetingLabel, itemInput, rowChanges, toCommands, toListAndColumns,
 } from './tableModel.js';
 import { createFakeServer } from './journeys/fakeServer.js';
 import { applyCommand } from '../../portable/programCommands.mjs';
@@ -212,5 +212,27 @@ describe('this week only', () => {
     const presence = await presenceAfter('2026-01-04');
     expect(presence['2026-01-04']).toBe('on');
     expect(presence['2026-01-11']).not.toBe('on');
+  });
+});
+
+describe('undo shows at once', () => {
+  const value = { input: 'src:song/2' };
+  const pick = { op_id: 'op-pick', type: 'set-cell', row: 'opening', date: '2026-01-11', value };
+  const valueOn = (table) => table.program.rows.opening.cells?.['2026-01-11'];
+
+  it('an undo of a change still on its way drops the change', async () => {
+    const table = await loadTable();
+    const shown = applyOptimistic(table, [pick, { op_id: 'op-undo', type: 'undo', undoes: 'op-pick' }]);
+    expect(valueOn(shown)).toEqual(valueOn(table));
+  });
+
+  it('an undo of a change the server already shows puts back what it replaced', async () => {
+    const server = createFakeServer(eveningSeries());
+    const before = beforeOf((await server.table('x')).document, pick);
+    await server.commands('x', [pick]);
+    const changed = (await server.table('x')).document;
+    expect(valueOn(changed)).toEqual({ input: 'src:song/2' });
+    const shown = applyOptimistic(changed, [{ op_id: 'op-undo', type: 'undo', undoes: 'op-pick', restore: before }]);
+    expect(valueOn(shown)).toBeUndefined();
   });
 });
