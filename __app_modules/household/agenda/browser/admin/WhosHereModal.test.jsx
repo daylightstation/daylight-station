@@ -76,6 +76,22 @@ describe("Who's here", () => {
     expect(await screen.findByText('Person One back tonight')).toBeTruthy();
   });
 
+  it('an undo that met a later change to the person says so, never "another device"', async () => {
+    const server = plannerWith();
+    const undo = server.undo;
+    server.undo = async (...args) => {
+      const answer = await undo(...args);
+      const record = { person: { kind: 'user', id: 'person-1' }, date: TONIGHT, list: 'away', member: false };
+      answer.document.overwrote = [{ op_id: args[2], value: [record] }];
+      return answer;
+    };
+    const dialog = await openWhosHere();
+    fireEvent.click(within(personLine(dialog, 'Person One')).getByRole('button', { name: 'Away this week: Person One' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo', hidden: true }));
+    expect(await screen.findByText('Person One was changed again since')).toBeTruthy();
+    expect(screen.queryByText(/another device/)).toBeNull();
+  });
+
   it('adds someone from the directory for the date, never an archived guest', async () => {
     const server = plannerWith();
     const dialog = await openWhosHere();

@@ -250,7 +250,9 @@ The planner never sends the whole program. Each edit is a small command (`portab
 
 The three person commands record one person on one date (`presence: [{person, id, date, list, member}]`, `list`
 being `on` or `away`), so undoing one never reverts another person's change, or the same person's on another date.
-Undoing an `add-person` that brought someone new removes them; redoing it brings them back with the same id.
+Undoing an `add-person` that brought someone new removes them; redoing it brings them back with the same id. When
+such an undo meets a later change to that person on that date, it still applies and the planner says "<name> was
+changed again since" (not the "another device" notice, which is for content values).
 | `skip-occurrence`, `move-occurrence`, `set-note` | Unusual dates. |
 | `restore` | Undo's write-back; accepted only through the undo route. |
 

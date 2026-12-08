@@ -359,7 +359,11 @@ export default function AgendaTable({
         revision.current = result.revision;
       }
       for (const replaced of result.overwrote || []) {
-        showReplaced(replaced, undo);
+        if (presenceRecords(replaced)) {
+          showPersonChanged(replaced, wordsRef.current);
+        } else {
+          showReplaced(replaced, undo);
+        }
       }
       read();
     });
@@ -507,6 +511,24 @@ export default function AgendaTable({
       />
     </Stack>
   );
+}
+
+/** The people an undo found changed since ({person, date, list, member} records), or null for anything else. */
+function presenceRecords(replaced) {
+  const records = Array.isArray(replaced.value) ? replaced.value : [];
+  const people = records.filter((record) => record?.person && record.list);
+  return people.length ? people : null;
+}
+
+/** "Person One was changed again since": an undo of who's here that met a later change to that person. */
+function showPersonChanged(replaced, words) {
+  const [record] = presenceRecords(replaced);
+  const name = words?.personName?.(record.person) || 'Someone';
+  notifications.show({
+    id: `agenda-person-changed-${replaced.op_id}`,
+    message: `${name} was changed again since`,
+    autoClose: UNDO_TOAST_MS,
+  });
 }
 
 /** "Replaced 'Song 19' set on another device · Undo". */

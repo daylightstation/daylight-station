@@ -780,6 +780,16 @@ describe('guests the people directory does not allow', () => {
     expect(entry.target.person).toEqual({ kind: 'user', id: 'person-2' });
   }));
 
+  it('refuses undoing a removal of a guest archived since', () => withDirectory(async () => {
+    await apply([addGuest('op-a', 'later')]);
+    const guest = { kind: 'guest', id: 'later' };
+    await apply([{ op_id: 'op-b', type: 'remove-person', person: guest, date: '2026-01-14' }]);
+    directory.resolve = async ({ person }) => ({ display: { name: person.id, avatar: null }, active: person.id !== 'later' });
+    const undone = await service.undo({ ...ids, opId: 'op-b', undoOpId: 'undo-b', actor: 'person-1', device: 'laptop' });
+    expect(undone.rejected).toEqual([expect.objectContaining({ op_id: 'undo-b', code: 'person_archived' })]);
+    expect((await stored()).people.map((entry) => entry.person.id)).toEqual(['person-1']);
+  }));
+
   it('refuses bringing an archived guest back from being away', () => withDirectory(async () => {
     const program = await stored();
     program.people.push({ id: 'g-gone', person: { kind: 'guest', id: 'gone' }, away: ['2026-01-14'] });
