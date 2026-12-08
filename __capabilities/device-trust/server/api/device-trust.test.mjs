@@ -58,6 +58,9 @@ describe('device-trust API', () => {
     expect(res.body).toMatchObject({ ok: true, status: 'pending', key: { keyId: 'device-1' } });
     expect(JSON.stringify(res.body)).not.toContain('publicKey');
     expect(sendOwnerPush).toHaveBeenCalledWith(expect.objectContaining({ title: 'Device key waiting' }));
+    // Plain words on the phone: no command line and no key id in the notice.
+    const { message } = sendOwnerPush.mock.calls[0][0];
+    expect(message).toBe('phone made a new device key. It is waiting to be confirmed on the home server.');
   });
 
   it('refuses a wrong token or another device\'s header with 401', async () => {
