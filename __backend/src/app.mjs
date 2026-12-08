@@ -733,6 +733,9 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   app.use('/api/v1', permissionGate({
     roles: authConfig?.roles || {},
     appRoutes: authConfig?.app_routes || {},
+    // Routes whose router checks a phone's own device credential (the location
+    // ingest): a phone outside the house network reaches that check.
+    deviceRoutes: authConfig?.device_routes || [],
     logger: rootLogger.child({ module: 'permissionGate' })
   }));
 

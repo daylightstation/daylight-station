@@ -63,6 +63,27 @@ A phone request carries three things, checked before the body is used:
 
 `fleet:phone-emulator` has no binding, so an emulator build can never write production.
 
+**The permission gate.** `location/*` is mapped in `app_routes`, so the household
+permission gate runs before the router. A phone has no sign-in and, away from the
+house network, no household role, so the gate alone would answer 401 before the
+router's device check ran. The phone routes are therefore listed as
+device-credential routes (`device_routes` in the auth configuration, added at
+startup by `withLocationAuthenticationConfiguration`):
+
+```
+POST location/points
+GET  location/places
+GET  location/*/timeline
+```
+
+A request to one of them that names a fleet device (`X-Daylight-Device: fleet:<key>`)
+and carries `Authorization: Bearer <token>` is passed to the router, and the router's
+check above decides. Without both headers, and on every other location route (place
+edits, for example), the gate applies as before. The phone inbox routes
+(`device/*`) have no such entry: today a phone reaches them because the
+reverse proxy presents a private address, which the network trust step treats as
+the house.
+
 ### `POST /points?user=<u>` (phone)
 
 ```json

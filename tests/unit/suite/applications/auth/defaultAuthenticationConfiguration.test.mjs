@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createDefaultAuthenticationConfiguration, withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
+import { createDefaultAuthenticationConfiguration, withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration, LOCATION_DEVICE_ROUTES } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
 
 describe('createDefaultAuthenticationConfiguration', () => {
   it('defines the default application access policy without changing its persisted shape', () => {
@@ -36,5 +36,12 @@ describe('createDefaultAuthenticationConfiguration', () => {
     expect(config.roles.guest.apps).toEqual([]);
     expect(config.app_routes.location).toEqual(['location/*']);
     expect(config.app_routes['state-gates']).toEqual(['state-gates/*', 'entitlements/*']);
+  });
+
+  it('lists the location phone routes as device-credential routes, keeping any already authored', () => {
+    const config = withLocationAuthenticationConfiguration({ device_routes: ['GET other/thing'] });
+    expect(config.device_routes).toEqual(['GET other/thing', ...LOCATION_DEVICE_ROUTES]);
+    expect(LOCATION_DEVICE_ROUTES).toContain('POST location/points');
+    expect(withLocationAuthenticationConfiguration(config).device_routes).toEqual(config.device_routes);
   });
 });
