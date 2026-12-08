@@ -1,0 +1,87 @@
+/**
+ * Meeting-date arithmetic for a series calendar.
+ * Dates are 'YYYY-MM-DD' strings. Nothing here names a weekday as a constant:
+ * the meeting day and the rollover time come from the series calendar.
+ */
+export const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+const SEARCH_BACK_DAYS = 13;
+const SEARCH_AHEAD_MEETINGS = 60;
+
+export function addDays(date, days) {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function weekdayOf(date) {
+  return new Date(`${date}T00:00:00Z`).getUTCDay();
+}
+
+/** The local calendar date and 'HH:MM' time of an instant in a timezone. */
+function localParts(now, timezone) {
+  const format = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  const parts = format.formatToParts(new Date(now));
+  const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return {
+    date: `${value.year}-${value.month}-${value.day}`,
+    time: `${value.hour}:${value.minute}`,
+  };
+}
+
+/** The first `count` meeting dates on or after `from`. */
+export function meetingDatesFrom({ calendar, from, count }) {
+  const target = WEEKDAYS.indexOf(calendar.meeting_day);
+  if (target < 0) {
+    throw new RangeError('Unknown meeting day');
+  }
+  const offset = (target - weekdayOf(from) + 7) % 7;
+  const first = addDays(from, offset);
+  return Array.from({ length: count }, (_, index) => addDays(first, index * 7));
+}
+
+/**
+ * The local date whose meeting is still running: before the rollover time,
+ * yesterday's meeting is still current (a late finish).
+ */
+function cutoffDate(local, rollover) {
+  if (local.time >= (rollover || '00:00')) {
+    return local.date;
+  }
+  return addDays(local.date, -1);
+}
+
+/**
+ * The meeting the screen should offer now: the earliest unskipped meeting
+ * whose effective date (held_on, else the meeting date) has not rolled over.
+ * Returns { date, heldOn, isToday }.
+ */
+export function currentOccurrence({ now, calendar, occurrences = {} }) {
+  const local = localParts(now, calendar.timezone);
+  const cutoff = cutoffDate(local, calendar.rollover);
+  const candidates = meetingDatesFrom({
+    calendar,
+    from: addDays(cutoff, -SEARCH_BACK_DAYS),
+    count: SEARCH_AHEAD_MEETINGS,
+  });
+  for (const date of candidates) {
+    const entry = occurrences[date] || {};
+    if (entry.skipped) {
+      continue;
+    }
+    const heldOn = entry.held_on || date;
+    if (heldOn >= cutoff) {
+      const isToday = heldOn === local.date || heldOn === cutoff;
+      return { date, heldOn, isToday };
+    }
+  }
+  throw new RangeError('No upcoming occurrence');
+}
