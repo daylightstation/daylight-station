@@ -202,6 +202,31 @@ describe('State Gates adapters', () => {
     ]);
   });
 
+  it('names rooms only from text room/location values, never from a device location setting', async () => {
+    // A phone's `location: {users: [...]}` is its location-sharing setting, not a
+    // room. Taken as a room it became a subject with no id and every State Gates
+    // write failed (2026-12-08: fitness rings never reached School).
+    const catalog = new ConfigStateGatesSubjectCatalog({
+      configService: {
+        getHouseholdUsers: () => [],
+        getHouseholdDevices: () => ({
+          devices: {
+            phone: { location: { users: ['user_4'] } },
+            tablet: { room: { users: [] }, location: 'yellow-room' },
+            blank: { room: '  ' },
+          },
+        }),
+      },
+    });
+    expect(await catalog.load('home')).toEqual([
+      { kind: 'household', id: 'home' },
+      { kind: 'device', id: 'phone' },
+      { kind: 'device', id: 'tablet' },
+      { kind: 'device', id: 'blank' },
+      { kind: 'room', id: 'yellow-room' },
+    ]);
+  });
+
   it('maps established roles to attestation and administrative capabilities', async () => {
     const authorizer = new RoleStateGatesAdministrationAuthorizer();
     await expect(authorizer.authorize({ id: 'p', roles: ['parent'] }, 'attest')).resolves.toEqual({ allowed: true });
