@@ -1260,3 +1260,74 @@ describe('worksheet scans', () => {
     expect(out).toMatchObject({ domain: 'worksheet', status: 'recorded' });
   });
 });
+
+// The phone's camera scanner (POST /api/v1/scan/phone) enters through the same
+// relay as a physical reader, as device `phone-scanner`. Whatever it scans must
+// reach the same collaborator, with the same arguments, as a physical reader
+// configured the same way: only the device name may differ.
+describe('phone scanner — same vocabulary as a physical reader', () => {
+  const urlRules = compileUrlRules([
+    { id: 'beeloo-page', match: '^https?://qr\\.beeloo\\.com/(?<id>[A-Za-z0-9_-]+)$', namespace: 'worksheet', platform: 'beeloo' },
+  ]);
+  const PHONE = 'phone-scanner';
+  const PHYSICAL = 'kitchen-gun';
+
+  /** Every collaborator call a harness saw, with the reader's id replaced by READER. */
+  function callsOf(h, device, book) {
+    const all = {
+      trigger: h.triggerDispatchService.handleEvent.mock.calls.map(([event]) => ({
+        source: event.source, location: event.location, value: event.value, meta: event.meta,
+      })),
+      school: h.schoolLifecycle.handleScan.mock.calls,
+      worksheet: h.schoolLifecycle.handleWorksheetScan.mock.calls,
+      nutriscan: h.applyScanToComposition.execute.mock.calls,
+      prompt: h.refreshPrompt.mock.calls,
+      upc: h.execute.mock.calls,
+      book: book.receive.mock.calls,
+    };
+    return JSON.parse(JSON.stringify(all).split(device).join('READER'));
+  }
+
+  function run(device, relayInstance) {
+    const book = { receive: vi.fn(async () => ({ status: 'pending' })) };
+    const schoolLifecycle = {
+      handlesCode: (code) => typeof code === 'string' && code.startsWith('sch:'),
+      handleScan: vi.fn(async () => ({ ok: true })),
+      handleWorksheetScan: vi.fn(async () => ({ status: 'recorded' })),
+    };
+    const applyScanToComposition = {
+      execute: vi.fn((args) => (args.code.startsWith('dl:') ? { handled: true, ok: true, kind: 'density', level: 4 } : { handled: false })),
+    };
+    const h = harness({ book, schoolLifecycle, applyScanToComposition, urlRules, relayInstances: { [device]: relayInstance } });
+    return { h, book };
+  }
+
+  const cases = [
+    ['go: content code', 'go:living-room:plex:594036', 'content'],
+    ['positional content code', 'office:plex:1', 'content'],
+    ['cmd: command', 'cmd:volume:30', 'content'],
+    ['nut: fridge sheet', 'nut:dl:4', 'nutribot'],
+    ['sch: school token', 'sch:abc123', 'content'],
+    ['a url rule (Beeloo worksheet QR)', 'https://qr.beeloo.com/glD5B71Bj', 'content'],
+    ['an ISBN', '9780064400558', 'content'],
+    ['an ISBN on the kitchen route', '9780064400558', 'nutribot'],
+    ['a bare UPC on content', '012345678905', 'content'],
+    ['a bare UPC on nutribot', '012345678905', 'nutribot'],
+  ];
+
+  it.each(cases)('%s reaches the same handler call', async (_name, code, route) => {
+    const relayInstance = route === 'nutribot' ? { route, scale_id: 'kitchen-food-scale' } : { route };
+    const physical = run(PHYSICAL, relayInstance);
+    const phone = run(PHONE, relayInstance);
+    const scan = (device) => ({ source: 'barcode-relay', device, route, code, ts: '2026-12-07 10:00:00', eventId: 'e1', eventIdOrigin: 'device' });
+    const fromPhysical = await physical.h.scanDispatch.handleScan(scan(PHYSICAL));
+    const fromPhone = await phone.h.scanDispatch.handleScan(scan(PHONE));
+    await new Promise((resolve) => setImmediate(resolve));
+    const physicalCalls = callsOf(physical.h, PHYSICAL, physical.book);
+    expect(callsOf(phone.h, PHONE, phone.book)).toEqual(physicalCalls);
+    // Something was called: a case that reaches nobody would pass vacuously.
+    expect(Object.values(physicalCalls).some((calls) => calls.length > 0)).toBe(true);
+    const strip = (out) => JSON.parse(JSON.stringify({ ...out }).split(PHONE).join(PHYSICAL));
+    expect(strip(fromPhone)).toEqual(JSON.parse(JSON.stringify({ ...fromPhysical })));
+  });
+});
