@@ -15,17 +15,11 @@ import ConfigIndicators from "./ConfigIndicators.jsx";
 import ProgressDisplay from "./ProgressDisplay.jsx";
 import { hasCacheEntry, loadSiblings } from "../lib/siblingsCache.js";
 import { useListsContext } from "./ListsContext.js";
-import { isContentIdLike } from "../lib/contentSearchLogic.js";
-import ContentCombobox from "../combobox/ContentCombobox.jsx";
-import { useAutoResolve } from "../combobox/useAutoResolve.js";
 import { ShimmerAvatar } from "./ShimmerAvatar.jsx";
-import { ContentValueCard, contentInfoFromPick } from './ContentDisplays.jsx';
 import { getCachedCatalogContentInfo, useCatalogContentInfo } from './catalogContentInfo.js';
 import { ItemDetailsDrawer } from "./ItemDetailsDrawer.jsx";
-import { AppParamPicker, AppParamResolutionNotice } from "./AppParamPicker.jsx";
-import { useAppParamOptions } from "./useAppParamOptions.js";
 import { ActionChipSelect } from "./ActionChipSelect.jsx";
-import { CapabilityWarning } from "./CapabilityWarning.jsx";
+import ListInputCell from "./ListInputCell.jsx";
 import { ActionMenu } from "../../../../frontend/src/lib/ui/ActionMenu.jsx";
 import { DaylightMediaPath } from "../../../../frontend/src/lib/api.mjs";
 import ImagePickerModal from "./ImagePickerModal.jsx";
@@ -76,7 +70,7 @@ function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, i
 
   const navigate = useNavigate();
   const { type: currentListType } = useParams();
-  const { flatItems, setContentInfo, contentInfoMap, inUseImages } = useListsContext();
+  const { flatItems, contentInfoMap, inUseImages } = useListsContext();
 
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -193,48 +187,6 @@ function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, i
       setLabelValue(item.label || '');
       setEditingLabel(false);
     }
-  };
-
-  // ── Content input (unified ContentCombobox wiring) ──
-  const { resolution: pendingApp, select: selectAppParam, retry: retryAppParam, clear: clearAppParam } = useAppParamOptions();
-
-  // Autosave the committed content id (twin parity: ignore empty/unchanged).
-  const commitInput = (value) => {
-    if (value && value !== item.input) {
-      log.info('input.change', { index: item.index, oldInput: item.input, newInput: value });
-      onUpdate({ input: value });
-    }
-  };
-
-  // Phase 0 auto-resolve survives at row level: freeform commits search in
-  // the background and replace the value only if it hasn't changed since.
-  const { maybeResolve, cancel: cancelAutoResolve } = useAutoResolve({
-    value: item.input,
-    onChange: (id, choice) => {
-      if (choice?.title) setContentInfo(id, contentInfoFromPick(id, choice));
-      commitInput(id);
-    },
-  });
-
-  // Input (content) change handler — receives (id, item?) from ContentCombobox.
-  const handleRowInputChange = (value, selectedItem) => {
-    // App that needs a parameter → show the param picker instead of saving.
-    if (selectedItem?.isApp && selectedItem.hasParam) {
-      log.info('app_param.prompt', { index: item.index, appId: selectedItem.appId, paramName: selectedItem.param?.name });
-      selectAppParam({ appId: selectedItem.appId, param: selectedItem.param });
-      return;
-    }
-    clearAppParam();
-    // Seed the shared content-info cache from the picked item so the display
-    // card renders instantly instead of flashing "Resolving...".
-    if (value && selectedItem?.title) {
-      setContentInfo(value, contentInfoFromPick(value, selectedItem));
-    }
-    // Freeform (non id-like) commit — kick off background auto-resolve.
-    if (value && !selectedItem && !isContentIdLike(value)) {
-      maybeResolve(value, 'row-commit');
-    }
-    commitInput(value);
   };
 
   // Action change handler
@@ -479,39 +431,13 @@ function ListsItemRow({ item, onUpdate, onDelete, onToggleActive, onDuplicate, i
       </div>
 
       <div className="col-input">
-        {pendingApp?.phase === 'ready' ? (
-          <AppParamPicker
-            appId={pendingApp.appId}
-            param={pendingApp.param}
-            options={pendingApp.options}
-            onCommit={(fullId) => { clearAppParam(); commitInput(fullId); }}
-            onCancel={clearAppParam}
-          />
-        ) : (
-          <>
-            <AppParamResolutionNotice resolution={pendingApp} onRetry={retryAppParam} onCancel={clearAppParam} />
-            <ContentCombobox
-              value={item.input}
-              onChange={handleRowInputChange}
-              appResults
-              selectContainers
-              renderValue={({ onStartEdit }) => (
-                <ContentValueCard
-                  value={item.input}
-                  contentInfo={contentInfo}
-                  onStartEdit={() => { cancelAutoResolve(); onStartEdit(); }}
-                />
-              )}
-            />
-          </>
-        )}
-        {/* Catches an action pointed at a source that can't perform it — the
-            failure mode that rendered `action: Display` on a files: image as a
-            blank frame with no error on either the screen or this preview. */}
-        <CapabilityWarning
-          input={item.input}
+        <ListInputCell
+          value={item.input}
           action={item.action}
+          contentInfo={contentInfo}
+          onCommit={(input) => onUpdate({ input })}
           onUpdate={onUpdate}
+          logIndex={item.index}
         />
       </div>
 
