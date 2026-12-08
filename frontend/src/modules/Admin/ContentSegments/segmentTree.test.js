@@ -96,7 +96,7 @@ describe('segmentTree', () => {
     expect(ungroup(tree, 'gi')).not.toBe(tree);
     const t1 = [{ type: 'group', id: 'p', title: 'p', kind: 'section', children: [inner, other] }];
     expect(ungroup(t1, 'go')).toBe(t1);
-    expect(ungroup(t1, 'gi')).toBe(t1);
+    expect(ungroup(t1, 'gi')).not.toBe(t1);
     const t2 = [{ type: 'group', id: 'p', title: 'p', kind: 'section', children: [other, inner] }];
     expect(ungroup(t2, 'gi')).toBe(t2);
     const t3 = [{ type: 'group', id: 'p', title: 'p', kind: 'section', children: [seg('a', 0), seg('b', 1), seg('c', 2), inner] }];
