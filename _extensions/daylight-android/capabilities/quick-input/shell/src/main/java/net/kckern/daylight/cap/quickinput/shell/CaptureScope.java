@@ -29,9 +29,20 @@ public final class CaptureScope {
 
     static boolean currentIs(String key) { return valid(key) && key.equals(current()); }
 
-    /** A restored camera request may stage its result privately before setup is available. */
+    /**
+     * Whether a camera screen may open for {@code owner}: always for a valid owner when no
+     * account is bound yet (a shortcut that cold-started the app: the screen opens on its
+     * "Starting up…" line and waits for the binding, CaptureScopeWait, before any camera or
+     * draft is shown), and when its own account is bound. A restored camera request may stage
+     * its result privately before setup is available. A fresh launch for another account than
+     * the bound one is refused at once.
+     */
     static boolean canOpenCameraSession(String owner, boolean restored) {
-        return valid(owner) && (restored || currentIs(owner));
+        return canOpenCameraSession(owner, current(), restored);
+    }
+
+    static boolean canOpenCameraSession(String owner, String current, boolean restored) {
+        return valid(owner) && (restored || current == null || owner.equals(current));
     }
 
     static boolean valid(String key) { return key != null && KEY.matcher(key).matches(); }

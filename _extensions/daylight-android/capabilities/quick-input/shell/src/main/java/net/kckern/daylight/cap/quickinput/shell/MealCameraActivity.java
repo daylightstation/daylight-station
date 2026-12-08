@@ -32,7 +32,9 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import net.kckern.daylight.api.PayloadPort;
 import net.kckern.daylight.shellkit.Buttons;
+import net.kckern.daylight.shellkit.PayloadReady;
 import net.kckern.daylight.shellkit.DaylightTheme;
 import net.kckern.daylight.shellkit.DaylightTheme.Type;
 import net.kckern.daylight.shellkit.MaxWidthFrame;
@@ -98,7 +100,19 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
     });
     private int queued;
     private int failed;
+    /** Shots kept on this phone while no account was bound; sent when the binding is back. UI thread only. */
+    private final List<String> held = new ArrayList<>();
+    /** Shots taken and still on their way to the queue (or to being kept). */
+    private final java.util.concurrent.atomic.AtomicInteger pendingShots = new java.util.concurrent.atomic.AtomicInteger();
     private String lastDraft;
+
+    /**
+     * The capture's account is bound to this screen's owner. A shortcut that cold-started the
+     * app opens this screen before the payload has bound it: the screen says "Starting up…" on
+     * black and opens the camera only once the binding is there (CaptureScopeWait).
+     */
+    private boolean verified;
+    private final CaptureScopeWait bindingWait = new CaptureScopeWait();
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -116,9 +130,77 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(Color.BLACK);
         build();
+        verified = CaptureScope.currentIs(owner);
+        // Unverified, the permission is asked once the account is (bindingReady): one message at a time.
+        if (verified) askCameraIfNeeded();
+    }
+
+    private void askCameraIfNeeded() {
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.CAMERA}, REQUEST_CAMERA);
         }
+    }
+
+    // ── the capture's account ───────────────────────────────────────────────
+
+    /** Wait on the black screen for the payload to start and bind the account; the shutter is off meanwhile. */
+    private void awaitBinding() {
+        showNotice(PayloadPort.named(MemoFiles.PORT).ready() ? CaptureScopeWait.CHECKING : PayloadReady.STARTING, null, null);
+        bindingWait.await(this, owner, this::bindingReady, this::bindingUnavailable, notice);
+    }
+
+    private void bindingReady() {
+        verified = true;
+        sendHeld();
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            hideNotice();
+            openWhenReady();
+        } else {
+            askCameraIfNeeded();
+        }
+    }
+
+    /**
+     * The account could not be confirmed. With nothing taken yet the screen closes with the
+     * reason, as before; once photos were taken it stays, says they are kept, and offers the
+     * wait again, so a shot is never lost to a payload that is slow to come back.
+     */
+    private void bindingUnavailable() {
+        if (queued == 0 && held.isEmpty() && pendingShots.get() == 0) {
+            Toast.makeText(getApplicationContext(), bindingWait.why(), Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        String what = held.isEmpty() ? bindingWait.why()
+                : CaptureScopeWait.heldWords(held.size() == 1 ? "Your photo" : "Your " + held.size() + " photos", bindingWait.why());
+        showNotice(what, "Try again", this::awaitBinding);
+    }
+
+    /** Shots kept while nothing was bound go to the queue now that their account is. */
+    private void sendHeld() {
+        // After the screen is gone the kept drafts stay on disk for the photo screen.
+        if (held.isEmpty() || shots.isShutdown()) return;
+        List<String> ids = new ArrayList<>(held);
+        shots.execute(() -> {
+            for (String id : ids) {
+                boolean sent;
+                try {
+                    sent = store.sendForCurrentOwner(id);
+                } catch (IOException | RuntimeException e) {
+                    Log.w(TAG, "kept shot not queued: " + e.getClass().getSimpleName());
+                    sent = false;
+                }
+                if (sent) CaptureFiles.tellPayload(this);
+                boolean done = sent;
+                runOnUiThread(() -> {
+                    if (!done) return;
+                    held.remove(id);
+                    queued++;
+                    lastDraft = id;
+                    showCounter();
+                });
+            }
+        });
     }
 
     private int dp(int value) {
@@ -249,6 +331,7 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
         super.onRequestPermissionsResult(request, permissions, results);
         if (request != REQUEST_CAMERA) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            if (!verified) return;   // the binding wait still shows its line; bindingReady opens the camera
             hideNotice();
             openWhenReady();
         } else {
@@ -291,12 +374,17 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
         cameraThread = new HandlerThread("Daylight-camera");
         cameraThread.start();
         cameraHandler = new Handler(cameraThread.getLooper());
+        if (!verified) {
+            awaitBinding();
+            return;
+        }
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) hideNotice();
         openWhenReady();
     }
 
     @Override protected void onPause() {
         active = false;
+        bindingWait.cancel();
         closeCamera();
         if (cameraThread != null) {
             cameraThread.quitSafely();
@@ -312,7 +400,7 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
     }
 
     private void openWhenReady() {
-        if (store == null || fellBack || camera != null || cameraHandler == null) return;
+        if (store == null || !verified || fellBack || camera != null || cameraHandler == null) return;
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return;
         if (view.isAvailable()) openCamera(view.getSurfaceTexture());
     }
@@ -463,11 +551,16 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
 
     private void takePhoto() {
         if (shotInFlight || camera == null || session == null) return;
-        if (!CaptureScope.currentIs(owner)) {
+        CaptureScopeWait.Shutter shutter = CaptureScopeWait.shutter(owner, CaptureScope.current());
+        if (shutter == CaptureScopeWait.Shutter.REFUSE) {
+            // Another account is bound now: this screen's account is no longer the phone's.
             Toast.makeText(getApplicationContext(), CaptureScopeWait.UNAVAILABLE, Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
+        // Nothing bound: the payload is restarting (background jobs restart it often). The shot
+        // is taken and kept; the shutter waits for the binding to come back.
+        if (shutter == CaptureScopeWait.Shutter.TAKE_AND_WAIT) awaitBinding();
         shotInFlight = true;
         flash.setAlpha(0.85f);
         flash.animate().alpha(0f).setDuration(160).start();
@@ -516,16 +609,25 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
             return;
         }
         byte[] jpeg = bytes;
-        shots.execute(() -> queueShot(jpeg));
+        pendingShots.incrementAndGet();
+        shots.execute(() -> {
+            try { queueShot(jpeg); } finally { pendingShots.decrementAndGet(); }
+        });
     }
 
-    /** One photo through the private draft pipeline, to the upload queue. Off the main thread. */
+    /**
+     * One photo through the private draft pipeline, to the upload queue. Off the main thread.
+     * The draft is written for this screen's account whether or not it is bound this moment
+     * (the same private staging a restored camera result gets); it is sent only once that
+     * account is bound, waiting for a restarting payload if need be. A shot whose account does
+     * not come back is kept on this phone as a draft and sent when it does.
+     */
     private void queueShot(byte[] jpeg) {
         CaptureDraftStore.Draft draft = null;
         boolean ok = false;
+        boolean kept = false;
         File encoded = null;
         try {
-            if (!CaptureScope.currentIs(owner)) throw new IOException("capture account not verified");
             draft = store.create(dest, label, CaptureDraftStore.Kind.PHOTO);
             String id = MemoFiles.newId(System.currentTimeMillis(), new SecureRandom().nextLong());
             String rawName = CaptureFiles.rawName(id, dest);
@@ -539,9 +641,18 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
             PhotoPlan.Preparation prepared = PhotoPlan.prepare(draft.confirmedPhoto(), encoded, new AndroidPixels());
             if (prepared != PhotoPlan.Preparation.READY) throw new IOException("preparation: " + prepared.name());
             if (!store.acceptPhoto(draft.id, encoded, true)) throw new IOException("photo not accepted");
-            if (!store.sendForCurrentOwner(draft.id)) throw new IOException("not queued");
-            CaptureFiles.tellPayload(this);
-            ok = true;
+            long began = android.os.SystemClock.elapsedRealtime();
+            while (CaptureScopeWait.keepWaiting(CaptureScope.current(), android.os.SystemClock.elapsedRealtime(), began)) {
+                try { Thread.sleep(100); } catch (InterruptedException stop) { Thread.currentThread().interrupt(); break; }
+            }
+            if (!CaptureScope.currentIs(owner)) {
+                kept = true;   // a whole photo on disk for its account: never discarded here
+                Log.w(TAG, "shot kept: capture account not bound");
+            } else {
+                if (!store.sendForCurrentOwner(draft.id)) throw new IOException("not queued");
+                CaptureFiles.tellPayload(this);
+                ok = true;
+            }
         } catch (IOException | RuntimeException e) {
             Log.w(TAG, "shot not queued: " + e.getMessage());
             if (draft != null) {
@@ -551,18 +662,26 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
             if (encoded != null) encoded.delete();
         }
         String sentId = ok && draft != null ? draft.id : null;
+        String keptId = kept && draft != null ? draft.id : null;
         runOnUiThread(() -> {
-            if (sentId != null) { queued++; lastDraft = sentId; } else failed++;
+            if (sentId != null) { queued++; lastDraft = sentId; }
+            else if (keptId != null) {
+                held.add(keptId);
+                // The binding came back while this shot waited out its window: send it now.
+                if (CaptureScope.currentIs(owner)) sendHeld();
+            }
+            else failed++;
             showCounter();
         });
     }
 
     private void showCounter() {
-        if (queued == 0 && failed == 0) return;
+        if (queued == 0 && failed == 0 && held.isEmpty()) return;
         counter.setVisibility(View.VISIBLE);
         StringBuilder text = new StringBuilder();
         if (queued > 0) text.append("✓ ").append(queued).append(" queued");
-        if (failed > 0) text.append(queued > 0 ? "  ·  " : "").append(failed).append(" not saved");
+        if (!held.isEmpty()) text.append(queued > 0 ? "  ·  " : "").append(held.size()).append(" kept on phone");
+        if (failed > 0) text.append(queued > 0 || !held.isEmpty() ? "  ·  " : "").append(failed).append(" not saved");
         if (queued > 0) text.append("  ·  Review");
         counter.setText(text);
     }

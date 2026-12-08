@@ -168,7 +168,8 @@ public class CaptureDraftStoreTest {
 
         CaptureDraftStore recreated = store();
         assertNull(CaptureScope.current());
-        assertFalse(CaptureScope.canOpenCameraSession(OWNER, false));
+        // Nothing bound: a fresh launch opens and waits for the binding (a cold-started shortcut).
+        assertTrue(CaptureScope.canOpenCameraSession(OWNER, false));
         assertTrue(CaptureScope.canOpenCameraSession(OWNER, true));
         assertFalse(CaptureScope.canOpenCameraSession(null, true));
         assertFalse(CaptureScope.currentIs(OWNER));
