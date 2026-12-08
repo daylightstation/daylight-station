@@ -138,7 +138,11 @@ final class DeviceShelf {
         cell.setBackground(t.pressable(t.round(0x00000000, DaylightTheme.Radius.SMALL)));
         cell.setContentDescription(tile.title + (tile.pinned ? ", pinned" : ""));
         UiTelemetry.tag(cell, tile.pinned ? "shelf.pinned" : "shelf.played");
-        cell.setOnClickListener(v -> play.start(tile.how, tile.playId, tile.title, tile.thumbnail));
+        cell.setOnClickListener(v -> {
+            UiTelemetry.note(PayloadMedia.OBSERVE, "remote.shelf.play", "device", device, "id", tile.playId,
+                    "how", tile.how, "pinned", tile.pinned, "kind", tile.kind);
+            play.start(tile.how, tile.playId, tile.title, tile.thumbnail);
+        });
         cell.setOnLongClickListener(v -> { togglePin(tile); return true; });
         return cell;
     }

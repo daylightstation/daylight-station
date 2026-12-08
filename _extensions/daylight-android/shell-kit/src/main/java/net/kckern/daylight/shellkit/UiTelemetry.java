@@ -93,6 +93,7 @@ public final class UiTelemetry {
                 instance = new UiTelemetry(context);
                 Context app = context.getApplicationContext();
                 if (app instanceof Application) instance.listen((Application) app);
+                instance.drainEarly();
             }
             return instance;
         }
@@ -145,10 +146,76 @@ public final class UiTelemetry {
         t.io.execute(() -> t.scheduleJob(true));
     }
 
-    /** A named event from a screen ("now-playing", "stage", {to: "lyrics"}). Ignored before install. */
+    /** Events from before the first screen or service set telemetry up: kept here, recorded at setup. */
+    private static final java.util.ArrayDeque<Object[]> early = new java.util.ArrayDeque<>();
+    private static final int MAX_EARLY = 200;
+
+    /**
+     * A named event from a screen ("now-playing", "stage", {to: "lyrics"}). Before setup it is held
+     * (up to {@link #MAX_EARLY}) and recorded once a screen or service sets telemetry up.
+     */
     public static void event(String screen, String name, JSONObject data) {
         UiTelemetry t = instance;
-        if (t != null) t.record(name, screen, data);
+        if (t != null) { t.record(name, screen, data); return; }
+        synchronized (early) {
+            if (early.size() >= MAX_EARLY) early.pollFirst();
+            early.addLast(new Object[] { screen, name, data });
+        }
+    }
+
+    /**
+     * The one-line form: {@code note("Remote", "remote.command", "device", id, "ok", true, "ms", 230)}.
+     * Pairs of key and value (a null value is left out); recorded on disk at once and sent when home
+     * can be reached, however long that takes (the offline queue: TelemetryStore). Use it for every
+     * action, outcome and change of state that crosses devices.
+     */
+    public static void note(String screen, String name, Object... keyValues) {
+        event(screen, name, data(keyValues));
+    }
+
+    /** The same from a service or a class with a Context and no screen: sets telemetry up if needed. */
+    public static void note(Context context, String screen, String name, Object... keyValues) {
+        event(context, screen, name, data(keyValues));
+    }
+
+    private static final java.util.Map<String, String> lastState = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * A state that is polled (a screen's reach, a tile's state): records {@code name} only when the
+     * value of {@code key} changes, with {from, to} and the extra pairs. True when it changed.
+     */
+    public static boolean transition(String screen, String name, String key, String value, Object... keyValues) {
+        String v = value == null ? "" : value;
+        String before = lastState.put(key, v);
+        if (v.equals(before)) return false;
+        Object[] all = java.util.Arrays.copyOf(keyValues, keyValues.length + 4);
+        all[keyValues.length] = "from";
+        all[keyValues.length + 1] = before;
+        all[keyValues.length + 2] = "to";
+        all[keyValues.length + 3] = v;
+        note(screen, name, all);
+        return true;
+    }
+
+    static JSONObject data(Object... keyValues) {
+        JSONObject d = new JSONObject();
+        for (int i = 0; keyValues != null && i + 1 < keyValues.length; i += 2) {
+            Object k = keyValues[i], v = keyValues[i + 1];
+            if (k == null || v == null) continue;
+            try { d.put(String.valueOf(k), v instanceof Number || v instanceof Boolean ? v : String.valueOf(v)); }
+            catch (org.json.JSONException ignored) { /* a non-finite number: left out */ }
+        }
+        return d;
+    }
+
+    /** Held early events, recorded in the order they happened. */
+    private void drainEarly() {
+        while (true) {
+            Object[] e;
+            synchronized (early) { e = early.pollFirst(); }
+            if (e == null) return;
+            record((String) e[1], (String) e[0], (JSONObject) e[2]);
+        }
     }
 
     /** The same, from a service with no screen open yet (the media service's queue): recorded, sent later. */

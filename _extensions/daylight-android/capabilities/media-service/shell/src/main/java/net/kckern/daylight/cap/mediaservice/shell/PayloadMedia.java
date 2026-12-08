@@ -6,6 +6,7 @@ import net.kckern.daylight.api.PayloadPort;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import net.kckern.daylight.shellkit.UiTelemetry;
 
 import java.util.Collections;
 import java.util.List;
@@ -258,22 +259,72 @@ final class PayloadMedia {
 
     /** What one screen is doing now: {ok, status, snapshot?, lastSeenAt?}. */
     String screenSession(String device, long waitMs) throws Exception {
-        return port.call(new JSONObject().put("op", "screen-session").put("device", device).toString(), waitMs);
+        long at = android.os.SystemClock.elapsedRealtime();
+        try {
+            String answer = port.call(new JSONObject().put("op", "screen-session").put("device", device).toString(), waitMs);
+            noteSession(device, answer, android.os.SystemClock.elapsedRealtime() - at);
+            return answer;
+        } catch (Exception failed) {
+            UiTelemetry.transition(OBSERVE, "remote.session", "session:" + device, "unreachable",
+                    "device", device, "error", failed.getClass().getSimpleName());
+            throw failed;
+        }
     }
+
+    /** The screen the phone reads, recorded when what it says changes (status, state, item), never on every poll. */
+    private static void noteSession(String device, String answer, long ms) {
+        try {
+            JSONObject r = new JSONObject(answer);
+            JSONObject snap = r.optJSONObject("snapshot");
+            JSONObject item = snap == null ? null : snap.optJSONObject("currentItem");
+            String state = r.optInt("status", 0) + (snap == null ? "" : ":" + snap.optString("state", ""));
+            UiTelemetry.transition(OBSERVE, "remote.session", "session:" + device, state,
+                    "device", device, "item", item == null ? null : item.optString("contentId", null), "ms", ms);
+        } catch (Exception unreadable) {
+            UiTelemetry.transition(OBSERVE, "remote.session", "session:" + device, "unreadable", "device", device);
+        }
+    }
+
+    /** Where cross-device events are recorded (the log's context.component). */
+    static final String OBSERVE = "Remote";
 
     /** A player's shelf: {ok, pinned:[…], played:[…]} (ShelfTiles reads it). */
     String screenShelf(String device, long waitMs) throws Exception {
+        UiTelemetry.note(OBSERVE, "remote.shelf.read", "device", device);
         return port.call(new JSONObject().put("op", "screen-shelf").put("device", device).put("limit", ShelfTiles.MAX).toString(), waitMs);
     }
 
     /** Pins {@code item} to a player, or takes the pin off: {ok, pinned}. */
     String screenPin(String device, JSONObject item, boolean on, long waitMs) throws Exception {
-        return port.call(new JSONObject().put("op", "screen-pin").put("device", device).put("item", item).put("on", on).toString(), waitMs);
+        String answer = null;
+        try {
+            answer = port.call(new JSONObject().put("op", "screen-pin").put("device", device).put("item", item).put("on", on).toString(), waitMs);
+            return answer;
+        } finally {
+            UiTelemetry.note(OBSERVE, on ? "remote.pin" : "remote.unpin", "device", device,
+                    "id", item == null ? null : item.optString("id", null), "kind", item == null ? null : item.optString("kind", null),
+                    "ok", answer != null && answer.contains("\"ok\":true"));
+        }
     }
 
     /** One command to a screen (built by ScreenCommands): {ok, status, accepted, commandId, code?, error?}. */
     String screenCommand(JSONObject request, long waitMs) throws Exception {
-        return port.call(request.toString(), waitMs);
+        long at = android.os.SystemClock.elapsedRealtime();
+        String device = request.optString("device"), kind = request.optString("command"), control = ScreenCommands.controlOf(request);
+        try {
+            String answer = port.call(request.toString(), waitMs);
+            JSONObject r = new JSONObject(answer);
+            // Every command to another device, with what became of it: the one record of remote control.
+            UiTelemetry.note(OBSERVE, "remote.command", "device", device, "command", kind, "control", control,
+                    "action", request.optString("action", request.optString("queueOp", "")),
+                    "status", r.optInt("status", 0), "accepted", r.optBoolean("accepted", false),
+                    "code", r.optString("code", null), "ms", android.os.SystemClock.elapsedRealtime() - at);
+            return answer;
+        } catch (Exception failed) {
+            UiTelemetry.note(OBSERVE, "remote.command.failed", "device", device, "command", kind, "control", control,
+                    "error", failed.getClass().getSimpleName(), "ms", android.os.SystemClock.elapsedRealtime() - at);
+            throw failed;
+        }
     }
 
     /** One track's loudness curve and quality: {ok, levels:{samples, quality}} or {ok, none:true}. */

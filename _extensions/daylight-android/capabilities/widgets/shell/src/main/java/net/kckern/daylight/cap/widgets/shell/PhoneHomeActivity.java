@@ -2737,17 +2737,17 @@ public class PhoneHomeActivity extends Activity {
                     net.kckern.daylight.shellkit.ItemSheet.of(PhoneHomeActivity.this, "Home")
                             .heading(name, "Asleep. Home can turn it on.")
                             .row(net.kckern.daylight.shellkit.R.drawable.daylight_ic_play, "Play something", "Turns it on, then pick what to play",
-                                    () -> { wake(); open(false); })
+                                    () -> { choice("play-something"); wake(); open(false); })
                             .row(net.kckern.daylight.shellkit.R.drawable.daylight_ic_power, "Turn on", speaker ? null : "Then the D-pad, from its menu",
-                                    () -> { wake(); open(!speaker); })
+                                    () -> { choice("turn-on"); wake(); open(!speaker); })
                             .show();
                     return;
                 }
                 case OFF: {
                     net.kckern.daylight.shellkit.ItemSheet.of(PhoneHomeActivity.this, "Home")
                             .heading(name, "Off. Home can't turn it on: it has to be switched on where it is.")
-                            .row(net.kckern.daylight.shellkit.R.drawable.daylight_ic_cast, "Play on another device", null, this::openPicker)
-                            .row(net.kckern.daylight.shellkit.R.drawable.daylight_ic_expand, "Open anyway", null, () -> open(!speaker))
+                            .row(net.kckern.daylight.shellkit.R.drawable.daylight_ic_cast, "Play on another device", null, () -> { choice("another-device"); openPicker(); })
+                            .row(net.kckern.daylight.shellkit.R.drawable.daylight_ic_expand, "Open anyway", null, () -> { choice("open-anyway"); open(!speaker); })
                             .show();
                     return;
                 }
@@ -2755,6 +2755,10 @@ public class PhoneHomeActivity extends Activity {
                     wake();
                     open(!speaker);
             }
+        }
+
+        private void choice(String which) {
+            net.kckern.daylight.shellkit.UiTelemetry.note("Home", "device.choice", "device", id, "state", now.name().toLowerCase(java.util.Locale.ROOT), "choice", which);
         }
 
         /** Now playing on this player with its target picker open (Play on…). */
@@ -2778,7 +2782,16 @@ public class PhoneHomeActivity extends Activity {
             String body;
             try { body = new JSONObject().put("op", "screen-wake").put("device", id).toString(); }
             catch (Exception impossible) { return; }
-            call("media", body, reply -> askLive(id), failure -> toast("Couldn't reach home to turn " + name + " on"));
+            long at = android.os.SystemClock.elapsedRealtime();
+            net.kckern.daylight.shellkit.UiTelemetry.note("Home", "device.wake", "device", id, "state", now.name().toLowerCase(java.util.Locale.ROOT));
+            call("media", body, reply -> {
+                net.kckern.daylight.shellkit.UiTelemetry.note("Home", "device.wake.answer", "device", id, "woken", reply.optBoolean("woken", false),
+                        "status", reply.optInt("status", 0), "ms", android.os.SystemClock.elapsedRealtime() - at);
+                askLive(id);
+            }, failure -> {
+                net.kckern.daylight.shellkit.UiTelemetry.note("Home", "device.wake.failed", "device", id, "error", String.valueOf(failure), "ms", android.os.SystemClock.elapsedRealtime() - at);
+                toast("Couldn't reach home to turn " + name + " on");
+            });
         }
 
         private void showKind() {
@@ -2795,6 +2808,9 @@ public class PhoneHomeActivity extends Activity {
             JSONObject snap = reply.optJSONObject("snapshot");
             JSONObject item = snap == null ? null : snap.optJSONObject("currentItem");
             now = DeviceState.of(status, snap, wakeable);
+            // What the household's players are doing, as this phone saw it: each change, not each poll.
+            net.kckern.daylight.shellkit.UiTelemetry.transition("Home", "device.state", "tile:" + id, now.name().toLowerCase(java.util.Locale.ROOT),
+                    "device", id, "status", status, "wakeable", wakeable);
             String line;
             boolean live = false, off = now.dimmed();
             if (now == DeviceState.PLAYING || now == DeviceState.PAUSED) {

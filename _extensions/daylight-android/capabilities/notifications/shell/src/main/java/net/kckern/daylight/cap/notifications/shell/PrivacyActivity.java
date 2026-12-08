@@ -181,6 +181,7 @@ public final class PrivacyActivity extends Activity {
     }
 
     private void setSwitch(String id, String label, boolean on, Switch control) {
+        net.kckern.daylight.shellkit.UiTelemetry.note("Privacy", "privacy.switch", "id", id, "on", on);
         Buttons.enable(control, false);
         worker.execute(() -> {
             JSONObject answer = null;
@@ -542,6 +543,7 @@ public final class PrivacyActivity extends Activity {
             control.setContentDescription(label + ", " + PrivacyWords.ANDROID_SWITCH);
             control.setOnCheckedChangeListener((button, checked) -> {
                 button.setChecked(!checked);
+                net.kckern.daylight.shellkit.UiTelemetry.note("Privacy", "privacy.grant-screen", "check", check, "granted", granted);
                 if (!SpecialPermissionChecks.openGrantScreen(this, check)) {
                     Toast.makeText(this, "Open Settings to change " + label, Toast.LENGTH_SHORT).show();
                 }

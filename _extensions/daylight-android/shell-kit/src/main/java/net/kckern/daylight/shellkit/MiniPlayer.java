@@ -125,6 +125,11 @@ public final class MiniPlayer {
         float density = activity.getResources().getDisplayMetrics().density;
         int limit = Math.round(activity.getResources().getDisplayMetrics().heightPixels * MiniPlayerStack.MAX_SHARE);
         boolean[] slim = MiniPlayerStack.compact(targets.size(), Math.round(FULL_RAIL_DP * density), limit, openIndex);
+        int folded = 0;
+        for (boolean b : slim) if (b) folded++;
+        // Which players have a rail, and how many are folded: recorded when that changes.
+        UiTelemetry.transition(screen, "mini.rails", "mini.rails", String.join(",", targets) + "/" + folded,
+                "rails", targets.size(), "folded", folded);
         for (int i = 0; i < targets.size(); i++) {
             final String target = targets.get(i);
             MiniPlayerRail r = rails.get(i);

@@ -140,6 +140,21 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private String remoteStatus = "";
     /** The screen's reach as its session last said (IDLE, OFF, NOT_ON, …); empty for this phone. */
     private String remoteReach = "";
+    /** The service's extras that came before the controller was ours (see onExtrasChanged). */
+    private Bundle earlyExtras;
+
+    /** The remote service's line, reach and lock state, and a refused start. */
+    private void applyExtras(Bundle extras) {
+        long refusedAt = extras.getLong(Starting.EXTRA_REFUSED_AT, -1);
+        if (starting != null && refusedAt >= starting.askedAt) {
+            starting.fail(extras.getString(Starting.EXTRA_REFUSED_WHY, ""),
+                    net.kckern.daylight.shellkit.FailureWords.networkValidated(this));
+        }
+        remoteStatus = extras.getString(RemoteControlService.EXTRA_STATUS, "");
+        remoteReach = extras.getString(RemoteControlService.EXTRA_REACH, "");
+        remoteLocked = extras.getString(RemoteControlService.EXTRA_LOCKED, "");
+        render();
+    }
     /** The target's refused controls (RemoteControlService.EXTRA_LOCKED); "" for a screen. */
     private String remoteLocked = "";
     /** Over the stage while the screen has nothing to play: what to start there, or a way out. */
@@ -875,6 +890,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         remoteStatus = "";
         remoteReach = "";
         remoteLocked = "";
+        earlyExtras = null;
         shownArtwork = null;
         clock.reset();
         pickedSnapshot = snapshot;
@@ -965,16 +981,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             pending = new MediaController.Builder(this, token)
                     .setListener(new MediaController.Listener() {
                         @Override public void onExtrasChanged(MediaController c, Bundle extras) {
-                            if (c != controller) return;
-                            long refusedAt = extras.getLong(Starting.EXTRA_REFUSED_AT, -1);
-                            if (starting != null && refusedAt >= starting.askedAt) {
-                                starting.fail(extras.getString(Starting.EXTRA_REFUSED_WHY, ""),
-                                        net.kckern.daylight.shellkit.FailureWords.networkValidated(NowPlayingActivity.this));
+                            // The service sends its extras on connect, before the future hands us the controller:
+                            // kept, and applied once it is ours (else the reach waits for a change that may never come).
+                            if (c != controller) {
+                                if (controller == null) earlyExtras = extras;
+                                return;
                             }
-                            remoteStatus = extras.getString(RemoteControlService.EXTRA_STATUS, "");
-                            remoteReach = extras.getString(RemoteControlService.EXTRA_REACH, "");
-                            remoteLocked = extras.getString(RemoteControlService.EXTRA_LOCKED, "");
-                            render();
+                            applyExtras(extras);
                         }
                         @Override public void onDisconnected(MediaController c) {
                             if (c == controller) {
@@ -995,6 +1008,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     MediaController c = mine.get();
                     if (!forTarget.equals(target) || isFinishing()) { c.release(); return; }
                     controller = c;
+                    if (earlyExtras != null) { Bundle early = earlyExtras; earlyExtras = null; applyExtras(early); }
                     connectedAt = SystemClock.elapsedRealtime();
                     frame = null;
                     connectionLine = "";
@@ -2727,7 +2741,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // Nothing loaded and the start panel up: the title says what is (not) happening. The empty seek row, the
         // transport and icon row (nothing to press) and a status that repeats the title give their height to the panel.
         boolean bareDeck = !hasItem && (idleScreen || offScreen || idleHere) && starting == null;
-        // An idle screen: the header already says Idle and the panel is the invitation; no title line.
+        // An idle screen: the header already says Ready and the panel is the invitation; no title line.
         title.setVisibility(bareDeck && idleScreen ? View.GONE : View.VISIBLE);
         title.setTextColor(hasItem ? theme.ink : theme.inkMuted);
         if (hasItem) {
@@ -3841,7 +3855,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (w == 0 || h == 0) return;   // the layout listener sizes it once the box is laid out
         int glyph = Math.round(Math.min(w, h) * GLYPH_SHARE);
         int px = Math.max(0, (w - glyph) / 2), py = Math.max(0, (h - glyph) / 2);
-        if (art.getPaddingLeft() != px || art.getPaddingTop() != py) art.setPadding(px, py, px, py);
+        if (art.getPaddingLeft() == px && art.getPaddingTop() == py) return;
+        art.setPadding(px, py, px, py);
+        // ImageView fits its drawable only when its frame or drawable changes, never its padding: set again,
+        // the glyph is fitted inside the new padding (else it keeps the full box's scale, pushed off its corner).
+        android.graphics.drawable.Drawable glyphDrawable = art.getDrawable();
+        art.setImageDrawable(null);
+        art.setImageDrawable(glyphDrawable);
     }
 
     private static final float GLYPH_SHARE = 0.4f;

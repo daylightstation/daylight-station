@@ -327,6 +327,8 @@ final class ScreenPlayer extends SimpleBasePlayer {
 
     /** The locked list last published with the line: a change is published even when the line is the same. */
     private String shownLocked;
+    /** The reach last published with the line. */
+    private String shownReach = "";
 
     private void publishStatus() {
         String line = unconfirmed ? "Checking " + name + "…"
@@ -334,10 +336,13 @@ final class ScreenPlayer extends SimpleBasePlayer {
                 : !intentLine().isEmpty() ? intentLine()
                 : !commandLine.isEmpty() && SystemClock.elapsedRealtime() - commandLineAt < COMMAND_LINE_MS
                 ? commandLine : snap.statusLine(name, startedHere());
-        String locked = lockedWords();
-        if (line.equals(shownLine) && locked.equals(shownLocked)) return;
+        String locked = lockedWords(), reach = reach().name();
+        // The reach rides with the line (Now playing's header reads it): a ready screen's line is the same
+        // before and after its first answer, so a change of reach alone is published too.
+        if (line.equals(shownLine) && locked.equals(shownLocked) && reach.equals(shownReach)) return;
         shownLine = line;
         shownLocked = locked;
+        shownReach = reach;
         status.changed(line);
     }
 

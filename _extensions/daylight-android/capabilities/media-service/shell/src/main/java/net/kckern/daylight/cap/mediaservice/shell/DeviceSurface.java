@@ -58,7 +58,8 @@ final class DeviceSurface {
         if (kind == Kind.PHONE) return "Idle";
         if (off) return "Off";
         if ("UNREACHABLE".equals(r) || "ERROR".equals(r)) return "Unreachable";
-        if ("IDLE".equals(r) || "PLAYING_OR_PAUSED".equals(r)) return "Idle";
+        // The Devices tile's word (DeviceState.READY): it answers and nothing is loaded.
+        if ("IDLE".equals(r) || "PLAYING_OR_PAUSED".equals(r)) return "Ready";
         return "Checking…";
     }
 

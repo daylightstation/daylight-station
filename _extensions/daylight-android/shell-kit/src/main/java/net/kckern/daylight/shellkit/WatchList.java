@@ -53,6 +53,7 @@ public final class WatchList {
             cache = added(now, new Watched(id, name));
             save(c);
         }
+        UiTelemetry.note(c, "Remote", "watch.add", "device", id, "watched", cache.size());
         tell();
     }
 
@@ -63,6 +64,7 @@ public final class WatchList {
             cache = now;
             save(c);
         }
+        UiTelemetry.note(c, "Remote", "watch.remove", "device", id, "watched", cache.size());
         tell();
     }
 

@@ -45,7 +45,7 @@ public class DeviceSurfaceTest {
         DeviceSurface.Kind tv = DeviceSurface.Kind.SCREEN, phone = DeviceSurface.Kind.PHONE;
         assertEquals("Playing", DeviceSurface.reachLine(tv, "PLAYING_OR_PAUSED", true, true, true, false));
         assertEquals("Paused", DeviceSurface.reachLine(tv, "PLAYING_OR_PAUSED", true, true, false, false));
-        assertEquals("Idle", DeviceSurface.reachLine(tv, "IDLE", true, false, false, false));
+        assertEquals("Ready", DeviceSurface.reachLine(tv, "IDLE", true, false, false, false));
         assertEquals("Off", DeviceSurface.reachLine(tv, "OFF", true, false, false, false));
         assertEquals("Off", DeviceSurface.reachLine(tv, "NOT_ON", true, false, false, false));
         assertEquals("Unreachable", DeviceSurface.reachLine(tv, "UNREACHABLE", true, false, false, false));
