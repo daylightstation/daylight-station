@@ -34,13 +34,16 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Permissions & data: every special permission this build asks for, what it is for, where
+ * This device: everything about managing the device the app runs on, phone or tablet. First its
+ * connections (the Freematics, the car's OBD dongle, where the build has it), then its battery
+ * budget drawn as meters (the push link's, where the build has one), then Privacy & permissions:
+ * every special permission this build asks for, what it is for, where
  * its data goes, whether Android allows it, and, where the person may turn the feature
  * off, its switch. Then the location trail's state and this phone's keys. Everything is
  * read from the payload's "privacy" port (the notifications capability, GET /privacy) and
  * read again each time the screen comes back.
  *
- * Opened from the phone's Connect tab and from every setup notice (daylight://settings,
+ * Opened from the Devices tab's header and from every setup notice (daylight://settings,
  * settings/permission/<id>, settings/location, settings/keys, through the link activity).
  * The extra {@link #FOCUS} names the card to scroll to and light up briefly:
  * permission/<id>, location or keys (PrivacyWords.focus).
@@ -58,6 +61,10 @@ public final class PrivacyActivity extends Activity {
     private ScrollView scroll;
     private TextView statement;
     private LinearLayout cards;
+    /** Connections and Battery, above the statement. */
+    private LinearLayout deviceCards;
+    private LinearLayout batteryBox;
+    private String batteryShown = "";
     private String rendered = "";
     private String focus = "";
     /** The scroll position to put back after the next render (a switch moved); -1 for none. */
@@ -87,7 +94,15 @@ public final class PrivacyActivity extends Activity {
         page.setPadding(0, dp(Space.XL), 0, dp(Space.XL));
         // The title is the action bar's: the page opens on the statement, then the groups.
         page.setPadding(0, dp(Space.S), 0, dp(Space.XL));
+        deviceCards = column();
+        page.addView(deviceCards);
+        addConnections();
+        TextView privacy = t.text(this, PrivacyWords.PRIVACY_TITLE, Type.LABEL, t.inkMuted, true);
+        privacy.setPadding(dp(Space.XS), dp(Space.L), 0, dp(Space.XS));
+        if (android.os.Build.VERSION.SDK_INT >= 28) privacy.setAccessibilityHeading(true);
+        page.addView(privacy);
         statement = t.text(this, PrivacyWords.statement(""), Type.LABEL, t.inkMuted, false);
+        statement.setPadding(dp(Space.XS), 0, dp(Space.XS), 0);
         page.addView(statement);
         cards = column();
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -110,6 +125,7 @@ public final class PrivacyActivity extends Activity {
         super.onResume();
         active = true;
         load();
+        loadBattery();
     }
 
     @Override protected void onPause() {
@@ -183,6 +199,167 @@ public final class PrivacyActivity extends Activity {
                 load();
             });
         });
+    }
+
+    // ── connections and battery ───────────────────────────────────────────────
+
+    private static final String FREEMATICS = "net.kckern.daylight.cap.widgets.shell.FreematicsActivity";
+    private static final String BATTERY_PORT = "push-battery";
+    private static final int R_SPEED = net.kckern.daylight.shellkit.R.drawable.daylight_ic_speed;
+    private static final int R_BATTERY = net.kckern.daylight.shellkit.R.drawable.daylight_ic_battery;
+
+    /** What this device links to: the Freematics where the build has it. Nothing else yet, so no group without it. */
+    private void addConnections() {
+        Intent freematics = new Intent().setClassName(this, FREEMATICS);
+        if (getPackageManager().resolveActivity(freematics, 0) == null) return;
+        LinearLayout g = group(deviceCards, "Connections");
+        LinearLayout row = row(null, R_SPEED, "Freematics", "The car's OBD dongle over Bluetooth, for the car screen", false, null, null);
+        View r = row.getChildAt(0);
+        android.widget.ImageView chevron = new android.widget.ImageView(this);
+        chevron.setImageResource(net.kckern.daylight.shellkit.R.drawable.daylight_ic_chevron);
+        chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ((LinearLayout) r).addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        r.setBackground(t.pressable(null));
+        r.setContentDescription("Freematics, the car's OBD dongle over Bluetooth. Manage the connection");
+        r.setOnClickListener(v -> startActivity(freematics));
+        net.kckern.daylight.shellkit.UiTelemetry.tag(r, "device.freematics");
+        addRow(g, row);
+    }
+
+    /** The battery budget, where the build has a push link; a device without one shows no Battery group. */
+    private void loadBattery() {
+        worker.execute(() -> {
+            JSONObject status;
+            try {
+                status = new JSONObject(PayloadPort.named(BATTERY_PORT).call("{\"op\":\"status\"}", WAIT_MS));
+            } catch (Exception noPushLink) {
+                status = null;
+            }
+            JSONObject answer = status;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed() || answer == null) return;
+                String next = answer.toString();
+                if (next.equals(batteryShown)) return;
+                batteryShown = next;
+                renderBattery(answer);
+            });
+        });
+    }
+
+    /** Whether the Battery card is open; kept across a re-render. */
+    private boolean batteryOpen;
+
+    /**
+     * One row, collapsed: the headline, the measure nearest its budget as a percentage, and its bar. A tap opens
+     * every measure against its budget and the notifications shown smaller.
+     */
+    private void renderBattery(JSONObject status) {
+        if (batteryBox == null) batteryBox = group(deviceCards, "Battery");
+        batteryBox.removeAllViews();
+        boolean saving = DeviceBattery.saving(status);
+        java.util.List<DeviceBattery.Meter> meters = DeviceBattery.meters(status);
+        DeviceBattery.Meter closest = DeviceBattery.closest(meters);
+        boolean over = closest != null && closest.over;
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setMinimumHeight(dp(64));
+        top.setPadding(dp(Space.M), dp(Space.S), dp(Space.M), dp(Space.S));
+        android.widget.ImageView badge = new android.widget.ImageView(this);
+        badge.setImageResource(R_BATTERY);
+        badge.setImageTintList(android.content.res.ColorStateList.valueOf(saving ? t.attention : t.primary));
+        badge.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
+        badge.setPadding(dp(8), dp(8), dp(8), dp(8));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        top.addView(badge, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout words = column();
+        words.setPaddingRelative(dp(Space.M), 0, dp(Space.S), 0);
+        String headline = DeviceBattery.headline(status), summary = DeviceBattery.summary(closest);
+        words.addView(t.text(this, headline, Type.BODY, t.ink, true));
+        words.addView(t.text(this, summary, Type.LABEL, over ? t.attention : t.inkMuted, false));
+        if (closest != null) {
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, dp(10));
+            bp.topMargin = dp(Space.XS);
+            words.addView(new MeterBar(this, closest), bp);
+        }
+        top.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        android.widget.ImageView chevron = new android.widget.ImageView(this);
+        chevron.setImageResource(net.kckern.daylight.shellkit.R.drawable.daylight_ic_chevron);
+        chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        top.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        top.setBackground(t.pressable(null));
+        batteryBox.addView(top);
+
+        LinearLayout open = column();
+        open.setPadding(dp(Space.M + 40 + Space.M), 0, dp(Space.M), dp(Space.M));
+        String detail = DeviceBattery.detail(status);
+        if (!detail.isEmpty()) open.addView(t.text(this, detail, Type.LABEL, t.attention, false));
+        for (DeviceBattery.Meter m : meters) {
+            LinearLayout labels = new LinearLayout(this);
+            labels.setPadding(0, dp(Space.S), 0, 0);
+            labels.addView(t.text(this, m.name, Type.LABEL, t.ink, false), new LinearLayout.LayoutParams(0, -2, 1));
+            labels.addView(t.text(this, m.reading, Type.LABEL, m.over ? t.attention : t.inkMuted, false));
+            labels.setContentDescription(m.name + ", " + m.reading + (m.over ? ", over budget" : ""));
+            open.addView(labels);
+            open.addView(new MeterBar(this, m), new LinearLayout.LayoutParams(-1, dp(10)));
+        }
+        JSONArray downs = DeviceBattery.downgrades(status);
+        java.text.DateFormat time = android.text.format.DateFormat.getTimeFormat(this);
+        TextView smaller = t.text(this, downs.length() == 0
+                ? "No notification shown smaller. The mark on each bar is its budget."
+                : "Shown smaller to save battery:", Type.LABEL, t.inkMuted, false);
+        smaller.setPadding(0, dp(Space.M), 0, 0);
+        open.addView(smaller);
+        for (int i = 0; i < Math.min(5, downs.length()); i++) {
+            JSONObject d = downs.optJSONObject(i);
+            if (d == null) continue;
+            open.addView(t.text(this, DeviceBattery.downgradeTitle(d) + " · "
+                    + DeviceBattery.downgradeAsked(d, time.format(new java.util.Date(d.optLong("at")))), Type.LABEL, t.ink, false));
+        }
+        open.setVisibility(batteryOpen ? View.VISIBLE : View.GONE);
+        chevron.setRotation(batteryOpen ? -90 : 90);
+        batteryBox.addView(open);
+        String said = "Battery, " + headline + ". " + summary;
+        top.setContentDescription(said + (batteryOpen ? ". Hide details" : ". Show details"));
+        top.setOnClickListener(v -> {
+            batteryOpen = !batteryOpen;
+            open.setVisibility(batteryOpen ? View.VISIBLE : View.GONE);
+            chevron.setRotation(batteryOpen ? -90 : 90);
+            top.setContentDescription(said + (batteryOpen ? ". Hide details" : ". Show details"));
+        });
+        net.kckern.daylight.shellkit.UiTelemetry.tag(top, "device.battery");
+    }
+
+    /** A measure's bar: the track, the fill (attention past the budget), and a mark at the budget. */
+    private final class MeterBar extends View {
+        private final DeviceBattery.Meter m;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF box = new android.graphics.RectF();
+
+        MeterBar(Context c, DeviceBattery.Meter m) {
+            super(c);
+            this.m = m;
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            float w = getWidth(), h = getHeight(), bar = dp(8), top = (h - bar) / 2, r = bar / 2;
+            paint.setColor(t.surfaceVariant);
+            box.set(0, top, w, top + bar);
+            canvas.drawRoundRect(box, r, r, paint);
+            if (m.measured && m.fill > 0) {
+                paint.setColor(m.over ? t.attention : t.primary);
+                box.set(0, top, Math.max(bar, w * m.fill), top + bar);
+                canvas.drawRoundRect(box, r, r, paint);
+            }
+            if (m.budgetAt > 0) {
+                paint.setColor(t.ink);
+                float x = w * m.budgetAt, half = Math.max(1, dp(1));
+                canvas.drawRect(x - half, 0, x + half, h, paint);
+            }
+        }
     }
 
     // ── the page ──────────────────────────────────────────────────────────────
@@ -341,15 +518,17 @@ public final class PrivacyActivity extends Activity {
     }
 
     /** A titled group: a small heading over one rounded container whose rows are split by hairlines. */
-    private LinearLayout group(String heading) {
+    private LinearLayout group(String heading) { return group(cards, heading); }
+
+    private LinearLayout group(LinearLayout into, String heading) {
         TextView h = t.text(this, heading, Type.LABEL, t.inkMuted, true);
         h.setPadding(dp(Space.XS), dp(Space.L), 0, dp(Space.XS));
         if (android.os.Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);
-        cards.addView(h);
+        into.addView(h);
         LinearLayout g = column();
         g.setBackground(t.round(t.surface, Radius.MEDIUM));
         g.setClipToOutline(true);
-        cards.addView(g, new LinearLayout.LayoutParams(-1, -2));
+        into.addView(g, new LinearLayout.LayoutParams(-1, -2));
         return g;
     }
 

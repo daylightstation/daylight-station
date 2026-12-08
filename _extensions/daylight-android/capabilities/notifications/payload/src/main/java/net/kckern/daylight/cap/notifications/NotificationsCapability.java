@@ -37,7 +37,7 @@ import java.util.Set;
  */
 public final class NotificationsCapability implements Capability, LinkKeySource, LocalNotices {
     static final String ORIGINS = "links.origins";
-    /** The port the Permissions & data page (shell PrivacyActivity) reads and sets the page through. */
+    /** The port the This device page (shell PrivacyActivity) reads and sets the page through. */
     static final String PRIVACY_PORT = "privacy";
 
     private final RefusalLog refusals = new RefusalLog();
@@ -140,7 +140,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
         });
         core.services().provide(LinkKeySource.class, this);
         core.services().provide(LocalNotices.class, this);
-        // daylight://settings: Permissions & data, at the top; settings/permission/<id> at
+        // daylight://settings: This device, at the top; settings/permission/<id> at
         // one of this build's special permissions, settings/location and settings/keys at
         // those cards. Every setup notice opens one. No key: the page only shows. Any other
         // path or id is refused. Android's own grant screen is the page's button.
@@ -184,7 +184,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
                     .put("specialPermissions", new JSONObject(specialPermissionStates())));
         });
 
-        // The Permissions & data page (shell PrivacyActivity, through PRIVACY_PORT): every
+        // The This device page (shell PrivacyActivity, through PRIVACY_PORT): every
         // special permission, what it is for, where its data goes and its switch.
         core.router().route("GET", "/privacy", req -> Router.Response.json(200, privacy()));
         core.router().route("POST", "/privacy", req -> Router.Response.json(200, setSwitch(Requests.body(req))));
@@ -282,7 +282,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
         return d == null ? new java.util.LinkedHashMap<>() : d.states();
     }
 
-    // ── Permissions & data ────────────────────────────────────────────────────
+    // ── This device ────────────────────────────────────────────────────
 
     /**
      * The page's whole state. "check" names the Android grant (shell-kit

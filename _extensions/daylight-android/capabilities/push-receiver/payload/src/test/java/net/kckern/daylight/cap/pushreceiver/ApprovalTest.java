@@ -269,7 +269,7 @@ public class ApprovalTest {
         assertTrue(poster.bodies.isEmpty());
     }
 
-    /** The fingerprint switched off in Permissions & data, as biometric's Signer answers it. */
+    /** The fingerprint switched off on This device, as biometric's Signer answers it. */
     static final class SwitchedOff implements IdentityConfirmation {
         final boolean saysSoUpFront;
         final List<Request> asked = new ArrayList<>();
@@ -299,7 +299,7 @@ public class ApprovalTest {
             assertFalse(o.done);
             assertFalse(o.refusedByHome);
             assertEquals("UNAVAILABLE", o.code);
-            assertEquals("Turned off in Permissions & data.", o.text);
+            assertEquals("Turned off on the This device page.", o.text);
             assertTrue("nothing is sent home", poster.bodies.isEmpty());
         }
     }
@@ -313,7 +313,7 @@ public class ApprovalTest {
         new ApprovalPresser(() -> id, poster, () -> "phone", () -> AT, line -> { })
                 .press(new ApprovalPresser.Press("n-1", P + "APPROVE", prompt("high", "optional"), null, null), out::set);
         assertEquals("UNAVAILABLE", out.get().code);
-        assertEquals("Turned off in Permissions & data.", out.get().text);
+        assertEquals("Turned off on the This device page.", out.get().text);
         assertTrue(id.asked.isEmpty());
         assertTrue(poster.bodies.isEmpty());
     }

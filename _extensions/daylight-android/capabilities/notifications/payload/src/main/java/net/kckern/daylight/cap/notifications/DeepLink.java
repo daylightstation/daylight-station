@@ -43,7 +43,7 @@ public final class DeepLink {
     /** Kinds whose whole effect is to show a page of the site. Every other kind must be in KEYED or SETTINGS_ONLY. */
     static final Set<String> PAGE_ONLY = new HashSet<>(Arrays.asList("open", "bookmark"));
     /**
-     * Kinds whose whole effect is to open the app's Permissions & data page
+     * Kinds whose whole effect is to open the app's This device page
      * (daylight://settings[/permission/<id>|/location|/keys]), which only shows; every
      * change on it is the person's own tap. Accepted without the key: the link gives the
      * sender nothing it could not see in Settings itself.

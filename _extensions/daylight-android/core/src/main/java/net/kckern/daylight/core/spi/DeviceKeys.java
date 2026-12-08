@@ -4,7 +4,7 @@ import org.json.JSONArray;
 
 /**
  * Provided by `biometric`: the keys this install enrolled with the home server, for the
- * Permissions & data page (notifications, GET /privacy). One object per enrolled key:
+ * This device page (notifications, GET /privacy). One object per enrolled key:
  * {purpose: "device"|"biometric", keyId, status: "pending"|"active"|"revoked"|"refused"}.
  * Empty before the first enrollment. Holds no key material.
  *

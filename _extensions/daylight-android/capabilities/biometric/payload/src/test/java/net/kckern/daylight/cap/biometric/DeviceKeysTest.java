@@ -12,7 +12,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-/** The keys as the Permissions & data page reads them (notifications, GET /privacy). */
+/** The keys as the This device page reads them (notifications, GET /privacy). */
 public class DeviceKeysTest {
     @Rule public TemporaryFolder tmp = new TemporaryFolder();
 

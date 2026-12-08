@@ -29,7 +29,7 @@ public interface IdentityConfirmation {
     /** The person turned the fingerprint off in the app (setting feature.biometric.on). STRONG only. */
     String SWITCHED_OFF = "switched_off";
     /** What a consumer shows the person for {@link #SWITCHED_OFF}. */
-    String SWITCHED_OFF_TEXT = "Turned off in Permissions & data";
+    String SWITCHED_OFF_TEXT = "Turned off on the This device page";
 
     final class Request {
         /** What the prompt says it is for, shown to the person (STRONG only). */

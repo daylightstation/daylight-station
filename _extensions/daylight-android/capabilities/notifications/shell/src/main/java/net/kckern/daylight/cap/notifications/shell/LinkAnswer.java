@@ -6,7 +6,7 @@ import org.json.JSONObject;
  * What the link activity does with the payload's answer (the shape is documented on
  * net.kckern.daylight.core.LinkEffect). Pure. There are four things it can do: nothing,
  * bring this app's own window to the front, show a short message, or open this app's
- * Permissions & data page at one of its cards. An answer names one of them and can carry
+ * This device page at one of its cards. An answer names one of them and can carry
  * nothing to start or open (a focus that is not a card's name is dropped), and an effect
  * this installed shell does not know does nothing.
  */

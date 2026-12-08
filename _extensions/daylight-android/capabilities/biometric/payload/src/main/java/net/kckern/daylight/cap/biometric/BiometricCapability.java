@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit;
  * At start, and every 30 minutes while a key waits for the owner, it asks home what it
  * thinks of each key and enrolls a new one where home has none, revoked it, or a new
  * fingerprint ended it. GET /biometric/status answers the keys' ids and states; the
- * DeviceKeys service answers the same for Permissions & data.
+ * DeviceKeys service answers the same for This device.
  */
 public final class BiometricCapability implements Capability {
     static final String NOTE = "BIOMETRIC";

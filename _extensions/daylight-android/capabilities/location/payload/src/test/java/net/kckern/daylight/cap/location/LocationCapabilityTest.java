@@ -206,11 +206,11 @@ public class LocationCapabilityTest {
             assertTrue(id, http.posts().isEmpty());
             assertFalse(TestCore.get(core, "/location/status").getBoolean("armed"));
             List<String> notes = ((FakeShell) core.shell()).notes;
-            assertTrue(notes.toString(), notes.contains("LOCATION not recording: switched off in Permissions & data"));
+            assertTrue(notes.toString(), notes.contains("LOCATION not recording: switched off on This device"));
             // Every later pass while off does the same, and says it once.
             cap.pass();
             assertEquals(1, engine.stops);
-            assertEquals(1, java.util.Collections.frequency(notes, "LOCATION not recording: switched off in Permissions & data"));
+            assertEquals(1, java.util.Collections.frequency(notes, "LOCATION not recording: switched off on This device"));
             // On again: armed and sending at the next pass.
             core.settings().set(SpecialPermissions.switchKey(id), true);
             cap.pass();
@@ -263,7 +263,7 @@ public class LocationCapabilityTest {
         assertTrue(engine.table.getBoolean("activity"));
     }
 
-    /** The Permissions & data page reads this through the LocationStatus service. */
+    /** The This device page reads this through the LocationStatus service. */
     @Test public void theStatusSaysWhatTheTrailIsDoingAndTheServiceAnswersTheSame() throws Exception {
         FakeEngine engine = new FakeEngine(true);
         FakeHttp http = new FakeHttp().get(200, PLACES)

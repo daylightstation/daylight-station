@@ -6,7 +6,7 @@ import android.widget.Switch;
 
 /**
  * The standard on/off switch (D11), tinted from the theme: the accent when on (a selected
- * state, rule 4), muted when off. Used by the phone's sheets and Permissions & data.
+ * state, rule 4), muted when off. Used by the phone's sheets and This device.
  */
 public final class Toggle {
     private Toggle() { }

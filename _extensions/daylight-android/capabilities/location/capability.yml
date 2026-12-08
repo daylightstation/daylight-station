@@ -34,7 +34,7 @@ libraryComponents:
 # Grants given in Settings. The notifications capability's PermissionDoctor checks each at
 # start and when the app comes to the front, and posts "Allow <label>" for a missing one.
 # Without fine and background location the trail requests nothing. With either switched off
-# in Permissions & data no trail is kept, so the others (requires:) are not asked for either.
+# on This device no trail is kept, so the others (requires:) are not asked for either.
 specialPermissions:
   - id: location
     check: fineLocation

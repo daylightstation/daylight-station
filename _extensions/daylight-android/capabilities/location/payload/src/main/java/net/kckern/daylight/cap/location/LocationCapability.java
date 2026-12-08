@@ -48,7 +48,7 @@ import java.util.function.Supplier;
  * whenever the app's service is not needed, and the trail goes on without it. Only
  * location.trail set to false stops them.
  *
- * The person's switches (Permissions & data, settings feature.<id>.on, declared by the
+ * The person's switches (This device, settings feature.<id>.on, declared by the
  * notifications capability) are read at each pass. Location or Location all the time
  * switched off stops the trail as location.trail does, and the pass then takes nothing
  * from the spool and sends nothing, the batches already queued included, until it is
@@ -59,7 +59,7 @@ import java.util.function.Supplier;
  * What it needs from Android is declared in capability.yml (specialPermissions:) and asked
  * for by the notifications capability's PermissionDoctor, one notice per missing grant.
  * Without fine and background location nothing is requested. GET /location/status (also
- * provided as the LocationStatus service, for Permissions & data) says what the trail is
+ * provided as the LocationStatus service, for This device) says what the trail is
  * doing as one state. A refusal by the home server posts the "Location not sent" notice,
  * whose tap opens daylight://settings/location. Owns the link kind
  * daylight://location/status.
@@ -74,7 +74,7 @@ public final class LocationCapability implements Capability {
     static final String HOME_WIFI = "location.homeWifi";
     static final String DEVICE_ID = "location.deviceId";
     static final String REFUSED_NOTICE = "location-refused";
-    /** A tap on the refused notice opens Permissions & data at its location card. */
+    /** A tap on the refused notice opens This device at its location card. */
     static final String REFUSED_LINK = "daylight://settings/location";
     /** The switchable special permissions of capability.yml that gate the trail and the activity. */
     static final String[] TRAIL_SWITCHES = { "location", "location-background" };
@@ -238,7 +238,7 @@ public final class LocationCapability implements Capability {
                 // Nothing is sent while off, so "Location not sent" no longer applies, even
                 // one posted before this process started.
                 cancelRefused();
-                core.shell().note("LOCATION", "not recording: switched off in Permissions & data");
+                core.shell().note("LOCATION", "not recording: switched off on This device");
             }
             return now + IDLE_MS;
         }

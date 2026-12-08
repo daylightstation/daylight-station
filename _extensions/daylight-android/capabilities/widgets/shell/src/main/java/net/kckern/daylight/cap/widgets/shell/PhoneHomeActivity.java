@@ -425,15 +425,18 @@ public class PhoneHomeActivity extends Activity {
         topBar.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         Intent privacy = new Intent().setClassName(this, PRIVACY);
         if (!launcherPicker && tab == HomeSections.DEVICES && getPackageManager().resolveActivity(privacy, 0) != null) {
-            android.widget.ImageButton shield = new android.widget.ImageButton(this);
-            shield.setImageResource(net.kckern.daylight.shellkit.R.drawable.daylight_ic_shield);
-            shield.setImageTintList(android.content.res.ColorStateList.valueOf(t.ink));
-            shield.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(24))));
-            shield.setContentDescription("Permissions & data");
-            shield.setTooltipText("Permissions & data");
-            shield.setOnClickListener(v -> startActivity(privacy));
-            net.kckern.daylight.shellkit.UiTelemetry.tag(shield, "devices.privacy");
-            topBar.addView(shield, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            // This device: its connections, battery and permissions on one page, a tablet's as much as a phone's.
+            android.widget.ImageButton device = new android.widget.ImageButton(this);
+            boolean tablet = getResources().getConfiguration().smallestScreenWidthDp >= 600;
+            device.setImageResource(tablet ? net.kckern.daylight.shellkit.R.drawable.daylight_ic_tablet
+                    : net.kckern.daylight.shellkit.R.drawable.daylight_ic_phone);
+            device.setImageTintList(android.content.res.ColorStateList.valueOf(t.ink));
+            device.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(24))));
+            device.setContentDescription("This device");
+            device.setTooltipText("This device");
+            device.setOnClickListener(v -> startActivity(privacy));
+            net.kckern.daylight.shellkit.UiTelemetry.tag(device, "devices.this-device");
+            topBar.addView(device, new LinearLayout.LayoutParams(dp(48), dp(48)));
         }
         if (!launcherPicker && tab == HomeSections.PLAY && getPackageManager().resolveActivity(new Intent().setClassName(this, BROWSE), 0) != null) {
             android.widget.ImageButton search = new android.widget.ImageButton(this);
@@ -2337,14 +2340,15 @@ public class PhoneHomeActivity extends Activity {
 
     /** The Devices tab's strip and panes; null on any other tab. */
     private net.kckern.daylight.shellkit.SwipeTabs devicesTabs;
-    private static final String[] DEVICE_PANES = { "Screens", "Speakers", "This phone", "Other" };
-    private static final int PANE_OTHER = 3;
+    private static final String[] DEVICE_PANES = { "Screens", "Speakers", "Other" };
+    private static final int PANE_OTHER = 2;
 
     /**
-     * Devices: four panes under a fixed strip (SwipeTabs), each scrolling on its own. Screens and Speakers
-     * (the household's players, live), This phone (its Bluetooth links, battery), and Other, always last
-     * (the household's own hardware and services: relays, the hub, the server, with their state).
-     * The pane shown is remembered (prefs daylight.home devicesPane); a first open lands on Screens.
+     * Devices: three panes under a fixed strip (SwipeTabs), each scrolling on its own. Screens and Speakers
+     * (the household's players, live), and Other, always last (the household's own hardware and services:
+     * relays, the hub, the server, with their state). This device (its connections, battery and
+     * permissions) is the header's button, not a pane. The pane shown is remembered (prefs daylight.home
+     * devicesPaneOf3); a first open lands on Screens.
      */
     private View devicesPage() {
         net.kckern.daylight.shellkit.SwipeTabs tabs = new net.kckern.daylight.shellkit.SwipeTabs(this, t);
@@ -2363,14 +2367,13 @@ public class PhoneHomeActivity extends Activity {
                 if (!players) column.addView(label("This build has no player.", Type.LABEL, t.inkMuted));
             }));
         }
-        tabs.add(DEVICE_PANES[2], pane(this::addThisPhone));
         tabs.add(DEVICE_PANES[PANE_OTHER], pane(this::addOther));
         devicesView = tabs;
         if (players) loadRemotes(boxes[0], boxes[1], remote);
         android.content.SharedPreferences prefs = getSharedPreferences("daylight.home", MODE_PRIVATE);
-        tabs.select(Math.max(0, Math.min(PANE_OTHER, prefs.getInt("devicesPane", 0))), false);
+        tabs.select(Math.max(0, Math.min(PANE_OTHER, prefs.getInt("devicesPaneOf3", 0))), false);
         tabs.listener(index -> {
-            prefs.edit().putInt("devicesPane", index).apply();
+            prefs.edit().putInt("devicesPaneOf3", index).apply();
             try { UiTelemetry.event(this, "home", "devices.pane", new JSONObject().put("pane", DEVICE_PANES[index])); }
             catch (org.json.JSONException ignored) { }
             if (index == PANE_OTHER) refreshOther();
@@ -2400,74 +2403,6 @@ public class PhoneHomeActivity extends Activity {
         column = kept;
         grid = null;
         return scroll;
-    }
-
-    /**
-     * This phone: first what it connects to (the Freematics, the car's OBD dongle over Bluetooth, which
-     * feeds the car screen), then what it does itself as small tiles into the other tabs (Play, Games,
-     * Capture, Services: links, not copies), then its battery budget. Permissions are in the header.
-     */
-    private void addThisPhone() {
-        TextView h = label("Connections", Type.LABEL, t.inkMuted);
-        h.setPadding(dp(Space.XS), 0, 0, dp(Space.XS));
-        column.addView(h);
-        LinearLayout card = new LinearLayout(this);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setMinimumHeight(dp(72));
-        card.setPadding(dp(Space.M), dp(Space.M), dp(Space.M), dp(Space.M));
-        card.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
-        ImageView bt = new ImageView(this);
-        bt.setImageResource(drawable("open"));
-        bt.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
-        bt.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
-        bt.setPadding(dp(10), dp(10), dp(10), dp(10));
-        bt.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        card.addView(bt, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
-        words.setPaddingRelative(dp(Space.M), 0, dp(Space.S), 0);
-        words.addView(t.text(this, "Freematics", Type.BODY, t.ink, true));
-        words.addView(t.text(this, "The car's OBD dongle over Bluetooth, for the car screen", Type.LABEL, t.inkMuted, false));
-        card.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-        card.addView(t.text(this, "›", Type.TITLE, t.inkMuted, false));
-        card.setContentDescription("Freematics, the car's OBD dongle over Bluetooth. Manage the connection");
-        card.setOnClickListener(v -> startActivity(new Intent(this, FreematicsActivity.class)));
-        UiTelemetry.tag(card, "devices.freematics");
-        column.addView(card, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView h2 = label("On this phone", Type.LABEL, t.inkMuted);
-        h2.setPadding(dp(Space.XS), dp(Space.L), 0, dp(Space.XS));
-        column.addView(h2);
-        AdaptiveGrid links = new AdaptiveGrid(this, 72, 6).gutter(Space.S).rowGap(Space.S);
-        int[] order = gamesOnDevice()
-                ? new int[] { HomeSections.PLAY, HomeSections.GAMES, HomeSections.CAPTURE, HomeSections.SERVICES }
-                : new int[] { HomeSections.PLAY, HomeSections.CAPTURE, HomeSections.SERVICES };
-        for (int section : order) {
-            LinearLayout tile = new LinearLayout(this);
-            tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER);
-            tile.setMinimumHeight(dp(76));
-            tile.setPadding(dp(Space.XS), dp(Space.S), dp(Space.XS), dp(Space.S));
-            tile.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
-            ImageView icon = new ImageView(this);
-            icon.setImageResource(navIcon(section));
-            icon.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
-            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            tile.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
-            TextView name = t.text(this, TABS[section], Type.LABEL, t.ink, true);
-            name.setPadding(0, dp(Space.XS), 0, 0);
-            tile.addView(name);
-            tile.setContentDescription(TABS[section] + ", open the tab");
-            tile.setOnClickListener(v -> selectTab(section, Integer.compare(HomeSections.position(section, gamesOnDevice()),
-                    HomeSections.position(HomeSections.DEVICES, gamesOnDevice()))));
-            links.addItem(tile);
-        }
-        column.addView(links, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView h3 = label("Phone", Type.LABEL, t.inkMuted);
-        h3.setPadding(dp(Space.XS), dp(Space.L), 0, 0);
-        column.addView(h3);
-        addBattery();
     }
 
     /** Other: the household's own hardware and services, with their state (GET /api/v1/fleet/status). */
@@ -2568,49 +2503,6 @@ public class PhoneHomeActivity extends Activity {
 
     private static final String PRIVACY = "net.kckern.daylight.cap.notifications.shell.PrivacyActivity";
 
-    private static final String PUSH_LINK_SERVICE = "net.kckern.daylight.cap.pushreceiver.shell.PushLinkService";
-    private static final String BATTERY_PORT = "push-battery";
-
-    /**
-     * The push link's battery budget (push-receiver's BatteryWatch, by its port: widgets does
-     * not link push-receiver): "Within the battery budget", or "Saving battery since 2:05 PM:
-     * wake-ups over budget, 2 notifications shown smaller". A tap shows the last sample against
-     * each budget and the last 20 pushes shown smaller. Only on a build with the push link.
-     */
-    private void addBattery() {
-        try {
-            Class.forName(PUSH_LINK_SERVICE);
-        } catch (ClassNotFoundException | LinkageError noPushLink) {
-            return;
-        }
-        JSONObject[] last = { null };
-        TextView line = flatRow("Battery", "Checking battery use…", "bolt", "›", () -> showBattery(last[0]));
-        if (line == null) return;
-        call(BATTERY_PORT, "{\"op\":\"status\"}", status -> {
-            last[0] = status;
-            String shown = BatteryLines.row(status);
-            line.setText(shown);
-            if (line.getParent() != null && line.getParent().getParent() instanceof ListItem) {
-                ((ListItem) line.getParent().getParent()).describe("Battery, " + shown);
-            }
-        }, failure -> line.setText(failure));
-    }
-
-    private void showBattery(JSONObject status) {
-        Sheet sheet = new Sheet(this).heading("Battery", BatteryLines.row(status))
-                .note(BatteryLines.rates(status))
-                .note("Never shown smaller: critical alerts and approval requests.");
-        org.json.JSONArray downgrades = status == null ? null : status.optJSONArray("downgrades");
-        if (downgrades != null && downgrades.length() > 0) {
-            sheet.note("Shown smaller to save battery, newest first:");
-            java.text.DateFormat time = android.text.format.DateFormat.getTimeFormat(this);
-            for (int i = 0; i < downgrades.length(); i++) {
-                JSONObject d = downgrades.optJSONObject(i);
-                if (d != null) sheet.note(BatteryLines.downgrade(d, time.format(new java.util.Date(d.optLong("at")))));
-            }
-        }
-        sheet.show();
-    }
 
     private void loadRemotes(LinearLayout screensBox, LinearLayout speakersBox, Intent remote) {
         android.content.SharedPreferences cache = getSharedPreferences("daylight.home", MODE_PRIVATE);

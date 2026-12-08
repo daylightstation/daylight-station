@@ -10,7 +10,7 @@ import org.json.JSONObject;
  *   {"ok":true,"effect":"none"}
  *   {"ok":true,"effect":"front"}                  bring this app's own window to the front
  *   {"ok":true,"effect":"toast","message":"..."}
- *   {"ok":true,"effect":"permissions","focus":"..."}  open Permissions & data; focus names a card
+ *   {"ok":true,"effect":"permissions","focus":"..."}  open This device; focus names a card
  *                                                    (permission/<id>, location, keys) or "" for the top
  *   {"ok":false,"error":"<code>","message":"..."} the link was refused; the message is shown
  *
@@ -32,7 +32,7 @@ public final class LinkEffect {
         return new JSONObject().put("ok", true).put("effect", "toast").put("message", message == null ? "" : message);
     }
 
-    /** Permissions & data, scrolled to the card {@code focus} names ("" for the top). */
+    /** This device, scrolled to the card {@code focus} names ("" for the top). */
     public static JSONObject permissions(String focus) throws JSONException {
         return new JSONObject().put("ok", true).put("effect", "permissions").put("focus", focus == null ? "" : focus);
     }

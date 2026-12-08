@@ -3,12 +3,12 @@ package net.kckern.daylight.core.spi;
 import org.json.JSONObject;
 
 /**
- * Provided by `location`: what the trail is doing now, for the Permissions & data page
+ * Provided by `location`: what the trail is doing now, for the This device page
  * (notifications, GET /privacy). The answer is the body of GET /location/status, whose
  * "state" is one of:
  *
  *   sending  the trail is armed and batches go to the home server
- *   off      switched off in Permissions & data, or location.trail is false
+ *   off      switched off on This device, or location.trail is false
  *   stopped  not recording: location is not allowed all the time
  *   refused  the home server turned the batches down; "detail" says why
  *            (not_allowed: the household has not allowed this phone; device_token:

@@ -186,6 +186,6 @@ public class TapFlowTest {
         assertEquals(1, http.calls.size());
         assertTrue(identity.requests.isEmpty());
         assertEquals("Needs a fingerprint", shown.get(0).getString("title"));
-        assertEquals("Turned off in Permissions & data.", shown.get(0).getString("body"));
+        assertEquals("Turned off on the This device page.", shown.get(0).getString("body"));
     }
 }

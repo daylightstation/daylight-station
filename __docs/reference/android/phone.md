@@ -1813,13 +1813,22 @@ and the screen remote.
   playlists**: the playlists already chosen for Drive, a widget or Driving Radio, as cover
   tiles; a tap plays one here. A long Plex track now resumes where it was left
   (`PlexAdapter`: video, or a track of 20 minutes or more, is `resumable`).
-- **The Devices tab.** A fixed strip of four panes, **Screens · Speakers · This phone ·
-  Other** (Other always last) (shell-kit `SwipeTabs`: equal-width names, an underline as wide as the name that
+- **This device** (notifications shell `PrivacyActivity`, also every `daylight://settings` link):
+  everything about managing the device the app runs on, phone or tablet, in this order.
+  **Connections:** the Freematics (the car's OBD dongle over Bluetooth, for the car screen),
+  where the build has `FreematicsActivity`. **Battery:** where the build has a push link (port
+  `push-battery`), one row: the budget headline, the measure nearest its budget (or furthest past
+  it) as "Kept awake: 117% of budget" with its bar; a tap opens each measure (wake-ups, kept
+  awake, processor) as a bar with a mark at its budget, and the last five notifications shown
+  smaller (`DeviceBattery`). **Privacy & permissions:** the statement, then the permission,
+  location and key cards as before. A switched-off feature says "Turned off on the This device page".
+- **The Devices tab.** A fixed strip of three panes, **Screens · Speakers · Other**
+  (Other always last) (shell-kit `SwipeTabs`: equal-width names, an underline as wide as the name that
   follows the finger; a sideways drag moves the panes with the finger and snaps to the nearer
   one, or the next on a fling; a tap on a name slides there; past the first or last pane the
   flick moves the bottom tabs). Each pane scrolls on its own, so the strip never scrolls away.
-  The pane shown is remembered (prefs `daylight.home` `devicesPane`); a first open lands on
-  Screens. The header's shield opens Permissions & data.
+  The pane shown is remembered (prefs `daylight.home` `devicesPaneOf3`); a first open lands on
+  Screens. The header's button (a phone, or a tablet on a 600 dp screen) opens **This device**.
   - **Screens** and **Speakers:** short tiles, two across a phone (`AdaptiveGrid`, up to four on
     a tablet). A tile: a 48 dp picture, the cover of what it plays or else the device's kind from
     its `type` (TV, PC, tablet, phone; a speaker, or headphones when its name says headset,
@@ -1830,10 +1839,6 @@ and the screen remote.
     dimmed. Asked when drawn and every 20 s while Devices is on screen; a failed answer keeps the
     last line. A screen's tap opens Now playing on it with the D-pad already open
     (`NowPlayingActivity` extra `pad`); a speaker's opens its player.
-  - **This phone:** what the phone connects to first, as a card: Freematics (the car's OBD
-    dongle over Bluetooth, which feeds the car screen); then **On this phone**, small tiles into
-    the other tabs (Play, Games where the device has games, Capture, Services: links, not
-    copies); then Battery.
   - **Other:** the household's own hardware and services, from `GET /api/v1/fleet/status` (the
     payload's `fleet` op; backend `FleetStatusService`): the home server (uptime), the playback
     hub (up while its 3 s status poll succeeds), the kitchen relay (online within 5 min of a

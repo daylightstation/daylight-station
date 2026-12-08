@@ -1,16 +1,17 @@
 package net.kckern.daylight.cap.notifications.shell;
 
 /**
- * The words on Permissions & data (PrivacyActivity) for what the payload's GET /privacy
+ * The words on This device (PrivacyActivity) for what the payload's GET /privacy
  * answers. Pure, so every state's wording is checked in a JVM test.
  */
 final class PrivacyWords {
     private PrivacyWords() { }
 
-    static final String TITLE = "Permissions & data";
+    static final String TITLE = "This device";
+    static final String PRIVACY_TITLE = "Privacy & permissions";
     static final String LOCATION_TITLE = "Location sharing";
-    static final String KEYS_TITLE = "This phone's keys";
-    static final String KEYS_NOTE = "Keys are confirmed on the home server, not on the phone.";
+    static final String KEYS_TITLE = "This device's keys";
+    static final String KEYS_NOTE = "Keys are confirmed on the home server, not on the device.";
     static final String ANDROID_SETTINGS = "Android settings";
     static final String GOES_TO = "Goes to: ";
 

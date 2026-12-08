@@ -36,8 +36,8 @@ public class LinkLabelTest {
         assertTrue(LinkLabel.of("daylight://action/" + "a".repeat(80)).length() <= 40);
     }
 
-    @Test public void aSettingsLinkIsPermissionsAndData() {
-        assertEquals("Permissions & data", LinkLabel.of("daylight://settings/permission/nfc"));
-        assertEquals("Permissions & data", LinkLabel.of("daylight://settings"));
+    @Test public void aSettingsLinkIsThisDevice() {
+        assertEquals("This device", LinkLabel.of("daylight://settings/permission/nfc"));
+        assertEquals("This device", LinkLabel.of("daylight://settings"));
     }
 }
