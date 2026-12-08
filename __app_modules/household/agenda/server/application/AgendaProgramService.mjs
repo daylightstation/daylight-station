@@ -505,6 +505,7 @@ export class AgendaProgramService {
   /**
    * Columns for `count` meeting dates from `from`. Dates before the current
    * meeting are held and read from their files; the rest are resolved.
+   * Not read-only: it runs freezeElapsed under the series write lane first.
    */
   async table({ householdId, seriesId, from, count = HELD_COLUMNS_BEFORE + 1 + OPEN_COLUMNS_AFTER }) {
     const ids = { householdId, seriesId };
