@@ -154,7 +154,8 @@ function resolveRow({ row, rowId, date, memory, people, sequences, unplayable })
 
   const flags = [...value.flags];
   const repeats = value.input !== undefined && value.input === memory.shown;
-  if (state === 'on' && repeats) {
+  const repeatsByDesign = (row.rule?.kind ?? 'repeat') === 'repeat';
+  if (state === 'on' && repeats && !repeatsByDesign) {
     flags.push('repeats_last');
   }
   if (source === 'planned' && usedRecently({ row, memory, input: value.input })) {

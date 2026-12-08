@@ -258,3 +258,20 @@ describe('cannot_play', () => {
     expect(cell(table, '2026-01-11', 'b').flags).toContain('cannot_play');
   });
 });
+
+describe('repeats_last', () => {
+  it('is never reported on a repeat row, which repeats by design', () => {
+    const program = base({ a: { item: { input: 'src:1' }, rule: { kind: 'repeat' }, span } });
+    const table = resolveTable({ program, dates, held: { a: 'src:1' } });
+    expect(table.flatMap((column) => column.rows[0].flags)).not.toContain('repeats_last');
+  });
+  it('is reported on a rotation or sequence that did not move on', () => {
+    const single = base({ r: { item: {}, rule: { kind: 'rotate', values: ['x:1'] }, span } });
+    expect(resolveTable({ program: single, dates })[1].rows[0].flags).toContain('repeats_last');
+    const walking = base({ r: { item: {}, rule: { kind: 'rotate', values: ['x:1', 'x:2'] }, span } });
+    expect(resolveTable({ program: walking, dates })[1].rows[0].flags).not.toContain('repeats_last');
+    const sequence = base({ n: { item: {}, rule: { kind: 'next', within: 'src:box' }, span } });
+    const finished = resolveTable({ program: sequence, dates, held: { n: 's:1' }, sequences: { n: ['s:1'] } });
+    expect(finished[0].rows[0].flags).toEqual(['sequence_finished', 'repeats_last']);
+  });
+});
