@@ -146,7 +146,8 @@ function InputHeadings({ columns, renderColumnHeader, step }) {
  *
  * Host additions per row, with or without columns: `indicatorsFor(item)`
  * gives Config-column indicators ([{key, icon, label}]) and
- * `paramSectionsFor(item)` gives parameters-modal sections ([{key, title, render}]).
+ * `paramSectionsFor(item)` gives parameters-modal sections ([{key, title, render}]),
+ * and `rowActionsFor(item)` adds items to the row's ⋮ ([{key, label, icon, onClick}]).
  * `sectionEdits={false}` hides adding and keyboard-editing sections, for a
  * host whose sections are fixed.
  * `inlineAdd` ends each section with the Lists table's empty row instead of
@@ -156,7 +157,7 @@ function InputHeadings({ columns, renderColumnHeader, step }) {
 export default function ListDraftEditor({
   list, onEdit, renderItemSettings, readOnly = false, allowParams = false,
   columns = null, cellFor, renderColumnHeader, focusColumn, indicatorsFor, paramSectionsFor,
-  sectionEdits = true, inlineAdd = false, onShownDates,
+  sectionEdits = true, inlineAdd = false, onShownDates, rowActionsFor,
 }) {
   const viewRef = useRef(null);
   const { visibleColumns, step } = useDateWindow(columns, focusColumn, viewRef);
@@ -190,6 +191,7 @@ export default function ListDraftEditor({
     const host = {
       extraIndicators: indicatorsFor?.(item),
       paramSections: paramSectionsFor?.(item),
+      extraActions: rowActionsFor?.(item),
     };
     if (!visibleColumns) return host;
     return {

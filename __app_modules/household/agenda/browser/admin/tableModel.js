@@ -4,6 +4,8 @@
 // Pure: no React, no I/O.
 import { applyCommand } from '../../portable/programCommands.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
+import { rowState } from '../../portable/presence.mjs';
+import { addDays, meetingDatesFrom } from '../../portable/occurrences.mjs';
 
 const ACTION_KEYS = ['play', 'queue', 'list', 'display', 'launch', 'open'];
 const DEFAULT_ACTION = 'Play';
@@ -200,6 +202,39 @@ function goesInOrder(table, rowId) {
   return table.program.rows[rowId]?.rule?.kind === 'next';
 }
 
+/** The meeting after `date`: the next column, else the next date by the calendar. */
+function meetingAfter(table, date) {
+  const later = table.columns.map((column) => column.date).filter((key) => key > date).sort();
+  if (later.length) {
+    return later[0];
+  }
+  return meetingDatesFrom({ calendar: table.series.calendar, from: addDays(date, 1), count: 1 })[0];
+}
+
+/**
+ * "This week only": the row is on for `date` alone from tonight on. Open dates
+ * before it switch off, `date` switches on, and the row ends after it; dates
+ * already held keep what they had.
+ */
+function thisWeekOnly(table, rowId, date, currentDate) {
+  const row = table.program.rows[rowId];
+  if (!row) {
+    return [];
+  }
+  const commands = [];
+  const before = table.columns
+    .map((column) => column.date)
+    .filter((key) => key >= currentDate && key < date && rowState(row, key) === 'on');
+  for (const key of before) {
+    commands.push({ type: 'set-cell-on', row: rowId, date: key, on: false });
+  }
+  if (rowState(row, date) !== 'on') {
+    commands.push({ type: 'set-cell-on', row: rowId, date, on: true });
+  }
+  commands.push({ type: 'delete-row', row: rowId, date: meetingAfter(table, date) });
+  return commands;
+}
+
 function withoutUndefined(object) {
   return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
 }
@@ -328,6 +363,9 @@ export function toCommands(edit, { table, currentDate, focusDate }) {
       command.before = before;
     }
     return [command];
+  }
+  if (edit.type === 'row-this-week-only') {
+    return thisWeekOnly(table, edit.itemUid, onDate, currentDate);
   }
   if (edit.type === 'delete-item') {
     return [{ type: 'delete-row', row: edit.itemUid, date: currentDate }];

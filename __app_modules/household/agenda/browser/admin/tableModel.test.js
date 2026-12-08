@@ -3,6 +3,8 @@ import {
   applyOptimistic, formatMeetingLabel, itemInput, rowChanges, toCommands, toListAndColumns,
 } from './tableModel.js';
 import { createFakeServer } from './journeys/fakeServer.js';
+import { applyCommand } from '../../portable/programCommands.mjs';
+import { rowState } from '../../portable/presence.mjs';
 import { eveningSeries, midweekSeries } from './journeys/fixtures.js';
 
 async function loadTable(fixture = eveningSeries()) {
@@ -180,5 +182,35 @@ describe('applyOptimistic', () => {
     const table = await loadTable();
     const refused = { op_id: 'a', type: 'set-cell', row: 'opening', date: '2025-12-28', value: { input: 'src:x/1' } };
     expect(applyOptimistic(table, [refused])).toBe(table);
+  });
+});
+
+describe('this week only', () => {
+  async function presenceAfter(focusDate) {
+    const table = await loadTable();
+    const ctx = { table, currentDate: '2026-01-04', focusDate };
+    const commands = toCommands({ type: 'row-this-week-only', itemUid: 'game' }, ctx);
+    let program = table.program;
+    for (const command of commands) {
+      program = applyCommand(program, command, { currentDate: '2026-01-04', calendar: table.series.calendar }).program;
+    }
+    const dates = ['2025-12-28', '2026-01-04', '2026-01-11', '2026-01-18', '2026-01-25'];
+    const before = rowState(table.program.rows.game, '2025-12-28');
+    return { before, ...Object.fromEntries(dates.map((date) => [date, rowState(program.rows.game, date)])) };
+  }
+
+  it('keeps the row on the planned date only, from tonight on; past dates keep it', async () => {
+    const presence = await presenceAfter('2026-01-11');
+    expect(presence['2025-12-28']).toBe(presence.before);
+    expect(presence['2026-01-04']).not.toBe('on');
+    expect(presence['2026-01-11']).toBe('on');
+    expect(presence['2026-01-18']).not.toBe('on');
+    expect(presence['2026-01-25']).not.toBe('on');
+  });
+
+  it('on tonight, it is tonight only', async () => {
+    const presence = await presenceAfter('2026-01-04');
+    expect(presence['2026-01-04']).toBe('on');
+    expect(presence['2026-01-11']).not.toBe('on');
   });
 });

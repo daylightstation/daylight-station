@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cardIn, cellAt, cellShows, clickCounter, memoryStorage, recordingLog, renderPlanner, screen, searchInput,
-  stubCatalog, typeAndEnter, waitFor, waitForTable,
+  stubCatalog, typeAndEnter, waitFor, waitForTable, fireEvent, within,
 } from './journeys/harness.jsx';
 import { createFakeServer } from './journeys/fakeServer.js';
 import { eveningSeries } from './journeys/fixtures.js';
@@ -107,5 +107,19 @@ describe('AgendaTable', () => {
     expect(text).not.toMatch(/\d{4}-\d\d-\d\d/);
     expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
     expect(text).not.toMatch(/src:|app:/);
+  });
+
+  it('the row ⋮ has "This week only": the row is on for the date planned and no other', async () => {
+    const { client } = renderPlanner({ fixture: eveningSeries() });
+    await waitForTable();
+    const gameRow = cellAt('2026-01-04', 'Game').closest('.item-row');
+    fireEvent.click(within(gameRow).getByRole('button', { name: /Actions for Game/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'This week only' }));
+    await waitFor(() => {
+      const sent = client.requests.filter(([kind]) => kind === 'commands').flatMap(([, commands]) => commands);
+      expect(sent).toEqual([expect.objectContaining({ type: 'delete-row', row: 'game', date: '2026-01-11' })]);
+    });
+    await waitFor(() => expect(within(cellAt('2026-01-11', 'Game')).getByRole('checkbox')).not.toBeChecked());
+    expect(within(cellAt('2026-01-04', 'Game')).getByRole('checkbox')).toBeChecked();
   });
 });

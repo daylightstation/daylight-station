@@ -60,7 +60,7 @@ function ListsItemRow({
   item, onUpdate, onDelete, onToggleActive, onDuplicate, isWatchlist, onEdit, onSplit,
   sectionIndex, sectionCount, sections, itemCount, onMoveItem, activeContentDrag, swapFlashKey, dragId,
   allowSublistNavigation = true, allowNewSection = true, allowParams = true,
-  columns = null, cells = null, extraIndicators, paramSections,
+  columns = null, cells = null, extraIndicators, paramSections, extraActions,
 }) {
   const log = useMemo(() => adminLog('ListsItemRow'), []);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -513,6 +513,11 @@ function ListsItemRow({
           <Menu.Item leftSection={<IconCopy size={14} />} onClick={() => { log.info('menu.duplicate', { index: item.index }); onDuplicate(); }}>
             Duplicate
           </Menu.Item>
+          {extraActions?.map(({ key, label, icon: Icon, onClick }) => (
+            <Menu.Item key={key} leftSection={Icon ? <Icon size={14} /> : null} onClick={onClick}>
+              {label}
+            </Menu.Item>
+          ))}
           {onSplit && (
             <Menu.Item leftSection={<IconArrowBarDown size={14} />} onClick={() => { log.info('menu.split', { index: item.index }); onSplit(); }}>
               Split Below

@@ -7,7 +7,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { ActionIcon, Alert, Button, Group, Menu, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconDotsVertical, IconHistory } from '@tabler/icons-react';
+import { IconCalendarEvent, IconDotsVertical, IconHistory } from '@tabler/icons-react';
 import ListDraftEditor from '../../../../../__capabilities/content-catalog/browser/admin/ListDraftEditor.jsx';
 import {
   fetchContentMetadata,
@@ -297,6 +297,12 @@ export default function AgendaTable({
   });
 
   const model = useMemo(() => (table ? toListAndColumns(table) : null), [table]);
+  const rowActionsFor = useCallback((item) => [{
+    key: 'this-week-only',
+    label: 'This week only',
+    icon: IconCalendarEvent,
+    onClick: () => onEdit({ type: 'row-this-week-only', itemUid: item.uid }),
+  }], [onEdit]);
   const narrow = useMediaQuery(NARROW_QUERY, false, { getInitialValueInEffect: false });
   const seriesTitle = table?.series.title;
   const shownDate = focusDate || table?.current.date;
@@ -348,6 +354,7 @@ export default function AgendaTable({
         focusColumn={shownDate}
         renderColumnHeader={renderColumnHeader}
         onShownDates={setShownDates}
+        rowActionsFor={rowActionsFor}
         onEdit={onEdit}
         sectionEdits={false}
         inlineAdd
