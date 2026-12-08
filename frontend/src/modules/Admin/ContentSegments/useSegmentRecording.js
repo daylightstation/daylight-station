@@ -17,6 +17,21 @@ export function conflictOf(err) {
   return { code, sharedBy: Array.isArray(err.body?.sharedBy) ? err.body.sharedBy : [] };
 }
 
+/** The server's own words for a refused save: the body's `error`, read from the message when no body came. */
+const CODED = ['invalid', 'unsupported', 'unreadable'];
+export function saveErrorsOf(err) {
+  const body = err?.body ?? (() => {
+    const m = / - (\{[\s\S]*\})\s*$/.exec(String(err?.message || ''));
+    try { return m ? JSON.parse(m[1]) : null; } catch { return null; }
+  })();
+  const said = body && CODED.includes(body.code) && typeof body.error === 'string' && body.error
+    ? { id: null, code: body.code, message: `Not saved: ${body.error}` } : null;
+  // Row errors first (the first one shows on its row), then the server's sentence for the header.
+  if (body && Array.isArray(body.errors) && body.errors.length) return said ? [...body.errors, said] : body.errors;
+  if (said) return [said];
+  return [{ id: null, code: 'save-failed', message: `Not saved: ${err?.message || 'the server did not answer'}` }];
+}
+
 const SPAN = ['start', 'end'];
 const FACTS = ['name', 'kind', 'song', 'confidence'];
 /** Each sent segment's id -> the reply's id for the same segment (play order; the reply renumbers). */
@@ -142,8 +157,7 @@ export function useSegmentRecording(folder, file, { api = DaylightAPI } = {}) {
       if (!live.current || pathRef.current !== asked) return false;
       const c = conflictOf(err);
       if (c) setConflict(c);
-      else if (err?.status === 400 && Array.isArray(err.body?.errors)) setServerErrors(err.body.errors);
-      else setServerErrors([{ id: null, code: 'save-failed', message: `Not saved: ${err?.message || 'the server did not answer'}` }]);
+      else setServerErrors(saveErrorsOf(err));
       return false;
     } finally {
       if (live.current) setSaving(false);

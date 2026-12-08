@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import fixture from '../../../../../shared/contracts/content-segments/__fixtures__/1995.model.json';
-import { useSegmentRecording, conflictOf, carryEdits, idMapOf } from './useSegmentRecording.js';
+import { useSegmentRecording, conflictOf, carryEdits, idMapOf, saveErrorsOf } from './useSegmentRecording.js';
 import { setSpan, setFields, addSegment, leavesOf } from './segmentTree.js';
 
 const rec = (model = fixture, v = 'v1') => ({ model, contentId: 'plex:1', title: 'T', kinds: ['song'], versions: { sidecar: `s${v}`, work: `w${v}` }, sharedBy: [], chapters: [], duration: 2290 });
@@ -31,6 +31,29 @@ describe('useSegmentRecording', () => {
     await act(async () => { await result.current.save(); });
     expect(result.current.dirty).toBe(true);
     expect(result.current.serverErrors).toEqual([{ id: 's0', code: 'x', message: 'Nope.' }]);
+  });
+});
+
+describe('saveErrorsOf', () => {
+  const http = (status, body, withBody = true) => {
+    const e = new Error(`HTTP ${status}: Bad Request - ${JSON.stringify(body)}`); e.status = status;
+    if (withBody) e.body = body;
+    return e;
+  };
+  it('shows the server\'s sentence for unsupported / unreadable, not the raw JSON', () => {
+    expect(saveErrorsOf(http(400, { code: 'unsupported', error: 'spans are not a block list' })))
+      .toEqual([{ id: null, code: 'unsupported', message: 'Not saved: spans are not a block list' }]);
+    expect(saveErrorsOf(http(422, { code: 'unreadable', error: 'x.yml is not readable YAML: bad' }, false))[0].message)
+      .toBe('Not saved: x.yml is not readable YAML: bad');
+  });
+  it('invalid: the row errors first, then the server\'s sentence for the header', () => {
+    expect(saveErrorsOf(http(400, { code: 'invalid', error: 'The edit does not validate', errors: [{ id: 's1', code: 'overlap', message: 'Overlaps.' }] })))
+      .toEqual([{ id: 's1', code: 'overlap', message: 'Overlaps.' }, { id: null, code: 'invalid', message: 'Not saved: The edit does not validate' }]);
+    expect(saveErrorsOf(http(400, { code: 'invalid', error: 'versions and model required', errors: [] })))
+      .toEqual([{ id: null, code: 'invalid', message: 'Not saved: versions and model required' }]);
+  });
+  it('anything else keeps the plain message', () => {
+    expect(saveErrorsOf(new Error('Network error: down'))[0].message).toBe('Not saved: Network error: down');
   });
 });
 

@@ -177,6 +177,76 @@ describe('Content Segments editor', () => {
     expect(row('s8')).toBeNull();
   });
 
+  it('deleting a group\'s last segment says the group goes too; another segment does not', async () => {
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    fireEvent.click(row('s8'));
+    press('Delete');
+    expect((await screen.findByRole('dialog')).textContent).toContain('and the group "Jingle Bells", which would be left empty');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(row('s3'));
+    press('Delete');
+    await waitFor(() => expect(screen.getByRole('dialog').textContent).not.toContain('left empty'));
+  });
+
+  it('a shared work: Add, Delete, Group and Ungroup are off from the start, with the reason shown', async () => {
+    current = { ...recording(), sharedBy: ['other/folder/2001.yml'] };
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    expect(screen.getByText('This work is shared with other/folder/2001.yml; times can change here, but adding, removing or grouping must be done in the work file.')).toBeTruthy();
+    fireEvent.click(row('s1'));
+    expect(screen.getByRole('button', { name: 'Delete segment' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Group' }).disabled).toBe(true);
+    screen.getAllByRole('button', { name: 'Ungroup' }).forEach((b) => expect(b.disabled).toBe(true));
+    press('Delete');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Times still change.
+    now = 390;
+    press('o');
+    await waitFor(() => expect(row('s1').getAttribute('data-dirty')).toBe('true'));
+  });
+
+  it('a group title is renamed in place: Enter keeps it, Esc drops it', async () => {
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Carols' }));
+    const input = screen.getByRole('textbox', { name: 'Group title' });
+    fireEvent.change(input, { target: { value: 'Esc drops me' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(within(screen.getByRole('listbox')).getByText('Carols')).toBeTruthy();
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Carols' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Group title' }), { target: { value: 'Carols of the season' } });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Group title' }), { key: 'Enter' });
+    expect(within(screen.getByRole('listbox')).getByText('Carols of the season')).toBeTruthy();
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0].body.model.root[1].title).toBe('Carols of the season');
+  });
+
+  it('Rename is off on a read-only recording', async () => {
+    current = recording({ ...fixture, readOnly: 'inline parts' });
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    expect(screen.getByRole('button', { name: 'Rename Carols' }).disabled).toBe(true);
+  });
+
+  it('a 400 unsupported shows the server\'s sentence, not the raw reply', async () => {
+    putReply = () => {
+      const body = { code: 'unsupported', error: 'spans are not a block list' };
+      const e = new Error(`HTTP 400: Bad Request - ${JSON.stringify(body)}`); e.status = 400; e.body = body; throw e;
+    };
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    fireEvent.click(row('s1'));
+    now = 390;
+    press('o');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Not saved: spans are not a block list')).toBeTruthy();
+    expect(screen.queryByText(/HTTP 400/)).toBeNull();
+  });
+
   it('Revert asks before it drops edits, then reloads', async () => {
     show();
     await waitFor(() => expect(rows()).toHaveLength(11));

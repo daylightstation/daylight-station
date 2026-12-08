@@ -56,11 +56,15 @@ export function toEditModel({ doc, work }) {
   const isTime = (v) => typeof v === 'number' && Number.isFinite(v);
   const malformed = spans.findIndex((e) => e !== null && e !== undefined
     && !(Array.isArray(e) && e.length === 2 && isTime(e[0]) && isTime(e[1])));
+  // A confidence the editor cannot show (a number, a map) would be rewritten as null by a save.
+  const badConfidence = doc?.confidence !== undefined && doc?.confidence !== null && !Array.isArray(doc.confidence)
+    ? 0 : confidence.findIndex((c) => c !== null && c !== undefined && typeof c !== 'string');
   let readOnly = null;
   if (doc?.starts !== undefined || doc?.musicEndsAt !== undefined) readOnly = 'times stored as starts';
   else if (asArray(doc?.parts).length) readOnly = 'inline parts';
   else if (!root.length && asArray(w.parts).length) readOnly = 'parts/scenes work';
   else if (malformed >= 0) readOnly = `malformed time at ${malformed + 1}`;
+  else if (badConfidence >= 0) readOnly = `malformed confidence at ${badConfidence + 1}`;
   else if (doc?.spans !== undefined && spans.length !== leaves) readOnly = `${spans.length} times for ${leaves} segments`;
 
   return { shape, listKey, readOnly, root };

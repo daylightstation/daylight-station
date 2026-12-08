@@ -26,6 +26,8 @@ __backend/node_modules
 !/tools/docker/compose.yaml
 # CI workflows are .yml; without this a new workflow is silently left out.
 !/.github/workflows/*.yml
+# Content Segments test fixtures (a real sidecar + work pair the writer specs read).
+!/shared/contracts/content-segments/__fixtures__/*.yml
 /shared/gaming/fixtures/
 /shared/presentation/fixtures/
 !tests/_fixtures/**/*.yml

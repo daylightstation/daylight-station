@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, readdirSync } from 'fs';
 import os from 'os';
 import path from 'path';
-import { PlexRecordingPeaks } from './PlexRecordingPeaks.mjs';
+import { PlexRecordingPeaks, scrubToken, failureReason } from './PlexRecordingPeaks.mjs';
 
 const pcm = () => Buffer.alloc(16000); // 1 s at 8 kHz s16le -> 200 bins
 const quiet = { info() {}, warn() {} };
@@ -84,6 +84,30 @@ describe('PlexRecordingPeaks', () => {
     expect((await rp.window('plex:5', 0, 1)).state).toBe('pending');
     await settle();
     expect(runPcm).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed ffmpeg never puts the Plex token in the log or the reason', async () => {
+    const url = 'http://plex/library/parts/9/6/file.mp3?X-Plex-Token=sekrit-123&download=1';
+    const warn = vi.fn();
+    const runPcm = vi.fn(async () => {
+      const e = new Error(`Command failed: nice -n 19 ffmpeg -i ${url} -f s16le -\n[in#0] Error opening input ${url}: Server returned 401\n`);
+      e.code = 1;
+      e.stderr = Buffer.from(`ffmpeg version 6\n[in#0] Error opening input ${url}: Server returned 401 Unauthorized\n`);
+      throw e;
+    });
+    const rp = new PlexRecordingPeaks({ plex: fakePlex(), cacheDir: dir, runPcm, logger: { info() {}, warn } });
+    await rp.window('plex:6', 0, 1); await settle();
+    const r = await rp.window('plex:6', 0, 1);
+    expect(r.state).toBe('failed');
+    expect(r.reason).toBe('[in#0] Error opening input http://plex/library/parts/9/6/file.mp3?X-Plex-Token=***&download=1: Server returned 401 Unauthorized');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('sekrit');
+    expect(JSON.stringify(warn.mock.calls)).toContain('X-Plex-Token=***');
+  });
+
+  it('a failure with no stderr gives a short, token-free reason', () => {
+    expect(failureReason(Object.assign(new Error('Command failed: ffmpeg -i http://p?X-Plex-Token=abc'), { code: 'ETIMEDOUT' }))).toBe('ffmpeg failed (exit ETIMEDOUT)');
+    expect(failureReason(new Error('fetch http://p/x?a=1&X-Plex-Token=abc failed\nmore'))).toBe('fetch http://p/x?a=1&X-Plex-Token=*** failed');
+    expect(scrubToken('a?x-plex-token=zz&b=1 c')).toBe('a?x-plex-token=***&b=1 c');
   });
 
   it('non-plex ids, missing parts and missing plex fail', async () => {

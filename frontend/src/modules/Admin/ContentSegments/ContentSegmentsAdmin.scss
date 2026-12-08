@@ -53,11 +53,13 @@
 .cs-tree__list { list-style: none; margin: 0; padding: 0; }
 .cs-group__head { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px calc(6px + var(--cs-depth, 0) * 16px); background: var(--ds-background); border-bottom: 1px solid var(--ds-border); font-size: 12px; }
 .cs-group__toggle { appearance: none; border: 0; background: none; padding: 0 2px; width: 18px; font: inherit; color: var(--ds-text-mid); cursor: pointer; }
+.cs-group__rename { flex: 1 1 auto; min-width: 0; font: inherit; font-weight: 700; color: var(--ds-text-high); background: var(--ds-surface); border: 1px solid var(--ds-text-mid); border-radius: var(--admin-radius-sm); padding: 0 6px; line-height: 18px; }
 .cs-group__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: var(--ds-text-high); }
 .cs-group__count { flex: none; color: var(--ds-text-mid); }
-.cs-group__ungroup { flex: none; margin-left: auto; appearance: none; border: 1px solid var(--ds-border); background: var(--ds-surface); color: var(--ds-text-mid); font: inherit; font-size: 11px; line-height: 18px; padding: 0 8px; border-radius: var(--admin-radius-sm); cursor: pointer; }
-.cs-group__ungroup:hover:not(:disabled) { color: var(--ds-text-high); border-color: var(--ds-text-mid); }
-.cs-group__ungroup:disabled { cursor: default; opacity: 0.5; }
+.cs-group__rename-btn, .cs-group__ungroup { flex: none; appearance: none; border: 1px solid var(--ds-border); background: var(--ds-surface); color: var(--ds-text-mid); font: inherit; font-size: 11px; line-height: 18px; padding: 0 8px; border-radius: var(--admin-radius-sm); cursor: pointer; }
+.cs-group__rename-btn { margin-left: auto; }
+.cs-group__rename-btn:hover:not(:disabled), .cs-group__ungroup:hover:not(:disabled) { color: var(--ds-text-high); border-color: var(--ds-text-mid); }
+.cs-group__rename-btn:disabled, .cs-group__ungroup:disabled { cursor: default; opacity: 0.5; }
 
 .cs-row { display: grid; grid-template-columns: 12px 22px minmax(0, 1fr) auto 18px; grid-template-areas: "dirty n name span conf" ". . error error error"; align-items: center; column-gap: 8px;
   padding: 5px 10px 5px calc(10px + var(--cs-depth, 0) * 16px); border-bottom: 1px solid var(--ds-border); border-left: 3px solid transparent; font-size: 13px; cursor: pointer; user-select: none; }

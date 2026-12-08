@@ -236,14 +236,14 @@ export const wrapLoose = (root) => root.reduce((out, n) => {
 
 // ---- verification ---------------------------------------------------------
 
-/** Comments that leave with removed span items, segments or groups (read from a fresh parse). */
+/** Comments that leave with removed span items, segments or groups (read from a fresh parse), counted: text -> how many. */
 export function droppedComments({ sidecarIn, workIn, work, m0, model }) {
   const keptLeaves = new Set(leavesOf(model.root).map((l) => l.origin).filter((o) => o != null));
   const keptGroups = new Set();
   const walk = (nodes) => asArray(nodes).forEach((n) => { if (n.type === 'group') { keptGroups.add(n.id); walk(n.children); } });
   walk(model.root);
-  const out = new Set();
-  const add = (unit, indent) => commentsIn(unitText(unit, indent)).forEach((c) => out.add(c));
+  const out = new Map();
+  const add = (unit, indent) => commentsIn(unitText(unit, indent)).forEach((c) => out.set(c, (out.get(c) ?? 0) + 1));
   const { map } = parseCst(sidecarIn);
   const si = pairIndex(map, 'spans');
   if (si >= 0 && map.items[si].value?.type === 'block-seq') {
@@ -254,6 +254,29 @@ export function droppedComments({ sidecarIn, workIn, work, m0, model }) {
   c.segs.forEach((s, o) => { if (!keptLeaves.has(o)) add(s.unit, s.indent); });
   for (const [id, g] of c.groups) if (!keptGroups.has(id)) add(g.unit, g.indent);
   return out;
+}
+
+/**
+ * Comments of `before` with no place in `after`, counted as a multiset: each text must appear in
+ * `after` as often as in `before`, less the copies `dropped` (text -> count) says left with removed
+ * items. A kept comment may come back with ` · hand-set <date>` appended (editSpan). Exact copies are
+ * matched first, so an appended one never takes the place of a comment that was already that text.
+ */
+export function lostComments(before, after, dropped = new Map()) {
+  const need = new Map();
+  for (const c of before) need.set(c, (need.get(c) ?? 0) + 1);
+  for (const [c, k] of dropped) if (need.has(c)) need.set(c, Math.max(0, need.get(c) - k));
+  const pool = new Map();
+  for (const n of after) pool.set(n, (pool.get(n) ?? 0) + 1);
+  const take = (n, want) => { const k = Math.min(pool.get(n) ?? 0, want); if (k) pool.set(n, pool.get(n) - k); return k; };
+  for (const [c, k] of need) need.set(c, k - take(c, k));
+  const lost = [];
+  for (const [c, k] of need) {
+    let left = k;
+    for (const n of pool.keys()) { if (!left) break; if (n.startsWith(`${c} · `)) left -= take(n, left); }
+    for (let i = 0; i < left; i += 1) lost.push(c);
+  }
+  return lost;
 }
 
 /** Re-read both outputs and refuse the save unless they say exactly what the model says, and nothing else moved. */
@@ -291,8 +314,7 @@ export function verify({ sidecarIn, sidecarOut, workIn, workOut, doc, work, mode
   if (!isDeepStrictEqual(omit(workJs, LISTS), omit(work, LISTS))) problems.push('other work keys changed');
   const dropped = droppedComments({ sidecarIn, workIn, work, m0, model });
   for (const [before, after] of [[sidecarIn, sidecarOut], [workIn, workOut]]) {
-    const now = commentsIn(after);
-    const lost = commentsIn(before).filter((c) => !dropped.has(c) && !now.some((n) => n.startsWith(c)));
+    const lost = lostComments(commentsIn(before), commentsIn(after), dropped);
     if (lost.length) problems.push(`a comment would be lost: ${lost[0]}`);
   }
   if (problems.length) throw fail(500, 'verify-failed', `Save refused, the result did not check out: ${problems.join('; ')}`, { problems });

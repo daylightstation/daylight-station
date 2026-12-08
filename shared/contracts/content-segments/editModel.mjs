@@ -12,8 +12,11 @@
 export const SEGMENT_KEYS = ['segments', 'chapters', 'movements'];
 
 /**
- * Leaves in reader order: within a group its own segments first, then its
- * child groups (matches flattenWorkSegments).
+ * Leaves in reader order. Inside a group: its own segments first, then its
+ * child groups (matches flattenWorkSegments). The root level is read in
+ * document order: a loaded file's root is all segments (flat) or all groups,
+ * and the writer files a run of root segments between groups as an untitled
+ * section in place, so an edited root mixing the two plays as it stands.
  * @param {Object[]} root
  * @returns {Object[]}
  */
@@ -24,7 +27,10 @@ export function leavesOf(root) {
     for (const n of list) if (n?.type === 'segment') out.push(n);
     for (const n of list) if (n?.type === 'group') walk(n.children);
   };
-  walk(root);
+  for (const n of Array.isArray(root) ? root : []) {
+    if (n?.type === 'segment') out.push(n);
+    else if (n?.type === 'group') walk(n.children);
+  }
   return out;
 }
 

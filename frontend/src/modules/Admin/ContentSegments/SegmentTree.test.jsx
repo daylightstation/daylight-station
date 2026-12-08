@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import fixture from '../../../../../shared/contracts/content-segments/__fixtures__/1995.model.json';
 import { SegmentTree } from './SegmentTree.jsx';
@@ -30,6 +30,35 @@ describe('SegmentTree', () => {
     expect(onSelect).toHaveBeenCalledWith('s4', { shift: true });
     fireEvent.click(screen.getAllByRole('button', { name: 'Ungroup' })[1]);
     expect(onUngroup).toHaveBeenCalledWith('g1');
+  });
+  it('renders the root in place: segments between root groups sit where they play', () => {
+    const root = [fixture.root[0], ...fixture.root[1].children, ...fixture.root.slice(2)];
+    show({ root, saved: root });
+    const order = [...document.querySelectorAll('[data-row-id], [data-group-id]')].map((e) => e.getAttribute('data-row-id') || e.getAttribute('data-group-id'));
+    expect(order).toEqual(['g0', 's0', 's1', 's2', 's3', 's4', 's5', 'g2', 's6', 's7', 'g3', 's8', 'g4', 's9', 's10']);
+  });
+  it('Rename edits the title in place: Enter calls onRename with the trimmed title, Esc does not', () => {
+    const onRename = vi.fn();
+    show({ onRename });
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Opening' }));
+    const input = screen.getByRole('textbox', { name: 'Group title' });
+    expect(input.value).toBe('Opening');
+    fireEvent.change(input, { target: { value: 'Nope' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onRename).not.toHaveBeenCalled();
+    expect(screen.queryByRole('textbox', { name: 'Group title' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Opening' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Group title' }), { target: { value: '  Prelude  ' } });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Group title' }), { key: 'Enter' });
+    expect(onRename).toHaveBeenCalledWith('g0', 'Prelude');
+  });
+  it('Rename and Ungroup are off when disabled; structureDisabled turns off Ungroup alone', () => {
+    show({ disabled: true });
+    expect(screen.getByRole('button', { name: 'Rename Opening' }).disabled).toBe(true);
+    cleanup();
+    show({ structureDisabled: true });
+    expect(screen.getByRole('button', { name: 'Rename Opening' }).disabled).toBe(false);
+    expect(screen.getAllByRole('button', { name: 'Ungroup' })[0].disabled).toBe(true);
   });
   it('a group collapses', () => {
     show();

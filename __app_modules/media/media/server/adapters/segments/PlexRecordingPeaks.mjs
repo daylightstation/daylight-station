@@ -20,6 +20,24 @@ const MAX_WINDOW_S = 450;
 // Module-level chain: every extraction in the process waits for the one before it.
 let chain = Promise.resolve();
 
+/** A Plex URL carries the server token: never let one leave this adapter (log line or API reply). */
+export const scrubToken = (text) => String(text ?? '').replace(/(X-Plex-Token=)[^&\s"']+/gi, '$1***');
+
+/**
+ * A short, token-free reason for a failure. A failed ffmpeg's message is "Command failed: <the whole
+ * command line, Plex URL and token included>" plus its stderr, so the reason is the last stderr line
+ * (where ffmpeg says what went wrong), else the message's first line.
+ */
+export function failureReason(e) {
+  const stderr = e?.stderr == null ? '' : String(e.stderr);
+  const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  let reason = lines.at(-1)
+    || (/^Command failed/.test(String(e?.message)) ? `ffmpeg failed${e?.code != null ? ` (exit ${e.code})` : ''}` : null)
+    || String(e?.message || e || 'failed').split('\n')[0];
+  reason = scrubToken(reason);
+  return reason.length > 200 ? `${reason.slice(0, 199)}…` : reason;
+}
+
 const defaultRunPcm = async (args) =>
   (await execFileP('nice', ['-n', '19', 'ffmpeg', ...args], { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 15 * 60_000 })).stdout;
 
@@ -101,7 +119,7 @@ export class PlexRecordingPeaks {
   }
 
   #fail(ratingKey, e) {
-    const reason = e?.message || String(e);
+    const reason = failureReason(e);
     this.#failed.set(ratingKey, { at: this.#now(), reason });
     this.#log.warn?.('content-segments.peaks.failed', { ratingKey, error: reason });
     return { state: 'failed', reason };

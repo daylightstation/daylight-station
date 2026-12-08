@@ -64,6 +64,13 @@ describe('toEditModel', () => {
     expect(at(0, ['a', 1])).toBe('malformed time at 1');
     expect(at(4, [1, NaN])).toBe('malformed time at 5');
   });
+  it('a confidence that is not a word makes the model read-only (a save would turn it into null)', () => {
+    const at = (i, v) => toEditModel({ doc: { ...doc, confidence: doc.confidence.map((c, j) => (j === i ? v : c)) }, work }).readOnly;
+    expect(at(3, 0.8)).toBe('malformed confidence at 4');
+    expect(at(0, { level: 'high' })).toBe('malformed confidence at 1');
+    expect(at(1, null)).toBeNull();
+    expect(toEditModel({ doc: { ...doc, confidence: 'verified' }, work }).readOnly).toBe('malformed confidence at 1');
+  });
   it('inline parts and parts/scenes works are read-only', () => {
     expect(toEditModel({ doc: { ...doc, parts: ['plex:1'] }, work }).readOnly).toBe('inline parts');
     expect(toEditModel({ doc, work: { parts: [{ scenes: [{ segments: [{ name: 'x' }] }] }] } }).readOnly).toBe('parts/scenes work');

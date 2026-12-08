@@ -19,14 +19,22 @@ const FIELDS = ['start', 'end', 'name', 'kind', 'song', 'confidence'];
 const changed = (a, b) => !b || FIELDS.some((k) => a[k] !== b[k]);
 
 /**
- * The recording's segments as a list: groups as collapsible headers (with Ungroup), segments in
- * play order (within a group its own segments, then its child groups, as the reader plays them)
- * with number, name, span and confidence letter. A click puts a segment in hand; Shift-click
- * extends the selection to a run. A changed row carries a dot; `error` ({ id, message }) shows on
- * its row.
+ * The recording's segments as a list: groups as collapsible headers (with Rename and Ungroup),
+ * segments in play order (the root as it stands; within a group its own segments, then its child
+ * groups, as the reader plays them) with number, name, span and confidence letter. A click puts a
+ * segment in hand; Shift-click extends the selection to a run. A changed row carries a dot; `error`
+ * ({ id, message }) shows on its row. A group's title is renamed in place: Enter keeps it, Esc
+ * drops it.
  */
-export function SegmentTree({ root, saved, selected = [], hand = null, onSelect, onUngroup = () => {}, error = null, disabled = false }) {
+export function SegmentTree({ root, saved, selected = [], hand = null, onSelect, onUngroup = () => {}, onRename = () => {}, error = null, disabled = false, structureDisabled = disabled }) {
   const [collapsed, setCollapsed] = useState(() => new Set());
+  const [renaming, setRenaming] = useState(null); // { id, title } while a title is being typed
+  const finishRename = () => {
+    if (!renaming) return;
+    const title = renaming.title.trim();
+    setRenaming(null);
+    if (title) onRename(renaming.id, title);
+  };
   const number = useMemo(() => new Map(leavesOf(root).map((l, i) => [l.id, i + 1])), [root]);
   const before = useMemo(() => new Map(leavesOf(saved || []).map((l) => [l.id, l])), [saved]);
   const sel = new Set(selected);
@@ -51,28 +59,42 @@ export function SegmentTree({ root, saved, selected = [], hand = null, onSelect,
       </li>
     );
   };
-  const list = (nodes, depth) => {
-    const segs = nodes.filter((n) => n.type === 'segment');
-    const groups = nodes.filter((n) => n.type === 'group');
-    return [...segs.map((l) => leaf(l, depth)), ...groups.map((g) => {
-      const shut = collapsed.has(g.id);
-      const count = leavesOf(g.children).length;
-      return (
-        <li key={g.id} className="cs-group" role="presentation">
-          <div className={`cs-group__head${error?.id === g.id ? ' has-error' : ''}`} data-group-id={g.id} style={{ '--cs-depth': depth }}>
-            <button type="button" className="cs-group__toggle" aria-expanded={!shut} aria-label={`${shut ? 'Expand' : 'Collapse'} ${g.title || 'group'}`} onClick={() => toggle(g.id)}>
-              {shut ? '▸' : '▾'}
-            </button>
-            <span className="cs-group__title">{g.title || <em>Untitled group</em>}</span>
-            <span className="cs-group__count">{count === 1 ? '1 segment' : `${count} segments`}</span>
-            <button type="button" className="cs-group__ungroup" disabled={disabled} onClick={() => onUngroup(g.id)}>Ungroup</button>
-            {error?.id === g.id ? <span className="cs-row__error" role="alert">{error.message}</span> : null}
-          </div>
-          {shut ? null : <ul role="presentation" className="cs-tree__list">{list(g.children, depth + 1)}</ul>}
-        </li>
-      );
-    })];
+  const group = (g, depth) => {
+    const shut = collapsed.has(g.id);
+    const count = leavesOf(g.children).length;
+    const editing = renaming?.id === g.id && !disabled;
+    return (
+      <li key={g.id} className="cs-group" role="presentation">
+        <div className={`cs-group__head${error?.id === g.id ? ' has-error' : ''}`} data-group-id={g.id} style={{ '--cs-depth': depth }}>
+          <button type="button" className="cs-group__toggle" aria-expanded={!shut} aria-label={`${shut ? 'Expand' : 'Collapse'} ${g.title || 'group'}`} onClick={() => toggle(g.id)}>
+            {shut ? '▸' : '▾'}
+          </button>
+          {editing ? (
+            <input className="cs-group__rename" aria-label="Group title" autoFocus value={renaming.title}
+              onChange={(e) => setRenaming({ id: g.id, title: e.currentTarget.value })}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') { e.preventDefault(); finishRename(); }
+                else if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); }
+              }}
+              onBlur={() => setRenaming(null)} />
+          ) : <span className="cs-group__title">{g.title || <em>Untitled group</em>}</span>}
+          <span className="cs-group__count">{count === 1 ? '1 segment' : `${count} segments`}</span>
+          {editing ? null : (
+            <button type="button" className="cs-group__rename-btn" disabled={disabled} aria-label={`Rename ${g.title || 'group'}`}
+              onClick={() => setRenaming({ id: g.id, title: g.title || '' })}>Rename</button>
+          )}
+          <button type="button" className="cs-group__ungroup" disabled={structureDisabled} onClick={() => onUngroup(g.id)}>Ungroup</button>
+          {error?.id === g.id ? <span className="cs-row__error" role="alert">{error.message}</span> : null}
+        </div>
+        {shut ? null : <ul role="presentation" className="cs-tree__list">{list(g.children, depth + 1)}</ul>}
+      </li>
+    );
   };
+  // Inside a group: its own segments, then its child groups (the reader's order). The root: as it stands.
+  const list = (nodes, depth) => (depth === 0
+    ? nodes.map((n) => (n.type === 'group' ? group(n, depth) : leaf(n, depth)))
+    : [...nodes.filter((n) => n.type === 'segment').map((l) => leaf(l, depth)), ...nodes.filter((n) => n.type === 'group').map((g) => group(g, depth))]);
   return (
     <ul className="cs-tree" role="listbox" aria-label="Segments" aria-multiselectable="true">
       {list(root, 0)}

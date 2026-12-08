@@ -1,0 +1,25 @@
+work: tabernacle/1995-christmas-with-the-tabernacle-choir
+surround: christmas-hall
+match:
+  contentId: plex:457910
+  title: "Christmas with the Mormon Tabernacle Choir"
+performance: "Brassworks · Jerold Ottley, conductor"
+# TIMING METHOD (2026-11-24): native chapter marks where present, PANNs music/speech
+# runs per second, and subtitle cue times. Each span is [the piece or speech starts,
+# it ends]; gaps between spans are applause or walk-offs and belong to neither.
+# confidence is positional with spans: verified = two signals agree (e.g. a chapter
+# title or spoken introduction AND recognisable lyrics), derived = one signal,
+# guessed = order or duration only. Only verified/derived songs enter the shuffle.
+spans:
+  - [0.0, 164.3]  # 1 O Come, All Ye Faithful: ch1 candidate only; 'Go let us...' 1:23 maybe 'O come let us'; dip 2:44
+  - [168.6, 398.6]  # 2 O Little Town of Bethlehem: ch2 candidate only; lyrics unreadable; dips 2:48 and 6:39
+  - [401.1, 570.9]  # 3 Joy to the World: ch3; lyrics 'songs employ','repeat the sounding joy' 7:26-7:55; dips 6:41/9:31
+  - [574.5, 749.6]  # 4 Carol of the Birds: ch4 candidate only; lyrics unreadable; dips 9:34 and 12:29
+  - [753.6, 974.3]  # 5 Angels We Have Heard on High: ch5; lyric 'Angels we have heard...o'er the plains' 12:44; dips 12:33/16:14
+  - [977.3, 1168.7]  # 6 O Tannenbaum: ch6; 'thy branches...evergreen' 16:27-16:52; silence-bounded ch edges 16:17/19:30
+  - [1170.5, 1401.8]  # 7 The First Nowell: ch7; 'cold winter's night...so deep' 20:07, 'three wise men came' 21:43; dips
+  - [1403.1, 1722.9]  # 8 Lippai; Upon the Mountains: ch8 compound parent, children uncertified; dip 25:07 inside; lyrics unreadable
+  - [1725.3, 1843.8]  # 9 Jingle Bells: ch9; 'jingle bells...one horse open sleigh' 28:47-30:33; dips 28:45/30:44
+  - [1846.2, 2105.8]  # 10 Silent Night: ch10 candidate only; no readable lyrics; dips 30:46 and 35:06
+  - [2108.2, 2282.1]  # 11 Hark! The Herald Angels Sing: ch11 candidate; 'join...' 35:46 ~'join the triumph'; dips 36:09 inside; credits 38:05
+confidence: [guessed, guessed, derived, guessed, derived, derived, derived, guessed, derived, guessed, guessed]

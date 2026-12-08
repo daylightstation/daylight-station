@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
-import { planSave, buildSidecar, wrapLoose, structureOf } from './segmentFileEdit.mjs';
+import { planSave, buildSidecar, wrapLoose, structureOf, lostComments } from './segmentFileEdit.mjs';
 import { toEditModel, leavesOf } from '../../domain/services/segmentEdit.mjs';
 
 const FIX = path.resolve(__dirname, '../../../../../shared/contracts/content-segments/__fixtures__');
@@ -40,6 +40,24 @@ describe('segmentFileEdit', () => {
     leavesOf(model.root)[2].song = null;
     expect(() => planSave({ sidecarText: SIDECAR, doc, workText, work: YAML.parse(workText), model, m0: fresh(), date: '2026-12-07' }))
       .toThrow(expect.objectContaining({ status: 500, code: 'verify-failed' }));
+  });
+
+  it('counts comments: one of two identical comments going missing is still a loss', () => {
+    const workText = WORK.replace('song: joy-to-the-world\n', 'song: joy-to-the-world  # check\n')
+      .replace('song: carol-of-the-birds\n', 'song: carol-of-the-birds  # check\n');
+    const m0 = toEditModel({ doc, work: YAML.parse(workText) });
+    const go = (edit) => { const model = toEditModel({ doc, work: YAML.parse(workText) }); edit(model); return () => planSave({ sidecarText: SIDECAR, doc, workText, work: YAML.parse(workText), model, m0, date: '2026-12-07' }); };
+    expect(go((m) => { leavesOf(m.root)[2].song = null; })).toThrow(expect.objectContaining({ code: 'verify-failed', message: expect.stringContaining('# check') }));
+    // Deleting the segment that carries one of them takes that copy with it.
+    expect(go((m) => { const g = m.root.find((n) => n.children.some((c) => c.id === 's3')); g.children = g.children.filter((c) => c.id !== 's3'); })).not.toThrow();
+  });
+
+  it('lostComments matches a multiset, exact copies before hand-set ones', () => {
+    expect(lostComments(['# a', '# a'], ['# a'])).toEqual(['# a']);
+    expect(lostComments(['# a', '# a'], ['# a', '# a · hand-set 2026-12-07'])).toEqual([]);
+    expect(lostComments(['# a', '# a · hand-set 2026-12-01'], ['# a · hand-set 2026-12-01'])).toEqual(['# a']);
+    expect(lostComments(['# a', '# a'], ['# a'], new Map([['# a', 1]]))).toEqual([]);
+    expect(lostComments(['# a'], ['# ab'])).toEqual(['# a']);
   });
 
   it('wraps loose root segments and signs structure by origin and id', () => {

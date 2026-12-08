@@ -19,6 +19,15 @@ describe('leavesOf', () => {
     ] };
     expect(leavesOf(model.root).map((l) => l.id)).toEqual(['a', 'b', 'c', 'd']);
   });
+  it('reads the root in document order: segments between root groups play where they stand', () => {
+    const root = [
+      { type: 'group', id: 'g0', title: 'A', kind: 'section', children: [seg('a')] },
+      seg('b'), seg('c'),
+      { type: 'group', id: 'g2', title: 'C', kind: 'section', children: [seg('d')] },
+      seg('e'),
+    ];
+    expect(leavesOf(root).map((l) => l.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
 });
 
 describe('validateModel', () => {
@@ -61,7 +70,7 @@ describe('validateModel', () => {
   });
   it('group-order: root level is exempt (writer wraps loose root segments)', () => {
     const g = (id, a) => ({ type: 'group', id, title: 'x', kind: 'section', children: [seg(`${id}s`, a, a + 1)] });
-    const m = { shape: 'groups', listKey: 'groups', readOnly: null, root: [g('g0', 2), seg('b', 0, 1), g('g1', 4)] };
+    const m = { shape: 'groups', listKey: 'groups', readOnly: null, root: [g('g0', 0), seg('b', 2, 3), g('g1', 4)] };
     expect(codes(m)).toEqual([]);
   });
   it('read-only models are not ok', () => {

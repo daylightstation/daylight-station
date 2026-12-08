@@ -279,6 +279,38 @@ describe('YamlSurroundSegmentWriter', () => {
     expect(read(workPath)).toContain('# Christmas with the Mormon Tabernacle Choir (1994).');
   });
 
+  it('ungroups a middle root group: its segments stay in place between the groups, and read back in order', async () => {
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    const names = leavesOf(loaded.model.root).map((l) => l.name);
+    const i = loaded.model.root.findIndex((n) => n.title === 'Carols');
+    loaded.model.root.splice(i, 1, ...loaded.model.root[i].children);
+    expect(leavesOf(loaded.model.root).map((l) => l.name)).toEqual(names);
+    await save(w, loaded);
+    const work = YAML.parse(read(workPath));
+    expect(work.groups.map((g) => g.title ?? null)).toEqual(['Opening', null, 'Carols from Many Lands', 'Jingle Bells', 'Finale']);
+    const [recording] = new YamlSurroundSegmentReader({ rootDir, libraryDir }).read(FOLDER);
+    expect(recording.segments.map((s) => s.name)).toEqual(names);
+    expect(recording.segments.map((s) => s.start)).toEqual(leavesOf(loaded.model.root).map((l) => l.start));
+    expect(leavesOf((await w.load(FOLDER, FILE)).model.root).map((l) => l.name)).toEqual(names);
+  });
+
+  it('groups a middle run of a flat work: the runs either side become untitled sections, read back in order', async () => {
+    fs.writeFileSync(workPath, read(workPath).replace(/^groups:[\s\S]*$/m, '')
+      + YAML.stringify({ segments: YAML.parse(read(workPath)).groups.flatMap((g) => g.segments) }));
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    const names = leavesOf(loaded.model.root).map((l) => l.name);
+    const mid = loaded.model.root.splice(3, 2);
+    loaded.model.root.splice(3, 0, { type: 'group', id: 'n1', title: 'Mid', kind: 'section', children: mid });
+    await save(w, loaded);
+    const work = YAML.parse(read(workPath));
+    expect(work.groups.map((g) => [g.title ?? null, g.segments.length])).toEqual([[null, 3], ['Mid', 2], [null, 6]]);
+    const [recording] = new YamlSurroundSegmentReader({ rootDir, libraryDir }).read(FOLDER);
+    expect(recording.segments.map((s) => s.name)).toEqual(names);
+    expect(recording.segments.every((s, k, a) => k === 0 || s.start >= a[k - 1].end)).toBe(true);
+  });
+
   it('refuses a save whose result would drop a comment', async () => {
     fs.writeFileSync(workPath, read(workPath).replace('song: silent-night\n', 'song: silent-night  # hymnal id\n'));
     const [s0, w0] = [read(sidecarPath), read(workPath)];

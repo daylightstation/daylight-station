@@ -57,6 +57,39 @@ describe('segmentTree', () => {
     expect(ids(addSegment([], [1, 2]).root)).toEqual(['n1']);
   });
 
+  it('addSegment anchored on a timed leaf lands right after it, before an untimed leaf that follows', () => {
+    const untimed = setSpan(root, 's1', [null, null]);
+    const { root: next } = addSegment(untimed, [170, 175]);
+    expect(ids(find(next, 'g0').children)).toEqual(['s0', 'n1', 's1', 's2']);
+    expect(validateModel({ ...model, root: next }, { kinds: ['song', 'introduction', 'speech'] }).errors.filter((e) => e.code !== 'name-empty')).toEqual([]);
+  });
+
+  it('addSegment into a tree with no timed leaf goes to the end of the root, and plays last', () => {
+    const blank = leavesOf(root).reduce((r, l) => setSpan(r, l.id, [null, null]), root);
+    const { root: next } = addSegment(blank, [5, 9]);
+    expect(next.at(-1).id).toBe('n1');
+    expect(leavesOf(next).at(-1).id).toBe('n1');
+  });
+
+  it('deleting the only segment of the only root group leaves an empty root', () => {
+    const one = [{ type: 'group', id: 'g0', title: 'Only', kind: 'section', children: [find(root, 's0')] }];
+    expect(deleteSegment(one, 's0')).toEqual([]);
+  });
+
+  it('ungrouping a middle root group keeps play order (the root reads in place)', () => {
+    const next = ungroup(root, 'g1');
+    expect(ids(next)).toEqual(['g0', 's3', 's4', 's5', 'g2', 'g3', 'g4']);
+    expect(leavesOf(next).map((l) => l.id)).toEqual(['s0','s1','s2','s3','s4','s5','s6','s7','s8','s9','s10']);
+    expect(validateModel({ ...model, root: next }).ok).toBe(true);
+  });
+
+  it('grouping a middle run of a flat root keeps play order', () => {
+    const flat = leavesOf(root);
+    const next = groupSegments(flat, ['s3', 's4'], 'Mid');
+    expect(next.map((n) => n.id)).toEqual(['s0', 's1', 's2', 'n1', 's5', 's6', 's7', 's8', 's9', 's10']);
+    expect(leavesOf(next).map((l) => l.id)).toEqual(['s0','s1','s2','s3','s4','s5','s6','s7','s8','s9','s10']);
+  });
+
   it('deleteSegment removes the leaf and prunes groups left empty', () => {
     expect(ids(find(deleteSegment(root, 's1'), 'g0').children)).toEqual(['s0', 's2']);
     expect(find(deleteSegment(root, 's8'), 'g3')).toBeNull();

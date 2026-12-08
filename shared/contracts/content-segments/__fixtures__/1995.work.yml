@@ -1,0 +1,100 @@
+# Christmas with the Mormon Tabernacle Choir (1994). Indexed 2026-11-24 on the media server from the file's own
+# chapter marks (where it has them), quiet dips (PANNs audio classes on a few) and the .en.srt,
+# against the album's Wikipedia track listing where one exists.
+title: Christmas with the Mormon Tabernacle Choir
+year: 1994
+# The plate's stand-in when the whole title cannot be set on one line (small screens).
+short_title: "Christmas with the Tabernacle Choir"
+summary: A short concert filmed in the Tabernacle in December 1994, with the choir accompanied by organ
+  and the ten-piece brass and percussion ensemble Brassworks. The programme runs as continuous music with
+  no spoken introductions.
+facts:
+- Filmed on December 16-17, 1994 at the Tabernacle, Salt Lake City, Utah.
+groups:
+- kind: section
+  title: Opening
+  segments:
+  - n: 1
+    name: O Come, All Ye Faithful
+    kind: song
+    song: oh-come-all-ye-faithful
+    performers:
+    - Choir
+    - Brassworks
+  - n: 2
+    name: O Little Town of Bethlehem
+    kind: song
+    song: o-little-town-of-bethlehem
+    performers:
+    - Choir
+  - n: 3
+    name: Joy to the World
+    kind: song
+    song: joy-to-the-world
+    performers:
+    - Choir
+    - Brassworks
+- kind: section
+  title: Carols
+  segments:
+  - n: 4
+    name: Carol of the Birds
+    kind: song
+    song: carol-of-the-birds
+    performers:
+    - Choir
+  - n: 5
+    name: Angels We Have Heard on High
+    kind: song
+    song: angels-we-have-heard-on-high
+    performers:
+    - Choir
+    - Brassworks
+  - n: 6
+    name: O Tannenbaum
+    kind: song
+    song: o-christmas-tree
+    performers:
+    - Choir
+- kind: section
+  title: Carols from Many Lands
+  segments:
+  - n: 7
+    name: The First Nowell
+    kind: song
+    song: the-first-nowell
+    performers:
+    - Choir
+  - n: 8
+    name: Lippai; Upon the Mountains
+    kind: song
+    song: lippai-upon-the-mountains
+    performers:
+    - Choir
+- kind: section
+  title: Jingle Bells
+  segments:
+  - n: 9
+    name: Jingle Bells
+    kind: song
+    song: jingle-bells
+    performers:
+    - Choir
+    - Brassworks
+- kind: section
+  title: Finale
+  segments:
+  - n: 10
+    name: Silent Night
+    kind: song
+    song: silent-night
+    performers:
+    - Choir
+  - n: 11
+    name: Hark! The Herald Angels Sing
+    kind: song
+    song: hark-the-herald-angels-sing
+    performers:
+    - Choir
+    - Brassworks
+    - Organ
