@@ -17,6 +17,7 @@ import {
   appendTextFile,
   ensureDir,
   fileExists,
+  getStats,
   readDirectory,
   renameFile,
   readTextFromPath,
@@ -150,8 +151,9 @@ function entryOpIds(entry) {
 
 export class YamlProgramStore {
   constructor({ pathForHousehold, lanes = sharedAgendaWriteLanes, assertWritable = () => {} }) {
-    // Per series: op id -> journal month. Built once per process, on first use,
-    // and kept current by appendJournal; this process is the journal's only writer.
+    // Per series: { ops: op id -> journal month, files: month -> size and mtime }.
+    // Built on first use and kept current by appendJournal. On a miss, months
+    // whose file changed since (another writer) are read again before answering.
     this.journalIndex = new Map();
     if (typeof pathForHousehold !== 'function') {
       throw new Error('pathForHousehold required');
@@ -294,32 +296,61 @@ export class YamlProgramStore {
     if (index) {
       for (const entry of entries) {
         for (const opId of entryOpIds(entry)) {
-          index.set(opId, monthOf(entry.at));
+          index.ops.set(opId, monthOf(entry.at));
         }
+      }
+      for (const month of byMonth.keys()) {
+        index.files.set(month, this.journalSignature(ids, month));
       }
     }
   }
 
-  /** op id -> month for every journal entry of a series, read from disk the first time only. */
-  journalOps(ids) {
-    const key = this.laneKey(ids);
-    if (this.journalIndex.has(key)) {
-      return this.journalIndex.get(key);
-    }
-    const index = new Map();
-    const months = listNames(this.file(ids, 'journal'))
+  journalSignature(ids, month) {
+    const stats = getStats(this.file(ids, 'journal', `${month}.ndjson`));
+    return stats ? `${stats.size}:${stats.mtimeMs}` : null;
+  }
+
+  journalMonths(ids) {
+    return listNames(this.file(ids, 'journal'))
       .filter((name) => JOURNAL_FILE.test(name))
       .map((name) => name.slice(0, 7))
       .sort();
-    for (const month of months) {
+  }
+
+  /** Read again every journal month whose file changed since it was indexed. */
+  refreshJournalIndex(ids, index) {
+    for (const month of this.journalMonths(ids)) {
+      const signature = this.journalSignature(ids, month);
+      if (index.files.get(month) === signature) {
+        continue;
+      }
       for (const entry of this.readJournalMonth(ids, month)) {
         for (const opId of entryOpIds(entry)) {
-          index.set(opId, month);
+          index.ops.set(opId, month);
         }
       }
+      index.files.set(month, signature);
     }
-    this.journalIndex.set(key, index);
-    return index;
+  }
+
+  /** The journal month of an op id, or null; checks for outside appends before saying no. */
+  journalMonthOf(ids, opId) {
+    const index = this.journalOps(ids);
+    if (!index.ops.has(opId)) {
+      this.refreshJournalIndex(ids, index);
+    }
+    return index.ops.get(opId) ?? null;
+  }
+
+  /** The journal index of a series, built from every month the first time it is asked for. */
+  journalOps(ids) {
+    const key = this.laneKey(ids);
+    if (!this.journalIndex.has(key)) {
+      const index = { ops: new Map(), files: new Map() };
+      this.refreshJournalIndex(ids, index);
+      this.journalIndex.set(key, index);
+    }
+    return this.journalIndex.get(key);
   }
 
   readJournalMonth(ids, month) {
@@ -331,7 +362,7 @@ export class YamlProgramStore {
    * decides whether a recent op was applied; this finds older ones.
    */
   async hasOp({ householdId, seriesId, opId }) {
-    return this.journalOps({ householdId, seriesId }).has(opId);
+    return this.journalMonthOf({ householdId, seriesId }, opId) !== null;
   }
 
   /** The revision of the newest journal entry, or null for an empty journal. */
@@ -367,7 +398,7 @@ export class YamlProgramStore {
   /** The journal entry of one op, read from the one month that holds it. */
   async readJournalEntry({ householdId, seriesId, opId }) {
     const ids = { householdId, seriesId };
-    const month = this.journalOps(ids).get(opId);
+    const month = this.journalMonthOf(ids, opId);
     if (!month) {
       return null;
     }

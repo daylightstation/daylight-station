@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { YamlProgramStore } from './YamlProgramStore.mjs';
@@ -131,6 +131,17 @@ describe('journal', () => {
     at,
     type: 'set-cell',
     target: { row: 'row-a', date },
+  });
+
+  it('finds an entry another writer appended after the index was built', async () => {
+    await store.appendJournal({ ...ids, entries: [entry('op-1', '2026-01-02T10:00:00.000Z')] });
+    expect(await store.hasOp({ ...ids, opId: 'op-9' })).toBe(false);
+    const outside = JSON.stringify(entry('op-2', '2026-01-03T10:00:00.000Z'));
+    appendFileSync(path.join(seriesDir(), 'journal', '2026-01.ndjson'), `${outside}\n`);
+    const march = JSON.stringify(entry('op-3', '2026-03-01T10:00:00.000Z'));
+    writeFileSync(path.join(seriesDir(), 'journal', '2026-03.ndjson'), `${march}\n`);
+    expect(await store.readJournalEntry({ ...ids, opId: 'op-2' })).toMatchObject({ op_id: 'op-2' });
+    expect(await store.hasOp({ ...ids, opId: 'op-3' })).toBe(true);
   });
 
   it('appends one line per entry into the month file and finds ops', async () => {
