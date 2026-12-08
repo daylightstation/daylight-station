@@ -2,11 +2,14 @@
 // Undo toast and the "Changes this week" list. Never names a command type.
 
 /**
- * describeChange({ type, row, second, date, on, skipped, away }, { rowTitle, dateLabel, seriesTitle })
- * rowTitle(rowId) -> the row's title; dateLabel(date) -> "Tonight" or "Sun, Jan 11".
+ * describeChange({ type, row, second, date, on, skipped, person, away }, words)
+ * words: { rowTitle, dateLabel, seriesTitle, personName }
+ * rowTitle(rowId) -> the row's title; dateLabel(date) -> "Tonight" or "Sun, Jan 11";
+ * personName({kind, id}) -> the directory's name, or null.
  */
-export function describeChange(change, { rowTitle, dateLabel, seriesTitle }) {
+export function describeChange(change, { rowTitle, dateLabel, seriesTitle, personName }) {
   const row = change.row ? rowTitle(change.row) : 'An item';
+  const name = (change.person && personName?.(change.person)) || null;
   const when = change.date ? dateLabel(change.date) : '';
   const onWhen = when === 'Tonight' ? 'tonight' : `on ${when}`;
   switch (change.type) {
@@ -23,11 +26,14 @@ export function describeChange(change, { rowTitle, dateLabel, seriesTitle }) {
     case 'add-row':
       return `Added ${row}`;
     case 'add-person':
-      return `Added a guest ${onWhen}`;
+      return `Added ${name || 'a guest'} ${onWhen}`;
     case 'remove-person':
-      return `Took a guest off ${onWhen}`;
+      return `Took ${name || 'a guest'} off ${onWhen}`;
     case 'set-away':
-      return change.away === false ? `Someone back ${onWhen}` : `Someone away ${onWhen}`;
+      if (change.away === undefined) {
+        return `Changed who's here ${onWhen}`;
+      }
+      return `${name || 'Someone'} ${change.away ? 'away' : 'back'} ${onWhen}`;
     case 'delete-row':
       return `Removed ${row} from ${when} on`;
     case 'update-row':

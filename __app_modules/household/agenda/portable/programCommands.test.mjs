@@ -108,7 +108,9 @@ describe('rows', () => {
       { id: 'p1', person: { kind: 'user', id: 'person-1' } },
       { id: 'g1', person, on: ['2026-01-18'] },
     ]);
-    expect(before).toEqual({ path: ['people'], value: fixture().people });
+    expect(before).toEqual({
+      presence: [{ person, id: 'g1', date: '2026-01-18', list: 'on', member: false }],
+    });
   });
   it('add-person adds the date to someone already here for other dates', () => {
     const person = { kind: 'guest', id: 'visitor-1' };
@@ -162,6 +164,29 @@ describe('rows', () => {
     const user = { kind: 'user', id: 'person-1' };
     expect(failure({ type: 'set-away', person: user, date: '2026-01-04', away: true })).toBe('held_occurrence');
     expect(failure({ type: 'set-away', person: user, date: '2026-01-18' })).toBe('invalid_command');
+  });
+  it('remove-person drops a leaving guest from rows that chose them, and undo puts them back', () => {
+    const person = { kind: 'guest', id: 'visitor-1' };
+    const start = run({ type: 'add-person', id: 'g1', person, date: '2026-01-18' }).program;
+    start.rows.a.setup = {
+      schema: 'agenda-activity-setup/v1', action: 'open', consumer: { id: 'game', version: 1 }, settings: {},
+      participants: { mode: 'explicit', ids: ['p1', 'g1'] },
+    };
+    const done = run({ type: 'remove-person', person, date: '2026-01-18' }, start);
+    expect(done.program.rows.a.setup.participants.ids).toEqual(['p1']);
+    const undone = run({ type: 'restore', ...done.before }, done.program);
+    expect(undone.program).toEqual(start);
+  });
+  it('remove-person keeps a guest among chosen players while they still have other dates', () => {
+    const person = { kind: 'guest', id: 'visitor-1' };
+    const once = run({ type: 'add-person', id: 'g1', person, date: '2026-01-18' }).program;
+    const twice = run({ type: 'add-person', id: 'g1', person, date: '2026-01-25' }, once).program;
+    twice.rows.a.setup = {
+      schema: 'agenda-activity-setup/v1', action: 'open', consumer: { id: 'game', version: 1 }, settings: {},
+      participants: { mode: 'explicit', ids: ['g1'] },
+    };
+    const done = run({ type: 'remove-person', person, date: '2026-01-18' }, twice).program;
+    expect(done.rows.a.setup.participants.ids).toEqual(['g1']);
   });
   it('delete-row ends a row that has played before the date', () => {
     const { program } = run({ type: 'delete-row', row: 'a', date: '2026-01-18' });
@@ -395,5 +420,56 @@ describe('add-row ids', () => {
       expect(() => run(addRow(rowId, 'main'))).toThrow(expect.objectContaining({ code: 'invalid_command' }));
     }
     expect(run(addRow('row_2.b-c', 'main')).program.rows['row_2.b-c']).toBeDefined();
+  });
+});
+
+describe('undoing one person at a time', () => {
+  const user = (n) => ({ kind: 'user', id: `person-${n}` });
+  const twoPeople = () => ({
+    ...fixture(),
+    people: [{ id: 'p1', person: user(1) }, { id: 'p2', person: user(2) }],
+  });
+  const undo = (done, program) => {
+    expect(undoCheck(program, done.after).clean).toBe(true);
+    return run({ type: 'restore', ...done.before }, program).program;
+  };
+
+  it('undoing one away keeps a later away of someone else', () => {
+    const first = run({ type: 'set-away', person: user(1), date: '2026-01-18', away: true }, twoPeople());
+    const second = run({ type: 'set-away', person: user(2), date: '2026-01-18', away: true }, first.program);
+    const undone = undo(first, second.program);
+    expect(undone.people).toEqual([
+      { id: 'p1', person: user(1) },
+      { id: 'p2', person: user(2), away: ['2026-01-18'] },
+    ]);
+  });
+  it('undoing one away keeps a later away of the same person on another date', () => {
+    const first = run({ type: 'set-away', person: user(1), date: '2026-01-18', away: true }, twoPeople());
+    const second = run({ type: 'set-away', person: user(1), date: '2026-01-25', away: true }, first.program);
+    expect(undo(first, second.program).people[0].away).toEqual(['2026-01-25']);
+  });
+  it('undoing one guest added keeps a later guest; undoing a removal keeps a later addition', () => {
+    const one = { kind: 'guest', id: 'visitor-1' };
+    const two = { kind: 'guest', id: 'visitor-2' };
+    const first = run({ type: 'add-person', id: 'g1', person: one, date: '2026-01-18' }, twoPeople());
+    const second = run({ type: 'add-person', id: 'g2', person: two, date: '2026-01-18' }, first.program);
+    const undone = undo(first, second.program);
+    expect(undone.people.map((entry) => entry.id)).toEqual(['p1', 'p2', 'g2']);
+    const removed = run({ type: 'remove-person', person: two, date: '2026-01-18' }, second.program);
+    const readded = run({ type: 'add-person', id: 'g3', person: { kind: 'guest', id: 'visitor-3' }, date: '2026-01-18' }, removed.program);
+    const back = undo(removed, readded.program);
+    expect(back.people.map((entry) => entry.id)).toEqual(['p1', 'p2', 'g1', 'g3', 'g2']);
+  });
+  it('redo brings a removed guest back with the same id', () => {
+    const one = { kind: 'guest', id: 'visitor-1' };
+    const added = run({ type: 'add-person', id: 'g1', person: one, date: '2026-01-18' }, twoPeople());
+    const undone = run({ type: 'restore', ...added.before }, added.program).program;
+    const redone = run({ type: 'restore', ...added.after }, undone).program;
+    expect(redone.people[2]).toEqual({ id: 'g1', person: one, on: ['2026-01-18'] });
+  });
+  it('an undo of an away someone changed since is reported, not refused', () => {
+    const first = run({ type: 'set-away', person: user(1), date: '2026-01-18', away: true }, twoPeople());
+    const back = run({ type: 'set-away', person: user(1), date: '2026-01-18', away: false }, first.program);
+    expect(undoCheck(back.program, first.after)).toMatchObject({ clean: false, structural: false });
   });
 });

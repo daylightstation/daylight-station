@@ -23,8 +23,18 @@ function ChangeValue({ value }) {
   return <ContentValueCard value={value} contentInfo={contentInfo} />;
 }
 
+/** Whether a set-away change made someone away (true) or back (false). */
+function awayOf(entry) {
+  const presence = entry.after?.presence?.[0];
+  return presence?.list === 'away' ? presence.member : undefined;
+}
+
 function ChangeLine({ entry, words, onRestore }) {
-  const change = { type: entry.type, row: entry.target?.row, second: entry.target?.second, date: entry.target?.date };
+  const target = entry.target || {};
+  const change = {
+    type: entry.type, row: target.row, second: target.second, date: target.date, person: target.person,
+    away: awayOf(entry),
+  };
   const value = valueSet(entry);
   return (
     <Group gap="sm" wrap="nowrap" justify="space-between" className="agenda-change">

@@ -116,7 +116,7 @@ function unusualWords(unusual) {
 
 /**
  * A week whose people differ from usual: up to two portraits (anyone away
- * dimmed) and a count of the rest; opens "Who's here…".
+ * dimmed), with the full count in the tooltip and label; opens "Who's here…".
  */
 function UnusualPeople({ column, unusual, onOpen }) {
   if (!unusual?.length) {
@@ -124,7 +124,6 @@ function UnusualPeople({ column, unusual, onOpen }) {
   }
   const words = unusualWords(unusual);
   const shown = unusual.slice(0, UNUSUAL_SHOWN);
-  const rest = unusual.length - shown.length;
   return (
     <Tooltip label={words} withArrow>
       <UnstyledButton aria-label={`Who's here on ${column.label}: ${words}`} onClick={onOpen}>
@@ -139,7 +138,6 @@ function UnusualPeople({ column, unusual, onOpen }) {
               opacity={person.away ? 0.4 : 1}
             />
           ))}
-          {rest > 0 && <Avatar size={18} radius="xl">{`+${rest}`}</Avatar>}
         </Avatar.Group>
       </UnstyledButton>
     </Tooltip>
@@ -207,9 +205,9 @@ function DateHeading({ column, seriesTitle, narrow, unusual, onCommand, onShowCh
   return (
     <>
       <Group gap={4} wrap="nowrap" justify="space-between" w="100%">
-        <Text size="xs" fw={600} c={column.current ? undefined : 'dimmed'} truncate>{column.label}</Text>
+        <Text size="xs" fw={600} c={column.current ? undefined : 'dimmed'} miw={0} truncate>{column.label}</Text>
         {!column.readOnly && (
-          <Group gap={2} wrap="nowrap">
+          <Group gap={2} wrap="nowrap" style={{ flexShrink: 0 }}>
             <UnusualPeople column={column} unusual={unusual} onOpen={() => onWhosHere?.(column.key)} />
             <ColumnMenu
               column={column}

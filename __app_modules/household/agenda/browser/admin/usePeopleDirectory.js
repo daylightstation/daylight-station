@@ -15,8 +15,10 @@ function isStale(error) {
 /**
  * { people, createGuest(name) }
  * people: [{person: {kind, id}, display: {name, avatar}, active}]
- * createGuest(name) resolves to the new guest's directory entry. When the
- * directory has moved on since it was read, it reads it again and retries once.
+ * createGuest(name) resolves to the new guest's directory entry. After any
+ * failure it reads the directory again and takes the guest if the create
+ * landed; when the directory had only moved on, it retries once with the
+ * same guest id.
  */
 export function usePeopleDirectory(client) {
   const [people, setPeople] = useState([]);
@@ -25,7 +27,9 @@ export function usePeopleDirectory(client) {
   const load = useCallback(async () => {
     const { document, etag: next } = await client.people();
     etag.current = next;
-    setPeople(document.people || []);
+    const entries = document.people || [];
+    setPeople(entries);
+    return entries;
   }, [client]);
 
   useEffect(() => {
@@ -35,26 +39,50 @@ export function usePeopleDirectory(client) {
     load().catch(() => {});
   }, [client, load]);
 
-  const createGuest = useCallback(async (name) => {
-    const guest = { id: newGuestId(), name };
-    const send = () => client.createGuest(guest, etag.current);
-    let result;
+  /** After a failed create: the directory read again, and the guest if it was made after all. */
+  const madeAfterAll = useCallback(async (guestId) => {
     try {
+      const entries = await load();
+      return entries.find((entry) => entry.person?.kind === 'guest' && entry.person.id === guestId) || null;
+    } catch {
+      return null;
+    }
+  }, [load]);
+
+  const createGuest = useCallback(async (name) => {
+    // One id for every attempt, so a create that landed is found, never made twice.
+    const guest = { id: newGuestId(), name };
+    const send = async () => {
       if (!etag.current) {
         await load();
       }
+      return client.createGuest(guest, etag.current);
+    };
+    let result;
+    try {
       result = await send();
     } catch (error) {
+      const found = await madeAfterAll(guest.id);
+      if (found) {
+        return found;
+      }
       if (!isStale(error)) {
         throw error;
       }
-      await load();
-      result = await send();
+      try {
+        result = await send();
+      } catch (retryError) {
+        const foundLater = await madeAfterAll(guest.id);
+        if (foundLater) {
+          return foundLater;
+        }
+        throw retryError;
+      }
     }
     etag.current = result.etag || etag.current;
     setPeople((previous) => [...previous, result.document]);
     return result.document;
-  }, [client, load]);
+  }, [client, load, madeAfterAll]);
 
   return { people, createGuest };
 }

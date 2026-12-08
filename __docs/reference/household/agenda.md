@@ -173,11 +173,21 @@ week".
 - a person here for that date only has "Not coming" (`remove-person`);
 - "Add someone…" searches the people directory (users and active guests not already listed) and adds the one
   picked for that date (`add-person`). When no one has the typed name, the last option is "Add "<name>" as a
-  guest": it creates the named guest in the people directory (`POST /api/v1/admin/people/guests`, retried once
-  after reading the directory again if its revision moved on), then adds them for the date.
+  guest": it creates the named guest in the people directory (`POST /api/v1/admin/people/guests`), then adds them
+  for the date. The new guest's id is made once: after any failed create the directory is read again and a guest
+  with that id is used if the create landed; a create refused because the directory moved on is retried once with
+  the same id. If it still fails, the typed name stays in the field with "Couldn't add <name>. Try again."
+- No new guest is offered for a name (case-insensitive) anyone in the directory or on the list already has. A name
+  that only an archived guest has reads "<name> is an archived guest"; someone on the list reads "<name> is
+  already here".
+
+Each person's button is labelled with their name ("Away this week: <name>"). The Undo toast and the changes list
+name the person: "<name> away tonight", "<name> back tonight", "Added <name> tonight", "Took <name> off tonight".
+The journal's `target.person` carries who it was.
 
 A date whose people differ from usual (a guest added, someone away) shows up to two small portraits in its heading,
-anyone away dimmed, with "+N" for more; the tooltip and label say "1 guest, 1 away", and it opens "Who's here…".
+anyone away dimmed; the tooltip and label give the full count ("1 guest, 1 away") and it opens "Who's here…". The
+date label truncates before it pushes the ⋮ aside.
 
 ## Held history and backfill
 
@@ -235,8 +245,12 @@ The planner never sends the whole program. Each edit is a small command (`portab
 | `update-row` | A row's own `title`, `label`, `item`, `rule` or `setup`. |
 | `move-row`, `swap-cells` | Reorder a row; swap two rows' values on one date. |
 | `add-person` | A guest for one date (`{date, person, id}`, `id` a new unused program id). Rejected with `person_archived` for a guest the people directory has archived, and `person_unknown` for one it does not have. An archived guest already in `people` can't get a new date either. |
-| `remove-person` | Takes one date from a person here for dates only (`{date, person}`); with no date left they leave `people`. Refused for a standing person. |
+| `remove-person` | Takes one date from a person here for dates only (`{date, person}`); with no date left they leave `people`, and their id leaves every row setup that chose them as a player. Refused for a standing person. |
 | `set-away` | A standing person away on one date, or back (`{date, person, away}`). Refused for a one-date person. Bringing an archived guest back is refused like `add-person`. |
+
+The three person commands record one person on one date (`presence: [{person, id, date, list, member}]`, `list`
+being `on` or `away`), so undoing one never reverts another person's change, or the same person's on another date.
+Undoing an `add-person` that brought someone new removes them; redoing it brings them back with the same id.
 | `skip-occurrence`, `move-occurrence`, `set-note` | Unusual dates. |
 | `restore` | Undo's write-back; accepted only through the undo route. |
 

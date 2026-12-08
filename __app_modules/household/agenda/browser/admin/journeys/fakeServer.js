@@ -91,7 +91,7 @@ export function createFakeServer({
       op_id: command.op_id,
       at: new Date(now()).toISOString(),
       type: command.type,
-      target: { row: command.row ?? command.rowId ?? command.first, date: command.date },
+      target: { row: command.row ?? command.rowId ?? command.first, date: command.date, person: command.person },
       dates: result.dates,
       before: result.before,
       after: result.after,

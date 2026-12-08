@@ -9,8 +9,10 @@
  * Never mutates its input. `before` and `after` are restore payloads that
  * undo and redo the edit: { path, value } for one change, otherwise
  * { changes: [{ path, value }], placements: [{ row, section, prev, next }],
- *   memberships: [{ row, date, list, member }] }. Paths are recorded at the
- * leaf (one cell, one date), so undoing one edit never reverts another.
+ *   memberships: [{ row, date, list, member }],
+ *   presence: [{ person, id, date, list, member }] }. Paths are recorded at the
+ * leaf (one cell, one date, one person on one date), so undoing one edit
+ * never reverts another.
  * A row's place is recorded by row id and neighbours, never by index, so an
  * undo puts back only that row. `dates` lists the meeting dates whose columns changed,
  * or null when the edit can change every open date.
@@ -116,6 +118,59 @@ function setMembership(program, { row, date, list, member }) {
   setList(target, list, member ? withDate(without, date) : without);
 }
 
+/* ---------- presence: one person on one date, in their `on` or `away` list ---------- */
+
+function findPerson(program, person) {
+  return (program.people || []).find((entry) => samePerson(entry.person, person));
+}
+
+/** { person, id, date, list, member }: `id` is the person's program id when they have one. */
+function presenceOf(program, { person, id, date, list }) {
+  const entry = findPerson(program, person);
+  const member = Boolean(entry?.[list]?.includes(date));
+  const presence = { person: { kind: person.kind, id: person.id }, date, list, member };
+  const programId = entry?.id ?? id;
+  if (programId !== undefined) {
+    presence.id = programId;
+  }
+  return presence;
+}
+
+/**
+ * Put one person's date in or out of their list. A one-date person gains an
+ * entry (with `id`) for their first date and loses it with their last.
+ */
+function setPresence(program, { person, id, date, list, member }) {
+  program.people = program.people || [];
+  const entry = findPerson(program, person);
+  if (list === 'away') {
+    if (!entry || entry.on) {
+      fail('invalid_command', 'Only someone always here can be away');
+    }
+    const without = withoutDate(entry.away, date);
+    setList(entry, 'away', member ? withDate(without, date) : without);
+    return;
+  }
+  if (entry && !entry.on) {
+    fail('invalid_command', 'Already one of the people');
+  }
+  if (!entry) {
+    if (!member) {
+      return;
+    }
+    if (typeof id !== 'string' || !SAFE_ID.test(id) || program.people.some((other) => other.id === id)) {
+      fail('invalid_command', 'A new person needs an unused id');
+    }
+    program.people.push({ id, person: { kind: person.kind, id: person.id }, on: [date] });
+    return;
+  }
+  const without = withoutDate(entry.on, date);
+  entry.on = member ? withDate(without, date) : without;
+  if (!entry.on.length) {
+    program.people = program.people.filter((other) => other !== entry);
+  }
+}
+
 /* ---------- placements: where a row sits, by row id ---------- */
 
 /** { row, section, prev, next }: the row's section and its neighbours; section null when placed nowhere. */
@@ -167,9 +222,9 @@ function place(program, placement) {
   section.rows.splice(position, 0, placement.row);
 }
 
-function restorePayload(document, { paths, placed, members }) {
+function restorePayload(document, { paths, placed, members, presence }) {
   const changes = paths.map((path) => ({ path, value: clone(readAt(document, path)) }));
-  if (!placed.length && !members.length && changes.length === 1) {
+  if (!placed.length && !members.length && !presence.length && changes.length === 1) {
     return changes[0];
   }
   const payload = {};
@@ -181,6 +236,9 @@ function restorePayload(document, { paths, placed, members }) {
   }
   if (members.length) {
     payload.memberships = members.map((entry) => membershipOf(document, entry));
+  }
+  if (presence.length) {
+    payload.presence = presence.map((entry) => presenceOf(document, entry));
   }
   return payload;
 }
@@ -224,6 +282,12 @@ export function undoCheck(program, after) {
   for (const membership of after.memberships || []) {
     const now = membershipOf(program, membership);
     if (now.member !== membership.member) {
+      current.push(now);
+    }
+  }
+  for (const presence of after.presence || []) {
+    const now = presenceOf(program, presence);
+    if (now.member !== presence.member) {
       current.push(now);
     }
   }
@@ -315,6 +379,14 @@ function requirePerson(person) {
 
 function samePerson(a, b) {
   return a?.kind === b.kind && a?.id === b.id;
+}
+
+/** Rows whose setup names the person (by program id) among chosen players. */
+function rowsChoosing(program, personId) {
+  return Object.entries(program.rows)
+    .filter(([, row]) => row.setup?.participants?.mode === 'explicit')
+    .filter(([, row]) => (row.setup.participants.ids || []).includes(personId))
+    .map(([rowId]) => rowId);
 }
 
 function withDate(list, date) {
@@ -453,44 +525,39 @@ const handlers = {
   'add-person'({ program, command, currentDate }) {
     requireOpenDate(command.date, currentDate);
     const person = requirePerson(command.person);
-    const people = program.people || [];
-    const existing = people.find((entry) => samePerson(entry.person, person));
+    const existing = findPerson(program, person);
     if (existing && !existing.on) {
       fail('invalid_command', 'Already one of the people');
     }
-    const idUsed = people.some((entry) => entry.id === command.id);
+    const idUsed = (program.people || []).some((entry) => entry.id === command.id);
     if (!existing && (typeof command.id !== 'string' || !SAFE_ID.test(command.id) || idUsed)) {
       fail('invalid_command', 'A new person needs an unused id');
     }
-    const apply = () => {
-      program.people = program.people || [];
-      const here = program.people.find((entry) => samePerson(entry.person, person));
-      if (!here) {
-        program.people.push({ id: command.id, person: { kind: person.kind, id: person.id }, on: [command.date] });
-      } else if (!here.on.includes(command.date)) {
-        here.on = withDate(here.on, command.date);
-      }
-    };
-    return { paths: [['people']], apply, dates: null };
+    const presence = { person, id: existing?.id ?? command.id, date: command.date, list: 'on' };
+    const apply = () => setPresence(program, { ...presence, member: true });
+    return { paths: [], presence: [presence], apply, dates: null };
   },
 
-  // A one-date person not coming after all: they lose the date, and leave
-  // the people once they have no date left.
+  // A one-date person not coming after all: they lose the date. With no date
+  // left they leave the people, and the rows that chose them as players.
   'remove-person'({ program, command, currentDate }) {
     requireOpenDate(command.date, currentDate);
     const person = requirePerson(command.person);
-    const existing = (program.people || []).find((entry) => samePerson(entry.person, person));
+    const existing = findPerson(program, person);
     if (!existing?.on?.includes(command.date)) {
       fail('invalid_command', 'Not here for that date only');
     }
+    const leaving = existing.on.length === 1;
+    const choosing = leaving ? rowsChoosing(program, existing.id) : [];
+    const paths = choosing.map((rowId) => ['rows', rowId, 'setup', 'participants', 'ids']);
+    const presence = { person, id: existing.id, date: command.date, list: 'on' };
     const apply = () => {
-      const here = program.people.find((entry) => samePerson(entry.person, person));
-      here.on = withoutDate(here.on, command.date);
-      if (!here.on.length) {
-        program.people = program.people.filter((entry) => entry !== here);
+      setPresence(program, { ...presence, member: false });
+      for (const path of paths) {
+        writeAt(program, path, readAt(program, path).filter((id) => id !== existing.id));
       }
     };
-    return { paths: [['people']], apply, dates: null };
+    return { paths, presence: [presence], apply, dates: null };
   },
 
   // Someone always here, away on one date (or back for it).
@@ -500,16 +567,13 @@ const handlers = {
     if (typeof command.away !== 'boolean') {
       fail('invalid_command', 'away must be true or false');
     }
-    const existing = (program.people || []).find((entry) => samePerson(entry.person, person));
+    const existing = findPerson(program, person);
     if (!existing || existing.on) {
       fail('invalid_command', 'Only someone always here can be away');
     }
-    const apply = () => {
-      const here = program.people.find((entry) => samePerson(entry.person, person));
-      const without = withoutDate(here.away, command.date);
-      setList(here, 'away', command.away ? withDate(without, command.date) : without);
-    };
-    return { paths: [['people']], apply, dates: null };
+    const presence = { person, date: command.date, list: 'away' };
+    const apply = () => setPresence(program, { ...presence, member: command.away });
+    return { paths: [], presence: [presence], apply, dates: null };
   },
 
   'delete-row'({ program, command, currentDate }) {
@@ -630,7 +694,8 @@ const handlers = {
     const changes = payloadChanges(command);
     const placements = command.placements || [];
     const memberships = command.memberships || [];
-    if (!changes.length && !placements.length && !memberships.length) {
+    const presence = command.presence || [];
+    if (!changes.length && !placements.length && !memberships.length && !presence.length) {
       fail('invalid_command', 'Nothing to restore');
     }
     for (const change of changes) {
@@ -650,6 +715,13 @@ const handlers = {
         fail('invalid_command', 'A restored checkbox needs its list and state');
       }
     }
+    for (const entry of presence) {
+      requirePerson(entry.person);
+      requireOpenDate(entry.date, currentDate);
+      if (!['on', 'away'].includes(entry.list) || typeof entry.member !== 'boolean') {
+        fail('invalid_command', 'A restored person needs their list and state');
+      }
+    }
     const apply = () => {
       for (const change of changes) {
         writeAt(program, change.path, change.value);
@@ -660,10 +732,15 @@ const handlers = {
       for (const membership of memberships) {
         setMembership(program, membership);
       }
+      for (const entry of presence) {
+        setPresence(program, entry);
+      }
     };
     const placed = placements.map((placement) => placement.row);
     const members = memberships.map(({ row, date, list }) => ({ row, date, list }));
-    return { paths: changes.map((change) => change.path), placed, members, apply, dates: null };
+    const people = presence.map(({ person, id, date, list }) => ({ person, id, date, list }));
+    const paths = changes.map((change) => change.path);
+    return { paths, placed, members, presence: people, apply, dates: null };
   },
 };
 
@@ -676,7 +753,9 @@ export function applyCommand(program, command, { currentDate, calendar } = {}) {
   }
   const next = structuredClone(program);
   const plan = handler({ program: next, command, currentDate, calendar });
-  const touched = { paths: plan.paths, placed: plan.placed || [], members: plan.members || [] };
+  const touched = {
+    paths: plan.paths, placed: plan.placed || [], members: plan.members || [], presence: plan.presence || [],
+  };
   const before = restorePayload(program, touched);
   plan.apply();
   const after = restorePayload(next, touched);

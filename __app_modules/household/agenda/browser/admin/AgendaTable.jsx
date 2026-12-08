@@ -26,7 +26,7 @@ import ChangesModal from './ChangesModal.jsx';
 import DateColumnHeader from './DateColumnHeader.jsx';
 import { useRowSettings } from './useRowSettings.jsx';
 import { usePeopleDirectory } from './usePeopleDirectory.js';
-import { unusualPeople } from './whosHere.js';
+import { personName, unusualPeople } from './whosHere.js';
 import WhosHereModal from './WhosHereModal.jsx';
 
 const REFRESH_MS = 30_000;
@@ -145,8 +145,8 @@ function undoMessage(text, onUndo) {
   );
 }
 
-/** Words for the table's commands: row titles and meeting dates. */
-function useWords(table) {
+/** Words for the table's commands: row titles, meeting dates and people's names. */
+function useWords(table, directory) {
   return useMemo(() => {
     if (!table) {
       return null;
@@ -156,8 +156,9 @@ function useWords(table) {
       seriesTitle: table.series.title,
       rowTitle: (rowId) => table.program.rows[rowId]?.label || table.program.rows[rowId]?.title || 'An item',
       dateLabel: (date) => formatMeetingLabel(date, { tonight: date === current.date && Boolean(current.isToday) }),
+      personName: (person) => personName(directory, person),
     };
-  }, [table]);
+  }, [table, directory]);
 }
 
 /**
@@ -303,7 +304,8 @@ export default function AgendaTable({
   }, [serverTable, overlay.commands]);
   const tableRef = useRef(table);
   tableRef.current = table;
-  const words = useWords(table);
+  const directory = usePeopleDirectory(client);
+  const words = useWords(table, directory.people);
   const wordsRef = useRef(words);
   wordsRef.current = words;
 
@@ -399,7 +401,6 @@ export default function AgendaTable({
   const onRowChange = useCallback((rowId, changes) => {
     send([{ type: 'update-row', row: rowId, changes }]);
   }, [send]);
-  const directory = usePeopleDirectory(client);
   const { indicatorsFor, paramSectionsFor } = useRowSettings({
     client,
     seriesId,

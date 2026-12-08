@@ -7,6 +7,12 @@ export function samePerson(a, b) {
   return a?.kind === b?.kind && a?.id === b?.id;
 }
 
+/** The directory's name for a person, or null. */
+export function personName(directory, person) {
+  const known = (directory || []).find((entry) => samePerson(entry.person, person));
+  return known?.display?.name || null;
+}
+
 function keyOf(person) {
   return `${person.kind}:${person.id}`;
 }

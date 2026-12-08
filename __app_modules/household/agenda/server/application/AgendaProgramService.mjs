@@ -95,6 +95,9 @@ function commandTarget(command) {
   if (command.date !== undefined) {
     target.date = command.date;
   }
+  if (command.person?.kind && command.person?.id) {
+    target.person = { kind: command.person.kind, id: command.person.id };
+  }
   if (command.undoes !== undefined) {
     target.undoes = command.undoes;
   }

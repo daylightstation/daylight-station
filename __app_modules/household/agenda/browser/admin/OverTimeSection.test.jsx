@@ -236,7 +236,7 @@ describe('the planner\'s parameters modal', () => {
       expect(sent).toEqual([expect.objectContaining(guest)]);
     });
     await waitFor(() => expect(screen.getByText('Playing: Person One, Person Two, Grandma Rose')).toBeTruthy());
-    expect(await screen.findByText(/Added a guest tonight/)).toBeTruthy();
+    expect(await screen.findByText(/Added Grandma Rose tonight/)).toBeTruthy();
   });
 
   it('marks a row that fills itself in the Config column', async () => {

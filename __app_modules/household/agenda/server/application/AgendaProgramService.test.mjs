@@ -764,6 +764,22 @@ describe('guests the people directory does not allow', () => {
     expect((await stored()).people[0].away).toBeUndefined();
   }));
 
+  it('undoing one away keeps a later away of someone else', () => withDirectory(async () => {
+    const program = await stored();
+    program.people.push({ id: 'p2', person: { kind: 'user', id: 'person-2' } });
+    await store.writeProgram({ ...ids, document: program });
+    const away = (opId, id) => ({
+      op_id: opId, type: 'set-away', person: { kind: 'user', id }, date: '2026-01-14', away: true,
+    });
+    await apply([away('op-a', 'person-1')]);
+    await apply([away('op-b', 'person-2')]);
+    const undone = await service.undo({ ...ids, opId: 'op-a', undoOpId: 'undo-a', actor: 'person-1', device: 'laptop' });
+    expect(undone).toMatchObject({ applied: ['undo-a'], overwrote: [] });
+    expect((await stored()).people.map((entry) => entry.away)).toEqual([undefined, ['2026-01-14']]);
+    const entry = await store.readJournalEntry({ ...ids, opId: 'op-b' });
+    expect(entry.target.person).toEqual({ kind: 'user', id: 'person-2' });
+  }));
+
   it('refuses bringing an archived guest back from being away', () => withDirectory(async () => {
     const program = await stored();
     program.people.push({ id: 'g-gone', person: { kind: 'guest', id: 'gone' }, away: ['2026-01-14'] });
