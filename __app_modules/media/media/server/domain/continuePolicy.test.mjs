@@ -5,23 +5,35 @@ const row = (extra = {}) => ({
   startedAt: '2026-12-07T18:45:54.743Z', localTime: '2026-12-07 10:45:54',
   deviceId: 'fleet:livingroom-tv', contentId: 'plex:5', kind: 'movie', context: null, ...extra,
 });
+// The built-in list rule, written out as a policy file would hold it.
+const LIST_PARENT = { from: ['menu', 'program', 'programme', 'watchlist', 'query', 'list'], entry: false, count: 'parent' };
 const fromQuery = { initiation: 'queue', launchedFrom: { kind: 'query', id: 'query:tabernacle-songs', name: null } };
 
 describe('readContinueRules', () => {
-  it('keeps household rules first, then the built-in ones', () => {
+  it('a policy that lists rules is the whole policy, in its order', () => {
     const rules = readContinueRules({ continue_watching: { rules: [{ device: 'fleet:speaker-*', hours: '20:00-07:00', count: 'history' }] } });
-    expect(rules).toHaveLength(1 + BUILT_IN_CONTINUE_RULES.length);
+    expect(rules).toHaveLength(1);
     expect(rules[0]).toMatchObject({ device: ['fleet:speaker-*'], count: 'history', hours: { from: 1200, to: 420 } });
+  });
+  it('the built-in rules can be written out in the policy', () => {
+    const rules = readContinueRules({ continue_watching: { rules: [
+      { from: ['menu', 'program', 'programme', 'watchlist', 'query', 'list'], entry: false, count: 'parent' },
+      { clip: true, count: 'history' },
+    ] } });
+    expect(rules).toEqual(BUILT_IN_CONTINUE_RULES);
   });
   it('drops a rule with no known count, no matcher or a bad hours range', () => {
     const rules = readContinueRules({ continue_watching: { rules: [
       { device: 'fleet:x', count: 'maybe' }, { count: 'history' }, { device: 'fleet:x', hours: '25:00-03:00', count: 'history' }, 'nope',
+      { clip: true, count: 'history' },
     ] } });
-    expect(rules).toEqual(BUILT_IN_CONTINUE_RULES);
+    expect(rules).toEqual([{ clip: true, count: 'history' }]);
   });
-  it('reads missing or malformed config as the built-in rules', () => {
+  it('no policy, an unresolved $ref (null) or one with no valid rule is the built-in policy', () => {
     expect(readContinueRules(null)).toEqual(BUILT_IN_CONTINUE_RULES);
+    expect(readContinueRules({ continue_watching: null })).toEqual(BUILT_IN_CONTINUE_RULES);
     expect(readContinueRules({ continue_watching: { rules: 'x' } })).toEqual(BUILT_IN_CONTINUE_RULES);
+    expect(readContinueRules({ continue_watching: { rules: [{ count: 'history' }] } })).toEqual(BUILT_IN_CONTINUE_RULES);
   });
 });
 
@@ -73,13 +85,13 @@ describe('continueVerdict', () => {
   });
 
   it('names one list whose queued plays count for nothing (a timer\'s queue)', () => {
-    const timer = readContinueRules({ continue_watching: { rules: [{ list: 'query:christmas-*', count: 'history' }] } });
+    const timer = readContinueRules({ continue_watching: { rules: [{ list: 'query:christmas-*', count: 'history' }, LIST_PARENT] } });
     const ambiance = { initiation: 'queue', launchedFrom: { kind: 'query', id: 'query:christmas-ambiance', name: null } };
     expect(continueVerdict(row({ context: ambiance }), { rules: timer })).toEqual({ count: 'history', reason: 'list:query:christmas-ambiance' });
     expect(continueVerdict(row({ context: fromQuery }), { rules: timer }).count).toBe('parent');
   });
   it('lets a household rule win over a built-in one', () => {
-    const keep = readContinueRules({ continue_watching: { rules: [{ from: 'query', count: 'continue' }] } });
+    const keep = readContinueRules({ continue_watching: { rules: [{ from: 'query', count: 'continue' }, LIST_PARENT] } });
     expect(continueVerdict(row({ context: fromQuery }), { rules: keep })).toEqual({ count: 'continue', reason: 'from:query' });
   });
   it('matches every listed value of a matcher', () => {

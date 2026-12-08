@@ -8,8 +8,12 @@
  *   parent    left out; the household list it came from is offered instead
  *   history   left out of carry on; it stays in History and Recent
  *
- * Rules are a list and the first match wins: the household's own
- * (media config `continue_watching.rules`) first, then BUILT_IN_CONTINUE_RULES.
+ * Rules are a list and the first match wins. The household's policy is the
+ * whole ordered list: the media config's `continue_watching.rules`, usually
+ * held in its own file through `continue_watching: { $ref: continue-watching.yml }`
+ * (household/media/continue-watching.yml), with the built-in rules written out
+ * where the household wants them. BUILT_IN_CONTINUE_RULES apply only when the
+ * policy has no valid rule (no config, an unresolved `$ref`, nothing readable).
  * No match, or no ledger row, is `continue`: nothing is hidden for lack of history.
  *
  * @module domains/media/continuePolicy
@@ -81,12 +85,13 @@ function readRule(raw) {
 
 /**
  * @param {Object|null|undefined} mediaConfig - getHouseholdAppConfig(null, 'media')
- * @returns {Object[]} the household's valid rules, then the built-in ones. Never throws.
+ * @returns {Object[]} the household's valid rules, in order; the built-in ones when
+ *   it has none. Never throws.
  */
 export function readContinueRules(mediaConfig) {
   const raw = mediaConfig?.continue_watching?.rules;
   const own = Array.isArray(raw) ? raw.slice(0, MAX_RULES).map(readRule).filter(Boolean) : [];
-  return [...own, ...BUILT_IN_CONTINUE_RULES];
+  return own.length ? own : [...BUILT_IN_CONTINUE_RULES];
 }
 
 function wildcard(pattern, value) {
