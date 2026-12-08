@@ -1,0 +1,363 @@
+/**
+ * Applies planner commands to a series program, under the series write lane:
+ *
+ *   1. freeze every written list whose meeting has passed (status: held);
+ *   2. note a program file edited outside the service, and continue from it;
+ *   3. apply each command once per op id; refuse one without stopping the batch;
+ *   4. report a cell value replaced from another device;
+ *   5. write the program (+1 revision per batch) and one journal line per command;
+ *   6. rewrite the current and next lists.
+ *
+ * Also serves the planner's table (held columns from their files, open
+ * columns resolved from the program) and undo from the journal.
+ */
+import { createHash } from 'node:crypto';
+import { currentOccurrence, meetingDatesFrom, addDays } from '../../portable/occurrences.mjs';
+import { applyCommand } from '../../portable/programCommands.mjs';
+import { resolveTable } from '../../portable/resolveTable.mjs';
+import { validateProgram } from '../domain/programContract.mjs';
+import { readHeldState } from './heldHistory.mjs';
+import { loadSequences, openDates } from './OccurrenceWriter.mjs';
+
+const HELD_COLUMNS_BEFORE = 2;
+const OPEN_COLUMNS_AFTER = 6;
+
+function fail(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+function digestOf(value) {
+  const json = JSON.stringify(value ?? null);
+  return `sha256:${createHash('sha256').update(json).digest('hex')}`;
+}
+
+function commandTarget(command) {
+  const target = {};
+  const row = command.row ?? command.rowId ?? command.first;
+  if (row !== undefined) {
+    target.row = row;
+  }
+  if (command.second !== undefined) {
+    target.second = command.second;
+  }
+  if (command.date !== undefined) {
+    target.date = command.date;
+  }
+  if (command.undoes !== undefined) {
+    target.undoes = command.undoes;
+  }
+  return target;
+}
+
+/** The value another device stored, when it is neither what this editor saw nor what it sends. */
+function replacedValue(program, command) {
+  if (command.type !== 'set-cell' || !Object.hasOwn(command, 'prev')) {
+    return undefined;
+  }
+  const storedInput = program.rows[command.row]?.cells?.[command.date]?.input ?? null;
+  const shownInput = command.prev?.input ?? null;
+  const sentInput = command.value?.input ?? null;
+  if (storedInput === null || storedInput === shownInput || storedInput === sentInput) {
+    return undefined;
+  }
+  return storedInput;
+}
+
+function heldRows(program, column) {
+  const order = program.sections.flatMap((section) => section.rows);
+  const rows = [];
+  for (const rowId of order) {
+    const item = column.items[rowId];
+    if (!item) {
+      continue;
+    }
+    const copy = { ...item };
+    delete copy.uid;
+    delete copy.active;
+    const state = item.active === false ? 'off' : 'on';
+    rows.push({ rowId, state, item: copy, source: 'held', flags: [] });
+  }
+  return rows;
+}
+
+export class AgendaProgramService {
+  constructor({ store, writer, clock = () => new Date(), logger = console }) {
+    if (!store || typeof writer?.writeOpen !== 'function') {
+      throw new Error('AgendaProgramService requires a store and an occurrence writer');
+    }
+    this.store = store;
+    this.writer = writer;
+    this.clock = clock;
+    this.logger = logger;
+  }
+
+  /* ---------- reading ---------- */
+
+  async loadSeries(ids) {
+    const series = await this.store.readSeries(ids);
+    if (!series) {
+      throw fail('not_found', 'Series not found');
+    }
+    if (series.document.schema !== 'agenda-series/v2') {
+      throw fail('series_not_migrated', 'This series still uses weekly plans');
+    }
+    const program = await this.store.readProgram(ids);
+    if (!program) {
+      throw fail('not_found', 'Program not found');
+    }
+    return { series: series.document, program: program.document };
+  }
+
+  currentFor(series, program, now) {
+    return currentOccurrence({ now, calendar: series.calendar, occurrences: program.occurrences });
+  }
+
+  /* ---------- freezing ---------- */
+
+  /** Mark every open list whose meeting is before the current one as held, once. */
+  async freezeElapsed({ ids, currentDate }) {
+    const lists = await this.store.listOccurrences(ids);
+    const elapsed = lists.filter(({ document }) => document.status === 'open' && document.meeting_on < currentDate);
+    if (!elapsed.length) {
+      return [];
+    }
+    const history = await this.store.readHistory(ids);
+    for (const { document } of elapsed) {
+      await this.store.writeOccurrence({ ...ids, plan: { ...document, status: 'held' } });
+      const rows = {};
+      for (const section of document.list.sections) {
+        for (const item of section.items) {
+          rows[item.uid] = item.uid;
+        }
+      }
+      history.held[document.meeting_on] = { plan_id: document.plan_id, rows };
+      this.logger.info?.('agenda.occurrence.held', {
+        seriesId: ids.seriesId,
+        date: document.meeting_on,
+        revision: document.revision,
+      });
+    }
+    await this.store.writeHistory({ ...ids, history });
+    return elapsed.map(({ document }) => document.meeting_on);
+  }
+
+  /* ---------- commands ---------- */
+
+  async applyCommands({ householdId, seriesId, commands, actor = null, device = null }) {
+    return this.applyBatch({ householdId, seriesId, commands, actor, device, allowRestore: false });
+  }
+
+  /** Undo writes back the value a command replaced. Repeating an undo is harmless. */
+  async undo({ householdId, seriesId, opId, actor = null, device = null }) {
+    const entry = await this.store.readJournalEntry({ householdId, seriesId, opId });
+    if (!entry) {
+      throw fail('not_found', 'Nothing to undo');
+    }
+    const command = { op_id: `undo-${opId}`, type: 'restore', undoes: opId, ...entry.before };
+    return this.applyBatch({ householdId, seriesId, commands: [command], actor, device, allowRestore: true });
+  }
+
+  async applyBatch({ householdId, seriesId, commands, actor, device, allowRestore }) {
+    const ids = { householdId, seriesId };
+    if (!Array.isArray(commands)) {
+      throw fail('invalid_request', 'Commands must be a list');
+    }
+    return this.store.withSeriesLane(ids, async () => {
+      const now = this.clock();
+      const loaded = await this.loadSeries(ids);
+      let program = loaded.program;
+      const current = this.currentFor(loaded.series, program, now);
+      await this.freezeElapsed({ ids, currentDate: current.date });
+
+      if (await this.store.externalWrite(ids)) {
+        this.logger.warn?.('agenda.plan.external_write', {
+          seriesId,
+          file: 'program',
+          programRevision: program.revision,
+        });
+      }
+
+      const applied = [];
+      const rejected = [];
+      const overwrote = [];
+      const done = [];
+      const seen = new Set();
+      for (const command of commands) {
+        const opId = command?.op_id;
+        if (typeof opId !== 'string' || !opId) {
+          this.reject({ rejected, seriesId, command, code: 'invalid_command' });
+          continue;
+        }
+        if (seen.has(opId) || await this.store.hasOp({ ...ids, opId, now })) {
+          applied.push(opId);
+          continue;
+        }
+        if (command.type === 'restore' && !allowRestore) {
+          this.reject({ rejected, seriesId, command, code: 'invalid_command' });
+          continue;
+        }
+        const step = this.tryCommand({ program, command, currentDate: current.date });
+        if (step.code) {
+          this.reject({ rejected, seriesId, command, code: step.code });
+          continue;
+        }
+        const replaced = replacedValue(program, command);
+        if (replaced !== undefined) {
+          overwrote.push({ op_id: opId, value: replaced });
+          this.logger.info?.('agenda.editor.overwrote', {
+            seriesId,
+            opId,
+            rowId: command.row,
+            date: command.date,
+            clientId: device,
+            replaced,
+          });
+        }
+        program = step.result.program;
+        seen.add(opId);
+        applied.push(opId);
+        done.push({ command, result: step.result });
+      }
+
+      if (done.length) {
+        program = { ...program, revision: program.revision + 1 };
+        await this.store.writeProgram({ ...ids, document: program });
+        await this.journal({ ids, done, actor, device, revision: program.revision, now });
+      }
+      await this.writeLists({ ids, now });
+      return { revision: program.revision, applied, overwrote, rejected };
+    });
+  }
+
+  tryCommand({ program, command, currentDate }) {
+    let result;
+    try {
+      result = applyCommand(program, command, { currentDate });
+    } catch (error) {
+      return { code: error.code || 'invalid_command' };
+    }
+    if (!validateProgram(result.program).valid) {
+      return { code: 'invalid_document' };
+    }
+    return { result };
+  }
+
+  reject({ rejected, seriesId, command, code }) {
+    const opId = command?.op_id ?? null;
+    rejected.push({ op_id: opId, code });
+    this.logger.warn?.('agenda.program.rejected', {
+      seriesId,
+      opId,
+      type: command?.type ?? null,
+      date: command?.date ?? null,
+      rowId: command?.row ?? null,
+      reason: code,
+    });
+  }
+
+  async journal({ ids, done, actor, device, revision, now }) {
+    const at = now.toISOString();
+    const entries = done.map(({ command, result }) => ({
+      op_id: command.op_id,
+      at,
+      actor,
+      device,
+      type: command.type,
+      target: commandTarget(command),
+      dates: result.dates,
+      before: result.before,
+      after: result.after,
+      revision,
+    }));
+    await this.store.appendJournal({ ...ids, entries });
+    for (const entry of entries) {
+      this.logger.info?.('agenda.program.command', {
+        seriesId: ids.seriesId,
+        opId: entry.op_id,
+        type: entry.type,
+        rowId: entry.target.row ?? null,
+        date: entry.target.date ?? null,
+        programRevision: revision,
+        clientId: device,
+        beforeDigest: digestOf(entry.before),
+        afterDigest: digestOf(entry.after),
+      });
+    }
+  }
+
+  /** The program is saved; a failure here leaves the last written lists in place for the screens. */
+  async writeLists({ ids, now }) {
+    try {
+      await this.writer.writeOpen({ ...ids, now });
+    } catch (error) {
+      this.logger.error?.('agenda.occurrence.write_failed', {
+        seriesId: ids.seriesId,
+        code: error.code ?? null,
+        message: error.message,
+      });
+    }
+  }
+
+  /* ---------- table ---------- */
+
+  /**
+   * Columns for `count` meeting dates from `from`. Dates before the current
+   * meeting are held and read from their files; the rest are resolved.
+   */
+  async table({ householdId, seriesId, from, count = HELD_COLUMNS_BEFORE + 1 + OPEN_COLUMNS_AFTER }) {
+    const ids = { householdId, seriesId };
+    return this.store.withSeriesLane(ids, async () => {
+      const now = this.clock();
+      const { series, program } = await this.loadSeries(ids);
+      const calendar = series.calendar;
+      const current = this.currentFor(series, program, now);
+      await this.freezeElapsed({ ids, currentDate: current.date });
+
+      const start = from ?? addDays(current.date, -7 * HELD_COLUMNS_BEFORE);
+      const dates = meetingDatesFrom({ calendar, from: start, count });
+      const heldState = await readHeldState({ store: this.store, ...ids });
+      const heldByDate = new Map(heldState.columns.map((column) => [column.date, column]));
+
+      const lastDate = dates[dates.length - 1];
+      let resolved = [];
+      if (lastDate >= current.date) {
+        const open = openDates({
+          calendar,
+          lastHeldDate: heldState.lastHeldDate,
+          current: current.date,
+          through: lastDate,
+        });
+        const sequenceSource = this.writer.sequenceSource;
+        const sequences = await loadSequences({ program, sequenceSource, logger: this.logger });
+        const { held, history } = heldState;
+        resolved = resolveTable({ program, dates: open, held, sequences, history });
+      }
+      const resolvedByDate = new Map(resolved.map((column) => [column.date, column]));
+
+      const columns = dates.map((date) => {
+        if (date < current.date) {
+          const held = heldByDate.get(date);
+          const rows = held ? heldRows(program, held) : [];
+          const skipped = Boolean(program.occurrences?.[date]?.skipped);
+          return { date, held: true, skipped, heldOn: program.occurrences?.[date]?.held_on || date, rows };
+        }
+        const column = resolvedByDate.get(date) ?? { date, skipped: false, heldOn: date, rows: [] };
+        return { ...column, held: false };
+      });
+
+      return {
+        series: { series_id: series.series_id, title: series.title, calendar },
+        revision: program.revision,
+        current,
+        program,
+        columns,
+      };
+    });
+  }
+
+  /** The input each row played at the last held meeting where it played. */
+  async heldValues({ householdId, seriesId }) {
+    const state = await readHeldState({ store: this.store, householdId, seriesId });
+    return state.held;
+  }
+}

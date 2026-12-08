@@ -1,0 +1,267 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import yaml from 'js-yaml';
+import { YamlProgramStore } from '../adapters/YamlProgramStore.mjs';
+import { AgendaWriteLanes } from '../adapters/AgendaWriteLanes.mjs';
+import { OccurrenceWriter } from './OccurrenceWriter.mjs';
+import { AgendaProgramService } from './AgendaProgramService.mjs';
+
+const ids = { householdId: 'home', seriesId: 'midweek' };
+const span = { from: '2025-12-31', until: null };
+// Meets on Wednesdays: 2025-12-31, 2026-01-07, 01-14, 01-21.
+const series = {
+  schema: 'agenda-series/v2',
+  household_id: 'home',
+  series_id: 'midweek',
+  revision: 0,
+  title: 'Midweek',
+  status: 'active',
+  calendar: { frequency: 'weekly', timezone: 'America/Los_Angeles', meeting_day: 'wednesday', rollover: '03:00' },
+};
+const program = () => ({
+  schema: 'agenda-program/v1',
+  household_id: 'home',
+  series_id: 'midweek',
+  revision: 4,
+  people: [{ id: 'p1', person: { kind: 'user', id: 'person-1' } }],
+  sections: [{ uid: 'main', rows: ['a', 'b', 'r'] }],
+  rows: {
+    a: { title: 'Game', item: { input: 'app:game', action: 'Open' }, rule: { kind: 'repeat' }, span },
+    b: {
+      title: 'Song',
+      item: {},
+      rule: { kind: 'pick', when_empty: 'hold' },
+      span,
+      cells: { '2026-01-07': { input: 'src:song/1' } },
+    },
+    r: { title: 'Turn', item: {}, rule: { kind: 'rotate', values: ['x:1', 'x:2', 'x:3'] }, span },
+  },
+  occurrences: {},
+});
+
+const directory = { resolve: async () => ({ display: { name: 'One', avatar: null } }) };
+const sequenceSource = { sequence: async () => ({ ids: [], title: 'None' }) };
+const logs = [];
+const logger = {
+  info: (event, data) => logs.push({ level: 'info', event, data }),
+  warn: (event, data) => logs.push({ level: 'warn', event, data }),
+  error: (event, data) => logs.push({ level: 'error', event, data }),
+};
+
+let dir;
+let store;
+let service;
+let now;
+const seriesDir = () => path.join(dir, 'agendas', 'series', 'midweek');
+const events = (name) => logs.filter((entry) => entry.event === name);
+const setCell = (opId, row, date, input, extra = {}) => ({
+  op_id: opId,
+  type: 'set-cell',
+  row,
+  date,
+  value: { input },
+  ...extra,
+});
+const apply = (commands) => service.applyCommands({ ...ids, commands, actor: 'person-1', device: 'laptop' });
+const stored = async () => (await store.readProgram(ids)).document;
+const journalLines = () => {
+  const journal = path.join(seriesDir(), 'journal');
+  return readdirSync(journal).flatMap((name) => readFileSync(path.join(journal, name), 'utf8').trim().split('\n'));
+};
+
+beforeEach(async () => {
+  dir = mkdtempSync(path.join(tmpdir(), 'agenda-'));
+  logs.length = 0;
+  now = new Date('2026-01-05T20:00:00Z');
+  const clock = () => now;
+  store = new YamlProgramStore({ pathForHousehold: () => dir, lanes: new AgendaWriteLanes() });
+  const writer = new OccurrenceWriter({ store, directory, sequenceSource, clock, logger });
+  service = new AgendaProgramService({ store, writer, clock, logger });
+  mkdirSync(path.join(seriesDir(), 'plans'), { recursive: true });
+  writeFileSync(path.join(seriesDir(), 'series.yml'), yaml.dump(series));
+  await store.writeProgram({ ...ids, document: program() });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe('applyCommands', () => {
+  it('applies a command once per op id', async () => {
+    const first = await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    expect(first).toMatchObject({ revision: 5, applied: ['op-1'], rejected: [], overwrote: [] });
+    const second = await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    expect(second).toMatchObject({ revision: 5, applied: ['op-1'], rejected: [] });
+    expect((await stored()).revision).toBe(5);
+    expect(journalLines()).toHaveLength(1);
+  });
+
+  it('rejects a held date and applies the rest of the batch', async () => {
+    const result = await apply([
+      setCell('op-1', 'b', '2025-12-31', 'src:song/9'),
+      setCell('op-2', 'b', '2026-01-14', 'src:song/2'),
+      { op_id: 'op-3', type: 'set-cell', row: 'ghost', date: '2026-01-14', value: { input: 'x' } },
+    ]);
+    expect(result.applied).toEqual(['op-2']);
+    expect(result.rejected).toEqual([
+      { op_id: 'op-1', code: 'held_occurrence' },
+      { op_id: 'op-3', code: 'unknown_row' },
+    ]);
+    expect(events('agenda.program.rejected')).toHaveLength(2);
+    expect((await stored()).rows.b.cells['2026-01-14']).toEqual({ input: 'src:song/2' });
+  });
+
+  it('refuses a restore sent from outside and a command with no op id', async () => {
+    const result = await apply([
+      { op_id: 'op-1', type: 'restore', path: ['rows', 'a'], value: undefined },
+      { type: 'set-note', date: '2026-01-14', note: 'x' },
+    ]);
+    expect(result.applied).toEqual([]);
+    expect(result.rejected.map((entry) => entry.code)).toEqual(['invalid_command', 'invalid_command']);
+    expect((await stored()).revision).toBe(4);
+  });
+
+  it('refuses a command that would leave the program invalid', async () => {
+    const result = await apply([{ op_id: 'op-1', type: 'update-row', row: 'a', changes: { rule: { kind: 'magic' } } }]);
+    expect(result.rejected).toEqual([{ op_id: 'op-1', code: 'invalid_document' }]);
+  });
+
+  it('reports a value replaced from another device', async () => {
+    const result = await apply([
+      setCell('op-1', 'b', '2026-01-07', 'src:song/3', { prev: { input: 'src:song/2' } }),
+      setCell('op-2', 'b', '2026-01-14', 'src:song/4', { prev: { input: null } }),
+    ]);
+    expect(result.overwrote).toEqual([{ op_id: 'op-1', value: 'src:song/1' }]);
+    expect(events('agenda.editor.overwrote')).toHaveLength(1);
+    expect(result.applied).toEqual(['op-1', 'op-2']);
+  });
+
+  it('writes one journal line per command, and logs each', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2'), setCell('op-2', 'b', '2026-01-21', 'src:song/3')]);
+    const lines = journalLines().map((line) => JSON.parse(line));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({
+      op_id: 'op-1',
+      actor: 'person-1',
+      device: 'laptop',
+      type: 'set-cell',
+      target: { row: 'b', date: '2026-01-14' },
+      revision: 5,
+      after: { path: ['rows', 'b', 'cells', '2026-01-14'], value: { input: 'src:song/2' } },
+    });
+    expect(lines[0].at).toBe('2026-01-05T20:00:00.000Z');
+    expect(events('agenda.program.command')).toHaveLength(2);
+  });
+
+  it('writes the current and next lists after a change', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    const next = await store.readOccurrence({ ...ids, date: '2026-01-14' });
+    expect(next.document.list.sections[0].items.find((item) => item.uid === 'b').input).toBe('src:song/2');
+  });
+
+  it('refuses a series that has not been moved to the program model', async () => {
+    writeFileSync(path.join(seriesDir(), 'series.yml'), yaml.dump({ ...series, schema: 'agenda-series/v1' }));
+    const attempt = apply([setCell('op-1', 'b', '2026-01-14', 'x')]);
+    await expect(attempt).rejects.toMatchObject({ code: 'series_not_migrated' });
+  });
+
+  it('continues from a program edited by hand, and says so', async () => {
+    const file = path.join(seriesDir(), 'program.yml');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('title: Game', 'title: Games'));
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    expect(events('agenda.plan.external_write')).toHaveLength(1);
+    expect((await stored()).rows.a.title).toBe('Games');
+  });
+});
+
+describe('undo', () => {
+  it('restores the value before a command', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-07', 'src:song/3')]);
+    const result = await service.undo({ ...ids, opId: 'op-1', actor: 'person-1', device: 'laptop' });
+    expect(result.applied).toEqual(['undo-op-1']);
+    expect((await stored()).rows.b.cells['2026-01-07']).toEqual({ input: 'src:song/1' });
+    expect((await stored()).revision).toBe(6);
+    const again = await service.undo({ ...ids, opId: 'op-1' });
+    expect(again.revision).toBe(6);
+  });
+  it('refuses an unknown op id', async () => {
+    await expect(service.undo({ ...ids, opId: 'nope' })).rejects.toMatchObject({ code: 'not_found' });
+  });
+});
+
+describe('freezing', () => {
+  it('freezes an elapsed list once and never rewrites it', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    now = new Date('2026-01-08T20:00:00Z');
+    await apply([setCell('op-2', 'b', '2026-01-21', 'src:song/3')]);
+    const frozenFile = path.join(seriesDir(), 'plans', 'occ-2026-01-07.yml');
+    const frozen = yaml.load(readFileSync(frozenFile, 'utf8'));
+    expect(frozen.status).toBe('held');
+    const history = await store.readHistory(ids);
+    expect(history.held['2026-01-07']).toEqual({ plan_id: 'occ-2026-01-07', rows: { a: 'a', b: 'b', r: 'r' } });
+    expect(events('agenda.occurrence.held')).toHaveLength(1);
+    const bytes = readFileSync(frozenFile, 'utf8');
+    await apply([setCell('op-3', 'a', '2026-01-21', 'app:other')]);
+    expect(readFileSync(frozenFile, 'utf8')).toBe(bytes);
+    expect(events('agenda.occurrence.held')).toHaveLength(1);
+    const rejected = await apply([setCell('op-4', 'b', '2026-01-07', 'src:song/8')]);
+    expect(rejected.rejected).toEqual([{ op_id: 'op-4', code: 'held_occurrence' }]);
+  });
+});
+
+describe('table', () => {
+  beforeEach(() => {
+    const heldPlan = {
+      schema: 'agenda-plan/v1',
+      plan_id: 'old-1',
+      list: {
+        sections: [{
+          uid: 's',
+          items: [
+            { uid: 'old-a', title: 'Game', input: 'app:game', action: 'Open', active: true },
+            { uid: 'old-b', title: 'Song', input: 'src:song/0', active: false },
+            { uid: 'old-r', title: 'Turn', input: 'x:2', active: true },
+          ],
+        }],
+      },
+    };
+    writeFileSync(path.join(seriesDir(), 'plans', 'old-1.yml'), yaml.dump(heldPlan));
+    const history = {
+      held: { '2025-12-31': { plan_id: 'old-1', rows: { a: 'old-a', b: 'old-b', r: 'old-r' } } },
+      aliases: {},
+    };
+    writeFileSync(path.join(seriesDir(), 'history.yml'), yaml.dump(history));
+  });
+
+  it('shows held dates from their files and open dates from the program', async () => {
+    const table = await service.table({ ...ids, from: '2025-12-24', count: 4 });
+    expect(table.revision).toBe(4);
+    expect(table.current).toMatchObject({ date: '2026-01-07' });
+    expect(table.columns.map((column) => [column.date, column.held])).toEqual([
+      ['2025-12-24', true],
+      ['2025-12-31', true],
+      ['2026-01-07', false],
+      ['2026-01-14', false],
+    ]);
+    expect(table.columns[0].rows).toEqual([]);
+    const held = table.columns[1];
+    expect(held.rows.map((row) => [row.rowId, row.state, row.source, row.item.input])).toEqual([
+      ['a', 'on', 'held', 'app:game'],
+      ['b', 'off', 'held', 'src:song/0'],
+      ['r', 'on', 'held', 'x:2'],
+    ]);
+    expect(held.rows[0].item.uid).toBeUndefined();
+    const open = table.columns[2];
+    expect(open.rows.find((row) => row.rowId === 'r').item.input).toBe('x:3');
+    expect(table.program.rows.a.title).toBe('Game');
+  });
+
+  it('defaults to two held dates, the current one and six after', async () => {
+    const table = await service.table(ids);
+    expect(table.columns).toHaveLength(9);
+    expect(table.columns[2].date).toBe('2026-01-07');
+  });
+
+  it('reports the last held value of each row', async () => {
+    expect(await service.heldValues(ids)).toEqual({ a: 'app:game', r: 'x:2' });
+  });
+});
