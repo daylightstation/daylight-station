@@ -1,0 +1,99 @@
+import { describe, it, expect } from 'vitest';
+import model from '../../../../../shared/contracts/content-segments/__fixtures__/1995.model.json';
+import {
+  setSpan, setFields, addSegment, deleteSegment, groupSegments, ungroup,
+  renameGroup, leavesOf, neighboursOf, isDirty,
+} from './segmentTree.js';
+
+const root = model.root;
+const find = (nodes, id) => {
+  for (const n of nodes) {
+    if (n.id === id) return n;
+    if (n.children) { const f = find(n.children, id); if (f) return f; }
+  }
+  return null;
+};
+const ids = (nodes) => nodes.map((n) => n.id);
+
+describe('segmentTree', () => {
+  it('leavesOf is re-exported', () => {
+    expect(leavesOf(root).map((l) => l.id)).toEqual(['s0','s1','s2','s3','s4','s5','s6','s7','s8','s9','s10']);
+  });
+
+  it('setSpan sets times, handSet, and does not mutate', () => {
+    const before = JSON.stringify(root);
+    const next = setSpan(root, 's1', [170, 400]);
+    const s1 = find(next, 's1');
+    expect([s1.start, s1.end, s1.handSet]).toEqual([170, 400, true]);
+    expect(JSON.stringify(root)).toBe(before);
+  });
+
+  it('setFields applies only given fields; confidence also sets confidenceSet', () => {
+    const a = find(setFields(root, 's0', { name: 'X', kind: 'talk', song: null }), 's0');
+    expect([a.name, a.kind, a.song, a.confidenceSet]).toEqual(['X', 'talk', null, false]);
+    const b = find(setFields(root, 's0', { confidence: 'verified' }), 's0');
+    expect([b.confidence, b.confidenceSet, b.name]).toEqual(['verified', true, 'O Come, All Ye Faithful']);
+  });
+
+  it('addSegment lands between s0 and s1 in g0', () => {
+    const { root: next, id } = addSegment(root, [165, 167]);
+    expect(id).toBe('n1');
+    expect(ids(find(next, 'g0').children)).toEqual(['s0', 'n1', 's1', 's2']);
+    expect(find(next, 'n1')).toMatchObject({
+      type: 'segment', kind: 'song', name: '', confidence: 'verified', handSet: true, start: 165, end: 167,
+    });
+    expect(addSegment(next, [168, 168.5]).id).toBe('n2');
+  });
+
+  it('addSegment before everything goes into the first leaf group; after goes to the last', () => {
+    const first = addSegment(setSpan(root, 's0', [10, 20]), [1, 2]).root;
+    expect(ids(find(first, 'g0').children)[0]).toBe('n1');
+    const last = addSegment(root, [2300, 2310]).root;
+    expect(ids(find(last, 'g4').children)).toEqual(['s9', 's10', 'n1']);
+  });
+
+  it('addSegment into an empty tree appends to root', () => {
+    expect(ids(addSegment([], [1, 2]).root)).toEqual(['n1']);
+  });
+
+  it('deleteSegment removes the leaf and prunes groups left empty', () => {
+    expect(ids(find(deleteSegment(root, 's1'), 'g0').children)).toEqual(['s0', 's2']);
+    expect(find(deleteSegment(root, 's8'), 'g3')).toBeNull();
+  });
+
+  it('groupSegments wraps contiguous siblings', () => {
+    const next = groupSegments(root, ['s3', 's4'], 'Pair');
+    const g = find(next, 'n1');
+    expect(g).toMatchObject({ type: 'group', title: 'Pair' });
+    expect(ids(g.children)).toEqual(['s3', 's4']);
+    expect(ids(find(next, 'g1').children)).toEqual(['n1', 's5']);
+  });
+
+  it('groupSegments leaves root unchanged for non-contiguous, cross-parent, or empty input', () => {
+    expect(groupSegments(root, ['s3', 's5'], 'X')).toBe(root);
+    expect(groupSegments(root, ['s2', 's3'], 'X')).toBe(root);
+    expect(groupSegments(root, [], 'X')).toBe(root);
+    expect(groupSegments(root, ['nope'], 'X')).toBe(root);
+  });
+
+  it('ungroup puts the leaves into the root at the group place', () => {
+    const next = ungroup(root, 'g1');
+    expect(ids(next)).toEqual(['g0', 's3', 's4', 's5', 'g2', 'g3', 'g4']);
+    expect(ungroup(root, 'zzz')).toBe(root);
+  });
+
+  it('renameGroup', () => {
+    expect(find(renameGroup(root, 'g2', 'Lands'), 'g2').title).toBe('Lands');
+  });
+
+  it('neighboursOf returns adjacent timed leaves', () => {
+    expect(neighboursOf(root, 's3')).toEqual({ prev: root[0].children[2], next: find(root, 's4') });
+    expect(neighboursOf(root, 's0').prev).toBeNull();
+    expect(neighboursOf(root, 's10').next).toBeNull();
+  });
+
+  it('isDirty compares structurally', () => {
+    expect(isDirty(root, JSON.parse(JSON.stringify(root)))).toBe(false);
+    expect(isDirty(root, setSpan(root, 's0', [1, 2]))).toBe(true);
+  });
+});
