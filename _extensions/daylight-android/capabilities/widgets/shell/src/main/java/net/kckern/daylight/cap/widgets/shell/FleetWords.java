@@ -20,6 +20,21 @@ final class FleetWords {
         return detail.isEmpty() ? line : line + " · " + detail;
     }
 
+    /**
+     * A tile's one short line: the dot beside it already says the state, so an online member
+     * says only its detail ("6 speakers", "Up 14 d"); the others say when they were last heard.
+     */
+    static String tileLine(JSONObject m, long now) {
+        String state = m.optString("state"), detail = m.optString("detail", ""), seen = m.optString("lastSeenAt", "");
+        String heard = seen.isEmpty() || "null".equals(seen) ? "" : ago(seen, now);
+        switch (state) {
+            case "online": return detail.isEmpty() ? "Online" : detail;
+            case "offline": return heard.isEmpty() ? "Offline" : "Offline " + heard;
+            case "quiet": return heard.isEmpty() ? "Quiet" : "Heard " + heard;
+            default: return "Not heard yet";
+        }
+    }
+
     /** "just now", "4 min ago", "3 h ago", "2 d ago"; an unreadable time is empty. */
     static String ago(String iso, long now) {
         long at;
@@ -32,10 +47,10 @@ final class FleetWords {
         return (h / 24) + " d ago";
     }
 
-    /** "12 events in the last 24 h", or what a search found; the app's list says it holds only its warnings and errors. */
     /** How many events the server sends for a drill-down (FleetStatusService.detail's limit). */
     static final int LOG_LIMIT = 40;
 
+    /** "12 events in the last day", or what a search found; the app's list says it holds only its warnings and errors. */
     static String eventsNote(int n, int hours, String search, boolean app) {
         String span = hours == 24 ? "the last day" : "the last " + hours + " h";
         if (search != null && !search.trim().isEmpty()) {

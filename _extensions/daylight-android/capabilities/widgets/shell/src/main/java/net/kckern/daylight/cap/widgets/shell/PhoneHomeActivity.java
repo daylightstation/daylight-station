@@ -2443,24 +2443,14 @@ public class PhoneHomeActivity extends Activity {
             return;
         }
         if (stale) otherBox.addView(label("Couldn't reach home · showing the last answer", Type.LABEL, t.inkMuted));
-        LinearLayout group = new LinearLayout(this);
-        group.setOrientation(LinearLayout.VERTICAL);
-        group.setBackground(t.round(t.surface, Radius.MEDIUM));
-        group.setClipToOutline(true);
+        // Two columns, the same tiles as Screens and Speakers.
+        AdaptiveGrid tiles = new AdaptiveGrid(this, 148, 4).gutter(Space.S).rowGap(Space.S);
         long now = System.currentTimeMillis();
         for (int i = 0; i < members.length(); i++) {
             JSONObject m = members.optJSONObject(i);
-            if (m == null) continue;
-            if (group.getChildCount() > 0) {
-                View rule = new View(this);
-                rule.setBackgroundColor(t.background);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2));
-                lp.setMarginStart(dp(Space.M + 40 + Space.M));
-                group.addView(rule, lp);
-            }
-            group.addView(fleetRow(m, now));
+            if (m != null) tiles.addItem(fleetTile(m, now));
         }
-        otherBox.addView(group, new LinearLayout.LayoutParams(-1, -2));
+        otherBox.addView(tiles, new LinearLayout.LayoutParams(-1, -2));
         String since = reply.optString("watchingSince", "");
         if (!since.isEmpty()) {
             TextView note = label("Last heard is kept since the Daylight app started " + FleetWords.ago(since, now) + ".", Type.LABEL, t.inkMuted);
@@ -2469,40 +2459,57 @@ public class PhoneHomeActivity extends Activity {
         }
     }
 
-    /** One member: its kind's icon, its name over its state (Online, Last heard 3 h ago, Offline), a dot in the state's color. */
-    private View fleetRow(JSONObject m, long now) {
+    /**
+     * One member as a tile like a speaker's: its kind's icon with a dot on the corner in its
+     * state's color (green online, red offline, grey not heard), its name, and one short line
+     * (FleetWords.tileLine). A tap opens its page.
+     */
+    private View fleetTile(JSONObject m, long now) {
         String state = m.optString("state");
-        LinearLayout r = new LinearLayout(this);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setMinimumHeight(dp(64));
-        r.setPadding(dp(Space.M), dp(Space.S), dp(Space.M), dp(Space.S));
-        ImageView badge = new ImageView(this);
-        badge.setImageResource(FleetWords.icon(m.optString("kind")));
-        badge.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
-        badge.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
-        badge.setPadding(dp(8), dp(8), dp(8), dp(8));
-        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        r.addView(badge, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
-        words.setPaddingRelative(dp(Space.M), 0, dp(Space.S), 0);
-        words.addView(t.text(this, m.optString("name"), Type.BODY, t.ink, true));
-        String line = FleetWords.line(m, now);
-        int color = "offline".equals(state) ? t.danger : t.inkMuted;
-        words.addView(t.text(this, line, Type.LABEL, color, false));
-        r.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout tile = new LinearLayout(this);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setMinimumHeight(dp(68));
+        tile.setPadding(dp(Space.S), dp(Space.S), dp(Space.S), dp(Space.S));
+        tile.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
+        android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
+        frame.setClipChildren(false);
+        ImageView picture = new ImageView(this);
+        picture.setImageResource(FleetWords.icon(m.optString("kind")));
+        picture.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
+        picture.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
+        picture.setPadding(dp(11), dp(11), dp(11), dp(11));
+        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        frame.addView(picture, new android.widget.FrameLayout.LayoutParams(dp(48), dp(48)));
         android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
         dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
         dot.setColor("online".equals(state) ? t.primary : "offline".equals(state) ? t.danger : t.outline);
+        dot.setStroke(dp(3), t.surface);
         View d = new View(this);
         d.setBackground(dot);
-        r.addView(d, new LinearLayout.LayoutParams(dp(10), dp(10)));
-        String id = m.optString("id"), name = m.optString("name");
-        r.setBackground(t.pressable(null));
-        r.setContentDescription(name + ", " + line + ". Details");
-        r.setOnClickListener(v -> openFleetMember(id, name));
-        UiTelemetry.tag(r, "devices.fleet-row");
-        return r;
+        android.widget.FrameLayout.LayoutParams dlp = new android.widget.FrameLayout.LayoutParams(dp(16), dp(16),
+                Gravity.BOTTOM | Gravity.END);
+        dlp.setMargins(0, 0, -dp(4), -dp(4));
+        frame.addView(d, dlp);
+        tile.addView(frame, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPaddingRelative(dp(Space.M), 0, 0, 0);
+        String name = m.optString("name"), id = m.optString("id");
+        TextView title = t.text(this, name, Type.LABEL, t.ink, true);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        words.addView(title);
+        String line = FleetWords.tileLine(m, now);
+        TextView sub = t.text(this, line, Type.LABEL, "offline".equals(state) ? t.danger : t.inkMuted, false);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sub.getTextSize() * 0.88f);
+        words.addView(sub);
+        tile.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        tile.setContentDescription(name + ", " + FleetWords.line(m, now) + ". Details");
+        tile.setOnClickListener(v -> openFleetMember(id, name));
+        UiTelemetry.tag(tile, "devices.fleet-row");
+        return tile;
     }
 
     private static final String PRIVACY = "net.kckern.daylight.cap.notifications.shell.PrivacyActivity";
