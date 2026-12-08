@@ -94,6 +94,27 @@ export function entryTempoPercent(goldTempos, bpm, capBpm) {
 export const LIFTED_MERGE_POINTS = 10;
 
 /**
+ * The speeds a missed RHYTHM take may slow down through: the Gold rungs, then on below the slowest of them in
+ * `LIFTED_MERGE_POINTS` steps to the `minBpm` floor. The Gold rungs are percentages of the score's marking, so a
+ * piece marked fast (the Samsung chime at 200) bottomed out at 100 bpm — "slower" that was never slow, and a
+ * child sat 20 takes there rushing the eighths (2026-12-07). Tapping is pitch-free and any pass clears the step
+ * (`canProve`), so going below the Gold ladder credits nothing it should not. A piece with no known tempo, or
+ * whose floor is already within a step of the slowest rung, keeps the rungs as they are.
+ */
+export function rhythmTemposFor(goldTempos, ladder, tempoMap = []) {
+  const bpm = tempoMap?.[0]?.bpm;
+  const lowest = goldTempos[0];
+  if (!Number.isFinite(bpm) || bpm <= 0 || !Number.isFinite(lowest)) return goldTempos;
+  const floor = Math.ceil((normalizeGoldLadder(ladder).minBpm * 100) / bpm);
+  const below = [];
+  for (let percent = lowest - LIFTED_MERGE_POINTS; percent > floor; percent -= LIFTED_MERGE_POINTS) below.unshift(percent);
+  // The floor itself is the last step; one that lands closer than a step to the rung above replaces that rung.
+  if (floor >= 1 && (below[0] ?? lowest) - floor >= LIFTED_MERGE_POINTS) below.unshift(floor);
+  else if (floor >= 1 && below.length) below[0] = floor;
+  return below.length ? [...below, ...goldTempos] : goldTempos;
+}
+
+/**
  * The speeds a piece's timed steps run at: the configured tempos, each lifted to the floor (`minBpm` at the
  * score's opening tempo), whole percents, duplicates dropped. A lifted rung that lands within
  * `LIFTED_MERGE_POINTS` of the next kept rung is merged into it, so the ladder never shows near-duplicate
@@ -1083,8 +1104,10 @@ function smallerStep(plan, task, result) {
   // Each slower speed REPLACES the one before under the same parent (85, then 70, then 50, all one level below the
   // step), so a pass returns straight to the step it cleared, never up to a drill already failed, and the drill
   // depth is left for the bars at the slowest speed.
-  if (task.rhythm && tempoPercent > slower[0]) {
-    const down = slower.filter((value) => value < tempoPercent).at(-1) ?? slower[0];
+  // A rhythm take keeps slowing below the Gold rungs, to the bpm floor (`rhythmTemposFor`).
+  const rhythmSlower = task.rhythm ? rhythmTemposFor(slower, plan.goldLadder, plan.tempoMap) : slower;
+  if (task.rhythm && tempoPercent > rhythmSlower[0]) {
+    const down = rhythmSlower.filter((value) => value < tempoPercent).at(-1) ?? rhythmSlower[0];
     const sideways = task.reason === 'slower-beat' && task.parent && sameRange(task.range, task.parent.range) && sameParts(task.parts, task.parent.parts);
     const parent = sideways ? task.parent : task;
     return makeCoachTask(plan, { ...task, tempoPercent: down, stepTempoPercent: null, required: null, assist: null, stallSeconds: null, legacyRequired: null, stepDown: null,

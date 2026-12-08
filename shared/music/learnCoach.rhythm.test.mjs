@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createCoachPlan, projectCoach, applyCoachEvent, coachTaskKey, entryTempoPercent } from './learnCoach.mjs';
+import { createCoachPlan, projectCoach, applyCoachEvent, coachTaskKey, entryTempoPercent, rhythmTemposFor } from './learnCoach.mjs';
 
 const segments = [{ id: 'a', inMeasure: 0, outMeasure: 3, playableParts: ['rh', 'lh'] }, { id: 'b', inMeasure: 4, outMeasure: 7, playableParts: ['rh', 'lh'] }];
 const plan = createCoachPlan({ scoreId: 'files:t.musicxml', fingerprint: 'fp', segments, tempoMap: [{ onsetQuarter: 0, bpm: 90 }], goldLadder: { minBpm: 40 } });
@@ -196,5 +196,46 @@ describe('final review fixes: a capped take is not a free pass for broken input,
     const resume = projectCoach({ plan: fastPlan, state: saved, dayKey }).goldResume;
     expect(resume?.tempoPercent).not.toBe(100);
     expect(projectCoach({ plan: fastPlan, state: saved, dayKey }).gold.a).toMatchObject({ skill: 'rhythm', tempoPercent: 50 });
+  });
+});
+
+describe('a missed rhythm take on a fast-marked piece slows below the Gold rungs, to the bpm floor', () => {
+  it('rhythmTemposFor extends the rungs down to minBpm in 10-point steps', () => {
+    expect(rhythmTemposFor([50, 70, 85, 100], { minBpm: 60 }, [{ onsetQuarter: 0, bpm: 200 }])).toEqual([30, 40, 50, 70, 85, 100]);
+    // A floor within a step of the rung above replaces it, never a near-duplicate pair.
+    expect(rhythmTemposFor([50, 70, 85, 100], { minBpm: 75 }, [{ onsetQuarter: 0, bpm: 200 }])).toEqual([38, 50, 70, 85, 100]);
+    // Already slow enough, or no tempo known: the rungs as they are.
+    expect(rhythmTemposFor([67, 70, 85, 100], { minBpm: 60 }, [{ onsetQuarter: 0, bpm: 90 }])).toEqual([67, 70, 85, 100]);
+    expect(rhythmTemposFor([50, 70, 85, 100], { minBpm: 60 }, [])).toEqual([50, 70, 85, 100]);
+  });
+  it('a 200 bpm score: 100 bpm, then 80, then 60, over the same bars, then the bars shrink at 60', () => {
+    const fast = createCoachPlan({ scoreId: 'files:t.musicxml', fingerprint: 'fp', segments, tempoMap: [{ onsetQuarter: 0, bpm: 200 }], goldLadder: { minBpm: 60 } });
+    const go = (state, task, result) => applyCoachEvent(state, { id: `f${++n}`, type: 'outcome', task, result }, { plan: fast, now: '2026-12-07T18:00:00Z', dayKey });
+    const rushed = { ...good, criteria: { completeness: 1, cleanliness: 1, placement: 0.6 } };
+    const resume = (state) => projectCoach({ plan: fast, state, dayKey }).goldResume;
+    const rhythm = fast.tasks.find((t) => t.passageId === 'a' && t.skill === 'rhythm');
+    expect(rhythm.tempoPercent).toBe(50);
+    let state = go(go(undefined, rhythm, rushed), rhythm, rushed);
+    for (const tempo of [40, 30]) {
+      expect(resume(state)).toMatchObject({ rhythm: true, reason: 'slower-beat', tempoPercent: tempo, range: rhythm.range, depth: 1 });
+      const drill = resume(state);
+      state = go(go(state, drill, rushed), drill, rushed);
+    }
+    const bars = resume(state);
+    expect(bars).toMatchObject({ rhythm: true, tempoPercent: 30, depth: 2 });
+    expect(bars.range.end - bars.range.start).toBeLessThan(rhythm.range.end - rhythm.range.start);
+  });
+  it('a pass at the floor clears the rhythm step', () => {
+    const fast = createCoachPlan({ scoreId: 'files:t.musicxml', fingerprint: 'fp', segments, tempoMap: [{ onsetQuarter: 0, bpm: 200 }], goldLadder: { minBpm: 60 } });
+    const go = (state, task, result) => applyCoachEvent(state, { id: `g${++n}`, type: 'outcome', task, result }, { plan: fast, now: '2026-12-07T18:00:00Z', dayKey });
+    const rushed = { ...good, criteria: { completeness: 1, cleanliness: 1, placement: 0.6 } };
+    const rhythm = fast.tasks.find((t) => t.passageId === 'a' && t.skill === 'rhythm');
+    let state = go(go(undefined, rhythm, rushed), rhythm, rushed);
+    let drill = projectCoach({ plan: fast, state, dayKey }).goldResume;
+    state = go(go(state, drill, rushed), drill, rushed);
+    drill = projectCoach({ plan: fast, state, dayKey }).goldResume;
+    expect(drill.tempoPercent).toBe(30);
+    state = go(go(state, drill, good), drill, good);
+    expect(projectCoach({ plan: fast, state, dayKey }).segments.find((s) => s.id === 'a').skills.find((s) => s.skill === 'rhythm').ready).toBe(true);
   });
 });
