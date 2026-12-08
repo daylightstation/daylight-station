@@ -1240,7 +1240,11 @@ export class KnowledgeQuestions {
         result = {
           status: 'applied',
           channel: token.channel,
-          action
+          action,
+          ...(token.scope === 'loop' ? {
+            scope: 'loop',
+            title: snapshot.objects[token.objectId]?.title ?? null
+          } : {})
         };
         return batch;
       }

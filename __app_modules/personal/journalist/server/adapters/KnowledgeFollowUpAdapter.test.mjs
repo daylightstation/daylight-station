@@ -25,3 +25,9 @@ it('reports an old KB Ask as expired even when the latest conversation state is 
  expect(await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'debrief:ask',conversationId:principal.conversationId})).toMatchObject({handled:true,status:'expired'});
  expect(d.runtime.companion.nextQuiz).not.toHaveBeenCalled();expect(d.replies[0].text).toContain('expired');expect(d.runtime.followUps.recordDelivery).not.toHaveBeenCalled();
 });
+
+it('confirms a morning loop tap in the chat with what was recorded',async()=>{
+ const d=setup();d.runtime.companion.handleCallback=vi.fn(async()=>({status:'applied',channel:'morning',scope:'loop',action:'progress',title:'Sample project'}));
+ expect(await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:p',conversationId:principal.conversationId})).toMatchObject({handled:true,status:'applied'});
+ expect(d.replies.map(r=>r.text)).toEqual(["Logged progress on Sample project. I'll check back in a week."]);
+});

@@ -241,14 +241,14 @@ export class GenerateMorningDebrief {
       const facts = this.#generateFallbackSummary(lifelog);
       return {
         ...parsed,
-        knowledgeFacts: facts.includes('?') ? 'Recorded sources: ' + (lifelog._meta.sources ?? []).join(', ') + '.' : facts
+        knowledgeFacts: facts.includes('?') ? null : facts
       };
     }
     const fallback = this.#generateFallbackSummary(lifelog);
     return presentKnowledgeQuestions({
       ...parsed,
       selection,
-      fallbackFacts: fallback.includes('?') ? 'Recorded sources: ' + (lifelog._meta.sources ?? []).join(', ') + '.' : fallback,
+      fallbackFacts: fallback.includes('?') ? null : fallback,
       grounding: this.#buildDataPrompt(lifelog) + '\n' + context.map(row => row.content).join('\n')
     });
   }

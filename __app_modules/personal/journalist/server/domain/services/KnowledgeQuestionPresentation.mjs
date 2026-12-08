@@ -14,8 +14,9 @@ export function presentKnowledgeQuestions({summary,headline,selection,fallbackFa
  if(selection?.mode!=='knowledge')return {summary,headline};
  const raw=typeof summary==='string'?summary:'',start=raw.indexOf(BEGIN),end=raw.indexOf(END);
  const validBlock=start>=0&&end>start&&raw.indexOf(BEGIN,start+BEGIN.length)===-1&&raw.indexOf(END,end+END.length)===-1;
- let facts=validBlock?(raw.slice(0,start)+raw.slice(end+END.length)).trim():null;
- if(facts===null||INTERROGATIVE.test(facts)||ungroundedNames(facts,grounding))facts=fallbackFacts;
+ // Without the block (e.g. a reused control-day summary) keep only its statement lines.
+ let facts=validBlock?(raw.slice(0,start)+raw.slice(end+END.length)).trim():raw.split(/\n/).filter(line=>!INTERROGATIVE.test(line)).join('\n').trim();
+ if(!facts||INTERROGATIVE.test(facts)||ungroundedNames(facts,grounding))facts=fallbackFacts||null;
  const questions=selection.questions.slice(0,2).map(q=>q.text);
  const cleanHeadline=typeof headline==='string'&&!INTERROGATIVE.test(headline)&&!ungroundedNames(headline,grounding)?headline:null;
  return {knowledgeFacts:facts,summary:[facts,questions.map(text=>'• '+text).join('\n')].filter(Boolean).join('\n\n'),headline:cleanHeadline};

@@ -19,3 +19,12 @@ describe('knowledge-only debrief questions',()=>{
   const prompt=knowledgeQuestionPrompt(selection);expect(prompt).toContain('KB_QUESTIONS_BEGIN');expect(prompt).toContain('Did you finish: Sample reply?');
  });
 });
+
+describe('summaries without a question block',()=>{
+ it('keeps the statement lines of a reused summary and drops its questions',()=>{
+  expect(present('Meeting with Sample.\nHow did it go?').summary).toBe('Meeting with Sample.\n\n• Did you finish: Sample reply?');
+ });
+ it('sends only the question when nothing usable remains, never a source list',()=>{
+  expect(present('How did it go?',{fallbackFacts:null}).summary).toBe('• Did you finish: Sample reply?');
+ });
+});

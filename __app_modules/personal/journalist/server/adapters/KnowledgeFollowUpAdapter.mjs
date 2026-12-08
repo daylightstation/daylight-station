@@ -1,5 +1,16 @@
 import { IKnowledgeCompanion } from '../application/ports/IKnowledgeCompanion.mjs';
 /** Presentation/transport adapter. No cross-owner internal imports or identity fallbacks. */
+const ACKNOWLEDGEMENTS = Object.freeze({
+  yes: title => `Marked done: ${title}.`,
+  progress: title => `Logged progress on ${title}. I'll check back in a week.`,
+  not_yet: title => `Still open: ${title}. I'll ask again later.`,
+  drop: title => `Dropped: ${title}.`
+});
+export function loopAcknowledgement({ action, title }) {
+  const build = ACKNOWLEDGEMENTS[action];
+  return build ? build(typeof title === 'string' && title.trim() ? title.trim() : 'that') : null;
+}
+
 export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
   #runtime;
   #send;
@@ -95,6 +106,20 @@ export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
         });
       } catch {/* Durable pending state still suppresses another send. */}
       throw error;
+    }
+  }
+  /** A tap outside the quiz otherwise changes nothing visible; confirm what was recorded. */
+  async #acknowledge(principal, result, responseContext) {
+    const text = loopAcknowledgement(result);
+    if (!text) return;
+    try {
+      if (responseContext) await responseContext.sendMessage(text, {});else await this.#send({
+        username: principal.username,
+        text,
+        parseMode: null
+      });
+    } catch {
+      // The reply is already recorded; a failed confirmation must not undo it.
     }
   }
   async #expired(principal, responseContext) {
@@ -195,7 +220,7 @@ export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
     if (result.channel === 'quiz' && result.status === 'applied' && result.action !== 'done') await this.nextQuiz({
       principal: p,
       responseContext
-    });
+    });else if (result.status === 'applied' && result.scope === 'loop') await this.#acknowledge(p, result, responseContext);
     return {
       handled: true,
       ...result
