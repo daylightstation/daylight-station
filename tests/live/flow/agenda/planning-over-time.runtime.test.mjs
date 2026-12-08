@@ -1,9 +1,15 @@
 // Planning over time in the program planner (the Lists table with date
 // columns), against a shadow data tree: see agendaTest.mjs for how to run.
 import {test,expect} from './agendaTest.mjs';
+// Screens (menu titles, notices) use the portable label, "Mon Dec 14".
 import {formatMeetingLabel} from './fixture.mjs';
+// The planner's column headings use its own, in the browser's locale, "Mon, Dec 14".
+import {formatMeetingLabel as plannerLabel} from '../../../../__app_modules/household/agenda/browser/admin/tableModel.js';
 
-test.use({actionTimeout:10000,viewport:{width:2560,height:1300}});
+// The browser formats in the same locale as this process, so plannerLabel here matches the page.
+const LOCALE=Intl.DateTimeFormat().resolvedOptions().locale;
+const VIEWPORT={width:2560,height:1300};
+test.use({actionTimeout:10000,viewport:VIEWPORT,locale:LOCALE});
 
 // App inputs the screen registry knows, so they need no content in the shadow
 // tree. None of them changes anything in the house when opened.
@@ -13,7 +19,7 @@ const OPENING={id:'opening',title:'Opening',label:'Opening',item:{input:'app:gra
 
 const plannerPath=(fixture,date)=>`/admin/content/agendas/${fixture.id}${date ? `?date=${date}` : ''}`;
 /** A date cell at rest: "Change <row> on <date>" (DateCells' CellCard). */
-const cellCard=(page,row,date)=>page.getByRole('button',{name:`Change ${row} on ${formatMeetingLabel(date)}`,exact:true});
+const cellCard=(page,row,date)=>page.getByRole('button',{name:`Change ${row} on ${plannerLabel(date)}`,exact:true});
 const saveState=page=>page.getByTestId('queue-state');
 const outboxKey=fixture=>`agenda.outbox.${fixture.id}`;
 const queued=(page,fixture)=>page.evaluate(key=>JSON.parse(localStorage.getItem(key) || '[]').length,outboxKey(fixture));
@@ -61,11 +67,17 @@ test('six cells filled by keyboard are kept after a reload',async({page,agendaFi
 test('a page killed mid-edit replays its outbox when reopened',async({page,agendaFixture:fixture})=>{
  const {current}=await fixture.createSeries({rows:[SONG]});
  await openPlanner(page,fixture);
- // Hold every send, including the keepalive flush as the page goes away.
+ // Hold the ordinary sends so the edit stays in the stored queue.
  await page.route(`**${fixture.seriesPath}/commands`,route=>route.abort());
  await fillCell(page,'Song',current,INPUTS[2]);
  await expect.poll(()=>queued(page,fixture)).toBe(1);
- await page.close({runBeforeUnload:false});
+ // The outbox's last chance is a keepalive fetch on pagehide or a hidden tab
+ // (useProgramOutbox; no sendBeacon), and a keepalive request can outlive the
+ // page's routes. Crash the renderer instead: no pagehide, no visibilitychange,
+ // so only the stored queue can carry the edit. Chromium only.
+ const cdp=await page.context().newCDPSession(page);
+ await cdp.send('Page.crash').catch(()=>{});
+ await page.close().catch(()=>{});
  expect(await inputOn(fixture,'song',current)).toBeUndefined();
 
  const reopened=await page.context().newPage();
@@ -83,7 +95,8 @@ test('an edit from a second browser arrives in the first',async({page,browser,ag
  const date=dates[1];
  await openPlanner(page,fixture);
  await expect(cellCard(page,'Song',date)).toContainText('Choose…');
- const other=await browser.newContext({viewport:{width:2560,height:1300}});
+ // A new context does not inherit the project's baseURL or locale.
+ const other=await browser.newContext({baseURL:process.env.BASE_URL,viewport:VIEWPORT,locale:LOCALE});
  try {
   const otherPage=await other.newPage();
   await fixture.signIn(otherPage);
@@ -123,7 +136,7 @@ test('a row added mid-stream is on from its date and carries forward',async({pag
  const from=dates[2];
  await openPlanner(page,fixture,from);
  const before=await fixture.table();
- const add=page.getByRole('button',{name:`Add a row on ${formatMeetingLabel(from)}`,exact:true});
+ const add=page.getByRole('button',{name:`Add a row on ${plannerLabel(from)}`,exact:true});
  await add.focus();
  await page.keyboard.press('Enter');
  const search=page.locator('.item-row.empty-row').getByLabel('Search content...');
@@ -148,11 +161,12 @@ test('a row added mid-stream is on from its date and carries forward',async({pag
 
 test('a skipped date shows its notice on screens',async({page,agendaFixture:fixture})=>{
  const {current,dates}=await fixture.createSeries({rows:[OPENING]});
- const label=formatMeetingLabel(current);
+ const heading=plannerLabel(current);
  await openPlanner(page,fixture);
- await page.getByRole('button',{name:`More for ${label}`,exact:true}).click();
+ await page.getByRole('button',{name:`More for ${heading}`,exact:true}).click();
  await page.getByRole('menuitem',{name:`No ${fixture.title} this week`}).click();
- await expect(page.getByRole('button',{name:`Restore ${label}`,exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:`Restore ${heading}`,exact:true})).toBeVisible();
+ const label=formatMeetingLabel(current);
  await expect(saveState(page)).toHaveText(/^Saved/);
  const notice=`No ${fixture.title} on ${label}. Next: ${formatMeetingLabel(dates[1])}.`;
  const {menu}=await fixture.readMenu('current');

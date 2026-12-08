@@ -3,7 +3,7 @@ import {bodyFields,found,handler,httpError,installed,precondition,sendRecord,vie
 
 /**
  * The installed household is injected by composition, never supplied by the client.
- * `dataRoot` is 'shadow' only when the server was started on a DAYLIGHT_DATA_PATH
+ * `dataRoot` is 'shadow' only when the server was started on a marked DAYLIGHT_DATA_PATH
  * tree (decided at boot); anything else reads as the household's own data.
  */
 export function createAdminAgendasRouter({householdId,planning,program,programMigration,logger,dataRoot='household'}={}) {

@@ -6,12 +6,16 @@ export function backendModulePaths(moduleUrl) {
   return { backendRoot, envFile: path.join(backendRoot, '..', '.env'), repoRoot: path.join(backendRoot, '..') };
 }
 
+/** The file that marks a data directory as a shadow copy, relative to that directory. */
+export const SHADOW_MARKER = path.join('system', 'config', 'shadow.yml');
+
 /**
  * Where the server reads its data. `DAYLIGHT_BASE_PATH` (or the container's
  * own tree) is the household's data: `dataRoot: 'household'`. Only outside a
  * container, with no base path, does `DAYLIGHT_DATA_PATH` name the data
- * directory itself: a shadow tree, `dataRoot: 'shadow'`, which is what the
- * live tests require before they write anything.
+ * directory itself; it is a shadow tree, `dataRoot: 'shadow'`, only when that
+ * directory also holds `system/config/shadow.yml`. The live tests require
+ * 'shadow' before they write anything. Decided once, at boot.
  */
 export function resolveRuntimeDataPaths({ isDocker = fileExists('/.dockerenv'), basePath, dataPath } = {}) {
   let baseDir = null;
@@ -24,14 +28,14 @@ export function resolveRuntimeDataPaths({ isDocker = fileExists('/.dockerenv'), 
   } else if (dataPath) {
     dataDir = path.resolve(dataPath);
     baseDir = path.dirname(dataDir);
-    dataRoot = 'shadow';
+    if (fileExists(path.join(dataDir, SHADOW_MARKER))) dataRoot = 'shadow';
   }
   if (!baseDir) return { isDocker, baseDir: null, dataRoot: null };
   dataDir = dataDir ?? path.join(baseDir, 'data');
   const configDir = path.join(dataDir, 'system', 'config');
   let source = 'env';
   if (isDocker) source = 'docker';
-  else if (dataRoot === 'shadow') source = 'data-path';
+  else if (!basePath && dataPath) source = 'data-path';
   return {
     isDocker,
     baseDir,
