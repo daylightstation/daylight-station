@@ -133,8 +133,15 @@ export class AgendaProgramService {
   async freezeElapsed({ ids, series, program, now, currentDate }) {
     const occurrences = program.occurrences || {};
     const all = await this.store.listOccurrences(ids);
+    // A passed meeting's list broken by hand is set aside once, so it is reported once.
     for (const entry of all.filter((candidate) => candidate.broken && candidate.date < currentDate)) {
-      this.logger.warn?.('agenda.plan.external_write', { seriesId: ids.seriesId, date: entry.date, file: 'list' });
+      await this.store.moveOccurrenceAside({ ...ids, date: entry.date, folder: '_broken' });
+      this.logger.warn?.('agenda.plan.external_write', {
+        seriesId: ids.seriesId,
+        date: entry.date,
+        file: 'list',
+        movedTo: 'plans/_broken',
+      });
     }
     const lists = all.filter((entry) => entry.document);
     const elapsed = lists.filter(({ document }) => document.status === 'open' && document.meeting_on < currentDate);

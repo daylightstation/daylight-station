@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import yaml from 'js-yaml';
@@ -385,6 +385,19 @@ describe('a list file broken by hand', () => {
     breakList('2026-01-07');
     const table = await service.table({ ...ids, from: '2026-01-07', count: 2 });
     expect(table.columns[0]).toMatchObject({ date: '2026-01-07', held: true, rows: [] });
+  });
+
+  it('is moved aside once its meeting has passed, and reported once', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    breakList('2026-01-07');
+    now = new Date('2026-01-08T20:00:00Z');
+    await apply([setCell('op-2', 'b', '2026-01-21', 'src:song/3')]);
+    await apply([setCell('op-3', 'b', '2026-01-28', 'src:song/4')]);
+    await service.table(ids);
+    expect(existsSync(path.join(seriesDir(), 'plans', 'occ-2026-01-07.yml'))).toBe(false);
+    expect(existsSync(path.join(seriesDir(), 'plans', '_broken', 'occ-2026-01-07.yml'))).toBe(true);
+    const reports = events('agenda.plan.external_write').filter((entry) => entry.data.date === '2026-01-07');
+    expect(reports).toHaveLength(1);
   });
 
   it('is left alone when its meeting has passed, without stopping the series', async () => {

@@ -322,12 +322,15 @@ export class YamlProgramStore {
     saveYamlToPathAtomic(this.occurrenceFile(ids, plan.meeting_on), plan, { durable: true });
   }
 
-  /** Move the list of a skipped meeting out of `plans/` into `plans/_skipped/`. */
-  async moveOccurrenceAside({ householdId, seriesId, date }) {
+  /**
+   * Move a meeting's list out of `plans/` into `plans/<folder>/`: `_skipped`
+   * for a skipped meeting, `_broken` for a file broken by hand.
+   */
+  async moveOccurrenceAside({ householdId, seriesId, date, folder: name = '_skipped' }) {
     const ids = { householdId, seriesId };
     this.assertWritable(ids);
     const source = this.occurrenceFile(ids, date);
-    const folder = this.file(ids, 'plans', '_skipped');
+    const folder = this.file(ids, 'plans', name);
     ensureDir(folder);
     renameFile(source, path.join(folder, path.basename(source)), { durable: true });
   }
