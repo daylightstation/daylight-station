@@ -150,6 +150,15 @@ describe('history and occurrences', () => {
     const listed = await store.listOccurrences(ids);
     expect(listed.map((entry) => entry.document.meeting_on)).toEqual(['2026-01-04', '2026-01-11']);
   });
+  it('lists a broken list file as broken instead of failing the whole series', async () => {
+    await store.writeOccurrence({ ...ids, plan: written('2026-01-11') });
+    writeFileSync(path.join(seriesDir(), 'plans', 'occ-2026-01-18.yml'), 'list: [');
+    const listed = await store.listOccurrences(ids);
+    expect(listed.map((entry) => [entry.date, Boolean(entry.document), entry.broken ?? false])).toEqual([
+      ['2026-01-11', true, false],
+      ['2026-01-18', false, true],
+    ]);
+  });
   it('refuses an occurrence whose id does not match its date', async () => {
     await expect(store.writeOccurrence({ ...ids, plan: { ...written('2026-01-11'), plan_id: 'occ-2026-01-18' } }))
       .rejects.toMatchObject({ code: 'invalid_document' });

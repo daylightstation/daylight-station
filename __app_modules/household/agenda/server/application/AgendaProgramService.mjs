@@ -121,7 +121,11 @@ export class AgendaProgramService {
    */
   async freezeElapsed({ ids, series, program, now, currentDate }) {
     const occurrences = program.occurrences || {};
-    const lists = await this.store.listOccurrences(ids);
+    const all = await this.store.listOccurrences(ids);
+    for (const entry of all.filter((candidate) => candidate.broken && candidate.date < currentDate)) {
+      this.logger.warn?.('agenda.plan.external_write', { seriesId: ids.seriesId, date: entry.date, file: 'list' });
+    }
+    const lists = all.filter((entry) => entry.document);
     const elapsed = lists.filter(({ document }) => document.status === 'open' && document.meeting_on < currentDate);
     const toHold = elapsed.filter(({ document }) => !occurrences[document.meeting_on]?.skipped);
     const skipped = elapsed.filter(({ document }) => occurrences[document.meeting_on]?.skipped);

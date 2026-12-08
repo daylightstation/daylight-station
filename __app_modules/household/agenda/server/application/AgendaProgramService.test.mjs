@@ -308,3 +308,40 @@ describe('skipping the current meeting', () => {
     expect(await turnOn('2026-01-14')).toBe('x:1');
   });
 });
+
+describe('a list file broken by hand', () => {
+  const breakList = (date) => {
+    writeFileSync(path.join(seriesDir(), 'plans', `occ-${date}.yml`), 'schema: agenda-plan/v2\nlist: [');
+  };
+
+  it('is rewritten from the program and never blocks a command or the table', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    breakList('2026-01-14');
+    const result = await apply([setCell('op-2', 'b', '2026-01-21', 'src:song/3')]);
+    expect(result.applied).toEqual(['op-2']);
+    const rewritten = await store.readOccurrence({ ...ids, date: '2026-01-14' });
+    expect(rewritten.document.list.sections[0].items.find((item) => item.uid === 'b').input).toBe('src:song/2');
+    expect(events('agenda.plan.external_write').map((entry) => entry.data.date)).toContain('2026-01-14');
+    breakList('2026-01-14');
+    expect((await service.table(ids)).columns).toHaveLength(9);
+  });
+
+  it('a broken held file shows an empty held column instead of failing', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    now = new Date('2026-01-08T20:00:00Z');
+    await apply([setCell('op-2', 'b', '2026-01-21', 'src:song/3')]);
+    breakList('2026-01-07');
+    const table = await service.table({ ...ids, from: '2026-01-07', count: 2 });
+    expect(table.columns[0]).toMatchObject({ date: '2026-01-07', held: true, rows: [] });
+  });
+
+  it('is left alone when its meeting has passed, without stopping the series', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    breakList('2026-01-07');
+    now = new Date('2026-01-08T20:00:00Z');
+    const result = await apply([setCell('op-2', 'b', '2026-01-21', 'src:song/3')]);
+    expect(result.applied).toEqual(['op-2']);
+    expect((await store.readHistory(ids)).held['2026-01-07']).toBeUndefined();
+    expect(events('agenda.plan.external_write').some((entry) => entry.data.date === '2026-01-07')).toBe(true);
+  });
+});

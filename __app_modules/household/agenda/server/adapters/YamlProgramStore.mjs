@@ -332,7 +332,11 @@ export class YamlProgramStore {
     renameFile(source, path.join(folder, path.basename(source)), { durable: true });
   }
 
-  /** Every written list of the series, oldest first. */
+  /**
+   * Every written list of the series, oldest first: { date, document, digest }.
+   * A file that cannot be read as a written list is { date, document: null, broken: true },
+   * so one hand-broken file never stops the series.
+   */
   async listOccurrences(ids) {
     const dates = listNames(this.file(ids, 'plans'))
       .map((name) => OCCURRENCE_FILE.exec(name)?.[1])
@@ -340,7 +344,15 @@ export class YamlProgramStore {
       .sort();
     const result = [];
     for (const date of dates) {
-      result.push(await this.readOccurrence({ ...ids, date }));
+      try {
+        const entry = await this.readOccurrence({ ...ids, date });
+        result.push({ date, ...entry });
+      } catch (error) {
+        if (error.code !== 'invalid_document') {
+          throw error;
+        }
+        result.push({ date, document: null, broken: true });
+      }
     }
     return result;
   }

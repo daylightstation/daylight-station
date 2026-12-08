@@ -18,6 +18,18 @@ function itemsByUid(plan) {
   return items;
 }
 
+/** A held file broken by hand reads as an empty meeting rather than stopping the series. */
+async function readPlanOrNothing({ store, ids, planId }) {
+  try {
+    return await store.readPlanFile({ ...ids, planId });
+  } catch (error) {
+    if (error.code !== 'invalid_document') {
+      throw error;
+    }
+    return null;
+  }
+}
+
 function playedInput(item) {
   if (!item || item.active === false) {
     return undefined;
@@ -43,7 +55,7 @@ export async function readHeldState({ store, householdId, seriesId, occurrences 
   const columns = [];
   for (const date of dates) {
     const entry = record.held[date];
-    const plan = await store.readPlanFile({ ...ids, planId: entry.plan_id });
+    const plan = await readPlanOrNothing({ store, ids, planId: entry.plan_id });
     const byUid = itemsByUid(plan);
     const items = {};
     for (const [rowId, uid] of Object.entries(entry.rows || {})) {

@@ -251,9 +251,22 @@ export class OccurrenceWriter {
     return { current, written };
   }
 
+  /** The list on disk for a date; a file broken by hand counts as none and is rewritten. */
+  async readPrevious({ ids, date }) {
+    try {
+      const existing = await this.store.readOccurrence({ ...ids, date });
+      return existing?.document ?? null;
+    } catch (error) {
+      if (error.code !== 'invalid_document') {
+        throw error;
+      }
+      this.logger.warn?.('agenda.plan.external_write', { seriesId: ids.seriesId, date, file: 'list', broken: true });
+      return null;
+    }
+  }
+
   async writeColumn({ ids, series, program, column }) {
-    const existing = await this.store.readOccurrence({ ...ids, date: column.date });
-    const previous = existing?.document ?? null;
+    const previous = await this.readPrevious({ ids, date: column.date });
     if (previous?.status === 'held') {
       return false;
     }
