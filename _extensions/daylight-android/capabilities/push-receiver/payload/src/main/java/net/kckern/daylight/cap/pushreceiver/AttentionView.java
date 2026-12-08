@@ -23,7 +23,13 @@ import java.util.function.Function;
  *   {"id", "key", "timeoutSec", "blocks": [
  *     {"type":"title","text"}, {"type":"body","text"}, {"type":"image","url"},
  *     {"type":"countdown","untilMs","label"}, {"type":"button","label","href","primary"},
- *     {"type":"link","label","href"} ]}
+ *     {"type":"link","label","href"},
+ *     {"type":"approval","label","actionId","primary","destructive"} ],
+ *    "approval": {"press": {notificationId, tag, requiresUnlock, approval}, "sheet": {…}} | absent}
+ *
+ * An approval push's answers (ApprovalPrompt) are approval blocks in place of its actions;
+ * the shell hands a press on one to ApprovalActivity with "press" (plus the action id) and
+ * "sheet" (ApprovalPrompt.sheet).
  */
 final class AttentionView {
     static final int MAX_BLOCKS = 8;
@@ -114,16 +120,31 @@ final class AttentionView {
                     if (href != null) out.put(new JSONObject().put("type", "button").put("label", "Open").put("href", href).put("primary", true));
                 }
             }
-            return new JSONObject().put("id", n.optString("id", "")).put("key", key).put("timeoutSec", timeoutSec).put("blocks", out);
+            ApprovalPrompt approval = ApprovalPrompt.of(n);
+            if (approval != null && !hasApprovalBlock(out) && n.optJSONArray("actions") != null) {
+                // A producer view without an actions block still gets the answers.
+                approvalActions(approval, n.optJSONArray("actions"), out);
+            }
+            JSONObject built = new JSONObject().put("id", n.optString("id", "")).put("key", key).put("timeoutSec", timeoutSec).put("blocks", out);
+            if (approval != null) {
+                JSONObject press = approval.press(n, null);
+                built.put("approval", new JSONObject().put("press", press).put("sheet", approval.sheet()));
+            }
+            return built;
         } catch (JSONException impossible) {
             throw new IllegalStateException(impossible);
         }
     }
 
-    /** The push's open actions as buttons, the first one primary. */
+    /** The push's open actions as buttons, the first one primary; an approval push's answers as approval blocks. */
     private static void actions(JSONObject n, Links links, JSONArray out) throws JSONException {
         JSONArray actions = n.optJSONArray("actions");
         if (actions == null) return;
+        ApprovalPrompt approval = ApprovalPrompt.of(n);
+        if (approval != null) {
+            approvalActions(approval, actions, out);
+            return;
+        }
         boolean first = true;
         for (int i = 0; i < actions.length(); i++) {
             JSONObject a = actions.optJSONObject(i);
@@ -132,6 +153,31 @@ final class AttentionView {
             String label = text(a, "label");
             if (href == null || label.isEmpty()) continue;
             out.put(new JSONObject().put("type", "button").put("label", label).put("href", href).put("primary", first));
+            first = false;
+        }
+    }
+
+    private static boolean hasApprovalBlock(JSONArray out) {
+        for (int i = 0; i < out.length(); i++) {
+            JSONObject b = out.optJSONObject(i);
+            if (b != null && "approval".equals(b.optString("type"))) return true;
+        }
+        return false;
+    }
+
+    /** This request's button and reply actions, in the push's order, the first one primary. */
+    private static void approvalActions(ApprovalPrompt approval, JSONArray actions, JSONArray out) throws JSONException {
+        String prefix = approval.actionPrefix();
+        boolean first = true;
+        for (int i = 0; i < actions.length(); i++) {
+            JSONObject a = actions.optJSONObject(i);
+            if (a == null) continue;
+            String id = a.optString("id", "");
+            String kind = a.optString("kind");
+            String label = text(a, "label");
+            if (!id.startsWith(prefix) || !("button".equals(kind) || "reply".equals(kind)) || label.isEmpty()) continue;
+            out.put(new JSONObject().put("type", "approval").put("label", clip(label, 40)).put("actionId", id)
+                    .put("primary", first).put("destructive", a.optBoolean("destructive", false)));
             first = false;
         }
     }

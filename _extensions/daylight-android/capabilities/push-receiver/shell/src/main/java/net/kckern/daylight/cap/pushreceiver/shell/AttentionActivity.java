@@ -45,7 +45,8 @@ import java.util.List;
  * address. A button opens its link through the link activity (after the lock screen, if
  * the phone is locked) and closes the view; Close closes it. It closes itself after the
  * push's timeoutSec (0: it stays), and when home cancels or dismisses the push. The
- * notification stays in the tray either way.
+ * notification stays in the tray either way. An approval push's answers (approval blocks)
+ * go to ApprovalActivity, which signs and sends them through the payload.
  *
  * Not exported: only this app's own full-screen PendingIntent starts it.
  */
@@ -61,6 +62,8 @@ public final class AttentionActivity extends Activity {
     private final Runnable timeout = this::finish;
     private String id = "";
     private String key = "";
+    /** An approval push's shared press and terms sheet (AttentionView), or null. */
+    private JSONObject approval;
 
     /** The intent the full-screen PendingIntent carries. */
     public static Intent intent(Context context, String viewJson) {
@@ -119,6 +122,7 @@ public final class AttentionActivity extends Activity {
         live = new WeakReference<>(this);
         id = view.optString("id", "");
         key = view.optString("key", "");
+        approval = view.optJSONObject("approval");
         DaylightTheme t = DaylightTheme.of(this);
         getWindow().setStatusBarColor(t.background);
         getWindow().setNavigationBarColor(t.background);
@@ -173,6 +177,14 @@ public final class AttentionActivity extends Activity {
                 TextView v = b.optBoolean("primary") ? Buttons.filled(this, b.optString("label")) : Buttons.text(this, b.optString("label"));
                 String href = b.optString("href");
                 v.setOnClickListener(x -> open(href));
+                return v;
+            }
+            case "approval": {
+                if (approval == null) return null;
+                String label = b.optString("label");
+                TextView v = b.optBoolean("primary") ? Buttons.filled(this, label) : Buttons.text(this, label);
+                String actionId = b.optString("actionId");
+                v.setOnClickListener(x -> answer(actionId));
                 return v;
             }
             case "link": {
@@ -250,6 +262,21 @@ public final class AttentionActivity extends Activity {
         } finally {
             if (c != null) c.disconnect();
         }
+    }
+
+    /** Hands one answer of an approval push to ApprovalActivity and closes the view; the card stays until home takes it. */
+    private void answer(String actionId) {
+        JSONObject press = approval.optJSONObject("press");
+        JSONObject sheet = approval.optJSONObject("sheet");
+        if (press != null && sheet != null) {
+            try {
+                String withAction = new JSONObject(press.toString()).put("actionId", actionId).toString();
+                startActivity(ApprovalActivity.intent(this, withAction, sheet.toString()));
+            } catch (JSONException | RuntimeException notStarted) {
+                // The card's own buttons still answer.
+            }
+        }
+        finish();
     }
 
     /** Opens this app's link, after the lock screen when the phone is locked, and closes the view. */
