@@ -338,7 +338,8 @@ describe('table', () => {
   it('a source that never answers neither holds a save nor the read, and is not flagged', async () => {
     const playability = { canPlay: () => new Promise(() => {}) };
     const writer = new OccurrenceWriter({ store, directory, sequenceSource, clock: () => now, logger });
-    service = new AgendaProgramService({ store, writer, clock: () => now, logger, playability });
+    const after = (ms, task) => { const timer = setTimeout(task, ms); return () => clearTimeout(timer); };
+    service = new AgendaProgramService({ store, writer, clock: () => now, logger, playability, after });
     const started = Date.now();
     const reading = service.table({ ...ids, from: '2025-12-31', count: 3 });
     // A save made while the read waits on the source goes through at once.

@@ -159,7 +159,7 @@ function withUnplayable(table, unplayable) {
 }
 
 export class AgendaProgramService {
-  constructor({ store, writer, clock = () => new Date(), logger = console, playability = null }) {
+  constructor({ store, writer, clock = () => new Date(), logger = console, playability = null, after = null }) {
     if (!store || typeof writer?.writeOpen !== 'function') {
       throw new Error('AgendaProgramService requires a store and an occurrence writer');
     }
@@ -167,7 +167,7 @@ export class AgendaProgramService {
     this.writer = writer;
     this.clock = clock;
     this.logger = logger;
-    this.unplayable = new UnplayableInputs({ playability, clock, logger });
+    this.unplayable = new UnplayableInputs({ playability, clock, logger, after });
   }
 
   /* ---------- reading ---------- */

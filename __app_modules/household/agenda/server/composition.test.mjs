@@ -105,6 +105,10 @@ describe('the jobs that keep program series written', () => {
       ticks.push({ intervalMs, task });
       return () => {};
     },
+    after(delayMs, task) {
+      const timer = setTimeout(task, delayMs);
+      return () => clearTimeout(timer);
+    },
   };
   const runtimeWith = (options) => createAgendaRuntime({
     configService: { getDefaultHouseholdId: () => 'h', getHouseholdPath: () => dir },

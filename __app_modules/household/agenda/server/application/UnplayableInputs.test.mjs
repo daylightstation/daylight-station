@@ -5,10 +5,13 @@ function answers(states) {
   return { canPlay: vi.fn(async (input) => ({ state: states[input] ?? 'unknown', sourceId: 'src' })) };
 }
 
+/** The scheduler's after(ms, task) => cancel, as composition passes it. */
+const after = (ms, task) => { const t = setTimeout(task, ms); return () => clearTimeout(t); };
+
 describe('UnplayableInputs', () => {
   it('finds the inputs a source answered missing; unknown is not a finding', async () => {
     const playability = answers({ 'src:gone': 'missing', 'src:here': 'playable', 'src:down': 'unknown' });
-    const unplayable = new UnplayableInputs({ playability, clock: () => 0 });
+    const unplayable = new UnplayableInputs({ playability, clock: () => 0, after });
     const found = await unplayable.find(['src:gone', 'src:here', 'src:down', 'src:gone']);
     expect([...found]).toEqual(['src:gone']);
     expect(playability.canPlay).toHaveBeenCalledTimes(3);
@@ -17,7 +20,7 @@ describe('UnplayableInputs', () => {
   it('asks a source again only after its answer is ten minutes old', async () => {
     let at = 0;
     const playability = answers({ 'src:gone': 'missing' });
-    const unplayable = new UnplayableInputs({ playability, clock: () => at });
+    const unplayable = new UnplayableInputs({ playability, clock: () => at, after });
     await unplayable.find(['src:gone']);
     at = 9 * 60 * 1000;
     await unplayable.find(['src:gone']);
@@ -29,7 +32,7 @@ describe('UnplayableInputs', () => {
 
   it('a failing check is unknown, never a finding, and never fails the read', async () => {
     const playability = { canPlay: vi.fn(async () => { throw new Error('boom'); }) };
-    const unplayable = new UnplayableInputs({ playability, clock: () => 0 });
+    const unplayable = new UnplayableInputs({ playability, clock: () => 0, after });
     expect([...(await unplayable.find(['src:x']))]).toEqual([]);
   });
 
@@ -41,7 +44,7 @@ describe('UnplayableInputs', () => {
         return new Promise(() => {});
       }),
     };
-    const unplayable = new UnplayableInputs({ playability, clock: () => 0, timeoutMs: 100 });
+    const unplayable = new UnplayableInputs({ playability, clock: () => 0, timeoutMs: 100, after });
     const inputs = Array.from({ length: 40 }, (_, index) => `src:${index}`);
     const started = Date.now();
     expect([...(await unplayable.find(inputs))]).toEqual([]);
@@ -56,7 +59,7 @@ describe('UnplayableInputs', () => {
     const playability = {
       canPlay: vi.fn(async () => (hang ? new Promise(() => {}) : { state: 'missing' })),
     };
-    const unplayable = new UnplayableInputs({ playability, clock: () => at, timeoutMs: 20 });
+    const unplayable = new UnplayableInputs({ playability, clock: () => at, timeoutMs: 20, after });
     const inputs = Array.from({ length: 40 }, (_, index) => `src:${index}`);
     await unplayable.find(inputs);
     const calls = playability.canPlay.mock.calls.length;
@@ -71,7 +74,7 @@ describe('UnplayableInputs', () => {
   it('concurrent reads share a check that is under way', async () => {
     let answer;
     const playability = { canPlay: vi.fn(() => new Promise((resolve) => { answer = resolve; })) };
-    const unplayable = new UnplayableInputs({ playability, clock: () => 0 });
+    const unplayable = new UnplayableInputs({ playability, clock: () => 0, after });
     const first = unplayable.find(['src:gone']);
     const second = unplayable.find(['src:gone']);
     await Promise.resolve();
@@ -93,7 +96,7 @@ describe('UnplayableInputs', () => {
         return { state: 'playable' };
       }),
     };
-    const unplayable = new UnplayableInputs({ playability, clock: () => 0 });
+    const unplayable = new UnplayableInputs({ playability, clock: () => 0, after });
     await unplayable.find(Array.from({ length: 20 }, (_, index) => `src:${index}`));
     expect(most).toBeLessThanOrEqual(6);
     expect(playability.canPlay).toHaveBeenCalledTimes(20);
@@ -102,7 +105,7 @@ describe('UnplayableInputs', () => {
   it('keeps answers per household and drops expired ones', async () => {
     let at = 0;
     const playability = answers({ 'src:gone': 'missing' });
-    const unplayable = new UnplayableInputs({ playability, clock: () => at });
+    const unplayable = new UnplayableInputs({ playability, clock: () => at, after });
     await unplayable.find(['src:gone'], { householdId: 'a' });
     await unplayable.find(['src:gone'], { householdId: 'b' });
     expect(playability.canPlay).toHaveBeenCalledTimes(2);
@@ -112,7 +115,7 @@ describe('UnplayableInputs', () => {
   });
 
   it('with no playability, nothing is ever flagged', async () => {
-    const unplayable = new UnplayableInputs({ playability: null });
+    const unplayable = new UnplayableInputs({ playability: null, after });
     expect([...(await unplayable.find(['src:x']))]).toEqual([]);
   });
 });

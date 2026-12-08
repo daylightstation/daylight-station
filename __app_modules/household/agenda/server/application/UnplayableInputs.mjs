@@ -9,6 +9,9 @@
  * source costs one deadline a minute, not one per read. Settled answers are
  * kept for ten minutes, per household. At most six checks run at once, and
  * concurrent reads share a check that is under way.
+ *
+ * The deadline runs on the injected `after(ms, task) => cancel` (the application
+ * scheduler's); without one a read waits for its checks.
  */
 const ANSWER_KEPT_MS = 10 * 60 * 1000;
 const UNKNOWN_KEPT_MS = 60 * 1000;
@@ -27,15 +30,6 @@ function keptFor(state) {
   return state === 'unknown' ? UNKNOWN_KEPT_MS : ANSWER_KEPT_MS;
 }
 
-/** Resolves after `ms`; `cancel` stops the timer. */
-function delay(ms) {
-  let timer;
-  const promise = new Promise((resolve) => {
-    timer = setTimeout(resolve, ms);
-  });
-  return { promise, cancel: () => clearTimeout(timer) };
-}
-
 /** Resolves with 'unknown' once `signal` aborts. */
 function whenAborted(signal) {
   return new Promise((resolve) => {
@@ -44,8 +38,9 @@ function whenAborted(signal) {
 }
 
 export class UnplayableInputs {
-  constructor({ playability, clock = () => Date.now(), logger = null, timeoutMs = READ_DEADLINE_MS }) {
+  constructor({ playability, clock = () => Date.now(), logger = null, timeoutMs = READ_DEADLINE_MS, after = null }) {
     this.playability = playability;
+    this.after = typeof after === 'function' ? after : null;
     this.clock = clock;
     this.logger = logger;
     this.timeoutMs = timeoutMs;
@@ -84,9 +79,15 @@ export class UnplayableInputs {
     if (!asked.length) {
       return;
     }
-    const deadline = delay(this.timeoutMs);
-    await Promise.race([Promise.all(asked.map(({ check }) => check.done)), deadline.promise]);
-    deadline.cancel();
+    const answered = Promise.all(asked.map(({ check }) => check.done));
+    if (!this.after) {
+      await answered;
+      return;
+    }
+    let cancel = null;
+    const deadline = new Promise((resolve) => { cancel = this.after(this.timeoutMs, resolve); });
+    await Promise.race([answered, deadline]);
+    cancel?.();
   }
 
   dropExpired() {
