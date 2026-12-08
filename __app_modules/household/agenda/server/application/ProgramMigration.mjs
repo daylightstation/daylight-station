@@ -15,7 +15,7 @@
  * value. Nothing here depends on what a row is called or what it plays.
  */
 import { sha256Text } from '#system/utils/sha256.mjs';
-import { WEEKDAYS, addDays, currentOccurrence, rolloverDate } from '../../portable/occurrences.mjs';
+import { WEEKDAYS, addDays, currentOccurrence, localDate, rolloverDate } from '../../portable/occurrences.mjs';
 import { formatMeetingLabel } from '../../portable/labels.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
 import { validateProgram, validateSeriesV2 } from '../domain/programContract.mjs';
@@ -240,17 +240,36 @@ export class ProgramMigration {
     }
   }
 
-  /** Put a series back as a named backup recorded it, and check it reads back the same. */
-  async rollback({ householdId, seriesId, backup }) {
+  /**
+   * Put a series back as a named backup recorded it, and check it reads back
+   * the same. The tree as it is now is kept first in a safety backup, and the
+   * files the rollback replaces or removes are reported. Refused within a day
+   * of a meeting of a program series unless `force`.
+   */
+  async rollback({ householdId, seriesId, backup, force = false, now = this.clock() }) {
     const ids = { householdId, seriesId };
     return this.store.withSeriesLane(ids, async () => {
-      const receipt = await this.store.restoreBackup(ids, backup);
+      const receipt = await this.store.readBackupReceipt(ids, backup);
+      const current = (await this.store.readSeries(ids))?.document;
+      const isProgram = current?.schema === 'agenda-series/v2';
+      if (isProgram && !force) {
+        this.refuseNearMeeting({ series: current, now });
+      }
+      const before = await this.store.treeDigests(ids);
+      const discarded = Object.keys(before)
+        .filter((file) => before[file] !== receipt.files[file])
+        .sort();
+      const timezone = current?.calendar?.timezone ?? 'UTC';
+      const safetyName = `pre-rollback-${localDate({ now, timezone })}`;
+      const safety = await this.store.backupSeries(ids, { name: safetyName, now });
+      await this.store.restoreBackup(ids, backup);
       const digests = await this.store.treeDigests(ids);
       if (!same(digests, receipt.files)) {
         throw fail('verify_failed', 'The series does not match the backup after restoring it');
       }
-      this.logger.info?.('agenda.program.rolled_back', { seriesId, backup });
-      return { seriesId, backup, files: Object.keys(receipt.files).length };
+      const result = { seriesId, backup, safetyBackup: safety.name, discarded };
+      this.logger.info?.('agenda.program.rolled_back', { ...result, forced: force });
+      return { ...result, files: Object.keys(receipt.files).length };
     });
   }
 

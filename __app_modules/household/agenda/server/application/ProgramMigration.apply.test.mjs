@@ -26,6 +26,7 @@ let migration;
 let logs;
 const seriesDir = () => path.join(dir, 'agendas', 'series', 'together');
 const planFile = (planId) => path.join(seriesDir(), 'plans', `${planId}.yml`);
+const schemaOf = () => yaml.load(readFileSync(path.join(seriesDir(), 'series.yml'), 'utf8')).schema;
 
 /** sha256 over every path and file under the series, backups left out. */
 function treeHash() {
@@ -166,10 +167,38 @@ describe('ProgramMigration.apply', () => {
     const before = treeHash();
     const { backup } = await apply();
     expect(treeHash()).not.toBe(before);
-    const result = await migration.rollback({ ...ids, backup });
+    const result = await migration.rollback({ ...ids, backup, now: TUESDAY });
     expect(result.backup).toBe(backup);
     expect(treeHash()).toBe(before);
-    await expect(migration.rollback({ ...ids, backup: '../x' })).rejects.toMatchObject({ code: 'backup_not_found' });
+    const unknown = migration.rollback({ ...ids, backup: '../x', now: TUESDAY });
+    await expect(unknown).rejects.toMatchObject({ code: 'backup_not_found' });
+  });
+
+  it('keeps a later edit in a safety backup and lists what the rollback discards', async () => {
+    const { backup } = await apply();
+    const programFile = path.join(seriesDir(), 'program.yml');
+    const edited = readFileSync(programFile, 'utf8').replace('revision: 0', 'revision: 0\n# a later edit');
+    writeFileSync(programFile, edited);
+    const result = await migration.rollback({ ...ids, backup, now: TUESDAY });
+    expect(result.safetyBackup).toBe('pre-rollback-2026-12-08');
+    const kept = path.join(seriesDir(), '_backups', result.safetyBackup, 'program.yml');
+    expect(readFileSync(kept, 'utf8')).toBe(edited);
+    expect(result.discarded).toEqual(expect.arrayContaining([
+      'program.yml',
+      'history.yml',
+      'series.yml',
+      'plans/occ-2026-12-13.yml',
+    ]));
+    expect(result.discarded).not.toContain('plans/plan-a.yml');
+  });
+
+  it('refuses to roll back within a day of a meeting unless forced', async () => {
+    const { backup } = await apply();
+    const close = migration.rollback({ ...ids, backup, now: SATURDAY });
+    await expect(close).rejects.toMatchObject({ code: 'too_close' });
+    expect(schemaOf()).toBe('agenda-series/v2');
+    await migration.rollback({ ...ids, backup, now: SATURDAY, force: true });
+    expect(schemaOf()).toBe('agenda-series/v1');
   });
 
   it('reads the moved series through the plan repository', async () => {

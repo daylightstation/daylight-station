@@ -59,6 +59,11 @@ function cutoffDate(local, rollover) {
   return addDays(local.date, -1);
 }
 
+/** The calendar date of an instant in a timezone, 'YYYY-MM-DD'. */
+export function localDate({ now, timezone }) {
+  return localParts(now, timezone).date;
+}
+
 /** Today's local date, or yesterday's before the rollover time: meetings before it have passed. */
 export function rolloverDate({ now, calendar }) {
   return cutoffDate(localParts(now, calendar.timezone), calendar.rollover);

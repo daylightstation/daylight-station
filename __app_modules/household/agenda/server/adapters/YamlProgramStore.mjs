@@ -38,7 +38,7 @@ const OCCURRENCE_FILE = /^occ-(\d{4}-\d\d-\d\d)\.yml$/;
 const JOURNAL_FILE = /^\d{4}-\d\d\.ndjson$/;
 const DEFAULT_JOURNAL_LIMIT = 50;
 const BACKUPS = '_backups';
-const BACKUP_NAME = /^pre-program-\d{4}-\d\d-\d\d(\.\d+)?$/;
+const BACKUP_NAME = /^pre-(program|rollback)-\d{4}-\d\d-\d\d(\.\d+)?$/;
 const RECEIPT = 'receipt.yml';
 
 function fail(code, message) {

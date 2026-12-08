@@ -53,7 +53,7 @@ describe('agenda program', () => {
       { body: { backup: 'pre-program-2026-12-08' } },
     ]);
     expect(calls[1].url).toMatch(/program-migration\/rollback$/);
-    expect(calls[1].body).toEqual({ backup: 'pre-program-2026-12-08' });
+    expect(calls[1].body).toEqual({ backup: 'pre-program-2026-12-08', force: false });
   });
 
   it('refuses without the review digest, and reports a refusal by its code', async () => {

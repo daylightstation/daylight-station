@@ -3,9 +3,9 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 const PROGRAM_USAGE = 'Usage: agenda program dry-run|apply|rollback --server URL --series ID --meeting-day DAY '
-  + '[--output FILE] [--review-digest SHA256] [--backup NAME]';
+  + '[--output FILE] [--review-digest SHA256] [--backup NAME] [--force true]';
 const PROGRAM_COMMANDS = ['dry-run', 'apply', 'rollback'];
-const PROGRAM_OPTIONS = ['--server', '--series', '--meeting-day', '--output', '--review-digest', '--backup'];
+const PROGRAM_OPTIONS = ['--server', '--series', '--meeting-day', '--output', '--review-digest', '--backup', '--force'];
 
 function programOptions(args) {
   const options = {};
@@ -41,7 +41,8 @@ function programBody(command, options) {
     if (!options['--backup']) {
       throw Error('--backup required: the backup the apply reported');
     }
-    return { backup: options['--backup'] };
+    // Within a day of a meeting a rollback is refused unless forced.
+    return { backup: options['--backup'], force: options['--force'] === 'true' };
   }
   if (!options['--meeting-day']) {
     throw Error('--meeting-day required');

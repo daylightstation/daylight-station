@@ -261,11 +261,14 @@ function installProgramRoutes({ router, householdId, program, programMigration, 
   /** Put the series back as a named backup recorded it. */
   router.post('/:seriesId/program-migration/rollback', programHandler(logger, async (req, res) => {
     viewerFor(req, householdId, true);
-    const { backup } = bodyFields(req.body, ['backup']);
+    const { backup, force = false } = bodyFields(req.body, ['backup', 'force']);
     if (typeof backup !== 'string' || !backup) {
       throw httpError('invalid_request', 'Backup required', [{ field: 'backup', message: 'A backup name' }]);
     }
+    if (typeof force !== 'boolean') {
+      throw httpError('invalid_request', 'Invalid force', [{ field: 'force', message: 'true or false' }]);
+    }
     const migration = installed(programMigration);
-    res.json(await migration.rollback({ householdId, seriesId: req.params.seriesId, backup }));
+    res.json(await migration.rollback({ householdId, seriesId: req.params.seriesId, backup, force }));
   }));
 }
