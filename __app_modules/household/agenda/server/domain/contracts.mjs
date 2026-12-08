@@ -1,4 +1,5 @@
 import { itemAction, itemActions } from '../../portable/planEdits.mjs';
+import { validateSeriesV2, validateWrittenPlan } from './programContract.mjs';
 
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const text = value => typeof value === 'string' && value.trim().length > 0;
@@ -84,4 +85,30 @@ export function validatePlan(plan, {purpose = 'draft'} = {}) {
     contents(plan.participants,plan.list,plan.activity_settings,errors,true);
   }
   return {valid:errors.length === 0,errors};
+}
+
+function unknownSchema(field) {
+  return { valid: false, errors: [{ field, message: 'Unknown schema' }] };
+}
+
+/** Validate a plan of either schema: v1 (authored per week) or v2 (written from a program). */
+export function validateAnyPlan(plan, options) {
+  if (plan?.schema === 'agenda-plan/v1') {
+    return validatePlan(plan, options);
+  }
+  if (plan?.schema === 'agenda-plan/v2') {
+    return validateWrittenPlan(plan);
+  }
+  return unknownSchema('schema');
+}
+
+/** Validate a series of either schema. */
+export function validateAnySeries(series) {
+  if (series?.schema === 'agenda-series/v1') {
+    return validateSeries(series);
+  }
+  if (series?.schema === 'agenda-series/v2') {
+    return validateSeriesV2(series);
+  }
+  return unknownSchema('schema');
 }
