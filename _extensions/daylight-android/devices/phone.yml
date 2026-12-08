@@ -12,7 +12,7 @@ abis: []
 # all. Its installed components (the link activity, the tiles, the widget) reach the
 # payload in-process. Debugging is over adb: logcat, and run-as for its files.
 control: { port: 8780, lifelinePort: 8781, bind: none }
-shell: { versionCode: 308, versionName: "0.1-phone.308" }
+shell: { versionCode: 309, versionName: "0.1-phone.309" }
 # Emulator cores packed into the APK, so RetroArch plays with no core installed inside it:
 # the game start hands RetroArch the core's file in this app's library folder. From the
 # household core folder (DAYLIGHT_GAME_CORES_DIR: emulation/_handheld/retroarch/cores).
@@ -40,7 +40,15 @@ capabilities:
   - quick-input
   - car-actions
   - location
+  - push-receiver
 defaults:
+  # Household pushes over this app's own link (push-receiver), with Home Assistant as the
+  # fallback when the link is down. background keeps the link with the app closed (a
+  # "Connected to home" notice; the owner may hide its channel). attentionMax is the loudest a
+  # push may be here.
+  push.enabled: true
+  push.background: true
+  push.attentionMax: full-screen
   # The household site as the phone reaches it: a full https URL, resolved from
   # `placeholders:` in the private tokens file when the payload is built.
   webview.startUrl: "{phone_start_url}"

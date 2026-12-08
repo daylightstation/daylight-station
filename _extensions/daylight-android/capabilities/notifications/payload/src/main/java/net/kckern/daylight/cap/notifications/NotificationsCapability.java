@@ -28,8 +28,8 @@ import java.util.Set;
  * parse, check the origin or the install key, dispatch, answer with a LinkEffect.
  *
  * It also posts the app's own local notifications for the other capabilities
- * (LocalNotices). There is no push transport here: household pushes keep arriving
- * through the Home Assistant relay. A tap on a local notice is one of this app's own
+ * (LocalNotices). There is no push transport here: household pushes arrive through
+ * push-receiver, or the Home Assistant relay. A tap on a local notice is one of this app's own
  * links and takes the path above.
  */
 public final class NotificationsCapability implements Capability, LinkKeySource, LocalNotices {

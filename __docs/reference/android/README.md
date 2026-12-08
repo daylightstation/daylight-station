@@ -625,6 +625,7 @@ build of that device and names the placeholder, never a value.
 | `android-auto` | phone | Declares the media library service to Android Auto. Declarations only, no payload | none |
 | `car-actions` | phone | A templated list of household actions in Android Auto (Car App Library 1.3.0-rc01, phone flavor only), with a voice memo recorded through the car's microphone into the quick-input queue; the car host is held to a pinned certificate | `car.actions`, `car.hostPins` |
 | `quick-input` | phone | Captures a recording, typed text or a photo and uploads it to a configured destination (the Journalist, Nutribot) from a queue kept on disk | `input.dest.1` to `input.dest.8` (`identity.user` must be set and `identity.device` must be `fleet:<key>`) |
+| `push-receiver` | phone, gametab | Household pushes over one WebSocket to the backend's bus (no Firebase): hello with the inbox token, show and ack, cancel and dismiss, a foreground service that keeps the link with the app closed (`phone.md`, "The push link") | `push.enabled`, `push.background`, `push.attentionMax`, `push.helloSec`, `push.helloBackgroundSec` |
 
 The phone's capabilities are described in `__docs/reference/android/phone.md`.
 

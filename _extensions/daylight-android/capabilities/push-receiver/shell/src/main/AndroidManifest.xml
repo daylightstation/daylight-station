@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application>
+        <!-- Not exported: started by this app's payload (and its boot receiver) only. It keeps
+             the process, and so the push link's socket, while the screen is off. At target 33
+             no foregroundServiceType is required. -->
+        <service
+            android:name="net.kckern.daylight.cap.pushreceiver.shell.PushLinkService"
+            android:exported="false" />
+
+        <!-- Not exported: the system sends these, and a broadcast from the system reaches a
+             receiver that is not exported. Starts the link again after a reboot or an update,
+             when the payload last left it on. -->
+        <receiver
+            android:name="net.kckern.daylight.cap.pushreceiver.shell.PushBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

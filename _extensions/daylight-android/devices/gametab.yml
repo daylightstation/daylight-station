@@ -12,7 +12,7 @@ abis: []
 # Somebody's own device: neither the control API nor the lifeline listens. The inbox token
 # (Play on, Keep) is this device's own entry in the private tokens file.
 control: { port: 8780, lifelinePort: 8781, bind: none }
-shell: { versionCode: 30, versionName: "0.1-gametab.30" }
+shell: { versionCode: 31, versionName: "0.1-gametab.31" }
 # Emulator cores packed into the APK, as on the phone (devices/phone.yml): RetroArch is
 # handed the core's file in this app's library folder, so the tablet plays with no core
 # installed inside RetroArch. Its RetroArch is the 32-bit ra32, so the cores are 32-bit.
@@ -31,7 +31,15 @@ capabilities:
   - widgets
   - media-service
   - quick-input
+  - push-receiver
 defaults:
+  # Household pushes over this app's own link (push-receiver), with Home Assistant as the
+  # fallback when the link is down. background keeps the link with the app closed (a
+  # "Connected to home" notice; the owner may hide its channel). attentionMax is the loudest a
+  # push may be here.
+  push.enabled: true
+  push.background: true
+  push.attentionMax: heads-up
   # Games: RetroArch's config, bezels, shaders and per-core overrides come from home's
   # handheld setup (handheld.yml, one source with the phone), written in this app's files
   # folder; RetroArch's own hand-tuned config is no longer what games start on.

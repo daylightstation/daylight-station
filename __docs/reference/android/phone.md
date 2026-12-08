@@ -4735,10 +4735,58 @@ queue holds (about a week at the balanced profile). Log lines: tag
 `DaylightLocation` for the shell half, `LOCATION` notes in `files/shell.log` for
 the payload.
 
-## Local notifications
+## Notifications
 
-The app posts its own notifications for things it owns. There is no push
-transport: household pushes keep arriving through the Home Assistant relay.
+Two kinds: household pushes, which home sends over the push link (`push-receiver`),
+and the app's own local notices for things it owns.
+
+### The push link
+
+There is no Firebase. The phone keeps one WebSocket open to the backend's bus
+(`wss://<backend>/ws`) and the backend sends pushes down it; with the link down,
+Home Assistant's companion app shows the push instead, so a push is shown by
+exactly one of the two.
+
+| Step | What happens |
+|---|---|
+| Hello | On connect, and then every `push.helloSec` (30 s) while a window of the app is on screen or every `push.helloBackgroundSec` (240 s) otherwise, the phone sends `push.hello` with its user (`identity.user`), its device id (`phone`), an install id, this build's inbox token, the interval, its `caps` (`attentionMax`, `notifications`, `fullScreen`) and `economy`. The backend checks the token and that the user is the device's `owner:` in the household `devices.yml`, and counts the phone gone after 2.5 intervals |
+| Push | `push.notification`: shown heads-up (channel "Household alerts") when its importance is high or its urgency high or critical, otherwise passive ("Household"). A tag replaces the card shown under it. A tap opens the push's page through the link activity, with the link key |
+| Ack | `push.ack {id, rendered, requested, reason}` after the card is up. A push that showed nothing (notifications off, its channel blocked) is not acked, and Home Assistant shows it |
+| Cancel, dismiss | `push.cancel {id}` removes that card (home timed out waiting for the ack); `push.dismiss {tag}` removes the card shown under a tag |
+| Reconnect | A closed socket is opened again after 2 s, doubling to at most 5 min, the delay jittered within its upper half. A peer that stops answering is found by the library's ping within 90 s |
+
+Nothing the link carries can approve anything: the inbox token only says which
+phone is asking. Every action press is refused by the backend until presses carry
+a device-key signature.
+
+**In the background.** With `push.background` on (the default), `PushLinkService`
+runs in the foreground with one "Connected to home" notice on its own channel
+(minimum importance, no sound; long-press it and turn the channel off to hide it)
+and holds the shell service, so the payload and its socket stay up with the app
+closed and the screen off. `PushBootReceiver` starts it again after a reboot or an
+update when the payload last left it on (`files/push-link-on`). With
+`push.background` off the service stops: pushes reach the app only while
+something else keeps it loaded, and Home Assistant covers the rest.
+
+**Samsung.** The battery exemption keeps the network in Doze, but Samsung's own
+"Sleeping apps" list can still stop the service and has no API. Once per install:
+Settings → Battery → Background usage limits → Never sleeping apps → add Daylight.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `push.enabled` | true | The link at all |
+| `push.background` | true | Keep the link with the app closed (the foreground service) |
+| `push.attentionMax` | `full-screen` | The loudest a push may be here, told to home in the hello (gametab: `heads-up`) |
+| `push.helloSec` | 30 | Hello interval with a window on screen, 15 to 120 |
+| `push.helloBackgroundSec` | 240 | Hello interval otherwise, 60 to 360 (home allows 2.5 intervals, at most 900 s) |
+
+`GET /push/status` (in process; the phone has no control API) answers `{enabled,
+background, link: {connected, failures, helloEverySec, shown}}`, never the token.
+Log lines: `PUSH` notes in `files/shell.log` (`connected`, `disconnected`, `push <id>
+shown heads-up`), and the backend's `notification.android.connected`,
+`notification.android.rendered` and `notification.push.route {transport}`.
+
+### Local notices
 
 | What | Channel | Posted by |
 |---|---|---|
@@ -4764,7 +4812,8 @@ record screen asks the first time a memo is made, beside the microphone. It is
 never asked at install, and a "no" is not asked again. Recording does not depend
 on the answer. `GET /notify/status` gives `{permission, channels}`.
 
-How a relayed push can open a view: a push whose tap target is a household https
+How a push relayed by Home Assistant can open a view (a push over the push link
+opens its page with the link key): a push whose tap target is a household https
 URL opens in the app once the host is turned on under "Open by default", and a
 `daylight://bookmark/<id>` link needs no key. Without the key such a link opens
 a bookmarked page only: the https URL's path, or the `path` of a
@@ -4884,11 +4933,13 @@ Twelve:
 | `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | `location` | The trail, kept while the app is not on screen |
 | `ACTIVITY_RECOGNITION` | `location` | Activity transitions choose the sampling profile |
 | `FOREGROUND_SERVICE_LOCATION` | `location` | Declared for "On my way" (needed from target 34); no location service exists yet |
+| `VIBRATE` | `push-receiver` | A push's vibration (a normal permission) |
 
 `location` also lists `RECEIVE_BOOT_COMPLETED`, `ACCESS_WIFI_STATE`,
 `ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE` and
-`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, which the base already declares. The full
-list is 23 (`tools/phone-list.test.mjs`). The phone keeps meal photos in its own
+`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, which the base already declares, and
+`push-receiver` lists `FOREGROUND_SERVICE` and `RECEIVE_BOOT_COMPLETED`. The full
+list is 24 (`tools/phone-list.test.mjs`). The phone keeps meal photos in its own
 files and requires no media-library or storage permission; the location
 permissions come from `location` alone. Kiosk-only permissions include
 `SYSTEM_ALERT_WINDOW`, `REQUEST_INSTALL_PACKAGES` and `WRITE_SECURE_SETTINGS`.
@@ -4970,6 +5021,8 @@ What another app on the phone can reach, and what stands in the way.
 | `RestoreReceiver` (`location`) | Not exported | The system sends it boot and package-replaced broadcasts, which reach a receiver that is not exported |
 | `LocationUploadJob` (`location`) | Not exported | `BIND_JOB_SERVICE`: only the job scheduler binds it |
 | `LocationSetupActivity` (`location`) | Not exported | Opened by the app's own "Location needs" notice |
+| `PushLinkService` (`push-receiver`) | Not exported | Started by this app's payload and its boot receiver only |
+| `PushBootReceiver` (`push-receiver`) | Not exported | The system sends it boot and package-replaced broadcasts, which reach a receiver that is not exported |
 | `GoogleApiActivity` (Play services) | Not exported | Merged in by `play-services-base`; named in `location`'s `libraryComponents:` and the verifier's table |
 | `ShellService`, `InstallReceiver` | Not exported | |
 
@@ -4991,8 +5044,9 @@ not exported, and no permission (it is a `mediaPlayback` foreground service, and
 `FOREGROUND_SERVICE_MEDIA_PLAYBACK` was already declared). Recording a pin only on
 the owner's confirmation added one, its receiver, which is not exported. In all, 27
 components. The trail (`location`) added seven, none exported: six of its own and
-Play services' `GoogleApiActivity`. `tools/verify-build.mjs phone` counts 50 in the
-build.
+Play services' `GoogleApiActivity`. The push link (`push-receiver`) added two, its
+service and its boot receiver, neither exported. `tools/verify-build.mjs phone`
+counts 52 in the build.
 
 ## Not covered by JVM tests
 
