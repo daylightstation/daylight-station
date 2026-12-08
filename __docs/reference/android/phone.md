@@ -1830,7 +1830,10 @@ and the screen remote.
     dimmed. Asked when drawn and every 20 s while Devices is on screen; a failed answer keeps the
     last line. A screen's tap opens Now playing on it with the D-pad already open
     (`NowPlayingActivity` extra `pad`); a speaker's opens its player.
-  - **This phone:** Freematics (the phone's Bluetooth link to the car's OBD dongle) and Battery.
+  - **This phone:** what the phone connects to first, as a card: Freematics (the car's OBD
+    dongle over Bluetooth, which feeds the car screen); then **On this phone**, small tiles into
+    the other tabs (Play, Games where the device has games, Capture, Services: links, not
+    copies); then Battery.
   - **Other:** the household's own hardware and services, from `GET /api/v1/fleet/status` (the
     payload's `fleet` op; backend `FleetStatusService`): the home server (uptime), the playback
     hub (up while its 3 s status poll succeeds), the kitchen relay (online within 5 min of a

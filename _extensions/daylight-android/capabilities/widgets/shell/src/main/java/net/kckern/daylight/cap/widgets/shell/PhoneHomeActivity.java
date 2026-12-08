@@ -2402,10 +2402,71 @@ public class PhoneHomeActivity extends Activity {
         return scroll;
     }
 
-    /** This phone: the links it makes itself (the Freematics in the car) and its battery budget. Permissions are in the header. */
+    /**
+     * This phone: first what it connects to (the Freematics, the car's OBD dongle over Bluetooth, which
+     * feeds the car screen), then what it does itself as small tiles into the other tabs (Play, Games,
+     * Capture, Services: links, not copies), then its battery budget. Permissions are in the header.
+     */
     private void addThisPhone() {
-        flatRow("Freematics", "Bluetooth link to the car's OBD dongle", "open", "›",
-                () -> startActivity(new Intent(this, FreematicsActivity.class)));
+        TextView h = label("Connections", Type.LABEL, t.inkMuted);
+        h.setPadding(dp(Space.XS), 0, 0, dp(Space.XS));
+        column.addView(h);
+        LinearLayout card = new LinearLayout(this);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setMinimumHeight(dp(72));
+        card.setPadding(dp(Space.M), dp(Space.M), dp(Space.M), dp(Space.M));
+        card.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
+        ImageView bt = new ImageView(this);
+        bt.setImageResource(drawable("open"));
+        bt.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
+        bt.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
+        bt.setPadding(dp(10), dp(10), dp(10), dp(10));
+        bt.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        card.addView(bt, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPaddingRelative(dp(Space.M), 0, dp(Space.S), 0);
+        words.addView(t.text(this, "Freematics", Type.BODY, t.ink, true));
+        words.addView(t.text(this, "The car's OBD dongle over Bluetooth, for the car screen", Type.LABEL, t.inkMuted, false));
+        card.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(t.text(this, "›", Type.TITLE, t.inkMuted, false));
+        card.setContentDescription("Freematics, the car's OBD dongle over Bluetooth. Manage the connection");
+        card.setOnClickListener(v -> startActivity(new Intent(this, FreematicsActivity.class)));
+        UiTelemetry.tag(card, "devices.freematics");
+        column.addView(card, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView h2 = label("On this phone", Type.LABEL, t.inkMuted);
+        h2.setPadding(dp(Space.XS), dp(Space.L), 0, dp(Space.XS));
+        column.addView(h2);
+        AdaptiveGrid links = new AdaptiveGrid(this, 72, 6).gutter(Space.S).rowGap(Space.S);
+        int[] order = gamesOnDevice()
+                ? new int[] { HomeSections.PLAY, HomeSections.GAMES, HomeSections.CAPTURE, HomeSections.SERVICES }
+                : new int[] { HomeSections.PLAY, HomeSections.CAPTURE, HomeSections.SERVICES };
+        for (int section : order) {
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            tile.setMinimumHeight(dp(76));
+            tile.setPadding(dp(Space.XS), dp(Space.S), dp(Space.XS), dp(Space.S));
+            tile.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(navIcon(section));
+            icon.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            tile.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            TextView name = t.text(this, TABS[section], Type.LABEL, t.ink, true);
+            name.setPadding(0, dp(Space.XS), 0, 0);
+            tile.addView(name);
+            tile.setContentDescription(TABS[section] + ", open the tab");
+            tile.setOnClickListener(v -> selectTab(section, Integer.compare(HomeSections.position(section, gamesOnDevice()),
+                    HomeSections.position(HomeSections.DEVICES, gamesOnDevice()))));
+            links.addItem(tile);
+        }
+        column.addView(links, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView h3 = label("Phone", Type.LABEL, t.inkMuted);
+        h3.setPadding(dp(Space.XS), dp(Space.L), 0, 0);
+        column.addView(h3);
         addBattery();
     }
 
