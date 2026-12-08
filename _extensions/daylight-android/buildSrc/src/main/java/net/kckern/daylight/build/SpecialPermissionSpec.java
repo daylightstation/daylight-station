@@ -15,6 +15,9 @@ import java.util.regex.Pattern;
  *       check: fullScreenIntent                                # one of CHECKS
  *       label: "Full-screen alerts"
  *       why: "Show approval requests and alarms over the lock screen, like an incoming call."
+ *       uses: "Approval requests and alarms show over the lock screen."   # at most 160; what it does for the person
+ *       sendsTo: "Stays on this phone."                       # at most 120; where its data goes
+ *       switch: false                                         # optional; true when it can be turned off in the app
  *
  * The device's list is generated into DeviceConfig.SPECIAL_PERMISSIONS, and the
  * notifications capability's PermissionDoctor checks each one at run time.
@@ -30,8 +33,10 @@ public final class SpecialPermissionSpec {
     static final Pattern ID = Pattern.compile("[a-z-]{1,32}");
     static final int MAX_LABEL = 40;
     static final int MAX_WHY = 200;
+    static final int MAX_USES = 160;
+    static final int MAX_SENDS_TO = 120;
     static final Set<String> KEYS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
-            "id", "permission", "check", "label", "why")));
+            "id", "permission", "check", "label", "why", "uses", "sendsTo", "switch")));
 
     public final String id;
     /** A manifest permission name, or null. */
@@ -39,15 +44,25 @@ public final class SpecialPermissionSpec {
     public final String check;
     public final String label;
     public final String why;
+    /** What the feature does for the person, in plain words. */
+    public final String uses;
+    /** Where the feature's data goes. */
+    public final String sendsTo;
+    /** The feature can be turned off inside the app (a payload setting feature.<id>.on). */
+    public final boolean switchable;
     /** The capability that declared it. */
     public final String capability;
 
-    SpecialPermissionSpec(String id, String permission, String check, String label, String why, String capability) {
+    SpecialPermissionSpec(String id, String permission, String check, String label, String why,
+                          String uses, String sendsTo, boolean switchable, String capability) {
         this.id = id;
         this.permission = permission;
         this.check = check;
         this.label = label;
         this.why = why;
+        this.uses = uses;
+        this.sendsTo = sendsTo;
+        this.switchable = switchable;
         this.capability = capability;
     }
 }

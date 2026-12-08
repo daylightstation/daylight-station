@@ -39,18 +39,29 @@ specialPermissions:
     check: fineLocation
     label: "Location"
     why: "Keep this phone's trail for the household. Tap, then Permissions, Location."
+    uses: "Keeps a trail of where this phone goes, and notes when you reach home or leave it."
+    sendsTo: "Your home server only: where and when, with speed and battery level."
+    switch: true
   - id: location-background
     check: backgroundLocation
     label: "Location all the time"
     why: "The trail is kept while the app is closed. Tap, then Permissions, Location, Allow all the time."
+    uses: "Keeps the trail while the app is closed. Without it no trail is kept."
+    sendsTo: "Your home server only: the same trail as Location."
+    switch: true
   - id: activity
     check: activityRecognition
     label: "Physical activity"
     why: "Walking, driving or still sets how often the trail samples. Tap, then Permissions, Physical activity."
+    uses: "Tells walking, driving and staying still apart, so the trail samples less often while you are still and saves battery."
+    sendsTo: "Your home server only: the current activity goes with the trail."
+    switch: true
   - id: location-on
     check: locationOn
     label: "Location on"
     why: "The phone's location switch is off, so no trail is kept."
+    uses: "Android's own location switch. While it is off no trail is kept."
+    sendsTo: "Stays on this phone."
 # The permission notices go through the notifications capability.
 requires:
   - notifications

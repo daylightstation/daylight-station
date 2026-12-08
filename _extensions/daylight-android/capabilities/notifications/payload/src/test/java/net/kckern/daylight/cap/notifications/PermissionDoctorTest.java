@@ -23,8 +23,8 @@ public class PermissionDoctorTest {
     }
 
     private static final List<SpecialPermissions.Entry> DECLARED = Arrays.asList(
-            new SpecialPermissions.Entry("full-screen", "fullScreenIntent", "Full-screen alerts", "Show alarms over the lock screen.", "push-receiver"),
-            new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "Keep the link in Doze.", "push-receiver"));
+            new SpecialPermissions.Entry("full-screen", "fullScreenIntent", "Full-screen alerts", "Show alarms over the lock screen.", "", "", false, "push-receiver"),
+            new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "Keep the link in Doze.", "", "", false, "push-receiver"));
 
     private final Set<String> granted = new HashSet<>();
     private final Notices notices = new Notices();

@@ -69,6 +69,9 @@ public final class DeviceConfigSource {
                     .append(",\"check\":").append(quote(p.check))
                     .append(",\"label\":").append(quote(p.label))
                     .append(",\"why\":").append(quote(p.why))
+                    .append(",\"uses\":").append(quote(p.uses))
+                    .append(",\"sendsTo\":").append(quote(p.sendsTo))
+                    .append(",\"switch\":").append(p.switchable)
                     .append(",\"capability\":").append(quote(p.capability))
                     .append('}');
         }

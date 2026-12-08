@@ -21,13 +21,23 @@ public final class SpecialPermissions {
         public final String check;
         public final String label;
         public final String why;
+        /** What the feature does for the person. */
+        public final String uses;
+        /** Where its data goes. */
+        public final String sendsTo;
+        /** The person can turn the feature off in the app (setting feature.<id>.on). */
+        public final boolean switchable;
         public final String capability;
 
-        public Entry(String id, String check, String label, String why, String capability) {
+        public Entry(String id, String check, String label, String why, String uses, String sendsTo,
+                     boolean switchable, String capability) {
             this.id = id;
             this.check = check;
             this.label = label;
             this.why = why;
+            this.uses = uses;
+            this.sendsTo = sendsTo;
+            this.switchable = switchable;
             this.capability = capability;
         }
     }
@@ -48,7 +58,9 @@ public final class SpecialPermissions {
                 if (o == null) continue;
                 String id = o.optString("id", ""), check = o.optString("check", "");
                 if (id.isEmpty() || check.isEmpty()) continue;
-                out.add(new Entry(id, check, o.optString("label", id), o.optString("why", ""), o.optString("capability", "")));
+                out.add(new Entry(id, check, o.optString("label", id), o.optString("why", ""),
+                        o.optString("uses", ""), o.optString("sendsTo", ""), o.optBoolean("switch", false),
+                        o.optString("capability", "")));
             }
         } catch (JSONException malformed) {
             // Generated at build time; a malformed list checks nothing rather than stopping the payload.

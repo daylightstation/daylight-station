@@ -24,6 +24,9 @@ specialPermissions:
     check: nfcOn
     label: "NFC"
     why: "Read the household's stickers when you tap one. Turn NFC on in Settings."
+    uses: "Tap one of the household's stickers to run what home has set it up to do. Only the sticker's id is read."
+    sendsTo: "Your home server only: the sticker's id, the time and whether the phone was locked."
+    switch: true
 # The doctor that asks for the grant is the notifications capability's. A tap's card is
 # push-receiver's and a fingerprint is biometric's, each found at tap time, so neither is
 # required: without them a tap still fires, its card is a plain notice, and a sticker that

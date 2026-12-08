@@ -90,7 +90,7 @@ public final class DeviceCatalog {
         if (!(raw instanceof List)) throw new CatalogException(where + ": expected a list");
         Set<String> ids = new LinkedHashSet<>();
         for (Object item : (List<?>) raw) {
-            if (!(item instanceof Map)) throw new CatalogException(where + ": each entry is a mapping with id, check, label and why");
+            if (!(item instanceof Map)) throw new CatalogException(where + ": each entry is a mapping with id, check, label, why, uses and sendsTo");
             Map<?, ?> m = (Map<?, ?>) item;
             for (Object key : m.keySet()) {
                 if (!SpecialPermissionSpec.KEYS.contains(String.valueOf(key))) {
@@ -113,7 +113,14 @@ public final class DeviceCatalog {
             }
             String label = text(m.get("label"), SpecialPermissionSpec.MAX_LABEL, where + " '" + id + "' label");
             String why = text(m.get("why"), SpecialPermissionSpec.MAX_WHY, where + " '" + id + "' why");
-            out.add(new SpecialPermissionSpec((String) id, (String) permission, (String) check, label, why, capability));
+            String uses = text(m.get("uses"), SpecialPermissionSpec.MAX_USES, where + " '" + id + "' uses");
+            String sendsTo = text(m.get("sendsTo"), SpecialPermissionSpec.MAX_SENDS_TO, where + " '" + id + "' sendsTo");
+            Object switchable = m.containsKey("switch") ? m.get("switch") : Boolean.FALSE;
+            if (!(switchable instanceof Boolean)) {
+                throw new CatalogException(where + " '" + id + "': switch must be true or false");
+            }
+            out.add(new SpecialPermissionSpec((String) id, (String) permission, (String) check, label, why,
+                    uses, sendsTo, (Boolean) switchable, capability));
         }
         return out;
     }
