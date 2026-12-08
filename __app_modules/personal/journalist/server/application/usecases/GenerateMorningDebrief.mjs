@@ -11,6 +11,7 @@
 
 import moment from 'moment-timezone';
 import { presentKnowledgeQuestions, knowledgeQuestionPrompt } from '../../domain/services/KnowledgeQuestionPresentation.mjs';
+import { lifelogDigest } from '../../domain/services/lifelogDigest.mjs';
 
 // Hedging/speculation words banned from the headline — a deduction must commit.
 // Stateless (no /g flag) so .test() is safe to reuse.
@@ -237,20 +238,21 @@ export class GenerateMorningDebrief {
   }
   #presentKnowledge(parsed, lifelog, selection, context = []) {
     if (!selection) return parsed;
-    if (selection.mode === 'legacy' && selection.reason === 'control') {
-      const facts = this.#generateFallbackSummary(lifelog);
-      return {
-        ...parsed,
-        knowledgeFacts: facts.includes('?') ? null : facts
-      };
-    }
+    // Named items when the summaries have them, plain counts otherwise; never a question.
     const fallback = this.#generateFallbackSummary(lifelog);
-    return presentKnowledgeQuestions({
+    const digest = fallback.includes('?') ? null : fallback;
+    if (selection.mode === 'legacy' && selection.reason === 'control') return {
+      ...parsed,
+      knowledgeFacts: digest
+    };
+    const { screened, ...presented } = presentKnowledgeQuestions({
       ...parsed,
       selection,
-      fallbackFacts: fallback.includes('?') ? null : fallback,
+      fallbackFacts: digest,
       grounding: this.#buildDataPrompt(lifelog) + '\n' + context.map(row => row.content).join('\n')
     });
+    if (screened) this.#logger.info?.('debrief.knowledge.screened', screened);
+    return presented;
   }
 
   /**
@@ -553,6 +555,8 @@ Categories: ${lifelog._meta?.categories?.join(', ') || 'none'}`;
    * Generate fallback summary (no AI)
    */
   #generateFallbackSummary(lifelog) {
+    const digest = lifelogDigest(lifelog.summaries);
+    if (digest) return digest;
     const parts = [];
     if (lifelog.events?.length > 0) {
       parts.push(`had ${lifelog.events.length} calendar event${lifelog.events.length > 1 ? 's' : ''}`);

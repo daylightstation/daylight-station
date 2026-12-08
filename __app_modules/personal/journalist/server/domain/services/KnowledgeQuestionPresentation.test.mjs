@@ -7,7 +7,7 @@ describe('knowledge-only debrief questions',()=>{
   const output=present('Meeting with Sample.\nKB_QUESTIONS_BEGIN\nInvented question?\nKB_QUESTIONS_END');
   expect(output.summary).toBe('Meeting with Sample.\n\n• Did you finish: Sample reply?');expect(output.headline).toBe('A meeting day.');
  });
- it.each(['No markers.','KB_QUESTIONS_BEGIN\nKB_QUESTIONS_END\nWhy did you feel sad?','KB_QUESTIONS_BEGIN\nKB_QUESTIONS_END\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END','Met FabricatedName.\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END'])('falls back to facts on malformed or invented output: %s',raw=>{
+ it.each(['KB_QUESTIONS_BEGIN\nKB_QUESTIONS_END\nWhy did you feel sad?','KB_QUESTIONS_BEGIN\nKB_QUESTIONS_END\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END','Met FabricatedName.\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END'])('falls back to facts on malformed or invented output: %s',raw=>{
   expect(present(raw).summary).toBe('You had one calendar event.\n\n• Did you finish: Sample reply?');
  });
  it('allows a healthy empty selection without filling question slots or a question hook',()=>{
@@ -26,5 +26,19 @@ describe('summaries without a question block',()=>{
  });
  it('sends only the question when nothing usable remains, never a source list',()=>{
   expect(present('How did it go?',{fallbackFacts:null}).summary).toBe('• Did you finish: Sample reply?');
+ });
+});
+
+describe('per-sentence screening',()=>{
+ it('keeps prose with no markers, screening each sentence',()=>{
+  expect(present('No markers.').summary).toBe('No markers.\n\n• Did you finish: Sample reply?');
+ });
+ it('accepts sentence-initial capitals, ordinary words and grounded names in any case',()=>{
+  const output=present('Yesterday you ran a half marathon.\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END',{grounding:'run 10km'});
+  expect(output.knowledgeFacts).toBe('Yesterday you ran a half marathon.');
+ });
+ it('drops only the failing sentence and reports why',()=>{
+  const output=present('Meeting with Sample. Work dominated by FabricatedName.\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END');
+  expect(output.knowledgeFacts).toBe('Meeting with Sample.');expect(output.screened).toMatchObject({framing:1,usedFallback:false});
  });
 });

@@ -1,9 +1,26 @@
 const BEGIN='KB_QUESTIONS_BEGIN',END='KB_QUESTIONS_END';
-const INTERROGATIVE=/[?？]|\b(why|what drove|how did you feel|what does that say|either|crowded out|swallowed|dominated|marathon|deep into the night)\b/i;
-const COMMON=new Set(['A','An','The','You','Your','It','This','That','There','Morning','Midday','Afternoon','Evening','Other','Commentary','Facts','Recorded']);
-function ungroundedNames(text,grounding){
- const known=new Set(grounding.match(/[\p{L}\p{N}_'-]+/gu)??[]);
- return (text.match(/\b\p{Lu}[\p{L}\p{N}_'-]*/gu)??[]).some(word=>!COMMON.has(word)&&!known.has(word));
+// A question beside the KB questions would add to the question budget.
+const INTERROGATIVE=/[?？]|\b(why|what drove|how did you feel|what does that say|either)\b/i;
+// Displacement and motive framing; matched as phrases so ordinary words ("a half marathon") pass.
+const FRAMING=/\b(crowded out|swallowed (?:up|by)|dominated by|a marathon of|deep into the night)\b/i;
+const COMMON=new Set(['a','an','the','you','your','it','this','that','there','morning','midday','afternoon','evening','other','commentary','facts','recorded','yesterday','today','tonight','monday','tuesday','wednesday','thursday','friday','saturday','sunday','i']);
+const sentences=text=>text.split(/(?<=[.!。])\s+|\n+/).map(part=>part.trim()).filter(Boolean);
+/** Capitalised words that appear nowhere in the grounding; a sentence's first word is exempt. */
+function ungroundedNames(sentence,grounding){
+ const known=new Set((grounding.match(/[\p{L}\p{N}_'-]+/gu)??[]).map(word=>word.toLowerCase()));
+ const words=sentence.replace(/^[^\p{L}\p{N}]*[\p{L}\p{N}_'-]+/u,'').match(/\b\p{Lu}[\p{L}\p{N}_'-]*/gu)??[];
+ return words.some(word=>!COMMON.has(word.toLowerCase())&&!known.has(word.toLowerCase()));
+}
+/** Keeps the sentences that pass, so one bad sentence does not discard the whole summary. */
+function screen(text,grounding){
+ const dropped={question:0,framing:0,names:0},kept=[];
+ for(const sentence of sentences(text)){
+  if(INTERROGATIVE.test(sentence))dropped.question++;
+  else if(FRAMING.test(sentence))dropped.framing++;
+  else if(ungroundedNames(sentence,grounding))dropped.names++;
+  else kept.push(sentence);
+ }
+ return {text:kept.join(' '),dropped};
 }
 export function knowledgeQuestionPrompt(selection){
  if(selection?.mode!=='knowledge')return '';
@@ -14,10 +31,13 @@ export function presentKnowledgeQuestions({summary,headline,selection,fallbackFa
  if(selection?.mode!=='knowledge')return {summary,headline};
  const raw=typeof summary==='string'?summary:'',start=raw.indexOf(BEGIN),end=raw.indexOf(END);
  const validBlock=start>=0&&end>start&&raw.indexOf(BEGIN,start+BEGIN.length)===-1&&raw.indexOf(END,end+END.length)===-1;
- // Without the block (e.g. a reused control-day summary) keep only its statement lines.
- let facts=validBlock?(raw.slice(0,start)+raw.slice(end+END.length)).trim():raw.split(/\n/).filter(line=>!INTERROGATIVE.test(line)).join('\n').trim();
- if(!facts||INTERROGATIVE.test(facts)||ungroundedNames(facts,grounding))facts=fallbackFacts||null;
+ // Without the block (e.g. a reused control-day summary) the prose is screened the same way.
+ const marked=raw.includes(BEGIN)||raw.includes(END);
+ const prose=validBlock?(raw.slice(0,start)+raw.slice(end+END.length)).trim():marked?'':raw.trim();
+ const screened=screen(prose,grounding);
+ const facts=screened.text||fallbackFacts||null;
  const questions=selection.questions.slice(0,2).map(q=>q.text);
- const cleanHeadline=typeof headline==='string'&&!INTERROGATIVE.test(headline)&&!ungroundedNames(headline,grounding)?headline:null;
- return {knowledgeFacts:facts,summary:[facts,questions.map(text=>'• '+text).join('\n')].filter(Boolean).join('\n\n'),headline:cleanHeadline};
+ const head=typeof headline==='string'?screen(headline,grounding):null;
+ const cleanHeadline=head&&head.text===sentences(headline).join(' ')?headline:null;
+ return {knowledgeFacts:facts,summary:[facts,questions.map(text=>'• '+text).join('\n')].filter(Boolean).join('\n\n'),headline:cleanHeadline,screened:{...screened.dropped,usedFallback:!screened.text,blockValid:validBlock}};
 }
