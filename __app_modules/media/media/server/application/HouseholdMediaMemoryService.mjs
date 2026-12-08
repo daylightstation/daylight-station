@@ -42,6 +42,7 @@ import {
 import { readPlayReadingConfig } from "./playReadingConfig.mjs";
 import { kindOfPlay, groupSittings, sittingLabel } from "../domain/playReading.mjs";
 import { rankCarryOn, seriesKey, localEpoch } from "../domain/carryOnRules.mjs";
+import { readContinueRules, continueVerdict } from "../domain/continuePolicy.mjs";
 import { openSpotsOf, isSpotFinished, compareTimestamps, fleetIdOf } from "../../../../../__capabilities/playback/server/spot-history.mjs";
 import {
   continueSettings,
@@ -356,7 +357,14 @@ export class HouseholdMediaMemoryService {
       .map((row) => ({ item: this.#asCarryOnEntry(row), at: row.lastPlayed }));
     const nextEpisodes = (await this.#nextEpisodes(records, removed, live.list, Math.min(max, NEXT_EPISODE_OFFERS), budget))
       .map((item) => ({ item, at: item.afterPlayedAt }));
-    const candidates = [...unfinished, ...listening, ...nextEpisodes]
+    // Why each play happened (continuePolicy.mjs): an item left out keeps its
+    // verdict (rankCarryOn drops it, saying why); a list it was queued from is
+    // offered in its place, once.
+    const judged = this.#judgeCandidates([...unfinished, ...listening, ...nextEpisodes], reading.latestRow);
+    const parents = (await this.#withDisplay(this.#parentEntries(judged, removed), budget))
+      .map((entry) => ({ ...entry, title: entry.title ?? entry.fromName ?? entry.contentId, type: entry.type ?? entry.from.kind }))
+      .map(({ fromName, ...entry }) => ({ item: entry, at: entry.lastPlayed }));
+    const candidates = [...judged, ...parents]
       .sort((a, b) => compareTimestamps(b.at, a.at))
       .slice(0, Math.max(max, CARRY_ON_CANDIDATES))
       .map(({ item }) => item);
@@ -725,6 +733,7 @@ export class HouseholdMediaMemoryService {
       if (!prev || (Date.parse(row.startedAt) || 0) > (Date.parse(prev.startedAt) || 0)) newest.set(row.contentId, row);
     }
     const latestKind = new Map([...newest].map(([id, row]) => [id, kindOfPlay(row, { appScreens })]));
+    const latestRow = newest;
     const nowMs = localEpoch(this.#nowTimestamp());
     const sets = new Map();
     for (const row of plays) {
@@ -736,7 +745,58 @@ export class HouseholdMediaMemoryService {
       sets.get(key).add(row.contentId);
     }
     const momentum = new Map([...sets].map(([key, ids]) => [key, ids.size]));
-    return { latestKind, momentum, ledgerRows: plays.length };
+    return { latestKind, latestRow, momentum, ledgerRows: plays.length };
+  }
+
+  /** The household's carry-on rules (media config `continue_watching.rules`), read per call. */
+  #continueRules() {
+    let config = null;
+    try { config = this.#playReadingConfig(); } catch { config = null; }
+    return readContinueRules(config);
+  }
+
+  /**
+   * Each candidate judged by its newest ledger row (a next episode by the one it
+   * follows; a Continue listening row is left to its own rules). One left out carries `continuePolicy`
+   * ({count, reason, parent?}); one counted as itself is unchanged.
+   * @param {Array<{item: Object, at: string}>} candidates
+   * @param {Map<string, Object>} [latestRow]
+   */
+  #judgeCandidates(candidates, latestRow = new Map()) {
+    const rules = this.#continueRules();
+    return candidates.map(({ item, at }) => {
+      // A Continue listening row (a book, a talk) is judged by its own rules,
+      // listened time first: a book heard in bed or from a list is still resumed.
+      if (item.continueListening === true) return { item, at };
+      const id = item.playContentId ?? (item.reason === 'next-episode' ? (item.after ?? item.contentId) : item.contentId);
+      const verdict = continueVerdict(latestRow.get(id) ?? null, { rules, contentId: id });
+      if (verdict.count === 'continue') return { item, at };
+      return { item: { ...item, continuePolicy: { ...verdict, playedAt: latestRow.get(id)?.localTime ?? at, deviceId: latestRow.get(id)?.deviceId ?? null } }, at };
+    });
+  }
+
+  /**
+   * One entry per household list whose queued plays were left out for it: the
+   * list offered in their place, as of its newest such play. A list removed from
+   * carry on after that play stays hidden.
+   */
+  #parentEntries(judged, removed) {
+    const byList = new Map();
+    for (const { item } of judged) {
+      const policy = item.continuePolicy;
+      if (policy?.count !== 'parent') continue;
+      const prev = byList.get(policy.parent.id);
+      if (prev && compareTimestamps(prev.lastPlayed, policy.playedAt) >= 0) continue;
+      byList.set(policy.parent.id, {
+        contentId: policy.parent.id,
+        reason: 'resume-parent',
+        lastPlayed: policy.playedAt,
+        playedOn: policy.deviceId ? { deviceId: policy.deviceId } : null,
+        from: { kind: policy.parent.kind, contentId: item.contentId },
+        fromName: policy.parent.name,
+      });
+    }
+    return [...byList.values()].filter((entry) => !isHiddenByRemoval(removed, entry.contentId, entry.lastPlayed));
   }
 
   /** The asking screen's id plus every duplicate merged into it; [] when none asked. */

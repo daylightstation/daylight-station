@@ -12,7 +12,7 @@ const NOT_HOUSEHOLD_TAGS = new Set(['development', 'test']);
 const APP_SURFACES = new Set(['fitness', 'piano', 'school']);
 const AMBIENT_SURFACES = new Set(['phone', 'car']);
 // A course is not an occasion: resuming a course is a carry-on, so a course play reads as media.
-const LIST_KINDS = new Set(['list', 'menu', 'programme', 'program', 'watchlist']);
+const LIST_KINDS = new Set(['list', 'menu', 'programme', 'program', 'watchlist', 'query']);
 
 function contextOf(row) {
   const context = row?.context;

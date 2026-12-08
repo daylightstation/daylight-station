@@ -232,10 +232,11 @@ export class MediaPicksService {
     const ranked = rankedBuild?.items ?? [];
     // Carry on's kind rule holds here too: a next part of something last
     // played in an app (a Fitness programme, a piano lesson), by a routine or
-    // as a test is not media, so it is never a pick. A stale series is still
-    // offered: that is what "next" is for.
+    // as a test is not media, so it is never a pick; nor is one carry on's
+    // rules left out for why it played (`policy:`, continuePolicy.mjs). A stale
+    // series is still offered: that is what "next" is for.
     const notMedia = new Set((rankedBuild?.dropped ?? [])
-      .filter((d) => String(d?.reason).startsWith('kind:'))
+      .filter((d) => /^(kind|policy):/.test(String(d?.reason)))
       .map((d) => d.contentId));
     // What Carry on shows is not offered again here.
     const shown = new Set(ranked.flatMap((e) => [e.contentId, qualify(e.parentId, e.contentId), qualify(e.grandparentId, e.contentId)]).filter(Boolean));

@@ -97,6 +97,10 @@ export function toQueueItem(item) {
   if (item.surround) qi.surround = item.surround;
   if (item.surroundPart !== undefined) qi.surroundPart = item.surroundPart;
 
+  // How the play started, when the queue says (a household list's queue: QueuePresentationService).
+  // The Player reports it on every progress report; the play ledger keeps it.
+  if (isPlainObject(item.playContext)) qi.playContext = item.playContext;
+
   // App items queued from a list carry that list item's params to the opened app.
   if (qi.format === 'app' && isPlainObject(item.params)) qi.params = item.params;
 

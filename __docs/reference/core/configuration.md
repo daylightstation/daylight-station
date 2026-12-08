@@ -585,6 +585,26 @@ the Plex host and protocol and has no admin editor of its own. The admin ID
 `shopping` resolves to the app name `harvest` — the admin calls it Shopping;
 the app is `harvest`. Every other admin ID matches its app name directly.
 
+**`continue_watching.rules` (media DOMAIN config, `household/media/config.yml`).**
+Plays carry on (the phone's Continue watching) leaves out, or offers as the
+list they were queued from. First match wins, then the built-in rules:
+
+```yaml
+continue_watching:
+  rules:
+    - device: [fleet:<speaker>]   # ledger device ids, * wildcard
+      hours: 20:00-07:00          # local; may wrap midnight
+      count: history              # continue | parent | history
+    - list: query:<name>          # a list whose queued plays count for nothing
+      count: history
+```
+
+Matchers: `device`, `list`, `surface`, `from`, `initiation`, `hours`, `clip`,
+`entry`. Invalid rules are dropped. Read per request (`readContinueRules`,
+`__app_modules/media/media/server/domain/continuePolicy.mjs`). Rules and
+built-ins: `__docs/reference/media/media-app.md`, "Why a play counts toward
+carry on".
+
 **`play_reading.app_screens` (media DOMAIN config, `household/media/config.yml`).**
 Names the screens that belong to an app, so the Media app reads their plays as
 app plays (Fitness, piano, school) rather than household watching:

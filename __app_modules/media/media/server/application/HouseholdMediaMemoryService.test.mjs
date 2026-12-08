@@ -642,6 +642,44 @@ describe('carry on keeps only plays someone would resume, ranked (Phase 4)', () 
     expect((await media.service.carryOn({})).items.map((i) => i.contentId)).toEqual(['plex:film']);
   });
 
+  describe('why the play happened (continuePolicy)', () => {
+    const fromQuery = { initiation: 'queue', launchedFrom: { kind: 'query', id: 'query:songs', name: null } };
+    const clip = (n, over = {}) => P(`plex:film#${n}`, { playhead: 2400 + n, duration: 7200, lastPlayed: `2026-10-01 21:0${n}:00`, lastDevice: 'fleet:livingroom-tv', ...over });
+    const clipRow = (n, over = {}) => row({ contentId: `plex:film#${n}`, localTime: `2026-10-01 21:0${n}:00`, startedAt: `2026-10-02T04:0${n}:00.000Z`, ...over });
+    const describeQuery = (deps) => {
+      const base = deps.contentCatalog.getItem;
+      deps.contentCatalog.getItem = vi.fn(async (r, id) => (id === 'query:songs'
+        ? { id, title: 'Songs', type: 'query', thumbnail: '/t/songs', metadata: { type: 'query' } } : base(r, id)));
+    };
+
+    it('leaves out a clip of a recording that no list explains (rows before queued plays had context)', async () => {
+      const { service, deps } = withLedger([clip(1)], [clipRow(1)]);
+      expect((await service.carryOn({})).items).toEqual([]);
+      expect(deps.logger.debug).toHaveBeenCalledWith('media.carry-on.ranked', expect.objectContaining({ dropped: { 'policy:clip': 1 } }));
+    });
+
+    it('offers the query a play was queued from, once, in place of its plays', async () => {
+      const { deps } = build({ records: [clip(1), clip(2)] });
+      describeQuery(deps);
+      const playLedger = { plays: vi.fn(async () => [clipRow(1, { context: fromQuery }), clipRow(2, { context: fromQuery })]) };
+      const service = new HouseholdMediaMemoryService({ ...deps, playLedger });
+      const { items } = await service.carryOn({});
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({
+        contentId: 'query:songs', reason: 'resume-parent', title: 'Songs', lastPlayed: '2026-10-01 21:02:00',
+        from: { kind: 'query', contentId: 'plex:film#2' },
+      });
+    });
+
+    it('a household rule leaves a device\'s night plays out', async () => {
+      const config = { continue_watching: { rules: [{ device: 'fleet:living*', hours: '20:00-07:00', count: 'history' }] } };
+      const night = withLedger([filmRecord()], [row()], { deps: { playReadingConfig: () => config } });
+      expect((await night.service.carryOn({})).items).toEqual([]);
+      const day = withLedger([filmRecord()], [row({ localTime: '2026-10-01 15:00:00' })], { deps: { playReadingConfig: () => config } });
+      expect((await day.service.carryOn({})).items.map((i) => i.contentId)).toEqual(['plex:film']);
+    });
+  });
+
   it('three unfinished episodes of one show return one entry', async () => {
     const ep = (id, lastPlayed) => P(id, { playhead: 600, duration: 1400, lastPlayed });
     const { service } = build({ records: [ep('plex:11', '2026-10-01 18:00:00'), ep('plex:12', '2026-10-02 18:00:00'), ep('plex:21', '2026-09-30 18:00:00')] });

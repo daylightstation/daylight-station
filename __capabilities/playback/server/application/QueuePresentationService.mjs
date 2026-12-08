@@ -1,4 +1,9 @@
-/** Applies optional surround semantics to a resolved queue before HTTP projection. */
+import { listLaunchOf, withQueuedPlayContext } from '../domain/services/queuedPlayContext.mjs';
+
+/**
+ * Applies optional surround semantics to a resolved queue before HTTP projection,
+ * and says on each item of a household list's queue that it was queued from it.
+ */
 export class QueuePresentationService {
   constructor({ surroundStore = null, surroundPlanner = null, enforceOrder = true, logger = console } = {}) {
     this.store = surroundStore;
@@ -26,7 +31,8 @@ export class QueuePresentationService {
     const startAt = startId ? ordered.findIndex((item) => item?.id === startId) : -1;
     const from = limit && startAt > 0 ? startAt : 0;
     const selected = limit ? ordered.slice(from, from + limit) : ordered;
-    const prepared = selected.map((item) => {
+    const launch = listLaunchOf(containerId);
+    const prepared = selected.map((entry) => withQueuedPlayContext(entry, launch)).map((item) => {
       try {
         const part = plan?.surroundFor.get(item.id) ?? null;
         // A clip (a surround-segments query item, `<contentId>#<n>`) names the

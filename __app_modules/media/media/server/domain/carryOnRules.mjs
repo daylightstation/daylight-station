@@ -38,6 +38,15 @@ function ageDays(entry, now) {
  */
 export function carryOnVerdict(entry, { kind, now, rules = CARRY_ON_RULES }) {
   const drop = (reason) => ({ keep: false, reason });
+  // Why the play happened comes first (continuePolicy.mjs): a song queued by a
+  // query belongs to the query, a clip nobody picked to nothing.
+  const policy = entry.continuePolicy;
+  if (policy && policy.count !== 'continue') return drop(`policy:${policy.reason}`);
+  // A list offered in place of its plays: no playhead of its own, only its age.
+  if (entry.reason === 'resume-parent') {
+    const age = ageDays(entry, now);
+    return age !== null && age > rules.staleDays.default ? drop('stale') : { keep: true, reason: null };
+  }
   // A Continue listening row (a book, a talk) was already judged by its own
   // rules (listened time, length, finished, unplayed days, the kind of its
   // newest play: continueListening.mjs), the same answer the phone reads. Its
@@ -71,7 +80,7 @@ export function carryOnVerdict(entry, { kind, now, rules = CARRY_ON_RULES }) {
 export function carryOnScore(entry, { now, thisScreenIds = [], momentum = 0 }) {
   const age = ageDays(entry, now);
   const recency = age === null ? 0 : Math.exp(-age / 7);
-  const invested = entry.reason === 'next-episode' ? 0.5 : Math.min(1, (Number(entry.playhead) || 0) / 1800);
+  const invested = entry.reason === 'next-episode' || entry.reason === 'resume-parent' ? 0.5 : Math.min(1, (Number(entry.playhead) || 0) / 1800);
   const duration = Number(entry.duration) || 0;
   const left = duration > 0 ? duration - (Number(entry.playhead) || 0) : null;
   const fit = left === null ? 0.5 : (left <= 3600 ? 1 : 0.6);

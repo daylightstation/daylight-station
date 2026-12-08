@@ -70,3 +70,21 @@ describe('carryOnScore and rankCarryOn', () => {
     expect(dropped).toEqual(expect.arrayContaining([{ contentId: 'plex:ride', reason: 'kind:app' }, { contentId: 'plex:e2', reason: 'same-series' }]));
   });
 });
+
+describe('carryOnVerdict: why the play happened (continuePolicy)', () => {
+  it('drops an item the policy left out, before its kind is read', () => {
+    expect(carryOnVerdict(film({ continuePolicy: { count: 'history', reason: 'clip' } }), { kind: 'media', now: NOW }))
+      .toEqual({ keep: false, reason: 'policy:clip' });
+    expect(carryOnVerdict(film({ continuePolicy: { count: 'parent', reason: 'from:query' } }), { kind: 'occasion', now: NOW }))
+      .toEqual({ keep: false, reason: 'policy:from:query' });
+  });
+  it('keeps an item the policy counts as itself', () => {
+    expect(carryOnVerdict(film({ continuePolicy: { count: 'continue', reason: null } }), { kind: 'media', now: NOW }).keep).toBe(true);
+  });
+  it('keeps a list offered in place of its plays, whatever its kind, until it is stale', () => {
+    const list = { contentId: 'query:tabernacle-songs', reason: 'resume-parent', type: 'query', lastPlayed: '2026-11-30 21:00:00' };
+    expect(carryOnVerdict(list, { kind: 'occasion', now: NOW })).toEqual({ keep: true, reason: null });
+    expect(carryOnVerdict({ ...list, lastPlayed: '2026-11-01 21:00:00' }, { kind: 'occasion', now: NOW }))
+      .toEqual({ keep: false, reason: 'stale' });
+  });
+});

@@ -21,6 +21,9 @@ describe('kindOfPlay', () => {
   it('a recorded Media context beats the app-screen fallback', () => {
     expect(kindOfPlay(row({ deviceId: 'browser:garage', context: { surface: 'media', initiation: 'sent' } }), { appScreens: { 'browser:garage': 'fitness' } })).toBe('media');
   });
+  it('a play queued from a saved query is an occasion, like one from a list', () => {
+    expect(kindOfPlay(row({ context: { initiation: 'queue', launchedFrom: { kind: 'query', id: 'query:tabernacle-songs', name: null } } }))).toBe('occasion');
+  });
   it('something launched from a household list is an occasion', () => {
     expect(kindOfPlay(row({ context: { surface: 'screen-menu', launchedFrom: { kind: 'list', id: 'menu:fhe', name: 'FHE' } } }))).toBe('occasion');
   });

@@ -1790,6 +1790,62 @@ and times; with it, it reads as what the household did: "Family Home Evening ·
 Living Room TV · Sunday evening", "Piano lesson · Piano Tablet", "Workout ·
 Garage", "In the car · 7 songs".
 
+### Why a play counts toward carry on
+
+Carry on (the web's Carry on, the phone's Continue watching) reads each
+candidate's newest play in the ledger and asks the carry-on rules
+(`domain/continuePolicy.mjs`) what the play counts as:
+
+| Count | Carry on | History and Recent |
+|-------|----------|--------------------|
+| `continue` | the item itself | yes |
+| `parent` | the household list it was queued from, one row per list (`reason: resume-parent`), never the item | yes |
+| `history` | nothing | yes |
+
+**Queued plays say where they came from.** `GET /api/v1/queue/<list>` on a
+household list (`menu`, `program`, `watchlist`, `query`, `list`) stamps each
+item with `playContext: {initiation: 'queue', launchedFrom: {kind, id}}`
+(playback `queuedPlayContext.mjs`). The Player reports it as the play's
+`context`, so a TV menu's queue is recorded as the list's, not as a pick of each
+song. A context the item already has wins. A show's or season's queue is not
+stamped: its episodes resume as themselves.
+
+**Rules.** First match wins: the household's, then the built-in ones.
+
+1. Launched from a household list with no entry point (no pick at a place in
+   an app) → `parent`. A Media tile picked on a list page carries an entry point
+   and stays `continue`. `initiation` is not used: Play on a held queue makes the
+   first item `picked`, a move makes it `resumed`.
+2. A clip of a recording (`<id>#<n>`, a surround-segments query's song) that no
+   list explains → `history`. These are plays recorded before queues carried
+   context.
+
+Continue listening rows (books, talks) are not judged by these rules: listened
+time decides them, and a book heard from a list or in bed is still resumed. A
+`parent` rule meeting a play with no list id counts it as `history`. Kinds
+of play still apply after the rules (an app play, a routine, a song are left
+out as before). A next episode left out by a rule is not offered by Something
+for now either.
+
+**Household rules** live in the household media config:
+
+```yaml
+continue_watching:
+  rules:
+    - device: fleet:speaker-*      # ledger device id; * is a wildcard
+      hours: 20:00-07:00           # local time of the play; may wrap midnight
+      count: history               # continue | parent | history
+```
+
+A rule matches on any of `device`, `list` (the launched-from id, e.g. a
+timer's `query:christmas-ambiance`), `surface`, `from` (launched-from kind),
+`initiation` (a value or a list each), `hours`, `clip: true` and `entry:
+true|false`, and needs at least one matcher other than `entry`. Invalid rules
+are skipped; missing config means the built-in rules alone.
+
+A saved query is named by its file's `title:` (without one, its id), which is
+what the parent row shows.
+
 ### The start page, section by section
 
 **Whole page.** Job: "When I open Media, show me the one or two things I most
