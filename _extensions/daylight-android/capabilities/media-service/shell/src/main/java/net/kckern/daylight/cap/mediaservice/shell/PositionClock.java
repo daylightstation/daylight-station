@@ -38,6 +38,9 @@ final class PositionClock {
         return Math.max(0, shown);
     }
 
+    /** Whether a report has been seen since the last reset (then {@link #at} is an estimate to compare with). */
+    boolean known() { return known; }
+
     /** Forget the past: a new item, a different player. The next report is shown as it is. */
     void reset() { known = false; lag = 0; }
 }

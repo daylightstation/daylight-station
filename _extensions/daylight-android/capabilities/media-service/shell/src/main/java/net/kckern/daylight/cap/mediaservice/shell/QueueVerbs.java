@@ -56,6 +56,9 @@ final class QueueVerbs {
 
     private static String noticeText;
     private static long noticeAt;
+    private static boolean noticeUndo;
+    /** The item this phone last handed to a screen (handOff): it plays there now, paused here. */
+    private static volatile MediaItem handedItem;
 
     /**
      * A tap, Play or Shuffle from a list: Now playing opens and shows "Playing … · your 4
@@ -66,6 +69,13 @@ final class QueueVerbs {
         if (q == null || q.model().nowIndex() < 0) { noticeText = null; return; }
         noticeText = QueueRows.playing(label, q.model().count(Region.QUEUED));
         noticeAt = SystemClock.elapsedRealtime();
+        // What it replaced was handed to a screen and plays on there: nothing was lost here, so nothing to undo.
+        noticeUndo = !replacesHandedOff(q.model().nowEntry() == null ? null : q.model().nowEntry().item, handedItem, q.isPlaying());
+    }
+
+    /** The phone's item was the one handed to a screen and the phone is not playing it: replacing it loses nothing. */
+    static boolean replacesHandedOff(Object now, Object handed, boolean playingHere) {
+        return now != null && now == handed && !playingHere;
     }
 
     /** Shows the notice a list's tap left (Now playing's onResume). */
@@ -74,7 +84,7 @@ final class QueueVerbs {
         long at = noticeAt;
         noticeText = null;
         if (text == null || SystemClock.elapsedRealtime() - at > 3_000) return;
-        QueueSnackbar.show(activity, text, () -> {
+        QueueSnackbar.show(activity, text, !noticeUndo ? null : () -> {
             QueueController q = QueueController.live();
             if (q != null) q.undoReplace(at);
         });
@@ -101,29 +111,52 @@ final class QueueVerbs {
         return BrowseActivity.contentIdOf(nowMediaId);
     }
 
+    /** What was handed to a screen, for its Starting frame: the item playing here at the hand-off. */
+    static final class Handed {
+        final String title, subtitle, art;
+        Handed(String title, String subtitle, String art) {
+            this.title = title == null ? "" : title;
+            this.subtitle = subtitle == null ? "" : subtitle;
+            this.art = art == null ? "" : art;
+        }
+    }
+
+    /** The screen's answer to a hand-off: its reply, or null when home could not be reached. Called on a background thread. */
+    interface Answered { void on(JSONObject reply); }
+
     /**
      * Moving from this phone to a screen while this phone plays: the screen gets the source
      * (its list, else the item playing) and this phone pauses with its queue as it was.
+     * Returns what was handed (Now playing shows it starting there until the screen has it),
+     * or null when nothing was.
      */
-    static void handOff(Activity activity, String device, PayloadMedia media) {
+    static Handed handOff(Activity activity, String device, PayloadMedia media, Answered answered) {
         QueueController q = QueueController.live();
-        if (q == null || q.model().nowEntry() == null) return;
-        if (!q.isPlaying()) return;
+        if (q == null || q.model().nowEntry() == null) return null;
+        if (!q.isPlaying()) return null;
         MediaItem now = q.model().nowEntry().item;
         String sourceId = q.model().sourceId();
         boolean list = sourceId.startsWith("c:") || (sourceId.startsWith("p:") && sourceId.indexOf('|') > 0);
         String content = screenContent(sourceId, now.mediaId);
-        if (content.isEmpty()) return;
+        if (content.isEmpty()) return null;
         q.pause();
+        handedItem = now;
         q.event("queue.handoff", "with", list ? "source" : "item");
         IO.execute(() -> {
+            JSONObject reply = null;
             try {
                 JSONObject request = ScreenCommands.load(device, list ? "queue" : "play", content, q.model().shuffled());
-                JSONObject reply = new JSONObject(media.screenCommand(request, PlayBudget.SCREEN_MS));
+                reply = new JSONObject(media.screenCommand(request, PlayBudget.SCREEN_MS));
                 Log.i(TAG, "handoff to a screen: " + (reply.optBoolean("accepted") ? "accepted" : "refused " + reply.optString("code")));
             } catch (Exception failed) {
                 Log.w(TAG, "handoff to a screen failed: " + failed.getClass().getSimpleName());
             }
+            if (answered != null) answered.on(reply);
         });
+        androidx.media3.common.MediaMetadata m = now.mediaMetadata;
+        CharSequence title = m.title != null ? m.title : m.displayTitle;
+        CharSequence by = m.artist != null ? m.artist : m.albumArtist;
+        return new Handed(title == null ? "" : title.toString(), by == null ? "" : by.toString(),
+                m.artworkUri == null ? "" : m.artworkUri.toString());
     }
 }

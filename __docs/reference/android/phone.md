@@ -1223,6 +1223,21 @@ targets are Media3 sessions behind one `MediaController`:
 | `RemoteControlService`, a Media3 `MediaSessionService` (not exported, session id `screen-remote`) | A second session beside `DaylightMediaService`, holding a `ScreenPlayer`. Its notification and lock-screen card drive the screen; it reports remote playback (0–100), so the phone's volume keys set the screen's volume while it is the active session | — |
 | `ScreenPlayer`, a `SimpleBasePlayer` | The screen's snapshot as a Media3 player: its queue by `queueItemId`, its position carried forward while it plays. Every call becomes one command (`ScreenCommands`); its future completes after the session is read again, so the controls settle on what the screen did | `screens`, `screen-session`, `screen-command` (`ScreenRemote`): `GET /api/v1/device/config`, `GET /api/v1/device/<id>/session`, and the transport, queue, shuffle, repeat and volume routes of `__docs/reference/media/media-app-technical.md` §4 |
 
+**The stage has one owner.** `applyStage()` decides which stage view is up: the start panel
+(an idle or off screen, this phone with nothing loaded) takes the cover's place; a stage the
+owner opened (queue, lyrics, text) shows instead of it, never over it. The stage itself does
+not clip (its lists reach into the page margin), so each list on it (the start panel, the
+lyrics, the queue) clips to its own box. A hand-off from this phone to a screen (**Play on**
+while this phone plays) shows the handed item starting there until the screen reports an
+item, or until the command's budget (`PlayBudget.SCREEN_MS` + 1 s) runs out; a refusal says why
+in the status line. The queue snackbar on Now playing sits above the transport (deck, strip
+or the text stage's compact transport: `QueueSnackbar.Anchor`), its Undo takes a tap only
+(a swipe across it does nothing), and a new source that replaced the item just handed to a
+screen offers no Undo. Shuffle on a hub speaker (`config.locked` has `shuffle`) stays dimmed,
+and a tap says why in the status line: the hub cannot reshuffle what it plays; start the
+playlist again with Shuffle. A speaker's snapshot read again between its heartbeats (the same
+`meta.updatedAt`, state, item and position) does not re-base the position (`ScreenSnapshot.sameReport`).
+
 ### The play path
 
 Every handoff carries what the sender knows; loading is drawn as the thing itself; the
@@ -4533,6 +4548,10 @@ then on every activity of the app is covered without code of its own. It records
 | `ui.tap`, `ui.swipe` | `control`: the telemetry tag (`UiTelemetry.tag`), else the control's accessibility label, else its id; a swipe adds `direction` |
 | `ui.screen.shown`, `ui.screen.hidden` | `visibleMs` on hidden |
 | `player.dismiss` (`how`: `swipe`, `chevron` or `back`), `player.stage`, `player.target`, `player.scrub` (`fromPct`, `toPct`), `player.swipe-skip`, `player.lyrics-seek`, `player.sleep`, `player.time-display`, `player.detail` (`waveform`, `quality`, `lyrics`), `remote.input` (`action`, `direction`, `status`) | Now playing's own; `target` is `local` or `screen` |
+| `player.stage.conflict` | Now playing's stage check (`StageWatch`), 400 ms after a render: more than one stage view up at once (`artFrame`, `lyricsView`, `lyricsCover`, `queueBox`, `textStage`, `startBox`, each `VISIBLE` with alpha over 0.05; the lyrics with their small cover count as one). Logged when the same set is seen on two checks in a row, once per set and target, at most one every 10 s. `views` (sorted), `detail` (each view's `alpha`, `bounds` and `drawn` rect in the stage's px), `stage`, `device` (the target's id), `remoteReach`, `hasItem`, `starting`, `startShownFor`, `recent`: the last 8 stage fades, one per line (`<elapsedMs> <view> show|hide < <caller frames>`, up to 6 frames of the app's own code) |
+| `player.stage.overflow` | A visible stage view draws outside the stage (its lists may reach into the page margin by a flat list item's padding, no further): `view`, `overflowPx`, `side` (`left`, `top`, `right`, `bottom`), `drawn`, `stageBox`, `stage`, `device`, `remoteReach`, `hasItem`, `startShownFor`, `recent`. Once per view and target, at most one every 10 s |
+| `player.position.drift` | Every 30 s while a screen or a speaker plays: the drawn position (`PositionClock`) just before each tick's report against the report (`PositionDrift`). `device`, `speaker`, `windowMs`, `ticks`, `landings` (ticks 100 ms or more off), `meanAbsMs` and `maxAbsMs` over the landings, `snaps` (1 s or more, shown at once), `behind` (landings where the report was behind the drawn position), `backward` (ticks where the drawn position went back) and `maxBackMs` |
+| `player.start` `how: handoff`, `player.shuffle-refused` | A hand-off from this phone to a screen shows its Starting frame; a tap on shuffle that the target refuses (a hub speaker) |
 | `home.on_home` | Each time Capture or Services is drawn: `tab`, `source` (`android`, Android's pinned list; `records`, the fallback), `launcher` (the Home package), `ids` on the home screen, `disagree` (ids where Daylight's placement records and Android's list differ) |
 | `placement.request`, `placement.added`, `placement.refused`, `placement.unconfirmed`, `placement.busy` | A shortcut placement: `id`, `request`, `kind` (`action` or `bookmark`), `launcher`; `added` (from Android's callback) adds `waitedMs`; `refused` adds `why`; `unconfirmed` is logged once per request when Android never answered; `busy` when another placement was still waiting |
 | `placement.added_sheet`, `placement.added_sheet.go_home`, `placement.added_sheet.add_again` | The sheet a ✓ row opens and its two buttons, with `id` |

@@ -26,6 +26,20 @@ final class QueueSnackbar {
 
     private QueueSnackbar() { }
 
+    /**
+     * A screen whose own controls sit at the bottom (Now playing's transport): it says how much of the bottom
+     * of its content the bar must keep clear, in px, so the bar sits above them, never on them (2026-12-07:
+     * the bar covered the transport for 6 s and a swipe there hit Undo).
+     */
+    interface Anchor { int snackbarClearance(); }
+
+    /** Whether a touch from down to up moved far enough to be a swipe, not a tap ({@code slop}: the touch slop). */
+    static boolean swiped(float downX, float downY, float upX, float upY, int slop) {
+        return Math.abs(upX - downX) >= slop || Math.abs(upY - downY) >= slop;
+    }
+
+    // The touch listener only watches for a swipe and never consumes the touch: a tap still clicks (performClick).
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     static void show(Activity activity, String text, Runnable undo) {
         if (activity == null || activity.isFinishing()) return;
         ViewGroup root = activity.findViewById(android.R.id.content);
@@ -52,12 +66,27 @@ final class QueueSnackbar {
             action.setBackground(t.pressable(null));
             action.setContentDescription("Undo");
             UiTelemetry.tag(action, "queue.undo");
-            action.setOnClickListener(v -> { remove.run(); undo.run(); });
+            // Only a tap undoes: a swipe that starts or ends on the bar (the owner aiming at the controls) does not.
+            final int slop = android.view.ViewConfiguration.get(activity).getScaledTouchSlop();
+            final float[] down = new float[2];
+            final boolean[] moved = { false };
+            action.setOnTouchListener((v, e) -> {
+                if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) { down[0] = e.getRawX(); down[1] = e.getRawY(); moved[0] = false; }
+                else if (!moved[0] && swiped(down[0], down[1], e.getRawX(), e.getRawY(), slop)) moved[0] = true;
+                return false;
+            });
+            action.setOnClickListener(v -> {
+                if (moved[0]) return;
+                remove.run();
+                undo.run();
+            });
             bar.addView(action);
         }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         int side = (int) (16 * d);
-        lp.setMargins(side, 0, side, (int) (24 * d));
+        int bottom = (int) (24 * d);
+        if (activity instanceof Anchor) bottom = Math.max(bottom, ((Anchor) activity).snackbarClearance() + (int) (8 * d));
+        lp.setMargins(side, 0, side, bottom);
         root.addView(bar, lp);
         bar.setAlpha(0f);
         bar.setTranslationY(16 * d);

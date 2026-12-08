@@ -89,7 +89,7 @@ import java.util.concurrent.Executors;
  * Not exported. Opened by this app only: the setup screen, a "player:" one-tap action
  * (through the payload's media/now-playing link) and both media notifications.
  */
-public class NowPlayingActivity extends Activity {
+public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor {
     private static final String TAG = "Daylight-Media";
     static final String EXTRA_TARGET = "target";
     static final String LOCAL = "local";
@@ -2592,6 +2592,7 @@ public class NowPlayingActivity extends Activity {
     private void render() { renderLoop.render(); }
 
     private void renderNow() {
+        scheduleStageCheck();
         MediaController c = controller;
         MediaMetadata meta = c == null ? MediaMetadata.EMPTY : c.getMediaMetadata();
         boolean hasItem = c != null && c.getMediaItemCount() > 0;
@@ -2762,6 +2763,11 @@ public class NowPlayingActivity extends Activity {
         boolean shuffled = c != null && c.getShuffleModeEnabled();
         int mode = c == null ? Player.REPEAT_MODE_OFF : c.getRepeatMode();
         toggle(shuffleButton, shuffled, hasItem && can(Player.COMMAND_SET_SHUFFLE_MODE), shuffled ? "Shuffle, on" : "Shuffle, off");
+        if (hasItem && shuffleRefused()) {
+            // Dimmed as unavailable, but a tap still answers (shuffleTapped says why).
+            shuffleButton.setEnabled(true);
+            shuffleButton.setContentDescription("Shuffle, not available on " + targetName);
+        }
         // Long items trade shuffle for speed; music never shows one (the session holds it at 1x).
         float speed = c == null ? 1f : c.getPlaybackParameters().speed;
         shuffleButton.setVisibility(jumps ? View.GONE : View.VISIBLE);
@@ -3288,8 +3294,11 @@ public class NowPlayingActivity extends Activity {
         String item = any && c.getCurrentMediaItem() != null ? c.getCurrentMediaItem().mediaId : "";
         if (!item.equals(clockItem)) { clock.reset(); clockItem = item; }
         long now = SystemClock.elapsedRealtime();
+        boolean compare = c != null && remote() && clock.known();
+        long estimate = compare ? clock.at(now) : 0;
         if (c != null) clock.report(Math.max(0, c.getCurrentPosition()), c.isPlaying(), now);
         long position = clock.at(now);
+        measureDrift(compare, estimate, c, position, now);
         // A seek on this phone holds its place until the stream has caught up (an HLS seek may briefly report the old place).
         if (!remote() && c != null) {
             localSeek.report(Math.max(0, c.getCurrentPosition()), now, c.getPlaybackState() == Player.STATE_BUFFERING, false, "");
@@ -3825,10 +3834,8 @@ public class NowPlayingActivity extends Activity {
     private void setStage(Stage s) {
         if (stage == s) return;
         stage = s;
-        crossfade(artFrame, s == Stage.ART);
-        crossfade(lyricsView, s == Stage.LYRICS);
-        crossfade(queueBox, s == Stage.QUEUE);
-        crossfade(textStage.view(), s == Stage.TEXT);
+        if (s == Stage.LYRICS) lyricsCover.setImageDrawable(art.getDrawable());
+        applyStage();
         aaButton.setVisibility(s == Stage.TEXT ? View.VISIBLE : View.GONE);
         syncPictureButton();
         // The queue has the whole stage: the deck gives way to the strip, and comes back when it closes
@@ -3836,8 +3843,6 @@ public class NowPlayingActivity extends Activity {
         QueueChrome chrome = QueueChrome.of(s == Stage.QUEUE, s == Stage.TEXT, twoPane);
         deck.setVisibility(chrome.deck ? View.VISIBLE : View.GONE);
         strip.setVisibility(chrome.strip ? View.VISIBLE : View.GONE);
-        if (s == Stage.LYRICS) lyricsCover.setImageDrawable(art.getDrawable());
-        crossfade(lyricsCover, s == Stage.LYRICS);
         if (s == Stage.QUEUE) {
             fillQueue();
             scrollQueueToCurrent();
@@ -3849,8 +3854,138 @@ public class NowPlayingActivity extends Activity {
         render();
     }
 
+    /**
+     * The one place that says which stage views are up (spec: one owner for the stage). The start panel
+     * (an idle or off screen, this phone with nothing loaded) takes the cover's place; a stage the owner
+     * opened (the queue, the lyrics, the text) is shown instead of it, never over it. setStage and
+     * showStart both end here, so neither can leave the other's view up.
+     */
+    private void applyStage() {
+        boolean panel = !startShownFor.isEmpty() && stage == Stage.ART;
+        crossfade(artFrame, stage == Stage.ART && !panel);
+        crossfade(lyricsView, stage == Stage.LYRICS);
+        crossfade(lyricsCover, stage == Stage.LYRICS);
+        crossfade(queueBox, stage == Stage.QUEUE);
+        crossfade(textStage.view(), stage == Stage.TEXT);
+        crossfade(startBox, panel);
+    }
+
+    // ── the stage's own check: two views up at once, or one drawn outside the stage (StageWatch) ──
+
+    private final StageWatch stageWatch = new StageWatch();
+    private boolean stageCheckPosted;
+    private final Runnable stageCheck = () -> { stageCheckPosted = false; checkStage(); };
+
+    /** After a render, once its fades have run: one check at a time, never one per frame. */
+    private void scheduleStageCheck() {
+        if (stageCheckPosted || stageBox == null) return;
+        stageCheckPosted = true;
+        main.postDelayed(stageCheck, 400);
+    }
+
+    private String stageName(View v) {
+        if (v == artFrame) return "artFrame";
+        if (v == lyricsView) return "lyricsView";
+        if (v == lyricsCover) return "lyricsCover";
+        if (v == queueBox) return "queueBox";
+        if (v == startBox) return "startBox";
+        if (textStage != null && v == textStage.view()) return "textStage";
+        return v.getClass().getSimpleName();
+    }
+
+    /**
+     * Logs player.stage.conflict when more than one stage view is up (lyrics with their small cover are one),
+     * and player.stage.overflow when a stage view draws outside the stage (its lists may reach into the page
+     * margin, no further). Each with what decided the stage and the last fades with their callers.
+     */
+    private void checkStage() {
+        if (stageBox == null || isFinishing() || stageBox.getWidth() == 0) return;
+        long now = SystemClock.elapsedRealtime();
+        View[] views = { artFrame, lyricsView, lyricsCover, queueBox, textStage.view(), startBox };
+        List<String> on = new ArrayList<>();
+        JSONArray detail = new JSONArray();
+        int inset = dp(ListItem.FLAT_INSET_DP);
+        int[] allowed = { -inset, 0, stageBox.getWidth() + inset, stageBox.getHeight() };
+        MediaController c = controller;
+        boolean hasItem = c != null && c.getMediaItemCount() > 0;
+        for (View v : views) {
+            if (v.getVisibility() != View.VISIBLE || v.getAlpha() <= 0.05f) continue;
+            String name = stageName(v);
+            on.add(name);
+            int[] drawn = drawnRect(v);
+            try {
+                detail.put(new JSONObject().put("view", name).put("alpha", Math.round(v.getAlpha() * 100) / 100.0)
+                        .put("bounds", v.getLeft() + "," + v.getTop() + "," + v.getRight() + "," + v.getBottom())
+                        .put("drawn", drawn[0] + "," + drawn[1] + "," + drawn[2] + "," + drawn[3]));
+            } catch (Exception ignored) { }
+            int over = StageWatch.overflow(drawn, allowed);
+            if (over > dp(2) && stageWatch.reportOverflow(name + "@" + target, now)) {
+                note("player.stage.overflow", "view", name, "overflowPx", over, "side", StageWatch.side(drawn, allowed),
+                        "drawn", drawn[0] + "," + drawn[1] + "," + drawn[2] + "," + drawn[3],
+                        "stageBox", "0,0," + stageBox.getWidth() + "," + stageBox.getHeight(),
+                        "stage", stageWord(stage), "device", target, "remoteReach", remoteReach, "hasItem", hasItem,
+                        "startShownFor", startShownFor, "recent", stageWatch.recent());
+            }
+        }
+        java.util.Collections.sort(on);
+        if (!StageWatch.conflicts(on)) { stageWatch.clear(); return; }
+        String views0 = TextUtils.join(",", on);
+        if (!stageWatch.reportConflict(views0 + "@" + target, now)) return;
+        note("player.stage.conflict", "views", views0, "detail", detail.toString(), "stage", stageWord(stage),
+                "device", target, "remoteReach", remoteReach, "hasItem", hasItem, "starting", starting != null,
+                "startShownFor", startShownFor, "recent", stageWatch.recent());
+    }
+
+    /**
+     * Where a stage view draws, in the stage's coordinates ({left, top, right, bottom}): its own box when it clips
+     * to it, else its box and its children's (a scroll view's list, moved by its scroll). The stage does not clip
+     * its children, so that union is what reaches the screen. Translation (a swipe on the cover) is left out.
+     */
+    private static int[] drawnRect(View v) {
+        int l = v.getLeft(), t = v.getTop(), r = v.getRight(), b = v.getBottom();
+        if (!v.getClipToOutline() && v.getClipBounds() == null && v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            int dx = v.getLeft() - v.getScrollX(), dy = v.getTop() - v.getScrollY();
+            for (int i = 0; i < g.getChildCount(); i++) {
+                View k = g.getChildAt(i);
+                if (k.getVisibility() != View.VISIBLE) continue;
+                l = Math.min(l, k.getLeft() + dx);
+                t = Math.min(t, k.getTop() + dy);
+                r = Math.max(r, k.getRight() + dx);
+                b = Math.max(b, k.getBottom() + dy);
+            }
+        }
+        return new int[] { l, t, r, b };
+    }
+
+    // ── a screen's position against what was drawn (player.position.drift) ──
+
+    private final PositionDrift drift = new PositionDrift();
+
+    /**
+     * For a screen or a speaker, each tick: the clock's estimate before the player's report against the report,
+     * and whether the drawn position stepped back. One summary per PositionDrift.WINDOW_MS while it plays.
+     */
+    private void measureDrift(boolean compare, long estimate, MediaController c, long shown, long now) {
+        if (!compare || !c.isPlaying()) { drift.forget(); return; }
+        drift.sample(estimate, Math.max(0, c.getCurrentPosition()), shown, true, now);
+        PositionDrift.Summary d = drift.take(now);
+        if (d == null) return;
+        note("player.position.drift", "device", target, "windowMs", d.windowMs, "ticks", d.ticks, "landings", d.landings,
+                "meanAbsMs", d.meanAbsMs, "maxAbsMs", d.maxAbsMs, "snaps", d.snaps, "behind", d.behind,
+                "backward", d.backward, "maxBackMs", d.maxBackMs, "speaker", speakerTarget(prefs().getString("type:" + target, ""), target));
+    }
+
+    /** What each stage view was last asked to be (shown or hidden): a repeated ask is not a new fade. */
+    private final java.util.IdentityHashMap<View, Boolean> fadeWant = new java.util.IdentityHashMap<>();
+
     /** Shows or hides a stage view with a short fade, so cover and lyrics swap without a jump. */
-    private static void crossfade(View v, boolean show) {
+    private void crossfade(View v, boolean show) {
+        Boolean was = fadeWant.get(v);
+        if (was == null) was = v.getVisibility() == View.VISIBLE;
+        if (was == show) return;
+        fadeWant.put(v, show);
+        stageWatch.changed(stageName(v), show, SystemClock.elapsedRealtime());
         v.animate().cancel();
         if (show) {
             if (v.getVisibility() != View.VISIBLE) { v.setAlpha(0f); v.setVisibility(View.VISIBLE); }
@@ -4003,11 +4138,13 @@ public class NowPlayingActivity extends Activity {
      */
     private void showStart(String mode) {
         String key = mode.isEmpty() ? "" : mode + ":" + target;
-        if (key.equals(startShownFor)) return;
+        // Same panel as shown: its rows stand, but the stage is still applied (a stage change since may have hidden it).
+        if (key.equals(startShownFor)) { applyStage(); return; }
         startShownFor = key;
         boolean on = !mode.isEmpty();
-        crossfade(startBox, on);
-        crossfade(artFrame, !on && stage == Stage.ART);
+        // Nothing is loaded: there are no lyrics or text to keep open, so the panel takes the stage.
+        if (on && (stage == Stage.LYRICS || stage == Stage.TEXT)) setStage(Stage.ART);
+        applyStage();
         if (!on) return;
         startList.removeAllViews();
         note("player.start-panel", "mode", mode);
@@ -4173,6 +4310,46 @@ public class NowPlayingActivity extends Activity {
         });
     }
 
+    /** The Starting frame of a hand-off in flight (QueueVerbs.handOff), or null. */
+    private Starting handOffStart;
+
+    /**
+     * This phone's item was handed to {@code device}: until the screen reports an item, Now playing shows that
+     * item starting there, never the idle start panel ("Play something on …") over a cast in flight (audit
+     * 2026-12-07, Cause C). Lands as any start on a screen does; gives up after the command's own budget.
+     */
+    private void startHandOff(String device, QueueVerbs.Handed handed, String snapshot) {
+        Starting s = new Starting(device, "", handed.title, handed.subtitle, handed.art, SystemClock.elapsedRealtime());
+        s.giveUpMs = PlayBudget.SCREEN_MS + 1_000;
+        // What the screen held when it was picked is not the hand-off landing (a screen that was already playing).
+        // (The same item handed again is left out: it would never count as landed.)
+        ScreenMemory.Record picked = ScreenMemory.decode(snapshot);
+        ScreenSnapshot held = picked == null ? null : picked.snapshot();
+        ScreenSnapshot.Entry was = held == null ? null : held.currentEntry();
+        boolean same = was != null && !handed.title.isEmpty() && handed.title.equalsIgnoreCase(was.title);
+        if (was != null && !same) s.previousAtTap(was.mediaId());
+        starting = s;
+        handOffStart = s;
+        frame = null;
+        note("player.start", "how", "handoff");
+        main.postDelayed(this::render, Starting.SLOW_MS + 50);
+        main.postDelayed(this::render, s.giveUpMs + 50);
+        render();
+    }
+
+    /** The screen answered the hand-off (null: home not reached): a refusal says why instead of "Starting…". */
+    private void handOffAnswered(String device, String name, JSONObject reply) {
+        if (isFinishing() || !device.equals(target)) return;
+        String said = reply == null ? "Can't reach home" : startLine(reply, name);
+        Starting mine = handOffStart;
+        handOffStart = null;
+        if (said.isEmpty()) return;
+        if (mine != null && starting == mine) starting = null;
+        volumeLine = said;
+        render();
+        main.postDelayed(() -> { if (said.equals(volumeLine)) { volumeLine = ""; render(); } }, 6000);
+    }
+
     /** The widget start being checked or offered (SpeakerBusy.Gate): a second tap of it sends nothing more. */
     private final SpeakerBusy.Gate speakerStart = new SpeakerBusy.Gate();
     /** The offer on show for the held start (shows it again), or null. */
@@ -4311,10 +4488,13 @@ public class NowPlayingActivity extends Activity {
                     }
                     if (id.equals(target)) return;
                     // This phone to a screen while it plays: the screen gets the source; this queue stays, paused.
-                    if (!remote() && !LOCAL.equals(id)) QueueVerbs.handOff(this, id, media);
+                    QueueVerbs.Handed handed = !remote() && !LOCAL.equals(id)
+                            ? QueueVerbs.handOff(this, id, media, reply -> main.post(() -> handOffAnswered(id, label, reply)))
+                            : null;
                     // A screen's text item to This phone: it goes on here from the screen's place (spec 7.7).
                     Runnable back = remote() && LOCAL.equals(id) ? handBack() : null;
                     switchTo(id, label, snapshot);
+                    if (handed != null) startHandOff(id, handed, snapshot);
                     if (back != null) back.run();
                 });
     }
@@ -5024,6 +5204,7 @@ public class NowPlayingActivity extends Activity {
             if (can(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) { controller.seekTo(ms); clock.reset(); note("player.lyrics-seek"); }
         });
         lyricsView.setVisibility(View.GONE);
+        clipToOwnBounds(lyricsView);
         stageBox.addView(lyricsView, new FrameLayout.LayoutParams(-1, -1));
         // In the lyrics, a small cover in the corner goes back to the cover.
         lyricsCover = new ImageView(this);
@@ -5059,6 +5240,7 @@ public class NowPlayingActivity extends Activity {
         queueStage = new QueueStage(this, () -> theme);
         queueBox.addView(queueStage.view(), new LinearLayout.LayoutParams(-1, 0, 1));
         queueBox.setVisibility(View.GONE);
+        clipToOwnBounds(queueBox);
         stageBox.addView(queueBox, intoMargin());
         // The text stage of a text item: its header, the text and (one column) the compact transport.
         textStage = new TextStage(this, new TextStage.Host() {
@@ -5092,6 +5274,7 @@ public class NowPlayingActivity extends Activity {
         startList.setOrientation(LinearLayout.VERTICAL);
         startBox.addView(startList);
         startBox.setVisibility(View.GONE);
+        clipToOwnBounds(startBox);
         stageBox.addView(startBox, intoMargin());
         player.addView(stageBox, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -5240,7 +5423,7 @@ public class NowPlayingActivity extends Activity {
         textButton = icon(R.drawable.daylight_np_text, TextWords.TEXT, 0, () -> chooseStage(stage == Stage.TEXT ? Stage.ART : Stage.TEXT, "button"));
         textButton.setVisibility(View.GONE);
         UiTelemetry.tag(textButton, "player.text");
-        shuffleButton = icon(R.drawable.daylight_np_shuffle, "Shuffle", 0, () -> controller.setShuffleModeEnabled(!controller.getShuffleModeEnabled()));
+        shuffleButton = icon(R.drawable.daylight_np_shuffle, "Shuffle", 0, this::shuffleTapped);
         moreButton = icon(R.drawable.daylight_np_more, "More", 0, this::openMore);
         speedButton = new TextView(this);
         speedButton.setGravity(Gravity.CENTER);
@@ -5273,6 +5456,35 @@ public class NowPlayingActivity extends Activity {
         applyPanes();
         applyTheme();
         render();
+    }
+
+    /**
+     * A stage list is clipped to its own box. The stage itself is not clipped (its lists reach into the page
+     * margin, the small cover's shadow), and a child is clipped to its bounds only by a parent that clips, so a
+     * scrolled list drew its rows far below the stage, over the deck (2026-12-07: the idle start panel over
+     * "Play something on" and the transport). Clipping the list to its outline keeps the stage open for the rest.
+     */
+    private static void clipToOwnBounds(View v) {
+        v.setOutlineProvider(android.view.ViewOutlineProvider.BOUNDS);
+        v.setClipToOutline(true);
+    }
+
+    /**
+     * The snackbar keeps clear of the transport: from the top of the highest control row on screen (the deck,
+     * the queue's strip, the text stage's compact transport) to the bottom of the content (QueueSnackbar.Anchor).
+     */
+    @Override public int snackbarClearance() {
+        View content = findViewById(android.R.id.content);
+        if (content == null) return 0;
+        int[] at = new int[2];
+        content.getLocationInWindow(at);
+        int bottom = at[1] + content.getHeight(), top = bottom;
+        for (View v : new View[] { deck, strip, textStage == null ? null : textStage.transport() }) {
+            if (v == null || !v.isShown() || v.getHeight() == 0) continue;
+            v.getLocationInWindow(at);
+            top = Math.min(top, at[1]);
+        }
+        return Math.max(0, bottom - top);
     }
 
     /** A stage list's place: the stage's, widened into the page margin by a flat list item's padding. */
@@ -5660,6 +5872,28 @@ public class NowPlayingActivity extends Activity {
      * The D-pad is offered for a remote target that takes input: a hub speaker locks "input" (config.locked), a
      * screen does not send the list.
      */
+    /** The target refuses {@code control} (its config.locked, as the session's comma list). */
+    static boolean locks(String lockedWords, String control) {
+        if (lockedWords == null || lockedWords.isEmpty()) return false;
+        for (String w : lockedWords.split(",")) if (control.equals(w.trim())) return true;
+        return false;
+    }
+
+    /**
+     * Shuffle on a target that refuses it (a hub speaker: it cannot reshuffle what it plays): the button stays,
+     * dimmed, and a tap says why and what works instead, never a dead button with no reason.
+     */
+    private boolean shuffleRefused() { return remote() && locks(remoteLocked, "shuffle"); }
+
+    private void shuffleTapped() {
+        if (!shuffleRefused()) { controller.setShuffleModeEnabled(!controller.getShuffleModeEnabled()); return; }
+        note("player.shuffle-refused");
+        String said = "Shuffle can\u2019t change on " + targetName + " while it plays. Start the playlist again with Shuffle.";
+        volumeLine = said;
+        render();
+        main.postDelayed(() -> { if (said.equals(volumeLine)) { volumeLine = ""; render(); } }, 6000);
+    }
+
     static boolean padOffered(boolean remote, String lockedWords) {
         if (!remote) return false;
         if (lockedWords == null || lockedWords.isEmpty()) return true;
