@@ -1347,11 +1347,11 @@ export class ListAdapter {
    *
    * @param {Object} query
    * @param {string} query.text - Search text
-   * @returns {Promise<Array>}
+   * @returns {Promise<{items: Array, total: number}>} the shape every source's search answers
    */
   async search({ text }) {
     const q = foldForMatch(text);
-    if (q.length < 2) return [];
+    if (q.length < 2) return { items: [], total: 0 };
     const tokens = q.split(' ');
     const compact = q.replace(/ /g, '');
 
@@ -1380,7 +1380,8 @@ export class ListAdapter {
     // A list that merely holds an entry with these words is clutter beside a list the
     // person named: keep a few, current lists first.
     byEntry.sort((x, y) => Number(!!x.metadata?.listEnded) - Number(!!y.metadata?.listEnded));
-    return [...strong, ...byEntry.slice(0, strong.length ? LIST_ITEM_CAP_WITH_STRONG : LIST_ITEM_CAP)];
+    const items = [...strong, ...byEntry.slice(0, strong.length ? LIST_ITEM_CAP_WITH_STRONG : LIST_ITEM_CAP)];
+    return { items, total: items.length };
   }
 
   /**

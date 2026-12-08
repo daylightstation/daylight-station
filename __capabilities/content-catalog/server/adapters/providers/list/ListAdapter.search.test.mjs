@@ -36,8 +36,8 @@ function makeAdapter() {
   return { a, resolve };
 }
 
-const ids = (r) => r.map(x => x.id);
-const kind = (r, id) => r.find(x => x.id === id)?.metadata?.match?.kind;
+const ids = (r) => r.items.map(x => x.id);
+const kind = (r, id) => r.items.find(x => x.id === id)?.metadata?.match?.kind;
 
 describe('ListAdapter.search', () => {
   it('finds a watchlist by its title words, left to the scorer (no match kind)', async () => {
@@ -100,7 +100,7 @@ describe('ListAdapter.search', () => {
 
   it('answers under 2 characters with nothing', async () => {
     const { a } = makeAdapter();
-    expect(await a.search({ text: 'c' })).toEqual([]);
+    expect(await a.search({ text: 'c' })).toEqual({ items: [], total: 0 });
   });
 
   it('answers from a prebuilt index: no directory or file reads once prepared', async () => {
@@ -131,7 +131,7 @@ describe('ListAdapter.search', () => {
     a._listCache.set('watchlists:scriptures2026', { mtime: 1, data: dated('Come Follow Me 2026', ['2026-01-11', '2026-12-20']) });
     a._listCache.set('watchlists:parenting', { mtime: 1, data: list('Parenting', ['Come follow me talk']) });
     const r = await a.search({ text: 'come follow me' });
-    const ended = (id) => r.find(x => x.id === id)?.metadata?.listEnded === true;
+    const ended = (id) => r.items.find(x => x.id === id)?.metadata?.listEnded === true;
     expect(ended('watchlist:comefollowme2025')).toBe(true);
     expect(ended('watchlist:scriptures2026')).toBe(false);
   });
@@ -145,8 +145,8 @@ describe('ListAdapter.search', () => {
     a._listCache.set('menus:bible', { mtime: 1, data: list('Bible', ['Come Follow Me']) });
     a._listCache.set('menus:kids', { mtime: 1, data: list('Kids', ['Come Follow Me for kids']) });
     const r = await a.search({ text: 'come follow me' });
-    expect(r[0].id).toBe('watchlist:scriptures2026');
-    expect(r.filter(x => x.metadata?.match?.kind === 'listItem')).toHaveLength(2);
+    expect(r.items[0].id).toBe('watchlist:scriptures2026');
+    expect(r.items.filter(x => x.metadata?.match?.kind === 'listItem')).toHaveLength(2);
   });
 });
 
@@ -168,7 +168,7 @@ describe('ListAdapter search capabilities', () => {
       searchCapabilities: (n) => gateway.searchCapabilities(n),
       queryMappings: () => ({}),
       parseDirectReference: () => null,
-      search: async (_n, q) => ({ items: await a.search(q) }),
+      search: (_n, q) => a.search(q),   // the adapter's own answer, unwrapped
     };
     const service = new ContentQueryService({ contentCatalog, logger: { debug() {}, info() {}, warn() {} } });
     const r = await service.search({ source: 'list', text: 'kids' });
