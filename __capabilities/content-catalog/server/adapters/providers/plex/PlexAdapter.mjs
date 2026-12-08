@@ -247,6 +247,9 @@ function andFold(text) {
 }
 
 export class PlexAdapter {
+  /** getItem(id, { strict: true }) answers null only for an item Plex does not have. */
+  reportsMissing = true;
+
   #httpClient;
   // part id -> rating key for every part URL this adapter hands out. Plex has
   // no part->item lookup, and the proxy only sees `/library/parts/{id}/...`
@@ -583,6 +586,8 @@ export class PlexAdapter {
    * @param {string} id - Compound ID (plex:660440) or local ID
    * @param {Object} [opts] - Options
    * @param {Map} [opts.showLabelCache] - Cache for show labels to avoid redundant API calls in batch operations
+   * @param {AbortSignal} [opts.signal] - Cancels the read
+   * @param {boolean} [opts.strict] - null only when Plex says there is no such item; throw when it cannot be reached
    * @returns {Promise<PlayableItem|ListableItem|null>}
    */
   async getItem(id, opts = {}) {
@@ -664,6 +669,7 @@ export class PlexAdapter {
         }
       });
     } catch (err) {
+      if (opts.strict && err?.status !== 404) throw err;
       return null;
     }
   }

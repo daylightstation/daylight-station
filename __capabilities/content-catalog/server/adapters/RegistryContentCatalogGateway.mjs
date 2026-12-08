@@ -59,6 +59,11 @@ function siblingItem(item, sourceOverride = null) {
 }
 
 /** Anti-corruption adapter around ContentSourceRegistry and its source plugins. */
+/** A source's definite "no such item". */
+function isNotFoundError(error) {
+  return error?.code === 'not_found' || error?.status === 404 || error?.statusCode === 404;
+}
+
 export class RegistryContentCatalogGateway extends IContentCatalogGateway {
   constructor({ registry, isSearchable = null, prefixAliases = {}, logger = console }) {
     super();
@@ -172,6 +177,32 @@ export class RegistryContentCatalogGateway extends IContentCatalogGateway {
     const source = this.#source(resolution);
     if (typeof source?.getItem !== 'function') return null;
     return source.getItem(contentRef ?? resolution.localId);
+  }
+
+  /**
+   * An item and whether its source has it: { item, presence }, presence one of
+   * found | missing | unreachable. Only a definite "no such item" is missing: a
+   * not_found/404 error, or null from a source that declares `reportsMissing`
+   * (it answers null only for an item it does not have, and throws when it
+   * cannot be reached; it is asked with `{ strict: true }`). Any other failure,
+   * or null from a source that cannot tell the two apart, is unreachable.
+   */
+  async findItem(resolution, contentRef = null) {
+    const source = this.#source(resolution);
+    if (typeof source?.getItem !== 'function') return { item: null, presence: 'unreachable' };
+    const ref = contentRef ?? resolution.localId;
+    const reportsMissing = source.reportsMissing === true;
+    try {
+      const item = await (reportsMissing ? source.getItem(ref, { strict: true }) : source.getItem(ref));
+      if (item) return { item, presence: 'found' };
+      return { item: null, presence: reportsMissing ? 'missing' : 'unreachable' };
+    } catch (error) {
+      if (isNotFoundError(error)) return { item: null, presence: 'missing' };
+      this.logger?.warn?.('content.item.unreachable', {
+        source: resolution?.source, ref, code: error?.code ?? null, status: error?.status ?? null,
+      });
+      return { item: null, presence: 'unreachable' };
+    }
   }
 
   async getMetadata(resolution, contentRef = null) {

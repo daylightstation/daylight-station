@@ -123,8 +123,20 @@ export function createInfoRouter(config) {
       logger.warn?.('info.not_found', { source: finalSource, localId: finalLocalId });
       return res.status(404).json({
         error: 'Item not found',
+        code: 'not_found',
         source: finalSource,
         localId: finalLocalId
+      });
+    }
+
+    // The source could not be reached, or cannot tell: never claimed gone.
+    if (outcome.kind === 'unreachable') {
+      logger.warn?.('info.source_unreachable', { source: outcome.source, localId: outcome.localId });
+      return res.status(503).json({
+        error: 'Source could not be reached',
+        code: 'source_unreachable',
+        source: outcome.source,
+        localId: outcome.localId
       });
     }
 

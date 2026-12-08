@@ -5,7 +5,10 @@ describe('ItemService', () => {
   it('owns content-source lookup and recent-menu ordering outside the API', async () => {
     const contentCatalog = {
       resolveSource: () => ({ source: 'plex', localId: 'show' }),
-      getItem: vi.fn(async () => ({ id: 'plex:show', title: 'Show', itemType: 'container' })),
+      getItem: vi.fn(),
+      findItem: vi.fn(async () => ({
+        item: { id: 'plex:show', title: 'Show', itemType: 'container' }, presence: 'found',
+      })),
       getList: vi.fn(async () => ({ children: [
         { id: 'old', actions: { play: { id: 'old-key' } } },
         { id: 'new', actions: { play: { id: 'new-key' } } },
@@ -22,7 +25,7 @@ describe('ItemService', () => {
     });
     expect(outcome.kind).toBe('container');
     expect(outcome.items.map((item) => item.id)).toEqual(['new', 'old']);
-    expect(contentCatalog.getItem).toHaveBeenCalledWith({ source: 'plex', localId: 'show' }, 'plex:show');
+    expect(contentCatalog.findItem).toHaveBeenCalledWith({ source: 'plex', localId: 'show' }, 'plex:show');
   });
 
   it('preserves the menu-memory stored shape', () => {

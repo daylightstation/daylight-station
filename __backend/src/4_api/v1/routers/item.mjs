@@ -42,7 +42,13 @@ export function createItemRouter(options = {}) {
       if (outcome.kind === 'selection_empty') return res.status(404).json({
         error: 'No items available after selection', source, localId, strategy: outcome.strategy,
       });
-      if (outcome.kind === 'not_found') return res.status(404).json({ error: 'Item not found', source, localId });
+      if (outcome.kind === 'not_found') return res.status(404).json({
+        error: 'Item not found', code: 'not_found', source, localId,
+      });
+      // The source could not be reached, or cannot tell: never claimed gone.
+      if (outcome.kind === 'unreachable') return res.status(503).json({
+        error: 'Source could not be reached', code: 'source_unreachable', source, localId,
+      });
       if (outcome.kind === 'playable_unsupported') return res.status(400).json({ error: 'Source does not support playable resolution' });
       if (outcome.kind === 'selected') return res.json({
         ...outcome.item,

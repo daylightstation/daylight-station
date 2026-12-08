@@ -54,8 +54,9 @@ export class ContentAccessService {
   async info(compoundId, fallbackSource) {
     const resolved = this.resolver.resolve(compoundId);
     if (!resolved) return { kind: 'unknown_source', source: fallbackSource };
-    const item = await this.catalog.getItem(resolved);
-    if (!item) return { kind: 'not_found', source: resolved.source, localId: resolved.localId };
+    const { item, presence } = await this.catalog.findItem(resolved);
+    if (presence === 'missing') return { kind: 'not_found', source: resolved.source, localId: resolved.localId };
+    if (!item) return { kind: 'unreachable', source: resolved.source, localId: resolved.localId };
     return {
       kind: 'found', item, source: resolved.source, localId: resolved.localId,
       format: this.catalog.describeItem(item, resolved).format,

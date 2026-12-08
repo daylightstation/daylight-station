@@ -162,6 +162,9 @@ function formatListTitle(name) {
  * Examples: menu:fhe, program:music-queue, watchlist:kids-movies
  */
 export class ListAdapter {
+  /** getItem answers null only for an item that does not exist: lists are household files, never unreachable. */
+  reportsMissing = true;
+
   /**
    * @param {Object} config
    * @param {string} config.dataPath - Base data path

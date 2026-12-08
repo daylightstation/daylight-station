@@ -60,8 +60,9 @@ export class ItemService {
       }
     }
 
-    const item = await this.contentCatalog.getItem(resolution, compoundId);
-    if (!item) return { kind: 'not_found', source, localId };
+    const { item, presence } = await this.contentCatalog.findItem(resolution, compoundId);
+    if (presence === 'missing') return { kind: 'not_found', source, localId };
+    if (!item) return { kind: 'unreachable', source, localId };
     const hasModifiers = modifiers.playable || modifiers.shuffle || modifiers.recent_on_top;
     if (!hasModifiers && item.itemType !== 'container') {
       const preserveContent = item.content || item.category === 'singalong' || item.category === 'readalong';

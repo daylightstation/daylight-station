@@ -29,3 +29,27 @@ describe('Plex getItem and the caller\'s signal', () => {
     expect(plex.client.getContainer.mock.calls[0][1]).toEqual({ signal: controller.signal });
   });
 });
+
+describe('Plex getItem, strict: gone versus unreachable', () => {
+  it('declares that it reports missing items', () => {
+    expect(adapter().reportsMissing).toBe(true);
+  });
+
+  it('answers null when Plex says there is no such item', async () => {
+    const plex = adapter();
+    plex.client.getMetadata = vi.fn().mockRejectedValue(Object.assign(new Error('x'), { status: 404 }));
+    expect(await plex.getItem('plex:10', { strict: true })).toBeNull();
+  });
+
+  it('throws when Plex cannot be reached', async () => {
+    const plex = adapter();
+    plex.client.getMetadata = vi.fn().mockRejectedValue(Object.assign(new Error('x'), { code: 'TIMEOUT' }));
+    await expect(plex.getItem('plex:10', { strict: true })).rejects.toMatchObject({ code: 'TIMEOUT' });
+  });
+
+  it('without strict, still answers null on any failure', async () => {
+    const plex = adapter();
+    plex.client.getMetadata = vi.fn().mockRejectedValue(Object.assign(new Error('x'), { code: 'TIMEOUT' }));
+    expect(await plex.getItem('plex:10')).toBeNull();
+  });
+});

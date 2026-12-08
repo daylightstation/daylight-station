@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createContentPlayability } from './ContentPlayability.mjs';
 
 function registryWith(getItem) {
@@ -21,6 +21,15 @@ describe('content playability', () => {
     const playability = createContentPlayability({ registry: registryWith(getItem) });
     await playability.canPlay('library:1', { signal: controller.signal });
     expect(seen).toBe(controller.signal);
+  });
+
+  it('is missing when a source that reports missing items gives none', async () => {
+    const getItem = vi.fn(async () => null);
+    const adapter = { source: 'library', reportsMissing: true, getItem };
+    const registry = { resolve: () => ({ adapter, localId: '1' }) };
+    expect(await createContentPlayability({ registry }).canPlay('library:1'))
+      .toEqual({ state: 'missing', sourceId: 'library' });
+    expect(getItem).toHaveBeenCalledWith('1', { strict: true });
   });
 
   it('is missing only when the source answers that it has no such item', async () => {

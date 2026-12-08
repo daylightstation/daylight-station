@@ -10,6 +10,9 @@
  * can include app items alongside regular media.
  */
 export class AppRegistryAdapter {
+  /** getItem answers null only for an item that does not exist: apps are household config, never unreachable. */
+  reportsMissing = true;
+
   #apps;
 
   /**

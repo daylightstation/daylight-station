@@ -3,7 +3,8 @@
  * registry: { state, sourceId }.
  *
  *   playable  the source found the item
- *   missing   the source answered that it has no such item (code not_found or status 404)
+ *   missing   the source answered that it has no such item (code not_found or status 404,
+ *             or null from a source that declares `reportsMissing`)
  *   unknown   no source claims the id, the source gave no answer, or it could not be reached
  *
  * Only `missing` is a finding; an unreachable source is never reported as unplayable.
@@ -21,9 +22,14 @@ export function createContentPlayability({ registry }) {
       if (!adapter || typeof adapter.getItem !== 'function') {
         return { state: 'unknown', sourceId };
       }
+      const reportsMissing = adapter.reportsMissing === true;
+      const options = { ...(reportsMissing ? { strict: true } : {}), ...(signal ? { signal } : {}) };
       try {
-        const item = await adapter.getItem(resolved.localId, signal ? { signal } : undefined);
-        return { state: item ? 'playable' : 'unknown', sourceId };
+        const item = await adapter.getItem(resolved.localId, Object.keys(options).length ? options : undefined);
+        if (item) {
+          return { state: 'playable', sourceId };
+        }
+        return { state: reportsMissing ? 'missing' : 'unknown', sourceId };
       } catch (error) {
         return { state: isNotFound(error) ? 'missing' : 'unknown', sourceId };
       }

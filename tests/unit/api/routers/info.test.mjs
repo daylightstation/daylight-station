@@ -241,7 +241,8 @@ describe('Info Router', () => {
         expect(mockRegistry.get).toHaveBeenCalledWith('unknownsource');
       });
 
-      it('should return 404 when item not found', async () => {
+      it('answers 404 not_found when the source reports it has no such item', async () => {
+        mockAdapter.reportsMissing = true;
         mockRegistry.get.mockReturnValue(mockAdapter);
         mockAdapter.getItem.mockResolvedValue(null);
 
@@ -250,6 +251,33 @@ describe('Info Router', () => {
           .expect(404);
 
         expect(response.body.error).toContain('not found');
+        expect(response.body.code).toBe('not_found');
+        expect(mockAdapter.getItem).toHaveBeenCalledWith('99999', { strict: true });
+      });
+
+      it('answers 404 not_found when the source throws a not-found error', async () => {
+        mockRegistry.get.mockReturnValue(mockAdapter);
+        mockAdapter.getItem.mockRejectedValue(Object.assign(new Error('gone'), { status: 404 }));
+
+        const response = await request(app).get('/info/plex/99999').expect(404);
+        expect(response.body.code).toBe('not_found');
+      });
+
+      it('answers 503 source_unreachable when the source cannot be reached', async () => {
+        mockAdapter.reportsMissing = true;
+        mockRegistry.get.mockReturnValue(mockAdapter);
+        mockAdapter.getItem.mockRejectedValue(Object.assign(new Error('down'), { code: 'ECONNREFUSED' }));
+
+        const response = await request(app).get('/info/plex/99999').expect(503);
+        expect(response.body.code).toBe('source_unreachable');
+      });
+
+      it('answers 503, never 404, when a source that cannot tell gives no item', async () => {
+        mockRegistry.get.mockReturnValue(mockAdapter);
+        mockAdapter.getItem.mockResolvedValue(null);
+
+        const response = await request(app).get('/info/plex/99999').expect(503);
+        expect(response.body.code).toBe('source_unreachable');
       });
     });
 
