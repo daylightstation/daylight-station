@@ -22,6 +22,7 @@ import { RetroArchAdapter } from "../../../__capabilities/content-catalog/server
 // Content adapter manifests (for category/provider metadata)
 
 import appRegistryManifest from "../../../__capabilities/content-catalog/server/adapters/providers/app-registry/manifest.mjs";
+import { SCREEN_APP_DEFINITIONS } from "../../../__capabilities/screen-host/portable/appDefinitions.mjs";
 
 
 
@@ -44,19 +45,8 @@ export function createContentRegistry(config, deps = {}) {
 
   registerTextCatalogSources(registry, config, mediaProgressMemory, deps.logger ?? null);
 
-  // Register AppRegistryAdapter for native app content IDs (app:webcam, app:gratitude, etc.)
-  // App definitions mirror the frontend registry (label + param only, no component imports).
-  const appDefs = {
-    webcam:            { label: 'Webcam' },
-    gratitude:         { label: 'Gratitude & Hope' },
-    wrapup:            { label: 'Wrap Up' },
-    office_off:        { label: 'Office Off' },
-    keycode:           { label: 'Key Test' },
-    'family-selector': { label: 'Family Selector', param: { name: 'winner', options: 'household' } },
-    glympse:           { label: 'Glympse', param: { name: 'id' } },
-    websocket:         { label: 'WebSocket', param: { name: 'path' } },
-    controllers:       { label: 'Controllers' },
-  };
+  // Native app content ids (app:webcam, app:weekly-review, ...): the same apps the screens offer.
+  const appDefs = SCREEN_APP_DEFINITIONS;
   registry.register(
     new AppRegistryAdapter({ apps: appDefs }),
     { category: appRegistryManifest.capability, provider: appRegistryManifest.provider }
