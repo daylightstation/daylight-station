@@ -245,7 +245,7 @@ function loadAllUsers(dataDir) {
 function loadAllApps(dataDir) {
   const INFRASTRUCTURE_CONFIGS = new Set([
     'system', 'adapters', 'services', 'bots', 'logging',
-    'archive', 'dev', 'jobs', 'media', 'testdata', 'secrets',
+    'archive', 'dev', 'jobs', 'media', 'testdata', 'secrets', 'shadow',
   ]);
 
   const configDir = path.join(dataDir, 'system', 'config');
