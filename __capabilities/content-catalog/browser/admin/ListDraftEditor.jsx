@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Button, Collapse, Group, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Collapse, Group, Select, Stack, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useMediaQuery } from '@mantine/hooks';
 import SectionHeader from './SectionHeader.jsx';
@@ -115,9 +115,11 @@ function InputHeadings({ columns, renderColumnHeader, step }) {
   if (!columns) {
     return <div className="col-input"><Text size="xs" fw={600} c="dimmed">Input</Text></div>;
   }
+  // While the dates step, a heading keeps its place (keyed by position), so
+  // the ‹ or › someone is pressing stays the same control and keeps focus.
   return columns.map((column, index) => (
     <div
-      key={column.key}
+      key={step ? `slot-${index}` : column.key}
       className="col-input"
       data-testid="column-heading"
       data-column-heading={column.key}
@@ -128,6 +130,17 @@ function InputHeadings({ columns, renderColumnHeader, step }) {
         : <Text size="xs" fw={600} c="dimmed">{column.label}</Text>}
     </div>
   ));
+}
+
+/** "Showing Dec 20 to Jan 3", for screen readers, while the dates step. */
+function ShownDates({ columns, step }) {
+  if (!step || !columns?.length) {
+    return null;
+  }
+  const first = columns[0].label;
+  const last = columns[columns.length - 1].label;
+  const text = columns.length === 1 ? `Showing ${first}` : `Showing ${first} to ${last}`;
+  return <VisuallyHidden role="status" aria-live="polite">{text}</VisuallyHidden>;
 }
 
 /**
@@ -243,6 +256,7 @@ export default function ListDraftEditor({
       <div className="col-label"><Text size="xs" fw={600} c="dimmed">Label</Text></div><div className="col-divider"></div><div className="col-content-drag"></div>
       <div className="col-action"><Text size="xs" fw={600} c="dimmed">Action</Text></div><div className="col-preview"></div>
       <InputHeadings columns={visibleColumns} renderColumnHeader={renderColumnHeader} step={step}/>
+      <ShownDates columns={visibleColumns} step={step}/>
       <div className="col-config"><Text size="xs" fw={600} c="dimmed">Config</Text></div><div className="col-menu"></div>
     </div>}<DndContext sensors={sensors} collisionDetection={collisionDetection} onDragEnd={dragEnd}><Stack gap="md">{sections.map((section, si) => <section key={section.uid} className="section-container">
     <div inert={readOnly ? '' : undefined}><SectionHeader showSettings={false} section={section} sectionIndex={si} collapsed={collapsed.has(section.uid)} onToggleCollapse={()=>toggle(section.uid)} onUpdate={(_,updates)=>updates && emit({type:'update-section',sectionUid:section.uid,changes:{title:updates.title || ''}})} onDelete={()=>emit({type:'delete-section',sectionUid:section.uid})} onDuplicate={()=>emit({type:'duplicate-section',sectionUid:section.uid})} onMoveUp={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si-1].uid})} onMoveDown={()=>emit({type:'move-section',sectionUid:section.uid,beforeUid:sections[si+2]?.uid ?? null})} isFirst={si===0} isLast={si===sections.length-1} itemCount={section.items.length}/></div>

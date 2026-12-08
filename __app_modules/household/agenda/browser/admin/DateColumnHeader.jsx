@@ -60,32 +60,32 @@ function AnotherDayModal({ opened, column, onClose, onMove }) {
   );
 }
 
+/** ‹ or ›: at the end of the dates it reads as unavailable but keeps focus. */
+function StepArrow({ go, label, children }) {
+  return (
+    <ActionIcon
+      variant="subtle"
+      size="sm"
+      aria-label={label}
+      aria-disabled={go ? undefined : true}
+      data-disabled={go ? undefined : true}
+      onClick={go || undefined}
+    >
+      {children}
+    </ActionIcon>
+  );
+}
+
 /** ‹ and › around a heading; each only where the table gives it (the first and last date shown). */
 function Stepper({ step, children }) {
   return (
     <Group gap={2} wrap="nowrap" justify="space-between" w="100%">
       {'previous' in step && (
-        <ActionIcon
-          variant="subtle"
-          size="sm"
-          aria-label="Earlier date"
-          disabled={!step.previous}
-          onClick={step.previous || undefined}
-        >
-          <IconChevronLeft size={14} />
-        </ActionIcon>
+        <StepArrow go={step.previous} label="Earlier date"><IconChevronLeft size={14} /></StepArrow>
       )}
       {children}
       {'next' in step && (
-        <ActionIcon
-          variant="subtle"
-          size="sm"
-          aria-label="Later date"
-          disabled={!step.next}
-          onClick={step.next || undefined}
-        >
-          <IconChevronRight size={14} />
-        </ActionIcon>
+        <StepArrow go={step.next} label="Later date"><IconChevronRight size={14} /></StepArrow>
       )}
     </Group>
   );

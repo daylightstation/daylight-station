@@ -677,4 +677,22 @@ describe('the dates that fit', () => {
     fireEvent.click(screen.getByRole('button', { name: '›' }));
     await waitFor(() => expect(headings()).toEqual(['w1', 'w2', 'w3']));
   });
+
+  it('the focused › keeps focus as the dates move, and the dates shown are announced', async () => {
+    const renderColumnHeader = (column, step) => (
+      <span>
+        {column.label}
+        {step && 'next' in step && <button type="button" onClick={step.next || undefined}>›</button>}
+      </span>
+    );
+    renderEditor({ columns: many, cellFor: fill, renderColumnHeader });
+    await waitFor(() => expect(headings()).toEqual(['w1', 'w2', 'w3']));
+    const next = screen.getByRole('button', { name: '›' });
+    next.focus();
+    fireEvent.click(next);
+    await waitFor(() => expect(headings()).toEqual(['w2', 'w3', 'w4']));
+    expect(document.activeElement).toBe(next);
+    const statuses = screen.getAllByRole('status').map((status) => status.textContent);
+    expect(statuses).toContain('Showing Dec 20 to Jan 3');
+  });
 });

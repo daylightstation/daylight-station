@@ -102,7 +102,10 @@ describe('DateColumnHeader', () => {
     renderHeader({ narrow: true, step: { previous, next: null } });
     fireEvent.click(screen.getByRole('button', { name: 'Earlier date' }));
     expect(previous).toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Later date' })).toBeDisabled();
+    // At the end it reads as unavailable but stays focusable, so focus is not dropped.
+    const later = screen.getByRole('button', { name: 'Later date' });
+    expect(later).toHaveAttribute('aria-disabled', 'true');
+    expect(later).not.toBeDisabled();
   });
 });
 
