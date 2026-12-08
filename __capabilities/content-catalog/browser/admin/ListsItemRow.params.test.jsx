@@ -8,12 +8,16 @@ import ListsItemRow from './ListsItemRow.jsx';
 import { registerItemParams, __resetItemParams } from './itemParams/registry.js';
 import { swapContentPayloads } from './listConstants.js';
 
-const fixture = vi.hoisted(() => ({ appOpen: [] }));
+const fixture = vi.hoisted(() => ({ appOpen: [], appPreview: [] }));
 vi.mock('../../../../frontend/src/lib/api.mjs', async original => ({
   ...await original(), DaylightAPI: vi.fn(async () => ({})),
 }));
 vi.mock('../../../../frontend/src/modules/AppContainer/AppContainer.jsx', () => ({
-  default: ({ open }) => { fixture.appOpen.push(open); return <div data-testid="app-preview" />; },
+  default: ({ open, preview }) => {
+    fixture.appOpen.push(open);
+    fixture.appPreview.push(preview);
+    return <div data-testid="app-preview" />;
+  },
 }));
 
 function StubEditor({ value, onChange }) {
@@ -41,6 +45,7 @@ beforeEach(() => {
   __resetItemParams();
   registerItemParams(stubType);
   fixture.appOpen = [];
+  fixture.appPreview = [];
 });
 
 function renderRow(item, { onUpdate = vi.fn(async () => ({ ok: true })) } = {}) {
@@ -181,6 +186,13 @@ describe('app preview', () => {
     fireEvent.click(screen.getByTitle('Preview app'));
     await screen.findByTestId('app-preview');
     expect(fixture.appOpen.at(-1)).toEqual({ app: 'stub-game/fhe', params: { rounds: 3 } });
+  });
+
+  it('opens the app as a preview, so it never records or uploads', async () => {
+    renderRow({ input: 'app:stub-game/fhe' });
+    fireEvent.click(screen.getByTitle('Preview app'));
+    await screen.findByTestId('app-preview');
+    expect(fixture.appPreview.at(-1)).toBe(true);
   });
 
   it('passes the plain string when the item has no params', async () => {

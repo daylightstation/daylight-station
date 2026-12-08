@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { daylightApiResponse } from '@/lib/api.mjs';
 import getLogger from '@/lib/logging/Logger.js';
+import { useIsPreview } from '@/modules/AppContainer/PreviewContext.js';
 import { putChunk, markChunkUploaded, getChunksForSession, purgeExpired } from "./chunkDb.js";
 
 // M4: Lazy logger — avoids import-time timing issues
@@ -44,6 +45,8 @@ async function retryChunkStorage(work, { sessionId, seq }, operation) {
 }
 
 export function useChunkUploader({ sessionId, week }) {
+  // An admin preview never uploads a recording.
+  const preview = useIsPreview();
   const [status, setStatus] = useState('idle'); // idle|syncing|offline|saved
   const [pendingCount, setPendingCount] = useState(0);
   const [lastAckedAt, setLastAckedAt] = useState(null);
@@ -77,6 +80,10 @@ export function useChunkUploader({ sessionId, week }) {
   }, []);
 
   const drain = useCallback(async () => {
+    if (preview) {
+      logger().info('recorder.suppressed', { reason: 'preview', step: 'upload' });
+      return;
+    }
     // C1: Cancel any pending retry — we are draining NOW; no need for a stale timer
     if (retryTimerRef.current) {
       clearTimeout(retryTimerRef.current);
@@ -132,7 +139,7 @@ export function useChunkUploader({ sessionId, week }) {
     setLastAckedAt(Date.now());
     setPendingCount(pendingCountRef.current);
     drain();
-  }, [sessionId, week]);
+  }, [sessionId, week, preview]);
 
   const enqueue = useCallback(async ({ seq, blob }) => {
     // M7: Synchronously push to in-memory queue FIRST — queue is authoritative for pending state.
@@ -166,6 +173,9 @@ export function useChunkUploader({ sessionId, week }) {
 
   // I3: beaconFlush is now fully synchronous — no awaits — uses precomputed base64 cache
   const beaconFlush = useCallback(() => {
+    if (preview) {
+      return;
+    }
     // Best-effort: send up to the next 3 pending chunks via sendBeacon.
     // sendBeacon is fire-and-forget; IndexedDB still has them for next load if they don't arrive.
     // Synchronous — no await allowed inside pagehide handlers (browser gives very limited time).
@@ -186,7 +196,7 @@ export function useChunkUploader({ sessionId, week }) {
         logger().warn('chunk.beacon-failed', { sessionId, seq: item.seq, error: err.message });
       }
     }
-  }, [sessionId, week]);
+  }, [sessionId, week, preview]);
 
   // C2: recoverLocal merges recovered chunks with any already-queued chunks, then sorts by seq
   // to prevent out-of-order delivery when enqueue and recoverLocal are called concurrently.

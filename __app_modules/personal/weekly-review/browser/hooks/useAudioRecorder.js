@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import getLogger from '@/lib/logging/Logger.js';
+import { useIsPreview } from '@/modules/AppContainer/PreviewContext.js';
 
 // I3: Lazy logger — avoids import-time timing issues
 let _logger;
@@ -79,6 +80,8 @@ registerProcessor('bridge-recorder-processor', BridgeProcessor);`;
 }
 
 export function useAudioRecorder({ onChunk }) {
+  // An admin preview shows the app; it never opens the microphone.
+  const preview = useIsPreview();
   const [isRecording, setIsRecording] = useState(false);
   const [duration, setDuration] = useState(0);
   const [silenceWarning, setSilenceWarning] = useState(false);
@@ -181,6 +184,10 @@ export function useAudioRecorder({ onChunk }) {
   }, []);
 
   const startRecording = useCallback(async () => {
+    if (preview) {
+      logger().info('recorder.suppressed', { reason: 'preview' });
+      return;
+    }
     logger().info('recorder.start-requested');
     try {
       setError(null);
@@ -271,7 +278,7 @@ export function useAudioRecorder({ onChunk }) {
       setError(`Microphone error: ${err.message}`);
       cleanup();
     }
-  }, [cleanup, startLevelMonitor, onChunk]);
+  }, [cleanup, startLevelMonitor, onChunk, preview]);
 
   const stopRecording = useCallback(() => {
     const state = mediaRecorderRef.current?.state;
@@ -284,6 +291,10 @@ export function useAudioRecorder({ onChunk }) {
   }, []);
 
   const reconnect = useCallback(async () => {
+    if (preview) {
+      logger().info('recorder.suppressed', { reason: 'preview' });
+      return;
+    }
     logger().info('recorder.reconnect-requested');
     try {
       // Tear down only the stream side; keep timer/duration/seq intact so the
@@ -360,7 +371,7 @@ export function useAudioRecorder({ onChunk }) {
       logger().error('recorder.reconnect-failed', { error: err.message });
       return false;
     }
-  }, [onChunk, cleanup, startLevelMonitor]);
+  }, [onChunk, cleanup, startLevelMonitor, preview]);
 
   return { isRecording, duration, micLevelRef, silenceWarning, firstAudibleFrameSeen, disconnected, error, startRecording, stopRecording, reconnect };
 }

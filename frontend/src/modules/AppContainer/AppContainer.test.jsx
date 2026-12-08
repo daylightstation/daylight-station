@@ -25,3 +25,20 @@ it('renders registered apps with participant props only for the matching consume
  const view=render(React.createElement(AppContainer,{open:'aware/example',participantLaunch:result,clear:()=>{}}));expect(await screen.findByText('example:neutral')).toBeTruthy();
  view.rerender(React.createElement(AppContainer,{open:'ordinary',participantLaunch:result,clear:()=>{}}));expect(await screen.findByText('ordinary')).toBeTruthy();cleanup();registrySpy.mockRestore();
 });
+
+it('tells the app it is shown in a preview only when asked', async () => {
+  const React = await import('react');
+  const { render, screen, cleanup } = await import('@testing-library/react');
+  const { default: AppContainer } = await import('./AppContainer.jsx');
+  const { useIsPreview } = await import('./PreviewContext.js');
+  const Probe = () => React.createElement('div', null, useIsPreview() ? 'preview' : 'live');
+  const entry = { component: async () => ({ default: Probe }) };
+  const registry = await import('../../lib/appRegistry.js');
+  const registrySpy = vi.spyOn(registry, 'getApp').mockImplementation(() => entry);
+  const view = render(React.createElement(AppContainer, { open: 'probe', clear: () => {}, preview: true }));
+  expect(await screen.findByText('preview')).toBeTruthy();
+  view.rerender(React.createElement(AppContainer, { open: 'probe', clear: () => {} }));
+  expect(await screen.findByText('live')).toBeTruthy();
+  cleanup();
+  registrySpy.mockRestore();
+});

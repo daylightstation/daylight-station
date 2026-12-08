@@ -418,6 +418,7 @@ function ListsItemRow({
                   ? { app: item.input?.replace(/^app:\s*/, ''), params: item.params }
                   : item.input?.replace(/^app:\s*/, '')}
                 clear={() => setPreviewOpen(false)}
+                preview
               />
             </div>
           )}

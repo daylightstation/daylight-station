@@ -3,6 +3,7 @@ import { useEffect, useMemo, lazy, Suspense } from "react";
 import "./AppContainer.scss";
 import { getApp } from "../../lib/appRegistry.js";
 import { getChildLogger } from "../../lib/logging/singleton.js";
+import { PreviewContext } from "./PreviewContext.js";
 
 export function parseAppInput(open) {
   const raw = open?.app || open?.open || open;
@@ -32,7 +33,8 @@ export function appPropsFromOpen(entry, open) {
   return props;
 }
 
-export default function AppContainer({ open, clear, participantLaunch }) {
+// `preview`: the app is shown in an admin preview; recorders and uploads inside it stay off.
+export default function AppContainer({ open, clear, participantLaunch, preview = false }) {
   // Parse app string - may contain param after slash (e.g., "art/nativity")
   const {app, param} = parseAppInput(open);
   const hasParams = isAppParams(open) && isAppParams(open.params);
@@ -67,9 +69,14 @@ export default function AppContainer({ open, clear, participantLaunch }) {
 
   const appProps = { clear, ...participantPropsForApp(entry, participantLaunch), ...appPropsFromOpen(entry, open) };
 
+  const activityId = app === 'school' ? 'school:workspace' : `app:${app}`;
   return (
-    <SupervisedActivity activityId={app==='school'?'school:workspace':`app:${app}`}><Suspense fallback={null}>
-      <Component {...appProps} />
-    </Suspense></SupervisedActivity>
+    <PreviewContext.Provider value={Boolean(preview)}>
+      <SupervisedActivity activityId={activityId}>
+        <Suspense fallback={null}>
+          <Component {...appProps} />
+        </Suspense>
+      </SupervisedActivity>
+    </PreviewContext.Provider>
   );
 }
