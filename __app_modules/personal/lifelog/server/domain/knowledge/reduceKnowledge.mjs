@@ -79,6 +79,26 @@ export function reduceKnowledge({ snapshot, proposals, evidence, asOf, timezone,
   return { batch, rejected };
 }
 
+/**
+ * A verified reply written directly to a loop's question message. The owner's own words
+ * become evidence; on a progress loop they are the progress note and count as the check-in.
+ */
+export function applyReplyNote({ object, evidence, cooldownFloor = 3 }) {
+  if (object?.kind !== 'loop' || !evidence?.ref || typeof evidence.content !== 'string' || !evidence.content.trim() || !Number.isFinite(evidence.at) || !evidence.localDate) throw new TypeError('Invalid reply note');
+  if ((object.evidence ?? []).some(item => item.ref === evidence.ref)) return structuredClone(object);
+  const next = structuredClone(object);
+  next.evidence.push({ ref: evidence.ref, date: evidence.localDate, at: evidence.at, quote: evidence.content, source: 'user' });
+  if (evidence.localDate > next.touched) next.touched = evidence.localDate;
+  if (next.loop.kind_of === 'progress') {
+    const progress = [...(next.loop.progress ?? [])];
+    const today = progress.at(-1)?.on === evidence.localDate ? progress.pop() : { on: evidence.localDate };
+    next.loop.progress = [...progress, { ...today, noteRef: evidence.ref }].slice(-20);
+    next.loop.ask.skip_count = 0;
+    next.loop.ask.eligible_from = addDays(evidence.localDate, Math.max(cooldownFloor, next.loop.ask.cooldown_days ?? 7));
+  }
+  return next;
+}
+
 /** Reverts one tap decision to its recorded before-images; the undo is itself a tap decision. */
 export function undoUserReply({ object, receiptId, undoReceiptId, asOf }) {
   if (object?.kind !== 'loop' || typeof receiptId !== 'string' || !receiptId || typeof undoReceiptId !== 'string' || !undoReceiptId) throw new TypeError('Invalid undo');

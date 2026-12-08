@@ -5,7 +5,7 @@ const named = title => typeof title === 'string' && title.trim() ? title.trim() 
 export function loopTapView(result) {
   const title = named(result?.title);
   if (result?.status === 'applied' && result.outcome) return {
-    text: `✓ ${title}: ${result.outcome}.`,
+    text: `✓ ${title}: ${result.outcome}.` + (result.action === 'progress' && result.ownMessage ? '\nWhat moved? Reply to this message with a line and I\'ll note it.' : ''),
     choices: result.undo ? [[{ text: 'Undo', callback_data: result.undo }]] : []
   };
   if (result?.status === 'undone' && result.question) return {

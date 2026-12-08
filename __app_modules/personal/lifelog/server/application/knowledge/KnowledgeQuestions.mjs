@@ -3,7 +3,7 @@ import moment from 'moment-timezone';
 import { reviewKnowledge } from '../../domain/knowledge/reviewKnowledge.mjs';
 import { selectQuestions, experimentArm } from '../../domain/knowledge/selectQuestions.mjs';
 import { buildQuestion, loopChoices, loopKeyboardRows, replyOutcome } from '../../domain/knowledge/questionForms.mjs';
-import { applyUserReply, reduceKnowledge, undoUserReply } from '../../domain/knowledge/reduceKnowledge.mjs';
+import { applyUserReply, applyReplyNote, reduceKnowledge, undoUserReply } from '../../domain/knowledge/reduceKnowledge.mjs';
 import { localDateFor } from '../../domain/knowledge/calendar.mjs';
 import { REPLY_WINDOW_MS, evidenceProblem, normalizeQuote } from '../../domain/knowledge/contracts.mjs';
 import { mutateKnowledge, stateBatch } from './knowledgeMutation.mjs';
@@ -1652,6 +1652,7 @@ export class KnowledgeQuestions {
     principal,
     sourceId,
     length,
+    evidence = null,
     asOf
   }) {
     const p = this.#principal(principal);
@@ -1714,7 +1715,14 @@ export class KnowledgeQuestions {
             arm: origin.arm
           };
         }
-        return stateBatch({
+        // A direct reply to one loop question is that loop's note, applied deterministically.
+        const noted = attribution === 'reply_to' && direct.length === 1 ? snapshot.objects[direct[0].objectId] : null;
+        const note = noted?.kind === 'loop' && ['open', 'waiting'].includes(noted.status) && evidence?.ref === 'journalist:msg:' + sourceId ? applyReplyNote({
+          object: noted,
+          evidence
+        }) : null;
+        if (note) result.notedObjectId = noted.id;
+        const batch = stateBatch({
           asks,
           messageReplies,
           attributedSources: {
@@ -1728,6 +1736,8 @@ export class KnowledgeQuestions {
           sourceId,
           attribution
         }]);
+        if (note) batch.upserts = [note];
+        return batch;
       }
     });
     return result;

@@ -345,6 +345,7 @@ export function createKnowledgeRuntime(options = {}) {
         principal: p,
         sourceId,
         length: row.content.length,
+        evidence: row,
         asOf
       });
       return entry.onEntrySaved({

@@ -80,3 +80,12 @@ it('returns a skipped quiz loop after its explicit three-day deferral instead of
  state.health.lastSweepAt=Date.parse('2026-11-06T15:00Z');
  expect(select(state,{askDate:'2026-11-06',asOf:Date.parse('2026-11-06T15:00Z')}).questions.map(q=>q.objectId)).toEqual(['loop.application-reply']);
 });
+
+describe('progress loops', () => {
+  it('treat a recent journal mention as the check-in and wait out the cooldown from it', () => {
+    const quiet = loop({ id: 'loop.quiet', loop: { ...loop().loop, kind_of: 'progress' } });
+    const mentioned = loop({ id: 'loop.mentioned', loop: { ...loop().loop, kind_of: 'progress' }, evidence: [...loop().evidence, { ref: 'journalist:msg:recent', date: '2026-10-31', quote: 'Worked on it', source: 'user' }] });
+    const ids = select(snapshot({ [quiet.id]: quiet, [mentioned.id]: mentioned })).questions.map(q => q.objectId);
+    expect(ids).toEqual(['loop.quiet']);
+  });
+});

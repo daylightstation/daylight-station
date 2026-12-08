@@ -1312,3 +1312,21 @@ describe('per-question messages, undo and stale buttons', () => {
     expect((await d.store.read({ username: 'sample' })).objects[item.id].status).toBe(item.status);
   });
 });
+
+describe('reply notes', () => {
+  it('saves a direct reply to a progress question as that loop\'s note and defers the next ask', async () => {
+    const item = loop({ loop: { ...loop().loop, kind_of: 'progress' } });
+    const d = setup({ objects: { [item.id]: item } });
+    const delivery = await prepared(d);
+    await d.service.recordDelivery({ username: 'sample', deliveryId: delivery.deliveryId, botMessageId: '99', questionMessageIds: { [delivery.items[0].questionId]: '100' }, asOf: AS_OF });
+    const principal = d.principal(null, { type: 'text', messageId: '120', replyToMessageId: '100' });
+    const sourceId = 'reply-source';
+    const evidence = { ref: 'journalist:msg:' + sourceId, sourceId, localDate: '2026-11-03', at: AS_OF + 5000, content: 'Drafted the launch post.' };
+    const result = await d.service.attributeEntry({ principal, sourceId, length: evidence.content.length, evidence, asOf: AS_OF + 6000 });
+    expect(result).toMatchObject({ attribution: 'reply_to', notedObjectId: item.id });
+    const loopAfter = (await d.store.read({ username: 'sample' })).objects[item.id];
+    expect(loopAfter.evidence.at(-1)).toMatchObject({ ref: evidence.ref, quote: 'Drafted the launch post.', source: 'user' });
+    expect(loopAfter.loop.progress.at(-1)).toMatchObject({ on: '2026-11-03', noteRef: evidence.ref });
+    expect(loopAfter.loop.ask.eligible_from).toBe('2026-11-10');
+  });
+});

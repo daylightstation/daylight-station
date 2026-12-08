@@ -30,7 +30,7 @@ it('edits a question with its own message in place, with Undo',async()=>{
  const d=setup(),edits=[],responseContext={updateMessage:vi.fn(async(id,u)=>edits.push([id,u])),sendMessage:vi.fn()};
  d.runtime.companion.handleCallback=vi.fn(async()=>({status:'applied',channel:'morning',scope:'loop',ownMessage:true,action:'progress',outcome:'progress logged',title:'Sample project',undo:'kb1:sample:u'}));
  expect(await d.adapter.handleCallback({principal:callbackPrincipal,callbackData:'kb1:sample:p',conversationId:principal.conversationId,responseContext})).toMatchObject({handled:true,status:'applied'});
- expect(edits).toEqual([['99',{text:'✓ Sample project: progress logged.',choices:[[{text:'Undo',callback_data:'kb1:sample:u'}]]}]]);
+ expect(edits).toEqual([['99',{text:"✓ Sample project: progress logged.\nWhat moved? Reply to this message with a line and I'll note it.",choices:[[{text:'Undo',callback_data:'kb1:sample:u'}]]}]]);
  expect(responseContext.sendMessage).not.toHaveBeenCalled();
 });
 it('replies instead of editing when the question shares the debrief message',async()=>{

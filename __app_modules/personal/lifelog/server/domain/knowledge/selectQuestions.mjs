@@ -39,6 +39,9 @@ export function selectQuestions({ snapshot, askDate, asOf, timezone, max = 2 }) 
     if (lastAskDate && daysBetween(lastAskDate,askDate) < 3) continue;
     const lastOrdinaryAskDate=mine.filter(a=>a.response?.action!=='skip').map(a=>a.askDate).filter(Boolean).sort().at(-1);
     if(lastOrdinaryAskDate&&daysBetween(lastOrdinaryAskDate,askDate)<Math.max(3,policy.cooldown_days??7))continue;
+    // Writing about an ongoing effort is itself a check-in; do not ask about it again so soon.
+    const lastMention = (object.evidence ?? []).filter(e => e.source === 'user' && !e.retracted).map(e => e.date).filter(Boolean).sort().at(-1);
+    if (object.loop?.kind_of === 'progress' && lastMention && daysBetween(lastMention, askDate) < Math.max(3, policy.cooldown_days ?? 7)) continue;
     const question = buildQuestion({ object }); if (!question) continue;
     const moved = object.evidence?.some(e => !e.retracted && e.source === 'user' && e.date === object.touched && mine.length && (e.at ?? 0) > Math.max(...mine.map(a => a.deliveredAt))) ?? false;
     candidates.push({ object, question, score: scoreLoop({stakes:object.loop?.stakes ?? 1, overdueDays: object.loop?.due ? daysBetween(object.loop.due,askDate) : 0, evidenceMoved:moved,unansweredAsks:ignored}) });
