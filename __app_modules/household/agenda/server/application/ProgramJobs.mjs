@@ -97,7 +97,10 @@ export class ProgramJobs {
     }
   }
 
-  /** Warn about each row of an open list whose content no longer resolves. */
+  /**
+   * Warn about each row of an open list whose source answers that its content
+   * is gone; a row whose source could not say is noted at debug only.
+   */
   async checkPlayable(ids) {
     if (!this.playability) {
       return;
@@ -111,14 +114,12 @@ export class ProgramJobs {
         if (item.active === false || typeof item.input !== 'string') {
           continue;
         }
-        const playable = await this.playability.canPlay(item.input);
-        if (playable === false) {
-          this.logger.warn?.('agenda.occurrence.cannot_play', {
-            seriesId: ids.seriesId,
-            date,
-            rowId: item.uid,
-            input: item.input,
-          });
+        const { state, sourceId } = await this.playability.canPlay(item.input);
+        const row = { seriesId: ids.seriesId, date, rowId: item.uid, input: item.input, sourceId };
+        if (state === 'missing') {
+          this.logger.warn?.('agenda.occurrence.cannot_play', row);
+        } else if (state === 'unknown') {
+          this.logger.debug?.('agenda.occurrence.playability_unknown', row);
         }
       }
     }

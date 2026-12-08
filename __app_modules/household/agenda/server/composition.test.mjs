@@ -114,6 +114,7 @@ describe('the jobs that keep program series written', () => {
     consumerRegistry: new ParticipantConsumerRegistry(),
     gaming: { resolveTarget: async () => null, resolveItemImage: async () => null },
     logger: {
+      debug: (event, data) => logs.push({ event, data }),
       info: (event, data) => logs.push({ event, data }),
       warn: (event, data) => logs.push({ event, data }),
       error: (event, data) => logs.push({ event, data }),
@@ -165,12 +166,19 @@ describe('the jobs that keep program series written', () => {
     expect(failed[0].data).toMatchObject({ seriesId: 'midweek', reason: 'boot' });
   });
 
-  it('warns about a row whose content no longer resolves', async () => {
-    const playability = { canPlay: async (input) => input !== 'src:song/1' };
+  it('warns about a row whose source answers its content is gone, and only notes an unknown one', async () => {
+    let state = 'missing';
+    const playability = { canPlay: async () => ({ state, sourceId: 'library' }) };
     const runtime = runtimeWith({ programJobs: true, playability });
     await runtime.program.jobs.booted;
     const warnings = logs.filter((entry) => entry.event === 'agenda.occurrence.cannot_play');
     expect(warnings.map((entry) => entry.data.date)).toEqual(['2026-01-07', '2026-01-14']);
-    expect(warnings[0].data).toMatchObject({ seriesId: 'midweek', rowId: 'a', input: 'src:song/1' });
+    const expected = { seriesId: 'midweek', rowId: 'a', input: 'src:song/1', sourceId: 'library' };
+    expect(warnings[0].data).toMatchObject(expected);
+    logs.length = 0;
+    state = 'unknown';
+    await runtimeWith({ programJobs: true, playability }).program.jobs.booted;
+    expect(logs.filter((entry) => entry.event === 'agenda.occurrence.cannot_play')).toEqual([]);
+    expect(logs.filter((entry) => entry.event === 'agenda.occurrence.playability_unknown')).toHaveLength(2);
   });
 });

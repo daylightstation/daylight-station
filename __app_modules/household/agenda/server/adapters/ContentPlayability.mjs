@@ -1,22 +1,31 @@
 /**
- * Whether a content id still resolves, through the content catalog's source
- * registry: true when its source finds the item, false when the source
- * answers that it has none, null when no source claims the id or the source
- * could not be asked (nothing is known).
+ * Whether a content id still resolves, asked of the content catalog's source
+ * registry: { state, sourceId }.
+ *
+ *   playable  the source found the item
+ *   missing   the source answered that it has no such item (code not_found or status 404)
+ *   unknown   no source claims the id, the source gave no answer, or it could not be reached
+ *
+ * Only `missing` is a finding; an unreachable source is never reported as unplayable.
  */
+function isNotFound(error) {
+  return error?.code === 'not_found' || error?.status === 404 || error?.statusCode === 404;
+}
+
 export function createContentPlayability({ registry }) {
   return {
     async canPlay(contentId) {
       const resolved = typeof registry?.resolve === 'function' ? registry.resolve(contentId) : null;
       const adapter = resolved?.adapter;
+      const sourceId = adapter?.source ?? null;
       if (!adapter || typeof adapter.getItem !== 'function') {
-        return null;
+        return { state: 'unknown', sourceId };
       }
       try {
         const item = await adapter.getItem(resolved.localId);
-        return Boolean(item);
-      } catch {
-        return null;
+        return { state: item ? 'playable' : 'unknown', sourceId };
+      } catch (error) {
+        return { state: isNotFound(error) ? 'missing' : 'unknown', sourceId };
       }
     },
   };
