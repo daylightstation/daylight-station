@@ -96,6 +96,28 @@ final class PayloadMedia {
         return port.call(new JSONObject().put("op", "lookup").put("surface", "phone").put("query", query == null ? "" : query).toString(), waitMs);
     }
 
+    /**
+     * The phone's search drawn as home's sources answer: the first state as soon as anything has
+     * arrived, with {searchId, seq, done}. A payload that does not stream answers once, without
+     * a searchId (done).
+     */
+    String lookupStream(String query, long waitMs) throws Exception {
+        return port.call(new JSONObject().put("op", "lookup").put("surface", "phone").put("query", query == null ? "" : query)
+                .put("stream", true).toString(), waitMs);
+    }
+
+    /** The next state of search {@code searchId} after {@code seq}: waits up to {@code pollMs} for a change. */
+    String lookupNext(String query, int searchId, int seq, long pollMs, long waitMs) throws Exception {
+        return port.call(new JSONObject().put("op", "lookup").put("surface", "phone").put("query", query == null ? "" : query)
+                .put("stream", true).put("searchId", searchId).put("after", seq).put("wait", pollMs).toString(), waitMs);
+    }
+
+    /** Lets search {@code searchId} go: the payload drops its connection and home stops its sources. */
+    void lookupCancel(int searchId) {
+        try { port.call(new JSONObject().put("op", "lookup-cancel").put("searchId", searchId).toString(), 0); }
+        catch (Exception olderOrNotUp) { /* an older payload ends it when the next search starts */ }
+    }
+
     /** Asks home to check (and repair) a media file: {ok, state: readable|unreadable|missing|unknown}. */
     String mediaSourceCheck(String contentId, long waitMs) throws Exception {
         return port.call(new JSONObject().put("op", "media-source-check").put("contentId", contentId).toString(), waitMs);

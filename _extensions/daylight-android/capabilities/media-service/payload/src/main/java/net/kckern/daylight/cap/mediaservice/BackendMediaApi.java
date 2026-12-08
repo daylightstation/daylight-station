@@ -87,6 +87,23 @@ final class BackendMediaApi implements MediaApi {
     }
 
     /**
+     * One streamed search over Plex, the text sources (hymns only from the sing-along source) and
+     * the household's own lists and saved queries. Home starts the lists first and they arrive
+     * first ({@code tier: own}); Plex arrives when it answers. Not 2xx: Refused, nothing read.
+     */
+    @Override public Http.Lines searchStream(String text, int take) throws Exception {
+        Http.Lines lines = http.openLines(backend.url("/api/v1/content/query/search/stream?text=" + URLEncoder.encode(text, "UTF-8")
+                + "&take=" + take + "&source=" + URLEncoder.encode(String.join(",", StreamedSearch.SOURCES), "UTF-8")
+                + "&singalong.collection=hymn"));
+        int status = lines.status();
+        if (status < 200 || status >= 300) {
+            lines.close();
+            throw new Refused("search stream", status);
+        }
+        return lines;
+    }
+
+    /**
      * GET the text route, with If-None-Match when a tag is held. 204 is none (null); 304 is
      * "what you hold is current"; a 404 that is not home's own {error:"not_found"} JSON is a
      * home without the route (routeMissing).

@@ -1116,10 +1116,35 @@ There is no version picker: home's default text and recording per volume. Offlin
 lists what is kept, the text among it under the Read along heading (`Lookup.offlineLibrary`),
 and a kept text collection opens from the phone when its level was never read.
 
-**Search** (spec 10; `Lookup.groups`, `TextRows`). The phone's `lookup` asks home twice at once:
-Plex (`source=plex`) and the text sources (`source=readalong,singalong,local,text` with
-`singalong.collection=hymn`), the text half on its own threads and never waited on past 2.5 s
-(`TEXT_SEARCH_WAIT_MS`); a late text answer is dropped and the result is Plex's alone (logged).
+**Search** (spec 10; `Lookup.groups`, `TextRows`, `StreamedSearch`). The phone's `lookup` is one
+streamed request to home, `GET /api/v1/content/query/search/stream` with
+`source=list,query,readalong,singalong,local,text,plex` and `singalong.collection=hymn`, read
+as server-sent events on its own thread (`SseEvents`, `MediaServiceCapability.readLive`).
+Home starts the household's own lists (watchlists, programs, menus, saved queries) first and
+they arrive first; no source waits on another. The shell asks with `stream: true` 150 ms after
+the last keystroke and gets the first state as soon as anything has arrived, with
+`searchId`, `seq` and `done`; it then asks again with `searchId` and `after: seq` (each ask
+waits up to 2 s for a change) until `done`. Each new state is drawn by inserting only the new
+rows and headings (`SearchRows`): a group that arrives late (Plex's Movies, say) goes below the
+groups already shown (`Lookup.stableOrder`), an author's books go after the Books shown
+(`Lookup.appendBooks`), and nothing on screen moves up. While sources are still out the line
+says "Searching…" or "Searching for more…", never "Nothing called…". A new keystroke, a
+cleared field or a closed page sends `lookup-cancel`; the payload drops the connection and
+home aborts the sources still running. A new streamed search also replaces the last one.
+Only an answer complete from every source is remembered for the minute (the lookups cache).
+`plexLate` and `textLate` say a source failed or the stream ended without it. A shell that
+does not send `stream` gets one answer that waits for every source (up to 15 s); a home
+without the stream route (a refused status) is asked the old way, Plex and the text sources
+at once (`searchHalves`, which the car's voice search still uses). Unreachable home is the
+offline answer, as before.
+
+The **Lists** group is first: a row per watchlist, program, menu or saved query (ids
+`watchlist:`, `program:`, `menu:`, `query:`) with a line such as "Watchlist · 12 items" (the
+kind alone when home sends no count). A tap opens it as a playlist is opened: `c:<id>` read
+through the list catalog (`a:0|<id>`, `BrowseActivity.browseId`), as the library's list
+sources are. `search.query` also counts `lists` and reports `streamed`, `firstResultMs` (from
+the ask to the first row drawn) and `plexMs` (to Plex's answer or failure), never the words.
+
 Text rows go in two groups, **Scripture** (chapters, verses, books) and **Hymns and poems**,
 between Talks and courses and Albums; a conference talk is in **Talks and courses**. A scripture
 reference ("alma 32", "john 3:16") is one row above every group with no heading

@@ -39,6 +39,14 @@ final class SearchState {
         return new SearchState(away + dot(plan), true);
     }
 
+    /**
+     * While sources are still answering: rows that came are shown and the line says more may
+     * come. Never "Nothing called…" before every source has answered.
+     */
+    static SearchState partial(int count) {
+        return new SearchState(count == 0 ? "Searching…" : "Searching for more…", false);
+    }
+
     private static String dot(SearchRetry.Waiting plan) {
         return plan == SearchRetry.Waiting.TIMER ? " · trying again"
                 : plan == SearchRetry.Waiting.NETWORK ? " · will try again when you're back online" : "";

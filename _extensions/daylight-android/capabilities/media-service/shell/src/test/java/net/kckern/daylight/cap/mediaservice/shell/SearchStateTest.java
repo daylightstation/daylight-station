@@ -44,4 +44,11 @@ public class SearchStateTest {
         assertEquals("", s.line);
         assertFalse(s.tryAgain);
     }
+
+    @Test public void whileSourcesAreAnsweringTheLineSaysMoreMayCome() {
+        assertEquals("Searching…", SearchState.partial(0).line);
+        assertEquals("Searching for more…", SearchState.partial(3).line);
+        assertFalse(SearchState.partial(0).tryAgain);
+        assertFalse(SearchState.partial(0).line.startsWith("Nothing called"));
+    }
 }

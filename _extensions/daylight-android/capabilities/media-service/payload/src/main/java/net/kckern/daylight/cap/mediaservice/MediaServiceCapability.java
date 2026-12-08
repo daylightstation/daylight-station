@@ -394,6 +394,7 @@ public final class MediaServiceCapability implements Capability {
     /** May be called twice. Detaches only this payload's handler: a successor may already be attached. */
     @Override public void stop() {
         started = false;
+        cancelLive();
         port.detach(onCall);
         if (inbox != null) inbox.stop();
         ExecutorService w = worker;
@@ -983,6 +984,7 @@ public final class MediaServiceCapability implements Capability {
             if ("action".equals(op)) return action(request);
             if ("search".equals(op)) return search(request);
             if ("lookup".equals(op)) return lookup(request);
+            if ("lookup-cancel".equals(op)) return lookupCancel(request);
             if ("library".equals(op)) return library(request);
             if ("parents".equals(op)) {
                 String cid = Json.str(request, "id");
@@ -2347,8 +2349,15 @@ public final class MediaServiceCapability implements Capability {
      */
     /**
      * The phone's search (ops:docs/superpowers/specs/2026-11-26-phone-lookup-and-browse.md):
-     * results grouped Books, Albums, Artists, Playlists, Tracks, audio only. With no home,
-     * the collections kept on this phone that match, as {offline: true}.
+     * results grouped Lists, Books, Albums, Artists, Playlists, Tracks… With no home, the
+     * collections kept on this phone that match, as {offline: true}.
+     *
+     * One streamed request to home (MediaApi.searchStream) covers every source. With
+     * {@code stream: true} (a shell that draws as sources answer) the first answer comes as soon
+     * as anything has arrived, with {searchId, seq, done}; the shell asks again with
+     * {@code searchId} and {@code after: seq} and gets the next state when it changes. Without
+     * it (an older shell) the answer waits for every source, as it always did. A home without
+     * the stream route is asked the old way (Plex and the text sources, searchHalves).
      */
     private Outcome lookup(JSONObject request) throws Exception {
         Object raw = request.opt("query");
@@ -2356,57 +2365,48 @@ public final class MediaServiceCapability implements Capability {
         final String text = BrowseTree.searchText(raw instanceof String ? (String) raw : "");
         // Movies and Shows are the phone's alone: a caller that names no surface gets audio (LibraryKinds.visibleIn).
         final String surface = Json.str(request, "surface");
-        if (text.isEmpty()) return new Outcome(200, Replies.ok().put("groups", new JSONArray()).put("offline", false));
-        JSONObject body;
-        String reason = null, failure = null, branch = "search";
+        final boolean stream = request.optBoolean("stream", false);
+        if (text.isEmpty()) return new Outcome(200, Replies.ok().put("groups", new JSONArray()).put("offline", false).put("done", true));
+        final int searchId = request.optInt("searchId", 0);
+        String[] branch = { "search" };
+        if (stream && searchId > 0) {
+            LiveLookup s;
+            synchronized (liveLock) { s = live; }
+            // Replaced by a newer search, or the screen let it go: nothing more comes for it.
+            if (s == null || s.id != searchId) return new Outcome(200, Replies.ok().put("groups", new JSONArray()).put("done", true).put("gone", true));
+            s.found.awaitChange(request.optInt("after", 0), Math.max(0, Math.min(LOOKUP_POLL_MAX_MS, request.optLong("wait", LOOKUP_POLL_MAX_MS))));
+            return answerOf(s, true, branch);
+        }
         JSONObject remembered = lookups.get(surface + "|" + text, clock.getAsLong());
         if (remembered != null) {
             // The same search a moment ago (typing back over a word, Back to the results): no new round trip.
             JSONObject out = Replies.ok();
             for (java.util.Iterator<String> k = remembered.keys(); k.hasNext(); ) { String key = k.next(); out.put(key, remembered.get(key)); }
-            return new Outcome(200, out);
+            return new Outcome(200, out.put("done", true));
         }
-        boolean textLate = false, plexLate = false;
+        LiveLookup s = startLive(text, surface, stream);
+        if (stream) s.found.awaitChange(0, LOOKUP_FIRST_WAIT_MS);
+        else {
+            s.found.awaitDone(LOOKUP_BLOCKING_WAIT_MS);
+            // Past the wait, what has come is the answer; the stream is dropped (home stops its sources).
+            if (!s.found.done()) s.cancel();
+        }
+        return answerOf(s, stream, branch);
+    }
+
+    /** One search's answer as it stands; offline (what is kept) when home could not be read at all. */
+    private Outcome answerOf(LiveLookup s, boolean stream, String[] branch) throws Exception {
+        JSONObject body;
+        String reason = null, failure = null;
         try {
-            Halves halves = searchHalves(text, 60, 60);
-            textLate = halves.textLate;
-            if (halves.plexFailed != null) {
-                // Both halves failed: home is not answering (the offline answer below). Only Plex: the text half alone.
-                if (halves.textFound == null) throw halves.plexFailed;
-                plexLate = true;
-                if (core != null) core.shell().note("MEDIA", "search: Plex did not answer (" + FailureReason.of(halves.plexFailed) + "): the text sources only");
-            }
-            JSONObject found = halves.merged();
-            branch = "kinds";
-            LibraryKinds kinds = kinds();
-            branch = "groups";
-            body = Lookup.groups(found, backend, 5, kinds, surface, LibraryKinds.visibleIn(surface, LibraryKinds.MOVIES) ? videoSections() : null);
-            health.answered();
-            // An author found by name shows their books too (at most two authors, eight books
-            // each), the authors asked at once rather than one after the other (audit).
-            List<String[]> authors = Lookup.authors(found, 2, kinds);
-            List<java.util.concurrent.CompletableFuture<JSONObject>> books = new ArrayList<>();
-            for (String[] a : authors) {
-                books.add(java.util.concurrent.CompletableFuture.supplyAsync(() -> {
-                    try { return api.list(a[0], 8, 0); } catch (Exception oneAuthor) { return null; }
-                }));
-            }
-            for (int i = 0; i < authors.size(); i++) {
-                try {
-                    JSONObject listed = books.get(i).get(8, java.util.concurrent.TimeUnit.SECONDS);
-                    if (listed != null) Lookup.prependBooks(body, Lookup.booksOf(listed, authors.get(i)[1], backend, 8));
-                } catch (Exception oneAuthor) { /* the author row still leads to them */ }
-            }
-            // An answer missing a half is not remembered: the next ask tries both again.
-            if (textLate) body.put("textLate", true);
-            if (plexLate) body.put("plexLate", true);
-            if (!textLate && !plexLate) lookups.put(surface + "|" + text, body, clock.getAsLong());
-            JSONArray listed = body.optJSONArray("groups");
-            for (int g = 0; listed != null && g < listed.length(); g++) {
-                JSONArray its = listed.getJSONObject(g).optJSONArray("items");
-                for (int i = 0; its != null && i < its.length(); i++) {
-                    if (its.getJSONObject(i).optBoolean("video")) videoIds.note(its.getJSONObject(i).optString("contentId"));
-                }
+            Exception failed = s.found.failure();
+            if (failed != null && !s.found.heard()) {
+                // A home without the stream route (or one refusing it): the two searches, as before.
+                if (failed instanceof MediaApi.Refused) body = halvesBody(s.text, s.surface, branch);
+                else throw failed;
+                body.put("done", true).put("plexDone", true);
+            } else {
+                body = snapshot(s, stream, branch);
             }
         } catch (IllegalArgumentException bad) {
             throw bad;
@@ -2414,18 +2414,227 @@ public final class MediaServiceCapability implements Capability {
             health.failed(clock.getAsLong());
             // Names, and with two or more words the kept texts themselves (readalong spec 10.6), held parsed while unchanged.
             KeptText keptTexts = keptText();
-            body = Lookup.offline(kept().list(), text, new KeptTextSource() {
+            body = Lookup.offline(kept().list(), s.text, new KeptTextSource() {
                 @Override public JSONObject text(String trackId) { return keptTexts.read(trackId); }
                 @Override public String stamp(String trackId) { return keptTexts.stamp(trackId); }
             }, offlineTexts, clock);
+            body.put("done", true);
             // Why home did not answer: the phone says "Home isn't answering", not "Offline", for a slow home.
             reason = FailureReason.of(unreachable);
             failure = unreachable.getClass().getSimpleName();
         }
         JSONObject out = Replies.ok();
-        if (reason != null) out.put("reason", reason).put("branch", branch).put("failure", failure);
+        if (reason != null) out.put("reason", reason).put("branch", branch[0]).put("failure", failure);
         for (java.util.Iterator<String> k = body.keys(); k.hasNext(); ) { String key = k.next(); out.put(key, body.get(key)); }
         return new Outcome(200, out);
+    }
+
+    /**
+     * What has arrived, grouped. Streamed: groups keep the places they were first shown in and
+     * an author's books go after the Books already shown; a complete answer from every source
+     * is remembered for a minute.
+     */
+    private JSONObject snapshot(LiveLookup s, boolean stream, String[] branch) throws Exception {
+        StreamedSearch f = s.found;
+        boolean done = f.done();
+        JSONObject found = f.found();
+        branch[0] = "kinds";
+        LibraryKinds kinds = kinds();
+        branch[0] = "groups";
+        JSONObject body = Lookup.groups(found, backend, 5, kinds, s.surface, LibraryKinds.visibleIn(s.surface, LibraryKinds.MOVIES) ? videoSections() : null);
+        for (JSONArray books : f.books()) {
+            if (stream) Lookup.appendBooks(body, books); else Lookup.prependBooks(body, books);
+        }
+        if (stream) synchronized (s.shownGroups) { Lookup.stableOrder(body, s.shownGroups); }
+        if (f.heard()) health.answered();
+        boolean plexLate = f.plexLate(), textLate = f.textLate();
+        if (plexLate && s.notedPlexLate.compareAndSet(false, true) && core != null) core.shell().note("MEDIA", "search: Plex did not answer: the other sources only");
+        if (textLate && s.notedTextLate.compareAndSet(false, true) && core != null) core.shell().note("MEDIA", "search: the text sources did not answer");
+        // An answer missing a source is not remembered: the next ask tries every source again.
+        if (textLate) body.put("textLate", true);
+        if (plexLate) body.put("plexLate", true);
+        if (done && f.complete() && !f.cancelled() && !plexLate && !textLate) lookups.put(s.surface + "|" + s.text, body, clock.getAsLong());
+        JSONArray listed = body.optJSONArray("groups");
+        for (int g = 0; listed != null && g < listed.length(); g++) {
+            JSONArray its = listed.getJSONObject(g).optJSONArray("items");
+            for (int i = 0; its != null && i < its.length(); i++) {
+                if (its.getJSONObject(i).optBoolean("video")) videoIds.note(its.getJSONObject(i).optString("contentId"));
+            }
+        }
+        JSONObject out = new JSONObject(body.toString());
+        out.put("done", done).put("plexDone", done || f.plexDone());
+        if (stream) out.put("searchId", s.id).put("seq", f.seq());
+        return out;
+    }
+
+    /** The old way, for a home without the stream route: Plex and the text sources (searchHalves), one answer. */
+    private JSONObject halvesBody(String text, String surface, String[] branch) throws Exception {
+        boolean textLate, plexLate = false;
+        Halves halves = searchHalves(text, 60, 60);
+        textLate = halves.textLate;
+        if (halves.plexFailed != null) {
+            // Both halves failed: home is not answering (the offline answer). Only Plex: the text half alone.
+            if (halves.textFound == null) throw halves.plexFailed;
+            plexLate = true;
+            if (core != null) core.shell().note("MEDIA", "search: Plex did not answer (" + FailureReason.of(halves.plexFailed) + "): the text sources only");
+        }
+        JSONObject found = halves.merged();
+        branch[0] = "kinds";
+        LibraryKinds kinds = kinds();
+        branch[0] = "groups";
+        JSONObject body = Lookup.groups(found, backend, 5, kinds, surface, LibraryKinds.visibleIn(surface, LibraryKinds.MOVIES) ? videoSections() : null);
+        health.answered();
+        JSONArray books = authorsBooks(found, kinds);
+        if (books.length() > 0) Lookup.prependBooks(body, books);
+        if (textLate) body.put("textLate", true);
+        if (plexLate) body.put("plexLate", true);
+        if (!textLate && !plexLate) lookups.put(surface + "|" + text, body, clock.getAsLong());
+        return body;
+    }
+
+    /**
+     * An author found by name shows their books too (at most two authors, eight books each),
+     * the authors asked at once rather than one after the other (audit).
+     */
+    private JSONArray authorsBooks(JSONObject found, LibraryKinds kinds) throws Exception {
+        List<String[]> authors = Lookup.authors(found, 2, kinds);
+        List<java.util.concurrent.CompletableFuture<JSONObject>> asked = new ArrayList<>();
+        for (String[] a : authors) {
+            asked.add(java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try { return api.list(a[0], 8, 0); } catch (Exception oneAuthor) { return null; }
+            }));
+        }
+        JSONArray all = new JSONArray();
+        for (int i = 0; i < authors.size(); i++) {
+            try {
+                JSONObject listed = asked.get(i).get(8, java.util.concurrent.TimeUnit.SECONDS);
+                if (listed == null) continue;
+                JSONArray books = Lookup.booksOf(listed, authors.get(i)[1], backend, 8);
+                for (int b = 0; b < books.length(); b++) all.put(books.get(b));
+            } catch (Exception oneAuthor) { /* the author row still leads to them */ }
+        }
+        return all;
+    }
+
+    // ── the live search: one streamed request, read on its own thread ──
+
+    /** How long the first streamed answer waits for anything to arrive. */
+    static final long LOOKUP_FIRST_WAIT_MS = 8_000;
+    /** The most a shell's next ask waits for a change. */
+    static final long LOOKUP_POLL_MAX_MS = 5_000;
+    /** An older shell's search waits this long for every source (Plex and an author's books). */
+    static final long LOOKUP_BLOCKING_WAIT_MS = 15_000;
+    static final String SEARCH_STREAM_THREAD = "daylight-search-stream";
+
+    /** One search being read from home. */
+    static final class LiveLookup {
+        final int id;
+        final String text, surface;
+        final StreamedSearch found;
+        /** The groups in the order the shell was shown them (Lookup.stableOrder). */
+        final List<String> shownGroups = new ArrayList<>();
+        final java.util.concurrent.atomic.AtomicBoolean notedPlexLate = new java.util.concurrent.atomic.AtomicBoolean();
+        final java.util.concurrent.atomic.AtomicBoolean notedTextLate = new java.util.concurrent.atomic.AtomicBoolean();
+        volatile net.kckern.daylight.core.backend.Http.Lines lines;
+
+        LiveLookup(int id, String text, String surface, StreamedSearch found) {
+            this.id = id;
+            this.text = text;
+            this.surface = surface;
+            this.found = found;
+        }
+
+        /** Stops reading and drops the connection: home aborts the sources still running. */
+        void cancel() {
+            found.cancel();
+            net.kckern.daylight.core.backend.Http.Lines l = lines;
+            if (l != null) l.close();
+        }
+    }
+
+    private final Object liveLock = new Object();
+    /** The shell's streamed search: one at a time, a new one replaces (cancels) it. */
+    private LiveLookup live;
+    private final java.util.concurrent.atomic.AtomicInteger liveIds = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * Starts reading one search. A streamed one replaces the shell's last (its connection is
+     * dropped); an older shell's blocking one is its caller's alone.
+     */
+    private LiveLookup startLive(String text, String surface, boolean stream) {
+        LiveLookup s = new LiveLookup(liveIds.incrementAndGet(), text, surface, new StreamedSearch(() -> System.nanoTime() / 1_000_000));
+        if (stream) {
+            LiveLookup old;
+            synchronized (liveLock) { old = live; live = s; }
+            if (old != null) old.cancel();
+        }
+        Thread t = new Thread(() -> readLive(s), SEARCH_STREAM_THREAD);
+        t.setDaemon(true);
+        t.start();
+        return s;
+    }
+
+    /** {op: lookup-cancel, searchId}: the shell let the search go (a new keystroke, the field cleared, the screen closed). */
+    private Outcome lookupCancel(JSONObject request) throws Exception {
+        int searchId = request.optInt("searchId", 0);
+        LiveLookup s = null;
+        synchronized (liveLock) {
+            if (live != null && (searchId == 0 || live.id == searchId)) { s = live; live = null; }
+        }
+        if (s != null) s.cancel();
+        return new Outcome(200, Replies.ok().put("cancelled", s != null));
+    }
+
+    private void cancelLive() {
+        LiveLookup s;
+        synchronized (liveLock) { s = live; live = null; }
+        if (s != null) s.cancel();
+    }
+
+    /** Reads the stream into the search until home says complete, the link drops or the search is cancelled. */
+    private void readLive(LiveLookup s) {
+        StreamedSearch f = s.found;
+        net.kckern.daylight.core.backend.Http.Lines lines = null;
+        try {
+            lines = api.searchStream(s.text, 60);
+            if (lines == null) { f.end(new MediaApi.Refused("search stream", 404)); return; }
+            s.lines = lines;
+            if (f.cancelled()) return;
+            final boolean[] plexSeen = { false };
+            SseEvents events = new SseEvents(event -> {
+                f.accept(event);
+                if (!plexSeen[0] && f.plexDone()) {
+                    plexSeen[0] = true;
+                    findAuthorsBooks(f);
+                }
+            });
+            String line;
+            while (!f.ended() && (line = lines.readLine()) != null) events.line(line);
+            if (!f.ended()) events.end();
+            f.end(null);
+        } catch (Exception failed) {
+            f.end(f.cancelled() ? null : failed);
+        } finally {
+            if (lines != null) lines.close();
+        }
+    }
+
+    /** Once Plex has answered: the books of an author it found by name, appended when they come. */
+    private void findAuthorsBooks(StreamedSearch f) {
+        f.hold();
+        Thread t = new Thread(() -> {
+            JSONArray books = null;
+            try {
+                JSONObject plex = f.plexFound();
+                if (plex.getJSONArray("items").length() > 0 && !f.cancelled()) books = authorsBooks(plex, kinds());
+            } catch (Exception none) {
+                // the author row still leads to them
+            } finally {
+                f.release(books);
+            }
+        }, SEARCH_STREAM_THREAD);
+        t.setDaemon(true);
+        t.start();
     }
 
     /** Plex's half and the text sources' half of one search (readalong P10). */
