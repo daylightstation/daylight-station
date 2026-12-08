@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ListDraftEditor from './ListDraftEditor.jsx';
+import { clearCache } from '../lib/siblingsCache.js';
 
 vi.mock('./CapabilityWarning.jsx', () => ({ CapabilityWarning: () => null }));
 vi.mock('./ImagePickerModal.jsx', () => ({ default: () => null }));
@@ -43,6 +44,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function renderEditor(props = {}) {
@@ -69,7 +71,16 @@ async function openCell(column, rowIndex) {
     return found;
   });
   fireEvent.click(card);
-  return within(cell).findByRole('textbox', { name: 'Search content...' });
+  return searchInputIn(cell);
+}
+
+// The open cell's search input (its role becomes "combobox" once it lists results).
+function searchInputIn(cell) {
+  return waitFor(() => {
+    const input = cell.querySelector('input[aria-label="Search content..."]');
+    expect(input).not.toBeNull();
+    return input;
+  });
 }
 
 async function pickInCell(column, rowIndex, value) {
@@ -202,6 +213,42 @@ describe('cells across dates', () => {
     fireEvent.keyDown(second, { key: 'Tab', code: 'Tab', shiftKey: true });
     await within(cellAt('d1', 0)).findByRole('textbox', { name: 'Search content...' });
     expect(within(cellAt('d1', 1)).queryByRole('textbox')).toBeNull();
+  });
+
+  it('Tab commits the highlighted search result and opens the next date', async () => {
+    // The batch search path (no EventSource) answers every query with two items.
+    vi.stubGlobal('EventSource', undefined);
+    const found = {
+      items: [
+        { id: 'src:item/5', title: 'Item Five', source: 'src', type: 'track' },
+        { id: 'src:item/6', title: 'Item Six', source: 'src', type: 'track' },
+      ],
+    };
+    const answer = globalThis.fetch.getMockImplementation();
+    globalThis.fetch.mockImplementation(async (url) => {
+      const path = new URL(url, location.origin).pathname;
+      if (path === '/api/v1/content/query/search') return Response.json(found);
+      return answer(url);
+    });
+    const { onEdit } = renderEditor({ columns, cellFor });
+    const cell = cellAt('d1', 0);
+    await within(cell).findByText('Item One');
+    fireEvent.click(cell.querySelector('.content-display'));
+    const input = await searchInputIn(cell);
+    fireEvent.change(input, { target: { value: 'item' } });
+    await screen.findByText('Item Six');
+    fireEvent.keyDown(input, { key: 'ArrowDown', code: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'ArrowDown', code: 'ArrowDown' });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Tab', code: 'Tab' });
+    });
+    expect(onEdit).toHaveBeenCalledWith({
+      type: 'update-cell',
+      itemUid: 'row-a',
+      column: 'd1',
+      changes: { input: 'src:item/6' },
+    });
+    await searchInputIn(cellAt('d2', 0));
   });
 
   it('Tab skips a held date', async () => {
