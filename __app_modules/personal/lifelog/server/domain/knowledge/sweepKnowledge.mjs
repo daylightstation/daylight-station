@@ -21,7 +21,9 @@ export function sweepKnowledge({ snapshot, asOf, timezone }) {
     const mine = asks.filter(a => a.objectId === object.id && (object.loop.ask?.reopenedAt == null || a.deliveredAt > object.loop.ask.reopenedAt));
     const skips = mine.filter(a => a.response?.action === 'skip');
     const lastSkip = skips.map(a => a.response.at).filter(Number.isFinite).sort((a,b) => b-a)[0];
-    const lastEvidenceDay = [object.loop.due, object.touched].filter(Boolean).sort().at(-1);
+    // A revive is fresh evidence: an age-retired loop brought back must not age out again at once.
+    const revivedDay = Number.isFinite(object.loop.ask?.reopenedAt) ? localDateFor(object.loop.ask.reopenedAt, timezone) : null;
+    const lastEvidenceDay = [object.loop.due, object.touched, revivedDay].filter(Boolean).sort().at(-1);
     const old = object.loop.due && daysBetween(lastEvidenceDay, today) >= 60;
     const ignored = unansweredAsks(snapshot, object.id, asOf, object.loop.ask?.reopenedAt).length;
     if ((old || ignored >= (object.loop.ask?.max_asks ?? 2) || skips.length >= 2) && !isPinned(object, 'status')) object.status = 'stale';
@@ -33,7 +35,9 @@ export function sweepKnowledge({ snapshot, asOf, timezone }) {
     }
   }
   const messageReplyTimes=Object.values(snapshot.state?.messageReplies??{}).filter(reply=>reply.arm==='knowledge'&&reply.channel==='morning'&&Number.isFinite(reply.at)&&reply.at<=asOf&&['reply_to','window'].includes(reply.attribution)&&asks.some(ask=>ask.channel==='morning'&&ask.botMessageId===reply.botMessageId&&ask.deliveredAt<=reply.at)).map(reply=>reply.at);
-  const replyAt = Math.max(0,...messageReplyTimes, ...asks.filter(a => a.response && ['yes','not_yet','drop','progress','later_1d','later_1w','later_1m','text','engaged'].includes(a.response.action)).map(a => a.response.at ?? 0));
+  // Acting on the Monday card is engagement too, even if that morning's questions go untouched.
+  const cardTapTimes = Object.values(snapshot.state?.appliedReceipts ?? {}).filter(row => row.channel === 'card' && Number.isFinite(row.at) && row.at <= asOf).map(row => row.at);
+  const replyAt = Math.max(0,...messageReplyTimes, ...cardTapTimes, ...asks.filter(a => a.response && ['yes','not_yet','drop','progress','later_1d','later_1w','later_1m','text','engaged'].includes(a.response.action)).map(a => a.response.at ?? 0));
   const previous = snapshot.state?.backoff ?? null;
   const mornings = new Map();
   // A superseded ask (redrawn or replaced form) was never a chance to answer.

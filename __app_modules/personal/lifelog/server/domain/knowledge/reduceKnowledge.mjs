@@ -119,12 +119,21 @@ function loopEdits(before, after, meta) {
   const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])];
   return keys.filter(key => !same(before?.[key], after?.[key])).map(key => {
     const old = before?.[key], now = after?.[key];
-    // Lists that only grew (receipts, progress) record just the new items, not two copies.
-    if (Array.isArray(old) && Array.isArray(now) && now.length > old.length && same(now.slice(0, old.length), old)) return { path: 'loop.' + key, op: 'append', length: old.length, items: structuredClone(now.slice(old.length)), ...meta };
+    // Lists that only grew (receipts, progress), or grew while a capped window dropped its
+    // oldest entries, record just the new items and what was dropped, not two copies.
+    if (Array.isArray(old) && Array.isArray(now)) {
+      for (let drop = 0; drop < old.length && drop <= 4; drop++) {
+        const kept = old.slice(drop);
+        if (now.length > kept.length && same(now.slice(0, kept.length), kept)) return { path: 'loop.' + key, op: 'append', length: old.length, ...(drop ? { dropped: structuredClone(old.slice(0, drop)) } : {}), items: structuredClone(now.slice(kept.length)), ...meta };
+      }
+    }
     return { path: 'loop.' + key, before: structuredClone(old ?? null), after: structuredClone(now ?? null), ...meta };
   });
 }
-const appended = (value, edit) => Array.isArray(value) && value.length === edit.length + edit.items.length && same(value.slice(edit.length), edit.items);
+const appended = (value, edit) => {
+  const kept = edit.length - (edit.dropped?.length ?? 0);
+  return Array.isArray(value) && value.length === kept + edit.items.length && same(value.slice(kept), edit.items);
+};
 /** A tap can be undone only while what it wrote is still what the object holds. */
 export function undoableTap({ object, receiptId }) {
   const edits = (object?.user_edits ?? []).filter(edit => edit.by === 'tap' && edit.receiptId === receiptId);
@@ -140,8 +149,8 @@ export function undoUserReply({ object, receiptId, undoReceiptId, asOf }) {
   const next = structuredClone(object);
   for (const edit of edits) {
     const current = readPath(next, edit.path);
-    const before = edit.op === 'append' ? current.slice(0, edit.length) : structuredClone(edit.before);
-    next.user_edits.push(edit.op === 'append' ? { path: edit.path, op: 'truncate', length: edit.length, items: structuredClone(edit.items), at: asOf, by: 'tap', receiptId: undoReceiptId } : { path: edit.path, before: structuredClone(current ?? null), after: before, at: asOf, by: 'tap', receiptId: undoReceiptId });
+    const before = edit.op === 'append' ? [...structuredClone(edit.dropped ?? []), ...current.slice(0, current.length - edit.items.length)] : structuredClone(edit.before);
+    next.user_edits.push(edit.op === 'append' ? { path: edit.path, op: 'truncate', length: edit.length, items: structuredClone(edit.items), ...(edit.dropped ? { restored: structuredClone(edit.dropped) } : {}), at: asOf, by: 'tap', receiptId: undoReceiptId } : { path: edit.path, before: structuredClone(current ?? null), after: before, at: asOf, by: 'tap', receiptId: undoReceiptId });
     writePath(next, edit.path, edit.op === 'append' && !before.length ? null : before);
   }
   next.loop.appliedReceiptIds = [...(next.loop.appliedReceiptIds ?? []), undoReceiptId];
@@ -158,6 +167,7 @@ export function reviveLoop({ object, receiptId, asOf, timezone }) {
   const today = localDateFor(asOf, timezone), next = structuredClone(object);
   next.status = 'open';
   next.closedOn = null;
+  if (today > next.touched) next.touched = today;
   next.loop.appliedReceiptIds = [...(next.loop.appliedReceiptIds ?? []), receiptId];
   next.loop.answer = { at: asOf, by: 'tap', result: 'revive', receiptId };
   next.loop.ask = { ...next.loop.ask, reopenedAt: asOf, eligible_from: addDays(today, 1), skip_count: 0 };

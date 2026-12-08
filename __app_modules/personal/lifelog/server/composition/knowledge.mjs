@@ -192,7 +192,7 @@ export function createKnowledgeRuntime(options = {}) {
     await deliverCard(username);
   }
   /** The Monday open-items card, after the weekly review; one per local date. */
-  async function deliverCard(username) {
+  async function deliverCard(username, retried = false) {
     const card = await questions.prepareOpenLoopsCard({
       username,
       asOf: clock()
@@ -229,7 +229,9 @@ export function createKnowledgeRuntime(options = {}) {
           uncertain: true,
           asOf: clock()
         });
-      } catch {/* The card stays prepared and is not resent today. */}
+      } catch {/* The delivery stays prepared and is not resent. */}
+      // One retry later the same day; prepareOpenLoopsCard allows a second attempt only.
+      if (!retried && !stopped) scheduler.after(2 * 3600000, () => track(() => deliverCard(username, true).catch(() => null)));
       return null;
     }
   }

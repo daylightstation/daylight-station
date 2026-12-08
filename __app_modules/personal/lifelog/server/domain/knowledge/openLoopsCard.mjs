@@ -25,7 +25,13 @@ export function selectCardItems({ objects, today }) {
 
 function detail(object, today) {
   const loop = object.loop ?? {};
-  if (['stale', 'dropped'].includes(object.status)) return object.status === 'stale' ? `retired ${shortDate(object.closedOn)}, unanswered` : `let go ${shortDate(object.closedOn)}`;
+  if (object.status === 'dropped') return `let go ${shortDate(object.closedOn)}`;
+  if (object.status === 'stale') {
+    // The sweep retires a loop either for unanswered asks or for going 60 days past due.
+    const lastDay = [loop.due, object.touched].filter(Boolean).sort().at(-1);
+    const why = loop.due && lastDay && daysBetween(lastDay, object.closedOn) >= 60 ? 'long past due' : 'unanswered';
+    return `retired ${shortDate(object.closedOn)}, ${why}`;
+  }
   const parts = [];
   if (loop.kind_of === 'progress') parts.push('ongoing');
   if (loop.due) parts.push(daysBetween(loop.due, today) > 0 ? `was due ${shortDate(loop.due)}` : `due ${shortDate(loop.due)}`);

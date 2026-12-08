@@ -1530,3 +1530,55 @@ describe('Monday open-items card', () => {
     expect(JSON.stringify(object.user_edits).length).toBeLessThan(12000);
   });
 });
+
+describe('card follow-ups', () => {
+  const monday = Date.parse('2026-11-09T15:00Z');
+  const health = { available: true, conflicted: false, recovering: false, lastSweepAt: monday };
+  const press = async (d, data, action, at) => {
+    const decoded = d.tokens.decode(data), principal = d.principal(data, { messageId: '300', callbackId: 'cf-' + action + '-' + at });
+    return d.service.reply({ principal, token: decoded.nonce, action, botMessageId: '300', receiptId: principal.receiptId, asOf: at });
+  };
+  it('keeps an age-retired loop open after revive through the next sweep, and labels it', async () => {
+    const { sweepKnowledge } = await import('../../domain/knowledge/sweepKnowledge.mjs');
+    const aged = loop({ id: 'loop.aged', title: 'Aged sample', status: 'stale', closedOn: '2026-11-06', touched: '2026-08-01', loop: { ...loop().loop, due: '2026-08-15' } });
+    const d = setup({ objects: { [aged.id]: aged }, health });
+    const card = await d.service.prepareOpenLoopsCard({ username: 'sample', asOf: monday });
+    expect(card.html).toContain('retired Nov 6, long past due');
+    await d.service.recordDelivery({ username: 'sample', deliveryId: card.deliveryId, botMessageId: '300', asOf: monday });
+    await press(d, card.choices[0][0].callback_data, 'revive', monday + 1000);
+    const snapshot = await d.store.read({ username: 'sample' });
+    const batch = sweepKnowledge({ snapshot, asOf: monday + 20 * 3600000, timezone: 'America/Los_Angeles' });
+    expect(batch.upserts.find(o => o.id === aged.id)?.status ?? snapshot.objects[aged.id].status).toBe('open');
+  });
+  it('redraws instead of applying when the item changed elsewhere, and counts card taps as engagement', async () => {
+    const open = loop({ id: 'loop.card-open', title: 'Card open' });
+    const d = setup({ objects: { [open.id]: open }, health });
+    const card = await d.service.prepareOpenLoopsCard({ username: 'sample', asOf: monday });
+    await d.service.recordDelivery({ username: 'sample', deliveryId: card.deliveryId, botMessageId: '300', asOf: monday });
+    const snapshot = await d.store.read({ username: 'sample' });
+    await d.store.commit({ username: 'sample', expectedRevision: snapshot.revision, runId: 'answered-elsewhere', batch: { events: [], moves: [], statePatch: {}, previewOnly: false, upserts: [{ ...snapshot.objects[open.id], status: 'answered', closedOn: '2026-11-09' }] } });
+    const result = await press(d, card.choices[0][1].callback_data, 'drop', monday + 1000);
+    expect(result).toMatchObject({ status: 'already_applied', channel: 'card' });
+    expect(result.card.html).toContain('<s>Card open</s>: done');
+    expect((await d.store.read({ username: 'sample' })).objects[open.id].status).toBe('answered');
+  });
+  it('allows one same-day retry when the first card send failed', async () => {
+    const d = setup({ objects: { 'loop.r': loop({ id: 'loop.r', title: 'Retry sample' }) }, health });
+    const first = await d.service.prepareOpenLoopsCard({ username: 'sample', asOf: monday });
+    await d.service.recordDeliveryFailure({ username: 'sample', deliveryId: first.deliveryId, uncertain: true, asOf: monday });
+    const second = await d.service.prepareOpenLoopsCard({ username: 'sample', asOf: monday + 1000 });
+    expect(second.sendAllowed).toBe(true);
+    await d.service.recordDeliveryFailure({ username: 'sample', deliveryId: second.deliveryId, uncertain: true, asOf: monday + 1000 });
+    expect((await d.service.prepareOpenLoopsCard({ username: 'sample', asOf: monday + 2000 })).sendAllowed).toBe(false);
+  });
+  it('keeps history small once the progress window starts rolling, and still undoes exactly', async () => {
+    const { applyUserReply, undoUserReply } = await import('../../domain/knowledge/reduceKnowledge.mjs');
+    let object = loop({ loop: { ...loop().loop, kind_of: 'progress' } });
+    for (let i = 0; i < 24; i++) object = applyUserReply({ object, action: 'progress', receiptId: 'r' + i, asOf: AS_OF + i * 7 * 86400000, timezone: 'America/Los_Angeles' });
+    // Growth is linear and small per tap: no entry carries a full copy of a list or the loop.
+    expect(Math.max(...object.user_edits.map(edit => JSON.stringify(edit).length))).toBeLessThan(400);
+    const before = structuredClone(object.loop.progress);
+    const tapped = applyUserReply({ object, action: 'progress', receiptId: 'r-last', asOf: AS_OF + 30 * 7 * 86400000, timezone: 'America/Los_Angeles' });
+    expect(undoUserReply({ object: tapped, receiptId: 'r-last', undoReceiptId: 'u-last', asOf: AS_OF + 30 * 7 * 86400000 + 1 }).loop.progress).toEqual(before);
+  });
+});

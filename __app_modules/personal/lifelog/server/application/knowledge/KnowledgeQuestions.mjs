@@ -10,6 +10,8 @@ import { REPLY_WINDOW_MS, evidenceProblem, normalizeQuote } from '../../domain/k
 import { mutateKnowledge, stateBatch } from './knowledgeMutation.mjs';
 const DAY = 86400000;
 /** A token's question form: set when the question is redrawn, else from its question id. */
+const CARD_STATUS = Object.freeze({ answered: 'done', dropped: 'let go', stale: 'retired', open: 'open again', waiting: 'open again' });
+const cardActionFits = (action, status) => action === 'revive' ? ['stale', 'dropped'].includes(status) : ['open', 'waiting'].includes(status);
 const formOf = token => token.form ?? String(token.questionId ?? '').split(':').pop();
 const fail = code => {
   throw Object.assign(new Error(code), {
@@ -564,7 +566,9 @@ export class KnowledgeQuestions {
       runId: this.#id(),
       build: snapshot => {
         if (!this.#fresh(snapshot, asOf)) fail('KNOWLEDGE_UNAVAILABLE');
-        if (snapshot.state.openLoopCards?.[askDate]) {
+        const previousCard = snapshot.state.deliveries?.[snapshot.state.openLoopCards?.[askDate]];
+        // One retry the same day if the first send failed before Telegram acknowledged it.
+        if (snapshot.state.openLoopCards?.[askDate] && !(previousCard && ['cancelled', 'quarantined'].includes(previousCard.status) && (previousCard.attempt ?? 1) < 2)) {
           output = {
             status: 'already_prepared',
             sendAllowed: false
@@ -641,7 +645,7 @@ export class KnowledgeQuestions {
               createdAt: asOf,
               expiresAt,
               status: 'prepared',
-              attempt: 1
+              attempt: (previousCard?.attempt ?? 0) + 1
             }
           },
           openLoopCards: {
@@ -657,14 +661,16 @@ export class KnowledgeQuestions {
   #cardView(objects, tokens, cardItems, today, asOf) {
     const rows = cardItems.filter(item => objects[item.objectId]).map(item => {
       const token = tokens[item.nonce],
-        answered = token?.status === 'consumed';
+        answered = token?.status === 'consumed',
+        object = objects[item.objectId];
+      const changedElsewhere = !answered && !cardActionFits(item.section === 'retired' ? 'revive' : 'yes', object.status);
       return {
         ...item,
-        object: objects[item.objectId],
+        object,
         outcome: answered ? token.action === 'revive' ? 'brought back, asking from tomorrow' : replyOutcome({
           action: token.action,
           form: formOf(token)
-        }) : null,
+        }) : changedElsewhere ? CARD_STATUS[object.status] ?? 'changed since' : null,
         undoable: answered && Number.isFinite(token.consumedAt) && asOf - token.consumedAt <= DAY
       };
     });
@@ -1420,6 +1426,16 @@ export class KnowledgeQuestions {
           if (!['yes', 'not_yet', 'drop', 'skip', 'progress', 'revive'].includes(action) && !Object.hasOwn(DEFER_DAYS, action)) fail('KNOWLEDGE_TOKEN_SCOPE');
           const object = snapshot.objects[token.objectId];
           if (!object) fail('KNOWLEDGE_TARGET_MISSING');
+          // A card row whose item changed elsewhere since Monday (answered from a morning
+          // question, revived, retired) must not apply; the card is redrawn to show why.
+          if (token.channel === 'card' && !cardActionFits(action, object.status)) {
+            result = {
+              status: 'already_applied',
+              channel: 'card',
+              card: this.#cardResult(snapshot, token, null, asOf)
+            };
+            return null;
+          }
           // Buttons sent under an older question form must not apply that form's meaning.
           const sentForm = formOf(token);
           const currentForm = object.loop?.kind_of ?? 'status';
@@ -1511,7 +1527,8 @@ export class KnowledgeQuestions {
             [receiptId]: {
               deliveryId: token.deliveryId,
               action,
-              channel: token.channel
+              channel: token.channel,
+              at: asOf
             }
           },
           ...(token.channel === 'quiz' ? {
