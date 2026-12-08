@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { confirmAbsent } from './FileIO.mjs';
 
 let root;
@@ -14,6 +14,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
@@ -37,5 +38,39 @@ describe('confirmAbsent', () => {
       .resolves.toBeUndefined();
     await expect(confirmAbsent({ roots: [root], prefixed: [{ dir: songs, prefix: '17', extensions: ['.yml'] }] }))
       .rejects.toMatchObject({ code: 'cannot_tell' });
+  });
+});
+
+describe('confirmAbsent cost', () => {
+  it('tells a root is not empty by reading one entry, never by listing it', async () => {
+    for (let index = 0; index < 50; index += 1) fs.writeFileSync(path.join(root, `file-${index}`), '');
+    const readdir = vi.spyOn(fs.promises, 'readdir');
+    const readdirSync = vi.spyOn(fs, 'readdirSync');
+    const opendir = vi.spyOn(fs.promises, 'opendir');
+    await confirmAbsent({ roots: [root], paths: [path.join(root, 'gone.yml')] });
+    expect(opendir).toHaveBeenCalledWith(root);
+    expect(readdir).not.toHaveBeenCalledWith(root);
+    expect(readdirSync).not.toHaveBeenCalled();
+  });
+
+  it('keeps a root\'s health for 30 s', async () => {
+    const opendir = vi.spyOn(fs.promises, 'opendir');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const where = { roots: [root], paths: [path.join(root, 'gone.yml')] };
+    await confirmAbsent(where);
+    now.mockReturnValue(1_000_000 + 29_000);
+    await confirmAbsent(where);
+    expect(opendir).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(1_000_000 + 31_000);
+    await confirmAbsent(where);
+    expect(opendir).toHaveBeenCalledTimes(2);
+  });
+
+  it('a check that hangs (a stuck mount) gives up as unreachable', async () => {
+    vi.spyOn(fs.promises, 'stat').mockImplementation(() => new Promise(() => {}));
+    const started = Date.now();
+    await expect(confirmAbsent({ roots: [], paths: [path.join(root, 'gone.yml')] }, { timeoutMs: 50 }))
+      .rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    expect(Date.now() - started).toBeLessThan(500);
   });
 });

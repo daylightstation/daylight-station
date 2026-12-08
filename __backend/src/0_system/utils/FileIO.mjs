@@ -1081,11 +1081,53 @@ async function prefixedState({ dir, prefix, extensions }) {
   return found ? 'present' : 'absent';
 }
 
-/** Throws unless the root is a readable folder holding at least one entry. */
+/** How long a root's health (readable and not empty, or the error) is kept. */
+const ROOT_HEALTH_KEPT_MS = 30 * 1000;
+/** The whole check gives up after this, as unreachable: a stuck mount never answers. */
+const ABSENCE_CHECK_MS = 1000;
+/** Root path → { at, error }. */
+const rootHealth = new Map();
+
+/** Null when the root is a readable folder with an entry; the error otherwise. Reads one entry only. */
+async function readRootHealth(root) {
+  try {
+    const dir = await fs.promises.opendir(root);
+    try {
+      const first = await dir.read();
+      if (first) return null;
+    } finally {
+      await dir.close();
+    }
+    return Object.assign(new Error(`Empty store root (an unmounted mountpoint?): ${root}`), { code: 'EMPTY_ROOT' });
+  } catch (error) {
+    return error;
+  }
+}
+
+/** Throws unless the root is a readable folder holding at least one entry; kept for 30 s. */
 async function checkRoot(root) {
-  const stats = await fs.promises.stat(root);
-  if (stats.isDirectory() && (await fs.promises.readdir(root)).length === 0) {
-    throw Object.assign(new Error(`Empty store root (an unmounted mountpoint?): ${root}`), { code: 'EMPTY_ROOT' });
+  const kept = rootHealth.get(root);
+  if (kept && Date.now() - kept.at < ROOT_HEALTH_KEPT_MS) {
+    if (kept.error) throw kept.error;
+    return;
+  }
+  const error = await readRootHealth(root);
+  rootHealth.set(root, { at: Date.now(), error });
+  if (error) throw error;
+}
+
+/** `promise`, or an ETIMEDOUT rejection after `ms`. */
+async function withinDeadline(promise, ms) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(Object.assign(new Error(`Absence check took over ${ms} ms`), { code: 'ETIMEDOUT' }));
+    }, ms);
+  });
+  try {
+    return await Promise.race([promise, deadline]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1099,10 +1141,19 @@ async function checkRoot(root) {
  * Any other error (EIO, ESTALE, EACCES, ETIMEDOUT: an unavailable mount) is
  * thrown as it is. A throw means the caller answers "could not be reached",
  * never "gone".
+ *
+ * Asynchronous throughout, so a stuck mount never blocks the process; a
+ * root's health is kept for 30 s, and the whole check gives up after 1 s
+ * (ETIMEDOUT).
  * @param {{roots?: string[], paths?: string[],
  *   prefixed?: Array<{dir: string, prefix: string, extensions: string[]}>}} where
+ * @param {{timeoutMs?: number}} [options]
  */
-export async function confirmAbsent({ roots = [], paths = [], prefixed = [] } = {}) {
+export async function confirmAbsent(where = {}, { timeoutMs = ABSENCE_CHECK_MS } = {}) {
+  return withinDeadline(checkAbsent(where), timeoutMs);
+}
+
+async function checkAbsent({ roots = [], paths = [], prefixed = [] }) {
   for (const root of roots.filter(Boolean)) {
     await checkRoot(root);
   }
