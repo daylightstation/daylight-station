@@ -177,22 +177,56 @@ export function followingDate({ calendar, date, occurrences = {} }) {
   return candidates.find((candidate) => !occurrences[candidate]?.skipped) ?? null;
 }
 
-/** The ordered inputs each `next` row walks. A source that cannot be read gives an empty sequence. */
-export async function loadSequences({ program, sequenceSource, logger }) {
+const SEQUENCE_TTL_MS = 60 * 1000;
+
+/**
+ * A sequence from the source, or from `cache` when asked for in the last
+ * minute. A failure is cached too, so one outage is reported once.
+ * `fresh` is false for a cached answer.
+ */
+async function cachedSequence({ sequenceSource, contentId, cache, now }) {
+  const hit = cache?.get(contentId);
+  if (hit && now.getTime() - hit.at < SEQUENCE_TTL_MS) {
+    return { ...hit, fresh: false };
+  }
+  let entry;
+  try {
+    entry = { result: await sequenceSource.sequence({ contentId }), error: null, at: now.getTime() };
+  } catch (error) {
+    entry = { result: null, error, at: now.getTime() };
+  }
+  cache?.set(contentId, entry);
+  return { ...entry, fresh: true };
+}
+
+/**
+ * The ordered inputs each `next` row walks: { sequences, failed }. A source
+ * that cannot be read gives an empty sequence and its row id in `failed`;
+ * callers then keep what is written rather than rewrite from an empty sequence.
+ */
+export async function loadSequences({ program, sequenceSource, logger, seriesId = null, cache = null, now }) {
   const sequences = {};
+  const failed = [];
+  let reported = null;
   for (const [rowId, row] of Object.entries(program.rows)) {
     if (row.rule?.kind !== 'next') {
       continue;
     }
-    try {
-      const result = await sequenceSource.sequence({ contentId: row.rule.within });
-      sequences[rowId] = result.ids;
-    } catch (error) {
-      sequences[rowId] = [];
-      logger.warn?.('agenda.program.sequence_unavailable', { rowId, code: error.code ?? null });
+    const answer = await cachedSequence({ sequenceSource, contentId: row.rule.within, cache, now: now ?? new Date() });
+    if (!answer.error) {
+      sequences[rowId] = answer.result.ids;
+      continue;
+    }
+    sequences[rowId] = [];
+    failed.push(rowId);
+    if (answer.fresh && !reported) {
+      reported = answer.error;
     }
   }
-  return sequences;
+  if (reported) {
+    logger.warn?.('agenda.program.sequence_unavailable', { seriesId, rowIds: failed, code: reported.code ?? null });
+  }
+  return { sequences, failed };
 }
 
 /* ---------- writer ---------- */
@@ -207,6 +241,19 @@ export class OccurrenceWriter {
     this.sequenceSource = sequenceSource;
     this.clock = clock;
     this.logger = logger;
+    this.sequenceCache = new Map();
+  }
+
+  /** Sequences for a program's `next` rows, from a one-minute cache shared by every caller. */
+  loadSequences({ program, seriesId }) {
+    return loadSequences({
+      program,
+      sequenceSource: this.sequenceSource,
+      logger: this.logger,
+      seriesId,
+      cache: this.sequenceCache,
+      now: this.clock(),
+    });
   }
 
   /**
@@ -235,7 +282,7 @@ export class OccurrenceWriter {
     });
     const through = next ?? current.date;
     const dates = openDates({ calendar, lastHeldDate: heldState.lastHeldDate, current: current.date, through });
-    const sequences = await loadSequences({ program, sequenceSource: this.sequenceSource, logger: this.logger });
+    const { sequences, failed } = await this.loadSequences({ program, seriesId });
     const table = resolveTable({ program, dates, held: heldState.held, sequences, history: heldState.history });
 
     const written = [];
@@ -243,6 +290,13 @@ export class OccurrenceWriter {
       const column = table.find((entry) => entry.date === date);
       if (!column || column.skipped) {
         continue;
+      }
+      // An empty sequence from a failing source must not replace a written list.
+      if (failed.length) {
+        const written = await this.readPrevious({ ids, date });
+        if (written) {
+          continue;
+        }
       }
       if (await this.writeColumn({ ids, series: series.document, program, column })) {
         written.push(date);

@@ -218,6 +218,43 @@ describe('writeOpen', () => {
   });
 });
 
+describe('content sequences', () => {
+  it('asks the source once a minute at most', async () => {
+    let calls = 0;
+    let clock = new Date('2026-01-05T20:00:00Z');
+    const counting = {
+      sequence: async () => {
+        calls += 1;
+        return { ids: ['s:1', 's:2'], title: 'Box' };
+      },
+    };
+    const cached = new OccurrenceWriter({ store, directory, sequenceSource: counting, clock: () => clock, logger });
+    await cached.writeOpen(ids);
+    await cached.writeOpen(ids);
+    expect(calls).toBe(1);
+    clock = new Date('2026-01-05T20:01:01Z');
+    await cached.writeOpen(ids);
+    expect(calls).toBe(2);
+  });
+
+  it('keeps the written lists when the source fails, and warns once with the series', async () => {
+    await writer.writeOpen(ids);
+    const before = await occurrence('2026-01-07');
+    const broken = {
+      sequence: async () => {
+        throw Object.assign(new Error('down'), { code: 'unavailable' });
+      },
+    };
+    const failing = new OccurrenceWriter({ store, directory, sequenceSource: broken, clock: () => now, logger });
+    const result = await failing.writeOpen(ids);
+    expect(result.written).toEqual([]);
+    expect(await occurrence('2026-01-07')).toEqual(before);
+    const warnings = logs.filter((entry) => entry.event === 'agenda.program.sequence_unavailable');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].data).toMatchObject({ seriesId: 'midweek', rowIds: ['n'], code: 'unavailable' });
+  });
+});
+
 describe('buildWrittenPlan', () => {
   it('keeps the previous revision when the content is the same', async () => {
     const row = { rowId: 'a', state: 'on', item: { input: 'app:game', action: 'Open' } };

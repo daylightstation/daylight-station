@@ -17,7 +17,7 @@ import { applyCommand, undoCheck } from '../../portable/programCommands.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
 import { validateProgram } from '../domain/programContract.mjs';
 import { readHeldState } from './heldHistory.mjs';
-import { buildWrittenPlan, loadSequences, openDates } from './OccurrenceWriter.mjs';
+import { buildWrittenPlan, openDates } from './OccurrenceWriter.mjs';
 
 const HELD_COLUMNS_BEFORE = 2;
 /**
@@ -238,7 +238,11 @@ export class AgendaProgramService {
     if (!missing.length) {
       return [];
     }
-    const sequences = await loadSequences({ program, sequenceSource: this.writer.sequenceSource, logger: this.logger });
+    const { sequences, failed } = await this.writer.loadSequences({ program, seriesId: ids.seriesId });
+    if (failed.length) {
+      // Try again once the source is back, rather than hold meetings with an empty sequence.
+      return [];
+    }
     const { held, history: played } = heldState;
     const table = resolveTable({ program, dates, held, sequences, history: played });
     const plans = [];
@@ -525,8 +529,7 @@ export class AgendaProgramService {
           current: openFrom,
           through: lastDate,
         });
-        const sequenceSource = this.writer.sequenceSource;
-        const sequences = await loadSequences({ program, sequenceSource, logger: this.logger });
+        const { sequences } = await this.writer.loadSequences({ program, seriesId });
         const { held, history } = heldState;
         resolved = resolveTable({ program, dates: open, held, sequences, history });
       }
