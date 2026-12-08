@@ -37,6 +37,14 @@ describe('AgendaTable', () => {
     await cellShows('2026-01-04', 'Opening song', 'Morning Light');
   });
 
+  it('reads the table once on opening, not again on every render', async () => {
+    const { client } = renderPlanner({ fixture: eveningSeries() });
+    await waitForTable();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const reads = client.requests.filter(([kind]) => kind === 'table');
+    expect(reads.length).toBe(1);
+  });
+
   it('shows a pick before the server has answered', async () => {
     const server = createFakeServer(eveningSeries());
     let release;

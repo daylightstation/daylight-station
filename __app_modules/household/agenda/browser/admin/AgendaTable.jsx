@@ -129,10 +129,17 @@ function useOverlay() {
   }, []);
   const readStarted = useCallback(() => sequence.current, []);
   const readDone = useCallback((startedAt) => {
-    setEntries((previous) => previous.filter((entry) => entry.ackedAt === null || entry.ackedAt > startedAt));
+    setEntries((previous) => {
+      const kept = previous.filter((entry) => entry.ackedAt === null || entry.ackedAt > startedAt);
+      return kept.length === previous.length ? previous : kept;
+    });
   }, []);
   const commands = useMemo(() => entries.map((entry) => entry.command), [entries]);
-  return { commands, add, acknowledge, readStarted, readDone };
+  // One object per change of the pending commands, so callers can depend on it.
+  return useMemo(
+    () => ({ commands, add, acknowledge, readStarted, readDone }),
+    [commands, add, acknowledge, readStarted, readDone],
+  );
 }
 
 export default function AgendaTable({
@@ -153,18 +160,19 @@ export default function AgendaTable({
 
   useSeriesBreadcrumb(seriesId, serverTable?.series?.title);
 
+  const { readStarted, readDone } = overlay;
   const read = useCallback(async () => {
-    const startedAt = overlay.readStarted();
+    const startedAt = readStarted();
     try {
       const { document } = await client.table(seriesId, { from });
       revision.current = document.revision;
       setServerTable(document);
       setLoadError('');
-      overlay.readDone(startedAt);
+      readDone(startedAt);
     } catch (error) {
       setLoadError(error.message || 'Could not load the list');
     }
-  }, [client, seriesId, overlay, from]);
+  }, [client, seriesId, readStarted, readDone, from]);
 
   useEffect(() => {
     if (!initialTable) {
