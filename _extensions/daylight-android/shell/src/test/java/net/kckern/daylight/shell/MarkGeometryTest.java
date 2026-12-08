@@ -34,4 +34,8 @@ public class MarkGeometryTest {
     @Test public void themedMarkStaysInsideTheSafeCircle() throws Exception {
         centredWithin("src/main/res/drawable", "ic_daylight_mark_monochrome.xml", 108, 29);
     }
+
+    @Test public void smallIconFillsItsCanvas() throws Exception {
+        centredWithin("../shell-kit/src/main/res/drawable", "ic_daylight_small.xml", 24, 11);
+    }
 }
