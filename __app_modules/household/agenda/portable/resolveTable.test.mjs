@@ -169,3 +169,44 @@ describe('rotate', () => {
     expect(resolved.flags).toContain('not_picked');
   });
 });
+
+describe('next', () => {
+  const sequences = { n: ['s:1', 's:2', 's:3'] };
+  const program = (cells, extra = {}) => base({
+    n: { item: {}, rule: { kind: 'next', within: 'src:container' }, span, cells, ...extra },
+  });
+  const inputs = (table) => table.map((column) => column.rows[0].item.input);
+
+  it('advances from the held value', () => {
+    const table = resolveTable({ program: program(), dates, held: { n: 's:1' }, sequences });
+    expect(inputs(table)).toEqual(['s:2', 's:3', 's:3']);
+    expect(table[1].rows[0].flags).not.toContain('sequence_finished');
+    expect(table[2].rows[0].flags).toContain('sequence_finished');
+  });
+  it('a once cell does not move the sequence', () => {
+    const cells = { '2026-01-04': { input: 'other:9', once: true } };
+    const table = resolveTable({ program: program(cells), dates, held: { n: 's:1' }, sequences });
+    expect(inputs(table)).toEqual(['other:9', 's:2', 's:3']);
+  });
+  it('a planned cell inside the sequence continues from there', () => {
+    const cells = { '2026-01-04': { input: 's:3' } };
+    const table = resolveTable({ program: program(cells), dates, held: { n: 's:1' }, sequences });
+    expect(table[1].rows[0].flags).toContain('sequence_finished');
+  });
+  it('starts at the first item with no history', () => {
+    expect(resolveTable({ program: program(), dates, sequences })[0].rows[0].item.input).toBe('s:1');
+  });
+  it('does not advance through an unchecked date or a skipped one', () => {
+    const offOnce = program(undefined, { off: ['2026-01-04'] });
+    expect(inputs(resolveTable({ program: offOnce, dates, held: { n: 's:1' }, sequences })).slice(1))
+      .toEqual(['s:2', 's:3']);
+    const skipped = { ...program(), occurrences: { '2026-01-04': { skipped: true } } };
+    const table = resolveTable({ program: skipped, dates, held: { n: 's:1' }, sequences });
+    expect(table[1].rows[0].item.input).toBe('s:2');
+  });
+  it('flags a row whose sequence is unknown or empty', () => {
+    const resolved = resolveTable({ program: program(), dates })[0].rows[0];
+    expect(resolved.item.input).toBeUndefined();
+    expect(resolved.flags).toContain('sequence_finished');
+  });
+});
