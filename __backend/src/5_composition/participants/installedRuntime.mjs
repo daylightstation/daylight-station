@@ -15,11 +15,13 @@ import {NodeApplicationScheduler} from '../../1_adapters/scheduling/NodeApplicat
 
 export function installParticipantRuntime({
  enabled, configService, peopleDirectory, contentRegistry, contentServices, gaming, logger, clock, ownership,
+ // 'shadow' only when serverMain read a DAYLIGHT_DATA_PATH tree; the live tests require it.
+ dataRoot = 'household',
  resourceAliases = ownership?.aliases ?? new AgendaResourceAliases(),
  scheduler = new NodeApplicationScheduler(),
 }) {
  const householdId=configService.getDefaultHouseholdId();
- if (enabled !== true) return {participantRouter:createParticipantLaunchesRouter({householdId,service:null,logger}),peopleRouter:createPeopleRouter({householdId,directory:peopleDirectory ?? null,logger}),agenda:{adminRouter:createAdminAgendasRouter({householdId,planning:null,logger})}};
+ if (enabled !== true) return {participantRouter:createParticipantLaunchesRouter({householdId,service:null,logger}),peopleRouter:createPeopleRouter({householdId,directory:peopleDirectory ?? null,logger}),agenda:{adminRouter:createAdminAgendasRouter({householdId,planning:null,logger,dataRoot})}};
  const registry=new ParticipantConsumerRegistry();
  registry.register({consumer:createPartyGamesParticipantConsumer({definitions:gaming.definitions,manifestStore:gaming.manifestStore,clueHistory:gaming.clueHistory,gamingApplication:gaming.gamingApplication})});
  const isHouseholdViewer=viewer=>Boolean(viewer?.participant_id && viewer.householdId===householdId);
@@ -42,7 +44,7 @@ export function installParticipantRuntime({
  const agenda=createAgendaRuntime({
   configService, peopleDirectory, listCodec:EmbeddedListCodec, listProjector, consumerRegistry:registry,
   gaming:{resolveTarget,resolveItemImage:artwork,resourceAliases},
-  logger, clock, ownership, sequenceSource, scheduler, programJobs, playability,
+  logger, clock, ownership, sequenceSource, scheduler, programJobs, playability, dataRoot,
  });
  contentRegistry.register(agenda.contentAdapter);
  const service=new ParticipantLaunchService({registry,providers:[agenda.contextProvider],resolveDirectTarget,logger});

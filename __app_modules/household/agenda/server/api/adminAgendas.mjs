@@ -1,10 +1,18 @@
 import express from 'express';
 import {bodyFields,found,handler,httpError,installed,precondition,sendRecord,viewerFor} from '#api/utils/participantHttp.mjs';
 
-/** The installed household is injected by composition, never supplied by the client. */
-export function createAdminAgendasRouter({householdId,planning,program,programMigration,logger}={}) {
+/**
+ * The installed household is injected by composition, never supplied by the client.
+ * `dataRoot` is 'shadow' only when the server was started on a DAYLIGHT_DATA_PATH
+ * tree (decided at boot); anything else reads as the household's own data.
+ */
+export function createAdminAgendasRouter({householdId,planning,program,programMigration,logger,dataRoot='household'}={}) {
   const router=express.Router();
   router.use((_req,res,next)=>{res.set("Cache-Control","no-store");next();});
+  // Before every /:seriesId route, so "_environment" is never read as a series id.
+  // Read-only: the live tests refuse to write unless this answers 'shadow'.
+  const environment={dataRoot:dataRoot==='shadow'?'shadow':'household'};
+  router.get('/_environment',handler(logger,async(req,res)=>{viewerFor(req,householdId,true);res.json(environment);}));
   installProgramRoutes({router,householdId,program,programMigration,logger});
   const route=fn=>handler(logger,async(req,res)=>{
     const viewer=viewerFor(req,householdId,true);

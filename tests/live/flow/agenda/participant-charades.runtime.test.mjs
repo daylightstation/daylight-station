@@ -1,27 +1,26 @@
 import {test,expect} from './agendaTest.mjs';
 import {assertCharadesSchedule} from './charadesSchedule.mjs';
 import {writeFile} from 'node:fs/promises';
+import {defaultParticipantSettings} from '../../../../__app_modules/games/party-games/portable/participantSettings.mjs';
 
 test.use({actionTimeout:10000});
 
-test('launches a participant-bound Charades session and returns to its dated menu',async({page,request,agendaFixture:fixture},testInfo)=>{
+test('launches a participant-bound Charades session and returns to the current meeting menu',async({page,request,agendaFixture:fixture},testInfo)=>{
  const definition=process.env.AGENDA_TEST_CHARADES_DEFINITION;
  if (!definition) throw Error('AGENDA_TEST_CHARADES_DEFINITION must identify an installed Charades definition');
-  await page.goto(`/admin/content/agendas/${fixture.id}`);await page.getByRole('button',{name:'Create this week'}).click();
-  await page.getByLabel('Named guest name').fill(fixture.guestName);await page.getByRole('button',{name:'Add named guest'}).click();await expect(page.getByText(fixture.guestName,{exact:true}).first()).toBeVisible();
-  await page.getByRole('button',{name:'Add anonymous guest'}).click();await page.getByRole('button',{name:'Add anonymous guest'}).click();await page.getByRole('button',{name:'Add anonymous guest'}).click();
-  await page.getByRole('button',{name:'Add section'}).click();await page.getByRole('button',{name:'Add item',exact:true}).click();
-  await page.getByTestId('item-label-input').fill('Acceptance Charades');await page.getByPlaceholder('Search content or type source:id').fill(`app:party-games/${definition}`);const rawChoice=page.getByRole('option',{name:/Use .* as raw value/});await expect(rawChoice).toBeVisible();await rawChoice.click();
-  const action=page.getByRole('textbox',{name:'Action',exact:true});await action.click();const openOption=page.getByRole('option',{name:'Open',exact:true});await expect(openOption).toBeVisible();const popup=page.getByRole('listbox').filter({has:openOption});await expect(popup).toBeVisible();const popupBox=await popup.boundingBox(),optionBox=await openOption.boundingBox(),dialogBox=await page.getByRole('dialog',{name:'Add Item'}).boundingBox(),viewport=page.viewportSize();expect(popupBox.x).toBeGreaterThanOrEqual(Math.max(0,dialogBox.x));expect(popupBox.x+popupBox.width).toBeLessThanOrEqual(Math.min(viewport.width,dialogBox.x+dialogBox.width));expect(popupBox.y).toBeGreaterThanOrEqual(Math.max(0,dialogBox.y));expect(popupBox.y+popupBox.height).toBeLessThanOrEqual(Math.min(viewport.height,dialogBox.y+dialogBox.height));expect(optionBox.x).toBeGreaterThanOrEqual(Math.max(0,dialogBox.x));expect(optionBox.x+optionBox.width).toBeLessThanOrEqual(Math.min(viewport.width,dialogBox.x+dialogBox.width));expect(optionBox.y).toBeGreaterThanOrEqual(Math.max(0,dialogBox.y));expect(optionBox.y+optionBox.height).toBeLessThanOrEqual(Math.min(viewport.height,dialogBox.y+dialogBox.height));await page.screenshot({path:testInfo.outputPath('admin-action-options.png')});
-  for(let i=0;i<7;i++)await action.press('ArrowDown');const lastOption=page.getByRole('option',{name:'Shuffle',exact:true});await expect(lastOption).toHaveAttribute('data-combobox-selected','true');const lastBox=await lastOption.boundingBox(),scrolledPopupBox=await popup.boundingBox(),scrolledDialogBox=await page.getByRole('dialog',{name:'Add Item'}).boundingBox();expect(lastBox.y).toBeGreaterThanOrEqual(Math.max(0,scrolledPopupBox.y,scrolledDialogBox.y));expect(lastBox.y+lastBox.height).toBeLessThanOrEqual(Math.min(viewport.height,scrolledPopupBox.y+scrolledPopupBox.height,scrolledDialogBox.y+scrolledDialogBox.height));await page.screenshot({path:testInfo.outputPath('admin-action-options-last.png')});
-  for(let i=0;i<4;i++)await action.press('ArrowUp');await action.press('Enter');await expect(action).toHaveValue('Open');await page.getByTestId('save-item-button').click();
-  await expect(page.getByText('Participants',{exact:true})).toBeVisible();await page.getByLabel('Choose participants').check();
-  await page.getByLabel(fixture.guestName,{exact:true}).check();await page.getByLabel('Guest 1',{exact:true}).check();await page.getByLabel('Guest 2',{exact:true}).check();await expect(page.getByLabel('Guest 3',{exact:true})).not.toBeChecked();
-  await page.getByLabel(`${fixture.guestName} clue mode`).selectOption('reader');await page.getByLabel('Guest 1 clue mode').selectOption('image');await page.getByLabel('Guest 2 clue mode').selectOption('text');await page.getByLabel('Start automatically').uncheck();
-  await page.screenshot({path:testInfo.outputPath('admin-charades-subset.png'),fullPage:true});await page.getByRole('button',{name:'Publish',exact:true}).click();await expect(page.getByText('published',{exact:true})).toBeVisible();
-  const plansResponse=await request.get(`${fixture.base}/${fixture.id}/plans`,{headers:fixture.headers});expect(plansResponse.ok()).toBe(true);const plan=(await plansResponse.json()).plans[0].document;
-  const item=plan.list.sections.flatMap(s=>s.items).find(i=>i.title==='Acceptance Charades');expect(item).toBeTruthy();expect(plan.participants).toHaveLength(4);const excluded=plan.participants.find(person=>person.display.name==='Guest 3');expect(excluded?.anonymous).toBe(true);expect(plan.activity_settings[item.uid].participants.ids).toHaveLength(3);expect(plan.activity_settings[item.uid].participants.ids).not.toContain(excluded.id);
-  const menuPath=`/api/v1/list/agenda/${fixture.id}/plans/${plan.plan_id}`;
+  // The series, its people and the Charades row are made through the API on the shadow tree.
+  const guestName=`Live guest ${fixture.id.slice(5,13)}`;const guest=await fixture.createGuest(guestName);
+  const participants=[{id:'rp-guest',person:guest},...['Guest 1','Guest 2','Guest 3'].map((name,index)=>({id:`rp-anon-${index+1}`,anonymous:true,display:{name,avatar:null}}))];
+  const chosen=['rp-guest','rp-anon-1','rp-anon-2'];
+  const settings={...defaultParticipantSettings(),autostart:false,charades:{default_clue_mode:'text',clue_modes:{'rp-guest':'reader','rp-anon-1':'image','rp-anon-2':'text'}}};
+  const setup={schema:'agenda-activity-setup/v1',action:'open',participants:{mode:'explicit',ids:chosen},consumer:{id:'party-games',version:1},settings};
+  await fixture.createSeries({participants,rows:[
+   {id:'charades',title:'Acceptance Charades',label:'Acceptance Charades',item:{open:`party-games/${definition}`},setup},
+   {id:'filler',title:'Filler',label:'Filler',item:{input:'app:gratitude',action:'Open'},rule:{kind:'repeat'}},
+  ]});
+  const program=(await fixture.table()).program;const item={uid:'charades'};
+  expect(program.people).toHaveLength(4);const excluded=program.people.find(person=>person.name==='Guest 3');expect(excluded?.anonymous).toBe(true);expect(program.rows.charades.setup.participants.ids).toHaveLength(3);expect(program.rows.charades.setup.participants.ids).not.toContain(excluded.id);
+  const menuPath=`/api/v1/list/agenda/${fixture.id}/current`;
   const readMenu=async version=>{const result=await request.get(menuPath,{headers:{...fixture.headers,...(version ? {'X-Daylight-Participant-Launch-Version':version}:{})}});expect(result.ok()).toBe(true);expect(result.headers()['cache-control']).toBe('private, no-store');expect(result.headers().vary).toMatch(/X-Daylight-Participant-Launch-Version/i);expect(result.headers().vary).toMatch(/Authorization/i);expect(result.headers().vary).toMatch(/Cookie/i);return result.json();};
   const supported=await readMenu('1');await writeFile(testInfo.outputPath('agenda-menu-http-private.json'),JSON.stringify(supported,null,2));const aware=supported.items.find(row=>row.uid===item.uid);expect(aware.participantLaunches.open.schema).toBe('participant-launch-ref/v1');
   for(const version of ['', '01']) {const legacy=await readMenu(version);const disabled=legacy.items.find(row=>row.uid===item.uid);expect(disabled.disabled).toBe(true);expect(disabled.open).toBeUndefined();expect(disabled.participantLaunches).toBeUndefined();expect(legacy.notice).toMatch(/update/i);}
@@ -31,7 +30,7 @@ test('launches a participant-bound Charades session and returns to its dated men
   await page.goto(`/tv?list=${encodeURIComponent(`menu:${callerName}`)}`);await page.getByText('Open week',{exact:true}).click();await expect(page.getByText('Acceptance Charades',{exact:true})).toBeVisible();await page.screenshot({path:testInfo.outputPath('tv-dated-menu.png')});
   await page.getByText('Acceptance Charades',{exact:true}).click();await expect(page.getByText('Review activity')).toBeVisible();expect(admissions).toBe(0);
   const preview=page.getByRole('list',{name:'Participants and clue modes'});
-  for(const [name,mode] of [[fixture.guestName,'Reader'],['Guest 1','Image'],['Guest 2','Text']]) {const row=preview.getByRole('listitem').filter({hasText:name});await expect(row.getByText(name,{exact:true})).toBeVisible();await expect(row.getByText(`Clue: ${mode}`,{exact:true})).toBeVisible();}
+  for(const [name,mode] of [[guestName,'Reader'],['Guest 1','Image'],['Guest 2','Text']]) {const row=preview.getByRole('listitem').filter({hasText:name});await expect(row.getByText(name,{exact:true})).toBeVisible();await expect(row.getByText(`Clue: ${mode}`,{exact:true})).toBeVisible();}
   // A compact viewport forces genuine overflow and exercises the dialog's one input owner.
   const normalViewport=page.viewportSize();await page.setViewportSize({width:normalViewport.width,height:160});
   await expect.poll(()=>preview.evaluate(el=>el.scrollHeight>el.clientHeight)).toBe(true);await preview.focus();
@@ -40,8 +39,7 @@ test('launches a participant-bound Charades session and returns to its dated men
   await page.keyboard.press('ArrowDown');await expect(page.getByRole('button',{name:'Start',exact:true})).toBeFocused();await page.setViewportSize(normalViewport);
   await expect(preview.getByText('Guest 3',{exact:true})).toHaveCount(0);await expect(page.getByRole('dialog',{name:'Activity launch'}).locator('pre')).toHaveCount(0);await expect(page.getByRole('button',{name:'Start',exact:true})).toBeVisible();await page.screenshot({path:testInfo.outputPath('tv-confirmation.png')});
   // A separate authenticated edit invalidates the inspected revision before admission.
-  const planPath=`${fixture.base}/${fixture.id}/plans/${plan.plan_id}`;const fresh=await request.get(planPath,{headers:fixture.headers});expect(fresh.ok()).toBe(true);const changed=await fresh.json();changed.title='Acceptance revised';
-  const update=await request.put(planPath,{headers:{...fixture.headers,'If-Match':fresh.headers().etag},data:{plan:changed}});expect(update.ok()).toBe(true);
+  await fixture.commands([{type:'update-row',row:'filler',changes:{label:'Filler revised'}}]);
   const staleResponse=page.waitForResponse(response=>response.request().method()==='POST' && /participant-launches\/begin$/.test(new URL(response.url()).pathname));
   await page.getByRole('button',{name:'Start',exact:true}).focus();await page.keyboard.press('Enter');expect((await staleResponse).status()).toBe(409);await expect(page.getByRole('button',{name:'Refresh',exact:true})).toBeVisible();
   const refreshedOptions=page.waitForResponse(response=>response.request().method()==='POST' && /participant-launches\/inspect$/.test(new URL(response.url()).pathname));
@@ -49,12 +47,12 @@ test('launches a participant-bound Charades session and returns to its dated men
   const responsePromise=page.waitForResponse(response=>response.request().method()==='POST' && /participant-launches\/begin$/.test(new URL(response.url()).pathname));
   await page.getByRole('button',{name:'Start',exact:true}).focus();await page.keyboard.press('Enter');const response=await responsePromise;expect(response.ok()).toBe(true);const launch=await response.json();if(launch.kind==='ready'){fixture.manifest.sessionIds.push(launch.output.data.session_id);await fixture.saveManifest();}expect(launch.kind).toBe('ready');expect(admissions).toBe(2);
   const repeated=await request.post('/api/v1/participant-launches/begin',{headers:fixture.headers,data:response.request().postDataJSON()});expect(repeated.ok()).toBe(true);expect((await repeated.json()).launch_id).toBe(launch.launch_id);
-  expect(launch.participant_context.participants).toHaveLength(3);expect(launch.participant_context.participants.map(person=>person.display.name)).toEqual([fixture.guestName,'Guest 1','Guest 2']);expect(launch.participant_context.participants.some(person=>person.display.name==='Guest 3')).toBe(false);expect(new Set(launch.participant_context.participants.map(p=>p.participant_id)).size).toBe(3);
+  expect(launch.participant_context.participants).toHaveLength(3);expect(launch.participant_context.participants.map(person=>person.display.name)).toEqual([guestName,'Guest 1','Guest 2']);expect(launch.participant_context.participants.some(person=>person.display.name==='Guest 3')).toBe(false);expect(new Set(launch.participant_context.participants.map(p=>p.participant_id)).size).toBe(3);
   await expect(page.locator('.family-selector')).toBeVisible();expect(await page.locator('.family-selector .segment-avatar, .family-selector .segment-initials').count()).toBe(3);
   await page.screenshot({path:testInfo.outputPath('charades-session.png')});
   const sessionResponse=await request.get(`/api/v1/gaming/sessions/${encodeURIComponent(launch.output.data.session_id)}`,{headers:fixture.headers});expect(sessionResponse.ok()).toBe(true);const session=await sessionResponse.json();
-  expect(session.header.seats).toHaveLength(3);expect(session.header.seats.map(seat=>seat.name)).toEqual([fixture.guestName,'Guest 1','Guest 2']);expect(session.header.seats.some(seat=>seat.name==='Guest 3')).toBe(false);expect(new Set(session.header.seats.map(seat=>seat.id)).size).toBe(3);
-  const modeByName=new Map([[fixture.guestName,'reader'],['Guest 1','image'],['Guest 2','text']]);const modeById=new Map(session.header.seats.map(seat=>[seat.id,modeByName.get(seat.name)]));
+  expect(session.header.seats).toHaveLength(3);expect(session.header.seats.map(seat=>seat.name)).toEqual([guestName,'Guest 1','Guest 2']);expect(session.header.seats.some(seat=>seat.name==='Guest 3')).toBe(false);expect(new Set(session.header.seats.map(seat=>seat.id)).size).toBe(3);
+  const modeByName=new Map([[guestName,'reader'],['Guest 1','image'],['Guest 2','text']]);const modeById=new Map(session.header.seats.map(seat=>[seat.id,modeByName.get(seat.name)]));
   expect(session.header.seats.map(seat=>seat.members[0].avatar)).toEqual(launch.participant_context.participants.map(person=>person.display.avatar));
   assertCharadesSchedule(session,modeById);
   // Exercise the real wheel's automatic handoff and this fixture's own clue/turn controls.
@@ -75,13 +73,13 @@ test('launches a participant-bound Charades session and returns to its dated men
   await returned.click();await expect(page.getByRole('button',{name:/^(Resume|View)/}).first()).toBeVisible();
   const newerPromise=page.waitForResponse(r=>r.request().method()==='POST' && /participant-launches\/begin$/.test(new URL(r.url()).pathname));await page.getByRole('button',{name:'New',exact:true}).click();const newerResponse=await newerPromise;expect(newerResponse.ok()).toBe(true);const newer=await newerResponse.json();expect(newer.kind).toBe('ready');expect(newer.output.data.session_id).not.toBe(launch.output.data.session_id);fixture.manifest.sessionIds.push(newer.output.data.session_id);await fixture.saveManifest();
   await expect(page.locator('.charades')).toBeVisible();await page.goto(originalSessionUrl);await expect(page.locator('.charades')).toBeVisible();expect(new URL(page.url()).searchParams.get('session')).toBe(launch.output.data.session_id);
-  // Cancellation and archive remove executable menu actions but retain the saved game.
-  for(const transition of ['cancel','archive']) {
-   const before=await request.get(planPath,{headers:fixture.headers});expect(before.ok()).toBe(true);
-   const transitioned=await request.post(`${planPath}/${transition}`,{headers:{...fixture.headers,'If-Match':before.headers().etag},data:{}});expect(transitioned.ok()).toBe(true);
+  // Archiving the series keeps the saved game; the screen's way back says the series is archived.
+  {
+   const before=await request.get(fixture.seriesPath,{headers:fixture.headers});expect(before.ok()).toBe(true);
+   const archived=await request.post(`${fixture.seriesPath}/archive`,{headers:{...fixture.headers,'If-Match':before.headers().etag},data:{}});expect(archived.ok()).toBe(true);
    const attached=page.waitForResponse(r=>r.request().method()==='GET' && new URL(r.url()).pathname.endsWith(`/gaming/sessions/${encodeURIComponent(launch.output.data.session_id)}`));
    await page.reload();const savedResponse=await attached;expect(savedResponse.ok()).toBe(true);expect((await savedResponse.json()).header.session_id).toBe(launch.output.data.session_id);await expect(page.locator('.charades')).toBeVisible();
   }
-  await page.keyboard.press('Escape');await page.getByRole('button',{name:'Leave game'}).click();await expect(page.getByText(/cancelled or archived/i)).toBeVisible();await expect(page.getByText('Browse published weeks')).toBeVisible();
+  await page.keyboard.press('Escape');await page.getByRole('button',{name:'Leave game'}).click();await expect(page.getByText('This series is archived.')).toBeVisible();
 
 });

@@ -30,7 +30,11 @@ import { createDeferredLogger } from '#system/logging/deferredLogger.mjs';
 const { envFile, repoRoot } = backendModulePaths(import.meta.url);
 // Load repo-root .env deterministically (nodemon/working-dir can vary)
 dotenv.config({ path: envFile });
-const runtimePaths = resolveRuntimeDataPaths({ basePath: process.env.DAYLIGHT_BASE_PATH });
+// Read once, here at boot: config init later sets DAYLIGHT_DATA_PATH itself.
+const runtimePaths = resolveRuntimeDataPaths({
+  basePath: process.env.DAYLIGHT_BASE_PATH,
+  dataPath: process.env.DAYLIGHT_DATA_PATH,
+});
 const { isDocker } = runtimePaths;
 
 export async function main() {
@@ -44,14 +48,14 @@ export async function main() {
   const { baseDir } = runtimePaths;
 
   if (!baseDir) {
-    console.error('[Bootstrap] DAYLIGHT_BASE_PATH not set. Cannot start.');
+    console.error('[Bootstrap] Neither DAYLIGHT_BASE_PATH nor DAYLIGHT_DATA_PATH is set. Cannot start.');
     process.exit(1);
   }
 
   // Derive data directory from base (data and media are siblings)
   const { dataDir, configDir, configPaths, configExists } = runtimePaths;
 
-  console.log(`[Bootstrap] Config source: ${configPaths.source}, dataDir: ${dataDir}`);
+  console.log(`[Bootstrap] Config source: ${configPaths.source}, dataDir: ${dataDir}, dataRoot: ${configPaths.dataRoot}`);
 
   // Hydrate process.env from config files (for logging config, etc.)
   hydrateProcessEnvFromConfigs(configDir);

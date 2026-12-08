@@ -68,7 +68,7 @@ function startProgramJobs({enabled, scheduler, householdId, programRuntime, play
 export function createAgendaRuntime({
   configService, peopleDirectory, listCodec, listProjector, consumerRegistry, gaming, logger,
   clock = () => new Date(), ownership, sequenceSource,
-  scheduler = null, programJobs = false, playability = null,
+  scheduler = null, programJobs = false, playability = null, dataRoot = 'household',
 }) {
   if (!configService || !peopleDirectory || !listCodec || !listProjector || !consumerRegistry || !gaming?.resolveTarget || !gaming?.resolveItemImage || !logger) throw Error('Agenda runtime dependencies required');
   const householdId=configService.getDefaultHouseholdId();
@@ -122,7 +122,7 @@ export function createAgendaRuntime({
   // Identity asks this before purging a guest; identity never imports Agenda.
   const references = new PersonReferences({store: programRuntime.store});
   const personReferences = ({householdId: id, person}) => references.find({householdId: id, person});
-  return {personReferences,migration,migrationRouter,repository,adminRouter:createAdminAgendasRouter({householdId,planning,program:programRuntime.service,programMigration:programRuntime.migration,logger}),program:programRuntime,contentAdapter,contextProvider,launchStore,resourceAliases};
+  return {personReferences,migration,migrationRouter,repository,adminRouter:createAdminAgendasRouter({householdId,planning,program:programRuntime.service,programMigration:programRuntime.migration,logger,dataRoot}),program:programRuntime,contentAdapter,contextProvider,launchStore,resourceAliases};
 }
 
 export {AgendaResourceAliases};

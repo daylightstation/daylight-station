@@ -289,6 +289,7 @@ weekly plans.
 
 | Route | Purpose |
 |---|---|
+| `GET /_environment` | `{dataRoot: 'shadow' \| 'household'}`: `shadow` only when the server was started with `DAYLIGHT_DATA_PATH` set and `DAYLIGHT_BASE_PATH` unset (decided at boot, in `serverMain`). Read-only; registered before the `/:seriesId` routes. The live tests in `tests/live/flow/agenda/` refuse to run unless it answers `shadow`. |
 | `GET /:seriesId/table?from=&count=` | Columns for `count` (1 to 60) meeting dates. Also holds passed meetings, so it waits on the write lane. |
 | `POST /:seriesId/commands` | Apply up to 200 commands. `X-Daylight-Client` names the device in the journal. |
 | `POST /:seriesId/commands/:opId/undo` | Undo one op, as a new op named by `{op_id}`. |
