@@ -177,6 +177,34 @@ describe('Content Segments editor', () => {
     expect(row('s8')).toBeNull();
   });
 
+  it('Revert asks before it drops edits, then reloads', async () => {
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    fireEvent.click(row('s1'));
+    now = 397.254; press('o');
+    const gets = () => calls.filter((c) => c.method === 'GET' && c.path.includes('/recording')).length;
+    const before = gets();
+    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Discard your edits and reload?')).toBeTruthy();
+    expect(gets()).toBe(before);
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Discard and reload' })); });
+    await waitFor(() => expect(row('s1').getAttribute('data-end')).toBe('398.6'));
+    expect(gets()).toBe(before + 1);
+  });
+
+  it('Esc in the name field keeps the segment in hand', async () => {
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    fireEvent.click(row('s1'));
+    const name = screen.getByLabelText('Name');
+    name.focus();
+    fireEvent.keyDown(name, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(name);
+    expect(row('s1').getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByLabelText('Name')).toBeTruthy();
+  });
+
   it('P plays the cut in hand', async () => {
     show();
     await waitFor(() => expect(rows()).toHaveLength(11));

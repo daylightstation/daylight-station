@@ -93,7 +93,7 @@ export function ContentSegmentsEditor() {
   if (!folder || !file) return <ErrorState title="No recording named" message="Open a recording from the Content Segments list." />;
   if (rec.status === 'error' && !rec.data) return <ErrorState title="The recording did not load" message={rec.error?.message} />;
   if (!rec.data) return <LoadingState label="recording" rows={6} />;
-  return <Editor rec={rec} />;
+  return <Editor key={`${folder}/${file}`} rec={rec} />;
 }
 
 /** The clock's time, read four times a second for the transport. */
@@ -114,6 +114,7 @@ function Editor({ rec }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [grouping, setGrouping] = useState(null); // the title being typed, or null
   const [focusName, setFocusName] = useState(false);
+  const [confirmReload, setConfirmReload] = useState(false);
   const nameRef = useRef(null);
   const mark = usePendingMark();
   const clockText = useClockText();
@@ -167,9 +168,13 @@ function Editor({ rec }) {
     return null;
   };
   const say = (msg) => { setNotice(msg); return Boolean(msg); };
+  // While a save is in flight only times and fields change: the reply renames new segments, and
+  // the edits made meanwhile are carried onto it leaf by leaf (useSegmentRecording carryEdits).
+  const busy = rec.saving ? 'Saving. Add, delete or group once it is done.' : null;
   const commitMark = () => {
     if (mark == null) return;
     if (readOnly) { say(`Read only: ${readOnly}`); return; }
+    if (busy) { say(busy); return; }
     const now = previewStore.currentTime();
     const out = pendingOut ?? (now != null && now > mark + MIN_GAP ? round2(now) : null);
     if (out == null) { say('Press O at the end of the new segment first.'); return; }
@@ -207,22 +212,26 @@ function Editor({ rec }) {
       const at = seg[activeEdge];
       say(setEdge(activeEdge, marks.reduce((best, m) => (Math.abs(m - at) < Math.abs(best - at) ? m : best), marks[0])));
     },
-    remove: () => { if (seg && !readOnly) setConfirmDelete(true); },
+    remove: () => { if (seg && !readOnly) { if (busy) say(busy); else setConfirmDelete(true); } },
     escape: () => {
       if (mark != null) { markStore.set(null); setPendingOut(null); return true; }
       if (hand) { setHand(null); setRun([]); return true; }
       return false;
     },
-  }, { enabled: !confirmDelete && grouping == null });
+  }, { enabled: !confirmDelete && !confirmReload && grouping == null });
 
   const doGroup = () => {
+    if (busy) { setGrouping(null); say(busy); return; }
     const next = groupSegments(root, run, grouping.trim());
     setGrouping(null);
     if (next === root) say('Those cannot be grouped: pick a run of segments next to each other in one group, with no group after them.');
     else setRoot(next);
   };
-  const doUngroup = (gid) => { const next = ungroup(root, gid); if (next === root) say('That group cannot be lifted: a segment would land after a group.'); else setRoot(next); };
-  const doDelete = () => { setConfirmDelete(false); setRoot((r) => deleteSegment(r, seg.id)); setHand(null); setRun([]); };
+  const doUngroup = (gid) => { if (busy) { say(busy); return; } const next = ungroup(root, gid); if (next === root) say('That group cannot be lifted: a segment would land after a group.'); else setRoot(next); };
+  const doDelete = () => { setConfirmDelete(false); if (busy) { say(busy); return; } setRoot((r) => deleteSegment(r, seg.id)); setHand(null); setRun([]); };
+
+  // Revert and the banner's Reload read the files again; with edits on the page, ask first.
+  const reload = () => { if (rec.dirty) setConfirmReload(true); else rec.revert(); };
 
   const { prev, next } = seg ? neighboursOf(root, seg.id) : { prev: null, next: null };
   const savedOf = (id) => leavesOf(saved).find((l) => l.id === id);
@@ -243,12 +252,13 @@ function Editor({ rec }) {
         {rec.dirty ? <span className="cs-head__dirty">Unsaved changes</span> : null}
         {firstError && !firstError.id ? <span className="cs-head__error" role="alert">{firstError.message}</span> : null}
         <span className="cs-head__spacer" />
-        <Button size="xs" variant="default" onClick={rec.revert} disabled={rec.saving || (!rec.dirty && !rec.conflict)}>Revert</Button>
+        <Button size="xs" variant="default" onClick={reload} disabled={rec.saving || (!rec.dirty && !rec.conflict)}>Revert</Button>
         <Button size="xs" onClick={rec.save} disabled={!canSave} loading={rec.saving}>Save</Button>
       </header>
       {rec.conflict?.code === 'changed' ? (
-        <div className="cs-banner" role="alert"><span>{CHANGED_TEXT}</span><Button size="compact-xs" variant="default" onClick={rec.revert}>Reload</Button></div>
+        <div className="cs-banner" role="alert"><span>{CHANGED_TEXT}</span><Button size="compact-xs" variant="default" onClick={reload}>Reload</Button></div>
       ) : null}
+      {rec.status === 'error' && rec.error ? <div className="cs-banner is-error" role="alert">{`Could not reload: ${rec.error.message || 'the server did not answer'}. What you see is what was loaded before.`}</div> : null}
       {rec.conflict?.code === 'shared-work' ? <div className="cs-banner" role="alert">{sharedText(rec.conflict.sharedBy)}</div> : null}
       <div className="cs-top">
         <div className="cs-media">
@@ -269,16 +279,16 @@ function Editor({ rec }) {
           <div className="cs-side__bar">
             <Text size="xs" c="dimmed">{`${leaves.length} segments`}{run.length > 1 ? `, ${run.length} selected` : ''}</Text>
             <span className="cs-head__spacer" />
-            <Button size="compact-xs" variant="default" disabled={Boolean(readOnly) || !run.length} onClick={() => setGrouping('')}>Group</Button>
+            <Button size="compact-xs" variant="default" disabled={Boolean(readOnly) || !run.length || rec.saving} onClick={() => setGrouping('')}>Group</Button>
           </div>
-          <SegmentTree root={root} saved={saved} selected={run} hand={hand} onSelect={(id, o) => select(id, o)} onUngroup={doUngroup} error={firstError?.id ? firstError : null} disabled={Boolean(readOnly)} />
+          <SegmentTree root={root} saved={saved} selected={run} hand={hand} onSelect={(id, o) => select(id, o)} onUngroup={doUngroup} error={firstError?.id ? firstError : null} disabled={Boolean(readOnly) || rec.saving} />
         </div>
       </div>
       <SegmentLane root={root} duration={data.duration} chapters={chapters} selectedId={hand} selected={run} onSelect={(id, o) => select(id, o)} />
       <div className="cs-strip">
         {seg ? (
           <PeaksContext.Provider value={peaksHook}>
-            <RangeEditor key={seg.id} span={[seg.start, seg.end]} saved={savedSeg ? [savedSeg.start, savedSeg.end] : [seg.start, seg.end]} disabled={Boolean(readOnly)}
+            <RangeEditor key={seg.id} saving={rec.saving} span={[seg.start, seg.end]} saved={savedSeg ? [savedSeg.start, savedSeg.end] : [seg.start, seg.end]} disabled={Boolean(readOnly)}
               onChange={(s) => setRoot((r) => setSpan(r, seg.id, s))} neighbours={neighbours} onNeighbourChange={(id, s) => setRoot((r) => setSpan(r, id, s))}
               onPick={(id) => select(id, { seek: false })} minGap={MIN_GAP} activeEdge={activeEdge} onActiveEdge={setActiveEdge} onNotice={say} row={{ label: seg.name }} />
           </PeaksContext.Provider>
@@ -287,6 +297,8 @@ function Editor({ rec }) {
       <div className="cs-caption" aria-live="polite">{caption}</div>
       <ConfirmModal opened={confirmDelete && Boolean(seg)} onClose={() => setConfirmDelete(false)} onConfirm={doDelete} title="Delete segment"
         message={`Delete "${seg?.name || 'New segment'}"? Its span and confidence go with it when you save.`} confirmLabel="Delete segment" />
+      <ConfirmModal opened={confirmReload} onClose={() => setConfirmReload(false)} onConfirm={() => { setConfirmReload(false); rec.revert(); }}
+        title="Reload" message="Discard your edits and reload?" confirmLabel="Discard and reload" />
       <ConfirmModal opened={grouping != null} onClose={() => setGrouping(null)} onConfirm={doGroup} title="Group segments" confirmLabel="Group"
         confirmDisabled={!grouping?.trim()} message={`${run.length === 1 ? '1 segment' : `${run.length} segments`} into a new group.`}>
         <TextInput label="Group title" data-autofocus value={grouping ?? ''} onChange={(e) => setGrouping(e.currentTarget.value)}

@@ -47,6 +47,14 @@ describe('useSegmentKeys', () => {
     const h2 = handlers(); render(<Host h={h2} enabled={false} />);
     press('o'); expect(h2.markOut).not.toHaveBeenCalled();
   });
+  it('Esc in a text field leaves the field and drops nothing', () => {
+    const h = handlers(); render(<Host h={h} />);
+    const text = screen.getByTestId('text');
+    text.focus();
+    press('Escape', {}, text);
+    expect(document.activeElement).not.toBe(text);
+    expect(h.escape).not.toHaveBeenCalled();
+  });
   it('a focused button keeps Enter, but Space still plays', () => {
     const h = handlers(); render(<Host h={h} />);
     const btn = screen.getByTestId('btn');

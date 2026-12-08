@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import fixture from '../../../../../shared/contracts/content-segments/__fixtures__/1995.model.json';
-import { useSegmentRecording, conflictOf } from './useSegmentRecording.js';
-import { setSpan } from './segmentTree.js';
+import { useSegmentRecording, conflictOf, carryEdits } from './useSegmentRecording.js';
+import { setSpan, setFields, addSegment, leavesOf } from './segmentTree.js';
 
 const rec = (model = fixture, v = 'v1') => ({ model, contentId: 'plex:1', title: 'T', kinds: ['song'], versions: { sidecar: `s${v}`, work: `w${v}` }, sharedBy: [], chapters: [], duration: 2290 });
 
@@ -31,6 +31,50 @@ describe('useSegmentRecording', () => {
     await act(async () => { await result.current.save(); });
     expect(result.current.dirty).toBe(true);
     expect(result.current.serverErrors).toEqual([{ id: 's0', code: 'x', message: 'Nope.' }]);
+  });
+});
+
+describe('a save in flight', () => {
+  it('keeps an edit made before the PUT answers, and the page stays dirty', async () => {
+    let answer;
+    const api = vi.fn((path, body, method) => (method === 'PUT' ? new Promise((r) => { answer = () => r(rec(body.model, 'v2')); }) : Promise.resolve(rec())));
+    const { result } = renderHook(() => useSegmentRecording('a', 'b', { api }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    act(() => result.current.setRoot((r) => setSpan(r, 's0', [0, 160])));
+    let saving;
+    act(() => { saving = result.current.save(); });
+    expect(result.current.saving).toBe(true);
+    act(() => result.current.setRoot((r) => setFields(r, 's2', { name: 'Joy' })));
+    await act(async () => { answer(); await saving; });
+    const leaves = leavesOf(result.current.root);
+    expect(leaves[0]).toMatchObject({ id: 's0', end: 160 });
+    expect(leaves[2].name).toBe('Joy');
+    expect(result.current.data.versions.sidecar).toBe('sv2');
+    expect(leavesOf(result.current.saved)[2].name).toBe('Joy to the World');
+    expect(result.current.dirty).toBe(true);
+  });
+  it('a failed reload keeps the data and says why', async () => {
+    let fail = false;
+    const api = vi.fn(async () => { if (fail) throw new Error('offline'); return rec(); });
+    const { result } = renderHook(() => useSegmentRecording('a', 'b', { api }));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    fail = true;
+    await act(async () => { await result.current.revert(); });
+    expect(result.current.status).toBe('error');
+    expect(result.current.error.message).toBe('offline');
+    expect(result.current.data).toBeTruthy();
+  });
+});
+
+describe('carryEdits', () => {
+  it('moves the in-flight edits onto the reply by play order, under the reply\'s ids', () => {
+    const { root: sent, id } = addSegment(fixture.root, [2283, 2289]);
+    expect(id).toMatch(/^n/);
+    const current = setFields(setSpan(sent, id, [2283, 2288]), id, { name: 'Encore' });
+    const reply = JSON.parse(JSON.stringify(sent).replace(`"${id}"`, '"s11"'));
+    const out = carryEdits(sent, current, reply);
+    expect(leavesOf(out).at(-1)).toMatchObject({ id: 's11', end: 2288, name: 'Encore', handSet: true });
+    expect(carryEdits(sent, fixture.root, reply)).toBeNull();
   });
 });
 

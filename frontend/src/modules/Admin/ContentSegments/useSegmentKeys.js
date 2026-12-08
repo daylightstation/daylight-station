@@ -10,7 +10,8 @@ import { SEEK_SEC, SEEK_BIG_SEC, isTypingTarget } from '../ContentFilter/useRevi
  * Space play/pause, P play the cut in hand, I / O in / out at the playhead (with nothing in hand:
  * a new segment's marks), Enter add the marked segment, ← → seek 1 s (Shift 5 s), Home / End the
  * active handle to the playhead, Shift+Home / Shift+End the active handle to the nearest chapter
- * mark, Delete delete the segment in hand (after a confirm), Esc drop the mark or the hand.
+ * mark, Delete delete the segment in hand (after a confirm), Esc drop the mark or the hand (in a
+ * text field Esc only leaves the field).
  *
  * handlers: togglePlay, playCut, markIn, markOut, commit, seekBy(sec), toPlayhead, snapChapter,
  * remove, escape() -> true when it dropped something.
@@ -27,7 +28,11 @@ export function useSegmentKeys(handlers, { enabled = true } = {}) {
     const lower = codeLetter || (key.length === 1 ? key.toLowerCase() : key);
     const active = document.activeElement;
     if (active?.getAttribute?.('aria-haspopup') === 'listbox' && active.getAttribute('aria-expanded') === 'true') return;
-    if (key !== 'Escape' && isTypingTarget(active)) return;
+    if (isTypingTarget(active)) {
+      // Esc in a text field leaves the field, and keeps the segment in hand.
+      if (key === 'Escape' && !e.repeat) { e.preventDefault(); e.stopPropagation(); active.blur?.(); }
+      return;
+    }
     if (key !== 'Escape' && (active?.closest?.('[role=dialog]') || e.target?.closest?.('[role=dialog]'))) return;
     const take = (fn) => { e.preventDefault(); e.stopPropagation(); fn?.(); };
     // Shift+Home / End beat a focused handle (whose own Home / End go to the playhead).
