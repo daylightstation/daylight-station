@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import model from '../../../../../shared/contracts/content-segments/__fixtures__/1995.model.json';
+import { validateModel } from '../../../../../shared/contracts/content-segments/editModel.mjs';
 import {
   setSpan, setFields, addSegment, deleteSegment, groupSegments, ungroup,
   renameGroup, leavesOf, neighboursOf, isDirty,
@@ -62,11 +63,11 @@ describe('segmentTree', () => {
   });
 
   it('groupSegments wraps contiguous siblings', () => {
-    const next = groupSegments(root, ['s3', 's4'], 'Pair');
+    const next = groupSegments(root, ['s4', 's5'], 'Pair');
     const g = find(next, 'n1');
     expect(g).toMatchObject({ type: 'group', title: 'Pair' });
-    expect(ids(g.children)).toEqual(['s3', 's4']);
-    expect(ids(find(next, 'g1').children)).toEqual(['n1', 's5']);
+    expect(ids(g.children)).toEqual(['s4', 's5']);
+    expect(ids(find(next, 'g1').children)).toEqual(['s3', 'n1']);
   });
 
   it('groupSegments leaves root unchanged for non-contiguous, cross-parent, or empty input', () => {
@@ -80,6 +81,27 @@ describe('segmentTree', () => {
     const next = ungroup(root, 'g1');
     expect(ids(next)).toEqual(['g0', 's3', 's4', 's5', 'g2', 'g3', 'g4']);
     expect(ungroup(root, 'zzz')).toBe(root);
+  });
+
+  it('ungroup of g1 leaves no group-order error', () => {
+    const r = validateModel({ ...model, root: ungroup(root, 'g1') });
+    expect(r.errors.filter((e) => e.code === 'group-order')).toEqual([]);
+  });
+
+  it('ungroup/groupSegments refuse to put a segment after a child group in a non-root parent', () => {
+    const seg = (id, a) => ({ type: 'segment', id, name: id, kind: 'song', start: a, end: a + 1 });
+    const inner = { type: 'group', id: 'gi', title: 'i', kind: 'scene', children: [seg('x', 5), seg('y', 6)] };
+    const other = { type: 'group', id: 'go', title: 'o', kind: 'scene', children: [seg('z', 9)] };
+    const tree = [{ type: 'group', id: 'p', title: 'p', kind: 'section', children: [seg('a', 0), inner] }];
+    expect(ungroup(tree, 'gi')).not.toBe(tree);
+    const t1 = [{ type: 'group', id: 'p', title: 'p', kind: 'section', children: [inner, other] }];
+    expect(ungroup(t1, 'go')).toBe(t1);
+    expect(ungroup(t1, 'gi')).toBe(t1);
+    const t2 = [{ type: 'group', id: 'p', title: 'p', kind: 'section', children: [other, inner] }];
+    expect(ungroup(t2, 'gi')).toBe(t2);
+    const t3 = [{ type: 'group', id: 'p', title: 'p', kind: 'section', children: [seg('a', 0), seg('b', 1), seg('c', 2), inner] }];
+    expect(groupSegments(t3, ['b', 'c'], 'G')).not.toBe(t3);
+    expect(groupSegments(t3, ['a', 'b'], 'G')).toBe(t3);
   });
 
   it('renameGroup', () => {

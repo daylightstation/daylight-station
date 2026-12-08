@@ -88,12 +88,19 @@ export function deleteSegment(root, id) {
   return prune(root);
 }
 
+/** True when a non-root list has a segment after a child group. */
+const badOrder = (list) => {
+  let sawGroup = false;
+  return list.some((n) => (n.type === 'group' ? ((sawGroup = true), false) : sawGroup));
+};
+
 export function groupSegments(root, ids, title) {
   if (!Array.isArray(ids) || !ids.length) return root;
   const set = new Set(ids);
   const gid = nextId(root);
   let done = false;
-  const out = mapLists(root, (list) => {
+  let blocked = false;
+  const out = mapLists(root, (list, parent) => {
     if (done) return list;
     const idx = list.map((n, i) => (set.has(n.id) ? i : -1)).filter((i) => i >= 0);
     if (!idx.length) return list;
@@ -103,17 +110,23 @@ export function groupSegments(root, ids, title) {
     done = true;
     if (!contiguous) return list;
     const group = { type: 'group', id: gid, title, kind: 'section', children: list.slice(idx[0], idx[0] + idx.length) };
-    return [...list.slice(0, idx[0]), group, ...list.slice(idx[0] + idx.length)];
+    const result = [...list.slice(0, idx[0]), group, ...list.slice(idx[0] + idx.length)];
+    if (parent && badOrder(result)) { blocked = true; return list; }
+    return result;
   });
-  return done ? out : root;
+  return done && !blocked ? out : root;
 }
 
 export function ungroup(root, groupId) {
-  return mapLists(root, (list) => {
+  let blocked = false;
+  const out = mapLists(root, (list, parent) => {
     const i = list.findIndex((n) => n.id === groupId && n.type === 'group');
     if (i < 0) return list;
-    return [...list.slice(0, i), ...list[i].children, ...list.slice(i + 1)];
+    const result = [...list.slice(0, i), ...list[i].children, ...list.slice(i + 1)];
+    if (parent && badOrder(result)) { blocked = true; return list; }
+    return result;
   });
+  return blocked ? root : out;
 }
 
 export function renameGroup(root, groupId, title) {

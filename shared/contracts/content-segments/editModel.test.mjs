@@ -59,6 +59,11 @@ describe('validateModel', () => {
     ] };
     expect(codes(m)).toEqual(['b:group-order']);
   });
+  it('group-order: root level is exempt (writer wraps loose root segments)', () => {
+    const g = (id, a) => ({ type: 'group', id, title: 'x', kind: 'section', children: [seg(`${id}s`, a, a + 1)] });
+    const m = { shape: 'groups', listKey: 'groups', readOnly: null, root: [g('g0', 2), seg('b', 0, 1), g('g1', 4)] };
+    expect(codes(m)).toEqual([]);
+  });
   it('read-only models are not ok', () => {
     const m = { ...flat(seg('a', 0, 1)), readOnly: 'times stored as starts' };
     const r = validateModel(m, { kinds });

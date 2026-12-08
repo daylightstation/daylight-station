@@ -41,19 +41,19 @@ export function validateModel(model, { duration = null, kinds = [] } = {}) {
   if (model?.readOnly) add(null, 'read-only', `This file cannot be edited here: ${model.readOnly}`);
 
   const known = new Set(kinds);
-  const walkGroups = (nodes) => {
+  const walkGroups = (nodes, isRoot = false) => {
     let sawGroup = false;
     for (const n of Array.isArray(nodes) ? nodes : []) {
       if (n.type === 'group') {
         sawGroup = true;
         if (!Array.isArray(n.children) || n.children.length === 0) add(n.id, 'group-empty', 'A group needs at least one segment or group.');
         walkGroups(n.children);
-      } else if (sawGroup) {
+      } else if (sawGroup && !isRoot) {
         add(n.id, 'group-order', 'A segment cannot follow a child group inside one group.');
       }
     }
   };
-  walkGroups(model?.root);
+  walkGroups(model?.root, true);
 
   let prev = null;
   for (const leaf of leavesOf(model?.root)) {
