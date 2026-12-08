@@ -648,9 +648,13 @@ $sticky-left-columns: (
         background-color: color-mix(in srgb, var(--ds-accent) 8%, transparent);
       }
 
+      // A held date reads as fixed, but its mark tooltip still answers hover.
       &[data-held] {
         opacity: 0.55;
-        pointer-events: none;
+
+        .input-cell-body {
+          pointer-events: none;
+        }
       }
 
       &[data-skipped] {
