@@ -17,6 +17,7 @@ export function createAdminAgendasRouter({householdId,planning,program,programMi
     return args;
   };
   const validate=(result)=>{if (!result.valid) throw httpError('invalid_agenda','Invalid document',result.errors);};
+  const retired=retiredForProgram({householdId,planning,logger});
   router.get('/',route(async(_req,res,service)=>res.json({series:await service.listSeries({householdId})})));
   router.post('/',route(async(req,res,service)=>{
     const {series}=bodyFields(req.body,['series']);
@@ -27,7 +28,7 @@ export function createAdminAgendasRouter({householdId,planning,program,programMi
     sendRecord(res,result,201);
   }));
   router.get('/:seriesId',route(async(req,res,service)=>sendRecord(res,found(await service.readSeries(scope(req))))));
-  router.put('/:seriesId',route(async(req,res,service)=>{
+  router.put('/:seriesId',retired,route(async(req,res,service)=>{
     const expectedEtag=precondition(req); const {series}=bodyFields(req.body,['series']);
     if (series?.household_id!==householdId || series?.series_id!==req.params.seriesId) throw httpError('invalid_request','Invalid identity',[{field:'series',message:'Identity must match request scope'}]);
     validate(service.validateSeriesDocument(series));
@@ -47,7 +48,7 @@ export function createAdminAgendasRouter({householdId,planning,program,programMi
   router.get('/:seriesId/defaults/artwork',route(async(req,res,service)=>res.json(await service.defaultsArtwork(scope(req)))));
   router.get('/:seriesId/planning-context',route(async(req,res,service)=>res.json(await service.planningContext(scope(req)))));
   router.get('/:seriesId/plans',route(async(req,res,service)=>{found(await service.readSeries(scope(req)));res.json({plans:await service.listPlans(scope(req))});}));
-  router.post('/:seriesId/plans',route(async(req,res,service)=>{
+  router.post('/:seriesId/plans',retired,route(async(req,res,service)=>{
     const body=bodyFields(req.body,['weekOf','requestId','sourcePlanId','sourceRevision']);
     const errors=[];
     if (typeof body.weekOf!=='string' || !body.weekOf) errors.push({field:'weekOf',message:'Week required'});
@@ -58,7 +59,7 @@ export function createAdminAgendasRouter({householdId,planning,program,programMi
     const result=await service.createPlan({...scope(req),...body});logger?.info?.('agenda.plan.created',{seriesId:req.params.seriesId,planId:result.document.plan_id});sendRecord(res,result,201);
   }));
   router.get('/:seriesId/plans/:planId',route(async(req,res,service)=>sendRecord(res,found(await service.readPlan({...scope(req),planId:req.params.planId})))));
-  router.put('/:seriesId/plans/:planId',route(async(req,res,service,viewer)=>{
+  router.put('/:seriesId/plans/:planId',retired,route(async(req,res,service,viewer)=>{
     const expectedEtag=precondition(req); const {plan}=bodyFields(req.body,['plan']); const args=await planScope(req,service);
     if (plan?.household_id!==householdId || plan?.series_id!==args.seriesId || plan?.plan_id!==args.planId) throw httpError('invalid_request','Invalid identity',[{field:'plan',message:'Identity must match request scope'}]);
     validate(service.validatePlanDocument(plan));const result=await service.savePlan({...args,expectedEtag,plan,viewer}); logger?.info?.('agenda.plan.saved',{planId:args.planId});sendRecord(res,result);
@@ -68,10 +69,34 @@ export function createAdminAgendasRouter({householdId,planning,program,programMi
     if (plan?.household_id!==householdId || plan?.series_id!==args.seriesId || plan?.plan_id!==args.planId) throw httpError('invalid_request','Invalid identity',[{field:'plan',message:'Identity must match request scope'}]);
     const result=await service.validateDraft({plan,viewer});res.status(result.valid?200:422).json(result);
   }));
-  for (const [path,method] of Object.entries({publish:'publishPlan',withdraw:'withdrawPlan',cancel:'cancelPlan',archive:'archivePlan'})) router.post(`/:seriesId/plans/:planId/${path}`,route(async(req,res,service,viewer)=>{
+  for (const [path,method] of Object.entries({publish:'publishPlan',withdraw:'withdrawPlan',cancel:'cancelPlan',archive:'archivePlan'})) router.post(`/:seriesId/plans/:planId/${path}`,retired,route(async(req,res,service,viewer)=>{
     bodyFields(req.body ?? {},[]); const expectedEtag=precondition(req);const args=await planScope(req,service);const result=await service[method]({...args,expectedEtag,viewer});logger?.info?.('agenda.plan.transition',{planId:args.planId,state:path});sendRecord(res,result);
   }));
   return router;
+}
+
+/**
+ * Weekly-plan writes answer 410 for a series planned as one program: its
+ * lists are written from the program, never edited or published one by one.
+ * Reads still work. Anything this check cannot decide is left to the route.
+ */
+function retiredForProgram({householdId, planning, logger}) {
+  return async (req, res, next) => {
+    let schema = null;
+    try {
+      viewerFor(req, householdId, true);
+      const series = await installed(planning).readSeries({householdId, seriesId: req.params.seriesId});
+      schema = series?.document.schema ?? null;
+    } catch {
+      schema = null;
+    }
+    if (schema !== 'agenda-series/v2') {
+      next();
+      return;
+    }
+    logger?.info?.('agenda.http.retired', {seriesId: req.params.seriesId, method: req.method, path: req.path});
+    res.status(410).json({code: 'retired', message: 'This series is planned in the table.'});
+  };
 }
 
 /* ---------- program series: one program, a column per meeting date ---------- */
