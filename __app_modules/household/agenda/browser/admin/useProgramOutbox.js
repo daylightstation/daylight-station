@@ -6,17 +6,24 @@ import { createOutbox } from './programOutbox.js';
 
 const UNDO = 'undo';
 
-const REFUSAL_STATUSES = new Set([404, 409, 410, 422]);
+const REFUSAL_STATUSES = new Set([409, 410, 422]);
 const SIGN_IN_STATUSES = new Set([401, 403]);
 
 /**
- * The server will never take this command: nothing there (an undo of a
- * change it never applied), a conflict, a gone resource, an unprocessable change, or a 400 naming the command invalid. Anything else
- * (sign-in, timeout, rate limit, 5xx, the network) may pass on a later try.
+ * The server will never take this command:
+ * - 404 not_found: nothing there, such as an undo of a change it never applied
+ *   (any other 404, a missing route say, may pass later);
+ * - 409, 410, 422: a conflict, a gone resource, an unprocessable change;
+ * - 400 with an invalid_* code: the command itself is invalid.
+ * Anything else (sign-in, timeout, rate limit, 5xx, the network) may pass on
+ * a later try.
  */
 function isRefusal(error) {
   if (REFUSAL_STATUSES.has(error?.status)) {
     return true;
+  }
+  if (error?.status === 404) {
+    return error.code === 'not_found';
   }
   return error?.status === 400 && String(error.code || '').startsWith('invalid_');
 }

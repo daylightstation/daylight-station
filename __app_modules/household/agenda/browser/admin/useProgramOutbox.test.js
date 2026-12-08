@@ -57,6 +57,7 @@ describe('programSender', () => {
 
   it.each([
     [400, 'bad_gateway_body'],
+    [404, 'route_missing'],
     [408, 'timeout'],
     [429, 'rate_limited'],
     [500, 'internal'],
