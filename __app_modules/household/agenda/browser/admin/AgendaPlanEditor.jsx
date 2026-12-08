@@ -9,19 +9,36 @@ import ActivitySettings, {useDescriptors,materializeBindings,bindingErrors} from
 import { useRefreshableRead } from '../../../../../frontend/src/lib/hooks/useRefreshableRead.js';
 import { useUnsavedGuard } from '../../../../../frontend/src/modules/Admin/shared/useUnsavedGuard.js';
 import { agendaClient } from './agendaClient.js';
-import {getLogger} from '../../../../../frontend/src/lib/logging/Logger.js';
+import {getLogger,flushLogs} from '../../../../../frontend/src/lib/logging/Logger.js';
+import {readDraftMirror,writeDraftMirror,clearDraftMirror,mirrorDiffers,applyMirror} from './draftMirror.js';
 import { planDraftReducer, changesBoundTarget } from './planDraftReducer.js';
 
 const id = prefix => `${prefix}_${crypto.randomUUID()}`;
 const endOfWeek = week => {const day=new Date(`${week}T00:00:00Z`);day.setUTCDate(day.getUTCDate()+6);return day.toISOString().slice(0,10);};
 const allocators = {section:()=>id('section'),item:()=>id('item'),rosterEntry:()=>id('rp')};
+const clockTime = value => {
+  const date=new Date(value);
+  if (!Number.isFinite(date.valueOf())) return '';
+  const sameDay=date.toDateString()===new Date().toDateString();
+  return date.toLocaleString([],sameDay ? {hour:'numeric',minute:'2-digit'} : {weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+};
 
 export default function AgendaPlanEditor({client=agendaClient,editors={}}) {
   const {seriesId,planId}=useParams();
   const [state,dispatch]=useReducer(planDraftReducer,null);
   const [context,setContext]=useState(null), [directory,setDirectory]=useState({people:[],etag:null}), [error,setError]=useState(''), [directoryError,setDirectoryError]=useState(''), [artworkBusy,setArtworkBusy]=useState(false), [operationBusy,setOperationBusy]=useState(false);
-  useUnsavedGuard(!!state?.dirty,{label:'agenda plan'});
   const draft=state?.draft;
+  const logContext={seriesId,planId,weekOf:draft?.week_of ?? null,revision:draft?.revision ?? null};
+  const discardIntended=useCallback(()=>{
+    clearDraftMirror({seriesId,planId});
+    getLogger().info('agenda.editor.draft_discarded',{...live.current.context,reason:'leave'});
+    live.current={...live.current,dirty:false};
+  },[seriesId,planId]);
+  useUnsavedGuard(!!state?.dirty,{label:'agenda plan',context:logContext,onDiscard:discardIntended});
+  const [restore,setRestore]=useState(null);
+  const restoreChecked=useRef(null);
+  const live=useRef({dirty:false,context:logContext});
+  live.current={dirty:!!state?.dirty,context:logContext};
   useEffect(()=>{setArtworkBusy(false);setOperationBusy(false);setError('');setDirectoryError('');},[seriesId,planId]);
   const current=useRef(null);
   const pendingOperation=useRef(null);
@@ -34,6 +51,51 @@ export default function AgendaPlanEditor({client=agendaClient,editors={}}) {
   if (pendingOperation.current && (pendingOperation.current.scopeKey!==scopeKey || pendingOperation.current.generation!==generation)) pendingOperation.current=null;
   current.current={draft,scopeKey,generation,directory};
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  // Durable mirror: every edit is copied to browser storage, offered back on the next load, and cleared once saved.
+  useEffect(()=>{
+    if (!state || state.scope!==scopeKey || state.generation!==generation) return;
+    const token=`${scopeKey}:${generation}`;
+    const ids={seriesId,planId};
+    if (restoreChecked.current!==token) {
+      restoreChecked.current=token;
+      const mirror=readDraftMirror(ids);
+      if (mirror && !state.dirty && mirrorDiffers(mirror,state.draft)) {
+        const stale=mirror.baseRevision!==state.draft.revision;
+        const applied=!stale && ['draft','published'].includes(state.draft.state);
+        if (applied) dispatch({type:'replace',document:applyMirror(state.draft,mirror)});
+        setRestore({token,mirror,stale,applied});
+        getLogger().info('agenda.editor.draft_restored',{...live.current.context,stale,applied,ageSec:Math.round((Date.now()-mirror.at)/1000),mirrorRevision:mirror.baseRevision});
+      } else if (mirror) clearDraftMirror(ids);
+      return;
+    }
+    if (state.dirty) writeDraftMirror({...ids,draft:state.draft});
+    else if (!(restore?.token===token && !restore.applied)) clearDraftMirror(ids);
+  },[state,scopeKey,generation,seriesId,planId,restore]);
+  const wasDirty=useRef(false);
+  useEffect(()=>{
+    const dirty=!!state?.dirty;
+    if (dirty && !wasDirty.current) getLogger().info('agenda.editor.dirty',live.current.context);
+    wasDirty.current=dirty;
+  },[state?.dirty]);
+  useEffect(()=>{
+    const onPageHide=event=>{
+      if (!live.current.dirty) return;
+      getLogger().warn('agenda.editor.abandoned_dirty',{...live.current.context,reason:event.type,persisted:!!event.persisted});
+      flushLogs({timeoutMs:300});
+    };
+    const onVisibility=()=>{
+      if (document.visibilityState!=='hidden' || !live.current.dirty) return;
+      getLogger().info('agenda.editor.hidden_dirty',live.current.context);
+      flushLogs({timeoutMs:300});
+    };
+    window.addEventListener('pagehide',onPageHide);
+    document.addEventListener('visibilitychange',onVisibility);
+    return ()=>{
+      window.removeEventListener('pagehide',onPageHide);
+      document.removeEventListener('visibilitychange',onVisibility);
+      if (live.current.dirty) getLogger().warn('agenda.editor.abandoned_dirty',{...live.current.context,reason:'unmount'});
+    };
+  },[scopeKey]);
   const sameScope=snapshot=>mounted.current && current.current.scopeKey===snapshot.scopeKey && current.current.generation===snapshot.generation;
   const stillCurrent=snapshot=>sameScope(snapshot) && current.current.draft===snapshot.draft;
 
@@ -165,7 +227,7 @@ export default function AgendaPlanEditor({client=agendaClient,editors={}}) {
     if (!operation) return;
     let saved;
     const operationName=publish ? 'publish' : 'save';
-    getLogger().info('agenda-admin.save',{operation:operationName});
+    getLogger().info('agenda-admin.save',{...live.current.context,operation:operationName});
     try {
       setError('');
       saved=await client.savePlan(seriesId,planId,materializeBindings(operation.draft,descriptors,editors),state.baseEtag);
@@ -183,11 +245,11 @@ export default function AgendaPlanEditor({client=agendaClient,editors={}}) {
       } else {
         dispatch({type:'saved',...saved,scope:operation.scopeKey,generation:operation.generation});
       }
-      getLogger().info('agenda-admin.saved',{operation:operationName});
+      getLogger().info('agenda-admin.saved',{...live.current.context,operation:operationName});
     } catch (error) {
       if (!ownsOperation(operation)) { warnChangedOperation(operation); return; }
       if (saved) dispatch({type:'saved',...saved,scope:operation.scopeKey,generation:operation.generation});
-      getLogger().warn('agenda-admin.error',{operation:operationName,code:error.status===409 ? 'conflict' : 'request_failed'});
+      getLogger().warn('agenda-admin.error',{...live.current.context,operation:operationName,code:error.status===409 ? 'conflict' : 'request_failed'});
       if (error.status===409) dispatch({type:'conflict',scope:operation.scopeKey,generation:operation.generation});
       else dispatch({type:'errors',scope:operation.scopeKey,generation:operation.generation,errors:error.errors || [{field:'plan',message:error.message}]});
     } finally {
@@ -239,7 +301,27 @@ export default function AgendaPlanEditor({client=agendaClient,editors={}}) {
   };
   if(!state || state.scope!==scopeKey || state.generation!==generation) return <Text>{error || 'Loading agenda…'}</Text>;
   const readOnly=!['draft','published'].includes(draft.state) || (context && draft.week_of<context.thisWeek);
-  return <Stack><Group><Title order={2}>{draft.week_of===context?.thisWeek?'This week':draft.week_of===context?.nextWeek?'Next week':'Weekly plan'}</Title><Badge>{draft.state}</Badge></Group>
+  const restoreToken=`${scopeKey}:${generation}`;
+  const restoreShown=restore?.token===restoreToken && (restore.applied ? state.dirty : true) ? restore : null;
+  const lastSaved=clockTime(draft.updated_at);
+  const discardRestored=()=>{
+    clearDraftMirror({seriesId,planId});
+    getLogger().info('agenda.editor.draft_discarded',{...live.current.context,applied:!!restoreShown?.applied});
+    setRestore(null);
+    if (restoreShown?.applied) loadPlan();
+  };
+  const reapplyRestored=()=>{
+    if (!restoreShown) return;
+    replace(applyMirror(draft,restoreShown.mirror));
+    getLogger().info('agenda.editor.draft_reapplied',live.current.context);
+    setRestore({...restoreShown,applied:true});
+  };
+  return <Stack><Group><Title order={2}>{draft.week_of===context?.thisWeek?'This week':draft.week_of===context?.nextWeek?'Next week':'Weekly plan'}</Title><Badge>{draft.state}</Badge>
+    {state.dirty ? <Badge color="yellow" variant="filled">Unsaved changes</Badge> : null}
+    <Text size="sm" c="dimmed" aria-live="polite">{state.dirty ? (lastSaved ? `Not saved yet · last saved ${lastSaved}` : 'Not saved yet') : (lastSaved ? `Saved ${lastSaved}` : '')}</Text></Group>
+    {restoreShown && (restoreShown.applied
+      ? <Alert color="blue" title={`Restored unsaved changes from ${clockTime(restoreShown.mirror.at)}`}>These edits were not saved last time. Save to keep them.<Group mt="xs"><Button size="xs" variant="light" onClick={discardRestored}>Discard them</Button></Group></Alert>
+      : <Alert color="yellow" title={`Unsaved changes from ${clockTime(restoreShown.mirror.at)}`}>This plan was saved elsewhere after these edits were made. Restoring them replaces what is saved now once you save.<Group mt="xs"><Button size="xs" disabled={readOnly} onClick={reapplyRestored}>Restore my edits</Button><Button size="xs" variant="light" onClick={discardRestored}>Discard them</Button></Group></Alert>)}
     <Text>{draft.week_of} – {endOfWeek(draft.week_of)} · {draft.calendar.timezone}</Text>
     <TextInput label="Title" value={draft.title} readOnly={readOnly} onChange={e=>replace({...draft,title:e.currentTarget.value})}/>
     <TextInput label="Scheduled date" type="date" value={draft.scheduled_on} readOnly={readOnly} onChange={e=>replace({...draft,scheduled_on:e.currentTarget.value})}/>
@@ -251,7 +333,7 @@ export default function AgendaPlanEditor({client=agendaClient,editors={}}) {
     {!readOnly && <Button onClick={refreshSnapshots}>Refresh display snapshots</Button>}
     {directory.etag && <GuestDirectory client={client} directory={directory} onChange={setDirectory}/>}<Title order={3}>Activities</Title><ListDraftEditor list={draft.list} onEdit={edit} readOnly={readOnly || artworkBusy} renderItemSettings={({item,readOnly:listLocked})=><ActivitySettings item={item} document={draft} descriptor={descriptors[item.uid]} editors={editors} onChange={replace} readOnly={listLocked}/>}/>
     {!readOnly && <Group><Button disabled={state.conflict || operationBusy || artworkBusy || discovery.loading || !!discovery.error || staleBindings.length>0} onClick={()=>save(false)}>{draft.state==='published'?'Save and update published plan':'Save draft'}</Button>{draft.state==='draft' && <><Button disabled={state.conflict || operationBusy || artworkBusy || discovery.loading || !!discovery.error || staleBindings.length>0} onClick={()=>save(true)}>Publish</Button><Button variant="light" onClick={replaceDefaults}>Replace draft with defaults</Button></>}</Group>}
-    <Link to={`/admin/content/agendas/${encodeURIComponent(seriesId)}`} onClick={e=>{if(state.dirty&&!window.confirm('Discard unsaved changes?'))e.preventDefault();}}>Back to series</Link>
+    <Link to={`/admin/content/agendas/${encodeURIComponent(seriesId)}`} onClick={e=>{if(!state.dirty)return;if(!window.confirm('Discard unsaved changes?')){e.preventDefault();return;}discardIntended();}}>Back to series</Link>
   </Stack>;
 }
 import { applyPlanEdit as applyRoster } from '../../portable/planEdits.mjs';

@@ -1,10 +1,11 @@
 import React from 'react';
-import { it, expect, vi } from 'vitest';
+import { it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, Routes, Route, Link } from 'react-router-dom';
 import AgendaPlanEditor from './AgendaPlanEditor.jsx';
 
+beforeEach(()=>{localStorage.clear();});
 const plan={schema:'agenda-plan/v1',plan_id:'p',series_id:'s',household_id:'h',revision:1,title:'Week',week_of:'2026-11-23',scheduled_on:'2026-11-23',calendar:{timezone:'UTC',week_starts_on:'monday'},state:'draft',participants:[],list:{sections:[{uid:'section',items:[{uid:'one',title:'First',play:'song'},{uid:'two',title:'Second',play:'song2'}]}]},activity_settings:{}};
 it('stages reorder and keeps the local buffer after a save conflict',async()=>{
  const client={plan:vi.fn(async()=>({document:plan,etag:'"one"'})),planningContext:vi.fn(async()=>({document:{thisWeek:'2026-11-16',nextWeek:'2026-11-23'}})),people:vi.fn(async()=>({document:{people:[]},etag:'"0"'})),describe:vi.fn(async()=>({document:null})),savePlan:vi.fn(async()=>{throw Object.assign(new Error('changed'),{status:409});})};
@@ -239,5 +240,40 @@ it('logs plan save conflicts without logging people or draft data',async()=>{
  const client={plan:async()=>({document:plan,etag:'"one"'}),planningContext:async()=>({document:{thisWeek:'2026-11-16',nextWeek:'2026-11-23'}}),people:async()=>({document:{people:[]},etag:'"0"'}),describe:async()=>({document:null}),savePlan:async()=>{throw Object.assign(new Error('private error'),{status:409});}};
  render(<MantineProvider><MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}} initialEntries={['/admin/content/agendas/s/plans/p']}><Routes><Route path="/admin/content/agendas/:seriesId/plans/:planId" element={<AgendaPlanEditor client={client} editors={{}}/>}/></Routes></MemoryRouter></MantineProvider>);
  await waitFor(()=>expect(screen.getByRole('button',{name:'Save draft'})).not.toBeDisabled());fireEvent.click(screen.getByRole('button',{name:'Save draft'}));await screen.findByText(/changed elsewhere/i);
- expect(info).toHaveBeenCalledWith('agenda-admin.save',{operation:'save'});expect(warn).toHaveBeenCalledWith('agenda-admin.error',{operation:'save',code:'conflict'});expect(JSON.stringify([...info.mock.calls,...warn.mock.calls])).not.toMatch(/private error|participants|First/);info.mockRestore();warn.mockRestore();
+ const where={seriesId:'s',planId:'p',weekOf:'2026-11-23',revision:1};expect(info).toHaveBeenCalledWith('agenda-admin.save',{...where,operation:'save'});expect(warn).toHaveBeenCalledWith('agenda-admin.error',{...where,operation:'save',code:'conflict'});expect(JSON.stringify([...info.mock.calls,...warn.mock.calls])).not.toMatch(/private error|participants|First/);info.mockRestore();warn.mockRestore();
+});
+
+const renderEditor=client=>render(<MantineProvider><MemoryRouter future={{v7_startTransition:true,v7_relativeSplatPath:true}} initialEntries={['/admin/content/agendas/s/plans/p']}><Routes><Route path="/admin/content/agendas/:seriesId/plans/:planId" element={<AgendaPlanEditor client={client} editors={{}}/>}/></Routes></MemoryRouter></MantineProvider>);
+const mirrorClient=(document=plan)=>({plan:vi.fn(async()=>({document,etag:'"one"'})),planningContext:async()=>({document:{thisWeek:'2026-11-16',nextWeek:'2026-11-23'}}),people:async()=>({document:{people:[]},etag:'"0"'}),describe:async()=>({document:null}),savePlan:vi.fn(async(_s,_p,saved)=>({document:{...saved,revision:saved.revision+1,updated_at:new Date().toISOString()},etag:'"two"'}))});
+it('restores unsaved edits after the tab is lost, and clears them once saved',async()=>{
+ const first=renderEditor(mirrorClient());
+ await screen.findByText('Next week');
+ fireEvent.click(screen.getByRole('button',{name:'Move Second up'}));
+ expect(await screen.findByText('Unsaved changes')).toBeTruthy();
+ expect(JSON.parse(localStorage.getItem('agenda.draft.s.p')).content.list.sections[0].items.map(i=>i.uid)).toEqual(['two','one']);
+ first.unmount();
+ const client=mirrorClient();
+ renderEditor(client);
+ expect(await screen.findByText(/Restored unsaved changes from/)).toBeTruthy();
+ expect(screen.getByText('Unsaved changes')).toBeTruthy();
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Save draft'})).not.toBeDisabled());
+ fireEvent.click(screen.getByRole('button',{name:'Save draft'}));
+ await waitFor(()=>expect(client.savePlan).toHaveBeenCalled());
+ expect(client.savePlan.mock.calls[0][2].list.sections[0].items.map(i=>i.uid)).toEqual(['two','one']);
+ await waitFor(()=>expect(localStorage.getItem('agenda.draft.s.p')).toBeNull());
+ expect(screen.queryByText(/Restored unsaved changes/)).toBeNull();
+});
+it('offers, but does not apply, edits made against an older revision',async()=>{
+ const first=renderEditor(mirrorClient());
+ await screen.findByText('Next week');
+ fireEvent.click(screen.getByRole('button',{name:'Move Second up'}));
+ await screen.findByText('Unsaved changes');
+ first.unmount();
+ renderEditor(mirrorClient({...structuredClone(plan),revision:2}));
+ expect(await screen.findByText(/Unsaved changes from/)).toBeTruthy();
+ expect(screen.queryByText('Unsaved changes')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Restore my edits'}));
+ expect(await screen.findByText('Unsaved changes')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Discard them'}));
+ await waitFor(()=>expect(localStorage.getItem('agenda.draft.s.p')).toBeNull());
 });
