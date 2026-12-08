@@ -43,11 +43,11 @@ describe('mapLaneToSnapshot — what a remote needs', () => {
   it('lists the hub queue with hub:<slot>:<index> ids and the current track', () => {
     const { snapshot } = mapLaneToSnapshot(lane(), NOW, QUEUE);
     expect(snapshot.queue).toEqual({ currentIndex: 1, upNextCount: 0, items: [
-      { queueItemId: 'hub:5:0', contentId: 'plex:111', format: 'audio', title: 'One' },
-      { queueItemId: 'hub:5:1', contentId: 'plex:222', format: 'audio', title: 'Clair de Lune' },
+      { queueItemId: 'hub:5:0', contentId: 'plex:111', format: 'audio', title: 'One', thumbnail: '/api/v1/display/plex/111' },
+      { queueItemId: 'hub:5:1', contentId: 'plex:222', format: 'audio', title: 'Clair de Lune', thumbnail: '/api/v1/display/plex/222' },
       { queueItemId: 'hub:5:2', contentId: 'playback-hub:grey:2', format: 'audio' },
     ] });
-    expect(snapshot.currentItem).toMatchObject({ contentId: 'plex:222', queueItemId: 'hub:5:1', title: 'Clair de Lune' });
+    expect(snapshot.currentItem).toMatchObject({ contentId: 'plex:222', queueItemId: 'hub:5:1', title: 'Clair de Lune', thumbnail: '/api/v1/display/plex/222' });
     expect(validateSessionSnapshot(snapshot).valid).toBe(true);
   });
 

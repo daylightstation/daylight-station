@@ -211,7 +211,7 @@ public class PhoneHomeActivity extends Activity {
 
     /**
      * Asks for the bookmarks (Services) and the actions (Capture), both at once. The tabs, Play
-     * and Connect are drawn before either answers; only the tab whose answer it is redraws.
+     * and Devices are drawn before either answers; only the tab whose answer it is redraws.
      * A load that could not run (Daylight still starting) runs again on its own the moment
      * the payload attaches: there is no Try again to press.
      */
@@ -278,7 +278,7 @@ public class PhoneHomeActivity extends Activity {
     }
 
     private static final String[] TABS = HomeSections.NAMES;
-    /** The section shown (HomeSections: 0 Services, 1 Capture, 2 Play, 3 Connect); a cold start opens on Play. */
+    /** The section shown (HomeSections: 0 Services, 1 Capture, 2 Play, 3 Devices); a cold start opens on Play. */
     private int tab = HomeSections.first();
     /** Made in onCreate: a detector needs the activity's context, which does not exist yet at construction. */
     private android.view.GestureDetector swipe;
@@ -293,7 +293,7 @@ public class PhoneHomeActivity extends Activity {
                         if (inShelf(down)) return false;
                         // A flick on the players moves between Screens and Speakers; past either end, the tabs.
                         if (inView(devicesView, down) && flipDevices(vx < 0 ? 1 : -1)) return false;
-                        // The neighbour in the bar's order (Play, Capture, Connect, Services).
+                        // The neighbour in the bar's order (Play, Capture, Devices, Services).
                         selectTab(HomeSections.step(tab, vx < 0 ? 1 : -1, gamesOnDevice()), vx < 0 ? 1 : -1);
                         return false;
                     }
@@ -374,7 +374,7 @@ public class PhoneHomeActivity extends Activity {
     }
 
     /**
-     * The navigation (design sweep D2; design system 2026-11-28): Play, Capture, Connect,
+     * The navigation (design sweep D2; design system 2026-11-28): Play, Capture, Devices,
      * Services (and Games after Play on a device with games), each an icon and its name, as a
      * bottom bar on a phone and a navigation rail from 600 dp up (shell-kit AdaptiveNav). The
      * selected one is ink with a soft indicator behind its icon; the others are muted.
@@ -394,7 +394,7 @@ public class PhoneHomeActivity extends Activity {
         switch (section) {
             case HomeSections.PLAY: return R.drawable.daylight_nav_play;
             case HomeSections.CAPTURE: return R.drawable.daylight_nav_capture;
-            case HomeSections.CONNECT: return R.drawable.daylight_nav_connect;
+            case HomeSections.DEVICES: return R.drawable.daylight_nav_devices;
             case HomeSections.GAMES: return R.drawable.daylight_nav_games;
             default: return R.drawable.daylight_nav_services;
         }
@@ -506,7 +506,7 @@ public class PhoneHomeActivity extends Activity {
         android.widget.FrameLayout centre = new android.widget.FrameLayout(this);
         centre.addView(bounded, new android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
         scroll.addView(centre);
-        // Services and Capture wait for their own answer; Play and Connect draw from this phone at once.
+        // Services and Capture wait for their own answer; Play and Devices draw from this phone at once.
         boolean needsPages = launcherPicker || tab == 0, needsActions = launcherPicker || tab == 1;
         if ((needsPages && !pagesLoaded) || (needsActions && !actionsLoaded)) {
             String error = needsPages && !pagesLoaded ? pagesError : actionsError;
@@ -2331,7 +2331,7 @@ public class PhoneHomeActivity extends Activity {
             column.addView(screensBox);
             devicesView = screensBox;
             loadRemotes(screensBox, remote);
-            section("Devices");
+            section("This phone");
         }
         flatRow("Freematics", "Manage Bluetooth connection", "open", "›",
                 () -> startActivity(new Intent(this, FreematicsActivity.class)));
@@ -2427,7 +2427,7 @@ public class PhoneHomeActivity extends Activity {
         });
     }
 
-    /** The players' box on Connect, for the swipe between Screens and Speakers. */
+    /** The players' box on Devices, for the swipe between Screens and Speakers. */
     private View devicesView;
     /** 0 Screens, 1 Speakers; kept for the session (prefs) so a return lands on the same side. */
     private int deviceTab = -1;
@@ -2438,7 +2438,7 @@ public class PhoneHomeActivity extends Activity {
     private final java.util.Map<String, DeviceTile> deviceTiles = new java.util.HashMap<>();
     private static final long LIVE_POLL_MS = 20_000;
 
-    /** Asks every player on Connect what it is doing, while Connect is shown, every 20 s. */
+    /** Asks every player on Devices what it is doing, while Devices is shown, every 20 s. */
     private final Runnable livePoll = new Runnable() {
         @Override public void run() {
             timer.removeCallbacks(this);

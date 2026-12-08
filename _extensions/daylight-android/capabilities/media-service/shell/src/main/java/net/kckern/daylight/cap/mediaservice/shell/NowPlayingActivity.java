@@ -398,7 +398,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (starting == null) starting = fromNote(target);
         if (starting == null) frame = openingFrame(target);
         loadScreens();
-        // Opened as a screen's remote (the phone home's Connect tab): the pad, at once.
+        // Opened as a screen's remote (the phone home's Devices tab): the pad, at once.
         if (saved == null && getIntent() != null && getIntent().getBooleanExtra(EXTRA_PAD, false) && padHere()) showPad(true);
         if (saved == null) openPickerAsked(getIntent());
         render();

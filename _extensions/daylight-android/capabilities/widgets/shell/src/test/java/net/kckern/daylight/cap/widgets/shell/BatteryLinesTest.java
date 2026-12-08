@@ -6,7 +6,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
 
-/** The Battery row on the Connect tab and its sheet, from the payload's push-battery status. */
+/** The Battery row on the Devices tab and its sheet, from the payload's push-battery status. */
 public class BatteryLinesTest {
     private static JSONObject status(boolean economy) throws Exception {
         return new JSONObject().put("ok", true).put("economy", economy)

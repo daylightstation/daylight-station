@@ -24,6 +24,9 @@
  *                          seeking only when it is known
  *   - currentItem.contentId `plex:<track id>` when known (the hub's queue
  *                          names each file's Plex id), else the playlist ref
+ *   - currentItem.thumbnail and each queue item's: the track's art,
+ *                          `/api/v1/display/plex/<track id>`, when the
+ *                          Plex id is known (a remote shows it as the cover)
  *   - queue.items          the hub's queue (`GET /api/queue/<slot>`), each
  *                          `{queueItemId: 'hub:<slot>:<index>', contentId,
  *                          title}`; currentIndex = the hub's playlist_pos.
@@ -94,6 +97,9 @@ export function hubQueueItemId(slot, index) {
  *   the slot's queue as last read from the hub, or null
  * @returns {{ deviceId: string, snapshot: object } | null}
  */
+/** A Plex track's art, as the content catalog serves it (a redirect to the image). */
+const plexArt = (trackId) => `/api/v1/display/plex/${encodeURIComponent(trackId)}`;
+
 export function mapLaneToSnapshot(lane, nowIso, hubQueue = null) {
   if (!isPlainObjectLike(lane)) return null;
   const color = lane.color;
@@ -117,6 +123,7 @@ export function mapLaneToSnapshot(lane, nowIso, hubQueue = null) {
       format: 'audio',
     };
     if (nonEmpty(entry.title)) item.title = entry.title;
+    if (nonEmpty(entry.plexId)) item.thumbnail = plexArt(entry.plexId);
     return item;
   });
   const pos = lane.playlist_pos;
@@ -142,6 +149,7 @@ export function mapLaneToSnapshot(lane, nowIso, hubQueue = null) {
         ? `${queue.source}:${queue.id}`
         : `playback-hub:${color}`;
     currentItem = { contentId, format: 'audio' };
+    if (trackId) currentItem.thumbnail = plexArt(trackId);
     const title = [lane.title, np?.title, currentEntry?.title].find(nonEmpty);
     if (title) currentItem.title = title;
     if (np && nonEmpty(np.artist)) currentItem.artist = np.artist;

@@ -1339,7 +1339,7 @@ from the phone, under 2 s from home).
   a start before it. A start on a screen has one number for the screen command's wait
   and the Starting give-up (30 s); a late accept takes back a failure already shown.
 - **The first frame** (`FirstFrame`). Opened from the mini player, the Play tab's Now
-  playing row, a notification or a Connect row, Now playing draws the mini player's
+  playing row, a notification or a Devices tile, Now playing draws the mini player's
   entry for that target (title, artist, cover from memory, the place and whether it
   plays, carried forward) before its controller connects, with "Connecting…". The mini
   strip and the Play row pass the target and its name, so a raw device id is never
@@ -1812,7 +1812,7 @@ and the screen remote.
   playlists**: the playlists already chosen for Drive, a widget or Driving Radio, as cover
   tiles; a tap plays one here. A long Plex track now resumes where it was left
   (`PlexAdapter`: video, or a track of 20 minutes or more, is `resumable`).
-- **Screens and speakers on the Connect tab.** A two-part switch, **Screens N | Speakers N**
+- **Screens and speakers on the Devices tab.** A two-part switch, **Screens N | Speakers N**
   (a sideways flick on the tiles does the same; past either end the flick moves the tabs; the
   side is remembered in prefs `daylight.home` `deviceTab`), over that side's players as short
   tiles, two across a phone (`AdaptiveGrid`, up to four on a tablet). A tile: a 48 dp picture,
@@ -1822,7 +1822,7 @@ and the screen remote.
   speaker); its name; and what it is doing now, from `GET /api/v1/device/<id>/session` (the
   payload's `screen-session`, as the Switch picker reads it): the title in the accent while
   playing, "Title · paused", "Idle", or "Off" with the tile dimmed. Asked when drawn and every
-  20 s while Connect is on screen; a failed answer keeps the last line. A screen's tap opens
+  20 s while Devices is on screen; a failed answer keeps the last line. A screen's tap opens
   Now playing on it with the D-pad already open under the transport (`NowPlayingActivity`
   extra `pad`), for the FHE menu, Charades or any menu when no remote is in reach; a
   speaker's opens its player. The icons are Material icons (Apache 2.0) in shell-kit. The list is drawn at once from the last answer
@@ -1992,7 +1992,7 @@ home is a new file (lifecycle spec §3.5). Contract:
   (hold an empty spot on Home, Widgets, Daylight playlist, choose the playlist) instead of an
   "Add widget" button. A launcher that can pin gets the button.
 - **Home sections.** A bottom navigation bar (design sweep D2, `HomeSections`): **Play,
-  Capture, Connect, Services**, each an icon and its name, Play first and the section a cold
+  Capture, Devices, Services**, each an icon and its name, Play first and the section a cold
   start opens on; the selected one is ink on a soft indicator, the others muted. There is no
   app header: the top bar holds the section's icon (24 dp, muted), its name and its actions
   (Play: Search). The mini player sits directly above the bar. A flick sideways moves to the
@@ -2301,7 +2301,7 @@ payload waits through shell-kit `PayloadReady`:
 - **Failed**: the loader gave up (its reason goes to the log): "Could not start.
   Close the app and open it again."
 
-Used by the link activity (above); the phone home (the tabs, Play and Connect draw at
+Used by the link activity (above); the phone home (the tabs, Play and Devices draw at
 once from the phone; only Services and Capture say "Loading…" or "Starting up…";
 the bookmarks and actions are asked at the same time, and a load that could not run is
 asked again on its own when the payload attaches, with no Try again to press); the
@@ -2386,7 +2386,7 @@ phone". An offline answer is never written into Browse's cache of home's answers
   - Play next or Add to queue with nothing queued plays it at once and says "Playing: …".
   - Back from Drive playlists puts the home back as it was (its page redrawn, not the
     whole home), and a Drive tile with no cover on disk fetches it and redraws.
-  - Connect never shows a bare heading: "Looking for screens…" with nothing kept, "No
+  - Devices never shows a bare heading: "Looking for screens…" with nothing kept, "No
     screens to control" for an answer with none, "Couldn't reach home · showing the last
     list" over a kept list.
   - A refused start names its cause on Now playing ("Couldn't start Paradise Lost: home
@@ -4929,7 +4929,7 @@ While economy is on:
 
 Each change is a `PUSH` line in `files/shell.log` (`economy on: 41.0 wake-ups an hour,
 budget 30; ...`, `economy off: under every budget again; 3 shown smaller meanwhile`). The
-**Battery** row on the home's Connect tab says "Within the battery budget" or "Saving
+**Battery** row on the home's Devices tab says "Within the battery budget" or "Saving
 battery since 2:05 PM: wake-ups over budget, 3 notifications shown smaller"; a tap shows the
 last sample against each budget and the last 20 pushes shown smaller (time, title, the level
 asked). The row reads the payload's port `push-battery` (`{"op":"status"}`); `GET
@@ -5074,7 +5074,7 @@ is read again each time it comes back. The extra `focus` (`permission/<id>`,
 `location` or `keys`) scrolls that row (or the keys group) into view and lights it up
 briefly.
 
-The way in from the app: the Connect tab ends with a "Privacy" section, one row
+The way in from the app: the Devices tab ends with a "Privacy" section, one row
 "Permissions & data", "What this app uses and where it goes" (shell-kit
 `daylight_ic_shield`), which opens the page at the top. `PhoneHomeActivity` names the
 page by class name (widgets does not link the notifications shell) and leaves the row
@@ -5527,7 +5527,7 @@ From screenshot review of build 150 and the design sweep
   with the on-this-phone glyph before "Playing from this phone"; a failure keeps the
   attention colour.
 - **Home.** Browse library, the Player rows (Now playing, Drive playlists, Driving Radio,
-  Widget on Home) and the Connect rows (each screen's remote, Freematics) are flat 64 dp
+  Widget on Home) and the Devices rows (Freematics, Battery) are flat 64 dp
   rows: a muted glyph, the name, what it does, a chevron. **Continue listening** is one row
   per book (above). **Review N older items**: entries home has no listened time for are
   not guessed; a one-time row at the top of Continue opens a sheet of them, each with Keep

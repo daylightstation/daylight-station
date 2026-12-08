@@ -5,7 +5,7 @@ import org.json.JSONObject;
 import java.util.Locale;
 
 /**
- * The words of the Battery row on the Connect tab and of its sheet, from the push link's
+ * The words of the Battery row on the Devices tab and of its sheet, from the push link's
  * battery status (the payload's port push-battery, {"op":"status"}). Pure.
  */
 final class BatteryLines {

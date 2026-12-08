@@ -2,17 +2,17 @@ package net.kckern.daylight.cap.widgets.shell;
 
 /**
  * The phone home's sections and the bottom bar's order (design sweep D2): Play, Capture,
- * Connect, Services, Play first and the section a cold start opens on. A device with game
+ * Devices, Services, Play first and the section a cold start opens on. A device with game
  * actions (the game tablet) has a fifth, Games, after Play. A section keeps its number
- * (0 Services, 1 Capture, 2 Play, 3 Connect, 4 Games: what the page builder and the loads
+ * (0 Services, 1 Capture, 2 Play, 3 Devices, 4 Games: what the page builder and the loads
  * answer by); the bar and the sideways flick follow {@link #order}. Pure.
  */
 final class HomeSections {
-    static final int SERVICES = 0, CAPTURE = 1, PLAY = 2, CONNECT = 3, GAMES = 4;
-    static final String[] NAMES = { "Services", "Capture", "Play", "Connect", "Games" };
+    static final int SERVICES = 0, CAPTURE = 1, PLAY = 2, DEVICES = 3, GAMES = 4;
+    static final String[] NAMES = { "Services", "Capture", "Play", "Devices", "Games" };
     /** The bar, left to right, on a device without games. */
-    static final int[] ORDER = { PLAY, CAPTURE, CONNECT, SERVICES };
-    private static final int[] ORDER_WITH_GAMES = { PLAY, GAMES, CAPTURE, CONNECT, SERVICES };
+    static final int[] ORDER = { PLAY, CAPTURE, DEVICES, SERVICES };
+    private static final int[] ORDER_WITH_GAMES = { PLAY, GAMES, CAPTURE, DEVICES, SERVICES };
 
     /** The bar, left to right. */
     static int[] order(boolean games) { return games ? ORDER_WITH_GAMES : ORDER; }
