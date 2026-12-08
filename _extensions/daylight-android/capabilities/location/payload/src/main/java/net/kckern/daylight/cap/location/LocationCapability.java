@@ -10,6 +10,7 @@ import net.kckern.daylight.core.LinkEffect;
 import net.kckern.daylight.core.Replies;
 import net.kckern.daylight.core.Router;
 import net.kckern.daylight.core.SettingsRegistry;
+import net.kckern.daylight.core.SpecialPermissions;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.backend.BackendHttp;
 import net.kckern.daylight.core.backend.Backoff;
@@ -46,6 +47,13 @@ import java.util.function.Supplier;
  * whenever the app's service is not needed, and the trail goes on without it. Only
  * location.trail set to false stops them.
  *
+ * The person's switches (Permissions & data, settings feature.<id>.on, declared by the
+ * notifications capability) are read at each pass. Location or Location all the time
+ * switched off stops the trail as location.trail does, and the pass then takes nothing
+ * from the spool and sends nothing, the batches already queued included, until it is
+ * switched on again. Physical activity switched off watches no transitions and samples
+ * as an unknown activity, which is what is sent as the activity.
+ *
  * What it needs from Android is declared in capability.yml (specialPermissions:) and asked
  * for by the notifications capability's PermissionDoctor, one notice per missing grant.
  * Without fine and background location nothing is requested. Owns the link kind
@@ -61,6 +69,9 @@ public final class LocationCapability implements Capability {
     static final String HOME_WIFI = "location.homeWifi";
     static final String DEVICE_ID = "location.deviceId";
     static final String REFUSED_NOTICE = "location-refused";
+    /** The switchable special permissions of capability.yml that gate the trail and the activity. */
+    static final String[] TRAIL_SWITCHES = { "location", "location-background" };
+    static final String ACTIVITY_SWITCH = "activity";
     static final String PLACES_FILE = "location-places.json";
     /** The fence list is asked for again at most this often. */
     static final long PLACES_EVERY_MS = 6 * 3_600_000L;
@@ -90,6 +101,8 @@ public final class LocationCapability implements Capability {
     private volatile String blocked = "";
     private boolean refusedShown;
     private volatile boolean armed;
+    /** The switches as the last pass found them; a change arms again. */
+    private String switches = "";
     private final PayloadPort port = PayloadPort.named(PORT);
     private final PayloadPort.Handler onCall = request -> {
         String op = new JSONObject(request).optString("op");
@@ -127,6 +140,8 @@ public final class LocationCapability implements Capability {
                 value -> ((String) value).matches("[A-Za-z0-9._-]{1,64}") ? null : "must be 1 to 64 of A-Z a-z 0-9 . _ -");
         s.onChange(key -> {
             if (key.startsWith("location.")) { rearm = true; wake(); }
+            // A switch: the pass compares what it finds with the last pass and arms again.
+            if (key.startsWith("feature.")) wake();
         });
         uploader = new LocationUploader(backend, http, token);
         placeSync = new PlaceSync(backend, http, token);
@@ -203,6 +218,17 @@ public final class LocationCapability implements Capability {
         LocationEngine e = engine();
         long now = clock.getAsLong();
         if (q == null || e == null) return now + IDLE_MS;
+        boolean on = trailSwitchedOn();
+        String found = on + "/" + activitySwitchedOn();
+        if (!found.equals(switches)) { switches = found; rearm = true; }
+        if (!on) {
+            if (rearm) {
+                rearm = false;
+                stopTrail(e);
+                core.shell().note("LOCATION", "not recording: switched off in Permissions & data");
+            }
+            return now + IDLE_MS;
+        }
         if (rearm) { rearm = false; arm(e, now); }
         List<JSONObject> lines = e.take();
         if (!lines.isEmpty()) {
@@ -265,10 +291,8 @@ public final class LocationCapability implements Capability {
         JSONObject permissions = e.permissions();
         boolean trail = (Boolean) core.settings().get(TRAIL);
         if (!trail) {
-            // Stopping what was never asked for is harmless; the batches already queued still go.
-            e.stopAll();
-            armed = false;
-            writeTable(e, false, new JSONArray());
+            // The batches already queued still go.
+            stopTrail(e);
             return;
         }
         JSONArray fences = fences(now);
@@ -279,12 +303,35 @@ public final class LocationCapability implements Capability {
             return;
         }
         String profile = (String) core.settings().get(PROFILE);
-        Profiles.Request row = Profiles.forState(profile, e.activity(), false);
-        e.watchActivity(true);
+        Profiles.Request row = Profiles.forState(profile, activity(e), false);
+        e.watchActivity(activitySwitchedOn());
         e.apply(row == null ? null : row.toJson());
         e.setFences(fences);
         e.scheduleHeartbeat((Integer) core.settings().get(HEARTBEAT_MIN));
         armed = true;
+    }
+
+    /** Stopping what was never asked for is harmless. */
+    private void stopTrail(LocationEngine e) {
+        e.stopAll();
+        armed = false;
+        writeTable(e, false, new JSONArray());
+    }
+
+    private boolean trailSwitchedOn() {
+        for (String id : TRAIL_SWITCHES) {
+            if (!SpecialPermissions.switchedOn(core.settings(), id)) return false;
+        }
+        return true;
+    }
+
+    private boolean activitySwitchedOn() {
+        return SpecialPermissions.switchedOn(core.settings(), ACTIVITY_SWITCH);
+    }
+
+    /** The last activity a transition reported, or "unknown" while the activity switch is off. */
+    private String activity(LocationEngine e) {
+        return activitySwitchedOn() ? e.activity() : "unknown";
     }
 
     private void writeTable(LocationEngine e, boolean trail, JSONArray fences) {
@@ -323,7 +370,7 @@ public final class LocationCapability implements Capability {
             return new JSONObject()
                     .put("app", e.appVersion() == null ? JSONObject.NULL : e.appVersion())
                     .put("profile", core.settings().get(PROFILE))
-                    .put("activity", e.activity())
+                    .put("activity", activity(e))
                     .put("permissions", e.permissions())
                     .put("onHomeWifi", e.onWifi((String) core.settings().get(HOME_WIFI)))
                     .put("queueDepth", q.depth())
@@ -382,7 +429,7 @@ public final class LocationCapability implements Capability {
             return Replies.ok()
                     .put("trail", core.settings().get(TRAIL))
                     .put("armed", armed)
-                    .put("activity", e == null ? "unknown" : e.activity())
+                    .put("activity", e == null ? "unknown" : activity(e))
                     .put("waiting", q == null ? 0 : q.depth())
                     .put("batches", q == null ? 0 : q.batches())
                     .put("parked", q == null ? 0 : q.parked())

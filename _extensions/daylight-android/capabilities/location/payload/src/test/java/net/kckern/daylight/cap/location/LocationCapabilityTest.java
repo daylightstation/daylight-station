@@ -5,8 +5,11 @@ import static org.junit.Assert.*;
 import net.kckern.daylight.cap.location.shell.LocationEngineGms;
 import net.kckern.daylight.cap.location.shell.LocationSpool;
 import net.kckern.daylight.core.CoreRuntime;
+import net.kckern.daylight.core.SettingsRegistry;
+import net.kckern.daylight.core.SpecialPermissions;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.testing.FakeContext;
+import net.kckern.daylight.core.testing.FakeShell;
 import net.kckern.daylight.core.testing.TestCore;
 
 import org.json.JSONArray;
@@ -73,6 +76,10 @@ public class LocationCapabilityTest {
         core.prepare(new JSONObject());
         core.settings().set(Backend.USER, "kim");
         core.settings().set(Backend.BASE_URL, "https://home.example");
+        // The notifications capability declares the switches on a device.
+        for (String id : new String[] { "location", "location-background", "activity" }) {
+            core.settings().declare(SpecialPermissions.switchKey(id), SettingsRegistry.Type.BOOLEAN, true);
+        }
         return cap;
     }
 
@@ -179,5 +186,56 @@ public class LocationCapabilityTest {
         assertEquals(0, FakeContext.liveThreads(LocationCapability.WORKER));
         cap.stop();
         assertEquals(0, TestCore.get(bare, "/location/status").getInt("waiting"));
+    }
+
+    @Test public void switchedOffTakesNoFixesAndSendsNothingAndOnAgainResumes() throws Exception {
+        for (String id : new String[] { "location", "location-background" }) {
+            tmp.delete();
+            tmp.create();
+            FakeEngine engine = new FakeEngine(true);
+            FakeHttp http = new FakeHttp().get(200, PLACES).post(200, "{\"ok\":true,\"stored\":true,\"duplicate\":false}");
+            LocationCapability cap = capability(engine, http);
+            cap.pass();
+            core.settings().set(SpecialPermissions.switchKey(id), false);
+            engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+            cap.pass();
+            assertEquals(id, 1, engine.stops);
+            assertFalse(id, engine.table.getBoolean("trail"));
+            assertEquals(id + ": nothing taken from the spool", 1, engine.spool.size());
+            assertTrue(id, http.posts().isEmpty());
+            assertFalse(TestCore.get(core, "/location/status").getBoolean("armed"));
+            List<String> notes = ((FakeShell) core.shell()).notes;
+            assertTrue(notes.toString(), notes.contains("LOCATION not recording: switched off in Permissions & data"));
+            // Every later pass while off does the same, and says it once.
+            cap.pass();
+            assertEquals(1, engine.stops);
+            assertEquals(1, java.util.Collections.frequency(notes, "LOCATION not recording: switched off in Permissions & data"));
+            // On again: armed and sending at the next pass.
+            core.settings().set(SpecialPermissions.switchKey(id), true);
+            cap.pass();
+            assertTrue(id, engine.watching);
+            assertTrue(id, engine.table.getBoolean("trail"));
+            assertTrue(id, engine.spool.isEmpty());
+            assertEquals(id, 1, http.posts().size());
+        }
+    }
+
+    @Test public void activitySwitchedOffWatchesNoTransitionsAndSamplesAsUnknown() throws Exception {
+        FakeEngine engine = new FakeEngine(true);
+        engine.activity = "in_vehicle";
+        FakeHttp http = new FakeHttp().get(200, PLACES).post(200, "{\"ok\":true,\"stored\":true,\"duplicate\":false}");
+        LocationCapability cap = capability(engine, http);
+        core.settings().set(SpecialPermissions.switchKey("activity"), false);
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+        cap.pass();
+        assertFalse(engine.watching);
+        assertEquals(Profiles.forState("balanced", "unknown", false).toJson().toString(), engine.applied.toString());
+        assertEquals("the trail is still kept", 1, http.posts().size());
+        assertEquals("unknown", new JSONObject(http.posts().get(0).body).getJSONObject("client").getString("activity"));
+        assertEquals("unknown", TestCore.get(core, "/location/status").getString("activity"));
+        // On again: the transitions are watched at the next pass.
+        core.settings().set(SpecialPermissions.switchKey("activity"), true);
+        cap.pass();
+        assertTrue(engine.watching);
     }
 }
