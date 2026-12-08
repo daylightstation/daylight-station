@@ -1087,6 +1087,8 @@ const ROOT_HEALTH_KEPT_MS = 30 * 1000;
 const ABSENCE_CHECK_MS = 1000;
 /** Root path → { at, error }. */
 const rootHealth = new Map();
+/** Root path → the one root check under way (resolves with its error, or null). */
+const rootChecks = new Map();
 
 /** Null when the root is a readable folder with an entry; the error otherwise. Reads one entry only. */
 async function readRootHealth(root) {
@@ -1104,31 +1106,59 @@ async function readRootHealth(root) {
   }
 }
 
-/** Throws unless the root is a readable folder holding at least one entry; kept for 30 s. */
-async function checkRoot(root) {
+function keptHealth(root) {
   const kept = rootHealth.get(root);
-  if (kept && Date.now() - kept.at < ROOT_HEALTH_KEPT_MS) {
+  return kept && Date.now() - kept.at < ROOT_HEALTH_KEPT_MS ? kept : null;
+}
+
+/**
+ * The root check under way, or a new one. Only one runs per root: on a hung
+ * mount each opendir holds a libuv thread until the mount answers. A late
+ * answer does not replace a timeout still kept.
+ */
+function rootCheck(root) {
+  const running = rootChecks.get(root);
+  if (running) return running;
+  const check = readRootHealth(root).then((error) => {
+    rootChecks.delete(root);
+    if (!keptHealth(root)?.timedOut) rootHealth.set(root, { at: Date.now(), error });
+    return error;
+  });
+  rootChecks.set(root, check);
+  return check;
+}
+
+/**
+ * Throws unless the root is a readable folder holding at least one entry;
+ * kept for 30 s. A root whose check outlives the deadline is kept as
+ * ETIMEDOUT from that moment, so later misses answer at once.
+ */
+async function checkRoot(root, deadline) {
+  const kept = keptHealth(root);
+  if (kept) {
     if (kept.error) throw kept.error;
     return;
   }
-  const error = await readRootHealth(root);
-  rootHealth.set(root, { at: Date.now(), error });
+  let error;
+  try {
+    error = await Promise.race([rootCheck(root), deadline.promise]);
+  } catch (timeout) {
+    rootHealth.set(root, { at: Date.now(), error: timeout, timedOut: true });
+    throw timeout;
+  }
   if (error) throw error;
 }
 
-/** `promise`, or an ETIMEDOUT rejection after `ms`. */
-async function withinDeadline(promise, ms) {
+/** A promise that rejects with ETIMEDOUT after `ms`; `cancel` stops it. */
+function absenceDeadline(ms) {
   let timer;
-  const deadline = new Promise((_, reject) => {
+  const promise = new Promise((_, reject) => {
     timer = setTimeout(() => {
       reject(Object.assign(new Error(`Absence check took over ${ms} ms`), { code: 'ETIMEDOUT' }));
     }, ms);
   });
-  try {
-    return await Promise.race([promise, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
+  promise.catch(() => {});
+  return { promise, cancel: () => clearTimeout(timer) };
 }
 
 /**
@@ -1143,19 +1173,26 @@ async function withinDeadline(promise, ms) {
  * never "gone".
  *
  * Asynchronous throughout, so a stuck mount never blocks the process; a
- * root's health is kept for 30 s, and the whole check gives up after 1 s
- * (ETIMEDOUT).
+ * root's health is kept for 30 s, one root check runs per root at a time,
+ * and the whole check gives up after 1 s (ETIMEDOUT), which is then kept as
+ * that root's health.
  * @param {{roots?: string[], paths?: string[],
  *   prefixed?: Array<{dir: string, prefix: string, extensions: string[]}>}} where
  * @param {{timeoutMs?: number}} [options]
  */
 export async function confirmAbsent(where = {}, { timeoutMs = ABSENCE_CHECK_MS } = {}) {
-  return withinDeadline(checkAbsent(where), timeoutMs);
+  const deadline = absenceDeadline(timeoutMs);
+  try {
+    return await Promise.race([checkAbsent(where, deadline), deadline.promise]);
+  } finally {
+    deadline.cancel();
+  }
 }
 
-async function checkAbsent({ roots = [], paths = [], prefixed = [] }) {
+/** Roots first: no candidate is stat'ed until every root is known healthy. */
+async function checkAbsent({ roots = [], paths = [], prefixed = [] }, deadline) {
   for (const root of roots.filter(Boolean)) {
-    await checkRoot(root);
+    await checkRoot(root, deadline);
   }
   const states = await Promise.all([
     ...paths.filter(Boolean).map(pathState),

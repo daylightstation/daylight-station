@@ -74,3 +74,24 @@ describe('confirmAbsent cost', () => {
     expect(Date.now() - started).toBeLessThan(500);
   });
 });
+
+describe('confirmAbsent on a hung mount', () => {
+  it('ten concurrent misses start one root check and no stats; the timeout is kept as the root\'s health', async () => {
+    const opendir = vi.spyOn(fs.promises, 'opendir').mockImplementation(() => new Promise(() => {}));
+    const stat = vi.spyOn(fs.promises, 'stat');
+    const readdir = vi.spyOn(fs.promises, 'readdir');
+    const where = { roots: [root], paths: [path.join(root, 'gone.yml')] };
+    const misses = Array.from({ length: 10 }, () => confirmAbsent(where, { timeoutMs: 50 }));
+    const answers = await Promise.allSettled(misses);
+    expect(answers.every((answer) => answer.reason?.code === 'ETIMEDOUT')).toBe(true);
+    expect(opendir).toHaveBeenCalledTimes(1);
+    expect(stat).not.toHaveBeenCalled();
+    expect(readdir).not.toHaveBeenCalled();
+    // Recorded at the deadline: the next miss answers at once, with no new check.
+    const started = Date.now();
+    await expect(confirmAbsent(where, { timeoutMs: 5000 })).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    expect(Date.now() - started).toBeLessThan(100);
+    expect(opendir).toHaveBeenCalledTimes(1);
+    expect(stat).not.toHaveBeenCalled();
+  });
+});
