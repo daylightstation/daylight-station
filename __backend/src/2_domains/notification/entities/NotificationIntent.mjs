@@ -3,6 +3,8 @@ import { NotificationUrgency } from '../value-objects/NotificationUrgency.mjs';
 import { NotificationAction } from '../value-objects/NotificationAction.mjs';
 import { NotificationPresentation } from '../value-objects/NotificationPresentation.mjs';
 
+const DEVICE_ID = /^[A-Za-z0-9_.-]{1,64}$/;
+
 export class NotificationIntent {
   constructor({ id = null, title, body, category, urgency, recipient = null, presentation = null, actions = [], metadata = {}, dedupeKey, createdAt } = {}) {
     if (!NotificationCategory.isValid(category)) {
@@ -17,7 +19,9 @@ export class NotificationIntent {
     this.body = body;
     this.category = category;
     this.urgency = urgency;
-    this.recipient = recipient?.username ? { username: recipient.username }
+    // recipient.deviceId (optional) sends to that one app device of the user only.
+    const deviceId = typeof recipient?.deviceId === 'string' && DEVICE_ID.test(recipient.deviceId) ? recipient.deviceId : null;
+    this.recipient = recipient?.username ? { username: recipient.username, ...(deviceId ? { deviceId } : {}) }
       : metadata?.username ? { username: metadata.username } : null;
     this.presentation = presentation ? NotificationPresentation.from(presentation)
       : NotificationPresentation.fromPushData(metadata?.pushData);

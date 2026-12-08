@@ -187,21 +187,44 @@ the supervision approval notifier, which keeps its own nonce callback path.
   `presentation`, and its other keys pass through to Home Assistant unchanged.
 
 **The `push` channel** (`CompositePushChannel`) uses the DaylightStation Android
-app when the recipient's phone said `push.hello` on the WebSocket bus in the last
-90 s and acks within 4 s; otherwise the HA companion app. A late phone is sent
-`push.cancel`, so only one transport shows a notification. Events:
-`notification.push.route {transport, fellBack}`, `notification.android.connected
-| delivered | ack-timeout`.
+app when one of the recipient's devices is connected and fresh, and acks;
+otherwise the HA companion app. Events: `notification.push.route {transport,
+fellBack}`, `notification.android.connected | delivered | rendered | ack-timeout |
+dismissed | hello-refused | hello-unauthorized`.
+
+- **Hello auth.** The app sends `push.hello {username, deviceId, installId, token,
+  helloEverySec, caps, economy, app}` on connect and every `helloEverySec` seconds
+  (30 in the foreground, 240 in the background). `InboxTokenPushDeviceAuth` accepts
+  it only when `token` is the device's inbox token (the check the phone inbox uses:
+  household auth `daylight-android`, or `content_control.auth_ref`) and `username`
+  is the device's `owner:` in devices.yml. A wrong or missing token, no `owner:`, or
+  another user is refused and logged with the reason; the token is never logged.
+  Without a token check (a composition that passes none) every hello is refused.
+- **Per-device registry.** `InMemoryPushDeviceRegistry` keys by `deviceId`, so one
+  user may hold the phone and the game tablet at once (`devicesFor(username)`;
+  `currentFor` is the newest). A device is fresh for 2.5 × its own
+  `helloEverySec`, at most 900 s (`PushRoute.helloFreshMs`).
+- **Send and ack.** `AndroidAppPushAdapter` sends `push.notification` to
+  `recipient.deviceId` when the intent names one, else to every fresh device of the
+  user, and counts it delivered when any of them answers `push.ack` from the
+  connection it was sent on: within 4 s, or 10 s for a device whose last hello had
+  `helloEverySec > 60` (a dozing radio answers slower). The ack may carry
+  `{rendered, requested, reason}`, logged as `notification.android.rendered {id,
+  deviceId, rendered, requested, reason}`. When no device acks, each device it went
+  to (and its newest connection, if it reconnected) is sent `push.cancel`, so only
+  one transport shows a notification.
+- **Dismiss.** `push.dismiss {tag}` removes a card by tag on the user's devices
+  (`AndroidAppPushAdapter.dismiss`), for a card another approver already answered.
 
 **Answerable pushes stay on Home Assistant.** A push with a `button` or `reply`
 action always goes through HA, and the Android wire carries `open` actions only.
-Device auth is a placeholder (`IPushDeviceAuth` / `NetworkTrustPushDeviceAuth`,
-allow-all): anything on the household network, kiosks included, could claim to be
-the phone or press for it. `POST /api/v1/notifications/actions {notificationId,
-actionId, reply?, username?}` exists (200 / 400 / 401 `DEVICE_UNAUTHORIZED` / 404
-`ACTION_UNKNOWN` / 409 / 502), but no app registers an action handler with it
-until presses carry device auth. DoNow's `DoNowActionHandler` is built and not
-registered.
+The inbox token identifies a device for low-risk calls only (any app on the phone
+can read it), so it never approves anything: `InboxTokenPushDeviceAuth.allowPress`
+refuses every press until presses carry a signature from the device's Keystore key.
+`POST /api/v1/notifications/actions {notificationId, actionId, reply?, username?}`
+exists (200 / 400 / 401 `DEVICE_UNAUTHORIZED` / 404 `ACTION_UNKNOWN` / 409 / 502)
+and answers 401 to every press until then. DoNow's `DoNowActionHandler` is built and
+not registered.
 
 **Producers bypass governance on purpose.** The migrated senders already decide
 when to push, so `createPushSender` sends each one `critical` (quiet hours never

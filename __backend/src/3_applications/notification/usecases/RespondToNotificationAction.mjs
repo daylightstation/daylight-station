@@ -3,6 +3,8 @@ import { isNotificationActionHandler } from '../ports/INotificationActionHandler
 /**
  * A press on a notification action (a button, a quick reply), from the Android
  * app or relayed by Home Assistant, handed to the app that owns that action id.
+ * The device auth decides first; the inbox-token auth refuses every press until
+ * presses carry a device-key signature.
  */
 export class RespondToNotificationAction {
   #handlers;

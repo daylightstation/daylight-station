@@ -97,8 +97,13 @@ export function expectedPermission(entry) {
  */
 export function permissionsFor(device, capabilities) {
   const kiosk = isKiosk(device);
+  // A special permission's manifest permission (specialPermissions[].permission) joins the
+  // capability's own, as buildSrc DeviceCatalog does.
   return (device.capabilities || [])
-    .flatMap((name) => capabilities[name]?.permissions || [])
+    .flatMap((name) => [
+      ...(capabilities[name]?.permissions || []),
+      ...(capabilities[name]?.specialPermissions || []).map((s) => s?.permission).filter((p) => typeof p === 'string'),
+    ])
     .filter((entry) => kiosk || !(typeof entry === 'object' && entry.kioskOnly))
     .map(expectedPermission);
 }
@@ -361,8 +366,11 @@ export const EXPECTED_COMPONENTS = {
   'receiver net.kckern.daylight.cap.location.shell.RestoreReceiver': { exported: false, permission: null },
   // Only the job scheduler binds it: the upload pass and the hourly heartbeat.
   'service net.kckern.daylight.cap.location.shell.LocationUploadJob': { exported: false, permission: 'android.permission.BIND_JOB_SERVICE' },
-  // Opened by this app's own "Location needs" notice.
-  'activity net.kckern.daylight.cap.location.shell.LocationSetupActivity': { exported: false, permission: null },
+  // The push link (push-receiver): started by this app's payload only; it keeps the process
+  // up for the link's socket while the screen is off.
+  'service net.kckern.daylight.cap.pushreceiver.shell.PushLinkService': { exported: false, permission: null },
+  // BOOT_COMPLETED, MY_PACKAGE_REPLACED: sent by the system, which reaches a receiver that is not exported.
+  'receiver net.kckern.daylight.cap.pushreceiver.shell.PushBootReceiver': { exported: false, permission: null },
   // Merged in by Play services (play-services-base); not exported. Shown by Play services itself
   // when it has to ask for an update or to be enabled.
   'activity com.google.android.gms.common.api.GoogleApiActivity': { exported: false, permission: null },

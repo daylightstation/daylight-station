@@ -20,7 +20,45 @@ function fakeBus() {
   };
 }
 
+const TOKEN = 'tok-wiring-0123456789';
+const checkDeviceToken = (deviceId, token) => (deviceId === 'phone' && token === TOKEN ? true : 'wrong_token');
+const deviceOwner = (deviceId) => (deviceId === 'phone' ? 'u' : null);
+
 describe('bootstrapNotifications Android push wiring', () => {
+  it('a hello with a wrong token or from another user is not used: the push goes to Home Assistant', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'notif-'));
+    try {
+      const eventBus = fakeBus();
+      const callService = vi.fn().mockResolvedValue({});
+      const cfg = { quiet_hours: { enabled: false }, cooldowns: {} };
+      const { notificationService } = bootstrapNotifications({
+        eventBus, haGateway: { callService }, resolveNotifyService: () => 'mobile_app_test',
+        configService: { getHouseholdAppConfig: () => cfg, reloadHouseholdAppConfig: () => cfg },
+        dataPath: dir, logger: { debug() {}, warn() {}, info() {}, child: () => ({ debug() {}, warn() {}, info() {} }) },
+        checkDeviceToken, deviceOwner,
+      });
+      eventBus.message('c1', { type: 'push.hello', username: 'u', deviceId: 'phone', token: 'nope' });
+      eventBus.message('c2', { type: 'push.hello', username: 'u', deviceId: 'phone' });
+      eventBus.message('c3', { type: 'push.hello', username: 'other', deviceId: 'phone', token: TOKEN });
+      const results = await notificationService.send({ title: 'T', body: 'b', category: 'approval', urgency: 'high', metadata: { username: 'u', deliveryRequired: 'push' } });
+      expect(results[0]).toMatchObject({ transport: 'ha' });
+      expect(eventBus.sent).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  it('without a token check every hello is refused', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'notif-'));
+    try {
+      const eventBus = fakeBus();
+      const cfg = { quiet_hours: { enabled: false }, cooldowns: {} };
+      const { pushDevices } = bootstrapNotifications({
+        eventBus, configService: { getHouseholdAppConfig: () => cfg, reloadHouseholdAppConfig: () => cfg },
+        dataPath: dir, logger: { debug() {}, warn() {}, info() {}, child: () => ({ debug() {}, warn() {}, info() {} }) },
+        deviceOwner,
+      });
+      eventBus.message('c1', { type: 'push.hello', username: 'u', deviceId: 'phone', token: TOKEN });
+      expect(pushDevices.devicesFor('u')).toEqual([]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
   it('a phone that said hello gets the push, and Home Assistant is not called', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'notif-'));
     try {
@@ -31,8 +69,9 @@ describe('bootstrapNotifications Android push wiring', () => {
         eventBus, haGateway: { callService }, resolveNotifyService: () => 'mobile_app_test',
         configService: { getHouseholdAppConfig: () => cfg, reloadHouseholdAppConfig: () => cfg },
         dataPath: dir, logger: { debug() {}, warn() {}, info() {}, child: () => ({ debug() {}, warn() {}, info() {} }) },
+        checkDeviceToken, deviceOwner,
       });
-      eventBus.message('c1', { type: 'push.hello', username: 'u', deviceId: 'phone' });
+      eventBus.message('c1', { type: 'push.hello', username: 'u', deviceId: 'phone', token: TOKEN });
       const results = await notificationService.send({ title: 'Approval needed', body: 'b', category: 'approval', urgency: 'high', metadata: { username: 'u', deliveryRequired: 'push' } });
       expect(results[0]).toMatchObject({ delivered: true, channel: 'push', transport: 'android' });
       expect(callService).not.toHaveBeenCalled();
@@ -57,7 +96,7 @@ describe('bootstrapNotifications Android push wiring', () => {
 });
 
 describe('bootstrapNotifications action presses', () => {
-  it('exposes a registry that apps register action handlers into', async () => {
+  it('refuses every press until presses carry a device-key signature, even with a handler registered', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'notif-'));
     try {
       const cfg = { quiet_hours: { enabled: false }, cooldowns: {} };
@@ -66,9 +105,10 @@ describe('bootstrapNotifications action presses', () => {
         dataPath: dir, logger: { debug() {}, warn() {}, info() {}, child: () => ({ debug() {}, warn() {}, info() {} }) },
       });
       const press = { notificationId: 'n1', actionId: 'DONOW_APPROVE_7', reply: null, username: 'u' };
-      expect(await notificationActions.execute(press)).toEqual({ ok: false, code: 'ACTION_UNKNOWN' });
-      notificationActions.register({ matches: id => id.startsWith('DONOW_'), handle: async () => ({ ok: true }) });
-      expect(await notificationActions.execute(press)).toEqual({ ok: true });
+      const handle = vi.fn(async () => ({ ok: true }));
+      notificationActions.register({ matches: id => id.startsWith('DONOW_'), handle });
+      expect(await notificationActions.execute(press)).toEqual({ ok: false, code: 'DEVICE_UNAUTHORIZED' });
+      expect(handle).not.toHaveBeenCalled();
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

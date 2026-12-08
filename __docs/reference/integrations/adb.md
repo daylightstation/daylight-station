@@ -312,9 +312,14 @@ with `POST /api/v1/device/<id>/ack`. Contract: `__docs/reference/media/media-app
 phone:
   type: phone
   name: Phone
+  owner: {username}    # the household user this device belongs to (push link hello)
   content_control:
     provider: phone-inbox
 ```
+
+`owner:` names the user the device belongs to. The app's push link (`push.hello`) must
+name that user and carry the same token as the inbox, or the hello is refused and the
+device gets no pushes (they go to Home Assistant). A device with no `owner:` is refused.
 
 No host or port: the app reaches the backend, never the other way round. Its polls,
 acks and keep reports carry the device's own token (`Authorization: Bearer`), checked

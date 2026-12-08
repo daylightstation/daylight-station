@@ -8,6 +8,7 @@ import net.kckern.daylight.core.LinkEffect;
 import net.kckern.daylight.core.Requests;
 import net.kckern.daylight.core.Router;
 import net.kckern.daylight.core.SettingsRegistry;
+import net.kckern.daylight.core.SpecialPermissions;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.kiosk.Origins;
 import net.kckern.daylight.core.spi.LinkHandler;
@@ -28,8 +29,8 @@ import java.util.Set;
  * parse, check the origin or the install key, dispatch, answer with a LinkEffect.
  *
  * It also posts the app's own local notifications for the other capabilities
- * (LocalNotices). There is no push transport here: household pushes keep arriving
- * through the Home Assistant relay. A tap on a local notice is one of this app's own
+ * (LocalNotices). There is no push transport here: household pushes arrive through
+ * push-receiver, or the Home Assistant relay. A tap on a local notice is one of this app's own
  * links and takes the path above.
  */
 public final class NotificationsCapability implements Capability, LinkKeySource, LocalNotices {
@@ -66,9 +67,26 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
     java.util.function.LongSupplier clock = System::currentTimeMillis;
     private volatile NoticeSink sink;
 
+    /** The special permissions' Android side (shell-kit), behind an interface so the doctor runs in JVM tests. */
+    interface PermissionPlatform extends PermissionDoctor.Checks {
+        /** Opens the check's grant screen. False when no screen could be opened. */
+        boolean openGrantScreen(String check);
+        /** Calls back each time a window of the app comes on screen. */
+        void watchForeground(Runnable onForeground);
+        void unwatchForeground();
+    }
+
+    private volatile PermissionPlatform permissions;
+    private volatile PermissionDoctor doctor;
+
     public NotificationsCapability() { }
 
     NotificationsCapability(NoticeSink sink) { this.sink = sink; }
+
+    NotificationsCapability(NoticeSink sink, PermissionPlatform permissions) {
+        this.sink = sink;
+        this.permissions = permissions;
+    }
 
     /** A link's answer, with the HTTP status the control route gives it. */
     static final class Outcome {
@@ -94,6 +112,22 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
         });
         core.services().provide(LinkKeySource.class, this);
         core.services().provide(LocalNotices.class, this);
+        // daylight://settings/permission/<id>: the grant screen of one of this build's
+        // special permissions. No key: it only opens Settings. Any other id is refused.
+        core.services().provide(LinkHandler.class, new LinkHandler() {
+            @Override public String kind() { return "settings"; }
+            @Override public JSONObject handle(String arg, java.util.Map<String, String> query) throws Exception {
+                String id = arg.startsWith("permission/") ? arg.substring("permission/".length()) : "";
+                SpecialPermissions declared = core.services().find(SpecialPermissions.class);
+                SpecialPermissions.Entry entry = declared == null || id.isEmpty() ? null : declared.byId(id);
+                if (entry == null) throw new IllegalArgumentException("expected settings/permission/<a declared id>");
+                PermissionPlatform p = permissionPlatform();
+                if (p == null || !p.openGrantScreen(entry.check)) {
+                    return LinkEffect.toast("Open Settings to allow " + entry.label);
+                }
+                return LinkEffect.none();
+            }
+        });
 
         // The same path the link activity takes, for the CLI: nothing opens on the
         // device's screen from here unless the handler itself loads a page.
@@ -119,7 +153,8 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
             NoticeSink s = sink();
             return Router.Response.json(200, new JSONObject().put("ok", true)
                     .put("permission", s == null ? "unavailable" : s.permission())
-                    .put("channels", new JSONArray(java.util.Arrays.asList(Notice.CHANNELS))));
+                    .put("channels", new JSONArray(java.util.Arrays.asList(Notice.CHANNELS)))
+                    .put("specialPermissions", new JSONObject(specialPermissionStates())));
         });
     }
 
@@ -140,6 +175,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
             keys = LinkKey.atStart(keyFile(), clock.getAsLong());
         }
         port.attach(onLink);
+        startDoctor();
         // A device that refuses a channel must not take the whole payload down with it.
         try {
             NoticeSink s = sink();
@@ -152,6 +188,64 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
     /** May be called twice. Detaches only this payload's handler: a successor may already be attached. */
     @Override public void stop() {
         port.detach(onLink);
+        PermissionPlatform p = permissions;
+        if (p != null) {
+            try { p.unwatchForeground(); } catch (RuntimeException | LinkageError ignored) { }
+        }
+    }
+
+    // ── special permissions ───────────────────────────────────────────────────
+
+    /** Null with no Android context, or on an installed shell older than the checks. */
+    private PermissionPlatform permissionPlatform() {
+        PermissionPlatform p = permissions;
+        if (p != null) return p;
+        Object context = core.shell().context();
+        if (context == null) return null;
+        try {
+            p = new AndroidPermissionPlatform((android.content.Context) context);
+        } catch (LinkageError olderShell) {
+            core.shell().note("NOTIFY", "the installed app has no permission checks");
+            return null;
+        }
+        permissions = p;
+        return p;
+    }
+
+    /** Runs the doctor now and again each time the app comes to the front. Never throws. */
+    private void startDoctor() {
+        SpecialPermissions declared = core.services().find(SpecialPermissions.class);
+        if (declared == null || declared.all().isEmpty()) return;
+        PermissionPlatform p = permissionPlatform();
+        if (p == null) return;
+        PermissionDoctor d = new PermissionDoctor(declared.all(), p, this, line -> {
+            core.shell().note("NOTIFY", line);
+            core.log().add(line);
+        });
+        doctor = d;
+        runDoctor(d);
+        try {
+            p.watchForeground(() -> {
+                // The window callback runs on the main thread; the checks and notices do not need it.
+                Thread t = new Thread(() -> runDoctor(d), "Daylight-permissions");
+                t.setDaemon(true);
+                t.start();
+            });
+        } catch (RuntimeException | LinkageError olderShell) {
+            core.shell().note("NOTIFY", "permission checks run at start only");
+        }
+    }
+
+    private void runDoctor(PermissionDoctor d) {
+        try { d.run(); } catch (RuntimeException broke) {
+            core.shell().note("NOTIFY", "permission checks failed: " + broke.getClass().getSimpleName());
+        }
+    }
+
+    /** id → granted, for GET /notify/status; empty before the first run. */
+    private java.util.Map<String, Boolean> specialPermissionStates() {
+        PermissionDoctor d = doctor;
+        return d == null ? new java.util.LinkedHashMap<>() : d.states();
     }
 
     // ── LocalNotices ──────────────────────────────────────────────────────────

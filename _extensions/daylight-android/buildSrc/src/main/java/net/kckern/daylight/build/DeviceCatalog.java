@@ -75,6 +75,56 @@ public final class DeviceCatalog {
         return out;
     }
 
+    /** The special permissions of the device's capabilities, in device-file order. Ids are unique (parseDevice checks). */
+    public List<SpecialPermissionSpec> specialPermissions(DeviceSpec d) {
+        List<SpecialPermissionSpec> out = new ArrayList<>();
+        for (String name : d.capabilities) out.addAll(capability(name).specialPermissions);
+        return out;
+    }
+
+    /** A capability's specialPermissions: list, each entry checked (SpecialPermissionSpec). */
+    static List<SpecialPermissionSpec> specialPermissions(Object raw, String capability) {
+        String where = "capability '" + capability + "' specialPermissions";
+        List<SpecialPermissionSpec> out = new ArrayList<>();
+        if (raw == null) return out;
+        if (!(raw instanceof List)) throw new CatalogException(where + ": expected a list");
+        Set<String> ids = new LinkedHashSet<>();
+        for (Object item : (List<?>) raw) {
+            if (!(item instanceof Map)) throw new CatalogException(where + ": each entry is a mapping with id, check, label and why");
+            Map<?, ?> m = (Map<?, ?>) item;
+            for (Object key : m.keySet()) {
+                if (!SpecialPermissionSpec.KEYS.contains(String.valueOf(key))) {
+                    throw new CatalogException(where + ": unknown key '" + key + "'");
+                }
+            }
+            Object id = m.get("id");
+            if (!(id instanceof String) || !SpecialPermissionSpec.ID.matcher((String) id).matches()) {
+                throw new CatalogException(where + ": id must match [a-z-]{1,32}");
+            }
+            if (!ids.add((String) id)) throw new CatalogException(where + ": id '" + id + "' is listed twice");
+            Object check = m.get("check");
+            if (!(check instanceof String) || !SpecialPermissionSpec.CHECKS.contains(check)) {
+                throw new CatalogException(where + " '" + id + "': unknown check '" + check + "' (one of "
+                        + String.join(", ", SpecialPermissionSpec.CHECKS) + ")");
+            }
+            Object permission = m.get("permission");
+            if (permission != null && (!(permission instanceof String) || !PERMISSION.matcher((String) permission).matches())) {
+                throw new CatalogException(where + " '" + id + "': permission must be a permission name");
+            }
+            String label = text(m.get("label"), SpecialPermissionSpec.MAX_LABEL, where + " '" + id + "' label");
+            String why = text(m.get("why"), SpecialPermissionSpec.MAX_WHY, where + " '" + id + "' why");
+            out.add(new SpecialPermissionSpec((String) id, (String) permission, (String) check, label, why, capability));
+        }
+        return out;
+    }
+
+    private static String text(Object raw, int max, String where) {
+        if (!(raw instanceof String) || ((String) raw).trim().isEmpty() || ((String) raw).trim().length() > max) {
+            throw new CatalogException(where + " must be a non-empty string of at most " + max + " characters");
+        }
+        return ((String) raw).trim();
+    }
+
     public static DeviceCatalog load(File root) {
         Map<String, CapabilitySpec> caps = new TreeMap<>();
         File[] capDirs = new File(root, "capabilities").listFiles(File::isDirectory);
@@ -107,12 +157,18 @@ public final class DeviceCatalog {
                         (forKiosks ? kioskOnly : everywhere).add((String) permission);
                     }
                 }
+                List<SpecialPermissionSpec> special = specialPermissions(doc.get("specialPermissions"), name);
+                // A special permission's manifest permission is one the capability declares.
+                for (SpecialPermissionSpec s : special) {
+                    if (s.permission != null && !everywhere.contains(s.permission)) everywhere.add(s.permission);
+                }
                 caps.put(name, new CapabilitySpec(name, (String) entry, hasPayload, hasShell,
                         Collections.unmodifiableList(strings(doc.get("requires"), "capability '" + name + "' requires")),
                         Boolean.TRUE.equals(doc.get("native")),
                         Collections.unmodifiableList(strings(doc.get("startsAfter"), "capability '" + name + "' startsAfter")),
                         Collections.unmodifiableList(everywhere), Collections.unmodifiableList(kioskOnly),
-                        Collections.unmodifiableList(strings(doc.get("exported"), "capability '" + name + "' exported"))));
+                        Collections.unmodifiableList(strings(doc.get("exported"), "capability '" + name + "' exported")),
+                        Collections.unmodifiableList(special)));
             }
         }
         for (CapabilitySpec c : caps.values()) {
@@ -217,6 +273,16 @@ public final class DeviceCatalog {
             }
             if (spec.nativeCode && abis.isEmpty()) {
                 throw new CatalogException(where + ": capability '" + c + "' has native code; 'abis' must not be empty");
+            }
+        }
+        // One notice and one settings link per special permission id on a device.
+        Map<String, String> specialOwners = new LinkedHashMap<>();
+        for (String c : capabilities) {
+            for (SpecialPermissionSpec s : caps.get(c).specialPermissions) {
+                String other = specialOwners.put(s.id, c);
+                if (other != null) {
+                    throw new CatalogException(where + ": special permission '" + s.id + "' is declared by both '" + other + "' and '" + c + "'");
+                }
             }
         }
         List<String> extraPermissions = strings(doc.get("permissions"), where + " permissions");

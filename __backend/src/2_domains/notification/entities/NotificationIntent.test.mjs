@@ -24,6 +24,12 @@ describe('NotificationIntent rich fields', () => {
     expect(i.id).toBe('n1');
     expect(i.recipient).toEqual({ username: 'u1' });
   });
+  it('keeps a recipient deviceId of a valid shape, and drops any other', () => {
+    expect(new NotificationIntent({ ...base, recipient: { username: 'u1', deviceId: 'phone' } }).recipient)
+      .toEqual({ username: 'u1', deviceId: 'phone' });
+    expect(new NotificationIntent({ ...base, recipient: { username: 'u1', deviceId: 'no spaces' } }).recipient)
+      .toEqual({ username: 'u1' });
+  });
   it('accepts the household_alert category', () => {
     expect(() => new NotificationIntent({ ...base, category: 'household_alert' })).not.toThrow();
   });

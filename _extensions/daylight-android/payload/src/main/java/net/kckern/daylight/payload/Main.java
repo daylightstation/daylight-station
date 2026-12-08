@@ -38,6 +38,9 @@ public final class Main implements Payload {
             // No capability may listen on either of these (the mic stream has a port setting).
             c.reservePorts(port, DeviceConfig.LIFELINE_PORT);
             if (stopped) throw new IllegalStateException("stopped before start");
+            // The grants this build's capabilities need from Settings (notifications' PermissionDoctor).
+            c.services().provide(net.kckern.daylight.core.SpecialPermissions.class,
+                    net.kckern.daylight.core.SpecialPermissions.parse(DeviceConfig.SPECIAL_PERMISSIONS));
             for (String entry : DeviceConfig.CAPABILITY_ENTRIES) {
                 c.add((Capability) Class.forName(entry).getDeclaredConstructor().newInstance());
             }

@@ -1,24 +1,37 @@
 import { IPushDeviceRegistry } from '#apps/notification/ports/IPushDeviceRegistry.mjs';
+import { helloFreshMs, normalizeHelloEverySec } from '#domains/notification/services/PushRoute.mjs';
 
 /**
- * The phones connected to this process. In memory on purpose: a connection
- * does not survive a restart, so neither does its record.
+ * The app devices connected to this process, keyed by deviceId. In memory on
+ * purpose: a connection does not survive a restart, so neither does its record.
  */
 export class InMemoryPushDeviceRegistry extends IPushDeviceRegistry {
-  #byUser = new Map();
+  #byDevice = new Map();
 
-  recordHello({ username, deviceId, connectionId, atMs }) {
-    this.#byUser.set(username, { deviceId, connectionId, lastSeenMs: atMs });
+  recordHello({ username, deviceId, connectionId, atMs, helloEverySec, caps = null, economy = false }) {
+    const every = normalizeHelloEverySec(helloEverySec);
+    this.#byDevice.set(deviceId, {
+      username, deviceId, connectionId, lastSeenMs: atMs,
+      helloEverySec: every, freshMs: helloFreshMs(every),
+      caps: caps && typeof caps === 'object' ? { ...caps } : null,
+      economy: economy === true,
+    });
   }
 
   forget(connectionId) {
-    for (const [username, phone] of this.#byUser) {
-      if (phone.connectionId === connectionId) this.#byUser.delete(username);
+    for (const [deviceId, device] of this.#byDevice) {
+      if (device.connectionId === connectionId) this.#byDevice.delete(deviceId);
     }
   }
 
+  devicesFor(username) {
+    return [...this.#byDevice.values()]
+      .filter(d => d.username === username)
+      .sort((a, b) => b.lastSeenMs - a.lastSeenMs)
+      .map(({ username: _u, ...d }) => ({ ...d, caps: d.caps ? { ...d.caps } : null }));
+  }
+
   currentFor(username) {
-    const phone = this.#byUser.get(username);
-    return phone ? { ...phone } : null;
+    return this.devicesFor(username)[0] || null;
   }
 }

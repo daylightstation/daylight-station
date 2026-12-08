@@ -3,10 +3,11 @@ import { choosePushTransport } from '#domains/notification/services/PushRoute.mj
 import { NotificationAction } from '#domains/notification/value-objects/NotificationAction.mjs';
 
 /**
- * The `push` channel: the DaylightStation Android app when the recipient's
- * phone is connected and fresh and acknowledges, otherwise the Home Assistant
- * companion app. Exactly one transport shows a notification: the Android
- * adapter cancels on its phone before this falls back.
+ * The `push` channel: the DaylightStation Android app when one of the
+ * recipient's devices is connected and fresh (by its own hello interval) and
+ * acknowledges, otherwise the Home Assistant companion app. Exactly one
+ * transport shows a notification: the Android adapter cancels on its devices
+ * before this falls back.
  */
 export class CompositePushChannel extends INotificationChannel {
   #android;
@@ -28,10 +29,11 @@ export class CompositePushChannel extends INotificationChannel {
 
   async send(intent) {
     const username = intent.recipient?.username || intent.metadata?.username || null;
-    const phone = username && this.#registry ? this.#registry.currentFor(username) : null;
+    const wanted = intent.recipient?.deviceId || null;
+    const devices = username && this.#registry ? this.#registry.devicesFor(username).filter(d => !wanted || d.deviceId === wanted) : [];
     const nowMs = (this.#clock?.now?.() || new Date()).getTime();
     const answerable = (intent.actions || []).some(a => a instanceof NotificationAction && a.kind !== 'open');
-    const route = this.#android ? choosePushTransport({ phone, nowMs, answerable }) : 'ha';
+    const route = this.#android ? choosePushTransport({ devices, nowMs, answerable }) : 'ha';
 
     let fellBack = false;
     if (route === 'android') {

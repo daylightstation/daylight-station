@@ -37,9 +37,24 @@ public final class CapabilitySpec {
                 java.util.Collections.<String>emptyList());
     }
 
+    /**
+     * Grants a person gives in Settings (specialPermissions:), in file order. Their
+     * manifest permissions are already in {@link #permissions}.
+     */
+    public final List<SpecialPermissionSpec> specialPermissions;
+
     CapabilitySpec(String name, String entry, boolean hasPayload, boolean hasShell,
                    List<String> requires, boolean nativeCode, List<String> startsAfter,
                    List<String> permissions, List<String> kioskOnlyPermissions, List<String> exported) {
+        this(name, entry, hasPayload, hasShell, requires, nativeCode, startsAfter, permissions, kioskOnlyPermissions,
+                exported, java.util.Collections.<SpecialPermissionSpec>emptyList());
+    }
+
+    CapabilitySpec(String name, String entry, boolean hasPayload, boolean hasShell,
+                   List<String> requires, boolean nativeCode, List<String> startsAfter,
+                   List<String> permissions, List<String> kioskOnlyPermissions, List<String> exported,
+                   List<SpecialPermissionSpec> specialPermissions) {
+        this.specialPermissions = specialPermissions;
         this.permissions = permissions;
         this.kioskOnlyPermissions = kioskOnlyPermissions;
         this.exported = exported;

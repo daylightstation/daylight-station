@@ -1,7 +1,8 @@
 /**
- * Port: is this really the recipient's phone? Checked on every `push.hello`
- * and every action press. The placeholder (NetworkTrustPushDeviceAuth) allows
- * all; device pairing replaces it without touching callers.
+ * Port: is this really the recipient's device? Checked on every `push.hello`
+ * and every action press. InboxTokenPushDeviceAuth checks a hello against the
+ * device's inbox token and owner, and refuses every press: a press needs a
+ * device-key signature, which replaces it without touching callers.
  */
 export class IPushDeviceAuth {
   /** @returns {boolean} */

@@ -50,7 +50,7 @@ public class DeepLinkTest {
     }
 
     @Test public void refusesOtherSchemesAndUnknownKinds() {
-        for (String bad : new String[] { null, "", "daylight:open", "daylight://settings/x", "daylight://",
+        for (String bad : new String[] { null, "", "daylight:open", "daylight://wifi/x", "daylight://",
                 "intent://open#Intent;end", "daylight://open?path=%ZZ", "file:///sdcard/x", "content://x/y",
                 "javascript:alert(1)", "data:text/html,x", "about:blank", "daylight://user@open?path=/x",
                 "daylight://open:8080?path=/x", "daylight://open?path=/x#" + "y".repeat(5000) }) {
@@ -111,6 +111,7 @@ public class DeepLinkTest {
         assertFalse(parse("daylight://open?path=/feed").needsKey());
         assertFalse(parse("daylight://bookmark/feed").needsKey());
         assertFalse(parse("https://kiosk.example/feed").needsKey());
+        assertFalse("a settings link only opens Android's own Settings", parse("daylight://settings/permission/full-screen").needsKey());
         for (String effect : new String[] { "daylight://action/lights-off", "daylight://memo/new", "daylight://media/play?id=plex:1",
                 "daylight://input/voice?to=journal", "daylight://input/text?to=meal-note", "daylight://input/photo?to=meal-photo",
                 "daylight://input/queue", "daylight://input/discard" }) {

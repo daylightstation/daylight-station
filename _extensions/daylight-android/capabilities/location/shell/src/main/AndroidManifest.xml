@@ -48,13 +48,5 @@
             android:name="net.kckern.daylight.cap.location.shell.LocationUploadJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
-
-        <!-- Not exported: opened by this app's own "Location needs" notice. -->
-        <activity
-            android:name="net.kckern.daylight.cap.location.shell.LocationSetupActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:label="Location"
-            android:theme="@style/Theme.Daylight.WithTitle" />
     </application>
 </manifest>

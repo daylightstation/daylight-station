@@ -49,7 +49,4 @@ interface LocationEngine {
 
     /** The installed app's version name, for the batch's client report. */
     String appVersion();
-
-    /** Opens the setup screen. */
-    void openSetup();
 }

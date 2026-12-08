@@ -37,7 +37,6 @@ public class LocationCapabilityTest {
         String activity = "unknown";
         final List<JSONObject> spool = new ArrayList<>();
         boolean network = true;
-        int setups;
 
         FakeEngine(boolean granted) throws Exception {
             permissions = new JSONObject();
@@ -58,7 +57,6 @@ public class LocationCapabilityTest {
         @Override public boolean onWifi(String ssid) { return false; }
         @Override public boolean networkUp() { return network; }
         @Override public String appVersion() { return "0.1-phone.test"; }
-        @Override public void openSetup() { setups++; }
     }
 
     private static final String PLACES = "{\"places\":[{\"id\":\"home\",\"name\":\"Home\",\"kind\":\"home\",\"lat\":47.6,\"lng\":-122.3,"
@@ -122,7 +120,7 @@ public class LocationCapabilityTest {
         assertFalse(engine.table.getBoolean("trail"));
     }
 
-    @Test public void withoutAllTheTimeNothingIsRequestedAndTheNoticeOpensSetup() throws Exception {
+    @Test public void withoutAllTheTimeNothingIsRequested() throws Exception {
         FakeEngine engine = new FakeEngine(false);
         LocationCapability cap = capability(engine, new FakeHttp().get(200, PLACES));
         cap.pass();

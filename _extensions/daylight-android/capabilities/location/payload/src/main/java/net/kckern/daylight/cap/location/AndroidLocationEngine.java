@@ -8,10 +8,9 @@ import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 
 import net.kckern.daylight.cap.location.shell.LocationEngineGms;
-import net.kckern.daylight.cap.location.shell.LocationPermissionCheck;
-import net.kckern.daylight.cap.location.shell.LocationSetupActivity;
 import net.kckern.daylight.cap.location.shell.LocationSpool;
 import net.kckern.daylight.cap.location.shell.LocationUploadJob;
+import net.kckern.daylight.shellkit.SpecialPermissionChecks;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -45,7 +44,27 @@ final class AndroidLocationEngine implements LocationEngine {
 
     @Override public void writeTable(JSONObject table) throws IOException { LocationSpool.writeRequests(dir, table); }
 
-    @Override public JSONObject permissions() { return LocationPermissionCheck.status(context); }
+    /**
+     * The batch's client.permissions, from the app's one checker (shell-kit
+     * SpecialPermissionChecks). The keys are the wire's (the backend's IngestBatch); notifications
+     * and the battery exemption are checked here and asked for by push-receiver's doctor notices.
+     */
+    @Override public JSONObject permissions() {
+        SpecialPermissionChecks.Platform p = SpecialPermissionChecks.android(context);
+        JSONObject out = new JSONObject();
+        try {
+            for (String[] pair : PERMISSION_CHECKS) out.put(pair[0], SpecialPermissionChecks.granted(pair[1], p));
+        } catch (org.json.JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        return out;
+    }
+
+    /** Wire key → check. */
+    static final String[][] PERMISSION_CHECKS = {
+        { "fine", "fineLocation" }, { "background", "backgroundLocation" }, { "activity", "activityRecognition" },
+        { "notifications", "postNotifications" }, { "batteryExempt", "batteryUnrestricted" }, { "locationOn", "locationOn" },
+    };
 
     @Override public String activity() { return LocationSpool.activity(dir); }
 
@@ -87,6 +106,4 @@ final class AndroidLocationEngine implements LocationEngine {
         try { return context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName; }
         catch (Exception unknown) { return null; }
     }
-
-    @Override public void openSetup() { LocationSetupActivity.open(context); }
 }

@@ -1,53 +1,63 @@
-import { describe, it, expect } from 'vitest';
-import { AndroidAppPushAdapter, ANDROID_ACK_TIMEOUT_MS } from './AndroidAppPushAdapter.mjs';
+import { describe, it, expect, vi } from 'vitest';
+import {
+  AndroidAppPushAdapter, ANDROID_ACK_TIMEOUT_MS, ANDROID_BACKGROUND_ACK_TIMEOUT_MS, toAndroidWire,
+} from './AndroidAppPushAdapter.mjs';
 import { InMemoryPushDeviceRegistry } from './InMemoryPushDeviceRegistry.mjs';
 import { NotificationIntent } from '#domains/notification/entities/NotificationIntent.mjs';
 
-function fakeBus({ ackFrom = null, ackDelayMs = 0 } = {}) {
+const NOW = 1_000_000;
+const clock = { now: () => new Date(NOW) };
+
+/** acks: { connectionId: { delayMs, rendered, requested, reason } } — answer from that connection. */
+function fakeBus({ acks = {}, closed = [] } = {}) {
   const handlers = [], sent = [];
-  const bus = {
+  return {
     sent,
     onClientMessage: cb => handlers.push(cb),
+    ack: (connectionId, message) => handlers.forEach(h => h(connectionId, message)),
     sendToClient(connectionId, message) {
       sent.push({ connectionId, message });
-      if (ackFrom && message.type === 'push.notification') {
-        setTimeout(() => handlers.forEach(h => h(ackFrom, { type: 'push.ack', id: message.notification.id })), ackDelayMs);
+      if (closed.includes(connectionId)) return false;
+      const a = acks[connectionId];
+      if (a && message.type === 'push.notification') {
+        setTimeout(() => handlers.forEach(h => h(a.from || connectionId, { type: 'push.ack', id: message.notification.id, ...a })), a.delayMs || 0);
       }
       return true;
     },
   };
-  return bus;
 }
 
-const intent = () => new NotificationIntent({
+const intent = (recipient = { username: 'u' }) => new NotificationIntent({
   id: 'n1', title: 'Approval needed', body: 'Garage kiosk', category: 'approval', urgency: 'high',
-  recipient: { username: 'u' },
+  recipient,
   presentation: { tag: 'donow-1', importance: 'high', imageUrl: '/api/v1/img/x.png' },
   actions: [{ id: 'DONOW_APPROVE_1', label: 'Approve', requiresUnlock: true }, { label: 'legacy', action: 'open' }],
   createdAt: '2026-11-21T00:00:00.000Z',
 });
-function setup(busOptions) {
+const spyLogger = () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() });
+
+function setup({ devices = [{ deviceId: 'phone', connectionId: 'c1' }], bus = {}, logger, ackTimeoutMs = 30, backgroundAckTimeoutMs = 60 } = {}) {
   const registry = new InMemoryPushDeviceRegistry();
-  registry.recordHello({ username: 'u', deviceId: 'phone', connectionId: 'c1', atMs: 1 });
-  const eventBus = fakeBus(busOptions);
-  return { eventBus, adapter: new AndroidAppPushAdapter({ eventBus, registry, ackTimeoutMs: 30 }) };
+  for (const d of devices) registry.recordHello({ username: 'u', atMs: NOW - 1000, ...d });
+  const eventBus = fakeBus(bus);
+  return { registry, eventBus, adapter: new AndroidAppPushAdapter({ eventBus, registry, clock, ackTimeoutMs, backgroundAckTimeoutMs, logger }) };
 }
 
 describe('AndroidAppPushAdapter', () => {
-  it('waits four seconds for an ack by default', () => {
+  it('waits four seconds for an ack, ten for a device in the background', () => {
     expect(ANDROID_ACK_TIMEOUT_MS).toBe(4000);
+    expect(ANDROID_BACKGROUND_ACK_TIMEOUT_MS).toBe(10_000);
   });
   it('is the push-android channel', () => {
     expect(setup().adapter.channel).toBe('push-android');
   });
-  it('does not send when the phone is not connected', async () => {
-    const eventBus = fakeBus();
-    const adapter = new AndroidAppPushAdapter({ eventBus, registry: new InMemoryPushDeviceRegistry(), ackTimeoutMs: 30 });
+  it('does not send when no device is connected', async () => {
+    const { eventBus, adapter } = setup({ devices: [] });
     expect(await adapter.send(intent())).toEqual({ delivered: false, error: 'phone not connected' });
     expect(eventBus.sent).toHaveLength(0);
   });
-  it('is delivered when the phone acks from its own connection', async () => {
-    const { eventBus, adapter } = setup({ ackFrom: 'c1' });
+  it('is delivered when the device acks from its own connection', async () => {
+    const { eventBus, adapter } = setup({ bus: { acks: { c1: {} } } });
     expect(await adapter.send(intent())).toEqual({ delivered: true, channelId: 'android-phone' });
     const wire = eventBus.sent[0];
     expect(wire.connectionId).toBe('c1');
@@ -56,27 +66,88 @@ describe('AndroidAppPushAdapter', () => {
     expect(wire.message.notification.actions).toEqual([]);
   });
   it('does not accept an ack from another connection, and cancels on timeout', async () => {
-    const { eventBus, adapter } = setup({ ackFrom: 'c9' });
+    const { eventBus, adapter } = setup({ bus: { acks: { c1: { from: 'c9' } } } });
     expect(await adapter.send(intent())).toEqual({ delivered: false, error: 'ack timeout' });
     expect(eventBus.sent.at(-1)).toEqual({ connectionId: 'c1', message: { type: 'push.cancel', id: 'n1' } });
   });
   it('ignores an ack that arrives after the timeout', async () => {
-    const { adapter } = setup({ ackFrom: 'c1', ackDelayMs: 80 });
+    const { adapter } = setup({ bus: { acks: { c1: { delayMs: 80 } } } });
     expect((await adapter.send(intent())).delivered).toBe(false);
     await new Promise(r => setTimeout(r, 100));
   });
   it('is not delivered when the bus cannot reach the connection', async () => {
-    const registry = new InMemoryPushDeviceRegistry();
-    registry.recordHello({ username: 'u', deviceId: 'phone', connectionId: 'c1', atMs: 1 });
-    const eventBus = { onClientMessage: () => {}, sendToClient: () => false };
-    const adapter = new AndroidAppPushAdapter({ eventBus, registry, ackTimeoutMs: 30 });
-    expect(await adapter.send(intent())).toEqual({ delivered: false, error: 'phone connection closed' });
+    const { adapter } = setup({ bus: { closed: ['c1'] } });
+    expect(await adapter.send(intent())).toEqual({ delivered: false, error: 'ack timeout' });
+  });
+  it('skips a stale device', async () => {
+    const { eventBus, adapter } = setup({
+      devices: [{ deviceId: 'phone', connectionId: 'c1' }, { deviceId: 'gametab', connectionId: 'c2', atMs: NOW - 200_000 }],
+      bus: { acks: { c1: {} } },
+    });
+    expect((await adapter.send(intent())).delivered).toBe(true);
+    expect(eventBus.sent.map(s => s.connectionId)).toEqual(['c1']);
+  });
+  it('sends to every fresh device of the user; an ack from either delivers', async () => {
+    const { eventBus, adapter } = setup({
+      devices: [{ deviceId: 'phone', connectionId: 'c1' }, { deviceId: 'gametab', connectionId: 'c2' }],
+      bus: { acks: { c2: {} } },
+    });
+    expect(await adapter.send(intent())).toEqual({ delivered: true, channelId: 'android-gametab' });
+    expect(eventBus.sent.filter(s => s.message.type === 'push.notification').map(s => s.connectionId).sort()).toEqual(['c1', 'c2']);
+    await new Promise(r => setTimeout(r, 50));
+    expect(eventBus.sent.filter(s => s.message.type === 'push.cancel')).toEqual([]);
+  });
+  it('targets recipient.deviceId only when set', async () => {
+    const { eventBus, adapter } = setup({
+      devices: [{ deviceId: 'phone', connectionId: 'c1' }, { deviceId: 'gametab', connectionId: 'c2' }],
+      bus: { acks: { c1: {} } },
+    });
+    expect((await adapter.send(intent({ username: 'u', deviceId: 'phone' }))).delivered).toBe(true);
+    expect(eventBus.sent.map(s => s.connectionId)).toEqual(['c1']);
+  });
+  it('gives a device in the background the longer ack timeout', async () => {
+    const { adapter } = setup({
+      devices: [{ deviceId: 'phone', connectionId: 'c1', helloEverySec: 240 }],
+      bus: { acks: { c1: { delayMs: 45 } } },
+    });
+    expect((await adapter.send(intent())).delivered).toBe(true);
+  });
+  it('gives a device in the foreground the short ack timeout', async () => {
+    const { adapter } = setup({ bus: { acks: { c1: { delayMs: 45 } } } });
+    expect((await adapter.send(intent())).delivered).toBe(false);
+    await new Promise(r => setTimeout(r, 30));
+  });
+  it('logs what the device rendered', async () => {
+    const logger = spyLogger();
+    const { adapter } = setup({ logger, bus: { acks: { c1: { rendered: 'heads-up', requested: 'full-screen', reason: 'fsi_not_granted' } } } });
+    await adapter.send(intent());
+    expect(logger.info).toHaveBeenCalledWith('notification.android.rendered',
+      { id: 'n1', deviceId: 'phone', rendered: 'heads-up', requested: 'full-screen', reason: 'fsi_not_granted' });
+  });
+  it('logs no rendered field the device made up', async () => {
+    const logger = spyLogger();
+    const { adapter } = setup({ logger, bus: { acks: { c1: { rendered: '<script>', reason: 'x'.repeat(100) } } } });
+    await adapter.send(intent());
+    expect(logger.info).toHaveBeenCalledWith('notification.android.rendered', expect.objectContaining({ rendered: null, reason: null }));
+  });
+});
+
+describe('AndroidAppPushAdapter.dismiss', () => {
+  it('sends push.dismiss by tag to each connected device of the user', () => {
+    const { eventBus, adapter } = setup({ devices: [{ deviceId: 'phone', connectionId: 'c1' }, { deviceId: 'gametab', connectionId: 'c2' }] });
+    expect(adapter.dismiss({ username: 'u', tag: 'approval-7' }).sort()).toEqual(['gametab', 'phone']);
+    expect(eventBus.sent.map(s => s.message)).toEqual([{ type: 'push.dismiss', tag: 'approval-7' }, { type: 'push.dismiss', tag: 'approval-7' }]);
+  });
+  it('sends to one device when named, and nothing without a tag', () => {
+    const { eventBus, adapter } = setup({ devices: [{ deviceId: 'phone', connectionId: 'c1' }, { deviceId: 'gametab', connectionId: 'c2' }] });
+    expect(adapter.dismiss({ username: 'u', tag: 't', deviceId: 'phone' })).toEqual(['phone']);
+    expect(adapter.dismiss({ username: 'u', tag: '' })).toEqual([]);
+    expect(eventBus.sent.map(s => s.connectionId)).toEqual(['c1']);
   });
 });
 
 describe('toAndroidWire', () => {
-  it('never carries a button or reply action to the app (approvals stay on HA until device auth)', async () => {
-    const { toAndroidWire } = await import('./AndroidAppPushAdapter.mjs');
+  it('never carries a button or reply action to the app (approvals stay on HA until device keys)', () => {
     const i = new NotificationIntent({ id: 'n', title: 'T', body: 'B', category: 'school', urgency: 'normal',
       actions: [{ id: 'A', label: 'Approve' }, { id: 'R', label: 'Reply', kind: 'reply' }, { id: 'O', label: 'Open', kind: 'open', deepLink: '/school' }] });
     expect(toAndroidWire(i).actions.map(a => a.id)).toEqual(['O']);
@@ -84,13 +155,24 @@ describe('toAndroidWire', () => {
 });
 
 describe('AndroidAppPushAdapter reconnect during the ack wait', () => {
-  it('also cancels on the phone\'s newest connection when the old one went away', async () => {
+  it('also cancels on the device\'s newest connection when the old one went away', async () => {
     const registry = new InMemoryPushDeviceRegistry();
-    registry.recordHello({ username: 'u', deviceId: 'phone', connectionId: 'c1', atMs: 1 });
+    registry.recordHello({ username: 'u', deviceId: 'phone', connectionId: 'c1', atMs: NOW });
     const sent = [];
-    const eventBus = { onClientMessage: () => {}, sendToClient: (id, m) => { sent.push({ id, m }); if (m.type === 'push.notification') registry.recordHello({ username: 'u', deviceId: 'phone', connectionId: 'c2', atMs: 2 }); return true; } };
-    const adapter = new AndroidAppPushAdapter({ eventBus, registry, ackTimeoutMs: 20 });
+    const eventBus = { onClientMessage: () => {}, sendToClient: (id, m) => { sent.push({ id, m }); if (m.type === 'push.notification') registry.recordHello({ username: 'u', deviceId: 'phone', connectionId: 'c2', atMs: NOW }); return true; } };
+    const adapter = new AndroidAppPushAdapter({ eventBus, registry, clock, ackTimeoutMs: 20 });
     await adapter.send(intent());
     expect(sent.filter(s => s.m.type === 'push.cancel').map(s => s.id)).toEqual(['c1', 'c2']);
+  });
+});
+
+describe('AndroidAppPushAdapter logs', () => {
+  it('never logs a token a device sent along', async () => {
+    const logger = spyLogger();
+    const { eventBus, adapter } = setup({ logger, bus: { acks: { c1: { token: 'tok-secret-ack-0123456789' } } } });
+    await adapter.send(intent());
+    eventBus.ack('c1', { type: 'push.ack', id: 'zz', token: 'tok-secret-ack-0123456789' });
+    adapter.dismiss({ username: 'u', tag: 't' });
+    expect(JSON.stringify(Object.values(logger).flatMap(fn => fn.mock.calls))).not.toContain('tok-secret');
   });
 });
