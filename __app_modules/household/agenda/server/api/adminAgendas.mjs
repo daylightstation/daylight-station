@@ -86,6 +86,13 @@ const PROGRAM_STATUS = {
   held_occurrence: 422,
   unknown_row: 422,
   undo_conflict: 409,
+  already_migrated: 409,
+  blocked: 409,
+  review_mismatch: 409,
+  too_close: 409,
+  backup_not_found: 404,
+  backup_corrupt: 500,
+  verify_failed: 500,
 };
 
 /** Program errors whose status the shared participant handler does not know. */
@@ -102,6 +109,9 @@ function programHandler(logger, operation) {
       const body = { code: error.code, message: error.message };
       if (error.code === 'undo_conflict') {
         Object.assign(body, { row: error.row, date: error.date, undoes: error.undoes });
+      }
+      if (error.code === 'blocked') {
+        body.blockers = error.blockers;
       }
       res.status(status).json(body);
     }
@@ -207,5 +217,29 @@ function installProgramRoutes({ router, householdId, program, programMigration, 
       blockers: result.report.blockers.length,
     });
     res.json(result);
+  }));
+
+  /** Make the move the operator reviewed: `reviewDigest` is the sha256 of the saved dry run. */
+  router.post('/:seriesId/program-migration/apply', programHandler(logger, async (req, res) => {
+    viewerFor(req, householdId, true);
+    const { meetingDay, reviewDigest } = bodyFields(req.body, ['meetingDay', 'reviewDigest']);
+    if (typeof reviewDigest !== 'string' || !/^[a-f0-9]{64}$/.test(reviewDigest)) {
+      const details = [{ field: 'reviewDigest', message: 'sha256 of the reviewed dry run' }];
+      throw httpError('invalid_request', 'The reviewed dry run is required', details);
+    }
+    const migration = installed(programMigration);
+    const result = await migration.apply({ householdId, seriesId: req.params.seriesId, meetingDay, reviewDigest });
+    res.json(result);
+  }));
+
+  /** Put the series back as a named backup recorded it. */
+  router.post('/:seriesId/program-migration/rollback', programHandler(logger, async (req, res) => {
+    viewerFor(req, householdId, true);
+    const { backup } = bodyFields(req.body, ['backup']);
+    if (typeof backup !== 'string' || !backup) {
+      throw httpError('invalid_request', 'Backup required', [{ field: 'backup', message: 'A backup name' }]);
+    }
+    const migration = installed(programMigration);
+    res.json(await migration.rollback({ householdId, seriesId: req.params.seriesId, backup }));
   }));
 }

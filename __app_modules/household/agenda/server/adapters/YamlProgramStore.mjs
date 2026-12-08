@@ -15,13 +15,18 @@ import { createHash } from 'node:crypto';
 import yaml from 'js-yaml';
 import {
   appendTextFile,
+  deleteDir,
+  deleteFileStrict,
+  dirExists,
   ensureDir,
   fileExists,
   getStats,
   readDirectory,
   renameFile,
+  readBinaryFromPath,
   readTextFromPath,
   saveYamlToPathAtomic,
+  writeBinaryAtomic,
   writeFileAtomic,
 } from '#system/utils/FileIO.mjs';
 import { validateProgram, validateSeriesV2, validateWrittenPlan } from '../domain/programContract.mjs';
@@ -32,6 +37,9 @@ const DATE_ID = /^\d{4}-\d\d-\d\d$/;
 const OCCURRENCE_FILE = /^occ-(\d{4}-\d\d-\d\d)\.yml$/;
 const JOURNAL_FILE = /^\d{4}-\d\d\.ndjson$/;
 const DEFAULT_JOURNAL_LIMIT = 50;
+const BACKUPS = '_backups';
+const BACKUP_NAME = /^pre-program-\d{4}-\d\d-\d\d(\.\d+)?$/;
+const RECEIPT = 'receipt.yml';
 
 function fail(code, message) {
   return Object.assign(new Error(message), { code });
@@ -139,6 +147,44 @@ function freeName(folder, name) {
     candidate = path.join(folder, `${stem}.${suffix}${extension}`);
   }
   return candidate;
+}
+
+function bytesSha(buffer) {
+  return `sha256:${createHash('sha256').update(buffer).digest('hex')}`;
+}
+
+/**
+ * Every file and folder under `root`, as '/'-separated paths relative to it,
+ * leaving out the top-level folders named in `skip`.
+ */
+function walkTree(root, skip = []) {
+  const files = [];
+  const directories = [];
+  const visit = (folder, prefix) => {
+    let entries;
+    try {
+      entries = readDirectory(folder, { withFileTypes: true });
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        return;
+      }
+      throw error;
+    }
+    for (const entry of entries) {
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (!prefix && skip.includes(entry.name)) {
+        continue;
+      }
+      if (entry.isDirectory()) {
+        directories.push(relative);
+        visit(path.join(folder, entry.name), relative);
+      } else if (entry.isFile()) {
+        files.push(relative);
+      }
+    }
+  };
+  visit(root, '');
+  return { files: files.sort(), directories: directories.sort() };
 }
 
 /** The op ids a journal entry records: its own, or those a gap entry lists. */
@@ -516,5 +562,130 @@ export class YamlProgramStore {
       return null;
     }
     return parseYaml(raw);
+  }
+
+  /* ---------- moving a series onto a program: backup, install, restore ---------- */
+
+  /** sha256 of every file of the series, by relative path; backups are left out. */
+  async treeDigests(ids) {
+    const root = this.seriesDir(ids);
+    const { files } = walkTree(root, [BACKUPS]);
+    return Object.fromEntries(files.map((file) => [file, bytesSha(readBinaryFromPath(path.join(root, file)))]));
+  }
+
+  backupDir(ids, name) {
+    if (typeof name !== 'string' || !BACKUP_NAME.test(name)) {
+      throw fail('backup_not_found', 'Unknown backup');
+    }
+    return this.file(ids, BACKUPS, name);
+  }
+
+  /**
+   * Copy every file of the series, byte for byte, into `_backups/<name>/`
+   * (`<name>.1`, `.2` … when taken), then write `receipt.yml` with a sha256
+   * per file and the folders that existed. The receipt is written last: a
+   * backup without one is incomplete.
+   */
+  async backupSeries(ids, { name, now }) {
+    this.assertWritable(ids);
+    const root = this.seriesDir(ids);
+    let chosen = name;
+    for (let suffix = 1; dirExists(this.backupDir(ids, chosen)); suffix += 1) {
+      chosen = `${name}.${suffix}`;
+    }
+    const target = this.backupDir(ids, chosen);
+    const { files, directories } = walkTree(root, [BACKUPS]);
+    const digests = {};
+    for (const file of files) {
+      const bytes = readBinaryFromPath(path.join(root, file));
+      writeBinaryAtomic(path.join(target, file), bytes, { durable: true });
+      digests[file] = bytesSha(bytes);
+    }
+    const receipt = {
+      schema: 'agenda-program-backup/v1',
+      household_id: ids.householdId,
+      series_id: ids.seriesId,
+      created_at: new Date(now).toISOString(),
+      directories,
+      files: digests,
+    };
+    saveYamlToPathAtomic(path.join(target, RECEIPT), receipt, { durable: true });
+    return { name: chosen, receipt };
+  }
+
+  async readBackupReceipt(ids, name) {
+    const raw = readText(path.join(this.backupDir(ids, name), RECEIPT));
+    if (raw === null) {
+      throw fail('backup_not_found', 'Backup not found');
+    }
+    const receipt = parseYaml(raw);
+    if (receipt?.schema !== 'agenda-program-backup/v1' || !receipt.files) {
+      throw fail('backup_not_found', 'Backup has no valid receipt');
+    }
+    return receipt;
+  }
+
+  /**
+   * Put the series back exactly as the backup's receipt records it: every
+   * file written back, every file and folder added since removed. Backups are
+   * left alone. Refuses a backup whose copies no longer match their receipt.
+   */
+  async restoreBackup(ids, name) {
+    this.assertWritable(ids);
+    const receipt = await this.readBackupReceipt(ids, name);
+    const source = this.backupDir(ids, name);
+    const copies = {};
+    for (const [file, digest] of Object.entries(receipt.files)) {
+      const bytes = readBinaryFromPath(path.join(source, file));
+      if (bytesSha(bytes) !== digest) {
+        throw fail('backup_corrupt', `The backup copy of ${file} does not match its receipt`);
+      }
+      copies[file] = bytes;
+    }
+    const root = this.seriesDir(ids);
+    const now = walkTree(root, [BACKUPS]);
+    for (const file of now.files) {
+      if (!Object.hasOwn(copies, file)) {
+        deleteFileStrict(path.join(root, file), { durable: true });
+      }
+    }
+    for (const [file, bytes] of Object.entries(copies)) {
+      writeBinaryAtomic(path.join(root, file), bytes, { durable: true });
+    }
+    const kept = new Set(receipt.directories || []);
+    for (const directory of [...now.directories].reverse()) {
+      if (!kept.has(directory)) {
+        deleteDir(path.join(root, directory));
+      }
+    }
+    this.journalIndex.delete(this.laneKey(ids));
+    return receipt;
+  }
+
+  /**
+   * Install a series moved onto a program, in this order: program, history,
+   * weekly plans retired (each already copied into `backup`, byte for byte),
+   * and the v2 series document last, which is what makes the series a program
+   * series. Callers hold the series lane.
+   */
+  async installProgramDocuments({ householdId, seriesId, series, program, history, retire = [], backup }) {
+    const ids = { householdId, seriesId };
+    this.assertWritable(ids);
+    if (!validateSeriesV2(series).valid) {
+      throw fail('invalid_document', 'Invalid series');
+    }
+    this.checkOwner(series, ids);
+    await this.writeProgram({ ...ids, document: program });
+    await this.writeHistory({ ...ids, history });
+    for (const planId of retire) {
+      const relative = `plans/${safe(planId)}.yml`;
+      const original = this.file(ids, 'plans', `${planId}.yml`);
+      const copy = path.join(this.backupDir(ids, backup), relative);
+      if (bytesSha(readBinaryFromPath(original)) !== bytesSha(readBinaryFromPath(copy))) {
+        throw fail('backup_corrupt', `The backup copy of ${relative} differs`);
+      }
+      deleteFileStrict(original, { durable: true });
+    }
+    saveYamlToPathAtomic(this.file(ids, 'series.yml'), series, { durable: true });
   }
 }

@@ -32,7 +32,7 @@ function createProgramRuntime({pathForHousehold, peopleDirectory, sequenceSource
   const sequences = sequenceSource || noSequences;
   const writer = new OccurrenceWriter({store, directory: peopleDirectory, sequenceSource: sequences, clock, logger});
   const service = new AgendaProgramService({store, writer, clock, logger});
-  const migration = new ProgramMigration({store, clock});
+  const migration = new ProgramMigration({store, writer, clock, logger});
   return {store, writer, service, migration};
 }
 

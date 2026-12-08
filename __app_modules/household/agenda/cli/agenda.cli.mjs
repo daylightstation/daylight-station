@@ -1,5 +1,102 @@
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+
+const PROGRAM_USAGE = 'Usage: agenda program dry-run|apply|rollback --server URL --series ID --meeting-day DAY '
+  + '[--output FILE] [--review-digest SHA256] [--backup NAME]';
+const PROGRAM_COMMANDS = ['dry-run', 'apply', 'rollback'];
+const PROGRAM_OPTIONS = ['--server', '--series', '--meeting-day', '--output', '--review-digest', '--backup'];
+
+function programOptions(args) {
+  const options = {};
+  for (let index = 0; index < args.length; index += 2) {
+    const name = args[index];
+    const value = args[index + 1];
+    if (!PROGRAM_OPTIONS.includes(name) || !value || options[name]) {
+      throw Error('Invalid CLI option');
+    }
+    options[name] = value;
+  }
+  return options;
+}
+
+function installedServer(options, env) {
+  const server = options['--server'] ?? env.DAYLIGHT_AGENDA_SERVER;
+  if (!server || !env.DAYLIGHT_AGENDA_TOKEN) {
+    throw Error('Installed server URL and DAYLIGHT_AGENDA_TOKEN required');
+  }
+  const url = new URL(server);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw Error('Invalid server URL');
+  }
+  return url;
+}
+
+/** The request body of one program command, from its options. */
+function programBody(command, options) {
+  if (!options['--series']) {
+    throw Error('--series required');
+  }
+  if (command === 'rollback') {
+    if (!options['--backup']) {
+      throw Error('--backup required: the backup the apply reported');
+    }
+    return { backup: options['--backup'] };
+  }
+  if (!options['--meeting-day']) {
+    throw Error('--meeting-day required');
+  }
+  if (command === 'dry-run') {
+    if (!options['--output']) {
+      throw Error('A private --output review path is required');
+    }
+    return { meetingDay: options['--meeting-day'] };
+  }
+  if (!options['--review-digest']) {
+    throw Error('--review-digest required: the sha256 the dry run printed');
+  }
+  return { meetingDay: options['--meeting-day'], reviewDigest: options['--review-digest'] };
+}
+
+/**
+ * Move one series from weekly plans onto one program, through the installed
+ * server. dry-run saves the report and prints its sha256; apply takes that
+ * sha256; rollback restores the backup apply reported.
+ */
+async function runProgramCli(command, args, { fetchImpl, env, stdout }) {
+  if (!PROGRAM_COMMANDS.includes(command)) {
+    throw Error(PROGRAM_USAGE);
+  }
+  const options = programOptions(args);
+  const url = installedServer(options, env);
+  const body = programBody(command, options);
+  const series = encodeURIComponent(options['--series']);
+  const endpoint = new URL(`/api/v1/admin/content/agendas/${series}/program-migration/${command}`, url);
+  const response = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.DAYLIGHT_AGENDA_TOKEN}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+    redirect: 'error',
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    const error = Error(`Program migration refused: ${result.code ?? response.status}`);
+    throw Object.assign(error, { code: result.code, blockers: result.blockers });
+  }
+  if (command === 'dry-run') {
+    const text = `${JSON.stringify(result, null, 2)}\n`;
+    writeFileSync(options['--output'], text, { mode: 0o600, flag: 'wx' });
+    const digest = createHash('sha256').update(text).digest('hex');
+    const summary = { digest, blockers: result.report.blockers.length, review: options['--output'] };
+    stdout.write(`${JSON.stringify(summary)}\n`);
+    return result;
+  }
+  stdout.write(`${JSON.stringify(result)}\n`);
+  return result;
+}
 
 /** A client of the installed authority. This process never constructs a writable repository. */
 export async function runAgendaCli(argv, {
@@ -8,6 +105,7 @@ export async function runAgendaCli(argv, {
   stdout = process.stdout
 } = {}) {
   const [group, command, ...args] = argv;
+  if (group === 'program') return runProgramCli(command, args, { fetchImpl, env, stdout });
   if (group !== 'migration' || !['dry-run', 'apply', 'backout-preview', 'backout'].includes(command)) throw Error('Usage: agenda migration dry-run|apply|backout-preview|backout --server URL [--manifest FILE] [--output FILE] [--review-digest SHA256] [--plan-id ID] [--backout-review FILE] [--backout-digest SHA256]');
   const options = {};
   for (let i = 0; i < args.length; i += 2) {

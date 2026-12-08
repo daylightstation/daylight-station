@@ -1,14 +1,22 @@
 /**
- * Moves a series from weekly plans (v1) to one program (v2). This module is
- * the dry run: `plan()` reads the series and its plans and returns the
+ * Moves a series from weekly plans (v1) to one program (v2).
+ *
+ * `plan()` is the dry run: it reads the series and its plans and returns the
  * documents the move would write, plus a report in household language. It
  * writes nothing.
+ *
+ * `apply()` makes the move, under the series lane, only for the exact dry run
+ * the operator reviewed (`reviewDigest`), never within a day of a meeting.
+ * It backs the series up byte for byte first, verifies the result, and puts
+ * the backup back on any failure. `rollback()` restores a named backup.
  *
  * Rules are inferred from the data only: a row whose value is the same in
  * every plan repeats; any other row is picked each time and holds its last
  * value. Nothing here depends on what a row is called or what it plays.
  */
-import { WEEKDAYS, addDays, currentOccurrence } from '../../portable/occurrences.mjs';
+import { createHash } from 'node:crypto';
+import { WEEKDAYS, addDays, currentOccurrence, rolloverDate } from '../../portable/occurrences.mjs';
+import { formatMeetingLabel } from '../../portable/labels.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
 import { validateProgram, validateSeriesV2 } from '../domain/programContract.mjs';
 import { buildWrittenPlan, openDates } from './OccurrenceWriter.mjs';
@@ -35,15 +43,15 @@ function same(left, right) {
   return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 }
 
-/** "Sun Nov 29" */
-function dateLabel(date) {
-  const format = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'UTC',
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
-  return format.format(new Date(`${date}T00:00:00Z`)).replace(',', '');
+const dateLabel = formatMeetingLabel;
+
+/**
+ * The digest an operator gives `apply`: sha256 (hex) of the dry run as the
+ * CLI saves it, `JSON.stringify(result, null, 2)` and a newline.
+ */
+export function reviewDigestOf(result) {
+  const text = `${JSON.stringify(result, null, 2)}\n`;
+  return createHash('sha256').update(text).digest('hex');
 }
 
 function plural(count, one, many) {
@@ -100,15 +108,137 @@ function meetingDateOf(plan, meetingDay) {
 }
 
 export class ProgramMigration {
-  constructor({ store, clock = () => new Date() }) {
+  constructor({ store, writer = null, clock = () => new Date(), logger = console }) {
     if (!store) {
       throw new Error('ProgramMigration requires a store');
     }
     this.store = store;
+    this.writer = writer;
     this.clock = clock;
+    this.logger = logger;
   }
 
-  async plan({ householdId, seriesId, meetingDay, now = this.clock() }) {
+  async plan(request) {
+    const { result } = await this.prepare(request);
+    return result;
+  }
+
+  /* ---------- apply and rollback ---------- */
+
+  /**
+   * Move the series onto one program. Refuses with `already_migrated`,
+   * `blocked`, `review_mismatch` or `too_close`; on a failure after the
+   * backup, restores it and throws `verify_failed`.
+   */
+  async apply({ householdId, seriesId, meetingDay, reviewDigest, now = this.clock() }) {
+    if (!this.writer) {
+      throw new Error('ProgramMigration.apply requires an occurrence writer');
+    }
+    const ids = { householdId, seriesId };
+    return this.store.withSeriesLane(ids, async () => {
+      const existing = await this.store.readSeries(ids);
+      if (existing?.document.schema === 'agenda-series/v2') {
+        throw fail('already_migrated', 'This series is already planned as one program');
+      }
+      const { result, held, upcoming } = await this.prepare({ householdId, seriesId, meetingDay, now });
+      if (result.report.blockers.length) {
+        throw Object.assign(fail('blocked', 'The dry run found blockers'), { blockers: result.report.blockers });
+      }
+      if (reviewDigest !== reviewDigestOf(result)) {
+        throw fail('review_mismatch', 'This is not the dry run that was reviewed; run it again and review it');
+      }
+      this.refuseNearMeeting({ series: result.series, now });
+
+      const backupName = `pre-program-${now.toISOString().slice(0, 10)}`;
+      const backup = await this.store.backupSeries(ids, { name: backupName, now });
+      let written = null;
+      try {
+        await this.store.installProgramDocuments({
+          ...ids,
+          series: result.series,
+          program: result.program,
+          history: result.history,
+          retire: upcoming.map((entry) => entry.planId),
+          backup: backup.name,
+        });
+        written = await this.writer.writeOpen({ ...ids, now });
+        await this.verifyApplied({ ids, receipt: backup.receipt, held, upcoming, written });
+      } catch (error) {
+        await this.store.restoreBackup(ids, backup.name);
+        this.logger.error?.('agenda.program.migration_failed', {
+          seriesId,
+          backup: backup.name,
+          code: error.code ?? null,
+          message: error.message,
+        });
+        throw Object.assign(fail('verify_failed', `The move was undone: ${error.message}`), { cause: error });
+      }
+      const summary = { seriesId, held: held.length, converted: upcoming.length };
+      this.logger.info?.('agenda.program.migrated', summary);
+      return { ...summary, backup: backup.name, written: written?.written ?? [] };
+    });
+  }
+
+  /** Never within a day of a meeting: the current meeting must be at least two days away. */
+  refuseNearMeeting({ series, now }) {
+    const calendar = series.calendar;
+    const current = currentOccurrence({ now, calendar });
+    const today = rolloverDate({ now, calendar });
+    if (current.heldOn <= addDays(today, 1)) {
+      const message = `${dateLabel(current.heldOn)} is too close; move the series on a day with no meeting near`;
+      throw fail('too_close', message);
+    }
+  }
+
+  /**
+   * Held plans are byte-identical to their backup copies, and each converted
+   * meeting that was written plays what its weekly plan had.
+   */
+  async verifyApplied({ ids, receipt, held, upcoming, written }) {
+    const digests = await this.store.treeDigests(ids);
+    for (const entry of held) {
+      const file = `plans/${entry.planId}.yml`;
+      if (digests[file] !== receipt.files[file]) {
+        throw fail('verify_failed', `${dateLabel(entry.date)} changed while moving`);
+      }
+    }
+    const writtenDates = new Set(written?.written ?? []);
+    for (const entry of upcoming) {
+      if (!writtenDates.has(entry.date)) {
+        continue;
+      }
+      const list = (await this.store.readOccurrence({ ...ids, date: entry.date })).document;
+      const items = new Map(flatItems(list.list).map((item) => [item.uid, item]));
+      for (const [rowId, planItem] of Object.entries(entry.mapping)) {
+        const item = items.get(rowId);
+        if (!item || !same(comparable(item), comparable(planItem))) {
+          throw fail('verify_failed', `${dateLabel(entry.date)}: "${shownName(planItem)}" was not written as planned`);
+        }
+      }
+    }
+    const current = upcoming[0];
+    if (current && !writtenDates.has(current.date)) {
+      throw fail('verify_failed', `${dateLabel(current.date)} was not written`);
+    }
+  }
+
+  /** Put a series back as a named backup recorded it, and check it reads back the same. */
+  async rollback({ householdId, seriesId, backup }) {
+    const ids = { householdId, seriesId };
+    return this.store.withSeriesLane(ids, async () => {
+      const receipt = await this.store.restoreBackup(ids, backup);
+      const digests = await this.store.treeDigests(ids);
+      if (!same(digests, receipt.files)) {
+        throw fail('verify_failed', 'The series does not match the backup after restoring it');
+      }
+      this.logger.info?.('agenda.program.rolled_back', { seriesId, backup });
+      return { seriesId, backup, files: Object.keys(receipt.files).length };
+    });
+  }
+
+  /* ---------- dry run ---------- */
+
+  async prepare({ householdId, seriesId, meetingDay, now = this.clock() }) {
     if (!WEEKDAYS.includes(meetingDay)) {
       throw fail('invalid_request', 'Meeting day must be a day of the week');
     }
@@ -188,7 +318,7 @@ export class ProgramMigration {
     ].join('; ');
     const rules = Object.values(rows).map((row) => ({ row: row.title, rule: row.rule.kind }));
 
-    return {
+    const result = {
       series,
       program,
       history,
@@ -196,6 +326,7 @@ export class ProgramMigration {
       moves,
       report: { summary, rules, blockers, verify },
     };
+    return { result, held, upcoming };
   }
 
   /** Published v1 plans with their meeting dates, oldest first; any other plan is reported and left out. */
