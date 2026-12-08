@@ -3,8 +3,9 @@ import { isNotificationActionHandler } from '../ports/INotificationActionHandler
 /**
  * A press on a notification action (a button, a quick reply), from the Android
  * app or relayed by Home Assistant, handed to the app that owns that action id.
- * The device auth decides first; the inbox-token auth refuses every press until
- * presses carry a device-key signature.
+ * The device auth decides first: a press needs a proof by the pressing device's
+ * confirmed key (device trust), and the handler gets the proven `actor`
+ * (deviceId, userId, keyId, biometric) on the press.
  */
 export class RespondToNotificationAction {
   #handlers;
@@ -24,11 +25,15 @@ export class RespondToNotificationAction {
     this.#handlers.push(handler);
   }
 
-  async execute({ notificationId, actionId, reply = null, username = null }) {
+  async execute({ notificationId, actionId, reply = null, username = null, deviceId = null, proof = null }) {
     const press = { notificationId, actionId, reply, username };
-    if (this.#deviceAuth && !this.#deviceAuth.allowPress(press)) {
-      this.#logger?.warn?.('notification.action.unauthorized', { notificationId, actionId, username });
-      return { ok: false, code: 'DEVICE_UNAUTHORIZED' };
+    if (this.#deviceAuth) {
+      const verdict = await this.#deviceAuth.allowPress({ ...press, deviceId, proof });
+      if (!verdict?.ok) {
+        this.#logger?.warn?.('notification.action.unauthorized', { notificationId, actionId, username, deviceId, reason: verdict?.code ?? null });
+        return { ok: false, code: 'DEVICE_UNAUTHORIZED', reason: verdict?.code ?? null };
+      }
+      press.actor = verdict.actor;
     }
     const handler = this.#handlers.find(h => h.matches(actionId));
     if (!handler) {

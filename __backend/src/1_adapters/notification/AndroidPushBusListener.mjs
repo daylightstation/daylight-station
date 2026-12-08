@@ -2,8 +2,11 @@
  * Feeds the device registry from the WebSocket bus: the Android app sends
  * `push.hello` on connect and every `helloEverySec` seconds (30 in the
  * foreground, 240 in the background), with its device id, owner, inbox token,
- * caps and economy flag. A hello the device auth refuses is dropped; a closed
- * connection is forgotten. Only named fields are logged, never the token.
+ * caps and economy flag, and a device-key proof when it has been sent a
+ * challenge. A hello the device auth refuses is dropped; when the refusal
+ * carries a challenge it is sent back as `push.challenge {id, nonce, expiresAt}`
+ * so the phone can say hello again, signed. A closed connection is forgotten.
+ * Only named fields are logged, never the token, the nonce or a signature.
  */
 const MAX_CAPS_KEYS = 16;
 
@@ -21,14 +24,35 @@ function readCaps(caps) {
 
 export function attachAndroidPushBusListener({ eventBus, registry, clock, deviceAuth = null, logger } = {}) {
   const known = new Set();
+  // A hello's check is async: a connection that closes during it is not recorded.
+  const checking = new Map();
+  const closedWhileChecking = new Set();
   let live = true;
-  eventBus.onClientMessage((connectionId, message) => {
-    if (!live || message?.type !== 'push.hello') return;
-    const username = typeof message.username === 'string' ? message.username : '';
-    const deviceId = typeof message.deviceId === 'string' ? message.deviceId : '';
-    if (!username || !deviceId) return;
-    if (!deviceAuth || !deviceAuth.allowHello(connectionId, message)) {
-      logger?.warn?.('notification.android.hello-refused', { username, deviceId, connectionId });
+
+  async function onHello(connectionId, message, username, deviceId) {
+    let verdict;
+    checking.set(connectionId, (checking.get(connectionId) ?? 0) + 1);
+    try {
+      verdict = deviceAuth ? await deviceAuth.allowHello(connectionId, message) : { ok: false, reason: 'no_device_auth' };
+    } catch (error) {
+      verdict = { ok: false, reason: 'device_auth_failed' };
+      logger?.error?.('notification.android.hello-check-failed', { deviceId, connectionId, error: error?.message });
+    } finally {
+      const left = (checking.get(connectionId) ?? 1) - 1;
+      if (left > 0) checking.set(connectionId, left); else checking.delete(connectionId);
+    }
+    if (closedWhileChecking.has(connectionId)) {
+      deviceAuth?.forgetConnection?.(connectionId);
+      if (!checking.has(connectionId)) closedWhileChecking.delete(connectionId);
+      return;
+    }
+    if (!live) return;
+    if (!verdict?.ok) {
+      logger?.warn?.('notification.android.hello-refused', { username, deviceId, connectionId, reason: verdict?.reason ?? null });
+      if (verdict?.challenge && eventBus.sendToClient) {
+        const { id, nonce, expiresAt } = verdict.challenge;
+        eventBus.sendToClient(connectionId, { type: 'push.challenge', id, nonce, expiresAt });
+      }
       return;
     }
     const helloEverySec = typeof message.helloEverySec === 'number' && Number.isFinite(message.helloEverySec) ? message.helloEverySec : undefined;
@@ -42,10 +66,20 @@ export function attachAndroidPushBusListener({ eventBus, registry, clock, device
     } else {
       logger?.debug?.('notification.android.hello', { username, deviceId, connectionId, helloEverySec: helloEverySec ?? null });
     }
+  }
+
+  eventBus.onClientMessage((connectionId, message) => {
+    if (!live || message?.type !== 'push.hello') return;
+    const username = typeof message.username === 'string' ? message.username : '';
+    const deviceId = typeof message.deviceId === 'string' ? message.deviceId : '';
+    if (!username || !deviceId) return;
+    return onHello(connectionId, message, username, deviceId);
   });
   eventBus.onClientDisconnection((connectionId) => {
     if (!live) return;
+    if (checking.has(connectionId)) closedWhileChecking.add(connectionId);
     if (known.delete(connectionId)) logger?.info?.('notification.android.disconnected', { connectionId });
+    deviceAuth?.forgetConnection?.(connectionId);
     registry.forget(connectionId);
   });
   return () => { live = false; };

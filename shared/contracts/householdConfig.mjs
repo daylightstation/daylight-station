@@ -55,6 +55,10 @@ export const HOUSEHOLD_APP_CONFIGS = Object.freeze({
   chess:            'gaming/chess',
   // Health-coach Telegram cadence + logging-completeness threshold.
   coaching:         'coaching/config',
+  // Device trust: the app packages and signing-certificate digests whose
+  // Keystore keys may enroll (allowed_packages, allowed_signers). The keys
+  // themselves are runtime state beside it (device-trust/keys.yml).
+  'device-trust':   'device-trust/config',
   concierge:        'agents/concierge',
   donow:            'donow/config',
   // Payout mode, week close, passes, digest, and the legacy keyed earn/spend

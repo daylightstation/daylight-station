@@ -85,3 +85,27 @@ export function withLocationAuthenticationConfiguration(configuration = {}) {
     device_routes: [...new Set([...(configuration.device_routes ?? []), ...LOCATION_DEVICE_ROUTES])],
   };
 }
+
+/**
+ * The device-trust routes a phone calls with its own device credential (its inbox
+ * token, X-Daylight-Device): ask an enrollment challenge, enroll a key, list its
+ * keys. The router checks the token itself (see LOCATION_DEVICE_ROUTES).
+ */
+export const DEVICE_TRUST_DEVICE_ROUTES = Object.freeze([
+  'POST device-trust/devices/*/challenges',
+  'POST device-trust/devices/*/keys',
+  'GET device-trust/devices/*/keys',
+]);
+
+/**
+ * Device-trust routes (see withCapabilityRoutes): household admins only, since
+ * confirming a key is what lets a device approve. The router checks the admin
+ * role again for confirm and revoke, and a device's own token for its routes.
+ */
+export function withDeviceTrustAuthenticationConfiguration(configuration = {}) {
+  const withRoutes = withCapabilityRoutes(configuration, { app: 'device-trust', routes: ['device-trust/*'], roleIds: ['admin'] });
+  return {
+    ...withRoutes,
+    device_routes: [...new Set([...(withRoutes.device_routes ?? []), ...DEVICE_TRUST_DEVICE_ROUTES])],
+  };
+}

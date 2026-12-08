@@ -56,6 +56,10 @@ export const DEFAULT_PREFERENCES = DEFAULT_NOTIFICATION_PREFERENCES;
  *   token. Without it every hello is refused.
  * @param {Function} [deps.deviceOwner] - deviceId => username (`owner:` of the
  *   device in devices.yml). A hello must name the device's owner.
+ * @param {{hasActiveKey:Function, issueChallenge:Function, verifyProof:Function}} [deps.deviceProofs] -
+ *   the device-trust capability. With it a device holding an active key must sign
+ *   a hello on each connection, and a press needs a proof; without it every press
+ *   is refused.
  * @param {Function} [deps.loadCurrent] - (username, service) => the user's current-state
  *   file (`current/calendar` is what GCalHarvester saves). Without it there are no
  *   calendar reminders.
@@ -70,7 +74,7 @@ export function bootstrapNotifications(deps = {}) {
     haGateway, resolveNotifyService, resolveDefaultRecipient,
     preferences, logger,
     configService, dataPath, clock,
-    checkDeviceToken, deviceOwner, loadCurrent, timezone,
+    checkDeviceToken, deviceOwner, deviceProofs, loadCurrent, timezone,
   } = deps;
 
   // Push: the DaylightStation Android app when one of the recipient's devices is
@@ -79,9 +83,10 @@ export function bootstrapNotifications(deps = {}) {
   const publicUrl = base ? (path) => `${base}${path}` : null;
   const pushClock = clock || { now: () => new Date() };
   const pushDevices = new InMemoryPushDeviceRegistry();
-  // A hello carries the device's inbox token and names its owner; presses are
-  // refused until they carry a device-key signature.
-  const pushDeviceAuth = new InboxTokenPushDeviceAuth({ checkToken: checkDeviceToken, ownerOf: deviceOwner, logger });
+  // A hello carries the device's inbox token and names its owner, and once the
+  // device has an active device-trust key, a signature by it on each connection.
+  // A press needs a signature by the pressing device's key.
+  const pushDeviceAuth = new InboxTokenPushDeviceAuth({ checkToken: checkDeviceToken, ownerOf: deviceOwner, deviceProofs, logger });
   if (eventBus?.onClientMessage && eventBus?.onClientDisconnection) {
     attachAndroidPushBusListener({ eventBus, registry: pushDevices, clock: pushClock, deviceAuth: pushDeviceAuth, logger });
   }

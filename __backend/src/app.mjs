@@ -1,5 +1,6 @@
 import { createSavedWaypointsReader } from '../../__capabilities/lifelog/server/composition.mjs';
 import { createLocationModule } from '../../__capabilities/location/server/public.mjs';
+import { createDeviceTrustModule } from '../../__capabilities/device-trust/server/public.mjs';
 import { JoplinAdapter } from '#adapters/joplin/JoplinAdapter.mjs';
 import { resolveNotesConfig } from '#adapters/joplin/notesConfig.mjs';
 import { createNotesRouter } from './4_api/v1/routers/notes.mjs';
@@ -178,7 +179,7 @@ import { KioskFrictionTracker } from '#apps/devices/services/KioskFrictionTracke
 
 // AI router import
 import { createAIRouter } from "./4_api/v1/routers/ai.mjs";
-import { withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
+import { withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration, withDeviceTrustAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
 
 // Health mentions router (CoachChat autocomplete)
 
@@ -674,7 +675,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     authentication: new NodeAuthenticationPrimitives(),
     logger: rootLogger.child({ module: 'auth' }),
   });
-  const authConfig = withLocationAuthenticationConfiguration(withStateGatesAuthenticationConfiguration(dataService.system.read('config/auth') || {}));
+  const authConfig = withDeviceTrustAuthenticationConfiguration(withLocationAuthenticationConfiguration(withStateGatesAuthenticationConfiguration(dataService.system.read('config/auth') || {})));
   const jwtSecret = authConfig?.jwt?.secret || '';
   const jwtConfig = authConfig?.jwt || { issuer: 'daylight-station', expiry: '10y', algorithm: 'HS256' };
 
@@ -1461,6 +1462,28 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     profileNotifyService: (username) => userService.getProfile(username)?.identities?.homeassistant?.notify_service ?? null,
     headOfHousehold: () => configService.getHeadOfHousehold(),
   });
+  // Device trust (__docs/reference/device-trust/README.md): the Keystore keys a
+  // household device enrolls, the owner's confirmation of each, and the proofs
+  // those keys sign. Keys live in household/device-trust/keys.yml; the allowed
+  // app packages and signers in household/device-trust/config.yml. The owner's
+  // push for a pending key is wired once the notification stack exists.
+  let deviceTrustOwnerPush = null;
+  const deviceTrustModule = createDeviceTrustModule({
+    keysPath: () => configService.getHouseholdPath('device-trust/keys'),
+    ownerOf: (deviceId) => configService.getDeviceConfig?.(deviceId)?.owner ?? null,
+    checkDeviceToken: createDeviceTokenCheck({
+      tokenFor: createHouseholdTokenLookup({
+        configService,
+        readFresh: (ref) => householdAuthReader.read(ref),
+        authRefFor: (deviceId) => configService.getDeviceConfig?.(deviceId)?.content_control?.auth_ref,
+      }),
+      logger: rootLogger.child?.({ module: 'device-trust' }) ?? rootLogger,
+    }),
+    readConfig: () => configService.reloadHouseholdAppConfig?.(null, 'device-trust')
+      ?? configService.getHouseholdAppConfig(null, 'device-trust'),
+    sendOwnerPush: (push) => deviceTrustOwnerPush?.(push),
+    logger: rootLogger,
+  });
   const notificationStack = bootstrapNotifications({
     eventBus,
     telegramAdapter: () => notificationTelegram.adapter,
@@ -1489,6 +1512,9 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       logger: rootLogger.child?.({ module: 'notifications' }) ?? rootLogger,
     }),
     deviceOwner: (deviceId) => configService.getDeviceConfig?.(deviceId)?.owner ?? null,
+    // Once a device has an active device-trust key, each connection signs a hello
+    // with it; a notification action press always needs a proof.
+    deviceProofs: deviceTrustModule,
     // Calendar reminders read the events GCalHarvester saves to current/calendar.
     loadCurrent: (username, service) => userLoadCurrent(username, service),
     timezone: () => configService.getTimezone?.() || null,
@@ -1496,6 +1522,10 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     dataPath: dataBasePath,
     clock: null,
     logger: rootLogger.child({ module: 'notifications' }),
+  });
+  deviceTrustOwnerPush = createPushSender({
+    notificationService: notificationStack.notificationService, category: 'system', urgency: 'normal',
+    source: 'device-trust', recipient: () => configService.getHeadOfHousehold(),
   });
   // Admin-facing config CRUD for household notification governance
   // (quiet hours, cooldowns). Kept separate from the runtime notificationStack.
@@ -1667,6 +1697,8 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   const v1Routers = {
     // Location capability: phone ingest (POST /location/points), places, timeline.
     location: locationModule.router,
+    // Device trust: key enrollment from a device, confirmation by the owner.
+    deviceTrust: deviceTrustModule.router,
     // Client log events over HTTP, for clients with no WebSocket (the Android app's
     // native screens): the same ingestion and rate limiter as the WS `logging` topic.
     clientLog: createClientLogRouter({ ingest: ingestFrontendLogs, logger: rootLogger.child({ module: 'client-log' }) }),
