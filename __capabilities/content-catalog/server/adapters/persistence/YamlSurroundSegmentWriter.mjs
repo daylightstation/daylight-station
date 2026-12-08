@@ -220,6 +220,91 @@ export class YamlSurroundSegmentWriter {
     return this.load(folder, file);
   }
 
+  /** The backup file names of one recording's pair, as `#write` makes them. */
+  #backupNames(f) {
+    const flat = (root, p) => [path.basename(root), ...path.relative(root, p).split(path.sep)].join('__');
+    return { sidecar: `-${flat(this.#rootDir, f.sidecarPath)}.bak`, work: `-${flat(this.#libraryDir, f.workPath)}.bak` };
+  }
+
+  /**
+   * Earlier versions of a recording, newest first: each save keeps the pair as it stood before it
+   * (`<backupDir>/<day>/<stamp>-…bak`), so every entry is a state the files were really in. An
+   * entry carries its id (`<day>/<stamp>`), when it was replaced (`at`, local ISO without zone) and
+   * its segment and confidence counts. At most `limit` entries.
+   */
+  async listVersions(folder, file, { limit = 60 } = {}) {
+    const f = await this.#open(folder, file);
+    const names = this.#backupNames(f);
+    const out = [];
+    let days = [];
+    try { days = (await this.#fsp.readdir(this.#backupDir)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().reverse(); } catch { days = []; }
+    for (const day of days) {
+      let entries = [];
+      try { entries = await this.#fsp.readdir(path.join(this.#backupDir, day)); } catch { continue; }
+      const stamps = entries.filter((n) => n.endsWith(names.sidecar)).map((n) => n.slice(0, -names.sidecar.length)).sort().reverse();
+      for (const stamp of stamps) {
+        if (out.length >= limit) return out;
+        const counts = await this.#versionCounts(day, stamp, names);
+        const [hh, mm, ss] = [stamp.slice(0, 2), stamp.slice(2, 4), stamp.slice(4, 6)];
+        out.push({ id: `${day}/${stamp}`, at: `${day}T${hh}:${mm}:${ss}`, ...counts });
+      }
+    }
+    return out;
+  }
+
+  async #versionCounts(day, stamp, names) {
+    try {
+      const dir = path.join(this.#backupDir, day);
+      const doc = YAML.parse(await this.#fsp.readFile(path.join(dir, `${stamp}${names.sidecar}`), 'utf8'));
+      const work = YAML.parse(await this.#fsp.readFile(path.join(dir, `${stamp}${names.work}`), 'utf8'));
+      const leaves = leavesOf(toEditModel({ doc, work }).root);
+      const confidence = { verified: 0, derived: 0, guessed: 0, other: 0 };
+      for (const l of leaves) confidence[l.confidence in confidence ? l.confidence : 'other'] += 1;
+      return { segments: leaves.length, confidence };
+    } catch {
+      return { segments: null, confidence: null };
+    }
+  }
+
+  /**
+   * Put the recording back as it stood in version `id` (from listVersions). It goes through the same
+   * lock, version check, backups and atomic renames as a save, so the state it replaces becomes a
+   * version too and a restore can itself be undone. A work shared with other recordings is put back
+   * only when that leaves the work's bytes unchanged (409 `shared-work` otherwise).
+   */
+  restore(folder, file, { id, versions } = {}) {
+    const run = this.#queue.then(() => this.#restore(folder, file, { id, versions }));
+    this.#queue = run.catch(() => {});
+    return run;
+  }
+
+  async #restore(folder, file, { id, versions } = {}) {
+    const m = /^(\d{4}-\d{2}-\d{2})\/(\d{6}-\d{3})$/.exec(String(id ?? ''));
+    if (!m) throw fail(400, 'invalid', 'No such version');
+    const f = await this.#open(folder, file);
+    const current = this.#snapshot(f);
+    if (versions?.sidecar !== current.versions.sidecar || versions?.work !== current.versions.work) {
+      throw fail(409, 'changed', 'The files changed since they were loaded', { current });
+    }
+    const names = this.#backupNames(f);
+    const dir = path.join(this.#backupDir, m[1]);
+    let sidecarOut; let workOut;
+    try {
+      sidecarOut = await this.#fsp.readFile(path.join(dir, `${m[2]}${names.sidecar}`), 'utf8');
+      workOut = await this.#fsp.readFile(path.join(dir, `${m[2]}${names.work}`), 'utf8');
+    } catch {
+      throw fail(404, 'not-found', 'No such version');
+    }
+    parseOrFail(sidecarOut, f.rel);
+    parseOrFail(workOut, path.relative(this.#libraryDir, f.workPath));
+    if (current.sharedBy.length && workOut !== f.workText) {
+      throw fail(409, 'shared-work', 'Another recording uses this work', { sharedBy: current.sharedBy });
+    }
+    await this.#write(f, sidecarOut, workOut);
+    this.#logger?.info?.('content-segments.restored', { sidecar: f.rel, version: id });
+    return this.load(folder, file);
+  }
+
   async #write(f, sidecarOut, workOut) {
     const fsp = this.#fsp;
     const now = this.#clock();

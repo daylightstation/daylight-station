@@ -152,3 +152,30 @@ describe('segmentTree', () => {
     expect(isDirty(root, setSpan(root, 's0', [1, 2]))).toBe(true);
   });
 });
+
+describe('splitSegment and gapsOf', () => {
+  it('splits a segment at a time inside it; the new half follows it in its group', async () => {
+    const { splitSegment, leavesOf } = await import('./segmentTree.js');
+    const { root, id } = splitSegment(model.root, 's1', 300);
+    const ls = leavesOf(root);
+    const i = ls.findIndex((l) => l.id === 's1');
+    expect(ls[i]).toMatchObject({ start: 168.6, end: 300, handSet: true });
+    expect(ls[i + 1]).toMatchObject({ id, start: 300, end: 398.6, name: '', kind: 'song', confidence: 'verified' });
+    expect(root[0].children.map((n) => n.id)).toEqual(['s0', 's1', id, 's2']);
+  });
+  it('refuses a split at the edge or outside', async () => {
+    const { splitSegment } = await import('./segmentTree.js');
+    expect(splitSegment(model.root, 's1', 168.6).root).toBe(model.root);
+    expect(splitSegment(model.root, 's1', 500).root).toBe(model.root);
+  });
+  it('finds the uncovered stretches of at least `min` seconds', async () => {
+    const { gapsOf, setSpan } = await import('./segmentTree.js');
+    expect(gapsOf(model.root, { min: 5 })).toEqual([]);
+    const shrunk = setSpan(model.root, 's1', [168.6, 250]);
+    const gaps = gapsOf(shrunk, { min: 5, duration: 2353.5 });
+    expect(gaps[0]).toMatchObject({ start: 250, end: 401.1 });
+    expect(gaps[0].before.id).toBe('s1');
+    expect(gaps[0].after.id).toBe('s2');
+    expect(gaps.at(-1)).toMatchObject({ start: 2282.1, end: 2353.5, after: null });
+  });
+});

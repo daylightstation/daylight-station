@@ -1,15 +1,34 @@
 // Admin -> Content -> Content Segments. The timing strip (.cf-strip) and the pending-mark shapes come
 // from ContentFilterAdmin.scss; this file lays out the library and the editor around them.
 
-// Library: one table per folder.
-.cs-library__search { min-width: 240px; }
-.cs-folder__name { margin: var(--ds-space-sm) 0 4px; font-size: 13px; font-weight: 700; color: var(--ds-text-mid); font-family: var(--ds-font-mono); }
-.cs-folder__table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.cs-folder__table th { text-align: left; font-size: 11px; font-weight: 600; color: var(--ds-text-mid); padding: 4px 8px; border-bottom: 1px solid var(--ds-border); white-space: nowrap; }
-.cs-folder__table td { padding: 6px 8px; border-bottom: 1px solid var(--ds-border); color: var(--ds-text-high); }
-.cs-folder__table .is-num { text-align: right; width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.cs-folder__title a { color: var(--ds-text-high); font-weight: 600; text-decoration: none; }
-.cs-folder__title a:hover { text-decoration: underline; }
+// Library: a shelf per folder, a row per recording. The row's job is "does this one still need
+// my ear?": its year and title, a bar of how its pieces were timed, and how many are left to check.
+.cs-library { display: flex; flex-direction: column; gap: var(--ds-space-lg); max-width: 1080px; }
+.cs-library__head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--ds-space-lg); flex-wrap: wrap; }
+.cs-library__title { margin: 0 0 4px; font-size: 22px; font-weight: 600; color: var(--ds-text-high); }
+.cs-library__lede { margin: 0; max-width: 62ch; font-size: 14px; line-height: 1.5; color: var(--ds-text-mid); }
+.cs-library__search { width: 280px; }
+.cs-library__legend { display: flex; gap: var(--ds-space-md); margin: calc(var(--ds-space-md) * -1) 0 0; font-size: 12px; color: var(--ds-text-mid); }
+.cs-library__none { margin: 0; font-size: 14px; color: var(--ds-text-mid); }
+
+.cs-shelf__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ds-space-md); padding-bottom: 6px; border-bottom: 1px solid var(--ds-border); }
+.cs-shelf__name { margin: 0; font-size: 17px; font-weight: 600; color: var(--ds-text-high); }
+.cs-shelf__parent { margin-right: 8px; font-weight: 400; color: var(--ds-text-mid); }
+.cs-shelf__parent::after { content: '/'; margin-left: 8px; color: var(--ds-text-low); }
+.cs-shelf__sum { font-size: 12px; color: var(--ds-text-mid); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cs-shelf__list { list-style: none; margin: 0; padding: 0; }
+.cs-shelf__row { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) minmax(120px, 220px) 2.5em minmax(8.5em, 15em); align-items: center; column-gap: var(--ds-space-md);
+  padding: 9px 8px; border-bottom: 1px solid var(--ds-border); color: var(--ds-text-high); text-decoration: none; font-size: 14px; }
+.cs-shelf__row:hover { background: var(--ds-surface); }
+.cs-shelf__row:focus-visible { outline: 2px solid var(--admin-accent-hover, var(--ds-accent)); outline-offset: -2px; }
+.cs-shelf__year { font-weight: 600; color: var(--ds-text-mid); font-variant-numeric: tabular-nums; }
+.cs-shelf__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.cs-shelf__count { text-align: right; color: var(--ds-text-mid); font-variant-numeric: tabular-nums; }
+.cs-shelf__todo { font-size: 13px; color: var(--ds-warning); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-shelf__todo.is-done { color: var(--ds-success); }
+.cs-shelf__todo.is-readonly { color: var(--ds-text-mid); }
+li.is-readonly .cs-shelf__title, li.is-readonly .cs-shelf__year { color: var(--ds-text-mid); }
+@media (max-width: 760px) { .cs-shelf__row { grid-template-columns: 3.2em minmax(0, 1fr) 8em; } .cs-shelf__bar, .cs-shelf__count { display: none; } }
 
 // Editor: the whole window, the list scrolls on its own.
 .admin-content > .cs-page { max-width: none; }
@@ -100,7 +119,55 @@
 .cs-strip__empty { height: 100%; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--ds-text-mid); border: 1px dashed var(--ds-border); border-radius: var(--admin-radius-sm); }
 .cs-caption { min-height: 18px; font-size: 12px; line-height: 18px; color: var(--ds-text-mid); }
 
-.cs-fields { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--ds-space-sm) var(--ds-space-md); align-items: end; min-width: 0; }
-.cs-fields.is-empty { display: block; font-size: 13px; color: var(--ds-text-mid); padding-top: var(--ds-space-sm); }
-.cs-fields__delete { justify-self: end; }
-.cs-fields__time { display: flex; align-items: center; height: 30px; font-family: var(--ds-font-mono); font-size: 12px; color: var(--ds-text-mid); white-space: nowrap; }
+// The cut in hand: name, then in / out / length as the readouts the page exists for, then the facts.
+.cs-cut { display: flex; flex-direction: column; gap: var(--ds-space-md); min-width: 0; padding: var(--ds-space-md); background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: var(--admin-radius-md); }
+.cs-cut.is-empty { gap: var(--ds-space-sm); font-size: 13px; line-height: 1.6; color: var(--ds-text-mid); }
+.cs-cut.is-empty p { margin: 0; }
+.cs-cut__name .mantine-InputWrapper-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.cs-cut__name input { font-size: 20px; font-weight: 600; color: var(--ds-text-high); border-bottom: 1px solid var(--ds-border); border-radius: 0; padding-bottom: 2px; }
+.cs-cut__name input:focus { border-bottom-color: var(--ds-accent); }
+.cs-cut__times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ds-space-md); }
+.cs-cut__edge { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.cs-cut__edge-label { font-size: 12px; color: var(--ds-text-mid); }
+.cs-cut__edge-time { font-size: 22px; font-weight: 600; line-height: 1.1; color: var(--ds-text-high); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cs-cut__edge-time.is-quiet { color: var(--ds-text-mid); }
+.cs-cut__facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: var(--ds-space-sm); align-items: end; padding-top: var(--ds-space-sm); border-top: 1px solid var(--ds-border); }
+.cs-cut__delete { justify-self: end; }
+@media (max-width: 1280px) { .cs-cut__facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+
+.cs-transport__keys { display: inline-flex; flex-wrap: wrap; gap: 4px var(--ds-space-md); font-size: 12px; color: var(--ds-text-mid); }
+.cs-transport__keys > span { display: inline-flex; align-items: baseline; gap: 4px; }
+.cs-lane__gap { position: absolute; top: 2px; bottom: 2px; z-index: 1; padding: 0; display: flex; align-items: center; justify-content: center;
+  font: 600 14px/1 inherit; color: var(--ds-success); background: var(--ds-background); border: 1px dashed var(--ds-success); border-radius: 3px; cursor: copy; }
+.cs-lane__gap:hover { background: var(--ds-surface); color: var(--ds-text-high); }
+
+// Confidence as an icon (ConfidenceMark), and the legend above the list.
+.cs-mark { display: inline-flex; color: var(--ds-text-low); }
+.cs-mark.is-verified { color: var(--ds-success); }
+.cs-mark.is-derived { color: var(--ds-info); }
+.cs-mark.is-guessed { color: var(--ds-warning); }
+.cs-legend { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--ds-text-mid); }
+.cs-legend__item { display: inline-flex; align-items: center; gap: 4px; }
+.cs-row__conf { display: inline-flex; justify-content: center; }
+
+// An uncovered stretch between two segments: say so, and offer to fill it.
+.cs-gap { display: flex; align-items: center; gap: var(--ds-space-sm); padding: 4px 10px 4px calc(44px + var(--cs-depth, 0) * 16px);
+  border-bottom: 1px solid var(--ds-border); font-size: 12px; color: var(--ds-text-mid); background: repeating-linear-gradient(135deg, transparent 0 6px, var(--ds-background) 6px 12px); }
+.cs-gap__what { flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums; }
+.cs-gap__add { display: inline-flex; align-items: center; gap: 4px; appearance: none; font: inherit; font-weight: 600; color: var(--ds-success);
+  background: var(--ds-surface); border: 1px solid var(--ds-success); border-radius: var(--admin-radius-sm); padding: 1px 8px; cursor: pointer; }
+.cs-gap__add:hover:not(:disabled) { color: var(--ds-text-high); }
+.cs-gap__add:disabled { opacity: 0.5; cursor: default; }
+.cs-cut__actions { display: flex; flex-wrap: wrap; gap: var(--ds-space-sm); }
+
+// Header: the live-save status in place of Save / Revert.
+.cs-head__status { font-size: 12px; color: var(--ds-text-mid); white-space: nowrap; }
+.cs-head__status.is-saving { color: var(--ds-text-high); }
+.cs-head__status.is-waiting { color: var(--ds-warning); }
+
+// History: one row per earlier version.
+.cs-history__lede { margin: 0 0 var(--ds-space-md); font-size: 13px; line-height: 1.5; color: var(--ds-text-mid); }
+.cs-history { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
+.cs-history__row { display: grid; grid-template-columns: 11em minmax(80px, 1fr) 7em auto; align-items: center; gap: var(--ds-space-md); padding: 6px 0; border-bottom: 1px solid var(--ds-border); font-size: 13px; }
+.cs-history__when { font-variant-numeric: tabular-nums; color: var(--ds-text-high); }
+.cs-history__count { color: var(--ds-text-mid); text-align: right; }

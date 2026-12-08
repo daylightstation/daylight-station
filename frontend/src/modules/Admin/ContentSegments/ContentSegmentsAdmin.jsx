@@ -6,20 +6,21 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Badge, Button, Group, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Modal, Text, TextInput } from '@mantine/core';
+import { IconArrowBackUp, IconArrowForwardUp, IconHistory, IconPlus } from '@tabler/icons-react';
 import { DaylightAPI } from '../../../lib/api.mjs';
-import { LoadingState, ErrorState, EmptyState, ConfirmModal } from '../../../lib/ui/index.js';
+import { LoadingState, ErrorState, EmptyState, ConfirmModal, Kbd, ProportionBar, ContextMenu } from '../../../lib/ui/index.js';
 import { previewStore } from '../../../../../__app_modules/media/media/browser/content-filter/adminWorkspace.mjs';
 import { validateModel } from '../../../../../shared/contracts/content-segments/editModel.mjs';
 import { RangeEditor, MIN_GAP, fineTimecode } from '../shared/media/RangeEditor.jsx';
 import { PeaksContext } from '../shared/media/PeaksContext.jsx';
 import { markStore, usePendingMark } from '../shared/media/markStore.js';
 import { useUnsavedGuard } from '../shared/useUnsavedGuard.js';
-import { setSpan, setFields, addSegment, deleteSegment, groupSegments, ungroup, renameGroup, leavesOf, neighboursOf } from './segmentTree.js';
+import { setSpan, setFields, addSegment, deleteSegment, groupSegments, ungroup, renameGroup, leavesOf, neighboursOf, splitSegment, gapsOf } from './segmentTree.js';
 import { SEGMENTS_API, useSegmentRecording } from './useSegmentRecording.js';
 import { useRecordingPeaks } from './useRecordingPeaks.js';
 import { useSegmentKeys } from './useSegmentKeys.js';
-import { SegmentTree } from './SegmentTree.jsx';
+import { SegmentTree, ConfidenceLegend, effectiveConfidence } from './SegmentTree.jsx';
 import { SegmentLane } from './SegmentLane.jsx';
 import { SegmentFields } from './SegmentFields.jsx';
 import { SegmentPlayer } from './SegmentPlayer.jsx';
@@ -28,7 +29,29 @@ import './ContentSegmentsAdmin.scss';
 
 export const editPath = (folder, file) => `/admin/content/segments/edit?folder=${encodeURIComponent(folder)}&file=${encodeURIComponent(file)}`;
 
-/** Each folder of surround recordings, its recordings with segment and confidence counts. */
+const titleCase = (slug) => slug.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+/** "christmas/tabernacle" -> { name: "Tabernacle", parent: "Christmas" }. */
+export const folderTitle = (folder) => {
+  const parts = String(folder).split('/').filter(Boolean);
+  return { name: titleCase(parts.at(-1) || folder), parent: parts.length > 1 ? parts.slice(0, -1).map(titleCase).join(' / ') : null };
+};
+/** A file that starts with a year ("1995-…") is a dated recording; the year leads its row. */
+const yearOf = (file) => /^(\d{4})[-_]/.exec(file || '')?.[1] || null;
+const CONF_PARTS = (c = {}) => [
+  { label: 'checked by ear', value: c.verified ?? 0, tone: 'success' },
+  { label: 'one signal', value: c.derived ?? 0, tone: 'info' },
+  { label: 'guessed', value: c.guessed ?? 0, tone: 'warning' },
+  { label: 'not marked', value: c.other ?? 0, tone: 'neutral' },
+];
+/** What a row asks of the editor: how many pieces still lean on a guess, or that none do. */
+const todo = (r) => {
+  if (r.readOnly) return `Read only: ${r.readOnly}`;
+  if (!r.segments) return 'No pieces yet';
+  const left = (r.confidence?.guessed ?? 0) + (r.confidence?.other ?? 0);
+  return left ? `${left} to check` : 'Checked';
+};
+
+/** Each folder of surround recordings, its recordings with how far their timings have been checked. */
 export function ContentSegmentsLibrary() {
   const [state, setState] = useState({ loading: true, error: null, folders: [] });
   const [q, setQ] = useState('');
@@ -48,37 +71,61 @@ export function ContentSegmentsLibrary() {
   if (state.error) return <ErrorState title="The recordings did not load" message={state.error.message} />;
   if (!state.folders.length) return <EmptyState title="No recordings with segments" message="Surround sidecars that name a work file show up here." />;
   return (
-    <Stack gap="sm" className="cs-library" role="region" aria-label="Content segments library">
-      <Group gap="sm">
-        <TextInput size="xs" aria-label="Search recordings" placeholder="Search recordings" value={q} onChange={(e) => setQ(e.currentTarget.value)} className="cs-library__search" />
-        <Text size="xs" c="dimmed">Pick a recording to edit where its pieces start and end.</Text>
-      </Group>
-      {shown.map((f) => (
-        <section key={f.folder} className="cs-folder" aria-label={f.folder}>
-          <h3 className="cs-folder__name">{f.folder}</h3>
-          <table className="cs-folder__table">
-            <thead>
-              <tr><th>Recording</th><th className="is-num">Segments</th><th className="is-num" title="How each segment's times were found">verified / derived / guessed</th><th>Notes</th></tr>
-            </thead>
-            <tbody>
-              {f.recordings.map((r) => (
-                <tr key={r.file} data-recording={r.file}>
-                  <td className="cs-folder__title"><Link to={editPath(f.folder, r.file)}>{r.title || r.file}</Link></td>
-                  <td className="is-num">{r.segments}</td>
-                  <td className="is-num" data-confidence="">{`${r.confidence?.verified ?? 0} / ${r.confidence?.derived ?? 0} / ${r.confidence?.guessed ?? 0}`}</td>
-                  <td>{r.readOnly ? <Badge size="sm" variant="outline" color="gray" tt="none">{`Read only: ${r.readOnly}`}</Badge> : null}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ))}
-      {!shown.length ? <Text size="sm" c="dimmed">Nothing matches the search.</Text> : null}
-    </Stack>
+    <div className="cs-library" role="region" aria-label="Content segments library">
+      <header className="cs-library__head">
+        <div className="cs-library__intro">
+          <h2 className="cs-library__title">Content Segments</h2>
+          <p className="cs-library__lede">Fix where each piece starts and ends. A piece you check by ear joins the shuffle.</p>
+        </div>
+        <TextInput size="sm" aria-label="Search recordings" placeholder="Search recordings" value={q} onChange={(e) => setQ(e.currentTarget.value)} className="cs-library__search" />
+      </header>
+      <p className="cs-library__legend"><ConfidenceLegend /></p>
+      {shown.map((f) => {
+        const t = folderTitle(f.folder);
+        const pieces = f.recordings.reduce((n, r) => n + (r.segments || 0), 0);
+        const verified = f.recordings.reduce((n, r) => n + (r.confidence?.verified ?? 0), 0);
+        return (
+          <section key={f.folder} className="cs-shelf" aria-label={f.folder}>
+            <header className="cs-shelf__head">
+              <h3 className="cs-shelf__name">{t.parent ? <span className="cs-shelf__parent">{t.parent}</span> : null}{t.name}</h3>
+              <span className="cs-shelf__sum">{`${f.recordings.length === 1 ? '1 recording' : `${f.recordings.length} recordings`}, ${verified} of ${pieces} pieces checked by ear`}</span>
+            </header>
+            <ul className="cs-shelf__list">
+              {f.recordings.map((r) => {
+                const year = yearOf(r.file);
+                const left = todo(r);
+                return (
+                  <li key={r.file} data-recording={r.file} className={r.readOnly ? 'is-readonly' : undefined}>
+                    <Link to={editPath(f.folder, r.file)} className="cs-shelf__row" aria-label={r.title || r.file}>
+                      <span className="cs-shelf__year">{year || ''}</span>
+                      <span className="cs-shelf__title">{r.title || r.file}</span>
+                      <ProportionBar className="cs-shelf__bar" parts={CONF_PARTS(r.confidence)} total={r.segments || 0} />
+                      <span className="cs-shelf__count" data-confidence={`${r.confidence?.verified ?? 0} / ${r.confidence?.derived ?? 0} / ${r.confidence?.guessed ?? 0}`}>{r.segments}</span>
+                      <span title={left} className={`cs-shelf__todo${left === 'Checked' ? ' is-done' : ''}${r.readOnly ? ' is-readonly' : ''}`}>{left}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+      {!shown.length ? <p className="cs-library__none">Nothing matches the search.</p> : null}
+    </div>
   );
 }
 
 const round2 = (v) => Math.round(v * 100) / 100;
+/** Live editing saves an edit only when the file allows it and the edit validates. */
+const canSave = (data, root) => !data.model.readOnly && validateModel({ ...data.model, root }, { duration: data.duration, kinds: data.kinds || [] }).ok;
+const GAP_MIN_SEC = 5;
+const clockOf = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const whenOf = (iso) => {
+  const d = new Date(iso);
+  const today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+    : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
 export const CHANGED_TEXT = 'Changed elsewhere. Reload to see it; your edits are still here.';
 export const sharedText = (files) => `This work is shared with ${files.join(', ')}; times can change here, but adding, removing or grouping must be done in the work file.`;
 const WAVE_TEXT = { pending: 'Waveform: reading the audio…', none: 'No waveform for this recording.' };
@@ -88,7 +135,7 @@ export function ContentSegmentsEditor() {
   const [params] = useSearchParams();
   const folder = params.get('folder') || '';
   const file = params.get('file') || '';
-  const rec = useSegmentRecording(folder, file);
+  const rec = useSegmentRecording(folder, file, { autosave: true, canSave });
   useUnsavedGuard(rec.dirty, { label: `content-segments:${folder}/${file}` });
   if (!folder || !file) return <ErrorState title="No recording named" message="Open a recording from the Content Segments list." />;
   if (rec.status === 'error' && !rec.data) return <ErrorState title="The recording did not load" message={rec.error?.message} />;
@@ -133,7 +180,7 @@ function Editor({ rec }) {
   const firstError = rec.serverErrors[0] || validation.errors.find((e) => e.code !== 'read-only') || null;
   // The header carries a refusal with no row: a row error's own, or the server's sentence beside row errors.
   const headError = firstError && !firstError.id ? firstError : rec.serverErrors.find((e) => !e.id) || null;
-  const canSave = !readOnly && rec.dirty && !rec.saving && validation.ok;
+  const canSaveNow = !readOnly && validation.ok;
 
   // A save renumbers the segments (the file's ids are by position): re-find the hand and the run by
   // play order in the reply, so they stay on the same pieces. An id that is simply gone (a reload
@@ -182,6 +229,97 @@ function Editor({ rec }) {
   // While a save is in flight only times and fields change: the reply renames new segments, and
   // the edits made meanwhile are carried onto it leaf by leaf (useSegmentRecording carryEdits).
   const busy = rec.saving ? 'Saving. Add, delete or group once it is done.' : null;
+  // A structural edit made while a save is in flight waits for it, then runs (live editing saves
+  // often, so refusing would get in the way).
+  const waiting = useRef([]);
+  const whenIdle = (fn) => { if (rec.saving) waiting.current.push(fn); else fn(); };
+  useEffect(() => {
+    if (rec.saving || !waiting.current.length) return;
+    const run = waiting.current; waiting.current = [];
+    run.forEach((fn) => fn());
+  }, [rec.saving]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const gaps = useMemo(() => gapsOf(root, { min: GAP_MIN_SEC, duration: data.duration }), [root, data.duration]);
+  const structureOff = readOnly ? `Read only: ${readOnly}` : shared;
+  /** Add a segment filling a gap, take it in hand and focus its name. */
+  const fillGap = (g) => {
+    if (structureOff) { say(structureOff); return; }
+    whenIdle(() => {
+      const made = addSegment(rec.root ?? root, [round2(g.start), round2(g.end)]);
+      setRoot(made.root);
+      setHand(made.id); setRun([made.id]); setNotice(null); setFocusName(true);
+      previewStore.jumpToCue({ in: g.start });
+    });
+  };
+  /** Cut segment `id` in two at the playhead. */
+  const splitAt = (id, t = previewStore.currentTime()) => {
+    if (structureOff) { say(structureOff); return; }
+    if (t == null) { say('Play the recording to where the new segment starts, then split.'); return; }
+    whenIdle(() => {
+      const made = splitSegment(rec.root ?? root, id, round2(t), MIN_GAP);
+      if (!made.id) { say('Put the playhead inside the segment to split it.'); return; }
+      setRoot(made.root);
+      setHand(made.id); setRun([made.id]); setNotice(null); setFocusName(true);
+    });
+  };
+  /** At the playhead: split the segment under it, or fill the gap it is in. */
+  const addAtPlayhead = () => {
+    const t = previewStore.currentTime();
+    if (t == null) { say('Play the recording to where the new segment goes.'); return; }
+    const under = leaves.find((l) => Number.isFinite(l.start) && l.start < t && t < l.end);
+    if (under) { splitAt(under.id, t); return; }
+    const gap = gapsOf(root, { min: 0, duration: data.duration }).find((g) => g.start <= t && t <= g.end);
+    if (gap && gap.end - gap.start >= MIN_GAP * 2) fillGap(gap);
+    else say('There is no room at the playhead for a new segment.');
+  };
+  /** Mark a segment's times as checked by ear without moving them. */
+  const markChecked = (id) => {
+    if (readOnly) { say(`Read only: ${readOnly}`); return; }
+    setRoot((r) => setFields(r, id, { confidence: 'verified' }));
+  };
+
+  // Right-click menus on a segment (list or lane) and on a group header.
+  const [menu, setMenu] = useState(null); // { id, x, y, group?, rename? }
+  const openMenu = (id, at) => { if (!at.group) select(id, { seek: false }); setMenu({ id, ...at }); };
+  const menuItems = () => {
+    if (!menu) return [];
+    if (menu.group) {
+      const g = (function find(nodes) { for (const n of nodes) { if (n.id === menu.id) return n; if (n.children) { const f = find(n.children); if (f) return f; } } return null; })(root);
+      return [{ title: g?.title || 'Untitled group' },
+        { label: 'Rename', onSelect: () => menu.rename?.(), disabled: Boolean(readOnly) },
+        { label: 'Ungroup', onSelect: () => doUngroup(menu.id), disabled: Boolean(structureOff) }];
+    }
+    const l = leaves.find((x) => x.id === menu.id);
+    if (!l) return [];
+    const t = previewStore.currentTime();
+    const inside = t != null && l.start + MIN_GAP < t && t < l.end - MIN_GAP;
+    const nextGap = gaps.find((gp) => gp.before?.id === l.id) || null;
+    return [
+      { title: l.name || 'New segment' },
+      { label: 'Play segment', keys: 'P', onSelect: () => previewStore.playSpan(l.start, l.end) },
+      { label: 'Go to its start', onSelect: () => previewStore.jumpToCue({ in: l.start }) },
+      { label: 'Mark as checked', keys: 'V', onSelect: () => markChecked(l.id), disabled: Boolean(readOnly) || effectiveConfidence(l) === 'verified' },
+      'divider',
+      { label: inside ? 'Split at playhead' : 'Split at playhead (move the playhead inside first)', keys: 'S', onSelect: () => splitAt(l.id), disabled: Boolean(structureOff) || !inside },
+      { label: nextGap ? 'Add a segment in the gap after it' : 'Add a segment after it (no gap)', onSelect: () => nextGap && fillGap(nextGap), disabled: Boolean(structureOff) || !nextGap },
+      { label: run.length > 1 ? `Group the ${run.length} selected` : 'Group…', onSelect: () => setGrouping(''), disabled: Boolean(structureOff) },
+      'divider',
+      { label: 'Delete segment', keys: 'Delete', danger: true, onSelect: () => setConfirmDelete(true), disabled: Boolean(structureOff) },
+    ];
+  };
+
+  // History: earlier versions of the files, any of which can be put back.
+  const [history, setHistory] = useState(null); // null (shut) | { loading } | { list } | { error }
+  const openHistory = async () => {
+    setHistory({ loading: true });
+    try { setHistory({ list: await rec.versions() }); } catch (error) { setHistory({ error }); }
+  };
+  const restoreVersion = async (id) => {
+    const ok = await rec.restore(id);
+    if (ok) { setHistory(null); setHand(null); setRun([]); say(`Restored the version from ${whenOf(history?.list?.find((v) => v.id === id)?.at || new Date())}. Undo puts back what it replaced.`); }
+  };
+  const undo = async () => { const r = await rec.undo(); if (r === 'version') say('Undone: the last save was put back.'); else if (!r) say('Nothing to undo.'); };
+  const redo = async () => { const r = await rec.redo(); if (r === 'version') say('Redone.'); else if (!r) say('Nothing to redo.'); };
   const commitMark = () => {
     if (mark == null) return;
     if (readOnly) { say(`Read only: ${readOnly}`); return; }
@@ -195,6 +333,21 @@ function Editor({ rec }) {
     setRoot(made.root);
     markStore.set(null); setPendingOut(null);
     setHand(made.id); setRun([made.id]); setNotice(null); setFocusName(true);
+  };
+
+  /** The next (+1) or previous (-1) timed cut goes in hand and plays from just before its in point. */
+  const stepCut = (dir) => {
+    const timed = leaves.filter((l) => Number.isFinite(l.start));
+    if (!timed.length) return;
+    const at = timed.findIndex((l) => l.id === hand);
+    const now = previewStore.currentTime() ?? 0;
+    // With nothing in hand, start from the playhead: the first cut after it (or before it, going back).
+    const i = at >= 0 ? at + dir
+      : dir > 0 ? timed.findIndex((l) => l.start > now) : timed.map((l) => l.start < now).lastIndexOf(true);
+    const l = timed[i];
+    if (!l) { say(dir > 0 ? 'That was the last cut.' : 'That was the first cut.'); return; }
+    select(l.id, { seek: false });
+    previewStore.jumpToCue({ in: l.start });
   };
 
   useSegmentKeys({
@@ -225,13 +378,20 @@ function Editor({ rec }) {
       const at = seg[activeEdge];
       say(setEdge(activeEdge, marks.reduce((best, m) => (Math.abs(m - at) < Math.abs(best - at) ? m : best), marks[0])));
     },
+    nextCut: () => stepCut(1),
+    prevCut: () => stepCut(-1),
     remove: () => { if (seg && !readOnly) { if (busy) say(busy); else if (shared) say(shared); else setConfirmDelete(true); } },
+    addAtPlayhead: () => addAtPlayhead(),
+    split: () => { if (seg) splitAt(seg.id); else say('Pick the segment to split first.'); },
+    check: () => { if (seg) markChecked(seg.id); },
+    undo: () => { undo(); },
+    redo: () => { redo(); },
     escape: () => {
       if (mark != null) { markStore.set(null); setPendingOut(null); return true; }
       if (hand) { setHand(null); setRun([]); return true; }
       return false;
     },
-  }, { enabled: !confirmDelete && !confirmReload && grouping == null });
+  }, { enabled: !confirmDelete && !confirmReload && grouping == null && !menu && !history });
 
   const doGroup = () => {
     if (busy) { setGrouping(null); say(busy); return; }
@@ -276,11 +436,14 @@ function Editor({ rec }) {
         <Link to="/admin/content/segments" className="cs-head__back">Content Segments</Link>
         <Text component="h2" fw={700} className="cs-head__title" title={data.title}>{data.title || 'Recording'}</Text>
         {readOnly ? <span className="cs-head__readonly">{`Read only: ${readOnly}`}</span> : null}
-        {rec.dirty ? <span className="cs-head__dirty">Unsaved changes</span> : null}
         {headError ? <span className="cs-head__error" role="alert">{headError.message}</span> : null}
         <span className="cs-head__spacer" />
-        <Button size="xs" variant="default" onClick={reload} disabled={rec.saving || (!rec.dirty && !rec.conflict)}>Revert</Button>
-        <Button size="xs" onClick={rec.save} disabled={!canSave} loading={rec.saving}>Save</Button>
+        <span className={`cs-head__status${rec.saving ? ' is-saving' : rec.dirty ? ' is-waiting' : ''}`} role="status" aria-live="polite">
+          {readOnly ? 'Not editable' : rec.saving ? 'Saving…' : rec.dirty ? (canSaveNow ? 'Saving soon…' : 'Not saved: fix the marked row') : rec.savedAt ? `All changes saved, ${clockOf(rec.savedAt)}` : 'All changes saved'}
+        </span>
+        <Button size="xs" variant="default" leftSection={<IconArrowBackUp size={16} />} onClick={undo} disabled={Boolean(readOnly) || rec.saving} title="Ctrl+Z">Undo</Button>
+        <Button size="xs" variant="default" leftSection={<IconArrowForwardUp size={16} />} onClick={redo} disabled={Boolean(readOnly) || rec.saving || !rec.canRedo} title="Ctrl+Shift+Z">Redo</Button>
+        <Button size="xs" variant="default" leftSection={<IconHistory size={16} />} onClick={openHistory}>History</Button>
       </header>
       {rec.conflict?.code === 'changed' ? (
         <div className="cs-banner" role="alert"><span>{CHANGED_TEXT}</span><Button size="compact-xs" variant="default" onClick={reload}>Reload</Button></div>
@@ -293,27 +456,41 @@ function Editor({ rec }) {
         <div className="cs-media">
           {data.contentId ? <SegmentPlayer contentId={data.contentId} /> : <div className="cs-player is-empty">No Plex video is matched to this recording.</div>}
           <div className="cs-transport">
-            <Button size="compact-xs" variant="default" onClick={() => previewStore.togglePlay()} title="Space">Play / pause</Button>
-            <Button size="compact-xs" variant="default" disabled={!seg} onClick={() => seg && previewStore.playSpan(seg.start, seg.end)} title="P">Play cut</Button>
-            <Button size="compact-xs" variant="default" disabled={!seg || Boolean(readOnly)} onClick={() => say(setEdge(0, previewStore.currentTime()))} title="I">Set in</Button>
-            <Button size="compact-xs" variant="default" disabled={!seg || Boolean(readOnly)} onClick={() => say(setEdge(1, previewStore.currentTime()))} title="O">Set out</Button>
+            <Button size="compact-xs" variant="default" onClick={() => previewStore.togglePlay()} rightSection={<Kbd keys="Space" />}>Play / pause</Button>
+            <span className="cs-transport__keys">
+              <span><Kbd keys="Tab" /> next cut</span>
+              <span><Kbd keys={['Shift', 'Tab']} /> previous</span>
+              <span><Kbd keys="←" /><Kbd keys="→" /> seek 1 s</span>
+            </span>
             <span className="cs-transport__clock" aria-label="Playhead">{clockText}</span>
           </div>
           {seg ? (
             <SegmentFields segment={seg} kinds={data.kinds || []} disabled={Boolean(readOnly)} deleteDisabled={rec.saving || Boolean(shared)} nameRef={nameRef}
-              onChange={(f) => setRoot((r) => setFields(r, seg.id, f))} onDelete={() => setConfirmDelete(true)} />
-          ) : <div className="cs-fields is-empty">Pick a segment to name it.</div>}
+              onChange={(f) => setRoot((r) => setFields(r, seg.id, f))} onDelete={() => setConfirmDelete(true)}
+              onSetIn={() => say(setEdge(0, previewStore.currentTime()))} onSetOut={() => say(setEdge(1, previewStore.currentTime()))}
+              onPlayCut={() => previewStore.playSpan(seg.start, seg.end)}
+              onCheck={() => markChecked(seg.id)} onSplit={structureOff ? null : () => splitAt(seg.id)} />
+          ) : (
+            <div className="cs-cut is-empty">
+              <p>Pick a cut in the list, or press <Kbd keys="Tab" /> to take the next one after the playhead.</p>
+              <p>To add a missed piece, press <Kbd keys="I" /> where it starts, <Kbd keys="O" /> where it ends, then <Kbd keys="Enter" />.</p>
+            </div>
+          )}
         </div>
         <div className="cs-side">
           <div className="cs-side__bar">
-            <Text size="xs" c="dimmed">{`${leaves.length} segments`}{run.length > 1 ? `, ${run.length} selected` : ''}</Text>
+            <ConfidenceLegend />
             <span className="cs-head__spacer" />
-            <Button size="compact-xs" variant="default" disabled={Boolean(readOnly) || Boolean(shared) || !run.length || rec.saving} onClick={() => setGrouping('')}>Group</Button>
+            {run.length > 1 ? <Button size="compact-xs" variant="default" disabled={Boolean(structureOff)} onClick={() => setGrouping('')}>{`Group ${run.length}`}</Button> : null}
+            <Button size="compact-xs" variant="default" leftSection={<IconPlus size={14} />} disabled={Boolean(structureOff)} onClick={addAtPlayhead}
+              rightSection={<Kbd keys="A" />} title="Splits the segment under the playhead, or fills the gap it is in">Add segment</Button>
           </div>
-          <SegmentTree root={root} saved={saved} selected={run} hand={hand} onSelect={(id, o) => select(id, o)} onUngroup={doUngroup} onRename={doRename} error={firstError?.id ? firstError : null} disabled={Boolean(readOnly) || rec.saving} structureDisabled={Boolean(readOnly) || Boolean(shared) || rec.saving} />
+          <SegmentTree root={root} saved={saved} selected={run} hand={hand} onSelect={(id, o) => select(id, o)} onUngroup={doUngroup} onRename={doRename} error={firstError?.id ? firstError : null} disabled={Boolean(readOnly) || rec.saving} structureDisabled={Boolean(structureOff)}
+            gaps={gaps} onAddGap={readOnly ? null : fillGap} onMenu={openMenu} />
         </div>
       </div>
-      <SegmentLane root={root} duration={data.duration} chapters={chapters} selectedId={hand} selected={run} onSelect={(id, o) => select(id, o)} />
+      <SegmentLane root={root} duration={data.duration} chapters={chapters} selectedId={hand} selected={run} onSelect={(id, o) => select(id, o)}
+        gaps={gaps} onAddGap={structureOff ? null : fillGap} onMenu={openMenu} />
       <div className="cs-strip">
         {seg ? (
           <PeaksContext.Provider value={peaksHook}>
@@ -326,6 +503,27 @@ function Editor({ rec }) {
       <div className="cs-caption" aria-live="polite">{caption}</div>
       <ConfirmModal opened={confirmDelete && Boolean(seg)} onClose={() => setConfirmDelete(false)} onConfirm={doDelete} title="Delete segment"
         message={`Delete "${seg?.name || 'New segment'}"${emptied.length ? ` and the group ${emptied.map((t) => `"${t}"`).join(' and ')}, which would be left empty` : ''}? Its span and confidence go with it when you save.`} confirmLabel="Delete segment" />
+      <ContextMenu at={menu ? { x: menu.x, y: menu.y } : null} onClose={() => setMenu(null)} items={menuItems()} label="Segment actions" />
+      <Modal opened={history != null} onClose={() => setHistory(null)} title="History" size="lg">
+        <p className="cs-history__lede">Every save keeps the version it replaced. Restoring one keeps the current version too, so Undo brings it back.</p>
+        {history?.loading ? <LoadingState label="versions" rows={3} /> : null}
+        {history?.error ? <ErrorState title="The versions did not load" message={history.error.message} /> : null}
+        {history?.list && !history.list.length ? <EmptyState title="No earlier versions yet" message="A version is kept each time this recording is saved." /> : null}
+        {history?.list?.length ? (
+          <ul className="cs-history">
+            {history.list.map((v) => (
+              <li key={v.id} className="cs-history__row">
+                <span className="cs-history__when">{whenOf(v.at)}</span>
+                {v.confidence ? <ProportionBar className="cs-history__bar" total={v.segments || 0} parts={[
+                  { label: 'checked by ear', value: v.confidence.verified, tone: 'success' }, { label: 'one signal', value: v.confidence.derived, tone: 'info' },
+                  { label: 'guessed', value: v.confidence.guessed, tone: 'warning' }, { label: 'not marked', value: v.confidence.other, tone: 'neutral' }]} /> : <span />}
+                <span className="cs-history__count">{v.segments == null ? '' : `${v.segments} segments`}</span>
+                <Button size="compact-xs" variant="default" disabled={Boolean(readOnly) || rec.saving} onClick={() => restoreVersion(v.id)}>Restore</Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </Modal>
       <ConfirmModal opened={confirmReload} onClose={() => setConfirmReload(false)} onConfirm={() => { setConfirmReload(false); rec.revert(); }}
         title="Reload" message="Discard your edits and reload?" confirmLabel="Discard and reload" />
       <ConfirmModal opened={grouping != null} onClose={() => setGrouping(null)} onConfirm={doGroup} title="Group segments" confirmLabel="Group"

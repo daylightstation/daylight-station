@@ -69,13 +69,26 @@ export function carryEdits(sent, current, reply) {
   return out;
 }
 
+export const AUTOSAVE_MS = 1000;
+const LOCAL_UNDO_MAX = 100;
+
 /**
  * One recording's edit state: the server's answer (`data`: model, versions, kinds, chapters,
  * duration, ...), the tree being edited (`root`) against the one loaded (`saved`), and a save that
  * sends `{ versions, model }`. A 409 or 400 keeps the edit: `conflict` / `serverErrors` say why.
  * `revert()` reads the files again and drops the edit.
+ *
+ * Live editing (owner, 2026-12-07: "everything should be auto-saving"): with `autosave` on (the page
+ * turns it off for a read-only or invalid edit), a change saves itself AUTOSAVE_MS after the last
+ * one, and once more when the page goes away. `savedAt` is when the last save landed.
+ *
+ * Going back: every save keeps the pair it replaced as a version (`versions()`, `restore(id)`).
+ * `undo()` first steps back through the edits not yet saved (all made against the same file, so
+ * their segment positions still hold); past those it restores the version the last save replaced,
+ * which a later `redo()` puts back. Local steps are dropped at each save, because a save renumbers
+ * the segments and an older tree's positions would no longer match the file.
  */
-export function useSegmentRecording(folder, file, { api = DaylightAPI } = {}) {
+export function useSegmentRecording(folder, file, { api = DaylightAPI, autosave = false, canSave = null } = {}) {
   const EMPTY = { status: 'loading', error: null, data: null, saved: null, root: null };
   const [state, setState] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
@@ -85,6 +98,7 @@ export function useSegmentRecording(folder, file, { api = DaylightAPI } = {}) {
   const [remap, setRemap] = useState(null);
   // A save whose in-flight edits could not be carried onto the reply (they were dropped).
   const [dropped, setDropped] = useState(false);
+  const [savedAt, setSavedAt] = useState(null); // when the last save or restore landed
   const path = recordingPath(folder || '', file || '');
   const pathRef = useRef(path);
   const live = useRef(true);
@@ -116,6 +130,11 @@ export function useSegmentRecording(folder, file, { api = DaylightAPI } = {}) {
     if (folder && file) load();
   }, [load, folder, file]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Edits not yet saved, oldest first, for undo; redone ones for redo. Cleared by every save.
+  const past = useRef([]);
+  const future = useRef([]);
+  const [redoVersion, setRedoVersion] = useState(null); // the version an undo replaced, for redo
+  const [, bumpHistory] = useState(0);
   const setRoot = useCallback((fn) => {
     setServerErrors((e) => (e.length ? [] : e)); // the server's verdict was on the edit before this one
     setDropped(false);
@@ -123,9 +142,14 @@ export function useSegmentRecording(folder, file, { api = DaylightAPI } = {}) {
       if (!s.root) return s;
       const next = typeof fn === 'function' ? fn(s.root) : fn;
       if (next === s.root) return s;
+      // Idempotent, as React may run an updater twice: the step is recorded once.
+      if (past.current[past.current.length - 1] !== s.root) past.current = [...past.current, s.root].slice(-LOCAL_UNDO_MAX);
+      future.current = [];
       // An edit after a failed reload: the reload's error no longer describes the page.
       return s.status === 'error' ? { ...s, status: 'ready', error: null, root: next } : { ...s, root: next };
     });
+    setRedoVersion(null);
+    bumpHistory((n) => n + 1);
   }, []);
 
   const rootRef = useRef(state.root);
@@ -149,6 +173,8 @@ export function useSegmentRecording(folder, file, { api = DaylightAPI } = {}) {
       const carried = current === sent ? fresh : carryEdits(sent, current, fresh);
       setState({ status: 'ready', error: null, data: reply, saved: fresh, root: carried ?? fresh });
       setDropped(carried == null);
+      past.current = []; future.current = []; bumpHistory((n) => n + 1);
+      setSavedAt(new Date());
       setRemap((r) => ({ seq: (r?.seq ?? 0) + 1, map: idMapOf(sent, fresh) }));
       setConflict(null);
       setServerErrors([]);
@@ -165,7 +191,92 @@ export function useSegmentRecording(folder, file, { api = DaylightAPI } = {}) {
   }, [api, path]);
 
   const dirty = useMemo(() => Boolean(state.saved && state.root && isDirty(state.saved, state.root)), [state.saved, state.root]);
-  return { ...state, dirty, saving, conflict, serverErrors, remap, dropped, setRoot, save, revert: load };
+
+  // Live editing: save a quiet second after the last change; never over a conflict or a refusal
+  // (the next edit clears a refusal and tries again).
+  const allowed = Boolean(autosave && state.data && state.root && (!canSave || canSave(state.data, state.root)));
+  const autoRef = useRef({ allowed, dirty, saving, conflict, refused: serverErrors.length > 0 });
+  autoRef.current = { allowed, dirty, saving, conflict, refused: serverErrors.length > 0 };
+  useEffect(() => {
+    if (!allowed || !dirty || saving || conflict || serverErrors.length) return undefined;
+    const id = setTimeout(() => { save(); }, AUTOSAVE_MS);
+    return () => clearTimeout(id);
+  }, [allowed, dirty, saving, conflict, serverErrors.length, state.root, save]);
+  // Leaving the page (or the recording) with a change still waiting saves it on the way out.
+  useEffect(() => () => {
+    const a = autoRef.current;
+    if (a.allowed && a.dirty && !a.saving && !a.conflict && !a.refused) save();
+  }, [save]);
+
+  /** The recording's earlier versions, newest first ({ id, at, segments, confidence }). */
+  const versions = useCallback(async () => {
+    const r = await api(`${SEGMENTS_API}/versions?folder=${encodeURIComponent(folder || '')}&file=${encodeURIComponent(file || '')}`);
+    return Array.isArray(r?.versions) ? r.versions : [];
+  }, [api, folder, file]);
+
+  /** Put the recording back as version `id`; resolves true when it landed. */
+  const restore = useCallback(async (id) => {
+    const data = dataRef.current;
+    if (!data) return false;
+    const asked = path;
+    setSaving(true);
+    try {
+      const reply = await api(`${SEGMENTS_API}/restore?folder=${encodeURIComponent(folder || '')}&file=${encodeURIComponent(file || '')}`,
+        { id, versions: data.versions }, 'POST');
+      if (!live.current || pathRef.current !== asked) return false;
+      adopt(reply);
+      past.current = []; future.current = []; bumpHistory((n) => n + 1);
+      setConflict(null); setServerErrors([]); setDropped(false); setSavedAt(new Date());
+      return true;
+    } catch (err) {
+      if (!live.current || pathRef.current !== asked) return false;
+      const c = conflictOf(err);
+      if (c) setConflict(c); else setServerErrors(saveErrorsOf(err).map((e) => ({ ...e, message: e.message.replace(/^Not saved/, 'Not restored') })));
+      return false;
+    } finally {
+      if (live.current) setSaving(false);
+    }
+  }, [api, path, folder, file]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Step back: an unsaved edit first, else the version the last save replaced. */
+  const undo = useCallback(async () => {
+    if (past.current.length) {
+      const prev = past.current[past.current.length - 1];
+      past.current = past.current.slice(0, -1);
+      future.current = [rootRef.current, ...future.current];
+      setState((s) => ({ ...s, root: prev }));
+      bumpHistory((n) => n + 1);
+      return 'local';
+    }
+    if (saving) return null;
+    const list = await versions();
+    if (!list.length) return null;
+    if (!(await restore(list[0].id))) return null;
+    const after = await versions();
+    setRedoVersion(after[0]?.id ?? null); // the state the undo replaced
+    return 'version';
+  }, [saving, versions, restore]);
+
+  /** Step forward again: a locally undone edit, else the version the last undo replaced. */
+  const redo = useCallback(async () => {
+    if (future.current.length) {
+      const [next, ...rest] = future.current;
+      future.current = rest;
+      past.current = [...past.current, rootRef.current];
+      setState((s) => ({ ...s, root: next }));
+      bumpHistory((n) => n + 1);
+      return 'local';
+    }
+    if (!redoVersion || saving) return null;
+    const id = redoVersion;
+    setRedoVersion(null);
+    return (await restore(id)) ? 'version' : null;
+  }, [redoVersion, saving, restore]);
+
+  return {
+    ...state, dirty, saving, conflict, serverErrors, remap, dropped, savedAt, autosaving: allowed, setRoot, save, revert: load,
+    versions, restore, undo, redo, canUndo: past.current.length > 0 || Boolean(state.data), canRedo: future.current.length > 0 || Boolean(redoVersion),
+  };
 }
 
 export default useSegmentRecording;

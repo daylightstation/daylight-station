@@ -410,4 +410,40 @@ describe('YamlSurroundSegmentWriter', () => {
     await save(w, loaded);
     expect(read(sidecarPath)).toContain('  - [168.6, 397.26]  # 2 O Little Town');
   });
+
+  it('lists earlier versions newest first and restores one, keeping the replaced state as a version', async () => {
+    const original = [read(sidecarPath), read(workPath)];
+    let t = new Date(2026, 11, 7, 12, 0, 0);
+    const w = writer({ clock: () => t });
+    let loaded = await w.load(FOLDER, FILE);
+    Object.assign(leaf(loaded.model, 's1'), { end: 397.25, handSet: true });
+    await save(w, loaded);
+    t = new Date(2026, 11, 7, 12, 0, 5);
+    loaded = await w.load(FOLDER, FILE);
+    Object.assign(leaf(loaded.model, 's2'), { end: 570.5, handSet: true });
+    await save(w, loaded);
+    const versions = await w.listVersions(FOLDER, FILE);
+    expect(versions.map((v) => v.id)).toEqual(['2026-12-07/120005-000', '2026-12-07/120000-000']);
+    expect(versions[1]).toMatchObject({ at: '2026-12-07T12:00:00', segments: 11, confidence: { verified: 0, derived: 5, guessed: 6, other: 0 } });
+    expect(versions[0].confidence.verified).toBe(1);
+    t = new Date(2026, 11, 7, 12, 1, 0);
+    loaded = await w.load(FOLDER, FILE);
+    const back = await w.restore(FOLDER, FILE, { id: '2026-12-07/120000-000', versions: loaded.versions });
+    expect([read(sidecarPath), read(workPath)]).toEqual(original);
+    expect(leaf(back.model, 's1').end).toBe(398.6);
+    expect((await w.listVersions(FOLDER, FILE))[0].id).toBe('2026-12-07/120100-000');
+  });
+
+  it('refuses a restore from stale versions or of an unknown version, writing nothing', async () => {
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    await save(w, loaded);
+    const s0 = read(sidecarPath);
+    expect((await rejection(w.restore(FOLDER, FILE, { id: '2026-12-07/120000-000', versions: { sidecar: 'x', work: 'y' } }))).code).toBe('changed');
+    const fresh = await w.load(FOLDER, FILE);
+    expect((await rejection(w.restore(FOLDER, FILE, { id: '2026-12-07/235959-999', versions: fresh.versions }))).status).toBe(404);
+    expect((await rejection(w.restore(FOLDER, FILE, { id: '../../etc', versions: fresh.versions }))).status).toBe(400);
+    expect(read(sidecarPath)).toBe(s0);
+  });
 });
+

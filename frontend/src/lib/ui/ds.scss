@@ -445,3 +445,30 @@ html[data-browser-app-viewport] {
     .mantine-Menu-item { min-height: var(--ds-control-touch-target); }
   }
 }
+
+// A keyboard key as printed on it (Kbd.jsx): a low key cap that sits on the text line.
+.ds-kbd-combo { display: inline-flex; align-items: baseline; gap: 2px; white-space: nowrap; }
+.ds-kbd-combo__part { display: inline-flex; align-items: baseline; gap: 2px; }
+.ds-kbd-combo__plus { font-size: 0.75em; color: var(--ds-text-low); }
+.ds-kbd {
+  display: inline-block; min-width: 1.6em; padding: 0 0.4em; box-sizing: border-box;
+  font-size: 0.75rem; font-weight: 600; line-height: 1.45; text-align: center; color: var(--ds-text-high);
+  background: var(--ds-surface-alt); border: 1px solid var(--ds-border); border-bottom-width: 2px; border-radius: 4px;
+}
+
+// How a whole divides into parts (ProportionBar.jsx). Parts butt together; a hairline of the
+// track's own colour separates them so neighbouring tones stay distinct.
+.ds-proportion {
+  display: flex; gap: 2px; height: 8px; min-width: 48px; overflow: hidden;
+  background: var(--ds-surface-alt); border-radius: 999px;
+}
+.ds-proportion__part { flex: 1 1 0; min-width: 3px; background: var(--ds-text-low); }
+.ds-proportion__part.is-success { background: var(--ds-success); }
+.ds-proportion__part.is-info { background: var(--ds-info); }
+.ds-proportion__part.is-warning { background: var(--ds-warning); }
+.ds-proportion__part.is-danger { background: var(--ds-danger); }
+.ds-proportion__part.is-accent { background: var(--ds-accent); }
+
+// ContextMenu.jsx: a zero-size anchor at the pointer the menu opens from.
+.ds-context-menu__anchor { position: fixed; width: 0; height: 0; pointer-events: none; }
+.ds-context-menu { min-width: 220px; }

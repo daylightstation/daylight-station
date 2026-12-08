@@ -11,6 +11,8 @@ function build({ writer = {}, peaks, chapters } = {}) {
     listFolders: vi.fn(async () => [{ folder: 'music/x', recordings: [] }]),
     load: vi.fn(async () => loaded),
     save: vi.fn(async () => {}),
+    listVersions: vi.fn(async () => [{ id: '2026-12-07/120000-000', at: '2026-12-07T12:00:00', segments: 11 }]),
+    restore: vi.fn(async () => loaded),
     ...writer,
   };
   const p = peaks ?? { window: vi.fn(async () => ({ state: 'ready', body: { bins: 'AA' } })) };
@@ -124,4 +126,27 @@ describe('admin content segments router', () => {
     r = await request(app).get('/s/peaks').query({ contentId: 'plex:123', from: 'x', to: 60 });
     expect(r.status).toBe(400);
   });
+
+  it('GET /versions lists the earlier versions', async () => {
+    const { app, w } = build();
+    const r = await request(app).get('/s/versions').query({ folder: 'music/x', file: 'a.yml' });
+    expect(r.status).toBe(200);
+    expect(w.listVersions).toHaveBeenCalledWith('music/x', 'a.yml');
+    expect(r.body.versions[0].id).toBe('2026-12-07/120000-000');
+  });
+
+  it('POST /restore puts a version back and replies as GET /recording; 409 carries the code', async () => {
+    const { app, w } = build();
+    const r = await request(app).post('/s/restore').query({ folder: 'music/x', file: 'a.yml' }).send({ id: '2026-12-07/120000-000', versions: loaded.versions });
+    expect(r.status).toBe(200);
+    expect(w.restore).toHaveBeenCalledWith('music/x', 'a.yml', { id: '2026-12-07/120000-000', versions: loaded.versions });
+    expect(r.body).toMatchObject({ title: 'T', duration: 600 });
+    const { app: app2 } = build({ writer: { restore: vi.fn(async () => { throw coded(409, 'changed', { current: loaded }); }) } });
+    const c = await request(app2).post('/s/restore').query({ folder: 'music/x', file: 'a.yml' }).send({ id: 'x', versions: loaded.versions });
+    expect(c.status).toBe(409);
+    expect(c.body.code).toBe('changed');
+    const bad = await request(app).post('/s/restore').query({ folder: 'music/x', file: 'a.yml' }).send({});
+    expect(bad.status).toBe(400);
+  });
 });
+

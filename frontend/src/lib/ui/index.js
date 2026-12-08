@@ -26,5 +26,8 @@ export { Button } from './Button.jsx';
 export { SubmitButton } from './SubmitButton.jsx';
 export { Select } from './Select.jsx';
 export { UiIcon } from './UiIcon.jsx';
+export { Kbd } from './Kbd.jsx';
+export { ProportionBar } from './ProportionBar.jsx';
+export { ContextMenu } from './ContextMenu.jsx';
 export { splitTopMore } from './splitTopMore.js';
 export { TopMoreList, TopMoreMenu } from './TopMore.jsx';
