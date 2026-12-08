@@ -113,7 +113,8 @@ function InputHeadings({ columns, renderColumnHeader }) {
  *
  * Optional date columns: `columns` ([{key, label, current, readOnly, skipped}])
  * repeats the Input column once per column, `cellFor(item, column)` gives each
- * cell's `{value, action, active, filledByRow, flags}`, and a cell edit is
+ * cell's `{value, action, active, filledByRow, marks}` (marks: [{key, text}], the host's
+ * wording), and a cell edit is
  * emitted as `{type:'update-cell', itemUid, column, changes}`. Without
  * `columns` the table renders and behaves exactly as an ordinary list.
  * Below 700 px one column shows: `focusColumn`, else the current one.

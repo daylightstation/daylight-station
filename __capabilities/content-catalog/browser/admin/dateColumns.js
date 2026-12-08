@@ -14,17 +14,12 @@ export function columnStateAttributes(column) {
   };
 }
 
-// Plain-language text for the marks a host may put on a cell.
-const FLAG_TEXT = {
-  not_picked: 'Not chosen yet, so last week’s stays',
-  repeats_last_week: 'Same as last week',
-  used_recently: 'Used in the last few weeks',
-  sequence_finished: 'Nothing left to play next',
-  cannot_play: 'This can no longer be played',
-};
 
-/** The tooltip text for each known flag, in order; unknown flags are dropped. */
-export function flagDescriptions(flags) {
-  if (!Array.isArray(flags)) return [];
-  return flags.map((flag) => FLAG_TEXT[flag]).filter(Boolean);
+/**
+ * The texts of a cell's marks, in order. Each mark carries its own wording
+ * from the host ({key, text}); a mark without text is not shown.
+ */
+export function markTexts(marks) {
+  if (!Array.isArray(marks)) return [];
+  return marks.map((mark) => mark?.text).filter(Boolean);
 }

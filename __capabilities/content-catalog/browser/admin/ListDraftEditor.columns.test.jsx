@@ -171,14 +171,21 @@ describe('cells across dates', () => {
     expect(cellAt('d1', 1).querySelector('.content-value--muted')).toBeNull();
   });
 
-  it('a flagged cell carries a plain-language mark', async () => {
-    const flagged = (item, column) => ({
+  it('a cell shows the mark text its host gives it', async () => {
+    const marked = (item, column) => ({
       ...cellFor(item, column),
-      flags: item.uid === 'row-a' && column.key === 'd2' ? ['repeats_last_week'] : [],
+      marks: item.uid === 'row-a' && column.key === 'd2' ? [{ key: 'repeat', text: 'Host wording' }] : [],
     });
-    renderEditor({ columns, cellFor: flagged });
-    expect(await within(cellAt('d2', 0)).findByLabelText('Same as last week')).toBeInTheDocument();
-    expect(within(cellAt('d1', 0)).queryByLabelText('Same as last week')).toBeNull();
+    renderEditor({ columns, cellFor: marked });
+    expect(await within(cellAt('d2', 0)).findByLabelText('Host wording')).toBeInTheDocument();
+    expect(within(cellAt('d1', 0)).queryByLabelText('Host wording')).toBeNull();
+  });
+
+  it('a mark without host text shows nothing', async () => {
+    const bare = (item, column) => ({ ...cellFor(item, column), marks: [{ key: 'repeat' }] });
+    renderEditor({ columns, cellFor: bare });
+    await within(cellAt('d2', 0)).findByText('Item One');
+    expect(cellAt('d2', 0).querySelector('.cell-flag')).toBeNull();
   });
 
   it('an empty cell offers a choice', () => {

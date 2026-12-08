@@ -741,7 +741,7 @@ $sticky-left-columns: (
     }
   }
 
-  // A value the row filled itself (rotation, sequence, same every week).
+  // A value the row filled itself (by its own rule, not chosen here).
   .content-value--muted {
     opacity: 0.6;
   }

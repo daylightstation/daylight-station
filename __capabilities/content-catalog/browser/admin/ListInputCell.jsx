@@ -14,7 +14,7 @@ import { useAppParamOptions } from './useAppParamOptions.js';
 import { CapabilityWarning } from './CapabilityWarning.jsx';
 import { useListsContext } from './ListsContext.js';
 import { useCatalogContentInfo } from './catalogContentInfo.js';
-import { flagDescriptions } from './dateColumns.js';
+import { markTexts } from './dateColumns.js';
 import { getChildLogger } from '../../../../frontend/src/lib/logging/singleton.js';
 
 let _adminLog;
@@ -38,7 +38,7 @@ function adminLog(component) {
  * @param {() => void} [props.onToggleActive] - given → a checkbox at the cell's left edge
  * @param {string} [props.checkboxLabel] - accessible name of that checkbox
  * @param {boolean} [props.filledByRow] - the row filled this value itself: reduced emphasis
- * @param {string[]} [props.flags] - shown as one small mark after the title
+ * @param {{key: string, text: string}[]} [props.marks] - the host's marks, shown as one small mark after the title
  * @param {string} [props.emptyLabel] - text of the empty placeholder
  * @param {(direction: 1|-1) => boolean} [props.canTabOut] - is there a cell to Tab to
  * @param {(direction: 1|-1) => void} [props.onTabOut] - Tab (1) or Shift+Tab (-1) closed the cell
@@ -56,7 +56,7 @@ export default function ListInputCell({
   onToggleActive,
   checkboxLabel,
   filledByRow = false,
-  flags,
+  marks,
   emptyLabel,
   canTabOut,
   onTabOut,
@@ -127,7 +127,7 @@ export default function ListInputCell({
   };
 
   const handledOpenRequest = useRef(null);
-  const mark = <FlagMark flags={flags} />;
+  const mark = <CellMark marks={marks} />;
   const card = (onStartEdit) => (
     <ContentValueCard
       value={value}
@@ -191,11 +191,11 @@ export default function ListInputCell({
   );
 }
 
-/** One small mark after a cell's title, its tooltip in plain language. */
-function FlagMark({ flags }) {
-  const descriptions = flagDescriptions(flags);
-  if (descriptions.length === 0) return null;
-  const text = descriptions.join(' · ');
+/** One small mark after a cell's title; its tooltip is the host's own wording. */
+function CellMark({ marks }) {
+  const texts = markTexts(marks);
+  if (texts.length === 0) return null;
+  const text = texts.join(' · ');
   return (
     <Tooltip label={text} withArrow position="top">
       <span className="cell-flag" role="img" aria-label={text}>●</span>

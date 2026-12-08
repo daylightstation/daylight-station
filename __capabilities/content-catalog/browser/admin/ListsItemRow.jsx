@@ -82,7 +82,7 @@ function DateColumnCells({ item, columns, cells, onCellUpdate, navigation }) {
             onToggleActive={() => update({ active: cell.active === false })}
             checkboxLabel={`${rowName} on ${column.label}`}
             filledByRow={!!cell.filledByRow}
-            flags={cell.flags}
+            marks={cell.marks}
             emptyLabel="Choose…"
             canTabOut={(direction) => !!navigation?.neighbor(column.key, direction)}
             onTabOut={(direction) => navigation?.open(item.uid, column.key, direction)}
