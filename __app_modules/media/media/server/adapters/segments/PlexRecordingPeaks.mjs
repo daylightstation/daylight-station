@@ -7,7 +7,7 @@
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import path from 'path';
-import fs from 'fs/promises';
+import { readBinaryFromPathAsync, writeBinaryAsync, renameFileAsync, ensureDirAsync } from '#system/utils/FileIO.mjs';
 import { peaksFromPcm, encodePeaks, PEAKS_PER_SEC, peakArgs, selectedAudioIndex } from '../../domain/content-filter/clipPeaks.mjs';
 
 const execFileP = promisify(execFile);
@@ -23,7 +23,7 @@ let chain = Promise.resolve();
 const defaultRunPcm = async (args) =>
   (await execFileP('nice', ['-n', '19', 'ffmpeg', ...args], { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 15 * 60_000 })).stdout;
 
-export class RecordingPeaks {
+export class PlexRecordingPeaks {
   #plex; #cacheDir; #runPcm; #log; #now;
   /** ratingKey -> { promise } while extracting */
   #running = new Map();
@@ -88,10 +88,10 @@ export class RecordingPeaks {
       const pcm = await this.#runPcm(peakArgs({ src: this.#plex.buildUrl(part.key), whole: true, audio }));
       const peaks = peaksFromPcm(pcm);
       if (!peaks.length) throw new Error('no audio extracted');
-      await fs.mkdir(this.#cacheDir, { recursive: true });
+      await ensureDirAsync(this.#cacheDir);
       const tmp = `${file}.tmp`;
-      await fs.writeFile(tmp, peaks);
-      await fs.rename(tmp, file);
+      await writeBinaryAsync(tmp, peaks);
+      await renameFileAsync(tmp, file);
       this.#bins.clear();
       this.#bins.set(file, peaks);
       this.#log.info?.('content-segments.peaks.ready', { ratingKey, bins: peaks.length });
@@ -110,7 +110,7 @@ export class RecordingPeaks {
   async #read(file) {
     if (this.#bins.has(file)) return this.#bins.get(file);
     try {
-      const buf = await fs.readFile(file);
+      const buf = await readBinaryFromPathAsync(file);
       const bins = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
       this.#bins.clear();
       this.#bins.set(file, bins);

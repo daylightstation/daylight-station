@@ -8,6 +8,9 @@
  *                  confidence, handSet, confidenceSet }
  */
 
+/** Work-file keys that can hold the flat segment list, in reader precedence order. */
+export const SEGMENT_KEYS = ['segments', 'chapters', 'movements'];
+
 /**
  * Leaves in reader order: within a group its own segments first, then its
  * child groups (matches flattenWorkSegments).

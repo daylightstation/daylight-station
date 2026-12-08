@@ -6,6 +6,9 @@ import {
   loadYamlSafe,
   resolveYamlPath,
 } from '#system/utils/FileIO.mjs';
+import { SEGMENT_KEYS } from '#shared/contracts/content-segments/editModel.mjs';
+
+export { SEGMENT_KEYS };
 
 /**
  * Reads surround sidecars and their works as timed segment lists, for the
@@ -31,7 +34,6 @@ import {
 const asArray = (v) => (Array.isArray(v) ? v : []);
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isReserved = (relPath) => relPath.split('/').some((part) => part.startsWith('_'));
-export const SEGMENT_KEYS = ['segments', 'chapters', 'movements'];
 
 /**
  * A work's segments in play order: the first non-empty flat list, else the

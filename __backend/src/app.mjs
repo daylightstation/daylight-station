@@ -219,7 +219,7 @@ import { DevRequestForwarder } from '#adapters/http/DevRequestForwarder.mjs';
 import { createAdminRouter } from "./4_api/v1/routers/admin/index.mjs";
 import { createAdminContentSegmentsRouter } from "../../__capabilities/content-catalog/server/api/admin/contentSegments.mjs";
 import { YamlSurroundSegmentWriter } from "../../__capabilities/content-catalog/server/adapters/persistence/YamlSurroundSegmentWriter.mjs";
-import { RecordingPeaks } from "../../__app_modules/media/media/server/application/segments/RecordingPeaks.mjs";
+import { PlexRecordingPeaks } from "../../__app_modules/media/media/server/adapters/segments/PlexRecordingPeaks.mjs";
 import { createOAuthRouter } from "./4_api/v1/routers/admin/oauth.mjs";
 // Admin app-services (constructed HERE at the composition root and injected into
 // the admin router; keeps 4_api/**/admin/* free of #apps imports).
@@ -4853,7 +4853,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
       backupDir: path.join(segmentsSurroundDir, '_backups', 'segments'),
       logger: adminApiLogger.child?.({ submodule: 'content-segments' }) || adminApiLogger,
     }),
-    peaks: new RecordingPeaks({
+    peaks: new PlexRecordingPeaks({
       plex: segmentsPlex?.client ?? null,
       cacheDir: path.join(mediaBasePath, 'content-segments', 'peaks'),
       logger: adminApiLogger.child?.({ submodule: 'content-segments-peaks' }) || adminApiLogger,

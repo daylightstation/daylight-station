@@ -1,8 +1,11 @@
-import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import YAML from 'yaml';
-import { buildContainedPath, listYamlFiles, loadYamlSafe, resolveYamlPath } from '#system/utils/FileIO.mjs';
+import {
+  buildContainedPath, listYamlFiles, loadYamlSafe, resolveYamlPath,
+  readTextFromPathAsync, writeTextFileAsync, renameFileAsync, getFileStatsAsync,
+  changeModeAsync, ensureDirAsync, readDirectoryAsync, removeFileAsync, deleteDirAsync,
+} from '#system/utils/FileIO.mjs';
 import { flattenWorkSegments, resolveWorkPath } from './YamlSurroundSegmentReader.mjs';
 import { toEditModel, leavesOf, validateModel } from '../../domain/services/segmentEdit.mjs';
 import { planSave, structureOf } from './segmentFileEdit.mjs';
@@ -32,6 +35,18 @@ const stripExt = (rel) => rel.replace(/\.(yml|yaml)$/, '');
 const inside = (root, p) => !!p && p.startsWith(root + path.sep);
 const titleOf = (doc, work) => (isPlainObject(doc?.piece) && doc.piece.title) || work?.title || doc?.match?.title || '';
 
+/** Default I/O seam: the fs.promises-shaped calls this writer makes, backed by FileIO. */
+const fileIoFsp = {
+  readFile: (p) => readTextFromPathAsync(p),
+  writeFile: (p, text, options) => writeTextFileAsync(p, text, options),
+  stat: (p) => getFileStatsAsync(p),
+  chmod: (p, mode) => changeModeAsync(p, mode),
+  rename: (from, to) => renameFileAsync(from, to),
+  mkdir: (p) => ensureDirAsync(p),
+  readdir: (p) => readDirectoryAsync(p),
+  rm: (p, { recursive = false, force = false } = {}) => (recursive ? deleteDirAsync(p, { force }) : removeFileAsync(p, { force })),
+};
+
 /** Kinds always offered, whatever the corpus already uses. */
 export const BASE_KINDS = ['song', 'introduction', 'speech', 'narration', 'instrumental', 'reading'];
 const KINDS_TTL_MS = 60_000;
@@ -57,9 +72,9 @@ export class YamlSurroundSegmentWriter {
    * @param {string} options.backupDir - Dated backups of both originals (pruned after 30 days)
    * @param {() => Date} [options.clock]
    * @param {Object} [options.logger]
-   * @param {Object} [options.fsp] - fs.promises stand-in (tests inject failures)
+   * @param {Object} [options.fsp] - fs.promises-shaped stand-in (tests inject failures)
    */
-  constructor({ rootDir, libraryDir, backupDir, clock = () => new Date(), logger = null, fsp = fs.promises }) {
+  constructor({ rootDir, libraryDir, backupDir, clock = () => new Date(), logger = null, fsp = fileIoFsp }) {
     this.#rootDir = path.resolve(rootDir);
     this.#libraryDir = path.resolve(libraryDir);
     this.#backupDir = path.resolve(backupDir);

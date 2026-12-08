@@ -1,5 +1,4 @@
-import { SEGMENT_KEYS } from '../../adapters/persistence/YamlSurroundSegmentReader.mjs';
-import { leavesOf, validateModel } from '../../../../../shared/contracts/content-segments/editModel.mjs';
+import { SEGMENT_KEYS, leavesOf, validateModel } from '#shared/contracts/content-segments/editModel.mjs';
 
 export { leavesOf, validateModel };
 

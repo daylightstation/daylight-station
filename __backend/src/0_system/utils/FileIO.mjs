@@ -549,6 +549,11 @@ export async function createHardLinkAsync(sourcePath, destinationPath) {
   await fs.promises.link(sourcePath, destinationPath);
 }
 
+/** Asynchronously set a file's permission bits, preserving native filesystem errors. */
+export async function changeModeAsync(filePath, mode) {
+  await fs.promises.chmod(filePath, mode);
+}
+
 /** Copy one file while preserving native filesystem errors. */
 export async function copyFileAsync(sourcePath, destinationPath) {
   await fs.promises.copyFile(sourcePath, destinationPath);
