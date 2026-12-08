@@ -7,6 +7,7 @@ import { keepTabInPanel } from '../../lib/ui/dismiss/useDialogFocus.js';
 import AdminNav from './AdminNav.jsx';
 import AdminHeader from './AdminHeader.jsx';
 import { UnsavedGuardProvider } from './shared/UnsavedGuardContext.jsx';
+import { BreadcrumbLabelsProvider } from './shared/breadcrumbLabels.jsx';
 import './Admin.scss';
 
 function AdminLayout() {
@@ -31,14 +32,16 @@ function AdminLayout() {
   return (
     <DismissStackProvider>
       <UnsavedGuardProvider>
-        <AppFrame
-          className={opened ? 'admin-layout admin-layout--menu-open' : 'admin-layout'}
-          onKeyDown={opened ? keepTabInPanel : undefined}
-          header={<AdminHeader opened={opened} opener={opener} toggle={() => opened ? dismiss() : setOpenAt(key)} />}
-          navigation={<AdminNav opened={opened} onDismiss={dismiss} />}
-        >
-          <div className="admin-content" ref={content} tabIndex={-1}><Outlet /></div>
-        </AppFrame>
+        <BreadcrumbLabelsProvider>
+          <AppFrame
+            className={opened ? 'admin-layout admin-layout--menu-open' : 'admin-layout'}
+            onKeyDown={opened ? keepTabInPanel : undefined}
+            header={<AdminHeader opened={opened} opener={opener} toggle={() => opened ? dismiss() : setOpenAt(key)} />}
+            navigation={<AdminNav opened={opened} onDismiss={dismiss} />}
+          >
+            <div className="admin-content" ref={content} tabIndex={-1}><Outlet /></div>
+          </AppFrame>
+        </BreadcrumbLabelsProvider>
       </UnsavedGuardProvider>
     </DismissStackProvider>
   );

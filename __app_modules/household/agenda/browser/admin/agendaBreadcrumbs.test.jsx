@@ -1,0 +1,60 @@
+import React from 'react';
+import { MantineProvider } from '@mantine/core';
+import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it } from 'vitest';
+import AdminHeader from '../../../../../frontend/src/modules/Admin/AdminHeader.jsx';
+import { BreadcrumbLabelsProvider } from '../../../../../frontend/src/modules/Admin/shared/breadcrumbLabels.jsx';
+import { meetingDateLabel, usePlanBreadcrumbs, useSeriesBreadcrumb } from './agendaBreadcrumbs.js';
+
+const planId = 'ap_0123456789abcdef0123456789abcdef';
+
+function SeriesPage() {
+  useSeriesBreadcrumb('series-a', 'Evening');
+  return null;
+}
+
+function PlanPage({ client, date }) {
+  usePlanBreadcrumbs({ client, seriesId: 'series-a', planId, date });
+  return null;
+}
+
+function renderAt(path, page) {
+  render(
+    <MantineProvider env="test">
+      <MemoryRouter initialEntries={[path]}>
+        <BreadcrumbLabelsProvider>
+          <AdminHeader opened={false} toggle={() => {}} />
+          {page}
+        </BreadcrumbLabelsProvider>
+      </MemoryRouter>
+    </MantineProvider>,
+  );
+}
+
+const crumbs = () => screen.getByLabelText('Breadcrumb').textContent;
+
+describe('agenda breadcrumbs', () => {
+  it('formats a meeting date as a short weekday, month and day', () => {
+    expect(meetingDateLabel('2026-12-13')).toBe('Sun Dec 13');
+    expect(meetingDateLabel('')).toBeUndefined();
+  });
+
+  it('the series page reads as its title', () => {
+    renderAt('/admin/content/agendas/series-a', <SeriesPage />);
+    expect(crumbs()).toBe('Admin/Content/Agendas/Evening');
+  });
+
+  it('a plan page reads series title then meeting date, with no id', async () => {
+    const client = { series: async () => ({ document: { title: 'Evening' } }) };
+    renderAt(`/admin/content/agendas/series-a/plans/${planId}`, <PlanPage client={client} date="2026-12-13" />);
+    await waitFor(() => expect(crumbs()).toBe('Admin/Content/Agendas/Evening/Sun Dec 13'));
+  });
+
+  it('a plan page whose series cannot be read still hides the id', async () => {
+    const client = { series: async () => { throw new Error('offline'); } };
+    renderAt(`/admin/content/agendas/series-a/plans/${planId}`, <PlanPage client={client} date="2026-12-13" />);
+    await waitFor(() => expect(crumbs()).toContain('Sun Dec 13'));
+    expect(crumbs()).not.toMatch(/ap_0123|Plans/);
+  });
+});

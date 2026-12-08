@@ -2,18 +2,43 @@ import React from 'react';
 import { useLocation } from 'react-router-dom';
 import { Group, Burger, Text, Anchor, Box } from '@mantine/core';
 import GuardedLink from './shared/GuardedLink.jsx';
+import { useBreadcrumbLabels } from './shared/breadcrumbLabels.jsx';
+
+// A segment that is an opaque id (32+ hex characters or a uuid, with or
+// without a short prefix such as "ap_") says nothing to a person reading it.
+const OPAQUE_ID = /^(?:[a-z]{1,8}[_-])?(?:[0-9a-f]{32,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+function derivedLabel(part) {
+  // A path segment is URL-encoded (a review permalink's `cue:va1` arrives as `cue%3Ava1`): show it decoded.
+  let text = part;
+  try { text = decodeURIComponent(part); } catch { /* a malformed escape stays as typed */ }
+  if (OPAQUE_ID.test(text)) return '…';
+  return text.charAt(0).toUpperCase() + text.slice(1).replace(/-/g, ' ');
+}
+
+/** The crumbs to show: a page's registered label wins; a null label hides the crumb. */
+function visibleCrumbs(pathname, labels) {
+  const pathParts = pathname.split('/').filter(Boolean);
+  const crumbs = [];
+  pathParts.forEach((part, idx) => {
+    const path = '/' + pathParts.slice(0, idx + 1).join('/');
+    if (labels.has(path)) {
+      const label = labels.get(path);
+      if (label !== null) crumbs.push({ path, label });
+      return;
+    }
+    crumbs.push({ path, label: derivedLabel(part) });
+  });
+  return crumbs;
+}
 
 function AdminHeader({ opened, toggle, opener }) {
   const location = useLocation();
+  const labels = useBreadcrumbLabels();
 
-  const pathParts = location.pathname.split('/').filter(Boolean);
-  const breadcrumbs = pathParts.map((part, idx) => {
-    const path = '/' + pathParts.slice(0, idx + 1).join('/');
-    // A path segment is URL-encoded (a review permalink's `cue:va1` arrives as `cue%3Ava1`): show it decoded.
-    let text = part;
-    try { text = decodeURIComponent(part); } catch { /* a malformed escape stays as typed */ }
-    const label = text.charAt(0).toUpperCase() + text.slice(1).replace(/-/g, ' ');
-    const isLast = idx === pathParts.length - 1;
+  const crumbs = visibleCrumbs(location.pathname, labels);
+  const breadcrumbs = crumbs.map(({ path, label }, idx) => {
+    const isLast = idx === crumbs.length - 1;
 
     return (
       <React.Fragment key={path}>

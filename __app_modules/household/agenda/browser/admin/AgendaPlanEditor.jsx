@@ -9,6 +9,7 @@ import ActivitySettings, {useDescriptors,materializeBindings,bindingErrors} from
 import { useRefreshableRead } from '../../../../../frontend/src/lib/hooks/useRefreshableRead.js';
 import { useUnsavedGuard } from '../../../../../frontend/src/modules/Admin/shared/useUnsavedGuard.js';
 import { agendaClient } from './agendaClient.js';
+import { usePlanBreadcrumbs } from './agendaBreadcrumbs.js';
 import {getLogger,flushLogs} from '../../../../../frontend/src/lib/logging/Logger.js';
 import {readDraftMirror,writeDraftMirror,clearDraftMirror,mirrorDiffers,applyMirror} from './draftMirror.js';
 import { planDraftReducer, changesBoundTarget } from './planDraftReducer.js';
@@ -48,6 +49,8 @@ export default function AgendaPlanEditor({client=agendaClient,editors={}}) {
   const scopeGeneration=useRef({key:scopeKey,value:0});
   if (scopeGeneration.current.key!==scopeKey) scopeGeneration.current={key:scopeKey,value:scopeGeneration.current.value+1};
   const generation=scopeGeneration.current.value;
+  const shownPlan=state?.scope===scopeKey ? draft : null;
+  usePlanBreadcrumbs({client,seriesId,planId,date:shownPlan?.scheduled_on || shownPlan?.week_of});
   if (pendingOperation.current && (pendingOperation.current.scopeKey!==scopeKey || pendingOperation.current.generation!==generation)) pendingOperation.current=null;
   current.current={draft,scopeKey,generation,directory};
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);

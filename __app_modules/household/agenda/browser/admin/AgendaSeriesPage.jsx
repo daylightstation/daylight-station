@@ -3,6 +3,7 @@ import {Alert, Badge, Button, Group, Stack, Text, Title} from '@mantine/core';
 import {Link,useNavigate,useParams} from 'react-router-dom';
 import {agendaClient} from './agendaClient.js';
 import AgendaDefaultsEditor from './AgendaDefaultsEditor.jsx';
+import { useSeriesBreadcrumb } from './agendaBreadcrumbs.js';
 
 export default function AgendaSeriesPage({client=agendaClient,editors={}}) {
   const {seriesId}=useParams();
@@ -30,6 +31,9 @@ export default function AgendaSeriesPage({client=agendaClient,editors={}}) {
       .catch(error=>{if (active && isCurrent(token)) setFailure({token,message:error.message});});
     return ()=>{active=false;};
   },[client,seriesId,generation]);
+
+  const loadedTitle=data?.token.id===seriesId ? data.series.document.title : undefined;
+  useSeriesBreadcrumb(seriesId,loadedTitle);
 
   if (!data || data.token.id!==seriesId || data.token.generation!==generation) {
     const error=failure?.token.id===seriesId && failure.token.generation===generation ? failure.message : '';
