@@ -130,6 +130,10 @@ final class ApprovalPresser {
         r.statement = statement;
         r.reason = ApprovalDecision.APPROVE.equals(decision.decision) ? "Approve this request" : "Deny this request";
         id.confirm(r, result -> {
+            if (result != null && IdentityConfirmation.SWITCHED_OFF.equals(result.unavailableReason)) {
+                finish(p, done, new Outcome(false, "UNAVAILABLE", unavailableText(result.unavailableReason, strength)));
+                return;
+            }
             if (result == null || result.status != IdentityConfirmation.Status.CONFIRMED || result.signature == null) {
                 String status = result == null ? "FAILED" : String.valueOf(result.status);
                 finish(p, done, new Outcome(false, status, "CANCELLED".equals(status) ? "Not sent: cancelled." : "Not sent: not confirmed."));
@@ -181,6 +185,7 @@ final class ApprovalPresser {
     }
 
     static String unavailableText(String why, IdentityConfirmation.Strength strength) {
+        if (IdentityConfirmation.SWITCHED_OFF.equals(why)) return IdentityConfirmation.SWITCHED_OFF_TEXT + ".";
         if (IdentityConfirmation.NONE_ENROLLED.equals(why)) return "Add a fingerprint in Settings to approve this.";
         if (IdentityConfirmation.KEY_INVALIDATED.equals(why)) return "A fingerprint changed: the owner must confirm this phone again.";
         if (IdentityConfirmation.NO_HARDWARE.equals(why)) return "This phone has no fingerprint reader.";
