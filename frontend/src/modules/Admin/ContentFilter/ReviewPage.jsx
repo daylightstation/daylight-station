@@ -25,7 +25,7 @@ import { useFilmApproval, useFilmReviewOwner } from './useFilmApproval.js';
 import { PartDraft } from './PartDraft.jsx';
 import { MIN_PART_SEC, channelOf, draftAt, draftSpan, overlapsOf, withHandEdits } from './handPart.js';
 import { markMode } from './markMode.js';
-import { markStore, usePendingMark } from './markStore.js';
+import { markStore, usePendingMark } from '../shared/media/markStore.js';
 import './ContentFilterAdmin.scss';
 
 /**

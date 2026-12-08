@@ -3,7 +3,7 @@ import { NUDGE_SEC } from './useReviewKeys.js';
 import { Button } from '@mantine/core';
 import { Button as DsButton } from '../../../lib/ui/Button.jsx';
 import { IconArrowBackUp, IconChevronDown, IconMinus, IconPlus, IconRestore } from '@tabler/icons-react';
-import { fineTimecode } from './TimingStrip.jsx';
+import { fineTimecode } from '../shared/media/RangeEditor.jsx';
 import { EffectMenu, blurCaption, isCurrentEffect } from './EffectMenu.jsx';
 import { EffectValueIcon } from './partVisuals.jsx';
 

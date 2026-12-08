@@ -5,12 +5,12 @@ import { MantineProvider } from '@mantine/core';
 
 // The timing strip (owner, 2026-11-22: "a mini timeline with handlebars i can drag").
 const calls = [];
-vi.mock('../../../lib/api.mjs', () => ({ DaylightAPI: async (path, body, method) => { calls.push({ path, body, method }); return {}; } }));
-const { previewStore } = await import('../../../../../__app_modules/media/media/browser/content-filter/adminWorkspace.mjs');
-const { TimingStrip, fineTimecode, spanText, windowFor, zoomWindow, panWindow, fitWindow, wheelFactor } = await import('./TimingStrip.jsx');
+vi.mock('../../../../lib/api.mjs', () => ({ DaylightAPI: async (path, body, method) => { calls.push({ path, body, method }); return {}; } }));
+const { previewStore } = await import('../../../../../../__app_modules/media/media/browser/content-filter/adminWorkspace.mjs');
+const { RangeEditor, fineTimecode, spanText, windowFor, zoomWindow, panWindow, fitWindow, wheelFactor } = await import('./RangeEditor.jsx');
 const { stripView } = await import('./stripView.js');
-const { RowEditor } = await import('./RowEditor.jsx');
-const { useReviewKeys } = await import('./useReviewKeys.js');
+const { RowEditor } = await import('../../ContentFilter/RowEditor.jsx');
+const { useReviewKeys } = await import('../../ContentFilter/useReviewKeys.js');
 
 // jsdom has no layout: the track is 400 px wide from x = 100.
 const BOX = { left: 100, top: 0, width: 400, height: 34, right: 500, bottom: 34, x: 100, y: 0, toJSON: () => ({}) };
@@ -22,7 +22,7 @@ const end = () => screen.getByRole('slider', { name: 'End' });
 
 function Harness({ initial = [100, 104], disabled = false, onNotice = () => {} }) {
   const [span, setSpan] = useState(initial);
-  return <><TimingStrip span={span} saved={initial} onChange={setSpan} onNotice={onNotice} disabled={disabled} /><output>{spanText(span)}</output></>;
+  return <><RangeEditor span={span} saved={initial} onChange={setSpan} onNotice={onNotice} disabled={disabled} /><output>{spanText(span)}</output></>;
 }
 const show = (props) => render(<Harness {...props} />);
 const shown = () => document.querySelector('output').textContent;
@@ -39,7 +39,7 @@ describe('the strip shows every part in its window (2026-11-22: two bleeps close
   function Two() {
     const [span, setSpan] = useState([100, 101]);
     const [other, setOther] = useState([102, 103]);
-    return <><TimingStrip span={span} saved={[100, 101]} onChange={setSpan}
+    return <><RangeEditor span={span} saved={[100, 101]} onChange={setSpan}
       neighbours={[{ id: 'cue:n', span: other, saved: [102, 103], editable: true, family: 'audio', label: 'heck' }, { id: 'cue:far', span: [200, 201], saved: [200, 201], editable: true, label: 'far' }]}
       onNeighbourChange={(id, next) => { if (id === 'cue:n') setOther(next); }} /><output>{spanText(other)}</output></>;
   }
@@ -60,7 +60,7 @@ describe('close parts never steal each other\'s handles, nor cross (review 2026-
   function Close() {
     const [span, setSpan] = useState([100, 101]);
     const [other, setOther] = useState([101.2, 102]);
-    return <><TimingStrip span={span} saved={[100, 101]} onChange={setSpan}
+    return <><RangeEditor span={span} saved={[100, 101]} onChange={setSpan}
       neighbours={[{ id: 'cue:n', span: other, saved: [101.2, 102], editable: true, family: 'audio', label: 'heck' }]}
       onNeighbourChange={(id, next) => setOther(next)} /><output data-x="own">{spanText(span)}</output><output data-x="n">{spanText(other)}</output></>;
   }
@@ -131,7 +131,7 @@ describe('timing strip helpers', () => {
   });
 });
 
-describe('TimingStrip', () => {
+describe('RangeEditor', () => {
   it('a handle dragged with the pointer does not keep the keyboard', () => {
     show();
     start().focus();
@@ -196,7 +196,7 @@ describe('TimingStrip', () => {
   });
   it('a handle key, a focus and a drag name the active edge', () => {
     const onActiveEdge = vi.fn();
-    render(<TimingStrip span={[100, 104]} onActiveEdge={onActiveEdge} />);
+    render(<RangeEditor span={[100, 104]} onActiveEdge={onActiveEdge} />);
     fireEvent.keyDown(end(), { key: 'ArrowRight' });
     expect(onActiveEdge).toHaveBeenLastCalledWith(1);
     fireEvent.focus(start());
@@ -205,17 +205,17 @@ describe('TimingStrip', () => {
     expect(onActiveEdge).toHaveBeenLastCalledWith(1);
   });
   it('the handle named by activeEdge is is-active', () => {
-    const { rerender } = render(<TimingStrip span={[100, 104]} activeEdge={0} />);
+    const { rerender } = render(<RangeEditor span={[100, 104]} activeEdge={0} />);
     expect(start().className).toContain('is-active');
     expect(end().className).not.toContain('is-active');
-    rerender(<TimingStrip span={[100, 104]} activeEdge={1} />);
+    rerender(<RangeEditor span={[100, 104]} activeEdge={1} />);
     expect(end().className).toContain('is-active');
     expect(start().className).not.toContain('is-active');
   });
   it('apiRef.nudge moves an edge by the step through the strip\'s own limits', () => {
     const apiRef = { current: null };
     const onChange = vi.fn();
-    render(<TimingStrip span={[70.2, 70.6]} onChange={onChange} apiRef={apiRef} />);
+    render(<RangeEditor span={[70.2, 70.6]} onChange={onChange} apiRef={apiRef} />);
     expect(apiRef.current.nudge(1, 0.05)).toBe(true);
     expect(onChange).toHaveBeenLastCalledWith([70.2, 70.65]);
     expect(apiRef.current.nudge(0, 0.5)).toBe(true);
@@ -224,7 +224,7 @@ describe('TimingStrip', () => {
   it('apiRef.nudge refuses a disabled strip', () => {
     const apiRef = { current: null };
     const onChange = vi.fn();
-    render(<TimingStrip span={[70.2, 70.6]} onChange={onChange} apiRef={apiRef} disabled />);
+    render(<RangeEditor span={[70.2, 70.6]} onChange={onChange} apiRef={apiRef} disabled />);
     expect(apiRef.current.nudge(1, 0.05)).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -305,7 +305,7 @@ describe('the strip in the part card', () => {
 describe('the part menu on the strip', () => {
   const own = { id: 'cue:own', label: 'darn' };
   const other = { id: 'cue:n', label: 'heck' };
-  const strip = (onPartMenu) => render(<TimingStrip span={[100, 101]} saved={[100, 101]} row={own} onPartMenu={onPartMenu}
+  const strip = (onPartMenu) => render(<RangeEditor span={[100, 101]} saved={[100, 101]} row={own} onPartMenu={onPartMenu}
     neighbours={[{ id: 'cue:n', span: [102, 103], saved: [102, 103], editable: true, family: 'audio', label: 'heck', row: other }]} />);
   const rightClick = (clientX) => {
     const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY: 20 });
@@ -361,12 +361,12 @@ describe('wheel zoom (owner, 2026-11-30: scroll wheel zooms the cue timeline)', 
   });
   it('a save keeps the zoom when the saved span is still on screen', () => {
     vi.useFakeTimers();
-    const { rerender } = render(<TimingStrip span={[100, 104]} saved={[100, 104]} />);
+    const { rerender } = render(<RangeEditor span={[100, 104]} saved={[100, 104]} />);
     const trackEl = document.querySelector('.cf-strip__track');
     act(() => { trackEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: 300, bubbles: true, cancelable: true })); });
     act(() => { vi.advanceTimersByTime(20); });
     const zoomed = start().style.left;
-    rerender(<TimingStrip span={[100.2, 104]} saved={[100.2, 104]} />);
+    rerender(<RangeEditor span={[100.2, 104]} saved={[100.2, 104]} />);
     expect(start().style.left).not.toBe(zoomed); // the handle moved within the same window …
     const w = 16 * 2 ** -0.2;
     expect(parseFloat(start().style.left)).toBeCloseTo(((100.2 - (102 - w / 2)) / w) * 100, 1); // … not a re-framed one
@@ -411,7 +411,7 @@ describe('moving a whole part (owner, 2026-11-30: the length is right, the place
   it('the moved part stops at 0 and at a neighbour, still keeping its length', () => {
     function Two() {
       const [span, setSpan] = useState([100, 104]);
-      return <><TimingStrip span={span} saved={[100, 104]} onChange={setSpan}
+      return <><RangeEditor span={span} saved={[100, 104]} onChange={setSpan}
         neighbours={[{ id: 'n', span: [105, 106], saved: [105, 106], editable: false, label: 'next' }]} /><output>{spanText(span)}</output></>;
     }
     render(<Two />);
@@ -549,7 +549,7 @@ describe('strip gestures (owner, 2026-11-30)', () => {
     const seek = vi.spyOn(previewStore, 'seekTo').mockImplementation(() => {});
     const onPick = vi.fn();
     const other = { id: 'cue:n', label: 'heck' };
-    render(<TimingStrip span={[100, 101]} saved={[100, 101]} row={{ id: 'cue:own', label: 'darn' }} onPick={onPick}
+    render(<RangeEditor span={[100, 101]} saved={[100, 101]} row={{ id: 'cue:own', label: 'darn' }} onPick={onPick}
       neighbours={[{ id: 'cue:n', span: [102, 103], saved: [102, 103], editable: true, family: 'audio', label: 'heck', row: other }]} />);
     // Window 94–107 over 400 px: 30.77 px a second; the neighbour's band is x 346–377.
     press(trk(), 362, 380);
@@ -591,7 +591,7 @@ describe('the strip in the part card picks a neighbour', () => {
 describe('a part in hand that overlaps a neighbour (Task 10: a new part marked across one)', () => {
   function Over({ other = [101.5, 103], channel = 'audio' }) {
     const [span, setSpan] = useState([100, 102]);
-    return <><TimingStrip span={span} saved={[100, 102]} onChange={setSpan} channel="audio"
+    return <><RangeEditor span={span} saved={[100, 102]} onChange={setSpan} channel="audio"
       neighbours={[{ id: 'cue:n', span: other, saved: other, editable: false, family: 'audio', channel, label: 'heck' }]} /><output>{spanText(span)}</output></>;
   }
   it('a neighbour on another channel crossing it is no overlap, and does not limit its handles either', () => {
@@ -637,11 +637,11 @@ describe('the waveform on the strip (Task 13)', () => {
     expect(document.querySelector('.cf-strip__track.has-wave')).toBeNull();
   });
   it('with peaks over the window, the wave sits in the track and the track says so', async () => {
-    const { reviewPeaks } = await import('./reviewPeaks.js');
+    const { reviewPeaks } = await import('../../ContentFilter/reviewPeaks.js');
     reviewPeaks.setClips('42', [{ name: 'a', start: 90, end: 112, url: '/c/a.mp4', peaksUrl: '/p/a' }]);
     const peaks = btoa(String.fromCharCode(...Array.from({ length: 22 * 200 }, (_, i) => i % 200)));
     const api = async () => ({ v: 1, start: 90, end: 112, rate: 200, peaks });
-    const { usePeaks } = await import('./reviewPeaks.js');
+    const { usePeaks } = await import('../../ContentFilter/reviewPeaks.js');
     // The strip uses the default api (mocked above to answer {}); seed the cache through the hook's own api instead.
     const { renderHook } = await import('@testing-library/react');
     renderHook(() => usePeaks(94, 108, { api }));

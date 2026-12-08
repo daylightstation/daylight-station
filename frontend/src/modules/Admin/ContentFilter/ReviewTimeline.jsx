@@ -4,9 +4,9 @@ import { previewStore } from '../../../../../__app_modules/media/media/browser/c
 import { plays, rowAction } from './reviewScope.js';
 import { timecode } from './ReviewList.jsx';
 import { Button } from '../../../lib/ui/Button.jsx';
-import { Playhead } from './Playhead.jsx';
-import { PendingMark } from './PendingMark.jsx';
-import { stripView, useStripView } from './stripView.js';
+import { Playhead } from '../shared/media/Playhead.jsx';
+import { PendingMark } from '../shared/media/PendingMark.jsx';
+import { stripView, useStripView } from '../shared/media/stripView.js';
 
 /**
  * Two lanes for the rows in the current scope: the whole film, and a window around the cursor.

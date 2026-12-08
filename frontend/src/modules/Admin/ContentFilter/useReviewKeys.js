@@ -109,7 +109,7 @@ export function useReviewKeys(handlers, { enabled = true, partKeys = true, redoO
     })) return;
     // A modal owns the keyboard; a focused button keeps Space/Enter to press itself.
     if (key !== 'Escape' && (active?.closest?.('[role=dialog]') || e.target?.closest?.('[role=dialog]'))) return;
-    // A focused rail tab (ReviewRail.jsx) or timing handle (TimingStrip.jsx) keeps the keys that move it.
+    // A focused rail tab (ReviewRail.jsx) or timing handle (RangeEditor.jsx) keeps the keys that move it.
     if ((active?.getAttribute?.('role') === 'tab' || active?.getAttribute?.('role') === 'slider') && (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'Home' || key === 'End')) return;
     const take = (fn) => { e.preventDefault(); e.stopPropagation(); fn?.(); };
     // Space is the film's play/pause wherever focus is: a clicked button must not take it (it

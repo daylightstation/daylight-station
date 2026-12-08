@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { overlaps, waveColumns } from './reviewPeaks.js';
+import { overlaps, waveColumns } from './peaks.js';
 
 // One bar per COLUMN_PX of width, drawn BAR_PX wide: a zoomed-in window stays a waveform, not blocks.
 const COLUMN_PX = 2;

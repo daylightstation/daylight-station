@@ -4,7 +4,7 @@ import { IconPlus } from '@tabler/icons-react';
 import { DaylightAPI } from '../../../lib/api.mjs';
 import { createAppLogger } from '../../../lib/ui/index.js';
 import { previewStore } from '../../../../../__app_modules/media/media/browser/content-filter/adminWorkspace.mjs';
-import { TimingStrip, MIN_GAP, spanText } from './TimingStrip.jsx';
+import { RangeEditor, MIN_GAP, spanText } from '../shared/media/RangeEditor.jsx';
 import { effectFamily } from './partVisuals.jsx';
 import { plays } from './reviewScope.js';
 import { PART_KINDS, WHAT_ORDER, categoriesFor, checkDraft, handlingFor, channelOf, overlapsOf, previewCue, provisionalRow, toPart, withWhat } from './handPart.js';
@@ -110,7 +110,7 @@ export function PartDraft({ ratingKey, draft, onChange, onSaved = () => {}, onCa
       </div>
       <StripCaption left={<MarkMode alwaysEdges ratingKey={ratingKey} />} />
       <div className="cf-card-part__timing">
-        <TimingStrip span={draft.span} saved={draft.span} channel={channelOf(draft)} minGap={MIN_GAP} disabled={saving} neighbours={near} activeEdge={activeEdge} onActiveEdge={setActiveEdge} apiRef={stripApi}
+        <RangeEditor span={draft.span} saved={draft.span} channel={channelOf(draft)} minGap={MIN_GAP} disabled={saving} neighbours={near} activeEdge={activeEdge} onActiveEdge={setActiveEdge} apiRef={stripApi}
           row={{ id: 'hand-draft', label: draft.label.trim() || k.label }}
           onChange={(span) => set({ span, touched: true })} onNotice={setNotice}
           onDragging={(on) => { if (!on) pass(latest.current.span); }} />

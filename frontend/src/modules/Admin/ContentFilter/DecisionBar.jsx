@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { usePendingMark } from './markStore.js';
+import { usePendingMark } from '../shared/media/markStore.js';
 import { Button, Menu } from '@mantine/core';
 import { IconArrowBackUp, IconChevronDown, IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import { plays } from './reviewScope.js';

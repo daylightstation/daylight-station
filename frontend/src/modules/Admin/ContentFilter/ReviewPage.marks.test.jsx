@@ -26,7 +26,7 @@ vi.mock('../../../../../__app_modules/media/media/browser/playback.mjs', () => (
 const { previewStore } = await import('../../../../../__app_modules/media/media/browser/content-filter/adminWorkspace.mjs');
 const { ContentFilterReview } = await import('./ContentFilterAdmin.jsx');
 const { resetWriteQueues } = await import('./effectHolds.js');
-const { markStore } = await import('./markStore.js');
+const { markStore } = await import('../shared/media/markStore.js');
 
 const row = (id, label, over = {}) => ({ id, peekId: id.split(':')[1], members: [id.split(':')[1]], kind: 'words', group: 'profanity', label, modality: 'said', in: 10, out: 10.5, effect: 'bleep', card: null, handFixed: false, unsure: [], reviewed: null, verdict: null, ...over });
 const base = (rows) => ({ title: 'F', certification: { level: 'machine' }, audit: { ok: true, fresh: true }, wordRulings: {}, rows,

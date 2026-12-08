@@ -10,7 +10,7 @@ import { LANGUAGE_GROUPS } from '../../../../../shared/contracts/content-filter/
 import { clock, groupLabel, timecode } from './ReviewList.jsx';
 import { isSceneRow, plays } from './reviewScope.js';
 import { whyLine } from './whyLine.js';
-import { TimingStrip, MIN_GAP } from './TimingStrip.jsx';
+import { RangeEditor, MIN_GAP } from '../shared/media/RangeEditor.jsx';
 import { RunLock } from './RunLock.jsx';
 import { ChannelIcon, EffectIcon, effectFamily } from './partVisuals.jsx';
 import { PartState } from './PartState.jsx';
@@ -461,7 +461,7 @@ export function RowEditor({ ratingKey, row, onChanged = () => {}, busyText = nul
 
       <div className="cf-card-part__timing">
         {showStrip ? (
-          <TimingStrip span={span} saved={[row.in, row.out]} channel={channelOf(row)} onChange={editSpan} onEdgeMove={edgeLoop} onNotice={setNotice} disabled={stripDisabled} lockedText={busyText ? 'Locked while the run works' : null} saving={pending === 'nudge'} minGap={minGapOf(row)} onDragging={(g) => { setGripped(g); if (g) setFixOpen(true); }} activeEdge={activeEdge} onActiveEdge={setActiveEdge} apiRef={stripApi}
+          <RangeEditor span={span} saved={[row.in, row.out]} channel={channelOf(row)} onChange={editSpan} onEdgeMove={edgeLoop} onNotice={setNotice} disabled={stripDisabled} lockedText={busyText ? 'Locked while the run works' : null} saving={pending === 'nudge'} minGap={minGapOf(row)} onDragging={(g) => { setGripped(g); if (g) setFixOpen(true); }} activeEdge={activeEdge} onActiveEdge={setActiveEdge} apiRef={stripApi}
             neighbours={near} onNeighbourChange={(id, next) => setDrafts((d) => ({ ...d, [id]: next }))}
             row={row} onPartMenu={onPartMenu} onPick={onPickPart} applying={pending === 'nudge'} />
         ) : (

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Playhead } from './Playhead.jsx';
 import { Waveform } from './Waveform.jsx';
-import { usePeaks, overlaps } from './reviewPeaks.js';
+import { overlaps } from './peaks.js';
+import { usePeaksSource } from './PeaksContext.jsx';
 import { PendingMark } from './PendingMark.jsx';
 import { stripView } from './stripView.js';
-import { NUDGE_SEC, NUDGE_BIG_SEC } from './useReviewKeys.js';
-import { previewStore } from '../../../../../__app_modules/media/media/browser/content-filter/adminWorkspace.mjs';
+import { NUDGE_SEC, NUDGE_BIG_SEC } from '../../ContentFilter/useReviewKeys.js';
+import { previewStore } from '../../../../../../__app_modules/media/media/browser/content-filter/adminWorkspace.mjs';
 
 /**
  * A part's timing as a mini timeline (owner, 2026-11-22: "a mini timeline with handlebars i can
@@ -123,11 +124,12 @@ const GRAB_PX = 16;
  * `onPartMenu(row, { x, y })`: a right-click on a band opens that part's menu (PartMenu.jsx); the
  * part in hand's band passes `row`, a neighbour's its own `row`.
  */
-export function TimingStrip({ span, saved = span, onChange = () => {}, onNotice = () => {}, disabled = false, lockedText = null, saving = false, minGap = MIN_GAP, onEdgeMove = null, neighbours = [], onNeighbourChange = () => {},
+export function RangeEditor({ span, saved = span, onChange = () => {}, onNotice = () => {}, disabled = false, lockedText = null, saving = false, minGap = MIN_GAP, onEdgeMove = null, neighbours = [], onNeighbourChange = () => {},
   row = null, onPartMenu = null, onPick = null, applying = false, onDragging = () => {},
   activeEdge = 0, onActiveEdge = () => {}, apiRef = null, channel = null }) {
   const [win, setWin] = useState(() => windowFor(saved));
-  const segments = usePeaks(win[0], win[1]);
+  const usePeaksHook = usePeaksSource();
+  const segments = usePeaksHook(win[0], win[1]);
   const waved = segments.some((x) => overlaps(x, win[0], win[1]));
   const [dragging, setDragging] = useState(null);
   // A pan of the ruler or a range being drawn on empty track ('pan' | 'range'), and that range.
@@ -513,4 +515,4 @@ export function TimingStrip({ span, saved = span, onChange = () => {}, onNotice 
   );
 }
 
-export default TimingStrip;
+export default RangeEditor;
