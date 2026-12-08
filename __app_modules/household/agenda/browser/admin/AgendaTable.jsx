@@ -1,0 +1,321 @@
+// AgendaTable.jsx — the planner: the shared list table with one Input column
+// per meeting date. It loads the series' table, maps it to the list table's
+// rows and columns, turns the table's edits into commands for the outbox, and
+// shows the edits at once. Its only markup of its own is the header line.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { ActionIcon, Alert, Button, Group, Menu, Stack, Text, Title } from '@mantine/core';
+import { notifications } from '@mantine/notifications';
+import { IconDotsVertical, IconHistory } from '@tabler/icons-react';
+import ListDraftEditor from '../../../../../__capabilities/content-catalog/browser/admin/ListDraftEditor.jsx';
+import {
+  fetchContentMetadata,
+} from '../../../../../__capabilities/content-catalog/browser/admin/catalogContentInfo.js';
+import { ActionMenu } from '../../../../../frontend/src/lib/ui/ActionMenu.jsx';
+import { getChildLogger } from '../../../../../frontend/src/lib/logging/singleton.js';
+import { agendaClient } from './agendaClient.js';
+import { useSeriesBreadcrumb } from './agendaBreadcrumbs.js';
+import { useProgramOutbox } from './useProgramOutbox.js';
+import { applyOptimistic, formatMeetingLabel, toCommands, toListAndColumns } from './tableModel.js';
+import { describeChange } from './commandWords.js';
+import ChangesModal from './ChangesModal.jsx';
+
+const REFRESH_MS = 30_000;
+const UNDO_TOAST_MS = 10_000;
+const TYPED_FIELDS = new Set(['title', 'label']);
+
+let plannerLog;
+function logger() {
+  if (!plannerLog) {
+    plannerLog = getChildLogger({ app: 'admin', sessionLog: true }).child({ component: 'AgendaTable' });
+  }
+  return plannerLog;
+}
+
+function timeOf(at) {
+  return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+/** The header's save state: "Saved 13:25", "Saving…", "2 changes waiting", "Could not save: …". */
+export function SaveState({ state, onRetry }) {
+  if (!state) {
+    return null;
+  }
+  if (state.status === 'failed') {
+    return (
+      <Group gap={4} wrap="nowrap">
+        <Text size="sm" c="red" role="status" data-testid="save-state">Could not save: {state.failure}</Text>
+        <Button size="compact-xs" variant="subtle" onClick={onRetry}>Retry</Button>
+      </Group>
+    );
+  }
+  let text = 'Saved';
+  if (state.status === 'saving') {
+    text = 'Saving…';
+  } else if (state.status === 'waiting') {
+    text = `${plural(state.pending, 'change')} waiting`;
+  } else if (state.savedAt) {
+    text = `Saved ${timeOf(state.savedAt)}`;
+  }
+  return <Text size="sm" c="dimmed" role="status" data-testid="save-state">{text}</Text>;
+}
+
+function isTyped(command) {
+  if (command.type !== 'update-row') {
+    return false;
+  }
+  return Object.keys(command.changes).every((key) => TYPED_FIELDS.has(key));
+}
+
+function undoMessage(text, onUndo) {
+  return (
+    <Group gap="xs" justify="space-between" wrap="nowrap">
+      <Text size="sm">{text}</Text>
+      <Button size="compact-xs" variant="subtle" onClick={onUndo}>Undo</Button>
+    </Group>
+  );
+}
+
+/** Words for the table's commands: row titles and meeting dates. */
+function useWords(table) {
+  return useMemo(() => {
+    if (!table) {
+      return null;
+    }
+    const current = table.current;
+    return {
+      seriesTitle: table.series.title,
+      rowTitle: (rowId) => table.program.rows[rowId]?.label || table.program.rows[rowId]?.title || 'An item',
+      dateLabel: (date) => formatMeetingLabel(date, { tonight: date === current.date && Boolean(current.isToday) }),
+    };
+  }, [table]);
+}
+
+/**
+ * Pending edits shown over the last table read. An entry leaves once a read
+ * that started after the server acknowledged it has come back.
+ */
+function useOverlay() {
+  const [entries, setEntries] = useState([]);
+  const sequence = useRef(0);
+  const add = useCallback((commands) => {
+    const added = commands.map((command) => ({ command, ackedAt: null }));
+    setEntries((previous) => [...previous, ...added]);
+  }, []);
+  const acknowledge = useCallback((opIds, rejectedIds) => {
+    sequence.current += 1;
+    const at = sequence.current;
+    setEntries((previous) => previous
+      .filter((entry) => !rejectedIds.has(entry.command.op_id))
+      .map((entry) => (opIds.has(entry.command.op_id) ? { ...entry, ackedAt: at } : entry)));
+  }, []);
+  const readStarted = useCallback(() => sequence.current, []);
+  const readDone = useCallback((startedAt) => {
+    setEntries((previous) => previous.filter((entry) => entry.ackedAt === null || entry.ackedAt > startedAt));
+  }, []);
+  const commands = useMemo(() => entries.map((entry) => entry.command), [entries]);
+  return { commands, add, acknowledge, readStarted, readDone };
+}
+
+export default function AgendaTable({
+  client = agendaClient, seriesId: seriesIdProp, storage, log = logger(),
+}) {
+  const params = useParams();
+  const seriesId = seriesIdProp || params.seriesId;
+  const [searchParams] = useSearchParams();
+  const [serverTable, setServerTable] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [focusDate, setFocusDate] = useState(() => searchParams.get('date'));
+  const [changesDate, setChangesDate] = useState(null);
+  const overlay = useOverlay();
+  const revision = useRef(null);
+  const context = useCallback(() => ({ programRevision: revision.current, surface: 'wide' }), []);
+  const { outbox, state } = useProgramOutbox({ seriesId, client, storage, log, context });
+
+  useSeriesBreadcrumb(seriesId, serverTable?.series?.title);
+
+  const read = useCallback(async () => {
+    const startedAt = overlay.readStarted();
+    try {
+      const { document } = await client.table(seriesId);
+      revision.current = document.revision;
+      setServerTable(document);
+      setLoadError('');
+      overlay.readDone(startedAt);
+    } catch (error) {
+      setLoadError(error.message || 'Could not load the list');
+    }
+  }, [client, seriesId, overlay]);
+
+  useEffect(() => {
+    read();
+  }, [read]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        read();
+      }
+    };
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        read();
+      }
+    }, REFRESH_MS);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [read]);
+
+  const table = useMemo(() => {
+    if (!serverTable) {
+      return null;
+    }
+    return applyOptimistic(serverTable, overlay.commands);
+  }, [serverTable, overlay.commands]);
+  const words = useWords(table);
+  const wordsRef = useRef(words);
+  wordsRef.current = words;
+
+  const undo = useCallback((opId) => {
+    if (!outbox) {
+      return;
+    }
+    const command = outbox.enqueue({ type: 'undo', undoes: opId });
+    overlay.add([command]);
+  }, [outbox, overlay]);
+
+  // Restored edits show at once, with a notice and one Undo for all of them.
+  useEffect(() => {
+    if (!outbox) {
+      return;
+    }
+    const pending = outbox.pendingCommands();
+    log.info?.('agenda.editor.opened', { seriesId, outbox: pending.length, surface: 'wide' });
+    const restored = outbox.getState().restored;
+    if (!restored) {
+      return;
+    }
+    overlay.add(pending);
+    const text = `Restored ${plural(restored.count, 'change')} from ${timeOf(restored.oldestAt)}`;
+    const undoAll = () => {
+      notifications.hide('agenda-restored');
+      [...pending].reverse().forEach((command) => undo(command.op_id));
+    };
+    notifications.show({ id: 'agenda-restored', message: undoMessage(text, undoAll), autoClose: UNDO_TOAST_MS });
+  }, [outbox]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // After each answer: drop refused edits, tell of replaced values, read again.
+  useEffect(() => {
+    if (!outbox) {
+      return undefined;
+    }
+    return outbox.onResult((result) => {
+      const rejectedIds = new Set(result.rejected.map((entry) => entry.op_id));
+      overlay.acknowledge(new Set(result.applied || []), rejectedIds);
+      if (Number.isInteger(result.revision)) {
+        revision.current = result.revision;
+      }
+      for (const replaced of result.overwrote || []) {
+        showReplaced(replaced, undo);
+      }
+      read();
+    });
+  }, [outbox, overlay, read, undo]);
+
+  const onEdit = useCallback((edit) => {
+    if (!outbox || !table) {
+      return;
+    }
+    const currentDate = table.current.date;
+    const commands = toCommands(edit, { table, currentDate, focusDate: focusDate || currentDate });
+    const queued = commands.map((command) => outbox.enqueue(command, { typed: isTyped(command) }));
+    if (!queued.length) {
+      return;
+    }
+    overlay.add(queued);
+    const last = queued[queued.length - 1];
+    const text = describeChange(last, wordsRef.current);
+    const id = `agenda-undo-${last.op_id}`;
+    const onUndo = () => {
+      notifications.hide(id);
+      queued.slice().reverse().forEach((command) => undo(command.op_id));
+    };
+    notifications.show({ id, message: undoMessage(text, onUndo), autoClose: UNDO_TOAST_MS });
+  }, [outbox, table, focusDate, overlay, undo]);
+
+  const model = useMemo(() => (table ? toListAndColumns(table) : null), [table]);
+
+  if (!table) {
+    if (loadError) {
+      return <Alert color="red" variant="light">{loadError}</Alert>;
+    }
+    return <Text size="sm" c="dimmed">Loading…</Text>;
+  }
+
+  const currentDate = table.current.date;
+  const focusColumn = focusDate || currentDate;
+  const changesLabel = table.current.isToday ? 'Changes tonight' : 'Changes this week';
+  return (
+    <Stack gap="sm" className="agenda-table">
+      <Group justify="space-between" wrap="nowrap" gap="sm">
+        <Title order={2} size="h3">{table.series.title}</Title>
+        <Group gap="xs" wrap="nowrap">
+          <SaveState state={state} onRetry={() => outbox?.retry()} />
+          <ActionMenu position="bottom-end" trigger={(
+            <ActionIcon variant="subtle" size="sm" aria-label="More">
+              <IconDotsVertical size={14} />
+            </ActionIcon>
+          )}>
+            <Menu.Item leftSection={<IconHistory size={14} />} onClick={() => setChangesDate(currentDate)}>
+              {changesLabel}
+            </Menu.Item>
+          </ActionMenu>
+        </Group>
+      </Group>
+      <ListDraftEditor
+        list={model.list}
+        columns={model.columns}
+        cellFor={model.cellFor}
+        focusColumn={focusColumn}
+        onEdit={onEdit}
+        sectionEdits={false}
+      />
+      <ChangesModal
+        opened={Boolean(changesDate)}
+        date={changesDate}
+        client={client}
+        seriesId={seriesId}
+        words={words}
+        onRestore={undo}
+        onClose={() => setChangesDate(null)}
+      />
+    </Stack>
+  );
+}
+
+/** "Replaced 'Song 19' set on another device · Undo". */
+async function showReplaced(replaced, undo) {
+  let title = 'a value';
+  try {
+    const info = await fetchContentMetadata(replaced.value);
+    if (info?.title && !info.unresolved) {
+      title = `'${info.title}'`;
+    }
+  } catch {
+    // The toast still says what happened.
+  }
+  const id = `agenda-replaced-${replaced.op_id}`;
+  const onUndo = () => {
+    notifications.hide(id);
+    undo(replaced.op_id);
+  };
+  const text = `Replaced ${title} set on another device`;
+  notifications.show({ id, message: undoMessage(text, onUndo), autoClose: UNDO_TOAST_MS });
+}

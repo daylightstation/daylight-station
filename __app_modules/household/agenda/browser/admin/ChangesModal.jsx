@@ -1,0 +1,94 @@
+// ChangesModal.jsx — "Changes this week": the changes made to one meeting
+// date, newest first, each with Restore (which undoes it).
+import React, { useEffect, useState } from 'react';
+import { Button, Group, Modal, Stack, Text } from '@mantine/core';
+import { ContentValueCard } from '../../../../../__capabilities/content-catalog/browser/admin/ContentDisplays.jsx';
+import {
+  useCatalogContentInfo,
+} from '../../../../../__capabilities/content-catalog/browser/admin/catalogContentInfo.js';
+import { describeChange } from './commandWords.js';
+
+function timeOf(at) {
+  return new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+/** The value a change set, when it set one content value. */
+function valueSet(entry) {
+  const input = entry.after?.value?.input;
+  return typeof input === 'string' ? input : null;
+}
+
+function ChangeValue({ value }) {
+  const contentInfo = useCatalogContentInfo(value);
+  return <ContentValueCard value={value} contentInfo={contentInfo} />;
+}
+
+function ChangeLine({ entry, words, onRestore }) {
+  const change = { type: entry.type, row: entry.target?.row, second: entry.target?.second, date: entry.target?.date };
+  const value = valueSet(entry);
+  return (
+    <Group gap="sm" wrap="nowrap" justify="space-between" className="agenda-change">
+      <Text size="xs" c="dimmed" w={56}>{timeOf(entry.at)}</Text>
+      <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
+        <Text size="sm" truncate>{describeChange(change, words)}</Text>
+        {value && <ChangeValue value={value} />}
+      </Stack>
+      <Button size="compact-xs" variant="subtle" onClick={() => onRestore(entry.op_id)}>Restore</Button>
+    </Group>
+  );
+}
+
+function modalTitle(date, words) {
+  if (!date || !words) {
+    return '';
+  }
+  const label = words.dateLabel(date);
+  return label === 'Tonight' ? 'Changes tonight' : `Changes for ${label}`;
+}
+
+export default function ChangesModal({ opened, date, client, seriesId, words, onRestore, onClose }) {
+  const [entries, setEntries] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!opened || !date) {
+      return undefined;
+    }
+    let current = true;
+    setEntries(null);
+    setError('');
+    client.journal(seriesId, { date })
+      .then(({ document }) => {
+        if (current) {
+          setEntries(document.entries.filter((entry) => entry.type !== 'journal-gap'));
+        }
+      })
+      .catch((failure) => {
+        if (current) {
+          setError(failure.message || 'Could not read the changes');
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [opened, date, client, seriesId]);
+
+  const restore = (opId) => {
+    onRestore(opId);
+    onClose();
+  };
+  const title = modalTitle(date, words);
+
+  return (
+    <Modal opened={opened} onClose={onClose} title={title} size="md">
+      <Stack gap="xs">
+        {error && <Text size="sm" c="red">{error}</Text>}
+        {!error && !entries && <Text size="sm" c="dimmed">Loading…</Text>}
+        {entries?.length === 0 && <Text size="sm" c="dimmed">No changes yet.</Text>}
+        {entries?.map((entry) => (
+          <ChangeLine key={entry.op_id} entry={entry} words={words} onRestore={restore} />
+        ))}
+      </Stack>
+    </Modal>
+  );
+}

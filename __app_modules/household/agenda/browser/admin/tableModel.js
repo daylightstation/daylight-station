@@ -1,0 +1,457 @@
+// tableModel.js — the planner's mapping between the server's table (one
+// column per meeting date) and the shared list table (ListDraftEditor with
+// date columns), and from the table's edit events to program commands.
+// Pure: no React, no I/O.
+import { applyCommand } from '../../portable/programCommands.mjs';
+import { resolveTable } from '../../portable/resolveTable.mjs';
+
+const ACTION_KEYS = ['play', 'queue', 'list', 'display', 'launch', 'open'];
+const DEFAULT_ACTION = 'Play';
+const NEW_ROW_TITLE = 'New item';
+
+/** A cell flag in the household's words, shown as the cell's small mark. */
+export const FLAG_TEXT = {
+  repeats_last: 'Same as last time',
+  not_picked: 'Not chosen yet: last time\'s stays',
+  used_recently: 'Played in the last few weeks',
+  sequence_finished: 'Nothing left in order: choose what comes after',
+  cannot_play: 'This can\'t be played',
+};
+
+/* ---------- dates ---------- */
+
+function localDate(isoDate) {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/** "Tonight" for the current meeting on its own day, else "Sun, Dec 14". */
+export function formatMeetingLabel(isoDate, { tonight = false } = {}) {
+  if (tonight) {
+    return 'Tonight';
+  }
+  const format = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return format.format(localDate(isoDate));
+}
+
+/* ---------- list items ---------- */
+
+function capitalize(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The content an item plays, in either encoding (input, or a legacy action key). */
+export function itemInput(item) {
+  if (!item) {
+    return '';
+  }
+  if (typeof item.input === 'string' && item.input) {
+    return item.input;
+  }
+  const key = ACTION_KEYS.find((action) => item[action]);
+  if (!key) {
+    return '';
+  }
+  const payload = item[key];
+  if (key === 'open') {
+    return `app:${payload}`;
+  }
+  if (typeof payload === 'string') {
+    return payload;
+  }
+  return payload?.contentId || '';
+}
+
+/** The item's action label ('Play', 'Open', …). */
+export function itemActionLabel(item) {
+  if (typeof item?.action === 'string' && item.action) {
+    return capitalize(item.action.toLowerCase());
+  }
+  const key = ACTION_KEYS.find((action) => item?.[action]);
+  return key ? capitalize(key) : DEFAULT_ACTION;
+}
+
+/** The item without its target, so a new input and action can be set in one encoding. */
+function withoutTarget(item) {
+  const copy = { ...item };
+  for (const key of ACTION_KEYS) {
+    delete copy[key];
+  }
+  delete copy.input;
+  delete copy.action;
+  return copy;
+}
+
+function rowOrder(program) {
+  return program.sections.flatMap((section) => section.rows);
+}
+
+function sectionOf(program, rowId) {
+  return program.sections.find((section) => section.rows.includes(rowId));
+}
+
+function entryFor(column, rowId) {
+  return column?.rows?.find((entry) => entry.rowId === rowId);
+}
+
+/** Unchecked in the first column means "off from the current meeting on". */
+function rowOnFrom(row, currentDate) {
+  return !row.off_from || row.off_from > currentDate;
+}
+
+function shownInRange(table, rowId) {
+  return table.columns.some((column) => entryFor(column, rowId));
+}
+
+function rowItem({ rowId, row, currentColumn, currentDate }) {
+  const current = entryFor(currentColumn, rowId);
+  const fields = withoutTarget(row.item || {});
+  const item = { ...fields, uid: rowId, title: row.title };
+  if (row.label !== undefined) {
+    item.label = row.label;
+  }
+  const source = current?.item || row.item || {};
+  const input = itemInput(source);
+  if (input) {
+    item.input = input;
+  }
+  item.action = itemActionLabel(source);
+  item.active = rowOnFrom(row, currentDate);
+  return item;
+}
+
+function marksFor(flags) {
+  return (flags || [])
+    .filter((flag) => FLAG_TEXT[flag])
+    .map((flag) => ({ key: flag, text: FLAG_TEXT[flag] }));
+}
+
+const ABSENT_CELL = Object.freeze({ value: '', active: false });
+
+function cellFrom(entry) {
+  if (!entry) {
+    return ABSENT_CELL;
+  }
+  return {
+    value: itemInput(entry.item),
+    action: itemActionLabel(entry.item),
+    active: entry.state === 'on',
+    filledByRow: entry.source === 'rule',
+    marks: marksFor(entry.flags),
+  };
+}
+
+/** A passed date with nothing held (before the list began) is not shown. */
+function isShown(column) {
+  return !column.held || column.skipped || column.rows.length > 0;
+}
+
+/**
+ * { list, columns, cellFor } for ListDraftEditor. Rows are the program's
+ * rows shown on any of the dates; columns are the meeting dates.
+ */
+export function toListAndColumns(table) {
+  const program = table.program;
+  const currentDate = table.current.date;
+  const currentColumn = table.columns.find((column) => column.date === currentDate);
+  const sections = program.sections.map((section) => {
+    const rowIds = section.rows.filter((rowId) => program.rows[rowId] && shownInRange(table, rowId));
+    const items = rowIds.map((rowId) => rowItem({ rowId, row: program.rows[rowId], currentColumn, currentDate }));
+    return { uid: section.uid, title: section.title || '', items };
+  });
+  const columns = table.columns.filter(isShown).map((column) => {
+    const current = column.date === currentDate;
+    return {
+      key: column.date,
+      label: formatMeetingLabel(column.date, { tonight: current && Boolean(table.current.isToday) }),
+      current,
+      readOnly: Boolean(column.held),
+      skipped: Boolean(column.skipped),
+    };
+  });
+  const byDate = new Map(table.columns.map((column) => [column.date, column]));
+  const cellFor = (item, column) => cellFrom(entryFor(byDate.get(column.key), item.uid));
+  return { list: { sections }, columns, cellFor };
+}
+
+/* ---------- edits to commands ---------- */
+
+let rowCounter = 0;
+
+/** A fresh row id: plain letters and digits, safe in list uids and file names. */
+export function newRowId() {
+  rowCounter += 1;
+  const random = globalThis.crypto?.randomUUID?.().slice(0, 8) || String(Date.now());
+  return `row-${random}${rowCounter}`;
+}
+
+function shownInput(table, rowId, date) {
+  const column = table.columns.find((entry) => entry.date === date);
+  return itemInput(entryFor(column, rowId)?.item) || null;
+}
+
+/** On a row that walks a source in order, a value it would not reach is for that date only. */
+function outsideOrder(table, rowId, input) {
+  const row = table.program.rows[rowId];
+  if (row?.rule?.kind !== 'next') {
+    return false;
+  }
+  const walked = table.columns
+    .map((column) => entryFor(column, rowId))
+    .filter((entry) => entry && entry.source !== 'planned')
+    .map((entry) => itemInput(entry.item));
+  return !walked.includes(input);
+}
+
+function withoutUndefined(object) {
+  return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
+}
+
+function cellCommands(edit, table) {
+  const { itemUid: row, column: date, changes } = edit;
+  const commands = [];
+  if (typeof changes.active === 'boolean') {
+    commands.push({ type: 'set-cell-on', row, date, on: changes.active });
+  }
+  const value = withoutUndefined({ ...changes, active: undefined });
+  if (Object.keys(value).length) {
+    if (value.input && outsideOrder(table, row, value.input)) {
+      value.once = true;
+    }
+    const prev = { input: shownInput(table, row, date) };
+    commands.push({ type: 'set-cell', row, date, value, prev });
+  }
+  return commands;
+}
+
+/** The row's own settings from a list-item change (label, target, artwork, …). */
+export function rowChanges(row, changes) {
+  const result = {};
+  const itemChanges = { ...changes };
+  delete itemChanges.active;
+  for (const key of ['title', 'label']) {
+    if (key in itemChanges) {
+      result[key] = itemChanges[key];
+      delete itemChanges[key];
+    }
+  }
+  const targetKey = ACTION_KEYS.find((key) => itemChanges[key] !== undefined && itemChanges[key] !== null);
+  let item = { ...(row.item || {}) };
+  if (targetKey) {
+    const input = itemInput({ [targetKey]: itemChanges[targetKey] });
+    item = { ...withoutTarget(item), input, action: capitalize(targetKey) };
+  }
+  for (const key of [...ACTION_KEYS, 'input', 'action']) {
+    delete itemChanges[key];
+  }
+  for (const [key, value] of Object.entries(itemChanges)) {
+    if (value === null || value === undefined) {
+      delete item[key];
+    } else {
+      item[key] = value;
+    }
+  }
+  if (JSON.stringify(item) !== JSON.stringify(row.item || {})) {
+    result.item = item;
+  }
+  return result;
+}
+
+function newRowSettings(item) {
+  const title = item.title || item.label || NEW_ROW_TITLE;
+  const settings = rowChanges({ item: {} }, item);
+  return { title, item: settings.item || {} };
+}
+
+function copyOfRow(row) {
+  const copy = { title: row.title, item: structuredClone(row.item || {}) };
+  for (const key of ['label', 'rule', 'setup']) {
+    if (row[key] !== undefined) {
+      copy[key] = structuredClone(row[key]);
+    }
+  }
+  return copy;
+}
+
+function swapCommand(edit, table, date) {
+  const first = edit.firstUid;
+  const second = edit.secondUid;
+  const values = {
+    [first]: withoutUndefined({ input: shownInput(table, second, date) || undefined }),
+    [second]: withoutUndefined({ input: shownInput(table, first, date) || undefined }),
+  };
+  return { type: 'swap-cells', first, second, date, values };
+}
+
+/**
+ * The commands for one table edit. `currentDate` is the current meeting
+ * (row-level changes start there); `focusDate` the date in view (a swap or an
+ * added row applies there). Section edits have no command: [].
+ */
+export function toCommands(edit, { table, currentDate, focusDate }) {
+  const program = table.program;
+  const onDate = focusDate || currentDate;
+  if (edit.type === 'update-cell') {
+    return cellCommands(edit, table);
+  }
+  if (edit.type === 'update-item') {
+    const row = program.rows[edit.itemUid];
+    if (!row) {
+      return [];
+    }
+    const commands = [];
+    if (typeof edit.changes.active === 'boolean') {
+      commands.push({ type: 'set-row-on', row: edit.itemUid, date: currentDate, on: edit.changes.active });
+    }
+    const changes = rowChanges(row, edit.changes);
+    if (Object.keys(changes).length) {
+      commands.push({ type: 'update-row', row: edit.itemUid, changes });
+    }
+    return commands;
+  }
+  if (edit.type === 'add-item') {
+    const command = {
+      type: 'add-row',
+      rowId: newRowId(),
+      section: edit.sectionUid,
+      date: onDate,
+      row: newRowSettings(edit.item || {}),
+    };
+    return [command];
+  }
+  if (edit.type === 'duplicate-item') {
+    const row = program.rows[edit.itemUid];
+    const section = sectionOf(program, edit.itemUid);
+    if (!row || !section) {
+      return [];
+    }
+    const before = section.rows[section.rows.indexOf(edit.itemUid) + 1];
+    const command = { type: 'add-row', rowId: newRowId(), section: section.uid, date: onDate, row: copyOfRow(row) };
+    if (before) {
+      command.before = before;
+    }
+    return [command];
+  }
+  if (edit.type === 'delete-item') {
+    return [{ type: 'delete-row', row: edit.itemUid, date: currentDate }];
+  }
+  if (edit.type === 'move-item') {
+    const section = edit.toSectionUid || sectionOf(program, edit.itemUid)?.uid;
+    const command = { type: 'move-row', row: edit.itemUid, section };
+    if (edit.beforeUid) {
+      command.before = edit.beforeUid;
+    }
+    return [command];
+  }
+  if (edit.type === 'swap-items') {
+    return [swapCommand(edit, table, onDate)];
+  }
+  return [];
+}
+
+/* ---------- optimistic display ---------- */
+
+function applyAll(program, commands, currentDate, calendar) {
+  let next = program;
+  for (const command of commands) {
+    if (command.type === 'undo') {
+      continue;
+    }
+    try {
+      next = applyCommand(next, command, { currentDate, calendar }).program;
+    } catch {
+      // The server will refuse it too; the refusal is shown when it answers.
+    }
+  }
+  return next;
+}
+
+/** What the browser can know of the past: each row's input at the last held date shown. */
+function heldInputs(table) {
+  const held = {};
+  for (const column of table.columns) {
+    if (!column.held || column.skipped) {
+      continue;
+    }
+    for (const entry of column.rows || []) {
+      if (entry.state === 'on') {
+        held[entry.rowId] = itemInput(entry.item) || undefined;
+      }
+    }
+  }
+  return held;
+}
+
+/** A walked row's order, as far as the dates shown reveal it. */
+function visibleSequences(table, program) {
+  const sequences = {};
+  for (const rowId of rowOrder(program)) {
+    if (program.rows[rowId]?.rule?.kind !== 'next') {
+      continue;
+    }
+    const inputs = table.columns
+      .map((column) => entryFor(column, rowId))
+      .filter((entry) => entry && entry.source !== 'planned')
+      .map((entry) => itemInput(entry.item))
+      .filter(Boolean);
+    sequences[rowId] = [...new Set(inputs)];
+  }
+  return sequences;
+}
+
+function localColumns(program, dates, context) {
+  const resolved = resolveTable({ program, dates, ...context });
+  return new Map(resolved.map((column) => [column.date, column]));
+}
+
+function sameEntry(left, right) {
+  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+}
+
+/** One open column after the edits: the server's cells, except those the edits changed. */
+function mergeColumn({ column, before, after, program }) {
+  if (after.skipped) {
+    return { ...column, skipped: true, rows: [] };
+  }
+  const rows = [];
+  for (const rowId of rowOrder(program)) {
+    const server = entryFor(column, rowId);
+    const old = entryFor(before, rowId);
+    const changed = entryFor(after, rowId);
+    const entry = sameEntry(old, changed) ? server : changed;
+    if (entry) {
+      rows.push(entry);
+    }
+  }
+  return { ...column, skipped: false, rows };
+}
+
+/**
+ * The table as it will be once `commands` are applied: the program edited
+ * with the shared command functions and the open dates re-resolved with the
+ * shared resolver. Only cells the edits change take the local result; the
+ * rest keep the server's values (it knows the full history and sequences).
+ */
+export function applyOptimistic(table, commands) {
+  if (!commands.length) {
+    return table;
+  }
+  const currentDate = table.current.date;
+  const calendar = table.series?.calendar;
+  const program = applyAll(table.program, commands, currentDate, calendar);
+  if (program === table.program) {
+    return table;
+  }
+  const openDates = table.columns.filter((column) => !column.held).map((column) => column.date);
+  const context = { held: heldInputs(table), sequences: visibleSequences(table, table.program) };
+  const before = localColumns(table.program, openDates, context);
+  const after = localColumns(program, openDates, context);
+  const columns = table.columns.map((column) => {
+    if (column.held) {
+      return column;
+    }
+    return mergeColumn({ column, before: before.get(column.date), after: after.get(column.date), program });
+  });
+  return { ...table, program, columns };
+}
+
