@@ -702,7 +702,7 @@ describe('carry on keeps only plays someone would resume, ranked (Phase 4)', () 
       const service = new HouseholdMediaMemoryService({ ...deps, playLedger, playReadingConfig: () => config });
       const { items } = await service.carryOn({});
       expect(items.map((i) => i.contentId)).toEqual(['plex:film']);
-      expect(items[0]).toMatchObject({ continuePolicy: { count: 'continue', reason: 'from:query' } });
+      expect(items[0]).not.toHaveProperty('continuePolicy');
     });
 
     it('a policy whose rules are all invalid falls back to the built-ins and warns', async () => {

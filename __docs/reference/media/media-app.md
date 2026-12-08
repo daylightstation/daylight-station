@@ -1828,11 +1828,11 @@ itself, in the place it wants them.
 Continue listening rows (books, talks) are not judged by these rules: listened
 time decides them, and a book heard from a list or in bed is still resumed. A
 `parent` rule meeting a play with no list id counts it as `history`. A rule
-that matches and says `continue` wins over the kind of play: the item is
-offered even if it was an occasion, an app play, a routine or ambient (the
-song, finished, too-short, barely-started, credits and stale checks still
-apply). With no matching rule, kinds apply as before. A next episode left out by a rule is not offered by Something
-for now either.
+that matches and says `continue` wins over an occasion, an app play, a routine
+and ambient listening, never over a test play (`not-household`); the song,
+finished, too-short, barely-started, credits and stale checks still apply.
+With no matching rule, kinds apply as before. A next episode left out by a
+rule is not offered by Something for now either.
 
 **The household's policy** lives in its own file. The media config
 (`household/media/config.yml`) holds a reference:
@@ -1863,7 +1863,8 @@ A rule matches on any of `device` (ledger device id, `*` wildcard), `list`
 `from` (launched-from kind), `initiation` (a value or a list each), `hours`
 (local time of the play; may wrap midnight), `clip: true` and `entry:
 true|false`, and needs at least one matcher other than `entry`. `count` is
-`continue`, `parent` or `history`. Invalid rules are skipped.
+`continue`, `parent` or `history`. Only the first 32 entries are read; later
+ones are ignored. Invalid rules are skipped.
 
 The built-ins apply when there is no file, the `$ref` does not resolve (a
 `config.ref.*` warning, see `__docs/reference/core/configuration.md`,

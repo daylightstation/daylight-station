@@ -89,6 +89,15 @@ describe('carryOnVerdict: why the play happened (continuePolicy)', () => {
     expect(carryOnVerdict(film({ ...chosen, type: 'track' }), { kind: 'ambient', now: NOW }))
       .toEqual({ keep: false, reason: 'song' });
   });
+  it('a matched continue rule never brings back a test play', () => {
+    expect(carryOnVerdict(film({ continuePolicy: { count: 'continue', reason: 'from:query' } }), { kind: 'not-household', now: NOW }))
+      .toEqual({ keep: false, reason: 'kind:not-household' });
+  });
+  it('a kept item does not carry its continuePolicy out of the ranking', () => {
+    const { items } = rankCarryOn([film({ continuePolicy: { count: 'continue', reason: 'from:query' } })], { kindOf: () => 'occasion', now: NOW });
+    expect(items.map((i) => i.contentId)).toEqual(['plex:1']);
+    expect(items[0]).not.toHaveProperty('continuePolicy');
+  });
   it('with no matching rule the kind of play still decides', () => {
     expect(carryOnVerdict(film(), { kind: 'occasion', now: NOW })).toEqual({ keep: false, reason: 'kind:occasion' });
     expect(carryOnVerdict(film({ continuePolicy: { count: 'continue', reason: null } }), { kind: 'occasion', now: NOW }))

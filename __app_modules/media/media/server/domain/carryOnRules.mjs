@@ -43,7 +43,8 @@ export function carryOnVerdict(entry, { kind, now, rules = CARRY_ON_RULES }) {
   const policy = entry.continuePolicy;
   if (policy && policy.count !== 'continue') return drop(`policy:${policy.reason}`);
   // A rule that matched and said continue is the household's choice: it wins
-  // over the kind of play (an occasion, an app). With no matching rule (no
+  // over the kind of play (an occasion, an app), never over a test play
+  // (not-household). With no matching rule (no
   // reason) the kind still decides. The other checks below still apply.
   const chosen = policy?.count === 'continue' && policy.reason != null;
   // A list offered in place of its plays: no playhead of its own, only its age.
@@ -59,7 +60,8 @@ export function carryOnVerdict(entry, { kind, now, rules = CARRY_ON_RULES }) {
   if (entry.continueListening === true) {
     return CONTINUE_DROPPED_KINDS.has(kind) ? drop(`kind:${kind}`) : { keep: true, reason: null };
   }
-  if (!chosen && kind && kind !== 'media') return drop(`kind:${kind}`);
+  // A test or development play is never household use, whatever a rule says.
+  if (kind && kind !== 'media' && (!chosen || kind === 'not-household')) return drop(`kind:${kind}`);
   if (entry.type === 'track') return drop('song');
   const age = ageDays(entry, now);
   const staleAfter = rules.staleDays[entry.type] ?? rules.staleDays.default;
@@ -129,7 +131,9 @@ export function rankCarryOn(entries, { now, kindOf, thisScreenIds = [], momentum
   for (const { entry, key, score } of kept) {
     if (seen.has(key)) { dropped.push({ contentId: entry.contentId, reason: 'same-series' }); continue; }
     seen.add(key);
-    if (items.length < limit) items.push({ ...entry, score: Math.round(score * 1000) / 1000 });
+    // continuePolicy is the ranking's input, not part of the response.
+    const { continuePolicy, ...shown } = entry;
+    if (items.length < limit) items.push({ ...shown, score: Math.round(score * 1000) / 1000 });
   }
   return { items, dropped };
 }

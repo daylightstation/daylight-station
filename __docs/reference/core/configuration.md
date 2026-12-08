@@ -668,9 +668,9 @@ follow `$ref`.
 ### Media DOMAIN config keys (`household/media/config.yml`)
 
 **`continue_watching`.**
-Decides which plays carry on (the phone's Continue watching) leaves out, or
-offers as the list they were queued from. The media config holds only a
-reference:
+Which plays carry on (the phone's Continue watching) offers, and as what:
+the item itself, the list it was queued from, or nothing. The media config
+holds only a reference:
 
 ```yaml
 continue_watching:
@@ -698,7 +698,8 @@ rules:
 
 `count` is `continue`, `parent` or `history`. Matchers: `device`, `list`,
 `surface`, `from`, `initiation`, `hours` (local, may wrap midnight), `clip`,
-`entry`; `device` and `list` take `*` wildcards. Invalid rules are dropped.
+`entry`; `device` and `list` take `*` wildcards. Only the first 32 entries
+are read; later ones are ignored. Invalid rules are dropped.
 The built-ins apply only when there is no valid rule: no file, an unresolved
 `$ref`, or every rule invalid. In the last case the service logs
 `media.carry-on.policy_invalid` with `{ rules: <count given> }`. Read per
