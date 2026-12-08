@@ -11,6 +11,7 @@
  * Also serves the planner's table (held columns from their files, open
  * columns resolved from the program) and undo from the journal.
  */
+import { UnplayableInputs } from './UnplayableInputs.mjs';
 import { sha256Text } from '#system/utils/sha256.mjs';
 import { currentOccurrence, meetingDatesFrom, addDays, rolloverDate } from '../../portable/occurrences.mjs';
 import { applyCommand, undoCheck } from '../../portable/programCommands.mjs';
@@ -131,8 +132,18 @@ function heldRows(program, column) {
   return rows;
 }
 
+/** The inputs of the rows that play on the dates shown, for the playability check. */
+function shownInputs(columns, dates) {
+  const shown = new Set(dates);
+  return columns
+    .filter((column) => shown.has(column.date))
+    .flatMap((column) => column.rows)
+    .filter((row) => row.state === 'on')
+    .map((row) => row.item?.input);
+}
+
 export class AgendaProgramService {
-  constructor({ store, writer, clock = () => new Date(), logger = console }) {
+  constructor({ store, writer, clock = () => new Date(), logger = console, playability = null }) {
     if (!store || typeof writer?.writeOpen !== 'function') {
       throw new Error('AgendaProgramService requires a store and an occurrence writer');
     }
@@ -140,6 +151,7 @@ export class AgendaProgramService {
     this.writer = writer;
     this.clock = clock;
     this.logger = logger;
+    this.unplayable = new UnplayableInputs({ playability, clock, logger });
   }
 
   /* ---------- reading ---------- */
@@ -624,7 +636,9 @@ export class AgendaProgramService {
         });
         const { sequences } = await this.writer.loadSequences({ program, seriesId });
         const { held, history } = heldState;
-        resolved = resolveTable({ program, dates: open, held, sequences, history });
+        const plain = resolveTable({ program, dates: open, held, sequences, history });
+        const unplayable = await this.unplayable.find(shownInputs(plain, dates));
+        resolved = resolveTable({ program, dates: open, held, sequences, history, unplayable });
       }
       const resolvedByDate = new Map(resolved.map((column) => [column.date, column]));
 

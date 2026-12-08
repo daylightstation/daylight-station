@@ -313,6 +313,28 @@ describe('table', () => {
     expect(table.columns[2].date).toBe('2026-01-07');
   });
 
+  it('flags an upcoming cell whose source answered that its content is gone', async () => {
+    const asked = [];
+    const playability = {
+      canPlay: async (input) => {
+        asked.push(input);
+        return { state: input === 'src:song/1' ? 'missing' : 'playable', sourceId: 'src' };
+      },
+    };
+    const writer = new OccurrenceWriter({ store, directory, sequenceSource, clock: () => now, logger });
+    service = new AgendaProgramService({ store, writer, clock: () => now, logger, playability });
+    const table = await service.table({ ...ids, from: '2025-12-31', count: 3 });
+    const cellOf = (date, rowId) => table.columns.find((column) => column.date === date)
+      .rows.find((row) => row.rowId === rowId);
+    expect(cellOf('2026-01-07', 'b').flags).toContain('cannot_play');
+    expect(cellOf('2026-01-07', 'a').flags).not.toContain('cannot_play');
+    // Held dates are not checked; a second read uses the cached answers.
+    expect(asked).not.toContain('src:song/0');
+    const count = asked.length;
+    await service.table({ ...ids, from: '2025-12-31', count: 3 });
+    expect(asked.length).toBe(count);
+  });
+
   it('reports the last held value of each row', async () => {
     expect(await service.heldValues(ids)).toEqual({ a: 'app:game', r: 'x:2' });
   });

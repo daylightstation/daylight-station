@@ -181,4 +181,12 @@ describe('the jobs that keep program series written', () => {
     expect(logs.filter((entry) => entry.event === 'agenda.occurrence.cannot_play')).toEqual([]);
     expect(logs.filter((entry) => entry.event === 'agenda.occurrence.playability_unknown')).toHaveLength(2);
   });
+
+  it('the planner\'s table marks a row whose source answers its content is gone', async () => {
+    const playability = { canPlay: async () => ({ state: 'missing', sourceId: 'library' }) };
+    const runtime = runtimeWith({ programJobs: false, playability });
+    const table = await runtime.program.service.table({ householdId: 'h', seriesId: 'midweek' });
+    const open = table.columns.find((column) => !column.held && column.rows.length);
+    expect(open.rows.find((row) => row.rowId === 'a').flags).toContain('cannot_play');
+  });
 });
