@@ -7,9 +7,13 @@
  * @module location/composition
  */
 import { LocationSourceWatch } from './application/usecases/LocationSourceWatch.mjs';
+import { IngestPoints } from './application/usecases/IngestPoints.mjs';
+import { AuthorizeLocationDevice } from './application/usecases/AuthorizeLocationDevice.mjs';
 import {
   SystemClock, HarvesterHealthSourceSink, HomeAssistantPresenceWitness, createGeoPulseStore,
+  YamlIngestLedger, EventBusLocationEvents, DeviceTokenAuthorizer,
 } from './adapters/index.mjs';
+import { createLocationRouter } from './api/locationRouter.mjs';
 
 const WATCH_INTERVAL_MS = 15 * 60 * 1000;
 
@@ -24,19 +28,38 @@ const WATCH_INTERVAL_MS = 15 * 60 * 1000;
  * @param {{every: (ms: number, task: Function) => Function}} [deps.scheduler]
  * @param {() => number} [deps.now]
  * @param {(user: string) => boolean} [deps.heartbeatExpected] - the user's phone sends hourly heartbeats
- * @param {Object} [deps.adapters] - replacements for the built adapters (tests): {timeline}
+ * @param {(deviceKey: string) => Object|null} [deps.deviceConfig] - a household device's entry
+ * @param {(deviceKey: string, token: string) => true|string} [deps.checkDeviceToken] - the phone token check
+ * @param {() => string} [deps.ledgerPath] - the ingest ledger file, without extension
+ * @param {(topic: string, payload: Object) => void} [deps.publish] - the household event bus
+ * @param {Object} [deps.adapters] - replacements for the built adapters (tests): {timeline, store, ledger}
  * @param {Object} [deps.logger]
  */
 export function createLocationModule({
   httpClient, getUserAuth, listUsers,
   trackerFor = () => null, haGateway = () => null,
   recordSourceHealth = null, scheduler = null, now = () => Date.now(),
-  heartbeatExpected = () => false, adapters = {}, logger = console,
+  heartbeatExpected = () => false,
+  deviceConfig = () => null, checkDeviceToken = () => 'no_token_check', ledgerPath = null, publish = null,
+  adapters = {}, logger = console,
 }) {
   const moduleLogger = logger.child?.({ module: 'location' }) ?? logger;
   const clock = new SystemClock({ now });
-  const store = adapters.timeline ? null : createGeoPulseStore({ getUserAuth, httpClient, now, logger: moduleLogger });
-  const timeline = adapters.timeline ?? store.timeline;
+  const vendor = adapters.timeline && adapters.store
+    ? null
+    : createGeoPulseStore({ getUserAuth, httpClient, now, logger: moduleLogger });
+  const timeline = adapters.timeline ?? vendor.timeline;
+  const store = adapters.store ?? vendor.store;
+  const ledger = adapters.ledger ?? (ledgerPath ? new YamlIngestLedger({ basePath: ledgerPath }) : null);
+
+  const authorizeDevice = new AuthorizeLocationDevice({
+    authorizer: new DeviceTokenAuthorizer({ deviceConfig, checkToken: checkDeviceToken }),
+    logger: moduleLogger,
+  });
+  const ingestPoints = ledger ? new IngestPoints({
+    store, ledger, events: new EventBusLocationEvents({ publish }), clock, logger: moduleLogger,
+  }) : null;
+  const router = ingestPoints ? createLocationRouter({ authorizeDevice, ingestPoints }) : null;
 
   const sourceWatch = recordSourceHealth ? new LocationSourceWatch({
     timeline,
@@ -47,7 +70,9 @@ export function createLocationModule({
 
   const stops = [];
   return {
+    router,
     sourceWatch,
+    ingestPoints,
     /**
      * Start timers. The gap watch runs only in the copy that owns the data (the
      * container or a token writer), like the harvester health monitor itself.

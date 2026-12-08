@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createDefaultAuthenticationConfiguration, withStateGatesAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
+import { createDefaultAuthenticationConfiguration, withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
 
 describe('createDefaultAuthenticationConfiguration', () => {
   it('defines the default application access policy without changing its persisted shape', () => {
@@ -23,6 +23,18 @@ describe('createDefaultAuthenticationConfiguration', () => {
     });
     expect(config.roles.parent.apps).toEqual(['fitness', 'state-gates']);
     expect(config.roles.sysadmin.apps).toEqual(['*']);
+    expect(config.app_routes['state-gates']).toEqual(['state-gates/*', 'entitlements/*']);
+  });
+
+  it('protects location routes for existing configurations', () => {
+    const config = withLocationAuthenticationConfiguration(withStateGatesAuthenticationConfiguration({
+      roles: { parent: { apps: ['fitness'] }, kiosk: { apps: ['tv'] }, guest: { apps: [] } },
+      app_routes: { fitness: ['fitness/*'] },
+    }));
+    expect(config.roles.parent.apps).toEqual(['fitness', 'state-gates', 'location']);
+    expect(config.roles.kiosk.apps).toEqual(['tv', 'state-gates', 'location']);
+    expect(config.roles.guest.apps).toEqual([]);
+    expect(config.app_routes.location).toEqual(['location/*']);
     expect(config.app_routes['state-gates']).toEqual(['state-gates/*', 'entitlements/*']);
   });
 });

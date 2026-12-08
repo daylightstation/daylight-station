@@ -178,7 +178,7 @@ import { KioskFrictionTracker } from '#apps/devices/services/KioskFrictionTracke
 
 // AI router import
 import { createAIRouter } from "./4_api/v1/routers/ai.mjs";
-import { withStateGatesAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
+import { withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
 
 // Health mentions router (CoachChat autocomplete)
 
@@ -666,7 +666,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     authentication: new NodeAuthenticationPrimitives(),
     logger: rootLogger.child({ module: 'auth' }),
   });
-  const authConfig = withStateGatesAuthenticationConfiguration(dataService.system.read('config/auth') || {});
+  const authConfig = withLocationAuthenticationConfiguration(withStateGatesAuthenticationConfiguration(dataService.system.read('config/auth') || {}));
   const jwtSecret = authConfig?.jwt?.secret || '';
   const jwtConfig = authConfig?.jwt || { issuer: 'daylight-station', expiry: '10y', algorithm: 'HS256' };
 
@@ -1498,6 +1498,19 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     haGateway: () => (householdAdapters?.has?.('home_automation') ? householdAdapters.get('home_automation') : null),
     recordSourceHealth: (event) => locationHealthMonitor?.record(event),
     scheduler: new NodeApplicationScheduler(),
+    // The phone sends its own device token (the inbox token) and names itself;
+    // devices.yml binds it to users with `location: {users: [...]}`.
+    deviceConfig: (deviceKey) => configService.getDeviceConfig?.(deviceKey) ?? null,
+    checkDeviceToken: createDeviceTokenCheck({
+      tokenFor: createHouseholdTokenLookup({
+        configService,
+        readFresh: (ref) => householdAuthReader.read(ref),
+        authRefFor: (deviceId) => configService.getDeviceConfig?.(deviceId)?.content_control?.auth_ref,
+      }),
+      logger: rootLogger.child?.({ module: 'location' }) ?? rootLogger,
+    }),
+    ledgerPath: () => configService.getHouseholdPath('location/ingest-ledger'),
+    publish: (topic, payload) => eventBus.publish(topic, payload),
     logger: rootLogger,
   });
   const locationHistory = createLocationHistory({
@@ -1629,6 +1642,8 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   });
 
   const v1Routers = {
+    // Location capability: phone ingest (POST /location/points), places, timeline.
+    location: locationModule.router,
     // Client log events over HTTP, for clients with no WebSocket (the Android app's
     // native screens): the same ingestion and rate limiter as the WS `logging` topic.
     clientLog: createClientLogRouter({ ingest: ingestFrontendLogs, logger: rootLogger.child({ module: 'client-log' }) }),

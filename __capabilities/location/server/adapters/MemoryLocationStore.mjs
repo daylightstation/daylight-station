@@ -5,6 +5,7 @@
  * @module location/adapters/MemoryLocationStore
  */
 import { ILocationTimelineSource } from '../application/ports/ILocationTimelineSource.mjs';
+import { ILocationStore } from '../application/ports/ILocationStore.mjs';
 
 /** The points themselves, shared by the port implementations below. */
 export class MemoryLocationData {
@@ -40,6 +41,26 @@ export class MemoryLocationData {
   }
 }
 
+export class MemoryLocationStore extends ILocationStore {
+  #data;
+  /** @type {Array<Object>} every ingest call, for tests */
+  calls = [];
+
+  /** @param {{data: MemoryLocationData}} deps */
+  constructor({ data }) {
+    super();
+    this.#data = data;
+  }
+
+  async ingest({ user, sourceId, points }) {
+    this.calls.push({ user, sourceId, points: points.length });
+    const refused = this.#data.refusal(user);
+    if (refused) return refused;
+    const { saved, duplicate } = this.#data.add(user, points.map((point) => ({ ...point, sourceId })));
+    return { kind: 'ok', saved, duplicate, filtered: 0 };
+  }
+}
+
 export class MemoryTimelineSource extends ILocationTimelineSource {
   #data;
 
@@ -64,5 +85,5 @@ export class MemoryTimelineSource extends ILocationTimelineSource {
 /** Build the memory store adapters over one shared data set. */
 export function createMemoryLocationStore() {
   const data = new MemoryLocationData();
-  return { data, timeline: new MemoryTimelineSource({ data }) };
+  return { data, store: new MemoryLocationStore({ data }), timeline: new MemoryTimelineSource({ data }) };
 }

@@ -4,6 +4,12 @@
  * user, a source, a stay, a named place).
  *
  * Two port implementations share one connection:
+ *   - GeoPulseLocationStore (ILocationStore): ingest through GeoPulse's Home
+ *     Assistant endpoint (`/api/v1/gps/ingest/home-assistant/batch`, bearer token,
+ *     at most 500 items a call; unknown readings are null, never 0). A 413 splits
+ *     the call in two once. A 404 on the batch path (an older GeoPulse) switches
+ *     the user to the single-item endpoint, 10 calls at a time; `singleIngest: true`
+ *     in the auth file does that from the start.
  *   - GeoPulseTimelineSource (ILocationTimelineSource): reads.
  *
  * Credentials come per call from the injected `getUserAuth('geopulse', user)`:
@@ -19,10 +25,15 @@
  * @module location/adapters/geopulse/GeoPulseLocationStore
  */
 import { ILocationTimelineSource } from '../../application/ports/ILocationTimelineSource.mjs';
+import { ILocationStore } from '../../application/ports/ILocationStore.mjs';
 
 const TIMEOUT_MS = 7000;
 const AUTH_BACKOFF_MS = 5 * 60 * 1000;
 const RETRY_AFTER_SECONDS = 60;
+const INGEST_CHUNK = 500;
+const SINGLE_CONCURRENCY = 10;
+const BATCH_PATH = '/api/v1/gps/ingest/home-assistant/batch';
+const SINGLE_PATH = '/api/v1/gps/ingest/home-assistant';
 
 /** Shared GeoPulse access for one household: auth lookup, request rules, auth backoff. */
 export class GeoPulseConnection {
@@ -117,6 +128,95 @@ export class GeoPulseConnection {
   }
 }
 
+/** One Daylight point as a GeoPulse Home Assistant ingest item. */
+export function toIngestItem(sourceId, point) {
+  return {
+    device_id: sourceId,
+    timestamp: point.at,
+    location: {
+      latitude: point.lat,
+      longitude: point.lng,
+      accuracy: point.accuracyM ?? null,
+      altitude: point.altitudeM ?? null,
+      speed: point.speedMps ?? null,
+    },
+    battery: { level: point.battery == null ? null : Math.round(point.battery * 100) },
+  };
+}
+
+const count = (value) => (Number.isFinite(value) && value >= 0 ? value : 0);
+const counts = (data) => ({ saved: count(data?.saved), duplicate: count(data?.duplicate), filtered: count(data?.filtered) });
+const add = (totals, more) => {
+  totals.saved += more.saved; totals.duplicate += more.duplicate; totals.filtered += more.filtered;
+};
+
+/** Writes to GeoPulse: ingest. */
+export class GeoPulseLocationStore extends ILocationStore {
+  #connection; #logger;
+  /** @type {Set<string>} users whose GeoPulse has no batch endpoint */
+  #singleUsers = new Set();
+
+  /** @param {{connection: GeoPulseConnection, logger?: Object}} deps */
+  constructor({ connection, logger = console }) {
+    super();
+    if (!connection) throw new TypeError('GeoPulseLocationStore requires connection');
+    this.#connection = connection; this.#logger = logger;
+  }
+
+  async ingest({ user, sourceId, points }) {
+    const account = await this.#connection.account(user);
+    if (account.kind !== 'ok') return account;
+    const items = (points ?? []).map((point) => toIngestItem(sourceId, point));
+    const totals = { saved: 0, duplicate: 0, filtered: 0 };
+    if (account.auth.singleIngest === true || this.#singleUsers.has(user)) {
+      return this.#ingestSingly(user, account, items, totals);
+    }
+    for (let start = 0; start < items.length; start += INGEST_CHUNK) {
+      const chunk = items.slice(start, start + INGEST_CHUNK);
+      const answer = await this.#postBatch(user, account, chunk, true);
+      if (answer.kind === 'no_batch_endpoint') {
+        this.#singleUsers.add(user);
+        this.#logger.info?.('location.store.single_ingest', { user });
+        return this.#ingestSingly(user, account, items.slice(start), totals);
+      }
+      if (answer.kind !== 'ok') return answer;
+      add(totals, answer);
+    }
+    return { kind: 'ok', ...totals };
+  }
+
+  async #postBatch(user, account, items, maySplit) {
+    const response = await this.#connection.post(user, account, BATCH_PATH, items);
+    if (response.ok) return { kind: 'ok', ...counts(response.data) };
+    if (response.status === 404) return { kind: 'no_batch_endpoint' };
+    if (response.status === 413 && maySplit && items.length > 1) {
+      const half = Math.ceil(items.length / 2);
+      const totals = { saved: 0, duplicate: 0, filtered: 0 };
+      for (const part of [items.slice(0, half), items.slice(half)]) {
+        const answer = await this.#postBatch(user, account, part, false);
+        if (answer.kind !== 'ok') return answer.kind === 'no_batch_endpoint' ? { kind: 'rejected', status: 404 } : answer;
+        add(totals, answer);
+      }
+      return { kind: 'ok', ...totals };
+    }
+    return response.answer;
+  }
+
+  async #ingestSingly(user, account, items, totals) {
+    for (let start = 0; start < items.length; start += SINGLE_CONCURRENCY) {
+      const group = items.slice(start, start + SINGLE_CONCURRENCY);
+      const responses = await Promise.all(group.map((item) => this.#connection.post(user, account, SINGLE_PATH, item)));
+      for (const response of responses) {
+        if (!response.ok) return response.answer;
+        const answered = counts(response.data);
+        if (answered.saved + answered.duplicate + answered.filtered === 0) answered.saved = 1;
+        add(totals, answered);
+      }
+    }
+    return { kind: 'ok', ...totals };
+  }
+}
+
 /** Reads from GeoPulse: the newest point. */
 export class GeoPulseTimelineSource extends ILocationTimelineSource {
   #connection;
@@ -156,5 +256,9 @@ function unavailableFrom(answer) {
  */
 export function createGeoPulseStore(deps) {
   const connection = new GeoPulseConnection(deps);
-  return { connection, timeline: new GeoPulseTimelineSource({ connection }) };
+  return {
+    connection,
+    store: new GeoPulseLocationStore({ connection, logger: deps.logger }),
+    timeline: new GeoPulseTimelineSource({ connection }),
+  };
 }

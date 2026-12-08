@@ -730,6 +730,7 @@ export const OWNER_ENTRY_POLICY = Object.freeze({
   '__capabilities/location/server/public.mjs': 'application',
   '__capabilities/location/server/composition.mjs': 'composition',
   '__capabilities/location/server/adapters/index.mjs': 'adapters',
+  '__capabilities/location/server/api/locationRouter.mjs': 'api',
   '__capabilities/quick-input/server/public.mjs': 'application',
   '__capabilities/quick-input/server/api.mjs': 'api',
   '__capabilities/quick-input/server/adapters/index.mjs': 'adapters',
