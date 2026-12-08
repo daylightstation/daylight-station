@@ -25,6 +25,11 @@ final class AndroidDevice implements PushReceiverCapability.Device {
 
     @Override public boolean fullScreenAllowed() { return SpecialPermissionChecks.granted(context, "fullScreenIntent"); }
 
+    @Override public boolean interactive() {
+        Object pm = context.getSystemService(Context.POWER_SERVICE);
+        return pm instanceof android.os.PowerManager && ((android.os.PowerManager) pm).isInteractive();
+    }
+
     @Override public void keepInBackground(boolean on) {
         if (on) PushLinkService.start(context); else PushLinkService.stop(context);
     }

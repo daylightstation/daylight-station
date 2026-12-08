@@ -8,13 +8,15 @@ import org.junit.Test;
 public class AttentionRendererTest {
     /** max, full-screen granted, DND, ringer off (the view is installed) */
     private static AttentionRenderer.DeviceState device(String max, boolean fsi, boolean dnd, boolean ringerOff) {
-        return new AttentionRenderer.DeviceState(max, fsi, true, dnd, ringerOff);
+        return new AttentionRenderer.DeviceState(max, fsi, true, dnd, ringerOff, false);
     }
+
+    private static final AttentionRenderer.DeviceState SAVING = new AttentionRenderer.DeviceState("full-screen", true, true, false, false, true);
 
     private static final AttentionRenderer.DeviceState OPEN = device("full-screen", true, false, false);
 
     private static Attention ask(String level, String vibration, boolean critical) {
-        return new Attention(level, vibration, "default", 0, critical);
+        return new Attention(level, vibration, "default", 0, critical, false);
     }
 
     @Test public void eachLevelIsRenderedAsAskedOnAnOpenDevice() {
@@ -53,7 +55,7 @@ public class AttentionRendererTest {
     }
 
     @Test public void fullScreenWithoutTheShellViewIsHeadsUp() {
-        AttentionRenderer.DeviceState olderShell = new AttentionRenderer.DeviceState("full-screen", true, false, false, false);
+        AttentionRenderer.DeviceState olderShell = new AttentionRenderer.DeviceState("full-screen", true, false, false, false, false);
         AttentionRenderer.Plan p = AttentionRenderer.plan(ask("full-screen", "none", false), olderShell);
         assertEquals("heads-up", p.rendered);
         assertEquals("fsi_not_granted", p.reason);
@@ -82,6 +84,45 @@ public class AttentionRendererTest {
         AttentionRenderer.Plan p = AttentionRenderer.plan(ask("heads-up", "none", false), dnd);
         assertEquals("heads-up", p.rendered);
         assertNull(p.reason);
+    }
+
+    @Test public void economyLowersWakeAndFullScreenToHeadsUpAndSaysEconomy() {
+        for (String level : new String[] { "wake", "full-screen" }) {
+            AttentionRenderer.Plan p = AttentionRenderer.plan(ask(level, "double", false), SAVING);
+            assertEquals(level, "heads-up", p.rendered);
+            assertEquals(level, "economy", p.reason);
+            assertEquals("double", p.vibration);
+        }
+    }
+
+    @Test public void economyLeavesHeadsUpAndPassiveAlone() {
+        assertNull(AttentionRenderer.plan(ask("heads-up", "none", false), SAVING).reason);
+        assertEquals("passive", AttentionRenderer.plan(ask("passive", "none", false), SAVING).rendered);
+    }
+
+    @Test public void economyNeverLowersACriticalPushOrAnApproval() {
+        AttentionRenderer.Plan critical = AttentionRenderer.plan(ask("full-screen", "alarm", true), SAVING);
+        assertEquals("full-screen", critical.rendered);
+        assertNull(critical.reason);
+        AttentionRenderer.Plan approval = AttentionRenderer.plan(new Attention("full-screen", "none", "default", 0, false, true), SAVING);
+        assertEquals("full-screen", approval.rendered);
+        assertNull(approval.reason);
+        assertEquals("wake", AttentionRenderer.plan(new Attention("wake", "none", "default", 0, false, true), SAVING).rendered);
+    }
+
+    @Test public void theDeviceMaximumIsReportedBeforeEconomy() {
+        AttentionRenderer.DeviceState savingAtWake = new AttentionRenderer.DeviceState("wake", true, true, false, false, true);
+        AttentionRenderer.Plan p = AttentionRenderer.plan(ask("full-screen", "none", false), savingAtWake);
+        assertEquals("heads-up", p.rendered);
+        assertEquals("device_max", p.reason);
+    }
+
+    @Test public void anApprovalPushIsReadAsOne() throws Exception {
+        assertTrue(Attention.of(new JSONObject().put("category", "approval")).approval);
+        assertFalse(Attention.of(new JSONObject().put("category", "household_alert")
+                .put("attention", new JSONObject().put("level", "wake"))).approval);
+        assertTrue(Attention.of(new JSONObject().put("category", "approval")
+                .put("attention", new JSONObject().put("level", "full-screen"))).approval);
     }
 
     @Test public void theFirstReasonIsKept() {
@@ -117,9 +158,9 @@ public class AttentionRendererTest {
         assertEquals(ChannelPlan.Tier.LOW, AttentionRenderer.plan(ask("passive", "none", false), OPEN).tier);
         assertEquals(ChannelPlan.Tier.ALERT, AttentionRenderer.plan(ask("full-screen", "none", false), OPEN).tier);
         assertEquals(ChannelPlan.Tier.LOW, AttentionRenderer.plan(ask("heads-up", "none", false), device("passive", true, false, false)).tier);
-        Attention mute = new Attention("wake", "none", "none", 0, false);
+        Attention mute = new Attention("wake", "none", "none", 0, false, false);
         assertEquals(ChannelPlan.Tier.ALERT_MUTE, AttentionRenderer.plan(mute, OPEN).tier);
-        Attention alarm = new Attention("full-screen", "alarm", "alarm", 0, true);
+        Attention alarm = new Attention("full-screen", "alarm", "alarm", 0, true, false);
         assertEquals(ChannelPlan.Tier.ALARM, AttentionRenderer.plan(alarm, OPEN).tier);
     }
 

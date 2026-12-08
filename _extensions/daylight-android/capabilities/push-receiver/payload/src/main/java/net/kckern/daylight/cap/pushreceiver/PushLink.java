@@ -78,6 +78,7 @@ final class PushLink {
     private volatile int shown;
     private int proofsThisSocket;
     private volatile int proofsSent;
+    private volatile Runnable opened = () -> { };
 
     PushLink(Transport transport, Scheduler scheduler, Supplier<String> url, Supplier<WireFormat.Hello> hello,
              PushRenderer renderer, Consumer<String> log, DoubleSupplier random) {
@@ -94,6 +95,12 @@ final class PushLink {
         this.log = log;
         this.random = random;
         this.prover = prover;
+    }
+
+    /** Runs on the link's thread each time a socket opens (the battery budget counts reconnects). Set before start. */
+    PushLink whenOpened(Runnable r) {
+        opened = r == null ? () -> { } : r;
+        return this;
     }
 
     void start() {
@@ -173,6 +180,7 @@ final class PushLink {
         connected = true;
         failures = 0;
         proofsThisSocket = 0;
+        try { opened.run(); } catch (RuntimeException ignored) { }
         log.accept("connected");
         sayHello();
     }

@@ -2323,6 +2323,51 @@ public class PhoneHomeActivity extends Activity {
         }
         flatRow("Freematics", "Manage Bluetooth connection", "open", "›",
                 () -> startActivity(new Intent(this, FreematicsActivity.class)));
+        addBattery();
+    }
+
+    private static final String PUSH_LINK_SERVICE = "net.kckern.daylight.cap.pushreceiver.shell.PushLinkService";
+    private static final String BATTERY_PORT = "push-battery";
+
+    /**
+     * The push link's battery budget (push-receiver's BatteryWatch, by its port: widgets does
+     * not link push-receiver): "Within the battery budget", or "Saving battery since 2:05 PM:
+     * wake-ups over budget, 2 notifications shown smaller". A tap shows the last sample against
+     * each budget and the last 20 pushes shown smaller. Only on a build with the push link.
+     */
+    private void addBattery() {
+        try {
+            Class.forName(PUSH_LINK_SERVICE);
+        } catch (ClassNotFoundException | LinkageError noPushLink) {
+            return;
+        }
+        JSONObject[] last = { null };
+        TextView line = flatRow("Battery", "Checking battery use…", "bolt", "›", () -> showBattery(last[0]));
+        if (line == null) return;
+        call(BATTERY_PORT, "{\"op\":\"status\"}", status -> {
+            last[0] = status;
+            String shown = BatteryLines.row(status);
+            line.setText(shown);
+            if (line.getParent() != null && line.getParent().getParent() instanceof ListItem) {
+                ((ListItem) line.getParent().getParent()).describe("Battery, " + shown);
+            }
+        }, failure -> line.setText(failure));
+    }
+
+    private void showBattery(JSONObject status) {
+        Sheet sheet = new Sheet(this).heading("Battery", BatteryLines.row(status))
+                .note(BatteryLines.rates(status))
+                .note("Never shown smaller: critical alerts and approval requests.");
+        org.json.JSONArray downgrades = status == null ? null : status.optJSONArray("downgrades");
+        if (downgrades != null && downgrades.length() > 0) {
+            sheet.note("Shown smaller to save battery, newest first:");
+            java.text.DateFormat time = android.text.format.DateFormat.getTimeFormat(this);
+            for (int i = 0; i < downgrades.length(); i++) {
+                JSONObject d = downgrades.optJSONObject(i);
+                if (d != null) sheet.note(BatteryLines.downgrade(d, time.format(new java.util.Date(d.optLong("at")))));
+            }
+        }
+        sheet.show();
     }
 
     private void loadRemotes(LinearLayout into, Intent remote) {
