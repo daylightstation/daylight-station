@@ -25,7 +25,11 @@ export function loopTapView(result) {
 const NOTICES = Object.freeze({
   undo_unavailable: 'That answer can no longer be undone.',
   undo_unavailable_changed: 'That item has changed since, so the answer can no longer be undone here.',
-  KNOWLEDGE_TOKEN_EXPIRED: 'That question has expired, so nothing was recorded.'
+  KNOWLEDGE_TOKEN_EXPIRED: 'That question has expired, so nothing was recorded.',
+  // A tap must never do nothing visible: inactive or mismatched buttons say so.
+  KNOWLEDGE_DELIVERY_NOT_ACKNOWLEDGED: 'That button is no longer active, so nothing was recorded.',
+  KNOWLEDGE_MESSAGE_MISMATCH: 'That button is no longer active, so nothing was recorded.',
+  KNOWLEDGE_TOKEN_SCOPE: 'That button does not apply to this question any more, so nothing was recorded.'
 });
 
 export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
@@ -264,14 +268,21 @@ export class KnowledgeFollowUpAdapter extends IKnowledgeCompanion {
       };
     }
     if (result.channel === 'quiz' && result.status === 'applied' && result.action !== 'done') {
-      // A quiz answer can close a loop, so it gets the same one-line receipt and Undo first.
+      // A quiz answer can close a loop, so its message becomes the receipt with Undo, edited
+      // in place: the Undo token is bound to that message, not to a new one.
       const view = result.outcome ? loopTapView(result) : null;
-      if (view) await this.#notify(p, view.text, responseContext, view.choices);
+      if (view && responseContext?.updateMessage) await responseContext.updateMessage(p.messageId, {
+        text: view.text,
+        ...(view.choices.length ? { choices: view.choices } : {})
+      });
       await this.nextQuiz({
         principal: p,
         responseContext
       });
-    } else if (result.channel === 'quiz' && result.status === 'undone') await this.#notify(p, `Undone: ${named(result.title)} is back as it was. Its buttons above work again.`, responseContext);else if (result.scope === 'loop' || NOTICES[result.status]) await this.#showTap(p, result, responseContext);
+    } else if (result.channel === 'quiz' && result.status === 'undone') {
+      const text = `Undone: ${named(result.title)} is back as it was. It will come up again.`;
+      if (responseContext?.updateMessage) await responseContext.updateMessage(p.messageId, { text });else await this.#notify(p, text, responseContext);
+    } else if (result.scope === 'loop' || NOTICES[result.status]) await this.#showTap(p, result, responseContext);
     return {
       handled: true,
       ...result

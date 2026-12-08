@@ -1457,3 +1457,19 @@ it('lets a quiz answer be undone, re-opening the loop', async () => {
   expect(await d.service.reply({ principal, token: decoded.nonce, action: 'undo', botMessageId: '100', receiptId: principal.receiptId, asOf: AS_OF + 3000 })).toMatchObject({ status: 'undone' });
   expect((await d.store.read({ username: 'sample' })).objects[objectId].status).toBe(before.status);
 });
+
+it('restores an earlier engagement on Undo, and lets a direct reply upgrade one', async () => {
+  const a = loop(), b = loop({ id: 'loop.second-sample', title: 'Second sample' });
+  const d = setup({ objects: { [a.id]: a, [b.id]: b } });
+  const delivery = await prepared(d);
+  await d.service.recordDelivery({ username: 'sample', deliveryId: delivery.deliveryId, botMessageId: '99', questionMessageIds: { [delivery.items[0].questionId]: '100', [delivery.items[1].questionId]: '101' }, asOf: AS_OF });
+  await d.service.attributeEntry({ principal: d.principal('', { type: 'text', messageId: '140' }), sourceId: 'general', length: 30, asOf: AS_OF + 1000 });
+  const press = async (data, action, at) => { const decoded = d.tokens.decode(data), principal = d.principal(data, { messageId: '100', callbackId: 'cb-' + at }); return d.service.reply({ principal, token: decoded.nonce, action, botMessageId: '100', receiptId: principal.receiptId, asOf: at }); };
+  const applied = await press(delivery.items[0].choices[0][1].callback_data, 'not_yet', AS_OF + 2000);
+  await press(applied.undo, 'undo', AS_OF + 3000);
+  const asks = (await d.store.read({ username: 'sample' })).asks;
+  expect(asks.map(ask => ask.response?.action)).toEqual(['engaged', 'engaged']);
+  const result = await d.service.attributeEntry({ principal: d.principal('', { type: 'text', messageId: '141', replyToMessageId: '101' }), sourceId: 'direct', length: 20, asOf: AS_OF + 4000 });
+  expect(result.askIds).toHaveLength(1);
+  expect((await d.store.read({ username: 'sample' })).asks.map(ask => ask.response?.action)).toEqual(['engaged', 'text']);
+});

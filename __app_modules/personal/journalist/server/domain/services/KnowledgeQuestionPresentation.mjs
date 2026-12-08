@@ -29,8 +29,13 @@ function screen(text,grounding){
   }
   if(kept.length)lines.push(indent+kept.join(' '));
  }
- while(lines.at(-1)==='')lines.pop();
- return {text:lines.join('\n'),dropped};
+ // A section header left with nothing under it goes too.
+ const header=line=>/^(🌅|☀️|🌆|🌙|📌) \S+$/u.test(line.trim());
+ const kept=lines.filter((line,i)=>!header(line)||(lines[i+1]!==undefined&&lines[i+1]!==''&&!header(lines[i+1])));
+ const out=kept.filter((line,i)=>line!==''||(i>0&&kept[i-1]!==''));
+ while(out.at(-1)==='')out.pop();
+ while(out[0]==='')out.shift();
+ return {text:out.join('\n'),dropped};
 }
 export function knowledgeQuestionPrompt(selection){
  if(selection?.mode!=='knowledge')return '';

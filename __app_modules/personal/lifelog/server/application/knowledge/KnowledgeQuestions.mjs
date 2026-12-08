@@ -1341,7 +1341,9 @@ export class KnowledgeQuestions {
               by: 'tap',
               length: 0,
               attribution: 'reply_to',
-              receiptId
+              receiptId,
+              // Kept so Undo restores the earlier engagement instead of "unanswered".
+              ...(ask.response ? { previous: ask.response } : {})
             }
           } : ask);
         } else if (token.scope === 'echo' && action !== 'looks_right') fail('KNOWLEDGE_TOKEN_SCOPE');
@@ -1435,7 +1437,7 @@ export class KnowledgeQuestions {
       },
       asks: snapshot.asks.map(ask => ask.deliveryId === token.deliveryId && ask.questionId === token.questionId && ask.response?.receiptId === token.receiptId ? {
         ...ask,
-        response: null
+        response: ask.response.previous ?? null
       } : ask)
     }, [{
       id: receiptId,
@@ -1775,7 +1777,8 @@ export class KnowledgeQuestions {
         const attribution = direct.length || debriefAsks.length ? 'reply_to' : !p.replyToMessageId && found.length ? 'window' : 'none';
         // One message can contain independent loop questions. Engagement is known;
         // which loop was answered is not. Still extract a short explicitly linked reply.
-        const selected = direct.length === 1 || (!p.replyToMessageId && found.length === 1) ? found.filter(ask => !ask.response) : [];
+        // A direct reply is the specific answer, so it also upgrades an earlier engagement.
+        const selected = direct.length === 1 ? direct.filter(ask => !ask.response || ask.response.action === 'engaged') : !p.replyToMessageId && found.length === 1 ? found.filter(ask => !ask.response) : [];
         // Writing back on a morning with several open questions is engagement with all of
         // them: none is answered, but none should age into "ignored" either.
         const engaged = attribution !== 'none' && !selected.length ? found.filter(ask => !ask.response) : [];

@@ -36,7 +36,8 @@ export function sweepKnowledge({ snapshot, asOf, timezone }) {
   const replyAt = Math.max(0,...messageReplyTimes, ...asks.filter(a => a.response && ['yes','not_yet','drop','progress','later_1d','later_1w','later_1m','text','engaged'].includes(a.response.action)).map(a => a.response.at ?? 0));
   const previous = snapshot.state?.backoff ?? null;
   const mornings = new Map();
-  for (const a of asks.filter(a => a.channel === 'morning' && a.deliveredAt > replyAt && asOf - a.deliveredAt >= REPLY_WINDOW_MS)) {
+  // A superseded ask (redrawn or replaced form) was never a chance to answer.
+  for (const a of asks.filter(a => a.channel === 'morning' && a.response?.action !== 'superseded' && a.deliveredAt > replyAt && asOf - a.deliveredAt >= REPLY_WINDOW_MS)) {
     const group = mornings.get(a.askDate) ?? []; group.push(a); mornings.set(a.askDate, group);
   }
   const ignoredDates = [...mornings.keys()].filter(Boolean).sort(); const through = ignoredDates.at(-1);

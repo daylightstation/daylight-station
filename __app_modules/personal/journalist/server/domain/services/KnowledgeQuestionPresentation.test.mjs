@@ -49,6 +49,9 @@ describe('structure',()=>{
   expect(present(prose+'\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END').knowledgeFacts).toBe(prose);
  });
  it('drops a failing line without merging its neighbours',()=>{
-  expect(present('🌅 Morning\n• Meeting with Sample.\n• How did it go?\n🌙 Evening\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END').knowledgeFacts).toBe('🌅 Morning\n• Meeting with Sample.\n🌙 Evening');
+  expect(present('🌅 Morning\n• Meeting with Sample.\n• How did it go?\n🌙 Evening\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END').knowledgeFacts).toBe('🌅 Morning\n• Meeting with Sample.');
  });
+});
+it('drops a section header whose every line was screened out',()=>{
+ expect(present('🌅 Morning\n• How did it go?\n🌙 Evening\n• Reading.\nKB_QUESTIONS_BEGIN\nKB_QUESTIONS_END').knowledgeFacts).toBe('🌙 Evening\n• Reading.');
 });
