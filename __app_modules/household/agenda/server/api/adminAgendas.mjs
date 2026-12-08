@@ -130,7 +130,7 @@ function queryCount(value) {
 }
 
 function commandList(body) {
-  const { commands } = bodyFields(body, ['commands', 'base_revision']);
+  const { commands } = bodyFields(body, ['commands']);
   const valid = Array.isArray(commands)
     && commands.length > 0
     && commands.length <= MAX_COMMANDS

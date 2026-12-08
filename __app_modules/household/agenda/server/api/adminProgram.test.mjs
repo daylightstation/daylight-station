@@ -133,6 +133,10 @@ describe('program routes', () => {
     expect((await request(app).post(`${base}/commands`).send({ commands: [] })).status).toBe(422);
     expect((await request(app).post(`${base}/commands`).send({ commands: [1] })).status).toBe(422);
     expect((await request(app).post(`${base}/commands`).send({ other: true })).status).toBe(422);
+    // Ops are idempotent per cell; there is no whole-document revision check to ask for.
+    const commands = [setCell('op-1', '2026-01-14', 'src:song/2')];
+    const withRevision = await request(app).post(`${base}/commands`).send({ commands, base_revision: 0 });
+    expect(withRevision.status).toBe(422);
   });
 
   it('checks whether a source can be walked in order', async () => {
