@@ -2463,7 +2463,7 @@ public class PhoneHomeActivity extends Activity {
         otherBox.addView(group, new LinearLayout.LayoutParams(-1, -2));
         String since = reply.optString("watchingSince", "");
         if (!since.isEmpty()) {
-            TextView note = label("Last heard is kept since the server started " + FleetWords.ago(since, now) + ".", Type.LABEL, t.inkMuted);
+            TextView note = label("Last heard is kept since the Daylight app started " + FleetWords.ago(since, now) + ".", Type.LABEL, t.inkMuted);
             note.setPadding(dp(Space.XS), dp(Space.S), 0, 0);
             otherBox.addView(note);
         }
@@ -2497,11 +2497,36 @@ public class PhoneHomeActivity extends Activity {
         View d = new View(this);
         d.setBackground(dot);
         r.addView(d, new LinearLayout.LayoutParams(dp(10), dp(10)));
-        r.setContentDescription(m.optString("name") + ", " + line);
+        String id = m.optString("id"), name = m.optString("name");
+        r.setBackground(t.pressable(null));
+        if ("speakers".equals(m.optString("opens"))) {
+            // The hub's row is its speakers: a tap goes to Speakers; the info button opens its lanes and log.
+            r.setContentDescription(name + ", " + line + ". Open Speakers");
+            r.setOnClickListener(v -> { if (devicesTabs != null) devicesTabs.select(1, true); });
+            android.widget.ImageButton more = new android.widget.ImageButton(this);
+            more.setImageResource(net.kckern.daylight.shellkit.R.drawable.daylight_ic_info);
+            more.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+            more.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(20))));
+            more.setContentDescription(name + " details");
+            more.setOnClickListener(v -> openFleetMember(id, name));
+            UiTelemetry.tag(more, "devices.fleet-detail");
+            LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(40), dp(40));
+            ml.setMarginStart(dp(Space.S));
+            r.addView(more, ml);
+        } else {
+            r.setContentDescription(name + ", " + line + ". Details");
+            r.setOnClickListener(v -> openFleetMember(id, name));
+        }
+        UiTelemetry.tag(r, "devices.fleet-row");
         return r;
     }
 
     private static final String PRIVACY = "net.kckern.daylight.cap.notifications.shell.PrivacyActivity";
+
+    private void openFleetMember(String id, String name) {
+        startActivity(new Intent(this, FleetMemberActivity.class)
+                .putExtra(FleetMemberActivity.EXTRA_ID, id).putExtra(FleetMemberActivity.EXTRA_NAME, name));
+    }
 
 
     private void loadRemotes(LinearLayout screensBox, LinearLayout speakersBox, Intent remote) {

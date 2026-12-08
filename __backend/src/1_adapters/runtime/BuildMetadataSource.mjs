@@ -24,6 +24,17 @@ export class BuildMetadataSource {
     } catch { return unavailable; }
   }
 
+  /** `{ builtAt, commit }` as the baked file (or the checkout) says them; nulls when it cannot be read. */
+  summary() {
+    try {
+      const metadata = this.read();
+      const text = metadata.kind === 'file' ? readTextFromPath(metadata.path) : metadata.value;
+      const builtAt = text.match(/^Build Time: (.+?)\r?$/m)?.[1]?.trim() ?? null;
+      const commit = text.match(/commit\/([a-f0-9]{7,40})/i)?.[1]?.toLowerCase() ?? null;
+      return { builtAt, commit };
+    } catch { return { builtAt: null, commit: null }; }
+  }
+
   read() {
     if (fileExists(this.bakedFile)) return { kind: 'file', path: this.bakedFile };
     let commit = 'unknown';

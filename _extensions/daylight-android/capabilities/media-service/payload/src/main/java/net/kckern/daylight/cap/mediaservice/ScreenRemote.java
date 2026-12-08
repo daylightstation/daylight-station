@@ -104,6 +104,22 @@ final class ScreenRemote {
     }
 
     /**
+     * One fleet member's drill-down (GET /api/v1/fleet/<id>?q=&hours=): its row, what it is
+     * ({label, value} pairs) and its newest log events, narrowed by the words in {@code q}.
+     */
+    JSONObject fleetMember(String id, String q, int hours) throws Exception {
+        if (id == null || !id.matches("[A-Za-z0-9_.-]{1,64}")) return Replies.err("bad_id");
+        String path = "/api/v1/fleet/" + id + "?hours=" + Math.max(1, Math.min(168, hours))
+                + (q == null || q.trim().isEmpty() ? "" : "&q=" + java.net.URLEncoder.encode(q.trim(), "UTF-8"));
+        Http.Reply r = http.get(url.apply(path));
+        if (!r.ok()) throw new MediaApi.Refused("fleet member", r.status);
+        JSONObject body = new JSONObject(r.body);
+        return Replies.ok().put("member", body.optJSONObject("member"))
+                .put("info", body.optJSONArray("info") == null ? new JSONArray() : body.getJSONArray("info"))
+                .put("logs", body.optJSONObject("logs") == null ? new JSONObject() : body.getJSONObject("logs"));
+    }
+
+    /**
      * The screen list without this device itself: a phone that is a Play-on target for the
      * web (its own inbox) is never offered to itself, as a target or as a remote.
      */

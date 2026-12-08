@@ -15,6 +15,10 @@
         <service android:name="net.kckern.daylight.cap.widgets.shell.TelemetryJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- One member of the Devices tab's Other pane: its details and recent log events. -->
+        <activity android:name="net.kckern.daylight.cap.widgets.shell.FleetMemberActivity"
+            android:exported="false" android:label="Device"
+            android:theme="@style/Theme.Daylight.WithTitle" />
         <activity android:name="net.kckern.daylight.cap.widgets.shell.FreematicsActivity"
             android:exported="false" android:label="Freematics"
             android:theme="@style/Theme.Daylight.WithTitle" />

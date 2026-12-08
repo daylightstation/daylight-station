@@ -1,7 +1,8 @@
 /**
  * Read-side of the household log store (VictoriaLogs). The backend already ships
- * every event there (`logging.remoteSink`); the speaker ladder's weekly summary reads
- * the week back from it, so no state file is needed and a deploy cannot lose a week.
+ * every event there (`logging.remoteSink`); readers ask it back in LogsQL: the piano
+ * speaker ladder's weekly summary, and the fleet drill-down's recent events. The
+ * phone never talks to the store itself: it asks this server, which asks the store.
  */
 const DEFAULT_LIMIT = 5000;
 

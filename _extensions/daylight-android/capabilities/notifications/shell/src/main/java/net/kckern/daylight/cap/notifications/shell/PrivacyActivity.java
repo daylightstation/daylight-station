@@ -126,6 +126,8 @@ public final class PrivacyActivity extends Activity {
         active = true;
         load();
         loadBattery();
+        // Drawn again on each return: a category may have been switched in Settings meanwhile.
+        renderCategories();
     }
 
     @Override protected void onPause() {
@@ -208,11 +210,15 @@ public final class PrivacyActivity extends Activity {
     private static final int R_SPEED = net.kckern.daylight.shellkit.R.drawable.daylight_ic_speed;
     private static final int R_BATTERY = net.kckern.daylight.shellkit.R.drawable.daylight_ic_battery;
 
+    private LinearLayout connections;
+    private LinearLayout categoriesBox;
+    private boolean categoriesOpen;
+
     /** What this device links to: the Freematics where the build has it. Nothing else yet, so no group without it. */
     private void addConnections() {
         Intent freematics = new Intent().setClassName(this, FREEMATICS);
         if (getPackageManager().resolveActivity(freematics, 0) == null) return;
-        LinearLayout g = group(deviceCards, "Connections");
+        LinearLayout g = connections();
         LinearLayout row = row(null, R_SPEED, "Freematics", "The car's OBD dongle over Bluetooth, for the car screen", false, null, null);
         View r = row.getChildAt(0);
         android.widget.ImageView chevron = new android.widget.ImageView(this);
@@ -225,6 +231,86 @@ public final class PrivacyActivity extends Activity {
         r.setOnClickListener(v -> startActivity(freematics));
         net.kckern.daylight.shellkit.UiTelemetry.tag(r, "device.freematics");
         addRow(g, row);
+    }
+
+    private LinearLayout connections() {
+        if (connections == null) connections = group(deviceCards, "Connections");
+        return connections;
+    }
+
+    /**
+     * Every notification category this app has on this device, under the group Android files it in
+     * (Household alerts, Calendar, General...): what it is for, and whether it is Urgent, Sound, Silent
+     * or Off. A tap opens that one category's setting: Android lets only the person switch a category,
+     * and switching one leaves the others as they are. Drawn again on each return from Settings.
+     */
+    private void renderCategories() {
+        android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+        java.util.List<android.app.NotificationChannel> all = nm == null ? null : nm.getNotificationChannels();
+        if (all == null || all.isEmpty()) return;
+        if (categoriesBox == null) {
+            categoriesBox = column();
+            deviceCards.addView(categoriesBox);
+        }
+        categoriesBox.removeAllViews();
+        java.util.Map<String, String> groupNames = new java.util.HashMap<>();
+        for (android.app.NotificationChannelGroup g : nm.getNotificationChannelGroups()) groupNames.put(g.getId(), String.valueOf(g.getName()));
+        java.util.List<android.app.NotificationChannel> sorted = new java.util.ArrayList<>(all);
+        sorted.sort((x, y) -> {
+            int byGroup = NotificationCategories.groupLabel(groupNames.get(x.getGroup())).compareTo(NotificationCategories.groupLabel(groupNames.get(y.getGroup())));
+            return byGroup != 0 ? byGroup : String.valueOf(x.getName()).compareTo(String.valueOf(y.getName()));
+        });
+        java.util.List<String> offNames = new java.util.ArrayList<>();
+        for (android.app.NotificationChannel c : sorted) {
+            if (c.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE) offNames.add(String.valueOf(c.getName()));
+        }
+        LinearLayout outer = group(categoriesBox, "Notifications");
+        String summary = offNames.isEmpty() ? "All on" : offNames.size() + " off: " + String.join(", ", offNames);
+        LinearLayout head = row(null, net.kckern.daylight.shellkit.R.drawable.daylight_ic_notifications,
+                sorted.size() + " categories", summary + ". Tap to see each and choose", false, null, null);
+        View top = head.getChildAt(0);
+        android.widget.ImageView chevron = new android.widget.ImageView(this);
+        chevron.setImageResource(net.kckern.daylight.shellkit.R.drawable.daylight_ic_chevron);
+        chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ((LinearLayout) top).addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        LinearLayout g = column();
+        g.setVisibility(categoriesOpen ? View.VISIBLE : View.GONE);
+        chevron.setRotation(categoriesOpen ? -90 : 90);
+        top.setBackground(t.pressable(null));
+        top.setContentDescription("Notifications, " + sorted.size() + " categories. " + summary + (categoriesOpen ? ". Hide them" : ". Show them"));
+        top.setOnClickListener(v -> {
+            categoriesOpen = !categoriesOpen;
+            g.setVisibility(categoriesOpen ? View.VISIBLE : View.GONE);
+            chevron.setRotation(categoriesOpen ? -90 : 90);
+        });
+        net.kckern.daylight.shellkit.UiTelemetry.tag(top, "device.notification-categories");
+        addRow(outer, head);
+        addRow(outer, g);
+        for (android.app.NotificationChannel c : sorted) {
+            String group = NotificationCategories.groupLabel(groupNames.get(c.getGroup()));
+            String name = group.isEmpty() || group.equals(String.valueOf(c.getName())) ? String.valueOf(c.getName()) : group + " · " + c.getName();
+            String level = NotificationCategories.level(c.getImportance());
+            String what = NotificationCategories.purpose(c.getId(), c.getDescription() == null ? "" : c.getDescription());
+            boolean isOff = c.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE;
+            LinearLayout row = row(null, isOff ? net.kckern.daylight.shellkit.R.drawable.daylight_ic_notifications_off
+                    : net.kckern.daylight.shellkit.R.drawable.daylight_ic_notifications, name, level + (what.isEmpty() ? "" : " · " + what), false, null, null);
+            View r = row.getChildAt(0);
+            r.setAlpha(isOff ? 0.6f : 1f);
+            r.setBackground(t.pressable(null));
+            r.setContentDescription(name + ", " + level + ". " + what + ". Change it");
+            final String channel = c.getId();
+            r.setOnClickListener(v -> {
+                Intent open = new Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())
+                        .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, channel);
+                try { startActivity(open); } catch (RuntimeException noSettings) {
+                    Toast.makeText(this, "Open Settings, Notifications, to change it", Toast.LENGTH_SHORT).show();
+                }
+            });
+            net.kckern.daylight.shellkit.UiTelemetry.tag(r, "device.notification-category");
+            addRow(g, row);
+        }
     }
 
     /** The battery budget, where the build has a push link; a device without one shows no Battery group. */

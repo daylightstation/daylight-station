@@ -54,7 +54,7 @@ import { PianoBridgeSpeakerActionsAdapter } from "../adapters/bridge/PianoBridge
 import { createHaPlugCycle } from "../adapters/bridge/haPlugCycle.mjs";
 import { createScreenHold } from "../adapters/bridge/screenHold.mjs";
 import { createSpeakerReadinessCheck } from "../adapters/bridge/speakerReadiness.mjs";
-import { createLogStoreQuery, logStoreBaseFromSinkUrl } from "../adapters/bridge/logStoreQuery.mjs";
+import { createLogStoreQuery, logStoreBaseFromSinkUrl } from "#adapters/logging/logStoreQuery.mjs";
 import { createJamcorderClientReader, createPianoKioskIdleCheck, createTabletScreenReader } from "../adapters/bridge/pianoLinkRepairSignals.mjs";
 import { composePianoSpeakerPush } from "../domain/bridge/pianoSpeakerPush.mjs";
 import { PianoBridgeLifelineRestartAdapter } from "../adapters/bridge/PianoBridgeLifelineRestartAdapter.mjs";

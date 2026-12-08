@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { FleetStatusService, createFirmwareLastSeen, firmwareRead, duration } from './FleetStatusService.mjs';
+import {
+  FleetStatusService, createFirmwareLastSeen, firmwareRead, wakeRead, duration, intervalMs, searchFilter, logEvent,
+} from './FleetStatusService.mjs';
 
 const clockAt = (ms) => ({ now: () => ms });
 
@@ -8,18 +10,51 @@ function fakeGateway() {
   return { subscribe: (_sources, l) => { listener = l; }, emit: (s) => listener(s) };
 }
 
+function fakeBus() {
+  let message = null;
+  let gone = null;
+  return {
+    onClientMessage: (cb) => { message = cb; },
+    onClientDisconnection: (cb) => { gone = cb; },
+    send: (clientId, frame) => message(clientId, frame),
+    drop: (clientId) => gone(clientId),
+  };
+}
+
 describe('FleetStatusService', () => {
-  it('reports each member, and a broken read as unknown without hiding the rest', () => {
+  it('reports each member, and a broken read as unknown without hiding the rest', async () => {
     const service = new FleetStatusService({
       clock: clockAt(Date.parse('2026-12-08T20:00:00Z')),
       members: [
         { id: 'server', name: 'Server', kind: 'server', read: () => ({ state: 'online', detail: 'Up 3 h' }) },
         { id: 'hub', name: 'Hub', kind: 'hub', read: () => { throw new Error('boom'); } },
+        { id: 'ha', name: 'Reader', kind: 'reader', read: async () => ({ state: 'online' }), opens: 'speakers' },
       ],
     });
-    const { members } = service.status();
+    const { members } = await service.status();
     expect(members[0]).toMatchObject({ id: 'server', state: 'online', detail: 'Up 3 h', keepalive: true });
     expect(members[1]).toMatchObject({ id: 'hub', state: 'unknown', detail: 'Could not read: boom' });
+    expect(members[2]).toMatchObject({ id: 'ha', state: 'online', opens: 'speakers' });
+  });
+
+  it('drills into a member: its info and its newest log events, narrowed by a search', async () => {
+    const asked = [];
+    const service = new FleetStatusService({
+      clock: clockAt(0),
+      queryLogs: async (q) => { asked.push(q); return [{ _time: '2026-12-08T20:00:00Z', level: 'warn', _msg: 'relay.gone', 'data.id': 'omr' }]; },
+      members: [{ id: 'omr', name: 'OMR', kind: 'relay', read: () => ({ state: 'online' }),
+        info: () => [{ label: 'Board', value: 'ESP32' }], logs: '"omr-relay"' }],
+    });
+    const d = await service.detail('omr', { search: 'gone "x', hours: 6 });
+    expect(d.info).toEqual([{ label: 'Board', value: 'ESP32' }]);
+    expect(asked[0]).toBe('_time:6h AND ("omr-relay") AND "gone" AND "x" | sort by (_time desc) | limit 40');
+    expect(d.logs.events[0]).toMatchObject({ level: 'warn', event: 'relay.gone', text: 'id=omr' });
+    expect(await service.detail('nobody')).toBeNull();
+  });
+
+  it('says why there are no logs rather than showing none', async () => {
+    const service = new FleetStatusService({ members: [{ id: 'a', name: 'A', kind: 'x', read: () => ({ state: 'online' }), logs: 'x' }] });
+    expect((await service.detail('a')).logs).toMatchObject({ available: false, reason: 'The log store is not set up' });
   });
 });
 
@@ -43,12 +78,43 @@ describe('firmware last seen', () => {
     const lastSeen = createFirmwareLastSeen({ gateway, sources: ['obd-relay'], clock: { now: () => now } });
     gateway.emit({ relayId: 'obd-relay', kind: 'heartbeat' });
     now = 9 * 86_400_000;
-    expect(firmwareRead({ lastSeen, sources: ['obd-relay'] })(now).state).toBe('quiet');
+    expect(firmwareRead({ lastSeen, sources: ['obd-relay'], keepalive: false })(now).state).toBe('quiet');
   });
 
-  it('says durations in the unit that reads', () => {
+  it('a board holding its socket open is online however long since its last frame, offline once it drops', () => {
+    let now = 0;
+    const gateway = fakeGateway();
+    const bus = fakeBus();
+    const lastSeen = createFirmwareLastSeen({ gateway, eventBus: bus, sources: ['omr-relay'], clock: { now: () => now } });
+    const read = firmwareRead({ lastSeen, sources: ['omr-relay'] });
+    bus.send('c1', { source: 'omr-relay', type: 'hello' });
+    gateway.emit({ relayId: 'omr-relay', kind: 'hello' });
+    now = 3_600_000;
+    expect(read(now)).toMatchObject({ state: 'online', detail: 'Connected' });
+    bus.drop('c1');
+    now += 600_000;
+    expect(read(now).state).toBe('offline');
+  });
+
+  it('a panel on a wake timer is online within two wakes and ten minutes', () => {
+    const now = Date.parse('2026-12-08T21:00:00Z');
+    expect(wakeRead({ lastAt: '2026-12-08T16:43:00Z', intervalMs: 6 * 3_600_000, now }).state).toBe('online');
+    expect(wakeRead({ lastAt: '2026-08-24T04:55:00Z', intervalMs: 15 * 60_000, now }).state).toBe('offline');
+    expect(wakeRead({ lastAt: null, intervalMs: 1, now }).state).toBe('unknown');
+  });
+
+  it('reads intervals and says durations in the unit that reads', () => {
+    expect(intervalMs('6h')).toBe(6 * 3_600_000);
+    expect(intervalMs('15min')).toBe(15 * 60_000);
+    expect(intervalMs('nonsense')).toBe(0);
     expect(duration(30_000)).toBe('1 min');
     expect(duration(5 * 3600_000)).toBe('5 h');
     expect(duration(3 * 86_400_000)).toBe('3 d');
+  });
+
+  it('a search can only narrow: quotes and backslashes are dropped', () => {
+    expect(searchFilter('error  "wifi\\')).toBe('"error" AND "wifi"');
+    expect(searchFilter('')).toBe('');
+    expect(logEvent({ _msg: 'x', 'data.a': '1', 'data.b': 'null' }).text).toBe('a=1');
   });
 });

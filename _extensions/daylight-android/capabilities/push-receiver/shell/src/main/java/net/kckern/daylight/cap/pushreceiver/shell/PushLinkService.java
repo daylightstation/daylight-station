@@ -30,7 +30,13 @@ import java.io.IOException;
  */
 public final class PushLinkService extends Service {
     private static final String TAG = "DaylightPush";
-    static final String CHANNEL = "daylight_push_link_2";
+    /**
+     * NEVER rename this id. Android remembers the person's choice per channel id: turning
+     * "Connected to home" off hides the notice for good, and a new id brings it back on every
+     * phone (it happened twice: daylight_push_link, then _muted, then this one). This Device
+     * opens this channel's own setting, so the notice can be hidden without touching the rest.
+     */
+    public static final String CHANNEL = "daylight_push_link_2";
     /** Earlier channels, deleted so an old ongoing notice cannot come back. */
     private static final String[] OLD_CHANNELS = { "daylight_push_link", "daylight_push_link_muted" };
     private static final int NOTIFICATION_ID = 0x50534c;

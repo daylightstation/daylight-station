@@ -32,8 +32,21 @@ final class FleetWords {
         return (h / 24) + " d ago";
     }
 
+    /** "12 events in the last 24 h", or what a search found; the app's list says it holds only its warnings and errors. */
+    static String eventsNote(int n, int hours, String search, boolean app) {
+        String span = hours == 24 ? "the last day" : "the last " + hours + " h";
+        if (search != null && !search.trim().isEmpty()) {
+            return (n == 0 ? "Nothing" : n + (n == 1 ? " event" : " events")) + " with \u201c" + search.trim() + "\u201d in " + span;
+        }
+        if (n == 0) return app ? "No warnings or errors in " + span : "No events in " + span;
+        return n + " " + (app ? (n == 1 ? "warning or error" : "warnings and errors") : (n == 1 ? "event" : "events"))
+                + " in " + span + ", newest first" + (app ? ". Search to look through everything." : "");
+    }
+
     static int icon(String kind) {
         switch (kind) {
+            case "app": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_code;
+            case "display": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_tablet;
             case "server": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_desktop;
             case "hub": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_speaker;
             case "bridge": return net.kckern.daylight.shellkit.R.drawable.daylight_ic_walk;
