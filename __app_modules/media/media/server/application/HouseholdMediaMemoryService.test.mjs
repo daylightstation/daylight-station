@@ -678,6 +678,28 @@ describe('carry on keeps only plays someone would resume, ranked (Phase 4)', () 
       const day = withLedger([filmRecord()], [row({ localTime: '2026-10-01 15:00:00' })], { deps: { playReadingConfig: () => config } });
       expect((await day.service.carryOn({})).items.map((i) => i.contentId)).toEqual(['plex:film']);
     });
+
+    it('a policy holding only a device rule judges a play queued from a query as itself, not as the query', async () => {
+      // No list rule and no built-ins: nothing offers the query in the play's
+      // place. The play is then read by its kind (from a household list: an
+      // occasion), which carry on leaves out on its own.
+      const config = { continue_watching: { rules: [{ device: 'fleet:test-speaker', count: 'history' }] } };
+      const { deps } = build({ records: [filmRecord()] });
+      describeQuery(deps);
+      const playLedger = { plays: vi.fn(async () => [row({ context: fromQuery })]) };
+      const service = new HouseholdMediaMemoryService({ ...deps, playLedger, playReadingConfig: () => config });
+      const { items } = await service.carryOn({});
+      expect(items.map((i) => i.contentId)).not.toContain('query:songs');
+      expect(deps.logger.info).toHaveBeenCalledWith('media.carry-on.ranked', expect.objectContaining({ candidates: 1, dropped: { 'kind:occasion': 1 } }));
+      expect(deps.logger.warn).not.toHaveBeenCalledWith('media.carry-on.policy_invalid', expect.anything());
+    });
+
+    it('a policy whose rules are all invalid falls back to the built-ins and warns', async () => {
+      const config = { continue_watching: { rules: [{ device: 'fleet:test-speaker', count: 'hide' }, { count: 'history' }] } };
+      const { service, deps } = withLedger([clip(1)], [clipRow(1)], { deps: { playReadingConfig: () => config } });
+      expect((await service.carryOn({})).items).toEqual([]);
+      expect(deps.logger.warn).toHaveBeenCalledWith('media.carry-on.policy_invalid', { rules: 2 });
+    });
   });
 
   it('three unfinished episodes of one show return one entry', async () => {

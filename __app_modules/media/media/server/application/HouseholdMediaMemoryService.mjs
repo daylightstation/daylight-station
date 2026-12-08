@@ -42,7 +42,7 @@ import {
 import { readPlayReadingConfig } from "./playReadingConfig.mjs";
 import { kindOfPlay, groupSittings, sittingLabel } from "../domain/playReading.mjs";
 import { rankCarryOn, seriesKey, localEpoch } from "../domain/carryOnRules.mjs";
-import { readContinueRules, continueVerdict } from "../domain/continuePolicy.mjs";
+import { readContinueRules, continueVerdict, BUILT_IN_CONTINUE_RULES } from "../domain/continuePolicy.mjs";
 import { openSpotsOf, isSpotFinished, compareTimestamps, fleetIdOf } from "../../../../../__capabilities/playback/server/spot-history.mjs";
 import {
   continueSettings,
@@ -748,11 +748,21 @@ export class HouseholdMediaMemoryService {
     return { latestKind, latestRow, momentum, ledgerRows: plays.length };
   }
 
-  /** The household's carry-on rules (media config `continue_watching.rules`), read per call. */
+  /**
+   * The household's carry-on rules (media config `continue_watching.rules`), read per call.
+   * A policy that lists rules but none valid falls back to the built-ins: say so.
+   */
   #continueRules() {
     let config = null;
     try { config = this.#playReadingConfig(); } catch { config = null; }
-    return readContinueRules(config);
+    const rules = readContinueRules(config);
+    const given = config?.continue_watching?.rules;
+    if (Array.isArray(given) && given.length && rules.every((rule) => BUILT_IN_CONTINUE_RULES.includes(rule))) {
+      const data = { rules: given.length };
+      if (typeof this.#logger.sampled === 'function') this.#logger.sampled('media.carry-on.policy_invalid', data, { maxPerMinute: 1, aggregate: true, aggregateOmit: ['rules'], level: 'warn' });
+      else this.#logger.warn?.('media.carry-on.policy_invalid', data);
+    }
+    return rules;
   }
 
   /**
