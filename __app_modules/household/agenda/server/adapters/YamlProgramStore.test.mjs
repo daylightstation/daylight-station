@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { YamlProgramStore } from './YamlProgramStore.mjs';
@@ -150,6 +150,14 @@ describe('history and occurrences', () => {
     expect((await store.readOccurrence({ ...ids, date: '2026-01-11' })).document).toEqual(written('2026-01-11'));
     const listed = await store.listOccurrences(ids);
     expect(listed.map((entry) => entry.document.meeting_on)).toEqual(['2026-01-04', '2026-01-11']);
+  });
+  it('never overwrites a list already set aside', async () => {
+    for (let round = 0; round < 3; round += 1) {
+      await store.writeOccurrence({ ...ids, plan: written('2026-01-11') });
+      await store.moveOccurrenceAside({ ...ids, date: '2026-01-11', folder: '_broken' });
+    }
+    const aside = readdirSync(path.join(seriesDir(), 'plans', '_broken')).sort();
+    expect(aside).toEqual(['occ-2026-01-11.1.yml', 'occ-2026-01-11.2.yml', 'occ-2026-01-11.yml']);
   });
   it('lists a broken list file as broken instead of failing the whole series', async () => {
     await store.writeOccurrence({ ...ids, plan: written('2026-01-11') });

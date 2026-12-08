@@ -16,6 +16,7 @@ import yaml from 'js-yaml';
 import {
   appendTextFile,
   ensureDir,
+  fileExists,
   readDirectory,
   renameFile,
   readTextFromPath,
@@ -111,6 +112,17 @@ function entryTouchesDate(entry, date) {
     return true;
   }
   return Array.isArray(entry.dates) && entry.dates.includes(date);
+}
+
+/** `name` in `folder`, or `name` with .1, .2 ... before its extension when taken: never overwrite. */
+function freeName(folder, name) {
+  const extension = path.extname(name);
+  const stem = name.slice(0, -extension.length);
+  let candidate = path.join(folder, name);
+  for (let suffix = 1; fileExists(candidate); suffix += 1) {
+    candidate = path.join(folder, `${stem}.${suffix}${extension}`);
+  }
+  return candidate;
 }
 
 export class YamlProgramStore {
@@ -344,7 +356,7 @@ export class YamlProgramStore {
     const source = this.occurrenceFile(ids, date);
     const folder = this.file(ids, 'plans', name);
     ensureDir(folder);
-    renameFile(source, path.join(folder, path.basename(source)), { durable: true });
+    renameFile(source, freeName(folder, path.basename(source)), { durable: true });
   }
 
   /**
