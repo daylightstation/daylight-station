@@ -142,6 +142,14 @@ function useOverlay() {
   );
 }
 
+/** The date being planned: the one date shown on a phone, else the focused or current date. */
+function plannedDateOf(table, shownDates, focusDate) {
+  if (shownDates.length === 1) {
+    return shownDates[0];
+  }
+  return focusDate || table.current.date;
+}
+
 export default function AgendaTable({
   client = agendaClient, seriesId: seriesIdProp, storage, log = logger(), editors = {}, initialTable = null,
 }) {
@@ -279,8 +287,7 @@ export default function AgendaTable({
       return;
     }
     const currentDate = table.current.date;
-    // With one date shown (a phone), that date is the one being planned.
-    const planned = shownDates.length === 1 ? shownDates[0] : focusDate || currentDate;
+    const planned = plannedDateOf(table, shownDates, focusDate);
     send(toCommands(edit, { table, currentDate, focusDate: planned }));
   }, [table, focusDate, shownDates, send]);
 
@@ -294,6 +301,8 @@ export default function AgendaTable({
     program: table?.program,
     editors,
     onRowChange,
+    plannedDate: table ? plannedDateOf(table, shownDates, focusDate) : null,
+    onCommands: send,
   });
 
   const model = useMemo(() => (table ? toListAndColumns(table) : null), [table]);

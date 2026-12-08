@@ -61,8 +61,8 @@ function useDescriptors(client, program) {
   return descriptors;
 }
 
-/** The program's people with their names and portraits from the household directory. */
-function usePeople(client, program) {
+/** The household directory: [{person: {kind, id}, display: {name, avatar}}]. */
+function useDirectory(client) {
   const [directory, setDirectory] = useState([]);
   useEffect(() => {
     if (typeof client.people !== 'function') {
@@ -80,25 +80,67 @@ function usePeople(client, program) {
       current = false;
     };
   }, [client]);
+  return directory;
+}
+
+function samePerson(a, b) {
+  return a?.kind === b?.kind && a?.id === b?.id;
+}
+
+/** Whether a program person is here on `date`: always (no dates of their own), or a guest that date. */
+function hereOn(person, date) {
+  return !person.on || person.on.includes(date);
+}
+
+/**
+ * The people here on the date being planned, with names and portraits, and
+ * the directory's others, who "Add person…" can bring.
+ */
+function usePeople(client, program, plannedDate) {
+  const directory = useDirectory(client);
   return useMemo(() => {
-    const standing = (program?.people || []).filter((person) => !person.on);
-    return standing.map((person) => {
-      const known = directory.find((entry) => {
-        return entry.person?.kind === person.person?.kind && entry.person?.id === person.person?.id;
-      });
+    const here = (program?.people || []).filter((person) => hereOn(person, plannedDate));
+    const people = here.map((person) => {
+      const known = directory.find((entry) => samePerson(entry.person, person.person));
       const display = known?.display || { name: person.name || 'Guest', avatar: null };
       return { ...person, display };
     });
-  }, [program, directory]);
+    const candidates = directory.filter((entry) => {
+      return !here.some((person) => samePerson(person.person, entry.person)) && !entry.archived;
+    });
+    return { people, candidates };
+  }, [program, directory, plannedDate]);
+}
+
+/** The id a person has in the program, or a new one for someone new. */
+function personId(program, person) {
+  const existing = (program?.people || []).find((entry) => samePerson(entry.person, person));
+  if (existing) {
+    return existing.id;
+  }
+  return `guest-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 /**
  * { indicatorsFor, paramSectionsFor } for ListDraftEditor.
  * onRowChange(rowId, changes) saves a row's own settings ({rule} or {setup}).
+ * plannedDate / onCommands(commands): "Add person…" brings someone for that date.
  */
-export function useRowSettings({ client, seriesId, program, editors, onRowChange }) {
+export function useRowSettings({ client, seriesId, program, editors, onRowChange, plannedDate, onCommands }) {
   const descriptors = useDescriptors(client, program);
-  const people = usePeople(client, program);
+  const { people, candidates } = usePeople(client, program, plannedDate);
+
+  // A guest for the date being planned; chosen players gain them too.
+  const addPerson = useCallback((rowId, setup, entry) => {
+    const id = personId(program, entry.person);
+    const commands = [{ type: 'add-person', id, person: entry.person, date: plannedDate }];
+    const chosen = setup.participants.mode === 'explicit' ? setup.participants.ids : null;
+    if (chosen && !chosen.includes(id)) {
+      const participants = { mode: 'explicit', ids: [...chosen, id] };
+      commands.push({ type: 'update-row', row: rowId, changes: { setup: { ...setup, participants } } });
+    }
+    onCommands?.(commands);
+  }, [program, plannedDate, onCommands]);
   const checkRule = useCallback((within) => client.checkRule(seriesId, within), [client, seriesId]);
 
   const indicatorsFor = useCallback((item) => {
@@ -151,12 +193,14 @@ export function useRowSettings({ client, seriesId, program, editors, onRowChange
             editor={editor}
             name={item.uid}
             onChange={(next) => onRowChange(item.uid, { setup: next })}
+            candidates={candidates}
+            onAddPerson={onCommands && plannedDate ? (entry) => addPerson(item.uid, setup, entry) : undefined}
           />
         ),
       });
     }
     return sections;
-  }, [program, descriptors, editors, people, checkRule, onRowChange]);
+  }, [program, descriptors, editors, people, candidates, addPerson, checkRule, onRowChange, onCommands, plannedDate]);
 
   return { indicatorsFor, paramSectionsFor };
 }

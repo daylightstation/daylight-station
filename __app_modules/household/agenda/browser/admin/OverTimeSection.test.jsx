@@ -139,6 +139,45 @@ describe('PlayersSection', () => {
   });
 });
 
+describe('adding a person', () => {
+  const editor = {
+    consumer: { id: 'games', version: 1 },
+    Panel: ({ participants }) => <div>Panel for {participants.map((person) => person.display.name).join(', ')}</div>,
+    defaultSettings: () => ({}),
+    remapParticipantKeys: ({ settings }) => settings,
+  };
+  const people = [{ id: 'p1', display: { name: 'Person One', avatar: null } }];
+  const candidates = [
+    { person: { kind: 'guest', id: 'visitor-1' }, display: { name: 'Grandma Rose', avatar: null } },
+    { person: { kind: 'user', id: 'person-9' }, display: { name: 'Cousin Ada', avatar: null } },
+  ];
+
+  it('"Add person…" finds someone by name and adds them, with no chips', async () => {
+    const onAddPerson = vi.fn();
+    const setup = { participants: { mode: 'explicit', ids: ['p1'] }, settings: {}, consumer: editor.consumer };
+    render(
+      <MantineProvider env="test">
+        <PlayersSection
+          setup={setup}
+          people={people}
+          candidates={candidates}
+          editor={editor}
+          onChange={vi.fn()}
+          onAddPerson={onAddPerson}
+          name="row"
+        />
+      </MantineProvider>,
+    );
+    const search = screen.getByPlaceholderText('Add person…');
+    fireEvent.focus(search);
+    fireEvent.change(search, { target: { value: 'gran' } });
+    expect(screen.queryByText('Cousin Ada')).toBeNull();
+    fireEvent.click(await screen.findByText('Grandma Rose'));
+    expect(onAddPerson).toHaveBeenCalledWith(candidates[0]);
+    expect(document.querySelector('.mantine-Pill-root, .mantine-Chip-root')).toBeNull();
+  });
+});
+
 describe('the planner\'s parameters modal', () => {
   it('has "Over time" for every row, and "Players" only where an activity editor matches', async () => {
     const fixture = eveningSeries();
@@ -162,6 +201,42 @@ describe('the planner\'s parameters modal', () => {
     // The open modal hides the table from the accessibility tree.
     const reviewGear = within(reviewRow).getByRole('button', { name: /Parameters for Review/, hidden: true });
     expect(reviewGear.getAttribute('aria-label')).toBe('Parameters for Review: Over time');
+  });
+
+  it('"Add person…" brings a guest for tonight, and they play', async () => {
+    const fixture = eveningSeries();
+    const directory = [
+      { person: { kind: 'user', id: 'person-1' }, display: { name: 'Person One', avatar: null } },
+      { person: { kind: 'user', id: 'person-2' }, display: { name: 'Person Two', avatar: null } },
+      { person: { kind: 'guest', id: 'visitor-1' }, display: { name: 'Grandma Rose', avatar: null } },
+    ];
+    const server = createFakeServer({ ...fixture, people: directory });
+    const consumer = { id: 'games', version: 1 };
+    server.describe = async (target) => {
+      const isGame = target.value === 'gratitude';
+      return { document: isGame ? { consumer, editorKey: 'games', selectorSupport: ['all', 'explicit'] } : null };
+    };
+    const Panel = ({ participants }) => <div>Playing: {participants.map((p) => p.display.name).join(', ')}</div>;
+    const editors = {
+      games: { consumer, Panel, defaultSettings: () => ({}), remapParticipantKeys: ({ settings }) => settings },
+    };
+    renderPlanner({ server, editors });
+    await waitForTable();
+    const gameRow = cellAt('2026-01-04', 'Game').closest('.item-row');
+    await waitFor(() => expect(within(gameRow).getByRole('button', { name: /Parameters for Game/ })).toBeTruthy());
+    fireEvent.click(within(gameRow).getByRole('button', { name: /Parameters for Game/ }));
+    const search = await screen.findByPlaceholderText('Add person…');
+    fireEvent.focus(search);
+    fireEvent.change(search, { target: { value: 'Grand' } });
+    fireEvent.click(await screen.findByText('Grandma Rose'));
+    await waitFor(() => {
+      const sent = server.requests.filter(([kind]) => kind === 'commands').flatMap(([, commands]) => commands);
+      const guest = { type: 'add-person', person: { kind: 'guest', id: 'visitor-1' }, date: '2026-01-04' };
+      // Everyone plays here, so the guest needs adding only to tonight's people.
+      expect(sent).toEqual([expect.objectContaining(guest)]);
+    });
+    await waitFor(() => expect(screen.getByText('Playing: Person One, Person Two, Grandma Rose')).toBeTruthy());
+    expect(await screen.findByText(/Added a guest tonight/)).toBeTruthy();
   });
 
   it('marks a row that fills itself in the Config column', async () => {

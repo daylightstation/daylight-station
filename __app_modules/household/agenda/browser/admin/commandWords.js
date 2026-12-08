@@ -22,6 +22,8 @@ export function describeChange(change, { rowTitle, dateLabel, seriesTitle }) {
       return change.on === false ? `${row} off from ${when} on` : `${row} back on from ${when}`;
     case 'add-row':
       return `Added ${row}`;
+    case 'add-person':
+      return `Added a guest ${onWhen}`;
     case 'delete-row':
       return `Removed ${row} from ${when} on`;
     case 'update-row':

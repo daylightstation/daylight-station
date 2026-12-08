@@ -3,7 +3,7 @@
 // participant editor. Shared by the planner's parameters modal and the weekly
 // editors' activity accordion (ActivitySettings.jsx).
 import React, { useEffect, useState } from 'react';
-import { Avatar, Checkbox, Group, Radio, Stack, Text } from '@mantine/core';
+import { Avatar, Checkbox, Combobox, Group, Radio, Stack, Text, TextInput, useCombobox } from '@mantine/core';
 import { DaylightMediaPath } from '../../../../../frontend/src/lib/api.mjs';
 
 /** The participant selection an activity starts with, from what it supports. */
@@ -57,13 +57,70 @@ function PersonLabel({ person }) {
   );
 }
 
+const MATCHES_SHOWN = 8;
+
+/**
+ * "Add person…": search the household's people and named guests by name and
+ * add one. Results show portrait and name; nothing is added until one is picked.
+ * candidates: [{person: {kind, id}, display: {name, avatar}}]
+ */
+function PersonSearch({ candidates, onAdd, disabled }) {
+  const [query, setQuery] = useState('');
+  const combobox = useCombobox({ onDropdownClose: () => combobox.resetSelectedOption() });
+  const wanted = query.trim().toLowerCase();
+  const matches = candidates
+    .filter((entry) => !wanted || (entry.display?.name || '').toLowerCase().includes(wanted))
+    .slice(0, MATCHES_SHOWN);
+  const keyOf = (entry) => `${entry.person.kind}:${entry.person.id}`;
+  const pick = (key) => {
+    const entry = candidates.find((candidate) => keyOf(candidate) === key);
+    if (entry) {
+      onAdd(entry);
+    }
+    setQuery('');
+    combobox.closeDropdown();
+  };
+  return (
+    <Combobox store={combobox} onOptionSubmit={pick} withinPortal={false}>
+      <Combobox.Target>
+        <TextInput
+          size="xs"
+          w={220}
+          placeholder="Add person…"
+          aria-label="Add person"
+          value={query}
+          disabled={disabled}
+          onChange={(event) => {
+            setQuery(event.currentTarget.value);
+            combobox.openDropdown();
+          }}
+          onFocus={() => combobox.openDropdown()}
+          onBlur={() => combobox.closeDropdown()}
+        />
+      </Combobox.Target>
+      <Combobox.Dropdown hidden={!matches.length}>
+        <Combobox.Options>
+          {matches.map((entry) => (
+            <Combobox.Option value={keyOf(entry)} key={keyOf(entry)}>
+              <PersonLabel person={entry} />
+            </Combobox.Option>
+          ))}
+        </Combobox.Options>
+      </Combobox.Dropdown>
+    </Combobox>
+  );
+}
+
 /**
  * setup: the activity setup ({participants, settings, …})
  * people: everyone who could play ([{id, display: {name, avatar}}])
  * onChange(setup): the changed setup, saved by the host
+ * candidates / onAddPerson(entry): with both, "Add person…" adds someone not
+ *   among `people` (a guest for the date being planned)
  */
 export default function PlayersSection({
   setup, people, descriptor, editor, onChange, readOnly = false, everyoneLabel = 'Everyone', name,
+  candidates, onAddPerson,
 }) {
   const [remapError, setRemapError] = useState(null);
   useEffect(() => setRemapError(null), [setup.settings]);
@@ -142,6 +199,9 @@ export default function PlayersSection({
           ))}
           <Text size="xs" c="dimmed">Removing someone clears their individual settings.</Text>
         </Group>
+      )}
+      {onAddPerson && candidates?.length > 0 && (
+        <PersonSearch candidates={candidates} onAdd={onAddPerson} disabled={readOnly} />
       )}
       <Panel
         settings={setup.settings}
