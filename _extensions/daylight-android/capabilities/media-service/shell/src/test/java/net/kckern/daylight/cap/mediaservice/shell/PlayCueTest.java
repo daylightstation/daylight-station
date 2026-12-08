@@ -13,4 +13,11 @@ public class PlayCueTest {
         assertFalse(PlayCue.spins(""));
         assertFalse(PlayCue.spins(null));
     }
+
+    @Test public void theButtonIsBetweenWhileStartingOrLoading() {
+        assertTrue("a tapped item not landed", PlayCue.between("", true, false));
+        assertTrue("asked to play, still loading", PlayCue.between("", false, true));
+        assertTrue("a screen's gap", PlayCue.between("Pausing\u2026", false, false));
+        assertFalse("playing or paused", PlayCue.between("", false, false));
+    }
 }

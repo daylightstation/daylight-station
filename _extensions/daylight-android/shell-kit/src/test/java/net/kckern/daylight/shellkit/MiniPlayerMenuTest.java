@@ -13,7 +13,7 @@ public class MiniPlayerMenuTest {
     }
 
     @Test public void aScreenOffersStopOnTheScreen() {
-        assertEquals(Arrays.asList("open", "play_on", "stop_screen"), MiniPlayerMenu.rows(true, "office-tv"));
+        assertEquals(Arrays.asList("open", "play_on", "unwatch", "stop_screen"), MiniPlayerMenu.rows(true, "office-tv"));
     }
 
     @Test public void anItemTheBarCannotActOnOffersNoStop() {

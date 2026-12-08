@@ -46,6 +46,9 @@ import java.util.concurrent.Executors;
  * itself (it then ends once nothing is bound). Choosing a screen in the app also starts
  * it, so a paused screen keeps its notification after the app is closed. Host, do not decide: what a command means and which
  * screens exist are the payload's (ScreenRemote).
+ *
+ * <p>It also reads every watched player (WatchList) beside the one it holds, each with its own
+ * ScreenPlayer and no session, so each has a live mini player rail with working buttons.
  */
 public class RemoteControlService extends MediaSessionService {
     private static final String TAG = "Daylight-Media";
@@ -98,7 +101,7 @@ public class RemoteControlService extends MediaSessionService {
             return t;
         });
         PayloadMedia media = new PayloadMedia();
-        player = new ScreenPlayer(Looper.getMainLooper(), io, commandIo, new ScreenPlayer.Link() {
+        link = new ScreenPlayer.Link() {
             @Override public JSONObject session(String device) throws Exception {
                 JSONObject reply = new JSONObject(media.screenSession(device, WAIT_MS));
                 ScreenMemory.remember(RemoteControlService.this, device, reply);
@@ -107,7 +110,8 @@ public class RemoteControlService extends MediaSessionService {
             @Override public JSONObject command(JSONObject request) throws Exception {
                 return new JSONObject(media.screenCommand(request, WAIT_MS));
             }
-        }, line -> {
+        };
+        player = new ScreenPlayer(Looper.getMainLooper(), io, commandIo, link, line -> {
             extras.putString(EXTRA_STATUS, line);
             extras.putString(EXTRA_REACH, player == null ? "" : player.reach().name());
             extras.putString(EXTRA_LOCKED, player == null ? "" : player.lockedWords());
@@ -149,6 +153,8 @@ public class RemoteControlService extends MediaSessionService {
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         String device = prefs.getString(EXTRA_DEVICE, null);
         if (device != null) target(device, prefs.getString(EXTRA_NAME, device), null);
+        net.kckern.daylight.shellkit.WatchList.listen(watchChanged);
+        syncWatched();
         Log.i(TAG, "remote service created");
     }
 
@@ -180,6 +186,7 @@ public class RemoteControlService extends MediaSessionService {
         }
         prefs.edit().putString(EXTRA_DEVICE, device).putString(EXTRA_NAME, name).apply();
         session.setSessionActivity(nowPlaying(device));
+        syncWatched();
         markActive();
     }
 
@@ -205,6 +212,7 @@ public class RemoteControlService extends MediaSessionService {
         if (player == null || player.device() == null) return;
         boolean watched = !watchers.isEmpty();
         boolean playing = player.getPlayWhenReady();
+        for (ScreenPlayer w : watchedPlayers.values()) playing |= w.getPlayWhenReady();
         if (!watched && !playing && SystemClock.elapsedRealtime() - activeAt > REST_AFTER_MS) {
             resting = true;
             Log.i(TAG, "remote resting: screen not playing and nobody watching");
@@ -213,6 +221,7 @@ public class RemoteControlService extends MediaSessionService {
             return;
         }
         player.refresh();
+        for (ScreenPlayer w : watchedPlayers.values()) w.refresh();
         String device = player.device();
         if (device != null) speakerCards(device);
         schedule(watched ? WATCHED_MS : playing ? PLAYING_MS : RESTING_MS);
@@ -268,6 +277,48 @@ public class RemoteControlService extends MediaSessionService {
         if (player == null || !player.getPlayWhenReady()) stopSelf();
     }
 
+    private ScreenPlayer.Link link;
+    /** A reader for each watched player other than the one the session holds (WatchList), by device id. */
+    private final java.util.Map<String, ScreenPlayer> watchedPlayers = new java.util.HashMap<>();
+    private final net.kckern.daylight.shellkit.WatchList.Listener watchChanged = () -> main.post(this::syncWatched);
+
+    /**
+     * One reader per watched player, each telling NowPlayingNote what it plays (its mini player
+     * rail); the session's own screen is read by the session's player, never twice. Readers for
+     * players no longer watched go, and their entry with them.
+     */
+    private void syncWatched() {
+        if (player == null || link == null) return;
+        java.util.Map<String, String> want = new java.util.LinkedHashMap<>();
+        for (net.kckern.daylight.shellkit.WatchList.Watched w : net.kckern.daylight.shellkit.WatchList.all(this)) {
+            if (!w.id.equals(player.device())) want.put(w.id, w.name);
+        }
+        for (java.util.Iterator<java.util.Map.Entry<String, ScreenPlayer>> it = watchedPlayers.entrySet().iterator(); it.hasNext(); ) {
+            java.util.Map.Entry<String, ScreenPlayer> e = it.next();
+            if (want.containsKey(e.getKey())) continue;
+            e.getValue().release();
+            it.remove();
+            if (!e.getKey().equals(player.device())) NowPlayingNote.update(e.getKey(), "", "", false, SystemClock.elapsedRealtime());
+        }
+        for (java.util.Map.Entry<String, String> w : want.entrySet()) {
+            if (watchedPlayers.containsKey(w.getKey())) continue;
+            final String id = w.getKey(), name = w.getValue();
+            ScreenPlayer reader = new ScreenPlayer(Looper.getMainLooper(), io, commandIo, link, line -> { });
+            ScreenMemory.Record seed = ScreenMemory.recall(this, id);
+            if (seed != null) reader.setScreen(id, name, seed.snapshot(), seed.elapsedAt(System.currentTimeMillis(), SystemClock.elapsedRealtime()));
+            else reader.setScreen(id, name);
+            reader.addListener(new Player.Listener() {
+                @Override public void onEvents(Player p, Player.Events events) {
+                    if (p.getPlayWhenReady()) markActive();
+                    NowPlayingNote.report(NowPlayingNotes.entry(id, name, p));
+                }
+            });
+            watchedPlayers.put(id, reader);
+            reader.refresh();
+        }
+        if (!watchedPlayers.isEmpty()) markActive();
+    }
+
     /** The device the home's "Playing on" strip was last told about. */
     private String noted;
 
@@ -275,7 +326,10 @@ public class RemoteControlService extends MediaSessionService {
     private void note(Player p) {
         String device = prefs == null ? null : prefs.getString(EXTRA_DEVICE, null);
         if (device == null) return;
-        if (noted != null && !noted.equals(device)) NowPlayingNote.update(noted, "", "", false, SystemClock.elapsedRealtime());
+        // The screen left behind goes from the strip, unless it is watched: then its own reader keeps it (syncWatched).
+        if (noted != null && !noted.equals(device) && !watchedPlayers.containsKey(noted)) {
+            NowPlayingNote.update(noted, "", "", false, SystemClock.elapsedRealtime());
+        }
         noted = device;
         NowPlayingNote.report(NowPlayingNotes.entry(device, prefs.getString(EXTRA_NAME, device), p));
         speakerCards(device);
@@ -327,6 +381,12 @@ public class RemoteControlService extends MediaSessionService {
     public void onDestroy() {
         main.removeCallbacksAndMessages(null);
         if (noted != null) NowPlayingNote.update(noted, "", "", false, SystemClock.elapsedRealtime());
+        net.kckern.daylight.shellkit.WatchList.unlisten(watchChanged);
+        for (java.util.Map.Entry<String, ScreenPlayer> e : watchedPlayers.entrySet()) {
+            e.getValue().release();
+            NowPlayingNote.update(e.getKey(), "", "", false, SystemClock.elapsedRealtime());
+        }
+        watchedPlayers.clear();
         foreground = false;
         if (session != null) { session.release(); session = null; }
         if (player != null) { player.release(); player = null; }

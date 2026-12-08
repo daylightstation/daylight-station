@@ -33,14 +33,17 @@ public class NowPlayingNoteTest {
         org.junit.Assert.assertNull(NowPlayingNote.forTarget("garage-tv"));
     }
 
-    @Test public void bothSlotsHoldTheirOwnEntrySoBothRailsShow() {
+    @Test public void everyRemoteHoldsItsOwnEntrySoEachRailShows() {
         NowPlayingNote.update("local", "This phone", "A talk", true, 1);
         NowPlayingNote.update("office-tv", "Office", "A song", true, 2);
-        assertEquals("A talk", NowPlayingNote.in(NowPlayingNote.Slot.LOCAL).title);
-        assertEquals("A song", NowPlayingNote.in(NowPlayingNote.Slot.REMOTE).title);
-        NowPlayingNote.update("office-tv", "Office", "", false, 3);
-        assertNull(NowPlayingNote.in(NowPlayingNote.Slot.REMOTE));
-        assertEquals("A talk", NowPlayingNote.in(NowPlayingNote.Slot.LOCAL).title);
+        NowPlayingNote.update("green-speaker", "Green", "Aquatic Ruin", true, 3);
+        assertEquals("A talk", NowPlayingNote.forTarget("local").title);
+        assertEquals("A song", NowPlayingNote.forTarget("office-tv").title);
+        assertEquals("Aquatic Ruin", NowPlayingNote.forTarget("green-speaker").title);
+        assertEquals("the newest playing", "green-speaker", NowPlayingNote.current().target);
+        NowPlayingNote.update("office-tv", "Office", "", false, 4);
+        assertNull(NowPlayingNote.forTarget("office-tv"));
+        assertEquals("Aquatic Ruin", NowPlayingNote.forTarget("green-speaker").title);
     }
 
     @Test public void anEmptyTitleClearsItsTarget() {

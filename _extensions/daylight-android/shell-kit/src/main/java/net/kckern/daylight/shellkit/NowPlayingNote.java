@@ -124,7 +124,17 @@ public final class NowPlayingNote {
 
     public interface Listener { void changed(); }
 
-    private static volatile Entry local, remote;
+    private static volatile Entry local;
+    /** Each remote player's entry, by device id (any number: the screen Now playing controls and every watched one). */
+    private static final java.util.Map<String, Entry> remotes = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static Entry of(String target) { return "local".equals(target) ? local : target == null ? null : remotes.get(target); }
+
+    private static void put(String target, Entry e) {
+        if ("local".equals(target)) local = e;
+        else if (e == null) remotes.remove(target);
+        else remotes.put(target, e);
+    }
 
     /** A start showing for a target: what the player held at the tap ({@link #NOTHING} for nothing) and the tapped content id. */
     static final class Over {
@@ -155,7 +165,7 @@ public final class NowPlayingNote {
     /** Under the class lock: takes a report; true when the strip changed. */
     private static boolean apply(Entry e) {
         if (e == null) return false;
-        Entry before = "local".equals(e.target) ? local : remote;
+        Entry before = of(e.target);
         // A start was tapped: the player's reports of what it held before (or of nothing yet)
         // never replace it, so the bar never shows the previous item after a new play.
         if (holdsStart(before, e, startedOver.get(e.target))) return false;
@@ -168,7 +178,7 @@ public final class NowPlayingNote {
         }
         Entry next = e.title.isEmpty() ? null : e;
         if (same(before, next)) return false;
-        if ("local".equals(e.target)) local = next; else remote = next;
+        put(e.target, next);
         return true;
     }
 
@@ -203,7 +213,7 @@ public final class NowPlayingNote {
                                 String mediaId, String line) {
         boolean changed;
         synchronized (NowPlayingNote.class) {
-            Entry before = "local".equals(target) ? local : remote;
+            Entry before = of(target);
             String t = title == null || title.trim().isEmpty() ? STARTING_TITLE : title.trim();
             String id = contentId(mediaId);
             // A player already reporting this item, or a track of this list, is newer than the tap.
@@ -228,13 +238,13 @@ public final class NowPlayingNote {
     public static void abandonStart(String target, String mediaId) {
         boolean changed = false;
         synchronized (NowPlayingNote.class) {
-            Entry now = "local".equals(target) ? local : remote;
+            Entry now = of(target);
             Over over = startedOver.get(target);
             if (over == null || !over.tapped.equals(contentId(mediaId))) return;
             startedOver.remove(target);
             if (now != null && now.starting && now.target.equals(target)) {
                 Entry back = over.held == NOTHING ? null : over.held;
-                if ("local".equals(target)) local = back; else remote = back;
+                put(target, back);
                 changed = true;
             }
         }
@@ -293,7 +303,7 @@ public final class NowPlayingNote {
     public static void detail(String target, String chapter) {
         boolean changed;
         synchronized (NowPlayingNote.class) {
-            Entry e = "local".equals(target) ? local : remote;
+            Entry e = of(target);
             String c = chapter == null ? "" : chapter;
             if (e == null || e.detail.equals(c)) return;
             changed = apply(new Entry(e.target, e.targetName, e.title, e.artist, e.artworkUrl, e.playing, e.canNext, e.positionMs,
@@ -302,37 +312,23 @@ public final class NowPlayingNote {
         if (changed) tell();
     }
 
-    /** The two places something plays: this phone, and the one screen or speaker the phone is remote for. */
-    public enum Slot { LOCAL, REMOTE }
-
-    /** One slot's entry, null for nothing loaded there. The mini player draws a rail for each that has one. */
-    public static Entry in(Slot slot) { return slot == Slot.LOCAL ? local : remote; }
-
-    /** What the strip shows: the one playing (the newer, if both are), else the newer paused one; null for none. */
+    /** What the strip shows: the one playing (the newest, if several are), else the newest paused one; null for none. */
     public static Entry current() {
-        Entry a = local, b = remote;
-        if (a == null) return b;
-        if (b == null) return a;
-        if (a.playing != b.playing) return a.playing ? a : b;
-        return a.at >= b.at ? a : b;
+        Entry best = local;
+        for (Entry e : remotes.values()) {
+            if (best == null || (e.playing && !best.playing) || (e.playing == best.playing && e.at > best.at)) best = e;
+        }
+        return best;
     }
 
-    /**
-     * The entry for one target, whichever is newer (audit H5): a notification tap for this
-     * phone opens on this phone's entry even when a screen's is newer. Null when none.
-     */
-    public static Entry forTarget(String target) {
-        if (target == null) return null;
-        if ("local".equals(target)) return local;
-        Entry r = remote;
-        return r != null && target.equals(r.target) ? r : null;
-    }
+    /** The entry for one target ("local" or a device id); null when nothing is loaded there. */
+    public static Entry forTarget(String target) { return of(target); }
 
     public static void listen(Listener l) { listeners.addIfAbsent(l); }
 
     public static void unlisten(Listener l) { listeners.remove(l); }
 
-    static synchronized void clearForTests() { local = null; remote = null; listeners.clear(); startedOver.clear(); }
+    static synchronized void clearForTests() { local = null; remotes.clear(); listeners.clear(); startedOver.clear(); }
 
     /** Same as far as the strip is concerned. Position is carried forward, so a report that only moved it is not news. */
     private static boolean same(Entry a, Entry b) {

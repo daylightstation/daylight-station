@@ -24,15 +24,21 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * One rail of the mini player (MiniPlayer stacks them): the bar for one slot of
- * NowPlayingNote, this phone's or the remote player's, and only that slot's entry. A progress
+ * One rail of the mini player (MiniPlayer stacks them): the bar for one target of
+ * NowPlayingNote, this phone or one watched player, and only that target's entry. A progress
  * line on its top edge, the cover, the title, the by-line, Play/Pause and Next, on a tint of
  * the cover's colour. Tap or swipe up opens Now playing on its target; long-press opens the
  * item sheet for its target; swipe down hides it on this screen until its next item. It
- * slides away when its slot has nothing loaded.
+ * slides away when its target has nothing loaded. Compact, it is one slim line, and a tap
+ * expands it rather than opening Now playing.
  */
 final class MiniPlayerRail {
-    private final NowPlayingNote.Slot slot;
+    /** The target this rail shows ("local" or a device id); MiniPlayer binds it. */
+    private String target = "local";
+    /** Compact: one slim line (cover, title, Play/Pause); a tap expands it in place of opening (MiniPlayer's accordion). */
+    private boolean compact;
+    private Runnable expand;
+    private LinearLayout row;
 
     private final Activity activity;
     private final String screen;
@@ -52,9 +58,8 @@ final class MiniPlayerRail {
     private float downY;
     private final NowPlayingNote.Listener changed = () -> main.post(this::draw);
 
-    MiniPlayerRail(Activity a, String screen, NowPlayingNote.Slot slot) {
+    MiniPlayerRail(Activity a, String screen) {
         this.activity = a;
-        this.slot = slot;
         this.screen = screen;
         t = DaylightTheme.of(a);
         bar = new LinearLayout(a);
@@ -63,7 +68,7 @@ final class MiniPlayerRail {
         progress = new View(a);
         progress.setPivotX(0);
         bar.addView(progress, new LinearLayout.LayoutParams(-1, dp(2)));
-        LinearLayout row = new LinearLayout(a);
+        row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(12), dp(8), dp(4), dp(8));
         cover = new ImageView(a);
@@ -95,7 +100,10 @@ final class MiniPlayerRail {
         UiTelemetry.tag(next, "mini.next");
         row.addView(next, new LinearLayout.LayoutParams(dp(48), dp(48)));
         bar.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        bar.setOnClickListener(v -> open("tap"));
+        bar.setOnClickListener(v -> {
+            if (compact && expand != null) { event("mini.expand", "target", kind()); expand.run(); }
+            else open("tap");
+        });
         bar.setOnLongClickListener(v -> longPress());
         // TalkBack: the same sheet as the long-press, named for what is playing.
         MoreOptions.attach(bar, () -> {
@@ -107,8 +115,43 @@ final class MiniPlayerRail {
         paint();
     }
 
-    /** This rail's entry: its slot's, never the other's. */
-    private NowPlayingNote.Entry entry() { return NowPlayingNote.in(slot); }
+    /** This rail's entry: its own target's, never another's. */
+    private NowPlayingNote.Entry entry() { return NowPlayingNote.forTarget(target); }
+
+    String target() { return target; }
+
+    /** Shows {@code target} from now on (MiniPlayer rebinds rails as players come and go). */
+    void bind(String target) {
+        if (target.equals(this.target)) return;
+        this.target = target;
+        dismissed = "";
+        pressedAt = -1;
+        flipped = false;
+        artUrl = "";
+        draw();
+    }
+
+    /** One slim line, or the full rail; {@code onExpand} runs on a tap while slim. */
+    void compact(boolean on, Runnable onExpand) {
+        expand = onExpand;
+        if (on == compact) return;
+        compact = on;
+        int c = dp(on ? 28 : 44);
+        android.view.ViewGroup.LayoutParams lp = cover.getLayoutParams();
+        lp.width = c;
+        lp.height = c;
+        cover.setLayoutParams(lp);
+        row.setPadding(dp(12), dp(on ? 2 : 8), dp(4), dp(on ? 2 : 8));
+        line.setVisibility(on ? View.GONE : View.VISIBLE);
+        draw();
+    }
+
+    /** Whether this rail is up (its target has something loaded and was not swiped away). */
+    boolean shown() { return up; }
+
+    void redraw() { draw(); }
+
+    private String kind() { return "local".equals(target) ? "local" : "screen"; }
 
     View view() { return bar; }
 
@@ -149,12 +192,12 @@ final class MiniPlayerRail {
         String said = MiniPlayerState.line(e);
         line.setText(said);
         // The line keeps its height when empty: the bar is one height from its first draw.
-        line.setVisibility(said.isEmpty() ? View.INVISIBLE : View.VISIBLE);
+        line.setVisibility(compact ? View.GONE : said.isEmpty() ? View.INVISIBLE : View.VISIBLE);
         play.setImageResource(playing ? R.drawable.daylight_mini_pause : R.drawable.daylight_mini_play);
         play.setContentDescription(playing ? "Pause" : "Play");
         play.setEnabled(e.transport != null);
         play.setAlpha(e.transport != null ? 1f : 0.4f);
-        next.setVisibility(e.canNext && e.transport != null ? View.VISIBLE : View.GONE);
+        next.setVisibility(!compact && e.canNext && e.transport != null ? View.VISIBLE : View.GONE);
         bar.setContentDescription((e.starting ? "Starting: " : playing ? "" : "Paused: ") + e.title
                 + (said.isEmpty() || e.starting ? "" : ", " + said) + ". Open Now playing");
         // No cover: a video says so with a video glyph (CoverFace), a text item with the open book, everything else keeps the plain tile.
@@ -236,6 +279,10 @@ final class MiniPlayerRail {
             switch (row) {
                 case "open": sheet.row(R.drawable.daylight_ic_expand, label, () -> open("sheet")); break;
                 case "play_on": sheet.row(R.drawable.daylight_ic_cast, label, () -> openPicker(target, targetName)); break;
+                case "unwatch": sheet.row(R.drawable.daylight_ic_close, label, () -> {
+                    event("mini.unwatch", "target", "screen");
+                    WatchList.remove(activity, target);
+                }); break;
                 default: sheet.destructive(R.drawable.daylight_ic_stop, label, () -> stopAndClear(transport, target, targetName, row)); break;
             }
         }

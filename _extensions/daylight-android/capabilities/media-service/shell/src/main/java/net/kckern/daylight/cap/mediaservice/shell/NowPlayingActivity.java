@@ -616,6 +616,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // Back only goes to the cover: it is not remembered as the person's choice of stage.
         if (stage != Stage.ART) { setStage(Stage.ART); return; }
         note("player.dismiss", "how", "back");
+        keepWatching();
         super.onBackPressed();
     }
 
@@ -623,7 +624,19 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void dismiss(String how) {
         Log.i(TAG, "now playing dismissed by " + how);
         note("player.dismiss", "how", how);
+        keepWatching();
         finish();
+    }
+
+    /**
+     * Put away while a screen or speaker has something loaded: it joins the watch list
+     * (WatchList), so it stays as its own mini player rail beside this phone's and any others.
+     */
+    private void keepWatching() {
+        if (!remote() || target == null || target.isEmpty()) return;
+        if (net.kckern.daylight.shellkit.NowPlayingNote.forTarget(target) == null) return;
+        net.kckern.daylight.shellkit.WatchList.add(this, target, targetName);
+        note("player.watch", "target", "screen");
     }
 
     // ── swipe down to close ──────────────────────────────────────────────────
@@ -2655,9 +2668,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             status.setVisibility(line.isEmpty() ? View.INVISIBLE : View.VISIBLE);
             status.setContentDescription(line);
             // What still plays until the new item lands can be paused; nothing else acts on the old item.
+            // The tapped item has not landed: the button is between play and pause (the ring), never Play or Pause.
             boolean playingOld = active(c);
-            playPause.setImageResource(playingOld ? R.drawable.daylight_np_pause : R.drawable.daylight_np_play);
-            playPause.setContentDescription(playingOld ? "Pause" : "Starting");
+            drawPlayPause(playingOld, PlayCue.between("", true, false));
             enable(playPause, playingOld);
             enable(prev, false);
             enable(next, false);
@@ -2738,7 +2751,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (gap.isEmpty()) gap = targetIntent.line(targetName);
         if (!gap.isEmpty() && c != null && volumeLine.isEmpty()) line = gap;
         seekCue(remote() ? remoteStatus : gap);
-        playCue(remote() ? remoteStatus : "");
         statusIsSleep = false;
         if (line.isEmpty() && !remote()) { line = SleepTimer.describeNow(); statusIsSleep = !line.isEmpty(); }
         // Kept, offline, its text never fetched (readalong spec 6.2): "Offline · the text was not kept yet".
@@ -2766,8 +2778,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         bottom.setVisibility(deckRows);
 
         boolean playing = active(c);
-        playPause.setImageResource(playing ? R.drawable.daylight_np_pause : R.drawable.daylight_np_play);
-        playPause.setContentDescription(playing ? "Pause" : "Play");
+        drawPlayPause(playing, PlayCue.between(remote() ? remoteStatus : "", false, bufferingToPlay(c)));
         enable(playPause, hasItem && can(Player.COMMAND_PLAY_PAUSE));
         enable(prev, hasItem && can(Player.COMMAND_SEEK_TO_PREVIOUS));
         // A chaptered book: Next goes to the next chapter (the last chapter falls back to the queue's rule).
@@ -2892,8 +2903,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         status.setText(line);
         status.setVisibility(View.VISIBLE);
         status.setContentDescription(line);
-        playPause.setImageResource(e.playing ? R.drawable.daylight_np_pause : R.drawable.daylight_np_play);
-        playPause.setContentDescription(e.playing ? "Pause" : "Play");
+        drawPlayPause(e.playing, false);
         enable(playPause, false);
         enable(prev, false);
         enable(next, false);
@@ -2999,6 +3009,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * loaded. A stopped player keeps playWhenReady, so that alone would show pause on a
      * stopped screen.
      */
+    /** Asked to play and waiting on data (a video loading, a stream filling): the button is between play and pause. */
+    private static boolean bufferingToPlay(Player c) {
+        return c != null && c.getPlayWhenReady() && c.getPlaybackState() == Player.STATE_BUFFERING;
+    }
+
     private static boolean active(Player c) {
         if (c == null || !c.getPlayWhenReady()) return false;
         int state = c.getPlaybackState();
@@ -5094,7 +5109,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         QueueChrome.Line line = QueueChrome.line(title.getText(), longForm() ? albumLine.getText() : artistLine.getText());
         if (!TextUtils.equals(stripTitle.getText(), line.title)) stripTitle.setText(line.title);
         if (!TextUtils.equals(stripBy.getText(), line.by)) stripBy.setText(line.by);
-        boolean pauses = "Pause".contentEquals(playPause.getContentDescription());
+        boolean pauses = String.valueOf(playPause.getContentDescription()).endsWith("Pause");
         stripPlay.setImageResource(pauses ? R.drawable.daylight_np_pause : R.drawable.daylight_np_play);
         stripPlay.setContentDescription(pauses ? "Pause" : "Play");
         enable(stripPlay, playPause.isEnabled());
@@ -5936,7 +5951,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // The big button: a disc of the cover's color, the glyph readable on it.
         int disc = ThemeColors.mix(t.background, t.primary, t.dark ? 0.55 : 0.85);
         playPause.setBackground(DaylightTheme.round(disc, dp(42)));
-        playPause.setImageTintList(ColorStateList.valueOf(ThemeColors.readableOn(disc)));
+        discInk = ThemeColors.readableOn(disc);
+        playPause.setImageTintList(ColorStateList.valueOf(discInk));
         for (ImageButton b : new ImageButton[] { prev, next, leftEdge, rightEdge }) {
             b.setImageTintList(ColorStateList.valueOf(t.ink));
             b.setBackground(t.pressable(null));
@@ -6024,13 +6040,30 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private android.animation.ValueAnimator playRing;
     private android.graphics.drawable.RotateDrawable ring;
 
-    /** The play/pause button's ring: a dashed circle that turns while a play or pause gap is open (PlayCue). */
-    private void playCue(String line) {
-        boolean spin = PlayCue.spins(line);
+    /** The big button's color for its glyph and ring (applyTheme): readable on the disc. */
+    private int discInk = 0xffffffff;
+
+    /**
+     * The big button, the one place it is drawn: Pause or Play, or, between them (PlayCue.between),
+     * no glyph and a dashed ring turning in the glyph's place.
+     */
+    private void drawPlayPause(boolean playing, boolean between) {
+        if (between) {
+            playPause.setImageDrawable(null);
+            playPause.setContentDescription(playing ? "Loading. Pause" : "Loading");
+        } else {
+            playPause.setImageResource(playing ? R.drawable.daylight_np_pause : R.drawable.daylight_np_play);
+            playPause.setContentDescription(playing ? "Pause" : "Play");
+        }
+        playCue(between);
+    }
+
+    /** The play/pause button's ring: a dashed circle that turns while the button is between play and pause. */
+    private void playCue(boolean spin) {
         if (spin && playRing == null) {
             android.graphics.drawable.GradientDrawable dash = new android.graphics.drawable.GradientDrawable();
             dash.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-            dash.setStroke(dp(3), 0xccffffff, dp(6), dp(6));
+            dash.setStroke(dp(3), discInk, dp(6), dp(6));
             dash.setColor(0);
             ring = new android.graphics.drawable.RotateDrawable();
             ring.setDrawable(dash);
