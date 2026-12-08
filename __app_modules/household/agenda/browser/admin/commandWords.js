@@ -42,3 +42,22 @@ export function describeChange(change, { rowTitle, dateLabel, seriesTitle }) {
       return 'Changed the list';
   }
 }
+
+const REFUSALS = {
+  held_occurrence: 'That date has already been held.',
+  undo_conflict: 'A later change has to be undone first.',
+  unknown_row: 'That item is no longer here.',
+  not_found: 'That is no longer here.',
+  resource_moved: 'This has moved.',
+  revision_conflict: 'Someone changed this first.',
+  idempotency_conflict: 'Someone changed this first.',
+  stale_op: 'Someone changed this first.',
+};
+
+/**
+ * Why a change was refused, in the household's words, from the refusal's
+ * code. The server's message is never shown.
+ */
+export function describeRefusal(code) {
+  return REFUSALS[code] || "That change couldn't be saved.";
+}

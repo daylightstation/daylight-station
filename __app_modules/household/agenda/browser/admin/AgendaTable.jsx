@@ -18,7 +18,7 @@ import { agendaClient } from './agendaClient.js';
 import { useSeriesBreadcrumb } from './agendaBreadcrumbs.js';
 import { useProgramOutbox } from './useProgramOutbox.js';
 import { applyOptimistic, formatMeetingLabel, toCommands, toListAndColumns } from './tableModel.js';
-import { describeChange } from './commandWords.js';
+import { describeChange, describeRefusal } from './commandWords.js';
 import { addDays } from '../../portable/occurrences.mjs';
 import ChangesModal from './ChangesModal.jsx';
 import DateColumnHeader from './DateColumnHeader.jsx';
@@ -46,28 +46,71 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
-/** The header's save state: "Saved 13:25", "Saving…", "2 changes waiting", "Could not save: …". */
-export function SaveState({ state, onRetry }) {
+/** "Not saved: Changed Story tonight. That date has already been held." (and N more) */
+function refusalText(refused, words) {
+  const [first] = refused;
+  const named = `Not saved: ${describeChange(first.command, words)}. ${describeRefusal(first.code)}`;
+  if (refused.length === 1) {
+    return named;
+  }
+  return `${named} And ${refused.length - 1} more.`;
+}
+
+function waitingText(state) {
+  if (state.signIn) {
+    return 'Sign in again to save';
+  }
+  return `${plural(state.pending, 'change')} waiting`;
+}
+
+function savedText(state) {
+  if (state.status === 'saving') {
+    return 'Saving…';
+  }
+  return state.savedAt ? `Saved ${timeOf(state.savedAt)}` : 'Saved';
+}
+
+function LocalCopyNote({ state }) {
+  if (!state.noLocalCopy) {
+    return null;
+  }
+  return <Text size="xs" c="yellow">Not saved on this device</Text>;
+}
+
+/**
+ * The header's save state: "Saved 13:25", "Saving…", "2 changes waiting" or
+ * "Sign in again to save" with Retry, or a refused change named with Dismiss.
+ * A refusal not yet dismissed is always shown, so the header never says
+ * "Saved" over it.
+ */
+export function SaveState({ state, words, onRetry, onDismiss }) {
   if (!state) {
     return null;
   }
-  if (state.status === 'failed') {
+  if (state.status === 'refused' && state.refused?.length) {
     return (
       <Group gap={4} wrap="nowrap">
-        <Text size="sm" c="red" role="status" data-testid="save-state">Could not save: {state.failure}</Text>
-        <Button size="compact-xs" variant="subtle" onClick={onRetry}>Retry</Button>
+        <Text size="sm" c="red" role="status" data-testid="save-state">{refusalText(state.refused, words)}</Text>
+        <Button size="compact-xs" variant="subtle" onClick={onDismiss}>Dismiss</Button>
+        <LocalCopyNote state={state} />
       </Group>
     );
   }
-  let text = 'Saved';
-  if (state.status === 'saving') {
-    text = 'Saving…';
-  } else if (state.status === 'waiting') {
-    text = `${plural(state.pending, 'change')} waiting`;
-  } else if (state.savedAt) {
-    text = `Saved ${timeOf(state.savedAt)}`;
+  if (state.status === 'waiting') {
+    return (
+      <Group gap={4} wrap="nowrap">
+        <Text size="sm" c="dimmed" role="status" data-testid="save-state">{waitingText(state)}</Text>
+        <Button size="compact-xs" variant="subtle" onClick={onRetry}>Retry</Button>
+        <LocalCopyNote state={state} />
+      </Group>
+    );
   }
-  return <Text size="sm" c="dimmed" role="status" data-testid="save-state">{text}</Text>;
+  return (
+    <Group gap={4} wrap="nowrap">
+      <Text size="sm" c="dimmed" role="status" data-testid="save-state">{savedText(state)}</Text>
+      <LocalCopyNote state={state} />
+    </Group>
+  );
 }
 
 /** With ?date=, the table starts two meetings before that date so it is in view. */
@@ -344,7 +387,12 @@ export default function AgendaTable({
         {/* The Lists table's section-header type, not the admin's display face. */}
         <Text component="h2" size="md" fw={600} m={0} truncate>{table.series.title}</Text>
         <Group gap="xs" wrap="nowrap">
-          <SaveState state={state} onRetry={() => outbox?.retry()} />
+          <SaveState
+            state={state}
+            words={words}
+            onRetry={() => outbox?.retry()}
+            onDismiss={() => outbox?.dismiss()}
+          />
           <ActionMenu position="bottom-end" trigger={(
             <ActionIcon variant="subtle" size="sm" aria-label="More">
               <IconDotsVertical size={14} />

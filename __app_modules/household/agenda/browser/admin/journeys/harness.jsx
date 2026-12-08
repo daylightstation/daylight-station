@@ -3,7 +3,7 @@
 // and Enter in the picker are not clicks (spec section 4).
 import React from 'react';
 import { MantineProvider } from '@mantine/core';
-import { Notifications } from '@mantine/notifications';
+import { Notifications, cleanNotifications } from '@mantine/notifications';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, vi } from 'vitest';
@@ -91,6 +91,28 @@ export function recordingLog() {
   return { events, log, names: () => events.map((entry) => entry.event) };
 }
 
+const SYSTEM_WORDS = /\b(draft|publish|plan|revision|snapshot|roster|occurrence|program|repeat|rotate)\w*/i;
+
+/** The page's text as read: everything in the document but style and script. */
+export function shownText() {
+  const copy = document.body.cloneNode(true);
+  copy.querySelectorAll('style, script').forEach((element) => element.remove());
+  return copy.textContent;
+}
+
+/** What is on screen now has no system word, id, ISO date, content id or server message. */
+export function expectOwnerWords({ also = [] } = {}) {
+  const text = shownText();
+  expect(text).not.toMatch(SYSTEM_WORDS);
+  expect(text).not.toMatch(/\d{4}-\d\d-\d\d/);
+  expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+  // A content id: a source prefix and a colon straight into the id.
+  expect(text).not.toMatch(/\b[a-z][a-z0-9-]*:[A-Za-z0-9]/);
+  for (const phrase of also) {
+    expect(text).not.toContain(phrase);
+  }
+}
+
 /** Pointer clicks, counted. */
 export function clickCounter() {
   const counter = { count: 0 };
@@ -105,6 +127,8 @@ export function renderPlanner({
   fixture, server, storage = memoryStorage(), log = recordingLog().log, path, editors,
 } = {}) {
   const client = server || createFakeServer(fixture);
+  // Toasts live in a module store: a test starts with none from the last.
+  cleanNotifications();
   const seriesId = client.program().series_id;
   const entry = path || `/admin/content/agendas/${seriesId}`;
   const view = render(

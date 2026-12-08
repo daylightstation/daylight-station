@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cardIn, cellAt, cellShows, clickCounter, memoryStorage, recordingLog, renderPlanner, screen, searchInput,
-  stubCatalog, typeAndEnter, waitFor, waitForTable, fireEvent, within,
+  stubCatalog, typeAndEnter, waitFor, waitForTable, fireEvent, within, expectOwnerWords, pick, enter,
 } from './journeys/harness.jsx';
 import { createFakeServer } from './journeys/fakeServer.js';
 import { eveningSeries } from './journeys/fixtures.js';
@@ -23,7 +23,6 @@ afterEach(() => {
 });
 
 // Standard (b): none of the model's words on screen.
-const SYSTEM_WORDS = /\b(draft|publish|plan|revision|snapshot|roster|occurrence|program|repeat|rotate)\w*/i;
 
 describe('AgendaTable', () => {
   it('renders the list table with a column per meeting date, tonight marked', async () => {
@@ -98,15 +97,57 @@ describe('AgendaTable', () => {
     await cellShows('2026-01-11', 'Opening song', 'Morning Light');
   });
 
+  it('a refused change is named in the header until dismissed, with no Retry and never "Saved"', async () => {
+    const server = createFakeServer(eveningSeries());
+    server.commands = async () => {
+      throw Object.assign(new Error('Server internals'), { status: 409, code: 'held_occurrence' });
+    };
+    renderPlanner({ server });
+    await waitForTable();
+    const clicks = clickCounter();
+    await clicks.click(await cardIn(cellAt('2026-01-11', 'Opening song')));
+    const refusedInput = await searchInput(cellAt('2026-01-11', 'Opening song'));
+    await pick(refusedInput, 'Evening Song');
+    enter(refusedInput);
+    await waitFor(() => expect(screen.getByTestId('save-state').textContent).toMatch(/Opening song/));
+    const header = screen.getByTestId('save-state').textContent;
+    expect(header).toMatch(/already been held/);
+    expect(header).not.toMatch(/Saved/);
+    expectOwnerWords({ also: ['Server internals'] });
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    await clicks.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(screen.getByTestId('save-state').textContent).toMatch(/^Saved/));
+  });
+
+  it('a change that cannot reach the server waits, with Retry; signed out, it asks to sign in', async () => {
+    const server = createFakeServer(eveningSeries());
+    const commands = server.commands;
+    let status = 403;
+    server.commands = async (...args) => {
+      if (status) {
+        throw Object.assign(new Error('x'), { status, code: 'authorization_denied' });
+      }
+      return commands(...args);
+    };
+    renderPlanner({ server });
+    await waitForTable();
+    const clicks = clickCounter();
+    await clicks.click(await cardIn(cellAt('2026-01-11', 'Opening song')));
+    const waitingInput = await searchInput(cellAt('2026-01-11', 'Opening song'));
+    await pick(waitingInput, 'Evening Song');
+    enter(waitingInput);
+    await waitFor(() => expect(screen.getByTestId('save-state').textContent).toMatch(/Sign in again to save/));
+    status = null;
+    await clicks.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getByTestId('save-state').textContent).toMatch(/^Saved/));
+    expect(server.program().rows.opening.cells['2026-01-11']).toEqual({ input: 'src:song/2' });
+  });
+
   it('shows no system word, id or ISO date', async () => {
     renderPlanner({ fixture: eveningSeries() });
     await waitForTable();
     await cellShows('2026-01-04', 'Opening song', 'Morning Light');
-    const text = document.body.textContent;
-    expect(text).not.toMatch(SYSTEM_WORDS);
-    expect(text).not.toMatch(/\d{4}-\d\d-\d\d/);
-    expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
-    expect(text).not.toMatch(/src:|app:/);
+    expectOwnerWords();
   });
 
   it('the row ⋮ has "This week only": the row is on for the date planned and no other', async () => {
