@@ -491,7 +491,8 @@ public class MediaServiceCapabilityTest {
                 if (url.endsWith("/config")) return new Reply(200, "{\"devices\":{\"office-tv\":{\"fleet\":true,\"name\":\"Office\"},"
                         + "\"gametab\":{\"fleet\":true,\"name\":\"Game tablet\"},\"garage-tv\":{\"fleet\":true}}}");
                 if (url.endsWith("/media/screens")) return new Reply(200, "{\"screens\":[{\"id\":\"fleet:office-tv\",\"screenId\":\"office-tv\",\"wakeable\":true},"
-                        + "{\"id\":\"fleet:gametab\",\"screenId\":\"gametab\",\"wakeable\":false}]}");
+                        + "{\"id\":\"fleet:gametab\",\"screenId\":\"gametab\",\"wakeable\":false},"
+                        + "{\"id\":\"browser:mac-1d0c\",\"screenId\":null,\"name\":\"Mac\",\"online\":true,\"wakeable\":false}]}");
                 return new Reply(200, "{\"ok\":true}");
             }
             @Override public Reply postJson(String url, String json) { throw new AssertionError(); }
@@ -503,6 +504,7 @@ public class MediaServiceCapabilityTest {
         assertTrue(byId.get("office-tv").getBoolean("wakeable"));
         assertFalse(byId.get("gametab").getBoolean("wakeable"));
         assertFalse("home did not say", byId.get("garage-tv").has("wakeable"));
+        assertFalse("a browser screen has no wake path", byId.get("browser:mac-1d0c").getBoolean("wakeable"));
         assertEquals(2, sent.size());
         assertTrue(cap.call(new JSONObject().put("op", "screen-wake").put("device", "office-tv")).body.getBoolean("woken"));
         assertTrue(sent.get(2), sent.get(2).endsWith("/api/v1/device/office-tv/on"));

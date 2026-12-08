@@ -103,8 +103,10 @@ final class ScreenRemote {
         java.util.Map<String, Boolean> wakeable = new java.util.HashMap<>();
         for (int i = 0; i < screens.length(); i++) {
             JSONObject s = screens.optJSONObject(i);
-            String id = s == null ? "" : s.optString("screenId", "");
-            if (!id.isEmpty() && s.has("wakeable")) wakeable.put(id, s.optBoolean("wakeable"));
+            if (s == null || !s.has("wakeable")) continue;
+            // A configured screen by its fleet id, a browser screen by its own ("browser:<token>").
+            String id = s.optString("screenId", "");
+            wakeable.put(id.isEmpty() ? s.optString("id", "") : id, s.optBoolean("wakeable"));
         }
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);

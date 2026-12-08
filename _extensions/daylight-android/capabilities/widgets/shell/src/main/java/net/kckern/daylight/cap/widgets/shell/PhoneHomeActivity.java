@@ -2667,6 +2667,7 @@ public class PhoneHomeActivity extends Activity {
             speaker = "speaker".equals(type);
             switch (type) {
                 case "shield-tv": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_tv; break;
+                case "browser":
                 case "linux-pc": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_desktop; break;
                 case "android-tablet": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_tablet; break;
                 case "phone": kind = net.kckern.daylight.shellkit.R.drawable.daylight_ic_phone; break;
