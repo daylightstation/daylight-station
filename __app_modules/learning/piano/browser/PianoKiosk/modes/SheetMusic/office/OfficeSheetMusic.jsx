@@ -5,9 +5,8 @@ import { DaylightAPI } from '../../../../../../../../frontend/src/lib/api.mjs';
 import { ActivePianoProvider } from '../../../PianoConfig.jsx';
 import PianoUserContext from '../../../PianoUserContext.jsx';
 import { PianoPlaybackProvider } from '../../../PianoPlaybackContext.jsx';
-import { resolvePianoConfig } from '../../../pianoConfigModel.js';
+import { officePianoConfig } from './officeConfig.js';
 import { resolveProfile } from '../../../pianoUser.js';
-import { resolveBoardRange } from '../../../../noteUtils.js';
 import NoteLauncher from '../../../../game-platform/launcher/NoteLauncher.jsx';
 import { bindNoteSlots, useNoteSelection, SELECTION_NOTES } from '../../../../game-platform/input/useNoteSelection.js';
 import { NotationScore } from '../SheetMusic.jsx';
@@ -73,11 +72,8 @@ export default function OfficeSheetMusic({
   } });
 
   // ── Pieces ────────────────────────────────────────────────────────────────
-  const config = useMemo(() => {
-    const resolved = resolvePianoConfig(appConfig ?? {}, 'default', { timezone });
-    // The office keyboard, not the tablet's: the exit gesture and key hints read this range.
-    return { ...resolved, keyboard: resolveBoardRange(keyboard ?? resolved.keyboard) };
-  }, [appConfig, timezone, keyboard]);
+  // The office keyboard's range and the office's own click timing over the shared config (officeConfig.js).
+  const config = useMemo(() => officePianoConfig(appConfig, { timezone, keyboard }), [appConfig, timezone, keyboard]);
   const [pieces, setPieces] = useState(null); // null loading, [] none, false failed
   const [scoreId, setScoreId] = useState(null);
   const listedAt = useRef(0); // when the piece list last finished loading
