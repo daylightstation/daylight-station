@@ -159,5 +159,45 @@ describe('InboxTokenPushDeviceAuth with device trust', () => {
     it('without device trust every press is refused', async () => {
       expect(await new InboxTokenPushDeviceAuth({ checkToken, ownerOf }).allowPress(signedPress())).toEqual({ ok: false, code: 'PROOF_REQUIRED' });
     });
+
+    describe('with a handler requirement (an approval)', () => {
+      const REQUEST = 'apr-0123456789abcdef';
+      const decision = { decision: 'approve', terms: { minutes: 15 }, message: null };
+      const requirement = (needs = 'device', signed = decision) => ({ context: 'approval:decide', subject: REQUEST, needs, decision: signed });
+      const approvalPress = ({ signed = decision, deviceId = 'phone' } = {}) => {
+        const { challenge } = trust.issueChallenge({ deviceId, context: 'approval:decide', subject: REQUEST, ttlMs: 20 * 60_000 });
+        const signedAt = new Date(NOW).toISOString();
+        const text = buildProofStatement({
+          deviceId: 'phone', keyId: 'device-1', context: 'approval:decide', subject: REQUEST,
+          digest: decisionDigest(signed), nonce: challenge.nonce, signedAt,
+        });
+        const signature = sign('sha256', Buffer.from(text, 'utf8'), { key: pair.privateKey, dsaEncoding: 'der' }).toString('base64url');
+        return { notificationId: 'n-9', actionId: `APPROVAL_${REQUEST}_APPROVE`, reply: null, username: null, deviceId: 'phone',
+          proof: { keyId: 'device-1', nonceId: challenge.id, signedAt, signature } };
+      };
+
+      it('verifies the approval statement over the decision, once', async () => {
+        const press = approvalPress();
+        expect(await auth.allowPress(press, requirement())).toMatchObject({ ok: true, actor: { deviceId: 'phone', userId: 'kc' } });
+        expect(await auth.allowPress(press, requirement())).toEqual({ ok: false, code: 'NONCE_USED' });
+      });
+      it('refuses terms other than the ones signed', async () => {
+        const press = approvalPress();
+        expect(await auth.allowPress(press, requirement('device', { ...decision, terms: { minutes: 60 } }))).toEqual({ ok: false, code: 'SIGNATURE_INVALID' });
+      });
+      it('refuses the device key where the biometric key is needed, keeping the nonce', async () => {
+        const press = approvalPress();
+        expect(await auth.allowPress(press, requirement('biometric'))).toEqual({ ok: false, code: 'KEY_PURPOSE' });
+        expect((await auth.allowPress(press, requirement('device'))).ok).toBe(true);
+      });
+      it('refuses a proof presented as another device', async () => {
+        const press = approvalPress();
+        expect(await auth.allowPress({ ...press, deviceId: 'gametab' }, requirement())).toEqual({ ok: false, code: 'KEY_WRONG_DEVICE' });
+      });
+      it('refuses a nonce issued for another request', async () => {
+        const press = approvalPress();
+        expect(await auth.allowPress(press, { ...requirement(), subject: 'apr-ffffffffffffffff' })).toEqual({ ok: false, code: 'NONCE_MISMATCH' });
+      });
+    });
   });
 });

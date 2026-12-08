@@ -42,6 +42,7 @@ producer, UTC timestamps, and the same event ringing two to six times.
 | `__app_modules/learning/piano/server/domain/lessons/presenceLadderPush.mjs` | `composePresenceLadderPush`: piano presence ladder — a lesson sitting reached the top check-in rung (🎹, School needs you, high; tag `piano-presence-{userId}-{day}`; off unless `videos.practice.presence_ladder.notify_top_rung`; `__docs/reference/piano/lesson-engagement.md`) |
 | `__backend/src/2_domains/notification/value-objects/NotificationAttention.mjs`, `NotificationView.mjs` | Attention levels and the full-screen view (below) |
 | `__backend/src/3_applications/notification/CalendarAttentionReminders.mjs` | Calendar events as attention pushes (below) |
+| `__capabilities/approvals/server/adapters/NotificationServiceApprovalNotifier.mjs` | Parent approval cards: one device each, app only, never HA (below) |
 | Producers that call `pushData` directly | NFC unknown tag (`TriggerDispatchService`), TV power failure (`WakeAndLoadService`), story time (`NotifyReadingSessionFailure`), DoNow approval (`HaApprovalNotifier`) |
 
 ## School pushes
@@ -232,19 +233,37 @@ dismissed | hello-refused | hello-unauthorized`.
 - **Dismiss.** `push.dismiss {tag}` removes a card by tag on the user's devices
   (`AndroidAppPushAdapter.dismiss`), for a card another approver already answered.
 
-**Answerable pushes stay on Home Assistant.** A push with a `button` or `reply`
-action always goes through HA, and the Android wire carries `open` actions only.
-The inbox token identifies a device for low-risk calls only (any app on the phone
-can read it), so it never approves anything: `InboxTokenPushDeviceAuth.allowPress`
-accepts a press only with a device-key proof (context `notification:press`, subject
-the notification id, decision `{decision: actionId, message: reply}`) that device
-trust verifies, from a device whose `owner:` is the presser.
+**Answerable pushes stay on Home Assistant, except approval cards.** A push with a
+`button` or `reply` action goes through HA, and the Android wire carries `open`
+actions only. The inbox token identifies a device for low-risk calls only (any app
+on the phone can read it), so it never approves anything: `InboxTokenPushDeviceAuth.allowPress`
+accepts a press only with a device-key proof that device trust verifies, from a
+device whose `owner:` is the presser. What the proof covers is the owning handler's
+`requiredProof(press)` when it gives one, else the generic press (context
+`notification:press`, subject the notification id, decision `{decision: actionId,
+message: reply}`).
 `POST /api/v1/notifications/actions {notificationId, actionId, reply?, username?,
-deviceId, proof}` answers 200 / 400 / 401 `DEVICE_UNAUTHORIZED {reason}` (no proof:
-`PROOF_REQUIRED`; a failed one: its device-trust code; another owner:
-`OWNER_MISMATCH`) / 404 `ACTION_UNKNOWN` / 409 / 502. Nothing issues press
-challenges yet, so the Android wire still strips button and reply actions. DoNow's
-`DoNowActionHandler` is built and not registered.
+deviceId, decision?, proof}` (any other key is a 400; `decision` at most 2 KB)
+answers 200 / 400 / 401 `DEVICE_UNAUTHORIZED {reason}` (no proof: `PROOF_REQUIRED`;
+a failed one: its device-trust code; another owner: `OWNER_MISMATCH`) / 404
+`ACTION_UNKNOWN` / 409 / 502. DoNow's `DoNowActionHandler` is built and not
+registered.
+
+**Approvals** ([Parent approvals](../state-gates/approvals.md)) are the one
+answerable push on the app. The approvals service sends each card to one device
+(`recipient.deviceId`) with `deliveryRequired: 'push-android'`, so the
+`push-android` channel (`AndroidAppPushAdapter`, registered on its own) takes it or
+nothing does; there is no HA fallback, since an HA press could not carry a device
+proof. The intent's `approval` block (`NotificationApprovalPrompt`: `requestId`,
+`tier`, `nonceId`, `nonce`, `requiresUnlock`, `defaultTerms`, `presets`, `custom`,
+`minutes`, `item`, `denyMessage`, `expiresAt`) is allowed only on `category:
+approval` with a `recipient.deviceId`, and only then does the wire carry its button
+and reply actions with it. Action ids are `APPROVAL_<requestId>_APPROVE`,
+`_P_<presetId>`, `_TERMS` (the phone's Options sheet) and `_DENY`. The phone signs
+`approval:decide` over `{decision, terms, message}` against the card's nonce (the
+biometric key on a `high` tier); a device key where the fingerprint is needed
+answers 409 `BIOMETRIC_REQUIRED`. Cards are tagged `approval-<requestId>` and
+dismissed on the approver's other devices once the request closes.
 
 **Producers bypass governance on purpose.** The migrated senders already decide
 when to push, so `createPushSender` sends each one `critical` (quiet hours never

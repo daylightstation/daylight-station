@@ -1,5 +1,6 @@
 package net.kckern.daylight.cap.pushreceiver;
 
+import net.kckern.daylight.api.PayloadPort;
 import net.kckern.daylight.api.PayloadState;
 import net.kckern.daylight.core.Capability;
 import net.kckern.daylight.core.CoreContext;
@@ -8,6 +9,8 @@ import net.kckern.daylight.core.Replies;
 import net.kckern.daylight.core.Router;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.spi.AttentionNotices;
+import net.kckern.daylight.core.backend.BackendHttp;
+import net.kckern.daylight.core.backend.Http;
 import net.kckern.daylight.core.spi.IdentityConfirmation;
 import net.kckern.daylight.core.spi.LinkKeySource;
 
@@ -35,6 +38,10 @@ import java.util.concurrent.TimeUnit;
  * The hello interval follows the app's windows: push.helloSec while one is on screen,
  * push.helloBackgroundSec otherwise. GET /push/status answers the link's state; it never
  * holds the token.
+ *
+ * An approval push is answered on the phone: the shell's approval screens hand a press to
+ * the port `push-approval` (ApprovalPort), which signs the decision with this phone's
+ * confirmed key (a fingerprint for a high-tier request) and posts it home.
  */
 public final class PushReceiverCapability implements Capability {
     static final String INSTALL_ID_FILE = "push-install-id";
@@ -61,6 +68,8 @@ public final class PushReceiverCapability implements Capability {
     private volatile PushLink link;
     private String installId;
     private AttentionNotices localAttention;
+    private final PayloadPort approvalPort = PayloadPort.named(ApprovalPort.NAME);
+    private PayloadPort.Handler approvalHandler;
 
     public PushReceiverCapability() { }
 
@@ -110,6 +119,11 @@ public final class PushReceiverCapability implements Capability {
         HelloProver prover = new HelloProver(() -> core.services().find(IdentityConfirmation.class), ProofStatement::signedAtNow);
         link = new PushLink(transport, scheduler, this::busUrl, this::hello, renderer,
                 line -> core.shell().note(NOTE, line), Math::random, prover);
+        ApprovalPresser presser = new ApprovalPresser(() -> core.services().find(IdentityConfirmation.class),
+                approvalPoster(), this::fleetId, ProofStatement::signedAtNow, line -> core.shell().note(NOTE, line));
+        ApprovalPort approvals = new ApprovalPort(presser, renderer);
+        approvalHandler = approvals::handle;
+        approvalPort.attach(approvalHandler);
         device.watchVisibility(() -> {
             PushLink l = link;
             if (l != null) l.visibilityChanged();
@@ -118,6 +132,9 @@ public final class PushReceiverCapability implements Capability {
     }
 
     @Override public void stop() {
+        PayloadPort.Handler h = approvalHandler;
+        approvalHandler = null;
+        if (h != null) approvalPort.detach(h);
         PushLink l = link;
         link = null;
         if (localAttention != null) core.services().withdraw(AttentionNotices.class, localAttention);
@@ -146,6 +163,21 @@ public final class PushReceiverCapability implements Capability {
         } catch (RuntimeException | LinkageError refused) {
             core.shell().note(NOTE, "background link not started: " + refused.getClass().getSimpleName());
         }
+    }
+
+    /** POST /api/v1/notifications/actions with this phone's X-Daylight-Device. */
+    private ApprovalPresser.Poster approvalPoster() {
+        Http http = new BackendHttp(backend::deviceHeader);
+        return json -> {
+            String url;
+            try {
+                url = backend.url(ApprovalPresser.PATH);
+            } catch (IllegalStateException notConfigured) {
+                throw new java.io.IOException("no backend address");
+            }
+            Http.Reply reply = http.postJson(url, json);
+            return new ApprovalPresser.Reply(reply.status, reply.body);
+        };
     }
 
     private String baseUrl() {

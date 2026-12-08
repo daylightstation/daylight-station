@@ -9,6 +9,7 @@ import {
   affordableOffers, buyPass, errorBody, nextSheetCard, nextSheetLabel, passCapUsed, printNextSheet,
   readCompletion, readNextSheet, schoolSections,
 } from '../../earlyPass.js';
+import AskParent from './AskParent.jsx';
 import './SchoolLock.scss';
 
 /** When print-next answers with no sentence (a 404, a 400, no network). */
@@ -284,7 +285,7 @@ function EarlyPassOffer({ access, learnerId, deviceId }) {
  * Gate 1's lock panel — shown in place of the Games routes while the school
  * day is not done: the child's avatar with a lock on it, the lock's reason,
  * and (in the plain `incomplete` case) today's subjects, the next sheet to
- * print, and the early pass. Only the notice and the print sentence are live
+ * print, the early pass, and "Ask a parent". Only the notices and sentences are live
  * regions, so a 15s refresh does not re-announce the panel.
  */
 export default function SchoolLock({ access, learnerId, learnerName = null, deviceId = null }) {
@@ -300,6 +301,7 @@ export default function SchoolLock({ access, learnerId, learnerName = null, devi
         </div>
       </header>
       {offerable && <EarlyPassOffer access={access} learnerId={learnerId} deviceId={deviceId} />}
+      {offerable && <AskParent learnerId={learnerId} deviceId={deviceId} onAnswered={() => access.refresh?.()} />}
     </section>
   );
 }

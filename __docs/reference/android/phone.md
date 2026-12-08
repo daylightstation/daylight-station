@@ -4823,6 +4823,26 @@ instead. A button on a locked phone asks for the unlock first, then opens its pa
 The view closes after the push's `timeoutSec` (0: it stays), when home cancels or
 dismisses the push, or on Close; the card stays in the tray.
 
+**Approval cards.** A push of category `approval` that carries an `approval` block
+(`ApprovalPrompt`: the request, its tier, the nonce home issued for this phone, the
+default terms, up to three presets, what the Options sheet offers, the item, the
+deny-message rule and when it runs out) is a parent approval
+([Parent approvals](../state-gates/approvals.md)). The card shows Approve, Options
+and Deny (an inline reply when a message is optional or required); the full-screen
+view shows every approval action as a button. A press asks for unlock when the
+request needs it, builds the decision `{decision, terms, message}`
+(`ApprovalDecision`), signs an `approval:decide` statement over it with the device
+key on a `low` tier and the biometric key on a `high` tier (never the device key
+there), and posts it to `/api/v1/notifications/actions` (`ApprovalPresser`).
+Options opens `TermsActivity`: the presets, a minutes picker within the type's
+bounds, End of day, the request's item as the scope, and the deny message (200
+characters). A refusal replaces the card with one line saying why ("Someone
+already answered.", "This request has closed." for a closed or expired request,
+"This needs a fingerprint.", "Home did not accept this phone's signature (REASON).",
+and so on; any other code reads "Not accepted (CODE)."); a press that never reached home leaves the card
+for another try. An installed shell from before approvals has no `ApprovalActivity`
+or `TermsActivity`, and the push then shows without answers. Phone versionCode 313.
+
 **Channels, one group per family.** A push's family is its producer's
 `presentation.channel` (slugged; "General" without one), and each family is a
 channel group, so a whole family can be turned off in Settings → Notifications.

@@ -271,6 +271,27 @@ expression:
 The referenced gate must have a compatible subject/period contract. Reference cycles
 fail activation with `GATE_CYCLE`.
 
+### A claim on a fixed period
+
+A selector may name a literal period instead of `$period`. The gate is evaluated on
+the periods its other evidence brings, and the literal claim is read the same way on
+each of them. Parent approvals use this: the `approvals` publisher writes one
+assertion per learner on `{kind: interval, id: approvals-current, startsAt: 0,
+endsAt: null}`, and a gate on School's study-day interval reads it next to
+`school.day-complete`:
+
+```yaml
+expression:
+  any:
+    - reference: { gate: school.day-complete }
+    - claim:
+        type: approvals.piano-games.granted
+        publisher: approvals
+        period: { kind: interval, id: approvals-current, startsAt: 0, endsAt: null }
+```
+
+The assertion's `validUntil` ends a grant. See [Parent approvals](approvals.md).
+
 ### Count over a subject set
 
 ```yaml

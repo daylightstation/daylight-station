@@ -1,6 +1,7 @@
 import { createSavedWaypointsReader } from '../../__capabilities/lifelog/server/composition.mjs';
 import { createLocationModule } from '../../__capabilities/location/server/public.mjs';
 import { createDeviceTrustModule } from '../../__capabilities/device-trust/server/public.mjs';
+import { createApprovalsModule } from '../../__capabilities/approvals/server/public.mjs';
 import { JoplinAdapter } from '#adapters/joplin/JoplinAdapter.mjs';
 import { resolveNotesConfig } from '#adapters/joplin/notesConfig.mjs';
 import { createNotesRouter } from './4_api/v1/routers/notes.mjs';
@@ -180,7 +181,7 @@ import { KioskFrictionTracker } from '#apps/devices/services/KioskFrictionTracke
 
 // AI router import
 import { createAIRouter } from "./4_api/v1/routers/ai.mjs";
-import { withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration, withDeviceTrustAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
+import { withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration, withDeviceTrustAuthenticationConfiguration, withApprovalsAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
 
 // Health mentions router (CoachChat autocomplete)
 
@@ -676,7 +677,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     authentication: new NodeAuthenticationPrimitives(),
     logger: rootLogger.child({ module: 'auth' }),
   });
-  const authConfig = withDeviceTrustAuthenticationConfiguration(withLocationAuthenticationConfiguration(withStateGatesAuthenticationConfiguration(dataService.system.read('config/auth') || {})));
+  const authConfig = withApprovalsAuthenticationConfiguration(withDeviceTrustAuthenticationConfiguration(withLocationAuthenticationConfiguration(withStateGatesAuthenticationConfiguration(dataService.system.read('config/auth') || {}))));
   const jwtSecret = authConfig?.jwt?.secret || '';
   const jwtConfig = authConfig?.jwt || { issuer: 'daylight-station', expiry: '10y', algorithm: 'HS256' };
 
@@ -1734,6 +1735,8 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   const supervisionStateGatesPrincipal = Object.freeze({ service: 'supervision' });
   // Threaded to KioskFrictionTracker in a later task — see kiosk-friction-detection Task 3.
   const kioskFrictionStateGatesPrincipal = Object.freeze({ service: 'kiosk-friction-tracker' });
+  // Parent approvals (__docs/reference/state-gates/approvals.md) publish their grants.
+  const approvalsStateGatesPrincipal = Object.freeze({ service: 'approvals' });
   const stateGatesProducerScheduler = Object.freeze({
     schedule(delayMs, task) {
       const timer = setTimeout(task, delayMs);
@@ -1753,9 +1756,46 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       school: schoolStateGatesPrincipal,
       fitness: fitnessStateGatesPrincipal,
       'kiosk-friction-tracker': kioskFrictionStateGatesPrincipal,
+      approvals: approvalsStateGatesPrincipal,
     },
     logger: rootLogger,
   });
+  // Parent approvals: a kiosk asks (POST /api/v1/approvals/requests), each
+  // approver's phone gets a card it signs a decision on, and a grant is a State
+  // Gates claim the household policy reads. Types live in
+  // household/state-gates/approvals.yml; open requests in
+  // household/state/approvals/requests.yml; the audit in household/history/approvals/.
+  const householdUserIds = () => (configService.getHouseholdUsers(householdId) ?? [])
+    .map((u) => (typeof u === 'string' ? u : (u?.username ?? u?.userId ?? u?.id))).filter(Boolean);
+  const approvalsModule = createApprovalsModule({
+    stateGates: {
+      observe: (assertion) => stateGatesModule.ingress.observe(householdId, approvalsStateGatesPrincipal, assertion),
+      getGates: () => stateGatesModule.container.getCurrentGates(householdId),
+      getEntitlements: () => stateGatesModule.container.getCurrentEntitlements(householdId),
+    },
+    notifications: {
+      send: (intent) => notificationStack.notificationService.send(intent),
+      dismiss: (input) => notificationStack.dismissPush(input),
+    },
+    broadcast: (topic, payload) => eventBus.broadcast(topic, payload),
+    deviceTrust: { issueChallenge: deviceTrustModule.issueChallenge, hasActiveKey: deviceTrustModule.hasActiveKey },
+    devicesOwnedBy: (userId) => Object.entries(configService.getHouseholdDevices(householdId)?.devices ?? {})
+      .filter(([, device]) => device?.owner === userId).map(([deviceId]) => deviceId),
+    displayName: (userId) => userService.getProfile(userId)?.display_name ?? userService.getProfile(userId)?.name ?? null,
+    readConfig: () => configService.reloadHouseholdAppConfig?.(null, 'state-gates-approvals')
+      ?? configService.getHouseholdAppConfig(null, 'state-gates-approvals'),
+    users: householdUserIds,
+    devices: () => Object.keys(configService.getHouseholdDevices(householdId)?.devices ?? {}),
+    requestsPath: () => configService.getHouseholdPath('state/approvals/requests', householdId),
+    historyDir: () => configService.getHouseholdPath('history/approvals', householdId),
+    timezone: () => configService.getHouseholdTimezone(householdId),
+    scheduleEvery: (ms, task) => { const timer = setInterval(task, ms); timer.unref?.(); return () => clearInterval(timer); },
+    logger: rootLogger,
+  });
+  notificationStack.notificationActions.register(approvalsModule.actionHandler);
+  v1Routers.approvals = approvalsModule.router;
+  void approvalsModule.start();
+  process.once('SIGTERM', () => approvalsModule.stop());
   let supervisionHaGateway=householdAdapters?.has?.('home_automation')?householdAdapters.get('home_automation'):null,supervisionIdentity=null;
   const parentActor=userId=>{
     const profile=userService.getProfile(userId);

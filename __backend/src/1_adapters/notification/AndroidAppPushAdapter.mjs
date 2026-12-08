@@ -11,10 +11,17 @@ export const BACKGROUND_HELLO_SEC = 60;
 
 const attentionWire = a => ({ level: a.level, vibration: a.vibration, sound: a.sound, timeoutSec: a.timeoutSec, critical: a.critical });
 const viewWire = v => (v ? { blocks: v.blocks.map(b => ({ ...b })), deepLink: v.deepLink } : null);
+const approvalWire = a => ({
+  requestId: a.requestId, tier: a.tier, nonceId: a.nonceId, nonce: a.nonce, requiresUnlock: a.requiresUnlock,
+  defaultTerms: { ...a.defaultTerms }, presets: a.presets.map(p => ({ id: p.id, label: p.label, terms: { ...p.terms } })),
+  custom: [...a.custom], minutes: a.minutes ? { ...a.minutes } : null, item: a.item ? { ...a.item } : null,
+  denyMessage: a.denyMessage, expiresAt: a.expiresAt,
+});
 
 /** The notification as the DaylightStation Android app reads it (push-receiver capability). */
 export function toAndroidWire(intent) {
   const p = intent.presentation || {};
+  const approval = intent.category === 'approval' && intent.approval ? approvalWire(intent.approval) : null;
   return {
     id: intent.id,
     title: intent.title,
@@ -26,9 +33,9 @@ export function toAndroidWire(intent) {
       importance: p.importance || 'default', channel: p.channel ?? null, imageUrl: p.imageUrl ?? null,
       icon: p.icon ?? null, deepLink: p.deepLink ?? null,
     },
-    // Open-page actions only: button and reply presses stay on Home Assistant
-    // until the app's presses carry a device-key signature (see PushRoute).
-    actions: (intent.actions || []).filter(a => a instanceof NotificationAction && a.kind === 'open').map(a => ({
+    // Open-page actions only, except on an approval card: its presses carry a
+    // device-trust proof signed against the card's own nonce (see PushRoute).
+    actions: (intent.actions || []).filter(a => a instanceof NotificationAction && (approval || a.kind === 'open')).map(a => ({
       id: a.id, kind: a.kind, label: a.label, requiresUnlock: a.requiresUnlock, destructive: a.destructive,
       replyPlaceholder: a.replyPlaceholder, deepLink: a.deepLink,
     })),
@@ -36,6 +43,8 @@ export function toAndroidWire(intent) {
     attention: attentionWire(NotificationAttention.from(intent.attention, { importance: p.importance || 'default' })),
     // What a full-screen view draws; null: the phone draws title, body and actions.
     view: viewWire(NotificationView.from(intent.view ?? null)),
+    // What the app signs a decision against and draws the terms sheet from; null off an approval card.
+    approval,
     createdAt: intent.createdAt ?? null,
   };
 }
@@ -93,6 +102,8 @@ export class AndroidAppPushAdapter extends INotificationChannel {
 
   async send(intent) {
     const username = intent.recipient?.username;
+    // An approval card's nonce belongs to one device; it never goes to any other.
+    if (intent.approval && !intent.recipient?.deviceId) return { delivered: false, error: 'approval card names no device' };
     const devices = this.#targets(intent);
     if (!devices.length) return { delivered: false, error: 'phone not connected' };
     if (!intent.id) return { delivered: false, error: 'notification has no id' };

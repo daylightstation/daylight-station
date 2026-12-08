@@ -32,4 +32,10 @@ interface PushRenderer {
 
     /** Removes every notification shown under this tag. */
     void dismiss(String tag);
+
+    /** Replaces the card under this tag with a short line saying how a press on it ended (no buttons). */
+    void outcome(String tag, String notificationId, String text);
+
+    /** Shows the card under this tag again as it was last posted, without alerting (an inline reply that was not sent). */
+    void restore(String tag);
 }

@@ -109,3 +109,13 @@ export function withDeviceTrustAuthenticationConfiguration(configuration = {}) {
     device_routes: [...new Set([...(withRoutes.device_routes ?? []), ...DEVICE_TRUST_DEVICE_ROUTES])],
   };
 }
+
+/**
+ * Approvals routes (see withCapabilityRoutes). A kiosk raises a request and reads
+ * its outcome; household members and parents read requests and grants. Decisions
+ * never come through here: they are notification action presses, each checked
+ * against a device-trust proof.
+ */
+export function withApprovalsAuthenticationConfiguration(configuration = {}) {
+  return withCapabilityRoutes(configuration, { app: 'approvals', routes: ['approvals/*'] });
+}

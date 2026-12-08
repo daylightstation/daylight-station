@@ -81,6 +81,8 @@ public class PushLinkTest {
         }
         @Override public void cancel(String id) { calls.add("cancel " + id); }
         @Override public void dismiss(String tag) { calls.add("dismiss " + tag); }
+        @Override public void outcome(String tag, String notificationId, String text) { calls.add("outcome " + tag + " " + text); }
+        @Override public void restore(String tag) { calls.add("restore " + tag); }
     }
 
     private ManualScheduler clock;

@@ -18,6 +18,25 @@
             android:taskAffinity=""
             android:excludeFromRecents="true" />
 
+        <!-- Not exported: only this app's own approval card actions and full-screen view start
+             it. One answer to an approval push: translucent, over the lock screen, it asks for
+             the unlock when the request needs it and hands the press to the payload to sign. -->
+        <activity
+            android:name="net.kckern.daylight.cap.pushreceiver.shell.ApprovalActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity=""
+            android:excludeFromRecents="true" />
+
+        <!-- Not exported: only ApprovalActivity starts it. The native terms sheet of an
+             approval push (presets, minutes, until, scope) and the deny message. -->
+        <activity
+            android:name="net.kckern.daylight.cap.pushreceiver.shell.TermsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:taskAffinity=""
+            android:excludeFromRecents="true" />
+
         <!-- Not exported: started by this app's payload (and its boot receiver) only. It keeps
              the process, and so the push link's socket, while the screen is off. At target 33
              no foregroundServiceType is required. -->

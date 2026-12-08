@@ -147,7 +147,7 @@ describe('AndroidAppPushAdapter.dismiss', () => {
 });
 
 describe('toAndroidWire', () => {
-  it('never carries a button or reply action to the app (approvals stay on HA until device keys)', () => {
+  it('carries no button or reply action outside an approval card', () => {
     const i = new NotificationIntent({ id: 'n', title: 'T', body: 'B', category: 'school', urgency: 'normal',
       actions: [{ id: 'A', label: 'Approve' }, { id: 'R', label: 'Reply', kind: 'reply' }, { id: 'O', label: 'Open', kind: 'open', deepLink: '/school' }] });
     expect(toAndroidWire(i).actions.map(a => a.id)).toEqual(['O']);

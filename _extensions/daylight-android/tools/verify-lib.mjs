@@ -371,6 +371,10 @@ export const EXPECTED_COMPONENTS = {
   'service net.kckern.daylight.cap.pushreceiver.shell.PushLinkService': { exported: false, permission: null },
   // A full-screen push's view: started only by this app's own full-screen PendingIntent.
   'activity net.kckern.daylight.cap.pushreceiver.shell.AttentionActivity': { exported: false, permission: null },
+  // One answer to an approval push: started only by this app's own card actions and full-screen view.
+  'activity net.kckern.daylight.cap.pushreceiver.shell.ApprovalActivity': { exported: false, permission: null },
+  // An approval push's terms sheet and deny message: started only by ApprovalActivity.
+  'activity net.kckern.daylight.cap.pushreceiver.shell.TermsActivity': { exported: false, permission: null },
   // BOOT_COMPLETED, MY_PACKAGE_REPLACED: sent by the system, which reaches a receiver that is not exported.
   'receiver net.kckern.daylight.cap.pushreceiver.shell.PushBootReceiver': { exported: false, permission: null },
   // The biometric prompt for one IdentityConfirmation: started only by this app's payload.

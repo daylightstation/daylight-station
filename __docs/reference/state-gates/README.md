@@ -22,6 +22,7 @@ ring progress from `fitness.weekly-rings`. Chore, companion-media, and screen mi
 | [Policy authoring](policy-authoring.md) | YAML schema, claims, expressions, four-state semantics, progress, schedules, validation, and activation. |
 | [API and events](api-and-events.md) | HTTP resources, authorization, response contracts, replay, event envelopes, and errors. |
 | [Integration and operations](integration-and-operations.md) | Producer/consumer migrations, identity, revisions, persistence, startup recovery, timers, and diagnostics. |
+| [Parent approvals](approvals.md) | Kiosk requests a parent answers on a phone, granted as an `approvals` claim; `approvals.yml` schema and API. |
 | [Architecture](architecture.md) | Complete bounded-context design, layer ownership, invariants, failure posture, and verification strategy. |
 
 ## The model

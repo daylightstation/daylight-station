@@ -18,14 +18,21 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.service.notification.StatusBarNotification;
 
+import net.kckern.daylight.cap.pushreceiver.shell.ApprovalActivity;
 import net.kckern.daylight.cap.pushreceiver.shell.AttentionActivity;
 import net.kckern.daylight.shellkit.SpecialPermissionChecks;
 
+import android.app.RemoteInput;
+
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.net.URLEncoder;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -37,6 +44,11 @@ import java.util.function.Supplier;
  * channel. A tag replaces the card shown under it. A tap opens the push's page through this
  * app's link activity, where the link is checked like any other; with no page it opens the
  * app. A full-screen push's tap opens its view again.
+ *
+ * An approval push (ApprovalPrompt) gets its answers on the card: Approve, Options (the
+ * terms sheet with the presets and the custom terms) and Deny (an inline reply, or a plain
+ * button when the request takes no message). Each opens the shell's ApprovalActivity, which
+ * hands the press to the payload's ApprovalPort to be signed and sent.
  */
 final class AndroidPushRenderer implements PushRenderer {
     /** The two channels before attention levels; removed so Settings lists only the families. */
@@ -52,7 +64,12 @@ final class AndroidPushRenderer implements PushRenderer {
     private final Supplier<String> attentionMax;
     private final Supplier<String> baseUrl;
     private final boolean viewInstalled;
+    private final boolean approvalsInstalled;
     private final Set<String> made = Collections.synchronizedSet(new HashSet<>());
+    /** The last push posted under each card key, to post again after an inline reply that was not sent. */
+    private final Map<String, JSONObject> lastPosted = Collections.synchronizedMap(new LinkedHashMap<String, JSONObject>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, JSONObject> eldest) { return size() > 32; }
+    });
 
     AndroidPushRenderer(Context context, Supplier<String> installKey, Supplier<String> attentionMax, Supplier<String> baseUrl) {
         this.context = context;
@@ -60,6 +77,17 @@ final class AndroidPushRenderer implements PushRenderer {
         this.attentionMax = attentionMax;
         this.baseUrl = baseUrl;
         this.viewInstalled = viewInstalled();
+        this.approvalsInstalled = approvalsInstalled();
+    }
+
+    /** An installed shell from before approvals lacks their activities: an approval push then shows without answers. */
+    private static boolean approvalsInstalled() {
+        try {
+            ApprovalActivity.class.getName();
+            return true;
+        } catch (LinkageError olderShell) {
+            return false;
+        }
     }
 
     /** An installed shell from before the full-screen view lacks the activity: full-screen then shows heads-up. */
@@ -124,6 +152,10 @@ final class AndroidPushRenderer implements PushRenderer {
     }
 
     @Override public Result post(JSONObject n) {
+        return post(n, false);
+    }
+
+    private Result post(JSONObject n, boolean again) {
         Attention asked = Attention.of(n);
         NotificationManager m = manager();
         if (m == null || !m.areNotificationsEnabled()) return Result.notShown(asked.level, "notifications_off");
@@ -148,8 +180,14 @@ final class AndroidPushRenderer implements PushRenderer {
                 .setContentText(body)
                 .setStyle(new Notification.BigTextStyle().bigText(body))
                 .setAutoCancel(true)
-                .setOnlyAlertOnce(p.optBoolean("alertOnce", false))
+                .setOnlyAlertOnce(again || p.optBoolean("alertOnce", false))
                 .addExtras(extras);
+        ApprovalPrompt approval = approvalsInstalled ? ApprovalPrompt.of(n) : null;
+        if (approval != null) {
+            // Answered from the card, not by a tap on it.
+            b.setAutoCancel(false);
+            addApprovalActions(b, n, approval);
+        }
         long ttl = p.optLong("ttlSeconds", 0);
         if (ttl > 0) b.setTimeoutAfter(ttl * 1000L);
         String group = p.optString("group", "");
@@ -157,7 +195,7 @@ final class AndroidPushRenderer implements PushRenderer {
         if (Attention.rank(plan.rendered) >= Attention.rank(Attention.WAKE)) b.setVisibility(Notification.VISIBILITY_PUBLIC);
 
         PendingIntent tap = null;
-        if (plan.fullScreen()) {
+        if (plan.fullScreen() && !again) {
             String view = AttentionView.build(n, key, asked.timeoutSec, this::linkTo, this::absolute).toString();
             PendingIntent full = PendingIntent.getActivity(context, ("full:" + id).hashCode(),
                     AttentionActivity.intent(context, view), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -175,9 +213,83 @@ final class AndroidPushRenderer implements PushRenderer {
         }
         if (tap != null) b.setContentIntent(tap);
         m.notify(key, ANDROID_ID, b.build());
+        lastPosted.put(key, n);
+        if (again) return new Result(true, plan.rendered, plan.requested, plan.reason);
         if (plan.wakesScreen()) wake();
         if (plan.vibration != null) vibrate(plan.vibration, plan.critical);
         return new Result(true, plan.rendered, plan.requested, plan.reason);
+    }
+
+    /** Approve, Options and Deny on the card (Android shows three). Labels from the push's actions. */
+    private void addApprovalActions(Notification.Builder b, JSONObject n, ApprovalPrompt a) {
+        String prefix = a.actionPrefix();
+        String sheet = a.sheet().toString();
+        b.addAction(new Notification.Action.Builder(null, actionLabel(n, prefix + "APPROVE", "Approve"),
+                approvalIntent(n, a, prefix + "APPROVE", sheet, false)).build());
+        if (!a.presets.isEmpty() || !a.custom.isEmpty()) {
+            b.addAction(new Notification.Action.Builder(null, "Options",
+                    approvalIntent(n, a, prefix + "TERMS", sheet, false)).build());
+        }
+        boolean takesMessage = !ApprovalPrompt.DENY_OFF.equals(a.denyMessage);
+        Notification.Action.Builder deny = new Notification.Action.Builder(null, actionLabel(n, prefix + "DENY", "Deny"),
+                approvalIntent(n, a, prefix + "DENY", sheet, takesMessage));
+        if (takesMessage) {
+            deny.addRemoteInput(new RemoteInput.Builder(ApprovalActivity.REPLY_KEY)
+                    .setLabel(ApprovalPrompt.DENY_REQUIRED.equals(a.denyMessage) ? "Why not (needed)" : "Message (optional)")
+                    .build());
+        }
+        b.addAction(deny.build());
+    }
+
+    /** Opens ApprovalActivity with the press. A reply's intent is mutable: Android adds the typed text to it. */
+    private PendingIntent approvalIntent(JSONObject n, ApprovalPrompt a, String actionId, String sheet, boolean reply) {
+        String press = a.press(n, actionId).toString();
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (reply ? PendingIntent.FLAG_MUTABLE : PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getActivity(context, actionId.hashCode(), ApprovalActivity.intent(context, press, sheet), flags);
+    }
+
+    private static String actionLabel(JSONObject n, String actionId, String fallback) {
+        JSONArray actions = n.optJSONArray("actions");
+        for (int i = 0; actions != null && i < actions.length(); i++) {
+            JSONObject a = actions.optJSONObject(i);
+            if (a != null && actionId.equals(a.optString("id"))) {
+                String label = a.optString("label", "").trim();
+                if (!label.isEmpty()) return clip(label, 40);
+            }
+        }
+        return fallback;
+    }
+
+    @Override public void outcome(String tag, String notificationId, String text) {
+        String key = androidTag(notificationId, tag);
+        closeView(key);
+        NotificationManager m = manager();
+        if (m == null) return;
+        JSONObject last = lastPosted.remove(key);
+        String producerChannel = null;
+        String title = "Approval";
+        if (last != null) {
+            JSONObject p = last.optJSONObject("presentation");
+            if (p != null && !p.isNull("channel")) producerChannel = p.optString("channel", null);
+            title = clip(last.optString("title", title), 120);
+        }
+        String channel = channel(m, producerChannel, ChannelPlan.Tier.LOW);
+        int icon = context.getResources().getIdentifier(ICON, "drawable", context.getPackageName());
+        Bundle extras = new Bundle();
+        extras.putString(EXTRA_ID, notificationId);
+        m.notify(key, ANDROID_ID, new Notification.Builder(context, channel)
+                .setSmallIcon(icon != 0 ? icon : android.R.drawable.ic_dialog_info)
+                .setContentTitle(title)
+                .setContentText(clip(text, 200))
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .addExtras(extras)
+                .build());
+    }
+
+    @Override public void restore(String tag) {
+        JSONObject last = lastPosted.get(androidTag("", tag));
+        if (last != null) post(last, true);
     }
 
     /** A channel or its family turned off in Settings: nothing would show. */

@@ -71,11 +71,13 @@ test('the phone asks for exactly these twenty-seven permissions', () => {
   ]);
 });
 
-test('the push link adds three closed components and exports nothing', () => {
+test('the push link adds five closed components (with the approval screens) and exports nothing', () => {
   assert.equal(capabilities['push-receiver'].exported, undefined);
   const own = Object.entries(EXPECTED_COMPONENTS).filter(([key]) => key.includes('.cap.pushreceiver.'));
   assert.deepEqual(own.map(([key, row]) => `${key} exported=${row.exported} permission=${row.permission}`).sort(), [
+    'activity net.kckern.daylight.cap.pushreceiver.shell.ApprovalActivity exported=false permission=null',
     'activity net.kckern.daylight.cap.pushreceiver.shell.AttentionActivity exported=false permission=null',
+    'activity net.kckern.daylight.cap.pushreceiver.shell.TermsActivity exported=false permission=null',
     'receiver net.kckern.daylight.cap.pushreceiver.shell.PushBootReceiver exported=false permission=null',
     'service net.kckern.daylight.cap.pushreceiver.shell.PushLinkService exported=false permission=null',
   ]);
