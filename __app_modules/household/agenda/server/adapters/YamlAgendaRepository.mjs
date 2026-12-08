@@ -4,6 +4,7 @@ import yaml from 'js-yaml';
 import { readDirectory, readTextFromPath, saveYamlToPathAtomic } from '#system/utils/FileIO.mjs';
 import { validateAnyPlan, validateAnySeries, validatePlan, validateSeries } from '../domain/contracts.mjs';
 import { AgendaWriteLanes } from './AgendaWriteLanes.mjs';
+import { isWrittenListId, parseLaunchPlanId } from '../domain/planIdentity.mjs';
 
 const fail = (code, message) => Object.assign(new Error(message), {code});
 const safe = value => { if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(value) || value === '..') throw fail('invalid_id','Invalid path identity'); return value; };
@@ -66,7 +67,31 @@ export class YamlAgendaRepository {
   }
   async listPlans({householdId,seriesId}) { const dir=path.join(this.seriesDir(householdId,seriesId),'plans'); const result=[]; for (const entry of list(dir)) { if (!entry.isFile() || !entry.name.endsWith('.yml') || entry.name.startsWith('.')) continue; const planId=safe(entry.name.slice(0,-4)); const p=await this.readPlanInSeries({householdId,seriesId,planId}); if (p) result.push(p); } const weeks=new Set(); for (const {document} of result) { const key=planDateKey(document); if (weeks.has(key)) throw fail('duplicate_week','Duplicate plan week'); weeks.add(key); } return result; }
   async readPlanInSeries({householdId,seriesId,planId}) { const result=read(path.join(this.seriesDir(householdId,seriesId),'plans',`${safe(planId)}.yml`)); if (!result) return null; const d=result.document; this.decodeDocument(d,false); if (!validateAnyPlan(d).valid || d.household_id !== householdId || d.series_id !== seriesId || d.plan_id !== planId) throw fail('invalid_document','Invalid or foreign plan'); return clone(result); }
-  async readPlan({householdId,planId}) { safe(planId); let found=null; for (const entry of list(this.root(householdId))) { if (!entry.isDirectory()) continue; const seriesId=safe(entry.name); const p=await this.readPlanInSeries({householdId,seriesId,planId}); if (p && found) throw fail('invalid_document','Duplicate plan identity'); if (p) found=p; } return found; }
+  /**
+   * A plan by its household-wide id. A series-qualified written-list id
+   * (`<series>.occ-<date>`) is read from its own series. A bare written-list
+   * id is unique only in its series: when several series hold it, none is
+   * returned rather than an error.
+   */
+  async readPlan({householdId,planId}) {
+    safe(planId);
+    const qualified = parseLaunchPlanId(planId);
+    if (qualified) {
+      return this.readPlanInSeries({householdId, seriesId: safe(qualified.seriesId), planId: qualified.planId});
+    }
+    let found = null;
+    for (const entry of list(this.root(householdId))) {
+      if (!entry.isDirectory()) continue;
+      const seriesId = safe(entry.name);
+      const p = await this.readPlanInSeries({householdId, seriesId, planId});
+      if (p && found) {
+        if (isWrittenListId(planId)) return null;
+        throw fail('invalid_document','Duplicate plan identity');
+      }
+      if (p) found = p;
+    }
+    return found;
+  }
   async mutateSeries({householdId,seriesId,expectedEtag,mutate}) { return this.withSeriesLane(this.laneKey(householdId,seriesId),async()=>{ this.assertWritable({householdId,seriesId}); const old=await this.readSeries({householdId,seriesId}); if ((old?.etag ?? null)!==expectedEtag) throw fail('revision_conflict','Series changed'); const next=await mutate(clone(old?.document ?? null)); if (!next || next.household_id!==householdId || next.series_id!==seriesId) throw fail('invalid_document','Invalid series identity'); next.revision=(old?.document.revision ?? -1)+1; this.validateEmbeddedList(next.defaults?.list); if (!validateSeries(next).valid) throw fail('invalid_document','Invalid series'); if (old && JSON.stringify(old.document.calendar)!==JSON.stringify(next.calendar) && (await this.listPlans({householdId,seriesId})).length) throw fail('calendar_locked','Calendar migration required'); saveYamlToPathAtomic(path.join(this.seriesDir(householdId,seriesId),'series.yml'),this.encodeDocument(next,true),{durable:true}); return this.readSeries({householdId,seriesId}); }); }
   async mutatePlan({householdId,planId,expectedEtag,mutate}) { const located=await this.readPlan({householdId,planId}); if (!located) throw fail('not_found','Plan not found'); const seriesId=located.document.series_id; return this.withSeriesLane(this.laneKey(householdId,seriesId),async()=>{ this.assertWritable({householdId,seriesId}); const old=await this.readPlanInSeries({householdId,seriesId,planId}); if (!old || old.etag!==expectedEtag) throw fail('revision_conflict','Plan changed'); const next=await mutate(clone(old.document)); if (!next || next.plan_id!==planId || next.household_id!==householdId || next.series_id!==seriesId || next.week_of!==old.document.week_of || JSON.stringify(next.calendar)!==JSON.stringify(old.document.calendar) || JSON.stringify(next.seeded_from)!==JSON.stringify(old.document.seeded_from)) throw fail('invalid_document','Plan identity and calendar are immutable'); next.revision=old.document.revision+1; this.validateEmbeddedList(next.list); if (!validatePlan(next).valid) throw fail('invalid_document','Invalid plan'); saveYamlToPathAtomic(path.join(this.seriesDir(householdId,seriesId),'plans',`${planId}.yml`),this.encodeDocument(next,false),{durable:true}); return this.readPlanInSeries({householdId,seriesId,planId}); }); }
   /** Migration caller holds this repository's series lane and installed transition gate. */

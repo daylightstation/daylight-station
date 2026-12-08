@@ -1,0 +1,112 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import yaml from 'js-yaml';
+import { EmbeddedListCodec } from '../../../../../__capabilities/content-catalog/server/list-codec.mjs';
+import { ListMenuProjector } from '../../../../../__capabilities/content-catalog/server/list-menu-projector.mjs';
+import { hashValue } from '../../../../../__capabilities/content-catalog/server/participant-launch.mjs';
+import { YamlAgendaRepository } from '../adapters/YamlAgendaRepository.mjs';
+import { AgendaLaunchRefCodec } from '../adapters/AgendaLaunchRefCodec.mjs';
+import { AgendaMenuProjector } from './AgendaMenuProjector.mjs';
+import { AgendaParticipantContextProvider } from './AgendaParticipantContextProvider.mjs';
+
+const DATE = '2026-12-13';
+const target = { kind: 'app', appId: 'fake' };
+const consumer = { id: 'fake', version: 1 };
+
+function writtenList(seriesId, title) {
+  const item = { uid: 'row-a', title: `${title} game`, input: 'app:fake', action: 'Open' };
+  const setup = { schema: 'agenda-activity-setup/v1', action: 'open', participants: { mode: 'plan' }, consumer, settings: {} };
+  return {
+    schema: 'agenda-plan/v2',
+    household_id: 'home',
+    series_id: seriesId,
+    plan_id: `occ-${DATE}`,
+    meeting_on: DATE,
+    revision: 1,
+    status: 'open',
+    written_from: { program_revision: 1, digest: 'sha256:x' },
+    title,
+    participants: [],
+    list: { sections: [{ uid: 's', items: [item] }] },
+    activity_settings: { 'row-a': setup },
+  };
+}
+
+let dir;
+let repository;
+let projector;
+let provider;
+
+function install(seriesId, title) {
+  const folder = path.join(dir, 'agendas', 'series', seriesId);
+  mkdirSync(path.join(folder, 'plans'), { recursive: true });
+  const series = {
+    schema: 'agenda-series/v2',
+    household_id: 'home',
+    series_id: seriesId,
+    revision: 0,
+    title,
+    status: 'active',
+    calendar: { frequency: 'weekly', timezone: 'UTC', meeting_day: 'sunday', rollover: '03:00' },
+  };
+  writeFileSync(path.join(folder, 'series.yml'), yaml.dump(series));
+  writeFileSync(path.join(folder, 'plans', `occ-${DATE}.yml`), yaml.dump(writtenList(seriesId, title)));
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), 'agenda-'));
+  install('first', 'First');
+  install('second', 'Second');
+  repository = new YamlAgendaRepository({ pathForHousehold: () => dir, listCodec: EmbeddedListCodec });
+  const codec = new AgendaLaunchRefCodec();
+  projector = new AgendaMenuProjector({
+    listProjector: new ListMenuProjector(),
+    codec,
+    resolveTarget: async () => target,
+    registry: { resolve: () => consumer },
+    logger: { warn() {} },
+  });
+  provider = new AgendaParticipantContextProvider({
+    repository,
+    store: {},
+    codec,
+    clock: () => new Date('2026-12-10T00:00:00Z'),
+    directory: { resolve: async () => null },
+    authorize: async () => true,
+    resolveTarget: async () => target,
+    programs: { currentMeeting: async () => ({ current: { date: DATE } }) },
+  });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+async function launchRefOf(seriesId) {
+  const plan = (await repository.readPlanInSeries({ householdId: 'home', seriesId, planId: `occ-${DATE}` })).document;
+  const menu = await projector.project({ plan, viewer: {}, participantLaunchVersion: 1, label: 'Sun Dec 13' });
+  return menu.items[0].participantLaunches.open.ref;
+}
+
+describe('two program series meeting on the same date', () => {
+  it('launch each one from its own list', async () => {
+    for (const [seriesId, title] of [['first', 'First'], ['second', 'Second']]) {
+      const ref = await launchRefOf(seriesId);
+      const access = await provider.authorizeAccess(ref, { action: 'open', viewer: {} });
+      expect(JSON.parse(access.scope_key)[1]).toBe(seriesId);
+      const source = await provider.resolve(ref, { viewer: {} });
+      expect(source.provenance.series_id).toBe(seriesId);
+      expect(source.provenance.item.title).toBe(`${title} game`);
+      expect(source.returnTo.content_id).toBe(`agenda:${seriesId}/plans/occ-${DATE}`);
+    }
+  });
+
+  it('give each launch its own scope', async () => {
+    const first = await provider.resolve(await launchRefOf('first'), { viewer: {} });
+    const second = await provider.resolve(await launchRefOf('second'), { viewer: {} });
+    expect(first.scope.id).not.toBe(second.scope.id);
+  });
+
+  it('never error on a lookup by the bare date id', async () => {
+    await expect(repository.readPlan({ householdId: 'home', planId: `occ-${DATE}` })).resolves.toBeNull();
+  });
+});

@@ -3,6 +3,7 @@ import { itemAction } from '../../portable/planEdits.mjs';
 import { weekOf } from '../domain/calendar.mjs';
 import { resolveParticipants } from './resolveParticipants.mjs';
 import { formatMeetingLabel } from '../../portable/labels.mjs';
+import { launchPlanId } from '../domain/planIdentity.mjs';
 
 const WRITTEN_LIST = 'agenda-plan/v2';
 
@@ -43,7 +44,7 @@ export class AgendaParticipantContextProvider {
     if (decoded.action !== action) fail('invalid_participant_launch_ref', 'Action mismatch');
     const found = await this.repository.readPlan({householdId:decoded.householdId, planId:decoded.planId});
     const plan = found?.document;
-    if (!plan || plan.household_id !== decoded.householdId || plan.plan_id !== decoded.planId) {
+    if (!plan || plan.household_id !== decoded.householdId || launchPlanId(plan) !== decoded.planId) {
       fail('launch_not_found', 'Plan unavailable');
     }
     if (!await this.authorize({householdId:decoded.householdId, seriesId:plan.series_id, planId:decoded.planId, itemUid:decoded.itemUid, action, viewer})) {
@@ -56,7 +57,7 @@ export class AgendaParticipantContextProvider {
     const data = this.codec.decode(ref);
     const found = await this.repository.readPlan({householdId:data.householdId, planId:data.planId});
     const plan = found?.document;
-    if (!plan || plan.household_id !== data.householdId || plan.plan_id !== data.planId) {
+    if (!plan || plan.household_id !== data.householdId || launchPlanId(plan) !== data.planId) {
       fail('launch_not_found', 'Plan unavailable');
     }
     this.repository.assertWritable?.({householdId:data.householdId,seriesId:plan.series_id});
@@ -87,7 +88,7 @@ export class AgendaParticipantContextProvider {
       key:entry.id,
       participant_id:entry.runtimeId,
       identity:entry.person ? {kind:entry.person.kind, id:entry.person.id} :
-        {kind:'anonymous', scope_id:plan.plan_id, slot_id:entry.id},
+        {kind:'anonymous', scope_id:launchPlanId(plan) ?? plan.plan_id, slot_id:entry.id},
       display:entry.display,
     }));
     const selector = binding.participants.mode === 'plan' ?
@@ -98,7 +99,7 @@ export class AgendaParticipantContextProvider {
       household_id:plan.household_id, series_id:plan.series_id, plan_id:plan.plan_id,
       item_uid:item.uid, source_revision:plan.revision, item:structuredClone(item),
     };
-    return {sourceRevision:plan.revision, scope:{provider:'agenda', id:plan.plan_id, revision:plan.revision},
+    return {sourceRevision:plan.revision, scope:{provider:'agenda', id:launchPlanId(plan) ?? plan.plan_id, revision:plan.revision},
       roster, selector, action:binding.action, target, consumer:binding.consumer,
       settings:binding.settings, returnTo, sourceLabel:sourceLabel(plan), provenance};
   }

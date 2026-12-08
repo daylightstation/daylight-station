@@ -163,9 +163,10 @@ describe('a list written for one meeting date', () => {
     resolveTarget: async () => target,
     programs: { currentMeeting: async () => ({ current: { date: currentDate } }) },
   });
+  // A written list is named in a launch with its series: plan ids repeat across series.
   const refFor = (plan) => codec.encode({
     householdId: 'home',
-    planId: plan.plan_id,
+    planId: `${plan.series_id}.${plan.plan_id}`,
     itemUid: 'row-a',
     revision: plan.revision,
     action: 'open',

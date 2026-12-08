@@ -1,5 +1,6 @@
 import { hashValue } from '../../../../../__capabilities/content-catalog/server/participant-launch.mjs';
 import { itemAction } from '../../portable/planEdits.mjs';
+import { launchPlanId } from '../domain/planIdentity.mjs';
 
 function disable(row) {
   row.disabled = true;
@@ -53,7 +54,9 @@ export class AgendaMenuProjector {
         plain(item, !binding ? 'setup_missing' : 'setup_mismatch'); continue;
       }
       if (participantLaunchVersion !== 1) { plain(item, 'device_protocol'); continue; }
-      row.participantLaunches = {[action]:{schema:'participant-launch-ref/v1',provider:'agenda',ref:this.codec.encode({householdId:plan.household_id,planId:plan.plan_id,itemUid:item.uid,revision:plan.revision,action,targetDigest:hashValue(target)})}};
+      const planId = launchPlanId(plan);
+      if (!planId) { plain(item, 'identity_too_long'); continue; }
+      row.participantLaunches = {[action]:{schema:'participant-launch-ref/v1',provider:'agenda',ref:this.codec.encode({householdId:plan.household_id,planId,itemUid:item.uid,revision:plan.revision,action,targetDigest:hashValue(target)})}};
     }
     return {...menu, revision:plan.revision, title:menuTitle({plan, label, preview}), preview};
   }
