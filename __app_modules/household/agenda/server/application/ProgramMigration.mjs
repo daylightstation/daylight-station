@@ -20,6 +20,7 @@ import { formatMeetingLabel } from '../../portable/labels.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
 import { validateProgram, validateSeriesV2 } from '../domain/programContract.mjs';
 import { buildWrittenPlan, openDates } from './OccurrenceWriter.mjs';
+import { readHeldState } from './heldHistory.mjs';
 
 const ROLLOVER = '03:00';
 const ITEM_IDENTITY = ['uid', 'title', 'label', 'active'];
@@ -180,6 +181,21 @@ export class ProgramMigration {
     });
   }
 
+  /** Each held meeting, read back from the installed history.yml and its plan file, is what was played. */
+  async verifyHeldReadBack({ ids, held }) {
+    const state = await readHeldState({ store: this.store, ...ids });
+    const columns = new Map(state.columns.map((column) => [column.date, column]));
+    for (const entry of held) {
+      const column = columns.get(entry.date);
+      for (const [rowId, played] of Object.entries(entry.mapping)) {
+        const item = column?.items[rowId];
+        if (!item || !same(comparable(item), comparable(played))) {
+          throw fail('verify_failed', `${dateLabel(entry.date)}: "${shownName(played)}" does not read back as played`);
+        }
+      }
+    }
+  }
+
   /** Put the backup back after a failed move; if that fails too, say so loudly with both causes. */
   async restoreAfterFailure({ ids, backup, error }) {
     try {
@@ -210,8 +226,9 @@ export class ProgramMigration {
   }
 
   /**
-   * Held plans are byte-identical to their backup copies, and each converted
-   * meeting that was written plays what its weekly plan had.
+   * Held plans are byte-identical to their backup copies and read back
+   * through history.yml as they were played; each converted meeting that was
+   * written plays what its weekly plan had.
    */
   async verifyApplied({ ids, receipt, held, upcoming, written }) {
     const digests = await this.store.treeDigests(ids);
@@ -221,6 +238,7 @@ export class ProgramMigration {
         throw fail('verify_failed', `${dateLabel(entry.date)} changed while moving`);
       }
     }
+    await this.verifyHeldReadBack({ ids, held });
     const writtenDates = new Set(written?.written ?? []);
     for (const entry of upcoming) {
       if (!writtenDates.has(entry.date)) {

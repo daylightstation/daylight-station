@@ -170,6 +170,21 @@ describe('ProgramMigration.apply', () => {
     expect(logs.some((entry) => entry.event === 'agenda.program.migration_failed')).toBe(true);
   });
 
+  it('puts the series back when a held meeting no longer reads back as played', async () => {
+    const before = treeHash();
+    const realWrite = writer.writeOpen.bind(writer);
+    writer.writeOpen = async (args) => {
+      const written = await realWrite(args);
+      const file = path.join(seriesDir(), 'history.yml');
+      const history = yaml.load(readFileSync(file, 'utf8'));
+      history.held['2026-11-29'].rows['row-open'] = 'plan-b-close';
+      writeFileSync(file, yaml.dump(history));
+      return written;
+    };
+    await expect(apply()).rejects.toMatchObject({ code: 'verify_failed' });
+    expect(treeHash()).toBe(before);
+  });
+
   it('says so when the backup cannot be put back either', async () => {
     writer.writeOpen = async () => {
       throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
