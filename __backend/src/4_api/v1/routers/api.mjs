@@ -139,6 +139,7 @@ export function createApiRouter(config) {
     // createAgentMemoryRouter / createAgentMetaRouter (Phase 3 HTTP unification).
     '/dev': 'dev',
     '/device': 'device',
+    '/fleet': 'fleet',  // GET /fleet/status: the household's own hardware and services (FleetStatusService)
     '/homeline': 'homeline',
     '/trigger': 'trigger',
     '/canvas': 'canvas',

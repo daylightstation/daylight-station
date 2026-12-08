@@ -318,7 +318,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private ImageButton queueButton, lyricsButton, shuffleButton, moreButton, repeatButton;
     /** The device header (DeviceSurface): search on the target, and Switch (the target picker). */
     private ImageButton searchButton;
-    private TextView switchChip, reachLabel;
+    private TextView reachLabel;
     /** Under the deck (or the queue's strip): the device controls row and the D-pad that opens under it. */
     private LinearLayout deviceBox, controlsRow;
     private TextView padChip;
@@ -5283,13 +5283,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         reachLabel.setEllipsize(TextUtils.TruncateAt.END);
         named.addView(reachLabel);
         pick.addView(named, new LinearLayout.LayoutParams(0, -2, 1));
-        // The caret is kept for the overlay tint (applyOverlayInk); Switch is the header's action.
+        // The caret says the name is the switcher: a tap opens the target picker (one way in, no second button).
         targetCaret = new ImageView(this);
-        targetCaret.setVisibility(View.GONE);
-        pick.addView(targetCaret, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        targetCaret.setImageResource(R.drawable.daylight_np_expand);
+        targetCaret.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        pick.addView(targetCaret, new LinearLayout.LayoutParams(dp(20), dp(20)));
         pick.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         pick.setOnClickListener(v -> openTargets());
-        UiTelemetry.tag(pick, "device.header");
+        pick.setContentDescription("Switch device");
+        UiTelemetry.tag(pick, "device.switch");
         top.addView(pick, new LinearLayout.LayoutParams(0, -2, 1));
         // Aa: the text size, on the text stage only (spec 5.5).
         aaButton = new TextView(this);
@@ -5309,20 +5311,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         searchButton.setOnClickListener(v -> openSearch());
         UiTelemetry.tag(searchButton, "device.search");
         top.addView(searchButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        // Switch: the target picker; while something plays, a pick offers to move it there (switchPicked).
-        switchChip = new TextView(this);
-        switchChip.setText("Switch");
-        switchChip.setGravity(Gravity.CENTER);
-        switchChip.setMinHeight(dp(32));
-        switchChip.setPadding(dp(Space.M), 0, dp(Space.M), 0);
-        switchChip.setContentDescription("Switch device");
-        switchChip.setOnClickListener(v -> openTargets());
-        UiTelemetry.tag(switchChip, "device.switch");
-        FrameLayout chipSlot = new FrameLayout(this);
-        chipSlot.addView(switchChip, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(-2, dp(48));
-        chipLp.setMarginStart(dp(Space.XS));
-        top.addView(chipSlot, chipLp);
         col.addView(top);
         // The top bar and the deck are drawn over the picture in fullscreen: nothing clips them, and they sit above it.
         col.addOnLayoutChangeListener(colFit);
@@ -5915,8 +5903,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         t.style(reachLabel, Type.CAPTION, t.inkMuted, false);
         pick.setBackground(t.pressable(null));
         searchButton.setImageTintList(ColorStateList.valueOf(t.ink));
-        t.style(switchChip, Type.LABEL, t.ink, true);
-        switchChip.setBackground(t.pressable(DaylightTheme.round(t.surfaceVariant, dp(16))));
         t.style(padChip, Type.LABEL, t.ink, true);
         padChip.setBackground(t.pressable(DaylightTheme.round(t.surfaceVariant, dp(20))));
         padChip.setCompoundDrawableTintList(ColorStateList.valueOf(t.ink));

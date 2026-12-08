@@ -91,6 +91,19 @@ final class ScreenRemote {
     }
 
     /**
+     * The household's own hardware and services (not screens or speakers) and their state,
+     * as the backend's fleet status gives it: {members:[{id, name, kind, state, lastSeenAt,
+     * detail, keepalive}]}. The phone's Devices tab (Other) shows it.
+     */
+    JSONObject fleet() throws Exception {
+        Http.Reply r = http.get(url.apply("/api/v1/fleet/status"));
+        if (!r.ok()) throw new MediaApi.Refused("fleet status", r.status);
+        JSONObject body = new JSONObject(r.body);
+        return Replies.ok().put("members", body.optJSONArray("members") == null ? new JSONArray() : body.getJSONArray("members"))
+                .put("watchingSince", body.optString("watchingSince", ""));
+    }
+
+    /**
      * The screen list without this device itself: a phone that is a Play-on target for the
      * web (its own inbox) is never offered to itself, as a target or as a remote.
      */

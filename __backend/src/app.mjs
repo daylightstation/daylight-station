@@ -392,6 +392,8 @@ import { createHarvestRouter } from "./4_api/v1/routers/harvest.mjs";
 // FileIO utilities for image saving
 // API versioning
 import { createApiRouter } from "./4_api/v1/routers/api.mjs";
+import { createFleetRouter } from "./4_api/v1/routers/fleet.mjs";
+import { FleetStatusService, createFirmwareLastSeen, firmwareRead, duration as fleetDuration } from "./3_applications/devices/services/FleetStatusService.mjs";
 
 import { createFeedbackRouter } from "./4_api/v1/routers/feedback.mjs";
 
@@ -4412,6 +4414,40 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     agentsServices.scheduler.registerTask('hardware:relay-watchdog', '*/30 * * * *', async () => {
       relayWatchdog.check();
     });
+  }
+
+  // Fleet status: the household's own hardware and services that are not screens
+  // or speakers, for the phone's Devices tab (Other): GET /api/v1/fleet/status.
+  // Last-seen is kept from the relays' own frames (any frame counts); the hub is
+  // up while its 3 s status poll keeps succeeding; this server answers for itself.
+  {
+    const firmwareSources = ['kitchen-relay', 'food-scale-relay', 'barcode-relay', 'omr-relay', 'obd-relay', 'fitness'];
+    const lastSeen = createFirmwareLastSeen({ gateway: new RelayWatchdogFirmwareGateway({ eventBus }), sources: firmwareSources });
+    const members = [
+      { id: 'server', name: 'Home server', kind: 'server',
+        read: (now) => ({ state: 'online', lastSeenAt: now,
+          detail: `Up ${fleetDuration(process.uptime() * 1000)}` }) },
+      { id: 'playback-hub', name: 'Playback hub', kind: 'hub',
+        read: (now) => {
+          if (!playbackHubContainer) return { state: 'unknown', detail: 'Not set up' };
+          const last = playbackHubContainer.broadcaster.getLastSnapshot();
+          if (!last) return { state: 'unknown' };
+          const at = new Date(last.fetchedAt).getTime();
+          const n = Array.isArray(last.devices) ? last.devices.length : 0;
+          return { state: now - at <= 30_000 ? 'online' : 'offline', lastSeenAt: at, detail: `${n} speaker${n === 1 ? '' : 's'}` };
+        } },
+      // Heartbeats at 0.5 Hz while the scale is on, and a 60 s hello once flashed: 5 min is down.
+      { id: 'kitchen-relay', name: 'Kitchen relay', kind: 'relay',
+        read: firmwareRead({ lastSeen, sources: ['kitchen-relay', 'food-scale-relay', 'barcode-relay'], freshMs: 300_000 }) },
+      // No keepalive: heard from only while in use, so "quiet" is its resting state.
+      { id: 'omr-relay', name: 'Answer-sheet reader', kind: 'relay', keepalive: false,
+        read: firmwareRead({ lastSeen, sources: ['omr-relay'], freshMs: 120_000 }) },
+      { id: 'obd-relay', name: 'Car OBD relay', kind: 'relay', keepalive: false,
+        read: firmwareRead({ lastSeen, sources: ['obd-relay'], freshMs: 120_000 }) },
+      { id: 'fitness', name: 'Garage sensor bridge', kind: 'bridge', keepalive: false,
+        read: firmwareRead({ lastSeen, sources: ['fitness'], freshMs: 120_000 }) },
+    ];
+    v1Routers.fleet = createFleetRouter({ fleetStatus: new FleetStatusService({ members }) });
   }
 
   // Playback stall watchdog — the kiosk half of the same idea. On 2026-08-16 a

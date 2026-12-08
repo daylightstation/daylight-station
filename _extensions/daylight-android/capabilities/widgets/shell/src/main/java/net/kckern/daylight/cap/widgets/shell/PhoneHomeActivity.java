@@ -291,8 +291,11 @@ public class PhoneHomeActivity extends Activity {
                         if (!tabsShown() || Math.abs(vx) < 900 || Math.abs(vx) < Math.abs(vy) * 1.8f) return false;
                         // A flick along a shelf scrolls the shelf, not the tabs.
                         if (inShelf(down)) return false;
-                        // A flick on the players moves between Screens and Speakers; past either end, the tabs.
-                        if (inView(devicesView, down) && flipDevices(vx < 0 ? 1 : -1)) return false;
+                        // On Devices the panes take a sideways flick (SwipeTabs); past the first or last pane, the tabs.
+                        if (devicesTabs != null && inView(devicesTabs, down)) {
+                            int at = devicesTabs.pageAtDown();
+                            if (vx < 0 ? at < devicesTabs.count() - 1 : at > 0) return false;
+                        }
                         // The neighbour in the bar's order (Play, Capture, Devices, Services).
                         selectTab(HomeSections.step(tab, vx < 0 ? 1 : -1, gamesOnDevice()), vx < 0 ? 1 : -1);
                         return false;
@@ -338,7 +341,7 @@ public class PhoneHomeActivity extends Activity {
     /** The bottom bar (a phone) or the navigation rail (a wider window). */
     private AdaptiveNav nav;
     private android.widget.FrameLayout pageHost;
-    private ScrollView page;
+    private View page;
 
     private void selectTab(int index, int direction) {
         int next = Math.max(0, Math.min(TABS.length - 1, index));
@@ -355,7 +358,7 @@ public class PhoneHomeActivity extends Activity {
                 pageHost.removeViewAt(i);
             }
         }
-        ScrollView leaving = page;
+        View leaving = page;
         page = buildPage();
         pageHost.addView(page);
         // Games is drawn from the last answer and asked again: a game placed or removed elsewhere shows.
@@ -420,6 +423,18 @@ public class PhoneHomeActivity extends Activity {
             topBar.addView(icon, ip);
         }
         topBar.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        Intent privacy = new Intent().setClassName(this, PRIVACY);
+        if (!launcherPicker && tab == HomeSections.DEVICES && getPackageManager().resolveActivity(privacy, 0) != null) {
+            android.widget.ImageButton shield = new android.widget.ImageButton(this);
+            shield.setImageResource(net.kckern.daylight.shellkit.R.drawable.daylight_ic_shield);
+            shield.setImageTintList(android.content.res.ColorStateList.valueOf(t.ink));
+            shield.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(24))));
+            shield.setContentDescription("Permissions & data");
+            shield.setTooltipText("Permissions & data");
+            shield.setOnClickListener(v -> startActivity(privacy));
+            net.kckern.daylight.shellkit.UiTelemetry.tag(shield, "devices.privacy");
+            topBar.addView(shield, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        }
         if (!launcherPicker && tab == HomeSections.PLAY && getPackageManager().resolveActivity(new Intent().setClassName(this, BROWSE), 0) != null) {
             android.widget.ImageButton search = new android.widget.ImageButton(this);
             search.setImageResource(R.drawable.daylight_nav_search);
@@ -484,12 +499,15 @@ public class PhoneHomeActivity extends Activity {
 
     private net.kckern.daylight.shellkit.MiniPlayer mini;
 
-    /** One page: the section the selected tab names, in its own scrolling view. */
-    private ScrollView buildPage() {
+    /** One page: the section the selected tab names, in its own scrolling view (Devices: tabs over panes). */
+    private View buildPage() {
         setupRows.clear();
         grid = null;
         shelfView = null;
         placementPanel = null;
+        devicesTabs = null;
+        devicesView = null;
+        otherBox = null;
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(t.background);
@@ -519,6 +537,7 @@ public class PhoneHomeActivity extends Activity {
             }
             return scroll;
         }
+        if (!launcherPicker && tab == HomeSections.DEVICES) return devicesPage();
         if (!launcherPicker) {
             placementPanel = new LinearLayout(this);
             placementPanel.setOrientation(LinearLayout.VERTICAL);
@@ -538,7 +557,6 @@ public class PhoneHomeActivity extends Activity {
         else if (tab == 1) addCapture();
         else if (tab == 2) addPlay();
         else if (tab == HomeSections.GAMES) addGames();
-        else addConnections();
         drawPlacement();
         return scroll;
     }
@@ -2317,42 +2335,176 @@ public class PhoneHomeActivity extends Activity {
         @Override protected void onMeasure(int w, int h) { super.onMeasure(w, w); }
     }
 
-    private void addConnections() {
-        // The household's players as tiles, two across: a screen opens with its D-pad (up, down,
-        // left, right, OK, Back) for the FHE menu, Charades or any menu, when no remote is in
-        // reach; a speaker opens its player. Each tile shows what it can do. Drawn from the last
-        // answer at once, then refreshed.
+    /** The Devices tab's strip and panes; null on any other tab. */
+    private net.kckern.daylight.shellkit.SwipeTabs devicesTabs;
+    private static final String[] DEVICE_PANES = { "This phone", "Screens", "Speakers", "Other" };
+
+    /**
+     * Devices: four panes under a fixed strip (SwipeTabs), each scrolling on its own. This phone (its
+     * Bluetooth links, battery, permissions), Screens and Speakers (the household's players, live), and
+     * Other (the household's own hardware and services: relays, the hub, the server, with their state).
+     * The pane shown is remembered (prefs daylight.home devicePane); a first open lands on Screens.
+     */
+    private View devicesPage() {
+        net.kckern.daylight.shellkit.SwipeTabs tabs = new net.kckern.daylight.shellkit.SwipeTabs(this, t);
+        tabs.setBackgroundColor(t.background);
+        devicesTabs = tabs;
         Intent remote = new Intent().setClassName(this, NOW_PLAYING);
-        if (getPackageManager().resolveActivity(remote, 0) != null) {
-            LinearLayout screensBox = new LinearLayout(this);
-            screensBox.setOrientation(LinearLayout.VERTICAL);
-            screensBox.setClipChildren(false);   // its list reaches into the page margin
-            screensBox.setPadding(0, dp(Space.S), 0, 0);
-            column.addView(screensBox);
-            devicesView = screensBox;
-            loadRemotes(screensBox, remote);
-            section("This phone");
+        boolean players = getPackageManager().resolveActivity(remote, 0) != null;
+        tabs.add(DEVICE_PANES[0], pane(this::addThisPhone));
+        LinearLayout[] boxes = new LinearLayout[2];
+        for (int i = 0; i < 2; i++) {
+            final int k = i;
+            tabs.add(DEVICE_PANES[1 + i], pane(() -> {
+                boxes[k] = new LinearLayout(this);
+                boxes[k].setOrientation(LinearLayout.VERTICAL);
+                boxes[k].setClipChildren(false);
+                column.addView(boxes[k]);
+                if (!players) column.addView(label("This build has no player.", Type.LABEL, t.inkMuted));
+            }));
         }
-        flatRow("Freematics", "Manage Bluetooth connection", "open", "›",
+        tabs.add(DEVICE_PANES[3], pane(this::addOther));
+        devicesView = tabs;
+        if (players) loadRemotes(boxes[0], boxes[1], remote);
+        android.content.SharedPreferences prefs = getSharedPreferences("daylight.home", MODE_PRIVATE);
+        tabs.select(Math.max(0, Math.min(3, prefs.getInt("devicePane", 1))), false);
+        tabs.listener(index -> {
+            prefs.edit().putInt("devicePane", index).apply();
+            try { UiTelemetry.event(this, "home", "devices.pane", new JSONObject().put("pane", DEVICE_PANES[index])); }
+            catch (org.json.JSONException ignored) { }
+            if (index == 3) refreshOther();
+        });
+        return tabs;
+    }
+
+    /** A pane of the Devices tab: a scrolling column like a tab's page; {@code fill} adds to {@link #column}. */
+    private ScrollView pane(Runnable fill) {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(t.background);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        int margin = dp(wc.marginDp());
+        col.setPadding(margin, dp(Space.M), margin, dp(Space.XL));
+        col.setClipToPadding(false);
+        MaxWidthFrame bounded = new MaxWidthFrame(this, WindowClass.PAGE_MAX_DP + 2 * wc.marginDp());
+        bounded.addView(col, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        android.widget.FrameLayout centre = new android.widget.FrameLayout(this);
+        centre.addView(bounded, new android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_HORIZONTAL));
+        scroll.addView(centre);
+        LinearLayout kept = column;
+        column = col;
+        grid = null;
+        fill.run();
+        column = kept;
+        grid = null;
+        return scroll;
+    }
+
+    /** This phone: the links it makes itself (the Freematics in the car) and its battery budget. Permissions are in the header. */
+    private void addThisPhone() {
+        flatRow("Freematics", "Bluetooth link to the car's OBD dongle", "open", "›",
                 () -> startActivity(new Intent(this, FreematicsActivity.class)));
         addBattery();
-        addPrivacy();
+    }
+
+    /** Other: the household's own hardware and services, with their state (GET /api/v1/fleet/status). */
+    private LinearLayout otherBox;
+    private String otherLast = "";
+
+    private void addOther() {
+        otherBox = new LinearLayout(this);
+        otherBox.setOrientation(LinearLayout.VERTICAL);
+        column.addView(otherBox, new LinearLayout.LayoutParams(-1, -2));
+        String kept = getSharedPreferences("daylight.home", MODE_PRIVATE).getString("fleet", "");
+        if (kept.isEmpty()) otherBox.addView(label("Asking home…", Type.LABEL, t.inkMuted));
+        else fillOther(kept, false);
+        refreshOther();
+    }
+
+    private void refreshOther() {
+        if (otherBox == null) return;
+        LinearLayout box = otherBox;
+        call("media", "{\"op\":\"fleet\"}", reply -> {
+            if (box != otherBox) return;
+            String now = reply.toString();
+            getSharedPreferences("daylight.home", MODE_PRIVATE).edit().putString("fleet", now).apply();
+            fillOther(now, false);
+        }, failure -> { if (box == otherBox) fillOther(otherLast, true); });
+    }
+
+    private void fillOther(String json, boolean stale) {
+        if (otherBox == null) return;
+        JSONObject reply;
+        try { reply = json == null || json.isEmpty() ? new JSONObject() : new JSONObject(json); }
+        catch (Exception unreadable) { reply = new JSONObject(); }
+        otherLast = json == null ? "" : json;
+        otherBox.removeAllViews();
+        org.json.JSONArray members = reply.optJSONArray("members");
+        if (members == null || members.length() == 0) {
+            otherBox.addView(label(stale ? "Couldn't reach home." : "Nothing to show.", Type.LABEL, t.inkMuted));
+            return;
+        }
+        if (stale) otherBox.addView(label("Couldn't reach home · showing the last answer", Type.LABEL, t.inkMuted));
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        group.setBackground(t.round(t.surface, Radius.MEDIUM));
+        group.setClipToOutline(true);
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < members.length(); i++) {
+            JSONObject m = members.optJSONObject(i);
+            if (m == null) continue;
+            if (group.getChildCount() > 0) {
+                View rule = new View(this);
+                rule.setBackgroundColor(t.background);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1) / 2));
+                lp.setMarginStart(dp(Space.M + 40 + Space.M));
+                group.addView(rule, lp);
+            }
+            group.addView(fleetRow(m, now));
+        }
+        otherBox.addView(group, new LinearLayout.LayoutParams(-1, -2));
+        String since = reply.optString("watchingSince", "");
+        if (!since.isEmpty()) {
+            TextView note = label("Last heard is kept since the server started " + FleetWords.ago(since, now) + ".", Type.LABEL, t.inkMuted);
+            note.setPadding(dp(Space.XS), dp(Space.S), 0, 0);
+            otherBox.addView(note);
+        }
+    }
+
+    /** One member: its kind's icon, its name over its state (Online, Last heard 3 h ago, Offline), a dot in the state's color. */
+    private View fleetRow(JSONObject m, long now) {
+        String state = m.optString("state");
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setMinimumHeight(dp(64));
+        r.setPadding(dp(Space.M), dp(Space.S), dp(Space.M), dp(Space.S));
+        ImageView badge = new ImageView(this);
+        badge.setImageResource(FleetWords.icon(m.optString("kind")));
+        badge.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
+        badge.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
+        badge.setPadding(dp(8), dp(8), dp(8), dp(8));
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        r.addView(badge, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPaddingRelative(dp(Space.M), 0, dp(Space.S), 0);
+        words.addView(t.text(this, m.optString("name"), Type.BODY, t.ink, true));
+        String line = FleetWords.line(m, now);
+        int color = "offline".equals(state) ? t.danger : t.inkMuted;
+        words.addView(t.text(this, line, Type.LABEL, color, false));
+        r.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
+        dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        dot.setColor("online".equals(state) ? t.primary : "offline".equals(state) ? t.danger : t.outline);
+        View d = new View(this);
+        d.setBackground(dot);
+        r.addView(d, new LinearLayout.LayoutParams(dp(10), dp(10)));
+        r.setContentDescription(m.optString("name") + ", " + line);
+        return r;
     }
 
     private static final String PRIVACY = "net.kckern.daylight.cap.notifications.shell.PrivacyActivity";
-
-    /**
-     * Permissions & data (the notifications shell's page, by class name: widgets does not
-     * link notifications): what the app uses, what for, where it goes, and the switches.
-     * Only on a build with the page.
-     */
-    private void addPrivacy() {
-        Intent page = new Intent().setClassName(this, PRIVACY);
-        if (getPackageManager().resolveActivity(page, 0) == null) return;
-        section("Privacy");
-        flatRow("Permissions & data", "What this app uses and where it goes", net.kckern.daylight.shellkit.R.drawable.daylight_ic_shield,
-                "›", () -> startActivity(page));
-    }
 
     private static final String PUSH_LINK_SERVICE = "net.kckern.daylight.cap.pushreceiver.shell.PushLinkService";
     private static final String BATTERY_PORT = "push-battery";
@@ -2398,52 +2550,54 @@ public class PhoneHomeActivity extends Activity {
         sheet.show();
     }
 
-    private void loadRemotes(LinearLayout into, Intent remote) {
+    private void loadRemotes(LinearLayout screensBox, LinearLayout speakersBox, Intent remote) {
         android.content.SharedPreferences cache = getSharedPreferences("daylight.home", MODE_PRIVATE);
         String last = cache.getString("screens", "");
-        // Never a bare heading (audit): with nothing kept yet it says it is looking.
+        // Never a bare pane (audit): with nothing kept yet it says it is looking.
         if (last.isEmpty()) {
-            into.removeAllViews();
-            into.addView(label("Looking for screens…", Type.LABEL, t.inkMuted));
+            for (LinearLayout box : new LinearLayout[] { screensBox, speakersBox }) {
+                box.removeAllViews();
+                box.addView(label("Looking for players…", Type.LABEL, t.inkMuted));
+            }
         } else {
-            fillRemotes(into, remote, last);
+            fillRemotes(screensBox, speakersBox, remote, last);
         }
         call("media", "{\"op\":\"screens\"}", reply -> {
             org.json.JSONArray items = reply.optJSONArray("items");
             String now = items == null ? "[]" : items.toString();
-            if (into.getParent() == null) return;
+            if (screensBox.getParent() == null) return;
             if (now.equals(last) && !last.isEmpty()) return;
             cache.edit().putString("screens", now).apply();
-            fillRemotes(into, remote, now);
+            fillRemotes(screensBox, speakersBox, remote, now);
         }, failure -> {
-            if (into.getParent() == null) return;
-            if (last.isEmpty()) {
-                into.removeAllViews();
-                into.addView(label("Screens are listed when home can be reached.", Type.LABEL, t.inkMuted));
-            } else {
-                // The last list stays, and says it is the last one.
-                into.addView(label("Couldn't reach home · showing the last list", Type.LABEL, t.inkMuted), 0);
+            if (screensBox.getParent() == null) return;
+            for (LinearLayout box : new LinearLayout[] { screensBox, speakersBox }) {
+                if (last.isEmpty()) {
+                    box.removeAllViews();
+                    box.addView(label("Players are listed when home can be reached.", Type.LABEL, t.inkMuted));
+                } else {
+                    // The last list stays, and says it is the last one.
+                    box.addView(label("Couldn't reach home · showing the last list", Type.LABEL, t.inkMuted), 0);
+                }
             }
         });
     }
 
-    /** The players' box on Devices, for the swipe between Screens and Speakers. */
+    /** The Devices tab's view while it is shown: the live poll asks only then. */
     private View devicesView;
-    /** 0 Screens, 1 Speakers; kept for the session (prefs) so a return lands on the same side. */
-    private int deviceTab = -1;
-    private Runnable redrawDevices;
     /** The last state line per player id, so a redraw keeps it until the next answer. */
     private final java.util.Map<String, JSONObject> liveStates = new java.util.HashMap<>();
     /** The tiles on screen by player id, filled in place as each answer arrives. */
     private final java.util.Map<String, DeviceTile> deviceTiles = new java.util.HashMap<>();
     private static final long LIVE_POLL_MS = 20_000;
 
-    /** Asks every player on Devices what it is doing, while Devices is shown, every 20 s. */
+    /** Asks every player what it is doing (and Other its state), while Devices is shown, every 20 s. */
     private final Runnable livePoll = new Runnable() {
         @Override public void run() {
             timer.removeCallbacks(this);
             if (devicesView != null && devicesView.isShown()) {
                 for (String id : new java.util.ArrayList<>(deviceTiles.keySet())) askLive(id);
+                if (devicesTabs != null && devicesTabs.current() == 3) refreshOther();
             }
             timer.postDelayed(this, LIVE_POLL_MS);
         }
@@ -2460,22 +2614,7 @@ public class PhoneHomeActivity extends Activity {
         }, failure -> { /* the tile keeps its last line */ });
     }
 
-    private boolean flipDevices(int step) {
-        int next = deviceTab + step;
-        if (deviceTab < 0 || next < 0 || next > 1 || redrawDevices == null) return false;
-        deviceTab = next;
-        getSharedPreferences("daylight.home", MODE_PRIVATE).edit().putInt("deviceTab", next).apply();
-        View box = devicesView;
-        redrawDevices.run();
-        if (box != null) {
-            box.setTranslationX(step * dp(48));
-            box.setAlpha(0.4f);
-            box.animate().translationX(0).alpha(1).setDuration(180).start();
-        }
-        return true;
-    }
-
-    private void fillRemotes(LinearLayout into, Intent remote, String json) {
+    private void fillRemotes(LinearLayout screensBox, LinearLayout speakersBox, Intent remote, String json) {
         org.json.JSONArray items;
         try { items = json == null || json.isEmpty() ? new org.json.JSONArray() : new org.json.JSONArray(json); }
         catch (Exception unreadable) { return; }
@@ -2485,46 +2624,19 @@ public class PhoneHomeActivity extends Activity {
             if (sc == null || sc.optString("id").isEmpty()) continue;
             ("speaker".equals(sc.optString("type")) ? speakers : screens).add(sc);
         }
-        if (deviceTab < 0) deviceTab = getSharedPreferences("daylight.home", MODE_PRIVATE).getInt("deviceTab", 0);
-        if (screens.isEmpty() && !speakers.isEmpty()) deviceTab = 1;
-        if (speakers.isEmpty()) deviceTab = 0;
-        redrawDevices = () -> drawDevices(into, remote, screens, speakers);
-        redrawDevices.run();
-        // After the page is laid out: the poll asks only while the players are on screen.
+        deviceTiles.clear();
+        drawPlayers(screensBox, screens, remote, "No screens");
+        drawPlayers(speakersBox, speakers, remote, "No speakers");
+        for (String id : deviceTiles.keySet()) if (!liveStates.containsKey(id)) askLive(id);
         timer.removeCallbacks(livePoll);
-        timer.postDelayed(livePoll, 300);
+        timer.postDelayed(livePoll, LIVE_POLL_MS);
     }
 
-    private void drawDevices(LinearLayout into, Intent remote, java.util.List<JSONObject> screens, java.util.List<JSONObject> speakers) {
+    private void drawPlayers(LinearLayout into, java.util.List<JSONObject> players, Intent remote, String none) {
         into.removeAllViews();
-        deviceTiles.clear();
-        if (screens.isEmpty() && speakers.isEmpty()) {
-            into.addView(label("No screens or speakers to control", Type.LABEL, t.inkMuted));
-            return;
-        }
-        // Screens | Speakers, a two-part switch; a sideways flick on the tiles does the same.
-        LinearLayout seg = new LinearLayout(this);
-        seg.setBackground(t.round(t.surfaceContainer, Radius.LARGE));
-        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
-        String[] names = { "Screens", "Speakers" };
-        int[] counts = { screens.size(), speakers.size() };
-        for (int i = 0; i < 2; i++) {
-            final int which = i;
-            boolean on = i == deviceTab;
-            TextView part = t.text(this, names[i] + "  " + counts[i], Type.LABEL, on ? t.onPrimary : t.inkMuted, true);
-            part.setGravity(android.view.Gravity.CENTER);
-            part.setMinHeight(dp(36));
-            if (on) part.setBackground(t.round(t.primary, Radius.LARGE));
-            part.setSelected(on);
-            part.setContentDescription(names[i] + ", " + counts[i] + (on ? ", selected" : ""));
-            part.setEnabled(counts[i] > 0);
-            part.setOnClickListener(v -> { if (which != deviceTab) flipDevices(which - deviceTab); });
-            seg.addView(part, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        into.addView(seg, new LinearLayout.LayoutParams(-1, -2));
-
+        if (players.isEmpty()) { into.addView(label(none, Type.LABEL, t.inkMuted)); return; }
         AdaptiveGrid tiles = new AdaptiveGrid(this, 148, 4).gutter(Space.S).rowGap(Space.S);
-        for (JSONObject sc : deviceTab == 1 ? speakers : screens) {
+        for (JSONObject sc : players) {
             String id = sc.optString("id"), name = sc.optString("name", id);
             DeviceTile tile = new DeviceTile(id, name, sc.optString("type"), remote);
             deviceTiles.put(id, tile);
@@ -2532,12 +2644,7 @@ public class PhoneHomeActivity extends Activity {
             if (known != null) tile.show(known);
             tiles.addItem(tile.root);
         }
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(Space.M);
-        lp.bottomMargin = dp(Space.S);
-        into.addView(tiles, lp);
-        // The other side's tiles, never asked yet: asked now, not at the next poll.
-        for (String id : deviceTiles.keySet()) if (!liveStates.containsKey(id)) askLive(id);
+        into.addView(tiles, new LinearLayout.LayoutParams(-1, -2));
     }
 
     /**
