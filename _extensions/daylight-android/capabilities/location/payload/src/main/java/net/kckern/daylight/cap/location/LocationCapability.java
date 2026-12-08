@@ -53,7 +53,8 @@ import java.util.function.Supplier;
  * switched off stops the trail as location.trail does, and the pass then takes nothing
  * from the spool and sends nothing, the batches already queued included, until it is
  * switched on again. Physical activity switched off watches no transitions and samples
- * as an unknown activity, which is what is sent as the activity.
+ * as an unknown activity, which is what is sent as the activity. Switching off also
+ * removes the "Location not sent" notice.
  *
  * What it needs from Android is declared in capability.yml (specialPermissions:) and asked
  * for by the notifications capability's PermissionDoctor, one notice per missing grant.
@@ -234,6 +235,9 @@ public final class LocationCapability implements Capability {
             if (rearm) {
                 rearm = false;
                 stopTrail(e);
+                // Nothing is sent while off, so "Location not sent" no longer applies, even
+                // one posted before this process started.
+                cancelRefused();
                 core.shell().note("LOCATION", "not recording: switched off in Permissions & data");
             }
             return now + IDLE_MS;
@@ -407,7 +411,10 @@ public final class LocationCapability implements Capability {
     }
 
     private void clearRefused() {
-        if (!refusedShown) return;
+        if (refusedShown) cancelRefused();
+    }
+
+    private void cancelRefused() {
         refusedShown = false;
         LocalNotices notices = core.services().find(LocalNotices.class);
         try { if (notices != null) notices.cancel(REFUSED_NOTICE); } catch (RuntimeException ignored) { }

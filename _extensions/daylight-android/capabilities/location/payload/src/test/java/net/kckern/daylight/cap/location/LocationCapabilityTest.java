@@ -310,4 +310,22 @@ public class LocationCapabilityTest {
         cap.pass();
         assertEquals(java.util.Arrays.asList("location-refused daylight://settings/location"), posted);
     }
+
+    /** Nothing is being sent once the person switches off, so "Location not sent" goes. */
+    @Test public void switchingLocationOffCancelsTheRefusedNotice() throws Exception {
+        FakeEngine engine = new FakeEngine(true);
+        FakeHttp http = new FakeHttp().get(200, PLACES).post(403, "{\"ok\":false,\"error\":\"device_not_allowed\"}");
+        LocationCapability cap = capability(engine, http);
+        List<String> cancelled = new ArrayList<>();
+        core.services().provide(net.kckern.daylight.core.spi.LocalNotices.class, new net.kckern.daylight.core.spi.LocalNotices() {
+            @Override public void post(String id, String channel, String title, String text, String linkUri) { }
+            @Override public void cancel(String id) { cancelled.add(id); }
+        });
+        engine.spool.add(LocationSpool.geofence(LocationQueueTest.INSTALL, "home", "exit", now.get(), 47.6, -122.3, 25f));
+        cap.pass();
+        assertTrue(cancelled.isEmpty());
+        core.settings().set(SpecialPermissions.switchKey("location"), false);
+        cap.pass();
+        assertEquals(java.util.Arrays.asList(LocationCapability.REFUSED_NOTICE), cancelled);
+    }
 }
