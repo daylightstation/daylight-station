@@ -12,7 +12,7 @@ import {
   IconRobot, IconDeviceGamepad2, IconBroadcast, IconPhoto, IconBell, IconPrinter,
   IconChecklist, IconHistory, IconBooks, IconShieldHalf, IconMusic,
   IconBuildingBank, IconMoodKid, IconHourglass, IconListDetails, IconAdjustmentsHorizontal,
-  IconArrowBackUp, IconHelpCircle, IconRocket
+  IconArrowBackUp, IconHelpCircle, IconRocket, IconTimeline
 } from '@tabler/icons-react';
 
 /** A section's overview (`exact`) is active only on its own path, not under its children. */
@@ -33,6 +33,7 @@ export const navSections = [
       { label: 'Art', icon: IconPhoto, to: '/admin/content/art' },
       { label: 'Sheet music', icon: IconMusic, to: '/admin/content/sheet-music' },
       { label: 'Content filter', icon: IconShieldHalf, to: '/admin/content/filter' },
+      { label: 'Content Segments', icon: IconTimeline, to: '/admin/content/segments' },
     ]
   },
   {

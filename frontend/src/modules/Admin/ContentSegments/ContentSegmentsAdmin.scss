@@ -1,0 +1,103 @@
+// Admin -> Content -> Content Segments. The timing strip (.cf-strip) and the pending-mark shapes come
+// from ContentFilterAdmin.scss; this file lays out the library and the editor around them.
+
+// Library: one table per folder.
+.cs-library__search { min-width: 240px; }
+.cs-folder__name { margin: var(--ds-space-sm) 0 4px; font-size: 13px; font-weight: 700; color: var(--ds-text-mid); font-family: var(--ds-font-mono); }
+.cs-folder__table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cs-folder__table th { text-align: left; font-size: 11px; font-weight: 600; color: var(--ds-text-mid); padding: 4px 8px; border-bottom: 1px solid var(--ds-border); white-space: nowrap; }
+.cs-folder__table td { padding: 6px 8px; border-bottom: 1px solid var(--ds-border); color: var(--ds-text-high); }
+.cs-folder__table .is-num { text-align: right; width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cs-folder__title a { color: var(--ds-text-high); font-weight: 600; text-decoration: none; }
+.cs-folder__title a:hover { text-decoration: underline; }
+
+// Editor: the whole window, the list scrolls on its own.
+.admin-content > .cs-page { max-width: none; }
+.admin-content:has(> .cs-page) { padding-top: 12px; padding-bottom: 12px; }
+.admin-content:has(> .cs-page):focus { outline: none; }
+// The page fits the window (as the content filter's review page): only the list scrolls.
+.cs-page { --cs-shell-top: 48px; display: flex; flex-direction: column; gap: var(--ds-space-sm); min-width: 0; height: calc(100dvh - var(--cs-shell-top) - 24px); }
+.cs-page > * { flex: none; }
+.cs-page :focus:not(:focus-visible) { outline: none; }
+.cs-page :focus-visible { outline: 2px solid var(--admin-accent-hover, var(--ds-accent)); outline-offset: 2px; }
+
+.cs-head { display: flex; align-items: center; gap: var(--ds-space-sm); flex-wrap: wrap; min-height: 40px; padding: 4px 0; border-bottom: 1px solid var(--ds-border); }
+.cs-head__back { font-size: 12px; color: var(--ds-text-mid); text-decoration: none; white-space: nowrap; }
+.cs-head__back::after { content: ' ›'; }
+.cs-head__back:hover { color: var(--ds-text-high); }
+.cs-head__title { margin: 0; font-size: 16px; min-width: 0; max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-high); }
+.cs-head__readonly { font-size: 12px; font-weight: 600; color: var(--ds-warning); }
+.cs-head__dirty { font-size: 12px; font-weight: 600; color: var(--ds-info, var(--ds-accent)); }
+.cs-head__error { font-size: 12px; color: var(--ds-danger); }
+.cs-head__spacer { flex: 1; }
+.cs-banner { display: flex; align-items: center; gap: var(--ds-space-sm); padding: 6px 10px; font-size: 13px; color: var(--ds-text-high); background: var(--ds-surface); border: 1px solid var(--ds-warning); border-left-width: 4px; border-radius: var(--admin-radius-sm); }
+
+// Top: the picture and transport beside the list.
+.cs-page > .cs-top { flex: 1 1 auto; }
+.cs-top { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(460px, 1fr); gap: var(--ds-space-lg); align-items: stretch; min-height: 240px; }
+@media (max-width: 1000px) { .cs-page { height: auto; } .cs-top { grid-template-columns: minmax(0, 1fr); } .cs-side { max-height: 480px; } }
+.cs-media { display: flex; flex-direction: column; gap: var(--ds-space-sm); min-width: 0; min-height: 0; overflow-y: auto; }
+.cs-player { position: relative; aspect-ratio: 16 / 9; width: 100%; background: var(--ds-background); border: 1px solid var(--ds-border); border-radius: var(--admin-radius-md); overflow: hidden; }
+.cs-player.is-empty { display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--ds-text-mid); }
+// A paused recording is the frame being timed: nothing dims it (as the content filter's review player).
+.cs-player .loading-overlay.paused { inset: auto auto 10px 10px; top: auto; left: 10px; width: auto; height: auto; padding: 0; background: none; }
+.cs-player .loading-overlay.paused .loading-overlay__inner, .cs-player .loading-overlay.paused .loading-timing { width: auto; height: auto; flex: none; }
+.cs-player .loading-overlay.paused .loading-spinner { width: 28px; height: 28px; padding: 5px; box-sizing: border-box; border-radius: 6px; background: #111; /* data-color: media-chrome scrim over video */ cursor: default; pointer-events: none; }
+.cs-transport { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cs-transport__clock { margin-left: auto; font-family: var(--ds-font-mono); font-size: 13px; color: var(--ds-text-high); font-variant-numeric: tabular-nums; }
+
+.cs-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--ds-border); border-radius: var(--admin-radius-md); background: var(--ds-surface); overflow: hidden; }
+.cs-side__bar { display: flex; align-items: center; gap: var(--ds-space-sm); padding: 6px 10px; border-bottom: 1px solid var(--ds-border); }
+.cs-tree { flex: 1 1 auto; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+.cs-tree__list { list-style: none; margin: 0; padding: 0; }
+.cs-group__head { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px calc(6px + var(--cs-depth, 0) * 16px); background: var(--ds-background); border-bottom: 1px solid var(--ds-border); font-size: 12px; }
+.cs-group__toggle { appearance: none; border: 0; background: none; padding: 0 2px; width: 18px; font: inherit; color: var(--ds-text-mid); cursor: pointer; }
+.cs-group__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; color: var(--ds-text-high); }
+.cs-group__count { flex: none; color: var(--ds-text-mid); }
+.cs-group__ungroup { flex: none; margin-left: auto; appearance: none; border: 1px solid var(--ds-border); background: var(--ds-surface); color: var(--ds-text-mid); font: inherit; font-size: 11px; line-height: 18px; padding: 0 8px; border-radius: var(--admin-radius-sm); cursor: pointer; }
+.cs-group__ungroup:hover:not(:disabled) { color: var(--ds-text-high); border-color: var(--ds-text-mid); }
+.cs-group__ungroup:disabled { cursor: default; opacity: 0.5; }
+
+.cs-row { display: grid; grid-template-columns: 12px 22px minmax(0, 1fr) auto 18px; grid-template-areas: "dirty n name span conf" ". . error error error"; align-items: center; column-gap: 8px;
+  padding: 5px 10px 5px calc(10px + var(--cs-depth, 0) * 16px); border-bottom: 1px solid var(--ds-border); border-left: 3px solid transparent; font-size: 13px; cursor: pointer; user-select: none; }
+.cs-row:hover { background: var(--ds-background); }
+.cs-row.is-selected { background: var(--ds-background); border-left-color: var(--ds-text-mid); }
+.cs-row.is-hand { border-left-color: var(--ds-accent); }
+.cs-row.is-hand .cs-row__name { font-weight: 700; }
+.cs-row.has-error { border-left-color: var(--ds-danger); }
+.cs-row__dirty { grid-area: dirty; font-size: 10px; color: var(--ds-info, var(--ds-accent)); }
+.cs-row__n { grid-area: n; text-align: right; color: var(--ds-text-mid); font-variant-numeric: tabular-nums; }
+.cs-row__name { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-high); }
+.cs-row__name em { color: var(--ds-text-mid); }
+.cs-row__span { grid-area: span; font-family: var(--ds-font-mono); font-size: 12px; color: var(--ds-text-mid); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cs-row__conf { grid-area: conf; text-align: center; font-size: 11px; font-weight: 700; color: var(--ds-text-mid); }
+.cs-row__conf.is-verified { color: var(--ds-success); }
+.cs-row__conf.is-guessed { color: var(--ds-warning); }
+.cs-row__error { grid-area: error; font-size: 12px; color: var(--ds-danger); }
+
+// The whole-recording lane: bracket rows over the track.
+.cs-lane { --cs-bracket-h: 16px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cs-lane__brackets { position: relative; height: calc(var(--cs-bracket-rows, 1) * var(--cs-bracket-h)); }
+.cs-lane__bracket { position: absolute; height: calc(var(--cs-bracket-h) - 3px); box-sizing: border-box; padding: 0 4px; border: 1px solid var(--ds-text-mid); border-bottom: 0; border-radius: 3px 3px 0 0;
+  font-size: 10px; line-height: 12px; color: var(--ds-text-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-lane__track { position: relative; height: 28px; box-sizing: border-box; background: var(--ds-background); border: 1px solid var(--ds-border); border-radius: var(--admin-radius-sm); overflow: hidden; cursor: pointer; touch-action: none; }
+.cs-lane__band { position: absolute; top: 4px; bottom: 4px; padding: 0; border: 0; border-radius: 2px; background: var(--ds-text-low); cursor: pointer; z-index: 1; }
+.cs-lane__band:hover { background: var(--ds-text-mid); }
+.cs-lane__band.is-in-run { background: var(--ds-text-mid); }
+.cs-lane__band.is-selected { background: var(--ds-accent); }
+.cs-lane__chapter { position: absolute; top: 0; height: 6px; width: 1px; background: var(--ds-text-high); pointer-events: none; z-index: 2; }
+.cs-lane__view { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 1px solid var(--ds-warning); border-width: 1px 2px; border-radius: 2px; pointer-events: none; z-index: 0; }
+.cs-lane__range { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 1px solid var(--ds-warning); border-width: 1px 2px; background: var(--ds-surface); pointer-events: none; z-index: 3; }
+.cs-lane__playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ds-warning); pointer-events: none; z-index: 2; }
+.cs-lane__pending { position: absolute; top: 0; bottom: 0; pointer-events: none; z-index: 2; box-sizing: border-box; border-left: 2px solid var(--cf-mark-new, var(--ds-success)); border-top: 3px solid var(--cf-mark-new, var(--ds-success)); }
+.cs-lane__pending[data-shape="flag"] { width: 0; margin-left: -1px; border-top: 0; }
+
+// The timing strip: a fixed height, the strip fills it.
+.cs-strip { height: 168px; min-width: 0; }
+.cs-strip__empty { height: 100%; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--ds-text-mid); border: 1px dashed var(--ds-border); border-radius: var(--admin-radius-sm); }
+.cs-caption { min-height: 18px; font-size: 12px; line-height: 18px; color: var(--ds-text-mid); }
+
+.cs-fields { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--ds-space-sm) var(--ds-space-md); align-items: end; min-width: 0; }
+.cs-fields.is-empty { display: block; font-size: 13px; color: var(--ds-text-mid); padding-top: var(--ds-space-sm); }
+.cs-fields__delete { justify-self: end; }
+.cs-fields__time { display: flex; align-items: center; height: 30px; font-family: var(--ds-font-mono); font-size: 12px; color: var(--ds-text-mid); white-space: nowrap; }

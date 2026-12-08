@@ -44,7 +44,7 @@ const nudgeDirOf = (e) => {
 /** Hook point for the per-film bleep level (Task 6): `[` lowers, `]` raises by this much. */
 export const BLEEP_LEVEL_STEP = 0.05;
 
-function isTypingTarget(el) {
+export function isTypingTarget(el) {
   if (!el) return false;
   const tag = el.tagName;
   if (tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;
