@@ -4997,7 +4997,10 @@ An entry with `switch: true` (`location`, `location-background`, `activity`, `nf
 `biometric`) has a payload setting `feature.<id>.on`, declared by the notifications
 capability, default true. While it is false the doctor does not check or ask for the
 grant (its notice is removed, `permission.check <id> off` is logged) and
-`GET /notify/status` shows the id as `"off"` instead of true or false. The owning
+`GET /notify/status` shows the id as `"off"` instead of true or false. An entry may
+also name the switches it is checked under (`requires:`, switchable entries of the same
+capability): while one of them is off it is treated the same way. `location-background`
+requires `location`; `activity` and `location-on` require both. The owning
 capability reads the switch when the feature is used: location takes no fixes and
 sends nothing, a sticker tap is ignored, and a fingerprint confirmation is refused
 with "Turned off in Permissions & data". The fingerprint key is still enrolled while
