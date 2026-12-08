@@ -47,6 +47,21 @@ function sha256(text) {
   return `sha256:${createHash('sha256').update(text).digest('hex')}`;
 }
 
+/** sha256 of a document's content, independent of key order and YAML layout. */
+function contentSha(document) {
+  const sorted = (value) => {
+    if (Array.isArray(value)) {
+      return value.map(sorted);
+    }
+    if (value && typeof value === 'object') {
+      const keys = Object.keys(value).sort();
+      return Object.fromEntries(keys.map((key) => [key, sorted(value[key])]));
+    }
+    return value;
+  };
+  return sha256(JSON.stringify(sorted(document)));
+}
+
 function readText(file) {
   try {
     return readTextFromPath(file);
@@ -214,20 +229,49 @@ export class YamlProgramStore {
     }
     this.checkOwner(document, ids);
     const file = this.file(ids, 'program.yml');
-    saveYamlToPathAtomic(file, document, { durable: true });
+    // program.digest names the bytes this store last wrote. Before the program
+    // is replaced it also names the content about to be written ("pending"),
+    // so a crash on either side of the program write never reads as a hand edit.
+    const recorded = readText(this.file(ids, 'program.digest'));
+    const current = recorded?.split('\n')[0] ?? '';
+    this.recordDigest(ids, `${current}\npending ${contentSha(document)}\n`);
+    this.saveProgramFile(file, document);
     const digest = sha256(readTextFromPath(file));
-    writeFileAtomic(this.file(ids, 'program.digest'), `${digest}\n`);
+    this.recordDigest(ids, `${digest}\n`);
     return { digest };
   }
 
-  /** True when program.yml is not the file this store last wrote. */
+  saveProgramFile(file, document) {
+    saveYamlToPathAtomic(file, document, { durable: true });
+  }
+
+  recordDigest(ids, text) {
+    writeFileAtomic(this.file(ids, 'program.digest'), text);
+  }
+
+  /** True when program.yml is not the file this store last wrote (or was writing). */
   async externalWrite(ids) {
     const raw = readText(this.file(ids, 'program.yml'));
     if (raw === null) {
       return false;
     }
     const recorded = readText(this.file(ids, 'program.digest'));
-    return recorded === null || recorded.trim() !== sha256(raw);
+    if (recorded === null) {
+      return true;
+    }
+    const [bytes, pendingLine] = recorded.trim().split('\n');
+    if (bytes === sha256(raw)) {
+      return false;
+    }
+    const pending = pendingLine?.startsWith('pending ') ? pendingLine.slice('pending '.length) : null;
+    if (!pending) {
+      return true;
+    }
+    try {
+      return contentSha(yaml.load(raw)) !== pending;
+    } catch {
+      return true;
+    }
   }
 
   /* ---------- journal ---------- */

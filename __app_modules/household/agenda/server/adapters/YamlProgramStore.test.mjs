@@ -84,6 +84,35 @@ describe('program file', () => {
     writeFileSync(file, readFileSync(file, 'utf8').replace("title: A", "title: Edited"));
     expect(await store.externalWrite(ids)).toBe(true);
   });
+  it('a crash on either side of the program write never reads as a hand edit', async () => {
+    await store.writeProgram({ ...ids, document: program() });
+    const changed = { ...program(), revision: 2 };
+    // Crash on the `nth` call of a step, once.
+    const crashOnce = (method, nth = 1) => {
+      const original = store[method].bind(store);
+      let calls = 0;
+      store[method] = (...args) => {
+        calls += 1;
+        if (calls < nth) {
+          return original(...args);
+        }
+        store[method] = original;
+        throw Object.assign(new Error('power cut'), { code: 'EIO' });
+      };
+    };
+    crashOnce('saveProgramFile');
+    await expect(store.writeProgram({ ...ids, document: changed })).rejects.toMatchObject({ code: 'EIO' });
+    expect(await store.externalWrite(ids)).toBe(false);
+    expect((await store.readProgram(ids)).document.revision).toBe(1);
+    // The second digest write is the one after the program is saved.
+    crashOnce('recordDigest', 2);
+    await expect(store.writeProgram({ ...ids, document: changed })).rejects.toMatchObject({ code: 'EIO' });
+    expect((await store.readProgram(ids)).document.revision).toBe(2);
+    expect(await store.externalWrite(ids)).toBe(false);
+    const file = path.join(seriesDir(), 'program.yml');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('title: A', 'title: Edited'));
+    expect(await store.externalWrite(ids)).toBe(true);
+  });
   it('honours the writability guard', async () => {
     const guarded = new YamlProgramStore({
       pathForHousehold: () => dir,
