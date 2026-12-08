@@ -529,9 +529,71 @@ describe('meetings that passed while nobody opened the planner', () => {
     expect(backfilled).toEqual(['2026-01-21', '2026-01-28']);
   });
 
+  it('fill a meeting missing between two held ones, from what was held before it', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    now = new Date('2026-01-22T20:00:00Z');
+    await apply([setCell('op-2', 'b', '2026-02-04', 'src:song/3')]);
+    rmSync(path.join(seriesDir(), 'plans', 'occ-2026-01-14.yml'));
+    const history = await store.readHistory(ids);
+    delete history.held['2026-01-14'];
+    await store.writeHistory({ ...ids, history });
+    await apply([setCell('op-3', 'b', '2026-02-11', 'src:song/4')]);
+    const held = Object.keys((await store.readHistory(ids)).held).sort();
+    expect(held).toEqual(['2026-01-07', '2026-01-14', '2026-01-21']);
+    const list = (await store.readOccurrence({ ...ids, date: '2026-01-14' })).document;
+    expect(list.status).toBe('held');
+    expect(list.list.sections[0].items.find((item) => item.uid === 'r').input).toBe('x:2');
+  });
+
   it('are not invented before the first meeting the planner wrote', async () => {
     now = new Date('2026-02-02T20:00:00Z');
     await apply([setCell('op-1', 'b', '2026-02-11', 'src:song/3')]);
     expect((await store.readHistory(ids)).held).toEqual({});
+  });
+});
+
+describe('a content source that is down across a meeting', () => {
+  it('fills the missed meetings once it is back, each once and in order', async () => {
+    let up = true;
+    const source = {
+      sequence: async () => {
+        if (!up) {
+          throw Object.assign(new Error('down'), { code: 'unavailable' });
+        }
+        return { ids: ['s:1', 's:2', 's:3', 's:4', 's:5', 's:6'], title: 'Box' };
+      },
+    };
+    const clock = () => now;
+    const writer = new OccurrenceWriter({ store, directory, sequenceSource: source, clock, logger });
+    service = new AgendaProgramService({ store, writer, clock, logger });
+    const withNext = program();
+    withNext.sections[0].rows.push('n');
+    withNext.rows.n = { title: 'Next', item: {}, rule: { kind: 'next', within: 'src:box' }, span };
+    await store.writeProgram({ ...ids, document: withNext });
+
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    up = false;
+    now = new Date('2026-01-22T20:00:00Z');
+    await apply([setCell('op-2', 'b', '2026-02-04', 'src:song/3')]);
+    expect(Object.keys((await store.readHistory(ids)).held)).toEqual(['2026-01-07', '2026-01-14']);
+    up = true;
+    now = new Date('2026-01-29T20:00:00Z');
+    await apply([setCell('op-3', 'b', '2026-02-11', 'src:song/4')]);
+
+    const held = Object.keys((await store.readHistory(ids)).held);
+    expect(held).toEqual(['2026-01-07', '2026-01-14', '2026-01-21', '2026-01-28']);
+    const played = async (date, uid) => {
+      const list = (await store.readOccurrence({ ...ids, date })).document;
+      return list.list.sections[0].items.find((item) => item.uid === uid)?.input;
+    };
+    const turns = [];
+    const sequence = [];
+    for (const date of [...held, '2026-02-04']) {
+      turns.push(await played(date, 'r'));
+      sequence.push(await played(date, 'n'));
+    }
+    expect(turns).toEqual(['x:1', 'x:2', 'x:3', 'x:1', 'x:2']);
+    // 01-28's list was written while the source was down, so its "next" played nothing.
+    expect(sequence).toEqual(['s:1', 's:2', 's:3', undefined, 's:4']);
   });
 });

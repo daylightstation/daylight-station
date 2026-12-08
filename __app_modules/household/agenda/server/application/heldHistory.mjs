@@ -45,12 +45,14 @@ function playedInput(item) {
  *   history: Object<string, string[]>  // row id -> inputs it played, newest first
  * }>}
  */
-export async function readHeldState({ store, householdId, seriesId, occurrences = {} }) {
+export async function readHeldState({ store, householdId, seriesId, occurrences = {}, before = null }) {
   const ids = { householdId, seriesId };
   const record = await store.readHistory(ids);
   // A skipped meeting was never played, whatever a file says.
+  // `before` limits the state to meetings held before a date.
   const dates = Object.keys(record.held)
     .filter((date) => !occurrences[date]?.skipped)
+    .filter((date) => before === null || date < before)
     .sort();
   const columns = [];
   for (const date of dates) {
