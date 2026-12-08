@@ -1,5 +1,5 @@
 // __backend/src/4_api/middleware/permissionGate.mjs
-import { routePathWithin } from '#system/http/routePath.mjs';
+import { routePathWithin, canonicalRoutePath } from '#system/http/routePath.mjs';
 
 export function expandRolesToApps(userRoles, roleDefinitions) {
   const apps = new Set();
@@ -28,12 +28,59 @@ export function resolveRouteApp(routePath, appRoutes) {
   return null;
 }
 
-export function permissionGate({ roles, appRoutes, logger }) {
+const BEARER = /^Bearer\s+\S+$/i;
+const FLEET_DEVICE = /^fleet:[A-Za-z0-9._-]{1,96}$/;
+
+/**
+ * Whether `method path` is one of the device-credential routes: written as
+ * `"<METHOD> <path>"`, the path relative to /api/v1, a `*` segment standing for
+ * exactly one segment (`GET location/*\/timeline`). Compared canonically, as
+ * the app routes are.
+ */
+export function isDeviceRoute(method, routePath, deviceRoutes = []) {
+  const want = String(method ?? '').toUpperCase();
+  const segments = canonicalRoutePath(routePath).split('/');
+  return deviceRoutes.some((entry) => {
+    const [routeMethod, pattern] = String(entry).trim().split(/\s+/);
+    if (!pattern || routeMethod.toUpperCase() !== want) return false;
+    const expected = canonicalRoutePath(pattern).split('/');
+    return expected.length === segments.length
+      && expected.every((segment, i) => segment === '*' ? segments[i] !== '' : segment === segments[i]);
+  });
+}
+
+/** A request that names a fleet device and carries a bearer credential. */
+function carriesDeviceCredential(req) {
+  const device = req.get?.('x-daylight-device') ?? req.headers?.['x-daylight-device'];
+  const authorization = req.get?.('authorization') ?? req.headers?.authorization;
+  return typeof device === 'string' && FLEET_DEVICE.test(device.trim())
+    && typeof authorization === 'string' && BEARER.test(authorization.trim());
+}
+
+/**
+ * @param {Object} options
+ * @param {Object} options.roles - role id to {apps}
+ * @param {Object} options.appRoutes - app id to route patterns
+ * @param {string[]} [options.deviceRoutes] - routes whose router checks a device's own
+ *   credential (a phone's device token, its user binding) before it reads the body.
+ *   A request to one of them that names a fleet device and carries a bearer token is
+ *   passed to that router, whatever roles the network gave it, so a phone off the
+ *   house network is answered by the router's device check (401 for a wrong token,
+ *   403 for a device not bound) rather than by this gate. Without both headers the
+ *   gate applies as for any route.
+ * @param {Object} [options.logger]
+ */
+export function permissionGate({ roles, appRoutes, deviceRoutes = [], logger }) {
   return (req, res, next) => {
     const app = resolveRouteApp(req.path, appRoutes);
 
     // Unmapped routes are unrestricted
     if (!app) return next();
+
+    // The router checks this caller's device credential itself.
+    if (deviceRoutes.length && isDeviceRoute(req.method, req.path, deviceRoutes) && carriesDeviceCredential(req)) {
+      return next();
+    }
 
     const userApps = expandRolesToApps(req.roles || [], roles);
 

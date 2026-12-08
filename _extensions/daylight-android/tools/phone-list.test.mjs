@@ -22,23 +22,30 @@ const capabilities = Object.fromEntries(
 const BASE = ['INTERNET', 'FOREGROUND_SERVICE', 'RECEIVE_BOOT_COMPLETED', 'WAKE_LOCK', 'POST_NOTIFICATIONS',
   'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'ACCESS_WIFI_STATE', 'ACCESS_NETWORK_STATE'];
 
-test('the phone is a personal build that lists quick-input and car-actions', () => {
+test('the phone is a personal build that lists quick-input, car-actions and location', () => {
   assert.equal(isPersonal(phone), true);
   assert.deepEqual(phone.capabilities, ['webview-host', 'volume', 'notifications', 'bookmarks', 'one-tap-actions', 'widgets',
-    'media-service', 'android-auto', 'quick-input', 'car-actions']);
+    'media-service', 'android-auto', 'quick-input', 'car-actions', 'location']);
 });
 
-test('the phone asks for exactly these eighteen permissions', () => {
+test('the phone asks for exactly these twenty-three permissions', () => {
   const names = new Set([...BASE.map((p) => `android.permission.${p}`), ...permissionsFor(phone, capabilities).map((p) => p.name),
     ...(phone.permissions || [])]);
   assert.deepEqual([...names].sort(), [
+    // The trail (location): fine and coarse, "Allow all the time", activity transitions.
+    'android.permission.ACCESS_BACKGROUND_LOCATION',
+    'android.permission.ACCESS_COARSE_LOCATION',
+    'android.permission.ACCESS_FINE_LOCATION',
     'android.permission.ACCESS_NETWORK_STATE',
     'android.permission.ACCESS_WIFI_STATE',
+    'android.permission.ACTIVITY_RECOGNITION',
     'android.permission.BLUETOOTH',
     'android.permission.BLUETOOTH_CONNECT',
     'android.permission.CAMERA',
     'android.permission.FOREGROUND_SERVICE',
     'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
+    // Declared for "On my way" (a location foreground service from target 34); no such service yet.
+    'android.permission.FOREGROUND_SERVICE_LOCATION',
     'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK',
     'android.permission.FOREGROUND_SERVICE_MICROPHONE',
     'android.permission.INTERNET',
@@ -55,11 +62,16 @@ test('the phone asks for exactly these eighteen permissions', () => {
   ]);
 });
 
-test('a photo is taken by the meal camera or the system camera app, so the phone asks for no storage or location permission', () => {
+test('a photo is taken by the meal camera or the system camera app, so the phone asks for no storage permission', () => {
   const names = permissionsFor(phone, capabilities).map((p) => p.name);
-  for (const p of ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'READ_MEDIA_IMAGES', 'ACCESS_MEDIA_LOCATION',
-    'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']) {
+  for (const p of ['READ_EXTERNAL_STORAGE', 'WRITE_EXTERNAL_STORAGE', 'READ_MEDIA_IMAGES', 'ACCESS_MEDIA_LOCATION']) {
     assert.equal(names.includes(`android.permission.${p}`), false, p);
+  }
+  // Of the phone's capabilities, location alone brings a location permission.
+  for (const name of phone.capabilities) {
+    if (name === 'location') continue;
+    const own = (capabilities[name].permissions || []).map((p) => (typeof p === 'string' ? p : p.name));
+    assert.equal(own.some((p) => /LOCATION/.test(p)), false, name);
   }
   assert.deepEqual(capabilities['quick-input'].permissions, ['android.permission.RECORD_AUDIO', 'android.permission.CAMERA',
     'android.permission.FOREGROUND_SERVICE_MICROPHONE', 'android.permission.ACCESS_NETWORK_STATE']);
@@ -152,13 +164,24 @@ test('phone input labels distinguish destination and input method', () => {
   assert.equal(Object.values(phone.defaults).some((v) => /New memo/.test(String(v))), false);
 });
 
-test('"On my way" is a placeholder action and the phone asks for no location permission for it', () => {
+test('"On my way" is still a placeholder action: no location foreground service is declared', () => {
   assert.equal(phone.defaults['actions.8'], 'omw|On my way|bolt|location:share');
-  const names = new Set([...permissionsFor(phone, capabilities).map((p) => p.name), ...(phone.permissions || [])]);
-  for (const p of ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_BACKGROUND_LOCATION', 'FOREGROUND_SERVICE_LOCATION']) {
-    assert.equal(names.has(`android.permission.${p}`), false, p);
-  }
   assert.equal(Object.values(EXPECTED_COMPONENTS).some((row) => (row.foregroundServiceType || []).includes('location')), false);
+});
+
+test('the trail adds six closed components and Play services one, and exports nothing', () => {
+  assert.equal(capabilities.location.exported, undefined);
+  assert.deepEqual(capabilities.location.libraryComponents, ['activity com.google.android.gms.common.api.GoogleApiActivity']);
+  const own = Object.entries(EXPECTED_COMPONENTS).filter(([key]) => key.includes('.cap.location.') || key.includes(' com.google.android.gms.'));
+  assert.deepEqual(own.map(([key, row]) => `${key} exported=${row.exported} permission=${row.permission}`).sort(), [
+    'activity com.google.android.gms.common.api.GoogleApiActivity exported=false permission=null',
+    'activity net.kckern.daylight.cap.location.shell.LocationSetupActivity exported=false permission=null',
+    'receiver net.kckern.daylight.cap.location.shell.ActivityReceiver exported=false permission=null',
+    'receiver net.kckern.daylight.cap.location.shell.FixReceiver exported=false permission=null',
+    'receiver net.kckern.daylight.cap.location.shell.GeofenceReceiver exported=false permission=null',
+    'receiver net.kckern.daylight.cap.location.shell.RestoreReceiver exported=false permission=null',
+    'service net.kckern.daylight.cap.location.shell.LocationUploadJob exported=false permission=android.permission.BIND_JOB_SERVICE',
+  ]);
 });
 
 test('the car screen added one exported gate, its closed car service, three closed components of the library, and no permission to the list', () => {

@@ -16,9 +16,13 @@ import java.util.regex.Pattern;
  * Values that must not be in the repo (addresses, device identities), read from the
  * `placeholders:` map of the private tokens file and substituted into string
  * defaults as {name}. Error messages never include a value.
+ *
+ * {name?} is an optional placeholder: it resolves to "" when the private file does not
+ * have it, for a value the build can go without until the owner adds it (a home Wi-Fi
+ * name, say). {name} without the mark fails the build when it is missing.
  */
 public final class Placeholders {
-    private static final Pattern TOKEN = Pattern.compile("\\{([a-z][a-z0-9_]*)\\}");
+    private static final Pattern TOKEN = Pattern.compile("\\{([a-z][a-z0-9_]*)(\\?)?\\}");
     private final Map<String, String> values;
 
     private Placeholders(Map<String, String> values) { this.values = values; }
@@ -51,6 +55,7 @@ public final class Placeholders {
         StringBuffer out = new StringBuffer();
         while (m.find()) {
             String value = values.get(m.group(1));
+            if (value == null && m.group(2) != null) value = "";
             if (value == null) {
                 throw new CatalogException("unknown placeholder '{" + m.group(1) + "}' in " + where
                         + "; add it under 'placeholders:' in the private file");

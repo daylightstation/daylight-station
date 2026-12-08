@@ -39,6 +39,7 @@ capabilities:
   - android-auto
   - quick-input
   - car-actions
+  - location
 defaults:
   # The household site as the phone reaches it: a full https URL, resolved from
   # `placeholders:` in the private tokens file when the payload is built.
@@ -94,7 +95,7 @@ defaults:
   actions.6: "media|Media|play|bookmark:media"
   actions.7: "call|Call|call|bookmark:call"
   # PLACEHOLDER: "On my way". A tap says location sharing is not built yet and does
-  # nothing else; the phone asks for no location permission. On no surface by default:
+  # nothing else (the trail, location.* below, is a separate capability). On no surface by default:
   # add its id to a list below (or a one-action button) to place it.
   actions.9: "health|Health|health|bookmark:health"
   actions.10: "home|Home|home|bookmark:home"
@@ -163,6 +164,21 @@ defaults:
   # A web link opens in the app only on the backend's own origin or one listed here.
   # This is the host the link activity is offered for (appLinks above).
   links.origins: "https://{phone_link_host}"
+  # The trail: this phone's positions, sent home to the location API (POST
+  # /api/v1/location/points) with its device token. Fused updates by activity (still: none;
+  # walking: every 2 min; driving: every 30 s, held and delivered in batches), the home
+  # geofence, and a heartbeat every heartbeatMin from the last known position. Off stops
+  # every location request; what is queued is still sent. precise samples more often.
+  location.trail: true
+  location.profile: balanced
+  # "On my way" (not built yet): how long a share lasts unless the phone arrives first.
+  location.shareDefaultMin: 120
+  location.heartbeatMin: 60
+  # The home Wi-Fi's name, compared on the phone only; it is never sent. Private: an
+  # optional placeholder, empty until the owner adds phone_home_ssid to the private file.
+  location.homeWifi: "{phone_home_ssid?}"
+  # The source name the location store files this phone's points under.
+  location.deviceId: daylight-phone
   # No heartbeats and no log shipping from somebody's own phone: it is not a household
   # device to be watched. With no log store URL nothing leaves the phone.
   heartbeat.enabled: false

@@ -60,10 +60,28 @@ export function withStateGatesAuthenticationConfiguration(configuration = {}) {
 }
 
 /**
+ * The location routes a phone calls with its own device credential. The
+ * permission gate passes them to the location router when the request names a
+ * fleet device and carries a bearer token (permissionGate `deviceRoutes`), so a
+ * phone that reaches the house from outside its network is answered by the
+ * router's device check rather than refused for having no household role.
+ */
+export const LOCATION_DEVICE_ROUTES = Object.freeze([
+  'POST location/points',
+  'GET location/places',
+  'GET location/*/timeline',
+]);
+
+/**
  * Location routes (see withCapabilityRoutes). The location router still checks
  * every caller itself: a phone's device token and user binding, a browser's
- * own user, a parent or admin for place edits.
+ * own user, a parent or admin for place edits. Its phone routes are listed in
+ * `device_routes` (LOCATION_DEVICE_ROUTES).
  */
 export function withLocationAuthenticationConfiguration(configuration = {}) {
-  return withCapabilityRoutes(configuration, { app: 'location', routes: ['location/*'] });
+  const withRoutes = withCapabilityRoutes(configuration, { app: 'location', routes: ['location/*'] });
+  return {
+    ...withRoutes,
+    device_routes: [...new Set([...(configuration.device_routes ?? []), ...LOCATION_DEVICE_ROUTES])],
+  };
 }
