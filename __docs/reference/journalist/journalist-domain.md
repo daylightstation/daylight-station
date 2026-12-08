@@ -179,6 +179,14 @@ Adjacent layers that depend on this domain:
 - **HTTP surface:** `__app_modules/personal/journalist/server/api/journalist.mjs` and its adjacent handlers
 - **Wiring:** `__app_modules/personal/journalist/server/composition/journalistApi.mjs`
 
+## Model
+
+Set `ai.model` in `system/config/journalist.yml` to choose the model for
+replies, debriefs and prompts. Without it the shared adapter's default applies.
+The setting fills only calls that name no model; reasoning-model families run
+with reasoning off so the small reply budgets reach the text
+(`__backend/src/1_adapters/ai/callDefaults.mjs`).
+
 ## Optional knowledge follow-ups
 
 Journalist consumes Lifelog through injected `IFollowUpSource` and
