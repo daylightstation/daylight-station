@@ -109,14 +109,15 @@ describe('SchoolLock accessibility', () => {
     pass: { passId: null, state: 'none', capUsed: false }, offers: [{ coin: 'silver', price: 3, affordable: true }],
   };
 
-  it('labels the panel by its heading and keeps the live regions to the notice and sentence', async () => {
+  it('labels the panel by its heading and keeps the live regions to the notices and sentences', async () => {
     const { container } = render(<SchoolLock access={access} learnerId="kid" />);
     const section = container.querySelector('section');
     expect(section.getAttribute('role')).toBeNull();
     expect(document.getElementById(section.getAttribute('aria-labelledby')).textContent).toBe('Games are locked');
     await screen.findByRole('button', { name: 'Print my next sheet (Math 4-02)' });
     const live = [...container.querySelectorAll('[role="status"]')].map((el) => el.className);
-    expect(live).toEqual(['piano-school-lock__sentence', 'piano-school-lock__notice']);
+    expect(live).toEqual(['piano-school-lock__sentence', 'piano-school-lock__notice', 'piano-school-lock__sentence']);
+    expect(screen.getByRole('button', { name: 'Ask a parent' })).toBeTruthy();
   });
 
   it('makes the confirm step a labelled group and moves focus to "Not now"', async () => {

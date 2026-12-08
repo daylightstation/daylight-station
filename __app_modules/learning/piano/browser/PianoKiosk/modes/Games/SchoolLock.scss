@@ -100,6 +100,15 @@
   width: min(44rem, 100%);
 }
 
+/* "Ask a parent": the same column as the print card, under the offer. */
+.piano-school-lock__ask {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2, 0.5rem);
+  width: min(44rem, 100%);
+}
+
 /* ---- today's subjects ------------------------------------------------------ */
 .piano-school-lock__today {
   width: 100%;
@@ -279,6 +288,7 @@
 
   &--ok { color: var(--sl-ok-text); }
   &--warn { color: var(--sl-todo); }
+  &--wait { color: var(--sl-muted); }
   svg { font-size: 1.4em; }
 }
 
