@@ -271,6 +271,10 @@ export class AgendaProgramService {
    * The held list for a meeting that passed without one (nobody opened the
    * planner, or a content source was down), resolved from what was held
    * before it. Null while a content source is unavailable: try again later.
+   *
+   * It uses the program as it is now, not as it was on that date: rows,
+   * rules and cells edited since then are what the filled-in meeting shows.
+   * Edits to a passed date are refused, so its own cells are as they were.
    */
   async resolveMissed({ ids, series, program, date }) {
     const occurrences = program.occurrences || {};
