@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { useRef } from 'react';
-import { useBarcodeScanner, RETAIL_BARCODE_FORMATS } from './useBarcodeScanner.js';
+import { useBarcodeScanner, RETAIL_BARCODE_FORMATS, backLenses, chooseLens } from './useBarcodeScanner.js';
 
 const zxing = vi.hoisted(() => ({ decodeFromVideoElement: vi.fn(), stop: vi.fn(), formats: null }));
 vi.mock('@zxing/browser', () => ({
@@ -48,7 +48,7 @@ describe('useBarcodeScanner', () => {
     await waitFor(() => expect(onDecode).toHaveBeenCalledWith('9780000000002'));
     expect(onDecode).toHaveBeenCalledTimes(1);
     expect(made).toHaveBeenCalledWith({ formats: [...RETAIL_BARCODE_FORMATS] });
-    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({ video: { facingMode: 'environment' } });
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
     expect(tracks[0].stop).toHaveBeenCalled();
     expect(zxing.decodeFromVideoElement).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('done'));
@@ -138,5 +138,47 @@ describe('useBarcodeScanner', () => {
     rerender(<Probe onDecode={onDecode} restartKey={1} />);
     await waitFor(() => expect(onDecode).toHaveBeenCalledTimes(2));
     expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('choosing the lens', () => {
+  const devices = [
+    { kind: 'audioinput', deviceId: 'mic', label: 'mic' },
+    { kind: 'videoinput', deviceId: 'tele', label: 'camera2 2, facing back' },
+    { kind: 'videoinput', deviceId: 'selfie', label: 'camera2 1, facing front' },
+    { kind: 'videoinput', deviceId: 'main', label: 'camera2 0, facing back' },
+    { kind: 'videoinput', deviceId: 'wide', label: 'camera2 3, facing back' },
+  ];
+
+  it('lists the back lenses, main lens first', () => {
+    expect(backLenses(devices).map((l) => l.deviceId)).toEqual(['main', 'tele', 'wide']);
+    expect(backLenses(undefined)).toEqual([]);
+  });
+
+  it('opens the picked lens, else the one that last read a code, else the main lens', () => {
+    const lenses = backLenses(devices);
+    expect(chooseLens(lenses)).toBe('main');
+    expect(chooseLens(lenses, { remembered: 'wide' })).toBe('wide');
+    expect(chooseLens(lenses, { picked: 'tele', remembered: 'wide' })).toBe('tele');
+    expect(chooseLens(lenses, { remembered: 'gone' })).toBe('main');
+    expect(chooseLens([], {})).toBeNull();
+  });
+
+  it('reopens on the main lens when the browser opened the telephoto', async () => {
+    window.localStorage?.removeItem?.('daylight.barcode.lens');
+    const stops = [];
+    const streamFor = (deviceId) => {
+      const track = { stop: vi.fn(), label: deviceId, getSettings: () => ({ deviceId }), getCapabilities: () => ({}) };
+      stops.push(track.stop);
+      return { getTracks: () => [track], getVideoTracks: () => [track] };
+    };
+    const getUserMedia = vi.fn(async ({ video }) => streamFor(video.deviceId?.exact || 'tele'));
+    setCamera({ getUserMedia, enumerateDevices: vi.fn(async () => devices) });
+    window.BarcodeDetector = class { detect() { return Promise.resolve([]); } };
+    render(<Probe onDecode={vi.fn()} />);
+    await waitFor(() => expect(screen.getByTestId('state').textContent).toBe('live'));
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(getUserMedia.mock.calls[1][0].video.deviceId).toEqual({ exact: 'main' });
+    expect(stops[0]).toHaveBeenCalled();
   });
 });

@@ -3,6 +3,7 @@ import { Button, Group, NativeSelect, TextInput, Text } from '@mantine/core';
 import { Sheet } from '@/lib/ui';
 import { createAppLogger } from "../../../../../frontend/src/lib/ui/createAppLogger.js";
 import { useBarcodeScanner } from "../../../../../frontend/src/lib/camera/useBarcodeScanner.js";
+import { ScannerAssist } from "../../../../../frontend/src/lib/camera/ScannerAssist.jsx";
 
 const logger = createAppLogger('health').child('quick-scan');
 
@@ -34,10 +35,11 @@ export function QuickScanSession({ onClose, onDecode, onConfirm, onDone, onUnkno
   targetRef.current = target;
   const mealLabel = id => meals?.find(meal => meal.value === id)?.label;
 
-  const { cameraState } = useBarcodeScanner({
+  const scanner = useBarcodeScanner({
     active: !paused, continuous: true, restartKey: generation, videoRef, logger,
     onDecode: upc => { if (live.current) void handle(upc); },
   });
+  const { cameraState } = scanner;
   const deniedRef = useRef(false);
   deniedRef.current = cameraState === 'denied';
 
@@ -163,6 +165,7 @@ export function QuickScanSession({ onClose, onDecode, onConfirm, onDone, onUnkno
           <div aria-hidden="true" style={{ position: 'absolute', top: '50%', left: '8%', right: '8%',
             height: 2, background: '#6deab0', // data-color: scan line
             pointerEvents: 'none' }} />
+          <ScannerAssist scanner={scanner} />
         </>}
       </div>
       {meals?.length > 0 && (

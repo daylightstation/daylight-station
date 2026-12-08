@@ -3,6 +3,7 @@ import { Button, Group, NativeSelect, TextInput, Text } from '@mantine/core';
 import { Sheet } from '@/lib/ui';
 import { createAppLogger } from "../../../../../frontend/src/lib/ui/createAppLogger.js";
 import { useBarcodeScanner } from "../../../../../frontend/src/lib/camera/useBarcodeScanner.js";
+import { ScannerAssist } from "../../../../../frontend/src/lib/camera/ScannerAssist.jsx";
 import { QuickScanSession } from "./QuickScanSession.jsx";
 
 const logger = createAppLogger('health').child('barcode-capture');
@@ -42,10 +43,11 @@ function BarcodeSession({ onClose, onDecode, onConfirm, onDone, onView, onUnknow
     <Button key={suggestion.upc} onClick={() => logSuggestion(suggestion)}>{suggestion.product.name}</Button>
   ));
 
-  const { cameraState, stop } = useBarcodeScanner({
+  const scanner = useBarcodeScanner({
     active: phase === 'scanning', restartKey: generation, videoRef, logger,
     onDecode: upc => { if (live.current && scanGeneration.current === generation && armed.current) void decode(upc, true); },
   });
+  const { cameraState, stop } = scanner;
 
   useEffect(() => {
     live.current = true;
@@ -211,6 +213,7 @@ function BarcodeSession({ onClose, onDecode, onConfirm, onDone, onView, onUnknow
       <div aria-hidden="true" style={{ position: 'absolute', top: '50%', left: '8%',
         right: '8%', height: 2, background: '#6deab0', // data-color: scan line
         pointerEvents: 'none' }} />
+      <ScannerAssist scanner={scanner} />
     </div>
   );
   const submitManual = event => {
