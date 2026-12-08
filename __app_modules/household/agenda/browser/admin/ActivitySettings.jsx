@@ -1,7 +1,8 @@
 import React,{useEffect,useState} from 'react';
-import {Checkbox,Collapse,Group,Radio,Stack,Text,UnstyledButton} from '@mantine/core';
+import {Collapse,Group,Text,UnstyledButton} from '@mantine/core';
 import {IconChevronDown,IconChevronRight,IconUsers} from '@tabler/icons-react';
 import {itemAction} from '../../portable/planEdits.mjs';
+import PlayersSection, {editorFor,newSetup,setupOutdated} from './PlayersSection.jsx';
 
 /** Authored payload stays opaque to Agenda; the composed resolver owns canonicalization. */
 export const targetFor = (item,action) => ({kind:'authored-action',value:item[action]});
@@ -23,45 +24,22 @@ export function materializeBindings(document,descriptors,editors) {
  return next;
 }
 export default function ActivitySettings({item,document,descriptor,editors,onChange,readOnly=false}) {
- const [remapError,setRemapError]=useState(null);
  const [open,setOpen]=useState(false);
- useEffect(()=>setRemapError(null),[item.uid,document.activity_settings[item.uid]?.settings]);
- const editor=descriptor && editors[descriptor.editorKey];
- if(!editor || !descriptor.consumer || editor.consumer.id!==descriptor.consumer.id || editor.consumer.version!==descriptor.consumer.version)return null;
+ const editor=editorFor(descriptor,editors);
+ if(!editor)return null;
  const existing=document.activity_settings[item.uid];
- if(existing && (existing.consumer.id!==descriptor.consumer.id || existing.consumer.version!==descriptor.consumer.version))return null;
- const action=itemAction(item),setup=existing || {schema:'agenda-activity-setup/v1',action,participants:descriptor.selectorSupport && !descriptor.selectorSupport.includes('all') ? {mode:'explicit',ids:[]} : {mode:'plan'},consumer:descriptor.consumer,settings:editor.defaultSettings()};
- const update=changes=>onChange({...document,activity_settings:{...document.activity_settings,[item.uid]:{...setup,...changes}}});
- const changeSelection=participants=>{
-  const previous=setup.participants.mode==='plan' ? document.participants.map(p=>p.id) : setup.participants.ids;
-  const next=participants.mode==='plan' ? document.participants.map(p=>p.id) : participants.ids;
-  const removed=Object.fromEntries(previous.filter(id=>!next.includes(id)).map(id=>[id,null]));
-  try {
-   const settings=Object.keys(removed).length ? editor.remapParticipantKeys({settings:setup.settings,keyMap:removed}) : setup.settings;
-   setRemapError(null);
-   update({participants,settings});
-  } catch (error) {
-   setRemapError({field:error.field || 'settings',message:error.message});
-  }
- };
- const byId=new Map(document.participants.map(p=>[p.id,p]));
- const selected=(setup.participants.mode==='plan'?document.participants:setup.participants.ids.map(id=>byId.get(id)).filter(Boolean)).map(p=>({...p,display:p.display || {name:p.person?.id || 'Guest',avatar:null}}));
- const Panel=editor.Panel;
+ if(setupOutdated(existing,descriptor))return null;
+ const setup=existing || newSetup({action:itemAction(item),descriptor,editor});
+ const change=next=>onChange({...document,activity_settings:{...document.activity_settings,[item.uid]:next}});
  const everyone=setup.participants.mode==='plan';
- const who=everyone ? `Everyone (${document.participants.length})` : `${selected.length} of ${document.participants.length} people`;
- const tooFew=Number.isInteger(descriptor.minParticipants) && selected.length<descriptor.minParticipants;
- const expanded=open || tooFew || Boolean(remapError) || Boolean(Panel.isIncomplete?.(setup.settings));
+ const chosen=everyone ? document.participants.length : setup.participants.ids.filter(id=>document.participants.some(p=>p.id===id)).length;
+ const who=everyone ? `Everyone (${document.participants.length})` : `${chosen} of ${document.participants.length} people`;
+ const tooFew=Number.isInteger(descriptor.minParticipants) && chosen<descriptor.minParticipants;
+ const expanded=open || tooFew || Boolean(editor.Panel.isIncomplete?.(setup.settings));
  return <div className="agenda-activity-settings" style={{margin:'0 0 6px 72px',borderLeft:'2px solid var(--mantine-color-dark-4)',paddingLeft:10}}>
   <UnstyledButton aria-expanded={expanded} aria-label={`${item.title || item.label || 'Activity'} setup`} onClick={()=>setOpen(v=>!v)}><Group gap={6} wrap="nowrap">{expanded ? <IconChevronDown size={14} aria-hidden="true"/> : <IconChevronRight size={14} aria-hidden="true"/>}<IconUsers size={14} aria-hidden="true"/><Text size="xs" fw={600}>Participants</Text><Text size="xs" c={tooFew ? 'yellow' : 'dimmed'}>{who}{tooFew ? ` · needs at least ${descriptor.minParticipants}` : ''}</Text></Group></UnstyledButton>
-  <Collapse in={expanded}><Stack gap={6} pt={6} pb={4}>
-   {remapError && <Text size="xs" c="red" role="alert">{remapError.field}: {remapError.message}</Text>}
-   <Group gap="md" align="center">
-    <Radio size="xs" label="Everyone in this plan" name={`selection-${item.uid}`} checked={everyone} disabled={readOnly || (descriptor.selectorSupport && !descriptor.selectorSupport.includes('all'))} onChange={()=>changeSelection({mode:'plan'})}/>
-    <Radio size="xs" label="Choose participants" name={`selection-${item.uid}`} checked={!everyone} disabled={readOnly || (descriptor.selectorSupport && !descriptor.selectorSupport.includes('explicit'))} onChange={()=>changeSelection({mode:'explicit',ids:[]})}/>
-    {Number.isInteger(descriptor.minParticipants) && Number.isInteger(descriptor.maxParticipants) && <Text size="xs" c="dimmed">Allowed: {descriptor.minParticipants}–{descriptor.maxParticipants}</Text>}
-   </Group>
-   {!everyone && <Group gap="sm">{document.participants.map(p=><Checkbox size="xs" key={p.id} label={p.display?.name || p.person?.id || 'Guest'} checked={setup.participants.ids.includes(p.id)} disabled={readOnly} onChange={e=>changeSelection({mode:'explicit',ids:e.currentTarget.checked?[...setup.participants.ids,p.id]:setup.participants.ids.filter(id=>id!==p.id)})}/>)}<Text size="xs" c="dimmed">Removing someone clears their individual settings.</Text></Group>}
-   <Panel settings={setup.settings} participants={selected} readOnly={readOnly} onChange={settings=>update({settings})}/>
-  </Stack></Collapse>
+  <Collapse in={expanded}><div style={{padding:'6px 0 4px'}}>
+   <PlayersSection setup={setup} people={document.participants} descriptor={descriptor} editor={editor} onChange={change} readOnly={readOnly} everyoneLabel="Everyone in this plan" name={item.uid}/>
+  </div></Collapse>
  </div>;
 }

@@ -78,7 +78,9 @@ export function clickCounter() {
   return counter;
 }
 
-export function renderPlanner({ fixture, server, storage = memoryStorage(), log = recordingLog().log, path } = {}) {
+export function renderPlanner({
+  fixture, server, storage = memoryStorage(), log = recordingLog().log, path, editors,
+} = {}) {
   const client = server || createFakeServer(fixture);
   const seriesId = client.program().series_id;
   const entry = path || `/admin/content/agendas/${seriesId}`;
@@ -89,7 +91,7 @@ export function renderPlanner({ fixture, server, storage = memoryStorage(), log 
         <Routes>
           <Route
             path="/admin/content/agendas/:seriesId"
-            element={<AgendaTable client={client} storage={storage} log={log} />}
+            element={<AgendaTable client={client} storage={storage} log={log} editors={editors} />}
           />
         </Routes>
       </MemoryRouter>

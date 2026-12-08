@@ -21,6 +21,7 @@ import { applyOptimistic, formatMeetingLabel, toCommands, toListAndColumns } fro
 import { describeChange } from './commandWords.js';
 import ChangesModal from './ChangesModal.jsx';
 import DateColumnHeader from './DateColumnHeader.jsx';
+import { useRowSettings } from './useRowSettings.jsx';
 
 const REFRESH_MS = 30_000;
 const UNDO_TOAST_MS = 10_000;
@@ -126,7 +127,7 @@ function useOverlay() {
 }
 
 export default function AgendaTable({
-  client = agendaClient, seriesId: seriesIdProp, storage, log = logger(),
+  client = agendaClient, seriesId: seriesIdProp, storage, log = logger(), editors = {},
 }) {
   const params = useParams();
   const seriesId = seriesIdProp || params.seriesId;
@@ -261,6 +262,16 @@ export default function AgendaTable({
   }, [table, focusDate, send]);
 
   const sendOne = useCallback((command) => send([command]), [send]);
+  const onRowChange = useCallback((rowId, changes) => {
+    send([{ type: 'update-row', row: rowId, changes }]);
+  }, [send]);
+  const { indicatorsFor, paramSectionsFor } = useRowSettings({
+    client,
+    seriesId,
+    program: table?.program,
+    editors,
+    onRowChange,
+  });
 
   const model = useMemo(() => (table ? toListAndColumns(table) : null), [table]);
   const narrow = useMediaQuery(NARROW_QUERY, false, { getInitialValueInEffect: false });
@@ -324,6 +335,8 @@ export default function AgendaTable({
         renderColumnHeader={renderColumnHeader}
         onEdit={onEdit}
         sectionEdits={false}
+        indicatorsFor={indicatorsFor}
+        paramSectionsFor={paramSectionsFor}
       />
       <ChangesModal
         opened={Boolean(changesDate)}

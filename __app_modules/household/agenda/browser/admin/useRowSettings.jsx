@@ -1,0 +1,162 @@
+// useRowSettings.jsx — what the planner adds to each row of the list table:
+// the "Over time" and "Players" sections of the parameters modal, and the
+// Config column's marks (the row fills itself; its players need setting again).
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { IconAlertTriangle, IconArrowsShuffle, IconListNumbers } from '@tabler/icons-react';
+import OverTimeSection from './OverTimeSection.jsx';
+import PlayersSection, { editorFor, newSetup, setupOutdated } from './PlayersSection.jsx';
+import { itemActionLabel, itemInput } from './tableModel.js';
+
+const FILLS_ITSELF = {
+  rotate: { icon: IconArrowsShuffle, label: 'Takes turns by itself' },
+  next: { icon: IconListNumbers, label: 'Goes on in order by itself' },
+};
+
+/** The row's target in the authored encoding the launch describer reads. */
+function authoredTarget(item) {
+  const input = itemInput(item);
+  if (!input) {
+    return null;
+  }
+  const action = itemActionLabel(item).toLowerCase();
+  const value = action === 'open' ? input.replace(/^app:/, '') : { contentId: input };
+  return { action, target: { kind: 'authored-action', value } };
+}
+
+/** What each row's activity accepts for players, by row id ({} until known). */
+function useDescriptors(client, program) {
+  const [descriptors, setDescriptors] = useState({});
+  const targets = useMemo(() => {
+    if (!program) {
+      return [];
+    }
+    return Object.entries(program.rows)
+      .map(([rowId, row]) => ({ rowId, authored: authoredTarget(row.item || {}) }))
+      .filter((entry) => entry.authored);
+  }, [program]);
+  const signature = JSON.stringify(targets);
+
+  useEffect(() => {
+    if (!targets.length || typeof client.describe !== 'function') {
+      return undefined;
+    }
+    let current = true;
+    const describeOne = async ({ rowId, authored }) => {
+      try {
+        const { document } = await client.describe(authored.target, authored.action);
+        return [rowId, document || null];
+      } catch {
+        return [rowId, null];
+      }
+    };
+    Promise.all(targets.map(describeOne)).then((entries) => {
+      if (current) {
+        setDescriptors(Object.fromEntries(entries));
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [client, signature]); // eslint-disable-line react-hooks/exhaustive-deps
+  return descriptors;
+}
+
+/** The program's people with their names and portraits from the household directory. */
+function usePeople(client, program) {
+  const [directory, setDirectory] = useState([]);
+  useEffect(() => {
+    if (typeof client.people !== 'function') {
+      return undefined;
+    }
+    let current = true;
+    client.people()
+      .then(({ document }) => {
+        if (current) {
+          setDirectory(document.people || []);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [client]);
+  return useMemo(() => {
+    const standing = (program?.people || []).filter((person) => !person.on);
+    return standing.map((person) => {
+      const known = directory.find((entry) => {
+        return entry.person?.kind === person.person?.kind && entry.person?.id === person.person?.id;
+      });
+      const display = known?.display || { name: person.name || 'Guest', avatar: null };
+      return { ...person, display };
+    });
+  }, [program, directory]);
+}
+
+/**
+ * { indicatorsFor, paramSectionsFor } for ListDraftEditor.
+ * onRowChange(rowId, changes) saves a row's own settings ({rule} or {setup}).
+ */
+export function useRowSettings({ client, seriesId, program, editors, onRowChange }) {
+  const descriptors = useDescriptors(client, program);
+  const people = usePeople(client, program);
+  const checkRule = useCallback((within) => client.checkRule(seriesId, within), [client, seriesId]);
+
+  const indicatorsFor = useCallback((item) => {
+    const row = program?.rows[item.uid];
+    if (!row) {
+      return [];
+    }
+    const marks = [];
+    const fills = FILLS_ITSELF[row.rule?.kind];
+    if (fills) {
+      marks.push({ key: 'over-time', ...fills });
+    }
+    if (setupOutdated(row.setup, descriptors[item.uid])) {
+      const label = `${row.label || row.title} needs its players set again`;
+      marks.push({ key: 'players', icon: IconAlertTriangle, label });
+    }
+    return marks;
+  }, [program, descriptors]);
+
+  const paramSectionsFor = useCallback((item) => {
+    const row = program?.rows[item.uid];
+    if (!row) {
+      return [];
+    }
+    const sections = [{
+      key: 'over-time',
+      title: 'Over time',
+      render: () => (
+        <OverTimeSection
+          row={row}
+          checkRule={checkRule}
+          onChange={(changes) => onRowChange(item.uid, changes)}
+        />
+      ),
+    }];
+    const descriptor = descriptors[item.uid];
+    const editor = editorFor(descriptor, editors);
+    if (editor) {
+      const outdated = setupOutdated(row.setup, descriptor);
+      const action = itemActionLabel(row.item || {}).toLowerCase();
+      const setup = outdated || !row.setup ? newSetup({ action, descriptor, editor }) : row.setup;
+      sections.push({
+        key: 'players',
+        title: 'Players',
+        render: () => (
+          <PlayersSection
+            setup={setup}
+            people={people}
+            descriptor={descriptor}
+            editor={editor}
+            name={item.uid}
+            onChange={(next) => onRowChange(item.uid, { setup: next })}
+          />
+        ),
+      });
+    }
+    return sections;
+  }, [program, descriptors, editors, people, checkRule, onRowChange]);
+
+  return { indicatorsFor, paramSectionsFor };
+}
