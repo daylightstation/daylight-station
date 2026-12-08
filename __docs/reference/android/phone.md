@@ -4973,8 +4973,10 @@ specialPermissions}`.
 
 Some grants are given in Settings rather than in a dialog. A capability names the
 ones it needs in its `capability.yml` under `specialPermissions:` (`id`, `check`,
-`label`, `why`, and `permission` when the grant also needs a manifest entry, which
-then joins the capability's permissions). The build checks the list (known checks
+`label`, `why`, `uses` (what the feature does for the person, at most 160
+characters), `sendsTo` (where its data goes, at most 120), `switch` when the person
+may turn the feature off in the app, and `permission` when the grant also needs a
+manifest entry, which then joins the capability's permissions). The build checks the list (known checks
 only, no id twice on a device) and bakes it into `DeviceConfig.SPECIAL_PERMISSIONS`.
 The app has one checker, shell-kit `SpecialPermissionChecks`. The notifications
 capability's permission doctor runs every check at payload start and each time a
@@ -4984,6 +4986,15 @@ with the capability's why, and a granted one has its notice removed. A line
 when an answer changes. The notice's tap opens `daylight://settings/permission/<id>`,
 which needs no link key: it only opens Android's own Settings screen for this app,
 and any id the build did not declare is refused.
+
+An entry with `switch: true` (`location`, `location-background`, `activity`, `nfc`,
+`biometric`) has a payload setting `feature.<id>.on`, declared by the notifications
+capability, default true. While it is false the doctor does not check or ask for the
+grant (its notice is removed, `permission.check <id> off` is logged) and
+`GET /notify/status` shows the id as `"off"` instead of true or false. The owning
+capability reads the switch when the feature is used: location takes no fixes and
+sends nothing, a sticker tap is ignored, and a fingerprint confirmation is refused
+with "Turned off in Permissions & data".
 
 | Id | Capability | Check | Grant screen |
 |---|---|---|---|

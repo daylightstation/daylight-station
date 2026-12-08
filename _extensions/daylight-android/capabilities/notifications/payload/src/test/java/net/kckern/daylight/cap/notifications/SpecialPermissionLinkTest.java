@@ -50,7 +50,8 @@ public class SpecialPermissionLinkTest {
         core = TestCore.create(tmp.newFolder());
         core.services().provide(SpecialPermissions.class, new SpecialPermissions(Arrays.asList(
                 new SpecialPermissions.Entry("full-screen", "fullScreenIntent", "Full-screen alerts", "Over the lock screen.", "", "", false, "push-receiver"),
-                new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "In Doze.", "", "", false, "push-receiver"))));
+                new SpecialPermissions.Entry("battery", "batteryUnrestricted", "Unrestricted battery", "In Doze.", "", "", false, "push-receiver"),
+                new SpecialPermissions.Entry("nfc", "nfcOn", "NFC", "Read stickers.", "Tap a sticker.", "Your home server only.", true, "nfc-tap"))));
         sink = new FakeSink();
         platform = new FakePlatform();
         cap = new NotificationsCapability(sink, platform);
@@ -60,7 +61,7 @@ public class SpecialPermissionLinkTest {
     }
 
     @Test public void theFirstStartShowsOneNoticePerMissingGrant() {
-        assertEquals(2, sink.posted.size());
+        assertEquals(3, sink.posted.size());
         assertTrue(sink.posted.get(0), sink.posted.get(0).startsWith("perm-full-screen daylight://settings/permission/full-screen"));
     }
 
@@ -100,6 +101,21 @@ public class SpecialPermissionLinkTest {
         JSONObject status = TestCore.call(core, "GET", "/notify/status", null, null);
         JSONObject special = status.getJSONObject("specialPermissions");
         assertFalse(special.getBoolean("full-screen"));
+        assertFalse(special.getBoolean("battery"));
+        assertFalse(special.getBoolean("nfc"));
+    }
+
+    @Test public void aSwitchableFeatureHasASwitchThatIsOnUntilTurnedOff() throws Exception {
+        assertEquals(Boolean.TRUE, core.settings().get("feature.nfc.on"));
+        try {
+            core.settings().get("feature.battery.on");
+            fail("only a switchable entry has a switch");
+        } catch (net.kckern.daylight.core.SettingsRegistry.UnknownSettingException expected) { }
+        core.settings().set("feature.nfc.on", false);
+        // Turning it off runs the checks again: its notice goes and its state says off.
+        assertTrue(sink.cancelled.toString(), sink.cancelled.contains(Notice.androidId("perm-nfc")));
+        JSONObject special = TestCore.call(core, "GET", "/notify/status", null, null).getJSONObject("specialPermissions");
+        assertEquals("off", special.getString("nfc"));
         assertFalse(special.getBoolean("battery"));
     }
 

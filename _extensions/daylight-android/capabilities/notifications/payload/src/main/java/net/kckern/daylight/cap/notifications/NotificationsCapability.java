@@ -110,6 +110,19 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
             }
             return null;
         });
+        // A switch for each special permission whose feature the person may turn off
+        // (capability.yml `switch: true`). The capability that owns the feature reads it
+        // when the feature is used; the doctor stops asking for the grant while it is off.
+        SpecialPermissions special = core.services().find(SpecialPermissions.class);
+        if (special != null) {
+            for (SpecialPermissions.Entry e : special.all()) {
+                if (e.switchable) core.settings().declare(SpecialPermissions.switchKey(e.id), SettingsRegistry.Type.BOOLEAN, true);
+            }
+        }
+        core.settings().onChange(key -> {
+            PermissionDoctor d = doctor;
+            if (d != null && key.startsWith("feature.")) runDoctor(d);
+        });
         core.services().provide(LinkKeySource.class, this);
         core.services().provide(LocalNotices.class, this);
         // daylight://settings/permission/<id>: the grant screen of one of this build's
@@ -218,7 +231,7 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
         if (declared == null || declared.all().isEmpty()) return;
         PermissionPlatform p = permissionPlatform();
         if (p == null) return;
-        PermissionDoctor d = new PermissionDoctor(declared.all(), p, this, line -> {
+        PermissionDoctor d = new PermissionDoctor(declared.all(), p, id -> SpecialPermissions.switchedOn(core.settings(), id), this, line -> {
             core.shell().note("NOTIFY", line);
             core.log().add(line);
         });
@@ -242,8 +255,8 @@ public final class NotificationsCapability implements Capability, LinkKeySource,
         }
     }
 
-    /** id → granted, for GET /notify/status; empty before the first run. */
-    private java.util.Map<String, Boolean> specialPermissionStates() {
+    /** id → granted (true, false) or "off", for GET /notify/status; empty before the first run. */
+    private java.util.Map<String, Object> specialPermissionStates() {
         PermissionDoctor d = doctor;
         return d == null ? new java.util.LinkedHashMap<>() : d.states();
     }

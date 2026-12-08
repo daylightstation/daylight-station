@@ -70,6 +70,23 @@ public final class SpecialPermissions {
 
     public List<Entry> all() { return entries; }
 
+    /** The payload setting that turns a switchable entry's feature on and off. */
+    public static String switchKey(String id) { return "feature." + id + ".on"; }
+
+    /**
+     * Whether the person left the feature behind this id on. The notifications capability
+     * declares the switch; where it is not declared (a device without notifications) the
+     * feature cannot be turned off, so it is on. Read it when the feature is used, not at
+     * register: the switch may be declared after the reader registers.
+     */
+    public static boolean switchedOn(SettingsRegistry settings, String id) {
+        try {
+            return !Boolean.FALSE.equals(settings.get(switchKey(id)));
+        } catch (SettingsRegistry.UnknownSettingException noSwitch) {
+            return true;
+        }
+    }
+
     /** The entry with this id, or null. */
     public Entry byId(String id) {
         for (Entry e : entries) if (e.id.equals(id)) return e;

@@ -28,4 +28,14 @@ public class SpecialPermissionsTest {
         assertEquals("", e.sendsTo);
         assertFalse(e.switchable);
     }
+
+    @Test public void aFeatureIsOnUntilItsSwitchIsSetOff() throws Exception {
+        SettingsRegistry s = new SettingsRegistry(new java.io.File(java.nio.file.Files.createTempDirectory("sp").toFile(), "settings.json"));
+        assertEquals("feature.nfc.on", SpecialPermissions.switchKey("nfc"));
+        assertTrue("no switch declared: the feature cannot be turned off", SpecialPermissions.switchedOn(s, "nfc"));
+        s.declare(SpecialPermissions.switchKey("nfc"), SettingsRegistry.Type.BOOLEAN, true);
+        assertTrue(SpecialPermissions.switchedOn(s, "nfc"));
+        s.set(SpecialPermissions.switchKey("nfc"), false);
+        assertFalse(SpecialPermissions.switchedOn(s, "nfc"));
+    }
 }
