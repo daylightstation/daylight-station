@@ -26,6 +26,8 @@ export function withCallDefaults(gateway, { model } = {}) {
   return new Proxy(gateway, {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
+      // Consumers narrow their view (feature tags) with scoped(); the narrowed view keeps the defaults.
+      if (prop === 'scoped' && typeof value === 'function') return (...args) => withCallDefaults(value.apply(target, args), { model });
       if (typeof value !== 'function' || !Object.hasOwn(CHAT_METHODS, prop)) return value;
       const index = CHAT_METHODS[prop];
       return (...args) => {

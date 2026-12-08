@@ -43,4 +43,12 @@ describe('withCallDefaults', () => {
     expect(['gpt-5.6-terra', 'gpt-5-mini', 'o3-mini', 'o4-mini'].every(isReasoningModel)).toBe(true);
     expect(['gpt-4.1', 'gpt-4o', null].some(isReasoningModel)).toBe(false);
   });
+
+  it('keeps the defaults on views narrowed with scoped()', async () => {
+    const inner = gateway();
+    inner.scoped = vi.fn(() => ({ chat: vi.fn(async (_m, options) => options) }));
+    const narrowed = withCallDefaults(inner, { model: 'gpt-5.6-luna' }).scoped({ feature: 'text-entry' });
+    expect(inner.scoped).toHaveBeenCalledWith({ feature: 'text-entry' });
+    expect(await narrowed.chat([], { maxTokens: 100 })).toEqual({ maxTokens: 100, model: 'gpt-5.6-luna', reasoningEffort: 'none' });
+  });
 });
