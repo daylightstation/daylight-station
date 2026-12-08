@@ -144,6 +144,10 @@ export function useProgramOutbox({ seriesId, client, storage, log, context }) {
           ...context?.(),
         });
       }
+      // A batch already in flight may go again here, and the stored queue goes
+      // again on the next visit. That is safe: the server keeps each op id it
+      // has applied (AgendaProgramService) and answers a repeat as applied, or
+      // as too old once it has forgotten it, and never applies it twice.
       outbox.flush({ keepalive: true });
     };
     document.addEventListener('visibilitychange', onVisibility);
