@@ -8,14 +8,14 @@ import { setSpan } from './segmentTree.js';
 const show = (props = {}) => render(<MantineProvider><SegmentTree root={fixture.root} saved={fixture.root} selected={[]} onSelect={() => {}} {...props} /></MantineProvider>);
 
 describe('SegmentTree', () => {
-  it('lists segments in play order under their groups, with span and confidence letter', () => {
+  it('lists segments in play order under their groups, with span and a confidence icon', () => {
     show();
     const rows = [...document.querySelectorAll('[data-row-id]')];
     expect(rows.map((r) => r.getAttribute('data-row-id'))).toEqual(['s0', 's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10']);
     expect(rows[1].textContent).toContain('O Little Town of Bethlehem');
     expect(rows[1].textContent).toContain('2:48.6–6:38.6');
-    expect(rows[1].querySelector('[data-conf]').textContent).toBe('g');
-    expect(rows[2].querySelector('[data-conf]').textContent).toBe('d');
+    expect(rows[1].querySelector('[data-conf]').getAttribute('aria-label')).toBe('Guessed');
+    expect(rows[2].querySelector('[data-conf]').getAttribute('aria-label')).toBe('One signal');
   });
   it('marks a changed row dirty and shows the first error on its row', () => {
     const root = setSpan(fixture.root, 's2', [401.1, 580]);

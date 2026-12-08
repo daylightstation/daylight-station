@@ -12,7 +12,7 @@ const PUBLIC_EXPORTS = [
   'DismissStackProvider', 'useDismissLayer',
   'LoadingState', 'ErrorState', 'EmptyState', 'StateMessage', 'BootSurface',
   'SectionCard', 'StatCard', 'Skeleton', 'DateStepper', 'createAppLogger',
-  'TouchButton', 'ToastRegion', 'Toast', 'Button', 'SubmitButton', 'Select', 'UiIcon',
+  'TouchButton', 'ToastRegion', 'Toast', 'Button', 'SubmitButton', 'Select', 'UiIcon', 'Kbd', 'ProportionBar', 'ContextMenu',
   'splitTopMore', 'TopMoreList', 'TopMoreMenu',
 ];
 

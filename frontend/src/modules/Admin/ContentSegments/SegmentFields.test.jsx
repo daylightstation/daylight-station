@@ -11,7 +11,17 @@ describe('SegmentFields', () => {
     show();
     expect(screen.getByLabelText('Name').value).toBe('O Little Town');
     expect(screen.getByLabelText('Song').value).toBe('o-little-town');
-    expect(screen.getByText('2:48.60–6:38.60, 230 s')).toBeTruthy();
+    expect(document.querySelector('[data-edge="In"]').textContent).toBe('2:48.60');
+    expect(document.querySelector('[data-edge="Out"]').textContent).toBe('6:38.60');
+    expect(screen.getByText('230.0 s')).toBeTruthy();
+  });
+  it('Set in, Set out and Play segment call their actions', () => {
+    const onSetIn = vi.fn(); const onSetOut = vi.fn(); const onPlayCut = vi.fn();
+    show({ onSetIn, onSetOut, onPlayCut });
+    fireEvent.click(screen.getByRole('button', { name: /Set in/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Set out/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Play segment/ }));
+    expect(onSetIn).toHaveBeenCalledTimes(1); expect(onSetOut).toHaveBeenCalledTimes(1); expect(onPlayCut).toHaveBeenCalledTimes(1);
   });
   it('reports a name change and a delete', () => {
     const onChange = vi.fn(); const onDelete = vi.fn();

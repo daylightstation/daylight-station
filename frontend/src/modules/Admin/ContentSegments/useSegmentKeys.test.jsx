@@ -4,7 +4,7 @@ import { useSegmentKeys } from './useSegmentKeys.js';
 import { SEEK_SEC, SEEK_BIG_SEC } from '../ContentFilter/useReviewKeys.js';
 
 const handlers = () => ({ togglePlay: vi.fn(), playCut: vi.fn(), markIn: vi.fn(), markOut: vi.fn(), commit: vi.fn(), seekBy: vi.fn(),
-  snapChapter: vi.fn(), toPlayhead: vi.fn(), remove: vi.fn(), escape: vi.fn(() => true) });
+  snapChapter: vi.fn(), toPlayhead: vi.fn(), remove: vi.fn(), nextCut: vi.fn(), prevCut: vi.fn(), escape: vi.fn(() => true) });
 function Host({ h, enabled = true }) {
   useSegmentKeys(h, { enabled });
   return (<div><input data-testid="text" /><button type="button" data-testid="btn">b</button><span role="slider" tabIndex={0} data-testid="handle" /></div>);
@@ -61,5 +61,16 @@ describe('useSegmentKeys', () => {
     btn.focus();
     press('Enter', {}, btn); expect(h.commit).not.toHaveBeenCalled();
     press(' ', {}, btn); expect(h.togglePlay).toHaveBeenCalledTimes(1);
+  });
+  it('Tab / Shift+Tab and Page Down / Page Up step through the cuts, even from a focused button; a text field keeps Tab', () => {
+    const h = handlers(); render(<Host h={h} />);
+    press('Tab'); expect(h.nextCut).toHaveBeenCalledTimes(1);
+    press('Tab', { shiftKey: true }); expect(h.prevCut).toHaveBeenCalledTimes(1);
+    press('PageDown'); expect(h.nextCut).toHaveBeenCalledTimes(2);
+    press('PageUp'); expect(h.prevCut).toHaveBeenCalledTimes(2);
+    const btn = screen.getByTestId('btn'); btn.focus();
+    press('Tab', {}, btn); expect(h.nextCut).toHaveBeenCalledTimes(3);
+    const text = screen.getByTestId('text'); text.focus();
+    press('Tab', {}, text); expect(h.nextCut).toHaveBeenCalledTimes(3);
   });
 });

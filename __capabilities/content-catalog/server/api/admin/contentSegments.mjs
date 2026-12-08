@@ -78,6 +78,27 @@ export function createAdminContentSegmentsRouter({ writer, peaks = null, chapter
     } catch (err) { coded(err, res, next); }
   });
 
+  // Earlier versions of a recording (each save keeps the pair it replaced), newest first.
+  router.get('/versions', async (req, res, next) => {
+    try {
+      const t = target(req, res);
+      if (!t) return;
+      res.json({ versions: await writer.listVersions(t.folder, t.file) });
+    } catch (err) { coded(err, res, next); }
+  });
+
+  // Put a recording back as it stood in one of those versions; replies as GET /recording does.
+  router.post('/restore', express.json({ limit: '64kb' }), async (req, res, next) => {
+    try {
+      const t = target(req, res);
+      if (!t) return;
+      const { id, versions } = req.body || {};
+      if (!id || !versions) return res.status(400).json({ code: 'invalid', error: 'id and versions required', errors: [] });
+      await writer.restore(t.folder, t.file, { id, versions });
+      res.json(await withContext(await writer.load(t.folder, t.file)));
+    } catch (err) { coded(err, res, next); }
+  });
+
   router.get('/peaks', asyncHandler(async (req, res) => {
     if (!peaks) return res.status(422).json({ reason: 'peaks unavailable' });
     const from = Number(req.query.from);

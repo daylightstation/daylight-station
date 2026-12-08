@@ -22,6 +22,8 @@ vi.mock('../../../lib/api.mjs', () => ({
     if (path.includes('/peaks')) return { state: 'pending' };
     if (path.includes('/recording') && method === 'PUT') { if (putReply) return putReply(body); return recording(body.model); }
     if (path.includes('/recording')) return current;
+    if (path.includes('/versions')) return { versions: [{ id: '2026-12-07/120000-000', at: '2026-12-07T12:00:00', segments: 11, confidence: { verified: 0, derived: 5, guessed: 6, other: 0 } }] };
+    if (path.includes('/restore')) return recording();
     throw new Error(`unexpected ${path}`);
   },
 }));
@@ -42,23 +44,28 @@ let now = 0;
 const rows = () => document.querySelectorAll('[data-row-id]');
 const row = (id) => document.querySelector(`[data-row-id="${id}"]`);
 const puts = () => calls.filter((c) => c.method === 'PUT');
+// Live editing: an edit saves itself a second after the last change.
+const autosaved = (n = 1) => waitFor(() => expect(puts()).toHaveLength(n), { timeout: 3000 });
 
 beforeEach(() => {
   cleanup(); calls.length = 0; putReply = null; current = recording(); now = 0; markStore.set(null);
   vi.spyOn(previewStore, 'currentTime').mockImplementation(() => now);
   vi.spyOn(previewStore, 'playSpan').mockImplementation(() => {});
   vi.spyOn(previewStore, 'seekTo').mockImplementation(() => {});
+  vi.spyOn(previewStore, 'jumpToCue').mockImplementation(() => {});
 });
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('Content Segments library', () => {
-  it('lists each folder with its recordings, counts and a read-only reason', async () => {
+  it('lists each folder as a shelf with its recordings, how far they are checked, and a read-only reason', async () => {
     show('/admin/content/segments');
-    expect(await screen.findByText('christmas/tabernacle')).toBeTruthy();
-    expect(screen.getByText('sibelius')).toBeTruthy();
-    const first = screen.getByText('1995 Christmas').closest('[data-recording]');
-    expect(within(first).getByText('11')).toBeTruthy();
-    expect(first.querySelector('[data-confidence]').textContent).toBe('0 / 5 / 6');
+    expect(await screen.findByRole('heading', { name: /Tabernacle/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Sibelius' })).toBeTruthy();
+    const first = screen.getByRole('link', { name: '1995 Christmas' }).closest('[data-recording]');
+    expect(first.querySelector('[data-confidence]').textContent).toBe('11');
+    expect(first.querySelector('[data-confidence]').dataset.confidence).toBe('0 / 5 / 6');
+    expect(within(first).getByText('6 to check')).toBeTruthy();
+    expect(within(first).getByRole('img').getAttribute('aria-label')).toBe('5 one signal, 6 guessed of 11');
     expect(screen.getByText('Read only: work missing')).toBeTruthy();
     expect(screen.getByRole('link', { name: '1995 Christmas' }).getAttribute('href')).toBe(EDIT);
   });
@@ -83,15 +90,15 @@ describe('Content Segments editor', () => {
     expect(row('s0').getAttribute('data-dirty')).toBe('false');
   });
 
-  it('Save PUTs the model with its versions', async () => {
+  it('an edit saves itself a second later: PUT with the model and its versions, no Save button', async () => {
     show();
     await waitFor(() => expect(rows()).toHaveLength(11));
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     fireEvent.click(row('s1'));
     now = 397.254; press('o');
-    const save = screen.getByRole('button', { name: 'Save' });
-    expect(save.disabled).toBe(false);
-    await act(async () => { fireEvent.click(save); });
-    expect(puts()).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toBe('Saving soon…');
+    await autosaved();
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/^All changes saved/));
     const put = puts()[0];
     expect(put.path).toContain('/recording?folder=christmas%2Ftabernacle&file=1995-christmas.yml');
     expect(put.body.versions).toEqual({ sidecar: 'sv1', work: 'wv1' });
@@ -105,8 +112,7 @@ describe('Content Segments editor', () => {
     await waitFor(() => expect(rows()).toHaveLength(11));
     fireEvent.click(row('s1'));
     now = 397.254; press('o');
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
-    expect(await screen.findByText('Changed elsewhere. Reload to see it; your edits are still here.')).toBeTruthy();
+    expect(await screen.findByText('Changed elsewhere. Reload to see it; your edits are still here.', {}, { timeout: 3000 })).toBeTruthy();
     expect(row('s1').getAttribute('data-dirty')).toBe('true');
     expect(row('s1').getAttribute('data-end')).toBe('397.25');
   });
@@ -117,8 +123,7 @@ describe('Content Segments editor', () => {
     await waitFor(() => expect(rows()).toHaveLength(11));
     fireEvent.click(row('s1'));
     now = 397.254; press('o');
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
-    expect(await screen.findByText('This work is shared with a/b, c/d; times can change here, but adding, removing or grouping must be done in the work file.')).toBeTruthy();
+    expect(await screen.findByText('This work is shared with a/b, c/d; times can change here, but adding, removing or grouping must be done in the work file.', {}, { timeout: 3000 })).toBeTruthy();
   });
 
   it('I, O, Enter with nothing in hand adds a row and focuses the name', async () => {
@@ -132,9 +137,11 @@ describe('Content Segments editor', () => {
     const name = screen.getByLabelText('Name');
     await waitFor(() => expect(document.activeElement).toBe(name));
     expect(markStore.get()).toBeNull();
-    // A new segment has no name yet: Save waits for one, and says why on its row.
-    expect(screen.getByRole('button', { name: 'Save' }).disabled).toBe(true);
+    // A new segment has no name yet: the save waits for one, and says why on its row.
+    expect(screen.getByRole('status').textContent).toBe('Not saved: fix the marked row');
     expect(screen.getByText('A segment needs a name.')).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 1300));
+    expect(puts()).toHaveLength(0);
   });
 
   it('a read-only recording disables Save and every edit, with the reason in the header', async () => {
@@ -145,7 +152,7 @@ describe('Content Segments editor', () => {
     fireEvent.click(row('s1'));
     now = 397.254; press('o');
     expect(row('s1').getAttribute('data-end')).toBe('398.6');
-    expect(screen.getByRole('button', { name: 'Save' }).disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe('Not editable');
     expect(screen.getByLabelText('Name').disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Delete segment' }).disabled).toBe(true);
   });
@@ -158,7 +165,7 @@ describe('Content Segments editor', () => {
     expect(row('s4').getAttribute('aria-selected')).toBe('true');
     expect(row('s5').getAttribute('aria-selected')).toBe('true');
     expect(row('s3').getAttribute('aria-selected')).toBe('false');
-    fireEvent.click(screen.getByRole('button', { name: 'Group' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Group 2' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Group title'), { target: { value: 'Birds and angels' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Group' }));
@@ -196,7 +203,7 @@ describe('Content Segments editor', () => {
     expect(screen.getByText('This work is shared with other/folder/2001.yml; times can change here, but adding, removing or grouping must be done in the work file.')).toBeTruthy();
     fireEvent.click(row('s1'));
     expect(screen.getByRole('button', { name: 'Delete segment' }).disabled).toBe(true);
-    expect(screen.getByRole('button', { name: 'Group' }).disabled).toBe(true);
+    expect(within(document.querySelector('.cs-side__bar')).getByRole('button', { name: /Add segment/ }).disabled).toBe(true);
     screen.getAllByRole('button', { name: 'Ungroup' }).forEach((b) => expect(b.disabled).toBe(true));
     press('Delete');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -214,14 +221,13 @@ describe('Content Segments editor', () => {
     fireEvent.change(input, { target: { value: 'Esc drops me' } });
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(within(screen.getByRole('listbox')).getByText('Carols')).toBeTruthy();
-    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('All changes saved');
     fireEvent.click(screen.getByRole('button', { name: 'Rename Carols' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Group title' }), { target: { value: 'Carols of the season' } });
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Group title' }), { key: 'Enter' });
     expect(within(screen.getByRole('listbox')).getByText('Carols of the season')).toBeTruthy();
-    expect(screen.getByText('Unsaved changes')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(screen.getByRole('status').textContent).toBe('Saving soon…');
+    await autosaved();
     expect(puts()[0].body.model.root[1].title).toBe('Carols of the season');
   });
 
@@ -242,25 +248,68 @@ describe('Content Segments editor', () => {
     fireEvent.click(row('s1'));
     now = 390;
     press('o');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('Not saved: spans are not a block list')).toBeTruthy();
+    expect(await screen.findByText('Not saved: spans are not a block list', {}, { timeout: 3000 })).toBeTruthy();
     expect(screen.queryByText(/HTTP 400/)).toBeNull();
   });
 
-  it('Revert asks before it drops edits, then reloads', async () => {
+  it('Ctrl+Z undoes an edit not yet saved; Ctrl+Shift+Z puts it back', async () => {
     show();
     await waitFor(() => expect(rows()).toHaveLength(11));
     fireEvent.click(row('s1'));
     now = 397.254; press('o');
-    const gets = () => calls.filter((c) => c.method === 'GET' && c.path.includes('/recording')).length;
-    const before = gets();
-    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    expect(row('s1').getAttribute('data-end')).toBe('397.25');
+    await act(async () => { press('z', { ctrlKey: true }); });
+    expect(row('s1').getAttribute('data-end')).toBe('398.6');
+    await act(async () => { press('z', { ctrlKey: true, shiftKey: true }); });
+    expect(row('s1').getAttribute('data-end')).toBe('397.25');
+  });
+
+  it('History lists earlier versions and Restore puts one back', async () => {
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    fireEvent.click(screen.getByRole('button', { name: /History/ }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Discard your edits and reload?')).toBeTruthy();
-    expect(gets()).toBe(before);
-    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Discard and reload' })); });
-    await waitFor(() => expect(row('s1').getAttribute('data-end')).toBe('398.6'));
-    expect(gets()).toBe(before + 1);
+    await waitFor(() => expect(within(dialog).getByText('11 segments')).toBeTruthy());
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Restore' })); });
+    const post = calls.find((c) => c.method === 'POST' && c.path.includes('/restore'));
+    expect(post.body).toEqual({ id: '2026-12-07/120000-000', versions: { sidecar: 'sv1', work: 'wv1' } });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a gap shows in the list with Add segment, which fills it', async () => {
+    const shrunk = JSON.parse(JSON.stringify(fixture));
+    shrunk.root[0].children[1].end = 250;
+    current = recording(shrunk);
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    expect(screen.getByText(/^Nothing marked 4:10\.0–6:41\.1/)).toBeTruthy();
+    fireEvent.click(within(document.querySelector('.cs-gap')).getByRole('button', { name: /Add segment/ }));
+    await waitFor(() => expect(rows()).toHaveLength(12));
+    const added = [...rows()][2];
+    expect(added.getAttribute('data-end')).toBe('401.1');
+    expect(previewStore.jumpToCue).toHaveBeenLastCalledWith({ in: 250 });
+  });
+
+  it('S splits the segment in hand at the playhead; V marks it checked', async () => {
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    fireEvent.click(row('s1'));
+    now = 300; press('s');
+    await waitFor(() => expect(rows()).toHaveLength(12));
+    expect(row('s1').getAttribute('data-end')).toBe('300');
+    document.activeElement?.blur(); // the split focuses the new segment's name
+    fireEvent.click(row('s0'));
+    press('v');
+    expect(row('s0').querySelector('[data-conf]').getAttribute('data-conf')).toBe('verified');
+  });
+
+  it('a right-click on a segment opens its menu', async () => {
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    fireEvent.contextMenu(row('s2'), { clientX: 50, clientY: 60 });
+    const item = await screen.findByRole('menuitem', { name: /Mark as checked/ });
+    fireEvent.click(item);
+    await waitFor(() => expect(row('s2').querySelector('[data-conf]').getAttribute('data-conf')).toBe('verified'));
   });
 
   it('Esc in the name field keeps the segment in hand', async () => {
@@ -287,12 +336,13 @@ describe('Content Segments editor', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Interlude' } });
     fireEvent.click(row('s5'));
     expect(screen.getByLabelText('Name').value).toBe('O Tannenbaum');
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
-    await waitFor(() => expect(row('s6')).not.toBeNull());
+    await autosaved();
+    await waitFor(() => expect(row('s11')).not.toBeNull());
     expect(row('s6').getAttribute('aria-selected')).toBe('true');
     expect(row('s5').getAttribute('aria-selected')).toBe('false');
     expect(screen.getByLabelText('Name').value).toBe('O Tannenbaum');
-    expect(screen.getByText('16:17.30–19:28.70, 191.4 s')).toBeTruthy();
+    expect(document.querySelector('[data-edge="In"]').textContent).toBe('16:17.30');
+    expect(document.querySelector('[data-edge="Out"]').textContent).toBe('19:28.70');
   });
 
   it('Delete segment waits while a save is in flight', async () => {
@@ -302,9 +352,8 @@ describe('Content Segments editor', () => {
     await waitFor(() => expect(rows()).toHaveLength(11));
     fireEvent.click(row('s1'));
     now = 397.254; press('o');
-    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    await autosaved();
     expect(screen.getByRole('button', { name: 'Delete segment' }).disabled).toBe(true);
-    expect(screen.getByRole('button', { name: 'Group' }).disabled).toBe(true);
     await act(async () => { answer(); });
     expect(screen.getByRole('button', { name: 'Delete segment' }).disabled).toBe(false);
   });
@@ -315,5 +364,27 @@ describe('Content Segments editor', () => {
     fireEvent.click(row('s2'));
     press('p');
     expect(previewStore.playSpan).toHaveBeenCalledWith(401.1, 570.9);
+  });
+
+  it('Tab goes to the next cut and plays from just before it; Shift+Tab goes back', async () => {
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    fireEvent.click(row('s1'));
+    press('Tab');
+    expect(row('s2').className).toContain('is-hand');
+    expect(previewStore.jumpToCue).toHaveBeenLastCalledWith({ in: 401.1 });
+    press('PageDown');
+    expect(row('s3').className).toContain('is-hand');
+    press('Tab', { shiftKey: true });
+    expect(row('s2').className).toContain('is-hand');
+  });
+
+  it('Tab with nothing in hand takes the first cut after the playhead', async () => {
+    show();
+    await waitFor(() => expect(rows()).toHaveLength(11));
+    now = 500;
+    press('Tab');
+    expect(row('s3').className).toContain('is-hand');
+    expect(previewStore.jumpToCue).toHaveBeenLastCalledWith({ in: 574.5 });
   });
 });

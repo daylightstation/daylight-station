@@ -149,3 +149,36 @@ export function neighboursOf(root, id) {
 export function isDirty(saved, root) {
   return JSON.stringify(saved) !== JSON.stringify(root);
 }
+
+/**
+ * Cut segment `id` in two at `at`: it keeps [start, at] and a new segment takes [at, end], right after
+ * it in its list (same kind, no name yet, verified: a hand-made cut). Returns `{ root, id }` (the new
+ * segment's id), or `{ root }` unchanged when `at` is not at least `minGap` inside the segment.
+ */
+export function splitSegment(root, id, at, minGap = 0.05) {
+  const seg = leavesOf(root).find((l) => l.id === id);
+  if (!seg || !isTimed(seg) || !(at >= seg.start + minGap && at <= seg.end - minGap)) return { root };
+  const end = seg.end;
+  const made = addSegment(setSpan(root, id, [seg.start, at]), [at, end]);
+  return { root: setFields(made.root, made.id, { kind: seg.kind || 'song' }), id: made.id };
+}
+
+/**
+ * The stretches of the recording no segment covers, at least `min` seconds long, in order:
+ * `{ start, end, before, after }` where `before` / `after` are the segments either side (null at the
+ * recording's start or end). The end of the recording counts only when `duration` is known.
+ */
+export function gapsOf(root, { min = 5, duration = null } = {}) {
+  const timed = leavesOf(root).filter(isTimed).sort((a, b) => a.start - b.start);
+  const out = [];
+  const push = (start, end, before, after) => { if (end - start >= min) out.push({ start, end, before, after }); };
+  let prev = null;
+  let edge = 0;
+  for (const l of timed) {
+    push(edge, l.start, prev, l);
+    edge = Math.max(edge, l.end);
+    prev = l;
+  }
+  if (Number.isFinite(duration)) push(edge, duration, prev, null);
+  return out;
+}
