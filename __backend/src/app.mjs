@@ -214,6 +214,7 @@ import { EventBusDeviceTransportGateway } from '#adapters/devices/EventBusDevice
 import { errorHandlerMiddleware, requestLoggerMiddleware, aiOriginMiddleware, withRequestContext, exceptPaths, crossSiteGuard, corsOptionsFor, originAllowList } from "./0_system/http/middleware/index.mjs";
 import { runWithOrigin } from "./0_system/runtime/aiContext.mjs";
 import { scopedGateway } from '#apps/common/ports/IAIGateway.mjs';
+import { withCallDefaults } from '#adapters/ai/callDefaults.mjs';
 import { createDevProxy } from '#api/v1/middleware/createDevProxy.mjs';
 import { createFrontendStaticRouter, frameAncestorsPolicy } from '#api/middleware/platformHttp.mjs';
 import { DevRequestForwarder } from '#adapters/http/DevRequestForwarder.mjs';
@@ -3907,7 +3908,8 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   const journalistConfig = configService.getAppConfig('journalist') || {};
 
   // Journalist's view of the shared AI adapter
-  const journalistAiGateway = scopedGateway(sharedAiGateway, { app: 'journalist' });
+  // An explicit journalist.yml ai.model replaces the shared adapter's fallback.
+  const journalistAiGateway = withCallDefaults(scopedGateway(sharedAiGateway, { app: 'journalist' }), { model: journalistConfig.ai?.model });
 
   // Get journalist adapter from config-driven SystemBotLoader
   const journalistTelegramAdapter = getMessagingAdapter(householdId, 'journalist');
