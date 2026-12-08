@@ -9,6 +9,7 @@ import ListsItemRow from './ListsItemRow.jsx';
 import ListsItemEditor from './ListsItemEditor.jsx';
 import { ListsContext } from './ListsContext.js';
 import { columnStateAttributes } from './dateColumns.js';
+import { DateCellActions, DateCellContentInfo, DateCellOpenRequest } from './DateCells.jsx';
 import './ContentLists.scss';
 
 const actions = ['play','queue','list','display','launch','open'];
@@ -71,23 +72,33 @@ function editableNeighbor(columns, key, direction) {
 }
 
 /**
- * Tab along a row: which cell was asked to open, and how to ask. Each request
- * carries a new number so the target cell opens exactly once.
+ * Tab along a row. The actions object is created once, so the date cells that
+ * receive it never re-render because of it; the pending open request lives in
+ * its own state and is cleared as soon as the target cell has opened.
  */
-function useCellNavigation(columns) {
+function useDateCellActions(columns, emit) {
   const [request, setRequest] = useState(null);
+  const latest = useRef({ columns, emit });
+  latest.current = { columns, emit };
   const counter = useRef(0);
-  return useMemo(() => {
-    if (!columns) return null;
-    const neighbor = (key, direction) => editableNeighbor(columns, key, direction);
-    const open = (itemUid, key, direction) => {
-      const column = neighbor(key, direction);
-      if (!column) return;
-      counter.current += 1;
-      setRequest({ itemUid, column, nonce: counter.current });
+  const actions = useMemo(() => {
+    const neighbor = (key, direction) => {
+      const current = latest.current.columns;
+      return current ? editableNeighbor(current, key, direction) : null;
     };
-    return { request, neighbor, open };
-  }, [columns, request]);
+    return {
+      update: (itemUid, column, changes) => latest.current.emit({ type: 'update-cell', itemUid, column, changes }),
+      neighbor,
+      tabOut: (itemUid, key, direction) => {
+        const column = neighbor(key, direction);
+        if (!column) return;
+        counter.current += 1;
+        setRequest({ itemUid, column, nonce: counter.current });
+      },
+      opened: (nonce) => setRequest((pending) => (pending?.nonce === nonce ? null : pending)),
+    };
+  }, []);
+  return { actions, request };
 }
 
 /** The Input heading: one plain heading, or one per date column. */
@@ -141,7 +152,7 @@ export default function ListDraftEditor({
   const context = useMemo(() => ({sections,flatItems,contentInfoMap:cache,setContentInfo,inUseImages:new Set()}),[sections,flatItems,cache,setContentInfo]);
   const sensors = useSensors(useSensor(PointerSensor),useSensor(KeyboardSensor,{coordinateGetter:sortableKeyboardCoordinates}));
   const emit = edit => { if (!readOnly) onEdit(edit); };
-  const cellNavigation = useCellNavigation(visibleColumns);
+  const { actions: dateCellActions, request: openRequest } = useDateCellActions(visibleColumns, emit);
   const columnProps = (item) => {
     const host = {
       extraIndicators: indicatorsFor?.(item),
@@ -152,8 +163,6 @@ export default function ListDraftEditor({
       ...host,
       columns: visibleColumns,
       cells: visibleColumns.map((column) => cellFor?.(item, column) || {}),
-      onCellUpdate: (column, changes) => emit({ type: 'update-cell', itemUid: item.uid, column, changes }),
-      cellNavigation,
     };
   };
   const move = (section,index,direction) => {
@@ -189,6 +198,9 @@ export default function ListDraftEditor({
   };
   const viewClass = columns ? 'lists-view has-columns' : 'lists-view';
   return <ListsContext.Provider value={context}>
+    <DateCellActions.Provider value={dateCellActions}>
+    <DateCellOpenRequest.Provider value={openRequest}>
+    <DateCellContentInfo.Provider value={cache}>
     <Stack className={viewClass} gap="xs">
     {flatItems.length > 0 && <div className="table-header">
       <div className="col-active"></div><div className="col-drag"></div>
@@ -225,5 +237,9 @@ export default function ListDraftEditor({
     {!readOnly && <Button size="compact-sm" variant="subtle" color="gray" leftSection={<IconPlus size={14}/>} mt={4} onClick={()=>setEditing({item:null,sectionUid:section.uid})}>Add item</Button>}</Collapse></section>)}</Stack></DndContext>
     {!readOnly && <Group><Button size="xs" variant="light" leftSection={<IconPlus size={14}/>} onClick={()=>emit({type:'add-section',section:{title:`Section ${sections.length+1}`,items:[]}})}>Add section</Button></Group>}
     <ListsItemEditor hideSection opened={!!editing && !readOnly} item={editingView} sections={sections} onClose={()=>setEditing(null)} onSave={payload=>{if(editing.item) { emit({type:'update-item',itemUid:editing.item.uid,changes:changesFor(editing.item,payload)}); } else emit({type:'add-item',sectionUid:editing.sectionUid,item:changesFor({},payload)}); setEditing(null);}}/>
-  </Stack></ListsContext.Provider>;
+    </Stack>
+    </DateCellContentInfo.Provider>
+    </DateCellOpenRequest.Provider>
+    </DateCellActions.Provider>
+  </ListsContext.Provider>;
 }

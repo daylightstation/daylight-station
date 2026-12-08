@@ -9,6 +9,32 @@ import { clearCache } from '../lib/siblingsCache.js';
 vi.mock('./CapabilityWarning.jsx', () => ({ CapabilityWarning: () => null }));
 vi.mock('./ImagePickerModal.jsx', () => ({ default: () => null }));
 
+// Counts how often each cell value is rendered, to check that an edit in one
+// row leaves the other rows alone.
+const renders = vi.hoisted(() => new Map());
+vi.mock('./catalogContentInfo.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    useCatalogContentInfo: (value, picked) => {
+      renders.set(value, (renders.get(value) || 0) + 1);
+      return actual.useCatalogContentInfo(value, picked);
+    },
+  };
+});
+
+const logged = vi.hoisted(() => []);
+vi.mock('../../../../frontend/src/lib/logging/singleton.js', () => {
+  const logger = {
+    info: (event, data) => logged.push({ event, data }),
+    debug: () => {},
+    warn: () => {},
+    error: () => {},
+    child: () => logger,
+  };
+  return { getChildLogger: () => logger };
+});
+
 const list = {
   sections: [{
     uid: 's1',
@@ -63,24 +89,24 @@ function cellAt(column, rowIndex) {
   return document.querySelectorAll(`[data-column="${column}"]`)[rowIndex];
 }
 
+// A closed date cell is a button named for its row and date.
+function cardButton(cell) {
+  return within(cell).findByRole('button', { name: /^Change / });
+}
+
 async function openCell(column, rowIndex) {
   const cell = cellAt(column, rowIndex);
-  const card = await waitFor(() => {
-    const found = cell.querySelector('.content-display');
-    expect(found).not.toBeNull();
-    return found;
-  });
-  fireEvent.click(card);
+  fireEvent.click(await cardButton(cell));
   return searchInputIn(cell);
 }
 
 // The open cell's search input (its role becomes "combobox" once it lists results).
 function searchInputIn(cell) {
-  return waitFor(() => {
-    const input = cell.querySelector('input[aria-label="Search content..."]');
-    expect(input).not.toBeNull();
-    return input;
-  });
+  return within(cell).findByLabelText('Search content...');
+}
+
+function searchInputGone(cell) {
+  return waitFor(() => expect(within(cell).queryByLabelText('Search content...')).toBeNull());
 }
 
 async function pickInCell(column, rowIndex, value) {
@@ -133,13 +159,9 @@ it('a readOnly column is inert', async () => {
   const held = [{ key: 'd0', label: 'Dec 28', readOnly: true }, ...columns];
   renderEditor({ columns: held, cellFor });
   const cell = cellAt('d0', 0);
-  const card = await waitFor(() => {
-    const found = cell.querySelector('.content-display');
-    expect(found).not.toBeNull();
-    return found;
-  });
-  fireEvent.click(card);
-  expect(within(cell).queryByRole('textbox')).toBeNull();
+  fireEvent.click(await within(cell).findByText('Item One'));
+  expect(within(cell).queryByRole('button', { name: /^Change / })).toBeNull();
+  expect(within(cell).queryByLabelText('Search content...')).toBeNull();
 });
 
 it('row-level edits keep their shape in column mode', () => {
@@ -170,7 +192,7 @@ describe('cells across dates', () => {
   it('the row checkbox still emits a row toggle', () => {
     const { onEdit } = renderEditor({ columns, cellFor });
     const row = screen.getByTestId('item-row-0-0');
-    fireEvent.click(row.querySelector('.col-active input[type="checkbox"]'));
+    fireEvent.click(within(row).getByRole('checkbox', { name: 'Row A active' }));
     expect(onEdit).toHaveBeenCalledWith({ type: 'update-item', itemUid: 'row-a', changes: { active: false } });
   });
 
@@ -196,7 +218,7 @@ describe('cells across dates', () => {
     const bare = (item, column) => ({ ...cellFor(item, column), marks: [{ key: 'repeat' }] });
     renderEditor({ columns, cellFor: bare });
     await within(cellAt('d2', 0)).findByText('Item One');
-    expect(cellAt('d2', 0).querySelector('.cell-flag')).toBeNull();
+    expect(within(cellAt('d2', 0)).queryByRole('img', { name: /./ })).toBeNull();
   });
 
   it('an empty cell offers a choice', () => {
@@ -233,7 +255,7 @@ describe('cells across dates', () => {
     const { onEdit } = renderEditor({ columns, cellFor });
     const cell = cellAt('d1', 0);
     await within(cell).findByText('Item One');
-    fireEvent.click(cell.querySelector('.content-display'));
+    fireEvent.click(await cardButton(cell));
     const input = await searchInputIn(cell);
     fireEvent.change(input, { target: { value: 'item' } });
     await screen.findByText('Item Six');
@@ -317,5 +339,78 @@ describe('layout', () => {
     expect(rowA.getByRole('button', { name: 'Edit settings for Row A (Fills itself)' })).toBeInTheDocument();
     fireEvent.click(within(screen.getByTestId('item-row-0-1')).getByRole('button', { name: /^Parameters for Row B/ }));
     expect(await screen.findByText('How it fills')).toBeInTheDocument();
+  });
+});
+
+describe('cell keyboard and rendering', () => {
+  it('Tab from a cell checkbox moves focus on as usual', async () => {
+    renderEditor({ columns, cellFor });
+    const checkbox = within(cellAt('d1', 0)).getByRole('checkbox', { name: 'Row A on Jan 4' });
+    checkbox.focus();
+    const notPrevented = fireEvent.keyDown(checkbox, { key: 'Tab', code: 'Tab' });
+    expect(notPrevented).toBe(true);
+  });
+
+  it('Tab from a cell checkbox while that cell is open moves focus on as usual', async () => {
+    renderEditor({ columns, cellFor });
+    await openCell('d1', 0);
+    const checkbox = within(cellAt('d1', 0)).getByRole('checkbox', { name: 'Row A on Jan 4' });
+    expect(fireEvent.keyDown(checkbox, { key: 'Tab', code: 'Tab' })).toBe(true);
+  });
+
+  it('an opened cell does not reopen when it remounts', async () => {
+    const view = renderEditor({ columns, cellFor });
+    const first = await openCell('d1', 0);
+    fireEvent.keyDown(first, { key: 'Tab', code: 'Tab' });
+    const second = await searchInputIn(cellAt('d2', 0));
+    fireEvent.keyDown(second, { key: 'Escape', code: 'Escape' });
+    await searchInputGone(cellAt('d2', 0));
+    const held = columns.map((column) => ({ ...column, readOnly: true }));
+    const rerender = (cols) => view.rerender(
+      <MantineProvider env="test">
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <ListDraftEditor list={list} columns={cols} cellFor={cellFor} onEdit={view.onEdit} />
+        </MemoryRouter>
+      </MantineProvider>,
+    );
+    rerender(held);
+    rerender(columns);
+    await within(cellAt('d2', 0)).findByText('Item One');
+    expect(within(cellAt('d2', 0)).queryByLabelText('Search content...')).toBeNull();
+  });
+
+  it('typing in one cell and saving it do not re-render the other rows', async () => {
+    // Row B's cells hold values no row uses as its own input, so the counts
+    // are the cells' alone.
+    let rowAValue = 'src:item/1';
+    const live = (item, column) => {
+      if (item.uid === 'row-a') return { value: column.key === 'd1' ? rowAValue : 'src:item/1', active: true };
+      return { value: column.key === 'd1' ? 'src:item/8' : 'src:item/3', active: true };
+    };
+    const view = renderEditor({ columns, cellFor: live });
+    await within(cellAt('d2', 1)).findByText('Item Three');
+    const input = await openCell('d1', 0);
+    const before = { eight: renders.get('src:item/8'), three: renders.get('src:item/3') };
+    fireEvent.change(input, { target: { value: 'something' } });
+    rowAValue = 'src:item/4';
+    view.rerender(
+      <MantineProvider env="test">
+        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <ListDraftEditor list={list} columns={columns} cellFor={live} onEdit={view.onEdit} />
+        </MemoryRouter>
+      </MantineProvider>,
+    );
+    expect(renders.get('src:item/8')).toBe(before.eight);
+    expect(renders.get('src:item/3')).toBe(before.three);
+  });
+
+  it('a date cell logs its column with the change', async () => {
+    logged.length = 0;
+    renderEditor({ columns, cellFor });
+    await pickInCell('d2', 1, 'src:item/9');
+    expect(logged).toContainEqual({
+      event: 'input.change',
+      data: { index: 1, column: 'd2', oldInput: 'src:item/3', newInput: 'src:item/9' },
+    });
   });
 });

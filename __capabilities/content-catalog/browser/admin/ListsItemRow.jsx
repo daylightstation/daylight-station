@@ -20,8 +20,8 @@ import SourceGlyph from "./SourceGlyph.jsx";
 import { getCachedCatalogContentInfo, useCatalogContentInfo } from './catalogContentInfo.js';
 import { ItemDetailsDrawer } from "./ItemDetailsDrawer.jsx";
 import { ActionChipSelect } from "./ActionChipSelect.jsx";
-import ListInputCell, { ResolvingInputCell } from "./ListInputCell.jsx";
-import { columnStateAttributes } from "./dateColumns.js";
+import ListInputCell from "./ListInputCell.jsx";
+import { DateColumnCells } from "./DateCells.jsx";
 import { ActionMenu } from "../../../../frontend/src/lib/ui/ActionMenu.jsx";
 import { DaylightMediaPath } from "../../../../frontend/src/lib/api.mjs";
 import ImagePickerModal from "./ImagePickerModal.jsx";
@@ -56,49 +56,11 @@ function getNearbyItems(flatItems, sectionIndex, itemIndex) {
   return flatItems.slice(Math.max(0, index - SIBLING_PRELOAD_RADIUS), index + SIBLING_PRELOAD_RADIUS + 1);
 }
 
-/**
- * One Input cell per date column. The row's own columns (label, action,
- * config, menu) stay shared; each cell holds that date's value and its own
- * "on this date" checkbox. `navigation` moves editing along the row on Tab.
- */
-function DateColumnCells({ item, columns, cells, onCellUpdate, navigation }) {
-  const rowName = item.label || 'Row';
-  const request = navigation?.request;
-  return columns.map((column, columnIndex) => {
-    const cell = cells?.[columnIndex] || {};
-    const update = (changes) => onCellUpdate(column.key, changes);
-    const requested = request?.itemUid === item.uid && request.column === column.key;
-    return (
-      <div key={column.key} className="col-input" data-column={column.key} {...columnStateAttributes(column)}>
-        {!column.skipped && (
-          <ResolvingInputCell
-            value={cell.value || ''}
-            action={cell.action || item.action}
-            onCommit={(input) => update({ input })}
-            onUpdate={update}
-            readOnly={!!column.readOnly}
-            logIndex={item.index}
-            active={cell.active}
-            onToggleActive={() => update({ active: cell.active === false })}
-            checkboxLabel={`${rowName} on ${column.label}`}
-            filledByRow={!!cell.filledByRow}
-            marks={cell.marks}
-            emptyLabel="Choose…"
-            canTabOut={(direction) => !!navigation?.neighbor(column.key, direction)}
-            onTabOut={(direction) => navigation?.open(item.uid, column.key, direction)}
-            openRequest={requested ? request.nonce : undefined}
-          />
-        )}
-      </div>
-    );
-  });
-}
-
 function ListsItemRow({
   item, onUpdate, onDelete, onToggleActive, onDuplicate, isWatchlist, onEdit, onSplit,
   sectionIndex, sectionCount, sections, itemCount, onMoveItem, activeContentDrag, swapFlashKey, dragId,
   allowSublistNavigation = true, allowNewSection = true, allowParams = true,
-  columns = null, cells = null, onCellUpdate, cellNavigation, extraIndicators, paramSections,
+  columns = null, cells = null, extraIndicators, paramSections,
 }) {
   const log = useMemo(() => adminLog('ListsItemRow'), []);
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -255,6 +217,7 @@ function ListsItemRow({
           checked={item.active !== false}
           onChange={() => { log.info('active.toggle', { index: item.index, newActive: item.active === false }); onToggleActive(); }}
           size="xs"
+          aria-label={`${item.label || 'Row'} active`}
         />
       </div>
 
@@ -481,13 +444,7 @@ function ListsItemRow({
       </div>
 
       {columns ? (
-        <DateColumnCells
-          item={item}
-          columns={columns}
-          cells={cells}
-          onCellUpdate={onCellUpdate}
-          navigation={cellNavigation}
-        />
+        <DateColumnCells item={item} columns={columns} cells={cells} />
       ) : (
         <div className="col-input">
           <ListInputCell
