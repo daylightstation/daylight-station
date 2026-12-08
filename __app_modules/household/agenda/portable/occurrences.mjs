@@ -59,6 +59,11 @@ function cutoffDate(local, rollover) {
   return addDays(local.date, -1);
 }
 
+/** Today's local date, or yesterday's before the rollover time: meetings before it have passed. */
+export function rolloverDate({ now, calendar }) {
+  return cutoffDate(localParts(now, calendar.timezone), calendar.rollover);
+}
+
 /**
  * The meeting the screen should offer now: the earliest unskipped meeting
  * whose effective date (held_on, else the meeting date) has not rolled over.

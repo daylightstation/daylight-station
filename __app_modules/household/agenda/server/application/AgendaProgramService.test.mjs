@@ -569,8 +569,9 @@ describe('meetings that passed while nobody opened the planner', () => {
 });
 
 describe('a content source that is down across a meeting', () => {
-  it('fills the missed meetings once it is back, each once and in order', async () => {
-    let up = true;
+  let up;
+  beforeEach(async () => {
+    up = true;
     const source = {
       sequence: async () => {
         if (!up) {
@@ -586,7 +587,35 @@ describe('a content source that is down across a meeting', () => {
     withNext.sections[0].rows.push('n');
     withNext.rows.n = { title: 'Next', item: {}, rule: { kind: 'next', within: 'src:box' }, span };
     await store.writeProgram({ ...ids, document: withNext });
+  });
+  const played = async (date, uid) => {
+    const list = (await store.readOccurrence({ ...ids, date })).document;
+    return list.list.sections[0].items.find((item) => item.uid === uid)?.input;
+  };
 
+  it('holds a missed meeting without the source once it has waited a week, and moves on', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    up = false;
+    now = new Date('2026-01-22T20:00:00Z');
+    await apply([setCell('op-2', 'b', '2026-02-04', 'src:song/3')]);
+    expect(Object.keys((await store.readHistory(ids)).held)).toEqual(['2026-01-07', '2026-01-14']);
+    now = new Date('2026-02-20T20:00:00Z');
+    await apply([setCell('op-3', 'b', '2026-03-04', 'src:song/4')]);
+    const held = Object.keys((await store.readHistory(ids)).held).sort();
+    expect(held).toEqual(['2026-01-07', '2026-01-14', '2026-01-21', '2026-01-28', '2026-02-04', '2026-02-11']);
+    const turns = [];
+    for (const date of held) {
+      turns.push(await played(date, 'r'));
+    }
+    expect(turns).toEqual(['x:1', 'x:2', 'x:3', 'x:1', 'x:2', 'x:3']);
+    expect(await played('2026-01-21', 'n')).toBeUndefined();
+    const warnings = events('agenda.occurrence.held_without_source');
+    // 01-28 and 02-04 had lists written during the outage; 01-21 and 02-11 had none.
+    expect(warnings.map((entry) => entry.data.date)).toEqual(['2026-01-21', '2026-02-11']);
+    expect(warnings[0].data).toMatchObject({ seriesId: 'midweek', rowIds: ['n'] });
+  });
+
+  it('fills the missed meetings normally when it is back within the week', async () => {
     await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
     up = false;
     now = new Date('2026-01-22T20:00:00Z');
@@ -598,10 +627,7 @@ describe('a content source that is down across a meeting', () => {
 
     const held = Object.keys((await store.readHistory(ids)).held);
     expect(held).toEqual(['2026-01-07', '2026-01-14', '2026-01-21', '2026-01-28']);
-    const played = async (date, uid) => {
-      const list = (await store.readOccurrence({ ...ids, date })).document;
-      return list.list.sections[0].items.find((item) => item.uid === uid)?.input;
-    };
+    expect(events('agenda.occurrence.held_without_source')).toEqual([]);
     const turns = [];
     const sequence = [];
     for (const date of [...held, '2026-02-04']) {

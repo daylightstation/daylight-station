@@ -12,7 +12,7 @@
  * columns resolved from the program) and undo from the journal.
  */
 import { createHash } from 'node:crypto';
-import { currentOccurrence, meetingDatesFrom, addDays } from '../../portable/occurrences.mjs';
+import { currentOccurrence, meetingDatesFrom, addDays, rolloverDate } from '../../portable/occurrences.mjs';
 import { applyCommand, undoCheck } from '../../portable/programCommands.mjs';
 import { resolveTable } from '../../portable/resolveTable.mjs';
 import { validateProgram } from '../domain/programContract.mjs';
@@ -27,6 +27,8 @@ const HELD_COLUMNS_BEFORE = 2;
  */
 const APPLIED_OPS_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// A missed meeting waits this long past its rollover for a failing content source.
+const SOURCE_WAIT_DAYS = 7;
 const OPEN_COLUMNS_AFTER = 6;
 
 function fail(code, message) {
@@ -223,7 +225,7 @@ export class AgendaProgramService {
     const done = [];
     for (const date of this.passedMeetings({ series, program, history, openLists, currentDate })) {
       const open = openLists.get(date);
-      const plan = open ? { ...open, status: 'held' } : await this.resolveMissed({ ids, series, program, date });
+      const plan = open ? { ...open, status: 'held' } : await this.resolveMissed({ ids, series, program, date, now });
       if (!plan) {
         break;
       }
@@ -270,23 +272,31 @@ export class AgendaProgramService {
   /**
    * The held list for a meeting that passed without one (nobody opened the
    * planner, or a content source was down), resolved from what was held
-   * before it. Null while a content source is unavailable: try again later.
+   * before it. While a content source is unavailable it waits (null: try
+   * again later) for up to a week past the meeting's rollover; after that the
+   * failing rows are written with nothing played, like the writer does, and
+   * the meeting is held so later ones can move on.
    *
    * It uses the program as it is now, not as it was on that date: rows,
    * rules and cells edited since then are what the filled-in meeting shows.
    * Edits to a passed date are refused, so its own cells are as they were.
    */
-  async resolveMissed({ ids, series, program, date }) {
+  async resolveMissed({ ids, series, program, date, now }) {
     const occurrences = program.occurrences || {};
-    const state = await readHeldState({ store: this.store, ...ids, occurrences, before: date });
+    const calendar = series.calendar;
     const { sequences, failed } = await this.writer.loadSequences({ program, seriesId: ids.seriesId });
-    if (failed.length) {
+    const waitedEnough = rolloverDate({ now, calendar }) >= addDays(date, 1 + SOURCE_WAIT_DAYS);
+    if (failed.length && !waitedEnough) {
       return null;
     }
-    const calendar = series.calendar;
+    const state = await readHeldState({ store: this.store, ...ids, occurrences, before: date });
     const dates = openDates({ calendar, lastHeldDate: state.lastHeldDate, current: date, through: date });
     const table = resolveTable({ program, dates, held: state.held, sequences, history: state.history });
-    const column = table.find((entry) => entry.date === date);
+    let column = table.find((entry) => entry.date === date);
+    if (failed.length) {
+      column = await this.writer.keepFailedRows({ ids, column, failed });
+      this.logger.warn?.('agenda.occurrence.held_without_source', { seriesId: ids.seriesId, date, rowIds: failed });
+    }
     const directory = this.writer.directory;
     const plan = await buildWrittenPlan({ series, program, column, previous: null, directory });
     return { ...plan, status: 'held' };
