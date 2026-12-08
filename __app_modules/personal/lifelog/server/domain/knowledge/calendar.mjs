@@ -15,10 +15,33 @@ export function resolveDueDate({ text, entryDate, timezone }) {
   if (isLocalDate(value)) return value;
   if (value === 'today' || value === 'tonight') return entryDate;
   if (value === 'tomorrow') return addDays(entryDate, 1);
+  const coarse = coarseDueDate(value.replace(/^(by|before|until|for)\s+/, '').replace(/^the\s+/, ''), entryDate);
+  if (coarse) return coarse;
   const weekday = WEEKDAYS.indexOf(value.replace(/^next\s+/, ''));
   if (weekday < 0) return null;
   const today = moment.utc(entryDate, 'YYYY-MM-DD', true).day();
   return addDays(entryDate, (weekday - today + 7) % 7 || 7);
+}
+const UNITS = { day: 'days', days: 'days', week: 'weeks', weeks: 'weeks', month: 'months', months: 'months', year: 'years', years: 'years' };
+const NUMBERS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, couple: 2, few: 3 };
+/** Coarse periods resolve to the start of the period named; "end of" phrases to its last day. */
+function coarseDueDate(value, entryDate) {
+  const day = moment.utc(entryDate, 'YYYY-MM-DD', true);
+  const iso = m => m.format('YYYY-MM-DD');
+  switch (value) {
+    case 'next week': return iso(day.clone().isoWeekday(8));
+    case 'this weekend': case 'the weekend': case 'weekend': return iso(day.day() === 6 || day.day() === 0 ? day.clone() : day.clone().day(6));
+    case 'next weekend': return iso(day.day() === 0 ? day.clone().day(6) : day.clone().day(6).add(7, 'days'));
+    case 'next month': return iso(day.clone().add(1, 'month').startOf('month'));
+    case 'next year': return iso(day.clone().add(1, 'year').startOf('year'));
+    case 'end of the week': case 'end of week': case 'end of this week': return iso(day.clone().isoWeekday(7));
+    case 'end of the month': case 'end of month': case 'end of this month': return iso(day.clone().endOf('month'));
+    case 'end of the year': case 'end of year': case 'end of this year': return iso(day.clone().endOf('year'));
+  }
+  const relative = value.match(/^in\s+(?:a\s+)?(\d+|a|an|one|two|three|four|five|six|couple|few)(?:\s+of)?\s+(days?|weeks?|months?|years?)$/);
+  if (!relative) return null;
+  const count = /^\d+$/.test(relative[1]) ? Number(relative[1]) : NUMBERS[relative[1]];
+  return count > 0 && count <= 120 ? iso(day.clone().add(count, UNITS[relative[2]])) : null;
 }
 export function nextLocalTime({ asOf, timezone, hour, minute = 0, weekday = null }) {
   localDateFor(asOf, timezone);

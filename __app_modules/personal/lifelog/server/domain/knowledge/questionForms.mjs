@@ -26,5 +26,8 @@ export function buildQuestion({ object, form = object?.loop?.kind_of ?? 'status'
   if (object?.kind !== 'loop' || !Object.hasOwn(TEMPLATES, form)) return null;
   const question = { id: object.id + ':' + form, objectId: object.id, form, subjectKind: object.kind, text: TEMPLATES[form](object.title),
     choices: loopChoices(form).map(choice => ({ ...choice })) };
-  return lintQuestion(question).valid ? question : null;
+  // The banned-word lint guards the template; a title is the owner's own words ("Decide on X or Y").
+  const title = object.title;
+  const titleValid = typeof title === 'string' && title.trim() && title.length <= 240 && !/[?？\r\n]/.test(title);
+  return titleValid && lintQuestion({ ...question, text: TEMPLATES[form]('it') }).valid ? question : null;
 }

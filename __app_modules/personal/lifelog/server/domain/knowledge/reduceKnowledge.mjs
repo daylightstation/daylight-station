@@ -53,7 +53,8 @@ export function reduceKnowledge({ snapshot, proposals, evidence, asOf, timezone,
       const due = f.due ?? (f.dueText ? resolveDueDate({ text: f.dueText, entryDate: source.localDate, timezone }) : null);
       object.status = f.waiting || (due && due >= localDateFor(asOf, timezone)) ? 'waiting' : 'open';
       object.loop = { kind_of: f.kind_of ?? 'status', due, due_basis: f.dueText ?? f.due ?? null, stakes: f.stakes ?? 1,
-        ask: { eligible_from: due ? addDays(due, 1) : addDays(source.localDate, 1), cooldown_days: 7, max_asks: 2 }, answer: null };
+        // An unresolved due phrase or an ongoing effort is not asked about the next morning.
+        ask: { eligible_from: due ? addDays(due, 1) : addDays(source.localDate, f.dueText || f.kind_of === 'progress' ? 7 : 1), cooldown_days: 7, max_asks: 2 }, answer: null };
       if (f.dueText && !due) queue(p, 'unsupported_due_text');
     } else if (p.op === 'close_loop') {
       object.status = f.status;

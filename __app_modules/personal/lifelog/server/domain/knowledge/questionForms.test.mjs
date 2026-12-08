@@ -36,3 +36,24 @@ describe('progress form', () => {
     expect(question.choices.map(c => [c.text, c.action])).toEqual([['Made progress','progress'],['No progress','not_yet'],["It's done",'yes'],['Drop it','drop']]);
   });
 });
+
+describe('coarse due phrases', () => {
+  it.each([
+    ['next year', '2027-01-01'], ['next month', '2027-01-01'], ['by next week', '2026-12-14'], ['end of the month', '2026-12-31'],
+    ['in 2 weeks', '2026-12-21'], ['in a few days', '2026-12-10'], ['this weekend', '2026-12-12'], ['next weekend', '2026-12-19'], ['someday', null]
+  ])('resolves %s from a Monday', (text, expected) => {
+    expect(resolveDueDate({ text, entryDate: '2026-12-07', timezone: TZ })).toBe(expected);
+  });
+  it('treats next weekend on a Sunday as the coming Saturday', () => {
+    expect(resolveDueDate({ text: 'next weekend', entryDate: '2026-12-13', timezone: TZ })).toBe('2026-12-19');
+  });
+});
+
+describe('titles in owner words', () => {
+  it.each(['Decide on the blue or the green paint', 'Figure out why the heater trips', 'Feel out the new offer'])('can be asked: %s', title => {
+    expect(buildQuestion({ object: loop({ title }), form: 'status' })?.text).toBe('Did you finish: ' + title + '?');
+  });
+  it('still refuses a title that would add a question', () => {
+    expect(buildQuestion({ object: loop({ title: 'Is it done?' }), form: 'status' })).toBeNull();
+  });
+});
