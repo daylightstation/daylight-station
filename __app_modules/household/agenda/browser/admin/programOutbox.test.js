@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createOutbox, outboxKey } from './programOutbox.js';
+import { programSender } from './useProgramOutbox.js';
 
 function memoryStorage() {
   const values = new Map();
@@ -144,7 +145,8 @@ describe('the outbox', () => {
     await vi.runOnlyPendingTimersAsync();
     const state = outbox.getState();
     expect(state).toMatchObject({ status: 'refused', pending: 0 });
-    const refusal = { command: expect.objectContaining({ op_id: 'op-2', row: 'row-b' }), code: 'held_occurrence' };
+    const command = expect.objectContaining({ op_id: 'op-2', row: 'row-b' });
+    const refusal = { command, code: 'held_occurrence', at: expect.any(Number) };
     expect(state.refused).toEqual([refusal]);
     expect(results[0].rejected[0].op_id).toBe('op-2');
     // A later save does not hide the refusal.
@@ -157,6 +159,45 @@ describe('the outbox', () => {
     reopened.dismiss();
     expect(reopened.getState()).toMatchObject({ status: 'saved', refused: [] });
     expect(createOutbox({ seriesId: 'series-a', storage, send, newId }).getState().refused).toEqual([]);
+  });
+
+  it('an undo of a change that was refused is dropped, and later changes still send', async () => {
+    let online = false;
+    const sentLater = [];
+    const client = {
+      commands: vi.fn(async (_id, commands) => {
+        if (!online) {
+          throw new TypeError('Failed to fetch');
+        }
+        sentLater.push(...commands.map((command) => command.op_id));
+        const refused = commands.filter((command) => command.row === 'row-b');
+        return {
+          document: {
+            revision: 4,
+            applied: commands.filter((command) => command.row !== 'row-b').map((command) => command.op_id),
+            rejected: refused.map((command) => ({ op_id: command.op_id, code: 'held_occurrence' })),
+          },
+        };
+      }),
+      undo: vi.fn(async () => {
+        throw Object.assign(new Error('Nothing to undo'), { status: 404, code: 'not_found' });
+      }),
+    };
+    const send = programSender(client, 'series-a');
+    const outbox = createOutbox({ seriesId: 'series-a', storage: memoryStorage(), send, newId });
+    const edit = outbox.enqueue({ ...pick, row: 'row-b' });
+    outbox.enqueue({ type: 'undo', undoes: edit.op_id });
+    await vi.runOnlyPendingTimersAsync();
+    expect(outbox.getState()).toMatchObject({ status: 'waiting', pending: 2 });
+    online = true;
+    await outbox.retry();
+    // The edit is refused; its undo goes with it, unnamed (the change never happened).
+    expect(outbox.getState()).toMatchObject({ pending: 0 });
+    expect(outbox.getState().refused.map((entry) => entry.command.op_id)).toEqual([edit.op_id]);
+    const later = outbox.enqueue({ ...pick, row: 'row-c' });
+    await vi.runOnlyPendingTimersAsync();
+    expect(sentLater).toContain(later.op_id);
+    expect(outbox.getState().pending).toBe(0);
   });
 
   it('a failure the server may get over keeps the change queued; one needing sign-in says so', async () => {

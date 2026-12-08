@@ -49,6 +49,7 @@ describe('programSender', () => {
     [410, 'resource_moved'],
     [422, 'unknown_row'],
     [400, 'invalid_command'],
+    [404, 'not_found'],
   ])('%i %s is a refusal: the command leaves the queue', async (status, code) => {
     const result = await sendWith(httpError(status, code, 'server text'));
     expect(result.rejected).toEqual([{ op_id: 'a', code, message: 'server text' }]);
@@ -56,7 +57,6 @@ describe('programSender', () => {
 
   it.each([
     [400, 'bad_gateway_body'],
-    [404, 'not_found'],
     [408, 'timeout'],
     [429, 'rate_limited'],
     [500, 'internal'],

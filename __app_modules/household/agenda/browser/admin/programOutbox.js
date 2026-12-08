@@ -56,6 +56,28 @@ function rowOf(commands) {
   return null;
 }
 
+/**
+ * The queue without undos of refused changes (and undos of those undos): the
+ * change they would undo never happened, so they are dropped unnamed. An
+ * undo left queued would fail for good and hold every later change behind it.
+ */
+function withoutUndosOf(queue, refusedIds) {
+  const gone = new Set(refusedIds);
+  let kept = queue;
+  let dropped = true;
+  while (dropped) {
+    const next = kept.filter((entry) => !(entry.command.type === 'undo' && gone.has(entry.command.undoes)));
+    dropped = next.length !== kept.length;
+    for (const entry of kept) {
+      if (!next.includes(entry)) {
+        gone.add(entry.command.op_id);
+      }
+    }
+    kept = next;
+  }
+  return kept;
+}
+
 function backoffFor(attempt) {
   const index = Math.min(attempt, BACKOFF_MS.length) - 1;
   return BACKOFF_MS[Math.max(index, 0)];
@@ -156,13 +178,17 @@ export function createOutbox({
     const applied = new Set(result?.applied || []);
     const rejected = result?.rejected || [];
     const done = new Set([...applied, ...rejected.map((entry) => entry.op_id)]);
+    const refusedIds = new Set(refused.map((entry) => entry.command.op_id));
     for (const entry of rejected) {
       const command = sent.find((candidate) => candidate.op_id === entry.op_id);
-      if (command) {
-        refused = [...refused, { command, code: entry.code || 'refused' }];
+      // An undo of a refused change has nothing to undo: it goes unnamed.
+      const undoesRefused = command?.type === 'undo' && refusedIds.has(command.undoes);
+      if (command && !undoesRefused) {
+        refused = [...refused, { command, code: entry.code || 'refused', at: now() }];
       }
+      refusedIds.add(entry.op_id);
     }
-    queue = queue.filter((entry) => !done.has(entry.command.op_id));
+    queue = withoutUndosOf(queue.filter((entry) => !done.has(entry.command.op_id)), refusedIds);
     persist();
     const acknowledged = sent.filter((command) => applied.has(command.op_id));
     log.info('agenda.editor.autosaved', {
