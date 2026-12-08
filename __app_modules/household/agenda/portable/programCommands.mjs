@@ -305,6 +305,18 @@ function withoutDate(list, date) {
   return (list || []).filter((entry) => entry !== date);
 }
 
+function requirePerson(person) {
+  const known = isObject(person) && ['user', 'guest'].includes(person.kind);
+  if (!known || typeof person.id !== 'string' || !person.id) {
+    fail('invalid_command', 'A person is a user or a guest, by id');
+  }
+  return person;
+}
+
+function samePerson(a, b) {
+  return a?.kind === b.kind && a?.id === b.id;
+}
+
 function withDate(list, date) {
   return [...(list || []), date].sort();
 }
@@ -434,6 +446,32 @@ const handlers = {
       section.rows.splice(position, 0, rowId);
     };
     return { paths: [['rows', rowId]], placed: [rowId], apply, dates: null };
+  },
+
+  // A person here for one date (a guest): someone already here for other
+  // dates gains the date; someone always here needs nothing added.
+  'add-person'({ program, command, currentDate }) {
+    requireOpenDate(command.date, currentDate);
+    const person = requirePerson(command.person);
+    const people = program.people || [];
+    const existing = people.find((entry) => samePerson(entry.person, person));
+    if (existing && !existing.on) {
+      fail('invalid_command', 'Already one of the people');
+    }
+    const idUsed = people.some((entry) => entry.id === command.id);
+    if (!existing && (typeof command.id !== 'string' || !SAFE_ID.test(command.id) || idUsed)) {
+      fail('invalid_command', 'A new person needs an unused id');
+    }
+    const apply = () => {
+      program.people = program.people || [];
+      const here = program.people.find((entry) => samePerson(entry.person, person));
+      if (!here) {
+        program.people.push({ id: command.id, person: { kind: person.kind, id: person.id }, on: [command.date] });
+      } else if (!here.on.includes(command.date)) {
+        here.on = withDate(here.on, command.date);
+      }
+    };
+    return { paths: [['people']], apply, dates: null };
   },
 
   'delete-row'({ program, command, currentDate }) {

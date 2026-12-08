@@ -101,6 +101,29 @@ describe('rows', () => {
     const nowhere = { type: 'add-row', rowId: 'd', row, section: 'nowhere', date: '2026-01-18' };
     expect(failure(nowhere)).toBe('invalid_command');
   });
+  it('add-person brings someone for one date, outside any rotation', () => {
+    const person = { kind: 'guest', id: 'visitor-1' };
+    const { program, before } = run({ type: 'add-person', id: 'g1', person, date: '2026-01-18' });
+    expect(program.people).toEqual([
+      { id: 'p1', person: { kind: 'user', id: 'person-1' } },
+      { id: 'g1', person, on: ['2026-01-18'] },
+    ]);
+    expect(before).toEqual({ path: ['people'], value: fixture().people });
+  });
+  it('add-person adds the date to someone already here for other dates', () => {
+    const person = { kind: 'guest', id: 'visitor-1' };
+    const once = run({ type: 'add-person', id: 'g1', person, date: '2026-01-18' }).program;
+    const twice = run({ type: 'add-person', id: 'g2', person, date: '2026-01-25' }, once).program;
+    expect(twice.people[1]).toEqual({ id: 'g1', person, on: ['2026-01-18', '2026-01-25'] });
+  });
+  it('add-person refuses someone always here, a used id, a passed date', () => {
+    const standing = { type: 'add-person', id: 'g1', person: { kind: 'user', id: 'person-1' }, date: '2026-01-18' };
+    expect(failure(standing)).toBe('invalid_command');
+    const usedId = { type: 'add-person', id: 'p1', person: { kind: 'guest', id: 'x' }, date: '2026-01-18' };
+    expect(failure(usedId)).toBe('invalid_command');
+    const passed = { type: 'add-person', id: 'g1', person: { kind: 'guest', id: 'x' }, date: '2026-01-04' };
+    expect(failure(passed)).not.toBeNull();
+  });
   it('delete-row ends a row that has played before the date', () => {
     const { program } = run({ type: 'delete-row', row: 'a', date: '2026-01-18' });
     expect(program.rows.a.span.until).toBe('2026-01-17');
