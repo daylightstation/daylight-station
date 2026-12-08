@@ -101,21 +101,37 @@ export class AgendaContentAdapter {
     return found.document;
   }
 
+  /** Past weeks stay reachable on an archived series; only the current list is withdrawn. */
   async programList(request) {
     const {seriesId, series, route} = request;
-    const common = commonFields(seriesId);
-    if (series.status !== 'active') {
-      const id = `agenda:${seriesId}/current`;
-      const weeks = nav(`agenda:${seriesId}/weeks`, 'Past weeks');
-      return {...common, id, title:series.title, notice:'This series is archived.', items:[weeks]};
-    }
     if (route === 'weeks') {
-      return this.pastWeeks(request);
+      return this.guarded(request, () => this.pastWeeks(request));
     }
     if (route === 'plans') {
-      return this.listById(request);
+      return this.guarded(request, () => this.listById(request));
+    }
+    if (series.status !== 'active') {
+      return this.noListMenu({seriesId, series, notice:'This series is archived.'});
     }
     return this.currentList(request);
+  }
+
+  /** The menu a screen ends on when nothing can be shown: a notice and the way to past weeks. */
+  noListMenu({seriesId, series, notice = 'No list is available.'}) {
+    const id = `agenda:${seriesId}/current`;
+    const weeks = nav(`agenda:${seriesId}/weeks`, 'Past weeks');
+    return {...commonFields(seriesId), id, title:series.title, notice, items:[weeks]};
+  }
+
+  /** Runs `read`; any failure ends on the no-list menu, logged without file paths. */
+  async guarded({seriesId, series, route}, read) {
+    try {
+      return await read();
+    } catch (error) {
+      const failure = {seriesId, route: route ?? 'current', code: error.code ?? null};
+      this.logger.warn?.('agenda.occurrence.unavailable', failure);
+      return this.noListMenu({seriesId, series});
+    }
   }
 
   /** A written list, or null when it is missing, broken by hand or cannot be read at all. */
@@ -137,6 +153,10 @@ export class AgendaContentAdapter {
    * so a screen always has something to start.
    */
   async currentList(request) {
+    return this.guarded(request, () => this.currentOrFallback(request));
+  }
+
+  async currentOrFallback(request) {
     const {householdId, seriesId} = request;
     const ids = {householdId, seriesId};
     let meeting;
@@ -162,7 +182,10 @@ export class AgendaContentAdapter {
     }
     const label = occurrenceLabel(meeting.current);
     const menu = await this.projectList({...request, plan, label, preview:false});
-    if (meeting.skipped && menu.items.length) {
+    if (!menu.items.length) {
+      return this.fallbackList({...request, date, error:null, reason:'nothing_to_show', tried:date});
+    }
+    if (meeting.skipped) {
       const skippedLabel = formatMeetingLabel(meeting.skipped);
       menu.notice = `No ${request.series.title} on ${skippedLabel}. Next: ${formatMeetingLabel(date)}.`;
     }
@@ -196,33 +219,51 @@ export class AgendaContentAdapter {
   }
 
   /**
-   * The newest readable list on or before the current meeting (else the newest
-   * of all), with a notice. Without a readable program, skips are not known and
-   * the current meeting is taken from the calendar alone.
+   * The newest list on or before the current meeting that has something to
+   * show (else any later one), with a notice; when there is none, or the
+   * lists cannot be read, the no-list menu. Logged without file paths.
    */
-  async fallbackList({householdId, seriesId, series, date, error, viewer}) {
-    const ids = {householdId, seriesId};
-    const bound = date ?? currentOccurrence({now:this.clock(), calendar:series.calendar}).date;
-    const written = await this.programs.store.listOccurrences(ids);
-    const readable = written.filter((entry) => entry.document).reverse();
-    const choice = readable.find((entry) => entry.date <= bound) ?? readable[0];
+  async fallbackList(request) {
+    const {seriesId, series, date, error, reason = null} = request;
     this.logger.warn?.('agenda.occurrence.fallback', {
       seriesId,
       date,
-      served: choice?.date ?? null,
       code: error?.code ?? null,
-      message: error?.message ?? null,
+      reason: reason ?? (error ? 'unwritable' : 'missing'),
     });
-    const plan = choice ? await this.readWritten({...ids, planId:`occ-${choice.date}`}) : null;
-    if (!plan) {
-      const id = `agenda:${seriesId}/current`;
-      const weeks = nav(`agenda:${seriesId}/weeks`, 'Past weeks');
-      return {...commonFields(seriesId), id, title:series.title, notice:'No list is available.', items:[weeks]};
+    try {
+      const menu = await this.firstShowable(request);
+      if (menu) {
+        return menu;
+      }
+    } catch (failure) {
+      this.logger.warn?.('agenda.occurrence.fallback_failed', {seriesId, date, code: failure.code ?? null});
     }
-    const label = formatMeetingLabel(choice.date);
-    // Played as plain items: a launch check would refuse a list that is not the current one.
-    const menu = await this.projectList({seriesId, plan, label, preview:false, viewer, participantLaunchVersion:null});
-    return {...menu, notice:`Showing ${label}'s list`};
+    return this.noListMenu({seriesId, series});
+  }
+
+  async firstShowable({householdId, seriesId, series, date, tried = null, viewer}) {
+    const ids = {householdId, seriesId};
+    const bound = date ?? currentOccurrence({now:this.clock(), calendar:series.calendar}).date;
+    const written = await this.programs.store.listOccurrences(ids);
+    const readable = written.filter((entry) => entry.document && entry.date !== tried).reverse();
+    const before = readable.filter((entry) => entry.date <= bound);
+    const after = readable.filter((entry) => entry.date > bound);
+    for (const entry of [...before, ...after]) {
+      const plan = await this.readWritten({...ids, planId:`occ-${entry.date}`});
+      if (!plan) {
+        continue;
+      }
+      const label = formatMeetingLabel(entry.date);
+      // Played as plain items: a launch check would refuse a list that is not the current one.
+      const request = {seriesId, plan, label, preview:false, viewer, participantLaunchVersion:null};
+      const menu = await this.projectList(request);
+      if (menu.items.length) {
+        this.logger.info?.('agenda.occurrence.fallback_served', {seriesId, date, served: entry.date});
+        return {...menu, notice:`Showing ${label}'s list`};
+      }
+    }
+    return null;
   }
 
   /** Held meetings, newest first, named by their meeting date. */
