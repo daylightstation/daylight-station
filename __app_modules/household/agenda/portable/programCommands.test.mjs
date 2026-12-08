@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyCommand } from './programCommands.mjs';
+import { applyCommand, undoCheck } from './programCommands.mjs';
 import { rowState } from './presence.mjs';
 
 const span = { from: '2026-01-04', until: null };
@@ -46,7 +46,7 @@ describe('cells', () => {
   });
   it('clear-cell deletes the cell', () => {
     const { program } = run({ type: 'clear-cell', row: 'b', date: '2026-01-18' });
-    expect(program.rows.b.cells['2026-01-18']).toBeUndefined();
+    expect(program.rows.b.cells).toBeUndefined();
   });
   it('set-cell-on unchecks one date and checks it again', () => {
     const off = run({ type: 'set-cell-on', row: 'a', date: '2026-01-18', on: false });
@@ -65,7 +65,7 @@ describe('cells', () => {
   it('swap-cells exchanges two rows on one date', () => {
     const swapped = run({ type: 'swap-cells', first: 'a', second: 'b', date: '2026-01-18' });
     expect(swapped.program.rows.a.cells['2026-01-18']).toEqual({ input: 'src:5' });
-    expect(swapped.program.rows.b.cells['2026-01-18']).toBeUndefined();
+    expect(swapped.program.rows.b.cells).toBeUndefined();
     const values = { a: { input: 'src:5' }, b: { input: 'src:1' } };
     const given = run({ type: 'swap-cells', first: 'a', second: 'b', date: '2026-01-25', values });
     expect(given.program.rows.a.cells['2026-01-25']).toEqual({ input: 'src:5' });
@@ -189,7 +189,7 @@ describe('every command', () => {
     const start = fixture();
     const done = applyCommand(start, { type: 'set-cell', row: 'a', date: '2026-01-11', value: { input: 'src:9' } },
       { currentDate: '2026-01-04' });
-    expect(done.before.path).toEqual(['rows', 'a', 'cells']);
+    expect(done.before.path).toEqual(['rows', 'a', 'cells', '2026-01-11']);
     const undone = applyCommand(done.program, { type: 'restore', ...done.before }, { currentDate: '2026-01-04' });
     expect(undone.program).toEqual(start);
   });
@@ -269,20 +269,46 @@ describe('undoing an older structural edit', () => {
 
 describe('undoCheck', () => {
   it('is clean when the program still holds what the edit wrote', async () => {
-    const { undoCheck } = await import('./programCommands.mjs');
     const done = run({ type: 'set-cell', row: 'a', date: '2026-01-18', value: { input: 'x' } });
     expect(undoCheck(done.program, done.after)).toEqual({ clean: true, structural: false, current: [] });
     const changed = run({ type: 'set-cell', row: 'a', date: '2026-01-18', value: { input: 'y' } }, done.program);
     const check = undoCheck(changed.program, done.after);
     expect(check.clean).toBe(false);
-    expect(check.current).toEqual([{ path: ['rows', 'a', 'cells'], value: { '2026-01-18': { input: 'y' } } }]);
+    expect(check.current).toEqual([{ path: ['rows', 'a', 'cells', '2026-01-18'], value: { input: 'y' } }]);
   });
   it('treats a row or its place as structural', async () => {
-    const { undoCheck } = await import('./programCommands.mjs');
     const added = run(addRow('d', 'main'));
     const touched = run({ type: 'set-cell', row: 'd', date: '2026-01-18', value: { input: 'x' } }, added.program);
     expect(undoCheck(touched.program, added.after)).toMatchObject({ clean: false, structural: true });
     const moved = run({ type: 'move-row', row: 'd', section: 'extra' }, added.program);
     expect(undoCheck(moved.program, added.after)).toMatchObject({ clean: false, structural: true });
+  });
+});
+
+describe('undo touches only the date it changed', () => {
+  const undo = (program, done) => run({ type: 'restore', ...done.before }, program);
+
+  it('undoing the first cell of a row keeps a later date\'s cell', () => {
+    const first = run({ type: 'set-cell', row: 'a', date: '2026-01-18', value: { input: 'x:1' } });
+    const second = run({ type: 'set-cell', row: 'a', date: '2026-01-25', value: { input: 'x:2' } }, first.program);
+    expect(undoCheck(second.program, first.after).clean).toBe(true);
+    const undone = undo(second.program, first).program;
+    expect(undone.rows.a.cells).toEqual({ '2026-01-25': { input: 'x:2' } });
+  });
+  it('undoing the last cell removes the empty cell map', () => {
+    const first = run({ type: 'set-cell', row: 'a', date: '2026-01-18', value: { input: 'x:1' } });
+    expect(Object.hasOwn(undo(first.program, first).program.rows.a, 'cells')).toBe(false);
+  });
+  it('undoing one date\'s uncheck leaves another date unchecked', () => {
+    const first = run({ type: 'set-cell-on', row: 'a', date: '2026-01-18', on: false });
+    const second = run({ type: 'set-cell-on', row: 'a', date: '2026-01-25', on: false }, first.program);
+    expect(undoCheck(second.program, first.after).clean).toBe(true);
+    const undone = undo(second.program, first).program;
+    expect(undone.rows.a.off).toEqual(['2026-01-25']);
+  });
+  it('an undo of an uncheck sees a later re-check of the same date', () => {
+    const first = run({ type: 'set-cell-on', row: 'a', date: '2026-01-18', on: false });
+    const second = run({ type: 'set-cell-on', row: 'a', date: '2026-01-18', on: true }, first.program);
+    expect(undoCheck(second.program, first.after)).toMatchObject({ clean: false, structural: false });
   });
 });

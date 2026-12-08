@@ -7,7 +7,9 @@
  *
  * Never mutates its input. `before` and `after` are restore payloads that
  * undo and redo the edit: { path, value } for one change, otherwise
- * { changes: [{ path, value }], placements: [{ row, section, prev, next }] }.
+ * { changes: [{ path, value }], placements: [{ row, section, prev, next }],
+ *   memberships: [{ row, date, list, member }] }. Paths are recorded at the
+ * leaf (one cell, one date), so undoing one edit never reverts another.
  * A row's place is recorded by row id and neighbours, never by index, so an
  * undo puts back only that row. `dates` lists the meeting dates whose columns changed,
  * or null when the edit can change every open date.
@@ -19,6 +21,8 @@ import { rowState } from './presence.mjs';
 
 const ROW_SETTINGS = ['title', 'label', 'item', 'rule', 'setup'];
 const DATE_PATTERN = /^\d{4}-\d\d-\d\d$/;
+// Maps at this depth or deeper (rows.<id>.cells) are removed when an undo empties them.
+const MIN_PRUNED_DEPTH = 3;
 
 function fail(code, message) {
   throw Object.assign(new Error(message), { code });
@@ -62,7 +66,10 @@ function readAt(document, path) {
   return node;
 }
 
-/** Write `value` at `path`, creating objects on the way; undefined deletes the key. */
+/**
+ * Write `value` at `path`, creating objects on the way. Undefined deletes the
+ * key, and then removes maps it leaves empty inside a row (such as `cells`).
+ */
 function writeAt(document, path, value) {
   let node = document;
   for (const key of path.slice(0, -1)) {
@@ -72,28 +79,35 @@ function writeAt(document, path, value) {
     node = node[key];
   }
   const last = path[path.length - 1];
-  if (value === undefined) {
-    delete node[last];
-  } else {
+  if (value !== undefined) {
     node[last] = clone(value);
+    return;
+  }
+  delete node[last];
+  for (let depth = path.length - 1; depth >= MIN_PRUNED_DEPTH; depth -= 1) {
+    const holder = readAt(document, path.slice(0, depth - 1));
+    const key = path[depth - 1];
+    if (!isObject(holder?.[key]) || Object.keys(holder[key]).length) {
+      return;
+    }
+    delete holder[key];
   }
 }
 
-/**
- * The shortest prefix of `path` that holds the change: if part of the path
- * does not exist yet, restoring 'nothing' there removes everything the edit
- * created beneath it.
- */
-function changePath(document, path) {
-  let node = document;
-  for (let depth = 0; depth < path.length; depth += 1) {
-    const key = path[depth];
-    if (node === null || typeof node !== 'object' || !Object.hasOwn(node, key)) {
-      return path.slice(0, depth + 1);
-    }
-    node = node[key];
+/* ---------- memberships: one date in a row's `on` or `off` list ---------- */
+
+function membershipOf(program, { row, date, list }) {
+  const dates = program.rows[row]?.[list] || [];
+  return { row, date, list, member: dates.includes(date) };
+}
+
+function setMembership(program, { row, date, list, member }) {
+  const target = program.rows[row];
+  if (!target) {
+    fail('unknown_row', 'No such row');
   }
-  return path;
+  const without = withoutDate(target[list], date);
+  setList(target, list, member ? withDate(without, date) : without);
 }
 
 /* ---------- placements: where a row sits, by row id ---------- */
@@ -147,17 +161,20 @@ function place(program, placement) {
   section.rows.splice(position, 0, placement.row);
 }
 
-function restorePayload(document, paths, placedRows) {
+function restorePayload(document, { paths, placed, members }) {
   const changes = paths.map((path) => ({ path, value: clone(readAt(document, path)) }));
-  if (!placedRows.length && changes.length === 1) {
+  if (!placed.length && !members.length && changes.length === 1) {
     return changes[0];
   }
   const payload = {};
   if (changes.length) {
     payload.changes = changes;
   }
-  if (placedRows.length) {
-    payload.placements = placedRows.map((rowId) => placementOf(document, rowId));
+  if (placed.length) {
+    payload.placements = placed.map((rowId) => placementOf(document, rowId));
+  }
+  if (members.length) {
+    payload.memberships = members.map((entry) => membershipOf(document, entry));
   }
   return payload;
 }
@@ -196,6 +213,12 @@ export function undoCheck(program, after) {
     const value = readAt(program, change.path);
     if (JSON.stringify(value) !== JSON.stringify(change.value)) {
       current.push({ path: change.path, value: clone(value) });
+    }
+  }
+  for (const membership of after.memberships || []) {
+    const now = membershipOf(program, membership);
+    if (now.member !== membership.member) {
+      current.push(now);
     }
   }
   let placed = true;
@@ -339,9 +362,12 @@ const handlers = {
         }
       }
     };
-    const paths = [['rows', command.row, 'off'], ['rows', command.row, 'on']];
+    const members = [
+      { row: command.row, date: command.date, list: 'off' },
+      { row: command.row, date: command.date, list: 'on' },
+    ];
     const dates = row.rule?.kind === 'repeat' ? [command.date] : null;
-    return { paths, apply, dates };
+    return { paths: [], members, apply, dates };
   },
 
   'set-row-on'({ program, command, currentDate }) {
@@ -504,7 +530,8 @@ const handlers = {
   restore({ program, command, currentDate }) {
     const changes = payloadChanges(command);
     const placements = command.placements || [];
-    if (!changes.length && !placements.length) {
+    const memberships = command.memberships || [];
+    if (!changes.length && !placements.length && !memberships.length) {
       fail('invalid_command', 'Nothing to restore');
     }
     for (const change of changes) {
@@ -517,6 +544,13 @@ const handlers = {
         }
       }
     }
+    for (const membership of memberships) {
+      requireRow(program, membership.row);
+      requireOpenDate(membership.date, currentDate);
+      if (!['on', 'off'].includes(membership.list) || typeof membership.member !== 'boolean') {
+        fail('invalid_command', 'A restored checkbox needs its list and state');
+      }
+    }
     const apply = () => {
       for (const change of changes) {
         writeAt(program, change.path, change.value);
@@ -524,9 +558,13 @@ const handlers = {
       for (const placement of placements) {
         place(program, placement);
       }
+      for (const membership of memberships) {
+        setMembership(program, membership);
+      }
     };
     const placed = placements.map((placement) => placement.row);
-    return { paths: changes.map((change) => change.path), placed, apply, dates: null };
+    const members = memberships.map(({ row, date, list }) => ({ row, date, list }));
+    return { paths: changes.map((change) => change.path), placed, members, apply, dates: null };
   },
 };
 
@@ -539,10 +577,9 @@ export function applyCommand(program, command, { currentDate } = {}) {
   }
   const next = structuredClone(program);
   const plan = handler({ program: next, command, currentDate });
-  const paths = plan.paths.map((path) => changePath(program, path));
-  const placed = plan.placed || [];
-  const before = restorePayload(program, paths, placed);
+  const touched = { paths: plan.paths, placed: plan.placed || [], members: plan.members || [] };
+  const before = restorePayload(program, touched);
   plan.apply();
-  const after = restorePayload(next, paths, placed);
+  const after = restorePayload(next, touched);
   return { program: next, before, after, dates: plan.dates };
 }
