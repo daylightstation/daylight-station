@@ -4,6 +4,7 @@ import {
   dirExists,
   listYamlFiles,
   loadYamlSafe,
+  resolveYamlPath,
 } from '#system/utils/FileIO.mjs';
 
 /**
@@ -55,6 +56,27 @@ export function flattenWorkSegments(work) {
   };
   walk(work.groups);
   return out;
+}
+
+/**
+ * The work file a sidecar's `work:` names, as an absolute path: directly at
+ * `<libraryRoot>/<work>.yml`, else the first file whose path ends in
+ * `/<work>` (a corpus may file works under grouping folders above the
+ * composer folder). `index` is the library's `listYamlFiles` listing, or a
+ * function returning it, so callers can build it once and only when needed.
+ * @param {string|null} libraryRoot - `<libraryDir>/<domain>`
+ * @param {string} work - e.g. `tabernacle/1995-christmas`
+ * @param {string[]|(() => string[])} [index]
+ * @returns {string|null}
+ */
+export function resolveWorkPath(libraryRoot, work, index) {
+  if (!libraryRoot || typeof work !== 'string' || !work.trim()) return null;
+  const probe = (p) => { try { return p ? resolveYamlPath(p) : null; } catch { return null; } };
+  const found = probe(buildContainedPath(libraryRoot, work.trim()));
+  if (found) return found;
+  const list = typeof index === 'function' ? index() : index ?? listYamlFiles(libraryRoot, { recursive: true });
+  const match = (list ?? []).find((rel) => !isReserved(rel) && rel.endsWith(`/${work.trim()}`));
+  return match ? probe(path.join(libraryRoot, match)) : null;
 }
 
 const spanOf = (entry) => (Array.isArray(entry) && entry.length >= 2
@@ -115,13 +137,9 @@ export class YamlSurroundSegmentReader {
       if (isReserved(name)) continue;
       const doc = loadYamlSafe(path.join(folder, name));
       if (!isPlainObject(doc) || !doc.match?.contentId || typeof doc.work !== 'string') continue;
-      let work = libraryRoot ? loadYamlSafe(path.join(libraryRoot, doc.work)) : null;
-      if (!isPlainObject(work) && libraryRoot) {
-        // A corpus may file a work under grouping folders; find it by its tail.
-        libraryIndex ??= listYamlFiles(libraryRoot, { recursive: true });
-        const match = libraryIndex.find((rel) => !isReserved(rel) && rel.endsWith(`/${doc.work}`));
-        work = match ? loadYamlSafe(path.join(libraryRoot, match)) : null;
-      }
+      const workPath = resolveWorkPath(libraryRoot, doc.work,
+        () => (libraryIndex ??= listYamlFiles(libraryRoot, { recursive: true })));
+      const work = workPath ? loadYamlSafe(workPath) : null;
       if (!isPlainObject(work)) {
         this.#logger?.warn?.('surround-segments.work.missing', { works, file: name, work: doc.work });
         continue;

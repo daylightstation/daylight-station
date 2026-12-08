@@ -1,0 +1,301 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import YAML from 'yaml';
+import { YamlSurroundSegmentWriter } from './YamlSurroundSegmentWriter.mjs';
+import { YamlSurroundSegmentReader } from './YamlSurroundSegmentReader.mjs';
+import { YamlSurroundStore } from '../../../../playback/server/adapters/surround/YamlSurroundStore.mjs';
+import { leavesOf } from '../../domain/services/segmentEdit.mjs';
+
+const FIX = path.resolve(__dirname, '../../../../../shared/contracts/content-segments/__fixtures__');
+const FOLDER = 'christmas/tabernacle';
+const FILE = '1995-christmas-with-the-tabernacle-choir';
+const PAST = new Date('2020-01-01T00:00:00Z');
+
+let tmp; let rootDir; let libraryDir; let backupDir; let sidecarPath; let workPath;
+
+const writer = (extra = {}) => new YamlSurroundSegmentWriter({
+  rootDir, libraryDir, backupDir, clock: () => new Date(2026, 11, 7, 12, 0, 0), ...extra,
+});
+const read = (p) => fs.readFileSync(p, 'utf8');
+const ageFiles = (...files) => files.forEach((f) => fs.utimesSync(f, PAST, PAST));
+const leaf = (model, id) => leavesOf(model.root).find((l) => l.id === id);
+const findGroup = (nodes, title) => nodes.find((n) => n.type === 'group' && n.title === title);
+const save = (w, loaded, model = loaded.model) => w.save(FOLDER, FILE, { versions: loaded.versions, model });
+const rejection = async (promise) => { try { await promise; } catch (e) { return e; } throw new Error('expected a rejection'); };
+const filesUnder = (dir) => (fs.existsSync(dir)
+  ? fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, f)).filter((f) => fs.statSync(f).isFile())
+  : []);
+
+function place(workRel = `tabernacle/${FILE}.yml`) {
+  sidecarPath = path.join(rootDir, FOLDER, `${FILE}.yml`);
+  workPath = path.join(libraryDir, 'christmas', workRel);
+  fs.mkdirSync(path.dirname(sidecarPath), { recursive: true });
+  fs.mkdirSync(path.dirname(workPath), { recursive: true });
+  fs.copyFileSync(path.join(FIX, '1995.sidecar.yml'), sidecarPath);
+  fs.copyFileSync(path.join(FIX, '1995.work.yml'), workPath);
+}
+
+beforeEach(() => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'segment-writer-'));
+  rootDir = path.join(tmp, 'surround');
+  libraryDir = path.join(tmp, 'library');
+  backupDir = path.join(rootDir, '_backups', 'segments');
+  place();
+});
+afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+describe('YamlSurroundSegmentWriter', () => {
+  it('lists folders with their recordings', async () => {
+    const folders = await writer().listFolders();
+    expect(folders).toEqual([{
+      folder: FOLDER,
+      recordings: [{
+        file: FILE, title: 'Christmas with the Mormon Tabernacle Choir', contentId: 'plex:457910', segments: 11,
+        confidence: { verified: 0, derived: 5, guessed: 6, other: 0 }, readOnly: null,
+      }],
+    }]);
+  });
+
+  it('loads the edit model with versions, kinds and no sharers', async () => {
+    const loaded = await writer().load(FOLDER, FILE);
+    expect(loaded.contentId).toBe('plex:457910');
+    expect(leavesOf(loaded.model.root)).toHaveLength(11);
+    expect(loaded.kinds).toEqual(['song']);
+    expect(loaded.versions.sidecar).toMatch(/^[0-9a-f]{64}$/);
+    expect(loaded.sharedBy).toEqual([]);
+  });
+
+  it('saves an unchanged model byte for byte', async () => {
+    const [s0, w0] = [read(sidecarPath), read(workPath)];
+    const w = writer();
+    await save(w, await w.load(FOLDER, FILE));
+    expect(read(sidecarPath)).toBe(s0);
+    expect(read(workPath)).toBe(w0);
+    expect(fs.readdirSync(path.dirname(sidecarPath)).filter((f) => f.includes('segments-tmp'))).toEqual([]);
+  });
+
+  it('changes exactly the span line and the confidence line when one time moves', async () => {
+    const [s0, w0] = [read(sidecarPath), read(workPath)];
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    Object.assign(leaf(loaded.model, 's1'), { end: 397.25, handSet: true });
+    await save(w, loaded);
+    const before = s0.split('\n');
+    const after = read(sidecarPath).split('\n');
+    expect(after).toHaveLength(before.length);
+    const changed = after.map((line, i) => (line === before[i] ? null : i)).filter((i) => i !== null);
+    expect(changed).toHaveLength(2);
+    expect(after[changed[0]]).toBe('  - [168.6, 397.25]  # 2 O Little Town of Bethlehem: ch2 candidate only; lyrics unreadable; dips 2:48 and 6:39 · hand-set 2026-12-07');
+    expect(after[changed[1]]).toBe('confidence: [guessed, verified, derived, guessed, derived, derived, derived, guessed, derived, guessed, guessed]');
+    expect(read(workPath)).toBe(w0);
+  });
+
+  it('inserts a new segment into its group, renumbering n, with a hand-set comment', async () => {
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    const opening = findGroup(loaded.model.root, 'Opening');
+    opening.children.push({
+      type: 'segment', id: 'n1', origin: null, name: 'Fanfare: Brass', kind: 'song', song: null,
+      start: 571.2, end: 574, confidence: null, handSet: true, confidenceSet: false,
+    });
+    await save(w, loaded);
+    const sidecar = read(sidecarPath);
+    const doc = YAML.parse(sidecar);
+    expect(doc.spans).toHaveLength(12);
+    expect(doc.spans[3]).toEqual([571.2, 574]);
+    expect(doc.confidence).toHaveLength(12);
+    expect(doc.confidence[3]).toBe('verified');
+    expect(sidecar).toContain('  - [571.2, 574]  # hand-set 2026-12-07 (Content Segments)\n');
+    const work = YAML.parse(read(workPath));
+    expect(work.groups[0].segments[3]).toEqual({ n: 4, name: 'Fanfare: Brass', kind: 'song' });
+    expect(work.groups[1].segments[0]).toMatchObject({ n: 5, name: 'Carol of the Birds', performers: ['Choir'] });
+    expect(work.groups[4].segments[1].n).toBe(12);
+    const [recording] = new YamlSurroundSegmentReader({ rootDir, libraryDir }).read(FOLDER);
+    expect(recording.segments.map((s) => s.name)).toEqual([
+      'O Come, All Ye Faithful', 'O Little Town of Bethlehem', 'Joy to the World', 'Fanfare: Brass',
+      'Carol of the Birds', 'Angels We Have Heard on High', 'O Tannenbaum', 'The First Nowell',
+      'Lippai; Upon the Mountains', 'Jingle Bells', 'Silent Night', 'Hark! The Herald Angels Sing',
+    ]);
+    expect(read(workPath)).toContain('# Christmas with the Mormon Tabernacle Choir (1994).');
+  });
+
+  it('groups two segments into a new nested group that both readers accept', async () => {
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    const finale = findGroup(loaded.model.root, 'Finale');
+    finale.children = [{ type: 'group', id: 'n2', title: 'Encore', kind: 'section', children: finale.children }];
+    const names = leavesOf(loaded.model.root).map((l) => l.name);
+    await save(w, loaded);
+    const work = YAML.parse(read(workPath));
+    expect(work.groups[4]).toMatchObject({ title: 'Finale', groups: [{ kind: 'section', title: 'Encore' }] });
+    expect(work.groups[4].segments).toBeUndefined();
+    expect(work.groups[4].groups[0].segments.map((s) => s.performers)).toEqual([['Choir'], ['Choir', 'Brassworks', 'Organ']]);
+    const [recording] = new YamlSurroundSegmentReader({ rootDir, libraryDir }).read(FOLDER);
+    expect(recording.segments.map((s) => s.name)).toEqual(names);
+    fs.mkdirSync(path.join(rootDir, '_surrounds'));
+    fs.writeFileSync(path.join(rootDir, '_surrounds', 'christmas-hall.yml'),
+      'id: christmas-hall\nregions:\n  bottom:\n    - { module: segment-map, height: 60 }\n');
+    const logger = { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() };
+    const store = new YamlSurroundStore({ rootDir, libraryDir, logger });
+    const hit = store.lookup('plex:457910', 'Christmas with the Mormon Tabernacle Choir');
+    expect(hit?.segments).toHaveLength(11);
+    expect(logger.warn.mock.calls.map((c) => c[0])).not.toContain('surround.spans.mismatch');
+    expect(read(sidecarPath)).toBe(read(path.join(FIX, '1995.sidecar.yml')));
+  });
+
+  it('refuses a save when a file changed after load, writing nothing', async () => {
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    fs.appendFileSync(workPath, '# touched\n');
+    ageFiles(sidecarPath, workPath);
+    const [m0, m1] = [fs.statSync(sidecarPath).mtimeMs, fs.statSync(workPath).mtimeMs];
+    Object.assign(leaf(loaded.model, 's1'), { end: 397.25, handSet: true });
+    const err = await rejection(save(w, loaded));
+    expect(err).toMatchObject({ status: 409, code: 'changed' });
+    expect(err.current.versions.work).not.toBe(loaded.versions.work);
+    expect([fs.statSync(sidecarPath).mtimeMs, fs.statSync(workPath).mtimeMs]).toEqual([m0, m1]);
+    expect(filesUnder(backupDir)).toEqual([]);
+  });
+
+  it('refuses structural edits to a shared work, allows timing edits', async () => {
+    fs.copyFileSync(sidecarPath, path.join(rootDir, FOLDER, 'other-cut.yml'));
+    fs.writeFileSync(path.join(rootDir, 'christmas', 'medley.yml'),
+      `match:\n  contentId: plex:1\nparts:\n  - work: tabernacle/${FILE}\n`);
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    expect(loaded.sharedBy).toEqual(['christmas/medley', 'christmas/tabernacle/other-cut']);
+    const inserted = structuredClone(loaded.model);
+    findGroup(inserted.root, 'Opening').children.push({
+      type: 'segment', id: 'n1', origin: null, name: 'New', kind: 'song', song: null,
+      start: null, end: null, confidence: null, handSet: false, confidenceSet: false,
+    });
+    const err = await rejection(save(w, loaded, inserted));
+    expect(err).toMatchObject({ status: 409, code: 'shared-work', sharedBy: loaded.sharedBy });
+    Object.assign(leaf(loaded.model, 's1'), { end: 397.25, handSet: true });
+    await save(w, loaded);
+    expect(YAML.parse(read(sidecarPath)).spans[1]).toEqual([168.6, 397.25]);
+  });
+
+  it('finds a work under a grouping folder and writes it in place', async () => {
+    fs.rmSync(workPath);
+    place(`extra/tabernacle/${FILE}.yml`);
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    leaf(loaded.model, 's0').name = 'O Come, All Ye Faithful (Adeste Fideles)';
+    await save(w, loaded);
+    expect(YAML.parse(read(workPath)).groups[0].segments[0].name).toBe('O Come, All Ye Faithful (Adeste Fideles)');
+    expect(fs.existsSync(path.join(libraryDir, 'christmas', 'tabernacle', `${FILE}.yml`))).toBe(false);
+  });
+
+  it('backs up both originals before writing', async () => {
+    const [s0, w0] = [read(sidecarPath), read(workPath)];
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    leaf(loaded.model, 's0').name = 'Adeste Fideles';
+    await save(w, loaded);
+    const backups = filesUnder(backupDir).map(read);
+    expect(backups).toContain(s0);
+    expect(backups).toContain(w0);
+  });
+
+  it('rewrites the sidecar on a rename-only change so its mtime advances', async () => {
+    ageFiles(sidecarPath);
+    const s0 = read(sidecarPath);
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    leaf(loaded.model, 's0').name = 'Adeste Fideles';
+    const out = await save(w, loaded);
+    expect(read(sidecarPath)).toBe(s0);
+    expect(fs.statSync(sidecarPath).mtimeMs).toBeGreaterThan(PAST.getTime());
+    expect(leaf(out.model, 's0').name).toBe('Adeste Fideles');
+    expect(out.versions.work).not.toBe(loaded.versions.work);
+  });
+
+  it('rejects invalid and read-only models with 400', async () => {
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    const bad = structuredClone(loaded.model);
+    leaf(bad, 's1').start = 100;
+    expect(await rejection(save(w, loaded, bad))).toMatchObject({ status: 400, code: 'invalid' });
+    fs.writeFileSync(sidecarPath, `${read(sidecarPath)}musicEndsAt: 2280\n`);
+    const ro = await w.load(FOLDER, FILE);
+    expect(ro.model.readOnly).toBe('times stored as starts');
+    const err = await rejection(save(w, ro, { ...ro.model, readOnly: null }));
+    expect(err).toMatchObject({ status: 400, code: 'invalid' });
+    expect(err.errors[0].code).toBe('read-only');
+  });
+
+  it('refuses paths outside the sidecar tree', async () => {
+    expect(await rejection(writer().load('../library/christmas', FILE))).toMatchObject({ status: 404 });
+    expect(await rejection(writer().load(FOLDER, '../../../library/christmas/tabernacle/x'))).toMatchObject({ status: 404 });
+  });
+
+  it('restores the sidecar when the work rename fails', async () => {
+    const s0 = read(sidecarPath);
+    const failing = {
+      ...fs.promises,
+      rename: (from, to) => (to === workPath ? Promise.reject(new Error('EIO')) : fs.promises.rename(from, to)),
+    };
+    const w = writer({ fsp: failing });
+    const loaded = await w.load(FOLDER, FILE);
+    Object.assign(leaf(loaded.model, 's0'), { name: 'Adeste', end: 160, handSet: true });
+    await expect(save(w, loaded)).rejects.toThrow('EIO');
+    expect(read(sidecarPath)).toBe(s0);
+    expect(fs.readdirSync(path.dirname(workPath)).filter((f) => f.includes('segments-tmp'))).toEqual([]);
+  });
+
+  it('creates spans and confidence for a sidecar that had no timing yet', async () => {
+    const bare = read(sidecarPath).replace(/^# TIMING[\s\S]*$/m, '');
+    fs.writeFileSync(sidecarPath, bare);
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    await save(w, loaded);
+    expect(read(sidecarPath)).toBe(bare);
+    Object.assign(leaf(loaded.model, 's0'), { start: 0, end: 164.3, handSet: true });
+    await save(w, await w.load(FOLDER, FILE), loaded.model);
+    const doc = YAML.parse(read(sidecarPath));
+    expect(doc.spans).toEqual([[0, 164.3], ...Array(10).fill(null)]);
+    expect(doc.confidence).toEqual(['verified', ...Array(10).fill(null)]);
+  });
+
+  it('turns a flat work into groups when a group is added', async () => {
+    const flat = read(workPath).replace(/^groups:[\s\S]*$/m, '')
+      + YAML.stringify({ segments: YAML.parse(read(workPath)).groups.flatMap((g) => g.segments) });
+    fs.writeFileSync(workPath, flat);
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    expect(loaded.model.shape).toBe('flat');
+    await save(w, loaded);
+    expect(read(workPath)).toBe(flat);
+    const kids = loaded.model.root.splice(9, 2);
+    loaded.model.root.push({ type: 'group', id: 'n1', title: 'Finale', kind: 'section', children: kids });
+    await save(w, await w.load(FOLDER, FILE), loaded.model);
+    const work = YAML.parse(read(workPath));
+    expect(work.segments).toBeUndefined();
+    expect(work.groups.map((g) => [g.title, g.segments.length])).toEqual([[undefined, 9], ['Finale', 2]]);
+    expect(work.groups[1].segments[1]).toMatchObject({ n: 11, name: 'Hark! The Herald Angels Sing', performers: ['Choir', 'Brassworks', 'Organ'] });
+    expect(read(workPath)).toContain('# Christmas with the Mormon Tabernacle Choir (1994).');
+  });
+
+  it('refuses a save whose result would drop a comment', async () => {
+    fs.writeFileSync(workPath, read(workPath).replace('song: silent-night\n', 'song: silent-night  # hymnal id\n'));
+    const [s0, w0] = [read(sidecarPath), read(workPath)];
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    leaf(loaded.model, 's9').song = null;
+    expect(await rejection(save(w, loaded))).toMatchObject({ status: 500, code: 'verify-failed' });
+    expect([read(sidecarPath), read(workPath)]).toEqual([s0, w0]);
+  });
+
+  it('refuses to dissolve a group that carries notes of its own', async () => {
+    fs.writeFileSync(workPath, read(workPath).replace('  title: Finale\n', '  title: Finale\n  facts:\n  - Closing set.\n'));
+    const w = writer();
+    const loaded = await w.load(FOLDER, FILE);
+    const finale = findGroup(loaded.model.root, 'Finale');
+    findGroup(loaded.model.root, 'Jingle Bells').children.push(...finale.children);
+    loaded.model.root.splice(loaded.model.root.indexOf(finale), 1);
+    expect(await rejection(save(w, loaded))).toMatchObject({ status: 400, code: 'invalid' });
+  });
+});
