@@ -12,11 +12,18 @@
  *
  * Layer: ADAPTER (1_adapters/trigger).
  *
+ * The binding keys (`home`, `when`, `variants`, `require`, `phone_response`;
+ * domain/TagBinding) are the exception to that rule: their values are maps and
+ * lists, and they are the tag's own, never a reader override. They are validated
+ * here (a bad one skips the tag like any other error), stay raw in `global` so a
+ * note write round-trips them, and their parsed form rides beside as `binding`.
+ *
  * Output shape:
  *   {
  *     [tagUid]: {
  *       global: { ...tagGlobalFields },
- *       overrides: { [readerId]: { ...overrideFields } }
+ *       overrides: { [readerId]: { ...overrideFields } },
+ *       binding?: TagBinding   (only when the tag declares one)
  *     }
  *   }
  *
@@ -27,6 +34,9 @@ import { ValidationError } from '#domains/core/errors/ValidationError.mjs';
 import { assertSafeKey } from "./safeKey.mjs";
 import { canonicalizeNfcUid } from "../../domain/nfcUid.mjs";
 import { isolateEntry } from "./sourcesParser.mjs";
+import { BINDING_KEYS, parseTagBinding } from "../../domain/TagBinding.mjs";
+
+const BINDING = new Set(BINDING_KEYS);
 
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -71,7 +81,9 @@ export function parseNfcTags(raw, knownReaders, { onSkip = null } = {}) {
     const overrides = {};
     for (const [k, v] of Object.entries(entry)) {
       assertSafeKey(k, 'tag field', rawUid);
-      if (isPlainObject(v)) {
+      if (BINDING.has(k)) {
+        global[k] = v;
+      } else if (isPlainObject(v)) {
         // Object value -> reader-override block. Key MUST be a registered reader.
         if (!knownReaders.has(k)) {
           throw new ValidationError(
@@ -85,7 +97,8 @@ export function parseNfcTags(raw, knownReaders, { onSkip = null } = {}) {
         global[k] = v;
       }
     }
-    out[uid] = { global, overrides };
+    const binding = parseTagBinding(entry, `tag "${rawUid}"`);
+    out[uid] = binding ? { global, overrides, binding } : { global, overrides };
     return true;
   }
 }

@@ -118,6 +118,9 @@ export function createDeviceApiRouter(config) {
     // The shared fleet service (createDeviceFleetControlService); built here only
     // when the caller has none.
     fleetService = null,
+    // The phone's sticker taps (device-dispatch PhoneNfcTapIngress), or an object
+    // whose handleTap reaches it once trigger dispatch is built later in boot.
+    phoneNfcTaps = null,
     logger = console
   } = config;
 
@@ -131,6 +134,7 @@ export function createDeviceApiRouter(config) {
 
   return createDeviceRouter({
     phoneInbox: getPhoneInboxService({ logger }),
+    phoneNfcTaps,
     fleetService: fleetService ?? createDeviceFleetControlService({ deviceServices, configService, callControl, logger }),
     presenceService: new DevicePresenceService({
       store: config.presenceStore ?? null,

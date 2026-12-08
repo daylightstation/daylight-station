@@ -7,6 +7,7 @@ import net.kckern.daylight.core.ProofStatement;
 import net.kckern.daylight.core.Replies;
 import net.kckern.daylight.core.Router;
 import net.kckern.daylight.core.backend.Backend;
+import net.kckern.daylight.core.spi.AttentionNotices;
 import net.kckern.daylight.core.spi.IdentityConfirmation;
 import net.kckern.daylight.core.spi.LinkKeySource;
 
@@ -59,6 +60,7 @@ public final class PushReceiverCapability implements Capability {
     private ScheduledExecutorService executor;
     private volatile PushLink link;
     private String installId;
+    private AttentionNotices localAttention;
 
     public PushReceiverCapability() { }
 
@@ -102,6 +104,9 @@ public final class PushReceiverCapability implements Capability {
             }
         }
         if (scheduler == null) scheduler = executorScheduler();
+        // A card with no push behind it (a sticker tap's answer), clamped like a push.
+        localAttention = new LocalAttention(renderer);
+        core.services().provide(AttentionNotices.class, localAttention);
         HelloProver prover = new HelloProver(() -> core.services().find(IdentityConfirmation.class), ProofStatement::signedAtNow);
         link = new PushLink(transport, scheduler, this::busUrl, this::hello, renderer,
                 line -> core.shell().note(NOTE, line), Math::random, prover);
@@ -115,6 +120,8 @@ public final class PushReceiverCapability implements Capability {
     @Override public void stop() {
         PushLink l = link;
         link = null;
+        if (localAttention != null) core.services().withdraw(AttentionNotices.class, localAttention);
+        localAttention = null;
         try { if (device != null) device.unwatchVisibility(); } catch (RuntimeException ignored) { }
         if (l != null) l.stop();
         // The service stays: it keeps the process for the next payload, which connects again.

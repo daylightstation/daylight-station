@@ -8,7 +8,15 @@
  * already-parsed shapes from the adapter.
  *
  * Precedence (later wins):
- *   reader.defaults  <  tag.global  <  tag.overrides[location]
+ *   reader.defaults  <  tag.global  <  first matching variant  <  tag.overrides[location]
+ *
+ * A tag with a binding (domain/TagBinding: `when`, `variants`, `require`,
+ * `phone_response`, `home`) is judged against the tap's context first: outside
+ * its `when` the answer is `{refused: 'CONDITION_NOT_MET', binding}` and nothing
+ * fires; otherwise the first variant whose `when` holds overrides the tag's own
+ * fields. A resolved intent carries `binding: {require, phoneResponse, home,
+ * label}` for the dispatcher. `target_state` conditions read the state of the
+ * tag's own target (before any variant), through `ctx.targetStateOf`.
  *
  * Reserved fields (action, target, content) follow the same chain. Other
  * fields (shader, volume, etc.) flow into intent.params.
@@ -23,6 +31,8 @@
 
 import { ValidationError } from '#domains/core/errors/ValidationError.mjs';
 import { canonicalizeNfcUid } from "../nfcUid.mjs";
+import { matches } from "./BindingConditions.mjs";
+import { BINDING_KEYS } from "../TagBinding.mjs";
 
 const RESERVED_KEYS = new Set([
   'action', 'target', 'content',
@@ -39,7 +49,22 @@ const RESERVED_KEYS = new Set([
 // Never actionable, never a shorthand candidate, and — critically — never
 // forwarded in intent.params: params become the device-URL query string,
 // where a leaked scanned_at was mis-parsed as a content id (2026-07-07 bug).
-const METADATA_KEYS = new Set(['scanned_at', 'note']);
+const METADATA_KEYS = new Set(['scanned_at', 'note', ...BINDING_KEYS]);
+
+/**
+ * What a binding contributes to the intent: the requirement and phone response
+ * of the variant that won (else the tag's), the room, and a label for the phone
+ * and the logs.
+ */
+function bindingSummary(binding, variant, note) {
+  const phoneResponse = variant?.phoneResponse ?? binding?.phoneResponse ?? null;
+  return {
+    require: variant?.require ?? binding?.require ?? 'none',
+    phoneResponse,
+    home: binding?.home ?? null,
+    label: phoneResponse?.title ?? (typeof note === 'string' && note.trim() ? note.trim() : null),
+  };
+}
 
 /**
  * A learner id becomes a URL segment downstream. `String(raw)` would happily
@@ -98,10 +123,12 @@ export class NfcResolver {
    * @param {string} args.value     raw tag UID (case-insensitive)
    * @param {Object} args.registry  the `nfc` slice of the trigger registry: { locations, tags }
    * @param {Object} args.contentIdResolver  has `.resolve(compound)` -> truthy if valid
-   * @returns {Object|null} resolved intent { action, target, content, params, ... } or null if not registered
+   * @param {Object} [args.ctx]  the tap: {userId, minuteOfDay, weekday, targetStateOf(deviceId)} (BindingConditions)
+   * @returns {Object|null} resolved intent { action, target, content, params, binding, ... },
+   *   `{refused: 'CONDITION_NOT_MET', binding}` outside the tag's `when`, or null if not registered
    * @throws {ValidationError} if shorthand expansion is ambiguous
    */
-  static resolve({ location, value, registry, contentIdResolver }) {
+  static resolve({ location, value, registry, contentIdResolver, ctx = {} }) {
     const locationConfig = registry?.locations?.[location];
     if (!locationConfig) return null;
 
@@ -112,10 +139,30 @@ export class NfcResolver {
     const tag = registry?.tags?.[uid];
     if (!tag) return null;
 
-    // Merge: readerDefaults < tagGlobal < tagOverridesForLocation
+    // The binding judges the tap before anything resolves: outside its `when`
+    // nothing fires, and the first variant that holds replaces the tag's fields.
+    // target_state reads the tag's own target, before a variant could move it.
+    const binding = tag.binding ?? null;
+    let variant = null;
+    if (binding) {
+      const baseTarget = tag.overrides?.[location]?.target ?? tag.global?.target ?? locationConfig.target;
+      const tapCtx = {
+        userId: ctx.userId ?? null,
+        minuteOfDay: ctx.minuteOfDay,
+        weekday: ctx.weekday,
+        targetState: () => (typeof ctx.targetStateOf === 'function' ? ctx.targetStateOf(baseTarget) : null),
+      };
+      if (!matches(binding.when, tapCtx)) {
+        return { refused: 'CONDITION_NOT_MET', location, binding: bindingSummary(binding, null, tag.global?.note) };
+      }
+      variant = binding.variants.find((v) => matches(v.when, tapCtx)) ?? null;
+    }
+
+    // Merge: readerDefaults < tagGlobal < variant < tagOverridesForLocation
     const merged = {
       ...(locationConfig.defaults || {}),
       ...(tag.global || {}),
+      ...(variant?.fields || {}),
       ...(tag.overrides?.[location] || {}),
     };
 
@@ -205,6 +252,7 @@ export class NfcResolver {
       || intent.endpoint !== undefined;
     if (!hasDispatchable) return null;
 
+    if (binding) intent.binding = bindingSummary(binding, variant, tag.global?.note);
     return intent;
   }
 

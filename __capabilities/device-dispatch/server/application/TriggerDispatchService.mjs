@@ -18,6 +18,19 @@
  * resolved intent to a Response (mapIntentToResponse) and dispatches it via
  * the responseHandlers registry (dispatchResponse) + WS broadcast.
  *
+ * The tap's context. A binding with conditions (TagBinding: `when`, `variants`)
+ * is judged against `{userId, minuteOfDay, weekday, targetStateOf}`: the actor
+ * from `event.meta.actor`, the wall clock in the injected `timezone`, and the
+ * target's state through ITargetStateReader. A binding's `require` is checked
+ * against what the ingress established (`event.meta.lockState`, and
+ * `event.meta.biometric`, set only after a verified proof): `unlock` needs an
+ * unlocked phone or a biometric, `biometric` needs a biometric. An event with no
+ * such meta (a fixed reader, the GET route) meets neither, so a sticker that
+ * requires one fires only from the phone. A refused tap releases its debounce
+ * key, so the confirmed retry is not swallowed. Results carry `label` and
+ * `phoneResponse` for the phone; `trigger.fired` logs carry `actor` and
+ * `transport` when the event has them.
+ *
  * @module applications/trigger/TriggerDispatchService
  */
 
@@ -31,6 +44,8 @@ import { createDebounce } from "./guards/debounce.mjs";
 import { TriggerEvent } from "../domain/TriggerEvent.mjs";
 import { canonicalizeNfcUid } from "../domain/nfcUid.mjs";
 import { voiceKeyword } from "../domain/services/VoiceResolver.mjs";
+import { localClock } from "../domain/services/BindingConditions.mjs";
+import { assertTargetStateReader } from "./ports/ITargetStateReader.mjs";
 
 // Own-property lookup: a location called "constructor" or "toString" must be
 // LOCATION_NOT_FOUND, not an inherited Object member passed off as config.
@@ -66,6 +81,8 @@ export class TriggerDispatchService {
   #clock;
   #createDispatchId;
   #scheduler;
+  #timezone;
+  #targetStateReader;
 
   // Per-(intent.target) HA automation guard suppression. When a trigger
   // fires for one of these targets, we disable the named automation for
@@ -111,6 +128,12 @@ export class TriggerDispatchService {
     clock = () => Date.now(),
     createDispatchId,
     scheduler,
+    // The household timezone (or a function answering it) that `when.time` and
+    // `when.days` are read in. Null: the process's own.
+    timezone = null,
+    // ITargetStateReader for `when.target_state`. Null: no state is known, so a
+    // target_state condition never holds.
+    targetStateReader = null,
   }) {
     if (typeof createDispatchId !== 'function') throw new Error('TriggerDispatchService requires createDispatchId');
     if (!scheduler?.after) throw new Error('TriggerDispatchService requires scheduler');
@@ -129,6 +152,41 @@ export class TriggerDispatchService {
     this.#clock = clock;
     this.#createDispatchId = createDispatchId;
     this.#scheduler = scheduler;
+    this.#timezone = timezone;
+    this.#targetStateReader = targetStateReader ? assertTargetStateReader(targetStateReader) : null;
+  }
+
+  /** The tap's context for binding conditions (BindingConditions). */
+  #bindingContext(event, nowMs) {
+    let timezone = null;
+    try {
+      timezone = typeof this.#timezone === 'function' ? this.#timezone() : this.#timezone;
+    } catch (err) {
+      this.#logger.warn?.('trigger.timezone.failed', { error: err?.message });
+    }
+    const reader = this.#targetStateReader;
+    return {
+      userId: event.meta?.actor?.userId ?? null,
+      ...localClock(nowMs, timezone),
+      targetStateOf: (deviceId) => {
+        if (!reader || !deviceId) return null;
+        try {
+          return reader.stateOf(deviceId) ?? null;
+        } catch (err) {
+          this.#logger.warn?.('trigger.target_state.failed', { target: deviceId, error: err?.message });
+          return null;
+        }
+      },
+    };
+  }
+
+  /** What the event's ingress established, for a binding's `require`. */
+  static #unmetRequirement(required, meta) {
+    const biometric = meta?.biometric === true;
+    const unlocked = biometric || meta?.lockState === 'unlocked';
+    if (required === 'biometric' && !biometric) return { code: 'CONFIRMATION_REQUIRED', require: 'biometric' };
+    if (required === 'unlock' && !unlocked) return { code: 'UNLOCK_REQUIRED', require: 'unlock' };
+    return null;
   }
 
   /**
@@ -263,12 +321,14 @@ export class TriggerDispatchService {
       }
     }
 
+    const ctx = this.#bindingContext(event, startedAt);
     const resolve = () => ResolverRegistry.resolve({
       modality,
       location,
       value,
       registry: this.#config,
       contentIdResolver: this.#contentIdResolver,
+      ctx,
     });
     let intent;
     try {
@@ -287,7 +347,7 @@ export class TriggerDispatchService {
       return { ok: false, code, error: err.message, location, modality, value: normalizedValue, dispatchId };
     }
 
-    const baseLog = { location, modality, value: normalizedValue, registered: !!intent, dispatchId };
+    const baseLog = { location, modality, value: normalizedValue, registered: !!intent, dispatchId, ...TriggerDispatchService.#who(event) };
 
     if (!intent) {
       if (modality === 'nfc') {
@@ -299,6 +359,29 @@ export class TriggerDispatchService {
       // per physical tap collapse to a single placeholder write + notify.
       this.#debounce.set(debounceKey, this.#clock());
       return { ok: false, code: 'TRIGGER_NOT_REGISTERED', error: `Trigger not registered: ${normalizedValue}`, location, modality, value: normalizedValue, dispatchId };
+    }
+
+    // A binding that refuses this tap: outside its `when`, or a `require` the
+    // ingress has not met. Nothing fires, and the debounce key is released so
+    // the retry (unlocked, or with a proof) goes through.
+    const binding = intent.binding ?? null;
+    const phoneFields = { label: binding?.label ?? null, phoneResponse: binding?.phoneResponse ?? null, home: binding?.home ?? null };
+    const refusal = intent.refused
+      ? { code: intent.refused, require: null }
+      : TriggerDispatchService.#unmetRequirement(binding?.require ?? 'none', event.meta);
+    if (refusal) {
+      this.#debounce.delete(debounceKey);
+      this.#logger.info?.('trigger.fired', { ...baseLog, ok: false, code: refusal.code, ...(refusal.require ? { require: refusal.require } : {}) });
+      this.#emit(location, modality, { location, modality, value: normalizedValue, registered: true, dispatchId, ok: false, code: refusal.code });
+      return {
+        ok: false, code: refusal.code, error: refusal.code === 'CONDITION_NOT_MET' ? 'Condition not met' : `Requires ${refusal.require}`,
+        ...(refusal.require ? { require: refusal.require } : {}),
+        location, modality, value: normalizedValue, dispatchId, ...phoneFields,
+      };
+    }
+    if (binding) {
+      const { binding: _binding, ...plain } = intent;
+      intent = plain;
     }
 
     // Normalize resolver output to a Response. NFC/state resolvers return an
@@ -338,7 +421,7 @@ export class TriggerDispatchService {
     if (options.dryRun) {
       this.#logger.info?.('trigger.fired', { ...baseLog, action: logAction, target, dryRun: true });
       this.#emit(location, modality, { ...summary, dryRun: true });
-      return { ok: true, dryRun: true, ...summary, response };
+      return { ok: true, dryRun: true, ...summary, ...phoneFields, response };
     }
 
     // Suppress the Zombie Wake Guard (or any per-target guard) for the duration
@@ -365,7 +448,7 @@ export class TriggerDispatchService {
       else this.#debounce.set(debounceKey, this.#clock());
       this.#logger.info?.('trigger.fired', { ...baseLog, action: logAction, target, ok: true, elapsedMs });
       this.#emit(location, modality, { ...summary, ok: true });
-      return { ok: true, ...summary, dispatch: dispatchResult, elapsedMs };
+      return { ok: true, ...summary, ...phoneFields, dispatch: dispatchResult, elapsedMs };
     } catch (err) {
       const elapsedMs = this.#clock() - startedAt;
       // On failure, ensure no debounce entry persists — user should be
@@ -374,8 +457,17 @@ export class TriggerDispatchService {
       const code = (err instanceof UnknownResponseKindError || err instanceof UnknownActionError) ? 'UNKNOWN_ACTION' : 'DISPATCH_FAILED';
       this.#logger.error?.('trigger.fired', { ...baseLog, action: logAction, target, ok: false, error: err.message, code, elapsedMs });
       this.#emit(location, modality, { ...summary, ok: false, error: err.message });
-      return { ok: false, code, error: err.message, ...summary, elapsedMs };
+      return { ok: false, code, error: err.message, ...summary, ...phoneFields, elapsedMs };
     }
+  }
+
+  /** The actor and transport of an event, for its log lines; empty for an event without them. */
+  static #who(event) {
+    const out = {};
+    const actor = event?.meta?.actor;
+    if (actor && typeof actor === 'object') out.actor = { userId: actor.userId ?? null, deviceId: actor.deviceId ?? null };
+    if (typeof event?.meta?.transport === 'string') out.transport = event.meta.transport;
+    return out;
   }
 
   async handleTrigger(location, modality, value, options = {}) {

@@ -55,15 +55,16 @@ export class ResolverRegistry {
    * @param {string} args.value
    * @param {Object} args.registry  the unified registry from buildTriggerRegistry
    * @param {Object} [args.contentIdResolver]  required by some modalities (nfc)
+   * @param {Object} [args.ctx]  the tap's context, for modalities whose bindings carry conditions (nfc)
    * @returns {Object|null} resolved intent or null if unregistered
    * @throws {UnknownModalityError} if no resolver is registered for the modality
    */
-  static resolve({ modality, location, value, registry, contentIdResolver }) {
+  static resolve({ modality, location, value, registry, contentIdResolver, ctx }) {
     const Resolver = resolvers[modality];
     if (!Resolver) throw new UnknownModalityError(modality);
 
     const modalityRegistry = registry?.[modality];
-    return Resolver.resolve({ location, value, registry: modalityRegistry, contentIdResolver });
+    return Resolver.resolve({ location, value, registry: modalityRegistry, contentIdResolver, ctx });
   }
 }
 
