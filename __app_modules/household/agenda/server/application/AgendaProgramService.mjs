@@ -969,7 +969,9 @@ export class AgendaProgramService {
       });
 
       return {
-        series: { series_id: series.series_id, title: series.title, calendar, etag: seriesEtag(seriesDigest) },
+        series: {
+          series_id: series.series_id, title: series.title, image: series.image ?? null, calendar, etag: seriesEtag(seriesDigest),
+        },
         revision: program.revision,
         current,
         program,

@@ -1,4 +1,4 @@
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {writeFile} from 'node:fs/promises';
 import {assertShadowDataRoot} from '../../../_lib/agendaShadowDataRoot.mjs';
 import {addDays,localDate,WEEKDAYS} from '../../../../__app_modules/household/agenda/portable/occurrences.mjs';
@@ -8,17 +8,12 @@ import {createFixtureCleanup} from './cleanup.mjs';
 export const AGENDAS='/api/v1/admin/content/agendas';
 export {formatMeetingLabel};
 
-/** Days from today to the meeting the fixture's series is moved onto: migration refuses one within a day. */
+/** Days from today to the fixture series' meeting day, so its current meeting is a known date. */
 const MEETING_IN_DAYS=3;
 
 async function ok(response,what) {
  if (response.ok()) return response;
  throw Error(`${what}: ${response.url()} answered ${response.status()}: ${await response.text()}`);
-}
-
-/** The digest the migration's apply takes: sha256 of the dry run as the CLI saves it. */
-function reviewDigestOf(result) {
- return createHash('sha256').update(`${JSON.stringify(result,null,2)}\n`).digest('hex');
 }
 
 /**
@@ -62,24 +57,20 @@ export async function createAgendaFixture({page,request,createCleanupContext,fet
  }
 
  /**
-  * Create the series on weekly plans, move it onto one program through the
-  * migration routes (dry run, then apply with its digest), then add `rows`
-  * from the current meeting on. `participants` are agenda-series/v1
-  * participants: {id, person:{kind,id}} or {id, anonymous:true, display:{name, avatar:null}}.
-  * Rows: {id, title, label?, item, rule?, setup?}.
+  * Create the series, planned as one program and meeting MEETING_IN_DAYS from
+  * today, then add `rows` from the current meeting on. `participants` are
+  * {id, person:{kind,id}} or {id, anonymous:true, display:{name, avatar:null}},
+  * seeded as the program's people. Rows: {id, title, label?, item, rule?, setup?}.
   */
  async function createSeries({participants=[],rows=[]}={}) {
   const meetingDate=addDays(localDate({now:new Date(),timezone}),MEETING_IN_DAYS);
   const meetingDay=WEEKDAYS[new Date(`${meetingDate}T00:00:00Z`).getUTCDay()];
-  const series={schema:'agenda-series/v1',series_id:id,household_id:household,revision:0,title,
-   calendar:{frequency:'weekly',timezone,week_starts_on:'monday',default_day:'monday'},status:'active',
-   defaults:{participants,list:{sections:[{uid:'main',items:[]}]},activity_settings:{}}};
+  const people=participants.map(entry=>entry.person
+   ? {id:entry.id,person:{kind:entry.person.kind,id:entry.person.id}}
+   : {id:entry.id,anonymous:true,name:entry.display?.name || 'Guest'});
   manifest.seriesCreateAttempted=true;await saveManifest();
-  const created=await request.post(AGENDAS,{headers,data:{series}});
+  const created=await request.post(AGENDAS,{headers,data:{series_id:id,title,meeting_day:meetingDay,people}});
   manifest.seriesCreated=created.status()===201;await saveManifest();await ok(created,'create series');
-  const dryRun=await (await ok(await request.post(`${seriesPath}/program-migration/dry-run`,{headers,data:{meetingDay}}),'dry run')).json();
-  if (dryRun.report.blockers.length) throw Error(`Migration blocked: ${JSON.stringify(dryRun.report.blockers)}`);
-  await ok(await request.post(`${seriesPath}/program-migration/apply`,{headers,data:{meetingDay,reviewDigest:reviewDigestOf(dryRun)}}),'apply');
   const first=await table();
   if (first.current.date!==meetingDate) throw Error(`Expected the current meeting on ${meetingDate}, got ${first.current.date}`);
   if (rows.length) {

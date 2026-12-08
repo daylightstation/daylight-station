@@ -71,9 +71,9 @@ const at = (instant) => {
 const list = (address) => adapter.getList(address, { viewer: {}, participantLaunchVersion: 1 });
 const titles = (menu) => menu.items.map((item) => item.title);
 
-function install({ occurrences } = {}) {
+function install({ occurrences, image } = {}) {
   mkdirSync(seriesDir(), { recursive: true });
-  writeFileSync(path.join(seriesDir(), 'series.yml'), yaml.dump(series));
+  writeFileSync(path.join(seriesDir(), 'series.yml'), yaml.dump(image ? { ...series, image } : series));
   return store.writeProgram({ ...ids, document: program(occurrences) });
 }
 
@@ -109,6 +109,7 @@ beforeEach(() => {
     logger,
     programs: { store, service },
     resolveHousehold: async () => 'home',
+    householdId: 'home',
   });
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -329,5 +330,26 @@ describe('a program series on screens', () => {
     expect(menu.title).toBe('Together — 2026-12-07');
     expect(menu.preview).toBe(false);
     expect(existsSync(path.join(seriesDir('together'), 'plans', 'occ-2026-12-13.yml'))).toBe(false);
+  });
+});
+
+describe('the series picture', () => {
+  it('is the picture of every list of the series', async () => {
+    await install({ image: '/media/img/lists/series-art.jpg' });
+    expect((await list('agenda:midweek')).thumbnail).toBe('/media/img/lists/series-art.jpg');
+    expect((await list('agenda:midweek/current')).thumbnail).toBe('/media/img/lists/series-art.jpg');
+  });
+
+  it('answers a menu tile asking for it, without a viewer', async () => {
+    await install({ image: '/media/img/lists/series-art.jpg' });
+    expect(await adapter.getThumbnailUrl('midweek')).toBe('/media/img/lists/series-art.jpg');
+    expect(await adapter.getThumbnailUrl('midweek/current')).toBe('/media/img/lists/series-art.jpg');
+    expect(await adapter.getThumbnailUrl('nowhere')).toBeNull();
+  });
+
+  it('is absent when the series has none', async () => {
+    await install();
+    expect((await list('agenda:midweek')).thumbnail).toBeUndefined();
+    expect(await adapter.getThumbnailUrl('midweek')).toBeNull();
   });
 });

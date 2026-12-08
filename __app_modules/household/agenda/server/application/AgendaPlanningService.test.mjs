@@ -1,46 +1,110 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import yaml from 'js-yaml';
 import { YamlAgendaRepository } from '../adapters/YamlAgendaRepository.mjs';
+import { YamlProgramStore } from '../adapters/YamlProgramStore.mjs';
+import { validateProgram } from '../domain/programContract.mjs';
 import { AgendaPlanningService } from './AgendaPlanningService.mjs';
 
-const series = {schema:'agenda-series/v1',series_id:'family',household_id:'home',revision:0,title:'Together',calendar:{frequency:'weekly',timezone:'America/Los_Angeles',week_starts_on:'monday',default_day:'monday'},status:'active',defaults:{participants:[],list:{title:'Together',sections:[{uid:'s',items:[{uid:'i',title:'Song',play:'song'}]}]},activity_settings:{}}};
-let dir, repo, service, n;
-beforeEach(async () => { dir=mkdtempSync(path.join(tmpdir(),'agenda-')); n=0; repo=new YamlAgendaRepository({pathForHousehold:()=>dir}); service=new AgendaPlanningService({repository:repo,clock:()=>new Date('2026-11-16T20:00:00Z'),ids:Object.fromEntries(['plan','section','item','rosterEntry'].map(k=>[k,()=>`${k}_${++n}`])),resolveItemImage:async()=>null,validateActivities:async()=>({valid:true,errors:[]}),logger:{info(){}}}); await repo.mutateSeries({householdId:'home',seriesId:'family',expectedEtag:null,mutate:()=>series}); });
-afterEach(()=>rmSync(dir,{recursive:true,force:true}));
-const create=(requestId,weekOf='2026-11-16')=>service.createPlan({householdId:'home',seriesId:'family',weekOf,requestId});
-it('copies content independently and makes past plans immutable',async()=>{const p=await create('a'); const next=await create('b','2026-11-23'); next.document.list.sections[0].items[0].title='changed'; expect((await repo.readPlan({householdId:'home',planId:p.document.plan_id})).document.list.sections[0].items[0].title).toBe('Song'); const old=await create('old','2026-11-09'); await expect(service.savePlan({householdId:'home',planId:old.document.plan_id,expectedEtag:old.etag,plan:old.document})).rejects.toMatchObject({code:'past_plan'});});
-it('requires successful validation before publication and resolves only current published week',async()=>{const p=await create('a'); expect((await service.resolveCurrent({householdId:'home',seriesId:'family'})).document).toBeNull(); const published=await service.publishPlan({householdId:'home',planId:p.document.plan_id,expectedEtag:p.etag,viewer:{}}); expect(published.document.state).toBe('published'); expect((await service.resolveCurrent({householdId:'home',seriesId:'family'})).document.plan_id).toBe(p.document.plan_id);});
-it('rejects failed activity validation for publish and published edits',async()=>{const p=await create('a'); const rejected=new AgendaPlanningService({repository:repo,clock:()=>new Date('2026-11-16T20:00:00Z'),ids:{},resolveItemImage:async()=>null,validateActivities:async()=>({valid:false,errors:[{field:'activity',message:'Incomplete'}]}),logger:{info(){}}}); await expect(rejected.publishPlan({householdId:'home',planId:p.document.plan_id,expectedEtag:p.etag,viewer:{}})).rejects.toMatchObject({code:'invalid_agenda'}); const published=await service.publishPlan({householdId:'home',planId:p.document.plan_id,expectedEtag:p.etag,viewer:{}}); await expect(rejected.savePlan({householdId:'home',planId:p.document.plan_id,expectedEtag:published.etag,viewer:{},plan:{...published.document,title:'Changed'}})).rejects.toMatchObject({code:'invalid_agenda'}); expect((await repo.readPlan({householdId:'home',planId:p.document.plan_id})).document.title).toBe('Together');});
-it('blocks archived series creation and calendar changes with existing plans',async()=>{await create('a'); const s=await repo.readSeries({householdId:'home',seriesId:'family'}); await expect(service.saveSeries({householdId:'home',seriesId:'family',expectedEtag:s.etag,series:{...s.document,calendar:{...s.document.calendar,timezone:'UTC'}}})).rejects.toMatchObject({code:'calendar_locked'}); await service.archiveSeries({householdId:'home',seriesId:'family',expectedEtag:s.etag}); await expect(create('b','2026-11-23')).rejects.toMatchObject({code:'series_archived'});});
-it('never substitutes a future published week for the current local week',async()=>{const future=await create('future','2026-11-23'); await service.publishPlan({householdId:'home',planId:future.document.plan_id,expectedEtag:future.etag,viewer:{}}); const current=await service.resolveCurrent({householdId:'home',seriesId:'family'}); expect(current).toEqual({weekOf:'2026-11-16',document:null,etag:null,state:'missing'});});
+let dir, repo, store, service;
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), 'agenda-'));
+  repo = new YamlAgendaRepository({ pathForHousehold: () => dir });
+  store = new YamlProgramStore({ pathForHousehold: () => dir });
+  service = new AgendaPlanningService({
+    repository: repo,
+    programStore: store,
+    clock: () => new Date('2026-11-16T20:00:00Z'),
+    householdTimezone: 'America/Los_Angeles',
+    logger: { info() {} },
+  });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-it('hydrates defaults from the current directory while preserving copied plan snapshots',async()=>{
- const original=await repo.readSeries({householdId:'home',seriesId:'family'});
- const updated=structuredClone(original.document); updated.defaults.participants=[{id:'template',person:{kind:'guest',id:'visitor'},display:{name:'Old',avatar:null}}];
- await repo.mutateSeries({householdId:'home',seriesId:'family',expectedEtag:original.etag,mutate:()=>updated});
- service.resolveDisplay=async()=>({active:true,display:{name:'New',avatar:null}});
- const first=await create('hydrated'); expect(first.document.participants[0].display.name).toBe('New');
- service.resolveDisplay=async()=>({active:true,display:{name:'Later',avatar:null}});
- const copy=await service.createPlan({householdId:'home',seriesId:'family',weekOf:'2026-11-23',requestId:'copy',sourcePlanId:first.document.plan_id,sourceRevision:first.document.revision});
- expect(copy.document.participants[0].display.name).toBe('New');
+const seriesFile = (id, file) => path.join(dir, 'agendas', 'series', id, file);
+
+it('creates a series planned as one program, with an empty program and the chosen meeting day', async () => {
+  const created = await service.createSeries({ householdId: 'home', title: ' Game Night ', meetingDay: 'tuesday' });
+  expect(created.etag).toMatch(/^"/);
+  expect(created.document).toMatchObject({
+    schema: 'agenda-series/v2',
+    series_id: 'game-night',
+    title: 'Game Night',
+    status: 'active',
+    revision: 0,
+    calendar: { frequency: 'weekly', timezone: 'America/Los_Angeles', meeting_day: 'tuesday', rollover: '03:00' },
+  });
+  const program = yaml.load(readFileSync(seriesFile('game-night', 'program.yml'), 'utf8'));
+  expect(validateProgram(program).valid).toBe(true);
+  expect(program).toMatchObject({ people: [], sections: [{ uid: 'main', rows: [] }], rows: {}, occurrences: {} });
+  expect(await store.readHistory({ householdId: 'home', seriesId: 'game-night' })).toEqual({ held: {}, aliases: {} });
 });
-it('retains source UID artwork as an explicit reference through defaults and plan copies',async()=>{
- service.resolveItemImage=async({item})=>item.uid==='i'?'/media/img/lists/i.jpg':null;
- const first=await create('art');const item=first.document.list.sections[0].items[0];expect(item.uid).not.toBe('i');expect(item.image).toBe('/media/img/lists/i.jpg');
- const copy=await service.createPlan({householdId:'home',seriesId:'family',weekOf:'2026-11-23',requestId:'art-copy',sourcePlanId:first.document.plan_id,sourceRevision:first.document.revision});
- expect(copy.document.list.sections[0].items[0].image).toBe('/media/img/lists/i.jpg');
+
+it('gives a second series of the same title an unused id', async () => {
+  await service.createSeries({ householdId: 'home', title: 'Game Night', meetingDay: 'tuesday' });
+  const second = await service.createSeries({ householdId: 'home', title: 'Game Night', meetingDay: 'friday' });
+  expect(second.document.series_id).toBe('game-night-2');
+  expect((await repo.listSeries({ householdId: 'home' })).map(({ document }) => document.series_id))
+    .toEqual(['game-night', 'game-night-2']);
 });
-it('fails closed when an implicit artwork lookup is unavailable',async()=>{
- service.resolveItemImage=undefined;
- await expect(create('unavailable-art')).rejects.toMatchObject({code:'service_unavailable'});
- expect(await repo.listPlans({householdId:'home',seriesId:'family'})).toHaveLength(0);
+
+it('takes a chosen id, and refuses one already in use', async () => {
+  await service.createSeries({ householdId: 'home', title: 'A', meetingDay: 'monday', seriesId: 'chosen' });
+  await expect(service.createSeries({ householdId: 'home', title: 'B', meetingDay: 'monday', seriesId: 'chosen' }))
+    .rejects.toMatchObject({ code: 'identity_conflict' });
+  expect((await repo.readSeries({ householdId: 'home', seriesId: 'chosen' })).document.title).toBe('A');
 });
-it('saves a replacement of draft content without changing creation provenance',async()=>{
- const {replaceDraftContent}=await import('../../portable/copyContent.mjs');
- const original=await create('replace');const copied={participants:[],list:{sections:[]},activity_settings:{}};
- const replacement=replaceDraftContent(original.document,copied);
- const saved=await service.savePlan({householdId:'home',planId:original.document.plan_id,expectedEtag:original.etag,plan:replacement,viewer:{}});
- expect(saved.document.seeded_from).toEqual(original.document.seeded_from);expect(saved.document.list.sections).toEqual([]);
+
+it('refuses a missing title, an unknown day or an unsafe id', async () => {
+  await expect(service.createSeries({ householdId: 'home', title: '  ', meetingDay: 'someday', seriesId: '../x' }))
+    .rejects.toMatchObject({
+      code: 'invalid_request',
+      errors: [{ field: 'title' }, { field: 'meeting_day' }, { field: 'series_id' }],
+    });
+  expect(await repo.listSeries({ householdId: 'home' })).toEqual([]);
+});
+
+it('is unavailable without the program store or the household timezone', async () => {
+  const bare = new AgendaPlanningService({ repository: repo, clock: () => new Date(), logger: { info() {} } });
+  await expect(bare.createSeries({ householdId: 'home', title: 'A', meetingDay: 'monday' }))
+    .rejects.toMatchObject({ code: 'feature_unavailable' });
+});
+
+it('archives a series it created', async () => {
+  const created = await service.createSeries({ householdId: 'home', title: 'A', meetingDay: 'monday' });
+  const archived = await service.archiveSeries({ householdId: 'home', seriesId: 'a', expectedEtag: created.etag });
+  expect(archived.document.status).toBe('archived');
+  await expect(service.archiveSeries({ householdId: 'home', seriesId: 'a', expectedEtag: created.etag }))
+    .rejects.toMatchObject({ code: 'revision_conflict' });
+});
+
+it('sets and clears the series picture, with the series ETag', async () => {
+  const created = await service.createSeries({ householdId: 'home', title: 'A', meetingDay: 'monday' });
+  const set = await service.setSeriesImage({ householdId: 'home', seriesId: 'a', expectedEtag: created.etag, image: '/media/img/lists/art.jpg' });
+  expect(set.document.image).toBe('/media/img/lists/art.jpg');
+  await expect(service.setSeriesImage({ householdId: 'home', seriesId: 'a', expectedEtag: created.etag, image: null }))
+    .rejects.toMatchObject({ code: 'revision_conflict' });
+  const cleared = await service.setSeriesImage({ householdId: 'home', seriesId: 'a', expectedEtag: set.etag, image: null });
+  expect(cleared.document).not.toHaveProperty('image');
+  // The program store reads the same series, picture and all.
+  expect((await store.readSeries({ householdId: 'home', seriesId: 'a' })).document).not.toHaveProperty('image');
+});
+
+it('refuses a picture that is neither a media path nor a web address', async () => {
+  const created = await service.createSeries({ householdId: 'home', title: 'A', meetingDay: 'monday' });
+  for (const image of ['', 'file:///etc/passwd', 'img.jpg', '/media/a b.jpg', 42]) {
+    await expect(service.setSeriesImage({ householdId: 'home', seriesId: 'a', expectedEtag: created.etag, image }))
+      .rejects.toMatchObject({ code: 'invalid_request' });
+  }
+});
+
+it('seeds the people who are always here, and refuses malformed ones before writing', async () => {
+  const people = [{ id: 'p1', person: { kind: 'user', id: 'member-1' } }, { id: 'p2', anonymous: true, name: 'Guest' }];
+  await service.createSeries({ householdId: 'home', title: 'A', meetingDay: 'monday', people });
+  expect(yaml.load(readFileSync(seriesFile('a', 'program.yml'), 'utf8')).people).toEqual(people);
+  await expect(service.createSeries({ householdId: 'home', title: 'B', meetingDay: 'monday', people: [{ id: 'p1', bogus: true }] }))
+    .rejects.toMatchObject({ code: 'invalid_request' });
+  expect((await repo.listSeries({ householdId: 'home' })).map(({ document }) => document.series_id)).toEqual(['a']);
 });

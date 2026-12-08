@@ -576,6 +576,11 @@ export function createListRouter(config) {
         for (const field of ['id','revision','notice','preview','disableAutoCountdown','navigationPolicy','fixedOrder','adminUrl']) {
           if (presentation[field] !== undefined) response[field] = presentation[field];
         }
+        // A source whose list carries its own picture (and no container item to hold it).
+        if (typeof presentation.thumbnail === 'string' && presentation.thumbnail) {
+          response.thumbnail = presentation.thumbnail;
+          response.image ??= presentation.thumbnail;
+        }
         if (presentation.privateResponse) {
           res.set('Cache-Control', 'private, no-store');
           res.vary('X-Daylight-Participant-Launch-Version');

@@ -210,6 +210,7 @@ export class YamlAgendaRepository {
       return {seriesId,title:current.document.title,purgedTo:`agendas/_purged/${name}`,durable};
     });
   }
+  /** A weekly plan's write, kept for the legacy-list migration's backout (an installed plan edited before backout). */
   async mutatePlan({householdId,planId,expectedEtag,mutate}) { const located=await this.readPlan({householdId,planId}); if (!located) throw fail('not_found','Plan not found'); const seriesId=located.document.series_id; return this.withSeriesLane(this.laneKey(householdId,seriesId),async()=>{ this.assertWritable({householdId,seriesId}); const old=await this.readPlanInSeries({householdId,seriesId,planId}); if (!old || old.etag!==expectedEtag) throw fail('revision_conflict','Plan changed'); const next=await mutate(clone(old.document)); if (!next || next.plan_id!==planId || next.household_id!==householdId || next.series_id!==seriesId || next.week_of!==old.document.week_of || JSON.stringify(next.calendar)!==JSON.stringify(old.document.calendar) || JSON.stringify(next.seeded_from)!==JSON.stringify(old.document.seeded_from)) throw fail('invalid_document','Plan identity and calendar are immutable'); next.revision=old.document.revision+1; this.validateEmbeddedList(next.list); if (!validatePlan(next).valid) throw fail('invalid_document','Invalid plan'); saveYamlToPathAtomic(path.join(this.seriesDir(householdId,seriesId),'plans',`${planId}.yml`),this.encodeDocument(next,false),{durable:true}); return this.readPlanInSeries({householdId,seriesId,planId}); }); }
   /** Migration caller holds this repository's series lane and installed transition gate. */
   async installMigrationDocuments({series,plan}) {
@@ -223,63 +224,5 @@ export class YamlAgendaRepository {
     }
     await this.readSeries({householdId:series.household_id,seriesId:series.series_id});
     await this.readPlanInSeries({householdId:plan.household_id,seriesId:plan.series_id,planId:plan.plan_id});
-  }
-  async createPlan({householdId, seriesId, weekOf, requestId, sourcePlanId = null, sourceRevision = null, make}) {
-    if (typeof requestId !== 'string' || !requestId.trim()) throw fail('invalid_request', 'Request ID required');
-    if (sourcePlanId !== null) safe(sourcePlanId);
-    const token = digest(JSON.stringify([householdId, seriesId, requestId]));
-    const planId = `ap_${token}`;
-    const receiptPath = path.join(this.seriesDir(householdId, seriesId), 'requests', `${token}.yml`);
-    return this.withSeriesLane(this.laneKey(householdId, seriesId), async () => {
-      this.assertWritable({householdId,seriesId});
-      const receiptFile = read(receiptPath);
-      let receipt = receiptFile?.document;
-      let pendingReceipt = false;
-      if (receiptFile) {
-        if (!receipt || receipt.schema !== 'agenda-create-request/v1' ||
-            !['household_id,plan_id,schema,series_id,source_plan_id,week_of','household_id,plan_id,schema,series_id,source_plan_id,source_revision,week_of'].includes(Object.keys(receipt).sort().join(',')) ||
-            !(receipt.plan_id === null || typeof receipt.plan_id === 'string')) throw fail('invalid_document', 'Invalid request receipt');
-        if (receipt.week_of !== weekOf || receipt.source_plan_id !== sourcePlanId || (receipt.source_revision ?? null) !== sourceRevision ||
-            receipt.household_id !== householdId || receipt.series_id !== seriesId) throw fail('idempotency_conflict', 'Request reused');
-        if (receipt.plan_id !== null) {
-          const existing = await this.readPlanInSeries({householdId, seriesId, planId:receipt.plan_id});
-          if (!existing || existing.document.week_of !== receipt.week_of) throw fail('invalid_document', 'Request references missing or mismatched plan');
-          return existing;
-        }
-      } else {
-        const committed = await this.readPlanInSeries({householdId, seriesId, planId});
-        if (committed && (committed.document.week_of !== weekOf ||
-            (committed.document.seeded_from.kind === 'plan' ? committed.document.seeded_from.id : null) !== sourcePlanId ||
-            (sourceRevision !== null && committed.document.seeded_from.revision !== sourceRevision))) {
-          throw fail('idempotency_conflict', 'Request reused');
-        }
-        receipt = {schema:'agenda-create-request/v1', household_id:householdId, series_id:seriesId,
-          week_of:weekOf, source_plan_id:sourcePlanId, source_revision:sourceRevision, plan_id:null};
-        pendingReceipt = true;
-      }
-      const series = await this.readSeries({householdId, seriesId});
-      if (!series) throw fail('not_found', 'Series not found');
-      const plans = await this.listPlans({householdId, seriesId});
-      let existing = plans.find(p => p.document.plan_id === planId);
-      if (existing && (existing.document.week_of !== weekOf ||
-          (existing.document.seeded_from.kind === 'plan' ? existing.document.seeded_from.id : null) !== sourcePlanId ||
-          (sourceRevision !== null && existing.document.seeded_from.revision !== sourceRevision))) {
-        throw fail('idempotency_conflict', 'Request reused');
-      }
-      existing ??= plans.find(p => p.document.week_of === weekOf);
-      if (!existing) {
-        if (series.document.status !== 'active') throw fail('series_archived', 'Series archived');
-        const next = await make({series:series.document, planId});
-        this.validateEmbeddedList(next.list);
-        if (next.plan_id !== planId || next.week_of !== weekOf || next.household_id !== householdId ||
-            next.series_id !== seriesId || !validatePlan(next).valid) throw fail('invalid_document', 'Invalid new plan');
-        if (pendingReceipt) { saveYamlToPathAtomic(receiptPath, receipt, {durable:true}); pendingReceipt=false; }
-        saveYamlToPathAtomic(path.join(this.seriesDir(householdId, seriesId), 'plans', `${planId}.yml`), this.encodeDocument(next,false), {durable:true});
-        existing = await this.readPlanInSeries({householdId, seriesId, planId});
-      }
-      if (pendingReceipt) saveYamlToPathAtomic(receiptPath, receipt, {durable:true});
-      saveYamlToPathAtomic(receiptPath, {...receipt, plan_id:existing.document.plan_id}, {durable:true});
-      return existing;
-    });
   }
 }

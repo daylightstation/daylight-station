@@ -73,3 +73,24 @@ it('does not repurpose legacy sources second positional options', async () => {
  await gateway.getList(gateway.resolve('legacy:one'),'legacy:one',{viewer:{participant_id:'viewer'},participantLaunchVersion:1});
  expect(received).toEqual(['legacy:one']);
 });
+
+it('a list that carries its own picture answers with it as image and thumbnail', async () => {
+ const source={source:'pictured',prefixes:[],acceptsListContext:true,getItem:async()=>null,getList:async()=>({items:[],thumbnail:'/media/img/lists/art.jpg'})};
+ const registry=new ContentSourceRegistry(); registry.register(source);
+ const gateway=new RegistryContentCatalogGateway({registry});
+ const browse=new ListBrowseService({contentCatalog:gateway,contentIdResolver:{resolve:id=>gateway.resolve(id)}});
+ const app=express(); app.use('/list',createListRouter({listBrowse:browse,viewerForRequest:()=>null}));
+ const response=await request(app).get('/list/pictured/one');
+ expect(response.status).toBe(200);
+ expect(response.body).toMatchObject({image:'/media/img/lists/art.jpg',thumbnail:'/media/img/lists/art.jpg'});
+});
+
+it('a menu row pointing at an agenda, with no picture of its own, shows the series picture', async () => {
+ const {listItemThumbnail}=await import('../../../../../__capabilities/content-catalog/server/domain/utils/listItemProjection.mjs');
+ const store={readSeries:async({seriesId})=>seriesId==='s'?{document:{schema:'agenda-series/v2',image:'/media/img/lists/art.jpg'}}:null};
+ const source=new AgendaContentAdapter({repository:{},projector:{project(){}},resolveHousehold:async()=>'h',programs:{store,service:{}},householdId:'h'});
+ const registry=new ContentSourceRegistry(); registry.register(source);
+ expect(await listItemThumbnail({uid:'row'},'agenda:s',{registry})).toBe('/media/img/lists/art.jpg');
+ expect(await listItemThumbnail({uid:'row',image:'/own.jpg'},'agenda:s',{registry})).toBe('/own.jpg');
+ expect(await listItemThumbnail({uid:'row'},'agenda:other',{registry})).toBeNull();
+});

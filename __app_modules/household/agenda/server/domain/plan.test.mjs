@@ -1,12 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import { validateSeries, validatePlan } from './contracts.mjs';
-import { createPlan, copyPlan } from './copyPlan.mjs';
 import { applyPlanEdit } from '../../portable/planEdits.mjs';
 const series = { schema:'agenda-series/v1', series_id:'family', household_id:'home', revision:3, title:'Together', calendar:{frequency:'weekly',timezone:'America/Los_Angeles',week_starts_on:'monday',default_day:'monday'}, status:'active', defaults:{ participants:[{id:'r1',person:{kind:'user',id:'u'}}], list:{title:'Together',sections:[{uid:'s1',items:[{uid:'i1',title:'Game',open:'games/example'},{uid:'i2',title:'Song',play:{contentId:'song'}}]}]}, activity_settings:{i1:{schema:'agenda-activity-setup/v1',action:'open',participants:{mode:'explicit',ids:['r1']},consumer:{id:'games',version:1},settings:{keys:{r1:'text'}}}} } };
 let n = 0;
 const ids = () => { return Object.fromEntries(['plan','section','item','rosterEntry'].map(k => [k, () => `${k}_${++n}`])); };
 const remapActivitySettings = ({settings,participantKeyMap}) => ({keys:Object.fromEntries(Object.entries(settings.keys).filter(([k]) => participantKeyMap[k] !== null).map(([k,v]) => [participantKeyMap[k] ?? k,v]))});
-const make = () => createPlan({series,weekOf:'2026-11-16',ids:ids(),displaySnapshots:{'user:u':{name:'User',avatar:null}},remapActivitySettings});
+// A weekly plan as one was written from the series defaults (weekly plans are no longer created).
+const make = () => ({
+  schema:'agenda-plan/v1', plan_id:'plan_0', series_id:'family', household_id:'home', revision:0,
+  week_of:'2026-11-16', scheduled_on:'2026-11-16', calendar:{timezone:'America/Los_Angeles',week_starts_on:'monday'},
+  state:'draft', seeded_from:{kind:'series',id:'family',revision:3}, title:'Together',
+  participants:[{id:'p0',person:{kind:'user',id:'u'},display:{name:'User',avatar:null}}],
+  list:{title:'Together',sections:[{uid:'s0',items:[{uid:'a0',title:'Game',open:'games/example'},{uid:'b0',title:'Song',play:{contentId:'song'}}]}]},
+  activity_settings:{a0:{schema:'agenda-activity-setup/v1',action:'open',participants:{mode:'explicit',ids:['p0']},consumer:{id:'games',version:1},settings:{keys:{p0:'text'}}}},
+});
 describe('Agenda documents', () => {
   it('validates references, schedule, unknown fields and compatible activity actions', () => {
     expect(validateSeries(series).valid).toBe(true);
@@ -17,16 +24,6 @@ describe('Agenda documents', () => {
     const bad = structuredClone(p); bad.activity_settings[bad.list.sections[0].items[0].uid].action = 'play';
     expect(validatePlan(bad,{purpose:'draft'}).valid).toBe(false);
   });
-  it('copies fresh identifiers and remaps ordered bindings without mutating the source', () => {
-    const p = make(), before = structuredClone(p);
-    const result = copyPlan({source:p,targetWeek:'2026-11-23',series,ids:ids(),remapActivitySettings});
-    expect(p).toEqual(before);
-    expect(result.plan.participants[0].id).not.toBe(p.participants[0].id);
-    const oldItem = p.list.sections[0].items[0].uid, newItem = result.idMap.itemUidMap[oldItem];
-    expect(result.plan.activity_settings[newItem].participants.ids).toEqual([result.plan.participants[0].id]);
-    expect(result.plan.activity_settings[newItem].settings.keys).toEqual({[result.plan.participants[0].id]:'text'});
-    expect(result.plan.state).toBe('draft');
-  });
   it('deletes item bindings and participant selectors without mutating the original', () => {
     const p = make(); const item = p.list.sections[0].items[0].uid;
     const withoutItem = applyPlanEdit(p,{type:'delete-item',itemUid:item},{ids:ids(),remapActivitySettings});
@@ -34,9 +31,6 @@ describe('Agenda documents', () => {
     const withoutPerson = applyPlanEdit(p,{type:'delete-participant',participantId:p.participants[0].id},{ids:ids(),remapActivitySettings});
     expect(withoutPerson.activity_settings[item].participants.ids).toEqual([]);
     expect(p.participants).toHaveLength(1);
-  });
-  it('requires saved displays for named template entries', () => {
-    expect(() => createPlan({series,weekOf:'2026-11-16',ids:ids(),remapActivitySettings})).toThrow();
   });
 });
 describe('binding invariants', () => {
@@ -61,10 +55,6 @@ describe('binding invariants', () => {
     expect(validatePlan(p,{purpose:'draft'}).valid).toBe(true);
     p.participants.push({...p.participants[0],id:'another'});
     expect(validatePlan(p,{purpose:'draft'}).valid).toBe(false);
-  });
-  it('does not accept an allocator that returns the original plan identity', () => {
-    const p = make(); const factory = ids(); factory.plan = () => p.plan_id;
-    expect(() => copyPlan({source:p,targetWeek:'2026-11-23',series,ids:factory,remapActivitySettings})).toThrow();
   });
 });
 describe('authored action envelope', () => {
@@ -113,21 +103,12 @@ it('rejects roster edits that introduce duplicate named identities',()=>{
  const other=applyPlanEdit(p,{type:'add-participant',participant:{person:{kind:'guest',id:'visitor'},display:{name:'Visitor',avatar:null}}},{ids:ids(),remapActivitySettings});
  expect(()=>applyPlanEdit(other,{type:'update-participant',participantId:other.participants[1].id,changes:{person:existing.person}},{ids:ids(),remapActivitySettings})).toThrow(/duplicate/i);
 });
-it('rejects replacement allocations that collide with current draft identities',async()=>{
- const {copyContent}=await import('../../portable/copyContent.mjs');const p=make();const template=structuredClone(series.defaults);const existing=p.participants[0].id;
- expect(()=>copyContent({source:template,ids:{...ids(),rosterEntry:()=>existing},displaySnapshots:{'user:u':{name:'User',avatar:null}},remapActivitySettings,reservedIds:[existing]})).toThrow(/unique/i);
-});
 it.each(['duplicate-item','duplicate-section'])('retains resolved source artwork when %s allocates fresh IDs',type=>{
  const p=make(),before=structuredClone(p),section=p.list.sections[0],item=section.items[0];
  const command=type==='duplicate-item'?{type,itemUid:item.uid}:{type,sectionUid:section.uid};
  const result=applyPlanEdit(p,command,{ids:ids(),remapActivitySettings,imageRefs:{[item.uid]:'/media/img/lists/source.jpg'}});
  const copied=type==='duplicate-item'?result.list.sections[0].items[2]:result.list.sections[1].items[0];
  expect(copied.uid).not.toBe(item.uid);expect(copied.image).toBe('/media/img/lists/source.jpg');expect(p).toEqual(before);
-});
-it('does not treat inherited object properties as artwork references',async()=>{
- const {copyContent}=await import('../../portable/copyContent.mjs');const template=structuredClone(series.defaults);template.list.sections[0].items[1].uid='constructor';
- const copy=copyContent({source:template,ids:ids(),displaySnapshots:{'user:u':{name:'User',avatar:null}},remapActivitySettings,imageRefs:{}});
- expect(copy.list.sections[0].items[1].image).toBeUndefined();
 });
 
 it('rejects ambiguous canonical list and Android actions in the aggregate',()=>{

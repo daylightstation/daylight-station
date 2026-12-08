@@ -15,8 +15,15 @@ const CELL_FLAGS = ['once', 'carry'];
 const ROLLOVER = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const SERIES_FIELDS = [
-  'schema', 'household_id', 'series_id', 'revision', 'title', 'status', 'calendar', 'created_at', 'updated_at',
+  'schema', 'household_id', 'series_id', 'revision', 'title', 'status', 'calendar', 'image', 'created_at', 'updated_at',
 ];
+// The series' picture, as the Lists image picker gives it: a media path or a web address.
+const SERIES_IMAGE = /^(\/media\/|https?:\/\/)\S{1,2040}$/;
+
+/** Whether `value` can be a series picture. */
+export function isSeriesImage(value) {
+  return typeof value === 'string' && SERIES_IMAGE.test(value);
+}
 // `since`: set when the meeting day changed, the first meeting on this day.
 const CALENDAR_FIELDS = ['frequency', 'timezone', 'meeting_day', 'rollover', 'since'];
 const PROGRAM_FIELDS = [
@@ -143,6 +150,9 @@ export function validateSeriesV2(series) {
   checkIdentity(series, errors);
   errors.need(isText(series.title), 'title');
   errors.need(SERIES_STATUSES.includes(series.status), 'status');
+  if (series.image !== undefined) {
+    errors.need(isSeriesImage(series.image), 'image', 'A media path or web address');
+  }
   if (errors.fields(series.calendar, CALENDAR_FIELDS, 'calendar')) {
     const calendar = series.calendar;
     errors.need(calendar.frequency === 'weekly', 'calendar.frequency');

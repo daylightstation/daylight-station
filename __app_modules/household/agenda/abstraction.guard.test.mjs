@@ -25,7 +25,6 @@ const weekdayAllowed = new Set([
   'portable/occurrences.mjs',
   'server/domain/calendar.mjs',
   'server/domain/contracts.mjs',
-  'server/domain/copyPlan.mjs',
   'server/application/AgendaMigration.mjs',
 ]);
 

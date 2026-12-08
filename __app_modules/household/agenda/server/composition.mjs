@@ -1,7 +1,6 @@
 import {AgendaMigration} from './application/AgendaMigration.mjs';
 import {AgendaMigrationStore} from './adapters/AgendaMigrationStore.mjs';
 import {createAgendaMigrationRouter} from './api/agendaMigration.mjs';
-import {randomUUID} from 'node:crypto';
 import {AgendaPlanningService, AgendaParticipantContextProvider, createAgendaActivityValidator, AgendaLaunchRefCodec, YamlAgendaRepository, YamlAgendaLaunchLedger, createAdminAgendasRouter} from './agenda.mjs';
 import {AgendaContentAdapter, AgendaMenuProjector} from './content.mjs';
 import {AgendaResourceAliases} from './AgendaResourceAliases.mjs';
@@ -93,9 +92,8 @@ export function createAgendaRuntime({
     programs: programRuntime.service,
   });
   const setupResolver=new ParticipantSetupResolver({registry:consumerRegistry});
-  const ids=Object.fromEntries(['plan','section','item','rosterEntry'].map(key=>[key,()=>randomUUID()]));
   const resourceAliases=gaming.resourceAliases ?? ownership?.aliases ?? new AgendaResourceAliases();
-  const planning=new AgendaPlanningService({repository,clock,ids,programStore:programRuntime.store,aliases:resourceAliases,validateActivities:createAgendaActivityValidator({provider:contextProvider,setupResolver}),logger,resolveDisplay:args=>peopleDirectory.resolve(args),remapActivitySettings:args=>consumerRegistry.remapActivitySettings(args),householdTimezone:configService.getHouseholdTimezone?.(householdId),resolveItemImage:gaming.resolveItemImage});
+  const planning=new AgendaPlanningService({repository,clock,programStore:programRuntime.store,aliases:resourceAliases,logger,householdTimezone:configService.getHouseholdTimezone?.(householdId)});
   const projector=new AgendaMenuProjector({listProjector,codec,resolveTarget:gaming.resolveTarget,registry:consumerRegistry,logger});
   const programs={store:programRuntime.store,service:programRuntime.service};
   const resolveHousehold = async ({viewer, seriesId}) => {
@@ -103,7 +101,7 @@ export function createAgendaRuntime({
     ownership?.assertAgendaWritable({householdId, seriesId});
     return householdId;
   };
-  const contentAdapter = new AgendaContentAdapter({repository, projector, clock, programs, logger, resolveHousehold});
+  const contentAdapter = new AgendaContentAdapter({repository, projector, clock, programs, logger, resolveHousehold, householdId});
   let migration=null;
   if(ownership?.configuration){
     const configuration=ownership.configuration;

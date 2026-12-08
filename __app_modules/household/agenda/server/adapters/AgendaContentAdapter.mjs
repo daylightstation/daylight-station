@@ -51,13 +51,33 @@ export class AgendaContentAdapter {
    * `programs` ({store, service}) serves series planned as one program (v2);
    * without it every series is read as weekly plans.
    */
-  constructor({repository, projector, resolveHousehold, clock = () => new Date(), programs = null, logger = console}) {
+  /**
+   * `householdId`: the installed household, for the series picture only (a
+   * menu tile asks for it without a viewer). Without it no picture is given.
+   */
+  constructor({repository, projector, resolveHousehold, clock = () => new Date(), programs = null, logger = console, householdId = null}) {
     if (!repository || !projector?.project || typeof resolveHousehold !== 'function') throw new Error('Agenda source dependencies required');
-    Object.assign(this,{repository,projector,resolveHousehold,clock,programs,logger});
+    Object.assign(this,{repository,projector,resolveHousehold,clock,programs,logger,householdId});
     // Lists already reported for rows left out, so each is logged once.
     this.reportedEmpty = new Set();
   }
   getCapabilities() { return ['listable']; }
+
+  /**
+   * The series' picture, for a menu row that points at the agenda and has no
+   * picture of its own. Decorative: anything unreadable answers null.
+   */
+  async getThumbnailUrl(localId) {
+    const seriesId = String(localId || '').replace(/^agenda:/, '').split('/')[0];
+    if (!this.householdId || !seriesId) {
+      return null;
+    }
+    try {
+      return (await this.readProgramSeries({householdId: this.householdId, seriesId}))?.image ?? null;
+    } catch {
+      return null;
+    }
+  }
   async getList(address, {viewer,participantLaunchVersion = null} = {}) {
     const localId = address.startsWith('agenda:') ? address.slice(7) : address;
     const parts = localId.split('/');
@@ -72,7 +92,9 @@ export class AgendaContentAdapter {
     }
     if (programSeries) {
       const request = {householdId, seriesId, series:programSeries, route, planId, viewer, participantLaunchVersion};
-      return this.programList(request);
+      const list = await this.programList(request);
+      // The series' picture stands for every list of the series.
+      return programSeries.image ? {...list, thumbnail: programSeries.image} : list;
     }
     const series = (await this.repository.readSeries({householdId,seriesId}))?.document;
     if (!series) throw Object.assign(new Error('Agenda series unavailable'),{code:'not_found'});
