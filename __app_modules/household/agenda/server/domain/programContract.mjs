@@ -20,7 +20,7 @@ const SERIES_FIELDS = [
 const CALENDAR_FIELDS = ['frequency', 'timezone', 'meeting_day', 'rollover'];
 const PROGRAM_FIELDS = [
   'schema', 'household_id', 'series_id', 'revision', 'metadata', 'people', 'sections', 'rows', 'occurrences',
-  'created_at', 'updated_at',
+  'applied_ops', 'created_at', 'updated_at',
 ];
 const PERSON_FIELDS = ['id', 'person', 'anonymous', 'name', 'on'];
 const SECTION_FIELDS = ['uid', 'title', 'rows'];
@@ -332,6 +332,21 @@ function checkOccurrences(occurrences, errors) {
   }
 }
 
+/** applied_ops: op id -> { at, revision }, the op ids saved with the program. */
+function checkAppliedOps(appliedOps, errors) {
+  if (appliedOps === undefined) {
+    return;
+  }
+  if (!isObject(appliedOps)) {
+    errors.add('applied_ops', 'Object required');
+    return;
+  }
+  for (const [opId, entry] of Object.entries(appliedOps)) {
+    const valid = isObject(entry) && isText(entry.at) && Number.isInteger(entry.revision);
+    errors.need(valid, `applied_ops.${opId}`, 'An applied op needs its time and revision');
+  }
+}
+
 export function validateProgram(program) {
   const errors = new Errors();
   if (!errors.fields(program, PROGRAM_FIELDS, 'program')) {
@@ -352,6 +367,7 @@ export function validateProgram(program) {
   if (program.metadata !== undefined) {
     errors.need(isObject(program.metadata), 'metadata', 'List metadata is an object');
   }
+  checkAppliedOps(program.applied_ops, errors);
   return errors.result();
 }
 

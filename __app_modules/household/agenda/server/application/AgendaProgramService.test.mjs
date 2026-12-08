@@ -410,3 +410,45 @@ describe('a list file broken by hand', () => {
     expect(events('agenda.plan.external_write').some((entry) => entry.data.date === '2026-01-07')).toBe(true);
   });
 });
+
+describe('a crash part way through saving', () => {
+  const failOnce = (method) => {
+    const original = store[method].bind(store);
+    store[method] = async (...args) => {
+      store[method] = original;
+      throw Object.assign(new Error('disk gone'), { code: 'EIO' });
+    };
+  };
+
+  it('a failed program write applies nothing, and the retry applies once', async () => {
+    failOnce('writeProgram');
+    await expect(apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')])).rejects.toMatchObject({ code: 'EIO' });
+    expect((await stored()).revision).toBe(4);
+    const retry = await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    expect(retry).toMatchObject({ revision: 5, applied: ['op-1'] });
+    expect(journalLines().filter((line) => line.includes('"op-1"'))).toHaveLength(1);
+  });
+
+  it('the program records its op ids, so a lost journal line never lets a retry apply twice', async () => {
+    failOnce('appendJournal');
+    const first = await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    expect(first).toMatchObject({ revision: 5, applied: ['op-1'] });
+    expect((await stored()).applied_ops['op-1']).toEqual({ at: now.toISOString(), revision: 5 });
+    expect(events('agenda.program.journal_failed')).toHaveLength(1);
+    const retry = await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/9')]);
+    expect(retry).toMatchObject({ revision: 5, applied: ['op-1'] });
+    expect((await stored()).rows.b.cells['2026-01-14']).toEqual({ input: 'src:song/2' });
+    expect(events('agenda.program.journal_gap')).toHaveLength(1);
+    const gap = journalLines().map((line) => JSON.parse(line)).find((entry) => entry.type === 'journal-gap');
+    expect(gap).toMatchObject({ op_ids: ['op-1'], revision: 5 });
+    await apply([setCell('op-2', 'b', '2026-01-21', 'src:song/3')]);
+    expect(events('agenda.program.journal_gap')).toHaveLength(1);
+  });
+
+  it('keeps op ids for 90 days only', async () => {
+    await apply([setCell('op-1', 'b', '2026-01-14', 'src:song/2')]);
+    now = new Date('2026-04-10T20:00:00Z');
+    await apply([setCell('op-2', 'b', '2026-04-15', 'src:song/3')]);
+    expect(Object.keys((await stored()).applied_ops)).toEqual(['op-2']);
+  });
+});

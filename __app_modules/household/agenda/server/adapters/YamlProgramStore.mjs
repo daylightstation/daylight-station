@@ -241,6 +241,12 @@ export class YamlProgramStore {
     return false;
   }
 
+  /** The revision of the newest journal entry, or null for an empty journal. */
+  async lastJournalRevision(ids) {
+    const [newest] = await this.readJournal({ ...ids, limit: 1 });
+    return newest?.revision ?? null;
+  }
+
   /** Newest first; optionally only entries that touch one meeting date. */
   async readJournal({ householdId, seriesId, date, limit = DEFAULT_JOURNAL_LIMIT }) {
     const ids = { householdId, seriesId };

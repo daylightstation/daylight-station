@@ -20,6 +20,13 @@ import { readHeldState } from './heldHistory.mjs';
 import { loadSequences, openDates } from './OccurrenceWriter.mjs';
 
 const HELD_COLUMNS_BEFORE = 2;
+/**
+ * program.applied_ops keeps the op ids of the last 90 days. It is saved in the
+ * same atomic write as the change, so a retry after a crash never applies an
+ * op twice; older ids are trimmed on every save.
+ */
+const APPLIED_OPS_DAYS = 90;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const OPEN_COLUMNS_AFTER = 6;
 
 function fail(code, message) {
@@ -35,6 +42,21 @@ function undoConflict(command) {
   const date = changes.flatMap(({ path }) => path).find((key) => /^\d{4}-\d\d-\d\d$/.test(key)) ?? null;
   const error = fail('undo_conflict', 'That change has been built on since; undo the later changes first');
   return Object.assign(error, { row, date, undoes: command.undoes });
+}
+
+/** The op ids to save with the program: the batch's, plus those of the last 90 days. */
+function recordOps({ appliedOps, opIds, revision, now }) {
+  const cutoff = now.getTime() - APPLIED_OPS_DAYS * DAY_MS;
+  const kept = {};
+  for (const [opId, entry] of Object.entries(appliedOps)) {
+    if (Date.parse(entry.at) >= cutoff) {
+      kept[opId] = entry;
+    }
+  }
+  for (const opId of opIds) {
+    kept[opId] = { at: now.toISOString(), revision };
+  }
+  return kept;
 }
 
 function digestOf(value) {
@@ -223,6 +245,8 @@ export class AgendaProgramService {
           programRevision: program.revision,
         });
       }
+      await this.reconcileJournal({ ids, program, now });
+      const appliedOps = program.applied_ops || {};
 
       const applied = [];
       const rejected = [];
@@ -235,7 +259,8 @@ export class AgendaProgramService {
           this.reject({ rejected, seriesId, command, code: 'invalid_command' });
           continue;
         }
-        if (seen.has(opId) || await this.store.hasOp({ ...ids, opId, now })) {
+        const known = seen.has(opId) || Object.hasOwn(appliedOps, opId);
+        if (known || await this.store.hasOp({ ...ids, opId, now })) {
           applied.push(opId);
           continue;
         }
@@ -282,9 +307,12 @@ export class AgendaProgramService {
       }
 
       if (done.length) {
-        program = { ...program, revision: program.revision + 1 };
+        const revision = program.revision + 1;
+        const opIds = done.map(({ command }) => command.op_id);
+        const recorded = recordOps({ appliedOps, opIds, revision, now });
+        program = { ...program, revision, applied_ops: recorded };
         await this.store.writeProgram({ ...ids, document: program });
-        await this.journal({ ids, done, actor, device, revision: program.revision, now });
+        await this.journal({ ids, done, actor, device, revision, now });
       }
       await this.writeLists({ ids, now });
       return { revision: program.revision, applied, overwrote, rejected };
@@ -335,7 +363,17 @@ export class AgendaProgramService {
       after: result.after,
       revision,
     }));
-    await this.store.appendJournal({ ...ids, entries });
+    try {
+      await this.store.appendJournal({ ...ids, entries });
+    } catch (error) {
+      // The program and its op ids are saved; the next batch records the gap.
+      this.logger.error?.('agenda.program.journal_failed', {
+        seriesId: ids.seriesId,
+        revision,
+        code: error.code ?? null,
+        message: error.message,
+      });
+    }
     for (const entry of entries) {
       this.logger.info?.('agenda.program.command', {
         seriesId: ids.seriesId,
@@ -349,6 +387,26 @@ export class AgendaProgramService {
         afterDigest: digestOf(entry.after),
       });
     }
+  }
+
+  /**
+   * Ops saved with the program but missing from the journal (a crash between
+   * the two writes) are recorded once as a gap entry, so the audit log says
+   * what it cannot show.
+   */
+  async reconcileJournal({ ids, program, now }) {
+    const lastRevision = await this.store.lastJournalRevision(ids);
+    const missing = Object.entries(program.applied_ops || {})
+      .filter(([, entry]) => lastRevision === null || entry.revision > lastRevision)
+      .sort((left, right) => left[1].revision - right[1].revision);
+    if (!missing.length) {
+      return;
+    }
+    const opIds = missing.map(([opId]) => opId);
+    const revision = missing[missing.length - 1][1].revision;
+    const entry = { type: 'journal-gap', at: now.toISOString(), op_ids: opIds, revision, target: {}, dates: null };
+    await this.store.appendJournal({ ...ids, entries: [entry] });
+    this.logger.warn?.('agenda.program.journal_gap', { seriesId: ids.seriesId, opIds, revision });
   }
 
   /** The program is saved; a failure here leaves the last written lists in place for the screens. */
