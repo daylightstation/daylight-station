@@ -255,6 +255,34 @@ describe('content sequences', () => {
   });
 });
 
+describe('a content source that fails', () => {
+  const broken = {
+    sequence: async () => {
+      throw Object.assign(new Error('down'), { code: 'unavailable' });
+    },
+  };
+
+  it('keeps the written item of the failing row and applies every other change', async () => {
+    await writer.writeOpen(ids);
+    expect(item(await occurrence('2026-01-07'), 'n').input).toBe('s:1');
+    const changed = program();
+    changed.rows.b.cells['2026-01-07'] = { input: 'src:song/9' };
+    await store.writeProgram({ ...ids, document: changed });
+    const failing = new OccurrenceWriter({ store, directory, sequenceSource: broken, clock: () => now, logger });
+    await failing.writeOpen(ids);
+    const list = await occurrence('2026-01-07');
+    expect(item(list, 'b').input).toBe('src:song/9');
+    expect(item(list, 'n').input).toBe('s:1');
+  });
+
+  it('writes a failing row with nothing to play when it had no written item', async () => {
+    const failing = new OccurrenceWriter({ store, directory, sequenceSource: broken, clock: () => now, logger });
+    await failing.writeOpen(ids);
+    expect(item(await occurrence('2026-01-07'), 'n').input).toBeUndefined();
+    expect(item(await occurrence('2026-01-07'), 'a').input).toBe('app:game');
+  });
+});
+
 describe('buildWrittenPlan', () => {
   it('keeps the previous revision when the content is the same', async () => {
     const row = { rowId: 'a', state: 'on', item: { input: 'app:game', action: 'Open' } };

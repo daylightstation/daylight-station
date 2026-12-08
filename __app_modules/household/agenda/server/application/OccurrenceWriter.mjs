@@ -291,18 +291,43 @@ export class OccurrenceWriter {
       if (!column || column.skipped) {
         continue;
       }
-      // An empty sequence from a failing source must not replace a written list.
-      if (failed.length) {
-        const written = await this.readPrevious({ ids, date });
-        if (written) {
-          continue;
-        }
-      }
-      if (await this.writeColumn({ ids, series: series.document, program, column })) {
+      const kept = await this.keepFailedRows({ ids, column, failed });
+      if (await this.writeColumn({ ids, series: series.document, program, column: kept })) {
         written.push(date);
       }
     }
     return { current, written };
+  }
+
+  /**
+   * A row whose content source failed keeps the item already written for the
+   * date; with none written it plays nothing, never a guess from an empty
+   * sequence. Every other row is written as resolved.
+   */
+  async keepFailedRows({ ids, column, failed }) {
+    if (!failed.length) {
+      return column;
+    }
+    const previous = await this.readPrevious({ ids, date: column.date });
+    const writtenItems = new Map();
+    for (const section of previous?.list.sections || []) {
+      for (const entry of section.items) {
+        writtenItems.set(entry.uid, entry);
+      }
+    }
+    const rows = column.rows.map((resolved) => {
+      if (!failed.includes(resolved.rowId)) {
+        return resolved;
+      }
+      const written = writtenItems.get(resolved.rowId);
+      if (written) {
+        const { uid, title, label, active, ...fields } = written;
+        return { ...resolved, item: fields, state: active ? 'on' : 'off', source: 'kept' };
+      }
+      const { input, ...rest } = resolved.item;
+      return { ...resolved, item: rest };
+    });
+    return { ...column, rows };
   }
 
   /** The list on disk for a date; a file broken by hand counts as none and is rewritten. */
