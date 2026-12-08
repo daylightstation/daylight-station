@@ -14,9 +14,36 @@ Direct user decisions are distinct from model proposals: a verified application-
 
 The YAML store writes one file per loop/person, a confirmed-alias projection, dated ask files, and state. A production writer must match the configured environment and host, have both enable/write flags, and hold a real kernel lease. Disabled/read-only reads do not acquire a lease or create files. Losing an acquired lease makes the writer's view unhealthy immediately.
 
-Transactions durably append before/after images, write atomic object files and state last, then append a completion marker. Recovery accepts only known before/after images; an intervening hand edit blocks replay instead of being overwritten. An incomplete final ledger line is reported by readers and repaired only by the authorized writer. Conflicted copies, corrupt state, removed evidence and altered derived projections prevent participation.
+Transactions durably append a prepare line, write atomic object files and state last, then append a completion marker. Recovery accepts only known before/after images; an intervening hand edit blocks replay instead of being overwritten, including an edit to a file the transaction did not touch. An incomplete final ledger line is reported by readers and repaired only by the authorized writer. Conflicted copies, corrupt state, removed evidence and altered derived projections prevent participation.
 
-A revision is an opaque sequence-plus-content-hash token. Callers pass the observed token back unchanged; a new direct edit invalidates it even without a state-file revision change. Valid object edits are compared with their prior ledger image and recorded with dotted field pins. Direct edit timestamps use filesystem modification metadata, so repeated reads remain stable while model work is in flight. Closed loops retain identity and are filed by the user-local closure year.
+### Ledger format
+
+The ledger is one JSON-lines file per month and writer host, `ledger/YYYY-MM.{host}.jsonl`, schema `lifelog-knowledge-ledger/v2`. A line in any other schema makes the store unavailable; there is no migration from v1 because no v1 ledger was ever written in production.
+
+A prepare line records what the transaction changes, so its size follows the change and not the size of the tree:
+
+- `base` names the prepare line whose result this transaction started from (`null` for the first one).
+- `delta.before` is how the files on disk differed from that result when the transaction began. It is empty unless files were edited by hand since the last transaction, and it is how a hand edit reaches the journal.
+- `delta.after` is how the transaction's result differs from the same base.
+- Each delta has up to three parts: `files` (path to the whole new file, for objects and ask files that were added or rewritten), `removed` (paths that no longer exist, which is how a closure move out of `loops/` is recorded), and `patches`.
+- `patches` applies to `state.yml` and `roster.yml`, the two files that list every object. A patch names the keys that were `set`, the keys that were `unset`, items that were `append`ed to a list, and nested patches under `sub`. A sweep that adds one processed proposal writes that one identifier, not the whole list.
+- `batch` keeps the events and flags of the committed batch. The upserted objects and the state patch are not repeated, because the after image already holds them; `digest` is a hash of the whole batch, used to tell a retry of the same run from a different batch under the same run identifier, and `wrote` lists the object identifiers and state keys the batch addressed.
+
+A completion line carries the run identifier and the resulting revision.
+
+The first line of each new monthly file is a `checkpoint`: the complete committed file image at that moment and the prepare line it corresponds to. A checkpoint is written only when no transaction is pending.
+
+### Reading the ledger
+
+Readers rebuild complete before and after images by starting from a checkpoint (or from nothing, for the first month) and applying each delta in `base` order. Callers see the same complete images as before: recovery and the hand-edit checks compare every file on disk against them.
+
+A normal read covers the current month and the nearest earlier month whose files all begin with a checkpoint, so its cost stays within about two months of changes however old the knowledge base is. Earlier months are kept on disk as history and are read only on request (metrics reports ask for all of them). If the recent window does not resolve on its own, the reader falls back to every month before reporting corruption. Consequence: a commit retried under the run identifier of a transaction older than that window is no longer recognized as a repeat; it is checked against the current revision like any new commit.
+
+Parsed lines are kept per file and reused until the file's size or modification time changes, so the several reads inside one commit parse the ledger once. The cached lines are frozen; code that receives ledger history must copy before changing it.
+
+Ledger files are never pruned by the application. With delta lines a month of activity is small, and months older than the read window can be archived by hand while the writer is stopped.
+
+A revision is an opaque sequence-plus-content-hash token. Callers pass the observed token back unchanged; a new direct edit invalidates it even without a state-file revision change. Valid object edits are compared with the object's image in the last committed transaction and recorded with dotted field pins. Direct edit timestamps use filesystem modification metadata, so repeated reads remain stable while model work is in flight. Closed loops retain identity and are filed by the user-local closure year.
 
 
 ## Verified evidence and read-only previews

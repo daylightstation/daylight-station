@@ -32,6 +32,8 @@ function objectEntry(relative) {return /^(loops|people|closed)\//.test(relative)
 export function observeSnapshot({root,io,history,asOf}) {
   const {files,conflicted}=readFileImages({root,io});const empty=emptySnapshot();const stateDoc=files['state.yml'];
   const pending=history.transactions.some(t=>!t.complete);const recovering=pending||history.tailRepairBytes>0;
+  // The complete file image after the last completed transaction; hand edits are measured against it.
+  const committed=recovering?null:history.committed?.files??null;
   if(stateDoc && (stateDoc.schema!=='lifelog-knowledge-state/v1'||!Number.isSafeInteger(stateDoc.revision)||stateDoc.revision<0||!stateDoc.manifest||typeof stateDoc.manifest!=='object'))throw knowledgeError('KNOWLEDGE_STATE_CORRUPT');
   if(!stateDoc&&!recovering&&Object.keys(files).length)throw knowledgeError('KNOWLEDGE_STATE_REQUIRED');
   const objects={};const sourcePaths={};const edits=[];
@@ -44,17 +46,16 @@ export function observeSnapshot({root,io,history,asOf}) {
   const state=structuredClone(stateDoc??{...empty.state,revision:0});const sequence=state.revision;
   delete state.schema;delete state.revision;const quiz=state.quiz??[];delete state.quiz;
   if(!recovering) {
-    const last=[...history.transactions].reverse().find(t=>t.complete);
-    if(last&&!same(last.prepare.after.files['state.yml'],stateDoc))throw knowledgeError('KNOWLEDGE_STATE_EDIT');
-    if(last&&!same(last.prepare.after.files['roster.yml'],files['roster.yml']))throw knowledgeError('KNOWLEDGE_ROSTER_EDIT');
-    if(last&&Object.keys(last.prepare.after.files).some(relative=>relative.startsWith('asks/')&&!Object.hasOwn(files,relative)))throw knowledgeError('KNOWLEDGE_ASKS_REMOVED');
+    if(committed&&!same(committed['state.yml'],stateDoc))throw knowledgeError('KNOWLEDGE_STATE_EDIT');
+    if(committed&&!same(committed['roster.yml'],files['roster.yml']))throw knowledgeError('KNOWLEDGE_ROSTER_EDIT');
+    if(committed&&Object.keys(committed).some(relative=>relative.startsWith('asks/')&&!Object.hasOwn(files,relative)))throw knowledgeError('KNOWLEDGE_ASKS_REMOVED');
     for(const [id,manifest] of Object.entries(state.manifest??{})) {
       if(!objects[id])throw knowledgeError('KNOWLEDGE_OBJECT_REMOVED');
       const actual=files[sourcePaths[id]];
       if(fileHash(actual)===manifest.hash)continue;
-      const event=history.events.find(e=>e.id===manifest.lastWriteEventId);
-      const before=event?.after?.files?.[manifest.path];
-      if(!before)throw knowledgeError('KNOWLEDGE_MANIFEST_CORRUPT');
+      // state.yml matches the committed image here, so the manifest's path holds the object as last written.
+      const before=committed?.[manifest.path];
+      if(!before||fileHash(before)!==manifest.hash)throw knowledgeError('KNOWLEDGE_MANIFEST_CORRUPT');
       assertContinuity(before,actual);
       const object=objects[id];const changed=changedFields(before,actual).filter(field=>!field.startsWith('user_edits'));
       object.pinned=[...new Set([...(actual.pinned??[]),...changed])];
@@ -69,8 +70,7 @@ export function observeSnapshot({root,io,history,asOf}) {
   for(const [relative,value] of Object.entries(files).filter(([rel])=>rel.startsWith('asks/'))) {
     if(value?.schema!=='lifelog-knowledge-asks/v1'||!isLocalDate(value.askDate)||relative!=='asks/'+value.askDate+'.yml'||!Array.isArray(value.items))throw knowledgeError('KNOWLEDGE_ASKS_CORRUPT');
     asks.push(...value.items);
-    const last=[...history.transactions].reverse().find(t=>t.complete);
-    if(!recovering&&last&&!same(last.prepare.after.files[relative],value))throw knowledgeError('KNOWLEDGE_ASKS_EDIT');
+    if(!recovering&&committed&&!same(committed[relative],value))throw knowledgeError('KNOWLEDGE_ASKS_EDIT');
   }
   const revision=sequence+':'+fileHash(files);
   return {files,sequence,sourcePaths,edits,snapshot:{revision,objects,asks,quiz,state,roster:files['roster.yml']??null,

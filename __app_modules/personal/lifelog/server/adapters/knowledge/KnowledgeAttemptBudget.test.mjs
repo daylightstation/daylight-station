@@ -29,7 +29,8 @@ it('honors a smaller configured cap within the shared four-attempt ceiling', () 
   }
 });
 it('shares the four-attempt local-day budget across restart and phase-zero receipt names', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-budget-'));
+  // macOS reports its temp directory through a symlink; the function answers with the real path.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kb-budget-')));
   try {
     const data = path.join(root, 'data'),
       usage = path.join(root, 'usage');

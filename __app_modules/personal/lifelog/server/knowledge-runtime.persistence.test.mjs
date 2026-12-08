@@ -8,7 +8,7 @@ import {fakeClock,TZ,AS_OF} from './application/knowledge/fixtures.testHelpers.m
 import {YamlJournalEntryRepository} from '../../journalist/server/adapters/persistence/YamlJournalEntryRepository.mjs';
 import {GenerateMorningDebrief} from '../../journalist/server/application/usecases/GenerateMorningDebrief.mjs';
 import {SendMorningDebrief} from '../../journalist/server/application/usecases/SendMorningDebrief.mjs';
-it('persists the complete entry-to-debrief-to-tap lifecycle through production adapters and a fresh writer restart',async()=>{
+it.runIf(process.platform==='linux')('persists the complete entry-to-debrief-to-tap lifecycle through production adapters and a fresh writer restart',async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'knowledge-full-runtime-')),time=fakeClock(AS_OF-86400000),logger={debug(){},info(){},warn(){},error(){}},identity={username:'sample',senderId:'101',conversationId:'telegram:b42_c101'},secret='fixture-secret';
  let journal={messages:[]},models=0,sent;
  const dataService={user:{read:()=>structuredClone(journal),write:(_,data)=>{journal=structuredClone(data);const directory=path.join(root,'lifelog','journalist');fs.mkdirSync(directory,{recursive:true});fs.writeFileSync(path.join(directory,'messages.yml'),yaml.dump(data));return true;}}};

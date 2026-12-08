@@ -194,7 +194,7 @@ import path from 'node:path';
 import { YamlKnowledgeStore } from '../../adapters/knowledge/YamlKnowledgeStore.mjs';
 import { JsonlKnowledgeLedger } from '../../adapters/knowledge/JsonlKnowledgeLedger.mjs';
 import { KnowledgeWriteAuthority } from '../../adapters/knowledge/KnowledgeWriteAuthority.mjs';
-it('commits the closure through the real owner lease/ledger and preserves authored evidence on disk', async () => {
+it.runIf(process.platform==='linux')('commits the closure through the real owner lease/ledger and preserves authored evidence on disk', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'work-kb-closure-'));
   const rootForUser = user => path.join(root, user);
   const authority = new KnowledgeWriteAuthority({

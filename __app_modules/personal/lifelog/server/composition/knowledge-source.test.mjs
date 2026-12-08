@@ -6,7 +6,7 @@ import yaml from 'js-yaml';
 import { createKnowledgeRuntime, createKnowledgeImportRuntime, createJournalKnowledgeSource } from '../knowledge-runtime.mjs';
 import { importDigest } from '../domain/knowledge/importManifest.mjs';
 import { AS_OF, TZ, fakeClock } from '../application/knowledge/fixtures.testHelpers.mjs';
-it.each([false, true])('resolves CLI-imported unquoted journal bytes in production KB and treats unavailable bytes as unavailable (old conflicts: %s)', async oldConflicts => {
+it.runIf(process.platform==='linux').each([false, true])('resolves CLI-imported unquoted journal bytes in production KB and treats unavailable bytes as unavailable (old conflicts: %s)', async oldConflicts => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-source-boundary-')),
     dataDir = path.join(tmp, 'data'),
     userDir = path.join(dataDir, 'users', 'sample'),

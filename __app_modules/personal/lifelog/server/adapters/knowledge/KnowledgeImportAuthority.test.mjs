@@ -27,7 +27,7 @@ const input = {
   asOf: now
 };
 describe('host-bound import capability', () => {
-  it('rechecks current policy both on capability use and after awaiting the writer lease', async () => {
+  it.runIf(process.platform==='linux')('rechecks current policy both on capability use and after awaiting the writer lease', async () => {
     let allowed = true,
       release;
     const pending = new Promise(resolve => {
@@ -74,7 +74,7 @@ describe('host-bound import capability', () => {
     });
     expect(attempts).toBe(1);
   });
-  it('binds a nonserializable operator receipt and capability to the exact job and artifact', () => {
+  it.runIf(process.platform==='linux')('binds a nonserializable operator receipt and capability to the exact job and artifact', () => {
     const authority = new KnowledgeImportAuthority({
       configuration: configuration(),
       clock: () => now

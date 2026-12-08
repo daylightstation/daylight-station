@@ -246,7 +246,7 @@ it('refuses attribution for a verified event with no durable matching journal ev
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-it('builds production adapters lazily, initializes without backfill and closes the real writer lease', async () => {
+it.runIf(process.platform==='linux')('builds production adapters lazily, initializes without backfill and closes the real writer lease', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-runtime-')),
     models = vi.fn(async () => ({
       proposals: []

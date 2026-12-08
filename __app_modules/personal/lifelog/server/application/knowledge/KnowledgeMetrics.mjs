@@ -4,7 +4,7 @@ const rate=(part,total)=>total?part/total:null;
 const attributed=response=>response&&response.action!=='skip'&&Number.isFinite(response.at)&&['reply_to','window'].includes(response.attribution);
 const acknowledged=ask=>!ask.previewOnly&&ask.botMessageId&&Number.isFinite(ask.deliveredAt)&&['knowledge','legacy'].includes(ask.arm);
 function immutableView(snapshot,transactions,asOf) {
-  const latest=transactions.filter(t=>t.complete&&t.complete.at<=asOf&&t.prepare?.after?.files).sort((a,b)=>a.complete.at-b.complete.at).at(-1);
+  const latest=transactions.filter(t=>t.complete&&t.complete.at<=asOf&&t.prepare?.after).sort((a,b)=>a.complete.at-b.complete.at).at(-1);
   if(!latest)return {objects:snapshot.objects,asks:snapshot.asks,state:snapshot.state,basis:'current-snapshot'};
   const files=latest.prepare.after.files;
   return {objects:Object.fromEntries(Object.values(files).filter(value=>value?.kind==='loop'||value?.kind==='person').map(object=>[object.id,object])),
@@ -19,7 +19,7 @@ export class KnowledgeMetrics {
     if(!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(asOf)||end<=start)throw new TypeError('Metrics need an explicit bounded instant range');
     const snapshot=await this.#store.read({username});
     if(!snapshot.health.available)return {available:false,reason:snapshot.health.reason??'unavailable'};
-    const history=await this.#ledger.read({username});
+    const history=await this.#ledger.read({username,all:true});
     const view=immutableView(snapshot,history.transactions??[],asOf);
     const all=new Map();
     for(const ask of (view.asks??[]).filter(acknowledged)) {

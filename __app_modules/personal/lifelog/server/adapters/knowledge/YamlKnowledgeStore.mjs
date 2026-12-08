@@ -43,15 +43,18 @@ export class YamlKnowledgeStore extends IKnowledgeStore {
     if(conflicted)throw knowledgeError('KNOWLEDGE_WRITE_CONFLICT');
     for(const relative of new Set([...Object.keys(before),...Object.keys(after),...Object.keys(files)])){
       const actual=files[relative];
+      if(same(actual,before[relative])||same(actual,after[relative]))continue;
       const movedBefore=isObjectFile(relative)&&actual&&Object.entries(before).some(([rel,value])=>isObjectFile(rel)&&value.id===actual.id&&same(value,actual));
-      if(!same(actual,before[relative])&&!same(actual,after[relative])&&!movedBefore)throw knowledgeError('KNOWLEDGE_WRITE_CONFLICT');
+      if(!movedBefore)throw knowledgeError('KNOWLEDGE_WRITE_CONFLICT');
     }
+    return files;
   }
   async #writeImages(root,before,after) {
     this.#assertWriteImages(root,before,after);
-    for(const [relative,value] of Object.entries(after).filter(([rel])=>rel!=='state.yml')) {
-      this.#assertWriteImages(root,before,after);
-      const destination=safeFile(root,relative);const current=this.#io.fileExists(destination)?readFileImages({root,io:this.#io}).files[relative]:undefined;
+    // A file the transaction leaves alone is covered by the checks above and below; only changed files are rewritten.
+    for(const [relative,value] of Object.entries(after).filter(([rel,image])=>rel!=='state.yml'&&!same(before[rel],image))) {
+      const current=this.#assertWriteImages(root,before,after)[relative];
+      const destination=safeFile(root,relative);
       if(same(current,value))continue;
       if(isObjectFile(relative)) {
         const old=Object.entries(before).find(([rel,doc])=>isObjectFile(rel)&&doc.id===value.id&&rel!==relative);
@@ -61,8 +64,7 @@ export class YamlKnowledgeStore extends IKnowledgeStore {
       }
       this.#io.saveYamlToPathAtomic(destination,value,{durable:true});
     }
-    this.#assertWriteImages(root,before,after);
-    const stateFile=safeFile(root,'state.yml');const current=this.#io.fileExists(stateFile)?readFileImages({root,io:this.#io}).files['state.yml']:undefined;
+    const stateFile=safeFile(root,'state.yml');const current=this.#assertWriteImages(root,before,after)['state.yml'];
     if(!same(current,after['state.yml']))this.#io.saveYamlToPathAtomic(stateFile,after['state.yml'],{durable:true});
   }
   async recover({username}) {

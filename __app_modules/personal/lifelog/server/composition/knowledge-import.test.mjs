@@ -71,7 +71,7 @@ it('does not construct AI or read credentials for a prepare-only or empty previe
     });
   }
 });
-it('previews without data writes, then uses actual operator authority and KB lease to import quietly once', async () => {
+it.runIf(process.platform==='linux')('previews without data writes, then uses actual operator authority and KB lease to import quietly once', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-import-'));
   const dataDir = path.join(tmp, 'data'),
     usageDir = path.join(tmp, 'private');

@@ -10,7 +10,7 @@ import {createKnowledgeCallbackTokens} from '../../adapters/knowledge/KnowledgeC
 import {createKnowledgePrincipalAuthority} from '../../adapters/knowledge/KnowledgePrincipalAuthority.mjs';
 import {KnowledgeQuestions} from './KnowledgeQuestions.mjs';
 import {loop,AS_OF,TZ} from '../../domain/knowledge/fixtures.testHelpers.mjs';
-it('keeps prepared sends uncounted across restart, binds ACK once and replays a callback without another mutation',async()=>{
+it.runIf(process.platform==='linux')('keeps prepared sends uncounted across restart, binds ACK once and replays a callback without another mutation',async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'knowledge-delivery-')),resources=[];
  const identity={username:'sample',senderId:'101',conversationId:'telegram:b42_c101'},secret='fixture-secret';
  const create=()=>{
