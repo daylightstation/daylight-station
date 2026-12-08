@@ -182,7 +182,8 @@ describe('a list written for one meeting date', () => {
   it('does not launch for another meeting date, or once held', async () => {
     const plan = written();
     const other = providerFor({ plan, currentDate: '2026-12-20' });
-    await expect(other.resolve(refFor(plan), { viewer: {} })).rejects.toMatchObject({ code: 'agenda_not_launchable' });
+    const refused = { code: 'agenda_not_launchable' };
+    await expect(other.resolve(refFor(plan), { viewer: {} })).rejects.toMatchObject(refused);
     const held = { ...written(), status: 'held' };
     const current = providerFor({ plan: held, currentDate: '2026-12-13' });
     await expect(current.resolve(refFor(held), { viewer: {} })).rejects.toMatchObject({ code: 'agenda_not_launchable' });

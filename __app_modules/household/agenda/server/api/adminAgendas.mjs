@@ -69,9 +69,17 @@ export function createAdminAgendasRouter({householdId,planning,program,programMi
     if (plan?.household_id!==householdId || plan?.series_id!==args.seriesId || plan?.plan_id!==args.planId) throw httpError('invalid_request','Invalid identity',[{field:'plan',message:'Identity must match request scope'}]);
     const result=await service.validateDraft({plan,viewer});res.status(result.valid?200:422).json(result);
   }));
-  for (const [path,method] of Object.entries({publish:'publishPlan',withdraw:'withdrawPlan',cancel:'cancelPlan',archive:'archivePlan'})) router.post(`/:seriesId/plans/:planId/${path}`,retired,route(async(req,res,service,viewer)=>{
-    bodyFields(req.body ?? {},[]); const expectedEtag=precondition(req);const args=await planScope(req,service);const result=await service[method]({...args,expectedEtag,viewer});logger?.info?.('agenda.plan.transition',{planId:args.planId,state:path});sendRecord(res,result);
-  }));
+  const transitions={publish:'publishPlan',withdraw:'withdrawPlan',cancel:'cancelPlan',archive:'archivePlan'};
+  for (const [path,method] of Object.entries(transitions)) {
+    router.post(`/:seriesId/plans/:planId/${path}`,retired,route(async(req,res,service,viewer)=>{
+      bodyFields(req.body ?? {},[]);
+      const expectedEtag=precondition(req);
+      const args=await planScope(req,service);
+      const result=await service[method]({...args,expectedEtag,viewer});
+      logger?.info?.('agenda.plan.transition',{planId:args.planId,state:path});
+      sendRecord(res,result);
+    }));
+  }
   return router;
 }
 

@@ -56,7 +56,15 @@ export class AgendaMenuProjector {
       if (participantLaunchVersion !== 1) { plain(item, 'device_protocol'); continue; }
       const planId = launchPlanId(plan);
       if (!planId) { plain(item, 'identity_too_long'); continue; }
-      row.participantLaunches = {[action]:{schema:'participant-launch-ref/v1',provider:'agenda',ref:this.codec.encode({householdId:plan.household_id,planId,itemUid:item.uid,revision:plan.revision,action,targetDigest:hashValue(target)})}};
+      const ref = this.codec.encode({
+        householdId: plan.household_id,
+        planId,
+        itemUid: item.uid,
+        revision: plan.revision,
+        action,
+        targetDigest: hashValue(target),
+      });
+      row.participantLaunches = {[action]: {schema:'participant-launch-ref/v1', provider:'agenda', ref}};
     }
     return {...menu, revision:plan.revision, title:menuTitle({plan, label, preview}), preview};
   }

@@ -600,7 +600,8 @@ export class YamlProgramStore {
 
   /**
    * Copy every file of the series, byte for byte, into `_backups/<name>/`
-   * (`<name>.1`, `.2` … when taken; refused with backup_exists when `exclusive`), then write `receipt.yml` with a sha256
+   * (`<name>.1`, `.2` … when taken; with `exclusive`, refused as
+   * backup_exists instead), then write `receipt.yml` with a sha256
    * per file and the folders that existed. The receipt is written last: a
    * backup without one is incomplete.
    */

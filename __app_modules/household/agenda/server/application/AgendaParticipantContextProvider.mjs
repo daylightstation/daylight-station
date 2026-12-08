@@ -99,7 +99,8 @@ export class AgendaParticipantContextProvider {
       household_id:plan.household_id, series_id:plan.series_id, plan_id:plan.plan_id,
       item_uid:item.uid, source_revision:plan.revision, item:structuredClone(item),
     };
-    return {sourceRevision:plan.revision, scope:{provider:'agenda', id:launchPlanId(plan) ?? plan.plan_id, revision:plan.revision},
+    const scope = {provider:'agenda', id:launchPlanId(plan) ?? plan.plan_id, revision:plan.revision};
+    return {sourceRevision:plan.revision, scope,
       roster, selector, action:binding.action, target, consumer:binding.consumer,
       settings:binding.settings, returnTo, sourceLabel:sourceLabel(plan), provenance};
   }

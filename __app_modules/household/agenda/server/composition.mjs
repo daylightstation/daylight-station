@@ -59,7 +59,11 @@ function startProgramJobs({enabled, scheduler, householdId, programRuntime, play
 }
 
 /** Assemble the Agenda-owned parts; the shared launch service is installed by the caller. */
-export function createAgendaRuntime({configService,peopleDirectory,listCodec,listProjector,consumerRegistry,gaming,logger,clock=()=>new Date(),ownership,sequenceSource,scheduler=null,programJobs=false,playability=null}) {
+export function createAgendaRuntime({
+  configService, peopleDirectory, listCodec, listProjector, consumerRegistry, gaming, logger,
+  clock = () => new Date(), ownership, sequenceSource,
+  scheduler = null, programJobs = false, playability = null,
+}) {
   if (!configService || !peopleDirectory || !listCodec || !listProjector || !consumerRegistry || !gaming?.resolveTarget || !gaming?.resolveItemImage || !logger) throw Error('Agenda runtime dependencies required');
   const householdId=configService.getDefaultHouseholdId();
   const pathForHousehold=id=>configService.getHouseholdPath('',id);
@@ -68,13 +72,27 @@ export function createAgendaRuntime({configService,peopleDirectory,listCodec,lis
   const launchStore=new YamlAgendaLaunchLedger({repository,pathForHousehold});
   const codec=new AgendaLaunchRefCodec();
   const authorized=viewer=>Boolean(viewer?.participant_id && viewer.householdId===householdId);
-  const contextProvider=new AgendaParticipantContextProvider({repository,store:launchStore,codec,clock,directory:peopleDirectory,authorize:async({householdId:id,viewer})=>id===householdId && authorized(viewer),resolveTarget:gaming.resolveTarget,programs:programRuntime.service});
+  const contextProvider = new AgendaParticipantContextProvider({
+    repository,
+    store: launchStore,
+    codec,
+    clock,
+    directory: peopleDirectory,
+    authorize: async ({householdId: id, viewer}) => id === householdId && authorized(viewer),
+    resolveTarget: gaming.resolveTarget,
+    programs: programRuntime.service,
+  });
   const setupResolver=new ParticipantSetupResolver({registry:consumerRegistry});
   const ids=Object.fromEntries(['plan','section','item','rosterEntry'].map(key=>[key,()=>randomUUID()]));
   const planning=new AgendaPlanningService({repository,clock,ids,validateActivities:createAgendaActivityValidator({provider:contextProvider,setupResolver}),logger,resolveDisplay:args=>peopleDirectory.resolve(args),remapActivitySettings:args=>consumerRegistry.remapActivitySettings(args),householdTimezone:configService.getHouseholdTimezone?.(householdId),resolveItemImage:gaming.resolveItemImage});
   const projector=new AgendaMenuProjector({listProjector,codec,resolveTarget:gaming.resolveTarget,registry:consumerRegistry,logger});
   const programs={store:programRuntime.store,service:programRuntime.service};
-  const contentAdapter=new AgendaContentAdapter({repository,projector,clock,programs,logger,resolveHousehold:async({viewer,seriesId})=>{if (!authorized(viewer)) throw Object.assign(Error('Agenda authority required'),{code:'authorization_denied'});ownership?.assertAgendaWritable({householdId,seriesId});return householdId;}});
+  const resolveHousehold = async ({viewer, seriesId}) => {
+    if (!authorized(viewer)) throw Object.assign(Error('Agenda authority required'), {code: 'authorization_denied'});
+    ownership?.assertAgendaWritable({householdId, seriesId});
+    return householdId;
+  };
+  const contentAdapter = new AgendaContentAdapter({repository, projector, clock, programs, logger, resolveHousehold});
   const resourceAliases=gaming.resourceAliases ?? ownership?.aliases ?? new AgendaResourceAliases();
   let migration=null;
   if(ownership?.configuration){
@@ -83,7 +101,15 @@ export function createAgendaRuntime({configService,peopleDirectory,listCodec,lis
     migration=new AgendaMigration({...configuration,store,repository,listCodec,clock,timezone:configService.getHouseholdTimezone(householdId),resolvePerson:person=>peopleDirectory.resolve({householdId,person}),validateActivities:createAgendaActivityValidator({provider:contextProvider,setupResolver})});
   }
   const migrationRouter=createAgendaMigrationRouter({householdId,migration,logger});
-  const jobs = startProgramJobs({enabled: programJobs, scheduler, householdId, programRuntime, playability, clock, logger});
+  const jobs = startProgramJobs({
+    enabled: programJobs,
+    scheduler,
+    householdId,
+    programRuntime,
+    playability,
+    clock,
+    logger,
+  });
   programRuntime.jobs = jobs;
   return {migration,migrationRouter,repository,adminRouter:createAdminAgendasRouter({householdId,planning,program:programRuntime.service,programMigration:programRuntime.migration,logger}),program:programRuntime,contentAdapter,contextProvider,launchStore,resourceAliases};
 }

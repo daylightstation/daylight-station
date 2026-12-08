@@ -71,7 +71,15 @@ export class YamlAgendaRepository {
   seriesDir(householdId,seriesId) { return path.join(this.root(householdId),safe(seriesId)); }
   laneKey(householdId,seriesId) { return JSON.stringify([safe(householdId),safe(seriesId)]); }
   withSeriesLane(key,fn) { return this.lanes.withSeriesLane(key,fn); }
-  async readSeries({householdId,seriesId}) { const result=read(path.join(this.seriesDir(householdId,seriesId),'series.yml')); if (!result) return null; const d=result.document; if (isV1Series(d)) this.decodeDocument(d,true); if (!validateAnySeries(d).valid || d.household_id !== householdId || d.series_id !== seriesId) throw fail('invalid_document','Invalid or foreign series'); return clone(result); }
+  async readSeries({householdId,seriesId}) {
+    const result = read(path.join(this.seriesDir(householdId,seriesId),'series.yml'));
+    if (!result) return null;
+    const d = result.document;
+    if (isV1Series(d)) this.decodeDocument(d,true);
+    const ours = d.household_id === householdId && d.series_id === seriesId;
+    if (!validateAnySeries(d).valid || !ours) throw fail('invalid_document','Invalid or foreign series');
+    return clone(result);
+  }
   async listSeries({householdId}) {
     const result=[];
     for (const entry of list(this.root(householdId))) {
@@ -81,8 +89,32 @@ export class YamlAgendaRepository {
     }
     return result;
   }
-  async listPlans({householdId,seriesId}) { const dir=path.join(this.seriesDir(householdId,seriesId),'plans'); const result=[]; for (const entry of list(dir)) { if (!entry.isFile() || !entry.name.endsWith('.yml') || entry.name.startsWith('.')) continue; const planId=safe(entry.name.slice(0,-4)); const p=await this.readPlanInSeries({householdId,seriesId,planId}); if (p) result.push(p); } const weeks=new Set(); for (const {document} of result) { const key=planDateKey(document); if (weeks.has(key)) throw fail('duplicate_week','Duplicate plan week'); weeks.add(key); } return result; }
-  async readPlanInSeries({householdId,seriesId,planId}) { const result=read(path.join(this.seriesDir(householdId,seriesId),'plans',`${safe(planId)}.yml`)); if (!result) return null; const d=result.document; this.decodeDocument(d,false); if (!validateAnyPlan(d).valid || d.household_id !== householdId || d.series_id !== seriesId || d.plan_id !== planId) throw fail('invalid_document','Invalid or foreign plan'); return clone(result); }
+  async listPlans({householdId,seriesId}) {
+    const dir = path.join(this.seriesDir(householdId,seriesId),'plans');
+    const result = [];
+    for (const entry of list(dir)) {
+      if (!entry.isFile() || !entry.name.endsWith('.yml') || entry.name.startsWith('.')) continue;
+      const planId = safe(entry.name.slice(0,-4));
+      const p = await this.readPlanInSeries({householdId,seriesId,planId});
+      if (p) result.push(p);
+    }
+    const weeks = new Set();
+    for (const {document} of result) {
+      const key = planDateKey(document);
+      if (weeks.has(key)) throw fail('duplicate_week','Duplicate plan week');
+      weeks.add(key);
+    }
+    return result;
+  }
+  async readPlanInSeries({householdId,seriesId,planId}) {
+    const result = read(path.join(this.seriesDir(householdId,seriesId),'plans',`${safe(planId)}.yml`));
+    if (!result) return null;
+    const d = result.document;
+    this.decodeDocument(d,false);
+    const ours = d.household_id === householdId && d.series_id === seriesId && d.plan_id === planId;
+    if (!validateAnyPlan(d).valid || !ours) throw fail('invalid_document','Invalid or foreign plan');
+    return clone(result);
+  }
   /**
    * A plan by its household-wide id. A series-qualified written-list id
    * (`<series>.occ-<date>`) is read from its own series. A bare written-list

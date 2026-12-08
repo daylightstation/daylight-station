@@ -17,7 +17,13 @@ const consumer = { id: 'fake', version: 1 };
 
 function writtenList(seriesId, title) {
   const item = { uid: 'row-a', title: `${title} game`, input: 'app:fake', action: 'Open' };
-  const setup = { schema: 'agenda-activity-setup/v1', action: 'open', participants: { mode: 'plan' }, consumer, settings: {} };
+  const setup = {
+    schema: 'agenda-activity-setup/v1',
+    action: 'open',
+    participants: { mode: 'plan' },
+    consumer,
+    settings: {},
+  };
   return {
     schema: 'agenda-plan/v2',
     household_id: 'home',

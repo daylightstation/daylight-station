@@ -201,8 +201,9 @@ describe('a series planned as one program', () => {
   it('reads the series, its written lists and its older weekly plans side by side', async () => {
     const weekly = await create('a');
     writeFileSync(path.join(seriesDir(), 'series.yml'), JSON.stringify(seriesV2));
-    writeFileSync(path.join(seriesDir(), 'plans', 'occ-2026-11-20.yml'), JSON.stringify(writtenList('2026-11-20')));
-    writeFileSync(path.join(seriesDir(), 'plans', 'occ-2026-11-27.yml'), JSON.stringify(writtenList('2026-11-27')));
+    for (const date of ['2026-11-20', '2026-11-27']) {
+      writeFileSync(path.join(seriesDir(), 'plans', `occ-${date}.yml`), JSON.stringify(writtenList(date)));
+    }
     expect((await repo.readSeries({ householdId: 'home', seriesId: 'family' })).document.schema).toBe('agenda-series/v2');
     const plans = await repo.listPlans({ householdId: 'home', seriesId: 'family' });
     expect(plans.map((plan) => plan.document.plan_id).sort()).toEqual(

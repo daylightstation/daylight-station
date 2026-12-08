@@ -9,10 +9,15 @@ import {createAgendaRuntime,AgendaResourceAliases} from '../../../../__app_modul
 import {createAdminAgendasRouter} from '../../../../__app_modules/household/agenda/server/agenda.mjs';
 import {createPartyGamesParticipantConsumer,createPartyGamesTargetResolver} from '../../../../__app_modules/games/party-games/server/participants.mjs';
 import {createContentTargetResolver,createParticipantTargetResolver} from './targetResolver.mjs';
-import {createContentPlayability} from '../../../../__app_modules/household/agenda/server/adapters/ContentPlayability.mjs';
+import {createContentPlayability}
+  from '../../../../__app_modules/household/agenda/server/adapters/ContentPlayability.mjs';
 import {NodeApplicationScheduler} from '../../1_adapters/scheduling/NodeApplicationScheduler.mjs';
 
-export function installParticipantRuntime({enabled,configService,peopleDirectory,contentRegistry,contentServices,gaming,logger,clock,ownership,resourceAliases = ownership?.aliases ?? new AgendaResourceAliases(),scheduler = new NodeApplicationScheduler()}) {
+export function installParticipantRuntime({
+ enabled, configService, peopleDirectory, contentRegistry, contentServices, gaming, logger, clock, ownership,
+ resourceAliases = ownership?.aliases ?? new AgendaResourceAliases(),
+ scheduler = new NodeApplicationScheduler(),
+}) {
  const householdId=configService.getDefaultHouseholdId();
  if (enabled !== true) return {participantRouter:createParticipantLaunchesRouter({householdId,service:null,logger}),peopleRouter:createPeopleRouter({householdId,directory:peopleDirectory ?? null,logger}),agenda:{adminRouter:createAdminAgendasRouter({householdId,planning:null,logger})}};
  const registry=new ParticipantConsumerRegistry();
@@ -33,7 +38,12 @@ export function installParticipantRuntime({enabled,configService,peopleDirectory
  // Background writers run only where the household config turns them on (the installed server).
  const programJobs=configService.getHouseholdAppConfig?.(householdId,'agenda')?.program_jobs === true;
  const playability=createContentPlayability({registry:contentRegistry});
- const agenda=createAgendaRuntime({configService,peopleDirectory,listCodec:EmbeddedListCodec,listProjector:new ListMenuProjector({registry:contentRegistry,artworkForUid:uid=>artwork({item:{uid}})}),consumerRegistry:registry,gaming:{resolveTarget,resolveItemImage:artwork,resourceAliases},logger,clock,ownership,sequenceSource,scheduler,programJobs,playability});
+ const listProjector=new ListMenuProjector({registry:contentRegistry,artworkForUid:uid=>artwork({item:{uid}})});
+ const agenda=createAgendaRuntime({
+  configService, peopleDirectory, listCodec:EmbeddedListCodec, listProjector, consumerRegistry:registry,
+  gaming:{resolveTarget,resolveItemImage:artwork,resourceAliases},
+  logger, clock, ownership, sequenceSource, scheduler, programJobs, playability,
+ });
  contentRegistry.register(agenda.contentAdapter);
  const service=new ParticipantLaunchService({registry,providers:[agenda.contextProvider],resolveDirectTarget,logger});
  return {participantRouter:createParticipantLaunchesRouter({householdId,service,logger}),peopleRouter:createPeopleRouter({householdId,directory:peopleDirectory,logger}),agenda,registry,service};
