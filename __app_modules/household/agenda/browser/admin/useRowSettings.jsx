@@ -106,7 +106,7 @@ function usePeople(client, program, plannedDate) {
       return { ...person, display };
     });
     const candidates = directory.filter((entry) => {
-      return !here.some((person) => samePerson(person.person, entry.person)) && !entry.archived;
+      return !here.some((person) => samePerson(person.person, entry.person)) && entry.active !== false;
     });
     return { people, candidates };
   }, [program, directory, plannedDate]);
