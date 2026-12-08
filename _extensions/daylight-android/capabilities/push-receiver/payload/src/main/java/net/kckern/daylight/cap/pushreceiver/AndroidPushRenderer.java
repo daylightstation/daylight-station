@@ -55,7 +55,7 @@ final class AndroidPushRenderer implements PushRenderer {
     /** The two channels before attention levels; removed so Settings lists only the families. */
     static final String[] OLD_CHANNELS = { "daylight_push_alerts", "daylight_push" };
     static final long WAKE_MS = 10_000L;
-    private static final String ICON = "ic_daylight_notice";
+    private static final String ICON = "ic_daylight_small";
     private static final String EXTRA_ID = "net.kckern.daylight.push.id";
     /** Every card of this renderer has Android id 1; the tag tells them apart. */
     private static final int ANDROID_ID = 1;

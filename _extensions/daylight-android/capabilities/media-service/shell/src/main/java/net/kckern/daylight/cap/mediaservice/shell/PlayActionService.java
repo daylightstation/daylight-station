@@ -181,7 +181,7 @@ public class PlayActionService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 0,
                 new Intent(this, PlayActionService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
         Notification notice = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setSmallIcon(net.kckern.daylight.shellkit.R.drawable.ic_daylight_small)
                 .setContentTitle(PlayStart.notice(title))
                 .setOngoing(true)
                 .addAction(new Notification.Action.Builder(null, "Stop", stop).build())

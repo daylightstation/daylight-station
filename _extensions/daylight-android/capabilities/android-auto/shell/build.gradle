@@ -3,3 +3,8 @@ apply from: rootProject.file('gradle/shell-lib.gradle')
 android {
     namespace 'net.kckern.daylight.cap.androidauto.shell'
 }
+
+dependencies {
+    // The car's attribution icon is shell-kit's ic_daylight_small.
+    implementation project(':shell-kit')
+}

@@ -237,7 +237,7 @@ final class KeepStore {
             android.app.PendingIntent open = android.app.PendingIntent.getActivity(app, id,
                     new android.content.Intent(app, DownloadsActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK), flags);
             Notification.Builder b = new Notification.Builder(app, CHANNEL)
-                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setSmallIcon(net.kckern.daylight.shellkit.R.drawable.ic_daylight_small)
                     .setContentTitle(title == null || title.isEmpty() ? "Keep on this phone" : title)
                     .setContentText(line)
                     .setStyle(new Notification.BigTextStyle().bigText(line))
@@ -1561,7 +1561,7 @@ final class KeepStore {
             Intent undo = new Intent(app, KeepService.class).setAction(ACTION_UNDO).putExtra("contentId", cid);
             PendingIntent pi = PendingIntent.getService(app, cid.hashCode(), undo, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification n = new Notification.Builder(app, CHANNEL)
-                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setSmallIcon(net.kckern.daylight.shellkit.R.drawable.ic_daylight_small)
                     .setContentTitle("Removed " + (title.isEmpty() ? "a book" : title) + " from this phone (finished)")
                     .setTimeoutAfter(KeepRules.DAY_MS)
                     .addAction(new Notification.Action.Builder(null, "Undo", pi).build())
