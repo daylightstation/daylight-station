@@ -26,7 +26,9 @@ const fixture = () => ({
   },
   occurrences: {},
 });
-const context = { currentDate: '2026-01-11' };
+// Meets on Sundays: 2026-01-11, 01-18, 01-25.
+const calendar = { frequency: 'weekly', timezone: 'UTC', meeting_day: 'sunday', rollover: '03:00' };
+const context = { currentDate: '2026-01-11', calendar };
 const run = (command, program = fixture()) => applyCommand(program, command, context);
 const failure = (command, program) => {
   try {
@@ -137,6 +139,17 @@ describe('occurrences', () => {
     expect(skipped.program.occurrences['2026-01-18']).toEqual({ skipped: true });
     const back = run({ type: 'skip-occurrence', date: '2026-01-18', skipped: false }, skipped.program);
     expect(back.program.occurrences).toEqual({});
+  });
+  it('move-occurrence keeps the meeting between the one before and the one after', () => {
+    for (const heldOn of ['2026-01-11', '2026-01-25', '2026-01-30']) {
+      const command = { type: 'move-occurrence', date: '2026-01-18', held_on: heldOn };
+      expect(() => run(command)).toThrow(expect.objectContaining({
+        code: 'invalid_command',
+        message: 'A meeting can move only to a day after the one before it and before the one after it',
+      }));
+    }
+    expect(run({ type: 'move-occurrence', date: '2026-01-18', held_on: '2026-01-12' }).program.occurrences)
+      .toEqual({ '2026-01-18': { held_on: '2026-01-12' } });
   });
   it('move-occurrence sets and clears held_on', () => {
     const moved = run({ type: 'move-occurrence', date: '2026-01-18', held_on: '2026-01-19' });

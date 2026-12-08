@@ -349,7 +349,8 @@ export class AgendaProgramService {
         if (!check.clean && check.structural) {
           throw undoConflict(command);
         }
-        const step = this.tryCommand({ program, command, currentDate: openFrom });
+        const calendar = loaded.series.calendar;
+        const step = this.tryCommand({ program, command, currentDate: openFrom, calendar });
         if (step.code) {
           this.reject({ rejected, seriesId, command, code: step.code, message: step.message });
           continue;
@@ -396,10 +397,10 @@ export class AgendaProgramService {
     });
   }
 
-  tryCommand({ program, command, currentDate }) {
+  tryCommand({ program, command, currentDate, calendar }) {
     let result;
     try {
-      result = applyCommand(program, command, { currentDate });
+      result = applyCommand(program, command, { currentDate, calendar });
     } catch (error) {
       return { code: error.code || 'invalid_command', message: error.message };
     }

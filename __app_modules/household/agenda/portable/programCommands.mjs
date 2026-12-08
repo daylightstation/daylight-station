@@ -2,8 +2,9 @@
  * Small, pure edits to a program. Every edit the planner makes is one of
  * these commands; the server applies them under the series write lane.
  *
- * applyCommand(program, command, { currentDate })
+ * applyCommand(program, command, { currentDate, calendar })
  *   -> { program, before, after, dates }
+ * `calendar` (the series calendar) is needed to move a meeting.
  *
  * Never mutates its input. `before` and `after` are restore payloads that
  * undo and redo the edit: { path, value } for one change, otherwise
@@ -18,9 +19,12 @@
  * `currentDate`, 'unknown_row', or 'invalid_command'.
  */
 import { rowState } from './presence.mjs';
+import { addDays, meetingDatesFrom } from './occurrences.mjs';
 
 const ROW_SETTINGS = ['title', 'label', 'item', 'rule', 'setup'];
 const DATE_PATTERN = /^\d{4}-\d\d-\d\d$/;
+// Weekly meetings: the meeting before and after a date both lie within two weeks of it.
+const MEETING_LOOKAROUND_DAYS = 14;
 // Row ids end up in list uids and file paths: plain ids only.
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 // Maps at this depth or deeper (rows.<id>.cells) are removed when an undo empties them.
@@ -244,6 +248,19 @@ function requireOpenDate(date, currentDate) {
   requireDate(date);
   if (currentDate && date < currentDate) {
     fail('held_occurrence', 'That meeting has already happened');
+  }
+}
+
+/** A moved meeting stays after the meeting before it and before the one after it. */
+function requireBetweenMeetings(date, heldOn, calendar) {
+  if (!calendar) {
+    fail('invalid_command', 'Moving a meeting needs the series calendar');
+  }
+  const around = meetingDatesFrom({ calendar, from: addDays(date, -MEETING_LOOKAROUND_DAYS), count: 5 });
+  const previous = around.filter((candidate) => candidate < date).pop();
+  const next = around.find((candidate) => candidate > date);
+  if (heldOn <= previous || heldOn >= next) {
+    fail('invalid_command', 'A meeting can move only to a day after the one before it and before the one after it');
   }
 }
 
@@ -512,10 +529,11 @@ const handlers = {
     return { paths: [['occurrences', command.date]], apply, dates: null };
   },
 
-  'move-occurrence'({ program, command, currentDate }) {
+  'move-occurrence'({ program, command, currentDate, calendar }) {
     requireOpenDate(command.date, currentDate);
     if (command.held_on !== null && command.held_on !== undefined) {
       requireDate(command.held_on, 'held_on');
+      requireBetweenMeetings(command.date, command.held_on, calendar);
     }
     const value = command.held_on || undefined;
     const apply = () => setOccurrenceField(program, command.date, 'held_on', value);
@@ -575,13 +593,13 @@ const handlers = {
 
 export const COMMAND_TYPES = Object.keys(handlers);
 
-export function applyCommand(program, command, { currentDate } = {}) {
+export function applyCommand(program, command, { currentDate, calendar } = {}) {
   const handler = handlers[command?.type];
   if (!handler) {
     fail('invalid_command', 'Unknown command');
   }
   const next = structuredClone(program);
-  const plan = handler({ program: next, command, currentDate });
+  const plan = handler({ program: next, command, currentDate, calendar });
   const touched = { paths: plan.paths, placed: plan.placed || [], members: plan.members || [] };
   const before = restorePayload(program, touched);
   plan.apply();
