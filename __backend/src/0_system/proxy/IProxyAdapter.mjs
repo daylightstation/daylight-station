@@ -67,11 +67,12 @@ export function isProxyAdapter(obj) {
  *   on upstream failure. Use for image-serving proxies (Reddit, Komga, Immich).
  *   Return 'svg' to opt in. Omit to get default JSON error behavior.
  *
- * getFallbackPath(path: string, statusCode: number): string | null
+ * getFallbackPath(path: string, statusCode: number): string | Promise<string|null> | null
  *   On a 4xx, return an alternate upstream path to try instead, for upstreams
- *   that advertise an asset at one path and serve it at another. Retried once,
- *   with auth re-applied; a fallback never gets its own fallback. Return null
- *   (the default) to let the error stand.
+ *   that advertise an asset at one path and serve it at another, with auth
+ *   re-applied. Asked again when the alternative also fails, up to two hops,
+ *   and never back to the same path. A promise is allowed when naming the
+ *   alternative needs a lookup. Return null (the default) to let the error stand.
  *
  * getErrorReplacement(path: string, statusCode: number): { status, headers?, body } | null
  *   On a 4xx/5xx (after retries and any fallback), answer with this status and

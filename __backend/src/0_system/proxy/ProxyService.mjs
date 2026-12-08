@@ -34,6 +34,9 @@ function clientOf(req) {
 /**
  * ProxyService class
  */
+/** How many fallback paths an adapter may chain for one request (ProxyService#proxyWithRetry). */
+const MAX_FALLBACK_HOPS = 2;
+
 export class ProxyService {
   #adapters = new Map();
   #logger;
@@ -227,11 +230,12 @@ export class ProxyService {
    * Proxy with retry logic
    * @param {string|null} [pathOverride] - Upstream path to fetch INSTEAD of the
    *   one derived from `req.url`. Set only when re-issuing against an adapter's
-   *   `getFallbackPath()`; its presence is also what stops a fallback chaining
-   *   into another fallback.
+   *   `getFallbackPath()`.
+   * @param {number} [fallbackDepth] - How many fallbacks led here; at most
+   *   MAX_FALLBACK_HOPS, so a chain of fallbacks always ends.
    * @private
    */
-  async #proxyWithRetry(adapter, req, res, retryConfig, timeout, attempt, pathOverride = null) {
+  async #proxyWithRetry(adapter, req, res, retryConfig, timeout, attempt, pathOverride = null, fallbackDepth = 0) {
     const serviceName = adapter.getServiceName();
     // The client already hung up (a <video> that moved on, a remount that
     // swapped its src): nothing to fetch for, and a retry would only open
@@ -325,7 +329,7 @@ export class ProxyService {
           res.removeListener('close', onClientClose);
 
           setTimeout(() => {
-            this.#proxyWithRetry(adapter, req, res, retryConfig, timeout, attempt + 1)
+            this.#proxyWithRetry(adapter, req, res, retryConfig, timeout, attempt + 1, pathOverride, fallbackDepth)
               .then(resolve);
           }, retryConfig.delayMs);
           return;
@@ -350,19 +354,32 @@ export class ProxyService {
         // another: a Plex playlist whose thumb field is set but whose image file
         // is gone still has its auto-composite. Give the adapter one chance to
         // name where the asset actually lives before this becomes an error.
-        // `pathOverride` guards the recursion — a fallback gets no fallback.
-        if (statusCode >= 400 && !pathOverride) {
-          const fallbackPath = adapter.getFallbackPath?.(path, statusCode);
-          if (fallbackPath) {
+        // At most MAX_FALLBACK_HOPS in a row, and never back to the same path,
+        // so a chain always ends. An adapter may answer with a promise when
+        // naming the alternative needs a lookup (a Plex episode whose own image
+        // is gone shows its season's); the miss body is dropped while it looks,
+        // and a promise that names nothing answers the miss's status plainly.
+        if (statusCode >= 400 && fallbackDepth < MAX_FALLBACK_HOPS) {
+          const named = adapter.getFallbackPath?.(path, statusCode);
+          if (named) {
             proxyRes.resume(); // discard the miss
-            this.#logger.debug?.('proxy.fallbackPath', {
-              service: serviceName,
-              statusCode,
-              from: path,
-              to: fallbackPath,
-            });
-            this.#proxyWithRetry(adapter, req, res, retryConfig, timeout, 0, fallbackPath)
-              .then(resolve);
+            res.removeListener('close', onClientClose);
+            Promise.resolve(named).catch(() => null).then((fallbackPath) => {
+              if (fallbackPath && fallbackPath !== path) {
+                this.#logger.debug?.('proxy.fallbackPath', {
+                  service: serviceName,
+                  statusCode,
+                  from: path,
+                  to: fallbackPath,
+                });
+                return this.#proxyWithRetry(adapter, req, res, retryConfig, timeout, 0, fallbackPath, fallbackDepth + 1);
+              }
+              if (!res.headersSent && !res.destroyed) {
+                res.writeHead(statusCode, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+                res.end(JSON.stringify({ error: 'Not found upstream' }));
+              }
+              return undefined;
+            }).then(resolve);
             return;
           }
         }

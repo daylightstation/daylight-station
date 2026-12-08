@@ -120,4 +120,44 @@ describe('ProxyService upstream fallback path', () => {
     expect(res.status).toBe(200);
     expect(requested).toEqual(['/present']);
   });
+
+  it('follows a second fallback, and one named by a promise', async () => {
+    const port = await mount(testAdapter(upstream.address().port, {
+      fallback: (path, status) => {
+        if (status !== 404) return null;
+        if (path.startsWith('/missing')) return '/also-missing';
+        if (path.startsWith('/also-missing')) return Promise.resolve('/present');
+        return null;
+      },
+    }));
+
+    const res = await get(port, '/proxy/missing');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toBe('the-real-poster');
+    expect(requested).toEqual(['/missing', '/also-missing', '/present']);
+  });
+
+  it('stops after two fallbacks', async () => {
+    let n = 0;
+    const port = await mount(testAdapter(upstream.address().port, {
+      fallback: (path, status) => (status === 404 ? `/missing-${++n}` : null),
+    }));
+
+    const res = await get(port, '/proxy/missing');
+
+    expect(res.status).toBe(404);
+    expect(requested).toEqual(['/missing', '/missing-1', '/missing-2']);
+  });
+
+  it('answers the miss when a promised fallback names nothing', async () => {
+    const port = await mount(testAdapter(upstream.address().port, {
+      fallback: (path, status) => (status === 404 ? Promise.resolve(null) : null),
+    }));
+
+    const res = await get(port, '/proxy/missing');
+
+    expect(res.status).toBe(404);
+    expect(requested).toEqual(['/missing']);
+  });
 });

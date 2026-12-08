@@ -16,6 +16,9 @@ export class PlexProxyAdapter {
   #host;
   #token;
   #logger;
+  #fetch;
+  /** Rating key -> the ancestor thumb path its missing image falls back to (or null). */
+  #ancestorThumbs = new Map();
 
   // ═══════════════════════════════════════════════════════════════
   // Test Infrastructure: Shutoff Valve (per-instance state)
@@ -30,11 +33,13 @@ export class PlexProxyAdapter {
    * @param {Object} [config.shutoff] - Initial shutoff valve state (test injection)
    * @param {Object} [options]
    * @param {Object} [options.logger] - Logger instance
+   * @param {Function} [options.fetch] - fetch, for the ancestor-thumb lookup (test injection)
    */
   constructor(config, options = {}) {
     this.#host = config.host;
     this.#token = config.token;
     this.#logger = options.logger || console;
+    this.#fetch = options.fetch || ((...args) => globalThis.fetch(...args));
     this.#shutoff = {
       enabled: false,
       mode: 'block',  // 'block' | 'delay'
@@ -219,7 +224,39 @@ export class PlexProxyAdapter {
     if (statusCode !== 404) return null;
     const pathname = String(path || '').split('?')[0];
     const match = /\/library\/metadata\/(\d+)\/thumb\/(\d+)$/.exec(pathname);
-    return match ? `/playlists/${match[1]}/composite/${match[2]}` : null;
+    if (match) return `/playlists/${match[1]}/composite/${match[2]}`;
+    // Not a playlist either: an item whose own image file is gone (an episode
+    // whose thumb Plex lost, 2026-12-07: 452949) shows its season's or show's.
+    const composite = /^\/playlists\/(\d+)\/composite\/\d+$/.exec(pathname);
+    return composite ? this.#ancestorThumb(composite[1]) : null;
+  }
+
+  /**
+   * The parent's or grandparent's thumb path of a rating key, from one metadata
+   * read, remembered per key. Only a path of the form
+   * /library/metadata/<digits>/thumb/<digits> is ever returned.
+   * @param {string} ratingKey - digits only
+   * @returns {Promise<string|null>}
+   */
+  async #ancestorThumb(ratingKey) {
+    if (this.#ancestorThumbs.has(ratingKey)) return this.#ancestorThumbs.get(ratingKey);
+    let found = null;
+    try {
+      const url = new URL(`/library/metadata/${ratingKey}`, this.#host);
+      url.searchParams.set('X-Plex-Token', this.#token);
+      const res = await this.#fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const item = (await res.json())?.MediaContainer?.Metadata?.[0] || {};
+        found = [item.parentThumb, item.grandparentThumb]
+          .find(p => typeof p === 'string' && /^\/library\/metadata\/\d+\/thumb\/\d+$/.test(p)) || null;
+      }
+    } catch (error) {
+      this.#logger.warn?.('plex.proxy.ancestor-thumb-failed', { ratingKey, error: error?.message });
+      return null; // not remembered: a later request may succeed
+    }
+    if (this.#ancestorThumbs.size >= ANCESTOR_THUMB_CACHE_MAX) this.#ancestorThumbs.clear();
+    this.#ancestorThumbs.set(ratingKey, found);
+    return found;
   }
 
   /**
@@ -292,6 +329,9 @@ export class PlexProxyAdapter {
 }
 
 const MEDIA_PART_404_RETRIES = 3;
+
+/** Remembered ancestor-thumb lookups before the memory is cleared. */
+const ANCESTOR_THUMB_CACHE_MAX = 500;
 
 /** Must match `secondsPerSegment` in PlexAdapter._buildTranscodeUrl (HLS). */
 const HLS_REQUESTED_SECONDS_PER_SEGMENT = 3;

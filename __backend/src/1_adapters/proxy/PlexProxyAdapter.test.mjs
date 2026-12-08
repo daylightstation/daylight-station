@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PlexProxyAdapter } from './PlexProxyAdapter.mjs';
 
 /**
@@ -32,9 +32,11 @@ describe('PlexProxyAdapter playlist art fallback', () => {
       .toBeNull();
   });
 
-  it('offers no fallback for a composite that is itself missing', () => {
-    expect(adapter().getFallbackPath('/playlists/321212/composite/1788294115', 404))
-      .toBeNull();
+  it('asks for the item\'s own ancestor art when the composite is missing too (not a playlist)', async () => {
+    const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ MediaContainer: { Metadata: [{}] } }) }));
+    const a = new PlexProxyAdapter({ host: 'http://plex:32400', token: 't' }, { fetch });
+    expect(await a.getFallbackPath('/playlists/321212/composite/1788294115', 404)).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('offers no fallback for non-thumb paths', () => {
@@ -122,5 +124,42 @@ describe('PlexProxyAdapter.classifyMeteredPath', () => {
   it('classifies a direct-play part as a stream, anything else as nothing', () => {
     expect(a.classifyMeteredPath('/library/parts/762015/1788293067/file.mp4')).toEqual({ kind: 'stream' });
     expect(a.classifyMeteredPath('/library/metadata/1')).toBeNull();
+  });
+});
+
+// 2026-12-07: an episode (452949) whose own thumb file Plex lost 404'd on every
+// Home load. After the playlist composite also misses, its season's image shows.
+describe('PlexProxyAdapter ancestor thumb fallback', () => {
+  const make = (fetch) => new PlexProxyAdapter({ host: 'http://plex:32400', token: 't' }, { fetch, logger: { warn() {}, debug() {} } });
+  const answer = (item) => vi.fn(async () => ({ ok: true, json: async () => ({ MediaContainer: { Metadata: [item] } }) }));
+
+  it('names the parent thumb when the composite of a non-playlist misses', async () => {
+    const fetch = answer({ parentThumb: '/library/metadata/452895/thumb/1726228355', grandparentThumb: '/library/metadata/452894/thumb/1' });
+    expect(await make(fetch).getFallbackPath('/playlists/452949/composite/1778942788', 404))
+      .toBe('/library/metadata/452895/thumb/1726228355');
+    expect(String(fetch.mock.calls[0][0])).toContain('/library/metadata/452949');
+  });
+
+  it('falls to the grandparent when there is no parent thumb', async () => {
+    const fetch = answer({ grandparentThumb: '/library/metadata/452894/thumb/9' });
+    expect(await make(fetch).getFallbackPath('/playlists/1/composite/2', 404)).toBe('/library/metadata/452894/thumb/9');
+  });
+
+  it('ignores an ancestor path that is not a plain thumb path', async () => {
+    const fetch = answer({ parentThumb: 'http://evil/x', grandparentThumb: '/library/metadata/1/thumb/2?x=../' });
+    expect(await make(fetch).getFallbackPath('/playlists/1/composite/2', 404)).toBeNull();
+  });
+
+  it('remembers the answer per rating key', async () => {
+    const fetch = answer({ parentThumb: '/library/metadata/5/thumb/6' });
+    const a = make(fetch);
+    await a.getFallbackPath('/playlists/7/composite/8', 404);
+    await a.getFallbackPath('/playlists/7/composite/8', 404);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers null when the lookup fails', async () => {
+    const fetch = vi.fn(async () => { throw new Error('down'); });
+    expect(await make(fetch).getFallbackPath('/playlists/7/composite/8', 404)).toBeNull();
   });
 });
