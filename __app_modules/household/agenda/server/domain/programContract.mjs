@@ -19,7 +19,7 @@ const SERIES_FIELDS = [
 ];
 const CALENDAR_FIELDS = ['frequency', 'timezone', 'meeting_day', 'rollover'];
 const PROGRAM_FIELDS = [
-  'schema', 'household_id', 'series_id', 'revision', 'people', 'sections', 'rows', 'occurrences',
+  'schema', 'household_id', 'series_id', 'revision', 'metadata', 'people', 'sections', 'rows', 'occurrences',
   'created_at', 'updated_at',
 ];
 const PERSON_FIELDS = ['id', 'person', 'anonymous', 'name', 'on'];
@@ -349,6 +349,9 @@ export function validateProgram(program) {
     errors.add('rows', 'Object required');
   }
   checkOccurrences(program.occurrences, errors);
+  if (program.metadata !== undefined) {
+    errors.need(isObject(program.metadata), 'metadata', 'List metadata is an object');
+  }
   return errors.result();
 }
 

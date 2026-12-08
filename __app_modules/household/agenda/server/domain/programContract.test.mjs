@@ -136,6 +136,10 @@ describe('validateProgram', () => {
     anonymous.people.push({ id: 'p2', anonymous: true, name: 'Guest' });
     expect(validateProgram(anonymous).valid).toBe(true);
   });
+  it('accepts list metadata as an object only', () => {
+    expect(validateProgram({ ...program(), metadata: { fixed_order: true } }).valid).toBe(true);
+    expect(validateProgram({ ...program(), metadata: 'x' }).valid).toBe(false);
+  });
   it('rejects unknown fields', () => {
     const doc = program();
     doc.defaults = {};

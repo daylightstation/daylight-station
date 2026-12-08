@@ -1,0 +1,272 @@
+/**
+ * Writes the resolved list for the current and the next meeting into
+ * `plans/occ-<date>.yml`, so screens keep reading plain list files. A file is
+ * rewritten only when its own content changed, and its revision moves only
+ * then; a held file is never rewritten.
+ */
+import { createHash } from 'node:crypto';
+import { addDays, currentOccurrence, meetingDatesFrom } from '../../portable/occurrences.mjs';
+import { personPresent } from '../../portable/presence.mjs';
+import { resolveTable } from '../../portable/resolveTable.mjs';
+import { writtenItemAction } from '../domain/programContract.mjs';
+import { readHeldState } from './heldHistory.mjs';
+
+const MAX_RESOLVED_DATES = 520;
+const NEXT_DATES_LOOKAHEAD = 60;
+
+/* ---------- digest ---------- */
+
+function canonical(value) {
+  if (Array.isArray(value)) {
+    return value.map(canonical);
+  }
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value).sort();
+    const present = keys.filter((key) => value[key] !== undefined);
+    return Object.fromEntries(present.map((key) => [key, canonical(value[key])]));
+  }
+  return value;
+}
+
+/** sha256 of the canonical JSON of what a screen sees in a written list. */
+export function contentDigest(plan) {
+  const content = {
+    title: plan.title,
+    participants: plan.participants,
+    list: plan.list,
+    activity_settings: plan.activity_settings,
+  };
+  const json = JSON.stringify(canonical(content));
+  return `sha256:${createHash('sha256').update(json).digest('hex')}`;
+}
+
+/* ---------- building one list ---------- */
+
+function writtenItem(program, resolved) {
+  const row = program.rows[resolved.rowId];
+  const item = { uid: resolved.rowId, title: row.title };
+  if (row.label) {
+    item.label = row.label;
+  }
+  Object.assign(item, resolved.item);
+  item.active = resolved.state === 'on';
+  return item;
+}
+
+function writtenList({ series, program, column }) {
+  const byRow = new Map(column.rows.map((resolved) => [resolved.rowId, resolved]));
+  const sections = program.sections.map((section) => {
+    const items = section.rows
+      .filter((rowId) => byRow.has(rowId))
+      .map((rowId) => writtenItem(program, byRow.get(rowId)));
+    const written = { uid: section.uid };
+    if (section.title) {
+      written.title = section.title;
+    }
+    written.items = items;
+    return written;
+  });
+  const list = { title: series.title };
+  if (program.metadata) {
+    list.metadata = structuredClone(program.metadata);
+  }
+  list.sections = sections;
+  return list;
+}
+
+async function displayFor({ directory, householdId, entry }) {
+  if (!entry.person) {
+    return { name: entry.name || 'Guest', avatar: null };
+  }
+  const resolved = await directory.resolve({ householdId, person: entry.person });
+  if (resolved?.display?.name) {
+    return { name: resolved.display.name, avatar: resolved.display.avatar ?? null };
+  }
+  return { name: entry.person.id, avatar: null };
+}
+
+async function writtenParticipants({ program, date, directory, householdId }) {
+  const participants = [];
+  for (const entry of program.people) {
+    if (!personPresent(entry, date)) {
+      continue;
+    }
+    const participant = { id: entry.id };
+    if (entry.person) {
+      participant.person = { kind: entry.person.kind, id: entry.person.id };
+    } else {
+      participant.anonymous = true;
+    }
+    participant.display = await displayFor({ directory, householdId, entry });
+    participants.push(participant);
+  }
+  return participants;
+}
+
+/** Settings of rows that play on the date and still perform the action their setup expects. */
+function writtenSettings({ program, list, participants }) {
+  const present = new Set(participants.map((participant) => participant.id));
+  const items = new Map(list.sections.flatMap((section) => section.items.map((item) => [item.uid, item])));
+  const settings = {};
+  for (const [rowId, item] of items) {
+    const setup = program.rows[rowId]?.setup;
+    if (!setup || !item.active || writtenItemAction(item) !== setup.action) {
+      continue;
+    }
+    const copy = structuredClone(setup);
+    if (copy.participants?.mode === 'explicit') {
+      copy.participants.ids = copy.participants.ids.filter((id) => present.has(id));
+    }
+    settings[rowId] = copy;
+  }
+  return settings;
+}
+
+/**
+ * The written list for one resolved column. Pure apart from the directory lookup.
+ * `previous` is the file currently on disk for that date, if any.
+ */
+export async function buildWrittenPlan({ series, program, column, previous, directory }) {
+  const householdId = program.household_id;
+  const list = writtenList({ series, program, column });
+  const participants = await writtenParticipants({ program, date: column.date, directory, householdId });
+  const plan = {
+    schema: 'agenda-plan/v2',
+    plan_id: `occ-${column.date}`,
+    series_id: program.series_id,
+    household_id: householdId,
+    meeting_on: column.date,
+    revision: 1,
+    status: 'open',
+    written_from: { program_revision: program.revision, digest: '' },
+    title: series.title,
+    participants,
+    list,
+    activity_settings: writtenSettings({ program, list, participants }),
+  };
+  const digest = contentDigest(plan);
+  plan.written_from.digest = digest;
+  if (previous) {
+    const same = previous.written_from?.digest === digest;
+    plan.revision = same ? previous.revision : previous.revision + 1;
+  }
+  return plan;
+}
+
+/* ---------- which dates ---------- */
+
+/**
+ * Consecutive meeting dates from the one after the last held meeting (or
+ * from `current` when nothing is held yet) through `through`.
+ */
+export function openDates({ calendar, lastHeldDate, current, through }) {
+  const from = lastHeldDate ? addDays(lastHeldDate, 1) : current;
+  const dates = [];
+  for (const date of meetingDatesFrom({ calendar, from, count: MAX_RESOLVED_DATES })) {
+    if (date > through) {
+      break;
+    }
+    dates.push(date);
+  }
+  return dates;
+}
+
+/** The first meeting after `date` that is not skipped. */
+export function followingDate({ calendar, date, occurrences = {} }) {
+  const candidates = meetingDatesFrom({ calendar, from: addDays(date, 1), count: NEXT_DATES_LOOKAHEAD });
+  return candidates.find((candidate) => !occurrences[candidate]?.skipped) ?? null;
+}
+
+/** The ordered inputs each `next` row walks. A source that cannot be read gives an empty sequence. */
+export async function loadSequences({ program, sequenceSource, logger }) {
+  const sequences = {};
+  for (const [rowId, row] of Object.entries(program.rows)) {
+    if (row.rule?.kind !== 'next') {
+      continue;
+    }
+    try {
+      const result = await sequenceSource.sequence({ contentId: row.rule.within });
+      sequences[rowId] = result.ids;
+    } catch (error) {
+      sequences[rowId] = [];
+      logger.warn?.('agenda.program.sequence_unavailable', { rowId, code: error.code ?? null });
+    }
+  }
+  return sequences;
+}
+
+/* ---------- writer ---------- */
+
+export class OccurrenceWriter {
+  constructor({ store, directory, sequenceSource, clock = () => new Date(), logger = console }) {
+    if (!store || typeof directory?.resolve !== 'function' || typeof sequenceSource?.sequence !== 'function') {
+      throw new Error('OccurrenceWriter requires a store, a people directory and a sequence source');
+    }
+    this.store = store;
+    this.directory = directory;
+    this.sequenceSource = sequenceSource;
+    this.clock = clock;
+    this.logger = logger;
+  }
+
+  /**
+   * Resolve and write the current and next meeting's lists. Callers hold the series lane.
+   * @returns {Promise<{ current: object, written: string[] } | null>} null for a series without a program
+   */
+  async writeOpen({ householdId, seriesId, now = this.clock() }) {
+    const ids = { householdId, seriesId };
+    const series = await this.store.readSeries(ids);
+    if (series?.document.schema !== 'agenda-series/v2') {
+      return null;
+    }
+    const programFile = await this.store.readProgram(ids);
+    if (!programFile) {
+      return null;
+    }
+    const program = programFile.document;
+    const calendar = series.document.calendar;
+    const current = currentOccurrence({ now, calendar, occurrences: program.occurrences });
+    const next = followingDate({ calendar, date: current.date, occurrences: program.occurrences });
+    const heldState = await readHeldState({ store: this.store, householdId, seriesId });
+    const through = next ?? current.date;
+    const dates = openDates({ calendar, lastHeldDate: heldState.lastHeldDate, current: current.date, through });
+    const sequences = await loadSequences({ program, sequenceSource: this.sequenceSource, logger: this.logger });
+    const table = resolveTable({ program, dates, held: heldState.held, sequences, history: heldState.history });
+
+    const written = [];
+    for (const date of [current.date, next].filter(Boolean)) {
+      const column = table.find((entry) => entry.date === date);
+      if (!column || column.skipped) {
+        continue;
+      }
+      if (await this.writeColumn({ ids, series: series.document, program, column })) {
+        written.push(date);
+      }
+    }
+    return { current, written };
+  }
+
+  async writeColumn({ ids, series, program, column }) {
+    const existing = await this.store.readOccurrence({ ...ids, date: column.date });
+    const previous = existing?.document ?? null;
+    if (previous?.status === 'held') {
+      return false;
+    }
+    const plan = await buildWrittenPlan({ series, program, column, previous, directory: this.directory });
+    const handEdited = previous && contentDigest(previous) !== previous.written_from.digest;
+    if (handEdited) {
+      this.logger.warn?.('agenda.plan.external_write', { seriesId: ids.seriesId, date: column.date, file: 'list' });
+    }
+    if (previous && !handEdited && previous.written_from.digest === plan.written_from.digest) {
+      return false;
+    }
+    await this.store.writeOccurrence({ ...ids, plan });
+    this.logger.info?.('agenda.occurrence.written', {
+      seriesId: ids.seriesId,
+      date: column.date,
+      revision: plan.revision,
+      programRevision: program.revision,
+    });
+    return true;
+  }
+}

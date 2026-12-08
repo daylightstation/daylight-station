@@ -1,0 +1,235 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import yaml from 'js-yaml';
+import { YamlProgramStore } from '../adapters/YamlProgramStore.mjs';
+import { AgendaWriteLanes } from '../adapters/AgendaWriteLanes.mjs';
+import { validateWrittenPlan } from '../domain/programContract.mjs';
+import { OccurrenceWriter, buildWrittenPlan, contentDigest } from './OccurrenceWriter.mjs';
+
+const ids = { householdId: 'home', seriesId: 'midweek' };
+const span = { from: '2025-12-31', until: null };
+// The fixture series meets on Wednesdays: 2026-01-07, 01-14, 01-21.
+const series = {
+  schema: 'agenda-series/v2',
+  household_id: 'home',
+  series_id: 'midweek',
+  revision: 0,
+  title: 'Midweek',
+  status: 'active',
+  calendar: { frequency: 'weekly', timezone: 'America/Los_Angeles', meeting_day: 'wednesday', rollover: '03:00' },
+};
+const setup = {
+  schema: 'agenda-activity-setup/v1',
+  action: 'open',
+  participants: { mode: 'explicit', ids: ['p1', 'g'] },
+  consumer: { id: 'game', version: 1 },
+  settings: { modes: { p1: 'text' } },
+};
+const program = () => ({
+  schema: 'agenda-program/v1',
+  household_id: 'home',
+  series_id: 'midweek',
+  revision: 4,
+  metadata: { fixed_order: true },
+  people: [
+    { id: 'p1', person: { kind: 'user', id: 'person-1' } },
+    { id: 'g', person: { kind: 'guest', id: 'visitor' }, on: ['2026-01-14'] },
+    { id: 'anon', anonymous: true, name: 'Friend' },
+  ],
+  sections: [{ uid: 'main', rows: ['a', 'b', 'c', 'd', 'r', 'n'] }],
+  rows: {
+    a: { title: 'Game', item: { input: 'app:game', action: 'Open' }, rule: { kind: 'repeat' }, span, setup },
+    b: {
+      title: 'Song',
+      label: 'Opening',
+      item: { shuffle: false },
+      rule: { kind: 'pick', when_empty: 'hold' },
+      span,
+      cells: { '2026-01-07': { input: 'src:song/1' } },
+    },
+    c: { title: 'Off', item: { input: 'src:off' }, rule: { kind: 'repeat' }, span, off_from: '2025-12-31' },
+    d: {
+      title: 'Later',
+      item: { input: 'src:later' },
+      rule: { kind: 'repeat' },
+      span: { from: '2026-01-21', until: null },
+    },
+    r: { title: 'Turn', item: { action: 'Open' }, rule: { kind: 'rotate', values: ['x:1', 'x:2', 'x:3'] }, span },
+    n: { title: 'Next', item: {}, rule: { kind: 'next', within: 'src:box' }, span },
+  },
+  occurrences: {},
+});
+
+const directory = {
+  resolve: async ({ person }) => {
+    if (person.id === 'person-1') {
+      return { display: { name: 'One', avatar: { kind: 'user-avatar', userId: 'person-1' } } };
+    }
+    return null;
+  },
+};
+const sequenceSource = { sequence: async () => ({ ids: ['s:1', 's:2'], title: 'Box' }) };
+const logs = [];
+const logger = {
+  info: (event, data) => logs.push({ level: 'info', event, data }),
+  warn: (event, data) => logs.push({ level: 'warn', event, data }),
+};
+
+let dir;
+let store;
+let writer;
+const now = new Date('2026-01-05T20:00:00Z');
+const seriesDir = () => path.join(dir, 'agendas', 'series', 'midweek');
+const occurrence = async (date) => (await store.readOccurrence({ ...ids, date }))?.document;
+const items = (plan) => plan.list.sections[0].items;
+const item = (plan, uid) => items(plan).find((entry) => entry.uid === uid);
+
+beforeEach(async () => {
+  dir = mkdtempSync(path.join(tmpdir(), 'agenda-'));
+  logs.length = 0;
+  store = new YamlProgramStore({ pathForHousehold: () => dir, lanes: new AgendaWriteLanes() });
+  writer = new OccurrenceWriter({ store, directory, sequenceSource, clock: () => now, logger });
+  mkdirSync(seriesDir(), { recursive: true });
+  writeFileSync(path.join(seriesDir(), 'series.yml'), yaml.dump(series));
+  await store.writeProgram({ ...ids, document: program() });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe('writeOpen', () => {
+  it('writes valid lists for the current and the next meeting', async () => {
+    const result = await writer.writeOpen(ids);
+    expect(result.current.date).toBe('2026-01-07');
+    expect(result.written).toEqual(['2026-01-07', '2026-01-14']);
+    for (const date of result.written) {
+      const plan = await occurrence(date);
+      expect(validateWrittenPlan(plan)).toEqual({ valid: true, errors: [] });
+      const expected = { plan_id: `occ-${date}`, meeting_on: date, status: 'open', revision: 1, title: 'Midweek' };
+      expect(plan).toMatchObject(expected);
+      expect(plan.written_from).toEqual({ program_revision: 4, digest: contentDigest(plan) });
+      expect(plan.list.metadata).toEqual({ fixed_order: true });
+    }
+    expect(logs.filter((entry) => entry.event === 'agenda.occurrence.written')).toHaveLength(2);
+  });
+
+  it('does not rewrite an unchanged program, and keeps the revision', async () => {
+    await writer.writeOpen(ids);
+    const file = path.join(seriesDir(), 'plans', 'occ-2026-01-07.yml');
+    const before = readFileSync(file, 'utf8');
+    const again = await writer.writeOpen(ids);
+    expect(again.written).toEqual([]);
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    expect((await occurrence('2026-01-07')).revision).toBe(1);
+  });
+
+  it('a changed cell on the next date bumps only that list', async () => {
+    await writer.writeOpen(ids);
+    const changed = program();
+    changed.revision = 5;
+    changed.rows.b.cells['2026-01-14'] = { input: 'src:song/2' };
+    await store.writeProgram({ ...ids, document: changed });
+    const result = await writer.writeOpen(ids);
+    expect(result.written).toEqual(['2026-01-14']);
+    expect((await occurrence('2026-01-07')).revision).toBe(1);
+    const next = await occurrence('2026-01-14');
+    expect(next.revision).toBe(2);
+    expect(item(next, 'b').input).toBe('src:song/2');
+  });
+
+  it('writes an off row unchecked and leaves an absent row out', async () => {
+    await writer.writeOpen(ids);
+    const plan = await occurrence('2026-01-07');
+    expect(item(plan, 'c')).toMatchObject({ uid: 'c', title: 'Off', active: false });
+    expect(item(plan, 'd')).toBeUndefined();
+    expect(items(plan).map((entry) => entry.uid)).toEqual(['a', 'b', 'c', 'r', 'n']);
+  });
+
+  it('writes rows as list items with the row id as uid', async () => {
+    await writer.writeOpen(ids);
+    const plan = await occurrence('2026-01-07');
+    const expected = { uid: 'b', title: 'Song', label: 'Opening', shuffle: false, input: 'src:song/1', active: true };
+    expect(item(plan, 'b')).toEqual(expected);
+    expect(item(plan, 'r').input).toBe('x:1');
+    expect(item(plan, 'n').input).toBe('s:1');
+    expect(item(await occurrence('2026-01-14'), 'n').input).toBe('s:2');
+  });
+
+  it('writes the people present on the date, with names from the directory', async () => {
+    await writer.writeOpen(ids);
+    const first = await occurrence('2026-01-07');
+    expect(first.participants).toEqual([
+      {
+        id: 'p1',
+        person: { kind: 'user', id: 'person-1' },
+        display: { name: 'One', avatar: { kind: 'user-avatar', userId: 'person-1' } },
+      },
+      { id: 'anon', anonymous: true, display: { name: 'Friend', avatar: null } },
+    ]);
+    expect(first.activity_settings.a.participants.ids).toEqual(['p1']);
+    const second = await occurrence('2026-01-14');
+    expect(second.participants.map((entry) => entry.id)).toEqual(['p1', 'g', 'anon']);
+    expect(second.participants[1].display).toEqual({ name: 'visitor', avatar: null });
+    expect(second.activity_settings.a.participants.ids).toEqual(['p1', 'g']);
+  });
+
+  it('never rewrites a held list', async () => {
+    await writer.writeOpen(ids);
+    const held = { ...(await occurrence('2026-01-07')), status: 'held' };
+    await store.writeOccurrence({ ...ids, plan: held });
+    const changed = program();
+    changed.rows.a.item.input = 'app:other';
+    await store.writeProgram({ ...ids, document: changed });
+    const result = await writer.writeOpen(ids);
+    expect(result.written).toEqual(['2026-01-14']);
+    expect(item(await occurrence('2026-01-07'), 'a').input).toBe('app:game');
+  });
+
+  it('rewrites a hand-edited list from the program and says so', async () => {
+    await writer.writeOpen(ids);
+    const file = path.join(seriesDir(), 'plans', 'occ-2026-01-07.yml');
+    writeFileSync(file, readFileSync(file, 'utf8').replace('src:song/1', 'src:song/9'));
+    const result = await writer.writeOpen(ids);
+    expect(result.written).toEqual(['2026-01-07']);
+    expect(item(await occurrence('2026-01-07'), 'b').input).toBe('src:song/1');
+    expect(logs.some((entry) => entry.event === 'agenda.plan.external_write')).toBe(true);
+  });
+
+  it('continues rules from the last held meeting', async () => {
+    const plansDir = path.join(seriesDir(), 'plans');
+    mkdirSync(plansDir, { recursive: true });
+    const heldPlan = {
+      schema: 'agenda-plan/v1',
+      plan_id: 'old-1',
+      list: { sections: [{ uid: 's', items: [{ uid: 'old-r', input: 'x:2' }, { uid: 'old-n', input: 's:1' }] }] },
+    };
+    writeFileSync(path.join(plansDir, 'old-1.yml'), yaml.dump(heldPlan));
+    const history = { held: { '2025-12-31': { plan_id: 'old-1', rows: { r: 'old-r', n: 'old-n' } } }, aliases: {} };
+    await store.writeHistory({ ...ids, history });
+    await writer.writeOpen(ids);
+    const plan = await occurrence('2026-01-07');
+    expect(item(plan, 'r').input).toBe('x:3');
+    expect(item(plan, 'n').input).toBe('s:2');
+  });
+
+  it('writes nothing for a series that has no program', async () => {
+    rmSync(path.join(seriesDir(), 'program.yml'));
+    expect(await writer.writeOpen(ids)).toBeNull();
+  });
+});
+
+describe('buildWrittenPlan', () => {
+  it('keeps the previous revision when the content is the same', async () => {
+    const row = { rowId: 'a', state: 'on', item: { input: 'app:game', action: 'Open' } };
+    const column = { date: '2026-01-07', rows: [row] };
+    const first = await buildWrittenPlan({ series, program: program(), column, previous: null, directory });
+    const previous = { ...first, revision: 7 };
+    const later = { ...program(), revision: 9 };
+    const same = await buildWrittenPlan({ series, program: later, column, previous, directory });
+    expect(same.revision).toBe(7);
+    const otherColumn = { ...column, rows: [{ ...column.rows[0], state: 'off' }] };
+    const changed = await buildWrittenPlan({ series, program: program(), column: otherColumn, previous, directory });
+    expect(changed.revision).toBe(8);
+    expect(changed.activity_settings).toEqual({});
+  });
+});
