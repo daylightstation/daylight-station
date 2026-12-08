@@ -5,16 +5,16 @@ import { useBarcodeScanner, RETAIL_BARCODE_FORMATS } from './useBarcodeScanner.j
 
 const zxing = vi.hoisted(() => ({ decodeFromVideoElement: vi.fn(), stop: vi.fn(), formats: null }));
 vi.mock('@zxing/browser', () => ({
-  BarcodeFormat: { UPC_A: 14, UPC_E: 15, EAN_13: 7, EAN_8: 6, QR_CODE: 11 },
+  BarcodeFormat: { UPC_A: 14, UPC_E: 15, EAN_13: 7, EAN_8: 6, QR_CODE: 11, CODE_128: 4, CODE_39: 2, DATA_MATRIX: 5 },
   BrowserMultiFormatReader: class {
     set possibleFormats(value) { zxing.formats = value; }
     decodeFromVideoElement(video, callback) { return zxing.decodeFromVideoElement(video, callback); }
   },
 }));
 
-function Probe({ active = true, onDecode, restartKey = 0, continuous = false }) {
+function Probe({ active = true, onDecode, restartKey = 0, continuous = false, formats = undefined }) {
   const videoRef = useRef(null);
-  const { cameraState } = useBarcodeScanner({ active, videoRef, onDecode, restartKey, continuous });
+  const { cameraState } = useBarcodeScanner({ active, videoRef, onDecode, restartKey, continuous, ...(formats ? { formats } : {}) });
   return <><video ref={videoRef} /><output data-testid="state">{cameraState}</output></>;
 }
 
@@ -68,6 +68,17 @@ describe('useBarcodeScanner', () => {
     expect(tracks[0].stop).toHaveBeenCalled();
     // Only the retail formats, so a QR code or a shelf label is not read as a number.
     expect(zxing.formats).toEqual([14, 15, 7, 6]);
+  });
+
+  it('maps the non-retail formats the phone scanner asks for onto zxing formats', async () => {
+    zxing.decodeFromVideoElement.mockImplementation(async (_video, callback) => {
+      setTimeout(() => { callback({ getText: () => 'go:office:plex:1' }); callback({ getText: () => 'go:office:plex:1' }); }, 0);
+      return { stop: zxing.stop };
+    });
+    const onDecode = vi.fn();
+    render(<Probe onDecode={onDecode} formats={['qr_code', 'code_128', 'code_39', 'data_matrix', 'ean_13']} />);
+    await waitFor(() => expect(onDecode).toHaveBeenCalledWith('go:office:plex:1'));
+    expect(zxing.formats).toEqual([11, 4, 2, 5, 7]);
   });
 
   it('ignores a single misread frame and waits for two reads that agree', async () => {

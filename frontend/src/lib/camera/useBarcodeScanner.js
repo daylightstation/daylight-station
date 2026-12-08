@@ -28,7 +28,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export const RETAIL_BARCODE_FORMATS = Object.freeze(['upc_a', 'upc_e', 'ean_13', 'ean_8']);
 
 /** The native detector's format names, as zxing's `BarcodeFormat` keys. */
-const ZXING_FORMAT = Object.freeze({ upc_a: 'UPC_A', upc_e: 'UPC_E', ean_13: 'EAN_13', ean_8: 'EAN_8' });
+const ZXING_FORMAT = Object.freeze({
+  upc_a: 'UPC_A', upc_e: 'UPC_E', ean_13: 'EAN_13', ean_8: 'EAN_8',
+  // The household's own printed codes (go:, cmd:, nut:, sch: cards, worksheet QRs).
+  qr_code: 'QR_CODE', code_128: 'CODE_128', code_39: 'CODE_39', data_matrix: 'DATA_MATRIX',
+});
 
 /**
  * @param {object} args

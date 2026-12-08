@@ -49,6 +49,9 @@ const loadLiveStreamApp = () => import("../../__app_modules/media/livestream/bro
 const LiveStreamApp = React.lazy(loadLiveStreamApp);
 const loadPianoApp = () => import('../../__app_modules/learning/piano/browser/kiosk.mjs');
 const PianoApp = React.lazy(loadPianoApp);
+// The phone's camera as a household barcode reader (POST /api/v1/scan/phone).
+const loadScanPage = () => import('./modules/Scan/PhoneScanPage.jsx');
+const PhoneScanPage = React.lazy(loadScanPage);
 const loadAppContainer = () => import('./modules/AppContainer/AppContainer.jsx');
 const AppContainer = React.lazy(loadAppContainer);
 const Blank = React.lazy(() => import('./modules/Blank/Blank.jsx'));
@@ -68,6 +71,7 @@ const ROUTE_CHUNKS = [
   [/^\/notes\/?$/, loadNotesApp], [/^\/auto(\/|$)/, loadAutoApp], [/^\/home$/, loadHomeApp], [/^\/media$/, loadMediaApp],
   [/^\/media\/channels\//, loadLiveStreamApp], [/^\/feed(\/|$)/, loadFeedApp], [/^\/call$/, loadCallApp],
   [/^\/(admin(\/|$)|$)/, loadAdminApp], [/^\/app\//, loadAppContainer], [/^\/games\/play\//, loadGamePage],
+  [/^\/scan$/, loadScanPage],
 ];
 ROUTE_CHUNKS.find(([pattern]) => pattern.test(window.location.pathname))?.[1]().catch(() => { /* the route's own lazy import surfaces the failure (chunkReload.js) */ });
 // A screen's config fetch starts here too, in parallel with the setup and
@@ -204,6 +208,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <Route path="/home" element={<PhoneServiceAuth><HomeApp /></PhoneServiceAuth>} />
           <Route path="/health" element={<PhoneServiceAuth><HealthApp /></PhoneServiceAuth>} />
           <Route path="/health/*" element={<PhoneServiceAuth><HealthApp /></PhoneServiceAuth>} />
+          <Route path="/scan" element={<PhoneServiceAuth><PhoneScanPage /></PhoneServiceAuth>} />
           <Route path="/auto" element={<AutoApp />} />
           <Route path="/auto/*" element={<AutoApp />} />
           <Route path="/notes" element={<PhoneServiceAuth><NotesApp /></PhoneServiceAuth>} />
