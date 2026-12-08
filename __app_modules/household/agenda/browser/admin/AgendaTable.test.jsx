@@ -143,6 +143,18 @@ describe('AgendaTable', () => {
     expect(server.program().rows.opening.cells['2026-01-11']).toEqual({ input: 'src:song/2' });
   });
 
+  it('says "Not saved on this device" when the browser keeps no copy', async () => {
+    const storage = { getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => {} };
+    renderPlanner({ fixture: eveningSeries(), storage });
+    await waitForTable();
+    const clicks = clickCounter();
+    await clicks.click(await cardIn(cellAt('2026-01-11', 'Opening song')));
+    const input = await searchInput(cellAt('2026-01-11', 'Opening song'));
+    await pick(input, 'Evening Song');
+    enter(input);
+    expect(await screen.findByText('Not saved on this device')).toBeTruthy();
+  });
+
   it('shows no system word, id or ISO date', async () => {
     renderPlanner({ fixture: eveningSeries() });
     await waitForTable();
