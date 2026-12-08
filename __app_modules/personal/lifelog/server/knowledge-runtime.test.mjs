@@ -330,11 +330,12 @@ it('recovers participation at the next sweep after a failed startup and does not
   await d.runtime.start();
   expect(d.time.jobs.filter(job => !job.cancelled)).toHaveLength(2);
   await d.time.advance(20 * 3600000 + 30 * 60000);
+  // Participating again: a durable selection (not the 'unavailable' fallback) is made.
   expect((await d.runtime.followUps.selectForMorning({
     username: 'sample',
     askDate: '2026-11-03',
     asOf: d.time.now()
-  })).mode).toBe('knowledge');
+  })).selectionId).toBeTruthy();
   await d.runtime.dispose();
   expect(d.time.jobs.filter(job => !job.cancelled)).toHaveLength(0);
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { selectQuestions, scoreLoop, experimentArm } from './selectQuestions.mjs';
+import { selectQuestions, scoreLoop, morningArm } from './selectQuestions.mjs';
 import { loop, snapshot, ask, AS_OF, TZ } from './fixtures.testHelpers.mjs';
 const select = (state, options = {}) => selectQuestions({ snapshot: state, askDate: '2026-11-03', asOf: AS_OF, timezone: TZ, max: 2, ...options });
 describe('question selection', () => {
@@ -50,7 +50,7 @@ describe('question selection', () => {
 });
 
 describe('morning delivery policy', () => {
-  it.each([['2026-11-03','knowledge'],['2026-11-04','legacy'],['2026-11-16','legacy'],['2026-11-18','knowledge']])('uses local A/B dates only during the first fourteen days: %s', (askDate,expected) => expect(experimentArm({ activationDate:'2026-11-03', askDate })).toBe(expected));
+  it.each([['2026-11-03',1,'knowledge'],['2026-11-04',2,'knowledge'],['2026-11-04',0,'legacy'],['2026-11-02',1,'legacy']])('is loops-first every day after activation, with the ordinary question when nothing is due: %s with %i', (askDate,questionCount,expected) => expect(morningArm({ activationDate:'2026-11-03', askDate, questionCount })).toBe(expected));
   it('limits backoff to weekend mornings with one question and keeps the quiz opt-in', () => {
     const a=loop({id:'loop.a'}), b=loop({id:'loop.b'});
     const s=snapshot({a,b},{state:{backoff:{since:'2026-11-01',until:'2026-11-15'}}});

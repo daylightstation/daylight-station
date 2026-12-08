@@ -3,7 +3,7 @@ import {resolveKnowledgeConfig} from './KnowledgeConfig.mjs';
 const context={environment:'fixture-prod',hostId:'fixture-host',platform:'linux'};
 const writer={enabled:true,write:true,writer_env:'fixture-prod',writer_host:'fixture-host'};
 it('defaults to disabled without requiring runtime identity or a timezone',()=>{
- const result=resolveKnowledgeConfig({configuration:{},...context});expect(result.active).toBe(false);expect(result.config).toMatchObject({enabled:false,write:false,writer_env:null,writer_host:null,timezone:null,max_runs_per_day:4,post_entry_minutes:15,min_entry_chars:200,echo_enabled:true,echo_min_chars:600,sweep_at:'03:30',quiz_max:5,quiz_expiry_days:7,ab_days:14});
+ const result=resolveKnowledgeConfig({configuration:{},...context});expect(result.active).toBe(false);expect(result.config).toMatchObject({enabled:false,write:false,writer_env:null,writer_host:null,timezone:null,max_runs_per_day:4,post_entry_minutes:15,min_entry_chars:200,echo_enabled:true,echo_min_chars:600,sweep_at:'03:30',quiz_max:5,quiz_expiry_days:7});
 });
 it('requires exact writer environment and host plus Linux before participation',()=>{
  expect(resolveKnowledgeConfig({configuration:writer,...context}).active).toBe(true);

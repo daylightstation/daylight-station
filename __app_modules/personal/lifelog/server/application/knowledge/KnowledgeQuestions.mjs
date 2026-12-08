@@ -1,7 +1,7 @@
 import { knowledgeRevision } from '../../domain/knowledge/knowledgeRevision.mjs';
 import moment from 'moment-timezone';
 import { reviewKnowledge } from '../../domain/knowledge/reviewKnowledge.mjs';
-import { selectQuestions, experimentArm } from '../../domain/knowledge/selectQuestions.mjs';
+import { selectQuestions, morningArm } from '../../domain/knowledge/selectQuestions.mjs';
 import { buildQuestion, loopChoices, loopKeyboardRows, replyOutcome } from '../../domain/knowledge/questionForms.mjs';
 import { applyUserReply, applyReplyNote, reduceKnowledge, undoUserReply } from '../../domain/knowledge/reduceKnowledge.mjs';
 import { localDateFor } from '../../domain/knowledge/calendar.mjs';
@@ -152,17 +152,18 @@ export class KnowledgeQuestions {
           return null;
         }
         const activation = this.#activation?.(username) ?? this.#date(username, snapshot.state.activationAt ?? asOf);
-        const mode = override ?? experimentArm({
-          activationDate: activation,
-          askDate
-        });
         const used = snapshot.asks.filter(a => a.channel === 'morning' && a.arm === 'knowledge' && a.askDate === askDate && a.botMessageId && Number.isFinite(a.deliveredAt)).length;
         const result = selectQuestions({
           snapshot: eligibleView(snapshot, asOf),
           askDate,
           asOf,
           timezone: this.#timezone(username),
-          max: mode === 'legacy' ? 0 : Math.max(0, Math.min(2, max) - used)
+          max: override === 'legacy' ? 0 : Math.max(0, Math.min(2, max) - used)
+        });
+        const mode = override ?? morningArm({
+          activationDate: activation,
+          askDate,
+          questionCount: result.questions.length
         });
         const history = {
             ...(snapshot.state.quizHistory ?? {})

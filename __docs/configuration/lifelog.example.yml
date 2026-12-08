@@ -13,5 +13,4 @@ knowledge:
   sweep_at: '03:30'
   quiz_max: 5
   quiz_expiry_days: 7
-  ab_days: 14
   model: null             # extraction model; set so previews and prod use the same one

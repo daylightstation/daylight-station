@@ -172,12 +172,10 @@ describe('durable knowledge questions', () => {
     })).asks).toHaveLength(1);
   });
   it('distinguishes healthy empty from disabled/stale/unhealthy and honors exact36h freshness', async () => {
+    // Healthy but empty: the ordinary question fills the morning, recorded as the legacy arm.
     expect((await select(setup({
       objects: {}
-    }))).mode).toBe('knowledge');
-    expect((await select(setup({
-      objects: {}
-    }))).questions).toEqual([]);
+    })))).toMatchObject({ mode: 'legacy', reason: 'control', questions: [] });
     expect((await select(setup({
       enabled: false
     }))).mode).toBe('legacy');

@@ -66,8 +66,14 @@ export function selectQuestions({ snapshot, askDate, asOf, timezone, max = 2 }) 
   return { questions, quizCandidates, reason: questions.length || quizCandidates.length ? 'selected' : 'empty' };
 }
 
-export function experimentArm({ activationDate, askDate, days = 14 }) {
+/**
+ * Every morning is loops-first. A morning with no eligible loop question gets the
+ * ordinary generated question instead, recorded as the legacy arm, so per-question
+ * reply rates compare the two sources without alternating days. Before activation
+ * every morning is legacy.
+ */
+export function morningArm({ activationDate, askDate, questionCount }) {
   const elapsed = daysBetween(activationDate,askDate);
   if (Number.isFinite(elapsed) && elapsed < 0) return 'legacy';
-  return Number.isFinite(elapsed) && elapsed < days && Number(askDate.slice(-2)) % 2 === 0 ? 'legacy' : 'knowledge';
+  return questionCount > 0 ? 'knowledge' : 'legacy';
 }

@@ -6,7 +6,7 @@ Only verified user messages can authorize committed proposals. Historical user r
 
 Due phrases resolve deterministically: ISO dates, today, tonight, tomorrow, weekday names, and coarse periods (next week, this or next weekend, next month, next year, end of the week, month or year, and "in N days, weeks, months or years"). A coarse period resolves to its start; an "end of" phrase to its last day. A loop with a due phrase that does not resolve, or a new progress loop, is first eligible a week after its entry rather than the next morning. A loop's title is the owner's words and is not subject to the question template's banned-word lint.
 
-Question choice is deterministic, with at most two independent morning questions and five opt-in quiz candidates. Eligibility begins after the due date, uses local calendar days, normally observes a seven-day cooldown and never repeats within three days. Acknowledged deliveries alone count as asks; a 36-hour reply window prevents a new delivery being treated as immediately ignored. Two unanswered asks or two skips retire a loop. Three ignored morning dates trigger fourteen-day weekend-only backoff. Healthy empty selections remain empty.
+Question choice is deterministic, with at most two independent morning questions and five opt-in quiz candidates. Eligibility begins after the due date, uses local calendar days, normally observes a seven-day cooldown and never repeats within three days. Acknowledged deliveries alone count as asks; a 36-hour reply window prevents a new delivery being treated as immediately ignored. Two unanswered asks or two skips retire a loop. Three ignored morning dates trigger fourteen-day weekend-only backoff. A healthy morning with no eligible loop gets the ordinary question (legacy arm).
 
 Each loop has a question form set by its `kind_of`. `status` asks "Did you finish: …?", `outcome` asks "Did this happen: …?" and `confirm` asks "Is this right: …?"; all three offer Yes, Not yet and Drop it. `progress` is for an ongoing effort with no single finishing point, such as a project or a campaign. It asks "Any progress on: …?" and offers Made progress, No progress, It's done and Drop it. Made progress keeps the loop open, appends the date to `loop.progress` and asks again after the cooldown; It's done closes it as answered.
 
@@ -176,8 +176,7 @@ unfinished verified entry jobs. It initializes a live cursor, never a historical
 backfill. Repeated startup does not duplicate timers or acknowledged asks.
 
 The extraction daily cap may be lowered from four; post-entry delay and entry
-thresholds are validated. Quiz size five, seven-day queue expiry and fourteen-day
-A/B policy are fixed Phase 1 constraints: incompatible overrides disable the KB
+thresholds are validated. Quiz size five and seven-day queue expiry are fixed Phase 1 constraints: incompatible overrides disable the KB
 rather than being silently ignored. An optional `model` selects the extraction
 model and is attributed through `app: lifelog, feature: knowledge-extract`.
 Shutdown cancels timers, stops accepting principal capabilities, waits up to five
@@ -204,8 +203,10 @@ question caps and empty selections without real model calls or data mutation.
 node tools/cli/knowledge.cli.mjs metrics --username sample --since 2026-11-01 --until 2026-11-03 --as-of 2026-11-21T15:00:00Z
 ```
 
-The first fourteen activated days alternate odd local ask dates (KB) and even
-local dates (ordinary questions). `arm_overrides` in the knowledge config maps a
+Every morning after activation is loops-first: up to two KB questions. A morning
+with no eligible loop question carries the ordinary generated question instead and
+is recorded as the legacy arm, so per-question reply rates compare the two sources
+without alternating days. `arm_overrides` in the knowledge config maps a
 local ask date to `knowledge` or `legacy` for that morning only, for example to
 test delivery on a control day. An override replaces a stored selection of the
 other arm, and the new selection carries `override: true`, so metrics can leave
