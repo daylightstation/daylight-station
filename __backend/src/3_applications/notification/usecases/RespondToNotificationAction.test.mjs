@@ -9,7 +9,7 @@ describe('RespondToNotificationAction', () => {
     const a = handler('DONOW_'), b = handler('DONOW_APPROVE_');
     const uc = new RespondToNotificationAction({ handlers: [a, b] });
     expect(await uc.execute(input)).toEqual({ ok: true });
-    expect(a.handle).toHaveBeenCalledWith(input);
+    expect(a.handle).toHaveBeenCalledWith({ ...input, decision: null });
     expect(b.handle).not.toHaveBeenCalled();
   });
   it('answers ACTION_UNKNOWN when no handler claims it', async () => {
@@ -50,7 +50,39 @@ describe('RespondToNotificationAction device auth seam', () => {
     const uc = new RespondToNotificationAction({ handlers: [h], deviceAuth: { allowPress } });
     const proof = { keyId: 'device-1', nonceId: 'c-1', signedAt: '2026-12-08T10:00:00Z', signature: 'sig' };
     expect(await uc.execute({ ...input, deviceId: 'phone', proof })).toEqual({ ok: true });
-    expect(allowPress).toHaveBeenCalledWith({ ...input, deviceId: 'phone', proof });
-    expect(h.handle).toHaveBeenCalledWith({ ...input, actor });
+    expect(allowPress).toHaveBeenCalledWith({ ...input, decision: null, deviceId: 'phone', proof }, null);
+    expect(h.handle).toHaveBeenCalledWith({ ...input, decision: null, actor });
+  });
+});
+
+describe('RespondToNotificationAction proof requirement', () => {
+  const approvalPress = { notificationId: 'n1', actionId: 'APPROVAL_apr-1_APPROVE', deviceId: 'phone', proof: { keyId: 'k' },
+    decision: { decision: 'approve', terms: { minutes: 15 }, message: null } };
+  const approvals = (needs = 'device') => ({
+    matches: id => id.startsWith('APPROVAL_'),
+    requiredProof: vi.fn(async press => ({ context: 'approval:decide', subject: 'apr-1', needs, decision: press.decision })),
+    handle: vi.fn(async () => ({ ok: true })),
+  });
+
+  it('asks the owning handler what the press must prove and hands that to the device auth', async () => {
+    const h = approvals();
+    const actor = { deviceId: 'phone', userId: 'u', keyId: 'k', biometric: false };
+    const allowPress = vi.fn(async () => ({ ok: true, actor }));
+    const uc = new RespondToNotificationAction({ handlers: [h], deviceAuth: { allowPress } });
+    expect(await uc.execute(approvalPress)).toEqual({ ok: true });
+    expect(allowPress.mock.calls[0][1]).toEqual({ context: 'approval:decide', subject: 'apr-1', needs: 'device', decision: approvalPress.decision });
+    expect(h.handle).toHaveBeenCalledWith(expect.objectContaining({ actor, decision: approvalPress.decision }));
+  });
+  it('answers BIOMETRIC_REQUIRED when a device key signed where the fingerprint is needed', async () => {
+    const h = approvals('biometric');
+    const uc = new RespondToNotificationAction({ handlers: [h], deviceAuth: { allowPress: async () => ({ ok: false, code: 'KEY_PURPOSE' }) } });
+    expect(await uc.execute(approvalPress)).toEqual({ ok: false, code: 'BIOMETRIC_REQUIRED' });
+    expect(h.handle).not.toHaveBeenCalled();
+  });
+  it('never runs the handler without a proof', async () => {
+    const h = approvals();
+    const uc = new RespondToNotificationAction({ handlers: [h], deviceAuth: { allowPress: async () => ({ ok: false, code: 'PROOF_REQUIRED' }) } });
+    expect(await uc.execute({ ...approvalPress, proof: null })).toEqual({ ok: false, code: 'DEVICE_UNAUTHORIZED', reason: 'PROOF_REQUIRED' });
+    expect(h.handle).not.toHaveBeenCalled();
   });
 });

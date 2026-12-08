@@ -7,9 +7,12 @@
  * (`helloEverySec`: 30 in the foreground, 240 in the background), and the device
  * stays fresh for two and a half of those intervals, never more than 900 s.
  *
- * A push the recipient can answer (Approve/Deny, a quick reply) always goes
- * through Home Assistant until the app's presses carry a device-key signature:
- * the inbox token that authenticates a hello must not approve anything.
+ * A push the recipient can answer (Approve/Deny, a quick reply) goes through
+ * Home Assistant on this route: the inbox token that authenticates a hello must
+ * not approve anything. Approval cards do not take this route at all: the
+ * approvals service sends each one to a single app device
+ * (`deliveryRequired: 'push-android'`) with a nonce that device signs its
+ * decision against, and never to Home Assistant.
  */
 export const DEFAULT_HELLO_EVERY_SEC = 30;
 export const MAX_FRESH_MS = 900_000;

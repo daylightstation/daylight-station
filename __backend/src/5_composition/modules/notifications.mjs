@@ -66,7 +66,7 @@ export const DEFAULT_PREFERENCES = DEFAULT_NOTIFICATION_PREFERENCES;
  * @param {Function} [deps.timezone] - () => the household's IANA zone, for reminder times.
  * @param {Object} [deps.logger]
  * @returns {Object} { container, notificationService, ledgerStore, pushDevices,
- *   notificationActions, calendarReminders }
+ *   notificationActions, calendarReminders, dismissPush }
  */
 export function bootstrapNotifications(deps = {}) {
   const {
@@ -97,6 +97,9 @@ export function bootstrapNotifications(deps = {}) {
     new AppNotificationAdapter({ eventBus }),
     new TelegramNotificationAdapter({ telegramAdapter, resolveChatId, publicBaseUrl, logger }),
     new CompositePushChannel({ android: androidPush, ha: haPush, registry: pushDevices, clock: pushClock, logger }),
+    // `deliveryRequired: 'push-android'` (approval cards): the app or nothing, never
+    // Home Assistant, whose press could not carry a device proof.
+    ...(androidPush ? [androidPush] : []),
   ];
 
   const preference = new NotificationPreference(preferences || DEFAULT_PREFERENCES);
@@ -138,7 +141,10 @@ export function bootstrapNotifications(deps = {}) {
     logger,
   }) : null;
 
-  return { container, notificationService, ledgerStore, pushDevices, notificationActions, calendarReminders };
+  // Takes a card away by tag on a user's app devices (an approval another approver answered).
+  const dismissPush = ({ username, tag }) => androidPush?.dismiss({ username, tag }) ?? [];
+
+  return { container, notificationService, ledgerStore, pushDevices, notificationActions, calendarReminders, dismissPush };
 }
 
 /**

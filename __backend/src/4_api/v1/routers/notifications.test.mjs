@@ -90,3 +90,36 @@ describe('POST /actions device and proof', () => {
     expect(res.body).toEqual({ ok: false, code: 'DEVICE_UNAUTHORIZED', reason: 'NONCE_USED' });
   });
 });
+
+describe('POST /actions approval decision', () => {
+  const proof = { keyId: 'device-1', nonceId: 'c-abc', signedAt: '2026-12-08T10:00:00-08:00', signature: 'sig' };
+  const press = { notificationId: 'n1', actionId: 'APPROVAL_apr-0123456789abcdef_APPROVE', deviceId: 'phone', proof };
+
+  it('passes the signed decision to the use case', async () => {
+    const { a, respond } = app();
+    const decision = { decision: 'approve', terms: { minutes: 15 }, message: null };
+    expect((await request(a).post('/actions').send({ ...press, decision })).status).toBe(200);
+    expect(respond.execute.mock.calls[0][0].decision).toEqual(decision);
+  });
+  it('400 for a key the door does not know', async () => {
+    const { a, respond } = app();
+    expect((await request(a).post('/actions').send({ ...press, extra: 1 })).status).toBe(400);
+    expect(respond.execute).not.toHaveBeenCalled();
+  });
+  it('400 for a malformed or oversized decision', async () => {
+    const { a } = app();
+    for (const decision of [{ decision: 'maybe' }, { decision: 'approve', terms: [] }, { decision: 'deny', why: 'x' },
+      { decision: 'deny', message: 'a\u0007b' }, { decision: 'deny', message: 'x'.repeat(2100) }, 'approve']) {
+      expect((await request(a).post('/actions').send({ ...press, decision })).status, JSON.stringify(decision)).toBe(400);
+    }
+  });
+  it('409 with the approval code, 401 with the proof reason', async () => {
+    const decision = { decision: 'approve', terms: { minutes: 15 }, message: null };
+    const refused = await request(app({ ok: false, code: 'BIOMETRIC_REQUIRED' }).a).post('/actions').send({ ...press, decision });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('BIOMETRIC_REQUIRED');
+    const unproven = await request(app({ ok: false, code: 'DEVICE_UNAUTHORIZED', reason: 'NONCE_USED' }).a).post('/actions').send({ ...press, decision });
+    expect(unproven.status).toBe(401);
+    expect(unproven.body).toEqual({ ok: false, code: 'DEVICE_UNAUTHORIZED', reason: 'NONCE_USED' });
+  });
+});

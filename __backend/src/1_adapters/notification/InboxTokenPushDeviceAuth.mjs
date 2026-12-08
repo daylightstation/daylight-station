@@ -13,10 +13,12 @@ import { IPushDeviceAuth } from '#apps/notification/ports/IPushDeviceAuth.mjs';
  * later hellos on the proven connection need no proof. A device with no active
  * key (none enrolled yet, or still pending) is accepted on its token.
  *
- * A press is allowed only with a proof by the device's key over the press
- * (context `notification:press`, subject the notification id, decision the action
- * id and reply); the inbox token alone never approves anything. Tokens,
- * signatures and nonces are never logged.
+ * A press is allowed only with a proof by the device's key; the inbox token alone
+ * never approves anything. What the proof covers is the owning handler's
+ * requirement when it gives one (an approval: context `approval:decide`, subject
+ * the request, the signed decision, and the biometric key on a high tier), else
+ * the generic press (context `notification:press`, subject the notification id,
+ * decision the action id and reply). Tokens, signatures and nonces are never logged.
  */
 export class InboxTokenPushDeviceAuth extends IPushDeviceAuth {
   #checkToken;
@@ -73,14 +75,19 @@ export class InboxTokenPushDeviceAuth extends IPushDeviceAuth {
     this.#proven.delete(connectionId);
   }
 
-  async allowPress(press) {
+  async allowPress(press, requirement = null) {
     const proofs = this.#deviceProofs;
     const deviceId = typeof press?.deviceId === 'string' ? press.deviceId : '';
     if (!proofs || !deviceId || !press?.proof) return { ok: false, code: 'PROOF_REQUIRED' };
-    const verdict = await proofs.verifyProof({
-      deviceId, context: 'notification:press', subject: String(press.notificationId ?? ''),
-      decision: { decision: press.actionId ?? null, message: press.reply ?? null }, proof: press.proof, needs: 'device',
-    });
+    const verdict = await proofs.verifyProof(requirement
+      ? {
+        deviceId, context: requirement.context, subject: String(requirement.subject ?? ''),
+        decision: requirement.decision ?? {}, proof: press.proof, needs: requirement.needs === 'biometric' ? 'biometric' : 'device',
+      }
+      : {
+        deviceId, context: 'notification:press', subject: String(press.notificationId ?? ''),
+        decision: { decision: press.actionId ?? null, message: press.reply ?? null }, proof: press.proof, needs: 'device',
+      });
     if (!verdict?.ok) return { ok: false, code: verdict?.code ?? 'PROOF_INVALID' };
     if (press.username && verdict.actor?.userId !== press.username) return { ok: false, code: 'OWNER_MISMATCH' };
     return { ok: true, actor: verdict.actor };

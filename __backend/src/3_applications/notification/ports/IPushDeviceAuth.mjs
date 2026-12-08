@@ -16,7 +16,9 @@ export class IPushDeviceAuth {
 
   /**
    * @param {{notificationId: string, actionId: string, reply: string|null, username: string|null, deviceId?: string, proof?: Object}} press
+   * @param {{context: string, subject: string, needs: 'device'|'biometric', decision: Object|null}|null} [requirement] -
+   *   what the owning handler needs proven; null for the generic `notification:press` proof
    * @returns {Promise<{ok: true, actor: {deviceId: string, userId: string|null, keyId: string, biometric: boolean}}|{ok: false, code: string}>}
    */
-  async allowPress(press) { throw new Error('IPushDeviceAuth.allowPress must be implemented'); }
+  async allowPress(press, requirement = null) { throw new Error('IPushDeviceAuth.allowPress must be implemented'); }
 }
