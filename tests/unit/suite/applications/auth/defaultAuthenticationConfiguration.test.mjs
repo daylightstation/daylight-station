@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createDefaultAuthenticationConfiguration, withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration, LOCATION_DEVICE_ROUTES, withDeviceTrustAuthenticationConfiguration, DEVICE_TRUST_DEVICE_ROUTES } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
+import { createDefaultAuthenticationConfiguration, withStateGatesAuthenticationConfiguration, withLocationAuthenticationConfiguration, LOCATION_DEVICE_ROUTES, withDeviceTrustAuthenticationConfiguration, DEVICE_TRUST_DEVICE_ROUTES, withApprovalsAuthenticationConfiguration } from '#apps/auth/defaultAuthenticationConfiguration.mjs';
 
 describe('createDefaultAuthenticationConfiguration', () => {
   it('defines the default application access policy without changing its persisted shape', () => {
@@ -55,5 +55,14 @@ describe('createDefaultAuthenticationConfiguration', () => {
     expect(config.app_routes['device-trust']).toEqual(['device-trust/*']);
     expect(config.device_routes).toEqual([...LOCATION_DEVICE_ROUTES, ...DEVICE_TRUST_DEVICE_ROUTES]);
     expect(DEVICE_TRUST_DEVICE_ROUTES).toContain('POST device-trust/devices/*/keys');
+  });
+
+  it('maps approvals for the household roles, kiosks included', () => {
+    const config = withApprovalsAuthenticationConfiguration({
+      roles: { admin: { apps: ['admin'] }, parent: { apps: ['fitness'] }, kiosk: { apps: ['tv'] } },
+    });
+    expect(config.roles.kiosk.apps).toContain('approvals');
+    expect(config.roles.parent.apps).toContain('approvals');
+    expect(config.app_routes.approvals).toEqual(['approvals/*']);
   });
 });

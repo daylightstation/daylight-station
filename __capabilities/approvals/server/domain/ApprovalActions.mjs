@@ -10,9 +10,9 @@
  * A request id has no underscore, so the id splits without ambiguity. The press
  * signs a `approval:decide` statement whose subject is the request id.
  *
- * @module approvals/application/contracts/approvalActions
+ * @module approvals/domain/ApprovalActions
  */
-import { isRequestId } from '../../domain/ApprovalRequest.mjs';
+import { isRequestId } from './ApprovalRequest.mjs';
 
 export const APPROVAL_ACTION_PREFIX = 'APPROVAL_';
 export const APPROVAL_PROOF_CONTEXT = 'approval:decide';

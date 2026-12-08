@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RAISE, buildWorkflow, fakeClock, proven } from './fixtures/fakes.mjs';
-import { approvalActionId } from '../contracts/approvalActions.mjs';
+import { approvalActionId } from '../../domain/ApprovalActions.mjs';
 import { T0 } from '../../domain/fixtures/approvalTypes.mjs';
 
 const MIN = 60_000;

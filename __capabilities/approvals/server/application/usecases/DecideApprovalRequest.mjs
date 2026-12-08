@@ -16,7 +16,7 @@
  * @module approvals/application/usecases/DecideApprovalRequest
  */
 import { ApprovalError } from '../../domain/ApprovalError.mjs';
-import { APPROVAL_PROOF_CONTEXT, parseApprovalAction } from '../contracts/approvalActions.mjs';
+import { APPROVAL_PROOF_CONTEXT, parseApprovalAction } from '../../domain/ApprovalActions.mjs';
 
 export class DecideApprovalRequest {
   #store; #config; #steps; #locks;

@@ -160,6 +160,7 @@ export function createApiRouter(config) {
     '/economy': 'economy',
     '/earnings': 'earnings',  // Weekly earnings preview + earn rules (read-only) — see economy reference
     '/state-gates': 'stateGates',
+    '/approvals': 'approvals',  // Parent approvals raised by a kiosk, decided on a phone. See __docs/reference/state-gates/approvals.md
     '/device-trust': 'deviceTrust',  // Device trust: device keys, attestation, proofs. See __docs/reference/device-trust/README.md
     '/location': 'location',  // Location capability: phone ingest, places, timeline. See __docs/reference/integrations/location.md
     '/entitlements': 'entitlements',
