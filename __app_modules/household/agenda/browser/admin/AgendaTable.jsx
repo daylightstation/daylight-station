@@ -4,7 +4,7 @@
 // shows the edits at once. Its only markup of its own is the header line.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { ActionIcon, Alert, Button, Group, Menu, Stack, Text, Title } from '@mantine/core';
+import { ActionIcon, Alert, Button, Group, Menu, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconDotsVertical, IconHistory } from '@tabler/icons-react';
@@ -326,7 +326,8 @@ export default function AgendaTable({
   return (
     <Stack gap="sm" className="agenda-table">
       <Group justify="space-between" wrap="nowrap" gap="sm">
-        <Title order={2} size="h3">{table.series.title}</Title>
+        {/* The Lists table's section-header type, not the admin's display face. */}
+        <Text component="h2" size="md" fw={600} m={0} truncate>{table.series.title}</Text>
         <Group gap="xs" wrap="nowrap">
           <SaveState state={state} onRetry={() => outbox?.retry()} />
           <ActionMenu position="bottom-end" trigger={(
