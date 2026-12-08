@@ -1050,7 +1050,8 @@ const ABSENT_CODES = new Set(['ENOENT', 'ENOTDIR']);
 
 /**
  * For a file-backed source that found nothing: confirms the item is absent,
- * or throws. Each root must stat cleanly (the store is there). Each path may
+ * or throws. Each root must stat cleanly and hold at least one entry: a
+ * dropped NFS mount leaves an empty mountpoint behind. Each path may
  * be absent (ENOENT/ENOTDIR). Any other error (EIO, ESTALE, EACCES,
  * ETIMEDOUT: an unavailable mount) is thrown as it is, so the caller answers
  * "could not be reached" and never "gone".
@@ -1058,7 +1059,9 @@ const ABSENT_CODES = new Set(['ENOENT', 'ENOTDIR']);
  */
 export function confirmAbsent({ roots = [], paths = [] } = {}) {
   for (const root of roots.filter(Boolean)) {
-    fs.statSync(root);
+    if (fs.statSync(root).isDirectory() && fs.readdirSync(root).length === 0) {
+      throw Object.assign(new Error(`Empty store root (an unmounted mountpoint?): ${root}`), { code: 'EMPTY_ROOT' });
+    }
   }
   for (const filePath of paths.filter(Boolean)) {
     try {

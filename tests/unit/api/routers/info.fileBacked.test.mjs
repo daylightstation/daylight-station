@@ -68,6 +68,14 @@ afterEach(() => {
 function readableStore() {
   const store = path.join(scratch, 'store');
   fs.mkdirSync(store, { recursive: true });
+  fs.writeFileSync(path.join(store, 'something-else.txt'), 'x');
+  return store;
+}
+
+// A dropped NFS mount leaves its mountpoint behind, readable and empty.
+function emptyMountpoint() {
+  const store = path.join(scratch, 'mountpoint');
+  fs.mkdirSync(store, { recursive: true });
   return store;
 }
 
@@ -110,6 +118,12 @@ describe.each(families)('$name: gone versus unreachable', ({ name, make, id }) =
     const response = await request(appFor(name, make(readableStore()))).get(`/info/${id}`);
     expect(response.status).toBe(404);
     expect(response.body.code).toBe('not_found');
+  });
+
+  it('answers 503 source_unreachable when its store is an empty mountpoint', async () => {
+    const response = await request(appFor(name, make(emptyMountpoint()))).get(`/info/${id}`);
+    expect(response.status).toBe(503);
+    expect(response.body.code).toBe('source_unreachable');
   });
 
   it('answers 503 source_unreachable when its store cannot be read', async () => {
