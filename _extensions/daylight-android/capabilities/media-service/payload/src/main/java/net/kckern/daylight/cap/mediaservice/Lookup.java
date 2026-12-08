@@ -20,8 +20,44 @@ final class Lookup {
     private Lookup() { }
 
     /** The search groups, in the order the phone shows them. */
-    static final String[] GROUPS = { "books", "movies", "shows", "talks", "scripture", "hymns", "albums", "artists", "playlists", "tracks" };
-    static final String[] GROUP_TITLES = { "Books", "Movies", "Shows", "Talks and courses", "Scripture", "Hymns and poems", "Albums", "Artists", "Playlists", "Tracks" };
+    static final String[] GROUPS = { "lists", "books", "movies", "shows", "talks", "scripture", "hymns", "albums", "artists", "playlists", "tracks" };
+    static final String[] GROUP_TITLES = { "Lists", "Books", "Movies", "Shows", "Talks and courses", "Scripture", "Hymns and poems", "Albums", "Artists", "Playlists", "Tracks" };
+
+    /** The group of the household's own lists (watchlists, programs, menus, saved queries): always first. */
+    static final String LISTS = "lists";
+
+    /** The id prefixes of the household's own lists, and what each is called on its row. */
+    private static final String[][] LIST_KINDS = {
+            { "watchlist:", "Watchlist" }, { "program:", "Program" }, { "menu:", "Menu" }, { "query:", "Saved query" } };
+
+    /** Whether a search item is one of the household's own lists. */
+    static boolean householdList(String id) {
+        if (id == null) return false;
+        for (String[] k : LIST_KINDS) if (id.startsWith(k[0]) && id.length() > k[0].length()) return true;
+        return false;
+    }
+
+    /** "Watchlist · 12 items", "Program · 1 item", "Saved query" (no count from home: the kind alone). */
+    static String listLine(String id, int count) {
+        String word = "List";
+        for (String[] k : LIST_KINDS) if (id != null && id.startsWith(k[0])) word = k[1];
+        return count > 0 ? word + " · " + count + (count == 1 ? " item" : " items") : word;
+    }
+
+    /**
+     * A list's row: opened as a playlist is (BrowseActivity.browseId reads c:<id> of a
+     * playlist through the list catalog, a:0|<id>, as the library's list sources do).
+     */
+    private static JSONObject listRow(JSONObject item, String id, String title, Backend backend) throws JSONException {
+        JSONObject meta = item.optJSONObject("metadata");
+        int count = item.optInt("childCount", meta == null ? 0 : meta.optInt("childCount", 0));
+        JSONObject o = new JSONObject().put("contentId", id).put("title", title).put("kind", "playlist")
+                .put("id", MediaId.container(id)).put("browsable", true).put("playable", true)
+                .put("subtitle", listLine(id, count));
+        String art = backend == null ? null : BrowseTree.art(backend, Json.str(item, "thumbnail"));
+        if (art != null) o.put("artUrl", art);
+        return o;
+    }
 
     /** The kind of an album, an artist and a track in a library of {@code libraryKind}. */
     static String albumKind(String libraryKind) {
@@ -351,6 +387,15 @@ final class Lookup {
             if (item == null) continue;
             String id = Json.str(item, "id"), title = Json.str(item, "title");
             if (!listed(id)) continue;
+            if (householdList(id)) {
+                if (!ContentId.valid(id) || title.isEmpty()) continue;
+                boolean seen = false;
+                for (int k = 0; k < buckets[0].length(); k++) if (id.equals(buckets[0].getJSONObject(k).optString("contentId"))) seen = true;
+                if (seen) continue;
+                if (buckets[0].length() >= perGroup) { more[0]++; continue; }
+                buckets[0].put(listRow(item, id, title, backend));
+                continue;
+            }
             JSONObject itemMeta = item.optJSONObject("metadata");
             boolean text = itemMeta != null && !Json.str(itemMeta, "textKind").isEmpty();
             String videoKind = video && !text ? videoKindOf(item) : null;
@@ -539,6 +584,51 @@ final class Lookup {
             out.add(new String[] { Json.str(item, "id"), Json.str(item, "title") });
         }
         return out;
+    }
+
+    /**
+     * Puts {@code books} last in the Books group of {@code body} (rows already shown keep their
+     * places), making the group when there is none, after the groups that are there except the
+     * reference. For a streamed search, where the Books group may be on screen already.
+     */
+    static void appendBooks(JSONObject body, JSONArray books) throws JSONException {
+        if (books.length() == 0) return;
+        JSONArray groups = body.getJSONArray("groups");
+        for (int g = 0; g < groups.length(); g++) {
+            JSONObject grp = groups.getJSONObject(g);
+            if (!"books".equals(grp.optString("key"))) continue;
+            JSONArray old = grp.getJSONArray("items");
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (int i = 0; i < old.length(); i++) seen.add(old.getJSONObject(i).optString("id"));
+            for (int i = 0; i < books.length(); i++) if (seen.add(books.getJSONObject(i).optString("id"))) old.put(books.getJSONObject(i));
+            return;
+        }
+        JSONArray merged = new JSONArray();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < books.length(); i++) if (seen.add(books.getJSONObject(i).optString("id"))) merged.put(books.getJSONObject(i));
+        groups.put(new JSONObject().put("key", "books").put("title", "Books").put("items", merged).put("more", 0));
+    }
+
+    /**
+     * Orders {@code body}'s groups for a search drawn as its sources answer: Lists first, then
+     * the groups already shown ({@code shown}, in their order), then new ones in the usual
+     * order. A group that arrives late goes below what the person may be about to tap.
+     * {@code shown} is updated to the new order.
+     */
+    static void stableOrder(JSONObject body, java.util.List<String> shown) throws JSONException {
+        JSONArray groups = body.optJSONArray("groups");
+        if (groups == null) return;
+        java.util.Map<String, JSONObject> byKey = new java.util.LinkedHashMap<>();
+        for (int g = 0; g < groups.length(); g++) byKey.put(groups.getJSONObject(g).optString("key"), groups.getJSONObject(g));
+        java.util.List<String> order = new java.util.ArrayList<>();
+        if (byKey.containsKey(LISTS)) order.add(LISTS);
+        for (String k : shown) if (byKey.containsKey(k) && !order.contains(k)) order.add(k);
+        for (String k : byKey.keySet()) if (!order.contains(k)) order.add(k);
+        JSONArray out = new JSONArray();
+        for (String k : order) out.put(byKey.get(k));
+        body.put("groups", out);
+        // What is shown now stays where it is in every later answer (items only ever arrive).
+        for (String k : order) if (!LISTS.equals(k) && !shown.contains(k)) shown.add(k);
     }
 
     /** Puts {@code books} first in the Books group of {@code body}, making the group when there is none. */

@@ -179,4 +179,14 @@ interface MediaApi {
      * source=readalong,singalong,local,text and hymns only. Asked beside {@link #search}.
      */
     default JSONObject searchText(String text, int take) throws Exception { return new JSONObject().put("items", new org.json.JSONArray()); }
+
+    /**
+     * The phone's search as home streams it (GET /api/v1/content/query/search/stream): every
+     * source the phone lists (StreamedSearch.SOURCES) in one request, read line by line as
+     * server-sent events. Closing the lines drops the connection, and home stops the sources
+     * still running. Null: this client does not stream (the two searches above stand in).
+     *
+     * @throws Refused the route answered with a status that is not 2xx
+     */
+    default net.kckern.daylight.core.backend.Http.Lines searchStream(String text, int take) throws Exception { return null; }
 }

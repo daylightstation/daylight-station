@@ -49,6 +49,29 @@ public interface Http {
     /** IOException means the backend was not reached (VPN down, no route, timeout). */
     Reply get(String url) throws IOException;
 
+    /**
+     * A response read line by line as it arrives (server-sent events). {@link #close} may be
+     * called from another thread: it drops the connection, the reader's {@code readLine} then
+     * fails or returns null, and the far side sees the client go.
+     */
+    interface Lines extends java.io.Closeable {
+        /** The response status; a stream that is not 2xx has no lines. */
+        int status();
+
+        /** The next line without its line end; null at the end of the response. */
+        String readLine() throws IOException;
+
+        @Override void close();
+    }
+
+    /**
+     * GET a streamed response (Accept: text/event-stream). IOException when the backend is
+     * not reached. Clients that never stream need not implement it.
+     */
+    default Lines openLines(String url) throws IOException {
+        throw new IOException("streaming not supported");
+    }
+
     Reply postJson(String url, String json) throws IOException;
     /**
      * GET with extra request headers (an inbox's bearer token). A fake that ignores them

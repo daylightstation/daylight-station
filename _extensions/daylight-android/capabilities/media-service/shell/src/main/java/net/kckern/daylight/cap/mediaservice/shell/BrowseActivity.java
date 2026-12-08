@@ -97,6 +97,14 @@ public final class BrowseActivity extends Activity {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     /** Searches: a queued search the person has typed past is skipped, not run. */
     private final ExecutorService searchIo = Executors.newSingleThreadExecutor();
+    /** Letting a search go (lookup-cancel): never queued behind the search it ends. */
+    private final ExecutorService cancelIo = Executors.newSingleThreadExecutor();
+    /** The search the payload is still reading from home (0: none). */
+    private volatile int liveSearchId;
+    /** How long one ask for a streamed search's next state waits for a change. */
+    private static final long SEARCH_POLL_MS = 2_000;
+    /** A pause in typing this long asks home (the old answer's connection is dropped on the next keystroke). */
+    static final long SEARCH_DEBOUNCE_MS = 150;
     /** Screens: the Play on list and the screen commands. */
     private final ExecutorService screenIo = Executors.newSingleThreadExecutor();
     /** A search text row's book (a volume's level) and Copy's text: never queued behind a search on io. */
@@ -345,6 +353,8 @@ public final class BrowseActivity extends Activity {
         mini.release();
         io.shutdownNow();
         searchIo.shutdownNow();
+        letSearchGo();
+        cancelIo.shutdown();
         screenIo.shutdownNow();
         textIo.shutdownNow();
         prefetchIo.shutdownNow();
@@ -558,7 +568,7 @@ public final class BrowseActivity extends Activity {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable s) {
                 main.removeCallbacks(debounced);
-                if (s.toString().trim().isEmpty()) showRecent(); else main.postDelayed(debounced, 250);
+                if (s.toString().trim().isEmpty()) showRecent(); else main.postDelayed(debounced, SEARCH_DEBOUNCE_MS);
             }
         });
         field.setOnEditorActionListener((v, action, e) -> { main.removeCallbacks(debounced); runSearch(v.getText().toString()); return true; });
@@ -604,12 +614,17 @@ public final class BrowseActivity extends Activity {
 
     /** A line across the whole list (a heading, Try again): inset as a flat item's words are. */
     private void fullRow(View v) {
+        results.addFullSpan(inset(v));
+    }
+
+    private View inset(View v) {
         v.setPaddingRelative(dp(ListItem.FLAT_INSET_DP) + v.getPaddingStart(), v.getPaddingTop(), dp(ListItem.FLAT_INSET_DP) + v.getPaddingEnd(), v.getPaddingBottom());
-        results.addFullSpan(v);
+        return v;
     }
 
     private void showRecent() {
         generation++;
+        letSearchGo();
         retry.cancel();
         main.removeCallbacks(retryTimer);
         clearResults();
@@ -639,21 +654,55 @@ public final class BrowseActivity extends Activity {
         if (automatic) retry.retryStarted(q); else retry.begin(q);
         Log.i(TAG, "search " + (automatic ? "retry" : "asked") + " length=" + q.length());
         final int mine = ++generation;
+        letSearchGo();
         status.setText("Searching…");
+        final long askedAt = android.os.SystemClock.elapsedRealtime();
         searchIo.execute(() -> {
             // Typed past while it waited in the queue: this search is not asked at all.
             if (mine != generation) return;
             JSONObject answer;
             String reason = "", failure = "";
-            try { answer = new JSONObject(media.lookup(q, WAIT_MS)); }
+            try { answer = new JSONObject(media.lookupStream(q, WAIT_MS)); }
             catch (Exception failed) {
                 answer = null; reason = reasonOf(failed); failure = failed.getClass().getSimpleName();
                 Log.w(TAG, "search failed: " + failure);
             }
-            JSONObject a = answer;
-            String why = reason, how = failure;
-            main.post(() -> { if (mine == generation && !isFinishing()) showResults(q, a, why, how); });
+            deliver(q, mine, answer, reason, failure, askedAt);
+            // Home's slower sources (Plex), drawn below what is shown as each answers.
+            while (answer != null && streaming(answer) && mine == generation && !isFinishing()) {
+                int id = answer.optInt("searchId");
+                liveSearchId = id;
+                JSONObject next;
+                try { next = new JSONObject(media.lookupNext(q, id, answer.optInt("seq"), SEARCH_POLL_MS, WAIT_MS)); }
+                catch (Exception failed) {
+                    // The payload went away mid-search: what came stands, as a finished answer.
+                    Log.w(TAG, "search next failed: " + failed.getClass().getSimpleName());
+                    try { next = new JSONObject(answer.toString()).put("done", true).put("plexLate", !answer.optBoolean("plexDone")); }
+                    catch (Exception never) { break; }
+                }
+                if (next.optBoolean("gone")) break;
+                answer = next;
+                deliver(q, mine, answer, "", "", askedAt);
+            }
+            if (liveSearchId == (answer == null ? 0 : answer.optInt("searchId"))) liveSearchId = 0;
         });
+    }
+
+    /** A streamed answer with more to come (an older payload's answer has no searchId: it is whole). */
+    private static boolean streaming(JSONObject answer) {
+        return answer.optBoolean("ok") && answer.has("searchId") && !answer.optBoolean("done", true);
+    }
+
+    private void deliver(String q, int mine, JSONObject answer, String reason, String failure, long askedAt) {
+        main.post(() -> { if (mine == generation && !isFinishing()) showResults(q, answer, reason, failure, askedAt); });
+    }
+
+    /** The payload stops reading the search on screen (home stops its sources): a new keystroke, the field cleared, the page closed. */
+    private void letSearchGo() {
+        final int id = liveSearchId;
+        if (id <= 0) return;
+        liveSearchId = 0;
+        try { cancelIo.execute(() -> media.lookupCancel(id)); } catch (java.util.concurrent.RejectedExecutionException closing) { /* closed */ }
     }
 
     // ── search failover: home not answering is asked again by itself, never drawn as "no results" ──
@@ -757,6 +806,8 @@ public final class BrowseActivity extends Activity {
     }
 
     private void clearResults() {
+        drawnGeneration = -1;
+        drawnKeys.clear();
         results.removeAllViews();
         keyed.reset();
     }
@@ -766,11 +817,19 @@ public final class BrowseActivity extends Activity {
     /** The words the results on screen answer: a by-words row draws them in full ink. */
     private String shownQuery = "";
 
-    private void showResults(String q, JSONObject answer, String reason, String failure) {
-        clearResults();
+    /** The keys of the search rows and headings on screen, in order (SearchRows), and the search they belong to. */
+    private final List<String> drawnKeys = new ArrayList<>();
+    private final java.util.Map<String, TextView> drawnHeadings = new java.util.HashMap<>();
+    private int drawnGeneration = -1;
+    /** This search's first row and Plex's answer, ms after it was asked (-1: not yet). */
+    private long firstRowMs = -1, plexMs = -1;
+    private int timedGeneration = -1;
+
+    private void showResults(String q, JSONObject answer, String reason, String failure, long askedAt) {
         shownQuery = q;
-        searchGroups.clear();
         if (answer == null || !answer.optBoolean("ok", false)) {
+            clearResults();
+            searchGroups.clear();
             net.kckern.daylight.shellkit.FailureWords.Cause cause = causeOf(answer, reason);
             SearchRetry.Waiting planned = cause == net.kckern.daylight.shellkit.FailureWords.Cause.STARTING ? SearchRetry.Waiting.NONE
                     : planRetry(q, cause, answer != null ? net.kckern.daylight.shellkit.FailureWords.reasonOf(answer) : reason);
@@ -785,7 +844,7 @@ public final class BrowseActivity extends Activity {
             });
             return;
         }
-        rememberSearch(q);
+        final boolean partial = streaming(answer);
         JSONArray groups = answer.optJSONArray("groups");
         boolean offline = answer.optBoolean("offline");
         // A scripture reference home matched: one row above every group, under no heading (spec 10.1).
@@ -794,58 +853,116 @@ public final class BrowseActivity extends Activity {
         TextRows.Counts texts = TextRows.counts(answer);
         int count = reference == null ? 0 : 1;
         for (int g = 0; groups != null && g < groups.length(); g++) count += groups.optJSONObject(g).optJSONArray("items").length();
-        // Offline answers are what is kept on this phone; the line says why home did not answer.
-        net.kckern.daylight.shellkit.FailureWords.Cause offCause = offline ? causeOf(answer, "") : null;
-        SearchRetry.Waiting planned = SearchRetry.Waiting.NONE;
-        if (offline) {
-            planned = planRetry(q, offCause, net.kckern.daylight.shellkit.FailureWords.reasonOf(answer));
-            logSearchFailure(q, answer, "", "", count, true, planned);
+        if (timedGeneration != generation) { timedGeneration = generation; firstRowMs = -1; plexMs = -1; }
+        long since = android.os.SystemClock.elapsedRealtime() - askedAt;
+        if (count > 0 && firstRowMs < 0) firstRowMs = since;
+        if (plexMs < 0 && !offline && answer.optBoolean("plexDone", !partial)) plexMs = since;
+        SearchState state;
+        if (partial) {
+            // More is coming: what came is drawn, never "Nothing called…" before every source answered.
+            state = SearchState.partial(count);
         } else {
-            retry.succeeded(q);
-            int videoCount = 0;
-            for (int g = 0; groups != null && g < groups.length(); g++) {
-                String key = groups.optJSONObject(g).optString("key");
-                if ("movies".equals(key) || "shows".equals(key)) videoCount += groups.optJSONObject(g).optJSONArray("items").length();
+            rememberSearch(q);
+            // Offline answers are what is kept on this phone; the line says why home did not answer.
+            net.kckern.daylight.shellkit.FailureWords.Cause offCause = offline ? causeOf(answer, "") : null;
+            SearchRetry.Waiting planned = SearchRetry.Waiting.NONE;
+            if (offline) {
+                planned = planRetry(q, offCause, net.kckern.daylight.shellkit.FailureWords.reasonOf(answer));
+                logSearchFailure(q, answer, "", "", count, true, planned);
+            } else {
+                retry.succeeded(q);
+                int videoCount = 0;
+                for (int g = 0; groups != null && g < groups.length(); g++) {
+                    String key = groups.optJSONObject(g).optString("key");
+                    if ("movies".equals(key) || "shows".equals(key)) videoCount += groups.optJSONObject(g).optJSONArray("items").length();
+                }
+                int lists = 0;
+                for (int g = 0; groups != null && g < groups.length(); g++) {
+                    if ("lists".equals(groups.optJSONObject(g).optString("key"))) lists = groups.optJSONObject(g).optJSONArray("items").length();
+                }
+                // Counts and times only (spec 10.8): never the query, a title or the words.
+                try { UiTelemetry.event("Browse", "search.query", new JSONObject().put("length", q.length()).put("results", count).put("video", videoCount).put("offline", false)
+                        .put("text", texts.text).put("reference", reference != null).put("textMatches", texts.textMatches)
+                        .put("lists", lists).put("streamed", answer.has("searchId"))
+                        .put("firstResultMs", firstRowMs).put("plexMs", plexMs)
+                        .put("textLate", answer.optBoolean("textLate")).put("plexLate", plexLate)); }
+                catch (Exception ignored) { }
             }
-            // Counts only (spec 10.8): never the query, a title or the words.
-            try { UiTelemetry.event("Browse", "search.query", new JSONObject().put("length", q.length()).put("results", count).put("video", videoCount).put("offline", false)
-                    .put("text", texts.text).put("reference", reference != null).put("textMatches", texts.textMatches)
-                    .put("textLate", answer.optBoolean("textLate")).put("plexLate", plexLate)); }
-            catch (Exception ignored) { }
+            // Only a real empty answer from home says "Nothing called"; kept-only answers say what was searched.
+            // Plex failed and the text sources answered: the line says so, also over no results (B3 review).
+            state = SearchState.of(q, true, offline, count, offCause, planned, plexLate);
         }
-        // Only a real empty answer from home says "Nothing called"; kept-only answers say what was searched.
-        // Plex failed and the text sources answered: the line says so, also over no results (B3 review).
-        SearchState state = SearchState.of(q, true, offline, count, offCause, planned, plexLate);
         status.setText(state.line);
-        if (state.tryAgain) fullRow(link("Try again", "search.retry", () -> runSearch(q)));
-        if (count == 0) return;
-        if (reference != null) {
-            List<JSONObject> lead = new ArrayList<>();
-            lead.add(reference);
-            searchGroups.put(REFERENCE, lead);
-            results.addItem(row(reference, REFERENCE));
+
+        // What the page holds now, each with its key: added to what is shown, or drawn again whole.
+        List<String> keys = new ArrayList<>();
+        List<java.util.function.Supplier<View>> make = new ArrayList<>();
+        List<Boolean> wide = new ArrayList<>();
+        java.util.Map<String, String> headings = new java.util.HashMap<>();
+        searchGroups.clear();
+        if (state.tryAgain) {
+            keys.add("again");
+            make.add(() -> inset(link("Try again", "search.retry", () -> runSearch(q))));
+            wide.add(true);
         }
-        // The group asked for (Now playing's album or artist line) comes first.
-        List<JSONObject> ordered = new ArrayList<>();
-        for (int g = 0; groups != null && g < groups.length(); g++) {
-            JSONObject grp = groups.optJSONObject(g);
-            if (group.equals(grp.optString("key"))) ordered.add(0, grp); else ordered.add(grp);
-        }
-        for (JSONObject grp : ordered) {
-            TextView h = t.text(this, grp.optString("title") + (grp.optInt("more") > 0 ? " · " + grp.optInt("more") + " more" : ""),
-                    Type.LABEL, t.inkMuted, true);
-            if (android.os.Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);   // API 28+; minSdk is 26
-            h.setPadding(0, dp(Space.L), 0, dp(Space.XS));
-            fullRow(h);
-            JSONArray items = grp.optJSONArray("items");
-            List<JSONObject> list = new ArrayList<>();
-            for (int i = 0; items != null && i < items.length(); i++) list.add(items.optJSONObject(i));
-            searchGroups.put(grp.optString("key"), list);
-            for (JSONObject n : list) {
-                View r = row(n, grp.optString("key"));
-                results.addItem(r);
+        if (count > 0) {
+            if (reference != null) {
+                List<JSONObject> lead = new ArrayList<>();
+                lead.add(reference);
+                searchGroups.put(REFERENCE, lead);
+                keys.add("ref|" + reference.optString("id"));
+                make.add(() -> row(reference, REFERENCE));
+                wide.add(false);
+            }
+            // The group asked for (Now playing's album or artist line) comes first.
+            List<JSONObject> ordered = new ArrayList<>();
+            for (int g = 0; groups != null && g < groups.length(); g++) {
+                JSONObject grp = groups.optJSONObject(g);
+                if (group.equals(grp.optString("key"))) ordered.add(0, grp); else ordered.add(grp);
+            }
+            for (JSONObject grp : ordered) {
+                final String gk = grp.optString("key");
+                final String words = grp.optString("title") + (grp.optInt("more") > 0 ? " · " + grp.optInt("more") + " more" : "");
+                headings.put(gk, words);
+                keys.add("h|" + gk);
+                make.add(() -> {
+                    TextView h = t.text(this, words, Type.LABEL, t.inkMuted, true);
+                    if (android.os.Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);   // API 28+; minSdk is 26
+                    h.setPadding(0, dp(Space.L), 0, dp(Space.XS));
+                    drawnHeadings.put(gk, h);
+                    return inset(h);
+                });
+                wide.add(true);
+                JSONArray items = grp.optJSONArray("items");
+                List<JSONObject> list = new ArrayList<>();
+                for (int i = 0; items != null && i < items.length(); i++) list.add(items.optJSONObject(i));
+                searchGroups.put(gk, list);
+                for (JSONObject n : list) {
+                    keys.add("r|" + gk + "|" + n.optString("id"));
+                    make.add(() -> row(n, gk));
+                    wide.add(false);
+                }
             }
         }
+        int[] adds = drawnGeneration == generation ? SearchRows.inserts(drawnKeys, keys) : null;
+        if (adds == null) {
+            clearResults();
+            drawnHeadings.clear();
+            for (int i = 0; i < keys.size(); i++) {
+                View v = make.get(i).get();
+                if (wide.get(i)) results.addFullSpan(v); else results.addItem(v);
+            }
+        } else {
+            // Only what is new: the rows above stay where they are, under the person's finger.
+            for (int i : adds) results.addView(make.get(i).get(), i, new AdaptiveGrid.LayoutParams(wide.get(i)));
+            for (java.util.Map.Entry<String, String> h : headings.entrySet()) {
+                TextView shown = drawnHeadings.get(h.getKey());
+                if (shown != null && !h.getValue().contentEquals(shown.getText())) shown.setText(h.getValue());
+            }
+        }
+        drawnKeys.clear();
+        drawnKeys.addAll(keys);
+        drawnGeneration = generation;
     }
 
     private JSONArray recent() {

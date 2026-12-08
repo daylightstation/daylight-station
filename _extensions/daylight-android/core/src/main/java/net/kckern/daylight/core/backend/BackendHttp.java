@@ -155,6 +155,43 @@ public final class BackendHttp implements Http {
         return c;
     }
 
+    /**
+     * A streamed GET: the status is read here, the body line by line by the caller. The read
+     * timeout is the client's, between lines (a slow source can hold the next event that long).
+     */
+    @Override public Lines openLines(String url) throws IOException {
+        final HttpURLConnection c = open(url, "GET", readMs);
+        c.setRequestProperty("Accept", "text/event-stream");
+        final int status;
+        final java.io.BufferedReader reader;
+        try {
+            status = c.getResponseCode();
+            InputStream in = status >= 200 && status < 300 ? c.getInputStream() : null;
+            reader = in == null ? null : new java.io.BufferedReader(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            c.disconnect();
+            throw e;
+        }
+        if (reader == null) c.disconnect();
+        return new Lines() {
+            private volatile boolean closed;
+
+            @Override public int status() { return status; }
+
+            @Override public String readLine() throws IOException {
+                if (reader == null || closed) return null;
+                return reader.readLine();
+            }
+
+            @Override public void close() {
+                if (closed) return;
+                closed = true;
+                // disconnect() closes the socket, which ends a read blocked on another thread.
+                c.disconnect();
+            }
+        };
+    }
+
     private static Reply finish(HttpURLConnection c) throws IOException {
         try {
             int status = c.getResponseCode();
