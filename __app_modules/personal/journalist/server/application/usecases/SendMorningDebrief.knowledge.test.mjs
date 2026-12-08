@@ -273,3 +273,11 @@ it('does not revoke acknowledged controls if later conversation persistence fail
   expect(x.source.recordDelivery).toHaveBeenCalled();
   expect(x.source.recordDeliveryFailure).not.toHaveBeenCalled();
 });
+it('sends only the questions, with no filler line, when no facts are usable', async () => {
+  const d = setup();
+  d.debrief.knowledgeFacts = null;
+  await run(d);
+  const text = d.send.mock.calls[0][1];
+  expect(text).not.toMatch(/Recorded|Meeting\./);
+  expect(text).toContain('Did you finish: Sample reply?');
+});

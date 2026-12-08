@@ -131,7 +131,7 @@ export class SendMorningDebrief {
       }
       if (debrief.knowledgeSelection?.mode === 'knowledge') {
         const selection = debrief.knowledgeSelection;
-        const facts = debrief.knowledgeFacts ?? SendMorningDebrief.factsOnly(debrief.summary);
+        const facts = SendMorningDebrief.factsFor(debrief);
         try {
           if (!this.#followUpSource) throw Error('Knowledge delivery unavailable');
           knowledgeDelivery = await this.#followUpSource.prepareDelivery({
@@ -187,7 +187,7 @@ export class SendMorningDebrief {
               knowledgeDelivery = null;
               debrief = {
                 ...debrief,
-                summary: debrief.knowledgeFacts ?? SendMorningDebrief.factsOnly(debrief.summary),
+                summary: SendMorningDebrief.factsFor(debrief) || SendMorningDebrief.factsOnly(debrief.summary) || 'Good morning.',
                 headline: null,
                 knowledgeControl: null
               };
@@ -202,7 +202,7 @@ export class SendMorningDebrief {
           knowledgeDelivery = null;
           debrief = {
             ...debrief,
-            summary: debrief.knowledgeFacts ?? SendMorningDebrief.factsOnly(debrief.summary),
+            summary: SendMorningDebrief.factsFor(debrief) || SendMorningDebrief.factsOnly(debrief.summary) || 'Good morning.',
             headline: null,
             knowledgeControl: null
           };
@@ -380,8 +380,11 @@ export class SendMorningDebrief {
     }
   }
   static factsOnly(summary = '') {
-    const facts = summary.split(/\n/).filter(line => !/[?？]/.test(line)).join('\n').trim();
-    return facts || 'Recorded daily activity.';
+    return (summary ?? '').split(/\n/).filter(line => !/[?？]/.test(line)).join('\n').trim();
+  }
+  /** null knowledgeFacts means the prose was unusable: send no filler, only the questions. */
+  static factsFor(debrief) {
+    return Object.hasOwn(debrief, 'knowledgeFacts') ? debrief.knowledgeFacts ?? '' : SendMorningDebrief.factsOnly(debrief.summary);
   }
 
   /**
