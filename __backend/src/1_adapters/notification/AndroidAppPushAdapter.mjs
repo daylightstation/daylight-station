@@ -49,6 +49,10 @@ export function toAndroidWire(intent) {
   };
 }
 
+/** A push a phone saving battery still waits the long timeout for: critical, or an approval card. */
+const mustReach = intent => intent.category === 'approval'
+  || NotificationAttention.from(intent.attention, { importance: intent.presentation?.importance || 'default' }).critical;
+
 const ackWord = (v) => (typeof v === 'string' && /^[a-z_-]{1,32}$/.test(v) ? v : null);
 
 /**
@@ -58,6 +62,10 @@ const ackWord = (v) => (typeof v === 'string' && /^[a-z_-]{1,32}$/.test(v) ? v :
  * answers `push.ack` in time (4 s, or 10 s for a device in the background). When
  * none does, every device it went to is told `push.cancel`, so the fallback
  * transport is the only one that shows it.
+ *
+ * A device saving battery (its hello said `economy: true`) gets the 4 s wait for
+ * an ordinary push, so a dozing phone hands it to Home Assistant instead of being
+ * woken for it; a critical push or an approval card still waits the 10 s.
  */
 export class AndroidAppPushAdapter extends INotificationChannel {
   #eventBus;
@@ -112,7 +120,7 @@ export class AndroidAppPushAdapter extends INotificationChannel {
     this.#pending.set(intent.id, waits);
     const message = { type: 'push.notification', notification: toAndroidWire(intent) };
     const attempts = devices.map((device) => {
-      const timeoutMs = this.#timeoutFor(device);
+      const timeoutMs = this.#timeoutFor(device, intent);
       const acked = new Promise((resolve) => {
         const timer = setTimeout(() => resolve(false), timeoutMs);
         waits.set(device.connectionId, { deviceId: device.deviceId, resolve: (v) => { clearTimeout(timer); resolve(v); } });
@@ -137,12 +145,14 @@ export class AndroidAppPushAdapter extends INotificationChannel {
     }
     this.#cancelEverywhere(username, intent.id, devices);
     this.#logger?.warn?.('notification.android.ack-timeout', {
-      username, id: intent.id, deviceIds: devices.map(d => d.deviceId), timeoutMs: Math.max(...devices.map(d => this.#timeoutFor(d))),
+      username, id: intent.id, deviceIds: devices.map(d => d.deviceId), timeoutMs: Math.max(...devices.map(d => this.#timeoutFor(d, intent))),
+      economy: devices.filter(d => d.economy === true).map(d => d.deviceId),
     });
     return { delivered: false, error: 'ack timeout' };
   }
 
-  #timeoutFor(device) {
+  #timeoutFor(device, intent) {
+    if (device.economy === true && !mustReach(intent)) return this.#ackTimeoutMs;
     return device.helloEverySec > BACKGROUND_HELLO_SEC ? this.#backgroundAckTimeoutMs : this.#ackTimeoutMs;
   }
 

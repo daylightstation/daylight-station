@@ -117,6 +117,27 @@ describe('AndroidAppPushAdapter', () => {
     expect((await adapter.send(intent())).delivered).toBe(false);
     await new Promise(r => setTimeout(r, 30));
   });
+  it('gives a device saving battery the short ack timeout for an ordinary push, so the fallback takes it', async () => {
+    const logger = spyLogger();
+    const { eventBus, adapter } = setup({
+      logger,
+      devices: [{ deviceId: 'phone', connectionId: 'c1', helloEverySec: 900, economy: true }],
+      bus: { acks: { c1: { delayMs: 45 } } },
+    });
+    const plain = new NotificationIntent({ id: 'n2', title: 'Laundry', body: 'Done', category: 'household_alert', urgency: 'normal', recipient: { username: 'u' } });
+    expect((await adapter.send(plain))).toEqual({ delivered: false, error: 'ack timeout' });
+    expect(eventBus.sent.map(s => s.message.type)).toEqual(['push.notification', 'push.cancel']);
+    expect(logger.warn).toHaveBeenCalledWith('notification.android.ack-timeout', expect.objectContaining({ timeoutMs: 30, economy: ['phone'] }));
+    await new Promise(r => setTimeout(r, 30));
+  });
+  it('waits the long timeout on a device saving battery for a critical push or an approval card', async () => {
+    const devices = [{ deviceId: 'phone', connectionId: 'c1', helloEverySec: 900, economy: true }];
+    const critical = new NotificationIntent({
+      id: 'n3', title: 'Smoke', body: 'Kitchen', category: 'household_alert', urgency: 'normal', recipient: { username: 'u' }, attention: { level: 'full-screen', critical: true },
+    });
+    expect((await setup({ devices, bus: { acks: { c1: { delayMs: 45 } } } }).adapter.send(critical)).delivered).toBe(true);
+    expect((await setup({ devices, bus: { acks: { c1: { delayMs: 45 } } } }).adapter.send(intent())).delivered).toBe(true);
+  });
   it('logs what the device rendered', async () => {
     const logger = spyLogger();
     const { adapter } = setup({ logger, bus: { acks: { c1: { rendered: 'heads-up', requested: 'full-screen', reason: 'fsi_not_granted' } } } });

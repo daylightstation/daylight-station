@@ -10,6 +10,11 @@ describe('helloFreshMs', () => {
   it('is at most 900 s', () => {
     expect(helloFreshMs(600)).toBe(900_000);
   });
+  it('is two and a half intervals of a phone saving battery, at most 2250 s', () => {
+    expect(helloFreshMs(900, { economy: true })).toBe(2_250_000);
+    expect(helloFreshMs(240, { economy: true })).toBe(600_000);
+    expect(helloFreshMs(900, { economy: false })).toBe(900_000);
+  });
   it('reads a missing or invalid interval as 30 s, and clamps to 5..900', () => {
     expect(normalizeHelloEverySec(undefined)).toBe(30);
     expect(normalizeHelloEverySec('60')).toBe(30);

@@ -5,7 +5,8 @@
  *
  * A device record: {deviceId, connectionId, lastSeenMs, helloEverySec, freshMs,
  * caps, economy}. `freshMs` is how long the device stays fresh after its last
- * hello (2.5 × helloEverySec, at most 900 s).
+ * hello (2.5 × helloEverySec, at most 900 s; at most 2250 s while the device says
+ * `economy`, its 15 min hello while saving battery).
  */
 export class IPushDeviceRegistry {
   /** @param {{username:string, deviceId:string, connectionId:string, atMs:number, helloEverySec?:number, caps?:Object, economy?:boolean}} hello */
