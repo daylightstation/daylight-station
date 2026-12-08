@@ -5,8 +5,8 @@
  *   Home server       the machine (host uptime, load, memory): the kernel's own
  *                     clock, so a container restart does not reset it
  *   Daylight app      the software on it: process uptime, the baked build
- *   Playback hub      up while its status poll succeeds; counts paired speakers,
- *                     says which lanes have none; its row opens Speakers
+ *   Playback hub      up while its status poll succeeds; counts paired speakers
+ *                     (a lane with none is left out); its page opens Speakers
  *   Kitchen relay, answer-sheet reader, car OBD relay, garage sensor bridge
  *                     firmware frames on the event bus, or an open socket
  *   Readers that report through Home Assistant
@@ -94,12 +94,13 @@ export function createFleetStatus({ eventBus, playbackHubContainer, haGateway, d
         const at = new Date(last.fetchedAt).getTime();
         const slots = Array.isArray(last.devices) ? last.devices : [];
         const paired = slots.filter((s) => s.status_code !== 'unpaired').length;
-        const free = slots.length - paired;
         return { state: now - at <= 30_000 ? 'online' : 'offline', lastSeenAt: at,
-          detail: `${paired} speaker${paired === 1 ? '' : 's'}${free ? ` · ${free} lane${free === 1 ? '' : 's'} with none paired` : ''}` };
+          detail: `${paired} speaker${paired === 1 ? '' : 's'}` };
       },
       info: () => {
-        const slots = playbackHubContainer?.broadcaster.getLastSnapshot()?.devices || [];
+        // A lane with no speaker paired is not part of the household's setup: left out.
+        const slots = (playbackHubContainer?.broadcaster.getLastSnapshot()?.devices || [])
+          .filter((s) => s.status_code !== 'unpaired');
         return slots.map((s) => ({ label: `${title(s.color)} lane`,
           value: [s.status, s.status_detail].filter(Boolean).join(': ') || s.status_code || 'Not known' }));
       },

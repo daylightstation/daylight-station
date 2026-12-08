@@ -44,6 +44,8 @@ import java.util.concurrent.Executors;
 public final class FleetMemberActivity extends Activity {
     static final String EXTRA_ID = "id";
     static final String EXTRA_NAME = "name";
+    /** In the result: the Devices pane to come back on ("speakers" from the hub's page). */
+    static final String EXTRA_OPEN = "open";
     private static final long WAIT_MS = 15_000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -168,6 +170,7 @@ public final class FleetMemberActivity extends Activity {
             line.setPaddingRelative(dp(Space.M), 0, 0, 0);
             r.addView(line, new LinearLayout.LayoutParams(0, -2, 1));
             head.addView(r, new LinearLayout.LayoutParams(-1, -2));
+            if ("speakers".equals(m.optString("opens"))) head.addView(opensSpeakers());
         }
         details.removeAllViews();
         JSONArray info = reply.optJSONArray("info");
@@ -201,6 +204,30 @@ public final class FleetMemberActivity extends Activity {
             JSONObject e = list.optJSONObject(i);
             if (e != null) addRow(events, eventRow(e, now));
         }
+    }
+
+    /** The hub's speakers are on the Speakers pane: a row that goes back there. */
+    private View opensSpeakers() {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(Space.M), dp(Space.M), dp(Space.M), dp(Space.M));
+        r.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
+        r.addView(t.text(this, "Open Speakers", Type.BODY, t.primary, true), new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView chevron = new ImageView(this);
+        chevron.setImageResource(net.kckern.daylight.shellkit.R.drawable.daylight_ic_chevron);
+        chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        r.addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        r.setContentDescription("Open Speakers");
+        r.setOnClickListener(v -> {
+            setResult(RESULT_OK, new android.content.Intent().putExtra(EXTRA_OPEN, "speakers"));
+            finish();
+        });
+        UiTelemetry.tag(r, "fleet.open-speakers");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(Space.S);
+        r.setLayoutParams(lp);
+        return r;
     }
 
     /** One event: a dot in its level's color, its name, its time, and its data on a line under. */

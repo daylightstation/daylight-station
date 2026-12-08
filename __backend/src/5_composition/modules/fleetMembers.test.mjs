@@ -24,10 +24,10 @@ describe('fleet members', () => {
     const by = Object.fromEntries(members.map((m) => [m.id, m]));
     expect(by.server.detail).toMatch(/^Machine up /);
     expect(by.app.detail).toMatch(/^Up /);
-    expect(by['playback-hub']).toMatchObject({ detail: '1 speaker · 1 lane with none paired', opens: 'speakers' });
+    expect(by['playback-hub']).toMatchObject({ detail: '1 speaker', opens: 'speakers' });
     expect(by['livingroom-nfc']).toMatchObject({ name: 'Living-room NFC reader', state: 'online' });
     expect(by['upstairs-eink']).toMatchObject({ name: 'Upstairs e-ink panel', state: 'online', detail: 'Battery 41% · wakes every 6 h' });
     const hub = await fleet.detail('playback-hub');
-    expect(hub.info).toContainEqual({ label: 'Yoto lane', value: 'No speaker paired' });
+    expect(hub.info.map((i) => i.label)).not.toContain('Yoto lane');
   });
 });

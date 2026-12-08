@@ -2499,33 +2499,28 @@ public class PhoneHomeActivity extends Activity {
         r.addView(d, new LinearLayout.LayoutParams(dp(10), dp(10)));
         String id = m.optString("id"), name = m.optString("name");
         r.setBackground(t.pressable(null));
-        if ("speakers".equals(m.optString("opens"))) {
-            // The hub's row is its speakers: a tap goes to Speakers; the info button opens its lanes and log.
-            r.setContentDescription(name + ", " + line + ". Open Speakers");
-            r.setOnClickListener(v -> { if (devicesTabs != null) devicesTabs.select(1, true); });
-            android.widget.ImageButton more = new android.widget.ImageButton(this);
-            more.setImageResource(net.kckern.daylight.shellkit.R.drawable.daylight_ic_info);
-            more.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
-            more.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(20))));
-            more.setContentDescription(name + " details");
-            more.setOnClickListener(v -> openFleetMember(id, name));
-            UiTelemetry.tag(more, "devices.fleet-detail");
-            LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(40), dp(40));
-            ml.setMarginStart(dp(Space.S));
-            r.addView(more, ml);
-        } else {
-            r.setContentDescription(name + ", " + line + ". Details");
-            r.setOnClickListener(v -> openFleetMember(id, name));
-        }
+        r.setContentDescription(name + ", " + line + ". Details");
+        r.setOnClickListener(v -> openFleetMember(id, name));
         UiTelemetry.tag(r, "devices.fleet-row");
         return r;
     }
 
     private static final String PRIVACY = "net.kckern.daylight.cap.notifications.shell.PrivacyActivity";
 
+    private static final int FLEET_MEMBER = 0x0F1E;
+
+    /** A member's page; the hub's page can ask to come back on Speakers. */
     private void openFleetMember(String id, String name) {
-        startActivity(new Intent(this, FleetMemberActivity.class)
-                .putExtra(FleetMemberActivity.EXTRA_ID, id).putExtra(FleetMemberActivity.EXTRA_NAME, name));
+        startActivityForResult(new Intent(this, FleetMemberActivity.class)
+                .putExtra(FleetMemberActivity.EXTRA_ID, id).putExtra(FleetMemberActivity.EXTRA_NAME, name), FLEET_MEMBER);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == FLEET_MEMBER && result == RESULT_OK && data != null
+                && "speakers".equals(data.getStringExtra(FleetMemberActivity.EXTRA_OPEN)) && devicesTabs != null) {
+            devicesTabs.select(1, true);
+        }
     }
 
 
