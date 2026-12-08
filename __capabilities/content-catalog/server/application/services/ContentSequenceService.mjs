@@ -41,10 +41,17 @@ export class ContentSequenceService {
    * @param {Object} deps.registry - content source registry: resolve(contentId) -> { adapter, localId } | null
    */
   constructor({ registry }) {
-    if (typeof registry?.resolve !== 'function') {
+    if (!registry) {
       throw new Error('ContentSequenceService requires a content source registry');
     }
     this.#registry = registry;
+  }
+
+  #resolve(contentId) {
+    if (typeof contentId !== 'string' || typeof this.#registry.resolve !== 'function') {
+      return null;
+    }
+    return this.#registry.resolve(contentId);
   }
 
   /**
@@ -52,7 +59,7 @@ export class ContentSequenceService {
    * @returns {Promise<{ ids: string[], title: string|null }>}
    */
   async sequence({ contentId, viewer }) {
-    const resolved = typeof contentId === 'string' ? this.#registry.resolve(contentId) : null;
+    const resolved = this.#resolve(contentId);
     if (!resolved?.adapter) {
       throw notSequenceable();
     }

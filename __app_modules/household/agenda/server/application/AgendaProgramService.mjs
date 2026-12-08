@@ -355,6 +355,19 @@ export class AgendaProgramService {
     });
   }
 
+  /** Journal entries, newest first, optionally only those touching one meeting date. */
+  async readJournal({ householdId, seriesId, date, limit }) {
+    await this.loadSeries({ householdId, seriesId });
+    return this.store.readJournal({ householdId, seriesId, date, limit });
+  }
+
+  /** Whether `within` can be walked in order, for a row's "next" setting. Throws not_sequenceable. */
+  async checkSequence({ householdId, seriesId, within }) {
+    await this.loadSeries({ householdId, seriesId });
+    const result = await this.writer.sequenceSource.sequence({ contentId: within });
+    return { ok: true, title: result.title ?? null, count: result.ids.length };
+  }
+
   /** The input each row played at the last held meeting where it played. */
   async heldValues({ householdId, seriesId }) {
     const state = await readHeldState({ store: this.store, householdId, seriesId });

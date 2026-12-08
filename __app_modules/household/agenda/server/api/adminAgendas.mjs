@@ -2,9 +2,10 @@ import express from 'express';
 import {bodyFields,found,handler,httpError,installed,precondition,sendRecord,viewerFor} from '#api/utils/participantHttp.mjs';
 
 /** The installed household is injected by composition, never supplied by the client. */
-export function createAdminAgendasRouter({householdId,planning,logger}={}) {
+export function createAdminAgendasRouter({householdId,planning,program,logger}={}) {
   const router=express.Router();
   router.use((_req,res,next)=>{res.set("Cache-Control","no-store");next();});
+  installProgramRoutes({router,householdId,program,logger});
   const route=fn=>handler(logger,async(req,res)=>{
     const viewer=viewerFor(req,householdId,true);
     await fn(req,res,installed(planning),viewer);
@@ -71,4 +72,109 @@ export function createAdminAgendasRouter({householdId,planning,logger}={}) {
     bodyFields(req.body ?? {},[]); const expectedEtag=precondition(req);const args=await planScope(req,service);const result=await service[method]({...args,expectedEtag,viewer});logger?.info?.('agenda.plan.transition',{planId:args.planId,state:path});sendRecord(res,result);
   }));
   return router;
+}
+
+/* ---------- program series: one program, a column per meeting date ---------- */
+
+const DATE = /^\d{4}-\d\d-\d\d$/;
+const OP_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+const MAX_COLUMNS = 60;
+const MAX_COMMANDS = 200;
+const PROGRAM_STATUS = {
+  series_not_migrated: 409,
+  not_sequenceable: 422,
+  held_occurrence: 422,
+  unknown_row: 422,
+};
+
+/** Program errors whose status the shared participant handler does not know. */
+function programHandler(logger, operation) {
+  return handler(logger, async (req, res) => {
+    try {
+      await operation(req, res);
+    } catch (error) {
+      const status = PROGRAM_STATUS[error.code];
+      if (!status) {
+        throw error;
+      }
+      logger?.warn?.('agenda.http.refused', { code: error.code, status });
+      res.status(status).json({ code: error.code, message: error.message });
+    }
+  });
+}
+
+function queryDate(value, field) {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== 'string' || !DATE.test(value)) {
+    throw httpError('invalid_request', 'Invalid date', [{ field, message: 'YYYY-MM-DD required' }]);
+  }
+  return value;
+}
+
+function queryCount(value) {
+  if (value === undefined) {
+    return undefined;
+  }
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_COLUMNS) {
+    throw httpError('invalid_request', 'Invalid count', [{ field: 'count', message: `1 to ${MAX_COLUMNS}` }]);
+  }
+  return count;
+}
+
+function commandList(body) {
+  const { commands } = bodyFields(body, ['commands', 'base_revision']);
+  const valid = Array.isArray(commands)
+    && commands.length > 0
+    && commands.length <= MAX_COMMANDS
+    && commands.every((command) => command && typeof command === 'object' && !Array.isArray(command));
+  if (!valid) {
+    throw httpError('invalid_request', 'Invalid commands', [{ field: 'commands', message: 'A list of commands' }]);
+  }
+  return commands;
+}
+
+function installProgramRoutes({ router, householdId, program, logger }) {
+  const route = (fn) => programHandler(logger, async (req, res) => {
+    const viewer = viewerFor(req, householdId, true);
+    const scope = { householdId, seriesId: req.params.seriesId };
+    await fn({ req, res, service: installed(program), viewer, scope });
+  });
+
+  router.get('/:seriesId/table', route(async ({ req, res, service, scope }) => {
+    const from = queryDate(req.query.from, 'from');
+    const count = queryCount(req.query.count);
+    res.json(await service.table({ ...scope, from, count }));
+  }));
+
+  router.post('/:seriesId/commands', route(async ({ req, res, service, viewer, scope }) => {
+    const commands = commandList(req.body);
+    const device = req.get('X-Daylight-Client') || null;
+    const result = await service.applyCommands({ ...scope, commands, actor: viewer.participant_id, device });
+    res.json(result);
+  }));
+
+  router.post('/:seriesId/commands/:opId/undo', route(async ({ req, res, service, viewer, scope }) => {
+    if (!OP_ID.test(req.params.opId)) {
+      throw httpError('invalid_request', 'Invalid op id', [{ field: 'opId', message: 'Invalid value' }]);
+    }
+    const device = req.get('X-Daylight-Client') || null;
+    const result = await service.undo({ ...scope, opId: req.params.opId, actor: viewer.participant_id, device });
+    res.json(result);
+  }));
+
+  router.get('/:seriesId/journal', route(async ({ req, res, service, scope }) => {
+    const date = queryDate(req.query.date, 'date');
+    res.json({ entries: await service.readJournal({ ...scope, date, limit: 100 }) });
+  }));
+
+  router.post('/:seriesId/rules/check', route(async ({ req, res, service, scope }) => {
+    const { within } = bodyFields(req.body, ['within']);
+    if (typeof within !== 'string' || !within.trim()) {
+      throw httpError('invalid_request', 'Invalid source', [{ field: 'within', message: 'Content id required' }]);
+    }
+    res.json(await service.checkSequence({ ...scope, within }));
+  }));
 }

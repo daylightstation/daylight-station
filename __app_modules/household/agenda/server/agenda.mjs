@@ -6,3 +6,6 @@ export { YamlAgendaRepository } from './adapters/YamlAgendaRepository.mjs';
 export { YamlAgendaLaunchLedger } from './adapters/YamlAgendaLaunchLedger.mjs';
 
 export { createAdminAgendasRouter } from './api/adminAgendas.mjs';
+export { YamlProgramStore } from './adapters/YamlProgramStore.mjs';
+export { OccurrenceWriter } from './application/OccurrenceWriter.mjs';
+export { AgendaProgramService } from './application/AgendaProgramService.mjs';

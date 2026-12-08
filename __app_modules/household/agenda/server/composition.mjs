@@ -6,13 +6,37 @@ import {AgendaPlanningService, AgendaParticipantContextProvider, createAgendaAct
 import {AgendaContentAdapter, AgendaMenuProjector} from './content.mjs';
 import {AgendaResourceAliases} from './AgendaResourceAliases.mjs';
 import {ParticipantSetupResolver} from '../../../../__capabilities/content-catalog/server/participant-launch.mjs';
+import {sharedAgendaWriteLanes} from './adapters/AgendaWriteLanes.mjs';
+import {YamlProgramStore} from './adapters/YamlProgramStore.mjs';
+import {OccurrenceWriter} from './application/OccurrenceWriter.mjs';
+import {AgendaProgramService} from './application/AgendaProgramService.mjs';
+
+/** Used when the caller wires no content sequences: every `next` source is refused. */
+const noSequences = {
+  async sequence() {
+    throw Object.assign(new Error("This can't be played in order"), {code: 'not_sequenceable'});
+  },
+};
+
+/** The program model: one authored program per series, lists written per meeting date. */
+function createProgramRuntime({pathForHousehold, peopleDirectory, sequenceSource, clock, logger, ownership}) {
+  const store = new YamlProgramStore({
+    pathForHousehold,
+    lanes: sharedAgendaWriteLanes,
+    assertWritable: ownership?.assertAgendaWritable,
+  });
+  const writer = new OccurrenceWriter({store, directory: peopleDirectory, sequenceSource, clock, logger});
+  const service = new AgendaProgramService({store, writer, clock, logger});
+  return {store, writer, service};
+}
 
 /** Assemble the Agenda-owned parts; the shared launch service is installed by the caller. */
-export function createAgendaRuntime({configService,peopleDirectory,listCodec,listProjector,consumerRegistry,gaming,logger,clock=()=>new Date(),ownership}) {
+export function createAgendaRuntime({configService,peopleDirectory,listCodec,listProjector,consumerRegistry,gaming,logger,clock=()=>new Date(),ownership,sequenceSource=noSequences}) {
   if (!configService || !peopleDirectory || !listCodec || !listProjector || !consumerRegistry || !gaming?.resolveTarget || !gaming?.resolveItemImage || !logger) throw Error('Agenda runtime dependencies required');
   const householdId=configService.getDefaultHouseholdId();
   const pathForHousehold=id=>configService.getHouseholdPath('',id);
-  const repository=new YamlAgendaRepository({pathForHousehold,listCodec,assertWritable:ownership?.assertAgendaWritable});
+  const repository=new YamlAgendaRepository({pathForHousehold,listCodec,lanes:sharedAgendaWriteLanes,assertWritable:ownership?.assertAgendaWritable});
+  const programRuntime = createProgramRuntime({pathForHousehold, peopleDirectory, sequenceSource, clock, logger, ownership});
   const launchStore=new YamlAgendaLaunchLedger({repository,pathForHousehold});
   const codec=new AgendaLaunchRefCodec();
   const authorized=viewer=>Boolean(viewer?.participant_id && viewer.householdId===householdId);
@@ -30,7 +54,7 @@ export function createAgendaRuntime({configService,peopleDirectory,listCodec,lis
     migration=new AgendaMigration({...configuration,store,repository,listCodec,clock,timezone:configService.getHouseholdTimezone(householdId),resolvePerson:person=>peopleDirectory.resolve({householdId,person}),validateActivities:createAgendaActivityValidator({provider:contextProvider,setupResolver})});
   }
   const migrationRouter=createAgendaMigrationRouter({householdId,migration,logger});
-  return {migration,migrationRouter,repository,adminRouter:createAdminAgendasRouter({householdId,planning,logger}),contentAdapter,contextProvider,launchStore,resourceAliases};
+  return {migration,migrationRouter,repository,adminRouter:createAdminAgendasRouter({householdId,planning,program:programRuntime.service,logger}),program:programRuntime,contentAdapter,contextProvider,launchStore,resourceAliases};
 }
 
 export {AgendaResourceAliases};

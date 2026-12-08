@@ -3,6 +3,7 @@ import {ParticipantConsumerRegistry,ParticipantLaunchService,createParticipantLa
 import {EmbeddedListCodec} from '../../../../__capabilities/content-catalog/server/list-codec.mjs';
 import {ListMenuProjector} from '../../../../__capabilities/content-catalog/server/list-menu-projector.mjs';
 import {createListArtworkResolver} from '../../../../__capabilities/content-catalog/server/list-artwork.mjs';
+import {ContentSequenceService} from '../../../../__capabilities/content-catalog/server/application/services/ContentSequenceService.mjs';
 import {createPeopleRouter} from '../../../../__capabilities/household-identity/server/public.mjs';
 import {createAgendaRuntime,AgendaResourceAliases} from '../../../../__app_modules/household/agenda/server/composition.mjs';
 import {createAdminAgendasRouter} from '../../../../__app_modules/household/agenda/server/agenda.mjs';
@@ -26,7 +27,8 @@ export function installParticipantRuntime({enabled,configService,peopleDirectory
  const resolveDirectTarget=createParticipantTargetResolver({apps,resolveContent});
  const resolveTarget=({item,action,viewer})=>resolveDirectTarget({target:{kind:'authored-action',value:item[action]},action,viewer});
  const artwork=createListArtworkResolver({mediaDir:configService.getMediaDir()});
- const agenda=createAgendaRuntime({configService,peopleDirectory,listCodec:EmbeddedListCodec,listProjector:new ListMenuProjector({registry:contentRegistry,artworkForUid:uid=>artwork({item:{uid}})}),consumerRegistry:registry,gaming:{resolveTarget,resolveItemImage:artwork,resourceAliases},logger,clock,ownership});
+ const sequenceSource=new ContentSequenceService({registry:contentRegistry});
+ const agenda=createAgendaRuntime({configService,peopleDirectory,listCodec:EmbeddedListCodec,listProjector:new ListMenuProjector({registry:contentRegistry,artworkForUid:uid=>artwork({item:{uid}})}),consumerRegistry:registry,gaming:{resolveTarget,resolveItemImage:artwork,resourceAliases},logger,clock,ownership,sequenceSource});
  contentRegistry.register(agenda.contentAdapter);
  const service=new ParticipantLaunchService({registry,providers:[agenda.contextProvider],resolveDirectTarget,logger});
  return {participantRouter:createParticipantLaunchesRouter({householdId,service,logger}),peopleRouter:createPeopleRouter({householdId,directory:peopleDirectory,logger}),agenda,registry,service};
