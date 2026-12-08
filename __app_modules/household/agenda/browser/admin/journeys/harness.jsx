@@ -6,7 +6,7 @@ import { MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
 import AgendaTable from '../AgendaTable.jsx';
 import { createFakeServer } from './fakeServer.js';
 
@@ -19,6 +19,8 @@ export const TITLES = {
   'src:episode/1': 'Episode One',
   'src:episode/2': 'Episode Two',
   'src:episode/3': 'Episode Three',
+  'src:episode/4': 'Episode Four',
+  'src:episode/5': 'Episode Five',
   'src:film/1': 'A Winter Film',
   'src:item/1': 'Item One',
   'src:item/7': 'Item Seven',
@@ -34,14 +36,35 @@ export function memoryStorage() {
   };
 }
 
-/** Answer the content catalog's info reads with TITLES; searches find nothing. */
+/** The texts the catalog has answered searches for, so a pick can wait for its own. */
+const answeredSearches = new Set();
+
+/** Search results for a typed query: the TITLES whose title contains it. */
+function searchAnswer(url) {
+  answeredSearches.add(url.searchParams.get('text') || '');
+  const query = (url.searchParams.get('text') || '').toLowerCase();
+  const items = Object.entries(TITLES)
+    .filter(([, title]) => query && title.toLowerCase().includes(query))
+    .map(([id, title]) => ({ id, title, source: id.split(':')[0], type: 'track' }));
+  return { items };
+}
+
+/**
+ * Answer the content catalog: info reads with TITLES, searches with the
+ * matching TITLES (the batch search path, so EventSource is turned off).
+ */
 export function stubCatalog() {
-  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-    const path = new URL(String(url), location.origin).pathname;
-    const match = path.match(/^\/api\/v1\/info\/([^/]+)\/(.*)$/);
+  answeredSearches.clear();
+  vi.stubGlobal('EventSource', undefined);
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (request) => {
+    const url = new URL(String(request), location.origin);
+    const match = url.pathname.match(/^\/api\/v1\/info\/([^/]+)\/(.*)$/);
     if (match) {
       const id = `${decodeURIComponent(match[1])}:${decodeURIComponent(match[2])}`;
       return Response.json({ title: TITLES[id] || 'Something else' });
+    }
+    if (url.pathname === '/api/v1/content/query/search') {
+      return Response.json(searchAnswer(url));
     }
     return Response.json({ items: [] });
   });
@@ -132,10 +155,42 @@ export async function typeAndEnter(input, value) {
 }
 
 /** Tab out of an open cell (not a click): the next date on the row opens. */
+/** Press Enter in an open cell: commits the highlighted result. */
+export function enter(input) {
+  fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+}
+
 export async function tab(input) {
-  await act(async () => {
-    fireEvent.keyDown(input, { key: 'Tab', code: 'Tab' });
-  });
+  fireEvent.keyDown(input, { key: 'Tab', code: 'Tab' });
+}
+
+/** The results listed under an open cell's search box. */
+function shownOptions(input) {
+  const listbox = document.getElementById(input.getAttribute('aria-controls'));
+  return listbox ? [...listbox.querySelectorAll('[data-combobox-option]')] : [];
+}
+
+/**
+ * Pick by keyboard (not a click): type part of a title, wait for it in the
+ * results, and highlight it with the arrow keys.
+ */
+export async function pick(input, title) {
+  fireEvent.change(input, { target: { value: title } });
+  const shows = (option) => option.textContent.includes(title);
+  await waitFor(() => {
+    expect(answeredSearches.has(title)).toBe(true);
+    expect(shownOptions(input).some(shows)).toBe(true);
+  }, { timeout: 3000 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  for (let press = 0; press < 10; press += 1) {
+    const highlighted = shownOptions(input).find((option) => option.classList.contains('highlighted'));
+    if (highlighted && shows(highlighted)) {
+      return;
+    }
+    fireEvent.keyDown(input, { key: 'ArrowDown', code: 'ArrowDown' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`Could not highlight "${title}" with the arrow keys`);
 }
 
 export function cardIn(cell) {
