@@ -1,6 +1,32 @@
 import {weekOf} from '../domain/calendar.mjs';
 import {formatMeetingLabel, occurrenceLabel} from '../../portable/labels.mjs';
 import {currentOccurrence} from '../../portable/occurrences.mjs';
+import {itemActions} from '../../portable/planEdits.mjs';
+
+/** True when a list item can be shown: it plays, opens or lists something. */
+function hasSomethingToPlay(item) {
+  return itemActions(item).length > 0 || Boolean(item.list) || Boolean(item.android);
+}
+
+/**
+ * A written list without the rows that have nothing to play (a pick never
+ * made, a row whose source was down when the list was written), and their ids.
+ * The written file keeps them; only the menu leaves them out.
+ */
+function withoutEmptyRows(plan) {
+  const left = [];
+  const sections = plan.list.sections.map((section) => {
+    const items = section.items.filter((item) => {
+      if (item.active === false || hasSomethingToPlay(item)) {
+        return true;
+      }
+      left.push(item.uid);
+      return false;
+    });
+    return {...section, items};
+  });
+  return {plan: {...plan, list: {...plan.list, sections}}, left};
+}
 
 const nav = (id, title) => ({id, title, itemType:'container', actions:{list:{contentId:id}}});
 
@@ -28,6 +54,8 @@ export class AgendaContentAdapter {
   constructor({repository, projector, resolveHousehold, clock = () => new Date(), programs = null, logger = console}) {
     if (!repository || !projector?.project || typeof resolveHousehold !== 'function') throw new Error('Agenda source dependencies required');
     Object.assign(this,{repository,projector,resolveHousehold,clock,programs,logger});
+    // Lists already reported for rows left out, so each is logged once.
+    this.reportedEmpty = new Set();
   }
   getCapabilities() { return ['listable']; }
   async getList(address, {viewer,participantLaunchVersion = null} = {}) {
@@ -141,7 +169,8 @@ export class AgendaContentAdapter {
     return menu;
   }
 
-  async projectList({seriesId, plan, label, preview, viewer, participantLaunchVersion}) {
+  async projectList({seriesId, plan: written, label, preview, viewer, participantLaunchVersion}) {
+    const plan = this.showable({seriesId, plan: written});
     const menu = await this.projector.project({plan, viewer, preview, participantLaunchVersion, label});
     let notice = menu.notice;
     if (!menu.items.length) {
@@ -150,6 +179,20 @@ export class AgendaContentAdapter {
       notice = 'Preview only; activities cannot be started.';
     }
     return {...commonFields(seriesId), ...menu, notice, items:menu.items};
+  }
+
+  /** A written list as a screen can show it: rows with nothing to play are left out, never thrown on. */
+  showable({seriesId, plan}) {
+    if (plan.schema !== 'agenda-plan/v2') {
+      return plan;
+    }
+    const {plan: shown, left} = withoutEmptyRows(plan);
+    const key = `${seriesId}:${plan.plan_id}:${plan.revision}`;
+    if (left.length && !this.reportedEmpty.has(key)) {
+      this.reportedEmpty.add(key);
+      this.logger.info?.('agenda.occurrence.rows_left_out', {seriesId, date: plan.meeting_on, rowIds: left});
+    }
+    return shown;
   }
 
   /**

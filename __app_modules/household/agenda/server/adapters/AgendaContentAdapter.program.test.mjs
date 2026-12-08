@@ -60,6 +60,7 @@ const fixtures = path.join(here, '..', 'application', '__fixtures__', 'program-m
 let dir;
 let now;
 let logs;
+let infos;
 let store;
 let service;
 let adapter;
@@ -79,10 +80,11 @@ function install({ occurrences } = {}) {
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), 'agenda-'));
   logs = [];
+  infos = [];
   at(WED_JAN_7_EVENING);
   const clock = () => now;
   const logger = {
-    info: () => {},
+    info: (event, data) => infos.push({ event, data }),
     warn: (event, data) => logs.push({ event, data }),
     error: (event, data) => logs.push({ event, data }),
   };
@@ -204,6 +206,24 @@ describe('a program series on screens', () => {
     const past = await list(weeks.items[1].id);
     expect(past.preview).toBe(true);
     expect(past.title).toBe('Midweek · Wed Jan 7 (Preview)');
+  });
+
+  it('leaves out of the menu a row with nothing to play, and still starts', async () => {
+    await install();
+    const document = (await store.readProgram(ids)).document;
+    document.sections[0].rows.push('c');
+    document.rows.c = { title: 'Unpicked', item: {}, rule: { kind: 'pick', when_empty: 'hold' }, span };
+    await store.writeProgram({ ...ids, document });
+    const menu = await list('agenda:midweek');
+    expect(menu.title).toBe('Midweek · Tonight');
+    expect(titles(menu)).toEqual(['Song', 'Video']);
+    const written = await store.readOccurrence({ ...ids, date: '2026-01-07' });
+    const rowIds = written.document.list.sections[0].items.map((item) => item.uid);
+    expect(rowIds).toEqual(['a', 'b', 'c']);
+    await list('agenda:midweek');
+    const notes = infos.filter((entry) => entry.event === 'agenda.occurrence.rows_left_out');
+    expect(notes).toHaveLength(1);
+    expect(notes[0].data).toMatchObject({ seriesId: 'midweek', date: '2026-01-07', rowIds: ['c'] });
   });
 
   it('reads a weekly-plan series exactly as before', async () => {
