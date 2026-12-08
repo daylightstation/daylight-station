@@ -10,6 +10,7 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -20,6 +21,9 @@ import java.util.function.Consumer;
  * shell's ConfirmActivity, which signs with the biometric key inside the prompt's
  * CryptoObject; it needs an active key, so nobody is asked for a finger the backend would
  * turn down. A STRONG request without a statement is a biometric check with no proof.
+ * While the person has the fingerprint switched off (setting feature.biometric.on), every
+ * STRONG request is answered UNAVAILABLE (SWITCHED_OFF) without a prompt; DEVICE is not
+ * affected.
  *
  * The activity reaches back through the payload port `identity` (JSON, see {@link #handle}):
  *   {"op":"begin","id"}                         -> {"ok", "alias"?, "statement"?, "title", "subtitle"}
@@ -82,17 +86,20 @@ final class Signer implements IdentityConfirmation {
     private final Prompt prompt;
     private final Timer timer;
     private final Runnable onBiometricInvalidated;
+    /** The person's fingerprint switch, read at each request. */
+    private final BooleanSupplier switchedOn;
     private final Consumer<String> log;
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
 
     Signer(Keys keys, KeyState state, Platform platform, Prompt prompt, Timer timer,
-           Runnable onBiometricInvalidated, Consumer<String> log) {
+           Runnable onBiometricInvalidated, BooleanSupplier switchedOn, Consumer<String> log) {
         this.keys = keys;
         this.state = state;
         this.platform = platform;
         this.prompt = prompt;
         this.timer = timer;
         this.onBiometricInvalidated = onBiometricInvalidated;
+        this.switchedOn = switchedOn;
         this.log = log;
     }
 
@@ -108,6 +115,7 @@ final class Signer implements IdentityConfirmation {
 
     @Override public String unavailableReason(Strength strength) {
         if (strength == Strength.STRONG) {
+            if (!switchedOn.getAsBoolean()) return SWITCHED_OFF;
             int bio = platform.strongBiometric();
             if (bio == Platform.NO_HARDWARE) return NO_HARDWARE;
             if (bio == Platform.NONE_ENROLLED) return NONE_ENROLLED;
@@ -126,6 +134,11 @@ final class Signer implements IdentityConfirmation {
         Strength strength = request.strength == null ? Strength.STRONG : request.strength;
         if (strength == Strength.DEVICE) {
             done.accept(signWithDeviceKey(request));
+            return;
+        }
+        if (!switchedOn.getAsBoolean()) {
+            log.accept(request.context + " refused: fingerprint switched off");
+            done.accept(Result.of(Status.UNAVAILABLE, null, null, SWITCHED_OFF));
             return;
         }
         boolean proof = request.statement != null;

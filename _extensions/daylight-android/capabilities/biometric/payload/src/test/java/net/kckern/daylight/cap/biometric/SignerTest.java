@@ -26,12 +26,14 @@ public class SignerTest {
     private int invalidations;
     private final List<Result> results = new ArrayList<>();
     private Signer signer;
+    private boolean switchedOn = true;
+    private final List<String> log = new ArrayList<>();
 
     @Before public void setUp() throws Exception {
         keys = new Fakes.MemoryKeys();
         state = Fakes.state();
         signer = new Signer(keys, state, () -> biometric, id -> started.add(id), (ms, task) -> timers.add(task),
-                () -> invalidations++, line -> { });
+                () -> invalidations++, () -> switchedOn, log::add);
     }
 
     private void activeKeys() {
@@ -168,5 +170,36 @@ public class SignerTest {
     @Test public void anUnknownRequestIdIsRefused() throws Exception {
         JSONObject out = new JSONObject(signer.handle(new JSONObject().put("op", "begin").put("id", "nope").toString()));
         assertEquals(false, out.getBoolean("ok"));
+    }
+
+    @Test public void switchedOffAFingerprintIsRefusedOnThePhoneWithoutAPrompt() {
+        activeKeys();
+        switchedOn = false;
+        assertEquals(Status.UNAVAILABLE, signer.availability(Strength.STRONG));
+        assertEquals(IdentityConfirmation.SWITCHED_OFF, signer.unavailableReason(Strength.STRONG));
+        signer.confirm(request(Strength.STRONG, "the statement"), results::add);
+        signer.confirm(request(Strength.STRONG, null), results::add);
+        for (Result r : results) {
+            assertEquals(Status.UNAVAILABLE, r.status);
+            assertEquals(IdentityConfirmation.SWITCHED_OFF, r.unavailableReason);
+            assertNull(r.signature);
+        }
+        assertTrue("no prompt was started", started.isEmpty());
+        assertTrue(log.toString(), log.contains("approval:decide refused: fingerprint switched off"));
+        // The device key needs no fingerprint and still signs.
+        assertEquals(Status.CONFIRMED, signer.availability(Strength.DEVICE));
+        results.clear();
+        signer.confirm(request(Strength.DEVICE, "the statement"), results::add);
+        assertEquals(Status.CONFIRMED, results.get(0).status);
+    }
+
+    @Test public void switchedOnAgainTheFingerprintIsAskedFor() {
+        activeKeys();
+        switchedOn = false;
+        signer.confirm(request(Strength.STRONG, "the statement"), results::add);
+        switchedOn = true;
+        assertEquals(Status.CONFIRMED, signer.availability(Strength.STRONG));
+        signer.confirm(request(Strength.STRONG, "the statement"), results::add);
+        assertEquals(1, started.size());
     }
 }

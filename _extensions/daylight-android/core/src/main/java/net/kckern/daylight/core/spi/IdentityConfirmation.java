@@ -26,6 +26,10 @@ public interface IdentityConfirmation {
     String NO_HARDWARE = "no_hardware";
     String KEY_INVALIDATED = "key_invalidated";
     String KEY_NOT_ACTIVE = "key_not_active";
+    /** The person turned the fingerprint off in the app (setting feature.biometric.on). STRONG only. */
+    String SWITCHED_OFF = "switched_off";
+    /** What a consumer shows the person for {@link #SWITCHED_OFF}. */
+    String SWITCHED_OFF_TEXT = "Turned off in Permissions & data";
 
     final class Request {
         /** What the prompt says it is for, shown to the person (STRONG only). */
@@ -43,7 +47,7 @@ public interface IdentityConfirmation {
         public String keyId;
         /** base64url DER ECDSA over the statement's UTF-8 bytes; null without a statement. */
         public String signature;
-        /** One of the four reasons above when UNAVAILABLE, else null. */
+        /** One of the reasons above when UNAVAILABLE, else null. */
         public String unavailableReason;
 
         public static Result of(Status status, String keyId, String signature, String unavailableReason) {

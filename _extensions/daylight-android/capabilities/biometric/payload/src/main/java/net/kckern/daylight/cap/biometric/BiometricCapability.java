@@ -6,6 +6,7 @@ import net.kckern.daylight.core.Capability;
 import net.kckern.daylight.core.CoreContext;
 import net.kckern.daylight.core.Replies;
 import net.kckern.daylight.core.Router;
+import net.kckern.daylight.core.SpecialPermissions;
 import net.kckern.daylight.core.backend.Backend;
 import net.kckern.daylight.core.backend.BackendHttp;
 import net.kckern.daylight.core.backend.Http;
@@ -33,6 +34,8 @@ import java.util.concurrent.TimeUnit;
  */
 public final class BiometricCapability implements Capability {
     static final String NOTE = "BIOMETRIC";
+    /** The special permission whose switch (feature.biometric.on) turns the fingerprint off. */
+    static final String SWITCH = "biometric";
     static final String PORT = "identity";
     static final String STATE_FILE = "device-trust.json";
     static final long REFRESH_MS = 30 * 60_000L;
@@ -93,6 +96,7 @@ public final class BiometricCapability implements Capability {
                 line -> core.shell().note(NOTE, line), () -> UUID.randomUUID().toString().substring(0, 6));
         signer = new Signer(keys, state, platform, prompt, this::after,
                 () -> submit(() -> enrollment.enroll(KeyState.BIOMETRIC, Keys.BIOMETRIC_ALIAS, true)),
+                () -> SpecialPermissions.switchedOn(core.settings(), SWITCH),
                 line -> core.shell().note(NOTE, line));
         core.services().provide(IdentityConfirmation.class, signer);
         port.attach(onCall);
