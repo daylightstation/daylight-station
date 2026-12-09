@@ -1,3 +1,25 @@
+/** A remote's volume step when the device does not say how many notches it has. */
+export const VOLUME_STEP_PERCENT = 5;
+
+/**
+ * The level one step from a reading: one hardware notch when the device reports
+ * its index and range (the level that lands on that notch, given that the
+ * device maps a percentage onto its notches rounding down), else
+ * VOLUME_STEP_PERCENT. Always 0..100.
+ * @param {{level:number, appliedIndex?:number, maxIndex?:number}} reading
+ * @param {1|-1} direction
+ * @returns {number}
+ */
+export function stepVolumeLevel(reading, direction) {
+  const { appliedIndex, maxIndex } = reading;
+  if (Number.isInteger(appliedIndex) && Number.isInteger(maxIndex) && maxIndex > 0) {
+    const index = Math.max(0, Math.min(maxIndex, appliedIndex + direction));
+    return Math.min(100, Math.ceil((index * 100) / maxIndex));
+  }
+  const level = Math.round(Number(reading.level)) + direction * VOLUME_STEP_PERCENT;
+  return Math.max(0, Math.min(100, level));
+}
+
 export class DeviceFleetControlService {
   #devices; #configuration; #calls; #volumeBoosts; #scheduler; #boostTimers; #logger;
   constructor({ devices, configuration, callControl, volumeBoosts = null, scheduler = null, logger = console }) {
@@ -43,10 +65,31 @@ export class DeviceFleetControlService {
     this.#logger.info?.('device.router.powerOff', { deviceId, display });
     return { kind: 'ok', result: await device.powerOff(display) };
   }
+  /**
+   * Power on when off, off when on, decided here from the device's own power
+   * state (a remote's power button never guesses). No power adapter toggles
+   * by itself, so the state is read and the matching on/off is run; an
+   * unreadable or unknown state turns it on. Turning off keeps /off's guard:
+   * an active video call answers `busy`. `action` says which one ran.
+   */
   async toggle(deviceId, display) {
     const device = this.#devices.get(deviceId); if (!device) return { kind: 'not_found' };
-    this.#logger.info?.('device.router.toggle', { deviceId, display });
-    return { kind: 'ok', result: await device.toggle(display) };
+    let on = false;
+    try {
+      const power = (await device.getState())?.power;
+      const state = display ? power?.displays?.[display] : power?.state;
+      on = state === 'on';
+    } catch (error) {
+      this.#logger.warn?.('device.router.toggle.stateUnread', { deviceId, error: error?.message });
+    }
+    if (on && this.#calls?.hasActive?.(deviceId)) {
+      this.#logger.info?.('device.router.toggle.blocked', { deviceId, reason: 'active-videocall' });
+      return { kind: 'busy' };
+    }
+    const action = on ? 'off' : 'on';
+    this.#logger.info?.('device.router.toggle', { deviceId, display, action });
+    const result = on ? await device.powerOff(display) : await device.powerOn(display);
+    return { kind: 'ok', result: { ...result, action } };
   }
   async reboot(deviceId) {
     this.#logger.info?.('device.router.reboot.start', { deviceId });
@@ -82,11 +125,26 @@ export class DeviceFleetControlService {
     const device = this.#devices.get(deviceId); if (!device) return { kind: 'not_found' };
     if (!device.hasCapability('volume')) return { kind: 'unsupported' };
 
+    // '+' / '-': one hardware notch from the level the device reports now (a
+    // remote's Vol + / Vol −). Resolved to a number here, so the cap below
+    // applies to a step as to any level. A device whose level cannot be read
+    // cannot step.
+    const step = level === '+' ? 1 : level === '-' ? -1 : 0;
+    if (step) {
+      const reading = await device.getVolume();
+      if (!reading?.ok || !Number.isFinite(Number(reading.level))) {
+        this.#logger.warn?.('device.router.volume.stepUnread', { deviceId, error: reading?.error ?? null });
+        return { kind: 'ok', result: { ok: false, error: reading?.error || 'The volume cannot be read, so it cannot step' } };
+      }
+      level = stepVolumeLevel(reading, step);
+    }
+
     // Deprecation is about the ROUTE, so it belongs after the checks that decide
     // whether anything happens at all. Emitted first, it was the only volume
     // event an unsupported device produced — which read as "the volume was set,
-    // via a legacy path" when in fact nothing was.
-    if (viaLegacyRoute) {
+    // via a legacy path" when in fact nothing was. A step is not the deprecated
+    // use (setting a level outright); the session route has no hardware step.
+    if (viaLegacyRoute && !step) {
       this.#logger.warn?.('device.volume.deprecated', { deviceId,
         note: 'Use PUT /api/v1/device/:id/session/volume instead' });
     }

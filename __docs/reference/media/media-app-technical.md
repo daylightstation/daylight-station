@@ -545,11 +545,29 @@ again), and only when PLAY names a screen (never for "here"). Logs
 `play.prepared {contentId, targetIds, ms}`; a build without the route logs
 `play.prepare-unavailable` once.
 
-#### `GET /api/v1/device/:id/volume/:level` *(deprecated)*
-Live volume on a remote surface without re-dispatch. **Deprecated** — use
-§4.5 `PUT /api/v1/device/:id/session/volume` instead. The handler is
-retained for backward compatibility and emits a `device.volume.deprecated`
-warn on every call.
+#### `GET /api/v1/device/:id/volume/:level` *(deprecated for levels)*
+Live volume on a remote surface without re-dispatch. **Deprecated** for a
+level (0-100) — use §4.5 `PUT /api/v1/device/:id/session/volume` instead. The
+handler is retained for backward compatibility and emits a
+`device.volume.deprecated` warn on every call that sets a level.
+
+`:level` may also be `+` or `-`: one step of the screen's **hardware** level,
+which the session route does not offer (the phone remote's Vol + / Vol −). The
+step starts from the level the device reports (`getVolume`), moves one hardware
+notch when the device reports its index and range (else 5), and is held under
+the everyday cap like any level. A device whose level cannot be read (a
+`volume_script`, an SSH mixer) answers `{ ok: false, error }` and nothing is
+set. Only a `volume:` block (`daylight-android`) reads its level today, so only
+those screens have `volume: true` in the screen list.
+
+#### `GET /api/v1/device/:id/toggle`
+Power on when off, off when on, decided by the backend from the device's
+`device_control` state (`?display=` reads one display). An unknown or
+unreadable state turns it on. Answers the on or off result with
+`action: "on" | "off"`. Turning off during an active video call is **409**
+`DEVICE_BUSY`, as `/off` without `force`. A screen whose own display the
+Daylight app turns on and off uses `GET /api/v1/device/:id/screen/toggle`
+instead (`{ screenOn, override, result }`).
 
 ### 2.4 Household media memory
 
@@ -1279,12 +1297,21 @@ a confirmed rename never breaks them.
   "name": "Den TV", "configuredName": "Living Room TV",
   "wasName": "Living Room TV", "renamedAt": "2026-10-03T08:00:00.000Z",
   "room": "Living Room", "type": "shield-tv", "configured": true, "wakeable": true,
+  "power": "device", "volume": false,
   "source": "configured", "firstSeen": null, "lastSeen": "2026-10-03T05:00:00.000Z",
   "online": true, "retiredAt": null, "aliases": ["browser:c74f…"] }
 ```
 
 `kind`: `screen` (fleet) | `browser` | `added`. `wakeable`: devices.yml has
-`device_control` (a routine can turn it on). `online`: from fleet liveness,
+`device_control`, or a `content_control` that turns its own screen on
+(`daylight-android`) (a routine can turn it on). `power`: what a remote's
+power button toggles: `"device"` (`device_control`, `GET
+/api/v1/device/:id/toggle`), `"screen"` (the Daylight app's own display,
+`GET /api/v1/device/:id/screen/toggle`), or `null`. `volume`: home can step
+its hardware level (`GET /api/v1/device/:id/volume/+` and `/-`): a `volume:`
+block. A `volume_script` under `device_control` is not counted (it runs one
+fixed script and ignores the level). A speaker's volume is the playback hub's
+and is not in this list. `online`: from fleet liveness,
 null when unknown (browsers, or no heartbeat since the backend started).
 `aliases`: duplicates merged into it.
 

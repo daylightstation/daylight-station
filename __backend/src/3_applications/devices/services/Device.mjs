@@ -188,20 +188,6 @@ export class Device {
   }
 
   /**
-   * Toggle device power
-   * @param {string} [displayId] - Optional display ID
-   * @returns {Promise<Object>}
-   */
-  async toggle(displayId) {
-    if (!this.#deviceControl) {
-      return { ok: false, error: 'No device control configured' };
-    }
-
-    this.#logger.info?.('device.toggle', { id: this.#id, displayId });
-    return this.#deviceControl.toggle?.(displayId) || { ok: false, error: 'Toggle not supported' };
-  }
-
-  /**
    * Reboot device via ADB
    * @returns {Promise<Object>}
    */

@@ -203,6 +203,9 @@ function viewOne(id, entry, device, now, signal) {
     type: device?.type ?? (id.startsWith('browser:') ? 'browser' : null),
     configured: Boolean(device),
     wakeable: Boolean(device?.wakeable),
+    // What a remote's power button toggles ('device' | 'screen'), and whether its volume steps.
+    power: device?.power === 'device' || device?.power === 'screen' ? device.power : null,
+    volume: Boolean(device?.volume),
     source: device ? 'configured' : (entry?.source || 'seen'),
     firstSeen: entry?.firstSeen ?? null,
     lastSeen,
@@ -216,7 +219,7 @@ function viewOne(id, entry, device, now, signal) {
 
 /**
  * The household's screen list.
- * @param {{configured: Array<{id,screenId,name,room,type}>, state: Object, now: number,
+ * @param {{configured: Array<{id,screenId,name,room,type,wakeable,power,volume}>, state: Object, now: number,
  *          signals?: Object<string,{lastSeen?:string, online?:boolean}>}} input
  * @returns {{screens: Object[], notSeenLately: Object[], retired: Object[], unnamed: Object[]}}
  *   `unnamed`: browsers nobody named that never played — every private window

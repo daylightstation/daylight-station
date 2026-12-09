@@ -696,9 +696,15 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
     return res.json(result.result);
   }));
 
+  // Power on when off, off when on (the phone remote's power button). The reply's
+  // `action` says which ran; turning off keeps /off's video-call guard.
   router.get('/:deviceId/toggle', asyncHandler(async (req, res) => {
     const result = await fleetService.toggle(req.params.deviceId, req.query.display);
-    return result.kind === 'not_found' ? notFound(res) : res.json(result.result);
+    if (result.kind === 'not_found') return notFound(res);
+    if (result.kind === 'busy') {
+      return res.status(409).json(buildErrorBody({ error: 'Active videocall in progress', code: ERROR_CODES.DEVICE_BUSY }));
+    }
+    return res.json(result.result);
   }));
 
   router.get('/:deviceId/screen/toggle', asyncHandler(async (req, res) => {
@@ -845,6 +851,7 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
     return res.json(result.result);
   }));
 
+  // A level 0-100, or '+' / '-' for one hardware step from the level the device reports.
   router.get('/:deviceId/volume/:level', asyncHandler(async (req, res) => {
     const parsedLevel = parseInt(req.params.level, 10);
     const result = await fleetService.volume(req.params.deviceId,

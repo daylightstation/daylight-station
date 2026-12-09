@@ -9,6 +9,13 @@
  * `device_control` (a TV's power), or a `content_control` whose adapter wakes
  * the screen in prepareForContent (the Daylight app, for a tablet that is its
  * own display). A sleeping wakeable screen can still be sent content.
+ * `power` = what a remote's power button toggles: 'device' (device_control,
+ * GET /device/<id>/toggle, a TV's power), 'screen' (the Daylight app turns
+ * its own display on and off, GET /device/<id>/screen/toggle), or null.
+ * `volume` = home can step the screen's hardware level (GET /device/<id>/volume/+
+ * and /-): a `volume:` block, whose provider reads the level back. A
+ * device_control `volume_script` does not count: it runs one fixed Home
+ * Assistant script and ignores the level asked for, so it cannot step.
  *
  * devices.yml stays read-only here: names and rooms changed in the app are
  * overrides in the registry (YamlScreenRegistryDatastore).
@@ -17,6 +24,13 @@
 const WAKING_CONTENT_PROVIDERS = new Set(['daylight-android']);
 
 const PLAYBACK_TYPES = new Set(['shield-tv', 'linux-pc', 'android-tablet', 'speaker', 'smart-tv', 'chromecast', 'kiosk']);
+
+/** What a remote's power button toggles on this device; null when nothing at home can. */
+function powerOf(device) {
+  if (device.device_control) return 'device';
+  if (WAKING_CONTENT_PROVIDERS.has(device.content_control?.provider)) return 'screen';
+  return null;
+}
 
 export class ConfigMediaScreenCatalog {
   #config;
@@ -28,7 +42,8 @@ export class ConfigMediaScreenCatalog {
 
   /**
    * @param {string} [householdId]
-   * @returns {Array<{id:string, screenId:string, name:string, room:string|null, type:string|null, wakeable:boolean}>}
+   * @returns {Array<{id:string, screenId:string, name:string, room:string|null, type:string|null,
+   *   wakeable:boolean, power:'device'|'screen'|null, volume:boolean}>}
    */
   list(householdId) {
     const devices = this.#config?.getHouseholdDevices?.(householdId)?.devices;
@@ -45,6 +60,8 @@ export class ConfigMediaScreenCatalog {
         room: typeof device.location === 'string' && device.location.trim() ? device.location.trim() : null,
         type: device.type ?? null,
         wakeable: Boolean(device.device_control) || WAKING_CONTENT_PROVIDERS.has(device.content_control?.provider),
+        power: powerOf(device),
+        volume: Boolean(device.volume && typeof device.volume === 'object'),
       });
     }
     return out;

@@ -1,7 +1,8 @@
 /**
  * IDeviceControl Port - Hardware power and state control
  *
- * Abstraction for device power control (on/off/toggle) and optional volume.
+ * Abstraction for device power control (on/off) and optional volume. A toggle
+ * is decided by DeviceFleetControlService from getState, not by the adapter.
  * Implemented by HomeAssistantDeviceAdapter.
  *
  * @module applications/devices/ports

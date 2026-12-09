@@ -225,6 +225,23 @@ describe('retire / restore and Not seen lately', () => {
   });
 });
 
+describe('a screen\'s remote controls (power, volume)', () => {
+  it('carries what the power button toggles and whether volume steps; a browser has neither', () => {
+    const withControls = [
+      { ...configured[0], wakeable: true, power: 'device', volume: false },
+      { ...configured[1], power: 'screen', volume: true },
+      { id: 'fleet:odd', screenId: 'odd', name: 'Odd', room: null, type: null, power: 'mains' },
+    ];
+    const state = seen(emptyRegistry(), 'browser:a', 'Kitchen tablet');
+    const byId = Object.fromEntries(buildScreenView({ configured: withControls, state, now: NOW }).screens.map((s) => [s.id, s]));
+    expect([byId['fleet:livingroom-tv'].power, byId['fleet:livingroom-tv'].volume]).toEqual(['device', false]);
+    expect([byId['fleet:office-tv'].power, byId['fleet:office-tv'].volume]).toEqual(['screen', true]);
+    // Only the two known kinds: anything else is no power button.
+    expect(byId['fleet:odd'].power).toBeNull();
+    expect([byId['browser:a'].power, byId['browser:a'].volume]).toEqual([null, false]);
+  });
+});
+
 describe('room adjacency (PLACE.4a/AC6)', () => {
   it('is empty until set, and a link is mutual', () => {
     expect(roomAdjacencyView(emptyRegistry())).toEqual({});
