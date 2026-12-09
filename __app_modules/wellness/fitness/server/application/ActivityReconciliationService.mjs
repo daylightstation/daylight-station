@@ -16,6 +16,7 @@
 import moment from 'moment-timezone';
 import { buildActivityDescription, extractUserNotes } from "../domain/services/buildActivityDescription.mjs";
 import { absorbOverlappingSlivers } from "./sliverAbsorption.mjs";
+import { activityWindowOf } from "./activityWindow.mjs";
 import { buildStravaSessionTimeline, applyStravaTimeline } from "../domain/services/StravaSessionBuilder.mjs";
 import { checkSessionIntegrity } from "../domain/services/sessionIntegrity.mjs";
 
@@ -234,7 +235,7 @@ export class ActivityReconciliationService {
    */
   async #pass1SessionToStrava(session, activity, selectionConfig) {
     // Build what we would enrich with (pass {} so the builder never short-circuits)
-    const enrichment = buildActivityDescription(session, {}, selectionConfig);
+    const enrichment = buildActivityDescription(session, {}, selectionConfig, { window: activityWindowOf(activity) });
     if (!enrichment) return false;
 
     const pushed = session.strava?.pushed || {};
