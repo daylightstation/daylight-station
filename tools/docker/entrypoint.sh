@@ -6,8 +6,9 @@ export DAYLIGHT_BASE_PATH="${PWD}"
 export DAYLIGHT_ENV="docker"
 
 # Set Timezone from system.yml if not overriden by env
-if [ -f "/usr/src/app/config/system.yml" ]; then
-    FILE_TZ=$(yq '.timezone' /usr/src/app/config/system.yml)
+SYSTEM_YML="/usr/src/app/data/system/config/system.yml"
+if [ -f "$SYSTEM_YML" ]; then
+    FILE_TZ=$(yq '.timezone' "$SYSTEM_YML")
     if [ ! -z "$FILE_TZ" ] && [ "$FILE_TZ" != "null" ]; then
         export TZ="$FILE_TZ"
         echo "Timezone configured from system.yml: $TZ"
@@ -15,8 +16,9 @@ if [ -f "/usr/src/app/config/system.yml" ]; then
 fi
 
 cd /usr/src/app/
-chown node:node host_private_key known_hosts
-chmod 400 host_private_key
+# host_private_key is only present when an SSH key is mounted in.
+[ -f host_private_key ] && chown node:node host_private_key && chmod 400 host_private_key
+chown node:node known_hosts
 
 # Provision ADB keys from persistent data volume (survives container rebuilds).
 # ADB server runs as root, so keys go to /root/.android/.
