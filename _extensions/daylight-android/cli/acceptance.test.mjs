@@ -765,7 +765,7 @@ test('each kiosk device file builds checks for its own helpers only', () => {
   assert.ok(ids('portal').includes('keys.volume') && !ids('portal').includes('speaker.status'));
 });
 
-const PHONE_ONLY = ['android-auto', 'biometric', 'bookmarks', 'car-actions', 'media-service', 'notifications', 'one-tap-actions', 'quick-input', 'widgets'];
+const PHONE_ONLY = ['android-auto', 'biometric', 'bookmarks', 'car-actions', 'location', 'media-service', 'notifications', 'one-tap-actions', 'push-receiver', 'quick-input', 'widgets'];
 
 test('CORE_ROUTES matches the routes the core sources register', () => {
   const dir = join(HERE, '..', 'core', 'src', 'main');
