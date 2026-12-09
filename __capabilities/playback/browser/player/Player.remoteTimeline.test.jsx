@@ -14,9 +14,10 @@ vi.mock('./hooks/useMediaResilience.js', async original => ({ ...(await original
 vi.mock('../../../../frontend/src/lib/api.mjs', () => ({ DaylightAPI: vi.fn().mockRejectedValue(new Error('offline')) }));
 import Player from './Player.jsx';
 import { getPlayerQueueOpRegistry } from './lib/queueOpRegistry.js';
+import { getActionBus } from '../../../../frontend/src/lib/input/ActionBus.js';
 
 const intake = {
-  contentId: 'intake:phone-1', format: 'audio', mediaType: 'audio', isLive: true, resumable: false, title: 'Test Book',
+  contentId: 'intake:phone-1', format: 'audio', mediaType: 'audio', resumable: false, title: 'Test Book', duration: 3600,
   metadata: { timeline: 'remote', intakeId: 'phone-1', positionMs: 600000, durationMs: 3600000, playbackState: 'paused' },
 };
 const track = { contentId: 'plex:9001', format: 'audio', mediaType: 'audio', duration: 200, title: 'Test Song' };
@@ -70,5 +71,33 @@ describe('Player: a remote-timeline item', () => {
     act(() => { state.frame.onController(remoteController()); });
     expect(ref.current.getContentTime()).toBe(600);
     expect(ref.current.getOwnerState()).toBe('paused');
+  });
+
+  it('Stop then Play sends play to the phone, not a renderer restart', async () => {
+    const ref = React.createRef();
+    render(<Player ref={ref} play={intake} clear={() => {}} />);
+    await waitFor(() => expect(state.frame?.contentId).toBe(intake.contentId));
+    const controller = remoteController();
+    const node = document.createElement('audio');
+    // The renderer publishes its node, then registers its controller (with
+    // the registration callbacks of the render that node produced).
+    act(() => { state.frame.onMediaRef(node, { contentId: intake.contentId }); });
+    act(() => { state.frame.onController(controller); });
+    act(() => { ref.current.stop(); });
+    expect(controller.stop).toHaveBeenCalledTimes(1);
+    let result;
+    act(() => { result = ref.current.play(); });
+    expect(controller.play).toHaveBeenCalledTimes(1);
+    expect(result?.code).not.toBe('REMOTE_TIMELINE');
+  });
+
+  it('refuses a speed change (the phone sets its own speed)', async () => {
+    render(<Player play={intake} clear={() => {}} />);
+    await waitFor(() => expect(state.frame?.contentId).toBe(intake.contentId));
+    const errors = [];
+    const off = getActionBus().subscribe('command-handler-error', (p) => errors.push(p));
+    act(() => { getPlayerQueueOpRegistry().dispatch({ op: 'set-rate', value: 1.5, commandId: 'r1' }); });
+    off?.();
+    expect(errors).toEqual([expect.objectContaining({ commandId: 'r1', code: 'RATE_UNSUPPORTED' })]);
   });
 });

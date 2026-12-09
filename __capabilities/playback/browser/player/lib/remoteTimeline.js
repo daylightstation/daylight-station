@@ -14,8 +14,22 @@
 
 export const REMOTE_SEEK_STEP_MS = 15000;
 
+/**
+ * True for a play response (`metadata.timeline === 'remote'`) and for a
+ * session PlayableItem the bridge flagged (`remoteTimeline: true`).
+ */
 export function isRemoteTimeline(meta) {
-  return meta?.metadata?.timeline === 'remote';
+  return meta?.metadata?.timeline === 'remote' || meta?.remoteTimeline === true;
+}
+
+/**
+ * The local element's clock means nothing for this item: a live stream (only
+ * an edge) or a remote timeline (an endless relay of another device). Such an
+ * item takes no renderer boundary, start seek, restart or persisted position.
+ * Display (duration, progress) is not covered: a remote timeline shows both.
+ */
+export function hasNoNativeTimeline(item) {
+  return item?.isLive === true || isRemoteTimeline(item);
 }
 
 export function remoteSourceId(meta) {

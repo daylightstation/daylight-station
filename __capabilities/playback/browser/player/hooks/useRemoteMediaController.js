@@ -168,19 +168,6 @@ export function useRemoteMediaController({
     setCurrentTime: () => {},
   });
 
-  // Player.jsx's transport (play/pause/toggle/seek/stop from screens, remotes
-  // and keys) reaches the item through this registration.
-  useEffect(() => {
-    if (typeof onController !== 'function') return undefined;
-    const release = onController({
-      ...transport,
-      stallState: IDLE_STALL,
-      readStallState: () => IDLE_STALL,
-      elementKey: 0,
-    });
-    return typeof release === 'function' ? release : undefined;
-  }, [onController, transport]);
-
   const rendererTokenRef = useRef(null);
   useEffect(() => {
     const el = getMediaEl();
@@ -193,6 +180,21 @@ export function useRemoteMediaController({
     rendererTokenRef.current = rendererToken;
     onMediaRef(el, { contentId: resolvedContentId, rendererToken });
   }, [getMediaEl, onMediaRef, meta?.contentId, meta?.id]);
+
+  // Registered after the node, as useCommonMediaController does: Player
+  // admits a controller against the node registration it already holds.
+  // Player.jsx's transport (play/pause/toggle/seek/stop from screens, remotes
+  // and keys) reaches the item through this registration.
+  useEffect(() => {
+    if (typeof onController !== 'function') return undefined;
+    const release = onController({
+      ...transport,
+      stallState: IDLE_STALL,
+      readStallState: () => IDLE_STALL,
+      elementKey: 0,
+    });
+    return typeof release === 'function' ? release : undefined;
+  }, [onController, transport]);
 
   // Progress, from the timeline, on every tick (and on pause/resume).
   const onProgressRef = useRef(onProgress);

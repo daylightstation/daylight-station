@@ -1,5 +1,5 @@
 import { deliveryObservationSummary } from './lib/recovery/deliveryObservation.js';
-import { isRemoteTimeline } from './lib/remoteTimeline.js';
+import { hasNoNativeTimeline, isRemoteTimeline } from './lib/remoteTimeline.js';
 import { heldQueueStart } from './lib/heldQueueStart.js';
 import { createRecoveryIdentity, recoverySessionKey, sameRecoveryTarget } from './lib/recovery/recoveryIdentity.js';
 import { getRecoveryLedger } from './lib/recoveryLedger.js';
@@ -2046,7 +2046,10 @@ const Player = forwardRef(function Player(props, ref) {
   // stream whose clock means nothing; its renderer keeps that stream alive and
   // the phone owns the position. Startup deadlines, stall jolts and remounts
   // would only loop "Recovering…" on it (see remoteTimeline.js).
-  const isRemoteTimelineItem = isRemoteTimeline(effectiveMeta);
+  const isRemoteTimelineItem = isRemoteTimeline(effectiveMeta) || isRemoteTimeline(activeSource);
+  // No native position to restart, carry or seek to (live or remote timeline).
+  const noNativeTimeline = isRemoteTimelineItem
+    || hasNoNativeTimeline(effectiveMeta) || hasNoNativeTimeline(activeSource);
 
   const { overlayProps, cancelDeadline, requestRecovery } = useMediaResilience({
     getMediaEl: transportAdapter.getMediaEl,
@@ -2222,11 +2225,11 @@ const Player = forwardRef(function Player(props, ref) {
       requireObserver: observerIds.length > 0,
       source: 'queue-natural-completion',
       format: effectiveMeta?.format ?? activeSource?.format ?? null,
-      isLive: effectiveMeta?.isLive === true || activeSource?.isLive === true,
+      isLive: noNativeTimeline,
     });
     if (!result.ok) repeatRestartGateRef.current = null;
-  }, [activeSource?.format, activeSource?.isLive, beginRendererBoundary, completionAssetId,
-    effectiveMeta?.format, effectiveMeta?.isLive, issueOwnerRevision, playbackMetrics.seconds, beginRecoveryVisit]);
+  }, [activeSource?.format, beginRendererBoundary, completionAssetId,
+    effectiveMeta?.format, noNativeTimeline, issueOwnerRevision, playbackMetrics.seconds, beginRecoveryVisit]);
   // Latest-state actions handed to a natural-end policy. Held in a ref so a
   // policy acting seconds later (countdown, similar lookup) never runs a
   // stale closure.
@@ -2577,7 +2580,9 @@ const Player = forwardRef(function Player(props, ref) {
       return { ok: true };
     }
     const format = effectiveMeta?.format ?? activeSource?.format;
-    const live = effectiveMeta?.isLive === true || activeSource?.isLive === true;
+    // A live or remote-timeline item has no native position to restart from:
+    // Play goes straight to its controller (a remote timeline: the phone).
+    const live = noNativeTimeline;
     if (restarting && mountedMediaRegistrationRef.current?.node && !live
       && ['audio', 'video', 'hls_video', 'dash_video'].includes(format)) {
       // A new visit commits a fresh native binding. Retired callbacks remain
@@ -2603,7 +2608,7 @@ const Player = forwardRef(function Player(props, ref) {
       () => _getMediaElFallback()?.play?.(),
     );
   }, [issueOwnerRevision, withTransport, playQueue, queueSnapshot, applyQueueSnapshot, setTargetTimeSeconds, beginRecoveryVisit, acceptRecoveryIntent,
-    effectiveMeta?.format, effectiveMeta?.isLive, effectiveMeta?.segment?.start, activeSource?.format, activeSource?.isLive,
+    effectiveMeta?.format, noNativeTimeline, effectiveMeta?.segment?.start, activeSource?.format,
     beginRendererBoundary, completionAssetId]);
 
   const pauseOwner = useCallback(() => {
@@ -2681,7 +2686,8 @@ const Player = forwardRef(function Player(props, ref) {
     // A live item has no position to carry (a move, a restore): it mounts at
     // its live edge, with no renderer boundary or start seek, as a local
     // adoption does (PlayerBridge). The boundary refuses live by design.
-    const adoptsLive = adoptedCurrent?.isLive === true || adopted.currentItem?.isLive === true;
+    // A remote-timeline item likewise: the phone holds its position.
+    const adoptsLive = hasNoNativeTimeline(adoptedCurrent) || hasNoNativeTimeline(adopted.currentItem);
     // Which observers must ack the new renderer before its operation starts.
     // A caller that names them (the session bridge) is taken as given; a
     // local caller (the held card's Lower quality, the quality ladder) names
@@ -2707,7 +2713,7 @@ const Player = forwardRef(function Player(props, ref) {
       source: 'legacy-adoption',
       target: options.reason === 'recovery-quality' ? options.target : undefined,
       format: adoptedCurrent.format,
-      isLive: adoptedCurrent.isLive === true,
+      isLive: hasNoNativeTimeline(adoptedCurrent),
     };
     if (boundaryRequest) {
       const boundaryInspected = inspectRendererBoundaryRequest(boundaryRequest);
@@ -3147,6 +3153,10 @@ const Player = forwardRef(function Player(props, ref) {
         playbackLog('remote-rate-refused', { reason: 'live', value: payload.value }, { level: 'info' });
         return fail('RATE_UNSUPPORTED', 'Playback speed cannot change on a live stream');
       }
+      if (isRemoteTimelineItem) {
+        playbackLog('remote-rate-refused', { reason: 'remote-timeline', value: payload.value }, { level: 'info' });
+        return fail('RATE_UNSUPPORTED', "Playback speed is set on the phone playing this item");
+      }
       // Only a native video or audio renderer applies a rate: a readalong or
       // singalong scroller, an image, an app or an embed would ignore it.
       if (!hasNativePlaybackRenderer(format ?? mediaType ?? 'video')) {
@@ -3296,7 +3306,7 @@ const Player = forwardRef(function Player(props, ref) {
     }
 
     pushOnDeck(item, { displaceToQueue: !!onDeckCfg?.displace_to_queue });
-  }, [queueSnapshot, applyQueueSnapshot, issueOwnerRevision, setRepeatMode, setIsContinuous, setOwnerVolume, setOwnerPlaybackRate, effectiveMeta?.format, effectiveMeta?.mediaType, effectiveMeta?.contentId, activeSource?.format, activeSource?.mediaType, activeSource?.contentId, playQueue, onDeck, onDeckCfg, pushOnDeck, flashOnDeck, playNow, replaceQueue, append, playerInstanceId, queueShader, classes, setShader, setShaderUserCycled, stopOwner, playOwner, pauseOwner, toggleOwner, seekOwner, seekOwnerRelative, advance, isQueue, singleAdvance, effectiveMeta?.isLive, activeSource?.isLive, beginRecoveryVisit, retryHeldPlayback, retireQueueLookups]);
+  }, [queueSnapshot, applyQueueSnapshot, issueOwnerRevision, setRepeatMode, setIsContinuous, setOwnerVolume, setOwnerPlaybackRate, effectiveMeta?.format, effectiveMeta?.mediaType, effectiveMeta?.contentId, activeSource?.format, activeSource?.mediaType, activeSource?.contentId, playQueue, onDeck, onDeckCfg, pushOnDeck, flashOnDeck, playNow, replaceQueue, append, playerInstanceId, queueShader, classes, setShader, setShaderUserCycled, stopOwner, playOwner, pauseOwner, toggleOwner, seekOwner, seekOwnerRelative, advance, isQueue, singleAdvance, effectiveMeta?.isLive, activeSource?.isLive, isRemoteTimelineItem, beginRecoveryVisit, retryHeldPlayback, retireQueueLookups]);
 
   // Register once in mount order while the ref supplies the latest stateful
   // callback. Re-registering on every queue change would let a background
