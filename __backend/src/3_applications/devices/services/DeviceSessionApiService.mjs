@@ -4,10 +4,21 @@ const nonEmpty = (value) => typeof value === 'string' && value.length > 0;
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export class DeviceSessionApiService {
-  #sessions; #logger;
-  constructor({ sessionControl = null, logger = console } = {}) { this.#sessions = sessionControl; this.#logger = logger; }
+  #sessions; #logger; #wakeable;
+  /**
+   * @param {Object} deps
+   * @param {(deviceId: string) => boolean} [deps.wakeable] whether home can turn the screen on
+   *   before content loads (a TV's power, a kiosk app's own screen control).
+   */
+  constructor({ sessionControl = null, wakeable = () => false, logger = console } = {}) {
+    this.#sessions = sessionControl; this.#wakeable = wakeable; this.#logger = logger;
+  }
   configured() { return !!this.#sessions; }
   snapshot(deviceId) { return this.#sessions.getSnapshot(deviceId); }
+  /** A send wakes it: to the person sending, a sleeping wakeable screen is ready. */
+  canWake(deviceId) {
+    try { return this.#wakeable(deviceId) === true; } catch { return false; }
+  }
   transport(deviceId, { action, value, commandId, origin, keepMusic }) {
     this.#logger.info?.('device.router.session.transport', { deviceId, action, commandId, originKind: origin?.kind ?? null });
     if (typeof this.#sessions.transport === 'function') {

@@ -446,6 +446,9 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
   router.get('/:deviceId/session', asyncHandler(async (req, res) => {
     if (!requireSessions(sessionService, res)) return;
     const result = sessionService.snapshot(req.params.deviceId);
+    // Asleep or not heard from, but home can wake it: a load turns it on first
+    // (wake-and-load), so it answers as ready with nothing playing.
+    if ((result == null || !result.online) && sessionService.canWake?.(req.params.deviceId)) return res.status(204).end();
     if (result === null || result === undefined) return notFound(res);
     if (!result.online) return res.status(503).json({ offline: true, lastKnown: result.snapshot, lastSeenAt: result.lastSeenAt });
     const snap = result.snapshot;

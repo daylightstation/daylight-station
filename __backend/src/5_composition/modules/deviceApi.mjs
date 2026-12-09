@@ -23,6 +23,7 @@ import { DaylightAndroidForegroundProbe } from '#adapters/devices/DaylightAndroi
 import { DaylightAndroidRestClient } from '#adapters/devices/DaylightAndroidRestClient.mjs';
 import { NodeApplicationScheduler } from '#adapters/scheduling/NodeApplicationScheduler.mjs';
 import { ConfigDeviceConfiguration } from '#adapters/devices/ConfigDeviceConfiguration.mjs';
+import { ConfigMediaScreenCatalog } from '#adapters/devices/ConfigMediaScreenCatalog.mjs';
 import { ConfigKeyboardBindingCatalog } from '#adapters/devices/ConfigKeyboardBindingCatalog.mjs';
 import { ScreenAddressResolver } from '#adapters/devices/ScreenAddressResolver.mjs';
 
@@ -126,6 +127,9 @@ export function createDeviceApiRouter(config) {
 
   const devices = deviceServices.deviceService;
   const configuration = new ConfigDeviceConfiguration({ configService });
+  // Whether home can turn a screen on before content loads (devices.yml; read per ask).
+  const screenCatalog = new ConfigMediaScreenCatalog({ configService });
+  const wakeable = (deviceId) => screenCatalog.list().some((s) => s.screenId === deviceId && s.wakeable);
   const keyboardBindings = typeof loadFile === 'function'
     ? new ConfigKeyboardBindingCatalog({ loadFile })
     : null;
@@ -144,6 +148,7 @@ export function createDeviceApiRouter(config) {
       sessionControl: sessionControlService && speakerSessionControl
         ? new RoutingSessionControl({ screens: sessionControlService, speakers: speakerSessionControl })
         : sessionControlService,
+      wakeable,
       logger,
     }),
     screenService: new DeviceScreenControlService({
