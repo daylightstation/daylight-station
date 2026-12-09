@@ -12,6 +12,9 @@ import dev.daylightstation.daylight.core.Requests;
 import dev.daylightstation.daylight.core.Router;
 import dev.daylightstation.daylight.core.SettingsRegistry;
 import dev.daylightstation.daylight.core.SettingsRegistry.Type;
+import dev.daylightstation.daylight.core.backend.Backend;
+import dev.daylightstation.daylight.core.backend.BackendHttp;
+import dev.daylightstation.daylight.core.backend.Http;
 import dev.daylightstation.daylight.core.owner.AndroidDevicePolicy;
 import dev.daylightstation.daylight.core.owner.DevicePolicy;
 import dev.daylightstation.daylight.core.owner.OwnerPolicy;
@@ -56,6 +59,9 @@ import java.util.TreeSet;
  * as POST /device-owner/release, so a lock that leaves home unable to reach the tablet
  * undoes itself. The confirmation is stored; a later start of the same lock needs none.
  *
+ * <b>Photo panels</b> (home.panels): a row of small panels under the date, one per saved
+ * query, from a disk cache refreshed every few hours (PhotoCache, PanelPlan, HomeScreen).
+ *
  * <b>Sessions</b> (GET /session, POST /session, POST /session/end; {@link SessionBook}): a
  * game starts through the Games tab's own start (RetroArch, which joins the lock-task list
  * and is shown for the session's life), a video in the native player. At the end the home
@@ -70,6 +76,7 @@ public final class NativeHomeCapability implements Capability {
     static final String STATUS_LINE = "home.statusLine";
     static final String LOCK = "home.lock";
     static final String CONFIRM_WINDOW = "home.confirmWindowSec";
+    static final String PANELS = "home.panels";
 
     /** The only user restrictions the tablet's lock sets. Never no_debugging_features. */
     static final List<String> RESTRICTIONS = Collections.unmodifiableList(Arrays.asList("no_safe_boot", "no_add_user"));
@@ -104,7 +111,27 @@ public final class NativeHomeCapability implements Capability {
     /** The lock's policy is applied (lock task allowed, status bar and keyguard off, restrictions). */
     private volatile boolean lockApplied;
     private volatile String lockError;
-    private final HomeScreen screen = new HomeScreen(this::statusLine, this::screenOff);
+    private volatile List<String> panelQueries = Collections.emptyList();
+    private volatile PanelPlan.Order[] orders = new PanelPlan.Order[0];
+    private volatile PhotoCache cache;
+    private Http http;
+    private PhotoCache.Fetch fetch;
+    private PhotoCache.Check check = f -> f.length() > 0;
+    private Backend backend;
+    /** Per query: the last refresh's outcome and when it was tried. */
+    private final java.util.Map<String, String> panelErrors = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, Long> panelTriedAt = new java.util.concurrent.ConcurrentHashMap<>();
+    private java.util.concurrent.ScheduledExecutorService panelJobs;
+    private final HomeScreen screen = new HomeScreen(this::statusLine, this::screenOff, new HomeScreen.Panels() {
+        @Override public int count() { return panelQueries.size(); }
+        @Override public String next(int panel) {
+            List<String> q = panelQueries;
+            PanelPlan.Order[] o = orders;
+            PhotoCache c = cache;
+            if (c == null || panel < 0 || panel >= q.size() || panel >= o.length) return null;
+            return o[panel].next(c.photos(q.get(panel)));
+        }
+    });
     private volatile HomeHost host;
     private SessionBook book = new SessionBook();
     private long lastPersistAt;
@@ -115,6 +142,7 @@ public final class NativeHomeCapability implements Capability {
     void useDevicePolicyForTest(DevicePolicy d) { devicePolicy = d; }
     void useDeviceForTest(Device d) { device = d; }
     void useHostForTest(HomeHost h) { host = h; }
+    void usePanelsForTest(Http h, PhotoCache.Fetch f, PhotoCache.Check c) { http = h; fetch = f; check = c; }
 
     @Override public String name() { return "native-home"; }
 
@@ -125,8 +153,15 @@ public final class NativeHomeCapability implements Capability {
         s.declare(STATUS_LINE, Type.STRING, "");
         s.declare(LOCK, Type.BOOLEAN, false);
         s.declare(CONFIRM_WINDOW, Type.INTEGER, 600, SettingsRegistry.range(60, 3600));
+        s.declare(PANELS, Type.STRING, "", PanelPlan::problem);
+        backend = Backend.from(core);
         s.onChange(key -> {
             if (STATUS_LINE.equals(key)) MainThread.post(screen::refresh);
+            if (PANELS.equals(key) && running) {
+                usePanels();
+                MainThread.post(screen::panelsChanged);
+                kickPanels();
+            }
             if ((CLAIM.equals(key) || LOCK.equals(key)) && running) apply();
         });
         core.services().provide(OwnerPolicyHolder.class, holder);
@@ -150,6 +185,16 @@ public final class NativeHomeCapability implements Capability {
             if (device == null) device = new AndroidDevice(c);
         }
         if (devicePolicy != null) owner = new OwnerPolicy(devicePolicy, ownPackage);
+        if (http == null) http = new BackendHttp(backend::deviceHeader);
+        if (fetch == null) fetch = new PhotoCache.Over(backend::deviceHeader);
+        if (ctx instanceof Context) check = f -> {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
+            return o.outWidth > 0 && o.outHeight > 0;
+        };
+        cache = new PhotoCache(new File(stateDir, "home-panels"), http, fetch, check);
+        usePanels();
         if (device == null) device = JVM;
         synchronized (this) { book = SessionBook.fromJson(read(new File(stateDir, "sessions.json")), device.elapsed()); }
         running = true;
@@ -165,6 +210,12 @@ public final class NativeHomeCapability implements Capability {
             }
         });
         apply();
+        panelJobs = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "home-panels");
+            t.setDaemon(true);
+            return t;
+        });
+        if (core.shell().context() != null) panelJobs.scheduleWithFixedDelay(this::refreshPanels, 5, 60, java.util.concurrent.TimeUnit.SECONDS);
         if (core.shell().context() != null) {
             timer = new Timer("native-home", true);
             timer.schedule(new TimerTask() {
@@ -180,6 +231,10 @@ public final class NativeHomeCapability implements Capability {
         Timer t = timer;
         timer = null;
         if (t != null) t.cancel();
+        java.util.concurrent.ScheduledExecutorService jobs = panelJobs;
+        panelJobs = null;
+        if (jobs != null) jobs.shutdownNow();
+        screen.close();
         try { persistSessions(); } catch (Throwable ignored) { }
         HomeHost h = host;
         host = null;
@@ -310,6 +365,62 @@ public final class NativeHomeCapability implements Capability {
             return error != null ? error : lockError;
         }
     };
+
+    // ── photo panels ──────────────────────────────────────────────────────────
+
+    /** Read home.panels: the queries and a fresh order for each panel. */
+    private synchronized void usePanels() {
+        List<String> q;
+        try { q = PanelPlan.parse((String) core.settings().get(PANELS)); }
+        catch (IllegalArgumentException e) { q = Collections.emptyList(); }
+        PanelPlan.Order[] o = new PanelPlan.Order[q.size()];
+        for (int i = 0; i < o.length; i++) o[i] = new PanelPlan.Order(new java.util.Random());
+        orders = o;
+        panelQueries = Collections.unmodifiableList(new java.util.ArrayList<>(q));
+    }
+
+    private void kickPanels() {
+        java.util.concurrent.ScheduledExecutorService jobs = panelJobs;
+        if (jobs != null && core.shell().context() != null) jobs.execute(this::refreshPanels);
+    }
+
+    /** Fetch the batches that are due; a failed one is tried again after RETRY_MS. Off the main thread. */
+    void refreshPanels() {
+        PhotoCache c = cache;
+        if (c == null) return;
+        List<String> q = panelQueries;
+        try { c.keepOnly(q); } catch (RuntimeException ignored) { }
+        if (q.isEmpty() || !backend.configured()) return;
+        long now = device.now();
+        for (String query : q) {
+            if (!c.due(query, now)) continue;
+            Long tried = panelTriedAt.get(query);
+            if (tried != null && panelErrors.containsKey(query) && now - tried < PhotoCache.RETRY_MS) continue;
+            panelTriedAt.put(query, now);
+            try {
+                int n = c.refresh(backend, query, now);
+                panelErrors.remove(query);
+                note("panel " + query + ": " + n + " photos cached");
+                MainThread.post(screen::fillEmpty);
+            } catch (Exception e) {
+                String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                if (!why.equals(panelErrors.put(query, why))) note("panel " + query + " not refreshed: " + why);
+            }
+        }
+    }
+
+    private org.json.JSONArray panelStatus() throws Exception {
+        org.json.JSONArray out = new org.json.JSONArray();
+        PhotoCache c = cache;
+        for (String query : panelQueries) {
+            String err = panelErrors.get(query);
+            out.put(new JSONObject().put("query", query)
+                    .put("photos", c == null ? 0 : c.photos(query).size())
+                    .put("fetchedAtMs", c == null ? 0 : c.fetchedAt(query))
+                    .put("error", err == null ? JSONObject.NULL : err));
+        }
+        return out;
+    }
 
     // ── commit-confirm ────────────────────────────────────────────────────────
 
@@ -504,6 +615,7 @@ public final class NativeHomeCapability implements Capability {
                 .put("deviceOwner", isOwner())
                 .put("ownerHold", h == null ? JSONObject.NULL : h)
                 .put("error", error == null ? JSONObject.NULL : error)
+                .put("panels", panelStatus())
                 .put("lock", new JSONObject()
                         .put("wanted", bool(LOCK))
                         .put("applied", lockApplied)

@@ -322,6 +322,15 @@ button, or home's screen power (`POST /screen {on:true}`, which the phone's devi
 the admin console use). The hardware volume keys do nothing on the home; volume from home or
 the phone still works.
 
+### Photo panels (build 39)
+
+The locked home shows four photo panels under the clock, one per child, from the household's
+saved queries `query:<name>-photos` (in `content/lists/queries/`). Which queries, and their
+order, is `home.panels` in `tablet.yml`; change it there (or for a test, `POST /settings`)
+with no rebuild. `GET /home` shows each panel's cached count and last error. The requests carry
+`X-Daylight-Device: fleet:tablet`; an error of HTTP 401 or 403 means the backend did not
+accept that device for `/api/v1/queue` or the Immich proxy.
+
 ### The lock and sessions (build 38)
 
 The first start of the lock waits for home: `POST /home/confirm` within 10 minutes

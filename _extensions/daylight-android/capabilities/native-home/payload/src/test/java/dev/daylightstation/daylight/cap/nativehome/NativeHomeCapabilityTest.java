@@ -343,4 +343,26 @@ public class NativeHomeCapabilityTest {
         cap.screenOff();
         assertEquals(1, screenOffs);
     }
+
+    @Test public void thePanelsComeFromTheListedQueriesAndShowInTheStatus() throws Exception {
+        PhotoCacheTest.FakeHttp http = new PhotoCacheTest.FakeHttp();
+        http.answers.put("https://home.example/api/v1/queue/query:a-photos?limit=40",
+                new dev.daylightstation.daylight.core.backend.Http.Reply(200, PhotoCacheTest.answer("/api/v1/proxy/immich/assets/1/thumbnail")));
+        cap.usePanelsForTest(http, new PhotoCacheTest.FakeFetch(), f -> true);
+        core.settings().set(dev.daylightstation.daylight.core.backend.Backend.BASE_URL, "https://home.example");
+        core.settings().set(NativeHomeCapability.PANELS, "a-photos,b-photos");
+        cap.start();
+        cap.refreshPanels();
+        org.json.JSONArray panels = TestCore.get(core, "/home").getJSONArray("panels");
+        assertEquals(2, panels.length());
+        assertEquals("a-photos", panels.getJSONObject(0).getString("query"));
+        assertEquals(1, panels.getJSONObject(0).getInt("photos"));
+        assertEquals("b-photos", panels.getJSONObject(1).getString("query"));
+        assertEquals(0, panels.getJSONObject(1).getInt("photos"));
+        assertFalse(panels.getJSONObject(1).isNull("error"));
+        try {
+            core.settings().set(NativeHomeCapability.PANELS, "a-photos,../b");
+            fail("a name that is not a saved query's is refused");
+        } catch (RuntimeException expected) { }
+    }
 }
