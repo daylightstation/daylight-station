@@ -167,22 +167,44 @@ gives it a different controller:
 | Controller | `useCommonMediaController` | `hooks/useRemoteMediaController.js` |
 | `seconds` / `duration` / paused | the `<audio>` element | `hooks/useRemoteTimeline.js`: metadata, then `intake:session` pushes for `metadata.intakeId`, projected each second on the local receive clock while `transport === 'playing'` |
 | play / pause / toggle | the element | `POST /api/v1/intake/<id>/command` `play` / `pause` |
-| seek (keys, remote `seek-rel`/`seek-abs`) | the element | one `next` (+15 s) or `previous` (−15 s) per press |
+| seek (keys, remote `seek-rel`) | the element | one `next` (+15 s) or `previous` (−15 s) per press, by the sign of the delta |
+| seek to a target (`seek-abs`, `seek(target)`) | the element | one ±15 s step toward the target, however far it is |
 | Stop | pause + rewind the element | command `pause` |
-| progress-bar click | seek | nothing |
-| play/log writes | yes | none (the item is not resumable) |
+| Play after Stop | renderer restart at the item's start | command `play` (no renderer boundary) |
+| progress-bar click | seek | nothing (a no-op) |
+| speed (`set-rate`) | applied | refused: the phone sets its own speed |
+| shader curtain | on near start and end | always off |
+| unknown duration (`durationMs` 0/null) | n/a | timing shows the position only |
+| play/log writes, power-cut restore | yes | none (not resumable, never persisted) |
 
-The `<audio>` element only carries the live stream: it is played on mount and
-kept playing, never paused, seeked or timed; an `error` or `ended` reloads its
-source with backoff (1 s doubling to 30 s), never a queue advance. Player.jsx
-turns `useMediaResilience` off for these items (`disabled`, as for a title card),
-so no startup deadline, stall jolt or remount runs on a stream whose clock means
-nothing. Player-level transport reaches the item through the registered
-controller: `stopOwner` and `seekOwnerRelative` use the controller's own `stop`
-and `seekRelative` when it has them, and `getContentTime` / `getOwnerState`
-report the phone's position and pause state to session bridges. A session that
-ends leaves the item on screen, stopped where it was. The pure state lives in
-`lib/remoteTimeline.js`.
+`lib/remoteTimeline.js` holds the pure state and the two predicates:
+`isRemoteTimeline(item)` (a play response with `metadata.timeline: 'remote'`,
+or a session PlayableItem the bridge flagged `remoteTimeline: true`) and
+`hasNoNativeTimeline(item)` (live or remote timeline). Every place where the
+element's own position is the point — renderer boundaries (Play after Stop,
+the queue's repeat restart, session adoption), persistence — asks
+`hasNoNativeTimeline`; everything that displays length or progress treats the
+item like a track. Intake items are not `isLive`.
+
+The `<audio>` element only carries the live stream, and
+`lib/liveStreamKeeper.js` owns it: played on mount and kept playing, never
+paused, seeked or timed. A refused `play()` (autoplay) is retried on a timer
+(2 s doubling to 30 s), once on the next document `pointerdown`/`keydown`, and
+when the page becomes visible; the first refusal logs
+`remote-stream.play-refused` at warn. A stray pause is replayed, never while
+the page is hidden and at most 3 times in 10 s; past that it logs
+`remote-stream.pause-fight` and stands down until the element plays, a
+transport command arrives, or the page turns visible. An `error` or `ended`
+reloads the source with backoff (1 s doubling to 30 s), never a queue advance.
+
+Player.jsx turns `useMediaResilience` off for these items (`disabled`, as for
+a title card), so no startup deadline, stall jolt or remount runs on a stream
+whose clock means nothing. Player-level transport reaches the item through the
+registered controller: `stopOwner` and `seekOwnerRelative` use the
+controller's own `stop` and `seekRelative` when it has them, and
+`getContentTime` / `getOwnerState` report the phone's position and pause state
+to session bridges. A session that ends leaves the item on screen, stopped
+where it was.
 
 ## Resilience layers
 
