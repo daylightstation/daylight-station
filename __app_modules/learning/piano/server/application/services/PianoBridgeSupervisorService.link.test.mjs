@@ -131,3 +131,53 @@ test('link: waits while the tablet doctor is running its own ladder', async () =
   await r.step(4);
   assert.deepEqual(r.calls, ['linkCycle']);
 });
+
+test('link + speaker: one ladder at a time; neither acts inside the other\'s check window', async () => {
+  let t = 1_790_000_000_000;
+  const calls = [];
+  const svc = new PianoBridgeSupervisorService({
+    probe: { readHealth: async () => ({ ...DEAD, speaker: false }) },
+    relaunch: async () => ({ ok: true }),
+    readPianoPower: async () => 'on',
+    notify: async () => {},
+    compose: composePianoBridgePush,
+    scheduler: { every: () => () => {} },
+    clock: { now: () => t },
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+    deviceId: 'yellow-room-tablet',
+    intervalMs: INTERVAL,
+    speaker: {
+      actions: {
+        a2dpReconnect: async () => { calls.push([t, 'speaker:a2dpReconnect']); return { ok: true }; },
+        bluetoothCycle: async () => { calls.push([t, 'speaker:btCycle']); return { ok: true }; },
+      },
+      plugCycle: async () => { calls.push([t, 'speaker:plugCycle']); return { ok: true }; },
+      holdScreen: async () => {},
+      publish: null,
+      compose: () => null,
+      policy: {},
+    },
+    link: {
+      actions: {
+        linkCycle: async () => { calls.push([t, 'link:linkCycle']); return { ok: true }; },
+        probeEcho: async () => ({ echoed: false, rttMs: null, error: null }),
+        activity: async () => ({ busy: false, known: true, doctorFixing: false }),
+      },
+      adapter: { describe: () => ({ kind: 'jamcorder', canReset: true }), reset: async () => { calls.push([t, 'link:adapterReset']); return { ok: true }; } },
+      plugCycle: async () => { calls.push([t, 'link:instrumentPower']); return { ok: true }; },
+      holdScreen: async () => {},
+    },
+  });
+  for (let i = 0; i < 60; i++) { await svc.tick(); t += INTERVAL; }
+  const radioOrPlug = calls.filter(([, c]) => c !== 'speaker:a2dpReconnect');
+  assert.ok(radioOrPlug.some(([, c]) => c.startsWith('link:')));
+  assert.ok(radioOrPlug.some(([, c]) => c.startsWith('speaker:')));
+  // After each radio/plug action, the other ladder waits at least that action's check window.
+  for (let i = 1; i < radioOrPlug.length; i++) {
+    const [prevT, prev] = radioOrPlug[i - 1];
+    const [curT, cur] = radioOrPlug[i];
+    if (prev.split(':')[0] !== cur.split(':')[0]) {
+      assert.ok(curT - prevT >= 45_000, `${cur} ran ${curT - prevT} ms after ${prev}`);
+    }
+  }
+});

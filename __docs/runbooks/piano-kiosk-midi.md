@@ -590,6 +590,16 @@ fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or clo
   most 30 minutes, then run anyway. An unreadable activity counts as busy.
 - **The tablet doctor goes first.** While `/doctor` reports `fixing`, the supervisor does
   nothing: two radio bounces at once fight.
+- **One ladder at a time.** The speaker ladder (§7b) and this one share the tablet's
+  radio and the piano plug. When either runs a radio or plug action, the other neither
+  acts nor judges until that action's check window ends. In the first live outage
+  (2026-12-09 21:17Z) rung 1 restored the echo in 60 s. Twelve seconds later a speaker
+  radio cycle broke it again.
+- **A plug cycle survives a restart.** The cycle is written to
+  `piano/plug-cycle.json` in the runtime cache before power goes off, and cleared once
+  it is back on. At boot the supervisor turns back on any plug left in that file
+  (`piano.plug.resumed`). On 2026-12-09 a deploy landed inside the 10 s off window and
+  left the piano unpowered.
 - **Limits.** At most 2 adapter resets and 2 power cycles per rolling hour. Our own power
   cycle reads as "piano off" and does not end the episode. A piano switched off by a
   person does end it, quietly. After a give-up the ladder starts again an hour later.

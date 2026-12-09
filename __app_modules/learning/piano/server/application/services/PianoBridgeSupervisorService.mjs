@@ -69,6 +69,11 @@ export class PianoBridgeSupervisorService {
   // link recovery (one-way ladder)
   #link = null;
   #linkEpisode = initialLinkEpisode();
+  // The speaker and link ladders share the tablet's Bluetooth radio and the piano's
+  // plug: one ladder's action breaks what the other is judging (2026-12-09: a speaker
+  // radio cycle undid a link repair 12 s after it worked). While one holds, the
+  // other does not act or judge.
+  #hold = null; // { owner: 'speaker'|'link', action, until }
   // speaker episode
   #speaker = null;
   #speakerEpisode = initialSpeakerEpisode();
@@ -319,6 +324,7 @@ export class PianoBridgeSupervisorService {
   // ── link recovery ───────────────────────────────────────────────────────
 
   async #checkLink(health, now) {
+    if (this.#heldByOther('link', now)) return;
     const ep = this.#linkEpisode;
     // /status carries the doctor's last echo, up to a minute old. While anything looks
     // wrong, ask for a fresh one: a rung is judged by its own echo, not an old one.
@@ -362,6 +368,7 @@ export class PianoBridgeSupervisorService {
       }
       for (const s of action.skipped) this.#logger.info?.('piano.link.rung-skipped', { deviceId, ...s });
       const { step } = action;
+      this.#takeHold('link', step, now);
       this.#logger.info?.('piano.link.attempt', { deviceId, rung: step.rung, action: step.action, adapter: adapter.kind });
       let result;
       try {
@@ -422,8 +429,21 @@ export class PianoBridgeSupervisorService {
 
   // ── speaker ─────────────────────────────────────────────────────────────
 
+  #heldByOther(owner, now) {
+    const h = this.#hold;
+    if (!h || now >= h.until) return false;
+    if (h.owner === owner) return false;
+    this.#logger.debug?.('piano.recovery.held', { deviceId: this.#deviceId, waiting: owner, holder: h.owner, action: h.action, remainingMs: h.until - now });
+    return true;
+  }
+
+  #takeHold(owner, step, now) {
+    this.#hold = { owner, action: step.action, until: now + (step.settleMs ?? 0) + (step.offMs ?? 0) + step.checkAfterMs };
+  }
+
   async #checkSpeaker(health) {
     const now = this.#clock.now();
+    if (this.#heldByOther('speaker', now)) return;
     const bridgeUp = !!health?.reachable;
     const speaker = typeof health?.speaker === 'boolean' ? health.speaker : null;
     // Power only matters while the speaker is down; skip the HA read otherwise.
@@ -463,6 +483,8 @@ export class PianoBridgeSupervisorService {
       if (action.opened) this.#logger.warn?.('piano.speaker.dropped', { deviceId });
       for (const s of action.skipped) this.#logger.info?.('piano.speaker.rung-skipped', { deviceId, ...s });
       const { step } = action;
+      // An A2DP reconnect leaves the radio alone; every other rung touches the radio or the plug.
+      if (step.action !== 'a2dpReconnect') this.#takeHold('speaker', step, now);
       this.#logger.info?.('piano.speaker.attempt', {
         deviceId, rung: step.rung, action: step.action, settleMs: step.settleMs ?? null, offMs: step.offMs ?? null,
       });
