@@ -124,6 +124,7 @@ export function createApiRouter(config) {
     '/home-automation': 'home',  // alias — matches the router's own docstrings and external callers (e.g. playback-hub)
     '/home-dashboard': 'home-dashboard',
     '/playback-hub': 'playback-hub',
+    '/intake': 'intake',  // Phones streaming to the playback hub: sessions, commands, live audio
     '/nutribot': 'nutribot',
     '/journalist': 'journalist',
     '/homebot': 'homebot',

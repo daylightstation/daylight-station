@@ -982,6 +982,15 @@ export function createHomeAutomationAdapters(config) { return owned_createHomeAu
  */
 export {createPlaybackHubServices} from '../../../__app_modules/media/media/server/composition/playback-hub.mjs';
 
+/**
+ * Create the audio intake services: a phone streaming to the playback hub as
+ * a Bluetooth speaker becomes the playable live item `intake:<id>`. Uses the
+ * same `services.playback_hub` entry; registers the `intake` content source
+ * and returns `{ container, router }` for /api/v1/intake, or null when no hub
+ * is configured.
+ */
+export {createIntakeServices} from '../../../__app_modules/media/media/server/composition/intake.mjs';
+
 // =============================================================================
 // Camera Bootstrap
 // =============================================================================

@@ -120,7 +120,7 @@ import { registerClientIngress } from '#composition/modules/clientIngress.mjs';
 import { loadLoggingConfig, resolveLoggerLevel } from "./0_system/logging/config.mjs";
 
 // Bootstrap functions
-import { initializeIntegrations, loadHouseholdIntegrations, loadSystemBots, getMessagingAdapter, createContentRegistry, createMediaProgressMemory, createFeedServices, createFinanceServices, createEntropyServices, createHomeAutomationAdapters, createPlaybackHubServices, createDeviceServices, createWakeAndLoadService, createDispatchIdempotencyService, createTranscodePrewarmService, createHardwareAdapters, createProxyService, createMessagingServices, createJournalistServices, createHomebotServices, createLifelogServices, createEventBus, createDeviceLivenessService, broadcastEvent, createHarvesterServices, createNewsReporterServices, createAgentsServices, createConciergeServices, createCostServices, createMediaServices } from "#composition/bootstrap.mjs";
+import { initializeIntegrations, loadHouseholdIntegrations, loadSystemBots, getMessagingAdapter, createContentRegistry, createMediaProgressMemory, createFeedServices, createFinanceServices, createEntropyServices, createHomeAutomationAdapters, createPlaybackHubServices, createIntakeServices, createDeviceServices, createWakeAndLoadService, createDispatchIdempotencyService, createTranscodePrewarmService, createHardwareAdapters, createProxyService, createMessagingServices, createJournalistServices, createHomebotServices, createLifelogServices, createEventBus, createDeviceLivenessService, broadcastEvent, createHarvesterServices, createNewsReporterServices, createAgentsServices, createConciergeServices, createCostServices, createMediaServices } from "#composition/bootstrap.mjs";
 
 import { bootstrapLifeplan } from "../../__app_modules/personal/life/server/composition.mjs";
 import { createPushSender, createNotifyServiceRecipientResolver, bootstrapNotifications } from '#composition/modules/notifications.mjs';
@@ -2879,6 +2879,28 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     });
   }
 
+  // Audio intake — a phone streaming to the playback hub as a Bluetooth
+  // speaker becomes the playable live item `intake:<id>`. Container starts the
+  // IntakeObserver and is stopped on SIGTERM below.
+  let intakeContainer = null;
+  try {
+    const intakeServices = await createIntakeServices({
+      configService,
+      eventBus,
+      contentRegistry,
+      logger: rootLogger.child({ module: 'intake' }),
+    });
+    if (intakeServices) {
+      intakeContainer = intakeServices.container;
+      v1Routers['intake'] = intakeServices.router;
+    }
+  } catch (err) {
+    rootLogger.error('intake.bootstrap_failed', {
+      error: err?.message,
+      stack: err?.stack,
+    });
+  }
+
   // Device registry domain
   const devicesConfig = configService.getHouseholdDevices(householdId);
   // daylight_host is the callback URL for this app - derive from app port or device config
@@ -5348,6 +5370,18 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
         rootLogger.info?.('playback-hub.shutdown.complete');
       } catch (err) {
         rootLogger.error?.('playback-hub.shutdown.error', { error: err?.message });
+      }
+    });
+  }
+
+  // Graceful shutdown: stop the IntakeObserver loop cleanly.
+  if (intakeContainer) {
+    process.on('SIGTERM', async () => {
+      try {
+        await intakeContainer.stop();
+        rootLogger.info?.('intake.shutdown.complete');
+      } catch (err) {
+        rootLogger.error?.('intake.shutdown.error', { error: err?.message });
       }
     });
   }

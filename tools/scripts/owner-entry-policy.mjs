@@ -249,6 +249,7 @@ export const OWNER_ENTRY_POLICY = Object.freeze({
   '__app_modules/household/donow/server/composition/donow.mjs': 'composition',
   '__app_modules/household/share/server/composition/share.mjs': 'composition',
   '__app_modules/media/media/server/composition/playback-hub.mjs': 'composition',
+  '__app_modules/media/media/server/composition/intake.mjs': 'composition',
   '__app_modules/wellness/fitness/server/application/measures/fitnessRingsProvider.mjs': 'application',
   // Gem achievement evidence (2026-11-04): each module's provider for the economy's gem rules.
   '__app_modules/wellness/fitness/server/application/measures/fitnessAchievementProvider.mjs': 'application',
