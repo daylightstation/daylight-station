@@ -108,6 +108,12 @@ const URL_RECEIVER_ACK_TIMEOUT_MS = 15_000;
 // requests: under load it can take minutes (2026-10-03: 12 min). It must never
 // hold the load hostage — past this deadline the dispatch proceeds unprewarmed.
 const DEFAULT_PREWARM_DEADLINE_MS = 10_000;
+// Screen states kept between the start of a dispatch and the watchdog arming.
+const OBSERVED_STATE_LIMIT = 100;
+// Matches that prove THIS dispatch's content without a command ack: a page
+// loaded from a URL may never ack, but it reports what it plays.
+const CONTENT_PROVEN = new Set(['item-action', 'candidate', 'queue-overlap']);
+const UNWATCHED = Object.freeze({ claim: () => null, release: () => {} });
 
 export class WakeAndLoadService {
   #deviceService;
@@ -124,6 +130,7 @@ export class WakeAndLoadService {
   #scheduler;
   #prewarmDeadlineMs;
   #hubSpeakerLoad;
+  #screenNowPlaying;
 
   /**
    * @param {Object} deps
@@ -137,6 +144,8 @@ export class WakeAndLoadService {
    * @param {Object} [deps.commandHandlerLivenessService] - CommandHandlerLivenessService for WS-first liveness gate (optional)
    * @param {number} [deps.prewarmDeadlineMs=10000] - Bound on the best-effort prewarm step; past it the load proceeds unprewarmed
    * @param {Object} [deps.hubSpeakerLoad] - HubSpeakerLoad: loads for playback-hub speakers go to the hub's play command
+   * @param {(deviceId: string) => string[]} [deps.screenNowPlaying] - Content ids the play ledger holds as
+   *   playing on the screen now; read once before a playback timeout is declared
    * @param {Object} [deps.logger]
    */
   /** @type {Map<string, Promise<Object>>} In-flight wake-and-load per device */
@@ -165,6 +174,7 @@ export class WakeAndLoadService {
     this.#commandHandlerLivenessService = deps.commandHandlerLivenessService || null;
     this.#hubSpeakerLoad = deps.hubSpeakerLoad || null;
     this.#deviceLivenessService = deps.deviceLivenessService || null;
+    this.#screenNowPlaying = typeof deps.screenNowPlaying === 'function' ? deps.screenNowPlaying : null;
     this.#logger = deps.logger || console;
     this.#clock = deps.clock;
     this.#createDispatchId = deps.createDispatchId;
@@ -249,6 +259,57 @@ export class WakeAndLoadService {
   }
 
   async #executeInner(deviceId, query = {}, options = {}) {
+    // Watch the screen from the start of the dispatch: a cold page can start
+    // playing before the load step returns (2026-12-09 living room: playing
+    // 8.5 s before the URL-ack wait ended), and the outcome watchdog replays
+    // what was seen here when it arms. Only a dispatch the watchdog can arm
+    // for is watched: one naming content, or a hand-off that plays on arrival.
+    const adopt = options.adoptSnapshot ?? null;
+    const watched = adopt
+      ? !!adopt.currentItem?.contentId && adopt.state !== 'paused'
+      : !!resolveContentId(query);
+    const observer = watched ? this.#observeScreen(deviceId) : UNWATCHED;
+    try {
+      return await this.#runDispatch(deviceId, query, options, observer);
+    } finally {
+      observer.release();
+    }
+  }
+
+  /**
+   * Buffer `device-state:<deviceId>` from now until the outcome watchdog
+   * claims the subscription (or the dispatch ends without one).
+   * @private
+   */
+  #observeScreen(deviceId) {
+    const gateway = this.#screenGateway;
+    if (!gateway?.canObserveDeviceState?.()) return UNWATCHED;
+    const seen = [];
+    let forward = null;
+    let done = false;
+    const unsubscribe = gateway.subscribeDeviceState(deviceId, (payload) => {
+      if (forward) { forward(payload); return; }
+      seen.push({ payload, at: this.#clock.now() });
+      if (seen.length > OBSERVED_STATE_LIMIT) seen.shift();
+    });
+    return {
+      /** Hand the subscription to `listener`; returns what was seen so far. */
+      claim: (listener) => {
+        if (done) return null;
+        done = true;
+        forward = listener;
+        return { seen: seen.splice(0), unsubscribe };
+      },
+      release: () => {
+        if (done) return;
+        done = true;
+        seen.length = 0;
+        if (typeof unsubscribe === 'function') unsubscribe();
+      },
+    };
+  }
+
+  async #runDispatch(deviceId, query, options, observer) {
     const startTime = this.#clock.now();
     // A caller that supplies its own dispatchId can correlate the whole cast
     // in its own logs; one that doesn't gets a server-minted id and is
@@ -725,6 +786,7 @@ export class WakeAndLoadService {
           contentQuery: { contentId: adoptedContentId },
           outcomeBaseline: adoptBaseline,
           commandAcknowledged: true,
+          observer,
         });
       }
       return result;
@@ -1077,6 +1139,7 @@ export class WakeAndLoadService {
         appliedAs: receiverAppliedAs,
         resolvedQueueContentIds,
         prewarmTimedOut,
+        observer,
       });
     }
 
@@ -1174,9 +1237,25 @@ export class WakeAndLoadService {
   }
 
   /**
-   * After a successful load, subscribe to the exact target's device-state for
-   * N seconds. A matching command ack gates the observation; Play then needs
-   * target playing state and Add needs a same-owner queue-only revision.
+   * Watch the exact target's device-state for the outcome of this dispatch.
+   *
+   * The observation began with the dispatch (#observeScreen): the states the
+   * screen reported before arming are replayed, then its current session
+   * snapshot is checked, then live states count until the timeout. A page
+   * that started playing while the load step was still waiting for its ack
+   * is therefore seen (2026-12-09 living room: playing 8.5 s before arming).
+   *
+   * Play confirms from a `playing` state whose owner advanced past the
+   * pre-load snapshot. A content-proven match (item-action, candidate,
+   * queue-overlap) needs no command ack: a page loaded from a URL may never
+   * send one, but it reports what it plays. The looser fresh-owned-playing
+   * basis, Add and Show briefly still need the ack.
+   *
+   * Before a Play timeout is declared, two more sources are read once: the
+   * session snapshot (the data GET /device/:id/session serves) and the play
+   * ledger. Either showing the expected content playing confirms, with
+   * `matchedBy: 'snapshot' | 'ledger'`. A timeout that stands carries what was
+   * last seen from the screen.
    *
    * Non-blocking: the load() response has already been returned to the caller;
    * this runs asynchronously in the background.
@@ -1186,7 +1265,7 @@ export class WakeAndLoadService {
   #armReceiverOutcomeWatchdog({
     deviceId, dispatchId, contentQuery, outcomeBaseline,
     commandAcknowledged, appliedAs = null, timeoutMs = 90_000,
-    resolvedQueueContentIds = [], prewarmTimedOut = false,
+    resolvedQueueContentIds = [], prewarmTimedOut = false, observer = null,
   }) {
     if (!this.#screenGateway?.canObserveDeviceState?.()) return;
 
@@ -1231,7 +1310,10 @@ export class WakeAndLoadService {
       contentQuery.contentId,
       requested?.contentId,
     ].filter(Boolean))];
-    if (!expectedContentIds.length) return;
+    if (!expectedContentIds.length) {
+      observer?.release();
+      return;
+    }
     const expectedContentId = expectedContentIds[0];
     const itemAction = decodeItemAction(contentQuery.itemAction);
     const operation = contentQuery.op === 'add' || appliedAs === 'add' ? 'add' : 'play-now';
@@ -1241,6 +1323,8 @@ export class WakeAndLoadService {
       : resolvedSet.size > 0 ? 'resolved-queue'
         : (requested?.resolvedKey === 'queue' || requested?.resolvedKey === 'play-next' || prewarmTimedOut) ? 'fresh-owned-playing'
           : 'requested-id';
+    // Add and Show briefly are told apart from other states only by the ack.
+    const needsAck = operation === 'add' || appliedAs === 'brief';
 
     this.#logger.info?.(`wake-and-load.${resultStep}.armed`, {
       deviceId, dispatchId, operation, basis: operation === 'add' ? 'queue-revision' : basis,
@@ -1251,6 +1335,8 @@ export class WakeAndLoadService {
     let resolved = false;
     let timer = null;
     let unsubscribe = null;
+    // The last state the screen reported since the dispatch began.
+    let lastSeen = null;
 
     const cleanup = () => {
       resolved = true;
@@ -1263,13 +1349,22 @@ export class WakeAndLoadService {
       contentId: snapshot?.currentItem?.contentId ?? null,
       queueItemId: snapshot?.currentItem?.queueItemId ?? null,
     });
-    const contentMatches = (incoming) => expectedContentIds.some((expected) =>
-      incoming === expected || incoming?.startsWith?.(`${expected}:`) || expected.startsWith(`${incoming}:`));
+    const contentMatches = (incoming) => typeof incoming === 'string' && incoming !== ''
+      && expectedContentIds.some((expected) =>
+        incoming === expected || incoming.startsWith(`${expected}:`) || expected.startsWith(`${incoming}:`));
+    const actionIsCurrent = (snapshot) => !!itemAction
+      && snapshot?.queue?.items?.[snapshot.queue.currentIndex]?.itemActionId === itemAction.operationId;
 
-    unsubscribe = this.#screenGateway.subscribeDeviceState(deviceId, (payload) => {
-      if (resolved) return;
-      if (!commandAcknowledged || payload?.deviceId !== deviceId) return;
+    const evaluate = (payload, { at = this.#clock.now(), fromScreen = true } = {}) => {
+      if (resolved || payload?.deviceId !== deviceId) return;
       const snapshot = payload?.snapshot;
+      if (fromScreen) {
+        lastSeen = {
+          reason: payload?.reason ?? null, at,
+          state: snapshot?.state ?? null, contentId: snapshot?.currentItem?.contentId ?? null,
+        };
+      }
+      if (needsAck && !commandAcknowledged) return;
       // Show briefly (RQ-PLAY-11): the screen shows it OVER its programme, so
       // the evidence is the published brief, not a new current item.
       if (appliedAs === 'brief') {
@@ -1290,7 +1385,6 @@ export class WakeAndLoadService {
       let matches = false;
       let matchedBy = null;
       const actionEntries = itemAction ? snapshot.queue?.items?.filter(item => item.itemActionId === itemAction.operationId) ?? [] : [];
-      const actionCurrent = itemAction && snapshot.queue?.items?.[snapshot.queue.currentIndex]?.itemActionId === itemAction.operationId;
       if (operation === 'add') {
         const beforeOwner = ownerIdentity(outcomeBaseline) ?? (itemAction ? outcomeBaseline?.meta?.queueOwner : null);
         const beforeCurrent = currentIdentity(outcomeBaseline);
@@ -1318,7 +1412,7 @@ export class WakeAndLoadService {
           || owner.playbackRevision > beforeOwner.playbackRevision;
         if (snapshot.state === 'playing' && ownerAdvanced) {
           if (basis === 'item-action') {
-            if (actionCurrent) matchedBy = 'item-action';
+            if (actionIsCurrent(snapshot)) matchedBy = 'item-action';
           } else if (contentMatches(incoming)) {
             matchedBy = 'candidate';
           } else if (basis === 'resolved-queue') {
@@ -1338,6 +1432,9 @@ export class WakeAndLoadService {
             }
           }
         }
+        // Any fresh playing state would pass fresh-owned-playing: only the
+        // ack ties it to this dispatch.
+        if (matchedBy && !commandAcknowledged && !CONTENT_PROVEN.has(matchedBy)) matchedBy = null;
         matches = !!matchedBy;
       }
 
@@ -1357,7 +1454,7 @@ export class WakeAndLoadService {
           deviceId, dispatchId,
           contentId: operation === 'add' ? expectedContentId : snapshot.currentItem?.contentId ?? expectedContentId,
           expectedContentId,
-          ...(operation === 'add' ? {} : { basis, matchedBy }),
+          ...(operation === 'add' ? {} : { basis, matchedBy, commandAcknowledged }),
         });
         this.#emitProgress(deviceId, dispatchId, resultStep, 'confirmed', {
           operation,
@@ -1372,20 +1469,98 @@ export class WakeAndLoadService {
             : (itemAction ? { count: actionEntries.length } : {})),
         });
       }
-    });
+    };
+
+    // Take over the subscription opened when the dispatch began, and replay
+    // what the screen reported before now; without one, subscribe here.
+    const claimed = observer?.claim((payload) => evaluate(payload)) ?? null;
+    if (claimed) {
+      unsubscribe = claimed.unsubscribe;
+      for (const { payload, at } of claimed.seen) evaluate(payload, { at });
+    } else {
+      unsubscribe = this.#screenGateway.subscribeDeviceState(deviceId, (payload) => evaluate(payload));
+    }
+    // The screen's current session state: a start whose states all came
+    // before arming (or arrived through another path) is already here.
+    if (!resolved) {
+      const current = this.#deviceLivenessService?.getLastSnapshot?.(deviceId) ?? null;
+      if (current?.snapshot && current.online !== false) {
+        evaluate({ deviceId, snapshot: current.snapshot, reason: 'session-snapshot' }, { fromScreen: false });
+      }
+    }
+    if (resolved) return;
+
+    const confirmFrom = (matchedBy, contentId, snapshot = null) => {
+      cleanup();
+      this.#logger.info?.('wake-and-load.playback.confirmed', {
+        deviceId, dispatchId, contentId: contentId ?? expectedContentId, expectedContentId,
+        basis, matchedBy, commandAcknowledged,
+      });
+      this.#emitProgress(deviceId, dispatchId, 'playback', 'confirmed', {
+        operation, matchedBy, contentId: contentId ?? expectedContentId,
+        sessionId: snapshot?.sessionId ?? null, ownerId: snapshot?.meta?.ownerId ?? null,
+      });
+    };
 
     timer = this.#scheduler.after(timeoutMs, () => {
       if (resolved) return;
+      const live = this.#deviceLivenessService?.getLastSnapshot?.(deviceId) ?? null;
+      const liveSnapshot = live?.online === false ? null : live?.snapshot ?? null;
+      const ledgerContentIds = this.#readScreenNowPlaying(deviceId);
+
+      // Second sources of truth for Play: the session snapshot, then the ledger.
+      if (operation !== 'add' && appliedAs !== 'brief') {
+        if (liveSnapshot?.state === 'playing'
+          && (actionIsCurrent(liveSnapshot) || contentMatches(liveSnapshot.currentItem?.contentId))) {
+          confirmFrom('snapshot', liveSnapshot.currentItem?.contentId ?? null, liveSnapshot);
+          return;
+        }
+        const ledgerMatch = ledgerContentIds.find(contentMatches);
+        if (ledgerMatch) {
+          confirmFrom('ledger', ledgerMatch);
+          return;
+        }
+      }
+
       cleanup();
+      const snapshotState = !live ? null : live.online === false ? 'offline' : live.snapshot?.state ?? null;
+      const lastScreen = {
+        screenReported: !!lastSeen,
+        lastScreenEvent: lastSeen?.reason ?? null,
+        lastScreenEventAt: lastSeen ? new Date(lastSeen.at).toISOString() : null,
+        lastScreenState: lastSeen?.state ?? null,
+        lastScreenContentId: lastSeen?.contentId ?? null,
+        // The page ran this dispatch: it acked it, or reported state since it began.
+        pageStarted: commandAcknowledged || !!lastSeen,
+        snapshotState,
+        snapshotContentId: live?.snapshot?.currentItem?.contentId ?? null,
+        ledgerContentIds: ledgerContentIds.slice(0, 5),
+      };
+      const reason = snapshotState === 'offline' ? 'the screen went offline'
+        : !lastSeen ? 'the screen reported nothing after the start'
+          : lastSeen.state === 'playing' && lastSeen.contentId ? `the screen is playing ${lastSeen.contentId}`
+            : `the screen last reported ${lastSeen.state ?? 'no state'}`;
       this.#logger.warn?.(`wake-and-load.${resultStep}.timeout`, {
         deviceId, dispatchId, expectedContentId, requestedContentId: requested?.contentId ?? null, timeoutMs,
         basis: operation === 'add' ? 'queue-revision' : basis,
-        resolvedCandidates: resolvedSet.size, commandAcknowledged,
+        resolvedCandidates: resolvedSet.size, commandAcknowledged, reason, ...lastScreen,
       });
       this.#emitProgress(deviceId, dispatchId, resultStep, 'timeout', {
-        operation, expectedContentId, timeoutMs,
+        operation, expectedContentId, timeoutMs, reason, lastScreen,
       });
     });
+  }
+
+  /** Content ids the play ledger holds as playing on the screen now (never throws). */
+  #readScreenNowPlaying(deviceId) {
+    if (!this.#screenNowPlaying) return [];
+    try {
+      const ids = this.#screenNowPlaying(deviceId);
+      return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string' && id) : [];
+    } catch (error) {
+      this.#logger.warn?.('wake-and-load.ledger-read-failed', { deviceId, error: error?.message ?? String(error) });
+      return [];
+    }
   }
 }
 

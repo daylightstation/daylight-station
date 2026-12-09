@@ -87,6 +87,8 @@ export class DeviceStartStatusService {
     } else if (stepStatus === 'timeout') {
       phase = 'failed';
       error = step === 'queue' ? 'The screen did not confirm the queue change' : 'The screen did not confirm playback';
+      // What was last seen from the screen, when the watchdog says.
+      if (typeof payload.reason === 'string' && payload.reason) error = `${error} (${payload.reason})`;
     } else if (stepStatus === 'confirmed') {
       phase = 'started';
     } else if (step === 'load' && stepStatus === 'done') {

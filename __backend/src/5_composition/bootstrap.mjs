@@ -1084,6 +1084,7 @@ export async function createDeviceServices(config) {
  * @param {Object} [config.devicesConfig] - Raw devices config (keyed by deviceId)
  * @param {Function} [config.broadcast] - WebSocket broadcast function
  * @param {Object} [config.sendHubCommand] - Playback hub SendHubCommand; loads for `speaker-*` devices go through it
+ * @param {Object} [config.playLedger] - Media play ledger (nowPlaying), a second source of truth before a playback timeout
  * @param {Object} [config.logger] - Logger instance
  * @returns {{ wakeAndLoadService: WakeAndLoadService }}
  */
@@ -1092,6 +1093,7 @@ export function createWakeAndLoadService(config) {
     deviceService, haGateway, devicesConfig, broadcast, eventBus,
     prewarmService, sessionControlService, commandHandlerLivenessService, deviceLivenessService,
     sendHubCommand = null,
+    playLedger = null,
     logger = console,
   } = config;
 
@@ -1130,6 +1132,13 @@ export function createWakeAndLoadService(config) {
     sendPush: config.sendPush ?? null,
     commandHandlerLivenessService,
     deviceLivenessService,
+    // What the play ledger holds as playing on the screen now: read before a
+    // playback timeout is declared. Ledger screens are `fleet:<deviceId>`.
+    screenNowPlaying: playLedger
+      ? (deviceId) => playLedger.nowPlaying({ nowEpoch: Date.now() })
+        .filter((entry) => entry.screenId === deviceId || entry.deviceId === deviceId)
+        .map((entry) => entry.contentId)
+      : null,
     // A load for a playback-hub speaker is the hub's play command, never a
     // screen load: built without a hub too, when it refuses every speaker load.
     hubSpeakerLoad: new HubSpeakerLoad({ sendHubCommand, clock: { now: () => Date.now() }, logger }),
