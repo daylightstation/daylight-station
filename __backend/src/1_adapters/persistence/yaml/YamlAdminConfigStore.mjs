@@ -198,7 +198,8 @@ export class YamlAdminConfigStore extends IAdminConfigStore {
   }
   writeMemberProfile(username, value) { return this.#writeYaml(`users/${username}/profile.yml`, value); }
   readMemberLogin(username) {
-    const record = this.#readTextRecord(`users/${username}/auth/login.yml`);
+    const record = this.#readTextRecord(`users/${username}/account/login.yml`)
+      ?? this.#readTextRecord(`users/${username}/auth/login.yml`); // legacy fallback
     return record ? (yaml.load(record.raw) ?? {}) : null;
   }
   readDevices() { return this.#readYaml('household/hardware/devices.yml', {}).devices || {}; }

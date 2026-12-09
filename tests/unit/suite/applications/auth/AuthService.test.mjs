@@ -75,7 +75,7 @@ describe('AuthService', () => {
 
       // Login written with bcrypt hash
       expect(mockDataService.user.write).toHaveBeenCalledWith(
-        'auth/login',
+        'account/login',
         expect.objectContaining({
           password_hash: expect.stringMatching(/^\$2[aby]\$/),
           invite_token: null,
@@ -151,7 +151,7 @@ describe('AuthService', () => {
       expect(result).toHaveProperty('token');
       expect(result.token).toHaveLength(64);
       expect(mockDataService.user.write).toHaveBeenCalledWith(
-        'auth/login',
+        'account/login',
         expect.objectContaining({
           invite_token: result.token,
           invited_by: 'user_1'
@@ -175,7 +175,7 @@ describe('AuthService', () => {
       );
       // When scanning, read login.yml for user_9
       mockDataService.user.read.mockImplementation((path, username) => {
-        if (path === 'auth/login' && username === 'user_9') {
+        if (path === 'account/login' && username === 'user_9') {
           return { invite_token: 'abc123', password_hash: null, invited_by: 'user_1' };
         }
         if (path === 'profile' && username === 'user_9') {
@@ -191,7 +191,7 @@ describe('AuthService', () => {
 
       expect(result).toHaveProperty('username', 'user_9');
       expect(mockDataService.user.write).toHaveBeenCalledWith(
-        'auth/login',
+        'account/login',
         expect.objectContaining({
           password_hash: expect.stringMatching(/^\$2[aby]\$/),
           invite_token: null

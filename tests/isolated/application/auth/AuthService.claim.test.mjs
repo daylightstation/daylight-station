@@ -11,7 +11,7 @@ describe('AuthService.claim()', () => {
       user: {
         read: vi.fn((path, username) => {
           if (path === 'profile') return profiles.get(username) ?? null;
-          if (path === 'auth/login') return loginData[username] ?? null;
+          if (path === 'account/login') return loginData[username] ?? null;
           return null;
         }),
         write: vi.fn((path, data, username) => { written[`${username}/${path}`] = data; }),
@@ -39,7 +39,7 @@ describe('AuthService.claim()', () => {
 
     expect(result).toEqual({ username: 'user_1', householdId: 'default', roles: ['sysadmin'] });
     expect(dataService.user.write).toHaveBeenCalledWith(
-      'auth/login',
+      'account/login',
       expect.objectContaining({ password_hash: expect.any(String) }),
       'user_1'
     );
