@@ -1,5 +1,6 @@
 import { createSavedWaypointsReader } from '../../__capabilities/lifelog/server/composition.mjs';
 import { createLocationModule } from '../../__capabilities/location/server/public.mjs';
+import { createSpeechModule } from '../../__capabilities/speech/server/public.mjs';
 import { createDeviceTrustModule } from '../../__capabilities/device-trust/server/public.mjs';
 import { createApprovalsModule } from '../../__capabilities/approvals/server/public.mjs';
 import { JoplinAdapter } from '#adapters/joplin/JoplinAdapter.mjs';
@@ -2373,6 +2374,18 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     aiUsageLedger,
     logger: hardwareLogger
   });
+
+  // Speech capability (__docs/reference/speech/README.md): the household voice
+  // as cached clips, for screens with no voice of their own (the Portal).
+  const speechModule = createSpeechModule({
+    config: configService.getHouseholdAppConfig(householdId, 'speech'),
+    openaiSpeechClient: hardwareAdapters.ttsAdapter ?? null,
+    httpClient: new HttpClient({ logger: rootLogger.child({ module: 'speech-http' }) }),
+    secret: (name) => configService.getSecret(name) || null,
+    clipRoot: mediaBasePath ? `${mediaBasePath}/speech/clips` : null,
+    logger: rootLogger.child({ module: 'speech' }),
+  });
+  v1Routers.speech = speechModule.router;
 
   // Attach the printer registry so routers can resolve printers by location
   hardwareAdapters.printerRegistry = printerRegistry;

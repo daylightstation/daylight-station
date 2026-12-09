@@ -31,6 +31,15 @@ describe('OpenAITTSAdapter usage ledger', () => {
     expect(ledger.record.mock.calls[0][0].costUsd).toBe(4 * 30 / 1e6);
   });
 
+  it('sends spoken-style instructions and prices gpt-4o-mini-tts', async () => {
+    const { adapter, ledger, downloadBuffer } = tts();
+    await adapter.generateSpeechBuffer('abcd', { model: 'gpt-4o-mini-tts', voice: 'nova', instructions: 'Warm and slow.' });
+    expect(JSON.parse(downloadBuffer.mock.calls[0][1].body)).toMatchObject({ model: 'gpt-4o-mini-tts', voice: 'nova', instructions: 'Warm and slow.' });
+    expect(ledger.record.mock.calls[0][0].costUsd).toBe(4 * 15 / 1e6);
+    await adapter.generateSpeechBuffer('abcd', { model: 'tts-1' });
+    expect(JSON.parse(downloadBuffer.mock.calls[1][1].body)).not.toHaveProperty('instructions');
+  });
+
   it('attributes through a scoped view, with the origin, and keeps tags out of the request', async () => {
     const { adapter, ledger, downloadBuffer } = tts();
     const view = adapter.scoped({ app: 'livestream' }).scoped({ feature: 'announcer' });

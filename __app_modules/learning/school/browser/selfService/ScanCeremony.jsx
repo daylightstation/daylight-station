@@ -14,6 +14,10 @@ import { SchoolButton } from '../portal/SchoolButton.jsx';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { playScanCeremonyTone } from "./scanCeremonySound.js";
+import { speak } from '../Programs/shared/useProgramKeys.js';
+
+/** Long enough for the ceremony tone to finish before the voice starts. */
+const SAY_AFTER_TONE_MS = 600;
 
 /**
  * @param {object} props
@@ -27,16 +31,21 @@ import { playScanCeremonyTone } from "./scanCeremonySound.js";
  * @param {() => void} props.onDismiss - tap-to-dismiss early, before the
  *   ~12s auto-clear.
  */
-export function ScanCeremony({ tone, title, detail, at, code = null, nextStep = null, target = null, onDismiss }) {
+export function ScanCeremony({ tone, title, detail, at, code = null, nextStep = null, target = null, say = null, onDismiss }) {
   const playedAtRef = useRef(null);
 
   useEffect(() => {
     // Fire once per distinct ceremony (`at` is the scan's own timestamp), not
     // on every re-render this component happens to take.
-    if (playedAtRef.current === at) return;
+    if (playedAtRef.current === at) return undefined;
     playedAtRef.current = at;
     playScanCeremonyTone(tone);
-  }, [tone, at]);
+    // A ceremony meant for a child who cannot read (`say`) is also spoken,
+    // just after its tone so the two do not talk over each other.
+    if (!say) return undefined;
+    const timer = setTimeout(() => speak(say), SAY_AFTER_TONE_MS);
+    return () => clearTimeout(timer);
+  }, [tone, at, say]);
 
   const notice = (
     <div
