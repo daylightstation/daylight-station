@@ -444,8 +444,8 @@ through `__capabilities/playback/browser/linkProbe.mjs`
 (`registerPlaybackLinkProbe(() => Promise<object>)`). On each `playback.stalled`
 the controller calls it, bounded to 1.5 s and with errors swallowed, and logs
 `playback.stalled.link` with the same `mediaKey`/`currentTime` and a `link`
-payload. The piano kiosk registers the bridge's `GET :8770/wifi` (RSSI, link
-speed, band, BSSID, recent throughput). See `__docs/runbooks/piano-kiosk-midi.md`
+payload. The piano kiosk registers the DaylightStation Android app's Wi-Fi sample (the piano
+page tool `wifi`: RSSI, link speed, band, BSSID, recent throughput). See `__docs/runbooks/piano-kiosk-midi.md`
 §7c.
 
 ```

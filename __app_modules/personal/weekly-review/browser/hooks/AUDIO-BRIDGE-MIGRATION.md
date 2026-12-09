@@ -2,7 +2,7 @@
 
 **Date:** April 4, 2026  
 **File to change:** `frontend/src/modules/WeeklyReview/hooks/useAudioRecorder.js`  
-**Why:** On the Shield TV (Fully Kiosk Browser), `getUserMedia({ audio: true })` routes to
+**Why:** On the Shield TV (then running Fully Kiosk Browser), `getUserMedia({ audio: true })` routes to
 `AUDIO_SOURCE_CAMCORDER` → phantom built-in mic → **silence**. The USB microphone is only
 reachable via a native Android sideload (`AudioBridgeService`, always running on the Shield)
 that streams raw PCM over a local WebSocket at `ws://localhost:8765`.
@@ -267,17 +267,9 @@ if both are loaded in the same page.
 path produces a real `MediaStreamTrack` that MediaRecorder treats identically to a getUserMedia
 track.
 
-**FKB `microphoneAccess` is currently `false`.** This doesn't matter on Shield (bridge path
-is used), but if you want the getUserMedia fallback to work on Shield too, enable it:
-```bash
-curl "http://<shield-ip>:2323/?cmd=setBooleanSetting&key=microphoneAccess&value=true&password=<rotated-fkb-password-urlencoded>"
-```
-On all non-Shield devices the fallback goes through `getUserMedia` normally — FKB is
-irrelevant there.
-
-**The three FKB conflict flags are already disabled** on the Shield (`motionDetection`,
-`motionDetectionAcoustic`, `acousticScreenOn` all `false`) — AudioBridge will not be
-silenced by FKB competing for the mic.
+(The Fully Kiosk Browser settings this note originally listed here no longer apply: since
+2026-12-08 the Shield runs the DaylightStation Android app, whose `mic-bridge` capability
+serves the microphone stream.)
 
 **AudioBridge is already running** on the Shield (verified April 4, 2026 — foreground
 service, `isForeground=true`). The WebSocket at `ws://localhost:8765` is live.
@@ -308,8 +300,8 @@ asyncio.run(test())
 "
 ```
 
-Expected: `-65 dBFS` ambient noise. If you get `-∞` (all zeros), the FKB conflict flags
-have been re-enabled — check with the FKB API.
+Expected: `-65 dBFS` ambient noise. If you get `-∞` (all zeros), another app is holding
+the microphone (`adb shell logcat -d | grep getInputForAttr`).
 
 On-device: open WeeklyReview, press record, speak. The logger should show
 `recorder.bridge-acquired` (not `recorder.bridge-unavailable`). If silence warning fires

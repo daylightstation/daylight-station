@@ -454,4 +454,4 @@ Other unclaimed codes may still produce an Outcome that relay ingress does not r
 | Scans made during a deploy never arrived | Relay `/status` → `barcode.pending_scans`, `ack_mode`, `dropped_scans`, `recent_logs` (`held (ws down)`, `sent held … late`). In the log store: `barcode_relay.scan` with `delayedMs`, `scan.replay.stale`, `barcode_relay.scan.duplicate`. A power cut on the relay clears the outbox. |
 | No scans reach the backend at all | ESP UDP log on `:9999` — is `ble=1` (bonded) and `ws=1` (bus connected)? Is `WS_HOST` pointed at the backend? |
 | History file not written | Persistence needs `dataDir` (it's passed in `app.mjs`); check `barcode_relay.persist.failed` logs and dir permissions. |
-| Content approved but screen doesn't change | TV off / FKB down → the 2 s ack times out and `loadFallback` runs; verify the screen's `on_script` in `devices.yml`. |
+| Content approved but screen doesn't change | TV off / kiosk app down → the 2 s ack times out and `loadFallback` runs; verify the screen's `on_script` in `devices.yml`. |

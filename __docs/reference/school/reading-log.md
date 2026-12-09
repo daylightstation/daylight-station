@@ -367,7 +367,7 @@ same flag. The flag is read per request from the in-memory config, so flipping
 it needs a config reload or restart, not a rebuild.
 
 **Waking the Portal for a scan.** Every scan asks the Portal to wake
-(`wakeScreenForBroadcast`: power on, then Fully Kiosk to the foreground).
+(`wakeScreenForBroadcast`: power on, then the kiosk app to the foreground).
 `PrepareBookScan` runs one wake per screen at a time: scans that arrive while a
 wake is in flight share it. After a failed wake, scans for that screen within
 10 seconds do not wake again; the panel tells the child "The screen is waking

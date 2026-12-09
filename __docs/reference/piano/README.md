@@ -20,32 +20,34 @@ for the game engines see [piano-games.md](./piano-games.md).
 
 ```
   ┌─────────────────────────────────────────────────────────────┐
-  │  Tablet (SM-T590, Android 10) — Fully Kiosk Browser          │
-  │  full-screen WebView · window.fully JS interface             │
+  │  Tablet (SM-T590, Android 10) — DaylightStation Android app  │
+  │  full-screen WebView · window.daylight page bridge           │
   │  ┌───────────────────────────────────────────────────────┐  │
   │  │  Piano SPA  (React, route = /piano)                    │  │
   │  │   chrome · home menu · 8 modes · games                 │  │
   │  │   ▲ MIDI context     ▲ sound context   ▲ playback ctx  │  │
   │  └───┬───────────────────┬──────────────────┬────────────┘  │
-  │      │ Web MIDI (BLE)    │ MIDI out          │ WebSocket     │
-  └──────┼───────────────────┼──────────────────┼───────────────┘
-         │                   │                  │
-   WIDI Master         the piano's         DaylightStation backend
-   BLE-MIDI adapter    onboard voices      (config · Plex · devices ·
-   → the piano                            studio takes · screen control)
+  │      │ MIDI in + out (window.daylight.piano)│ WebSocket     │
+  │      │ app's midi-bridge (BLE-MIDI)         │               │
+  └──────┼──────────────────────────────────────┼───────────────┘
+         │                                      │
+   JamCorder BLE-MIDI router              DaylightStation backend
+   → the piano                            (config · Plex · devices ·
+                                          studio takes · screen control)
 ```
 
 Four layers cooperate:
 
-1. **The kiosk runtime** — Fully Kiosk Browser (FKB) hosts the SPA full-screen and exposes
-   a `window.fully` JavaScript interface for system actions (launch an Android settings
-   screen, restart the WebView, manage the back button). FKB is what makes a web app behave
-   like a fixed-function appliance.
+1. **The kiosk runtime** — the DaylightStation Android app hosts the SPA full-screen and
+   exposes the `window.daylight` page bridge for system actions (launch an Android settings
+   screen, restart the WebView, manage the back button) and, under `/piano`,
+   `window.daylight.piano` for MIDI, Bluetooth and the speaker. It is what makes a web app
+   behave like a fixed-function appliance.
 2. **The SPA** — a React single-page app rooted at `/piano`. It owns routing, the persistent
    chrome, the home menu, and the eight modes. It never unmounts; modes mount and unmount
    beneath it as the player navigates.
-3. **The MIDI + sound path** — the browser reads the piano over Web MIDI (delivered via a
-   WIDI Master Bluetooth-MIDI adapter), turns raw bytes into a live note stream every part
+3. **The MIDI + sound path** — the page reads the piano through the app's `midi-bridge`
+   (BLE-MIDI to the JamCorder router; Web MIDI off the tablet), turns raw bytes into a live note stream every part
    of the UI can subscribe to, and sends voice and effect changes back out to the piano (or
    to a local rendering bridge).
 4. **The backend** — DaylightStation serves the piano's configuration, proxies Plex media
@@ -95,9 +97,9 @@ matter.
 
 ## The MIDI pipeline
 
-A single hook is the MIDI authority for the whole app. On mount it requests Web MIDI
-access, binds the preferred input (the keys arrive over Bluetooth through a WIDI Master
-adapter, so the browser only ever sees an already-paired port), and begins translating
+A single hook is the MIDI authority for the whole app. On mount it binds the note source
+(on the tablet the app's `midi-bridge`, elsewhere a Web MIDI input; see the note below)
+and begins translating
 incoming messages into two shared structures: a live map of currently-held notes and a
 rolling history of recent note events with start and end times. Note-on adds to both;
 note-off closes the matching history entry; control changes such as the sustain pedal and
@@ -113,10 +115,10 @@ all-notes-off panic, and scheduled playback for replaying a recorded take back t
 instrument. On a development machine with no hardware attached, number-row keys stand in
 for MIDI notes so the UI can be exercised without a piano.
 
-> **The real transport is more involved than "Web MIDI both ways."** On the kiosk, MIDI
-> **IN** is read natively by the piano-bridge APK and relayed to the browser over WebSocket
-> (bridge-first, with a Web-MIDI fallback for non-kiosk clients), while MIDI **OUT** is a
-> direct browser Web MIDI write — two different transports over one shared BLE device. For
+> **The real transport is not "Web MIDI both ways."** On the kiosk, MIDI **IN** and **OUT**
+> both go through the DaylightStation Android app's `midi-bridge`, which owns the one BLE
+> link; the page reaches it through `window.daylight.piano`. Web MIDI is the fallback for
+> non-kiosk clients. For
 > the full topology, the reasoning behind every choice, the compromises, the resilience
 > risks, and the debugging playbook, see **[midi-architecture.md](./midi-architecture.md)**.
 
@@ -318,8 +320,8 @@ A few components appear across many modes because they are the kiosk's visual vo
   (sampled, with reason), `piano.presence.summary` (human/machine counts on leave).
   If the bridge payload ever adds `ch` to `note.on` frames, `usePianoBridgeNotes`
   already passes it through and the channel rule takes over.
-- **Stall telemetry.** The kiosk registers the bridge's `GET :8770/wifi` as the
-  Player's link probe (`PianoKiosk/bridgeWifiProbe.js`), so every video stall
+- **Stall telemetry.** The kiosk registers the app's Wi-Fi sample (the piano page
+  tool `wifi`) as the Player's link probe (`PianoKiosk/bridgeWifiProbe.js`), so every video stall
   also logs `playback.stalled.link` with the tablet's RSSI, link speed, band,
   BSSID and recent throughput. See `__docs/reference/player/README.md`
   ("Slow links") and runbook §7c.
@@ -331,11 +333,10 @@ A few components appear across many modes because they are the kiosk's visual vo
 Running unattended on a fixed appliance means the app has to manage its own environment and
 recover from the rough edges of an aging WebView.
 
-- **FKB interface.** A small wrapper (`frontend/src/lib/fkb.js`) around the kiosk's page
-  bridge, `window.fully` on Fully Kiosk or `window.daylight` on the DaylightStation Android
-  kiosk app, is the app's hand on the system:
+- **Kiosk bridge.** A small wrapper (`frontend/src/lib/kioskBridge.js`) around the
+  DaylightStation Android app's page bridge, `window.daylight`, is the app's hand on the system:
   it can launch an Android target (such as the Bluetooth settings screen for re-pairing),
-  react when FKB returns to the foreground after another app exits, and route the hardware
+  react when the kiosk returns to the foreground after another app exits, and route the hardware
   back button through the app's own history. Every call is a no-op when the interface is
   absent, so the same code runs in a normal browser during development.
 - **Inactivity return.** After a configured idle period with no notes and no touch, the app
@@ -413,7 +414,7 @@ logging, so a backend outage degrades gracefully rather than breaking the surfac
 | Games | `frontend/src/modules/Piano/gameRegistry.js` · `frontend/src/modules/Piano/Piano*Game*/` |
 | Shared components | `frontend/src/modules/Piano/components/` · `PianoKiosk/icons/` |
 | Transport primitives | `frontend/src/modules/Piano/PianoKiosk/transport/` |
-| Kiosk runtime | `frontend/src/lib/fkb.js` · `PianoKiosk/{useInactivityReturn,usePianoScreensaver,useReloadGuard,useRenderWatchdog,useVanishingControls}.js[x]` |
+| Kiosk runtime | `frontend/src/lib/kioskBridge.js` · `PianoKiosk/{useInactivityReturn,usePianoScreensaver,useReloadGuard,useRenderWatchdog,useVanishingControls}.js[x]` |
 | Backend | `__backend/src/4_api/v1/routers/piano.mjs` · `__backend/src/4_api/v1/routers/admin/apps.mjs` |
 | Hardware + setup | `ops:docs/reference/piano/kiosk-setup.md` |
 | Game engines | [piano-games.md](./piano-games.md) |

@@ -2381,7 +2381,7 @@ path "sent"; the receiver-outcome watchdog then decides (§9.14).
 `WakeAndLoadService` does not turn that adapter error into a WebSocket-fallback
 broadcast either: it returns `{ ok: false, failedStep: 'load', error: 'Screen
 not connected' }` (a terminal "Not sent" in Media). A zero subscriber count
-alone still takes the fallback, because a cold FKB screen has no subscriber
+alone still takes the fallback, because a cold kiosk screen has no subscriber
 until the page the fallback loads subscribes; but if that base-page load also
 fails and the count is still zero, the load fails the same way instead of
 broadcasting to no one.
@@ -3349,8 +3349,8 @@ without sending that screen a transport stop (`planQuiet` `musicOnly` targets). 
 
 ### 6.x Screen prompts and TV input (D-pad, OK, unreliable Back)
 
-A screen on the Shield/FKB receives only arrow keys (`navigate`), Enter
-(`select`) and an `escape` that FKB may swallow. Every prompt a screen host
+A screen on the Shield receives only arrow keys (`navigate`), Enter
+(`select`) and an `escape` that the kiosk may swallow. Every prompt a screen host
 renders over playback is operable with `navigate`/`select` alone:
 
 | Prompt (host) | Input contract |

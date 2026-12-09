@@ -26,10 +26,9 @@ devices:
     ha_stop:
       observation_entities: [switch.garage_speaker_plug, binary_sensor.garage_tv_state]
   - id: portal
-    required_capabilities: [browser, portal-keys]
-    portal_keys:
-      base_url: http://<portal-host>:<portal-keys-port>
-      auth_ref: portal-keys-lockdown
+    # input-lock: the Portal's DaylightStation Android app (POST /lockdown/input),
+    # reached through the device's devices.yml content_control and its token.
+    required_capabilities: [browser, input-lock]
   - id: yellow-room-tablet
     required_capabilities: [browser]
   - id: livingroom-tv

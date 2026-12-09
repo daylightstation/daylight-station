@@ -129,7 +129,7 @@ livingroom:
   plex: 642120          # shorthand → content: "plex:642120"
 ```
 
-**Tap the tag** → ESP32 fires `GET /api/v1/trigger/livingroom/nfc/04a1b2c3d4` → dispatch path runs `wakeAndLoadService.execute('livingroom-tv', { play: 'plex:642120' })`. The TV wakes, FKB navigates to the loader URL, the Player overlay mounts. **No screen subscription needed for this — the action handler does the work.**
+**Tap the tag** → ESP32 fires `GET /api/v1/trigger/livingroom/nfc/04a1b2c3d4` → dispatch path runs `wakeAndLoadService.execute('livingroom-tv', { play: 'plex:642120' })`. The TV wakes, the kiosk app navigates to the loader URL, the Player overlay mounts. **No screen subscription needed for this — the action handler does the work.**
 
 ### 2. Office dashboard shows a toast when any living-room tag fires
 

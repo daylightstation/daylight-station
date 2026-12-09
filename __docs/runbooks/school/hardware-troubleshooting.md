@@ -190,11 +190,11 @@ node tools/cli/school.mjs docs audit                 # integrity check, exit 1 o
 
 ## 5. Portal touchscreen kiosk
 
-The Portal is a repurposed Facebook Portal panel running FullyKiosk, exactly
-like the Piano Kiosk in spirit — the generic FKB debugging checklist in the
-root `CLAUDE.md` ("Shield TV / FKB Operations") applies here too: is FKB
-running, is its REST API reachable, are motion/acoustic background services
-disabled, is anything else holding a resource FKB needs.
+The Portal is a repurposed Facebook Portal panel running the DaylightStation
+Android app, like the piano tablet. Start with the app: does it answer
+(`node tools/cli/daylight-device.cli.mjs portal status`, then `lockdown` and
+`kiosk`), and if not, follow "When a kiosk is dark or unreachable" in
+`__docs/reference/android/README.md`.
 
 Two configuration facts worth knowing before chasing a phantom defect:
 

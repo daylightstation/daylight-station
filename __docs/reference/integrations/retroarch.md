@@ -173,7 +173,7 @@ The Games menu entry in `data/household/config/lists/menus/tvapp.yml`:
 ## Controllers screen (Bluetooth gamepads in kiosk mode)
 
 One screen manages the TV's Bluetooth gamepads end to end from the remote, without
-Android Settings (which Fully Kiosk will not let you reach). It opens two ways:
+Android Settings (which the kiosk's lockdown will not let you reach). It opens two ways:
 
 - **Home menu → Controllers** — a menu item with `input: app:controllers`,
   `action: Open` in `content/lists/menus/tvapp.yml` (app id `controllers` in

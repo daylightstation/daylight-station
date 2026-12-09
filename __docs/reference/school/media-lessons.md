@@ -66,7 +66,7 @@ Three things about that pipeline are easy to get wrong:
 **Waking is not loading.** The adapter wakes the screen the way story time does —
 power on, bring the kiosk forward, nothing else. The obvious alternative,
 `WakeAndLoadService`, ends in a content load, and on this Shield a content load is
-an unconditional FKB `loadURL`. That drops the very WebSocket `lesson.open` has to
+an unconditional page load (`POST /kiosk/load` on the kiosk app). That drops the very WebSocket `lesson.open` has to
 arrive on, so the room would be reloading at the exact moment it was told, on every
 dispatch. The reading path had already learned this and says so in its own wiring.
 

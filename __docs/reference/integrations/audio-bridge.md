@@ -66,7 +66,7 @@ TCP keepalive handles dead connection detection. The format header on connect is
 
 ### Microphone on Android 11: overlay anchor (required)
 
-A foreground service started from the background (boot, or while FKB's kiosk owns the screen) is denied the mic on Android 11 (`allowWhileInUsePermissionInFgs=false`, `AudioRecord init failed`). The system decides this when the start is *requested*, so `OverlayAnchor` shows a 1x1 transparent overlay window in the caller (`BootReceiver`, `MainActivity`) and the start follows 400 ms later. Verified on the Shield: boot start and launcher start both stream.
+A foreground service started from the background (boot, or while the kiosk app owns the screen) is denied the mic on Android 11 (`allowWhileInUsePermissionInFgs=false`, `AudioRecord init failed`). The system decides this when the start is *requested*, so `OverlayAnchor` shows a 1x1 transparent overlay window in the caller (`BootReceiver`, `MainActivity`) and the start follows 400 ms later. Verified on the Shield: boot start and launcher start both stream.
 
 One-time grant after installing (survives reboots and `adb install -r`):
 
@@ -348,24 +348,13 @@ Android's audio recording concurrency policy (API 29+) allows only one app to ac
 
 **Priority order:** Foreground UI app > Foreground service > Background app
 
-**Observed behavior:** When FKB's WebView calls `getUserMedia` (which opens `AUDIO_SOURCE_CAMCORDER`), AudioFlinger may re-evaluate active recording sessions. Our foreground service's `AUDIO_SOURCE_MIC` track gets silenced intermittently — `Sil` column shows `s` in AudioFlinger track dumps, and `bridge-volume` reports `maxLevel: 0`.
+**Observed behavior:** When the kiosk's WebView calls `getUserMedia` (which opens `AUDIO_SOURCE_CAMCORDER`), AudioFlinger may re-evaluate active recording sessions. Our foreground service's `AUDIO_SOURCE_MIC` track gets silenced intermittently — `Sil` column shows `s` in AudioFlinger track dumps, and `bridge-volume` reports `maxLevel: 0`.
 
 **Confirmed triggers:**
-- FKB `SoundMeterService` (from `motionDetectionAcoustic`) — holds audio resources, causes `AudioRecord` init failure
-- FKB `MotionDetectorService` (from `motionDetection`) — opens Camera 0, causes persistent PiP window
-- FKB `acousticScreenOn` — holds `AUDIO_SOURCE_MIC` at 8kHz, causes silence via recording concurrency
 - WebView `getUserMedia` for camera (CAMCORDER source) — intermittent conflict during session setup
-
-**Required FKB settings (all three must be disabled):**
-
-```bash
-FULLY_PW="<rotated-fkb-password-urlencoded>"
-curl -s "http://$SHIELD_IP:2323/?cmd=setBooleanSetting&key=motionDetection&value=false&password=${FULLY_PW}"
-curl -s "http://$SHIELD_IP:2323/?cmd=setBooleanSetting&key=motionDetectionAcoustic&value=false&password=${FULLY_PW}"
-curl -s "http://$SHIELD_IP:2323/?cmd=setBooleanSetting&key=acousticScreenOn&value=false&password=${FULLY_PW}"
-```
-
-**Important:** The FKB REST API requires authentication. Unauthenticated requests return a login page but silently fail to change settings. Always include `&password=` in requests.
+- Any other app holding the microphone. Before the DaylightStation Android app replaced
+  it, Fully Kiosk Browser's motion detection and acoustic screen-on did this, and had to
+  be switched off on the Shield.
 
 **Additional mitigations:**
 1. Use `mode: always` instead of `fallback` to start bridge before WebView requests audio

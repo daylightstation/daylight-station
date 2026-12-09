@@ -367,4 +367,4 @@ Query the log store by event name (`context.app:weekly-review` for the screen's 
 
 - Module implementation: `__app_modules/personal/weekly-review/` (`server/`, `browser/`)
 - Life planning domain this feeds into: [life-domain-architecture.md](./life-domain-architecture.md)
-- Shield remote input constraints: see the FullyKiosk / Shield TV notes in `CLAUDE.md`
+- Shield remote input constraints: see "Shield TV Operations" in `__docs/ai-context/project-context.md` and the key settings in `__docs/reference/android/kiosk.md`

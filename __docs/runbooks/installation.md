@@ -232,11 +232,6 @@ services:
   home_assistant:
     host: http://homeassistant.local
     port: 8123
-
-  # TV control (if using Fully Kiosk)
-  tv:
-    host: 192.0.2.11
-    port_kiosk: 2323
 ```
 
 ---
@@ -338,12 +333,14 @@ Open `http://localhost:3111` in browser.
 
 ## Kiosk Setup
 
-### Option 1: Fully Kiosk Browser (Android Tablet)
+### Option 1: Android tablet or TV (DaylightStation Android app)
 
-1. Install [Fully Kiosk Browser](https://www.fully-kiosk.com/) on Android device
-2. Configure URL: `http://YOUR_SERVER:3111/office` (or `/fitness`, `/tv`)
-3. Enable kiosk mode
-4. Mount tablet on wall
+Build the DaylightStation Android app for the device from a device file, with its
+start URL (for example `http://YOUR_SERVER:3111/office`, or `/fitness`, `/tv`), and
+install it. Building and adding a device: `_extensions/daylight-android/README.md`;
+operating it: `__docs/reference/android/README.md`. Then add the device to
+`devices.yml` with `content_control.provider: daylight-android` (see
+`__docs/reference/integrations/adb.md`, "The `daylight-android` provider").
 
 ### Option 2: Mini PC / Raspberry Pi
 

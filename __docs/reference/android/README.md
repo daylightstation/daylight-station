@@ -6,38 +6,24 @@ in `$DAYLIGHT_BASE_PATH/data/household/android/` (or `$DAYLIGHT_ANDROID_DEVICES`
 the repo; the repo holds the template, `_extensions/daylight-android/devices/_example.yml`.
 The build, `tools/verify-build.mjs` and the device CLI read that folder
 (`tools/devices-dir.mjs`). In these pages `devices/<id>.yml` means that file. This page describes how a
-built app behaves and how to operate it. The kiosk capabilities that replace Fully
-Kiosk Browser have their own page, `__docs/reference/android/kiosk.md`. The native
+built app behaves and how to operate it. The kiosk capabilities have their own page, `__docs/reference/android/kiosk.md`. The native
 screens' tokens and components (window classes, navigation rail, grids, shelves, sheets)
 are in [the design system](design-system.md). Building,
 adding a device and adding a capability are covered in
 `_extensions/daylight-android/README.md`.
 
-## Status: built, nothing switched
+## Status
 
-The [build README](../../../_extensions/daylight-android/README.md#build-and-commissioning-status) identifies the qualified revision and device versions. Start with [phone acceptance](../../runbooks/android/phone-acceptance.md), then use the [kiosk cutover procedure](../../runbooks/android/kiosk-cutover.md).
+Since 2026-12-08 every Android kiosk in the household runs this app: the piano
+tablet, the Portal and the living-room Shield. Fully Kiosk Browser and the old
+helper apps (the piano bridge and portal-keys) are retired, and the backend has
+no adapter for them. The
+[build README](../../../_extensions/daylight-android/README.md#build-and-commissioning-status)
+identifies the build. The phone build is covered by
+[phone acceptance](../../runbooks/android/phone-acceptance.md) and
+[the phone reference](phone.md).
 
-**Nothing here runs a device yet.** Fully Kiosk Browser and the old helper apps
-still run all three devices. The kiosk capabilities are in the build and have never
-run on a device.
-
-**What has been on hardware.** On 2026-11-16 the phase 1 build (shell, payload
-loader, control API, lifeline) was installed on the Portal beside the existing
-apps; its payload loaded and the control API answered. Reboot survival was not
-tested. That is the only hardware fact.
-
-**Phase 2 is complete in the build and has never run on a device.** It copied the
-working helper code out of the old helper apps into capabilities, with behavior
-unchanged except where "Differences from the old helpers" says otherwise. Every
-Bluetooth, MIDI, audio, USB and microphone path is the old code under a new
-package, compiled and covered by JVM tests, and unproven in its new process.
-
-**Phase 3's Android side is complete in the build and has never run on a device.**
-Every device lists the six kiosk capabilities (`webview-host`, `lockdown`,
-`screen-power`, `volume`, `app-launcher`, `debug-tools`), serves every route of
-the control API contract's kiosk tables, and has its start URL compiled in from
-`{private-tokens-file}`. Everything said about them below is what the code does
-under JVM tests and what the built APKs declare. The three device builds are:
+The kiosk builds:
 
 | Device | Capabilities |
 |---|---|
@@ -45,21 +31,13 @@ under JVM tests and what the built APKs declare. The three device builds are:
 | `portal` | `webview-host`, `debug-tools`, `accessibility`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `volume-keys`, `hid-input`, `presence` |
 | `shield` | `webview-host`, `debug-tools`, `accessibility`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `bluetooth-controls` (gamepad), `mic-bridge`, `lease-gate` |
 
-Lockdown is built in and switched off (`lockdown.enabled: false` in all three
-device files) until a device's home app is switched, because the app is installed
-beside Fully until then. For the same reason installing adds no home candidate
-(the HOME filter is on an alias that is installed disabled) and every coexistence
-switch is compiled off, so the old helper apps keep the hardware they hold. Both
-are described in `kiosk.md`.
+Each kiosk is the home app with lockdown on and required (`lockdown.enabled` and
+`lockdown.required` in its device file), and its coexistence switches are on,
+except the Shield's `lease.enabled`, which stays off until the lease is
+provisioned. Both are described in `kiosk.md`.
 
-Switching a device from Fully to this app is a per-device procedure with its own
-checks: `__docs/runbooks/android/kiosk-cutover.md`. The backend adapters and the
-page's bridge wrapper are built separately against the same contract.
-
-On the Daylight provider, trusted kiosk pages use the scoped native methods on
-`window.daylight` for piano tools and Portal input. The control port requires a
-token. Fully keeps the legacy helper transport during coexistence. Check the
-actual page workflow with the old helper stopped during each device sitting.
+Trusted kiosk pages use the scoped native methods on `window.daylight` for piano
+tools and Portal input. The control port requires a token.
 
 ## Shell and payload
 
@@ -549,7 +527,7 @@ declare none.
 | `webview-host` | `webview.showWhenLocked` | BOOLEAN | false | true in the kiosk device files |
 | `webview-host` | `webview.allowMixedContent` | BOOLEAN | false |  |
 | `webview-host` | `webview.debugging` | BOOLEAN | false |  |
-| `webview-host` | `webview.launchOnBoot` | BOOLEAN | false | A coexistence switch on the Shield: false until its cutover (runbook step 9), then true |
+| `webview-host` | `webview.launchOnBoot` | BOOLEAN | false | A coexistence switch on the Shield: true since its cutover |
 | `webview-host` | `recovery.reloadOnPageFailureSec` | INTEGER | 30 | 0 to 3600 |
 | `webview-host` | `recovery.maxRetrySec` | INTEGER | 300 | 0 to 86400 |
 | `webview-host` | `recovery.reloadOnNetworkReturn` | BOOLEAN | true |  |
@@ -673,8 +651,8 @@ control port, keyed by `type`.
 `webview-host`, `lockdown`, `screen-power`, `volume`, `app-launcher` and
 `debug-tools` are described in `__docs/reference/android/kiosk.md`: their routes
 with every error code, their settings, the `window.daylight` page bridge, the
-lockdown modes per device, what reloads a page, the one-time ADB grants per
-device, and what differs from Fully Kiosk Browser.
+lockdown modes per device, what reloads a page, and the one-time ADB grants per
+device.
 
 ### `synth`
 
@@ -1063,9 +1041,9 @@ The backend's arcade Bluetooth service reaches a device whose
 same REST client as the other kiosk calls, and sends the device token as
 `X-Daylight-Token` (`DaylightAndroidBluetoothAdapter`, chosen in
 `__app_modules/games/arcade/server/composition/arcadeBluetooth.mjs`). The device
-still opts in with a `bluetooth_bridge` block; a `url` in it is ignored. Until the
-Shield's backend entry switches provider at the cutover, the calls go to
-audio-bridge's own port with no token, as before. See
+still opts in with a `bluetooth_bridge` block; a `url` in it is ignored. A device on another provider that names a
+`bluetooth_bridge.url` is reached at that URL (audio-bridge's own port, no token).
+See
 [RetroArch integration](../integrations/retroarch.md) for the error mapping.
 
 ## Lifeline
@@ -1124,6 +1102,45 @@ not lost until the next restart. The shell does not
 read settings; it deletes one file, whose path it shares with the payload through
 `PayloadState` in `shell-api`. A payload built from this revision therefore needs
 a shell built from this revision or later.
+
+### When a kiosk is dark or unreachable
+
+Try these in order. `dd` is the fleet CLI for the device (next section).
+
+1. **Does the lifeline answer?** `dd lifeline status`.
+   - Read the payload's `active`, `current`, `previous`, `baked`, `lastError` and
+     `recoveryReason` fields. A cleanup timeout or failed cleanup with no active
+     payload fences this process: same-process rollback and restart return
+     `refused: process recovery required`. Stop the application process and start
+     its service again (the keep-alive broadcast in step 3); the shell extracts the
+     installed APK's baked payload and clears the old rollback pointer. Check
+     `active == current == baked` and `previous: null` afterwards.
+   - For an ordinary payload failure with a known previous payload:
+     `dd lifeline rollback`, then `dd lifeline restart`.
+   - The payload cannot start with the stored settings: `dd lifeline reset-settings`.
+     This deletes every stored override and its backup; secrets
+     (`lockdown.exitPin`, `presence.token`, `lease.credential`) must be set again
+     afterwards. Lockdown stays enforced on a device built with
+     `lockdown.required: true`.
+   - `dd lifeline log | tail -40` says what the shell did last.
+2. **The lifeline answers and the screen is held by lockdown.**
+   - `dd lockdown unlock 30` (control port). It relocks by itself.
+   - No control port: on a touch device, seven quick taps in the top-left corner
+     and the exit PIN.
+   - This app is device owner and the payload is broken: `dd lifeline owner-release`.
+     The shell clears the home preference, the lock-task list, the status-bar and
+     keyguard policies and leaves lock task, with no payload involved.
+3. **Nothing answers on either port.**
+   - Is the device on the network at all? Check the router's client list. The
+     Portal drops off the network with its display off unless this app holds its
+     locks; a dark Portal that does not answer may only need its screen touched.
+   - ADB, where it is still up (`adb connect {device-address}:5555`):
+     `adb -s <serial> shell am broadcast -n <package>/dev.daylightstation.daylight.shell.BootReceiver -a dev.daylightstation.daylight.KEEPALIVE`
+     starts the shell service without starting an Activity. Then go to 1.
+   - ADB over WiFi does **not** survive a reboot on the Portal. After a reboot
+     there the lifeline and the app's own `POST /update` are the only remote ways
+     in.
+4. **Someone at the device, nothing else works.** Power-cycle it.
 
 ## The fleet CLI
 
@@ -1186,25 +1203,6 @@ lines only.
 The token is sent as a header. It is never in a URL, and every line the CLI
 prints, errors included, has it removed.
 
-For someone coming from `tools/cli/fkb.cli.mjs`:
-
-| `fkb` | `daylight-device <device>` |
-|---|---|
-| `info` | `kiosk` (page, battery, memory, WiFi), `status`, `info` |
-| `shot [path]` | `shot [file]` |
-| `get [key]`, `set <key> <value>` | `settings`, `settings get <key>`, `settings set <key> <value>` |
-| `reload` | `load-start` (the start URL) or `reload` (the current page) |
-| `url <url>` | `load <url>` |
-| `restart` | `renderer-reset` (the renderer) or `restart` (the payload) |
-| `screen on\|off`, `brightness <n>`, `tts <text>`, `launch <package>` | The same words; `speak` is the name, `tts` an alias |
-| `inject <js>`, `inject-file <path>` | `eval <js>`, `eval-file <path>`: in the live page, with no reload, and the value comes back |
-| `fps`, `jank [minFps]` | `fps [ms] [--min n]`, `jank [minFps]`: the same exit codes as `fkb jank`, with no reload |
-| `install <apk-url>` | `update <apk-url> [sha256]` |
-| `adb <shell command>` | `exec <command>` once `debug.execEnabled` is true; `logcat [lines] [filter]` |
-| `cmd <fullyCmd> [k=v]` | `get <path>`, `post <path>` |
-| `keepawake`, `recovery` | Not commands: they are settings with those defaults (`power.*`, `recovery.*`) |
-| `back-script` | Not needed: `webview.backButton` |
-
 What the CLI cannot do: OS-level globals that only ADB's shell user may change
 (`settings put global ...`), since `exec` runs as the app.
 
@@ -1250,8 +1248,7 @@ first line. The token comes from that file only, travels as the header, and is
 filtered out of every printed line. A tokens file that is not valid YAML is
 reported by line number only: the parser's own message quotes the file.
 
-The cutover runbooks (`__docs/runbooks/android/{portal,piano,shield}-cutover.md`)
-say which flags each step passes. Tests run it against a fake control server
+Tests run it against a fake control server
 (`cli/acceptance.test.mjs`), including tests that keep its route tables in step
 with the routes the core and capability sources register.
 
@@ -1415,11 +1412,6 @@ What the JVM tests of the review fixes do not show, and a device has to:
   storage, which holds the control token and the stored settings, secret ones
   included. ADB is enabled on these devices by design, so ADB access to a device
   is access to its token. `verify-build.mjs` prints the build type it checked.
-- Fully Kiosk Browser and the old helpers still run every device.
-- Nothing from phase 2 or phase 3 has run on a device.
-- Old state does not move by itself: on-device overrides, the presence token, the
-  USB allowlist, the crash log and the instrument files stay with the old apps
-  until each device's switch copies what matters.
 - Unchecked on hardware: whether the overlay window is up early enough for the
   Shield to grant the microphone at boot, what a held microphone looks like to the
   app, and which page code consumed the Portal's old keyboard socket.

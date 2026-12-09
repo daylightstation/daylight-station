@@ -9,16 +9,12 @@ that device's package name, SDK levels, ports and capabilities.
 On November 18, 2026, source revision `1ff572300d` passed local qualification
 for supervised testing. It produced phone, Portal and Shield version 38, piano
 version 40 and the legacy Portal helper version 36. Match the APK to its entry
-in the private release record before a sitting. The hardware evidence so far
-is the November 16 Portal foundation smoke test. Fully and the existing helpers
-still operate the three kiosks. Phone acceptance and kiosk cutovers are pending.
+in the private release record before installing it. Since 2026-12-08 this app
+runs the three kiosks (piano tablet, Portal, living-room Shield); Fully Kiosk
+Browser and the old helper apps are retired.
 
 Start with the [Android operating reference](../../__docs/reference/android/README.md).
-After the integrated backend and web rollout, run [phone acceptance](../../__docs/runbooks/android/phone-acceptance.md).
-Then follow the [shared kiosk procedure](../../__docs/runbooks/android/kiosk-cutover.md)
-with the checklist for [Portal](../../__docs/runbooks/android/portal-cutover.md),
-[piano](../../__docs/runbooks/android/piano-cutover.md) or
-[Shield](../../__docs/runbooks/android/shield-cutover.md), in that order.
+For the phone, run [phone acceptance](../../__docs/runbooks/android/phone-acceptance.md).
 The [phone reference](../../__docs/reference/android/phone.md) and
 [kiosk reference](../../__docs/reference/android/kiosk.md) describe each runtime.
 
@@ -327,8 +323,7 @@ commit.
    defaults use. A device with `control.bind: none` needs no token entry.
    A kiosk device file also states every coexistence switch its capabilities
    declare (`hid.enabled`, `midi.enabled`, `speaker.enabled`, `mic.enabled`,
-   `volumeKeys.enabled`, `presence.enabled`, `lease.enabled`): false until that
-   device's cutover. The per-device payload test fails a kiosk that leaves one out.
+   `volumeKeys.enabled`, `presence.enabled`, `lease.enabled`) explicitly. The per-device payload test fails a kiosk that leaves one out.
 6. Build with `./gradlew :shell:assemble<Device>Debug` and run the verifier.
 
 Bump `shell.versionCode` each time a new shell is installed on the device.

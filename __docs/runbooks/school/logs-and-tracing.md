@@ -216,20 +216,19 @@ session-close     — teardown (ceremony done, or idle timeout)
 ```
 
 Cold-wake diagnosis is an ACK trace, not a stopwatch verdict. Query both the
-School delivery events and Fully Kiosk preparation events:
+School delivery events and the kiosk app's preparation events:
 
 ```bash
 curl -s https://logs.{env.domain}/select/logsql/query \
   -d 'query=(_msg:school.reading.delivery* OR _msg:school.reading.session-open*) AND _time:2h' -d 'limit=100'
 
 curl -s https://logs.{env.domain}/select/logsql/query \
-  -d 'query=_msg:fullykiosk.prepareForContent* AND _time:2h' -d 'limit=100'
+  -d 'query=_msg:daylightandroid.prepareForContent* AND _time:2h' -d 'limit=100'
 ```
 
 Healthy cold resume may have a large `wakeMs`; it must still end in
-`delivery-acknowledged`. A `foregroundUnverifiable` plus
-`fullykiosk.sendCommand.error {cmd:getDeviceInfo, code:ECONNABORTED}` explains
-wake latency, but does not explain a lost intent. Replays without an ACK prove
+`delivery-acknowledged`. A `daylightandroid.prepareForContent.kioskWindowNotUp` or
+`daylightandroid.prepareForContent.foreground.failed` explains wake latency, but does not explain a lost intent. Replays without an ACK prove
 the page never applied the session; `delivery-unacknowledged` is terminal and
 must correspond to one adult alert.
 
@@ -454,23 +453,19 @@ correction.
 
 ### Native Portal page evidence
 
-The Portal payload exposes authenticated `/status` → `homeWatchdog.page` and
-`/page/journal` (256 metadata entries). Correlate UTC `at`, `incidentId`, `stage`,
-page build/activity/sequence/age, process identity/uptime, network and native safety
-revision with the existing external five-second watcher. An unreachable native
-process is a different failure from a live native process with a stale page beat.
-Unknown/permission-denied evidence is not healthy evidence. Do not infer a historic
-crash, network outage or power event from a current snapshot; mark unavailable
-retained history explicitly.
+The Portal runs the DaylightStation Android app. Its control API gives the
+native side: `node tools/cli/daylight-device.cli.mjs portal status`, `kiosk`
+(page, screen, what is in front) and `lockdown`, and `logcat` for the device
+log. An unreachable app is a different failure from a live app with a stale
+page. Unknown or permission-denied evidence is not healthy evidence. Do not
+infer a historic crash, network outage or power event from a current snapshot;
+mark unavailable retained history explicitly.
 
-The heartbeat lives above `SupervisionHost` and `SchoolShutdownGate`. Visibility
-never authorizes a wake. Parent Stop remains in the existing shell Config authority;
-old/unknown safety, sleeping, Stop and maintenance suppress recovery. Active page
-recovery remains disabled pending actual HTTPS Fully transport and saved-state
-qualification. See the [Portal release gate and device probe](../../../_extensions/portal-keys/README.md#school-page-evidence-and-recovery-gate).
-No recovery path may replay act/print/grade POSTs. URL/domain-backed state can be
-resumed only through existing read paths; unsaved drafts require route-specific
-qualification before enabling renderer restarts.
+Visibility never authorizes a wake. Parent Stop, sleeping and maintenance
+suppress recovery. No recovery path may replay act/print/grade POSTs.
+URL/domain-backed state can be resumed only through existing read paths;
+unsaved drafts require route-specific qualification before enabling renderer
+restarts.
 
 ### Local interaction replay and physical acceptance
 
@@ -501,8 +496,7 @@ qualifies the selected activity and its draft.
 For **each** outage window, keep a private acceptance record with offset-aware times,
 device/build/payload identity, retained crash/power/network history (or explicitly
 unavailable history), the observed failure boundary, and artifact/rollback identities.
-After authorized candidate rollout, require the real Fully HTTPS transport probe and
-an on-device interaction replay, deliberate renderer termination with a saved draft,
+After authorized candidate rollout, require an on-device interaction replay, deliberate renderer termination with a saved draft,
 bounded recovery or alert, sleep immunity and parent Stop. Record actual physical
 readback and delivery, not merely accepted commands or heartbeats. If these cannot
 be collected, retain unresolved incident status and pending physical acceptance.

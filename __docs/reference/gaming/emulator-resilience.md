@@ -8,7 +8,8 @@ shaped the way it is.
 The menu passes a compound content ID such as `retroarch:n64/mario-kart-64` to
 the launch API. `LaunchService` resolves that ID through the application-facing
 content catalog and reads the item's `launchIntent`; Android kiosk clients then
-execute that intent directly through Fully Kiosk. The composition root must
+execute that intent directly through the DaylightStation Android app's
+`window.daylight.launch` bridge (`frontend/src/lib/kioskBridge.js`). The composition root must
 inject `contentServices.contentCatalog`, not the underlying content registry.
 `LaunchService` validates this contract during construction so a wiring error
 fails at boot instead of leaving the arcade on a permanent Loading screen.

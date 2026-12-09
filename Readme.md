@@ -201,10 +201,9 @@ Bring music, film, reading, coding, and communication history into your day log.
   <img src="__docs/assets/integrations/home-assistant.png" width="105" height="99" alt="Home Assistant">
   <img src="__docs/assets/integrations/reolink.png" width="105" height="99" alt="Reolink">
   <img src="__docs/assets/integrations/zigbee2mqtt.png" width="105" height="99" alt="Zigbee2MQTT">
-  <img src="__docs/assets/integrations/fully-kiosk.png" width="105" height="99" alt="Fully Kiosk Browser">
 </p>
 
-Use a Home Assistant doorbell trigger to show a Reolink camera feed on the TV, assign a bike with a Zigbee button, or manage a wall tablet. Daylight Station connects to Reolink cameras directly. [Reolink camera setup](__docs/reference/camera-feed.md) · [Doorbell setup](__docs/runbooks/media-show-briefly-doorbell.md) · [Kiosk controls](__docs/reference/integrations/fully-kiosk-admin-console.md)
+Use a Home Assistant doorbell trigger to show a Reolink camera feed on the TV, assign a bike with a Zigbee button, or manage a wall tablet. Daylight Station connects to Reolink cameras directly. [Reolink camera setup](__docs/reference/camera-feed.md) · [Doorbell setup](__docs/runbooks/media-show-briefly-doorbell.md) · [Kiosk controls](__docs/reference/integrations/device-console.md)
 
 ### Location history
 

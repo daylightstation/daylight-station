@@ -104,7 +104,7 @@ evidence. Design accordingly:
 - **P0 gate — measured honestly (§14):** on a **> 30-minute-old page** under
   the documented throttle, at continuous-entry cadence, the gate metric is
   *felt feedback* — pending note visible < 100 ms after keypress, engraved
-  settle < 1 s after idle. The `pbctl kiosk` beat probe is the instrument.
+  settle < 1 s after idle. `daylight-device piano fps` on the live (unreloaded) page is the instrument.
   If the aged-page engrave is catastrophic (> ~2 s), the fallback is
   coarser engrave cadence (engrave on line-exit or explicit pause), not a
   different architecture.
@@ -226,13 +226,13 @@ and never blocks the (parse-validated) save.
 
 Two sources, one dispatcher:
 
-- **Numpad** — pairs as an HID keyboard; keys arrive as `keydown` in the FKB
+- **Numpad** — pairs as an HID keyboard; keys arrive as `keydown` in the kiosk
   WebView. Map by **`event.code`** (`Numpad1`, `NumpadAdd`, …), never
   `event.key`; **NumLock must be ON** (off flips numpad codes to nav codes).
   The mode detects nav-codes-where-digits-expected and shows a full-screen
   "press the ⇭ key" prompt (a kid-legible picture of the pad, not the word
   "NumLock"). P0 verifies keycode delivery *and* the three iconed keys'
-  actual codes in the FKB WebView before stickers are printed (§14).
+  actual codes in the kiosk WebView before stickers are printed (§14).
 - **MIDI** — note-on subscription via the existing kiosk pipeline (same
   pattern as `useLearnAssessmentProjection`).
 
@@ -444,7 +444,7 @@ ring (§8) is the backstop for sibling mischief.
 
 Free text exists in exactly two v1 places — **song title** (setup wizard /
 song settings) and **tag names** (gallery chip editor) — both rare,
-deliberate, touch contexts where the Android soft keyboard in the FKB
+deliberate, touch contexts where the Android soft keyboard in the kiosk
 WebView is acceptable. P0 verifies the soft keyboard actually presents and
 commits in this WebView. Nothing in the entry loop ever requires text; lyric
 entry stays a later tier until it has a real input design.
@@ -512,7 +512,7 @@ veto path).
 
 | Phase | Deliverable | Gate |
 |---|---|---|
-| **P0** *(pending)* | Kiosk reality harness: aged-page (>30 min, throttled) engrave timings at entry cadence via the beat probe; numpad keycodes + the 3 iconed keys' codes in the FKB WebView; soft-keyboard presents/commits | Felt-feedback budget met (pending <100 ms, settle <1 s) → §2.1 cadence confirmed; iconed-key codes known **before sticker printing** |
+| **P0** *(pending)* | Kiosk reality harness: aged-page (>30 min, throttled) engrave timings at entry cadence via the beat probe; numpad keycodes + the 3 iconed keys' codes in the kiosk WebView; soft-keyboard presents/commits | Felt-feedback budget met (pending <100 ms, settle <1 s) → §2.1 cadence confirmed; iconed-key codes known **before sticker printing** |
 | **P1** ✅ **DONE** (2026-07-17) | Model + EditorCommands + undo + `serializeMusicXml` + **`parseMusicXml` full-fidelity extension** — round-trip suite incl. the canonical data-loss test | all round-trips green ✅ (`feature/composer-core`; only the 4 pre-existing `chordStaff.test.js` VexFlow/jsdom failures remain, unrelated to the pure core) |
 | **P2** | EditorSurface: PendingLayer + engrave loop, caret, sticky entry, auto-bar(split-tie), armed/disarmed; backend store (meta truth, versions ring, validation gate) + autosave; minimal gallery | enter + reload a melody end-to-end, data-loss test green against the live API |
 | **P3** | Tier-1 editing, model-driven playback (`buildTimelineFromModel`) | |

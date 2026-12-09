@@ -222,7 +222,7 @@ declared in the manifest; `tests/live/adapter/webaudiofont-installed.test.mjs`
 
 The drum presets are derived from `percussion.GM_DRUM` (via `producer/presetManifest.js`);
 if you change the kit, re-run the fetch script. `gmSynth`'s `AudioContext` is created
-**lazily on the first user gesture** (FKB WebView starts contexts suspended) and
+**lazily on the first user gesture** (a WebView may start contexts suspended) and
 auto-resumes on note-on.
 
 ---

@@ -1,8 +1,8 @@
 # Android App Launch (menu → kiosk → Android app)
 
-How a menu entry opens an Android app on a Fully Kiosk Browser (FKB) device
-such as the living-room Shield, and how the backend keeps that trip from
-wandering.
+How a menu entry opens an Android app on a kiosk running the DaylightStation
+Android app, such as the living-room Shield, and how the backend keeps that trip
+from wandering.
 
 ## Menu entry
 
@@ -18,32 +18,26 @@ A list item whose `input` starts with `android:` is an Android launch:
 ```
 
 `ListConfigCodec` turns it into `{ android: { package, activity } }`, and the
-menu opens `AndroidLaunchCard` (`frontend/src/modules/Menu/`).
+menu opens `AndroidLaunchCard` (`__app_modules/media/media/browser/menu/`).
 
 - **With an activity** (`package/activity`): the card launches exactly that
-  screen through FKB's `startIntent` (`launchAndroidTarget` in `lib/fkb.js`).
-  A leading `.` in the activity is relative to the package.
-- **Package only**: the card launches the app's default entry through FKB's
-  `startApplication` (`launchApp`).
+  screen (`launchAndroidTarget` in `frontend/src/lib/kioskBridge.js`, which calls
+  `window.daylight.launch` with an intent). A leading `.` in the activity is
+  relative to the package.
+- **Package only**: the card launches the app's default entry (`launchApp`).
 
-The card counts the launch as confirmed when FKB fires `onResume` (the user
-came back). If FKB is still in front after 2.5 s, the launch failed and the card
-offers a retry.
+The card counts the launch as confirmed when the app fires `daylight:resume`
+(the user came back). If the kiosk page is still in front after 2.5 s, the
+launch failed and the card offers a retry.
 
-## What Fully's kiosk mode actually blocks
+## What the kiosk lets through
 
-Measured on the living-room Shield (2026-09-26), kiosk mode on:
-
-| Launched by | Target | Result |
-|---|---|---|
-| ADB / anything outside FKB | any app, whitelisted or not | FKB takes the foreground back within 1 s |
-| FKB itself (`startIntent`, `startApplication`) | any app, **whitelisted or not** | opens and stays |
-| outside FKB, while a whitelisted app FKB opened is in front | Settings | blocked |
-| outside FKB, while a **Settings** screen FKB opened is in front | rest of Settings | **allowed** |
-
-So `kioskAppWhitelist` / `appWhitelist` do not gate the menu's launches. The
-catch is the last row: once FKB has opened any Settings screen, the Shield
-remote's Settings button reaches all of Settings until the user comes back.
+The app starts only what the device's `launcher.allowed` setting lists, and a
+launched app may stay in front until it leaves; everything else that comes to
+the front is recalled by `lockdown`. The rules are in
+[the kiosk reference](../android/kiosk.md) under `app-launcher` and `lockdown`.
+A screen the launched app opens on its own (a Settings pairing screen opening
+the rest of Settings) is what the excursion guard below watches for.
 
 ## Excursion guard
 
@@ -82,9 +76,9 @@ the same policies apply, down to the allowed screens. When the app does not
 know the activity in front, that poll counts as a failed probe, as an
 unreadable ADB answer does; the guard does not act on it.
 
-**Limit:** on a Fully device the guard needs ADB. ADB-over-WiFi does not survive a Shield
-reboot, so until ADB is reconnected the Settings gap during pairing is open
-(`device.excursion.ended reason=probe-failed`).
+**Limit:** a device on another provider needs the ADB fallback, and ADB-over-WiFi
+does not survive a Shield reboot. Until ADB is reconnected the guard ends with
+`device.excursion.ended reason=probe-failed`.
 
 ### Logs
 
@@ -99,10 +93,8 @@ curl -s {env.log_store_url}/select/logsql/query \
 
 ## Pairing a controller by hand (no menu)
 
-If the menu is unavailable, turn kiosk mode off with `node tools/cli/fkb.cli.mjs set
-kioskMode false` (with `FKB_HOST` and `FKB_PW` set for the device). Then open
-the pairing screen with `adb shell am start -f 0x10008000 -n
-com.android.tv.settings/.accessories.AddAccessoryActivity`, and restore kiosk
-mode afterwards. FKB's REST API does not answer while FKB is in the background,
-so bring FKB to the front over ADB (`input keyevent KEYCODE_HOME`) before
-re-enabling kiosk mode.
+If the menu is unavailable, unlock the kiosk for a while with
+`node tools/cli/daylight-device.cli.mjs <device> lockdown unlock 30` (it relocks by
+itself). Then open the pairing screen with `adb shell am start -f 0x10008000 -n
+com.android.tv.settings/.accessories.AddAccessoryActivity`, and bring the kiosk
+back afterwards with `node tools/cli/daylight-device.cli.mjs <device> foreground`.

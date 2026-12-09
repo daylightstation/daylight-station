@@ -104,45 +104,30 @@ item. Screen commands derive that scope from the current playback owner's
 snapshot at dispatch, and the owner still validates Retry's visit target. Queue
 changes, other content and idle secondary selections cannot borrow that grant.
 
-Portal capability preflight must inventory both composition paths independently.
-An installation with no enabled supervision configuration or retained ledger
-uses `shutdown/config.yml` → `portal_keys.base_url` and `portal_keys.auth_ref`.
-Configured supervision uses `supervision/config.yml` →
-`devices[].portal_keys.base_url` and `devices[].portal_keys.auth_ref`. Each auth
-reference resolves through the household auth store and accepts either a token
-string or `{token: <secret>}`. A configured consumer does not supply credentials
-to the legacy shutdown adapter. The legacy `Portal key suppression is
-unavailable` warning establishes a skipped or missing capability; it does not
-establish that any particular parent command reached the native service.
+Portal input lock: both composition paths (legacy shutdown with no enabled
+supervision configuration or retained ledger, and configured supervision with
+`input-lock` in the device's `required_capabilities`) reach the Portal's
+DaylightStation Android app through `createPortalInputLock`
+(`__backend/src/5_composition/modules/supervision.mjs`). It reads the device's
+`content_control` in `devices.yml` (provider `daylight-android`, `host`, `port`,
+`auth_ref`) and the device token from household auth. A device on another
+provider, or with no token, gets an adapter that answers
+`CAPABILITY_UNAVAILABLE`. URL and auth wiring is composed at backend startup;
+policy reload alone does not replace this adapter.
 
-Prepare an additive candidate of the currently installed legacy policy, preserving
-its duration, targets, cue and reconciliation settings, with this additional block:
-
-```yaml
-portal_keys:
-  base_url: http://<portal-host>:<portal-keys-port>
-  auth_ref: <existing-household-auth-reference>
-```
-
-Keep tokens in household auth. Verify that the reference exists and resolves to
-a nonempty token without printing it. Check the loaded configuration, not an
-unregistered flat config file. Do not enable supervision or remove required
-capabilities to make inventory checks pass. URL and auth wiring is composed at
-backend startup; policy reload alone does not replace this adapter.
-
-Before installing that candidate, read `GET <base_url>/status` without changing
-native state. Require `serviceBound: true` and
-`config.lockdownProtocolVersion: 2`. A successful HTTP response alone is
-insufficient. The adapter's credential-aware `probe()` must advertise
-`portal-keys`; absent configuration, missing service, unsupported protocol,
-invalid status or an unreachable endpoint remains `CAPABILITY_UNAVAILABLE`.
-A probe does not prove that the token can actuate keys. During the separately
-authorized device drill, an ordered Stop must return `lockdownActive: true`,
-`lockdownProtocolVersion: 2` and `lockdownRevision` equal to the current command
-revision. Release must acknowledge false at its own current revision. HTTP
-rejection is `NATIVE_LOCKDOWN_REJECTED`; malformed or mismatched acknowledgements
-are `NATIVE_ACK_MISMATCH`. Observe physical key suppression as well. Keep the
-configured runtime's 5,000 ms ACK freshness and 2,000 ms reconcile cadence.
+The adapter (`DaylightAndroidInputLockAdapter`) sends `POST /lockdown/input`
+`{locked, lockedUntil, revision}`. Its `probe()` reads `GET /lockdown` and
+advertises `input-lock` only when `inputLock.inputReady` is true with a boolean
+`inputLocked` and a non-negative `revision`; otherwise it reports
+`CAPABILITY_UNAVAILABLE`. A probe does not prove that the token can actuate
+keys. An ordered Stop must acknowledge `inputReady: true`, `inputLocked: true`
+and `revision` equal to the current command revision (an unordered shutdown
+command at revision 0). Release must acknowledge false at its own current
+revision. HTTP rejection is `NATIVE_LOCKDOWN_REJECTED`; malformed or mismatched
+acknowledgements are `NATIVE_ACK_MISMATCH`. Observe physical key suppression as
+well. Keep the configured runtime's 5,000 ms ACK freshness and 2,000 ms
+reconcile cadence. `node tools/cli/daylight-device.cli.mjs portal lockdown input
+lock|release` drives the same route by hand.
 Legacy mode keeps its existing finite shutdown window and does not acquire
 persistent supervision Stop semantics from this wiring repair.
 
