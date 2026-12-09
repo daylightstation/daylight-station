@@ -7,13 +7,14 @@ function addDays(day, count) {
 
 /** Translate the roster-wide weekly measures projection into State Gates evidence. */
 export class WeeklyMeasuresStateGatesProducer {
-  #weekly; #publish; #timezone; #clock; #scheduler; #logger; #debounceMs; #savedDebounceMs; #refreshMs;
+  #weekly; #publish; #timezone; #clock; #scheduler; #logger; #debounceMs; #savedDebounceMs; #refreshMs; #leaseMs;
   #pending = null; #cancelPoll = null; #cancelRollover = null; #stopped = false; #last = new Map(); #revisions = new Map(); #running = null; #rerun = false;
 
   constructor({
     weeklyMeasures, publishAssertion, timezone = 'UTC', clock = () => new Date(),
     debounceMs = 500, // prompt path; savedDebounceMs is the coalescing path
-    savedDebounceMs = 60 * 1000, refreshMs = 5 * 60 * 1000, scheduler, logger = console,
+    savedDebounceMs = 60 * 1000, refreshMs = 5 * 60 * 1000, leaseMs = 60 * 60 * 1000,
+    scheduler, logger = console,
   } = {}) {
     if (!weeklyMeasures?.execute || typeof publishAssertion !== 'function'
       || typeof scheduler?.schedule !== 'function') {
@@ -27,6 +28,7 @@ export class WeeklyMeasuresStateGatesProducer {
     this.#debounceMs = debounceMs;
     this.#savedDebounceMs = savedDebounceMs;
     this.#refreshMs = refreshMs;
+    this.#leaseMs = leaseMs;
     this.#logger = logger;
   }
 
@@ -158,7 +160,15 @@ export class WeeklyMeasuresStateGatesProducer {
       if (!row.learnerId || !Number.isFinite(rings?.value)) continue;
       const assertionId = `fitness:weekly-rings:${row.learnerId}:${projection.window.from}:${projection.window.to}`;
       const signature = String(rings.value);
-      if (this.#last.get(assertionId) === signature) continue;
+      // A LEASE, not the whole week. The claim is good for `leaseMs` and is
+      // renewed once a third of it is left, so a count that stops reaching
+      // State Gates expires within the hour and reads as "not reported"
+      // rather than standing as a stale number. With validUntil at the
+      // week's end, a broken write path showed a child 0 rings all
+      // afternoon (2026-12-08).
+      const previous = this.#last.get(assertionId);
+      if (previous?.signature === signature && previous.validUntil - now > this.#leaseMs / 3) continue;
+      const validUntil = Math.min(period.endsAt, now + this.#leaseMs);
       try {
         // eslint-disable-next-line no-await-in-loop
         await this.#publish({
@@ -170,10 +180,10 @@ export class WeeklyMeasuresStateGatesProducer {
           sourceRevision: this.#nextRevision(assertionId, now),
           observedAt: now,
           validFrom: now,
-          validUntil: period.endsAt,
+          validUntil,
           evidenceRef: `fitness-week:${projection.window.from}:${projection.window.to}`,
         });
-        this.#last.set(assertionId, signature);
+        this.#last.set(assertionId, { signature, validUntil });
       } catch (error) {
         this.#warn('publish-failed', error, row.learnerId);
       }

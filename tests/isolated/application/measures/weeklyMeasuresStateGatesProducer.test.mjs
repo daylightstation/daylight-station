@@ -73,6 +73,48 @@ describe('WeeklyMeasuresStateGatesProducer', () => {
     producer.stop();
   });
 
+  it('publishes an unchanged total as a one-hour lease and renews it before it runs out', async () => {
+    let at = Date.parse('2026-08-30T12:00:00Z');
+    const assertions = [];
+    const producer = new WeeklyMeasuresStateGatesProducer({
+      weeklyMeasures: { execute: async () => ({
+        window: { from: '2026-08-30', to: '2026-09-05' },
+        learners: [{ learnerId: 'kid', measures: [{ id: 'fitness.rings', value: 7 }] }],
+      }) },
+      publishAssertion: async assertion => assertions.push(assertion),
+      timezone: 'UTC', clock: () => new Date(at), scheduler,
+    });
+    await producer.start();
+    expect(assertions).toHaveLength(1);
+    expect(assertions[0].validUntil).toBe(at + 60 * 60 * 1000);
+
+    at += 35 * 60 * 1000; // 25 min of lease left: still fresh enough
+    await producer.reconcile();
+    expect(assertions).toHaveLength(1);
+
+    at += 10 * 60 * 1000; // 15 min left: renew
+    await producer.reconcile();
+    expect(assertions).toHaveLength(2);
+    expect(assertions[1]).toMatchObject({ value: 7, validUntil: at + 60 * 60 * 1000 });
+    expect(assertions[1].sourceRevision).toBeGreaterThan(assertions[0].sourceRevision);
+    producer.stop();
+  });
+
+  it('never leases past the end of the week', async () => {
+    const assertions = [];
+    const producer = new WeeklyMeasuresStateGatesProducer({
+      weeklyMeasures: { execute: async () => ({
+        window: { from: '2026-08-30', to: '2026-09-05' },
+        learners: [{ learnerId: 'kid', measures: [{ id: 'fitness.rings', value: 7 }] }],
+      }) },
+      publishAssertion: async assertion => assertions.push(assertion),
+      timezone: 'UTC', clock: () => new Date('2026-09-06T03:30:00Z'), scheduler,
+    });
+    await producer.start();
+    expect(assertions[0].validUntil).toBe(Date.parse('2026-09-06T04:00:00Z'));
+    producer.stop();
+  });
+
   it('periodically reconciles totals as a missed-notification backstop', async () => {
     let rings = 3;
     const scheduled = [];

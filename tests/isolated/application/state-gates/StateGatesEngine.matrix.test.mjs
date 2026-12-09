@@ -26,7 +26,10 @@ function candidate({ maxAgeMs = null } = {}) {
   };
 }
 
-function fixture({ policy = candidate(), commitOutcomes = [], authorize = async () => ({ allowed: true }) } = {}) {
+function fixture({
+  policy = candidate(), commitOutcomes = [], authorize = async () => ({ allowed: true }),
+  subjects = [{ kind: 'household', id: 'home' }, { kind: 'learner', id: 'user_4' }], logger = null,
+} = {}) {
   let now = start;
   let snapshot = null;
   const journal = [];
@@ -56,7 +59,7 @@ function fixture({ policy = candidate(), commitOutcomes = [], authorize = async 
     },
     eventPublisher: { publish: async events => published.push(...structuredClone(events)) },
     administrationAuthorizer: { authorize },
-    loadSubjects: async () => [{ kind: 'household', id: 'home' }, { kind: 'learner', id: 'user_4' }],
+    loadSubjects: async () => structuredClone(subjects), logger,
     publisherIds: async () => ['source'], roleIds: async () => ['parent', 'admin'],
     now: () => now, timezone: () => 'America/Los_Angeles',
   });
@@ -128,6 +131,23 @@ describe('StateGatesEngine verification matrix', () => {
     });
     expect(expiry.journal.find(event => event.householdRevision === 3 && event.kind === 'GateStateChanged')?.payload)
       .toMatchObject({ from: 'satisfied', to: 'indeterminate', cause: 'validity_boundary' });
+  });
+
+  it('skips a malformed catalog subject and still commits, logging it once', async () => {
+    // 2026-12-08: a device's location settings object became a room with no id
+    // and every write in the household failed for 4.5 hours.
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const f = fixture({
+      logger,
+      subjects: [{ kind: 'household', id: 'home' }, { kind: 'learner', id: 'user_4' }, { kind: 'room', id: { users: ['user_4'] } }],
+    });
+    await f.engine.activatePolicyGraph('home');
+    await f.engine.observeAssertion('home', f.command(true, 1));
+    await f.engine.observeAssertion('home', f.command(false, 2));
+    expect((await f.engine.getCurrentGates('home')).items[0].evaluation.state).toBe('unsatisfied');
+    const skipped = logger.error.mock.calls.filter(([event]) => event === 'state-gates.subject.skipped');
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0][1]).toMatchObject({ householdId: 'home', code: 'INVALID_SUBJECT_ID' });
   });
 
   it('rejects forged manual authority before allocating state', async () => {

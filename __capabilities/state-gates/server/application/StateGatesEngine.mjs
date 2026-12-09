@@ -1,7 +1,11 @@
 import {
-  Assertion, PolicyGraph, decideEntitlement, evaluateGate, instanceKey,
+  Assertion, PolicyGraph, SubjectRef, decideEntitlement, evaluateGate, instanceKey,
 } from "../domain/index.mjs";
 import { appError, requireAuthorized } from "./errors.mjs";
+
+function safeJson(value) {
+  try { return JSON.stringify(value)?.slice(0, 200) ?? String(value); } catch { return String(value); }
+}
 import { buildGraph, emptySnapshot, enumerateInstances, publicDefinition, resolvePeriod } from "./contracts/state.mjs";
 
 function canonical(value) {
@@ -53,7 +57,7 @@ const ASSERTION_LOG_NAMES = Object.freeze({
 });
 
 export class StateGatesEngine {
-  #policySource; #projection; #transitions; #publisher; #authorizer; #subjects; #publisherIds; #roleIds; #now; #timezone; #logger;
+  #policySource; #projection; #transitions; #publisher; #authorizer; #subjects; #publisherIds; #roleIds; #now; #timezone; #logger; #skippedSubjects = new Set();
   #validations = new Map();
 
   constructor({ policySource, projectionRepository, transitionRepository, eventPublisher, administrationAuthorizer,
@@ -90,8 +94,34 @@ export class StateGatesEngine {
       timezone: this.#timezone(householdId),
       publisherIds: await this.#publisherIds(householdId),
       roleIds: await this.#roleIds(householdId),
-      subjects: await this.#subjects(householdId),
+      subjects: this.#validSubjects(householdId, await this.#subjects(householdId)),
     };
+  }
+
+  /**
+   * The subject catalog comes from household configuration, which other
+   * owners edit. One malformed entry must cost only itself: before this, a
+   * device whose `location` was a settings object became a room with no id,
+   * and every write in the household failed for 4.5 hours (2026-12-08).
+   * Skipped subjects are logged at error, once per distinct entry, so the
+   * bad config is still loud.
+   */
+  #validSubjects(householdId, subjects) {
+    const valid = [];
+    for (const subject of subjects ?? []) {
+      try {
+        valid.push(subject instanceof SubjectRef ? subject : new SubjectRef(subject));
+      } catch (error) {
+        const key = `${householdId}|${safeJson(subject)}`;
+        if (!this.#skippedSubjects.has(key)) {
+          this.#skippedSubjects.add(key);
+          this.#logger?.error?.('state-gates.subject.skipped', {
+            householdId, subject: safeJson(subject), code: error.code, error: error.message,
+          });
+        }
+      }
+    }
+    return valid;
   }
 
   async #load(householdId) {
