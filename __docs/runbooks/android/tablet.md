@@ -1,8 +1,8 @@
-# Game tablet (debloated SM-T590: RetroArch + Daylight)
+# Tablet (managed SM-T590: RetroArch + Daylight)
 
 A Samsung Galaxy Tab A 10.5 (SM-T590, Android 10, **armeabi-v7a only**, Adreno 506,
-1920x1200) set up as a personal tablet with two apps: RetroArch, with our bezels and
-shaders, and the DaylightStation phone app (`devices/gametab.yml`). It has no Google,
+1920x1200) set up as a managed household tablet with two apps: RetroArch, with our bezels and
+shaders, and the DaylightStation app (`devices/tablet.yml`), which is its device owner. It has no Google,
 Samsung or Microsoft account, no Play Store and no camera app. Its address and ADB serial
 are in `CLAUDE.local.md`.
 
@@ -54,7 +54,7 @@ takes `RetroArch_aarch64.apk` (`com.retroarch.aarch64`) from the same folder ins
 Daylight app starts whichever is installed.
 
 **Since 2026-11-29 the tablet's look comes from home, like the phone's**
-(`games.runnerConfig: true` in `devices/gametab.yml`): the Games tab writes
+(`games.runnerConfig: true` in `devices/tablet.yml`): the Games tab writes
 `retroarch.cfg` and copies the bezels, shaders and per-core overrides into the app's
 files folder, from `_handheld/retroarch/presentation/` on the media mount, with the
 viewports computed for 1920x1200 (the same numbers as below). Games start on that config;
@@ -66,7 +66,7 @@ The server also publishes these APKs and the RetroArch settings for a handheld t
 install without adb: `handheld.yml` and `GET /api/v1/emulator/handheld`, see
 [Handheld setup](../../reference/gaming/emulator-resilience.md#handheld-setup).
 
-**Cores** are packed into the Daylight APK (`gameCores:` in `devices/gametab.yml`, the
+**Cores** are packed into the Daylight APK (`gameCores:` in `devices/tablet.yml`, the
 32-bit set) and handed to RetroArch at each game start from Daylight's library folder, so a
 game from the Games tab needs no core inside RetroArch (verified 2026-11-29: RetroArch's
 history names the packed `core_path` and `core_name: Snes9x`). RetroArch's own playlists
@@ -165,7 +165,7 @@ again. Touch and hold a row for Play now and Remove from this tablet (which dele
 and cover; battery saves in `/sdcard/RetroArch/saves` stay). No adb is needed. A game added
 to the library at home shows in the tab the next time it is opened.
 
-The older form, a `game:<system>:<rom file>` line in `devices/gametab.yml`
+The older form, a `game:<system>:<rom file>` line in `devices/tablet.yml`
 (`RetroArchGame.java`: system to `/sdcard/Games` folder and core), still works but the
 tablet uses none: such a line has no library id, so the library's copy of the same game
 would be listed beside it and could be downloaded a second time. The Sonic line was removed
@@ -218,17 +218,24 @@ downloading the cores.
 
 ## Daylight app
 
-The device file `gametab.yml` (in the household Android folder,
+The device file `tablet.yml` (in the household Android folder,
 `$DAYLIGHT_BASE_PATH/data/household/android/`) is the phone's build without the car
-capabilities and without camera or location actions: a personal device, `control.bind: none`,
-no lockdown. Build and install as in `__docs/reference/android/phone.md`. The backend
-accepts its Play on, Keep and quick inputs only once `gametab` is listed in the household
-devices file, with `content_control.provider: phone-inbox` like the phone.
+capabilities and without camera or location actions, plus a LAN control API
+(`control: { port: 8780, lifelinePort: 8781 }`, token-checked) so home can manage and
+update it with no cable. Build with `./gradlew :shell:assembleTabletDebug` as in
+`__docs/reference/android/phone.md`. The backend accepts its Play on, Keep and quick inputs
+only once `tablet` is listed in the household devices file, with
+`content_control.provider: phone-inbox` like the phone. The control address and token are
+the `tablet` entry of the private file (`DAYLIGHT_ANDROID_PRIVATE`).
+
+The device was `gametab` (package `dev.daylightstation.daylight.gametab`) until
+2026-12-09. The package changed with the name, so ownership was moved: the old app was
+released, the new one made owner, and the old one uninstalled.
 
 ### Device owner
 
-The build lists `device-owner` (from versionCode 34), so the app can be made device
-owner of the tablet without becoming a kiosk. The capability is described in
+The build lists `device-owner`, and the app is device owner of the tablet without being a
+kiosk. The capability is described in
 `__docs/reference/android/README.md`, "`device-owner`".
 
 **What it does today: nothing visible.** Nothing locks. There is no lock task, no home
@@ -246,11 +253,11 @@ home) without a factory reset. It also means:
   tablet once it is owner; before, it answered `false`. Nothing else here reboots it.
 
 **Set.** The tablet must have no account (it has none) and one user. The package is
-`dev.daylightstation.daylight.gametab`:
+`dev.daylightstation.daylight.tablet`:
 
 ```bash
 adb -s <serial> shell dpm set-device-owner \
-  dev.daylightstation.daylight.gametab/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver
+  dev.daylightstation.daylight.tablet/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver
 # Success: "Success: Device owner set to package ..." and "Active admin set to component ...".
 ```
 
@@ -264,12 +271,12 @@ accounts on the device" or "several users" when the tablet is not in that state.
 adb -s <serial> shell dumpsys device_policy | grep -A3 "Device Owner"
 ```
 
-**Release.** The tablet has no control API, so the way out is adb. The receiver is
+**Release.** The way out is adb. The receiver is
 guarded by `android.permission.DUMP`, which only adb's shell user and the system hold:
 
 ```bash
 adb -s <serial> shell am broadcast -a dev.daylightstation.daylight.action.RELEASE_DEVICE_OWNER \
-  -n dev.daylightstation.daylight.gametab/dev.daylightstation.daylight.cap.deviceowner.shell.ReleaseOwnerReceiver
+  -n dev.daylightstation.daylight.tablet/dev.daylightstation.daylight.cap.deviceowner.shell.ReleaseOwnerReceiver
 # Broadcast completed: result=-1, data="released: ..."   (1: not device owner, 2: failed)
 adb -s <serial> logcat -d -s Daylight-Owner
 ```
@@ -277,3 +284,46 @@ adb -s <serial> logcat -d -s Daylight-Owner
 After a release the app is neither owner nor an active admin; set it again with the
 command above. `dpm remove-active-admin` does not work for this (Android allows it only
 for test-only apps).
+
+### Grants (adb, once)
+
+Some permissions can only be granted from adb: `pm grant` for development permissions and
+`appops` for app ops. A device owner cannot grant these on Android 10, and an update over
+the air cannot either. They were granted with the cable in on 2026-12-09, and they hold
+across every later update of the same package. A permission only takes a grant when the
+installed build declares it, which is why `tablet.yml` declares them under `permissions:`
+before any code uses them.
+
+```bash
+P=dev.daylightstation.daylight.tablet
+for p in WRITE_SECURE_SETTINGS READ_LOGS DUMP PACKAGE_USAGE_STATS CHANGE_CONFIGURATION SET_ANIMATION_SCALE; do
+  adb -s <serial> shell pm grant $P android.permission.$p; done
+for op in SYSTEM_ALERT_WINDOW GET_USAGE_STATS WRITE_SETTINGS REQUEST_INSTALL_PACKAGES \
+          REQUEST_DELETE_PACKAGES RUN_IN_BACKGROUND RUN_ANY_IN_BACKGROUND; do
+  adb -s <serial> shell appops set $P $op allow; done
+adb -s <serial> shell dumpsys deviceidle whitelist +$P
+```
+
+`WRITE_SECURE_SETTINGS` lets the app later turn on its own accessibility service,
+notification listener and other secure settings with no cable. Ordinary (normal)
+permissions need no grant: a later shell update may add them.
+
+### Updates over the air
+
+The control API's `POST /update` downloads an APK, checks its sha256 and installs it.
+Because the app is device owner, the install needs no tap on the tablet.
+
+```bash
+# serve the APK on the LAN, then:
+node cli/daylight-device.mjs tablet update http://<host>:<port>/tablet-<n>.apk <sha256>
+node cli/daylight-device.mjs tablet status    # shellVersionCode is the new build
+```
+
+Checked 2026-12-09: build 35 → 36 installed in under 15 s with no tap. The first answer
+still reads `awaiting_confirmation` ("tap Update on the device") although no confirmation
+is shown; `status` is the check. Raise `shell.versionCode` in `tablet.yml` for every build.
+
+Wi-Fi adb (`adb tcpip 5555`, then `adb connect <address>:5555`) works until the tablet
+restarts; it needs the cable to turn on again. The control API, updates and ownership do
+not need it.
+

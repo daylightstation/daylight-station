@@ -519,7 +519,7 @@ declare none.
 | `webview-host` | `webview.startUrl` | STRING | empty | a device file's value must be https |
 | `webview-host` | `webview.bridgeOrigins` | STRING | empty |  |
 | `webview-host` | `webview.allowedOrigins` | STRING | empty | origins the main frame may navigate to beyond the start URL's |
-| `webview-host` | `webview.backButton` | STRING | `reload` | `page`, `reload`, `ignore`, `history` (the phone and the game tablet) |
+| `webview-host` | `webview.backButton` | STRING | `reload` | `page`, `reload`, `ignore`, `history` (the phone and the tablet) |
 | `webview-host` | `webview.homeButton` | STRING | `ignore` | `reload`, `page`, `ignore`; `reload` on the Shield. Acts only once the kiosk is the home app (kiosk.md, "The home app") |
 | `webview-host` | `webview.interceptKeys` | STRING | empty |  |
 | `webview-host` | `webview.keyActions` | STRING | empty | `Name=action` pairs; the one action is `start` (load the start URL). `MediaRewind=start` on the Shield |
@@ -612,7 +612,7 @@ build of that device and names the placeholder, never a value.
 | `debug-tools` | all | Remote diagnostics: screenshot, run a script in the page, the page's HTML, frame rate, a shell command (off by default), the device log, speech, a sound | `debug.*` |
 | `webview-host` | all | The kiosk: a fullscreen WebView, the `window.daylight` page bridge, page-load recovery, the overlay layers | `webview.*`, `recovery.*` |
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
-| `device-owner` | piano, portal, shield, gametab | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, `GET /device-owner`. Changes nothing until the app is made owner | none |
+| `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, `GET /device-owner`. Changes nothing until the app is made owner | none |
 | `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
 | `volume` | all | A stream's volume as a percentage | none |
@@ -634,7 +634,7 @@ build of that device and names the placeholder, never a value.
 | `android-auto` | phone | Declares the media library service to Android Auto. Declarations only, no payload | none |
 | `car-actions` | phone | A templated list of household actions in Android Auto (Car App Library 1.3.0-rc01, phone flavor only), with a voice memo recorded through the car's microphone into the quick-input queue; the car host is held to a pinned certificate | `car.actions`, `car.hostPins` |
 | `quick-input` | phone | Captures a recording, typed text or a photo and uploads it to a configured destination (the Journalist, Nutribot) from a queue kept on disk | `input.dest.1` to `input.dest.8` (`identity.user` must be set and `identity.device` must be `fleet:<key>`) |
-| `push-receiver` | phone, gametab | Household pushes over one WebSocket to the backend's bus (no Firebase): hello with the inbox token, show and ack, cancel and dismiss, a foreground service that keeps the link with the app closed (`phone.md`, "The push link") | `push.enabled`, `push.background`, `push.attentionMax`, `push.helloSec`, `push.helloBackgroundSec` |
+| `push-receiver` | phone, tablet | Household pushes over one WebSocket to the backend's bus (no Firebase): hello with the inbox token, show and ack, cancel and dismiss, a foreground service that keeps the link with the app closed (`phone.md`, "The push link") | `push.enabled`, `push.background`, `push.attentionMax`, `push.helloSec`, `push.helloBackgroundSec` |
 
 The phone's capabilities are described in `__docs/reference/android/phone.md`.
 
@@ -652,7 +652,7 @@ control port, keyed by `type`.
 ### `device-owner`
 
 Device ownership on its own, so a device can be made owner without becoming a kiosk
-(the game tablet). `lockdown` requires it and keeps only the kiosk's behaviour.
+(the tablet). `lockdown` requires it and keeps only the kiosk's behaviour.
 
 The shell half declares three components:
 
@@ -669,7 +669,7 @@ The payload provides `DeviceAdminAccess` (admin active, device owner, the
 |---|---|---|
 | GET | `/device-owner` | `{adminFeature, adminActive, deviceOwner, adminComponent, setCommand, releaseCommand}`. Reads the device-policy service on each call |
 
-A build with no control API (`control.bind: none`, the game tablet) has no route;
+A build with no control API (`control.bind: none`, the phone) has no route;
 read the state over adb instead.
 
 ```bash

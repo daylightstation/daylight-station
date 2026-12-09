@@ -28,7 +28,7 @@ under "What the phone does not have".
 ## Phone home
 
 The home is laid out by the [design system](design-system.md): a bottom bar on a phone and
-a navigation rail from 600 dp up (the game tablet in either orientation), Continue
+a navigation rail from 600 dp up (the tablet in either orientation), Continue
 listening as a shelf of covers with Show all, rows and shortcuts in grids whose column count
 follows the window, and sheets that become centred dialogs on a wide screen.
 
@@ -388,7 +388,7 @@ characters.
 | `media:<contentId>` | Plays that household item natively (`media-service`) |
 | `player:[target]` | Opens Now playing (`media-service`): `player:` on the last target it showed, `player:local` on this phone, `player:<device id>` as the remote for that screen (`player:office-tv`). The phone's `actions.14` is `now-playing\|Now playing\|play\|player:` |
 | `api:/api/...` | Sends an empty `POST` to that backend path and shows the outcome |
-| `game:<system>:<rom file>` | Starts RetroArch (the buildbot's `com.retroarch.ra32`, or `com.retroarch.aarch64` where that is the one installed) on `/sdcard/Games/<folder>/<rom file>` with that system's core (nes, snes, genesis, gb, gbc, gba; `RetroArchGame.java`). A game downloaded in the Games tab is a game action too, made by the app, never a settings line (see "Games tab" below). A pinned game shortcut goes to the shell's `GameLaunchActivity` (no window), which starts RetroArch, with the game's box art from `Android/data/<package>/files/boxart/<id>.jpg` (or `.png`, `.webp`) as its icon. Used by the game tablet (`__docs/runbooks/android/game-tablet.md`) |
+| `game:<system>:<rom file>` | Starts RetroArch (the buildbot's `com.retroarch.ra32`, or `com.retroarch.aarch64` where that is the one installed) on `/sdcard/Games/<folder>/<rom file>` with that system's core (nes, snes, genesis, gb, gbc, gba; `RetroArchGame.java`). A game downloaded in the Games tab is a game action too, made by the app, never a settings line (see "Games tab" below). A pinned game shortcut goes to the shell's `GameLaunchActivity` (no window), which starts RetroArch, with the game's box art from `Android/data/<package>/files/boxart/<id>.jpg` (or `.png`, `.webp`) as its icon. Used by the tablet (`__docs/runbooks/android/tablet.md`) |
 | `location:share` | A placeholder. A tap shows "Location sharing is not built yet" and does nothing else; `GET /actions` marks it `placeholder: true`. See "On my way" below |
 
 Long-press Daylight for four shortcuts. **Journal voice** and **Meal voice** open
@@ -452,12 +452,12 @@ is runner-neutral (`GET /api/v1/emulator/handheld`, from `handheld.yml`; see
 |---|---|
 | The app | Where RetroArch is missing, the tab shows **Install RetroArch** with home's copy for this device's CPU. The payload downloads it into the app's cache (size and SHA-256 checked against home's answer) and the shell's `EmulatorInstallActivity` installs it through `PackageInstaller`; Android asks the owner to confirm, and the first time to allow "Install unknown apps" for Daylight. |
 | The cores | Packed into the APK by the device file's `gameCores:` (the phone: fceumm, snes9x, genesis_plus_gx, gambatte, mgba for arm64-v8a), unpacked on install in the app's library folder as `lib<core>_libretro_android.so`. `GameLaunchActivity` hands RetroArch that file as `LIBRETRO` at each start, so nothing is installed inside RetroArch. A build without the core falls back to RetroArch's own core folder. |
-| The settings | With `games.runnerConfig: true` (the phone and the game tablet), each list that reaches home writes `retroarch.cfg` in the games folder from home's settings (only when the text changed; a value with a quote or a line break is left out; `{root}` becomes the presentation folder), and games start with it as `CONFIGFILE`. RetroArch's defaults fill every other key, and RetroArch's own config is never edited. Off by default; turning it off deletes the written file. Landscape only (`screen_orientation: "1"`). |
-| Switching games | RetroArch cannot take a new game while one is open (it sticks or crashes), and from Android 14 no app may end another's process (`killBackgroundProcesses` logs `Invalid packageName`). This RetroArch build has no network command port either (`network_cmd_enable` opens nothing). So from Android 14 every game starts with RetroArch's `QUITFOCUS` extra, as external launchers do: RetroArch quits when it leaves the screen, and every start finds it closed. Leaving a game ends it; the battery save is written every `autosave_interval` (10 s). Up to Android 13 (the game tablet) Daylight ends the old RetroArch instead, and returning to the same game resumes it. |
+| The settings | With `games.runnerConfig: true` (the phone and the tablet), each list that reaches home writes `retroarch.cfg` in the games folder from home's settings (only when the text changed; a value with a quote or a line break is left out; `{root}` becomes the presentation folder), and games start with it as `CONFIGFILE`. RetroArch's defaults fill every other key, and RetroArch's own config is never edited. Off by default; turning it off deletes the written file. Landscape only (`screen_orientation: "1"`). |
+| Switching games | RetroArch cannot take a new game while one is open (it sticks or crashes), and from Android 14 no app may end another's process (`killBackgroundProcesses` logs `Invalid packageName`). This RetroArch build has no network command port either (`network_cmd_enable` opens nothing). So from Android 14 every game starts with RetroArch's `QUITFOCUS` extra, as external launchers do: RetroArch quits when it leaves the screen, and every start finds it closed. Leaving a game ends it; the battery save is written every `autosave_interval` (10 s). Up to Android 13 (the tablet) Daylight ends the old RetroArch instead, and returning to the same game resumes it. |
 | Bezels and shaders | Home's presentation (`GET /api/v1/emulator/handheld/presentation/retroarch?w=&h=` for this screen) is copied into `retroarch/` in the games folder by `PresentationSync`, on the download thread, at every start of the app and each time the Games tab lists (no tab has to be opened for a device to follow home): per-core overrides with this screen's viewport, CRT and Game Boy shaders, the bezel overlays (whose buttons are the touch controls, so the same overlay serves a controller and a touch player) and controller maps. A file is fetched again only when home's digest or its viewport changed (each is recorded as it lands, so a copy cut short by the app closing resumes); one home stops listing is deleted; every download is checked against home's SHA-256. The phone and the tablet read this one source. |
 
 Downloaded ROMs are `roms/<system>/<game id>.<ext>` and covers `boxart/<id>.<ext>` in the
-games folder: this app's external files folder up to Android 10 (the game tablet), and
+games folder: this app's external files folder up to Android 10 (the tablet), and
 `Download/Daylight/` from Android 11, where no other app can read the app's own folder. The
 app creates and deletes its own files there without a permission, and RetroArch (targetSdk
 28, storage granted) reads them. A reinstall that changes the signing key leaves the old
@@ -880,7 +880,7 @@ queue-add event's `kind` follows the same rule. What it changes:
   - one-tap actions: `/api/v1/emulator/library`, `/handheld` and presentation files are served
     to anyone; a ROM (`/api/v1/emulator/rom/...`) needs an admitted caller (signed in or a
     declared screen), so on an emulator a game download is refused `401 admission_required`
-    unless a `phone-emulator` (or `gametab-emulator`) entry is added to `devices.yml`. The
+    unless a `phone-emulator` (or `tablet-emulator`) entry is added to `devices.yml`. The
     phone configures no `api:` action; one would reach its route as the emulator;
   - bookmarks, notifications and car actions call no backend route of their own.
   Why: from 2026-11-27 an emulator on a laptop sent `fleet:phone` and `phone-` session ids, so its
@@ -908,7 +908,7 @@ queue-add event's `kind` follows the same rule. What it changes:
 ### Read along: scripture, talks, poems and hymns
 
 A scripture chapter, a General Conference talk, a poem or a hymn plays on the phone (and the
-game tablet) with its text in Now playing: the text follows the reading, a tap plays from a
+tablet) with its text in Now playing: the text follows the reading, a tap plays from a
 block, and the text is there offline, in search, in the library, in the car's lists and when a
 screen is the target (ops:docs/superpowers/specs/2026-12-01-phone-readalong-design.md; home's
 side is `__docs/reference/media/media-app-technical.md` §2.12 **Text routes**). School
@@ -1901,7 +1901,7 @@ and the screen remote.
     it), read into one state (`DeviceState`): the title in the accent while **Playing**,
     "Title · paused" (**Paused**), **Ready** (it answers, nothing loaded), **Asleep** (it does
     not answer and home can wake it), **Off** (it does not answer and home cannot: a Bluetooth
-    speaker, the game tablet), or "Not answering" (**Unknown**: no answer yet, or the wake path
+    speaker, the tablet), or "Not answering" (**Unknown**: no answer yet, or the wake path
     is not known). Whether home can wake it is the household screen list's `wakeable`
     (`GET /api/v1/media/screens`: the device has `device_control` in devices.yml, or the Daylight
     app turns its own screen on), which the payload's `screens` op copies onto each player with

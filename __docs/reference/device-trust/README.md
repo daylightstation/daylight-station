@@ -16,7 +16,7 @@ Code: `__capabilities/device-trust/server/` (domain, application, adapters, api,
 
 | Thing | What it is |
 |---|---|
-| Device | A household device in `devices.yml` (`phone`, `gametab`). Its calls carry `X-Daylight-Device: fleet:<id>` and its inbox token as the bearer |
+| Device | A household device in `devices.yml` (`phone`, `tablet`). Its calls carry `X-Daylight-Device: fleet:<id>` and its inbox token as the bearer |
 | Key | An EC P-256 key made in the device's Android Keystore. The private half never leaves the Keystore; home keeps the public key (SPKI, base64url) and what its attestation said |
 | Purpose | `device`: signs without the person (hellos, taps). `biometric`: signs only inside a Class 3 biometric prompt, once per signature, and ends when a fingerprint is added |
 | Status | `pending` after enrollment, `active` once the owner confirms it, `revoked` after a revoke or when a newer key of the same purpose is confirmed (reason `replaced`) |

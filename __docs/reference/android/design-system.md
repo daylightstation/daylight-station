@@ -1,6 +1,6 @@
 # Android design system
 
-The native screens of the DaylightStation Android app (the phone, the game tablet) share one
+The native screens of the DaylightStation Android app (the phone, the tablet) share one
 set of tokens and components in `shell-kit`, aligned with Material 3 token for token. A
 screen asks for its window class, takes margins, gutters and column counts from it, and
 builds from the components below, so the same code lays out a phone in portrait and a
@@ -26,9 +26,9 @@ From `Configuration.screenWidthDp`:
 | Class | Width (dp) | Example | Margin | Gutter | Navigation | Sheets |
 |---|---|---|---|---|---|---|
 | COMPACT | under 600 | a phone in portrait | 16 | 12 | bottom bar | bottom sheet, full width |
-| MEDIUM | 600 to 839 | the game tablet in portrait (800) | 24 | 16 | rail | bottom sheet, at most 640 dp, centred |
+| MEDIUM | 600 to 839 | the tablet in portrait (800) | 24 | 16 | rail | bottom sheet, at most 640 dp, centred |
 | EXPANDED | 840 to 1199 | a tablet in portrait | 24 | 16 | rail | centred dialog, 560 dp |
-| LARGE | 1200 to 1599 | the game tablet in landscape (1280) | 24 | 24 | rail | centred dialog |
+| LARGE | 1200 to 1599 | the tablet in landscape (1280) | 24 | 24 | rail | centred dialog |
 | XLARGE | 1600 and up | a desktop-sized window | 24 | 24 | rail | centred dialog |
 
 Other values:
@@ -80,7 +80,7 @@ to left under an RTL locale. The column count follows the grid's own measured wi
 Use it for any set of peers: boxed choices, cover tiles, list items on a wide screen. The
 home uses four kinds:
 
-| Kind | Min width | Max columns | Phone | Game tablet (landscape) |
+| Kind | Min width | Max columns | Phone | Tablet (landscape) |
 |---|---|---|---|---|
 | Boxed choices (Services, Capture) | 180 dp | 4 | 2 | 4 |
 | Flat list items (Browse library, Player rows, screens) | 320 dp | 3 | 1 | 3 |
@@ -189,7 +189,7 @@ buttons. It is optional. Only a capability shell half that has a Compose screen 
 `gradle/compose-lib.gradle` (the Kotlin plugin, the Compose compiler, the Compose BOM, Material
 3, activity-compose) and depends on `:shell-kit-compose`. No shell release build is minified, so
 a device whose capabilities have no Compose screen gets no Kotlin runtime and no Compose in its
-APK. Today that is the kiosks (piano, Portal, Shield). The phone and the game tablet carry
+APK. Today that is the kiosks (piano, Portal, Shield). The phone and the tablet carry
 Compose through `notifications`. Versions are in the [build README](../../../_extensions/daylight-android/README.md#build).
 
 The cost, measured on 2026-11-28: the phone's debug APK went from 5.6 to 13.1 MB. The game
@@ -265,7 +265,7 @@ the shapes are the three radii, and Space, Motion and the window-class margins m
 
 `PhoneHomeActivity` (widgets shell) is built from these:
 
-- **Navigation**: `AdaptiveNav`. A bottom bar on a phone; a rail on the game tablet in either
+- **Navigation**: `AdaptiveNav`. A bottom bar on a phone; a rail on the tablet in either
   orientation. With a rail the top bar shows the section's name alone (the rail shows its
   icon beside it).
 - **Page**: side margins by class, the content capped at 1440 dp and centred.
@@ -357,7 +357,7 @@ Pending:
 
 ## Verifying a layout
 
-On the game tablet (`gametab`) the real window classes are LARGE in landscape and MEDIUM in
+On the tablet (`tablet`) the real window classes are LARGE in landscape and MEDIUM in
 portrait. COMPACT can be checked on the same tablet with an override, reset afterwards:
 
 ```bash

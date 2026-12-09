@@ -218,7 +218,7 @@ dismissed | hello-refused | hello-unauthorized`.
   the phone answers at most three per connection. Later hellos on a proven connection
   carry no proof. A device with no active key is accepted on its token.
 - **Per-device registry.** `InMemoryPushDeviceRegistry` keys by `deviceId`, so one
-  user may hold the phone and the game tablet at once (`devicesFor(username)`;
+  user may hold the phone and the tablet at once (`devicesFor(username)`;
   `currentFor` is the newest). A device is fresh for 2.5 × its own
   `helloEverySec`, at most 900 s (`PushRoute.helloFreshMs`); a device saving
   battery (`economy: true`, its background hello every 15 min) at most 2250 s.
