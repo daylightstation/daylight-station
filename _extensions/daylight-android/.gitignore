@@ -14,3 +14,4 @@ devices/*auth*
 /*/build/
 /capabilities/*/build/
 /capabilities/*/payload/build/
+/capabilities/*/shell/build/
