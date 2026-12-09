@@ -18,7 +18,8 @@ export function PlayerOverlayPaused({
   playerPositionDisplay,
   suppressForBlackout = false,
   isExhausted = false,
-  suppressPauseOverlay = false
+  suppressPauseOverlay = false,
+  episodePlace = null
 }) {
   // NOTE: `suppressForBlackout` / `suppressPauseOverlay` early returns are deliberately
   // NOT here. This component stays mounted across renders where those flags flip (e.g.
@@ -184,6 +185,12 @@ export function PlayerOverlayPaused({
               data-no-fullscreen="true"
             />
           </div>
+          {episodePlace && (
+            <div className="paused-episode-place" data-testid="paused-episode-place">
+              {episodePlace.show && <div className="paused-episode-place__row">▲ {episodePlace.show.title}</div>}
+              {episodePlace.season && <div className="paused-episode-place__row">▼ {episodePlace.season.title}</div>}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -201,7 +208,12 @@ PlayerOverlayPaused.propTypes = {
   playerPositionDisplay: PropTypes.string,
   suppressForBlackout: PropTypes.bool,
   isExhausted: PropTypes.bool,
-  suppressPauseOverlay: PropTypes.bool
+  suppressPauseOverlay: PropTypes.bool,
+  /** A paused TV episode's show and season a screen can open (lib/episodePlace.js). */
+  episodePlace: PropTypes.shape({
+    show: PropTypes.shape({ id: PropTypes.string, title: PropTypes.string }),
+    season: PropTypes.shape({ id: PropTypes.string, title: PropTypes.string }),
+  })
 };
 
 export default PlayerOverlayPaused;

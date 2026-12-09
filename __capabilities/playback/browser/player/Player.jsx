@@ -43,6 +43,7 @@ import { OnDeckCard } from './components/OnDeckCard.jsx';
 import { advanceSteps } from './advanceSteps.js';
 import { getPlayerQueueOpRegistry } from './lib/queueOpRegistry.js';
 import { getNaturalEndPolicy } from './lib/naturalEndPolicy.js';
+import { episodePlaceToOpen } from './lib/episodePlace.js';
 import { AuxiliaryPlayerContext } from './lib/auxiliaryPlayerContext.js';
 import { getTrackOwner, hasTrackOwners, subscribeTrackOwners } from './lib/trackPolicy.js';
 import { trackEngineFor } from './lib/engineTracks.js';
@@ -856,6 +857,8 @@ const Player = forwardRef(function Player(props, ref) {
   }, [currentMediaGuid, requestedRendererContentId, cancelPendingRendererOperation, clearRemountTimer]);
 
   const effectiveMeta = resolvedMeta || singlePlayerProps || null;
+  // A paused TV episode on a screen offers its season (Down) and show (Up).
+  const episodePlace = useMemo(() => episodePlaceToOpen(effectiveMeta), [effectiveMeta]);
   const plexId = queue?.plex || play?.plex || effectiveMeta?.plex || effectiveMeta?.assetId || null;
 
   // Live now-playing mirror for external session bridges (screen-framework
@@ -3346,6 +3349,7 @@ const Player = forwardRef(function Player(props, ref) {
       />
       <PlayerOverlayPaused
         {...overlayProps}
+        episodePlace={episodePlace}
         isExhausted={heldForCurrentVisit || overlayProps.isExhausted}
         suppressForBlackout={suppressOverlaysForBlackout}
         suppressPauseOverlay={props.suppressPauseOverlay}

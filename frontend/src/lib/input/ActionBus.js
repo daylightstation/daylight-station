@@ -53,6 +53,11 @@ export class ActionBus {
     return () => this.captures.delete(entry);
   }
 
+  /** Whether anything handles this action (a screen's `menu:open`, for one). */
+  hasSubscribers(action) {
+    return (this.subscribers.get(action)?.size ?? 0) > 0;
+  }
+
   /** Whether an active modal has claimed this semantic action (capture()). */
   hasCapture(action) {
     return [...this.captures].some(entry => entry.actions.has(action));

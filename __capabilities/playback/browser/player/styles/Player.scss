@@ -821,3 +821,14 @@ inset: 0;
         white-space: pre-wrap;
     }
 }
+
+// A paused TV episode's place: Up opens its show, Down its season (lib/episodePlace.js).
+.loading-overlay .paused-episode-place {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 1.6rem;
+    color: rgba(255, 255, 255, 0.85);
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+}
