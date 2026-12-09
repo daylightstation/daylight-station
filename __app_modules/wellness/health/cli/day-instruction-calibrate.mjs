@@ -5,8 +5,8 @@
 import { readTextFromPath } from '#system/utils/FileIO.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import yaml from 'js-yaml';
 import axios from 'axios';
+import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 import { JevAdapter } from '#adapters/ai/JevAdapter.mjs';
 import { createAiUsageLedger } from '#adapters/ai/AiUsageLedger.mjs';
 import { DayInstructionReader } from '../server/application/health/DayInstructionReader.mjs';
@@ -16,16 +16,16 @@ const TODAY = '2026-11-18';
 const FOODS = ['Oatmeal', 'Iced tea', 'Rice', 'Chicken', 'Whole wheat toast', 'Coffee'];
 const LATEST = ['Iced tea', 'Rice'];
 
-// YAML parse errors quote the source, which here holds the API key, so the
-// original error must never surface.
-export function readJevApiKey(base) {
+// Read through the secrets provider. Parse errors can quote the source, which
+// here holds the API key, so the original error must never surface.
+export async function readJevApiKey(base) {
   let apiKey;
   try {
-    apiKey = yaml.load(readTextFromPath(path.join(base, 'data/system/auth/jev.yml')))?.api_key;
+    apiKey = (await openSecrets({ dataDir: path.join(base, 'data') })).getSystemAuth('jev', 'api_key');
   } catch {
     apiKey = null;
   }
-  if (typeof apiKey !== 'string' || !apiKey) throw new Error('Unreadable system/auth/jev.yml');
+  if (typeof apiKey !== 'string' || !apiKey) throw new Error('Unreadable system jev credential');
   return apiKey;
 }
 
@@ -46,7 +46,7 @@ export function selectCases(cases, args) {
 export async function main() {
   const base = process.env.DAYLIGHT_BASE_PATH;
   if (!base) throw new Error('DAYLIGHT_BASE_PATH is required');
-  const apiKey = readJevApiKey(base);
+  const apiKey = await readJevApiKey(base);
   const logger = { info() {}, warn() {}, error() {}, debug() {} };
   const aiUsageLedger = createAiUsageLedger({ dir: path.join(base, 'data/system/history/ai-usage'), source: 'day-instruction-calibration', logger });
   const gateway = new JevAdapter({ apiKey }, { httpClient: axios, logger, aiUsageLedger }).scoped({ app: 'health', feature: 'day-instruction-calibration' });

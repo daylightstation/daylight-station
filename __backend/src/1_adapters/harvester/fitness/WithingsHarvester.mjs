@@ -264,8 +264,9 @@ export class WithingsHarvester extends IHarvester {
     }
 
     try {
-      // Read from disk (authStore) to get latest refresh token,
-      // NOT configService which caches at boot and never reloads.
+      // authStore re-reads the secrets store (getUserAuthFresh), so a refresh
+      // token rotated by a CLI or edited by hand is seen; configService's
+      // getUserAuth answers from the provider's memory.
       const authData = (await this.#authStore?.load?.(username, 'withings'))
         || this.#getUserAuth?.('withings', username)
         || {};

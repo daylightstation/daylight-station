@@ -13,7 +13,12 @@ export class DataServiceAuthAccountRepository extends IAuthAccountRepository {
   }
 
   #profile(username) { return this.#dataService.user.read('profile', username); }
-  #login(username) { return this.#dataService.user.read('auth/login', username); }
+  // Login state lives at account/login (it is app state, not a credential).
+  // Reads fall back to the legacy auth/login for one release; writes never go there.
+  #login(username) {
+    return this.#dataService.user.read('account/login', username)
+      ?? this.#dataService.user.read('auth/login', username);
+  }
   #toAccount(username, profile = this.#profile(username), login = this.#login(username)) {
     if (!profile) return null;
     return {
@@ -37,7 +42,7 @@ export class DataServiceAuthAccountRepository extends IAuthAccountRepository {
     this.#dataService.user.write('profile', {
       username, household_id: householdId, roles: ['sysadmin'], type: 'owner', group: 'primary',
     }, username);
-    this.#dataService.user.write('auth/login', {
+    this.#dataService.user.write('account/login', {
       password_hash: passwordDigest, invite_token: null, invited_by: null, invited_at: null, last_login: authenticatedAt,
     }, username);
     this.#dataService.household.write('household', {
@@ -48,18 +53,18 @@ export class DataServiceAuthAccountRepository extends IAuthAccountRepository {
 
   recordLogin(username, at) {
     const login = this.#login(username) || {};
-    this.#dataService.user.write('auth/login', { ...login, last_login: at }, username);
+    this.#dataService.user.write('account/login', { ...login, last_login: at }, username);
   }
 
   setCredentials(username, { passwordDigest, authenticatedAt }) {
-    this.#dataService.user.write('auth/login', {
+    this.#dataService.user.write('account/login', {
       password_hash: passwordDigest, invite_token: null, invited_by: null, invited_at: null, last_login: authenticatedAt,
     }, username);
   }
 
   createInvite(username, { token, invitedBy, invitedAt }) {
     const existing = this.#login(username) || {};
-    this.#dataService.user.write('auth/login', {
+    this.#dataService.user.write('account/login', {
       ...existing, invite_token: token, invited_by: invitedBy, invited_at: invitedAt, password_hash: null,
     }, username);
   }
@@ -75,7 +80,7 @@ export class DataServiceAuthAccountRepository extends IAuthAccountRepository {
   acceptInvite(username, { passwordDigest, displayName, authenticatedAt }) {
     const profile = this.#profile(username);
     const login = this.#login(username) || {};
-    this.#dataService.user.write('auth/login', {
+    this.#dataService.user.write('account/login', {
       ...login, password_hash: passwordDigest, invite_token: null, last_login: authenticatedAt,
     }, username);
     if (displayName && displayName !== profile?.display_name) {

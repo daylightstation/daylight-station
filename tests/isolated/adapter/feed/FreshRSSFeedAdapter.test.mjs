@@ -5,21 +5,19 @@ import { FreshRSSFeedAdapter } from "../../../../__app_modules/media/feed/server
 describe('FreshRSSFeedAdapter', () => {
   let adapter;
   let mockFetch;
-  let mockDataService;
+  let mockConfigService;
 
   const freshrssHost = 'https://rss.example.com';
   const apiKey = 'test-api-key-123';
 
   beforeEach(() => {
     mockFetch = vi.fn();
-    mockDataService = {
-      user: {
-        read: vi.fn().mockReturnValue({ key: apiKey }),
-      },
+    mockConfigService = {
+      getUserAuth: vi.fn().mockReturnValue({ key: apiKey }),
     };
     adapter = new FreshRSSFeedAdapter({
       freshrssHost,
-      dataService: mockDataService,
+      configService: mockConfigService,
       fetchFn: mockFetch,
     });
   });
@@ -124,11 +122,11 @@ describe('FreshRSSFeedAdapter', () => {
     test('reads API key from user auth file', async () => {
       mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ tags: [] }) });
       await adapter.getCategories('user_1');
-      expect(mockDataService.user.read).toHaveBeenCalledWith('auth/freshrss', 'user_1');
+      expect(mockConfigService.getUserAuth).toHaveBeenCalledWith('freshrss', 'user_1');
     });
 
     test('throws when no API key configured', async () => {
-      mockDataService.user.read.mockReturnValue(null);
+      mockConfigService.getUserAuth.mockReturnValue(null);
       await expect(adapter.getCategories('user_1')).rejects.toThrow('FreshRSS API key not configured');
     });
   });

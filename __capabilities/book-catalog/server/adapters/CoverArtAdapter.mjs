@@ -28,9 +28,8 @@ import { judgeCoverImage } from "../domain/BookCoverArt.mjs";
  * ## THE SEARCH IS THE LAST RUNG, AND IT IS OPTIONAL
  *
  * Google Programmable Search (`searchType=image`) is the only rung that needs a
- * key — `GOOGLE_API_KEY` + `GOOGLE_CSE_ID` in `household/auth/google.yml`,
- * whose own comment has said "for image search fallback" since the file was
- * written. Unkeyed, `searchImages` answers an empty list and the ladder simply
+ * key — `GOOGLE_API_KEY` + `GOOGLE_CSE_ID` in the household `google`
+ * credential. Unkeyed, `searchImages` answers an empty list and the ladder simply
  * ends one rung earlier.
  *
  * @module adapters/books/CoverArtAdapter

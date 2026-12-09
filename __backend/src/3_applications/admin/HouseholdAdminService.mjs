@@ -11,7 +11,7 @@
  * Data sources (relative to data root):
  * - household/household.yml         -- household settings + user list (task-13; was household/config/household.yml)
  * - users/{username}/profile.yml    -- per-user profiles
- * - users/{username}/auth/login.yml -- per-user login/auth data (read-only here)
+ * - users/{username}/account/login.yml -- per-user login state (read-only here; falls back to legacy auth/login.yml)
  * - household/hardware/devices.yml  -- device registry (task-13; was household/config/devices.yml)
  */
 import {
@@ -70,7 +70,7 @@ export class HouseholdAdminService {
     this.#configStore.writeMemberProfile(username, data);
   }
 
-  /** Read a user's login data from users/{username}/auth/login.yml */
+  /** Read a user's login data from users/{username}/account/login.yml (legacy auth/login.yml fallback is in the store) */
   #readLoginData(username) {
     return this.#configStore.readMemberLogin(username);
   }

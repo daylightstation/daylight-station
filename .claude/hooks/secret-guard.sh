@@ -15,7 +15,7 @@
 # a learner's real name reached the history on 2026-09-06.
 #
 # No secrets live in this file. Patterns come from three runtime sources:
-#   1. The FKB password, read from $DAYLIGHT_BASE_PATH/data/household/auth/fullykiosk.yml
+#   1. The FKB password, from the secrets provider (secrets.cli.mjs get household fullykiosk password)
 #      (plus its URL-encoded form, since docs embed it in curl URLs)
 #   2. Extra ERE patterns (one per line, # comments allowed) from the gitignored
 #      .claude/secret-patterns.local.txt
@@ -131,15 +131,28 @@ deny() {
 # --- 1) FKB password (read at runtime; never printed) ---
 BASE_PATH=$(grep -E '^DAYLIGHT_BASE_PATH=' "$REPO_ROOT/.env" 2>/dev/null | cut -d= -f2- | tr -d '"')
 [ -n "$BASE_PATH" ] || BASE_PATH=$(grep -E '^DAYLIGHT_BASE_PATH=' "${CLAUDE_PROJECT_DIR:-$REPO_ROOT}/.env" 2>/dev/null | cut -d= -f2- | tr -d '"')
-AUTH="${SECRET_GUARD_AUTH_FILE:-$BASE_PATH/data/household/auth/fullykiosk.yml}"
-if [ -f "$AUTH" ]; then
-  PW=$(grep -E '^password:' "$AUTH" | sed 's/^password:[[:space:]]*//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')
+# Asked of the secrets provider first (the credential may be encrypted or live in
+# Infisical). A checkout or build without the `get` command falls back to reading
+# the plain file; if neither yields a password the scan is skipped, loudly.
+HOOK_ROOT=$(cd "$(dirname "$(readlink -f "$0")")/../.." 2>/dev/null && pwd)
+if [ -n "${SECRET_GUARD_FKB_PASSWORD_CMD:-}" ]; then
+  PW=$(sh -c "$SECRET_GUARD_FKB_PASSWORD_CMD" 2>/dev/null | head -n 1)
+else
+  PW=$(DAYLIGHT_BASE_PATH="$BASE_PATH" node "$HOOK_ROOT/tools/cli/secrets.cli.mjs" get household fullykiosk password 2>/dev/null | head -n 1)
+  if [ -z "$PW" ] && [ -n "$BASE_PATH" ] && [ -f "$BASE_PATH/data/household/auth/fullykiosk.yml" ]; then
+    PW=$(grep -E '^password:' "$BASE_PATH/data/household/auth/fullykiosk.yml" | sed 's/^password:[[:space:]]*//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')
+  fi
+  if [ -z "$PW" ] && [ -n "$BASE_PATH" ]; then
+    echo "secret-guard: FKB password lookup failed; FKB scan skipped" >&2
+  fi
+fi
+if :; then
   if [ -n "$PW" ]; then
     PW_URI=$(jq -rn --arg v "$PW" '$v|@uri')
     WHERE=$(grep -nF -- "$PW" "$CONTENT" | head -3 | labels)
     [ -n "$WHERE" ] || WHERE=$(grep -nF -- "$PW_URI" "$CONTENT" | head -3 | labels)
     if [ -n "$WHERE" ]; then
-      deny "BLOCKED: the content being committed/pushed contains the FKB password (source: data/household/auth/fullykiosk.yml).
+      deny "BLOCKED: the content being committed/pushed contains the FKB password (source: the household fullykiosk credential).
 $WHERE
 Tracked docs must keep the <rotated-fkb-password-urlencoded> placeholder — revert that hunk first. Committing it requires the user's explicit two-key authorization phrase."
     fi

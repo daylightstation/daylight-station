@@ -250,7 +250,13 @@ export class InfisicalOverlaySecretsProvider extends ISecretsProvider {
 
   getSecret(key) { return this.#inner.getSecret(key); }
   getSystemAuth(platform, key) { return this.#inner.getSystemAuth(platform, key); }
+  getSystemAuthService(platform) { return this.#inner.getSystemAuthService?.(platform) ?? null; }
   getUserAuth(username, service) { return this.#inner.getUserAuth(username, service); }
+  async readUserAuthFresh(username, service) {
+    return typeof this.#inner.readUserAuthFresh === 'function'
+      ? this.#inner.readUserAuthFresh(username, service)
+      : this.#inner.getUserAuth(username, service);
+  }
 
   // ─── Writes (unchanged: they go to the file provider) ──
 
@@ -259,7 +265,7 @@ export class InfisicalOverlaySecretsProvider extends ISecretsProvider {
   setUserAuth(username, service, value) { return this.#inner.setUserAuth(username, service, value); }
   setHouseholdAuth(householdId, service, value) { return this.#inner.setHouseholdAuth(householdId, service, value); }
 
-  async flush() { await this.#inner.flush?.(); }
+  async flush(opts) { return (await this.#inner.flush?.(opts)) ?? { pending: 0 }; }
 }
 
 export default InfisicalOverlaySecretsProvider;

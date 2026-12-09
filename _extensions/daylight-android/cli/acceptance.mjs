@@ -21,6 +21,7 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { fleetFromProvider } from './providerFleet.mjs';
 import { devicesDir } from '../tools/devices-dir.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -893,13 +894,9 @@ export async function runAcceptance({ deviceFile, host, token, opts, deps = {} }
   return counts.FAIL > 0 ? 1 : 0;
 }
 
+/** The tokens file named by the environment, or null: the fleet then comes from the secrets provider. */
 function tokensPath() {
-  if (process.env.DAYLIGHT_ANDROID_TOKENS) return process.env.DAYLIGHT_ANDROID_TOKENS;
-  // Legacy location; the tokens now live in Infisical. Run this CLI through
-  // tools/private-from-infisical.sh, which sets DAYLIGHT_ANDROID_TOKENS.
-  const legacy = process.env.DAYLIGHT_BASE_PATH ? join(process.env.DAYLIGHT_BASE_PATH, 'data/household/auth/daylight-android.yml') : null;
-  if (legacy && existsSync(legacy)) return legacy;
-  throw new Error('no tokens file: run through tools/private-from-infisical.sh (it reads the device file from Infisical), or set DAYLIGHT_ANDROID_TOKENS');
+  return process.env.DAYLIGHT_ANDROID_TOKENS || null;
 }
 
 /** The device file, refused for a device with no control API. */
@@ -946,7 +943,7 @@ export async function main(argv, deps = {}) {
     }
     return 0;
   }
-  const fleet = deps.fleet ?? readTokensFile(tokensPath());
+  const fleet = deps.fleet ?? (tokensPath() ? readTokensFile(tokensPath()) : await fleetFromProvider());
   const { host, token, overridden } = resolveTarget(opts.device, opts, fleet);
   if (overridden) (deps.out ?? ((line) => console.log(line)))(`the token goes to ${host} (--host), not the tokens file's host`);
   return runAcceptance({ deviceFile, host, token, opts, deps });

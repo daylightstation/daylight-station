@@ -4,7 +4,7 @@
  * Actions:
  *   dscli finance accounts   — List Buxfer accounts with balances.
  *
- * Auth from data/household/auth/buxfer.yml.
+ * Auth from the household `buxfer` credential.
  */
 
 import { printJson, printError, EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_CONFIG, EXIT_BACKEND } from "../../../../tools/cli/_output.mjs";
@@ -35,7 +35,7 @@ Actions:
 Flags:
   --direct    Bypass the bootstrap factory and call the finance provider
               directly (BUXFER_EMAIL/BUXFER_PASSWORD env or
-              docker exec to read data/household/auth/buxfer.yml).
+              the secrets provider's household buxfer credential).
               Useful when the backend isn't running. Read actions only.
 `.trimStart();
 

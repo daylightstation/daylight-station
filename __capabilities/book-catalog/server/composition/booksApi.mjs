@@ -17,7 +17,7 @@ import { bookCoverPath, createBooksRouter } from "../api/books.mjs";
  * decides WHICH gateways exist: OpenLibrary always, Google Books when the
  * household holds a Books-restricted key.
  *
- * The key is `GOOGLE_BOOKS_API_KEY` in `household/auth/google.yml` — a second,
+ * The key is `GOOGLE_BOOKS_API_KEY` in the household `google` credential — a second,
  * Books-only key, because Google refuses to add Books API to the CSE key's
  * restriction list. Absent, Google is still wired keyless: that path is
  * usually 429 (shared anonymous quota), and ResolveBook treats a throw as
@@ -31,7 +31,7 @@ import { bookCoverPath, createBooksRouter } from "../api/books.mjs";
  * so a cover host being down cannot cost a lookup its title.
  *
  * The cover ladder's last rung is a Google image search, keyed by
- * `GOOGLE_API_KEY` + `GOOGLE_CSE_ID` from the same `household/auth/google.yml`.
+ * `GOOGLE_API_KEY` + `GOOGLE_CSE_ID` from the same household `google` credential.
  * Absent, the ladder simply ends one rung earlier.
  *
  * @param {object} deps

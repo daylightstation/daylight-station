@@ -1806,8 +1806,8 @@ export function createHarvesterServices(config) {
   const getUserDir = (user) => configService.getUserDir(user);
   const secret = (key) => configService?.getSecret?.(key);
   // OAuth client credentials are system-scoped; user auth holds refresh tokens.
-  // Do not use the legacy flat-secret names here: production stores these in
-  // data/system/auth/google.yml.
+  // Do not use the legacy flat-secret names here: production stores these as
+  // the system `google` credential.
   const googleClientId = configService.getSystemAuth?.('google', 'client_id') || secret('GOOGLE_CLIENT_ID');
   const googleClientSecret = configService.getSystemAuth?.('google', 'client_secret') || secret('GOOGLE_CLIENT_SECRET');
   const googleRedirectUri = configService.getSystemAuth?.('google', 'redirect_uri') || secret('GOOGLE_REDIRECT_URI');

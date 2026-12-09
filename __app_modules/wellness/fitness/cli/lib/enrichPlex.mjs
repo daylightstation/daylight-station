@@ -15,6 +15,7 @@
  */
 
 import path from 'path';
+import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 import { fileExists as existsSync, readDirectory as readdirSync } from '#system/utils/FileIO.mjs';
 import moment from 'moment-timezone';
 import { parseArgs, bool, str } from "./argv.mjs";
@@ -54,10 +55,9 @@ export async function run(argv, ctx) {
   // ----------------------------------------------------------------
   // Plex config
   // ----------------------------------------------------------------
-  const plexAuthPath = path.join(ctx.dataDir, 'household', 'auth', 'plex');
-  const plexAuth = ctx.loadYamlSafe(plexAuthPath);
+  const plexAuth = (await openSecrets({ dataDir: ctx.dataDir })).getHouseholdAuth('plex');
   if (!plexAuth?.token) {
-    throw new CliError(`No Plex token found at ${plexAuthPath}`);
+    throw new CliError('No Plex token found in the household `plex` credential');
   }
   const plexToken = plexAuth.token;
 

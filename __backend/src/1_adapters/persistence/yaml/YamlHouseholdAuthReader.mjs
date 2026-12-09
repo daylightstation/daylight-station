@@ -1,30 +1,36 @@
 /**
- * A household auth file read from disk now, not from the config cached at start: a
- * token check that missed asks again, so a rotated token works without a restart.
- * Null when the file cannot be read (the caller keeps what it had).
+ * A household credential read fresh, not from the copy cached at start: a token
+ * check that missed asks again, so a rotated token works without a restart. The
+ * secrets provider decides where it comes from (a file, an encrypted file or
+ * Infisical) and whether a refresh is needed.
+ * Null when it cannot be read (the caller keeps what it had).
  *
  * Layer: ADAPTER (1_adapters/persistence/yaml).
  *
  * @module adapters/persistence/yaml/YamlHouseholdAuthReader
  */
-import { readYamlFromPath } from '#system/utils/FileIO.mjs';
 
 const SAFE_REF = /^[A-Za-z0-9_-]{1,64}$/;
 
 export class YamlHouseholdAuthReader {
-  #resolve;
+  #configService;
 
-  /** @param {{resolvePath:(relativePath:string)=>string}} deps the household path resolver */
-  constructor({ resolvePath } = {}) {
-    if (typeof resolvePath !== 'function') throw new TypeError('YamlHouseholdAuthReader requires resolvePath');
-    this.#resolve = resolvePath;
+  /** @param {{configService:{refreshHouseholdAuth:Function,getHouseholdAuth:Function}}} deps */
+  constructor({ configService } = {}) {
+    if (typeof configService?.getHouseholdAuth !== 'function') {
+      throw new TypeError('YamlHouseholdAuthReader requires configService');
+    }
+    this.#configService = configService;
   }
 
-  /** @param {string} ref auth file name (e.g. "daylight-android") */
+  /** @param {string} ref credential name (e.g. "daylight-android") */
   read(ref) {
     if (!SAFE_REF.test(String(ref))) return null;
     try {
-      return readYamlFromPath(this.#resolve(`auth/${ref}`)) ?? null;
+      // The caller is synchronous, so a refresh that returns a promise runs behind
+      // this answer (the value in effect now); the next read sees what it fetched.
+      this.#configService.refreshHouseholdAuth?.(ref)?.catch?.(() => {});
+      return this.#configService.getHouseholdAuth(ref) ?? null;
     } catch {
       return null;
     }

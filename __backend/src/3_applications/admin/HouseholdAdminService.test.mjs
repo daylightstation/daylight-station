@@ -3,7 +3,7 @@
  *
  * Driven over the REAL YamlAdminConfigStore on a temp data root, so every
  * assertion reads what actually landed on disk: household/household.yml,
- * users/<name>/profile.yml, users/<name>/auth/login.yml and
+ * users/<name>/profile.yml, users/<name>/account/login.yml and
  * household/hardware/devices.yml. Nothing is faked but the directory.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -37,7 +37,7 @@ beforeEach(() => {
     timezone: 'America/Los_Angeles',
   });
   writeYaml('users/learner-a/profile.yml', { version: '1.0', username: 'learner-a', display_name: 'Learner A', type: 'adult' });
-  writeYaml('users/learner-a/auth/login.yml', { password_hash: '$2b$10$abc', invited_at: '2026-01-02', invited_by: 'learner-b', last_login: '2026-11-28T09:00:00Z' });
+  writeYaml('users/learner-a/account/login.yml', { password_hash: '$2b$10$abc', invited_at: '2026-01-02', invited_by: 'learner-b', last_login: '2026-11-28T09:00:00Z' });
   writeYaml('household/hardware/devices.yml', {
     daylightHost: 'http://daylight.test',
     devices: {
@@ -131,6 +131,12 @@ describe('members', () => {
     expect(member.display_name).toBe('Learner A');
     expect(authStatus).toEqual({ hasPassword: true, invitedAt: '2026-01-02', invitedBy: 'learner-b', lastLogin: '2026-11-28T09:00:00Z' });
     expect(JSON.stringify({ member, authStatus })).not.toContain('$2b$');
+  });
+
+  it('falls back to the legacy auth/login.yml when account/login.yml is absent', () => {
+    writeYaml('users/learner-b/profile.yml', { username: 'learner-b' });
+    writeYaml('users/learner-b/auth/login.yml', { password_hash: '$2b$10$old', last_login: '2026-01-01' });
+    expect(service.getMember('learner-b').authStatus.hasPassword).toBe(true);
   });
 
   it('reports a member with no login file as having no password', () => {

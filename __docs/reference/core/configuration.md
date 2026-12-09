@@ -860,6 +860,129 @@ refresh_token: ...
 
 ## Secrets Management
 
+### Providers
+
+The layout below is public, so a plain-text file at a documented path is a
+treasure map: anyone who gets a copy of the data folder, a backup, or a synced
+share knows where every token lives. Pick a provider that keeps nothing useful at
+those paths. `secrets.provider` in `system/config/system.yml` selects it:
+
+| Provider | Where values live | Use it when |
+|---|---|---|
+| `encrypted` | The same files and paths, every value AES-256-GCM encrypted (`ENC[...]`) | Default recommendation for a self-hosted install |
+| `infisical` | A self-hosted Infisical project; nothing on disk | You run Infisical |
+| `yaml` | Plain text | Development only. At boot it logs `secrets.plaintext {count, files}` |
+
+`encrypted` needs this release or later: every reader now goes through the
+provider, so nothing reads the auth files directly.
+
+No provider protects against someone who controls the running host: the app
+must hold its secrets in memory. What they protect is every copy made outside
+the running app.
+
+**Which scope a credential belongs to.**
+
+- **system** — the app's own registration with an outside service: OAuth client
+  id/secret, bot tokens, app-wide API keys.
+- **household** — shared home accounts and devices: media server, home automation,
+  kiosks, the family finance login.
+- **user** — one person's own accounts and tokens.
+
+**Encrypted files.**
+
+```yaml
+secrets:
+  provider: encrypted
+  encrypted:
+    key: { source: env, var: DAYLIGHT_SECRETS_KEY }
+    # key: { source: file, path: {key-file} }                       # never inside the data folder
+    # key: { source: command, command: [op, read, "op://{vault}/{item}/key"] }   # any vault CLI; no shell, 10 s
+```
+
+The key is 32 bytes, base64 or hex (`node tools/cli/secrets.cli.mjs keygen`).
+A key file inside the data folder is refused at boot. Each file carries
+`_encryption: {version, key_id}`; a different key fails the boot naming the file
+(`key_mismatch`), and a value copied to another field or file, or altered, fails
+with `auth_failed`. So does a file that exists but cannot be read (`unreadable`),
+is empty, does not parse or is not a mapping (`malformed`), or names a version
+other than 1 (`unsupported_version`). A plain value in an encrypted install is
+served and logged `secrets.plaintext_value {file, field}`. Files are written
+0600; an existing file keeps its mode. Convert an install with
+`secrets.cli.mjs encrypt` (dry run) then `encrypt --apply`; it lists `_backups`
+folders that still hold plain text and leaves deleting them to you. App state
+(`login`, `sessions`) is never encrypted; `status` counts it separately.
+`secrets.cli.mjs decrypt [--apply]` undoes it, and refuses (writing nothing)
+unless the configured key is the one every file names.
+
+**Infisical.**
+
+```yaml
+secrets:
+  provider: infisical
+  infisical:
+    projectId: {project-id}      # or INFISICAL_PROJECT_ID
+    environment: prod
+    fallback: yaml               # migration only: a name missing from Infisical is read from YAML
+    bootTimeoutMs: 15000         # how long boot waits for the first load (default 15000)
+```
+
+`secrets.infisical.householdAuth` (the overlay for file providers, below) is
+refused with `provider: infisical` (`INFISICAL_OVERLAY_CONFLICT`, naming the
+keys): migrate those names with `migrate-infisical --from-overlay`, then remove
+the mapping.
+
+Project layout, one folder level: `/system`, `/household` (`/household_{id}` for
+another household), `/user_{username}`. Each file becomes `{service}__{field}`
+secrets, case preserved (`plex__token`, `fullykiosk-piano__password`); values
+that are not strings are stored as `json:` + JSON. Flat `system/secrets.yml` keys
+sit in `/system` unchanged.
+
+Credentials: `INFISICAL_DOMAIN`, `INFISICAL_CLIENT_ID`, `INFISICAL_PROJECT_ID`,
+and the client secret as a **read-only mounted file** named by
+`INFISICAL_CLIENT_SECRET_FILE` (outside the data folder; keeps it out of
+`docker inspect`). `INFISICAL_CLIENT_SECRET` still works and is weaker. Harden
+the machine identity in Infisical: trusted IPs limited to the host, a short
+access-token TTL, read on the whole project and write only on the token secrets
+that refresh at runtime. Give command-line tools a separate read-only identity.
+Missing settings fail the boot (`INFISICAL_NOT_CONFIGURED`).
+
+Behaviour: every folder is loaded at boot and reloaded every 5 minutes; a failed
+reload keeps the values in effect. Unreachable at boot → the app starts after
+`bootTimeoutMs` with `status().state = unavailable`, retries after 5 s, doubling
+to every 60 s, and serves the fallback (if set) or nothing. Each name read as
+missing meanwhile is logged once (`secrets.read.miss_while_unavailable {scope,
+service}`), and recovery logs `secrets.infisical.recovered {missedReads}`: a
+component that read its credential once at startup holds nothing until it is
+restarted. Writes (a refreshed OAuth token) are in memory at once and written
+field by field in the background, one at a time per service, retried with
+backoff until they land. A write Infisical refuses for good (a 4xx other than
+401/408/429, e.g. an identity not allowed to write that name) is dropped and
+logged `secrets.write.rejected {scope, service, status}` at error and counted in
+`status().rejectedWrites`; a missing `/user_{name}` folder is created once and
+the write retried. SIGTERM waits up to 5 s for writes. A command-line tool that
+saves a token checks `flushSecrets()`'s `{pending}` and exits non-zero if the
+write did not land. Harvesters read user tokens with `getUserAuthFresh`, which
+re-lists that user's folder (at most every 30 s), so a token refreshed by a CLI
+is seen without a restart. Nothing is cached to disk. Logs:
+`secrets.read.first {scope, service, source}` (once per name — the evidence for
+what is still read), `secrets.fallback.read`, `secrets.write.retry`,
+`secrets.infisical.load_failed`. Never a value.
+
+Moving an install: `secrets.cli.mjs migrate-infisical` (dry run: folder, name,
+create/same/skip per secret; never values) then `--apply` with an identity that
+can write. It only creates: a name Infisical already holds with another value (a
+token refreshed there since) is reported `skip:differs` and left alone unless
+`--overwrite` is given. `--only <folder>/<service>` (`household/plex`,
+`user_{name}/strava`) limits it to one service. `--from-overlay
+--source-project {id}` moves what an old `householdAuth` overlay read, from the
+project it read it, into `/household`. Run with `fallback: yaml` for a while,
+watch `secrets.fallback.read`, then remove the fallback and the YAML.
+
+**Command line.** Tools read credentials through the provider
+(`openSecrets({ dataDir })` in `#composition/secrets/openSecrets.mjs`), never the
+files. `node tools/cli/secrets.cli.mjs get household {service} {field}` prints one
+value for shell scripts.
+
 ### System Secrets (secrets.yml)
 
 System-wide API keys shared across all users/households:
