@@ -24,6 +24,7 @@ import { fileURLToPath } from 'url';
 import yaml from 'js-yaml';
 import dotenv from 'dotenv';
 import { buildActivityDescription } from "../server/domain/services/buildActivityDescription.mjs";
+import { activityWindowOf } from "../server/application/activityWindow.mjs";
 import { fitnessHistoryDir } from "./lib/context.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -202,6 +203,18 @@ async function renameActivity(accessToken, activityId, newName, description) {
   return res.json();
 }
 
+/** The activity itself, for its time span (null when it cannot be read). */
+async function fetchActivity(accessToken, activityId) {
+  const res = await fetch(`https://www.strava.com/api/v3/activities/${activityId}`, {
+    headers: { 'Authorization': `Bearer ${accessToken}` },
+  });
+  if (res.status === 429) {
+    const retryAfter = res.headers.get('retry-after') || '900';
+    throw new Error(`Rate limited. Retry after ${retryAfter}s`);
+  }
+  return res.ok ? res.json() : null;
+}
+
 function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 // --- Session lookup ---
@@ -329,12 +342,14 @@ function buildFallbackPayload(row) {
 /**
  * Resolve enrichment payload: session-based (primary) or TSV (fallback).
  */
-async function resolvePayload(session, row) {
-  // Primary: session-based via buildStravaDescription
+async function resolvePayload(session, row, window = null) {
+  // Primary: session-based via buildStravaDescription. `window` is the
+  // activity's own span: a household session can outlast one person's
+  // activity, and what played after they stopped is not theirs.
   if (session) {
     try {
       await hydrateSessionMedia(session);
-      const result = buildActivityDescription(session, {});
+      const result = buildActivityDescription(session, {}, null, { window });
       if (result?.name) return { ...result, source: 'session' };
     } catch { /* fall through to TSV */ }
   }
@@ -481,6 +496,8 @@ async function renameOnStrava(rows) {
     const preview = renames.slice(offset, offset + Math.min(limit, 20));
     for (const r of preview) {
       if (r.session) {
+        // Dry run reads no activity, so it previews the whole session; --apply
+        // describes only the activity's own span and may title it differently.
         const result = buildActivityDescription(r.session, {});
         const title = result?.name || '(needs Plex hydration)';
         console.log(`  ${r.stravaId} \u2192 [session] ${title}`);
@@ -502,7 +519,8 @@ async function renameOnStrava(rows) {
   for (let i = 0; i < toProcess.length; i++) {
     const { stravaId, session, row } = toProcess[i];
     try {
-      const payload = await resolvePayload(session, row);
+      const activity = session ? await fetchActivity(accessToken, stravaId) : null;
+      const payload = await resolvePayload(session, row, activityWindowOf(activity));
       if (!payload?.name) {
         console.log(`[${i + 1}/${toProcess.length}] - ${stravaId}: no enrichment available`);
         continue;
@@ -519,7 +537,8 @@ async function renameOnStrava(rows) {
         await delay(16 * 60 * 1000);
         try {
           const retryToken = await getStravaToken();
-          const payload = await resolvePayload(session, row);
+          const activity = session ? await fetchActivity(retryToken, stravaId) : null;
+          const payload = await resolvePayload(session, row, activityWindowOf(activity));
           if (payload?.name) {
             await renameActivity(retryToken, stravaId, payload.name, payload.description);
             success++; failed--;

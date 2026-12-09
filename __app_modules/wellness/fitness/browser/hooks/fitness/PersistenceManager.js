@@ -367,9 +367,12 @@ const mapSeriesKeysForPersist = (series) => {
  * - All other events pass through unchanged.
  *
  * @param {Array} events - Raw event list
+ * @param {Object} [options]
+ * @param {number|null} [options.sessionEndMs] - the session's end; an item still
+ *   playing when the session ends is given this as its end
  * @returns {Array} Consolidated events sorted by timestamp
  */
-const _consolidateEvents = (events) => {
+const _consolidateEvents = (events, { sessionEndMs = null } = {}) => {
   if (!Array.isArray(events)) return [];
 
   // ── Challenges: pair start+end by challengeId ──
@@ -408,16 +411,26 @@ const _consolidateEvents = (events) => {
     }
 
     // ── Media grouping ──
+    // One item can play more than once (stopped, then started again). The
+    // span runs from its FIRST start to its LAST end; a restart after the last
+    // end means it was still playing. Overwriting the start while keeping the
+    // old end recorded "Max Built — Chest 1" as 14:21:51 -> 14:21:36
+    // (2026-12-01): an end before its start.
     if (type === 'media_start') {
       const id = evt.data?.contentId || evt.data?.mediaKey || `unknown_${ts}`;
-      if (!mediaMap.has(id)) mediaMap.set(id, { startEvt: evt, endEvt: null, pauses: [] });
-      else mediaMap.get(id).startEvt = evt;
+      const entry = mediaMap.get(id);
+      if (!entry) mediaMap.set(id, { startEvt: evt, lastStartEvt: evt, endEvt: null, pauses: [] });
+      else {
+        if (!entry.startEvt || ts < (Number(entry.startEvt.timestamp) || 0)) entry.startEvt = evt;
+        if (!entry.lastStartEvt || ts >= (Number(entry.lastStartEvt.timestamp) || 0)) entry.lastStartEvt = evt;
+      }
       continue;
     }
     if (type === 'media_end') {
       const id = evt.data?.contentId || evt.data?.mediaKey || `unknown_${ts}`;
-      if (!mediaMap.has(id)) mediaMap.set(id, { startEvt: null, endEvt: evt, pauses: [] });
-      else mediaMap.get(id).endEvt = evt;
+      const entry = mediaMap.get(id);
+      if (!entry) mediaMap.set(id, { startEvt: null, lastStartEvt: null, endEvt: evt, pauses: [] });
+      else if (!entry.endEvt || ts >= (Number(entry.endEvt.timestamp) || 0)) entry.endEvt = evt;
       continue;
     }
     if (type === 'media_pause' || type === 'media_resume') {
@@ -535,7 +548,7 @@ const _consolidateEvents = (events) => {
 
   // ── Build consolidated media events ──
   const mediaEvents = [];
-  for (const [id, { startEvt, endEvt, pauses }] of mediaMap) {
+  for (const [id, { startEvt, lastStartEvt, endEvt, pauses }] of mediaMap) {
     const s = startEvt?.data || {};
     const e = endEvt?.data || {};
 
@@ -549,7 +562,17 @@ const _consolidateEvents = (events) => {
     // See ops:docs/_wip/bugs/2026-09-01-media-duration-divided-twice.md
     const nominalSeconds = s.durationSeconds ?? e.durationSeconds ?? null;
     const startMs = Number(startEvt?.timestamp) || null;
-    const endMs = Number(endEvt?.timestamp) || null;
+    const lastStartMs = Number(lastStartEvt?.timestamp) || startMs;
+    let endMs = Number(endEvt?.timestamp) || null;
+    // Restarted after its last end: still playing.
+    if (endMs != null && lastStartMs != null && endMs < lastStartMs) endMs = null;
+    // Still playing when the session ended: it ended with the session. Without
+    // this the item had no span and was ranked by its nominal length, so a
+    // kids' video started in the last minute outranked a finished workout
+    // (2026-12-08).
+    if (endMs == null && startMs != null && Number.isFinite(sessionEndMs) && sessionEndMs > startMs) {
+      endMs = sessionEndMs;
+    }
     const playedSeconds = (startMs != null && endMs != null && endMs > startMs)
       ? (endMs - startMs) / 1000
       : null;
@@ -1009,7 +1032,9 @@ export class PersistenceManager {
 
     // Consolidate events: group start/end pairs and collapse overlay spam
     if (Array.isArray(sessionData.timeline?.events)) {
-      sessionData.timeline.events = _consolidateEvents(sessionData.timeline.events);
+      sessionData.timeline.events = _consolidateEvents(sessionData.timeline.events, {
+        sessionEndMs: sessionData.endTime,
+      });
     }
 
     // Require minimum ticks
