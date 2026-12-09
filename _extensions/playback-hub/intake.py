@@ -11,8 +11,10 @@ devices.yml, one entry per phone:
         mac: DC:69:E2:E5:AB:E8
         controller: hci8    # a controller no headset slot uses
 """
+import os
 import re
 import shlex
+import subprocess
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 MAC_RE = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
@@ -80,3 +82,98 @@ def parse_player(text):
             "duration_ms": uints.get("Duration"),
         },
     }
+
+
+PW_ENV = {"XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR") or "/run/user/1000"}
+
+
+def _run(argv, timeout=5):
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                           env={**os.environ, **PW_ENV})
+        return (p.returncode, p.stdout)
+    except (OSError, subprocess.TimeoutExpired):
+        return (1, "")
+
+
+def read_state(entry, run=_run):
+    rc, out = run(["busctl", "get-property", "org.bluez", entry["device_path"] + "/player0",
+                   "org.bluez.MediaPlayer1", "Status", "Position", "Track"])
+    return parse_player(out) if rc == 0 else None
+
+
+def is_connected(entry, run=_run):
+    rc, out = run(["busctl", "get-property", "org.bluez", entry["device_path"],
+                   "org.bluez.Device1", "Connected"])
+    return rc == 0 and out.strip() == "b true"
+
+
+def send_command(entry, command, run=_run):
+    method = player_method(command)
+    if not method:
+        return False
+    rc, _ = run(["busctl", "call", "org.bluez", entry["device_path"] + "/player0",
+                 "org.bluez.MediaPlayer1", method])
+    return rc == 0
+
+
+def ensure_trusted(entry, run=_run):
+    """An untrusted phone's A2DP channel is rejected when no agent is up."""
+    rc, out = run(["busctl", "get-property", "org.bluez", entry["device_path"],
+                   "org.bluez.Device1", "Trusted"])
+    if rc == 0 and out.strip() == "b false":
+        run(["busctl", "set-property", "org.bluez", entry["device_path"],
+             "org.bluez.Device1", "Trusted", "b", "true"])
+
+
+def ensure_sink(entry, run=_run, spawn=subprocess.Popen):
+    """A loopback sink per phone, never the default; its output goes nowhere."""
+    rc, out = run(["pw-link", "-i"])
+    if rc == 0 and (entry["sink"] + ":playback_FL") in out:
+        return False
+    spawn(["pw-loopback", "-m", "[FL FR]",
+           "--capture-props=media.class=Audio/Sink node.name=%s node.description=Daylight-Intake-%s audio.position=[FL,FR]"
+           % (entry["sink"], entry["id"]),
+           "--playback-props=node.name=%s-out node.autoconnect=false node.passive=true" % entry["sink"]],
+          env={**os.environ, **PW_ENV}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
+
+
+def link_once(entry, run=_run):
+    """Link the phone's stream node into its sink. The node exists only while
+    the phone streams and stays suspended (the phone gives up) until linked."""
+    node_prefix = "bluez_input." + entry["mac"].replace(":", "_") + "."
+    rc, outs = run(["pw-link", "-o"])
+    if rc != 0:
+        return None
+    node = next((l.split(":")[0] for l in outs.splitlines() if l.startswith(node_prefix)), None)
+    if not node:
+        return None
+    _, links = run(["pw-link", "-l"])
+    if _is_linked(links, node, entry["sink"]):
+        return None
+    for ch in ("FL", "FR"):
+        run(["pw-link", "%s:output_%s" % (node, ch), "%s:playback_%s" % (entry["sink"], ch)])
+    return node
+
+
+def _is_linked(listing, node, sink):
+    lines = listing.splitlines()
+    for i, line in enumerate(lines):
+        if line.strip() == node + ":output_FL":
+            j = i + 1
+            while j < len(lines) and lines[j].startswith(" "):
+                if (sink + ":playback_FL") in lines[j]:
+                    return True
+                j += 1
+    return False
+
+
+def stream_argv(entry, bitrate_k=128):
+    """Live MP3 of the phone's sink on stdout. Low latency: no read-ahead."""
+    sink = shlex.quote(entry["sink"])
+    return ["sh", "-c",
+            "pw-record --target %s -P '{ stream.capture.sink=true node.name=%s-tap }' "
+            "--format s16 --rate 48000 --channels 2 - "
+            "| ffmpeg -hide_banner -loglevel error -fflags nobuffer -f s16le -ar 48000 -ac 2 -i - "
+            "-c:a libmp3lame -b:a %dk -flush_packets 1 -f mp3 pipe:1" % (sink, sink, bitrate_k)]
