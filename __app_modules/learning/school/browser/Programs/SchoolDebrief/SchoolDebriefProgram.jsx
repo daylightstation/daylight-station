@@ -15,6 +15,7 @@ import RetryButton from "./RetryButton.jsx";
 import SummaryItem from "./items/SummaryItem.jsx";
 import TalkToGrownUpItem from "./items/TalkToGrownUpItem.jsx";
 import { useSchoolApi, useScopedSchoolClient } from "../../runtime/useSchoolApi.js";
+import { useOwnExit } from "../../useOwnExit.js";
 import "./SchoolDebrief.scss";
 
 // "Still there?" at the first stall (45 s, spec §6); close to the keypad 5 minutes after the last input.
@@ -241,6 +242,8 @@ export default function SchoolDebriefProgram({ learnerId, learnerName = null, de
       : view.phase === 'clarify' ? 'One more thing'
         : prompts?.length && promptIdx < prompts.length ? `Part ${promptIdx + 1} of ${prompts.length}` : null;
   const steps = debriefSteps({ prompts, view: day ? view : (doneOnOpen ? todayView : null), day: day ?? (doneOnOpen ? todayView?.studyDay : null), promptIdx });
+  // Every screen has a way out: the finished ones their Done, the rest the rail's "Stop for now".
+  useOwnExit(Boolean(onExit));
   const stop = onExit && !finished ? () => { schoolDebriefLog.stop({ day, phase: view?.phase ?? null, promptIdx }); onExit(); } : null;
 
   return (

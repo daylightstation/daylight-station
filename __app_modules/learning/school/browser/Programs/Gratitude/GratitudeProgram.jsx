@@ -9,6 +9,7 @@ import { useProgramKeys } from '../shared/useProgramKeys.js';
 import { useInputStall } from '../shared/useInputStall.js';
 import { useGratitudeApi } from '../../runtime/useSchoolFeatureApi.js';
 import { gratitudeLog } from './gratitudeLog.js';
+import { useOwnExit } from '../../useOwnExit.js';
 import './GratitudeProgram.scss';
 const IDLE_THRESHOLDS=[45_000,120_000,300_000];
 // Phases in which the answer box is open and a draft may be saved.
@@ -73,6 +74,8 @@ export default function GratitudeProgram({learnerId,learnerName=null,gratitudeGr
   const close=()=>{gratitudeLog.closed({phase:view?.phase??null});onExit?.();};
   // Preschool screens ignore the keyboard: only the big buttons do anything.
   useProgramKeys({arrowleft:close,...(view?.phase==='completed'?{enter:onExit}:{})},{enabled:view?.mode!=='preschool'});
+  // "Back to School" on the no-grant and completed screens is this program's own exit (preschool claims its own).
+  useOwnExit(!gratitudeGrant || !learnerId || (view?.mode !== 'preschool' && view?.phase === 'completed'));
   if (!gratitudeGrant || !learnerId) return (
     <SchoolActivityFrame title="Gratitude" className="gratitude-workspace"
       actions={<SchoolButton onClick={onExit}>Back to School</SchoolButton>}>

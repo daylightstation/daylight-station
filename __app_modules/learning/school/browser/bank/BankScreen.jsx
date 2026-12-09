@@ -50,6 +50,7 @@ import ProfileAvatar from "../../../../../frontend/src/lib/identity/ProfileAvata
 import ScreenHeader from "../shared/ScreenHeader.jsx";
 import { NAPPING, earnItems, goldCountdown, schoolDoneFrom, spendItems } from "./bankScreenModel.js";
 import { LedgerTable } from "./BankLedger.jsx";
+import { useOwnExit } from "../useOwnExit.js";
 import './BankScreen.scss';
 
 export { NAPPING };
@@ -109,6 +110,8 @@ export default function BankScreen({ learner, onExit, idleTimeoutSeconds = 0, no
 
   // A screen left up on a shared panel goes back to the board on its own.
   const idleRef = useRef(null);
+  // The header's Back is always on screen.
+  useOwnExit(true);
   const exitRef = useRef(onExit);
   exitRef.current = onExit;
   const noteActivity = useCallback(() => {

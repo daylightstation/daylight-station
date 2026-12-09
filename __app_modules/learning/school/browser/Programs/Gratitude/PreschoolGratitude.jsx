@@ -9,6 +9,7 @@ import { speak } from '../shared/useProgramKeys.js';
 import { playScanCeremonyTone } from '../../selfService/scanCeremonySound.js';
 import { PRESCHOOL_HINTS, hintFor, unusedHints, steerLine } from './preschoolHints.js';
 import { gratitudeLog } from './gratitudeLog.js';
+import { useOwnExit } from '../../useOwnExit.js';
 import './PreschoolGratitude.scss';
 
 export const PRESCHOOL_LINES = Object.freeze({
@@ -68,6 +69,8 @@ export default function PreschoolGratitude({ view, learnerId, learnerName = null
   const hearing = recorder.phase === 'saving' || uploading;
   const screen = preschoolScreen({ phase: view.phase, busy, listening, hearing, heard, error });
   const followUp = view.phase === 'follow-up' ? view.followUp : null;
+  // Green and red carry their own big exit; every other screen leaves the way out to the shell.
+  useOwnExit(screen === 'green' || screen === 'red');
 
   useEffect(() => { if (recorder.verdict) setNotice(PRESCHOOL_LINES.unheard); }, [recorder.verdict]);
   useEffect(() => { gratitudeLog.screen({ screen }); }, [screen]);
