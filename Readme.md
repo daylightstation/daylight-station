@@ -282,7 +282,7 @@ On other architectures, build the image from a checkout under the same name firs
 
 **Configuration-driven installs.** YAML describes your household, its users, connected services, and what each screen does. Device profiles select the capabilities and settings for a particular build. [Configuration reference](__docs/reference/core/configuration.md)
 
-**Built by developers and IoT tinkerers.** Build and flash ESP32 firmware, build Android APKs and desktop companions from source for your chosen profiles, and build Docker images for extensions you run as containers. The core Daylight Station server image, published to GitHub's container registry with each release, is the only prebuilt artifact we distribute. [ESP32 relay build](_extensions/kitchen-relay/README.md) · [Android builds](_extensions/daylight-android/README.md) · [Desktop builds](_extensions/daylight-desktop/README.md) · [Server image](__docs/runbooks/releasing.md)
+**Built by developers and IoT tinkerers.** Build and flash ESP32 firmware, build Android APKs and desktop companions from source for your chosen profiles, and build Docker images for extensions you run as containers. The core Daylight Station server image, published to GitHub's container registry nightly on the beta channel and with each release, is the only prebuilt artifact we distribute. [ESP32 relay build](_extensions/kitchen-relay/README.md) · [Android builds](_extensions/daylight-android/README.md) · [Desktop builds](_extensions/daylight-desktop/README.md) · [Server image](__docs/runbooks/releasing.md)
 
 ## Project links
 
