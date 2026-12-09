@@ -596,6 +596,11 @@ fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or clo
   Reconnect stop at L2. L3 (forget the Jamcorder and pair again) runs only from
   `POST /doctor/fix?from=…`. Unattended, Android's pairing consent is never answered on
   the kiosk, so every automatic L3 left the Jamcorder unpaired (five times on 2026-12-09).
+- **Only approved devices** (shell 46). `bluetooth.allowedMacs` in the device file lists the
+  instrument link and the speaker. The panel refuses to pair, connect or accept a pairing
+  with anything else (`not_allowed`); unpair and disconnect stay open. Empty allows any.
+  Added after someone at the panel pointed the MIDI link at a gamepad. To add a device,
+  change the setting over the control API (`POST /settings`) and in the device file.
 - **Verified live** 2026-12-09 22:12Z, after one of the Jamcorder's own timed reboots:
   `one-way`, rung 1 `linkCycle`, then `recovered` 26 s later, with nobody involved.
 - **One ladder at a time.** The speaker ladder (§7b) and this one share the tablet's
