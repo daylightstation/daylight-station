@@ -627,8 +627,11 @@ Connected, `MediaControl1` Player/Connected. A burst of signals for one source
 `/api/intake/events` open to react at once and keeps polling `/api/intake`
 as a slow fallback. Without `python3-dbus` / `python3-gi` or a system bus,
 `web.py` logs `intake.events.unavailable <err>` once and serves the stream
-with pings only; a main loop that dies logs `intake.events.loop.failed` and
-restarts after 5 s.
+with pings only. The watcher uses its own private bus connection (the shared
+one, with a process-wide GLib loop, made libdbus exit `web.py` when
+`slot_link.py` closed its connections). A dropped bus logs
+`intake.events.bus.disconnected`, a dying loop `intake.events.loop.failed`,
+a failed reconnect `intake.events.connect.failed`; each retries after 5 s.
 
 **Pairing a phone** (once, on the entry's controller):
 

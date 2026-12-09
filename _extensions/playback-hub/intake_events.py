@@ -110,18 +110,33 @@ def _import_dbus():
     return dbus, DBusGMainLoop, GLib
 
 
+def _connect(dbus, DBusGMainLoop):
+    """A private system-bus connection on its own GLib main-loop integration.
+
+    Never the shared bus and never a process-wide default main loop:
+    slot_link.py opens and closes private SystemBus connections from request
+    threads, and with a default loop set those attach to this watcher's loop;
+    libdbus then _exit()s the whole process (status 1, no traceback) when the
+    shared connection drops. A private connection with exit-on-disconnect off
+    keeps a bus problem inside this watcher."""
+    bus = dbus.SystemBus(private=True, mainloop=DBusGMainLoop())
+    bus.set_exit_on_disconnect(False)
+    return bus
+
+
 def start_dbus_watcher(get_entries, broadcaster, log=print, importer=_import_dbus,
                        thread_factory=threading.Thread, sleep=time.sleep, max_restarts=1000):
     """Watch BlueZ PropertiesChanged on the system bus in a daemon thread.
 
     Returns the thread, or None when dbus/gi or the system bus is unavailable
-    (logged once; the hub works without push and the backend keeps polling).
-    A main loop that dies is logged and restarted after 5 s, at most
-    `max_restarts` times."""
+    at start (logged once; the hub works without push and the backend keeps
+    polling). Each attempt connects, adds the receiver and runs a GLib main
+    loop until the bus disconnects or the loop dies; then the connection is
+    closed and, after 5 s, the next attempt reconnects (at most
+    `max_restarts` attempts)."""
     try:
         dbus, DBusGMainLoop, GLib = importer()
-        DBusGMainLoop(set_as_default=True)
-        bus = dbus.SystemBus()
+        first = _connect(dbus, DBusGMainLoop)
     except Exception as err:
         log("intake.events.unavailable %s" % err)
         return None
@@ -137,17 +152,41 @@ def start_dbus_watcher(get_entries, broadcaster, log=print, importer=_import_dbu
         except Exception as err:
             log("intake.events.handler.failed %s" % err)
 
-    bus.add_signal_receiver(on_changed, signal_name="PropertiesChanged",
-                            dbus_interface="org.freedesktop.DBus.Properties",
-                            bus_name="org.bluez", path_keyword="path")
+    def attempt(bus):
+        loop = GLib.MainLoop()
+        dropped = []
+
+        def on_disconnect(_conn):
+            dropped.append(True)
+            loop.quit()
+
+        bus.call_on_disconnection(on_disconnect)
+        bus.add_signal_receiver(on_changed, signal_name="PropertiesChanged",
+                                dbus_interface="org.freedesktop.DBus.Properties",
+                                bus_name="org.bluez", path_keyword="path")
+        loop.run()
+        log("intake.events.bus.disconnected" if dropped else "intake.events.loop.exited")
 
     def run():
+        bus = first
         for _ in range(max_restarts):
             try:
-                GLib.MainLoop().run()
-                log("intake.events.loop.exited")
+                if bus is None:
+                    try:
+                        bus = _connect(dbus, DBusGMainLoop)
+                    except Exception as err:
+                        log("intake.events.connect.failed %s" % err)
+                if bus is not None:
+                    attempt(bus)
             except Exception as err:
                 log("intake.events.loop.failed %s" % err)
+            finally:
+                if bus is not None:
+                    try:
+                        bus.close()
+                    except Exception:
+                        pass
+                bus = None
             sleep(5)
         log("intake.events.loop.gave_up")
 

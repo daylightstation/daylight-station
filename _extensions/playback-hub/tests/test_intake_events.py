@@ -151,39 +151,69 @@ check(len(logs) == 1 and logs[0].startswith("intake.events.unavailable ") and "d
       f"one unavailable log {logs}")
 
 
+CURRENT = {"bus": None}
+
+
 class FakeBus:
-    def __init__(self):
+    def __init__(self, name):
+        self.name = name
         self.receivers = []
+        self.exit_on_disconnect = []
+        self.on_disconnect = []
+        self.closed = False
+
+    def set_exit_on_disconnect(self, v):
+        self.exit_on_disconnect.append(v)
 
     def add_signal_receiver(self, handler, **kw):
         self.receivers.append((handler, kw))
 
+    def call_on_disconnection(self, cb):
+        self.on_disconnect.append(cb)
+
+    def close(self):
+        self.closed = True
+
 
 class FakeDbus:
-    def __init__(self, bus=None, error=None):
-        self.bus, self.error = bus, error
+    """SystemBus() follows a script: a FakeBus is returned, an Exception raised."""
 
-    def SystemBus(self):
-        if self.error:
-            raise self.error
-        return self.bus
+    def __init__(self, script):
+        self.script = list(script)
+        self.calls = []
+
+    def SystemBus(self, **kw):
+        self.calls.append(kw)
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        CURRENT["bus"] = item
+        return item
 
 
-logs = []
-res = ev.start_dbus_watcher(lambda: ENTRIES, ev.Broadcaster(timer=FakeTimer), log=logs.append,
-                            importer=lambda: (FakeDbus(error=RuntimeError("no system bus")),
-                                              lambda set_as_default: None, None))
-check(res is None and len(logs) == 1 and logs[0] == "intake.events.unavailable no system bus",
-      f"bus unavailable -> None, logged {logs}")
+MAINLOOP_MARK = object()
+mainloop_calls = []
+def FakeDBusGMainLoop(*a, **kw):
+    mainloop_calls.append((a, kw))
+    return MAINLOOP_MARK
 
 
 class FakeLoop:
-    runs = 0
+    """run() follows a script: "disconnect" fires the bus's disconnection
+    callback (which must quit the loop), "die" raises."""
+    script = []
+    quits = 0
 
     def run(self):
-        FakeLoop.runs += 1
-        if FakeLoop.runs == 1:
+        step = FakeLoop.script.pop(0)
+        if step == "die":
             raise RuntimeError("loop died")
+        if step == "disconnect":
+            for cb in CURRENT["bus"].on_disconnect:
+                cb(CURRENT["bus"])
+
+    def quit(self):
+        FakeLoop.quits += 1
 
 
 class FakeGLib:
@@ -204,22 +234,42 @@ class SpyBroadcaster:
         notified.append(sid)
 
 
-bus = FakeBus()
-logs, sleeps, mainloops = [], [], []
+# bus unavailable at start: logged once, no thread
+logs = []
+fd = FakeDbus([RuntimeError("no system bus")])
+res = ev.start_dbus_watcher(lambda: ENTRIES, ev.Broadcaster(timer=FakeTimer), log=logs.append,
+                            importer=lambda: (fd, FakeDBusGMainLoop, FakeGLib), thread_factory=SyncThread)
+check(res is None and logs == ["intake.events.unavailable no system bus"], f"bus unavailable -> None, logged {logs}")
+
+# run 1: bus1, phone signals, bus disconnects -> reconnect
+# run 2: connect fails -> retried
+# run 3: bus2, the loop dies -> retried; then bounded
+bus1, bus2 = FakeBus("bus1"), FakeBus("bus2")
+fd = FakeDbus([bus1, RuntimeError("bus gone"), bus2])
+FakeLoop.script = ["disconnect", "die"]
+mainloop_calls.clear()
+logs, sleeps = [], []
 res = ev.start_dbus_watcher(lambda: ENTRIES, SpyBroadcaster(), log=logs.append,
-                            importer=lambda: (FakeDbus(bus), lambda set_as_default: mainloops.append(set_as_default), FakeGLib),
-                            thread_factory=SyncThread, sleep=sleeps.append, max_restarts=2)
+                            importer=lambda: (fd, FakeDBusGMainLoop, FakeGLib),
+                            thread_factory=SyncThread, sleep=sleeps.append, max_restarts=3)
 check(res is not None and res.daemon is True, "watcher thread returned, daemon")
-check(mainloops == [True], "GLib main loop set as default before the bus")
-check(len(bus.receivers) == 1, "one signal receiver")
-handler, kw = bus.receivers[0]
+check(mainloop_calls and all("set_as_default" not in kw and not a for a, kw in mainloop_calls),
+      f"DBusGMainLoop never set as the process default {mainloop_calls}")
+check(len(fd.calls) == 3 and all(kw == {"private": True, "mainloop": MAINLOOP_MARK} for kw in fd.calls),
+      f"private connection with an explicit mainloop, every attempt {fd.calls}")
+check(bus1.exit_on_disconnect == [False] and bus2.exit_on_disconnect == [False],
+      "exit on disconnect turned off on every connection")
+check(len(bus1.on_disconnect) == 1 and len(bus2.on_disconnect) == 1, "disconnection watched on every connection")
+check(FakeLoop.quits == 1, f"disconnection quits the loop ({FakeLoop.quits})")
+check(len(bus1.receivers) == 1 and len(bus2.receivers) == 1, "receiver re-added after reconnect")
+check(bus1.closed and bus2.closed, "connections closed before retrying")
+check(logs == ["intake.events.bus.disconnected", "intake.events.connect.failed bus gone",
+               "intake.events.loop.failed loop died", "intake.events.loop.gave_up"], f"log sequence {logs}")
+check(sleeps == [5, 5, 5], f"5 s between attempts {sleeps}")
+
+handler, kw = bus1.receivers[0]
 check(kw == {"signal_name": "PropertiesChanged", "dbus_interface": "org.freedesktop.DBus.Properties",
              "bus_name": "org.bluez", "path_keyword": "path"}, f"receiver filter {kw}")
-check(FakeLoop.runs == 2, f"loop restarted after dying ({FakeLoop.runs})")
-check(sleeps == [5, 5], f"5 s between runs {sleeps}")
-check(any(l.startswith("intake.events.loop.failed loop died") for l in logs), f"death logged {logs}")
-check(logs[-1] == "intake.events.loop.gave_up", f"bounded: gave up after max restarts {logs}")
-
 handler("org.bluez.MediaPlayer1", {"Status": "paused"}, [], path=DEV + "/player0")
 handler("org.bluez.MediaTransport1", {"State": "idle"}, [], path=DEV + "/sep3/fd27")
 handler("org.bluez.Device1", {"Connected": False}, [], path="/org/bluez/hci9/dev_11_22_33_44_55_66")
@@ -228,20 +278,28 @@ handler("org.bluez.MediaPlayer1", {"Status": "paused"}, [], path="/org/bluez/hci
 handler("org.bluez.MediaPlayer1", {}, ["Track"], path=DEV + "/player0")
 check(notified == ["kc-s24", "kc-s24", "other", "kc-s24"], f"handler maps and filters {notified}")
 
+# a loop that returns without a disconnection is logged as exited
+bus3 = FakeBus("bus3")
+FakeLoop.script = ["return"]
+logs3 = []
+ev.start_dbus_watcher(lambda: ENTRIES, SpyBroadcaster(), log=logs3.append,
+                      importer=lambda: (FakeDbus([bus3]), FakeDBusGMainLoop, FakeGLib),
+                      thread_factory=SyncThread, sleep=lambda s: None, max_restarts=1)
+check(logs3 == ["intake.events.loop.exited", "intake.events.loop.gave_up"], f"plain exit logged {logs3}")
+
 
 def boom():
     raise RuntimeError("config broken")
 
-bus2 = FakeBus()
-logs2 = []
-FakeLoop.runs = 1  # next run returns normally
-ev.start_dbus_watcher(boom, SpyBroadcaster(), log=logs2.append,
-                      importer=lambda: (FakeDbus(bus2), lambda set_as_default: None, FakeGLib),
+bus4 = FakeBus("bus4")
+FakeLoop.script = ["return"]
+logs4 = []
+ev.start_dbus_watcher(boom, SpyBroadcaster(), log=logs4.append,
+                      importer=lambda: (FakeDbus([bus4]), FakeDBusGMainLoop, FakeGLib),
                       thread_factory=SyncThread, sleep=lambda s: None, max_restarts=1)
-h2 = bus2.receivers[0][0]
-h2("org.bluez.MediaPlayer1", {"Status": "paused"}, [], path=DEV + "/player0")
-check(any(l.startswith("intake.events.handler.failed config broken") for l in logs2),
-      f"handler error logged, not raised {logs2}")
+bus4.receivers[0][0]("org.bluez.MediaPlayer1", {"Status": "paused"}, [], path=DEV + "/player0")
+check(any(l.startswith("intake.events.handler.failed config broken") for l in logs4),
+      f"handler error logged, not raised {logs4}")
 
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)
