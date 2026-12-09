@@ -149,6 +149,41 @@ was dropped from the default on 2026-11-21); audio keeps its bar and timing text
 title and timing, so it is not the default. `night` tints the picture and keeps a
 red progress bar.
 
+## Remote timeline items
+
+Some audio items play on another device and are only heard here. A phone
+streaming to the playback hub is offered as `intake:<id>`: its `mediaUrl` is an
+endless live MP3 of whatever the phone plays (silence while it is paused), and
+its play response marks it `metadata.timeline: 'remote'` with the book's
+`positionMs`, `durationMs`, `playbackState`, `artist`, `album` and `intakeId`.
+
+Such an item renders exactly like a Plex track or audiobook (the same
+`AudioPlayer` surface: header "artist - album", title, cover from
+`image || thumbnail`, progress bar, timing, shader curtain), but AudioPlayer
+gives it a different controller:
+
+| | Plex / file audio | Remote timeline |
+|---|---|---|
+| Controller | `useCommonMediaController` | `hooks/useRemoteMediaController.js` |
+| `seconds` / `duration` / paused | the `<audio>` element | `hooks/useRemoteTimeline.js`: metadata, then `intake:session` pushes for `metadata.intakeId`, projected each second on the local receive clock while `transport === 'playing'` |
+| play / pause / toggle | the element | `POST /api/v1/intake/<id>/command` `play` / `pause` |
+| seek (keys, remote `seek-rel`/`seek-abs`) | the element | one `next` (+15 s) or `previous` (−15 s) per press |
+| Stop | pause + rewind the element | command `pause` |
+| progress-bar click | seek | nothing |
+| play/log writes | yes | none (the item is not resumable) |
+
+The `<audio>` element only carries the live stream: it is played on mount and
+kept playing, never paused, seeked or timed; an `error` or `ended` reloads its
+source with backoff (1 s doubling to 30 s), never a queue advance. Player.jsx
+turns `useMediaResilience` off for these items (`disabled`, as for a title card),
+so no startup deadline, stall jolt or remount runs on a stream whose clock means
+nothing. Player-level transport reaches the item through the registered
+controller: `stopOwner` and `seekOwnerRelative` use the controller's own `stop`
+and `seekRelative` when it has them, and `getContentTime` / `getOwnerState`
+report the phone's position and pause state to session bridges. A session that
+ends leaves the item on screen, stopped where it was. The pure state lives in
+`lib/remoteTimeline.js`.
+
 ## Resilience layers
 
 Playback resilience is defense-in-depth: several independent watchdogs, each
