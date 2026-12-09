@@ -1,6 +1,13 @@
 // tests/unit/suite/api/middleware/permissionGate.test.mjs
 import { describe, it, expect, vi } from 'vitest';
 import { permissionGate, expandRolesToApps, resolveRouteApp } from '#api/middleware/permissionGate.mjs';
+import {
+  createDefaultAuthenticationConfiguration,
+  withStateGatesAuthenticationConfiguration,
+  withLocationAuthenticationConfiguration,
+  withDeviceTrustAuthenticationConfiguration,
+  withApprovalsAuthenticationConfiguration,
+} from '#apps/auth/defaultAuthenticationConfiguration.mjs';
 
 // Runs an Express-style middleware and resolves once it calls next().
 // A middleware that never calls next() leaves the promise pending, so the
@@ -109,5 +116,28 @@ describe('permissionGate middleware', () => {
   it('allows unmapped routes (no app mapping)', async () => {
     const req = mockReq('/ping', []);
     await callNext(gate, req, mockRes());
+  });
+});
+
+describe('permissionGate with the default configuration a fresh install boots with', () => {
+  // Composed the way app.mjs composes what it read from config/auth.
+  const compose = (base) => withApprovalsAuthenticationConfiguration(withDeviceTrustAuthenticationConfiguration(
+    withLocationAuthenticationConfiguration(withStateGatesAuthenticationConfiguration(base))));
+  const config = compose(createDefaultAuthenticationConfiguration('test-secret'));
+  const gate = permissionGate({ roles: config.roles, appRoutes: config.app_routes, deviceRoutes: config.device_routes });
+
+  it('refuses an unauthenticated caller with no network roles on admin/integrations (401)', () => {
+    const json = vi.fn();
+    const res = { status: vi.fn(() => ({ json })) };
+    const next = vi.fn();
+    gate({ path: '/admin/integrations', method: 'GET', roles: [], headers: {}, get: () => undefined }, res, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(401);
+  });
+
+  it('lets a sysadmin through to admin/integrations', () => {
+    const next = vi.fn();
+    gate({ path: '/admin/integrations', method: 'GET', roles: ['sysadmin'], headers: {}, get: () => undefined }, {}, next);
+    expect(next).toHaveBeenCalled();
   });
 });

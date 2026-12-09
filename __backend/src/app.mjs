@@ -679,6 +679,9 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     authentication: new NodeAuthenticationPrimitives(),
     logger: rootLogger.child({ module: 'auth' }),
   });
+  // A fresh install gets the default role map and a signing secret before the
+  // gate is built, so the admin routes are never unmapped (public).
+  authService.ensureAuthenticationConfiguration();
   const authConfig = withApprovalsAuthenticationConfiguration(withDeviceTrustAuthenticationConfiguration(withLocationAuthenticationConfiguration(withStateGatesAuthenticationConfiguration(dataService.system.read('config/auth') || {}))));
   const jwtSecret = authConfig?.jwt?.secret || '';
   const jwtConfig = authConfig?.jwt || { issuer: 'daylight-station', expiry: '10y', algorithm: 'HS256' };

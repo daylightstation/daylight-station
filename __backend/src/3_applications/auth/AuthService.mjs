@@ -28,7 +28,11 @@ export class AuthService {
     this.#accounts.createOwner({
       username, householdId, householdName, passwordDigest,
       authenticatedAt: new Date().toISOString(),
-      authenticationConfiguration: this.#createAuthenticationConfiguration(),
+      // Keep the configuration the server booted with: its JWT secret signs
+      // the session this setup issues, so replacing it would invalidate that
+      // session at the next restart.
+      authenticationConfiguration: this.#accounts.getAuthenticationConfiguration()
+        || this.#createAuthenticationConfiguration(),
     });
 
     this.#logger.info('auth.setup.complete', { username, householdId });
@@ -102,6 +106,19 @@ export class AuthService {
       username,
       householdId: account.householdId, roles: account.roles,
     };
+  }
+
+  /**
+   * Boot step: a fresh install has no authentication configuration until setup
+   * or claim runs. Without one, no route is mapped to an app (so the permission
+   * gate treats the admin API as public) and the JWT secret is empty. Write the
+   * default role map with a new signing secret; an existing configuration is
+   * left as it is.
+   */
+  ensureAuthenticationConfiguration() {
+    if (this.#accounts.getAuthenticationConfiguration()) return;
+    this.#accounts.ensureAuthenticationConfiguration(this.#createAuthenticationConfiguration());
+    this.#logger.info('auth.configuration.created', { reason: 'missing' });
   }
 
   getAuthConfig() {
