@@ -85,9 +85,9 @@ export class KioskArcadeGameTerminator extends IArcadeGameTerminator {
 
     // Best effort: the game is already stopped either way.
     const kiosk = this.#kioskByDevice.get(deviceId);
-    if (kiosk?.command) {
+    if (kiosk?.returnToKiosk) {
       try {
-        await kiosk.command('toForeground');
+        await kiosk.returnToKiosk();
       } catch (error) {
         this.#logger.warn?.('arcade.terminate.kiosk_restore_failed', { deviceId, error: error.message });
       }

@@ -50,7 +50,7 @@ export class RetroArchArcadeGameObservationSource extends IArcadeGameObservation
     logger = console,
   }) {
     super();
-    if (!kioskClient?.command) throw new Error('RetroArchArcadeGameObservationSource requires a kiosk client');
+    if (!kioskClient?.readForeground) throw new Error('RetroArchArcadeGameObservationSource requires a kiosk client');
     if (!packageName) throw new Error('RetroArchArcadeGameObservationSource requires packageName');
     this.#kiosk = kioskClient;
     this.#adb = adbAdapter;
@@ -165,9 +165,9 @@ export class RetroArchArcadeGameObservationSource extends IArcadeGameObservation
 
   async #foregroundApp() {
     try {
-      const result = await this.#kiosk.command('deviceInfo');
+      const result = await this.#kiosk.readForeground();
       if (!result?.ok) return null;
-      const value = result.data?.foregroundApp;
+      const value = result.data?.foreground;
       return typeof value === 'string' ? value : null;
     } catch (error) {
       this.#logger.debug?.('arcade.observe.kiosk_failed', { error: error.message });

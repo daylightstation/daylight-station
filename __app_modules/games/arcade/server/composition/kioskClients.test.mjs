@@ -22,8 +22,8 @@ describe('createArcadeKioskClient', () => {
     });
 
     expect(client).toBeInstanceOf(DaylightAndroidArcadeKioskClient);
-    const result = await client.command('deviceInfo');
-    expect(result.data.foregroundApp).toBe('net.example.kiosk');
+    const result = await client.readForeground();
+    expect(result.data.foreground).toBe('net.example.kiosk');
     const [url, config] = httpClient.get.mock.calls[0];
     expect(url).toBe('http://kiosk.test:8780/lockdown');
     expect(config.headers['X-Daylight-Token']).toBe(TOKEN);
@@ -38,7 +38,7 @@ describe('createArcadeKioskClient', () => {
       configService, httpClient, logger: quiet,
     });
 
-    await client.command('deviceInfo');
+    await client.readForeground();
 
     expect(httpClient.get.mock.calls[0][1].headers['X-Daylight-Token']).toBe(TOKEN);
     expect(quiet.warn).toHaveBeenCalledWith('arcade.kiosk.inline_token_ignored', { deviceId: 'livingroom-tv' });

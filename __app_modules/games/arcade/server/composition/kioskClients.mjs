@@ -27,7 +27,7 @@ export function createDaylightAndroidRestClient({ deviceId, control = {}, config
  * The kiosk client for one arcade device: the Android kiosk app's client, with
  * the per-device token from the household auth file (`{ <deviceId>: { token } }`).
  *
- * @returns {{command: Function}|null} null when the device is not on the
+ * @returns {DaylightAndroidArcadeKioskClient|null} null when the device is not on the
  *   Android kiosk app or has no address to call
  */
 export function createArcadeKioskClient({ deviceId, control = {}, configService, httpClient, logger = console }) {

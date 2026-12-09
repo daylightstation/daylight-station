@@ -134,7 +134,7 @@ through the same `content_control` block:
 
 | Consumer | Client |
 |----------|--------|
-| Arcade metering, enforcement and supervision ([Arcade game sessions](../gaming/arcade-game-sessions.md)) | `DaylightAndroidArcadeKioskClient`: foreground from `GET /lockdown`, return to the kiosk with `POST /kiosk/foreground`, announcements with `POST /speak`, and the countdown film through the web overlay (`POST /kiosk/overlay {url, gravity}`, driven by `DaylightAndroidArcadeGameOverlay`) |
+| Arcade metering, enforcement and supervision ([Arcade game sessions](../gaming/arcade-game-sessions.md)) | `DaylightAndroidArcadeKioskClient`: `readForeground()` from `GET /lockdown`, `returnToKiosk()` with `POST /kiosk/foreground`, announcements with `speak(text)` (`POST /speak`), and the countdown film through `showWebOverlay(url, gravity)` / `clearOverlay()` (`POST /kiosk/overlay`, driven by `DaylightAndroidArcadeGameOverlay`) |
 | Excursion guard ([Android app launch](../content/android-app-launch.md#excursion-guard)) | `DaylightAndroidForegroundProbe`: package and activity from `GET /lockdown`, `POST /kiosk/foreground`; no ADB needed |
 | Admin console ([Device console](./device-console.md)) | `DaylightAndroidRemoteAdministrationAdapter` |
 | Parental stop input lock (`input-lock`, [Parental stop](../supervision/parental-stop.md)) | `DaylightAndroidInputLockAdapter`: `POST /lockdown/input` |

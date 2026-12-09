@@ -16,56 +16,54 @@ describe('DaylightAndroidArcadeKioskClient', () => {
     expect(() => new DaylightAndroidArcadeKioskClient({})).toThrow(/restClient/);
   });
 
-  it('deviceInfo reads what is in front from GET /lockdown', async () => {
+  it('readForeground reads what is in front from GET /lockdown', async () => {
     const { client, get } = build({
       get: vi.fn(async () => ok({ locked: true, foreground: 'com.example.emulator', allowedApps: [] })),
     });
 
-    const result = await client.command('deviceInfo');
+    const result = await client.readForeground();
 
     expect(get).toHaveBeenCalledWith('/lockdown');
     expect(result.ok).toBe(true);
-    // Both spellings: the arcade observation source reads `foregroundApp`.
-    expect(result.data).toMatchObject({ foreground: 'com.example.emulator', foregroundApp: 'com.example.emulator' });
+    expect(result.data).toMatchObject({ foreground: 'com.example.emulator' });
   });
 
   it('reads the foreground whatever else /lockdown carries', async () => {
     const { client } = build({ get: vi.fn(async () => ok({ locked: true, mode: 'owner', homeIsKiosk: true, homeAlias: false, required: true, ownerHold: false, ownerRefused: false, recallsHeldBack: 0, recallsSinceBoot: 3, lastRecall: { how: 'home+service-start-unverified', atMs: 5 }, allowedApps: [], foreground: 'com.example.emulator', kioskInForeground: false })) });
-    const result = await client.command('deviceInfo');
-    expect(result.data.foregroundApp).toBe('com.example.emulator');
+    const result = await client.readForeground();
+    expect(result.data.foreground).toBe('com.example.emulator');
   });
 
-  it('toForeground posts /kiosk/foreground', async () => {
+  it('reads a missing or non-string foreground as null', async () => {
+    const { client } = build({ get: vi.fn(async () => ok({ locked: true, foreground: 42 })) });
+    await expect(client.readForeground()).resolves.toMatchObject({ ok: true, data: { foreground: null } });
+  });
+
+  it('returnToKiosk posts /kiosk/foreground', async () => {
     const { client, post } = build({ post: vi.fn(async () => ok({ kioskInForeground: true })) });
-    const result = await client.command('toForeground');
+    const result = await client.returnToKiosk();
     expect(post).toHaveBeenCalledWith('/kiosk/foreground');
     expect(result.ok).toBe(true);
   });
 
-  it('textToSpeech posts the text to /speak', async () => {
+  it('speak posts the text, and the locale when given, to /speak', async () => {
     const { client, post } = build({ post: vi.fn(async () => ok({ queued: true })) });
-    const result = await client.command('textToSpeech', { text: 'Five minutes left', locale: 'en-US' });
-    expect(post).toHaveBeenCalledWith('/speak', { text: 'Five minutes left', locale: 'en-US' });
+    const result = await client.speak('Five minutes left', { locale: 'en-US' });
+    await client.speak('Time is up');
+    expect(post.mock.calls).toEqual([
+      ['/speak', { text: 'Five minutes left', locale: 'en-US' }],
+      ['/speak', { text: 'Time is up' }],
+    ]);
     expect(result.ok).toBe(true);
   });
 
   it('passes a device failure through unchanged', async () => {
     const failure = { ok: false, code: 'UNREACHABLE', error: 'connect ECONNREFUSED' };
     const { client } = build({ get: vi.fn(async () => failure), post: vi.fn(async () => failure) });
-    await expect(client.command('deviceInfo')).resolves.toEqual(failure);
-    await expect(client.command('toForeground')).resolves.toEqual(failure);
+    await expect(client.readForeground()).resolves.toEqual(failure);
+    await expect(client.returnToKiosk()).resolves.toEqual(failure);
+    await expect(client.speak('hello')).resolves.toEqual(failure);
   });
-
-  it.each(['setStringSetting', 'loadURL', 'rebootDevice'])(
-    'answers UNSUPPORTED for %s without touching the device',
-    async (command) => {
-      const { client, get, post } = build();
-      const result = await client.command(command, { key: 'webOverlayUrl', value: 'https://x.test/' });
-      expect(result).toMatchObject({ ok: false, code: 'UNSUPPORTED' });
-      expect(get).not.toHaveBeenCalled();
-      expect(post).not.toHaveBeenCalled();
-    },
-  );
 
   it('shows and clears a web overlay through POST /kiosk/overlay', async () => {
     const { client, post } = build({ post: vi.fn(async () => ok({ shown: true, kind: 'web' })) });

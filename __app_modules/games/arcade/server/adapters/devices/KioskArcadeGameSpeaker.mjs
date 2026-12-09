@@ -12,9 +12,9 @@ export class KioskArcadeGameSpeaker extends IArcadeGameSpeaker {
 
   async say(deviceId, text) {
     const client = this.#clients.get(deviceId);
-    if (!client?.command || !text) return false;
+    if (!client?.speak || !text) return false;
     try {
-      const result = await client.command('textToSpeech', { text });
+      const result = await client.speak(text);
       return result?.ok !== false;
     } catch (error) {
       // Never let a failed announcement block the warning or the expiry.
