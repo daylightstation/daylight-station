@@ -1,0 +1,133 @@
+// @vitest-environment node
+import { test } from 'vitest';
+import assert from 'node:assert/strict';
+import { PianoBridgeSupervisorService } from './PianoBridgeSupervisorService.mjs';
+import { composePianoBridgePush } from '../../domain/bridge/pianoBridgePush.mjs';
+
+const INTERVAL = 30_000;
+const DEAD = { reachable: true, ble: 'CONNECTED', outVerified: false };
+const OK = { reachable: true, ble: 'CONNECTED', outVerified: true };
+
+/**
+ * A supervisor with link recovery. `fixAt` names the action after which the echo
+ * comes back (null = nothing fixes it).
+ */
+function rig({ fixAt = null, canReset = true, plug = true, busy = false, power = 'on', echo = undefined, doctorFixing = false } = {}) {
+  let t = 1_790_000_000_000;
+  const state = { health: DEAD, power, busy, fixed: false, doctorFixing };
+  const calls = [];
+  const pushes = [];
+  const logs = [];
+  const log = (level) => (event, data) => logs.push({ level, event, data });
+  const done = (action) => { calls.push(action); if (action === fixAt) state.fixed = true; };
+  const svc = new PianoBridgeSupervisorService({
+    probe: { readHealth: async () => (state.fixed ? OK : state.health) },
+    relaunch: async () => ({ ok: true }),
+    readPianoPower: async () => state.power,
+    notify: async (push) => { pushes.push(push); },
+    compose: composePianoBridgePush,
+    scheduler: { every: () => () => {} },
+    clock: { now: () => t },
+    logger: { debug: log('debug'), info: log('info'), warn: log('warn'), error: log('error') },
+    deviceId: 'yellow-room-tablet',
+    location: 'Yellow Room',
+    timezone: 'America/Los_Angeles',
+    intervalMs: INTERVAL,
+    oneWayAlertAfterMs: 60_000,
+    link: {
+      actions: {
+        linkCycle: async () => { done('linkCycle'); return { ok: true, error: null }; },
+        probeEcho: async () => (echo !== undefined ? echo : { echoed: state.fixed, rttMs: state.fixed ? 30 : null, error: null }),
+        activity: async () => ({ busy: state.busy, known: true, doctorFixing: state.doctorFixing }),
+      },
+      adapter: {
+        describe: () => ({ kind: canReset ? 'jamcorder' : 'widi', canReset }),
+        reset: async () => { done('adapterReset'); return { ok: true, error: null, ms: 20_000 }; },
+      },
+      plugCycle: plug ? async () => { done('instrumentPower'); return { ok: true, error: null }; } : null,
+      holdScreen: async () => {},
+    },
+  });
+  const step = async (n = 1) => { for (let i = 0; i < n; i++) { await svc.tick(); t += INTERVAL; } };
+  const events = (name) => logs.filter((l) => l.event === name);
+  return { svc, state, calls, pushes, logs, step, events };
+}
+
+test('link: a one-way link is repaired by the first rung, and nobody is paged', async () => {
+  const r = rig({ fixAt: 'linkCycle' });
+  await r.step(6);
+  assert.deepEqual(r.calls, ['linkCycle']);
+  assert.equal(r.events('piano.link.recovered').length, 1);
+  assert.equal(r.events('piano.link.recovered')[0].data.rung, 1);
+  assert.equal(r.pushes.length, 0);
+  assert.equal(r.svc.linkState().state, 'ok');
+});
+
+test('link: escalates to the adapter reset when the link cycle does not help', async () => {
+  const r = rig({ fixAt: 'adapterReset' });
+  await r.step(10);
+  assert.deepEqual(r.calls, ['linkCycle', 'adapterReset']);
+  assert.equal(r.events('piano.link.recovered')[0].data.rung, 2);
+  assert.equal(r.pushes.length, 0, 'the old 1-minute one-way alarm does not fire while the ladder works');
+});
+
+test('link: power-cycles the instrument last, then pages once with the give-up wording', async () => {
+  const r = rig();
+  await r.step(20);
+  assert.deepEqual(r.calls, ['linkCycle', 'adapterReset', 'instrumentPower']);
+  assert.equal(r.events('piano.link.gave-up').length, 1);
+  assert.equal(r.pushes.length, 1);
+  assert.match(r.pushes[0].message, /automatic repairs did not bring it back/);
+});
+
+test('link: an adapter that cannot reset is skipped and logged', async () => {
+  const r = rig({ canReset: false, fixAt: 'instrumentPower' });
+  await r.step(12);
+  assert.deepEqual(r.calls, ['linkCycle', 'instrumentPower']);
+  const skipped = r.events('piano.link.rung-skipped');
+  assert.equal(skipped.length, 1);
+  assert.equal(skipped[0].data.reason, 'adapter-cannot-reset');
+});
+
+test('link: a stale "false" on /status is checked with a fresh echo before anything runs', async () => {
+  const r = rig({ echo: { echoed: true, rttMs: 40, error: null } });
+  await r.step(6);
+  assert.deepEqual(r.calls, []);
+  assert.equal(r.events('piano.link.one-way').length, 0);
+});
+
+test('link: an instrument that is off is not a fault', async () => {
+  const r = rig({ power: 'off' });
+  await r.step(6);
+  assert.deepEqual(r.calls, []);
+  assert.equal(r.pushes.length, 0);
+});
+
+test('link: the adapter reset waits while someone is playing', async () => {
+  const r = rig({ busy: true, fixAt: 'adapterReset' });
+  await r.step(8);
+  assert.deepEqual(r.calls, ['linkCycle']);
+  assert.ok(r.events('piano.link.deferred').length > 0);
+  r.state.busy = false;
+  await r.step(4);
+  assert.deepEqual(r.calls, ['linkCycle', 'adapterReset']);
+});
+
+test('link: a page that went out is followed by a "back" card on recovery', async () => {
+  const r = rig();
+  await r.step(20);
+  assert.equal(r.pushes.length, 1);
+  r.state.fixed = true;
+  await r.step(1);
+  assert.equal(r.pushes.length, 2);
+  assert.match(r.pushes[1].title, /back/);
+});
+
+test('link: waits while the tablet doctor is running its own ladder', async () => {
+  const r = rig({ doctorFixing: true, fixAt: 'linkCycle' });
+  await r.step(6);
+  assert.deepEqual(r.calls, []);
+  r.state.doctorFixing = false;
+  await r.step(4);
+  assert.deepEqual(r.calls, ['linkCycle']);
+});

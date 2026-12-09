@@ -559,10 +559,77 @@ it with `dd settings get power.wakeSuppressUntilSec`
 and in the log store with `piano-midi-wake.suppress-relayed` /
 `suppress-relay-failed`.
 
+## 7e. The one-way link repairs itself (2026-12-09)
+
+**Before this:** the supervisor noticed a one-way link and only pushed. The tablet's
+doctor ran its own Bluetooth rungs (L1 reconnect, L2 radio bounce, L3 re-pair), then
+read the piano as off USB and stopped. On 2026-12-09 OUT stayed dead for about an hour.
+A Jamcorder reboot and two piano power cycles did not cure it. What did: park the
+page, turn the tablet's Bluetooth off and on, then `POST /connect`.
+
+**The ladder** (DS backend, `PianoBridgeSupervisorService` with `PianoLinkRecoveryPolicy`).
+It opens after two 30 s checks with no echo while the piano is on. Each check takes a
+fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or close it.
+
+| Rung | Action | How | Checked after |
+|---|---|---|---|
+| 1 | `linkCycle` | tablet `POST /bluetooth/power` off, 4 s, on, 8 s, `POST /connect` | 45 s |
+| 2 | `adapterReset` | whatever resets the MIDI adapter (see below) | 90 s |
+| 3 | `instrumentPower` | the piano plug off 10 s, then on (HA). This also re-enumerates the piano on the adapter's USB port | 90 s |
+
+- **Adapter-agnostic reset.** The supervisor asks the adapter to reset and does not know
+  how. `createMidiAdapterControl` reads the adapter's entry in `hardware/devices.yml`
+  (`midi-recorder` by default) and picks an `IMidiAdapterControl` by `manufacturer`.
+  A Jamcorder reboots over `POST /api/system/reboot`, then waits until its API answers.
+  An adapter with no reset is skipped (`rung-skipped`, reason `adapter-cannot-reset`).
+  To add a type, implement `IMidiAdapterControl` and add a case to the factory.
+- **Why rung 3 follows rung 2.** After a Jamcorder reboot the piano stayed silent on
+  USB (`usb.in` 0) until the piano itself was power-cycled.
+- **Disruptive rungs wait for an idle piano.** Rungs 2 and 3 wait while keys are
+  arriving (the doctor's `bytesInSinceLast`) or a Studio take is playing. They wait at
+  most 30 minutes, then run anyway. An unreadable activity counts as busy.
+- **The tablet doctor goes first.** While `/doctor` reports `fixing`, the supervisor does
+  nothing: two radio bounces at once fight.
+- **Limits.** At most 2 adapter resets and 2 power cycles per rolling hour. Our own power
+  cycle reads as "piano off" and does not end the episode. A piano switched off by a
+  person does end it, quietly. After a give-up the ladder starts again an hour later.
+- **Who is told.** Nobody, if a rung fixes it. When the ladder runs out, one `one-way`
+  push says the automatic repairs did not bring it back. A recovery after that push
+  sends the "back" card. Without `link_recovery`, the old rule holds: a push after
+  `one_way_alert_after_ms`.
+
+**Config** (`household/piano/config.yml`, top level). The plug and the screen hold are
+shared with `speaker_recovery`.
+
+```yaml
+link_recovery:
+  enabled: true
+  adapter_device: midi-recorder      # hardware/devices.yml key; manufacturer picks the reset
+  # plug_entity: switch.<piano plug> # defaults to speaker_recovery.plug_entity
+  max_adapter_resets_per_hour: 2
+  max_power_cycles_per_hour: 2
+  max_busy_wait_ms: 1800000
+```
+
+**Reading it:**
+
+```bash
+curl -s {env.log_store_url}/select/logsql/query \
+  -d 'query=_msg:"piano.link" AND _time:24h | sort by (_time)'
+```
+
+Events: `recovery-configured` (at boot, with the adapter's kind and whether it can
+reset), `one-way` (warn, the episode opened), `attempt`, `attempt-result`, `rung-skipped`,
+`deferred` (waiting for an idle piano), `recovered` (with the rung that did it), `ended`
+(the piano was switched off), `gave-up` (error), and `instrument-unpowered` (error).
+
+---
+
 ## 8. Still open
 
 - ~~**Nothing alerts.**~~ Closed 2026-09-30 by the backend bridge supervisor (§7a). It
   pushes when the piano is on and the echo has been missing for 10 minutes.
+- ~~**Nothing repairs a one-way link from outside the tablet.**~~ Closed 2026-12-09 (§7e).
 - **Chromium leaks MIDI device connections.** Observed 9 listeners / 6 device
   connections to a one-device list, same device listed twice; a kiosk app restart
   under Fully did not free them (same PID). Fix 7.1 avoids creating them on the kiosk, but the

@@ -5,7 +5,7 @@ import ProfileAvatar from '../../../../../../frontend/src/lib/identity/ProfileAv
 import VoiceBand from '../SentenceLadder/rungs/VoiceBand.jsx';
 import useTakeRecorder from '../shared/useTakeRecorder.js';
 import { DEBRIEF_FLOOR, createVoiceMeter, meterLevel } from '../shared/speechFloor.js';
-import { speak } from '../shared/useProgramKeys.js';
+import { speak, hush } from '../shared/useProgramKeys.js';
 import { playScanCeremonyTone } from '../../selfService/scanCeremonySound.js';
 import { PRESCHOOL_HINTS, hintFor, unusedHints, steerLine } from './preschoolHints.js';
 import { gratitudeLog } from './gratitudeLog.js';
@@ -20,7 +20,6 @@ export const PRESCHOOL_LINES = Object.freeze({
 });
 const RING_RADIUS = 45;
 /** Stop any spoken line now: the mic must never record the screen's own voice. */
-function hush() { try { window.speechSynthesis?.cancel(); } catch { /* optional browser facility */ } }
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
 /** Which full-screen state a preschooler sees. One big action each. */

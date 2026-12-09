@@ -87,6 +87,20 @@ public class MidiLink {
 
     private BleMidiConnector bleConnector;
     private Loopback loopback;
+    // Owned by the capability, which outlives this link (a midi.* setting rebuilds it).
+    private volatile EchoLedger echo;
+    private volatile BridgeRecorder recorder;
+    private volatile TimingStats outLate;
+
+    /**
+     * The capability's echo ledger, recorder and lateness stats. Any may be null: the link
+     * then neither drops echoes, records, nor times its scheduled sends.
+     */
+    void attach(EchoLedger echo, BridgeRecorder recorder, TimingStats outLate) {
+        this.echo = echo;
+        this.recorder = recorder;
+        this.outLate = outLate;
+    }
     // Raw MIDI-IN tap: the last chunks the read port delivered, exactly as received.
     // The only way to see what the parser is actually being handed — added when a
     // piano echo provably reached the tablet (JamCorder bleOut +1) but never
@@ -272,12 +286,32 @@ public class MidiLink {
      */
     public boolean scheduleMidi(byte[] bytes, long delayMs) {
         if (bytes == null || bytes.length == 0) return false;
+        // Every page note goes into the echo ledger (not dropped: the page has its own
+        // ledger for exercises), so the heartbeat can report the piano's round trip.
+        noteEchoes(bytes, System.currentTimeMillis() + Math.max(0, delayMs));
         if (delayMs <= 0) return sendMidi(bytes);
         if (openMidiInPort == null) { midiWriteLastError = "write port not open"; return false; }
+        final long dueNanos = System.nanoTime() + delayMs * 1_000_000L;
         ensureMidiPortExec().schedule(() -> {
+            // How late this process fired it: the bridge's share of score-playback timing.
+            TimingStats late = outLate;
+            if (late != null) late.record(Math.max(0, (System.nanoTime() - dueNanos) / 1_000_000L));
             if (!sendMidi(bytes)) Log.w(TAG, "scheduled sendMidi failed (delayMs=" + delayMs + ")");
         }, delayMs, java.util.concurrent.TimeUnit.MILLISECONDS);
         return true;
+    }
+
+    /** Registers the note-ons in {@code bytes} (due at {@code dueMs}) for round-trip timing only. */
+    private void noteEchoes(byte[] bytes, long dueMs) {
+        EchoLedger e = echo;
+        if (e == null) return;
+        for (int i = 0; i + 2 < bytes.length; i++) {
+            int st = bytes[i] & 0xFF;
+            if ((st & 0xF0) == 0x90 && (st & 0x0F) != Loopback.PROBE_CHANNEL && (bytes[i + 2] & 0x7F) > 0) {
+                e.noteSent(bytes[i + 1] & 0x7F, dueMs, false);
+                i += 2;
+            }
+        }
     }
 
     public boolean isMidiWriteOpen() { return midiWriteOpen; }
@@ -406,6 +440,9 @@ public class MidiLink {
             // Epoch ms of this MIDI event, from the receiver's nanoTime-based timestamp.
             // Sampled once per chunk: every message in one BLE packet shares `timestamp`.
             long t = MidiWire.midiEventEpochMs(timestamp, System.currentTimeMillis(), System.nanoTime());
+            boolean timed = timestamp > 0;
+            EchoLedger ledger = echo;
+            BridgeRecorder rec = recorder;
             while (i < end) {
                 int status = data[i] & 0xFF;
                 // `d` = index of the FIRST DATA byte of this message. With an explicit
@@ -437,8 +474,15 @@ public class MidiLink {
                     // swallow it — it must never light a key on screen or wake the display.
                     if (loopback != null && loopback.onInboundNote(status, note, vel)) { i = d + 2; continue; }
                     if (vel == 0) {
+                        // An echo's note-off closes nothing a person is holding: drop it with its note-on.
+                        if (ledger != null && ledger.onNoteOff(note, t)) { i = d + 2; continue; }
+                        if (rec != null) rec.onMessage(status, note, 0, t, timed);
                         handleNoteOff(note, t);
                     } else {
+                        // The piano repeating a note the sequencer played is not playing.
+                        EchoLedger.Match echoed = ledger == null ? null : ledger.onNoteOn(note, t);
+                        if (echoed != null && echoed.drop) { i = d + 2; continue; }
+                        if (rec != null) rec.onMessage(status, note, vel, t, timed);
                         // Subscribers first (the synth, so sound comes before anything else;
                         // from phase 3 also the screen wake and the touch pulse), then the page.
                         notes.noteOn(note, vel, t, status & 15);
@@ -448,13 +492,23 @@ public class MidiLink {
                 } else if (type == 0x80 && d + 1 < end) { // note off
                     int note = data[d] & 0x7F;
                     if (loopback != null && note == Loopback.PROBE_NOTE) { i = d + 2; continue; }
+                    if (ledger != null && ledger.onNoteOff(note, t)) { i = d + 2; continue; }
+                    if (rec != null) rec.onMessage(status, note, data[d + 1] & 0x7F, t, timed);
                     handleNoteOff(note, t);
                     i = d + 2;
                 } else if (type == 0xB0 && d + 1 < end) { // control change
                     int cc = data[d] & 0x7F;
                     int val = data[d + 1] & 0x7F;
-                    notes.controlChange(cc, val, status & 15);
+                    if (rec != null) rec.onMessage(status, cc, val, t, timed);
+                    // With its event time, so a pedal lines up with the notes it holds.
+                    notes.controlChange(cc, val, status & 15, t);
                     i = d + 2;
+                } else if ((type == 0xA0 || type == 0xE0) && d + 1 < end) { // poly pressure, pitch bend
+                    if (rec != null) rec.onMessage(status, data[d] & 0x7F, data[d + 1] & 0x7F, t, timed);
+                    i = d + 2;
+                } else if ((type == 0xC0 || type == 0xD0) && d < end) { // program change, channel pressure
+                    if (rec != null) rec.onMessage(status, data[d] & 0x7F, -1, t, timed);
+                    i = d + 1;
                 } else {
                     // Unhandled status (pitch bend, aftertouch, sysex, etc.) — skip 1.
                     i++;

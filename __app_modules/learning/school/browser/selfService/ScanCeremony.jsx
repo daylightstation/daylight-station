@@ -14,6 +14,10 @@ import { SchoolButton } from '../portal/SchoolButton.jsx';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { playScanCeremonyTone } from "./scanCeremonySound.js";
+import { speak } from '../Programs/shared/useProgramKeys.js';
+
+/** Long enough for the ceremony tone to finish before the voice starts. */
+const SAY_AFTER_TONE_MS = 600;
 
 /**
  * @param {object} props
@@ -27,7 +31,7 @@ import { playScanCeremonyTone } from "./scanCeremonySound.js";
  * @param {() => void} props.onDismiss - tap-to-dismiss early, before the
  *   ~12s auto-clear.
  */
-export function ScanCeremony({ tone, title, detail, at, code = null, nextStep = null, target = null, onDismiss }) {
+export function ScanCeremony({ tone, title, detail, at, code = null, nextStep = null, target = null, say = null, onDismiss }) {
   const playedAtRef = useRef(null);
 
   useEffect(() => {
@@ -36,7 +40,12 @@ export function ScanCeremony({ tone, title, detail, at, code = null, nextStep = 
     if (playedAtRef.current === at) return;
     playedAtRef.current = at;
     playScanCeremonyTone(tone);
-  }, [tone, at]);
+    // A ceremony meant for a child who cannot read (`say`) is also spoken,
+    // just after its tone so the two do not talk over each other. The delay
+    // lives in the speech helper, so `hush()` (a mic about to open) cancels a
+    // line still waiting, and a re-render cannot drop it.
+    if (say) speak(say, { delayMs: SAY_AFTER_TONE_MS });
+  }, [tone, at, say]);
 
   const notice = (
     <div

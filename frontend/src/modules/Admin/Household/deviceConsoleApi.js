@@ -37,6 +37,17 @@ export const deviceConsoleApi = {
     { value },
     'PUT',
   )),
+  // The session player: one experience unlocked for one household member.
+  session: (deviceId, { signal } = {}) => jsonRequest(DaylightAPI(`${base(deviceId)}/session`, {}, 'GET', { signal })),
+  startSession: (deviceId, session) => jsonRequest(DaylightAPI(`${base(deviceId)}/session`, session, 'POST')),
+  endSession: deviceId => jsonRequest(DaylightAPI(`${base(deviceId)}/session/end`, {}, 'POST')),
+  /** What the screen is playing (a cast): the device session snapshot, null when nothing is. */
+  playback: (deviceId, { signal } = {}) => DaylightAPI(`/api/v1/device/${encodeURIComponent(deviceId)}/session`, {}, 'GET', { signal }),
+  /** The household roster with each member's profile (`type`, `display_name`). */
+  householdMembers: ({ signal } = {}) => DaylightAPI('/api/v1/admin/household', {}, 'GET', { signal })
+    .then(result => (Array.isArray(result?.members) ? result.members : [])),
+  /** The emulator library the tablet's games come from: `{ systems, games: [{ id, system, title }] }`. */
+  gameLibrary: ({ signal } = {}) => DaylightAPI('/api/v1/emulator/library', {}, 'GET', { signal }),
   async screenshot(deviceId, { signal } = {}) {
     const response = await daylightApiResponse(`${base(deviceId)}/screenshot`, { signal });
     if (!response.ok) {

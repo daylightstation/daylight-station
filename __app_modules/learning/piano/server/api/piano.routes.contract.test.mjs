@@ -46,10 +46,13 @@ const routeInventory = [
 // cases, plus the injected idFactory/producerRecords and per-feature services.
 // Every fake answers with a 200-worthy value so the HEAD sweep below exercises
 // routing, not error branches.
+const savedTakes = [];
+
 function subject() {
   const studioDatastore = {
     isKnownUser: () => true, getRoster: () => [], getLoopManifest: () => [],
     listStudioTakes: () => [], getStudioTake: () => ({ id: 'take' }),
+    saveStudioTake: (_userId, _id, data) => { savedTakes.push(data); },
     getPreferences: () => ({}), getPreset: () => ({}), getPractice: () => ({}), getSheetMusicLearn: () => null, getProgress: () => ({}),
     getLessonIndex: () => ({}), getLessonDrill: () => ({}),
     listProducer: () => [], getProducer: (_family, id) => ({ id }),
@@ -95,6 +98,21 @@ function subject() {
   app.use('/piano', router);
   return { app, router };
 }
+
+describe('studio take format', () => {
+  it('stores the take version, and an unknown one as 1', async () => {
+    const { app } = subject();
+    savedTakes.length = 0;
+    const note = [{ t: 0, type: 'note_on', note: 60, velocity: 1 }];
+    const res = await request(app).post('/piano/users/u/studio')
+      .send({ title: 't', v: 2, durationMs: 10, events: [{ t: 0, type: 'cc', controller: 64, value: 127 }] });
+    expect(res.status).toBe(201);
+    await request(app).post('/piano/users/u/studio').send({ v: 9, events: note });
+    await request(app).post('/piano/users/u/studio').send({ events: note });
+    expect(savedTakes.map((take) => take.v)).toEqual([2, 1, 1]);
+    expect(savedTakes[0].events[0]).toMatchObject({ type: 'cc', controller: 64 });
+  });
+});
 
 describe('piano route contract', () => {
   it('preserves the exact method/path registration order', () => {

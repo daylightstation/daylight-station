@@ -59,7 +59,7 @@ public class BridgeDispatcherTest {
     @Test public void pianoRequiresTrustedTopFrameOnLessonPath() {
         String top = bridge.open(KEY, "top");
         String child = bridge.open(KEY, "frame");
-        for (String op : new String[]{"pianoSubscribe", "pianoRead", "pianoStatus", "pianoSend", "pianoUnsubscribe", "pianoDoctor", "pianoDoctorCheck", "pianoDoctorFix", "pianoMaintenance"}) {
+        for (String op : new String[]{"pianoSubscribe", "pianoRead", "pianoStatus", "pianoSend", "pianoSeq", "pianoUnsubscribe", "pianoDoctor", "pianoDoctorCheck", "pianoDoctorFix", "pianoMaintenance"}) {
             url = "https://app.example.test/piano/lesson";
             assertEquals("ok", bridge.call(top, op, ""));
             assertEquals("", bridge.call(child, op, ""));

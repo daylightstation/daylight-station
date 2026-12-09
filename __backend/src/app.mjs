@@ -1,5 +1,6 @@
 import { createSavedWaypointsReader } from '../../__capabilities/lifelog/server/composition.mjs';
 import { createLocationModule } from '../../__capabilities/location/server/public.mjs';
+import { createSpeechModule } from '../../__capabilities/speech/server/public.mjs';
 import { createDeviceTrustModule } from '../../__capabilities/device-trust/server/public.mjs';
 import { createApprovalsModule } from '../../__capabilities/approvals/server/public.mjs';
 import { JoplinAdapter } from '#adapters/joplin/JoplinAdapter.mjs';
@@ -121,7 +122,7 @@ import { registerClientIngress } from '#composition/modules/clientIngress.mjs';
 import { loadLoggingConfig, resolveLoggerLevel } from "./0_system/logging/config.mjs";
 
 // Bootstrap functions
-import { initializeIntegrations, loadHouseholdIntegrations, loadSystemBots, getMessagingAdapter, createContentRegistry, createMediaProgressMemory, createFeedServices, createFinanceServices, createEntropyServices, createHomeAutomationAdapters, createPlaybackHubServices, createIntakeServices, createIntakeScreens, createDeviceServices, createWakeAndLoadService, createDispatchIdempotencyService, createTranscodePrewarmService, createHardwareAdapters, createProxyService, createMessagingServices, createJournalistServices, createHomebotServices, createLifelogServices, createEventBus, createDeviceLivenessService, broadcastEvent, createHarvesterServices, createNewsReporterServices, createAgentsServices, createConciergeServices, createCostServices, createMediaServices } from "#composition/bootstrap.mjs";
+import { initializeIntegrations, loadHouseholdIntegrations, loadSystemBots, getMessagingAdapter, createContentRegistry, createMediaProgressMemory, createFeedServices, createFinanceServices, createEntropyServices, createHomeAutomationAdapters, createPlaybackHubServices, createIntakeServices, createIntakeScreens, createDeviceServices, createWakeAndLoadService, createDispatchIdempotencyService, createTranscodePrewarmService, createHardwareAdapters, createTTSAdapterInstance, createProxyService, createMessagingServices, createJournalistServices, createHomebotServices, createLifelogServices, createEventBus, createDeviceLivenessService, broadcastEvent, createHarvesterServices, createNewsReporterServices, createAgentsServices, createConciergeServices, createCostServices, createMediaServices } from "#composition/bootstrap.mjs";
 
 import { bootstrapLifeplan } from "../../__app_modules/personal/life/server/composition.mjs";
 import { createPushSender, createNotifyServiceRecipientResolver, bootstrapNotifications } from '#composition/modules/notifications.mjs';
@@ -2373,6 +2374,27 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     aiUsageLedger,
     logger: hardwareLogger
   });
+
+  // Speech capability (__docs/reference/speech/README.md): the household voice
+  // as cached clips, for screens with no voice of their own (the Portal).
+  const speechOpenAiKey = configService.getSystemAuth?.('openai', 'api_key') || ttsApiKey || '';
+  const speechModule = createSpeechModule({
+    config: configService.getHouseholdAppConfig(householdId, 'speech'),
+    // Its own client: `hardwareAdapters.ttsAdapter` is only built when an
+    // httpClient is passed, which it is not, so it is always null here.
+    // The OpenAI key lives in system auth (`openai.yml api_key`), as the
+    // integration loader reads it; the `OPENAI_API_KEY` secret is a fallback.
+    openaiSpeechClient: speechOpenAiKey
+      ? createTTSAdapterInstance({ apiKey: speechOpenAiKey, httpClient: new HttpClient({ logger: rootLogger.child({ module: 'speech-openai' }) }), aiUsageLedger, logger: rootLogger.child({ module: 'speech-openai' }) })
+      : null,
+    httpClient: new HttpClient({ logger: rootLogger.child({ module: 'speech-http' }) }),
+    secret: (name) => configService.getSecret(name) || null,
+    clipRoot: mediaBasePath ? `${mediaBasePath}/speech/clips` : null,
+    spendPath: configService.getHouseholdPath('speech/spend'),
+    timezone: configService.getTimezone?.() || null,
+    logger: rootLogger.child({ module: 'speech' }),
+  });
+  v1Routers.speech = speechModule.router;
 
   // Attach the printer registry so routers can resolve printers by location
   hardwareAdapters.printerRegistry = printerRegistry;
@@ -4950,6 +4972,13 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
       httpClient: axios,
       logger: adminApiLogger.child?.({ submodule: 'daylight-android-transport' }) || adminApiLogger,
     }),
+    // A session is for a household member; the roster is read fresh on each start.
+    readHouseholdMembers: () => {
+      const users = adminConfigStore.readHousehold()?.users;
+      return Array.isArray(users)
+        ? users.map(user => (typeof user === 'string' ? user : user?.username ?? user?.id)).filter(Boolean)
+        : [];
+    },
     logger: adminApiLogger.child?.({ submodule: 'device-remote' }) || adminApiLogger,
   });
 

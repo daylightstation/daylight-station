@@ -653,8 +653,24 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
     /** When the piano page last took from the bridge: a status poll or a frame read. 0 when never. */
     private volatile long pianoTakenAt;
 
-    private synchronized void detachPiano() {
-        if (pianoPage != null) core.notes().unsubscribe(pianoPage);
+    /** Carries the transport's frames into whichever page subscribed last. */
+    private volatile dev.daylightstation.daylight.core.spi.PianoTransport.Listener transportFrames;
+
+    private synchronized void detachPiano() { detachPiano(true); }
+
+    /** {@code release}: stop what the page's transport calls started. False only when the same page re-subscribes. */
+    private synchronized void detachPiano(boolean release) {
+        if (pianoPage != null) {
+            core.notes().unsubscribe(pianoPage);
+            // The page is gone, so is whatever it was playing or recording: a reload, a
+            // navigation or a renderer rebuild must never leave the piano playing.
+            dev.daylightstation.daylight.core.spi.PianoTransport t = core.services().find(dev.daylightstation.daylight.core.spi.PianoTransport.class);
+            if (t != null) {
+                if (release) t.release(pianoPage.token);
+                if (transportFrames != null) t.unlisten(transportFrames);
+            }
+        }
+        transportFrames = null;
         pianoPage = null;
     }
 
@@ -663,18 +679,26 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         if (midiStopped || !"piano".equals(core.deviceId()) || out == null || !origins.allows(mainUrl)
                 || !BridgeDispatcher.pianoPath(mainUrl) || !tokens.topFrame(token)) return "";
         if ("pianoSubscribe".equals(method)) {
-            detachPiano();
+            // The same document subscribing again keeps its playback; a new one ends the old one's.
+            detachPiano(pianoPage == null || !token.equals(pianoPage.token));
             pianoPage = new PianoPage(token, () -> ui.post(() -> {
                 if (web != null && !errorPage && origins.allows(mainUrl) && BridgeDispatcher.pianoPath(mainUrl))
                     web.evaluateJavascript("window.dispatchEvent(new Event('daylight:midiready'))", null);
             }));
             core.notes().subscribe(pianoPage);
+            dev.daylightstation.daylight.core.spi.PianoTransport transport = core.services().find(dev.daylightstation.daylight.core.spi.PianoTransport.class);
+            if (transport != null) {
+                transportFrames = pianoPage::offerFrame;
+                transport.listen(transportFrames);
+            }
             return "true";
         }
         if (pianoPage == null || !token.equals(pianoPage.token)) return "";
         switch (method) {
             case "pianoRead": pianoTakenAt = System.currentTimeMillis(); return pianoPage.drain();
-            case "pianoUnsubscribe": detachPiano(); return "true";
+            // The page is still here (the shim unsubscribes before every re-subscribe), so what
+            // it plays keeps playing; navigation and teardown are what release it.
+            case "pianoUnsubscribe": detachPiano(false); return "true";
             case "pianoStatus":
                 pianoTakenAt = System.currentTimeMillis();
                 JSONObject status = core.status().collect(dev.daylightstation.daylight.core.StatusBoard.Surface.FRAME, new JSONObject());
@@ -685,6 +709,8 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
             case "pianoDoctor": case "pianoDoctorCheck": case "pianoDoctorFix": case "pianoMaintenance":
                 return doctorCall(method, arg);
             case "pianoSend": return String.valueOf(PianoPage.send(out, arg));
+            case "pianoSeq":
+                return PianoPage.seq(core.services().find(dev.daylightstation.daylight.core.spi.PianoTransport.class), token, arg);
             default: return "";
         }
     }

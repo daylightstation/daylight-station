@@ -17,6 +17,9 @@ const api = vi.hoisted(() => ({
   action: vi.fn(),
   updateSetting: vi.fn(),
   screenshot: vi.fn(),
+  // No session player: the Session panel stays out of the console.
+  session: vi.fn(async () => { throw Object.assign(new Error('unsupported'), { code: 'DAYLIGHT_ANDROID_UNSUPPORTED' }); }),
+  playback: vi.fn(async () => null),
 }));
 
 vi.mock('./deviceConsoleApi.js', () => ({ default: api }));

@@ -16,9 +16,10 @@
  * - **Down** (control plane unreachable for `downConfirmChecks` checks in a row):
  *   restart the app's payload through its lifeline, backing off between attempts.
  *   If it is still down `alertAfterMs` after it went down, push once.
- * - **One-way** (bridge up, piano powered, echo unverified for `oneWayAlertAfterMs`):
- *   push once. Repair belongs to the app's own link escalation; see
- *   __docs/runbooks/piano-kiosk-midi.md.
+ * - **One-way** (bridge up, piano powered, no echo): with `link` recovery, climb the
+ *   PianoLinkRecoveryPolicy ladder (tablet Bluetooth cycle, adapter reset, instrument
+ *   power cycle), then push once if it is still one-way. Without it, push once after
+ *   `oneWayAlertAfterMs`.
  * - **Speaker** (bridge up, piano on, A2DP speaker disconnected): climb the
  *   PianoSpeakerRecoveryPolicy ladder — A2DP reconnect, tablet Bluetooth off/on,
  *   plug power-cycle — silently, then push once and flag the kiosk banner.
@@ -31,6 +32,7 @@
 import {
   initialSpeakerEpisode, decideSpeaker, forceGiveUp, speakerPublicState,
 } from './PianoSpeakerRecoveryPolicy.mjs';
+import { initialLinkEpisode, decideLink, linkPublicState } from './PianoLinkRecoveryPolicy.mjs';
 
 const DEFAULT_INTERVAL_MS = 30_000;
 const DEFAULT_DOWN_CONFIRM_CHECKS = 2;
@@ -64,6 +66,9 @@ export class PianoBridgeSupervisorService {
   // one-way episode
   #oneWaySince = null;
   #alertedOneWay = false;
+  // link recovery (one-way ladder)
+  #link = null;
+  #linkEpisode = initialLinkEpisode();
   // speaker episode
   #speaker = null;
   #speakerEpisode = initialSpeakerEpisode();
@@ -104,6 +109,7 @@ export class PianoBridgeSupervisorService {
     oneWayAlertAfterMs = DEFAULT_ONE_WAY_ALERT_AFTER_MS,
     relaunchBackoffMs = DEFAULT_RELAUNCH_BACKOFF_MS,
     speaker = null,
+    link = null,
     logModule = DEFAULT_LOG_MODULE,
     afterReachable = null,
   } = {}) {
@@ -129,6 +135,7 @@ export class PianoBridgeSupervisorService {
     this.#oneWayAlertAfterMs = oneWayAlertAfterMs;
     this.#relaunchBackoffMs = relaunchBackoffMs.length ? relaunchBackoffMs : DEFAULT_RELAUNCH_BACKOFF_MS;
     this.#speaker = speaker;
+    this.#link = link;
     this.#logModule = logModule;
     this.#afterReachable = typeof afterReachable === 'function' ? afterReachable : null;
   }
@@ -147,6 +154,7 @@ export class PianoBridgeSupervisorService {
       oneWayAlertAfterMs: this.#oneWayAlertAfterMs,
       canNotify: !!this.#notify,
       speakerRecovery: !!this.#speaker,
+      linkRecovery: this.#link ? this.#link.adapter.describe() : null,
     });
   }
 
@@ -274,6 +282,7 @@ export class PianoBridgeSupervisorService {
   }
 
   async #checkOneWay(health, now) {
+    if (this.#link) { await this.#checkLink(health, now); return; }
     if (health.outVerified !== false) {
       if (health.outVerified === true && (this.#oneWaySince !== null || this.#alertedOneWay)) {
         const downMs = this.#oneWaySince === null ? null : now - this.#oneWaySince;
@@ -305,6 +314,101 @@ export class PianoBridgeSupervisorService {
       });
       this.#alertedOneWay = await this.#push('one-way', { since: new Date(this.#oneWaySince).toISOString() });
     }
+  }
+
+  // ── link recovery ───────────────────────────────────────────────────────
+
+  async #checkLink(health, now) {
+    const ep = this.#linkEpisode;
+    // /status carries the doctor's last echo, up to a minute old. While anything looks
+    // wrong, ask for a fresh one: a rung is judged by its own echo, not an old one.
+    let outVerified = typeof health.outVerified === 'boolean' ? health.outVerified : null;
+    if (outVerified === false || ep.phase !== 'ok') {
+      const probe = await this.#link.actions.probeEcho();
+      if (typeof probe.echoed === 'boolean') outVerified = probe.echoed;
+    }
+    const pianoPower = outVerified === false ? await this.#pianoPower() : 'unknown';
+    let busy = false;
+    if (outVerified === false && pianoPower === 'on') {
+      const activity = await this.#link.actions.activity();
+      if (activity.doctorFixing) {
+        // The tablet is repairing its own link; judge after it finishes.
+        this.#logger.debug?.('piano.link.doctor-fixing', { deviceId: this.#deviceId });
+        return;
+      }
+      busy = !!activity.busy;
+    }
+    const adapter = this.#link.adapter.describe();
+    const { episode, action } = decideLink(ep, { outVerified, pianoPower, bridgeUp: true, busy }, now, {
+      ...(this.#link.policy ?? {}),
+      adapterResetAvailable: !!adapter.canReset,
+      powerCycleAvailable: !!this.#link.plugCycle,
+    });
+    this.#linkEpisode = episode;
+    await this.#onLinkAction(action, now, adapter);
+  }
+
+  async #onLinkAction(action, now, adapter) {
+    const deviceId = this.#deviceId;
+    if (action.type === 'none') return;
+    if (action.type === 'deferred') {
+      this.#logger.info?.('piano.link.deferred', { deviceId, rung: action.step.rung, action: action.step.action, reason: action.reason, waitedMs: action.waitedMs });
+      return;
+    }
+    if (action.type === 'attempt') {
+      if (action.opened) {
+        this.#oneWaySince = now;
+        this.#logger.warn?.('piano.link.one-way', { deviceId, adapter: adapter.kind });
+      }
+      for (const s of action.skipped) this.#logger.info?.('piano.link.rung-skipped', { deviceId, ...s });
+      const { step } = action;
+      this.#logger.info?.('piano.link.attempt', { deviceId, rung: step.rung, action: step.action, adapter: adapter.kind });
+      let result;
+      try {
+        if (step.action === 'linkCycle') result = await this.#link.actions.linkCycle(step.settleMs);
+        else if (step.action === 'adapterReset') result = await this.#link.adapter.reset();
+        else {
+          try { await this.#link.holdScreen?.(step.offMs + step.checkAfterMs); } catch (err) {
+            this.#logger.warn?.('piano.link.screen-hold-failed', { deviceId, error: String(err?.message ?? err) });
+          }
+          result = await this.#link.plugCycle(step.offMs);
+        }
+      } catch (err) {
+        result = { ok: false, error: String(err?.message ?? err) };
+      }
+      const level = result?.ok ? 'info' : 'warn';
+      this.#logger[level]?.('piano.link.attempt-result', {
+        deviceId, rung: step.rung, action: step.action, ok: !!result?.ok, error: result?.error ?? null, ms: result?.ms ?? null,
+      });
+      if (result?.unpowered) {
+        this.#logger.error?.('piano.link.instrument-unpowered', { deviceId, error: result.error ?? null });
+        this.#alertedOneWay = await this.#push('one-way', { since: new Date(this.#oneWaySince ?? now).toISOString(), reason: 'instrument-unpowered' });
+      }
+      return;
+    }
+    if (action.type === 'recovered') {
+      this.#logger.info?.('piano.link.recovered', { deviceId, rung: action.rung, durationMs: action.durationMs, alerted: !!action.alerted });
+      if (this.#alertedOneWay) await this.#push('recovered', { downMs: action.durationMs });
+      this.#oneWaySince = null;
+      this.#alertedOneWay = false;
+      return;
+    }
+    if (action.type === 'ended') {
+      this.#logger.info?.('piano.link.ended', { deviceId, rung: action.rung, reason: action.reason });
+      this.#oneWaySince = null;
+      return;
+    }
+    if (action.type === 'gave-up') {
+      this.#logger.error?.('piano.link.gave-up', { deviceId, reason: action.reason, skipped: action.skipped, adapter: adapter.kind });
+      if (action.notify && !this.#alertedOneWay) {
+        this.#alertedOneWay = await this.#push('one-way', { since: new Date(this.#oneWaySince ?? now).toISOString(), reason: action.reason });
+      }
+    }
+  }
+
+  /** For the admin surface and tests. */
+  linkState() {
+    return { state: linkPublicState(this.#linkEpisode), rung: this.#linkEpisode.rung };
   }
 
   async #pianoPower() {

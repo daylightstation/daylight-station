@@ -231,3 +231,41 @@ test('each reachable tick lets the wake-hold sync reconcile', async () => {
   await pianoBridgeSupervisor.tick();
   assert.equal(reconciles, 2);
 });
+
+// ── link recovery wiring ──
+
+test('link_recovery: the adapter comes from devices.yml and the plug defaults to speaker_recovery', () => {
+  const log = logger();
+  const seen = {};
+  const cs = configService({
+    midi_wake: { device_id: 'yellow-room-tablet' },
+    bridge_supervisor: { enabled: true },
+    speaker_recovery: { enabled: true, plug_entity: 'switch.piano_plug' },
+    link_recovery: { enabled: true },
+  });
+  const getDeviceConfig = cs.getDeviceConfig;
+  cs.getDeviceConfig = (id) => (id === 'midi-recorder' ? { manufacturer: 'Jamcorder', host: '10.0.0.9' } : getDeviceConfig(id));
+  const { pianoBridgeSupervisor } = createPianoBridgeSupervisor({
+    configService: cs,
+    haGateway: { getState: async () => ({ state: 'on' }), callService: async () => ({ ok: true }) },
+    adapterControlFactory: (device) => { seen.device = device; return { describe: () => ({ kind: 'jamcorder', canReset: true }), reset: async () => ({ ok: true }) }; },
+    linkActionsFactory: (opts) => { seen.actions = opts; return {}; },
+    logger: log, scheduler,
+  });
+  assert.ok(pianoBridgeSupervisor);
+  assert.equal(seen.device.host, '10.0.0.9');
+  assert.equal(seen.actions.headers['X-Daylight-Token'], TOKEN);
+  const configured = log.logs.find((l) => l.event === 'piano.link.recovery-configured');
+  assert.equal(configured.data.plugEntity, 'switch.piano_plug');
+  assert.deepEqual(configured.data.adapter, { kind: 'jamcorder', canReset: true });
+  assert.equal(log.logs.find((l) => l.event === 'piano-bridge.supervisor.created').data.linkRecovery, true);
+});
+
+test('link_recovery: off by default', () => {
+  const log = logger();
+  createPianoBridgeSupervisor({
+    configService: configService({ midi_wake: { device_id: 'yellow-room-tablet' }, bridge_supervisor: { enabled: true } }),
+    logger: log, scheduler,
+  });
+  assert.equal(log.logs.find((l) => l.event === 'piano-bridge.supervisor.created').data.linkRecovery, false);
+});

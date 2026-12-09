@@ -16,8 +16,11 @@ vi.mock('../../PianoMidiContext.jsx', () => ({
 let mockUser = 'test-user';
 vi.mock('../../PianoUserContext.jsx', () => ({ usePianoUser: () => ({ currentUser: mockUser }) }));
 
+let mockRecorderAvailable = true;
 vi.mock('./useStudioRecorder.js', () => ({
-  useStudioRecorder: () => ({ recording: false, start: vi.fn(), stop: vi.fn(() => ({ events: [], durationMs: 0 })) }),
+  useStudioRecorder: () => ({
+    available: mockRecorderAvailable, recording: false, start: vi.fn(), stop: vi.fn(() => ({ events: [], durationMs: 0 })),
+  }),
 }));
 
 // Stub the heavy route children so the test focuses on the nav / record button.
@@ -48,6 +51,7 @@ async function renderAt(path) {
 
 beforeEach(() => {
   mockUser = 'test-user';
+  mockRecorderAvailable = true;
   DaylightAPI.mockClear();
 });
 
@@ -62,9 +66,16 @@ describe('Studio tab-bar record button', () => {
     expect(container.querySelector('.piano-studio__tabs .piano-studio__record')).toBeTruthy();
   });
 
-  it('hides the Record button on the individual take-playback route', async () => {
+  it('shows the Record button on the take-playback route too (the app drops playback echoes)', async () => {
     const { container } = await renderAt('/studio/recordings/take-123');
+    expect(container.querySelector('.piano-studio__record')).toBeTruthy();
+  });
+
+  it('without the app recorder, says to record on the piano instead', async () => {
+    mockRecorderAvailable = false;
+    const { container } = await renderAt('/studio');
     expect(container.querySelector('.piano-studio__record')).toBeNull();
+    expect(screen.getByText('Record on the piano')).toBeTruthy();
   });
 
   it('no longer renders the old NavLink rec-dot (the button carries recording state)', async () => {

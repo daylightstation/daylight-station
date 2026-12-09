@@ -90,7 +90,7 @@ final class BridgeDispatcher {
                     return actions.piano(presentedToken, method, a);
                 case "currentPage": return String.valueOf(tokens.currentTopFrame(presentedToken));
                 case "pianoSubscribe": case "pianoUnsubscribe": case "pianoRead":
-                case "pianoStatus": case "pianoSend": case "pianoDoctor": case "pianoDoctorCheck":
+                case "pianoStatus": case "pianoSend": case "pianoSeq": case "pianoDoctor": case "pianoDoctorCheck":
                 case "pianoDoctorFix": case "pianoMaintenance":
                     if (!tokens.topFrame(presentedToken) || !pianoPath(mainFrameUrl.get())) return "";
                     return actions.piano(presentedToken, method, a);

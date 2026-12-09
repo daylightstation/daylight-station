@@ -51,6 +51,40 @@ describe('deviceConsoleApi', () => {
     );
   });
 
+  it('reads, starts and ends a session on the console routes', async () => {
+    const { signal } = new AbortController();
+    await deviceConsoleApi.session('tablet', { signal });
+    expect(mocks.daylightApi).toHaveBeenLastCalledWith(
+      '/api/v1/admin/household/devices/tablet/console/session', {}, 'GET', { signal },
+    );
+    const start = { for: 'kid-a', experience: { kind: 'game', ref: 'game-one', title: 'Game One' }, durationMs: 900_000 };
+    await deviceConsoleApi.startSession('tablet', start);
+    expect(mocks.daylightApi).toHaveBeenLastCalledWith(
+      '/api/v1/admin/household/devices/tablet/console/session', start, 'POST',
+    );
+    await deviceConsoleApi.endSession('tablet');
+    expect(mocks.daylightApi).toHaveBeenLastCalledWith(
+      '/api/v1/admin/household/devices/tablet/console/session/end', {}, 'POST',
+    );
+    await deviceConsoleApi.playback('tablet', { signal });
+    expect(mocks.daylightApi).toHaveBeenLastCalledWith('/api/v1/device/tablet/session', {}, 'GET', { signal });
+  });
+
+  it('carries the unsupported code of a device without the session player', async () => {
+    mocks.daylightApi.mockRejectedValueOnce(Object.assign(
+      new Error('HTTP 501 - {"ok":false,"error":"This device cannot perform that action.","code":"DAYLIGHT_ANDROID_UNSUPPORTED"}'),
+      { status: 501 },
+    ));
+    await expect(deviceConsoleApi.session('tablet')).rejects.toMatchObject({ code: 'DAYLIGHT_ANDROID_UNSUPPORTED', status: 501 });
+  });
+
+  it('returns the household members, or none', async () => {
+    mocks.daylightApi.mockResolvedValueOnce({ members: [{ username: 'kid-a', type: 'family_member' }] });
+    await expect(deviceConsoleApi.householdMembers()).resolves.toEqual([{ username: 'kid-a', type: 'family_member' }]);
+    mocks.daylightApi.mockResolvedValueOnce({});
+    await expect(deviceConsoleApi.householdMembers()).resolves.toEqual([]);
+  });
+
   it('extracts the safe structured backend error from DaylightAPI failures', async () => {
     const upstream = Object.assign(
       new Error('Request failed - {"ok":false,"error":"Device is offline","code":"DEVICE_UNREACHABLE"}'),

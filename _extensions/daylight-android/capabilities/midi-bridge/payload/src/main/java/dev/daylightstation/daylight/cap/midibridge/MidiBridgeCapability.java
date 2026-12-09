@@ -39,6 +39,19 @@ public final class MidiBridgeCapability implements Capability {
     static final long FIX_WAIT_MS = 5 * 60_000L;
     /** Bluetooth gets this long to connect after a start before the first check. */
     static final long FIRST_CHECK_MS = 20_000L;
+    /** The window the heartbeat's timing numbers cover. */
+    static final long TIMING_WINDOW_MS = 60_000L;
+
+    // Playback and capture on the bridge's side (PianoTransport). They outlive the link:
+    // a midi.* setting rebuilds MidiLink, and a play must not die with it.
+    private final TimingStats outLate = new TimingStats(TIMING_WINDOW_MS);
+    private final TimingStats echoRtt = new TimingStats(TIMING_WINDOW_MS);
+    private final EchoLedger echo = new EchoLedger(echoRtt);
+    private final java.util.List<dev.daylightstation.daylight.core.spi.PianoTransport.Listener> transportListeners =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private Sequencer seq;
+    private BridgeRecorder recorder;
+    private volatile android.os.PowerManager.WakeLock playLock;
 
     @Override public String name() { return "midi-bridge"; }
 
@@ -47,6 +60,15 @@ public final class MidiBridgeCapability implements Capability {
 
     @Override public void register(CoreContext core) {
         this.core = core;
+        seq = new Sequencer(new Sequencer.Clock() {
+            @Override public long nanos() { return System.nanoTime(); }
+            @Override public long epochMs() { return System.currentTimeMillis(); }
+        }, bytes -> {
+            MidiLink l = link;
+            return l != null && config.bluetoothMidiEnabled() && l.sendMidi(bytes);
+        }, this::transportFrame, this::holdAwake, echo);
+        recorder = new BridgeRecorder(System::currentTimeMillis, this::transportFrame);
+        core.services().provide(dev.daylightstation.daylight.core.spi.PianoTransport.class, new Transport());
         core.services().provide(PianoKioskTools.MidiTap.class, () -> {
             MidiLink current = link;
             return current != null && config.bluetoothMidiEnabled() ? current.midiInTapSnapshot() : null;
@@ -200,6 +222,20 @@ public final class MidiBridgeCapability implements Capability {
             o.put("midiIn", l != null ? l.midiInStatus() : JSONObject.NULL);
             o.put("ble", b != null ? b.status() : JSONObject.NULL);
         });
+        // Timing over the last minute: how late this process fired the page's scheduled notes,
+        // and how long the piano took to echo notes back (the whole OUT+IN round trip).
+        board.add(StatusBoard.Surface.HEARTBEAT, "timing", o -> {
+            o.put("outLate", outLate.snapshot());
+            o.put("echoRtt", echoRtt.snapshot());
+            o.put("echoesDropped", echo.dropped());
+            o.put("seqState", seq.state().name().toLowerCase(java.util.Locale.ROOT));
+        });
+        board.add(StatusBoard.Surface.STATUS, "timing", o -> {
+            o.put("outLate", outLate.snapshot());
+            o.put("echoRtt", echoRtt.snapshot());
+            o.put("seq", seq.status());
+            o.put("recorder", recorder.status());
+        });
         board.add(StatusBoard.Surface.HEARTBEAT, "doctor", o -> {
             PianoDoctor d = doctor;
             DoctorCheck c = d == null ? null : d.latest();
@@ -291,8 +327,19 @@ public final class MidiBridgeCapability implements Capability {
         // JVM tests boot every capability with no Android context: there is no MIDI service to ask.
         if (ctx == null) return;
         MidiLink l = new MidiLink(ctx, config, core.notes(), core.socket());
+        l.attach(echo, recorder, outLate);
         l.start();
         link = l;
+        try {
+            android.os.PowerManager pm = ctx.getSystemService(android.os.PowerManager.class);
+            if (pm != null) {
+                android.os.PowerManager.WakeLock lock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "daylight:piano-seq");
+                lock.setReferenceCounted(false);
+                playLock = lock;
+            }
+        } catch (Throwable e) { Diag.log(TAG, "no wake lock for playback: " + e); }
+        // Audio priority: the playing thread's lateness is the audible part of this design.
+        seq.start(() -> android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO));
         DoctorEnv env = new DoctorEnv(ctx, core, config, () -> link);
         PianoDoctor d = new PianoDoctor(env, LogEvents::emit);
         ScheduledExecutorService t = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -345,7 +392,69 @@ public final class MidiBridgeCapability implements Capability {
     }
 
     /** Test seam: a link with no Android behind it. */
-    void useLinkForTest(MidiLink l) { link = l; }
+    void useLinkForTest(MidiLink l) { l.attach(echo, recorder, outLate); link = l; }
+
+    /** Test seam: the sequencer, to drive with step() instead of its thread. */
+    Sequencer sequencerForTest() { return seq; }
+
+    /** Every transport frame goes to the page; a play's summary also goes to the log store. */
+    private void transportFrame(JSONObject frame) {
+        for (dev.daylightstation.daylight.core.spi.PianoTransport.Listener l : transportListeners) {
+            try { l.frame(frame); } catch (Throwable ignored) { }
+        }
+        if ("seq.ended".equals(frame.optString("type"))) {
+            try { LogEvents.emit("piano.seq.summary", "info", frame); } catch (Throwable ignored) { }
+        }
+    }
+
+    /** A partial wake lock while the sequencer plays, so a dark screen cannot slow its clock. */
+    private void holdAwake(boolean on) {
+        android.os.PowerManager.WakeLock lock = playLock;
+        if (lock == null) return;
+        try {
+            if (on) lock.acquire(60 * 60_000L);   // bounded: a lost release cannot hold the CPU forever
+            else if (lock.isHeld()) lock.release();
+        } catch (Throwable ignored) { }
+    }
+
+    /** The page's door to the sequencer and the recorder. */
+    private final class Transport implements dev.daylightstation.daylight.core.spi.PianoTransport {
+        @Override public JSONObject call(String owner, String method, JSONObject arg) {
+            JSONObject a = arg == null ? new JSONObject() : arg;
+            try {
+                switch (method == null ? "" : method) {
+                    case "seq.load": {
+                        JSONArray rows = a.optJSONArray("rows");
+                        return seq.load(owner, a.optString("id", null), a.optInt("part", 0), a.optInt("parts", 1),
+                                rows == null ? new JSONArray() : rows);
+                    }
+                    case "seq.play":
+                        return seq.play(owner, a.has("fromMs") ? a.getDouble("fromMs") : null,
+                                a.has("speed") ? a.getDouble("speed") : null);
+                    case "seq.pause": return seq.pause(owner);
+                    case "seq.seek": return seq.seek(owner, a.getDouble("ms"));
+                    case "seq.speed": return seq.setSpeed(owner, a.getDouble("speed"));
+                    case "seq.stop": return seq.stop(owner);
+                    case "seq.status": return seq.status();
+                    case "rec.start": return recorder.start(owner);
+                    case "rec.stop": return recorder.stop(owner);
+                    case "rec.status": return recorder.status();
+                    default: return Replies.err("unknown method " + method);
+                }
+            } catch (Exception e) {
+                return Replies.err(method + ": " + e.getMessage());
+            }
+        }
+
+        @Override public void release(String owner) {
+            seq.release(owner);
+            recorder.release(owner);
+        }
+
+        @Override public void listen(Listener l) { if (l != null) transportListeners.add(l); }
+
+        @Override public void unlisten(Listener l) { transportListeners.remove(l); }
+    }
 
     @Override public void stop() {
         DoctorEnv env = doctorEnv;
@@ -358,6 +467,8 @@ public final class MidiBridgeCapability implements Capability {
             t.shutdownNow();
             try { t.awaitTermination(2, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         }
+        seq.close();
+        holdAwake(false);
         MidiLink l = link;
         link = null;
         if (l != null) l.stop();

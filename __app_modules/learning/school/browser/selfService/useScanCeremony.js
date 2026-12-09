@@ -388,23 +388,28 @@ function buildCeremony(payload) {
       // A pre-reader's card tap that printed nothing (2026-12-09): the next
       // thing is somewhere else, the day is done, or the screen could not
       // open it. The panel is the whole answer, so it is never blank.
+      // Every one of these is also spoken (`say`): the child it is for cannot read.
       if (payload.step === 'day_done') {
-        return { tone: 'success', title: 'All done today!', detail: 'You finished everything.', at };
+        return { tone: 'success', title: 'All done today!', detail: 'You finished everything.', at, say: 'All done today! You finished everything.' };
       }
       if (payload.step === 'go_elsewhere') {
+        const detail = payload.locationHint ? `It's ${payload.locationHint}.` : (payload.message ?? 'Ask a grown-up.');
         return {
           tone: 'success',
           title: payload.label ? `Next: ${payload.label}` : 'Next',
-          detail: payload.locationHint ? `It's ${payload.locationHint}.` : (payload.message ?? 'Ask a grown-up.'),
+          detail,
           at,
+          say: payload.label ? `${payload.label} is next. ${detail}` : detail,
         };
       }
       if (payload.step === 'under_way') {
+        const detail = payload.message ?? 'You are still working on it.';
         return {
           tone: 'success',
           title: payload.label ? `Keep going: ${payload.label}` : 'Keep going',
-          detail: payload.message ?? 'You are still working on it.',
+          detail,
           at,
+          say: detail,
         };
       }
       return {
@@ -412,6 +417,7 @@ function buildCeremony(payload) {
         title: payload.label ? `${payload.label} did not open` : 'That did not open',
         detail: payload.message ?? 'Tap your card again.',
         at,
+        say: 'That did not work. Ask a grown-up for help.',
       };
     case 'agenda-suppressed':
       // Not an error — the tap worked and the printer is fine, there is

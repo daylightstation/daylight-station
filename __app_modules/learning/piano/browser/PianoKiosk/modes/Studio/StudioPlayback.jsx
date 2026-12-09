@@ -12,6 +12,7 @@ import { usePianoUser } from '../../PianoUserContext.jsx';
 import { isPersistentUser } from '../../pianoUser.js';
 import { usePianoBreadcrumb } from '../../PianoBreadcrumbContext.jsx';
 import { useStudioPlayback } from './useStudioPlayback.js';
+import { pagePiano } from '../../bridgeMidiOut.js';
 import Icon from '../../../ui/icons/Icon.jsx';
 import { SkeletonStage } from '../../Skeleton.jsx';
 
@@ -127,7 +128,7 @@ export default function StudioPlayback() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { currentUser } = usePianoUser();
-  const { pressNote, releaseNote, connected } = usePianoMidi();
+  const { notes } = usePianoMidi();
   const { activeNotes, noteHistory } = usePianoMidiNotes();
   const { startNote, endNote } = useMemo(() => computeKeyboardRange(null), []);
   const [take, setTake] = useState(undefined); // undefined=loading, null=missing
@@ -147,15 +148,15 @@ export default function StudioPlayback() {
     return () => { cancelled = true; };
   }, [currentUser, id, logger]);
 
-  const pb = useStudioPlayback({ events: take?.events, pressNote, releaseNote });
+  const pb = useStudioPlayback({ id, events: take?.events, notes });
   usePianoBreadcrumb(useMemo(() => [{ label: 'Recordings' }, { label: take?.title || 'Take' }], [take?.title]));
 
-  // Auto-play once the take is loaded.
+  // Auto-play once the take is loaded and handed to the app (pb.mode set).
   const startedRef = useRef(false);
   useEffect(() => {
-    if (!startedRef.current && take?.events?.length) {
+    if (!startedRef.current && take?.events?.length && pb.mode) {
       startedRef.current = true;
-      logger.info('studio.playback.open', { id, events: take.events.length });
+      logger.info('studio.playback.open', { id, events: take.events.length, mode: pb.mode, v: take.v ?? 1 });
       pb.play();
     }
   }, [take, id, pb, logger]);
@@ -180,7 +181,11 @@ export default function StudioPlayback() {
       </div>
 
       <Transport pb={pb} onExit={exit} />
-      {!connected && <p className="piano-playback__hint">Piano not connected — playing the visual only.</p>}
+      {pb.mode === 'visual' && (
+        <p className="piano-playback__hint">
+          {pagePiano() ? 'This app version cannot play takes. Playing the visual only.' : 'No piano here. Playing the visual only.'}
+        </p>
+      )}
     </div>
   );
 }

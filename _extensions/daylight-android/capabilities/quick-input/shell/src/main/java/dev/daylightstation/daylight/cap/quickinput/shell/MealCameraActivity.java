@@ -218,6 +218,7 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
         view = new TextureView(this);
         view.setSurfaceTextureListener(this);
         root.addView(view, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fitViewfinder());
 
         // A white flash over the viewfinder confirms the shot without waiting for anything.
         flash = new View(this);
@@ -406,7 +407,7 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
     }
 
     @Override public void onSurfaceTextureAvailable(SurfaceTexture texture, int width, int height) { openWhenReady(); }
-    @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) { }
+    @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int width, int height) { fitViewfinder(); }
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) { return true; }
     @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) { }
 
@@ -434,8 +435,7 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
             reader = ImageReader.newInstance(still.getWidth(), still.getHeight(), ImageFormat.JPEG, 2);
             reader.setOnImageAvailableListener(this::onImage, cameraHandler);
 
-            // Portrait only: the sensor is landscape, so the viewfinder is the preview turned on its side.
-            runOnUiThread(() -> fitViewfinder());
+            runOnUiThread(this::fitViewfinder);
             texture.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
             manager.openCamera(id, new CameraDevice.StateCallback() {
                 @Override public void onOpened(CameraDevice device) {
@@ -497,15 +497,17 @@ public final class MealCameraActivity extends Activity implements TextureView.Su
         return Collections.max(fits, (a, b) -> Long.compare((long) a.getWidth() * a.getHeight(), (long) b.getWidth() * b.getHeight()));
     }
 
-    /** Size the viewfinder so the (rotated) preview is not stretched. */
+    /**
+     * Keeps the viewfinder's aspect ratio. The view fills the screen and TextureView would stretch
+     * the camera's frames to it (circles drawn as ovals), so a transform scales the preview evenly
+     * until it covers the view and crops what spills over, centred. Runs again whenever the view's
+     * size changes. Portrait only: the preview's long side runs down the screen.
+     */
     private void fitViewfinder() {
         if (previewSize == null || view == null) return;
-        ViewGroup parent = (ViewGroup) view.getParent();
-        int width = parent.getWidth() > 0 ? parent.getWidth() : getResources().getDisplayMetrics().widthPixels;
-        // Portrait: the preview's long side runs down the screen.
-        int height = Math.round(width * (float) previewSize.getWidth() / previewSize.getHeight());
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(width, height, Gravity.CENTER);
-        view.setLayoutParams(params);
+        int viewW = view.getWidth(), viewH = view.getHeight();
+        if (viewW <= 0 || viewH <= 0) return;
+        view.setTransform(ViewfinderCrop.matrix(viewW, viewH, previewSize.getHeight(), previewSize.getWidth()));
     }
 
     private void startPreview(SurfaceTexture texture) {
