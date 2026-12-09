@@ -7,11 +7,13 @@ name: Release image
 #   v2027.1.0-beta.1   ->  :2027.1.0-beta.1  :beta
 #   v2027.1.0          ->  :2027.1.0  :2027.1  :stable  :latest  :beta
 #
-#   nightly (09:30 UTC)  ->  :nightly-YYYYMMDD  :beta   (only when main moved in
-#                                                       the last day)
+#   nightly (09:30 UTC)  ->  :nightly-YYYYMMDD  :beta   (only when main is not the
+#                                                       commit the last nightly
+#                                                       published)
 #
 # A stable release also moves :beta, so the beta channel always runs the newest
-# build of any kind: a release, or main from the night before. Each release also gets a draft GitHub Release with
+# build of any kind: a release, or main from the night before. A tag release and a
+# nightly can both move :beta; the last to finish wins. Each release also gets a draft GitHub Release with
 # tools/docker/compose.yaml attached. Procedure: __docs/runbooks/releasing.md
 #
 # Manual run: give a release tag to rebuild and republish it, or leave the tag
@@ -30,7 +32,7 @@ on:
         default: ''
 
 concurrency:
-  group: release-image-${{ inputs.tag || github.ref }}
+  group: release-image-${{ github.event_name == 'schedule' && 'nightly' || inputs.tag || github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -42,11 +44,13 @@ env:
 
 jobs:
   publish:
+    if: github.repository == 'daylightstation/daylight-station'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
       contents: write   # draft the GitHub Release and attach compose.yaml
       packages: write
+      actions: read     # find the commit the last nightly published
     steps:
       - name: Resolve release
         id: rel
@@ -94,15 +98,23 @@ jobs:
         id: fresh
         env:
           NIGHTLY: ${{ steps.rel.outputs.nightly }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          age=$(( $(date -u +%s) - $(git log -1 --format=%ct) ))
-          if [ "$NIGHTLY" = "true" ] && [ "$age" -gt 90000 ]; then
-            echo "main has no commits in the last 25 hours; nothing to publish."
-            echo "build=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "build=true" >> "$GITHUB_OUTPUT"
+          # Compare commits rather than dates: commits are often pushed with old
+          # committer dates. A scheduled run that skipped its build still
+          # succeeds with the same head, which compares equal, as it should.
+          if [ "$NIGHTLY" = "true" ]; then
+            head=$(git rev-parse HEAD)
+            last=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release-image.yml --event schedule \
+              --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+            if [ -n "$last" ] && [ "$last" = "$head" ]; then
+              echo "main is still $head, which the last nightly published; nothing to publish."
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
 
       - name: Build metadata
         if: steps.fresh.outputs.build == 'true'

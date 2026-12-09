@@ -20,10 +20,10 @@ leading zero. The tag adds a `v`.
 - **`:stable`** (alias `:latest`) is the newest stable release. Installs should
   use it.
 - **`:beta`** is the newest build of any kind: a release, or `main` from the
-  night before. The nightly job skips a day when `main` has no commits in the
-  last 25 hours, so a release stays on `:beta` until `main` moves again. A
-  stable release moves `:beta` too, so beta testers are never left on an old
-  beta.
+  night before. The nightly job skips when `main` has not moved since the last
+  nightly, so a release stays on `:beta` until `main` moves again. A stable
+  release moves `:beta` too, so beta testers are never left on an old beta.
+  A tag release and a nightly can both move `:beta`; the last to finish wins.
 - **`:2027.1`** follows patches within one month's release, and
   **`:2027.1.0`** never moves.
 
