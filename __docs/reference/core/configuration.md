@@ -18,7 +18,7 @@ DaylightStation uses a hierarchical, file-based configuration system with:
 | Concern | Location | Varies By |
 |---------|----------|-----------|
 | App ports, timezone | `system.yml` + `system-local.{env}.yml` | Environment |
-| Service host resolution | `system/services.yml` | Environment |
+| Service URL resolution | `system/config/services.yml` | Environment |
 | Shared services (MQTT, printer) | `system/adapters.yml` | - |
 | Per-household services | `household[-{id}]/integrations.yml` | Household |
 | Per-household secrets | `household[-{id}]/auth/*.yml` | Household |
@@ -67,7 +67,7 @@ data/
 │   ├── system-local.docker.yml # Prod env overrides
 │   ├── system-local.{env.prod_host}.yml
 │   ├── system-local.{env.dev_host}.yml
-│   ├── services.yml            # Service → host resolution
+│   ├── services.yml            # Service → URL per environment
 │   ├── adapters.yml            # Shared service config
 │   ├── secrets.yml             # System-wide API keys
 │   ├── logging.yml             # Log levels
@@ -395,81 +395,65 @@ files instead.
 
 ### The Problem
 
-Services like Plex have different hostnames per environment:
-- Docker: `plex` (container hostname)
-- Dev on docker host: `localhost`
-- Dev on laptop: `192.0.2.10`
-
-Different households may have different service instances:
-- Default household: `plex`
-- Jones household: `plex-jones`
+Services like Plex have a different address per environment:
+- Docker: `http://plex:32400` (container name on a shared Docker network)
+- Dev on the Docker host: `http://localhost:32400`
+- Dev on a laptop: `http://192.0.2.10:32400`
 
 ### The Solution: services.yml
 
-One file maps logical service names to physical hosts per environment:
+`data/system/config/services.yml` maps each service name to a **full URL**
+(scheme, host and port) per environment name:
 
 ```yaml
-# system/services.yml
+# data/system/config/services.yml
 
-# Shared services (all households)
 mqtt:
-  docker: mosquitto
-  {env.prod_host}: localhost
-  {env.dev_host}: 192.0.2.10
+  docker: mqtt://mosquitto:1883
+  {env.prod_host}: mqtt://localhost:1883
+  {env.dev_host}: mqtt://192.0.2.10:1883
 
-printer:
-  docker: 192.0.2.50
-  {env.prod_host}: 192.0.2.50
-  {env.dev_host}: 192.0.2.50
-
-# Default household services (base names)
 plex:
-  docker: plex
-  {env.prod_host}: localhost
-  {env.dev_host}: 192.0.2.10
+  docker: http://plex:32400
+  {env.prod_host}: http://localhost:32400
+  {env.dev_host}: http://192.0.2.10:32400
 
 homeassistant:
-  docker: homeassistant
-  {env.prod_host}: localhost
-  {env.dev_host}: 192.0.2.10
-
-# Jones household services (suffixed names)
-plex-jones:
-  docker: plex-jones
-  {env.prod_host}: localhost
-  {env.dev_host}: 192.0.2.11
-
-homeassistant-jones:
-  docker: ha-jones
-  {env.prod_host}: localhost
-  {env.dev_host}: 192.0.2.11
+  docker: http://homeassistant:8123
+  default: http://192.0.2.10:8123
 ```
 
-### Naming Convention
-
-| Household | Service Name Pattern | Example |
-|-----------|---------------------|---------|
-| default | `{service}` (base name) | `plex`, `homeassistant` |
-| jones | `{service}-jones` | `plex-jones`, `homeassistant-jones` |
-| smith | `{service}-smith` | `plex-smith`, `homeassistant-smith` |
+- The environment name is `system.env` if set, otherwise `$DAYLIGHT_ENV`,
+  otherwise `default`. The Docker image's entrypoint sets
+  `DAYLIGHT_ENV=docker`, so a container install only needs `docker:` keys.
+- A service with no key for the running environment falls back to its
+  `default:` key, then to nothing (the service is treated as unconfigured).
+- The value is returned as is. Write the whole URL; a bare hostname is not
+  combined with a port from anywhere else.
+- Integrations look the URL up by provider name (`plex`, `homeassistant`,
+  `immich`, `audiobookshelf`, `komga`, ...), the same name used for the
+  credential file `household/auth/<provider>.yml`.
+- The file is read once at boot. Restart after changing it.
 
 ### Resolution Flow
 
 ```
-Request for jones household Plex
+Plex adapter for the default household
     ↓
-household-jones/integrations.yml
-    service: plex-jones, port: 32400
+provider name: plex
     ↓
-system/services.yml
-    plex-jones.{DAYLIGHT_ENV} = localhost (if {env.prod_host})
+data/system/config/services.yml
+    plex.{DAYLIGHT_ENV}  (docker → http://plex:32400)
+    ↓  no key for this env?
+    plex.default
     ↓
-Result: http://localhost:32400
+Result: http://plex:32400, merged with household/auth/plex.yml
 ```
 
 ### ConfigService Helpers
 
-- `resolveServiceUrl(serviceName, protocol = 'http')` builds the service URL using `system/services.yml` and $DAYLIGHT_ENV.
+- `resolveServiceUrl(serviceName)` returns the URL for the current environment, or `null`.
+- `resolveServiceWebUrl(serviceName)` returns a browser-facing URL: the service's `webUrl` (a literal URL, or the name of another environment key in the same entry), else `resolveServiceUrl`.
 - `getServiceCredentials(serviceName, householdId)` combines the resolved URL with household auth for that service.
 
 Some keys are read directly by a module at boot and have no household
@@ -481,15 +465,8 @@ School logs `school.worksheets.unwired` and the program answers "Worksheets are
 unavailable" instead of failing to boot. See
 [School programs → Printed activities](../school/programs.md#printed-activities--a-page-done-on-paper).
 
-### Resolution Matrix Example
-
-| Household | Service | docker | {env.prod_host} | {env.dev_host} |
-|-----------|---------|--------|---------------|----------------|
-| default | plex | `plex:32400` | `localhost:32400` | `192.0.2.10:32400` |
-| default | homeassistant | `homeassistant:8123` | `localhost:8123` | `192.0.2.10:8123` |
-| jones | plex | `plex-jones:32400` | `localhost:32400` | `192.0.2.11:32400` |
-| jones | homeassistant | `ha-jones:8123` | `localhost:8123` | `192.0.2.11:8123` |
-| (shared) | mqtt | `mosquitto:1883` | `localhost:1883` | `192.0.2.10:1883` |
+For a new install, the [integration checklist](../../runbooks/install-integrations.md)
+lists the `services.yml` entry for each supported service.
 
 ---
 
@@ -1194,7 +1171,7 @@ server: {
 ### New Environment
 
 1. Create `system-local.{newenv}.yml` with port overrides
-2. Add service host mappings to `services.yml`
+2. Add a URL for the new environment name to each entry in `services.yml`
 3. Set `DAYLIGHT_ENV={newenv}` in `.env`
 
 ### New Household
@@ -1207,7 +1184,7 @@ server: {
 
 ### New Service
 
-1. Add to `services.yml` with host mappings for all envs
+1. Add to `services.yml` with a full URL for each environment (or a `default:`)
 2. If shared: add config to `adapters.yml`
 3. If per-household: add to each `household[-{id}]/integrations.yml`
 4. Add secrets to appropriate `auth/` directory
@@ -1246,10 +1223,10 @@ Keep secret values and the evidence file in private operations storage.
 Check which environment's ports you're using. Docker (3111) and dev (3112) use different ports.
 
 ### "Service not found"
-Check that the service name in `integrations.yml` matches an entry in `services.yml`.
+Check that `services.yml` has an entry named exactly like the provider (`plex`, `homeassistant`, ...) with a key for the running environment or a `default:` key.
 
 ### "Connection refused in dev"
-Check `services.yml` has correct host for your environment. Common issue: service mapped to `localhost` but running on different IP.
+Check that `services.yml` has the correct URL for your environment. Common issue: service mapped to `localhost` but running on a different machine, or a container name used outside the Docker network.
 
 ### "Household not found"
 Check directory name matches pattern: `household/` for default, `household-{name}/` for others.
