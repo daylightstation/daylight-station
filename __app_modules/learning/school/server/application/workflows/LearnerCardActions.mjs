@@ -83,13 +83,29 @@ export function makePrintAgendaHandler({ resolvePersonalCard, realtime, presence
       }
     }
 
+    // A pre-reader's tap that printed nothing: the panel is the only answer.
+    // A program that opened needs no banner, since the program itself is on the
+    // screen. Everything else (go somewhere else, all done, could not open)
+    // is said on the panel, because a tap that shows nothing gets tapped harder.
+    if (['go_elsewhere', 'day_done', 'launch_failed'].includes(result?.status)) {
+      try {
+        realtime?.cardNext?.({
+          learnerId, step: result.status, label: result.label ?? null,
+          locationHint: result.locationHint ?? null, message: result.message ?? null,
+          timestamp: clock().getTime(),
+        });
+      } catch (err) {
+        try { logger?.warn?.('nfc.tap.ack_failed', { location, learnerId, error: err?.message }); } catch { /* ignore */ }
+      }
+    }
+
     // `print_failed` is the one status that tells the child to scan again —
     // ResolvePersonalCard REPORTS it rather than throwing, so nothing else would
     // release the 30s trigger debounce and the retry it asked for would be
     // swallowed with the handler never invoked. Every other status is a finished
     // answer: a printed agenda and a cooldown suppression both WANT the lockout,
     // and an unknown learner is no more known on the next tap.
-    if (result?.status === 'print_failed') return { ...result, retryable: true };
+    if (result?.status === 'print_failed' || result?.status === 'launch_failed') return { ...result, retryable: true };
 
     return result ?? { status: 'unknown' };
   };

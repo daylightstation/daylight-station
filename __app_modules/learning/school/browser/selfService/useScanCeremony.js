@@ -384,6 +384,27 @@ function buildCeremony(payload) {
         detail: payload.what === 'sheets' ? 'Your page is coming out of the printer.' : 'Your list is coming out of the printer.',
         at,
       };
+    case 'card-next':
+      // A pre-reader's card tap that printed nothing (2026-12-09): the next
+      // thing is somewhere else, the day is done, or the screen could not
+      // open it. The panel is the whole answer, so it is never blank.
+      if (payload.step === 'day_done') {
+        return { tone: 'success', title: 'All done today!', detail: 'You finished everything.', at };
+      }
+      if (payload.step === 'go_elsewhere') {
+        return {
+          tone: 'success',
+          title: payload.label ? `Next: ${payload.label}` : 'Next',
+          detail: payload.locationHint ? `It's ${payload.locationHint}.` : (payload.message ?? 'Ask a grown-up.'),
+          at,
+        };
+      }
+      return {
+        tone: 'warn',
+        title: payload.label ? `${payload.label} did not open` : 'That did not open',
+        detail: payload.message ?? 'Tap your card again.',
+        at,
+      };
     case 'agenda-suppressed':
       // Not an error — the tap worked and the printer is fine, there is
       // simply nothing new to say yet. `warn` is the closest existing tone

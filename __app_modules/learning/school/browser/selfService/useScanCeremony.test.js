@@ -589,6 +589,16 @@ describe('useScanCeremony — a card tap that printed', () => {
     act(() => { deliver({ event: 'card-printed', learnerId: 'user_5', what: 'sheets' }); });
     expect(result.current.current).toMatchObject({ title: 'Printing!', detail: 'Your page is coming out of the printer.' });
   });
+
+  it("a pre-reader's tap names where the next thing is, or that the day is done", () => {
+    const { result } = renderHook(() => useScanCeremony());
+    act(() => { deliver({ event: 'card-next', learnerId: 'user_5', step: 'go_elsewhere', label: 'Story time', locationHint: 'on the living room TV' }); });
+    expect(result.current.current).toMatchObject({ tone: 'success', title: 'Next: Story time', detail: "It's on the living room TV." });
+    act(() => { deliver({ event: 'card-next', learnerId: 'user_5', step: 'day_done' }); });
+    expect(result.current.current).toMatchObject({ tone: 'success', title: 'All done today!' });
+    act(() => { deliver({ event: 'card-next', learnerId: 'user_5', step: 'launch_failed', label: 'Gratitude', message: 'The school screen is busy right now.' }); });
+    expect(result.current.current).toMatchObject({ tone: 'warn', title: 'Gratitude did not open', detail: 'The school screen is busy right now.' });
+  });
 });
 
 describe('useScanCeremony — only this panel\'s children, only today', () => {

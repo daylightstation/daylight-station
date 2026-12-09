@@ -714,6 +714,34 @@ cooldown below), `print_failed` otherwise. Each sheet logs
   activity: { platform: beeloo, kind: coloring, level: 3, paper: letter }
 ```
 
+**Pre-readers: the card tap is the next thing.** A learner named in
+`school.yml prereaders:` never gets an agenda from a card tap (since
+2026-12-09). Each tap does the next unfinished thing in their plan, and the
+child does not choose the order (`PrereaderCardSequence`):
+
+1. desk work that is not done and not in hand, in plan order: a
+   `printed-activity` sheet prints (`activity_printed`); a program whose
+   launcher's surface is `portal` (gratitude, for one) opens on the Portal
+   through its launcher's `launch()` (`program_opened`, or `launch_failed`,
+   retryable, when the screen is busy);
+2. otherwise work that happens somewhere else is named on the panel with the
+   launcher's `locationHint` (`go_elsewhere`: "Next: Story time — It's on the
+   living room TV."), with no paper. Story time is still started at its own
+   reader, in whatever order the child likes; once done it is skipped;
+3. otherwise a sheet already printed but not scanned back is offered again (the
+   lost-sheet reprint and its cooldown);
+4. otherwise `day_done` ("All done today!").
+
+Banners for `go_elsewhere`, `day_done` and `launch_failed` ride the `omr` topic
+as `card-next`. Every tap logs `school.card.prereader-step` (`learnerId`,
+`step`, `programId`, `corpusId`, `decision`). An unreadable status skips that
+item; a sequence that cannot be read at all falls back to the ordinary card.
+`printOnCardTap` is not needed for a pre-reader. `school.yml` is boot-cached.
+
+```yaml
+prereaders: [learner-id]
+```
+
 **Printing.** The agenda offers each entry as its subject's ticket
 (`assignedProgramPlan.mjs`, unit `printed-activity:<corpusId>`). Scanning the
 ticket calls `PrintedActivityProgramLauncher.launch`, which:

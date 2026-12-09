@@ -109,7 +109,7 @@ function agendaFingerprint(agenda) {
 }
 
 export class ResolvePersonalCard {
-  #buildAgenda; #receipts; #roster; #logger; #cooldown; #cooldownMinutes; #clock; #tokens; #captureAgenda; #cardTapSheets;
+  #buildAgenda; #receipts; #roster; #logger; #cooldown; #cooldownMinutes; #clock; #tokens; #captureAgenda; #cardTapSheets; #prereader;
 
   /**
    * One in-flight resolution per learner.
@@ -146,11 +146,15 @@ export class ResolvePersonalCard {
    *   used ONLY to revoke a token minted by a tap that then got suppressed
    *   (L-5); a household that has not wired self-service access codes simply
    *   never has anything to revoke.
+   * @param {object} [deps.prereader] - the pre-reader card sequence
+   *   (`{isPrereader, next, launchScreen}`): a learner in `school.yml
+   *   prereaders:` gets the next thing on each tap, never an agenda. Absent,
+   *   every card taps exactly as before.
    */
   constructor({
     buildAgenda, receipts, roster = null, cooldown = null, cooldownMinutes = null,
     clock = () => new Date(), logger = console, tokens = null, captureAgenda = null,
-    cardTapSheets = null,
+    cardTapSheets = null, prereader = null,
   } = {}) {
     if (!buildAgenda || !receipts) throw new Error('ResolvePersonalCard requires buildAgenda and receipts');
     this.#buildAgenda = buildAgenda;
@@ -163,12 +167,14 @@ export class ResolvePersonalCard {
     this.#logger = logger;
     this.#tokens = tokens;
     this.#cardTapSheets = cardTapSheets;
+    this.#prereader = prereader;
   }
 
   /**
    * @param {object} args
    * @param {string} args.learnerId - resolved from the card's registry record
-   * @returns {Promise<{ status: 'agenda_printed'|'activity_printed'|'agenda_suppressed'|'print_failed'|'unknown_learner',
+   * @returns {Promise<{ status: 'agenda_printed'|'activity_printed'|'agenda_suppressed'|'print_failed'|'unknown_learner'
+   *                       |'program_opened'|'launch_failed'|'go_elsewhere'|'day_done',
    *                     learnerId: string|null, offers: object[], printed: boolean,
    *                     message: string, sinceMinutes?: number, cooldownMinutes?: number }>}
    */
@@ -203,6 +209,9 @@ export class ResolvePersonalCard {
       }));
       return { status: 'unknown_learner', learnerId: null, offers: [], printed: printed.printed, message: 'We do not know that card.' };
     }
+
+    const step = await this.#prereaderStep(learnerId);
+    if (step) return step;
 
     const sheets = await this.#printCardTapSheets(learnerId);
     if (sheets) return sheets;
@@ -246,6 +255,68 @@ export class ResolvePersonalCard {
       printed: true,
       message: 'Printing your list.',
     };
+  }
+
+  /**
+   * A pre-reader's tap: the next thing, never an agenda (2026-12-09).
+   *
+   * `PrereaderCardSequence.next` decides; this acts. A sheet prints through the
+   * same launcher as a `printOnCardTap` sheet; an on-screen program opens on
+   * the Portal; work somewhere else is named on the panel; a finished day says
+   * so. Statuses the panel already knows are reused where they fit
+   * (`activity_printed`, `agenda_suppressed`, `print_failed`); the new ones are
+   * `program_opened`, `go_elsewhere` and `day_done`.
+   *
+   * Null (not a pre-reader, or the sequence could not decide) falls through to
+   * the ordinary card path, so a broken read never leaves a tap answered by
+   * nothing.
+   */
+  async #prereaderStep(learnerId) {
+    if (!this.#prereader?.isPrereader?.(learnerId)) return null;
+    const next = await this.#prereader.next({ learnerId });
+    if (!next) return null;
+    const log = (extra) => this.#logger.info?.('school.card.prereader-step', {
+      learnerId, step: next.kind, programId: next.programId ?? null, corpusId: next.corpusId ?? null, ...extra,
+    });
+
+    if (next.kind === 'sheet') {
+      const outcome = this.#cardTapSheets
+        ? await this.#cardTapSheets.launch({ learnerId, corpusId: next.corpusId })
+        : { decision: 'failed', message: 'The printer is not set up.' };
+      log({ inHand: next.inHand === true, decision: outcome?.decision ?? null, code: outcome?.code ?? null });
+      if (outcome?.decision === 'dispatched') {
+        return { status: 'activity_printed', learnerId, offers: [], printed: true, message: outcome.message ?? 'Printing your page.' };
+      }
+      if (outcome?.code === 'just-printed') {
+        return { status: 'agenda_suppressed', learnerId, offers: [], printed: false, message: outcome.message ?? null };
+      }
+      return { status: 'print_failed', learnerId, offers: [], printed: false, message: outcome?.message ?? 'Your page did not print. Try again.' };
+    }
+
+    if (next.kind === 'screen') {
+      const outcome = await this.#prereader.launchScreen({ learnerId, programId: next.programId, corpusId: next.corpusId ?? null });
+      log({ decision: outcome?.decision ?? null });
+      if (outcome?.decision === 'dispatched') {
+        return { status: 'program_opened', learnerId, offers: [], printed: false, programId: next.programId, label: next.label, message: `${next.label} is on the screen.` };
+      }
+      // Busy screen, or the launch failed: say so and let the next tap retry.
+      return {
+        status: 'launch_failed', learnerId, offers: [], printed: false, programId: next.programId, label: next.label,
+        message: outcome?.message ?? `${next.label} could not open. Try again.`, retryable: true,
+      };
+    }
+
+    if (next.kind === 'elsewhere') {
+      log({ locationHint: next.locationHint ?? null });
+      return {
+        status: 'go_elsewhere', learnerId, offers: [], printed: false,
+        programId: next.programId, label: next.label, locationHint: next.locationHint ?? null,
+        message: next.locationHint ? `${next.label} is next, ${next.locationHint}.` : `${next.label} is next.`,
+      };
+    }
+
+    log({});
+    return { status: 'day_done', learnerId, offers: [], printed: false, message: 'All done for today!' };
   }
 
   /**
