@@ -1,0 +1,12 @@
+# Daylight Station system settings. The server reads this file at boot; without
+# it every route answers 500 "Application not configured".
+
+# IANA time zone name, e.g. America/Chicago or Europe/Berlin. The container
+# also sets its TZ from this value at start.
+# ASK: What time zone does the household live in?
+timezone: America/Los_Angeles
+
+# The household folder the server treats as its own. `default` is the folder
+# data/household/. Leave as is.
+households:
+  default: default

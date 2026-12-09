@@ -1,0 +1,17 @@
+# The household. This folder (data/household/) is the household with id
+# `default`. The server stops at boot if `head` or `users` is missing, if a
+# name in `users` has no data/users/<name>/profile.yml, or if `head` is not
+# in `users`.
+
+# Shown on the login screen.
+# ASK: What should the household be called?
+name: Household
+
+# The username of the person who runs the household. Must also be listed in
+# `users`, and must match the folder name under data/users/.
+# ASK: What username should the administrator have? (lowercase, no spaces)
+head: admin
+
+# Every member's username. Each needs data/users/<username>/profile.yml.
+users:
+  - admin

@@ -1,0 +1,16 @@
+# The administrator's profile. The folder name (data/users/admin/) is the
+# username; if you change it, rename the folder and update `username` below
+# and `head` and `users` in data/household/household.yml to match.
+
+# ASK: What username should the administrator have? (same answer as household.yml)
+username: admin
+
+# The household id. `default` means data/household/. Leave as is.
+household_id: default
+
+# `sysadmin` grants every app, including the admin pages.
+roles:
+  - sysadmin
+
+# ASK: What name should Daylight show for the administrator?
+display_name: Admin

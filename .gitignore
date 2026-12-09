@@ -45,6 +45,9 @@ __backend/node_modules
 !tests/isolated/rendering/school/golden/corpus/*.yml
 data/
 !tests/_fixtures/data/
+# The starter config for new installs mirrors the data/ layout on purpose.
+!__docs/configuration/starter/data/
+!__docs/configuration/starter/data/**/*.yml
 !**/screen-framework/data/
 !**/screen-framework/data/**
 !**/DataService.mjs
