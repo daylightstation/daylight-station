@@ -87,7 +87,7 @@ export function makePrintAgendaHandler({ resolvePersonalCard, realtime, presence
     // A program that opened needs no banner, since the program itself is on the
     // screen. Everything else (go somewhere else, all done, could not open)
     // is said on the panel, because a tap that shows nothing gets tapped harder.
-    if (['go_elsewhere', 'day_done', 'launch_failed'].includes(result?.status)) {
+    if (['go_elsewhere', 'under_way', 'day_done', 'launch_failed'].includes(result?.status)) {
       try {
         realtime?.cardNext?.({
           learnerId, step: result.status, label: result.label ?? null,

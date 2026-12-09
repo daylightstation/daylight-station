@@ -174,7 +174,7 @@ export class ResolvePersonalCard {
    * @param {object} args
    * @param {string} args.learnerId - resolved from the card's registry record
    * @returns {Promise<{ status: 'agenda_printed'|'activity_printed'|'agenda_suppressed'|'print_failed'|'unknown_learner'
-   *                       |'program_opened'|'launch_failed'|'go_elsewhere'|'day_done',
+   *                       |'program_opened'|'launch_failed'|'go_elsewhere'|'under_way'|'day_done',
    *                     learnerId: string|null, offers: object[], printed: boolean,
    *                     message: string, sinceMinutes?: number, cooldownMinutes?: number }>}
    */
@@ -260,63 +260,78 @@ export class ResolvePersonalCard {
   /**
    * A pre-reader's tap: the next thing, never an agenda (2026-12-09).
    *
-   * `PrereaderCardSequence.next` decides; this acts. A sheet prints through the
-   * same launcher as a `printOnCardTap` sheet; an on-screen program opens on
-   * the Portal; work somewhere else is named on the panel; a finished day says
-   * so. Statuses the panel already knows are reused where they fit
-   * (`activity_printed`, `agenda_suppressed`, `print_failed`); the new ones are
-   * `program_opened`, `go_elsewhere` and `day_done`.
+   * `PrereaderCardSequence.steps` ranks the day; this tries them in order. A
+   * sheet prints through the same launcher as a `printOnCardTap` sheet; an
+   * on-screen program opens on the Portal. A desk step that FAILS (unreadable
+   * PDF, busy screen, a launcher that throws) is logged and passed over, so
+   * one broken item never blocks the rest of the day (the 2026-12-04 lesson).
+   * Work elsewhere, work under way and a finished day are said on the panel
+   * (`go_elsewhere`, `under_way`, `day_done`). When every desk step failed and
+   * nothing elsewhere is left, the first failure is the honest answer
+   * (`print_failed` / `launch_failed`, both retryable), never "All done".
    *
-   * Null (not a pre-reader, or the sequence could not decide) falls through to
-   * the ordinary card path, so a broken read never leaves a tap answered by
-   * nothing.
+   * Null (not a pre-reader, or the plan could not be read) falls through to
+   * the ordinary card path, so a broken read never leaves a tap unanswered.
    */
   async #prereaderStep(learnerId) {
     if (!this.#prereader?.isPrereader?.(learnerId)) return null;
-    const next = await this.#prereader.next({ learnerId });
-    if (!next) return null;
-    const log = (extra) => this.#logger.info?.('school.card.prereader-step', {
-      learnerId, step: next.kind, programId: next.programId ?? null, corpusId: next.corpusId ?? null, ...extra,
+    const steps = await this.#prereader.steps({ learnerId });
+    if (!Array.isArray(steps) || steps.length === 0) return null;
+    const log = (step, extra) => this.#logger.info?.('school.card.prereader-step', {
+      learnerId, step: step.kind, programId: step.programId ?? null, corpusId: step.corpusId ?? null, ...extra,
     });
+    const attempt = async (fn) => {
+      try { return await fn(); } catch (err) { return { decision: 'failed', message: null, error: err?.message ?? String(err) }; }
+    };
+    let failure = null;
 
-    if (next.kind === 'sheet') {
-      const outcome = this.#cardTapSheets
-        ? await this.#cardTapSheets.launch({ learnerId, corpusId: next.corpusId })
-        : { decision: 'failed', message: 'The printer is not set up.' };
-      log({ inHand: next.inHand === true, decision: outcome?.decision ?? null, code: outcome?.code ?? null });
-      if (outcome?.decision === 'dispatched') {
-        return { status: 'activity_printed', learnerId, offers: [], printed: true, message: outcome.message ?? 'Printing your page.' };
+    for (const step of steps) {
+      if (step.kind === 'sheet') {
+        const outcome = this.#cardTapSheets
+          ? await attempt(() => this.#cardTapSheets.launch({ learnerId, corpusId: step.corpusId }))
+          : { decision: 'failed', message: null };
+        log(step, { decision: outcome?.decision ?? null, code: outcome?.code ?? null, error: outcome?.error ?? null });
+        if (outcome?.decision === 'dispatched') {
+          return { status: 'activity_printed', learnerId, offers: [], printed: true, message: outcome.message ?? 'Printing your page.' };
+        }
+        if (outcome?.code === 'just-printed') {
+          return { status: 'under_way', learnerId, offers: [], printed: false, programId: step.programId, label: step.label, message: 'Your page just printed. Check the printer.' };
+        }
+        failure ??= { status: 'print_failed', learnerId, offers: [], printed: false, message: outcome?.message ?? 'Your page did not print. Try again.' };
+        continue;
       }
-      if (outcome?.code === 'just-printed') {
-        return { status: 'agenda_suppressed', learnerId, offers: [], printed: false, message: outcome.message ?? null };
+      if (step.kind === 'screen') {
+        const outcome = await attempt(() => this.#prereader.launchScreen({ learnerId, programId: step.programId, corpusId: step.corpusId ?? null }));
+        log(step, { decision: outcome?.decision ?? null, error: outcome?.error ?? null });
+        if (outcome?.decision === 'dispatched') {
+          return { status: 'program_opened', learnerId, offers: [], printed: false, programId: step.programId, label: step.label, message: `${step.label} is on the screen.` };
+        }
+        failure ??= {
+          status: 'launch_failed', learnerId, offers: [], printed: false, programId: step.programId, label: step.label,
+          message: outcome?.message ?? `${step.label} could not open. Try again.`,
+        };
+        continue;
       }
-      return { status: 'print_failed', learnerId, offers: [], printed: false, message: outcome?.message ?? 'Your page did not print. Try again.' };
-    }
-
-    if (next.kind === 'screen') {
-      const outcome = await this.#prereader.launchScreen({ learnerId, programId: next.programId, corpusId: next.corpusId ?? null });
-      log({ decision: outcome?.decision ?? null });
-      if (outcome?.decision === 'dispatched') {
-        return { status: 'program_opened', learnerId, offers: [], printed: false, programId: next.programId, label: next.label, message: `${next.label} is on the screen.` };
+      if (step.kind === 'elsewhere') {
+        log(step, { locationHint: step.locationHint ?? null, passedOver: failure?.status ?? null });
+        return {
+          status: 'go_elsewhere', learnerId, offers: [], printed: false,
+          programId: step.programId, label: step.label, locationHint: step.locationHint ?? null,
+          message: step.locationHint ? `${step.label} is next, ${step.locationHint}.` : `${step.label} is next.`,
+        };
       }
-      // Busy screen, or the launch failed: say so and let the next tap retry.
-      return {
-        status: 'launch_failed', learnerId, offers: [], printed: false, programId: next.programId, label: next.label,
-        message: outcome?.message ?? `${next.label} could not open. Try again.`, retryable: true,
-      };
+      // Under way or done: a failure that is still outstanding is the truer answer.
+      if (failure) return failure;
+      log(step, { reason: step.reason ?? null });
+      if (step.kind === 'waiting') {
+        return {
+          status: 'under_way', learnerId, offers: [], printed: false, programId: step.programId, label: step.label,
+          message: step.reason === 'sheet-in-hand' ? `Finish your ${step.label.toLowerCase()}, then scan it.` : `${step.label} is still going.`,
+        };
+      }
+      return { status: 'day_done', learnerId, offers: [], printed: false, message: 'All done for today!' };
     }
-
-    if (next.kind === 'elsewhere') {
-      log({ locationHint: next.locationHint ?? null });
-      return {
-        status: 'go_elsewhere', learnerId, offers: [], printed: false,
-        programId: next.programId, label: next.label, locationHint: next.locationHint ?? null,
-        message: next.locationHint ? `${next.label} is next, ${next.locationHint}.` : `${next.label} is next.`,
-      };
-    }
-
-    log({});
-    return { status: 'day_done', learnerId, offers: [], printed: false, message: 'All done for today!' };
+    return failure;
   }
 
   /**

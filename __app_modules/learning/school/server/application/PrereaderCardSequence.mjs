@@ -13,9 +13,19 @@
  *   2. otherwise work that happens somewhere else (story time at the
  *      living-room reader, a piano lesson) is named, with where (`elsewhere`)
  *      — no paper, nothing launched;
- *   3. otherwise a sheet he already holds but has not scanned back is offered
- *      again (`sheet`, the launcher's lost-sheet reprint and its cooldown);
+ *   3. otherwise work already under way is pointed at again (`waiting`): a
+ *      sheet he holds but has not scanned back (no reprint: a fresh copy of
+ *      the page he is coloring is waste), or gratitude mid-break / awaiting
+ *      its verdict (reopening it shows the same screen);
  *   4. otherwise the day is done (`done`).
+ *
+ * "OWED TODAY" IS THE AGENDA'S ANSWER: `programAskedOn` (the entry's schedule,
+ * Sunday rest, the household calendar and its day-off keep-lists), minus any
+ * parent day bypass. An away day or a bypassed story time is not next.
+ *
+ * `steps()` answers the whole ranked list, not just the first: a desk item
+ * that fails (an unreadable PDF, a busy screen) must not block everything
+ * behind it, so the caller tries the next one.
  *
  * Work done somewhere else (a story read at its own reader) is simply skipped
  * once its status says done, so the order of THOSE is the child's.
@@ -26,13 +36,13 @@
  *
  * @module applications/school/PrereaderCardSequence
  */
-import { scheduleVerdict } from '../domain/schoolCalendar.mjs';
+import { programAskedOn } from '../domain/dayOffPolicy.mjs';
 import { PRINTED_ACTIVITY_PROGRAM_ID } from '../domain/printedActivity.mjs';
 
 const errText = (err) => (err && err.message) ? err.message : String(err);
 
 export class PrereaderCardSequence {
-  #assignments; #launchers; #prereaders; #studyDay; #logger;
+  #assignments; #launchers; #prereaders; #studyDay; #householdSchedule; #dayOffPolicy; #dayBypasses; #logger;
 
   /**
    * @param {object} deps
@@ -41,9 +51,15 @@ export class PrereaderCardSequence {
    *   the program-launcher registry (program id -> launcher)
    * @param {string[]|(() => string[])} deps.prereaders `school.yml prereaders:`
    * @param {() => string} deps.studyDay today's study day (YYYY-MM-DD)
+   * @param {() => object|null} [deps.householdSchedule] live household calendar
+   * @param {() => object|null} [deps.dayOffPolicy] live day-off keep-lists
+   * @param {{activeFor: Function}} [deps.dayBypasses] parent "skip today" records
    * @param {object} [deps.logger]
    */
-  constructor({ assignments, launchers, prereaders = [], studyDay, logger = console } = {}) {
+  constructor({
+    assignments, launchers, prereaders = [], studyDay,
+    householdSchedule = () => null, dayOffPolicy = () => null, dayBypasses = null, logger = console,
+  } = {}) {
     if (!assignments || typeof assignments.get !== 'function') throw new Error('PrereaderCardSequence requires assignments');
     if (!launchers) throw new Error('PrereaderCardSequence requires launchers');
     if (typeof studyDay !== 'function') throw new Error('PrereaderCardSequence requires studyDay');
@@ -51,6 +67,9 @@ export class PrereaderCardSequence {
     this.#launchers = typeof launchers === 'function' ? launchers : () => launchers;
     this.#prereaders = typeof prereaders === 'function' ? prereaders : () => prereaders;
     this.#studyDay = studyDay;
+    this.#householdSchedule = householdSchedule;
+    this.#dayOffPolicy = dayOffPolicy;
+    this.#dayBypasses = dayBypasses;
     this.#logger = logger;
   }
 
@@ -65,13 +84,18 @@ export class PrereaderCardSequence {
   }
 
   /**
-   * @returns {Promise<null
-   *   | {kind: 'sheet', programId: string, corpusId: string, label: string, inHand: boolean}
+   * The ranked steps for this tap: desk work first, then work elsewhere, then
+   * work under way, and `{kind: 'done'}` last. Null when the plan cannot be
+   * read at all (the caller falls back to the ordinary card).
+   *
+   * @returns {Promise<null | Array<
+   *   {kind: 'sheet', programId: string, corpusId: string, label: string}
    *   | {kind: 'screen', programId: string, corpusId: string|null, label: string}
    *   | {kind: 'elsewhere', programId: string, label: string, locationHint: string|null}
-   *   | {kind: 'done'}>}
+   *   | {kind: 'waiting', programId: string, corpusId: string|null, label: string, reason: 'sheet-in-hand'|'under-way'}
+   *   | {kind: 'done'}>>}
    */
-  async next({ learnerId } = {}) {
+  async steps({ learnerId } = {}) {
     try {
       const assignment = await this.#assignments.get(learnerId);
       const programs = Array.isArray(assignment?.programs) ? assignment.programs : [];
@@ -79,12 +103,12 @@ export class PrereaderCardSequence {
       const launchers = this.#launchers();
       const desk = [];
       const elsewhere = [];
-      const inHand = [];
+      const waiting = [];
       for (const entry of programs) {
         const programId = entry?.programId;
         const launcher = programId ? launchers.get(programId) : null;
         if (!launcher || typeof launcher.status !== 'function') continue;
-        if (!scheduleVerdict(day, entry.schedule ?? null).schoolDay) continue;
+        if (!await this.#owed(day, learnerId, entry)) continue;
         const corpusId = entry.corpusId ?? null;
         const status = await launcher.status({ userId: learnerId, programInstance: corpusId, day });
         // An unreadable status is not "owed": skipping it beats sending a
@@ -94,18 +118,33 @@ export class PrereaderCardSequence {
         if (programId === PRINTED_ACTIVITY_PROGRAM_ID && corpusId) {
           const held = typeof launcher.hasOpenSheet === 'function'
             && await launcher.hasOpenSheet({ userId: learnerId, corpusId });
-          (held ? inHand : desk).push({ kind: 'sheet', programId, corpusId, label, inHand: Boolean(held) });
+          if (held) waiting.push({ kind: 'waiting', programId, corpusId, label, reason: 'sheet-in-hand' });
+          else desk.push({ kind: 'sheet', programId, corpusId, label });
         } else if (launcher.surface === 'portal' && typeof launcher.launch === 'function') {
-          desk.push({ kind: 'screen', programId, corpusId, label });
+          if (status.waiting === true) waiting.push({ kind: 'waiting', programId, corpusId, label, reason: 'under-way' });
+          else desk.push({ kind: 'screen', programId, corpusId, label });
         } else {
           elsewhere.push({ kind: 'elsewhere', programId, label, locationHint: launcher.locationHint ?? null });
         }
       }
-      return desk[0] ?? elsewhere[0] ?? inHand[0] ?? { kind: 'done' };
+      return [...desk, ...elsewhere, ...waiting, { kind: 'done' }];
     } catch (err) {
       try { this.#logger.error?.('school.card.prereader-next-failed', { learnerId, error: errText(err) }); } catch { /* ignore */ }
       return null;
     }
+  }
+
+  /** The agenda's own "asked today", minus a parent's bypass for today. */
+  async #owed(day, learnerId, entry) {
+    const asked = programAskedOn(day, {
+      enrollment: { programId: entry.programId, subject: entry.subject, schedule: entry.schedule ?? null },
+      householdSchedule: this.#householdSchedule() ?? null,
+      dayOffPolicy: this.#dayOffPolicy() ?? undefined,
+    });
+    if (!asked) return false;
+    if (typeof this.#dayBypasses?.activeFor !== 'function') return true;
+    const bypass = await this.#dayBypasses.activeFor({ learnerId, programId: entry.programId, studyDate: day });
+    return !bypass;
   }
 }
 

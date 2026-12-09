@@ -1384,12 +1384,15 @@ export async function createSchoolLifecycle({
     assignments: stores.assignments, launchers,
     prereaders: () => (Array.isArray(cfg.prereaders) ? cfg.prereaders : []),
     studyDay: () => studyDayForInstant(clock().getTime(), { timezone }),
+    householdSchedule: () => liveCalendar.schedule(),
+    dayOffPolicy: () => liveCalendar.policy(),
+    dayBypasses: programDayBypassStore,
     logger,
   });
   const resolvePersonalCard = new ResolvePersonalCard({
     prereader: {
       isPrereader: (learnerId) => prereaderSequence.isPrereader(learnerId),
-      next: ({ learnerId }) => prereaderSequence.next({ learnerId }),
+      steps: ({ learnerId }) => prereaderSequence.steps({ learnerId }),
       launchScreen: ({ learnerId, programId, corpusId }) => launchers.get(programId)?.launch?.({
         userId: learnerId, corpusId, programInstance: corpusId,
       }) ?? { decision: 'failed', message: 'That could not open.' },

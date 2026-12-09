@@ -717,25 +717,33 @@ cooldown below), `print_failed` otherwise. Each sheet logs
 **Pre-readers: the card tap is the next thing.** A learner named in
 `school.yml prereaders:` never gets an agenda from a card tap (since
 2026-12-09). Each tap does the next unfinished thing in their plan, and the
-child does not choose the order (`PrereaderCardSequence`):
+child does not choose the order. `PrereaderCardSequence.steps` ranks the day;
+`ResolvePersonalCard` tries the steps in order:
 
-1. desk work that is not done and not in hand, in plan order: a
-   `printed-activity` sheet prints (`activity_printed`); a program whose
-   launcher's surface is `portal` (gratitude, for one) opens on the Portal
-   through its launcher's `launch()` (`program_opened`, or `launch_failed`,
-   retryable, when the screen is busy);
-2. otherwise work that happens somewhere else is named on the panel with the
-   launcher's `locationHint` (`go_elsewhere`: "Next: Story time — It's on the
-   living room TV."), with no paper. Story time is still started at its own
-   reader, in whatever order the child likes; once done it is skipped;
-3. otherwise a sheet already printed but not scanned back is offered again (the
-   lost-sheet reprint and its cooldown);
-4. otherwise `day_done` ("All done today!").
+1. desk work, in plan order: a `printed-activity` sheet prints
+   (`activity_printed`); a program whose launcher's surface is `portal`
+   (gratitude, for one) opens on the Portal through its launcher's `launch()`
+   (`program_opened`). A desk step that fails (unreadable PDF, busy screen, a
+   launcher that throws) is logged and passed over, so one broken item never
+   blocks the rest;
+2. work that happens somewhere else is named on the panel with the launcher's
+   `locationHint` (`go_elsewhere`: "Next: Story time — It's on the living room
+   TV."), with no paper. Story time is still started at its own reader, in
+   whatever order the child likes; once done it is skipped;
+3. work under way is pointed at, not repeated (`under_way`): a sheet printed
+   but not scanned back ("Finish your coloring page, then scan it." — no
+   reprint), gratitude mid-break or awaiting its verdict (its status reports
+   `waiting`), a sheet that printed moments ago;
+4. `day_done` ("All done today!"). If every desk step failed and nothing
+   elsewhere is left, the first failure is answered instead (`print_failed` /
+   `launch_failed`, retryable), never "All done".
 
-Banners for `go_elsewhere`, `day_done` and `launch_failed` ride the `omr` topic
-as `card-next`. Every tap logs `school.card.prereader-step` (`learnerId`,
-`step`, `programId`, `corpusId`, `decision`). An unreadable status skips that
-item; a sequence that cannot be read at all falls back to the ordinary card.
+"Owed today" is the agenda's own answer (`programAskedOn`: the entry's
+schedule, Sunday rest, the household calendar and day-off keep-lists) minus a
+parent's day bypass. Banners for everything but a print or an opened program
+ride the `omr` topic as `card-next`. Every attempt logs
+`school.card.prereader-step` (`learnerId`, `step`, `programId`, `corpusId`,
+`decision`). A plan that cannot be read falls back to the ordinary card.
 `printOnCardTap` is not needed for a pre-reader. `school.yml` is boot-cached.
 
 ```yaml

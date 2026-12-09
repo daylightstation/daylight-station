@@ -594,6 +594,8 @@ describe('useScanCeremony — a card tap that printed', () => {
     const { result } = renderHook(() => useScanCeremony());
     act(() => { deliver({ event: 'card-next', learnerId: 'user_5', step: 'go_elsewhere', label: 'Story time', locationHint: 'on the living room TV' }); });
     expect(result.current.current).toMatchObject({ tone: 'success', title: 'Next: Story time', detail: "It's on the living room TV." });
+    act(() => { deliver({ event: 'card-next', learnerId: 'user_5', step: 'under_way', label: 'Coloring page', message: 'Finish your coloring page, then scan it.' }); });
+    expect(result.current.current).toMatchObject({ tone: 'success', title: 'Keep going: Coloring page', detail: 'Finish your coloring page, then scan it.' });
     act(() => { deliver({ event: 'card-next', learnerId: 'user_5', step: 'day_done' }); });
     expect(result.current.current).toMatchObject({ tone: 'success', title: 'All done today!' });
     act(() => { deliver({ event: 'card-next', learnerId: 'user_5', step: 'launch_failed', label: 'Gratitude', message: 'The school screen is busy right now.' }); });

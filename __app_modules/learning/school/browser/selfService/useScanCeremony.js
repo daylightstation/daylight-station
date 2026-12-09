@@ -399,6 +399,14 @@ function buildCeremony(payload) {
           at,
         };
       }
+      if (payload.step === 'under_way') {
+        return {
+          tone: 'success',
+          title: payload.label ? `Keep going: ${payload.label}` : 'Keep going',
+          detail: payload.message ?? 'You are still working on it.',
+          at,
+        };
+      }
       return {
         tone: 'warn',
         title: payload.label ? `${payload.label} did not open` : 'That did not open',
