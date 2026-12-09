@@ -2644,7 +2644,7 @@ public class PhoneHomeActivity extends Activity {
      * One player as a short tile: its picture (the cover of what it plays, else the kind of device:
      * TV, PC, tablet, speaker, headset) with what the phone does with it as a small badge on the
      * corner (the D-pad for a screen, volume for a speaker), its name, and what it is doing now
-     * ("Flows", "Flows · paused", "Ready", "Asleep", "Off": DeviceState). An off player is dimmed and
+     * ("Flows", "Flows · paused", "Ready", "Off": DeviceState). An off player is dimmed and
      * listed last. A tap opens what its state calls for ({@link #tapped}).
      */
     private final class DeviceTile {
@@ -2807,7 +2807,10 @@ public class PhoneHomeActivity extends Activity {
             int status = reply.optInt("status", 0);
             JSONObject snap = reply.optJSONObject("snapshot");
             JSONObject item = snap == null ? null : snap.optJSONObject("currentItem");
-            now = DeviceState.of(status, snap, wakeable);
+            DeviceState fresh = DeviceState.of(status, snap, wakeable);
+            // A failed check (home restarting, the network) keeps the tile as it was.
+            if (DeviceState.after(now, fresh) != fresh) return;
+            now = fresh;
             // What the household's players are doing, as this phone saw it: each change, not each poll.
             dev.daylightstation.daylight.shellkit.UiTelemetry.transition("Home", "device.state", "tile:" + id, now.name().toLowerCase(java.util.Locale.ROOT),
                     "device", id, "status", status, "wakeable", wakeable);

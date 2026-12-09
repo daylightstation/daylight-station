@@ -33,7 +33,16 @@ public class DeviceStateTest {
     @Test public void offGoesLastAndDimmed() {
         assertEquals(2, DeviceState.OFF.rank());
         assertEquals(0, DeviceState.ASLEEP.rank());
-        assertEquals("Asleep", DeviceState.ASLEEP.word());
+        assertEquals("a send wakes it, so it reads Ready", "Ready", DeviceState.ASLEEP.word());
         assertEquals(true, DeviceState.OFF.dimmed());
+        assertEquals(false, DeviceState.ASLEEP.dimmed());
+    }
+
+    @Test public void aFailedCheckKeepsWhatWasShown() {
+        assertEquals("home restarting", DeviceState.ASLEEP, DeviceState.after(DeviceState.ASLEEP, DeviceState.UNKNOWN));
+        assertEquals(DeviceState.PLAYING, DeviceState.after(DeviceState.PLAYING, DeviceState.UNKNOWN));
+        assertEquals("nothing shown yet", DeviceState.UNKNOWN, DeviceState.after(DeviceState.UNKNOWN, DeviceState.UNKNOWN));
+        assertEquals("first check", DeviceState.UNKNOWN, DeviceState.after(null, DeviceState.UNKNOWN));
+        assertEquals("a real answer always lands", DeviceState.OFF, DeviceState.after(DeviceState.READY, DeviceState.OFF));
     }
 }
