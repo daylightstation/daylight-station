@@ -15,6 +15,19 @@ const DEFAULT_TEXT_COLLECTIONS = Object.freeze([
 ]);
 
 /** Semantic content resolution facade for display, info, and queue queries. */
+/**
+ * A station's sequenced queue begun at `start`: shuffled, the item goes first (ahead of
+ * the pinned head); in order, `startIndex` points at it. An id not in it is ignored.
+ */
+function startStation(items, start, shuffle) {
+  if (typeof start !== 'string' || !start) return items;
+  const at = items.findIndex((item) => item?.id === start
+    || (item?.localId != null && `${item.source}:${item.localId}` === start));
+  if (at < 0) return items;
+  if (shuffle) return Object.assign([items[at], ...items.slice(0, at), ...items.slice(at + 1)], { startIndex: 0 });
+  return Object.assign(items, { startIndex: at });
+}
+
 export class ContentAccessService {
   /** Text collection id → when its failure was last logged. */
   #textFailureLoggedAt = new Map();
@@ -200,7 +213,11 @@ export class ContentAccessService {
     return { items: items.filter(Boolean), total: specialized?.total ?? ordered.length };
   }
 
-  async queue({ compoundId, parsedSource, localId, shuffle, profile }) {
+  /**
+   * @param {string|null} [args.start] - a content id to begin at (QueueService.resolveQueue
+   *   `start`): a show restarted at an episode plays on in the show's order from there.
+   */
+  async queue({ compoundId, parsedSource, localId, shuffle, profile, start = null }) {
     let resolved = this.resolver.resolve(compoundId);
     if (!resolved && !localId && parsedSource) resolved = this.resolver.resolve(parsedSource);
     if (!resolved && !localId && parsedSource) resolved = this.resolver.resolve(`query:${parsedSource}`);
@@ -209,8 +226,8 @@ export class ContentAccessService {
     const finalId = `${resolved.source}:${resolved.localId}`;
     const playables = await this.catalog.resolvePlayables(resolved, finalId);
     if (playables === null) return { kind: 'unsupported', source };
-    const items = await this.#orderQueue(playables, source, finalId, shuffle);
-    // An ordered work (a book) keeps its order and names its start; carried by id so
+    const items = await this.#orderQueue(playables, source, finalId, shuffle, start);
+    // An ordered work (a book), or a queue asked to begin at an item, names its start; carried by id so
     // the audio projection and the presentation (limit, surround) can keep it.
     const startId = Number.isInteger(items?.startIndex) ? items[items.startIndex]?.id ?? null : null;
     return {
@@ -255,11 +272,11 @@ export class ContentAccessService {
    * only the songs go through the queue policy, so watch-aware ordering can
    * never bury the jingle. Fails open: any fault returns the plain queue.
    */
-  async #orderQueue(playables, source, finalId, shuffle) {
+  async #orderQueue(playables, source, finalId, shuffle, start = null) {
     // A source may mark its playables an ordered work (a scripture book, a conference:
     // TextCollectionAdapter): kept in order with a start, whatever the library kinds say.
     const ordered = playables?.orderedWork === true ? { ordered: true } : {};
-    const plain = () => this.queueService.resolveQueue(playables, source, { shuffle, ...ordered });
+    const plain = () => this.queueService.resolveQueue(playables, source, { shuffle, ...(start ? { start } : {}), ...ordered });
     let sequence = null;
     try {
       if (Array.isArray(playables) && playables.length) sequence = this.sequenceStore?.lookup(finalId) ?? null;
@@ -279,7 +296,7 @@ export class ContentAccessService {
       const { unresolved, ...counts } = stats;
       for (const id of unresolved) this.logger?.warn?.('station.ident.unresolved', { containerId: finalId, id });
       this.logger?.info?.('station.sequence.applied', { containerId: finalId, path: 'queue', shuffle, ...counts });
-      return items;
+      return startStation(items, start, shuffle);
     } catch (error) {
       this.logger?.warn?.('station.sequence.failed', { containerId: finalId, error: error?.message });
       return plain();

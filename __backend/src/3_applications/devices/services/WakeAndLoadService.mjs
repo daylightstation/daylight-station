@@ -88,6 +88,25 @@ export function resolveCastEndOfQueue(query = {}, { origin = null, canPowerOff =
   return { mode: 'off', reason: 'cast-default' };
 }
 
+/**
+ * The item a loaded queue begins at, for a screen: `start=<contentId>` on the
+ * load (the device load API's name, which a speaker reads as `start`), else
+ * `startItem` (older phone hand-offs). A screen reads it as `startItem` and
+ * passes it to /api/v1/queue as `start`: on a screen page URL `start` is a start
+ * TIME in seconds (player-support/reviewParams.js), so a numeric `start` stays
+ * one and is never taken as an item. Mutates and returns the query.
+ */
+export function withScreenStartItem(contentQuery) {
+  const start = contentQuery?.start;
+  const startIsItem = typeof start === 'string' && /^[a-z][\w-]*:\S/i.test(start.trim());
+  const item = startIsItem ? start.trim()
+    : (typeof contentQuery?.startItem === 'string' && contentQuery.startItem.trim()) || null;
+  if (startIsItem) delete contentQuery.start;
+  if (item) contentQuery.startItem = item;
+  else delete contentQuery?.startItem;
+  return contentQuery;
+}
+
 /** The queue params of an item action, with the load's end mode riding along. */
 function itemActionParams(contentQuery) {
   const action = decodeItemAction(contentQuery.itemAction);
@@ -440,7 +459,7 @@ export class WakeAndLoadService {
     if (stopIfCancelled('volume')) return result;
 
     // Remove volume from query so it's not passed to the frontend URL
-    const contentQuery = { ...query };
+    const contentQuery = withScreenStartItem({ ...query });
     delete contentQuery.volume;
 
     // Trigger end-behavior — propagate to the frontend via both the WS envelope
@@ -555,6 +574,7 @@ export class WakeAndLoadService {
       // deviceId lets a look's prepare on this screen (info view) be reused.
       const prewarmWork = Promise.resolve().then(() => this.#prewarmService.prewarm(prewarmRef, {
         shuffle: contentQuery.shuffle === '1' || contentQuery.shuffle === 'true',
+        ...(contentQuery.startItem ? { start: contentQuery.startItem } : {}),
         deviceId,
       }));
       try {

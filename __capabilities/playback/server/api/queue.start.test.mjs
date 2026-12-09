@@ -72,3 +72,49 @@ describe('GET /api/v1/queue ?start=', () => {
     expect(body.startIndex).toBe(3);
   });
 });
+
+// A show restarted at an episode (2026-12-09, Bluey): the queue is the show in
+// its own order from that episode on, never the watched/unwatched order, and the
+// start episode keeps its saved place.
+describe('GET /api/v1/queue ?start= on a show', () => {
+  const episode = (n) => new PlayableItem({
+    id: `plex:${n}`, localId: String(n), source: 'plex', title: `Episode ${n}`,
+    mediaType: 'dash_video', mediaUrl: `/api/v1/proxy/plex/stream/${n}`, duration: 420, resumable: true,
+    metadata: { librarySectionTitle: 'TV Shows', librarySectionID: 2, parentId: n < 4 ? '59494' : '59526', grandparentId: '59493' },
+  });
+  const show = [1, 2, 3, 4, 5].map(episode);
+  const progressRows = [
+    new MediaProgress({ contentId: 'plex:1', playhead: 420, duration: 420, playCount: 1, lastPlayed: '2026-12-01 10:00:00' }),
+    new MediaProgress({ contentId: 'plex:2', playhead: 200, duration: 420, playCount: 0, lastPlayed: '2026-12-09 10:00:00' }),
+    new MediaProgress({ contentId: 'plex:4', playhead: 420, duration: 420, playCount: 1, lastPlayed: '2026-12-02 10:00:00' }),
+  ];
+
+  it('in order: the show order, startIndex at the episode, the later episodes after it', async () => {
+    const { body } = await makeApp(show, { progressRows }).get('/api/v1/queue/plex/59493?start=plex:2').expect(200);
+    expect(ids(body)).toEqual(['plex:1', 'plex:2', 'plex:3', 'plex:4', 'plex:5']);
+    expect(body.startIndex).toBe(1);
+  });
+
+  it('the start episode resumes at its saved place', async () => {
+    const { body } = await makeApp(show, { progressRows }).get('/api/v1/queue/plex/59493?start=plex:2').expect(200);
+    expect(body.items[1].resumePosition).toBe(200);
+  });
+
+  it('a watched start episode still begins there, with what follows it in the show', async () => {
+    const { body } = await makeApp(show, { progressRows }).get('/api/v1/queue/plex/59493?start=plex:4').expect(200);
+    expect(ids(body).slice(body.startIndex)).toEqual(['plex:4', 'plex:5']);
+  });
+
+  it('shuffled: the episode first, the rest after it', async () => {
+    const { body } = await makeApp(show, { progressRows }).get('/api/v1/queue/plex/59493?shuffle=1&start=plex:3').expect(200);
+    expect(ids(body)[0]).toBe('plex:3');
+    expect(body.startIndex).toBe(0);
+    expect([...ids(body)].sort()).toEqual(['plex:1', 'plex:2', 'plex:3', 'plex:4', 'plex:5']);
+  });
+
+  it('without start the show keeps its watch-aware order', async () => {
+    const { body } = await makeApp(show, { progressRows }).get('/api/v1/queue/plex/59493').expect(200);
+    expect(ids(body)[0]).not.toBe('plex:1');
+    expect(body.startIndex).toBeUndefined();
+  });
+});

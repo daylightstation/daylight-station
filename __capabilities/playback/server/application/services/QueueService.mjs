@@ -4,6 +4,14 @@ import { stampIso } from "../../domain/stampEpoch.mjs";
 import { QueueService as QueuePolicy } from "../../../../content-catalog/server/queue-policy.mjs";
 import { orderWatchedByRecency, isOrderedWork, libraryKindMap } from "../../../../content-catalog/server/queue-policy.mjs";
 
+/** Where `start` (a content id, or `source:localId`) is in the playables; -1 when absent. */
+function indexOfStart(playables, start) {
+  if (typeof start !== 'string' || !start.trim() || !Array.isArray(playables)) return -1;
+  const id = start.trim();
+  return playables.findIndex((item) => item?.id === id
+    || (item?.localId != null && `${item.source}:${item.localId}` === id));
+}
+
 const playedAt = (value) => {
   if (value == null || value === '') return null;
   const t = Date.parse(typeof value === 'string' && value.includes(' ') && !value.includes('T') ? value.replace(' ', 'T') : value);
@@ -64,12 +72,42 @@ export class QueueService extends QueuePolicy {
    * - Anything else (a show, a music list): unwatched first in order, then watched by
    *   recency; `shuffle` shuffles both pools.
    *
+   * `start` (a content id): begin at that item (a restarted episode, a hand-off).
+   * - An ordered work keeps its order; only its `startIndex` moves to the item.
+   * - Shuffled: the item first (`startIndex` 0), the rest shuffled after it.
+   * - In order: the container's own order (a show's seasons and episodes, never
+   *   the watched/unwatched order), with `startIndex` at the item, so what follows
+   *   it is what comes after it in the container and Previous reaches what came before.
+   * An id not in the container is ignored.
+   *
    * @returns {Promise<Array & {startIndex?: number}>}
    */
-  async resolveQueue(playables, source, { shuffle = false, ordered } = {}) {
-    if (!playables.preserveOrder && (ordered ?? this.isOrderedWork(playables))) {
-      return this.#ordered(playables, source);
+  async resolveQueue(playables, source, { shuffle = false, ordered, start = null } = {}) {
+    const startAt = indexOfStart(playables, start);
+    const orderedWork = !playables.preserveOrder && (ordered ?? this.isOrderedWork(playables));
+    if (orderedWork) {
+      const queue = await this.#ordered(playables, source);
+      return startAt >= 0 ? Object.assign(queue, { startIndex: startAt }) : queue;
     }
+    if (startAt >= 0) return this.#startedAt(playables, source, startAt, shuffle);
+    return this.#watchOrdered(playables, source, shuffle);
+  }
+
+  /** The queue begun at `playables[startAt]` (see resolveQueue `start`). */
+  async #startedAt(playables, source, startAt, shuffle) {
+    const startId = playables[startAt].id;
+    if (shuffle) {
+      const rest = await this.#watchOrdered(playables, source, true);
+      const found = rest.find((item) => item.id === startId) ?? playables[startAt];
+      return Object.assign([found, ...rest.filter((item) => item !== found)], { startIndex: 0 });
+    }
+    const items = this.mediaProgressMemory
+      ? this.#enrich(playables, await this.#progressFor(playables, source))
+      : [...playables];
+    return Object.assign(items, { startIndex: startAt });
+  }
+
+  async #watchOrdered(playables, source, shuffle) {
     if (playables.preserveOrder) {
       if (!this.mediaProgressMemory) return [...playables];
       const itemSources = new Set(playables.map(p => p.source).filter(Boolean));
