@@ -3096,6 +3096,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     sessionControlService,
     commandHandlerLivenessService,
     deviceLivenessService,
+    playLedger,
     // Media-app plays to a `speaker-*` device go to the hub's play command.
     sendHubCommand: playbackHubContainer?.sendHubCommand ?? null,
     // "TV didn't turn on" — to the device's own HA target, through NotificationService.

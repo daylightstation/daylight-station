@@ -2457,18 +2457,32 @@ time; a late result or rejection is logged as `wake-and-load.prewarm.late` and
 never touches the query already sent to the screen. A permanent prewarm failure
 (unresolvable content) still fails the dispatch at `prewarm`.
 
-**Receiver-outcome watchdog.** After a successful load, the service
-watches `device-state:<deviceId>` for 90 s (an adopt load too when it plays on
-arrival, so a hand-off reads started only once the screen reports the adopted
-item playing; a paused adopt is not watched). Nothing counts until the receiver
-acknowledged this `dispatchId` (`device-ack`), and the snapshot must carry an
-owner (`sessionId`, `ownerId`, `playbackOwner` with integer revisions). Add
-(requested, or `appliedAs: 'add'` under Add only) confirms the `queue` step from
-a same-owner queue revision with the current item unchanged. Play confirms the
-`playback` step from a `playing` state whose owner advanced past the pre-load
-snapshot (new session, new owner instance, or higher `playbackRevision`), on
-one **basis**, logged on `wake-and-load.playback.armed`, `.confirmed`
-(with `matchedBy`) and `.timeout` (`.armed`/`.timeout` also carry `requestedContentId`, the original ref such as `office-program`, beside the resolved `expectedContentId`):
+**Receiver-outcome watchdog.** A dispatch that names content (or a hand-off
+that plays on arrival; a paused adopt is not watched) subscribes to
+`device-state:<deviceId>` when the dispatch begins, before anything is sent to
+the screen. After a successful load the watchdog takes that subscription over:
+it replays every state the screen reported since the dispatch began, then
+checks the screen's current session snapshot (`DeviceLivenessService`, the
+data `GET /device/:id/session` serves), then keeps watching live states for
+90 s. A cold page loaded from a URL can start playing while the load step is
+still waiting for its ack (2026-12-09 living room: playing 8.5 s before the
+15 s URL-ack wait ended), so watching only from the arm would miss it.
+
+The snapshot must carry an owner (`sessionId`, `ownerId`, `playbackOwner` with
+integer revisions). Add (requested, or `appliedAs: 'add'` under Add only)
+confirms the `queue` step from a same-owner queue revision with the current
+item unchanged, and needs the receiver's ack of this `dispatchId`
+(`device-ack`); so does Show briefly. Play confirms the `playback` step from a
+`playing` state whose owner advanced past the pre-load snapshot (new session,
+new owner instance, or higher `playbackRevision`), on one **basis**, logged on
+`wake-and-load.playback.armed`, `.confirmed` (with `matchedBy` and
+`commandAcknowledged`) and `.timeout` (`.armed`/`.timeout` also carry
+`requestedContentId`, the original ref such as `office-program`, beside the
+resolved `expectedContentId`). A content-proven match (`item-action`,
+`candidate`, `queue-overlap`) confirms without the ack: a page loaded from a
+URL may never send one, but it reports what it plays. `fresh-owned-playing`
+accepts any fresh playing item, so only the ack ties it to the dispatch and it
+still needs one.
 
 | Basis | When | Confirms on |
 |---|---|---|
@@ -2483,9 +2497,31 @@ alone made every program dispatch time out. A screen that never reaches
 `playing` (for example, its own queue fetch timed out) still ends in
 `playback: timeout`.
 
+**Second sources before a Play timeout.** When the 90 s run out, two sources
+are read once before the start is called failed: the session snapshot (online,
+`state: 'playing'`, current item an expected id or the item action's entry
+current) and the play ledger (`PlayLedgerRecorder.nowPlaying` for the screen,
+injected at composition as `screenNowPlaying`; a ledger read that throws logs
+`wake-and-load.ledger-read-failed` and counts as empty). Either one showing the
+expected content playing confirms: `wake-and-load.playback.confirmed` with
+`matchedBy: 'snapshot'` or `'ledger'`, and a `playback` `confirmed` progress
+event carrying the same `matchedBy`. Add and Show briefly have no second source.
+
+**A timeout says why.** `wake-and-load.playback.timeout` (and `.queue.timeout`)
+carries what was last seen from the screen: `screenReported` (any state since
+the dispatch began), `lastScreenEvent` (that state's `reason`: `change`,
+`heartbeat`, `initial`), `lastScreenEventAt`, `lastScreenState`,
+`lastScreenContentId`, `pageStarted` (the page acked the dispatch or reported
+state), `snapshotState` (`offline` when the liveness cache says so),
+`snapshotContentId`, `ledgerContentIds`, and a short `reason`. The `timeout`
+progress event carries `reason` and the same fields as `lastScreen`; the start
+status appends the reason to its error, for example "The screen did not
+confirm playback (the screen reported nothing after the start)".
+
 **Verified by:**
-- `tests/isolated/application/devices/WakeAndLoadService.program-dispatch.test.mjs` — prewarm deadline (default and injected), late result/rejection isolation, program confirmation by resolved candidate / queue overlap / fresh-owned-playing fallback, ack still required, unresolved program that never plays still times out
+- `tests/isolated/application/devices/WakeAndLoadService.program-dispatch.test.mjs` — prewarm deadline (default and injected), late result/rejection isolation, program confirmation by resolved candidate / queue overlap / fresh-owned-playing fallback (which still requires the ack), unresolved program that never plays still times out
 - `tests/isolated/application/devices/WakeAndLoadService.watchdog.test.mjs`, `…playback-watchdog.test.mjs`, `…addOnly.test.mjs` — owner/ack correlation, Add, item actions
+- `tests/isolated/application/devices/WakeAndLoadService.coldUrlConfirm.test.mjs` — the 2026-12-09 cold URL load replayed (playing before the URL-ack wait ends reads `started`), confirmation without an ack from content-proven states, the arming snapshot check, `snapshot`/`ledger` second sources, and the timeout's last-seen fields
 - `__backend/tests/unit/suite/4_api/v1/routers/device.load-adopt.test.mjs` — adopt body validation + idempotency-conflict mapping
 - `__backend/tests/unit/suite/3_applications/devices/DispatchIdempotencyService.test.mjs` — 60s TTL cache semantics
 - `__backend/tests/unit/suite/3_applications/devices/WakeAndLoadService.test.mjs` — adoptSnapshot wake path
@@ -3875,7 +3911,8 @@ Published on `device-start:<deviceId>`; validated by `validateDeviceStartStatus`
 ```
 `delivered` = the content reached the screen (`load` done); `queued` = it
 was taken as a queue add (Add only, or a requested add) — nothing started;
-`started` = playback confirmed; a playback/queue `timeout` is a failure. A
+`started` = playback confirmed; a playback/queue `timeout` is a failure, its
+`error` ending in the watchdog's reason in parentheses when it gives one (§4.7). A
 dispatch never inherits an earlier dispatch's `contentId`. `lastFailure` stays until a later start succeeds. Late terminal
 events from a superseded dispatch are ignored.
 
