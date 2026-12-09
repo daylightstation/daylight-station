@@ -1984,8 +1984,11 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     userSaveFileDirect,
     saveImage,
     householdSaveFile,
-    userLoadAuth: (username, service) => dataService.user.read(`auth/${service}`, username),
-    userSaveAuth: (username, service, data) => dataService.user.write(`auth/${service}`, data, username),
+    // Through the secrets provider, never the files: a refreshed token must
+    // land in the provider's store (YAML, encrypted file or Infisical) and in
+    // the copy every later getUserAuth reads.
+    userLoadAuth: (username, service) => configService.getUserAuth(service, username),
+    userSaveAuth: (username, service, data) => configService.setUserAuth(service, data, username),
   };
 
   const harvesterServices = createHarvesterServices({
@@ -5353,6 +5356,16 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
 
   // Error handler middleware - must be last
   app.use(errorHandlerMiddleware());
+
+  // Graceful shutdown: let pending secret writes (a refreshed OAuth token on
+  // its way to Infisical) land before the process exits.
+  process.on('SIGTERM', async () => {
+    try {
+      await configService.flushSecrets();
+    } catch (err) {
+      rootLogger.error?.('secrets.shutdown.flush_error', { error: err?.message });
+    }
+  });
 
   // Graceful shutdown: flush pending progress sync writes
   if (progressSyncService) {

@@ -6,60 +6,55 @@
  * `scripts/session-to-strava.mjs`), each able to drift from the others and
  * from `StravaClientAdapter`. This is the single copy.
  *
- * Auth files (read, and written back on refresh):
- *   data/system/auth/strava.yml        client_id, client_secret
- *   data/users/{user}/auth/strava.yml  refresh, access_token, expires_at
+ * Credentials come from the configured secrets provider (YAML, encrypted
+ * files or Infisical), never from the files directly:
+ *   system auth `strava`     client_id, client_secret
+ *   user auth `strava`       refresh, access_token, expires_at (written back on refresh)
  *
  * @module cli/lib/fitness/stravaAuth
  */
 
-import path from 'path';
 import { CliError } from "./context.mjs";
+import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 import { parseStravaJson } from "../../server/adapters/strava/stravaJson.mjs";
 
 export const STRAVA_BASE = 'https://www.strava.com';
 
 /**
- * Resolve the two auth-file paths for a user.
- *
+ * The secrets service for this CLI run (opened once, kept on ctx).
  * @param {Object} ctx - from `getContext()`
- * @param {string} [username] - defaults to `ctx.username`
- * @returns {{systemAuthPath: string, userAuthBase: string, userAuthPath: string, username: string}}
  */
-export function authPaths(ctx, username = ctx.username) {
-  const userAuthBase = path.join(ctx.dataDir, 'users', username, 'auth', 'strava');
-  return {
-    username,
-    systemAuthPath: path.join(ctx.dataDir, 'system', 'auth', 'strava.yml'),
-    userAuthBase, // saveYaml appends .yml
-    userAuthPath: `${userAuthBase}.yml`,
-  };
+export async function secretsFor(ctx) {
+  ctx.secrets ??= await openSecrets({ dataDir: ctx.dataDir });
+  return ctx.secrets;
 }
 
 /**
  * @param {Object} ctx
- * @param {string} [username]
- * @returns {{client_id: string|number, client_secret: string}}
+ * @returns {Promise<{client_id: string|number, client_secret: string}>}
  */
-export function loadSystemAuth(ctx, username) {
-  const { systemAuthPath } = authPaths(ctx, username);
-  const data = ctx.loadYamlSafe(systemAuthPath);
-  if (!data?.client_id || !data?.client_secret) {
-    throw new CliError(`Strava system auth missing client_id/client_secret at ${systemAuthPath}`);
+export async function loadSystemAuth(ctx) {
+  const secrets = await secretsFor(ctx);
+  const data = {
+    client_id: secrets.getSystemAuth('strava', 'client_id'),
+    client_secret: secrets.getSystemAuth('strava', 'client_secret'),
+  };
+  if (!data.client_id || !data.client_secret) {
+    throw new CliError('Strava system auth missing client_id/client_secret (system auth "strava")');
   }
   return data;
 }
 
 /**
  * @param {Object} ctx
- * @param {string} [username]
- * @returns {{refresh: string, access_token?: string, expires_at?: number, updated_at?: string}}
+ * @param {string} [username] - defaults to `ctx.username`
+ * @returns {Promise<{refresh: string, access_token?: string, expires_at?: number, updated_at?: string}>}
  */
-export function loadUserAuth(ctx, username) {
-  const { userAuthBase, userAuthPath } = authPaths(ctx, username);
-  const data = ctx.loadYamlSafe(userAuthBase);
+export async function loadUserAuth(ctx, username = ctx.username) {
+  const secrets = await secretsFor(ctx);
+  const data = secrets.getUserAuth('strava', username);
   if (!data?.refresh) {
-    throw new CliError(`User auth missing refresh token at ${userAuthPath}`);
+    throw new CliError(`User auth missing refresh token (user "${username}", service "strava")`);
   }
   return data;
 }
@@ -75,14 +70,15 @@ export function loadUserAuth(ctx, username) {
  * @returns {Promise<{refresh: string, access_token: string, expires_at: number, updated_at: string}>}
  */
 export async function refreshIfNeeded(ctx, { force = false, username } = {}) {
-  const auth = loadUserAuth(ctx, username);
+  const user = username ?? ctx.username;
+  const auth = await loadUserAuth(ctx, user);
   const now = Math.floor(Date.now() / 1000);
 
   if (!force && auth.access_token && auth.expires_at && now < auth.expires_at - 60) {
     return auth;
   }
 
-  const sys = loadSystemAuth(ctx, username);
+  const sys = await loadSystemAuth(ctx);
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     refresh_token: auth.refresh,
@@ -108,8 +104,9 @@ export async function refreshIfNeeded(ctx, { force = false, username } = {}) {
     updated_at: new Date().toISOString(),
   };
 
-  const { userAuthBase } = authPaths(ctx, username);
-  ctx.saveYaml(userAuthBase, updated);
+  const secrets = await secretsFor(ctx);
+  secrets.setUserAuth('strava', updated, user);
+  await secrets.flushSecrets();
   return updated;
 }
 

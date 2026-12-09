@@ -144,6 +144,36 @@ export class ConfigService {
   }
 
   /**
+   * Save one user's credentials for a service (e.g. a refreshed OAuth token).
+   * Goes through the secrets provider, so the next getUserAuth sees it and
+   * the provider's store (YAML, encrypted file, Infisical) persists it.
+   */
+  setUserAuth(service, value, username = null) {
+    const user = username ?? this.getHeadOfHousehold();
+    if (!user) throw new Error(`setUserAuth(${service}): no username and no head of household`);
+    return this.#requireSecrets('setUserAuth').setUserAuth(user, service, value);
+  }
+
+  setHouseholdAuth(service, value, householdId = null) {
+    const hid = householdId ?? this.getDefaultHouseholdId();
+    return this.#requireSecrets('setHouseholdAuth').setHouseholdAuth(hid, service, value);
+  }
+
+  setSystemAuth(platform, key, value) {
+    return this.#requireSecrets('setSystemAuth').setSystemAuth(platform, key, value);
+  }
+
+  /** Wait for pending secret writes (Infisical persists asynchronously). */
+  async flushSecrets() {
+    await this.#secretsHandler?.flush?.();
+  }
+
+  #requireSecrets(method) {
+    if (!this.#secretsHandler) throw new Error(`${method}: ConfigService has no secrets handler`);
+    return this.#secretsHandler;
+  }
+
+  /**
    * Re-read a household auth entry from an external secrets source (Infisical),
    * rate-limited there. Null when no external source holds it.
    * @returns {Promise<object>|null}

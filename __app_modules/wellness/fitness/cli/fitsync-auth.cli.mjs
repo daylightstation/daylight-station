@@ -14,7 +14,6 @@ import { fileURLToPath } from 'url';
 import path from 'path';
 import axios from 'axios';
 import { getConfigService } from "../../../../tools/cli/_bootstrap.mjs";
-import { DataService } from '#adapters/persistence/files/DataService.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,9 +23,8 @@ const projectRoot = path.resolve(__dirname, '../../../..');
 process.chdir(projectRoot);
 
 const configService = await getConfigService();
-const dataService = new DataService({ configService });
-const userLoadAuth = (username, service) => dataService.user.read(`auth/${service}`, username);
-const userSaveAuth = (username, service, value) => dataService.user.write(`auth/${service}`, value, username);
+const userLoadAuth = (username, service) => configService.getUserAuth(service, username);
+const userSaveAuth = (username, service, value) => configService.setUserAuth(service, value, username);
 
 // Parse CLI args
 const args = process.argv.slice(2);
@@ -114,11 +112,12 @@ const exchangeCodeForTokens = async (authCode) => {
             client_id: clientId,
             client_secret: clientSecret
         });
+        await configService.flushSecrets();
 
-        console.log(`\n✅ Success! Tokens saved to auth file.`);
+        console.log(`\n✅ Success! Tokens saved through the secrets provider.`);
         console.log(`   Refresh token: ${refresh_token.substring(0, 16)}...`);
         console.log(`   Access token expires in: ${expires_in} seconds`);
-        console.log(`\n   Auth file: data/users/${username}/auth/fitnesssyncer.yml`);
+        console.log(`\n   Saved as: user "${username}", service "fitnesssyncer"`);
         console.log(`\n🎉 FitnessSyncer is now configured! Run the harvester to test.`);
 
     } catch (error) {

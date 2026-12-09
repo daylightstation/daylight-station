@@ -12,7 +12,7 @@
 import moment from 'moment-timezone';
 import { parseArgs, str, num, bool, present } from "./argv.mjs";
 import { CliError } from "./context.mjs";
-import { stravaApi, refreshIfNeeded, loadUserAuth, authPaths } from "./stravaAuth.mjs";
+import { stravaApi, refreshIfNeeded, loadUserAuth } from "./stravaAuth.mjs";
 
 // ---------------------------------------------------------------------------
 // Formatting helpers
@@ -88,11 +88,11 @@ const token = {
     const { flags } = parseArgs(argv);
     const opts = userOpt(flags);
     const auth = await refreshIfNeeded(ctx, opts);
-    const { username, userAuthPath } = authPaths(ctx, opts.username);
+    const username = opts.username ?? ctx.username;
     const ttl = auth.expires_at - Math.floor(Date.now() / 1000);
 
     console.log(`User:        ${username}`);
-    console.log(`Auth file:   ${userAuthPath}`);
+    console.log(`Auth:        user "${username}", service "strava" (secrets provider)`);
     console.log(`Expires at:  ${moment.unix(auth.expires_at).format('YYYY-MM-DD HH:mm:ss Z')}`);
     console.log(`TTL:         ${Math.floor(ttl / 60)} min ${ttl % 60} sec`);
     console.log(`Updated at:  ${auth.updated_at}`);
@@ -110,7 +110,7 @@ const refresh = {
   async run(argv, ctx) {
     const { flags } = parseArgs(argv);
     const opts = userOpt(flags);
-    const before = loadUserAuth(ctx, opts.username);
+    const before = await loadUserAuth(ctx, opts.username);
     const fresh = await refreshIfNeeded(ctx, { ...opts, force: true });
 
     console.log('Token refreshed.');
