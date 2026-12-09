@@ -592,6 +592,12 @@ fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or clo
   one is ever wanted. An unreadable activity counts as busy.
 - **The tablet doctor goes first.** While `/doctor` reports `fixing`, the supervisor does
   nothing: two radio bounces at once fight.
+- **The doctor no longer re-pairs by itself** (shell 45). Automatic fixes and the page's
+  Reconnect stop at L2. L3 (forget the Jamcorder and pair again) runs only from
+  `POST /doctor/fix?from=…`. Unattended, Android's pairing consent is never answered on
+  the kiosk, so every automatic L3 left the Jamcorder unpaired (five times on 2026-12-09).
+- **Verified live** 2026-12-09 22:12Z, after one of the Jamcorder's own timed reboots:
+  `one-way`, rung 1 `linkCycle`, then `recovered` 26 s later, with nobody involved.
 - **One ladder at a time.** The speaker ladder (§7b) and this one share the tablet's
   radio and the piano plug. When either runs a radio or plug action, the other neither
   acts nor judges until that action's check window ends. In the first live outage
