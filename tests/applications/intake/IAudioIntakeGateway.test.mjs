@@ -23,12 +23,12 @@ describe('IAudioIntakeGateway', () => {
     const fake = new FakeAudioIntakeGateway({ watchable: true });
     const changes = [];
     const statuses = [];
-    const stop = fake.watch((id) => changes.push(id), { onStatus: (s) => statuses.push(s) });
+    const stop = fake.watch((src) => changes.push(src.id), { onStatus: (s) => statuses.push(s) });
     fake.emitStatus('connected');
-    fake.emitChange('pixel');
+    fake.emitSource({ id: 'pixel', name: 'Pixel', connected: true, observation: null });
     stop();
     stop();
-    fake.emitChange('pixel');
+    fake.emitSource({ id: 'pixel', name: 'Pixel', connected: true, observation: null });
     expect(changes).toEqual(['pixel']);
     expect(statuses).toEqual(['connected']);
     expect(fake.watchCalls).toBe(1);

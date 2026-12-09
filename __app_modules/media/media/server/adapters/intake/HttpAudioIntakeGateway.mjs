@@ -32,10 +32,13 @@
  *
  * watch() (push) reads /api/intake/events through the same injected fetch and
  * parses the SSE incrementally. `hello` reports 'connected' and resets the
- * reconnect backoff; `intake` calls onChange(view.id); a malformed event is
- * logged at debug and skipped. Any failure (connect error, non-200, stream
- * end or error, or nothing at all, not even a ping, for watchIdleTimeoutMs)
- * reports 'disconnected' (once per transition; a channel that never connected
+ * reconnect backoff; `intake` maps the view like a listSources() element
+ * (sampledAt = backend clock) and calls onSource(source); a malformed event
+ * is logged at debug and skipped. Any failure (connect error, non-200, stream
+ * end or error, more than SSE_MAX_PENDING_CHARS of one unfinished event
+ * (`oversize`), or nothing at all, not even a ping, for watchIdleTimeoutMs)
+ * logs `intake.watch.disconnected` (warn for the first in a streak, debug
+ * after, reset by hello), reports 'disconnected' (once per transition; a channel that never connected
  * reports it on the first failure) and reconnects after a backoff that
  * doubles from watchBackoff.initialMs to watchBackoff.maxMs. Callback errors
  * are caught and logged; nothing escapes as an unhandled rejection.
@@ -56,6 +59,9 @@ export const WATCH_BACKOFF = Object.freeze({ initialMs: 1000, maxMs: 30000 });
 
 /** The hub pings every 15 s; silence this long means the link is dead. */
 export const WATCH_IDLE_TIMEOUT_MS = 45000;
+
+/** One SSE event (or unfinished line) larger than this ends the connection. */
+export const SSE_MAX_PENDING_CHARS = 1024 * 1024;
 
 const str = (value) => (typeof value === 'string' ? value : null);
 const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
@@ -121,12 +127,12 @@ export class HttpAudioIntakeGateway extends IAudioIntakeGateway {
 
   /**
    * Push channel over GET /api/intake/events (see the file header).
-   * @param {(sourceId: string) => void} onChange
+   * @param {(source: { id: string, name: string, connected: boolean, observation: object|null }) => void} onSource
    * @param {{ onStatus?: (status: 'connected'|'disconnected') => void }} [options]
    * @returns {() => void} stop: aborts the request, cancels any reconnect,
    *   and no callback fires afterwards
    */
-  watch(onChange, { onStatus } = {}) {
+  watch(onSource, { onStatus } = {}) {
     const path = '/api/intake/events';
     const url = `${this.#baseUrl}${path}`;
     const logger = this.#logger;
@@ -138,6 +144,8 @@ export class HttpAudioIntakeGateway extends IAudioIntakeGateway {
     let status = null;
     let backoffMs = initialMs;
     let attempt = 0;
+    /** True once a loss has been warned about; hello resets it. */
+    let lossWarned = false;
     /** @type {AbortController|null} */ let controller = null;
     let retryTimer = null;
     let idleTimer = null;
@@ -160,6 +168,7 @@ export class HttpAudioIntakeGateway extends IAudioIntakeGateway {
       if (stopped) return;
       if (event === 'hello') {
         backoffMs = initialMs;
+        lossWarned = false;
         setStatus('connected');
         return;
       }
@@ -169,7 +178,7 @@ export class HttpAudioIntakeGateway extends IAudioIntakeGateway {
         logger.debug?.('intake.watch.bad_event', { event, data: data.slice(0, 200) });
         return;
       }
-      call(onChange, view.id, 'change');
+      call(onSource, this.#mapSource(view, this.#clock()), 'source');
     };
 
     const connect = async () => {
@@ -208,7 +217,10 @@ export class HttpAudioIntakeGateway extends IAudioIntakeGateway {
           }
         }
       } catch (err) {
-        reason = idle ? `idle ${idleMs}ms` : (err?.message || 'error');
+        reason = idle ? `idle ${idleMs}ms`
+          : err?.code === 'SSE_OVERSIZE' ? 'oversize'
+            : (err?.message || 'error');
+        ctl.abort();
       } finally {
         clearTimeout(idleTimer);
         idleTimer = null;
@@ -217,7 +229,9 @@ export class HttpAudioIntakeGateway extends IAudioIntakeGateway {
       if (stopped) return;
       const delayMs = backoffMs;
       backoffMs = Math.min(maxMs, backoffMs * 2);
-      logger.debug?.('intake.watch.lost', { path, reason, attempt, nextAttemptMs: delayMs });
+      const level = lossWarned ? 'debug' : 'warn';
+      lossWarned = true;
+      logger[level]?.('intake.watch.disconnected', { path, reason, attempt, nextAttemptMs: delayMs });
       setStatus('disconnected');
       if (stopped) return; // a status callback may have stopped the watch
       retryTimer = setTimeout(start, delayMs);
@@ -405,21 +419,26 @@ export class HttpAudioIntakeGateway extends IAudioIntakeGateway {
  * and `data:` fields, `:` comments, multi-line data, LF / CRLF / CR line
  * ends, and text split anywhere between push() calls. A blank line
  * dispatches the block when it carried data; the event name defaults to
- * `message`.
+ * `message`. push() throws an error with code SSE_OVERSIZE once the
+ * unfinished line plus the event's data so far exceed `maxPendingChars`.
  * @param {(event: { event: string, data: string }) => void} onEvent
+ * @param {{ maxPendingChars?: number }} [options]
  * @returns {{ push: (text: string) => void }}
  */
-export function createSseParser(onEvent) {
+export function createSseParser(onEvent, { maxPendingChars = SSE_MAX_PENDING_CHARS } = {}) {
   let buffer = '';
   let eventName = '';
   let dataLines = [];
+  let dataChars = 0;
   let skipLf = false;
+  const oversize = () => Object.assign(new Error(`SSE event exceeds ${maxPendingChars} chars`), { code: 'SSE_OVERSIZE' });
 
   const line = (text) => {
     if (text === '') {
       if (dataLines.length > 0) onEvent({ event: eventName || 'message', data: dataLines.join('\n') });
       eventName = '';
       dataLines = [];
+      dataChars = 0;
       return;
     }
     if (text.startsWith(':')) return;
@@ -428,7 +447,10 @@ export function createSseParser(onEvent) {
     let value = colon === -1 ? '' : text.slice(colon + 1);
     if (value.startsWith(' ')) value = value.slice(1);
     if (field === 'event') eventName = value;
-    else if (field === 'data') dataLines.push(value);
+    else if (field === 'data') {
+      dataLines.push(value);
+      dataChars += value.length + 1;
+    }
   };
 
   return {
@@ -440,12 +462,14 @@ export function createSseParser(onEvent) {
       skipLf = false;
       for (;;) {
         const match = /\r\n|\r|\n/.exec(buffer);
-        if (!match) return;
+        if (!match) break;
         const text = buffer.slice(0, match.index);
         buffer = buffer.slice(match.index + match[0].length);
         if (match[0] === '\r' && buffer.length === 0) skipLf = true;
         line(text);
+        if (dataChars > maxPendingChars) throw oversize();
       }
+      if (buffer.length + dataChars > maxPendingChars) throw oversize();
     },
   };
 }

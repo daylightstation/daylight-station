@@ -14,8 +14,8 @@
  *   4. the stream route proxies the hub's audio
  *   5. no hub config → null, logged `intake.disabled`
  *   6. no content registry → still boots, logs the skipped registration
- *   7. push: a hub serving /api/intake/events gets a pushed change published
- *      at once, with poll intervals far too long to explain it
+ *   7. push: a view pushed on /api/intake/events is published at once with no
+ *      further /api/intake read (and polls far too slow to explain it)
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -201,19 +201,19 @@ describe('createIntakeServices (push from /api/intake/events)', () => {
     await new Promise((resolve) => hub.close(resolve));
   });
 
-  it('a pushed intake event publishes without waiting for a poll', async () => {
+  it('a pushed intake view publishes without another /api/intake read', async () => {
     await waitFor(() => listCalls === 1 && sseClients.length === 1);
     await waitFor(() => logger.info.mock.calls.some(([event]) => event === 'intake.push.connected'));
     expect(eventBus.broadcasts).toHaveLength(0);
 
-    sources = [SOURCE];
+    // /api/intake keeps answering no sources: only the pushed view can explain a publish.
     sseClients[0].write(`event: intake\ndata: ${JSON.stringify(SOURCE)}\n\n`);
 
     await waitFor(() => eventBus.broadcasts.some((b) => b.topic === 'intake:session'));
     const started = eventBus.broadcasts.find((b) => b.topic === 'intake:session');
     expect(started.payload.type).toBe('intake.session.started');
     expect(started.payload.data.sourceId).toBe('kc-s24');
-    expect(listCalls).toBe(2);
+    expect(listCalls).toBe(1);              // the boot poll only: the push was applied directly
   });
 
   it('stop() closes the push connection', async () => {

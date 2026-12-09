@@ -10,6 +10,16 @@ import http from 'node:http';
 import { HttpAudioIntakeGateway, createSseParser } from './HttpAudioIntakeGateway.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
+const NOW = 1_800_000_000_000;
+
+class RecordingLogger {
+  entries = [];
+  #log(level) { return (event, data) => this.entries.push({ level, event, data }); }
+  debug = this.#log('debug');
+  info = this.#log('info');
+  warn = this.#log('warn');
+  error = this.#log('error');
+}
 
 const VIEW = {
   id: 'kc-s24', name: "KC's S24", connected: true,
@@ -54,6 +64,17 @@ describe('createSseParser', () => {
     expect(events).toEqual([{ event: 'message', data: 'a' }, { event: 'message', data: 'b' }]);
   });
 
+  it('throws SSE_OVERSIZE past maxPendingChars, for an unfinished line or accumulated data', () => {
+    const line = createSseParser(() => {}, { maxPendingChars: 10 });
+    line.push('data: 12');
+    expect(() => line.push('345')).toThrow(expect.objectContaining({ code: 'SSE_OVERSIZE' }));
+    const data = createSseParser(() => {}, { maxPendingChars: 10 });
+    data.push('data: 1234\n');
+    expect(() => data.push('data: 567890\n')).toThrow(expect.objectContaining({ code: 'SSE_OVERSIZE' }));
+    const fine = createSseParser(() => {}, { maxPendingChars: 10 });
+    for (let i = 0; i < 5; i += 1) fine.push('data: 12345\n\n');
+  });
+
   it('defaults the event name to message and skips data-less blocks', () => {
     const { events, parser } = collect();
     parser.push('event: hello\n\ndata: z\n\n');
@@ -94,7 +115,7 @@ describe('HttpAudioIntakeGateway.watch', () => {
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${server.address().port}`;
     gateway = new HttpAudioIntakeGateway({
-      baseUrl, logger: quietLogger,
+      baseUrl, logger: quietLogger, clock: () => NOW,
       watchBackoff: { initialMs: 20, maxMs: 80 },
       watchIdleTimeoutMs: 2000,
     });
@@ -110,26 +131,37 @@ describe('HttpAudioIntakeGateway.watch', () => {
   const record = () => {
     const changes = [];
     const statuses = [];
-    return { changes, statuses, onChange: (id) => changes.push(id), onStatus: (s) => statuses.push(s) };
+    return {
+      changes, statuses, sources: [],
+      onChange(source) { this.sources.push(source); changes.push(source.id); },
+      onStatus: (s) => statuses.push(s),
+    };
   };
 
   it('advertises supportsWatch', () => {
     expect(gateway.supportsWatch).toBe(true);
   });
 
-  it('hello → connected; an intake event → onChange(id)', async () => {
+  it('hello → connected; an intake event → onSource(mapped source, stamped by the clock)', async () => {
     const r = record();
-    stopWatch = gateway.watch(r.onChange, { onStatus: r.onStatus });
+    stopWatch = gateway.watch((src) => r.onChange(src), { onStatus: r.onStatus });
     await waitFor(() => r.statuses.length === 1);
     expect(r.statuses).toEqual(['connected']);
     clients[0].write(`event: intake\ndata: ${JSON.stringify(VIEW)}\n\n`);
     await waitFor(() => r.changes.length === 1);
-    expect(r.changes).toEqual(['kc-s24']);
+    expect(r.sources[0]).toEqual({
+      id: 'kc-s24', name: "KC's S24", connected: true,
+      observation: {
+        status: 'playing', positionMs: 1,
+        track: { title: 'T', artist: 'A', album: 'B', durationMs: 2 },
+        sampledAt: NOW,
+      },
+    });
   });
 
   it('an event split across chunks, pings and malformed data are handled', async () => {
     const r = record();
-    stopWatch = gateway.watch(r.onChange, { onStatus: r.onStatus });
+    stopWatch = gateway.watch((src) => r.onChange(src), { onStatus: r.onStatus });
     await waitFor(() => r.statuses.length === 1);
     const res = clients[0];
     res.write(': ping\n\n');
@@ -148,7 +180,7 @@ describe('HttpAudioIntakeGateway.watch', () => {
 
   it('server closes → disconnected, then reconnects → connected again', async () => {
     const r = record();
-    stopWatch = gateway.watch(r.onChange, { onStatus: r.onStatus });
+    stopWatch = gateway.watch((src) => r.onChange(src), { onStatus: r.onStatus });
     await waitFor(() => r.statuses.length === 1);
     clients[0].end();
     await waitFor(() => r.statuses.length === 3);
@@ -164,7 +196,7 @@ describe('HttpAudioIntakeGateway.watch', () => {
     });
     // A hub that never connected reports 'disconnected' once so the caller
     // knows push is not available.
-    stopWatch = g.watch(r.onChange, { onStatus: r.onStatus });
+    stopWatch = g.watch((src) => r.onChange(src), { onStatus: r.onStatus });
     await waitFor(() => requests >= 1);
     // attempts at ~0, +40, +80, +80 …
     await pause(150);
@@ -182,7 +214,7 @@ describe('HttpAudioIntakeGateway.watch', () => {
     const g = new HttpAudioIntakeGateway({
       baseUrl: 'http://127.0.0.1:9', logger: quietLogger, watchBackoff: { initialMs: 10, maxMs: 20 },
     });
-    stopWatch = g.watch(r.onChange, { onStatus: r.onStatus });
+    stopWatch = g.watch((src) => r.onChange(src), { onStatus: r.onStatus });
     await waitFor(() => r.statuses.length === 1);
     await pause(60);
     expect(r.statuses).toEqual(['disconnected']);
@@ -190,7 +222,7 @@ describe('HttpAudioIntakeGateway.watch', () => {
 
   it('stop() closes the socket, cancels reconnects and silences callbacks', async () => {
     const r = record();
-    stopWatch = gateway.watch(r.onChange, { onStatus: r.onStatus });
+    stopWatch = gateway.watch((src) => r.onChange(src), { onStatus: r.onStatus });
     await waitFor(() => r.statuses.length === 1);
     const res = clients[0];
     stopWatch();
@@ -208,7 +240,7 @@ describe('HttpAudioIntakeGateway.watch', () => {
     const g = new HttpAudioIntakeGateway({
       baseUrl, logger: quietLogger, watchBackoff: { initialMs: 50, maxMs: 50 },
     });
-    const stop = g.watch(r.onChange, { onStatus: r.onStatus });
+    const stop = g.watch((src) => r.onChange(src), { onStatus: r.onStatus });
     await waitFor(() => r.statuses.length === 1);
     stop();
     await pause(120);
@@ -221,7 +253,7 @@ describe('HttpAudioIntakeGateway.watch', () => {
       baseUrl, logger: quietLogger, watchBackoff: { initialMs: 10, maxMs: 10 }, watchIdleTimeoutMs: 60,
     });
     // Each connection says hello then goes quiet; the watchdog must cut it.
-    stopWatch = g.watch(r.onChange, { onStatus: r.onStatus });
+    stopWatch = g.watch((src) => r.onChange(src), { onStatus: r.onStatus });
     await waitFor(() => r.statuses.length === 1);
     await waitFor(() => closedSockets >= 1, 1000);
     await waitFor(() => r.statuses.length >= 3, 1000);
@@ -234,7 +266,7 @@ describe('HttpAudioIntakeGateway.watch', () => {
     const g = new HttpAudioIntakeGateway({
       baseUrl, logger: quietLogger, watchBackoff: { initialMs: 10, maxMs: 10 }, watchIdleTimeoutMs: 80,
     });
-    stopWatch = g.watch(r.onChange, { onStatus: r.onStatus });
+    stopWatch = g.watch((src) => r.onChange(src), { onStatus: r.onStatus });
     await waitFor(() => r.statuses.length === 1);
     for (let i = 0; i < 6; i += 1) {
       await pause(30);
@@ -242,6 +274,42 @@ describe('HttpAudioIntakeGateway.watch', () => {
     }
     expect(requests).toBe(1);
     expect(r.statuses).toEqual(['connected']);
+  });
+
+  it('an oversize event (> 1 MB pending) aborts the connection and reconnects', async () => {
+    const r = record();
+    const logger = new RecordingLogger();
+    const g = new HttpAudioIntakeGateway({
+      baseUrl, logger, watchBackoff: { initialMs: 10, maxMs: 10 },
+    });
+    stopWatch = g.watch((src) => r.onChange(src), { onStatus: r.onStatus });
+    await waitFor(() => r.statuses.length === 1);
+    const chunk = 'x'.repeat(64 * 1024);
+    clients[0].write('event: intake\ndata: ');
+    for (let i = 0; i < 17 && !clients[0].destroyed; i += 1) clients[0].write(chunk);
+    await waitFor(() => r.statuses.length >= 3);
+    expect(r.statuses.slice(0, 3)).toEqual(['connected', 'disconnected', 'connected']);
+    expect(r.changes).toEqual([]);
+    const lost = logger.entries.find((e) => e.event === 'intake.watch.disconnected');
+    expect(lost.data.reason).toBe('oversize');
+  });
+
+  it('logs the first lost connection of a streak at warn, later ones at debug, reset by hello', async () => {
+    mode = '404';
+    const logger = new RecordingLogger();
+    const g = new HttpAudioIntakeGateway({
+      baseUrl, logger, watchBackoff: { initialMs: 10, maxMs: 10 },
+    });
+    const r = record();
+    stopWatch = g.watch((src) => r.onChange(src), { onStatus: r.onStatus });
+    await waitFor(() => requests >= 3);
+    const lost = () => logger.entries.filter((e) => e.event === 'intake.watch.disconnected').map((e) => e.level);
+    expect(lost()[0]).toBe('warn');
+    expect(lost().slice(1).every((l) => l === 'debug')).toBe(true);
+    mode = 'sse';
+    await waitFor(() => r.statuses.includes('connected'));
+    clients.at(-1).end();
+    await waitFor(() => lost().filter((l) => l === 'warn').length === 2);
   });
 
   it('a throwing callback does not break the stream', async () => {

@@ -337,34 +337,69 @@ describe('IntakeObserver', () => {
       await stopIt(observer);
     });
 
-    it('start() watches; a pushed change triggers a tick and publishes', async () => {
+    it('start() watches; a pushed source is applied and published without a poll', async () => {
       pushObserver.start();
       await settle();
       expect(pushGateway.watchCalls).toBe(1);
       expect(pushGateway.listCalls).toBe(1);
-      pushGateway.setSources([source()]);
-      pushGateway.emitChange('pixel');
+      pushGateway.emitSource(source());
       await settle();
-      expect(pushGateway.listCalls).toBe(2);
+      expect(pushGateway.listCalls).toBe(1);
       expect(published.map((e) => e.type)).toEqual(['intake.session.started']);
+      expect(published[0].data).toMatchObject({ sourceId: 'pixel', track: { title: 'Clair de Lune' } });
       await stopIt(pushObserver);
     });
 
-    it('a burst of pushed changes runs at most one in-flight plus one chained tick', async () => {
-      const releases = [];
+    it('a burst of 5 pushed views in 1 s makes no listSources call and publishes only what changed', async () => {
       pushObserver.start();
-      await settle();                         // loop tick done, waiting
-      pushGateway.listHook = () => new Promise((r) => releases.push(r));
-      for (let i = 0; i < 5; i += 1) pushGateway.emitChange('pixel');
       await settle();
-      expect(pushGateway.listCalls).toBe(2);  // one in flight
-      releases.shift()();
+      const callsAfterBoot = pushGateway.listCalls;
+      for (let i = 0; i < 5; i += 1) {
+        const t = 1000 + i * 200;
+        now = t;
+        // Position advancing with the clock: the registry calls it unchanged.
+        pushGateway.emitSource(source({ positionMs: i * 200, sampledAt: t }));
+      }
+      now = 2000;
+      pushGateway.emitSource(source({ title: 'Reverie', positionMs: 0, sampledAt: 2000 }));
       await settle();
-      expect(pushGateway.listCalls).toBe(3);  // one chained follow-up
-      releases.shift()();
+      expect(pushGateway.listCalls).toBe(callsAfterBoot);
+      expect(published.map((e) => e.type)).toEqual(['intake.session.started', 'intake.session.changed']);
+      await stopIt(pushObserver);
+    });
+
+    it('a pushed disconnected or null-state view ends the session', async () => {
+      pushObserver.start();
       await settle();
-      expect(pushGateway.listCalls).toBe(3);
-      pushGateway.listHook = null;
+      pushGateway.emitSource(source());
+      pushGateway.emitSource(source({ connected: false }));
+      pushGateway.emitSource(source());
+      pushGateway.emitSource(source({ title: null }));
+      await settle();
+      expect(published.map((e) => e.type)).toEqual([
+        'intake.session.started', 'intake.session.ended', 'intake.session.started', 'intake.session.ended',
+      ]);
+      expect(published[1].data).toEqual({ sourceId: 'pixel' });
+      await stopIt(pushObserver);
+    });
+
+    it('a malformed pushed observation is logged and skipped; a throwing publish is isolated', async () => {
+      pushObserver.start();
+      await settle();
+      pushGateway.emitSource(source({ sampledAt: -1 }));
+      pushGateway.emitSource(null);
+      pushGateway.emitSource({ name: 'no id' });
+      expect(logger.events('warn')).toContain('intake.observe.invalid');
+      const failing = new IntakeObserver({
+        gateway: pushGateway, registry: new IntakeSessionRegistry(), scheduler, logger,
+        eventPublisher: { publish: () => { throw new Error('bus down'); } },
+        clock: () => now,
+      });
+      failing.start();
+      await settle();
+      expect(() => pushGateway.emitSource(source())).not.toThrow();
+      expect(logger.events('warn')).toContain('intake.publish.failed');
+      await stopIt(failing);
       await stopIt(pushObserver);
     });
 
@@ -423,7 +458,7 @@ describe('IntakeObserver', () => {
       await settle();
       expect(pushGateway.watchCalls).toBe(2);
       const calls = pushGateway.listCalls;
-      first.onChange('pixel');                // stale callback from generation 1
+      first.onSource(source());               // stale callback from generation 1
       first.onStatus('connected');
       await settle();
       expect(pushGateway.listCalls).toBe(calls);

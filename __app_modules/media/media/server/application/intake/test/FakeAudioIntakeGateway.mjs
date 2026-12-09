@@ -23,7 +23,7 @@ export class FakeAudioIntakeGateway extends IAudioIntakeGateway {
   #sendError = null;
   #stream = { stream: null, contentType: 'audio/mpeg' };
   #watchable;
-  /** @type {Array<{ onChange: Function, onStatus?: Function, stopped: boolean }>} */
+  /** @type {Array<{ onSource: Function, onStatus?: Function, stopped: boolean }>} */
   #watchers = [];
 
   watchCalls = 0;
@@ -47,10 +47,10 @@ export class FakeAudioIntakeGateway extends IAudioIntakeGateway {
     return this.#watchable;
   }
 
-  watch(onChange, { onStatus } = {}) {
-    if (!this.#watchable) return super.watch(onChange, { onStatus });
+  watch(onSource, { onStatus } = {}) {
+    if (!this.#watchable) return super.watch(onSource, { onStatus });
     this.watchCalls += 1;
-    const watcher = { onChange, onStatus, stopped: false };
+    const watcher = { onSource, onStatus, stopped: false };
     this.#watchers.push(watcher);
     return () => {
       if (watcher.stopped) return;
@@ -59,9 +59,9 @@ export class FakeAudioIntakeGateway extends IAudioIntakeGateway {
     };
   }
 
-  /** Push a change for `id` to every live watcher. */
-  emitChange(id) {
-    for (const w of this.#watchers) if (!w.stopped) w.onChange(id);
+  /** Push one source ({ id, name, connected, observation }) to every live watcher. */
+  emitSource(source) {
+    for (const w of this.#watchers) if (!w.stopped) w.onSource(source);
   }
 
   /** Push a channel status to every live watcher. */

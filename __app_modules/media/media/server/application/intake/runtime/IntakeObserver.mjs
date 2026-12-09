@@ -43,9 +43,13 @@
  * loops polling.
  *
  * Push (optional): when the gateway's `supportsWatch` is true, start() also
- * calls gateway.watch(). Each pushed change runs refresh() (so a burst costs
- * at most one tick in flight plus one chained), and while the push channel
- * reports 'connected' the loop only resyncs every `resyncIntervalMs`
+ * calls gateway.watch(). Each pushed source is folded and published at once
+ * through the same per-source path a poll uses (ended when disconnected or
+ * without an observation; a malformed observation logs
+ * `intake.observe.invalid`; publish failures are isolated) with no
+ * listSources() call: the hub pushes every few hundred ms while playing, and
+ * the registry's tolerance keeps position-only updates quiet. While the push
+ * channel reports 'connected' the loop only resyncs every `resyncIntervalMs`
  * (default 10000) instead of every `intervalMs`. On 'disconnected' the
  * current wait is woken at once and the cadence returns to `intervalMs`.
  * Transitions log `intake.push.connected` / `intake.push.disconnected`
@@ -198,17 +202,25 @@ export class IntakeObserver {
     const current = () => this.#running && generation === this.#generation;
     try {
       this.#stopWatch = this.#gateway.watch(
-        () => {
-          if (!current()) return;
-          this.refresh().catch((err) => {
-            this.#logger.warn?.('intake.push.refresh_failed', { error: err?.message });
-          });
-        },
+        (source) => { if (current()) this.#applyPushed(source); },
         { onStatus: (status) => { if (current()) this.#onPushStatus(status); } },
       );
     } catch (err) {
       this.#stopWatch = null;
       this.#logger.warn?.('intake.push.unavailable', { error: err?.message });
+    }
+  }
+
+  /** Fold one pushed source, as #observe() folds each polled one. Never throws. */
+  #applyPushed(source) {
+    if (!source || typeof source !== 'object' || typeof source.id !== 'string') {
+      this.#logger.debug?.('intake.push.bad_source', { type: typeof source });
+      return;
+    }
+    try {
+      this.#publish(this.#fold(source), source.id, this.#clock());
+    } catch (err) {
+      this.#logger.warn?.('intake.push.apply_failed', { sourceId: source.id, error: err?.message });
     }
   }
 

@@ -26,9 +26,10 @@
  *   True when the implementation offers watch(). The observer reads it before
  *   calling watch(); isAudioIntakeGateway() does not require it.
  *
- * watch(onChange, { onStatus }): () => void   OPTIONAL (see supportsWatch)
- *   Push channel. Calls onChange(sourceId) whenever the satellite reports a
- *   change to that source, and onStatus('connected'|'disconnected') as the
+ * watch(onSource, { onStatus }): () => void   OPTIONAL (see supportsWatch)
+ *   Push channel. Calls onSource(source) whenever the satellite reports a
+ *   change, with the source in the same shape as a listSources() element
+ *   ({ id, name, connected, observation }, sampledAt stamped by the adapter), and onStatus('connected'|'disconnected') as the
  *   push channel comes and goes (once per transition). The implementation
  *   reconnects on its own. Returns a function that stops watching; after it
  *   is called no callback fires again. Never throws out of a callback path.
@@ -49,11 +50,11 @@ export class IAudioIntakeGateway {
 
   /**
    * Optional push capability; check supportsWatch first.
-   * @param {(sourceId: string) => void} onChange
+   * @param {(source: { id: string, name: string, connected: boolean, observation: object|null }) => void} onSource
    * @param {{ onStatus?: (status: 'connected'|'disconnected') => void }} [options]
    * @returns {() => void} stop watching
    */
-  watch(onChange, options) {
+  watch(onSource, options) {
     throw new Error('IAudioIntakeGateway.watch must be implemented');
   }
 
