@@ -57,6 +57,8 @@ const ACTIONS = Object.freeze({
     return { package: packageName };
   }),
   reboot: noParams,
+  'owner-release': noParams,
+  'owner-resume': noParams,
 });
 
 /**

@@ -104,6 +104,8 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
       ['speak', { text: 'Hello' }, '/speak', { text: 'Hello' }],
       ['launch-app', { package: 'org.example.player' }, '/launch', { package: 'org.example.player' }],
       ['reboot', {}, '/device/reboot', {}],
+      ['owner-release', {}, '/device-owner/release', {}],
+      ['owner-resume', {}, '/device-owner/resume', {}],
     ])('%s %j posts %s', async (action, params, route, body) => {
       const { adapter, calls } = build();
 

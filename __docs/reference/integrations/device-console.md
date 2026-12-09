@@ -18,6 +18,7 @@ lists the app's settings, and groups operations for:
 
 - screen power, brightness, foregrounding, and page navigation;
 - kiosk locking and maintenance mode;
+- releasing and resuming device-owner policy;
 - app restart and device reboot;
 - music-stream volume, text-to-speech, and overlay messages;
 - launching a validated Android package.
@@ -78,6 +79,13 @@ household configuration for every request, and sends the call to
   (`lockdown.required` among them, which the device itself never accepts), and
   `webview.bridgeOrigins` and `webview.startUrl`. A write to one is refused
   before it reaches the device. Credential-like keys stay masked and read-only.
+- **Owner policy.** `owner-release` (`POST /device-owner/release`) undoes the
+  owner policy of every capability that applies it (lock task, the persistent
+  HOME, restrictions) and holds it released; `owner-resume`
+  (`POST /device-owner/resume`) clears the hold and applies it again. Neither
+  takes parameters, and neither gives up device ownership, which is done over
+  USB only. A device that is not owner answers 409 (`not_device_owner`); one
+  where a step failed answers 500 with what failed.
 - **Restart and reboot.** The app answers and then goes away, and the
   connection can drop first. For `restart-app` and `reboot`, a drop or timeout
   after the request went out is reported as sent; a connection that was never

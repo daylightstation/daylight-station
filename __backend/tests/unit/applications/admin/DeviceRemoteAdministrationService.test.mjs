@@ -20,6 +20,8 @@ const ACTIONS = [
   'speak',
   'launch-app',
   'reboot',
+  'owner-release',
+  'owner-resume',
 ];
 
 function buildGateway(overrides = {}) {
@@ -116,6 +118,8 @@ describe('DeviceRemoteAdministrationService', () => {
     ['speak', { text: '  Hello  ', locale: 'en_US' }, { text: 'Hello', locale: 'en-US' }],
     ['launch-app', { package: 'org.example.player_2' }, { package: 'org.example.player_2' }],
     ['reboot', {}, {}],
+    ['owner-release', {}, {}],
+    ['owner-resume', {}, {}],
   ])('normalizes and executes %s', async (action, input, expected) => {
     const gateway = buildGateway();
     const service = new DeviceRemoteAdministrationService({ gateway });
