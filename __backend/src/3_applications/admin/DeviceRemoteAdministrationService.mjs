@@ -98,6 +98,17 @@ function isProtectedTypedSetting(key) {
 /** The console has one numeric control; an integer setting is shown as a number. */
 const consoleType = type => (type === 'integer' ? 'number' : type);
 
+/** A session lasts from one minute to four hours. */
+const SESSION_MIN_MS = 60_000;
+const SESSION_MAX_MS = 240 * 60_000;
+const SESSION_KINDS = Object.freeze(['game', 'video']);
+/** A game id as the emulator library names it (`pokemon-red`). */
+const GAME_REF_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+/** A content id: `<source>:<local id>` (`plex:266151`). */
+const CONTENT_REF_RE = /^[a-z][a-z0-9_-]*:[^\s]{1,255}$/;
+const SESSION_FIELDS = ['for', 'experience', 'durationMs', 'reason'];
+const EXPERIENCE_FIELDS = ['kind', 'ref', 'title'];
+
 function invalid(message, field) {
   return new InvalidInputError(message, { code: 'INVALID_REMOTE_DEVICE_INPUT', context: { field } });
 }
@@ -152,10 +163,22 @@ export class DeviceRemoteAdministrationService {
   #gateway;
   #logger;
 
-  constructor({ gateway, logger = console } = {}) {
+  #readHouseholdMembers;
+  #clock;
+  #lastRev = 0;
+
+  /**
+   * @param {Object} deps
+   * @param {Function} [deps.readHouseholdMembers] - `() => string[]`, the
+   *   household's user ids as configured now. Without it no session starts.
+   * @param {Function} [deps.clock] - `() => epoch ms`, for session revisions
+   */
+  constructor({ gateway, logger = console, readHouseholdMembers = null, clock = Date.now } = {}) {
     if (!gateway) throw new Error('DeviceRemoteAdministrationService requires gateway');
     this.#gateway = gateway;
     this.#logger = logger;
+    this.#readHouseholdMembers = typeof readHouseholdMembers === 'function' ? readHouseholdMembers : null;
+    this.#clock = clock;
   }
 
   async getStatus(deviceId) {
@@ -225,6 +248,139 @@ export class DeviceRemoteAdministrationService {
       });
       throw error;
     }
+  }
+
+  /**
+   * The one experience the device is unlocked for, if any.
+   */
+  async getSession(deviceId) {
+    const result = (await this.#gateway.readSession(deviceId)) ?? {};
+    return {
+      ok: true,
+      active: result.active === true,
+      session: result.active === true ? (result.session ?? null) : null,
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * Unlock one experience for one household member. The service assigns the
+   * revision, so a start that arrives late after an end is ignored by the device.
+   */
+  async startSession(deviceId, input) {
+    const session = { rev: this.#nextRev(), ...this.#normalizeSession(input) };
+    const startedAt = Date.now();
+    try {
+      const reported = await this.#gateway.startSession(deviceId, session);
+      this.#logger.info?.('device.session.started', {
+        deviceId,
+        for: session.for,
+        kind: session.experience.kind,
+        ref: session.experience.ref,
+        durationMs: session.durationMs,
+        rev: session.rev,
+      });
+      return { ok: true, session: reported ?? session, fetchedAt: new Date().toISOString() };
+    } catch (error) {
+      this.#logger.warn?.('device.session.start.failed', {
+        deviceId,
+        for: session.for,
+        kind: session.experience.kind,
+        ref: session.experience.ref,
+        code: error?.code,
+        durationMs: Date.now() - startedAt,
+      });
+      throw error;
+    }
+  }
+
+  /**
+   * End the session now. The session being ended is read first so the log
+   * names who and what; a failed read does not stop the end.
+   */
+  async endSession(deviceId) {
+    let ending = null;
+    try {
+      const current = await this.#gateway.readSession(deviceId);
+      ending = current?.active ? current.session : null;
+    } catch (error) {
+      // The end goes out anyway; when the device cannot be read, the end
+      // below fails with the same cause.
+      if (error?.code === 'DAYLIGHT_ANDROID_UNSUPPORTED') throw error;
+    }
+    const rev = this.#nextRev();
+    try {
+      await this.#gateway.endSession(deviceId, { rev });
+      this.#logger.info?.('device.session.ended', {
+        deviceId,
+        for: ending?.for ?? null,
+        kind: ending?.experience?.kind ?? null,
+        ref: ending?.experience?.ref ?? null,
+        rev,
+      });
+      return { ok: true, ended: true, rev, fetchedAt: new Date().toISOString() };
+    } catch (error) {
+      this.#logger.warn?.('device.session.end.failed', { deviceId, rev, code: error?.code });
+      throw error;
+    }
+  }
+
+  /** Epoch ms, and always above the last revision this service gave out. */
+  #nextRev() {
+    const now = Math.floor(Number(this.#clock()) || 0);
+    this.#lastRev = Math.max(now, this.#lastRev + 1);
+    return this.#lastRev;
+  }
+
+  #normalizeSession(input) {
+    const body = input ?? {};
+    if (typeof body !== 'object' || Array.isArray(body)) throw invalid('session must be an object', 'session');
+    // `rev` is the service's to assign, so a client cannot send one.
+    const unexpectedField = Object.keys(body).find(key => !SESSION_FIELDS.includes(key));
+    if (unexpectedField) throw invalid(`Unexpected session field: ${unexpectedField}`, unexpectedField);
+    const person = limitedText(body.for, 'for', { max: 64 });
+    let members;
+    try {
+      members = this.#readHouseholdMembers ? this.#readHouseholdMembers() : null;
+    } catch {
+      members = null;
+    }
+    if (!Array.isArray(members)) {
+      throw invalid('The household roster could not be read, so no session can start', 'for');
+    }
+    if (!members.includes(person)) throw invalid(`Not a household member: ${person}`, 'for');
+
+    const experienceInput = body.experience;
+    if (!experienceInput || typeof experienceInput !== 'object' || Array.isArray(experienceInput)) {
+      throw invalid('experience must be an object', 'experience');
+    }
+    const unexpected = Object.keys(experienceInput).find(key => !EXPERIENCE_FIELDS.includes(key));
+    if (unexpected) throw invalid(`Unexpected experience field: ${unexpected}`, `experience.${unexpected}`);
+    const kind = experienceInput.kind;
+    if (!SESSION_KINDS.includes(kind)) {
+      throw invalid(`experience.kind must be one of ${SESSION_KINDS.join(', ')}`, 'experience.kind');
+    }
+    const ref = limitedText(experienceInput.ref, 'experience.ref', { max: 300 });
+    if (!(kind === 'game' ? GAME_REF_RE : CONTENT_REF_RE).test(ref)) {
+      throw invalid(kind === 'game'
+        ? 'experience.ref must be a game id'
+        : 'experience.ref must be a content id such as plex:12345', 'experience.ref');
+    }
+    const title = experienceInput.title === undefined || experienceInput.title === ''
+      ? ref
+      : limitedText(experienceInput.title, 'experience.title', { max: 200 });
+
+    const durationMs = typeof body.durationMs === 'string' && body.durationMs.trim() !== ''
+      ? Number(body.durationMs)
+      : body.durationMs;
+    if (!Number.isInteger(durationMs) || durationMs < SESSION_MIN_MS || durationMs > SESSION_MAX_MS) {
+      throw invalid('durationMs must be whole milliseconds from 1 to 240 minutes', 'durationMs');
+    }
+    const reason = body.reason === undefined || body.reason === null
+      ? ''
+      : limitedText(body.reason, 'reason', { allowEmpty: true, max: 200 });
+
+    return { for: person, experience: { kind, ref, title }, durationMs, reason };
   }
 
   async updateSetting(deviceId, key, value) {

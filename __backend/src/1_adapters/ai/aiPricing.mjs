@@ -69,6 +69,9 @@ const AUDIO_PRICING = Object.freeze({
   'whisper-1': { perMinute: 0.006 },
   'tts-1': { perMillionChars: 15.00 },
   'tts-1-hd': { perMillionChars: 30.00 },
+  // Billed per audio minute (~$0.015); at ~1,000 spoken characters a minute
+  // that is roughly $15 per 1M characters. An estimate, like every row here.
+  'gpt-4o-mini-tts': { perMillionChars: 15.00 },
 });
 
 /**

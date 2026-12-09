@@ -64,6 +64,19 @@ export function createAdminDeviceRemoteRouter({ service, logger = console } = {}
     res.json(await service.updateSetting(req.params.deviceId, req.params.key, req.body?.value));
   }));
 
+  // The session player: one experience unlocked for one household member.
+  router.get('/session', asyncHandler(async (req, res) => {
+    res.json(await service.getSession(req.params.deviceId));
+  }));
+
+  router.post('/session', asyncHandler(async (req, res) => {
+    res.json(await service.startSession(req.params.deviceId, req.body || {}));
+  }));
+
+  router.post('/session/end', asyncHandler(async (req, res) => {
+    res.json(await service.endSession(req.params.deviceId));
+  }));
+
   router.use((error, req, res, _next) => {
     const status = STATUS_BY_CODE[error?.code] || (error?.name === 'ValidationError' ? 400 : 500);
     let safeMessage = status < 500

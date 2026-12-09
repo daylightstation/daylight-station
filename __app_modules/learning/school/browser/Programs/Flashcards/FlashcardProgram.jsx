@@ -3,6 +3,7 @@ import { SchoolButton } from '../../portal/SchoolButton.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { assignmentSatisfied, cardFace, learnPrompt, RATINGS, recallMatchesAny, resolvePolicy } from "./flashcardEngine.js";
 import { schoolLog } from "../../schoolLog.js";
+import { speak } from "../shared/useProgramKeys.js";
 import "./FlashcardProgram.scss";
 
 /**
@@ -214,7 +215,7 @@ function Block({ block, resolveAssetUrl }) {
   if (block.type === 'image') return <img src={resolveAssetUrl(block.assetId)} alt={block.alt} />;
   if (block.type === 'audio') return <><audio controls src={resolveAssetUrl(block.assetId)} /><details><summary>Transcript</summary><p>{block.transcript}</p></details></>;
   if (block.type === 'video') return <><video controls playsInline poster={resolveAssetUrl(block.posterAssetId)} src={resolveAssetUrl(block.assetId)} /><details><summary>Transcript</summary><p>{block.transcript}</p></details></>;
-  if (block.type === 'tts') return <SchoolButton variant="plain" type="button" onClick={() => window.speechSynthesis?.speak(new SpeechSynthesisUtterance(block.text))}>Listen</SchoolButton>;
+  if (block.type === 'tts') return <SchoolButton variant="plain" type="button" onClick={() => speak(block.text)}>Listen</SchoolButton>;
   return null;
 }
 function LearnCard({ disabled = false, prompt, answer, setAnswer, onRecognized, onCorrect, onWrong }) {

@@ -6,11 +6,32 @@ vi.mock("./scanCeremonySound.js", () => ({
   playScanCeremonyTone: (...args) => playTone(...args),
 }));
 
+const speakLine = vi.fn();
+vi.mock('../Programs/shared/useProgramKeys.js', () => ({ speak: (...args) => speakLine(...args) }));
+
 import { ScanCeremony } from "./ScanCeremony.jsx";
 
 describe('ScanCeremony', () => {
   beforeEach(() => {
     playTone.mockClear();
+    speakLine.mockClear();
+  });
+
+  it('speaks `say` once, after the tone; a ceremony without it stays silent', () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(<ScanCeremony tone="success" title="All done today!" at={1} say="All done today!" onDismiss={vi.fn()} />);
+      expect(playTone).toHaveBeenCalledTimes(1);
+      expect(speakLine).toHaveBeenCalledWith('All done today!', { delayMs: 600 });
+      rerender(<ScanCeremony tone="success" title="All done today!" at={1} say="All done today!" onDismiss={vi.fn()} />);
+      vi.advanceTimersByTime(600);
+      expect(speakLine).toHaveBeenCalledTimes(1);
+      rerender(<ScanCeremony tone="success" title="Scored!" at={2} onDismiss={vi.fn()} />);
+      vi.advanceTimersByTime(600);
+      expect(speakLine).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders a role=status banner with the title and detail', () => {

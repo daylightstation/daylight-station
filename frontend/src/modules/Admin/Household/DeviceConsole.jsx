@@ -45,6 +45,7 @@ import { ConfirmModal } from '@/lib/ui/ConfirmModal.jsx';
 import { useKeyedSubmission } from '@/lib/ui/useKeyedSubmission.js';
 import { notifyFailure, notifySuccess } from '../shared/feedback.js';
 import deviceConsoleApi from './deviceConsoleApi.js';
+import DeviceSessionPanel from './DeviceSessionPanel.jsx';
 import { useSettledNumber } from './useSettledNumber.js';
 import { createSerializer } from '@shared-contracts/intent/serialize.mjs';
 import getLogger from '../../../lib/logging/Logger.js';
@@ -388,6 +389,9 @@ function DeviceConsoleBody({ deviceId }) {
           {actionError}
         </Alert>
       )}
+
+      {/* Shown only for a device whose app has the session player. */}
+      <DeviceSessionPanel deviceId={deviceId} deviceName={device.name} />
 
       {statusLoading && !status ? (
         <Center h={240}><Loader /></Center>

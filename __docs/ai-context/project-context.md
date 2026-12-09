@@ -265,6 +265,7 @@ git rev-parse HEAD > {env.ops_docs}/docs-last-updated.txt
 | State Gates (assertions, gate policy, entitlements, replay) | `__docs/reference/state-gates/README.md` |
 | DoNow (household "start this, there, now" dispatch) | `__docs/reference/donow/README.md` |
 | Home dashboard (`/home`: Today timeline lanes, device mosaic, history drawer, doorbell clips, rooms, cameras; `household/home/dashboard.yml` entities/timeline/mosaic policy) | `__docs/reference/home/README.md` |
+| Speech, the household voice (server text-to-speech as kept mp3 clips for screens with no voice of their own, e.g. the Portal: `GET /api/v1/speech/clip`, browser `speak()`/`stopSpeaking()`, School `speak`/`hush` and spoken ceremonies, `data/household/speech/config.yml`, OpenAI or Amazon Polly providers, the Polly-only IAM policy) | `__docs/reference/speech/README.md` |
 | Nutrition (scan-enriched food logging) | `__docs/reference/nutrition/README.md` |
 | Finance transaction categorization (rules, LLM naming, Jev category shadow/promote) | `__docs/reference/finance/categorization.md` |
 | Finance day-to-day burn-down + rebalance (chart, fungible Shopping↔Housewares retags in the hourly sync, `dayToDay.rebalance` rule) | `__docs/reference/finance/day-to-day-rebalance.md` |

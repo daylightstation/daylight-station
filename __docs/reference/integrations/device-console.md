@@ -20,7 +20,9 @@ lists the app's settings, and groups operations for:
 - kiosk locking and maintenance mode;
 - app restart and device reboot;
 - music-stream volume, text-to-speech, and overlay messages;
-- launching a validated Android package.
+- launching a validated Android package;
+- on a managed tablet, unlocking one game or video for one household member
+  and ending it ([Sessions](#sessions)).
 
 `GET /status` carries `provider` and `capabilities.actions`, the actions that
 device has; the console shows only those controls.
@@ -56,6 +58,9 @@ All endpoints are beneath:
 | `GET` | `/settings` | Typed settings with `editable` and `sensitive` metadata |
 | `POST` | `/actions/{action}` | Validated semantic operation |
 | `PUT` | `/settings/{key}` | Apply one setting using `{ "value": ... }` |
+| `GET` | `/session` | The session player's state (see [Sessions](#sessions)) |
+| `POST` | `/session` | Unlock one experience for one household member |
+| `POST` | `/session/end` | End the session now |
 
 The browser submits only a registered device ID and semantic operation. The
 backend resolves the device address, control port and `auth_ref` from current
@@ -96,6 +101,78 @@ household configuration for every request, and sends the call to
 - **Errors.** Gateway failures carry `DAYLIGHT_ANDROID_*` codes
   (`_TIMEOUT` 504, `_UNREACHABLE` / `_AUTH_REJECTED` / `_COMMAND_REJECTED` /
   `_INVALID_RESPONSE` 502, `_CONFIGURATION_ERROR` 503, `_UNSUPPORTED` 501).
+
+## Sessions
+
+A managed tablet (the `tablet`) is locked by default. A parent unlocks one
+experience (a game or a video) for one household member from this console, and
+ends it on demand. There is no login and no user picker on the tablet; the
+session carries who it is for. A cast from the Media app is not a session: it
+plays on the tablet's web screen like on any kiosk.
+
+### Console panel
+
+The **Session** panel sits above the screenshot. It reads `GET /session` when
+the console opens and every 15 s while the page is visible. A device whose app
+has no session player answers `DAYLIGHT_ANDROID_UNSUPPORTED` (501) and the panel
+is left out, so it shows only for builds that have one.
+
+- **Locked.** The badge reads Locked. When nothing is unlocked and the device
+  session snapshot (`GET /api/v1/device/{deviceId}/session`) says the screen is
+  playing, it reads "Playing <title> (cast)" instead.
+- **Unlock.** Pick the member (the household's `family_member` users, with their
+  photos), Game or Video, the item, a duration (15 min, 30 min, 1 h, 2 h) and an
+  optional reason shown on the tablet, then **Unlock**. Games come from the
+  emulator library (`GET /api/v1/emulator/library`, the tablet's Games tab
+  source), so `ref` is the game id it uses. Videos come from the content search
+  (`ContentCombobox`), so `ref` is a content id such as `plex:266151`.
+- **Unlocked.** "Unlocked for <name> · <title> · <time> left" with the member's
+  photo and a countdown taken from `remainingMs`; when it reaches zero the panel
+  reads again. **End now** asks for confirmation first.
+
+### Admin routes
+
+`POST /session` takes `{ for, experience: { kind, ref, title }, durationMs,
+reason }`. The backend (`DeviceRemoteAdministrationService`):
+
+- refuses any other field, `rev` included: the backend assigns it;
+- requires `for` to be a user in `household/household.yml` (read on every
+  start; an unreadable roster refuses the start);
+- requires `kind` `game` (a game id) or `video` (a `<source>:<id>` content id);
+  `title` defaults to `ref`;
+- bounds `durationMs` to whole milliseconds from 1 to 240 minutes;
+- limits `reason` to 200 characters.
+
+A refused start answers 400 `INVALID_REMOTE_DEVICE_INPUT` with the reason.
+`POST /session/end` takes no body. Each start and end gets a new `rev`: epoch
+milliseconds, always above the last one the backend gave out. The backend logs
+`device.session.started` and `device.session.ended` with the device, `for`,
+`kind` and `ref` (and `device.session.start.failed` / `.end.failed`).
+
+### Device contract
+
+This is the single source of truth for the session routes on the Daylight
+Android app's LAN control API (token-checked with `X-Daylight-Token`, like
+every other route). `DaylightAndroidRemoteAdministrationAdapter` calls them.
+
+| Method | Route | Body | Answer |
+| --- | --- | --- | --- |
+| `GET` | `/session` | none | `{ ok, active, session? }` |
+| `POST` | `/session` | `{ rev, for, experience: { kind, ref, title }, durationMs, reason }` | `{ ok, session }` |
+| `POST` | `/session/end` | `{ rev }` | `{ ok }` |
+
+`session` is `{ rev, for, experience: { kind, ref, title }, durationMs,
+remainingMs, startedAt, reason }`.
+
+- `rev` is a number that only grows. The device ignores a start whose `rev` is
+  not newer than the last end, so a late start never reopens an ended session.
+- `for` is a household user id (the kids are `family_member` users).
+- `kind` is `game` or `video`. For `game`, `ref` is the emulator library's game
+  id; for `video`, a content id (`plex:266151`).
+- The device times the session and ends it itself when the time runs out.
+- A build without these routes answers 404 `unknown_route`; the adapter reports
+  that as `DAYLIGHT_ANDROID_UNSUPPORTED` with the reason "no session player on
+  this build". A refusal (4xx, `ok: false`) is `DAYLIGHT_ANDROID_COMMAND_REJECTED`.
 
 ## Safety boundaries
 
