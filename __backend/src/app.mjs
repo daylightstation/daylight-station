@@ -2377,12 +2377,15 @@ export async function createApp({ server, logger, configPaths, configExists, ena
 
   // Speech capability (__docs/reference/speech/README.md): the household voice
   // as cached clips, for screens with no voice of their own (the Portal).
+  const speechOpenAiKey = configService.getSystemAuth?.('openai', 'api_key') || ttsApiKey || '';
   const speechModule = createSpeechModule({
     config: configService.getHouseholdAppConfig(householdId, 'speech'),
     // Its own client: `hardwareAdapters.ttsAdapter` is only built when an
     // httpClient is passed, which it is not, so it is always null here.
-    openaiSpeechClient: ttsApiKey
-      ? createTTSAdapterInstance({ apiKey: ttsApiKey, httpClient: new HttpClient({ logger: rootLogger.child({ module: 'speech-openai' }) }), aiUsageLedger, logger: rootLogger.child({ module: 'speech-openai' }) })
+    // The OpenAI key lives in system auth (`openai.yml api_key`), as the
+    // integration loader reads it; the `OPENAI_API_KEY` secret is a fallback.
+    openaiSpeechClient: speechOpenAiKey
+      ? createTTSAdapterInstance({ apiKey: speechOpenAiKey, httpClient: new HttpClient({ logger: rootLogger.child({ module: 'speech-openai' }) }), aiUsageLedger, logger: rootLogger.child({ module: 'speech-openai' }) })
       : null,
     httpClient: new HttpClient({ logger: rootLogger.child({ module: 'speech-http' }) }),
     secret: (name) => configService.getSecret(name) || null,
