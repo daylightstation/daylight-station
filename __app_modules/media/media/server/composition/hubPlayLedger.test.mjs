@@ -116,7 +116,8 @@ describe('a speaker cast reaches the play ledger', () => {
   it('a play with no load behind it is marked as a speaker play; its songs read as ambient', async () => {
     const { store, tick } = build();
     await tick(trackLane('5001', 'Song One'));
-    expect(store.rows[0].context).toEqual({ surface: 'speaker' });
+    // What it plays from is kept: the lane's queue (a playlist or an album), so its songs group under it.
+    expect(store.rows[0].context).toEqual({ surface: 'speaker', launchedFrom: { kind: null, id: 'plex:461309', name: null } });
     expect(kindOfPlay(store.rows[0])).toBe('ambient');
   });
 

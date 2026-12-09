@@ -258,6 +258,37 @@ describe('played here (a player page rail)', () => {
     expect(groupPlays(rows, 2).map((g) => g.id)).toEqual(['plex:show', 'plex:m1']);
   });
 
+  it('keeps a cast playlist as one play: its tracks are grouped under the playlist they were played from', () => {
+    const q = { context: { surface: 'speaker', initiation: 'queue' } };
+    const rows = [
+      play(1, 'plex:t3', 'track', q),
+      play(2, 'plex:t2', 'track', q),
+      play(3, 'plex:t1', 'track', q),
+      play(4, 'plex:playlist', 'track', { context: { surface: 'speaker' } }),
+      play(30, 'plex:m1', 'movie'),
+    ];
+    expect(groupPlays(rows, 8).map((g) => [g.id, g.kind, g.plays, g.lastContentId])).toEqual([
+      ['plex:playlist', 'collection', 4, 'plex:t3'], ['plex:m1', 'item', 1, 'plex:m1'],
+    ]);
+  });
+
+  it('groups a track by what it was played from before its own album; an album track alone by its album', () => {
+    const fromPlaylist = { launchedFrom: { kind: 'playlist', id: 'plex:playlist', name: 'Gentle' } };
+    const rows = [
+      play(1, 'plex:t9', 'track', { parentId: 'plex:other-album', context: { ...fromPlaylist, initiation: 'queue' } }),
+      play(2, 'plex:t8', 'track', { context: fromPlaylist }),
+      play(3, 'plex:a1', 'track', { parentId: 'plex:album' }),
+    ];
+    expect(groupPlays(rows, 8).map((g) => [g.id, g.kind, g.plays])).toEqual([
+      ['plex:playlist', 'collection', 2], ['plex:album', 'collection', 1],
+    ]);
+  });
+
+  it('leaves a queue track with nothing before it in the window as its own play', () => {
+    const rows = [play(1, 'plex:t1', 'track', { context: { initiation: 'queue' } })];
+    expect(groupPlays(rows, 8).map((g) => [g.id, g.kind])).toEqual([['plex:t1', 'item']]);
+  });
+
   it('reads the player plays only, with each group title and cover', async () => {
     const { service, memory } = build({ rows: [
       play(1, 'plex:e2', 'episode', { grandparentId: 'plex:show' }),

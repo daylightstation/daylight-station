@@ -70,6 +70,12 @@ function speakerContext(context) {
   return ctx.surface ? { ...ctx } : { ...ctx, surface: SPEAKER_SURFACE };
 }
 
+/** The context with the cast's container as what it was launched from, unless the load already named one. */
+function withLaunchedFrom(context, castRef) {
+  if (context.launchedFrom?.id || typeof castRef !== 'string' || !castRef) return context;
+  return { ...context, launchedFrom: { kind: null, id: castRef, name: null } };
+}
+
 /**
  * @param {object} config
  * @param {object} config.eventBus
@@ -151,7 +157,9 @@ export function createHubPlayLedger(config) {
 
     if (!prev || prev.castRef !== castRef) {
       const hint = originHints?.takeHint?.(deviceId, nowMs) ?? null;
-      const castContext = speakerContext(hint?.context);
+      // What the cast plays from (its queue: a playlist or an album), kept with every track it records, so its
+      // songs read as that one play and never as loose tracks (played here). A load's own launchedFrom stands.
+      const castContext = withLaunchedFrom(speakerContext(hint?.context), castRef);
       const result = await playLedger.observe({ ...report, origin: hint?.origin ?? null, context: castContext, takeHint: false });
       casts.set(deviceId, { castRef, contentId, castContext });
       logger.info?.('media.hub-play-ledger.cast', {

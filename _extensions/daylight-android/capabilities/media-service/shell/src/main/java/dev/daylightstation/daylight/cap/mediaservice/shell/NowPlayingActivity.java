@@ -2725,6 +2725,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             wave.setSamples(null);
             wave.setMarks(null, -1, 0);
             detailFor = "";   // the old item's detail loads again if it turns out to stay
+            // A start from the idle panel (a screen's shelf, search): that panel hid the title, the seek row and the
+            // transport; the start shows them again, with the ring, unless the D-pad is up in their place.
+            title.setVisibility(View.VISIBLE);
+            int startRows = padShown ? View.GONE : View.VISIBLE;
+            deck.getChildAt(0).setVisibility(startRows);   // the seek row
+            transport.setVisibility(startRows);
+            bottom.setVisibility(startRows);
             renderArtwork(begun.art.isEmpty() ? null : Uri.parse(begun.art), true);
             renderTargets();
             tickPosition();
@@ -5388,9 +5395,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         reachLabel.setEllipsize(TextUtils.TruncateAt.END);
         named.addView(reachLabel);
         pick.addView(named, new LinearLayout.LayoutParams(0, -2, 1));
-        // The caret says the name is the switcher: a tap opens the target picker (one way in, no second button).
+        // The up-and-down mark says the name is the switcher: a tap opens the target picker (one way in, no second
+        // button). Not a chevron: Close is the down chevron beside it, and two would read as the same control.
         targetCaret = new ImageView(this);
-        targetCaret.setImageResource(R.drawable.daylight_np_expand);
+        targetCaret.setImageResource(R.drawable.daylight_np_switch);
         targetCaret.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         pick.addView(targetCaret, new LinearLayout.LayoutParams(dp(20), dp(20)));
         pick.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
