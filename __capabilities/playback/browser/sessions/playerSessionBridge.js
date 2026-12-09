@@ -27,6 +27,7 @@ import { readContentPosition } from '../player/lib/recovery/contentTimeline.js';
 import getLogger from '../../../../frontend/src/lib/logging/Logger.js';
 import { normalizePlaybackQuality } from '../../../../shared/contracts/media/playbackQuality.mjs';
 import { readItemShare, shareOfItem } from '../../../../shared/contracts/media/shareRef.mjs';
+import { presentedEpisodeContext } from '../../../../shared/contracts/media/episodeContext.mjs';
 import { withCurrentInitiation } from '../player/lib/playContextFields.js';
 
 let _logger;
@@ -115,6 +116,10 @@ export function normalizePlayableItem(meta, hint = null) {
   // and length, kept by the phone: steer it like a track, but never persist or
   // restart it from a position (see player/lib/remoteTimeline.js).
   if (isRemoteTimeline(src) || isRemoteTimeline(fallback)) item.remoteTimeline = true;
+
+  // A TV episode's show and season (showId, seasonId, showTitle, seasonTitle), as
+  // the /play answer and the /queue item present them: a remote can open them.
+  Object.assign(item, presentedEpisodeContext(src, fallback));
 
   return item;
 }
@@ -627,6 +632,10 @@ export function createPlayerSessionBridge({
     if (entry === undefined) {
       const captured = readQueueSnapshot();
       entry = Number.isInteger(captured?.currentIndex) && captured.currentIndex >= 0 ? captured.items?.[captured.currentIndex] : null;
+    }
+    // The queue entry carries the episode's show and season when the media info does not.
+    if (entry?.contentId === item.contentId && !item.showId && !item.seasonId) {
+      Object.assign(item, presentedEpisodeContext(entry));
     }
     const itemShare = readItemShare(entry?.contentId === item.contentId ? entry.share : null)
       ?? shareOfItem(nowPlaying?.item) ?? shareOfItem(hint);

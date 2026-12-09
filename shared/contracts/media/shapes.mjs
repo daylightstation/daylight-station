@@ -2,6 +2,7 @@ import { isSessionState, isRepeatMode } from './commands.mjs';
 import { validatePlaybackOwnerSessionSnapshot } from './playback-owner.mjs';
 import { validateSessionControls } from './sessionControls.mjs';
 import { shareShapeErrors } from './shareRef.mjs';
+import { episodeContextShapeErrors } from './episodeContext.mjs';
 
 const FORMATS = new Set([
   'video', 'dash_video', 'hls_video', 'audio', 'singalong', 'readalong',
@@ -33,6 +34,8 @@ export function validatePlayableItem(obj) {
   // Optional: the share this item came from (its job, or its place in a shared playlist), and while
   // the intro holds the play request the job's state and progress (§9.2, shareRef.mjs).
   if (obj.share !== undefined) e.push(...shareShapeErrors(obj.share));
+  // Optional: a TV episode's show and season (episodeContext.mjs), source-qualified ids.
+  e.push(...episodeContextShapeErrors(obj));
   return result(e);
 }
 

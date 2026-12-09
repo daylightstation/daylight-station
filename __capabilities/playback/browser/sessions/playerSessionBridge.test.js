@@ -82,6 +82,16 @@ describe('normalizePlayableItem', () => {
     expect(validatePlayableItem(item).valid).toBe(true);
   });
 
+  it("a TV episode publishes its show and season from the /play answer or the queue item", () => {
+    const fromPlay = normalizePlayableItem({ id: 'plex:266151', format: 'hls_video', title: 'Hospital',
+      showId: 'plex:59493', seasonId: 'plex:59494', showTitle: 'Bluey (2018)', seasonTitle: 'Season 1' });
+    expect(fromPlay).toMatchObject({ showId: 'plex:59493', seasonId: 'plex:59494', showTitle: 'Bluey (2018)', seasonTitle: 'Season 1' });
+    expect(validatePlayableItem(fromPlay).valid).toBe(true);
+    const fromHint = normalizePlayableItem({ id: 'plex:266151', format: 'hls_video' }, { showId: 'plex:59493', seasonId: 'plex:59494' });
+    expect(fromHint).toMatchObject({ showId: 'plex:59493', seasonId: 'plex:59494' });
+    expect(normalizePlayableItem({ id: 'plex:1', format: 'audio', parentTitle: 'An Album' })).not.toHaveProperty('showId');
+  });
+
   it('maps mediaType to a known format and keeps valid formats', () => {
     expect(normalizePlayableItem({ id: 'x', mediaType: 'audio' }).format).toBe('audio');
     expect(normalizePlayableItem({ id: 'x', format: 'readalong' }).format).toBe('readalong');
@@ -114,6 +124,18 @@ describe('createPlayerSessionBridge', () => {
     bridge.start();
     return bridge;
   }
+
+  it("a currentItem takes its episode's show and season from the queue entry when the media info has none", () => {
+    const meta = { contentId: 'plex:266151', format: 'hls_video', title: 'Hospital' };
+    const queueSnapshot = { currentIndex: 0, upNextCount: 0, items: [{ queueItemId: 'g1', contentId: 'plex:266151',
+      showId: 'plex:59493', seasonId: 'plex:59494', showTitle: 'Bluey (2018)', seasonTitle: 'Season 1' }] };
+    const bridge = startBridge(() => makeHandle({ meta, queueSnapshot }));
+    vi.advanceTimersByTime(1000);
+    expect(registry.getCurrent().queueController.getCurrentItem()).toMatchObject({
+      contentId: 'plex:266151', showId: 'plex:59493', seasonId: 'plex:59494', showTitle: 'Bluey (2018)', seasonTitle: 'Season 1',
+    });
+    bridge.stop();
+  });
 
   it("exposes the bound Player's media element, read live, through the registered player", () => {
     const first = makeMediaEl();
