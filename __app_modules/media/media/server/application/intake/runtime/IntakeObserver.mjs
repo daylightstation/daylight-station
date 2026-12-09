@@ -67,6 +67,12 @@
  * a plain promise that disconnect and stop() resolve. stop() therefore
  * returns without sitting out a long resync wait.
  *
+ * hasObserved: false until the first successful listSources() read has been
+ * folded and published (pushes alone do not count), and false again after an
+ * outage ends every session, until the next successful read. Auto-routing
+ * reads it to tell sessions that were already there (at boot, or across an
+ * outage) from ones that start while the observer is watching.
+ *
  * refresh(): false without polling while stopped. While a tick is in flight
  * it chains one follow-up tick (shared by every refresh made meanwhile), so
  * the answer reflects the state after the caller's command.
@@ -94,6 +100,8 @@ export class IntakeObserver {
   /** @type {Promise<boolean>|null} */ #ticking = null;
   /** @type {Promise<boolean>|null} */ #followUp = null;
   #consecutiveFailures = 0;
+  /** True once a listSources() read has been folded (see hasObserved). */
+  #observed = false;
   /** True while the gateway's push channel says 'connected'. */
   #pushConnected = false;
   /** @type {(() => void)|null} stops the current generation's watch */
@@ -149,6 +157,16 @@ export class IntakeObserver {
     this.#maxBackoffMs = maxBackoffMs;
     this.#endAfterFailures = endAfterFailures;
     this.#logger = logger || console;
+  }
+
+  /**
+   * True once one full read of the hub has been folded and published. Before
+   * that, every session the observer reports was already there when it
+   * started (a backend restart), not one that just began.
+   * @returns {boolean}
+   */
+  get hasObserved() {
+    return this.#observed;
   }
 
   /** Start the loop. Idempotent — no-op if already running. */
@@ -303,6 +321,7 @@ export class IntakeObserver {
         });
       }
       this.#consecutiveFailures = 0;
+      this.#observed = true;
       return true;
     } catch (err) {
       this.#consecutiveFailures += 1;
@@ -344,6 +363,7 @@ export class IntakeObserver {
 
   /** The hub has been unreachable too long: end every session. */
   #endAll() {
+    this.#observed = false;
     const now = this.#clock();
     const sessions = this.#registry.list();
     if (sessions.length > 0) {

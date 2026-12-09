@@ -85,6 +85,8 @@ export const HOUSEHOLD_APP_CONFIGS = Object.freeze({
   media:            'media/config',
   'media-app':      'media/app',
   libby:            'media/libby',
+  // Audio intake auto-routing: each phone's default screen (`sources:`).
+  intake:           'media/intake',
   // Provenance bumper: streaming-service tiers and lookup policy.
   provenance:       'media/provenance',
   newsreporter:     'newsreporter/config',

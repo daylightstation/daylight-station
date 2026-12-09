@@ -99,8 +99,15 @@ describe('GET /:id', () => {
     const ops = makeOps();
     const res = await request(buildApp(ops)).get('/api/v1/intake/kc-s24');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true, session: SESSION });
+    expect(res.body).toEqual({ ok: true, session: { ...SESSION, screen: null } });
     expect(ops.getIntakeSession.execute).toHaveBeenCalledWith('kc-s24');
+  });
+
+  it('includes the screen the phone is routed to', async () => {
+    const ops = { ...makeOps(), screenOf: vi.fn(() => 'office-tv') };
+    const res = await request(buildApp(ops)).get('/api/v1/intake/kc-s24');
+    expect(res.body.session.screen).toBe('office-tv');
+    expect(ops.screenOf).toHaveBeenCalledWith('kc-s24');
   });
 
   it('404 when there is no session', async () => {
@@ -279,5 +286,63 @@ describe('GET /:id/stream', () => {
     await waitFor(() => upstream.destroyed === true);
     expect(signal.aborted).toBe(true);
     expect(upstream.destroyed).toBe(true);
+  });
+});
+
+describe('POST /:id/move', () => {
+  const withMove = (execute) => ({ ...makeOps(), moveIntakeSession: { execute: vi.fn(execute) } });
+
+  it('moves and answers the new screen', async () => {
+    const ops = withMove(async () => ({ ok: true, screen: 'living-room', previous: 'office-tv' }));
+    const res = await request(buildApp(ops)).post('/api/v1/intake/kc-s24/move').send({ screen: 'living-room' });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, screen: 'living-room', previous: 'office-tv' });
+    expect(ops.moveIntakeSession.execute).toHaveBeenCalledWith('kc-s24', 'living-room');
+  });
+
+  it('400 on a bad screen', async () => {
+    const ops = withMove(async () => { throw new ValidationError('unknown screen: garage'); });
+    const res = await request(buildApp(ops)).post('/api/v1/intake/kc-s24/move').send({ screen: 'garage' });
+    expect(res.status).toBe(400);
+  });
+
+  it('404 on an unknown session', async () => {
+    const ops = withMove(async () => { throw new EntityNotFoundError('IntakeSession', 'pixel'); });
+    const res = await request(buildApp(ops)).post('/api/v1/intake/pixel/move').send({ screen: 'office-tv' });
+    expect(res.status).toBe(404);
+  });
+
+  it('502 when the screen refuses the load', async () => {
+    const ops = withMove(async () => ({ ok: false, screen: 'office-tv', previous: null, error: 'offline' }));
+    const res = await request(buildApp(ops)).post('/api/v1/intake/kc-s24/move').send({ screen: 'office-tv' });
+    expect(res.status).toBe(502);
+    expect(res.body).toMatchObject({ ok: false, code: 'INTAKE_SCREEN_LOAD_FAILED', error: 'offline' });
+  });
+
+  it('503 without screens', async () => {
+    const res = await request(buildApp(makeOps())).post('/api/v1/intake/kc-s24/move').send({ screen: 'office-tv' });
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('INTAKE_NO_SCREENS');
+  });
+});
+
+describe('POST /:id/stop', () => {
+  it('stops and answers what it did', async () => {
+    const ops = { ...makeOps(), stopIntakeSession: { execute: vi.fn(async () => ({ ok: true, paused: true, screen: 'office-tv' })) } };
+    const res = await request(buildApp(ops)).post('/api/v1/intake/kc-s24/stop');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, paused: true, screen: 'office-tv' });
+    expect(ops.stopIntakeSession.execute).toHaveBeenCalledWith('kc-s24');
+  });
+
+  it('404 on an unknown session', async () => {
+    const ops = { ...makeOps(), stopIntakeSession: { execute: vi.fn(async () => { throw new EntityNotFoundError('IntakeSession', 'pixel'); }) } };
+    const res = await request(buildApp(ops)).post('/api/v1/intake/pixel/stop');
+    expect(res.status).toBe(404);
+  });
+
+  it('503 without screens', async () => {
+    const res = await request(buildApp(makeOps())).post('/api/v1/intake/kc-s24/stop');
+    expect(res.status).toBe(503);
   });
 });

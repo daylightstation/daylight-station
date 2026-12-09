@@ -5,6 +5,34 @@ import {HttpAudioIntakeGateway} from '../adapters/intake/HttpAudioIntakeGateway.
 import {IntakeContentSource} from '../adapters/intake/IntakeContentSource.mjs';
 import {createIntakeRouter} from '../api/intake.mjs';
 
+/** Household config (`media/intake.yml`) for auto-routing: shared/contracts/householdConfig.mjs `intake`. */
+export const INTAKE_APP_CONFIG = 'intake';
+
+/**
+ * The screens port (IIntakeScreenLoader) over the device slice: the same
+ * wake-and-load service as `GET /api/v1/device/:id/load?play=intake:<id>`,
+ * and the screen session's transport `stop` to clear a screen.
+ *
+ * Each dependency is a getter, because app.mjs builds intake before the
+ * device services; they are read only when a screen is used.
+ *
+ * @param {{
+ *   wakeAndLoadService: () => { execute(deviceId: string, query: object, options?: object): Promise<object> },
+ *   sessionControlService: () => { transport(deviceId: string, params: object): Promise<object>, getSnapshot(deviceId: string): object|null },
+ *   deviceService: () => { has(deviceId: string): boolean },
+ * }} deps
+ */
+export function createIntakeScreens({ wakeAndLoadService, sessionControlService, deviceService }) {
+  return {
+    hasScreen: (screen) => deviceService()?.has?.(screen) === true,
+    load: (screen, contentId) => wakeAndLoadService().execute(screen, { play: contentId }),
+    stop: (screen) => sessionControlService().transport(screen, {
+      action: 'stop', commandId: `intake-stop-${Date.now()}`,
+    }),
+    showing: (screen) => sessionControlService()?.getSnapshot?.(screen)?.snapshot?.currentItem?.contentId ?? null,
+  };
+}
+
 /**
  * Audio intake: a phone streaming to the playback hub as a Bluetooth
  * speaker becomes the playable live item `intake:<id>`.
@@ -22,13 +50,15 @@ import {createIntakeRouter} from '../api/intake.mjs';
  * @param {Object} config.configService
  * @param {Object} config.eventBus - WebSocketEventBus
  * @param {Object} [config.contentRegistry] - ContentSourceRegistry
+ * @param {Object} [config.screens] - IIntakeScreenLoader (createIntakeScreens); without it there is
+ *   no auto-routing and move/stop answer 503
  * @param {Object} [config.logger]
  * @param {{ intervalMs?: number, resyncIntervalMs?: number, maxBackoffMs?: number }} [config.observerOptions]
  *   Observer cadence overrides (tests); production uses the defaults.
  * @returns {Promise<{ container: IntakeContainer, router: import('express').Router } | null>}
  */
 export async function createIntakeServices(config) {
-  const { configService, eventBus, contentRegistry, logger = console, observerOptions } = config;
+  const { configService, eventBus, contentRegistry, screens = null, logger = console, observerOptions } = config;
 
   const services = configService.getAllServices?.() ?? {};
   const hubServiceCfg = services.playback_hub;
@@ -75,7 +105,13 @@ export async function createIntakeServices(config) {
     logger,
     clock: () => Date.now(),
     ...(observerOptions ? { observerOptions } : {}),
+    screens,
+    getRoutingConfig: () => configService.getHouseholdAppConfig?.(null, INTAKE_APP_CONFIG) ?? null,
   });
+  if (screens) {
+    const routing = configService.getHouseholdAppConfig?.(null, INTAKE_APP_CONFIG);
+    if (!routing) logger.info?.('intake.route.unconfigured', { reason: 'no media/intake.yml; phones are not auto-routed' });
+  }
 
   if (contentRegistry && typeof contentRegistry.register === 'function') {
     contentRegistry.register(
@@ -98,6 +134,9 @@ export async function createIntakeServices(config) {
       getIntakeSession: container.getIntakeSession,
       sendIntakeCommand: container.sendIntakeCommand,
       openIntakeStream: container.openIntakeStream,
+      moveIntakeSession: container.moveIntakeSession,
+      stopIntakeSession: container.stopIntakeSession,
+      screenOf: (sourceId) => container.routes.screenOf(sourceId),
     },
     logger,
   });

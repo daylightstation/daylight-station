@@ -981,7 +981,7 @@ export {createPlaybackHubServices} from '../../../__app_modules/media/media/serv
  * and returns `{ container, router }` for /api/v1/intake, or null when no hub
  * is configured.
  */
-export {createIntakeServices} from '../../../__app_modules/media/media/server/composition/intake.mjs';
+export {createIntakeServices, createIntakeScreens} from '../../../__app_modules/media/media/server/composition/intake.mjs';
 
 // =============================================================================
 // Camera Bootstrap

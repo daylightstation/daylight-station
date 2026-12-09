@@ -14,6 +14,8 @@
  *   4. the stream route proxies the hub's audio
  *   5. no hub config → null, logged `intake.disabled`
  *   6. no content registry → still boots, logs the skipped registration
+ *   8. screens: a phone already playing at boot is not auto-routed; move and
+ *      stop go through createIntakeScreens to wake-and-load / session control
  *   7. push: a view pushed on /api/intake/events is published at once with no
  *      further /api/intake read (and polls far too slow to explain it)
  */
@@ -23,7 +25,7 @@ import express from 'express';
 import request from 'supertest';
 import http from 'node:http';
 
-import { createIntakeServices } from '../../__app_modules/media/media/server/composition/intake.mjs';
+import { createIntakeServices, createIntakeScreens } from '../../__app_modules/media/media/server/composition/intake.mjs';
 
 const SOURCE = {
   id: 'kc-s24',
@@ -221,6 +223,90 @@ describe('createIntakeServices (push from /api/intake/events)', () => {
     const closed = new Promise((resolve) => res.once('close', resolve));
     await services.container.stop();
     await closed;
+  });
+});
+
+describe('createIntakeScreens', () => {
+  it('maps the port onto wake-and-load, session control and the device list', async () => {
+    const wake = { execute: vi.fn(async () => ({ ok: true })) };
+    const session = {
+      transport: vi.fn(async () => ({ ok: true })),
+      getSnapshot: vi.fn(() => ({ snapshot: { currentItem: { contentId: 'intake:kc-s24' } } })),
+    };
+    const devices = { has: vi.fn((id) => id === 'office-tv') };
+    const screens = createIntakeScreens({
+      wakeAndLoadService: () => wake, sessionControlService: () => session, deviceService: () => devices,
+    });
+    expect(screens.hasScreen('office-tv')).toBe(true);
+    expect(screens.hasScreen('garage')).toBe(false);
+    await screens.load('office-tv', 'intake:kc-s24');
+    expect(wake.execute).toHaveBeenCalledWith('office-tv', { play: 'intake:kc-s24' });
+    await screens.stop('office-tv');
+    expect(session.transport).toHaveBeenCalledWith('office-tv', expect.objectContaining({ action: 'stop' }));
+    expect(screens.showing('office-tv')).toBe('intake:kc-s24');
+  });
+});
+
+describe('createIntakeServices (screens)', () => {
+  let hub;
+  let services;
+  let app;
+  let wake;
+  let session;
+  let logger;
+
+  beforeAll(async () => {
+    hub = await startStubHub();
+    wake = { execute: vi.fn(async () => ({ ok: true })) };
+    session = { transport: vi.fn(async () => ({ ok: true })), getSnapshot: vi.fn(() => null) };
+    logger = makeLogger();
+    services = await createIntakeServices({
+      configService: {
+        getAllServices: () => ({ playback_hub: { docker: `http://127.0.0.1:${hub.address().port}` } }),
+        getHouseholdAppConfig: (_hid, app) => (app === 'intake'
+          ? { sources: { 'kc-s24': { default_screen: 'office-tv' } } } : null),
+      },
+      eventBus: makeEventBus(),
+      contentRegistry: makeRegistry(),
+      screens: createIntakeScreens({
+        wakeAndLoadService: () => wake,
+        sessionControlService: () => session,
+        deviceService: () => ({ has: (id) => ['office-tv', 'living-room'].includes(id) }),
+      }),
+      logger,
+    });
+    app = express();
+    app.use(express.json());
+    app.use('/api/v1/intake', services.router);
+  });
+
+  afterAll(async () => {
+    await services?.container.stop();
+    await new Promise((resolve) => hub.close(resolve));
+  });
+
+  it('a phone already playing at boot is not routed', async () => {
+    await waitFor(() => services.container.observer.hasObserved);
+    expect(logger.info).toHaveBeenCalledWith('intake.route.skipped', { sourceId: 'kc-s24', reason: 'present-at-boot' });
+    expect(wake.execute).not.toHaveBeenCalled();
+  });
+
+  it('move loads the new screen and GET /:id reports it; stop clears it', async () => {
+    const moved = await request(app).post('/api/v1/intake/kc-s24/move').send({ screen: 'living-room' });
+    expect(moved.status).toBe(200);
+    expect(moved.body).toEqual({ ok: true, screen: 'living-room', previous: null });
+    expect(wake.execute).toHaveBeenCalledWith('living-room', { play: 'intake:kc-s24' });
+    expect((await request(app).get('/api/v1/intake/kc-s24')).body.session.screen).toBe('living-room');
+
+    const bad = await request(app).post('/api/v1/intake/kc-s24/move').send({ screen: 'garage' });
+    expect(bad.status).toBe(400);
+    const unknown = await request(app).post('/api/v1/intake/pixel/move').send({ screen: 'office-tv' });
+    expect(unknown.status).toBe(404);
+
+    const stopped = await request(app).post('/api/v1/intake/kc-s24/stop');
+    expect(stopped.status).toBe(200);
+    expect(stopped.body.screen).toBe('living-room');
+    expect(session.transport).toHaveBeenCalledWith('living-room', expect.objectContaining({ action: 'stop' }));
   });
 });
 

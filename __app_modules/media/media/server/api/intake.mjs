@@ -8,6 +8,9 @@
  *   GET  /               → { ok, sessions }
  *   GET  /:id            → { ok, session }
  *   POST /:id/command    body { command } → { ok }
+ *   POST /:id/move       body { screen } → { ok, screen, previous }
+ *                        (a screen that refuses the load → 502)
+ *   POST /:id/stop       → { ok, paused, screen }  (pause the phone, stop its screen)
  *   GET  /:id/stream     → the phone's audio, proxied from the hub (endless)
  *
  * Error mapping (by `err.name`; `4_api` may not import domain classes):
@@ -47,7 +50,8 @@ export function statusForError(err) {
  * Create the intake Express router.
  *
  * @param {Object} deps
- * @param {Object} deps.operations - { listIntakeSessions, getIntakeSession, sendIntakeCommand, openIntakeStream }
+ * @param {Object} deps.operations - { listIntakeSessions, getIntakeSession, sendIntakeCommand, openIntakeStream,
+ *   moveIntakeSession?, stopIntakeSession?, screenOf?(sourceId) } — move/stop answer 503 when absent
  * @param {Object} [deps.logger]
  * @returns {import('express').Router}
  */
@@ -72,13 +76,36 @@ export function createIntakeRouter({ operations, logger = console } = {}) {
   // -- GET /:id -------------------------------------------------------------
   router.get('/:id', asyncHandler(async (req, res) => {
     const session = operations.getIntakeSession.execute(req.params.id);
-    res.json({ ok: true, session });
+    const screen = operations.screenOf?.(req.params.id) ?? null;
+    res.json({ ok: true, session: { ...session, screen } });
   }));
 
   // -- POST /:id/command ----------------------------------------------------
   router.post('/:id/command', asyncHandler(async (req, res) => {
     await operations.sendIntakeCommand.execute(req.params.id, req.body?.command);
     res.json({ ok: true });
+  }));
+
+  const unavailable = (res) => res.status(503).json({
+    ok: false, error: 'intake screens are not configured', code: 'INTAKE_NO_SCREENS',
+  });
+
+  // -- POST /:id/move -------------------------------------------------------
+  router.post('/:id/move', asyncHandler(async (req, res) => {
+    if (!operations.moveIntakeSession) return unavailable(res);
+    const result = await operations.moveIntakeSession.execute(req.params.id, req.body?.screen);
+    if (!result.ok) {
+      res.status(502).json({ ok: false, screen: result.screen, error: result.error, code: 'INTAKE_SCREEN_LOAD_FAILED' });
+      return;
+    }
+    res.json({ ok: true, screen: result.screen, previous: result.previous });
+  }));
+
+  // -- POST /:id/stop -------------------------------------------------------
+  router.post('/:id/stop', asyncHandler(async (req, res) => {
+    if (!operations.stopIntakeSession) return unavailable(res);
+    const result = await operations.stopIntakeSession.execute(req.params.id);
+    res.json({ ok: true, paused: result.paused, screen: result.screen });
   }));
 
   // -- GET /:id/stream ------------------------------------------------------

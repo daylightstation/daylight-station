@@ -35,7 +35,9 @@ function requireDataDir() {
 // Device trust fails closed without its config: with no allowed packages or
 // signers every key enrollment is refused (ATTESTATION_INVALID), so a household
 // that has not set up device keys needs no file.
-const OPTIONAL_CONFIGS = new Set(['state-gates', 'libby', 'supervision', 'agenda', 'feedback', 'device-trust']);
+// Audio intake routes nothing without media/intake.yml: a phone plays to the
+// hub and no screen is woken for it (RouteNewIntakeSession, reason no-config).
+const OPTIONAL_CONFIGS = new Set(['state-gates', 'libby', 'supervision', 'agenda', 'feedback', 'device-trust', 'intake']);
 
 it('every registered app config exists on disk at its registered path', () => {
   const dataDir = requireDataDir();
