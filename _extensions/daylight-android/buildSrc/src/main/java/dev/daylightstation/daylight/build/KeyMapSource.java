@@ -34,7 +34,7 @@ public final class KeyMapSource {
     public static final List<String> SETTINGS = Collections.unmodifiableList(Arrays.asList(
             "webview.backButton", "webview.homeButton", "webview.interceptKeys", "webview.keyActions"));
     /** webview-host KeyRouter.BACK_MODES. KeyMapSourceTest reads that source to keep these in step. */
-    static final Set<String> BACK = set("page", "reload", "ignore", "history", "history-stay");
+    static final Set<String> BACK = set("page", "reload", "ignore", "history", "history-stay", "close");
     /** webview-host HomePress.MODES. */
     static final Set<String> HOME = set("reload", "page", "ignore");
     static final Set<String> OTHER = set("pass", "page", "start");

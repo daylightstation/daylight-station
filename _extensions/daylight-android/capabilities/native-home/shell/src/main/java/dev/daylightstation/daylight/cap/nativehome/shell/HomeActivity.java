@@ -67,6 +67,27 @@ public class HomeActivity extends Activity implements HomeHost {
 
     @Override public boolean resumed() { return resumed; }
 
+    @Override public void setLockTask(final boolean on) {
+        runOnUiThread(() -> {
+            try {
+                if (on && !lockTaskActive()) startLockTask();
+                if (!on && lockTaskActive()) stopLockTask();
+            } catch (RuntimeException e) {
+                // Not allowlisted, or not this task's to stop: the payload reads lockTaskActive().
+                Log.w(TAG, "lock task " + (on ? "start" : "stop") + " refused: " + e);
+            }
+        });
+    }
+
+    @Override public boolean lockTaskActive() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            return am != null && am.getLockTaskModeState() != android.app.ActivityManager.LOCK_TASK_MODE_NONE;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     @Override public void attach(final HomeController next) {
         runOnUiThread(() -> {
             if (next != failed) { failed = null; retryAttempts = 0; }

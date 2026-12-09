@@ -69,7 +69,7 @@ export const CAPABILITY_ROUTES = {
   accessibility: [],
   'device-owner': ['GET /device-owner', 'GET /device-owner/wifi', 'POST /device-owner/release', 'POST /device-owner/resume',
     'POST /device-owner/wifi'],
-  'native-home': ['GET /home'],
+  'native-home': ['GET /home', 'GET /session', 'POST /home/confirm', 'POST /session', 'POST /session/end'],
   lockdown: ['GET /lockdown', 'POST /lockdown/home', 'POST /lockdown/input', 'POST /lockdown/lock',
     'POST /lockdown/owner/transfer',
     'POST /lockdown/owner/uninstall', 'POST /lockdown/unlock'],

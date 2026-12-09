@@ -2,24 +2,24 @@ package dev.daylightstation.daylight.core.spi;
 
 import android.content.Intent;
 
-/** Provided by `webview-host`: the kiosk window and its page. Safe from any thread unless stated. */
-public interface KioskSurface {
+/**
+ * Provided by `webview-host`: the kiosk window and its page. Safe from any thread unless
+ * stated. The front-window part (foreground, bring to front, lock task) is
+ * {@link FrontSurface}, which the native home provides too.
+ */
+public interface KioskSurface extends FrontSurface {
     interface TouchObserver { void onTouchDown(float x, float y, int width, int height); }
     interface PinCallback { void onPin(String entered); }
 
     /** An Activity is hosting the page. */
     boolean attached();
 
-    /** The kiosk Activity is resumed. */
-    boolean inForeground();
 
     String currentUrl();
 
     /** The intent that brings the kiosk Activity to the front. */
     Intent kioskIntent();
 
-    /** Start the kiosk Activity from the service context. May be refused in the background on API 29+. */
-    boolean bringToFront();
 
     /**
      * The caller is about to press Home itself (lockdown's recall, through the
@@ -47,8 +47,6 @@ public interface KioskSurface {
 
     void setImmersive(boolean on);
 
-    /** startLockTask / stopLockTask on the kiosk Activity. */
-    void setLockTask(boolean on);
 
     /** Called on the main thread for every touch-down on the kiosk window. Null clears. */
     void observeTouches(TouchObserver observer);

@@ -32,10 +32,18 @@ final class CrashLoopGuard {
     CrashLoopGuard(File filesDir) { this.file = new File(filesDir, "shell-starts.json"); }
 
     /** Record one process start. Returns the number of starts in a row with no healthy run, this one included. */
-    synchronized int recordStart(long nowMs) {
+    synchronized int recordStart(long nowMs) { return recordStart(nowMs, 0); }
+
+    /**
+     * As above. {@code installedAtMs} is when the APK now installed was installed
+     * (PackageInfo.lastUpdateTime): the first start of a new install counts as the first in
+     * a row, so the restarts of updates sent one after another never add up to a trip.
+     */
+    synchronized int recordStart(long nowMs, long installedAtMs) {
         JSONObject o = read();
-        int starts = o.optInt("starts", 0) + 1;
-        try { o.put("starts", starts).put("lastStartMs", nowMs); } catch (Exception ignored) { }
+        boolean newInstall = installedAtMs != 0 && o.optLong("installedAtMs", 0) != installedAtMs;
+        int starts = newInstall ? 1 : o.optInt("starts", 0) + 1;
+        try { o.put("starts", starts).put("lastStartMs", nowMs).put("installedAtMs", installedAtMs); } catch (Exception ignored) { }
         write(o);
         return starts;
     }

@@ -119,4 +119,199 @@ public class NativeHomeCapabilityTest {
         cap.start();
         assertTrue(policy.calls.isEmpty());
     }
+
+    // ── the lock, commit-confirm and sessions ────────────────────────────────
+
+    private static final class FakeDevice implements NativeHomeCapability.Device {
+        long elapsed = 1_000, now = 1_800_000_000_000L;
+        int homeBrought, paused;
+        @Override public long elapsed() { return elapsed; }
+        @Override public long now() { return now; }
+        @Override public void bringHomeToFront() { homeBrought++; }
+        @Override public void pauseMedia() { paused++; }
+        void advance(long ms) { elapsed += ms; now += ms; }
+    }
+
+    private static final class FakeHost implements dev.daylightstation.daylight.api.HomeHost {
+        boolean resumed = true, lockTask;
+        @Override public Object activity() { return null; }
+        @Override public void attach(dev.daylightstation.daylight.api.HomeController c) { }
+        @Override public void detach(dev.daylightstation.daylight.api.HomeController c) { }
+        @Override public boolean resumed() { return resumed; }
+        @Override public void setLockTask(boolean on) { lockTask = on; }
+        @Override public boolean lockTaskActive() { return lockTask; }
+    }
+
+    private dev.daylightstation.daylight.core.testing.FakeDevicePolicy dpm;
+    private FakeDevice clock;
+    private FakeHost host;
+    private final List<String> launched = new ArrayList<>();
+
+    /** Owner, lock on, RetroArch installed, a downloaded game and a player. */
+    private void locked() throws Exception {
+        dpm = new dev.daylightstation.daylight.core.testing.FakeDevicePolicy();
+        dpm.installed.add("com.retroarch.ra32");
+        clock = new FakeDevice();
+        host = new FakeHost();
+        core.services().provide(dev.daylightstation.daylight.core.spi.ActionList.class, new dev.daylightstation.daylight.core.spi.ActionList() {
+            @Override public org.json.JSONArray actions() { return new org.json.JSONArray(); }
+            @Override public String gameActionId(String gameId) { return "pokemon-red".equals(gameId) ? "g-gb-pokemon-red" : null; }
+            @Override public JSONObject run(String id) { launched.add("game " + id); return new JSONObject(); }
+        });
+        core.services().provide(dev.daylightstation.daylight.core.spi.LinkHandler.class, new dev.daylightstation.daylight.core.spi.LinkHandler() {
+            @Override public String kind() { return "media"; }
+            @Override public JSONObject handle(String arg, java.util.Map<String, String> q) { launched.add("media " + arg + " " + q.get("id")); return new JSONObject(); }
+        });
+        // device-owner's control, as it does it: the hold, then every holder.
+        core.services().provide(OwnerPolicyControl.class, new OwnerPolicyControl() {
+            @Override public String releaseAll(String why) { hold = why; return holder().releaseOwnerPolicy(); }
+            @Override public String hold() { return hold; }
+        });
+        cap.useDevicePolicyForTest(dpm);
+        cap.useDeviceForTest(clock);
+        cap.useHostForTest(host);
+        core.settings().set(NativeHomeCapability.LOCK, true);
+        cap.start();
+        cap.useHostForTest(host);
+        cap.apply();
+    }
+
+    private JSONObject post(String path, String body) throws Exception { return TestCore.call(core, "POST", path, null, body); }
+
+    @Test public void theLockIsLockTaskOnTheHomeTheStatusBarTheKeyguardAndTwoRestrictionsOnly() throws Exception {
+        locked();
+        assertTrue(host.lockTask);
+        assertEquals(new java.util.TreeSet<>(java.util.Collections.singleton("test.package")), dpm.lockTaskPackages);
+        assertTrue(dpm.statusBarDisabled);
+        assertTrue(dpm.keyguardDisabled);
+        assertEquals(new java.util.TreeSet<>(java.util.Arrays.asList("no_add_user", "no_safe_boot")), dpm.restrictions);
+        assertFalse("never no_debugging_features", dpm.restrictions.contains("no_debugging_features"));
+        assertTrue("RetroArch is hidden between sessions", dpm.hidden.contains("com.retroarch.ra32"));
+        assertTrue(TestCore.get(core, "/home").getJSONObject("lock").getBoolean("applied"));
+    }
+
+    @Test public void releaseLeavesTheDeviceAsItWasAndResumeLocksAgain() throws Exception {
+        String untouched = new dev.daylightstation.daylight.core.testing.FakeDevicePolicy().state();
+        locked();
+        assertNull(core.services().find(OwnerPolicyControl.class).releaseAll("released by request"));
+        assertFalse(host.lockTask);
+        assertEquals("the device is as it was", untouched, dpm.state());
+        assertTrue(dpm.restrictions.isEmpty());
+        assertFalse(dpm.hidden.contains("com.retroarch.ra32"));
+        hold = null;
+        holder().resumeOwnerPolicy();
+        assertTrue(host.lockTask);
+        assertTrue(dpm.statusBarDisabled);
+    }
+
+    @Test public void anUnconfirmedLockReleasesItselfAndAConfirmedOneStays() throws Exception {
+        locked();
+        JSONObject lock = TestCore.get(core, "/home").getJSONObject("lock");
+        assertFalse(lock.getBoolean("confirmed"));
+        assertEquals(clock.now + 600_000L, lock.getLong("releasesAtMs"));
+        clock.advance(599_000);
+        cap.tick();
+        assertNull("not yet", hold);
+        clock.advance(2_000);
+        cap.tick();
+        assertTrue(hold, hold.startsWith("commit-confirm"));
+        assertFalse(host.lockTask);
+        assertFalse(dpm.statusBarDisabled);
+
+        // Resume starts a new window; home confirms; the window never runs out again.
+        hold = null;
+        holder().resumeOwnerPolicy();
+        assertTrue(dpm.statusBarDisabled);
+        assertTrue(post("/home/confirm", null).getBoolean("ok"));
+        clock.advance(3_600_000);
+        cap.tick();
+        assertNull(hold);
+        assertTrue(dpm.statusBarDisabled);
+        assertTrue(TestCore.get(core, "/home").getJSONObject("lock").isNull("releasesAtMs"));
+    }
+
+    private static String game(long rev, long ms) {
+        return "{\"rev\":" + rev + ",\"for\":\"kid\",\"experience\":{\"kind\":\"game\",\"ref\":\"pokemon-red\",\"title\":\"Pokemon Red\"},\"durationMs\":" + ms + ",\"reason\":\"chores done\"}";
+    }
+
+    @Test public void aGameSessionAllowsRetroArchForItsLifeAndEndsOnTime() throws Exception {
+        locked();
+        assertFalse(TestCore.get(core, "/session").getBoolean("active"));
+        JSONObject r = post("/session", game(5, 120_000));
+        assertEquals(200, r.getInt("_status"));
+        assertEquals(5, r.getJSONObject("session").getLong("rev"));
+        assertEquals(java.util.Collections.singletonList("game g-gb-pokemon-red"), launched);
+        assertTrue(dpm.lockTaskPackages.contains("com.retroarch.ra32"));
+        assertFalse(dpm.hidden.contains("com.retroarch.ra32"));
+
+        clock.advance(60_000);
+        JSONObject s = TestCore.get(core, "/session");
+        assertTrue(s.getBoolean("active"));
+        assertEquals(60_000, s.getJSONObject("session").getLong("remainingMs"));
+        assertEquals("Pokemon Red", s.getJSONObject("session").getJSONObject("experience").getString("title"));
+
+        clock.advance(61_000);
+        cap.tick();
+        assertFalse(TestCore.get(core, "/session").getBoolean("active"));
+        assertFalse(dpm.lockTaskPackages.contains("com.retroarch.ra32"));
+        assertTrue(dpm.hidden.contains("com.retroarch.ra32"));
+        assertEquals(1, clock.homeBrought);
+    }
+
+    @Test public void revisionsAreNewerWinsAndAStartAfterItsEndIsIgnored() throws Exception {
+        locked();
+        assertTrue(post("/session/end", "{\"rev\":7}").getBoolean("ok"));
+        JSONObject late = post("/session", game(7, 60_000));
+        assertEquals(409, late.getInt("_status"));
+        assertEquals("stale_revision", late.getString("error"));
+        assertTrue(launched.isEmpty());
+        assertEquals(200, post("/session", game(8, 60_000)).getInt("_status"));
+        assertEquals("a retry of the same start answers the same session", 200, post("/session", game(8, 60_000)).getInt("_status"));
+        assertEquals(1, launched.size());
+        assertFalse("an older end ends nothing", post("/session/end", "{\"rev\":6}").getBoolean("ended"));
+        assertTrue(post("/session/end", "{\"rev\":8}").getBoolean("ended"));
+        assertEquals(400, post("/session/end", "{}").getInt("_status"));
+    }
+
+    @Test public void aSessionSurvivesARestartWithItsTimeUsedSoFar() throws Exception {
+        locked();
+        post("/session", game(3, 600_000));
+        clock.advance(120_000);
+        cap.tick();   // persisted: two minutes used
+        cap.stop();
+
+        NativeHomeCapability next = new NativeHomeCapability();
+        CoreRuntime again = TestCore.create(tmp.getRoot().listFiles()[0]);
+        again.services().provide(DeviceAdminAccess.class, core.services().find(DeviceAdminAccess.class));
+        again.add(next);
+        again.prepare(new JSONObject());
+        FakeDevice after = new FakeDevice();   // a reboot: the elapsed clock starts again
+        next.useDeviceForTest(after);
+        next.start();
+        JSONObject s = TestCore.get(again, "/session");
+        assertTrue(s.getBoolean("active"));
+        assertEquals("the reboot neither extends nor loses it", 480_000, s.getJSONObject("session").getLong("remainingMs"));
+        next.stop();
+    }
+
+    @Test public void aVideoSessionPlaysInTheNativePlayerAndPausesAtItsEnd() throws Exception {
+        locked();
+        String body = "{\"rev\":1,\"for\":\"kid\",\"experience\":{\"kind\":\"video\",\"ref\":\"plex:12345\"},\"durationMs\":60000}";
+        JSONObject r = post("/session", body);
+        assertEquals(200, r.getInt("_status"));
+        assertEquals("plex:12345", r.getJSONObject("session").getJSONObject("experience").getString("title"));
+        assertEquals(java.util.Collections.singletonList("media play plex:12345"), launched);
+        assertFalse("RetroArch stays hidden", dpm.lockTaskPackages.contains("com.retroarch.ra32"));
+        post("/session/end", "{\"rev\":1}");
+        assertEquals(1, clock.paused);
+    }
+
+    @Test public void aGameThatIsNotOnTheTabletIsRefusedBeforeASessionStarts() throws Exception {
+        locked();
+        JSONObject r = post("/session", game(1, 60_000).replace("pokemon-red", "zelda"));
+        assertEquals(409, r.getInt("_status"));
+        assertEquals("game_not_on_device", r.getString("error"));
+        assertFalse(TestCore.get(core, "/session").getBoolean("active"));
+        assertEquals(400, post("/session", "{\"rev\":1}").getInt("_status"));
+    }
 }

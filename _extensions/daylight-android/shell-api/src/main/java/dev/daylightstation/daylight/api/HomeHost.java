@@ -15,6 +15,9 @@ public interface HomeHost {
      */
     String HOME_ALIAS = "dev.daylightstation.daylight.cap.lockdown.shell.KioskHome";
 
+    /** The Activity's class, for an explicit start from the service context. */
+    String ACTIVITY = "dev.daylightstation.daylight.cap.nativehome.shell.HomeActivity";
+
     /** The android.app.Activity. */
     Object activity();
 
@@ -32,4 +35,13 @@ public interface HomeHost {
     void detach(HomeController expected);
 
     boolean resumed();
+
+    /**
+     * startLockTask (true) or stopLockTask (false) on the home, on the main thread. Lock task
+     * starts only where this package is on the owner's lock-task list. Returns at once.
+     */
+    void setLockTask(boolean on);
+
+    /** Whether the device is in lock task now (ActivityManager.getLockTaskModeState). */
+    boolean lockTaskActive();
 }

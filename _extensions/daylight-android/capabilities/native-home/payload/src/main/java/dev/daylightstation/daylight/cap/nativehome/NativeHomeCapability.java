@@ -1,62 +1,153 @@
 package dev.daylightstation.daylight.cap.nativehome;
 
 import android.content.Context;
+import android.content.Intent;
 
 import dev.daylightstation.daylight.api.HomeHost;
 import dev.daylightstation.daylight.core.Capability;
 import dev.daylightstation.daylight.core.CoreContext;
 import dev.daylightstation.daylight.core.MainThread;
 import dev.daylightstation.daylight.core.Replies;
+import dev.daylightstation.daylight.core.Requests;
 import dev.daylightstation.daylight.core.Router;
+import dev.daylightstation.daylight.core.SettingsRegistry;
 import dev.daylightstation.daylight.core.SettingsRegistry.Type;
+import dev.daylightstation.daylight.core.owner.AndroidDevicePolicy;
+import dev.daylightstation.daylight.core.owner.DevicePolicy;
+import dev.daylightstation.daylight.core.owner.OwnerPolicy;
+import dev.daylightstation.daylight.core.spi.ActionList;
 import dev.daylightstation.daylight.core.spi.DeviceAdminAccess;
+import dev.daylightstation.daylight.core.spi.FrontSurface;
+import dev.daylightstation.daylight.core.spi.LinkHandler;
 import dev.daylightstation.daylight.core.spi.OwnerPolicyControl;
 import dev.daylightstation.daylight.core.spi.OwnerPolicyHolder;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.Timer;
+import java.util.TimerTask;
+import java.util.TreeSet;
+
 /**
- * The native home's payload half: the screen the shell's HomeActivity shows, and making that
- * Activity the device's HOME. As device owner with no owner hold it enables the HOME alias
- * and sets it as the persistent preferred HOME, so Home and boot land here whatever other
- * launcher is installed. It never hides or disables another launcher or Settings.
+ * The native home's payload half: the locked home the shell's HomeActivity shows, HOME
+ * itself, the lock, and the sessions home starts.
  *
- * It is an {@link OwnerPolicyHolder}: POST /device-owner/release (and the shell's crash-loop
- * guard, which does the same from the shell) clears the preference and disables the alias,
- * which hands HOME back to the device's own launcher; /device-owner/resume claims it again.
+ * <b>HOME.</b> As device owner with no owner hold it enables the HOME alias and makes it
+ * the persistent preferred HOME. It never hides or disables another launcher or Settings.
+ *
+ * <b>The lock</b> (home.lock): lock task rooted in the home, with this app the only
+ * lock-task package; the status bar and the keyguard disabled; the user restrictions
+ * no_safe_boot and no_add_user. Nothing else: debugging and installs from unknown sources
+ * stay as they are. RetroArch is hidden while no game session runs.
+ *
+ * <b>Commit-confirm.</b> A lock that home has not confirmed (POST /home/confirm) since it
+ * was first applied releases itself after home.confirmWindowSec, through the same release
+ * as POST /device-owner/release, so a lock that leaves home unable to reach the tablet
+ * undoes itself. The confirmation is stored; a later start of the same lock needs none.
+ *
+ * <b>Sessions</b> (GET /session, POST /session, POST /session/end; {@link SessionBook}): a
+ * game starts through the Games tab's own start (RetroArch, which joins the lock-task list
+ * and is shown for the session's life), a video in the native player. At the end the home
+ * comes to the front, RetroArch leaves the list and is hidden again.
+ *
+ * It is an {@link OwnerPolicyHolder}: a release clears the HOME preference, disables the
+ * alias, leaves lock task, gives the status bar, keyguard and restrictions back and shows
+ * RetroArch; a resume applies them again.
  */
 public final class NativeHomeCapability implements Capability {
     static final String CLAIM = "home.claim";
     static final String STATUS_LINE = "home.statusLine";
+    static final String LOCK = "home.lock";
+    static final String CONFIRM_WINDOW = "home.confirmWindowSec";
+
+    /** The only user restrictions the tablet's lock sets. Never no_debugging_features. */
+    static final List<String> RESTRICTIONS = Collections.unmodifiableList(Arrays.asList("no_safe_boot", "no_add_user"));
+    /** The RetroArch builds a game may start in (RetroArchGame.PACKAGES). */
+    static final List<String> RETROARCH = Collections.unmodifiableList(Arrays.asList("com.retroarch.ra32", "com.retroarch.aarch64"));
+    /** What the lock applies, by version: a lock that changes what it applies needs a new confirmation. */
+    static final String LOCK_FINGERPRINT = "lock-v1:locktask,statusbar,keyguard,no_safe_boot,no_add_user,hide-retroarch";
+    static final long TICK_MS = 5_000L;
+    static final long PERSIST_EVERY_MS = 60_000L;
+
+    /** Android, behind a port for the JVM tests. */
+    interface Device {
+        long elapsed();
+        long now();
+        /** Start the home Activity in front of whatever is. */
+        void bringHomeToFront();
+        /** Pause whatever this app plays (the native player at a video session's end). */
+        void pauseMedia();
+    }
 
     private CoreContext core;
     private volatile HomePolicy policy;
+    private volatile DevicePolicy devicePolicy;
+    private volatile OwnerPolicy owner;
+    private volatile Device device;
+    /** This app's package. The JVM tests have no context, and so this name. */
+    private String ownPackage = "test.package";
     private volatile boolean running;
     /** What claiming HOME last met, or null. */
     private volatile String error;
     private volatile boolean claimed;
-    private final HomeScreen screen = new HomeScreen(() -> (String) core.settings().get(STATUS_LINE));
+    /** The lock's policy is applied (lock task allowed, status bar and keyguard off, restrictions). */
+    private volatile boolean lockApplied;
+    private volatile String lockError;
+    private final HomeScreen screen = new HomeScreen(this::statusLine);
     private volatile HomeHost host;
+    private SessionBook book = new SessionBook();
+    private long lastPersistAt;
+    private File stateDir;
+    private Timer timer;
 
     void usePolicyForTest(HomePolicy p) { policy = p; }
+    void useDevicePolicyForTest(DevicePolicy d) { devicePolicy = d; }
+    void useDeviceForTest(Device d) { device = d; }
+    void useHostForTest(HomeHost h) { host = h; }
 
     @Override public String name() { return "native-home"; }
 
     @Override public void register(CoreContext core) {
         this.core = core;
-        core.settings().declare(CLAIM, Type.BOOLEAN, true);
-        core.settings().declare(STATUS_LINE, Type.STRING, "");
-        core.settings().onChange(key -> {
+        SettingsRegistry s = core.settings();
+        s.declare(CLAIM, Type.BOOLEAN, true);
+        s.declare(STATUS_LINE, Type.STRING, "");
+        s.declare(LOCK, Type.BOOLEAN, false);
+        s.declare(CONFIRM_WINDOW, Type.INTEGER, 600, SettingsRegistry.range(60, 3600));
+        s.onChange(key -> {
             if (STATUS_LINE.equals(key)) MainThread.post(screen::refresh);
-            if (CLAIM.equals(key) && running) apply();
+            if ((CLAIM.equals(key) || LOCK.equals(key)) && running) apply();
         });
         core.services().provide(OwnerPolicyHolder.class, holder);
-        core.router().route("GET", "/home", req -> Router.Response.json(200, status()));
+        core.services().provide(FrontSurface.class, front);
+        Router r = core.router();
+        r.route("GET", "/home", req -> Router.Response.json(200, status()));
+        r.route("POST", "/home/confirm", req -> Router.Response.json(200, confirm()));
+        r.route("GET", "/session", req -> Router.Response.json(200, sessionStatus()));
+        r.route("POST", "/session", req -> startSession(Requests.body(req)));
+        r.route("POST", "/session/end", req -> endSession(Requests.body(req)));
     }
 
     @Override public void start() {
         Object ctx = core.shell() == null ? null : core.shell().context();
-        if (policy == null && ctx instanceof Context) policy = new AndroidHomePolicy((Context) ctx);
+        stateDir = new File(core.shell().payloadDir(), "state");
+        if (ctx instanceof Context) {
+            final Context c = (Context) ctx;
+            ownPackage = c.getPackageName();
+            if (policy == null) policy = new AndroidHomePolicy(c);
+            if (devicePolicy == null) devicePolicy = new AndroidDevicePolicy(c, core.services().find(DeviceAdminAccess.class));
+            if (device == null) device = new AndroidDevice(c);
+        }
+        if (devicePolicy != null) owner = new OwnerPolicy(devicePolicy, ownPackage);
+        if (device == null) device = JVM;
+        synchronized (this) { book = SessionBook.fromJson(read(new File(stateDir, "sessions.json")), device.elapsed()); }
         running = true;
         // Hears the Activity that already exists (a payload swap leaves it up) and any later one.
         core.components().watch(HomeHost.COMPONENT, instance -> {
@@ -64,21 +155,36 @@ public final class NativeHomeCapability implements Capability {
             if (instance instanceof HomeHost) {
                 host = (HomeHost) instance;
                 host.attach(screen);
+                apply();
             } else {
                 host = null;
             }
         });
         apply();
+        if (core.shell().context() != null) {
+            timer = new Timer("native-home", true);
+            timer.schedule(new TimerTask() {
+                @Override public void run() {
+                    try { tick(); } catch (Throwable t) { note("tick failed: " + t.getClass().getSimpleName()); }
+                }
+            }, TICK_MS, TICK_MS);
+        }
     }
 
     @Override public void stop() {
         running = false;
+        Timer t = timer;
+        timer = null;
+        if (t != null) t.cancel();
+        try { persistSessions(); } catch (Throwable ignored) { }
         HomeHost h = host;
         host = null;
         try { if (h != null) h.detach(screen); } catch (Throwable ignored) { }
     }
 
-    private boolean owner() {
+    // ── HOME and the lock ─────────────────────────────────────────────────────
+
+    private boolean isOwner() {
         DeviceAdminAccess a = core.services().find(DeviceAdminAccess.class);
         return a != null && a.isOwner();
     }
@@ -88,57 +194,344 @@ public final class NativeHomeCapability implements Capability {
         return c == null ? null : c.hold();
     }
 
-    /** Claim HOME where this device is to have it: owner, no hold, and home.claim on. */
+    private boolean bool(String key) { return Boolean.TRUE.equals(core.settings().get(key)); }
+
+    /** Claim HOME and apply the lock where this device is to have them: owner, no hold, the settings on. */
     synchronized void apply() {
+        boolean mayAct = hold() == null && isOwner();
         HomePolicy p = policy;
-        if (p == null) return;
-        if (!(Boolean) core.settings().get(CLAIM) || hold() != null || !owner()) {
-            claimed = false;
-            return;
+        if (p != null) {
+            if (!bool(CLAIM) || !mayAct) {
+                claimed = false;
+            } else {
+                String failed = p.setAlias(true);
+                if (failed == null) failed = p.preferHome();
+                boolean was = claimed;
+                claimed = failed == null;
+                if (!java.util.Objects.equals(failed, error) || was != claimed) {
+                    note(failed == null ? "HOME claimed: the native home is the persistent preferred HOME" : "HOME not claimed: " + failed);
+                }
+                error = failed;
+            }
         }
-        String failed = p.setAlias(true);
-        if (failed == null) failed = p.preferHome();
-        boolean was = claimed;
-        claimed = failed == null;
-        if (!java.util.Objects.equals(failed, error) || was != claimed) {
-            note(failed == null ? "HOME claimed: the native home is the persistent preferred HOME" : "HOME not claimed: " + failed);
+        if (bool(LOCK) && mayAct) applyLock();
+        else if (lockApplied && mayAct) unlock("home.lock is off");
+    }
+
+    /** The lock-task list and RetroArch's visibility follow the running session. */
+    private void applyLock() {
+        OwnerPolicy o = owner;
+        if (o == null) return;
+        boolean game = gameRunning();
+        Set<String> packages = new TreeSet<>(Collections.singleton(ownPackage));
+        if (game) packages.addAll(RETROARCH);
+        String failed = o.apply(packages, null, RESTRICTIONS, Collections.<String>emptyList());
+        for (String ra : RETROARCH) {
+            if (devicePolicy.isInstalled(ra) || devicePolicy.isApplicationHidden(ra)) o.setHidden(ra, !game);
         }
-        error = failed;
+        if (!lockApplied || !java.util.Objects.equals(failed, lockError)) {
+            note(failed == null ? "lock applied" + (game ? " (game session: RetroArch allowed)" : "") : "lock not fully applied: " + failed);
+        }
+        lockApplied = true;
+        lockError = failed;
+        HomeHost h = host;
+        if (h != null && h.resumed() && !h.lockTaskActive()) h.setLockTask(true);
+        pendConfirmation();
+    }
+
+    /** Undo the lock (not HOME). Null when all of it was done. */
+    private String unlock(String why) {
+        OwnerPolicy o = owner;
+        HomeHost h = host;
+        if (h != null) h.setLockTask(false);
+        if (o == null) return null;
+        String failed = o.isOwner() ? o.release(RESTRICTIONS, RETROARCH) : null;
+        lockApplied = false;
+        lockError = null;
+        note("lock released (" + why + ")" + (failed == null ? "" : ": " + failed));
+        return failed;
     }
 
     private final OwnerPolicyHolder holder = new OwnerPolicyHolder() {
         @Override public String name() { return "native-home"; }
 
         @Override public String releaseOwnerPolicy() {
-            HomePolicy p = policy;
-            if (p == null) return null;
             synchronized (NativeHomeCapability.this) {
-                String failed = p.clearPreferred();
-                String alias = p.setAlias(false);
-                claimed = false;
-                String all = failed == null ? alias : alias == null ? failed : failed + "; " + alias;
-                note("HOME released" + (all == null ? "" : ": " + all));
-                return all;
+                StringBuilder all = new StringBuilder();
+                String lock = unlock("owner policy released");
+                if (lock != null) all.append(lock);
+                HomePolicy p = policy;
+                if (p != null) {
+                    String failed = p.clearPreferred();
+                    String alias = p.setAlias(false);
+                    claimed = false;
+                    for (String f : new String[] { failed, alias }) if (f != null) all.append(all.length() == 0 ? "" : "; ").append(f);
+                }
+                clearPending();
+                note("HOME released" + (all.length() == 0 ? "" : ": " + all));
+                return all.length() == 0 ? null : all.toString();
             }
         }
 
         @Override public String resumeOwnerPolicy() {
             apply();
-            return error;
+            return error != null ? error : lockError;
         }
     };
 
-    private void note(String message) { if (core.shell() != null) core.shell().note("HOME", message); }
+    // ── commit-confirm ────────────────────────────────────────────────────────
+
+    private File confirmFile() { return new File(stateDir, "home-lock.json"); }
+
+    private JSONObject confirmState() {
+        try {
+            String t = read(confirmFile());
+            return t == null || t.isEmpty() ? new JSONObject() : new JSONObject(t);
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    /** The lock is applied and home has not confirmed this lock: start the window once. */
+    private void pendConfirmation() {
+        JSONObject s = confirmState();
+        if (LOCK_FINGERPRINT.equals(s.optString("confirmed"))) return;
+        if (s.optLong("pendingSinceMs", 0) > 0) return;
+        try {
+            s.put("pendingSinceMs", device.now()).put("fingerprint", LOCK_FINGERPRINT);
+            write(confirmFile(), s.toString());
+        } catch (Exception ignored) { }
+        note("lock awaiting confirmation: it releases itself in " + core.settings().get(CONFIRM_WINDOW) + " s unless home confirms it");
+    }
+
+    private void clearPending() {
+        JSONObject s = confirmState();
+        if (!s.has("pendingSinceMs")) return;
+        s.remove("pendingSinceMs");
+        try { write(confirmFile(), s.toString()); } catch (Exception ignored) { }
+    }
+
+    private synchronized JSONObject confirm() throws Exception {
+        JSONObject s = confirmState();
+        s.remove("pendingSinceMs");
+        s.put("confirmed", LOCK_FINGERPRINT).put("confirmedAtMs", device.now());
+        write(confirmFile(), s.toString());
+        note("lock confirmed by home");
+        return Replies.ok().put("confirmed", LOCK_FINGERPRINT);
+    }
+
+    /** Null, or when the unconfirmed lock releases itself (wall clock, ms). */
+    private Long confirmDeadline() {
+        JSONObject s = confirmState();
+        long since = s.optLong("pendingSinceMs", 0);
+        if (since <= 0) return null;
+        return since + ((Integer) core.settings().get(CONFIRM_WINDOW)) * 1000L;
+    }
+
+    // ── sessions ──────────────────────────────────────────────────────────────
+
+    private boolean gameRunning() {
+        SessionBook.Session s = book.active();
+        return s != null && "game".equals(s.kind);
+    }
+
+    private Router.Response startSession(JSONObject body) throws Exception {
+        // What the experience needs is checked before the session is taken.
+        JSONObject x = body.optJSONObject("experience");
+        String kind = x == null ? "" : x.optString("kind");
+        String ref = x == null ? "" : x.optString("ref");
+        String gameAction = null;
+        LinkHandler media = null;
+        if ("game".equals(kind)) {
+            ActionList actions = core.services().find(ActionList.class);
+            if (actions == null) return Router.Response.error(501, "unsupported", "message", "this build has no games");
+            gameAction = actions.gameActionId(ref);
+            if (gameAction == null && ref.matches("[A-Za-z0-9_-]{1,96}")) {
+                return Router.Response.error(409, "game_not_on_device", "message", "the game '" + ref + "' is not downloaded on this tablet");
+            }
+        } else if ("video".equals(kind)) {
+            for (LinkHandler h : core.services().all(LinkHandler.class)) if ("media".equals(h.kind())) media = h;
+            if (media == null) return Router.Response.error(501, "unsupported", "message", "this build has no native player");
+        }
+        SessionBook.Session s;
+        SessionBook.Session before;
+        synchronized (this) {
+            before = book.active();
+            try {
+                s = book.start(body, device.elapsed(), java.time.Instant.ofEpochMilli(device.now()).toString());
+            } catch (SessionBook.Refused r) {
+                return Router.Response.error("stale_revision".equals(r.code) ? 409 : 400, r.code, "message", r.getMessage());
+            }
+            if (s == before) return Router.Response.json(200, Replies.ok().put("session", s.toJson()));
+            persistSessions();
+        }
+        note("session " + s.rev + " started: " + s.kind + " " + s.ref + " for " + s.forWhom + ", " + (s.durationMs / 60_000) + " min");
+        apply();
+        try {
+            if (gameAction != null) core.services().find(ActionList.class).run(gameAction);
+            else media.handle("play", Collections.singletonMap("id", s.ref));
+        } catch (Exception e) {
+            finish(endBook(s.rev), "it did not start: " + e.getMessage());
+            return Router.Response.error(502, "launch_failed", "message", String.valueOf(e.getMessage()));
+        }
+        return Router.Response.json(200, Replies.ok().put("session", s.toJson()));
+    }
+
+    private synchronized SessionBook.Session endBook(long rev) {
+        SessionBook.Session s = book.end(rev);
+        persistSessions();
+        return s;
+    }
+
+    private Router.Response endSession(JSONObject body) throws Exception {
+        if (!(body.opt("rev") instanceof Number)) return Router.Response.error(400, "bad_request", "message", "'rev' must be a number");
+        long rev = ((Number) body.opt("rev")).longValue();
+        SessionBook.Session ended = endBook(rev);
+        if (ended != null) finish(ended, "ended by home (rev " + rev + ")");
+        return Router.Response.json(200, Replies.ok().put("ended", ended != null));
+    }
+
+    /** After a session: RetroArch off the list and hidden, the player paused, the home in front. */
+    private void finish(SessionBook.Session s, String why) {
+        if (s == null) return;
+        note("session " + s.rev + " ended: " + why);
+        apply();
+        if ("video".equals(s.kind)) device.pauseMedia();
+        device.bringHomeToFront();
+        MainThread.post(screen::refresh);
+    }
+
+    /** Every TICK_MS: session time, persistence, the confirmation window, the lock on the home. */
+    void tick() {
+        SessionBook.Session expired = null;
+        synchronized (this) {
+            if (book.tick(device.elapsed())) expired = book.expire();
+            long now = device.elapsed();
+            if (expired != null || now - lastPersistAt >= PERSIST_EVERY_MS) persistSessions();
+        }
+        if (expired != null) finish(expired, "its time is used up");
+        Long deadline = confirmDeadline();
+        if (deadline != null && device.now() >= deadline && lockApplied) {
+            OwnerPolicyControl c = core.services().find(OwnerPolicyControl.class);
+            String why = "commit-confirm: the lock was not confirmed within " + core.settings().get(CONFIRM_WINDOW) + " s";
+            note(why);
+            if (c != null) c.releaseAll(why);
+        }
+        if (lockApplied) {
+            HomeHost h = host;
+            if (h != null && h.resumed() && !h.lockTaskActive()) h.setLockTask(true);
+        }
+    }
+
+    private void persistSessions() {
+        if (stateDir == null) return;
+        try {
+            write(new File(stateDir, "sessions.json"), book.toJson().toString());
+            lastPersistAt = device.elapsed();
+        } catch (Exception e) {
+            note("sessions not saved: " + e.getClass().getSimpleName());
+        }
+    }
+
+    private String statusLine() {
+        String line = (String) core.settings().get(STATUS_LINE);
+        return line == null ? "" : line;
+    }
+
+    // ── the home as the front surface ─────────────────────────────────────────
+
+    private final FrontSurface front = new FrontSurface() {
+        @Override public boolean inForeground() { HomeHost h = host; return h != null && h.resumed(); }
+        @Override public boolean bringToFront() { device.bringHomeToFront(); return true; }
+        @Override public void setLockTask(boolean on) { HomeHost h = host; if (h != null) h.setLockTask(on); }
+    };
+
+    // ── answers ───────────────────────────────────────────────────────────────
+
+    private JSONObject sessionStatus() throws Exception {
+        SessionBook.Session s;
+        synchronized (this) {
+            book.tick(device.elapsed());
+            s = book.active();
+        }
+        JSONObject o = Replies.ok().put("active", s != null);
+        if (s != null) o.put("session", s.toJson());
+        return o;
+    }
 
     JSONObject status() throws Exception {
         HomePolicy p = policy;
         String h = hold();
+        HomeHost hh = host;
+        Long deadline = confirmDeadline();
+        JSONObject s = confirmState();
         return Replies.ok()
-                .put("attached", host != null)
+                .put("attached", hh != null)
                 .put("claimed", claimed)
                 .put("alias", p == null ? "unknown" : p.aliasState())
-                .put("deviceOwner", owner())
+                .put("deviceOwner", isOwner())
                 .put("ownerHold", h == null ? JSONObject.NULL : h)
-                .put("error", error == null ? JSONObject.NULL : error);
+                .put("error", error == null ? JSONObject.NULL : error)
+                .put("lock", new JSONObject()
+                        .put("wanted", bool(LOCK))
+                        .put("applied", lockApplied)
+                        .put("lockTaskActive", hh != null && hh.lockTaskActive())
+                        .put("error", lockError == null ? JSONObject.NULL : lockError)
+                        .put("confirmed", LOCK_FINGERPRINT.equals(s.optString("confirmed")))
+                        .put("releasesAtMs", deadline == null ? JSONObject.NULL : deadline));
+    }
+
+    // ── helpers ───────────────────────────────────────────────────────────────
+
+    private void note(String message) { if (core.shell() != null) core.shell().note("HOME", message); }
+
+    private static String read(File f) {
+        try { return f.isFile() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : null; }
+        catch (Exception e) { return null; }
+    }
+
+    /** Through a temporary file, so a death in the middle never leaves half of it. */
+    private static void write(File f, String text) throws Exception {
+        File dir = f.getParentFile();
+        if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no folder " + dir);
+        File tmp = new File(f.getPath() + ".tmp");
+        Files.write(tmp.toPath(), text.getBytes(StandardCharsets.UTF_8));
+        Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static final Device JVM = new Device() {
+        @Override public long elapsed() { return System.nanoTime() / 1_000_000L; }
+        @Override public long now() { return System.currentTimeMillis(); }
+        @Override public void bringHomeToFront() { }
+        @Override public void pauseMedia() { }
+    };
+
+    /** The real one. */
+    private static final class AndroidDevice implements Device {
+        private final Context context;
+
+        AndroidDevice(Context context) { this.context = context; }
+
+        @Override public long elapsed() { return android.os.SystemClock.elapsedRealtime(); }
+
+        @Override public long now() { return System.currentTimeMillis(); }
+
+        @Override public void bringHomeToFront() {
+            try {
+                context.startActivity(new Intent().setClassName(context, HomeHost.ACTIVITY)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            } catch (RuntimeException refused) {
+                android.util.Log.w("Daylight-Home", "home not brought to the front: " + refused);
+            }
+        }
+
+        @Override public void pauseMedia() {
+            try {
+                android.media.AudioManager am = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return;
+                am.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE));
+                am.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE));
+            } catch (RuntimeException ignored) { }
+        }
     }
 }

@@ -64,4 +64,13 @@ public class CrashLoopGuardTest {
         assertEquals(java.util.Arrays.asList("hold crash loop: 5 starts", "home", "alias", "lockTaskPackages", "statusBar",
                 "keyguard", "stopLockTask"), calls);
     }
+
+    @Test public void theFirstStartOfANewInstallIsTheFirstInARow() throws Exception {
+        CrashLoopGuard g = new CrashLoopGuard(tmp.newFolder());
+        // Five updates sent one after another: each restart is a new install's first.
+        for (int i = 1; i <= 6; i++) assertEquals(1, g.recordStart(i * 10, 1000 + i));
+        // A build that keeps dying after its install still trips.
+        for (int i = 2; i < CrashLoopGuard.LIMIT; i++) assertFalse(CrashLoopGuard.tripped(g.recordStart(100 + i, 1006)));
+        assertTrue(CrashLoopGuard.tripped(g.recordStart(200, 1006)));
+    }
 }

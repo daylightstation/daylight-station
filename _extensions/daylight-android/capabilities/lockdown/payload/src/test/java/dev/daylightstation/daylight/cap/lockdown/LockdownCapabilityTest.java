@@ -1,5 +1,7 @@
 package dev.daylightstation.daylight.cap.lockdown;
 
+import dev.daylightstation.daylight.core.owner.DevicePolicy;
+import dev.daylightstation.daylight.core.testing.FakeDevicePolicy;
 import static org.junit.Assert.*;
 
 import android.content.Intent;

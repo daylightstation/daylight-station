@@ -1,4 +1,4 @@
-package dev.daylightstation.daylight.cap.lockdown;
+package dev.daylightstation.daylight.core.owner;
 
 import android.app.ActivityManager;
 import android.app.admin.DevicePolicyManager;
@@ -15,9 +15,10 @@ import dev.daylightstation.daylight.core.spi.DeviceAdminAccess;
 /**
  * DevicePolicy over DevicePolicyManager. Reads tolerate a device with no device-policy
  * service. The admin, owner and feature facts are device-owner's (DeviceAdminAccess),
- * which this capability requires; the admin component is device-owner's receiver.
+ * which every capability that applies owner policy requires; the admin component is
+ * device-owner's receiver.
  */
-final class AndroidDevicePolicy implements DevicePolicy {
+public final class AndroidDevicePolicy implements DevicePolicy {
     private final Context context;
     private final DevicePolicyManager dpm;
     private final ActivityManager activities;
@@ -25,7 +26,7 @@ final class AndroidDevicePolicy implements DevicePolicy {
     private final DeviceAdminAccess owner;
 
     /** @param owner device-owner's DeviceAdminAccess; null reads as "not admin, not owner". */
-    AndroidDevicePolicy(Context context, DeviceAdminAccess owner) {
+    public AndroidDevicePolicy(Context context, DeviceAdminAccess owner) {
         this.context = context;
         this.owner = owner;
         dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);

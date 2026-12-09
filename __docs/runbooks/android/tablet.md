@@ -242,10 +242,12 @@ kiosk. The capability is described in
 `__docs/reference/android/README.md`, "`device-owner`".
 
 **What it does.** As owner, `native-home` makes the native home the persistent preferred
-HOME (Home and boot land there). Nothing else is locked: no lock task, no hidden package,
-no user restriction, no disabled status bar. The Samsung launcher and Settings stay
-installed and visible; releasing owner policy hands HOME back to the launcher. Being owner
-also means:
+HOME (Home and boot land there) and, from build 38 (`home.lock: true`), locks it: lock task
+on the home, the status bar and the keyguard off, no safe boot, no second user, and
+RetroArch hidden except during a game session. It never sets `no_debugging_features` or an
+unknown-sources restriction, so adb and the lifeline stay usable. The Samsung launcher and
+Settings stay installed and visible; releasing owner policy hands HOME back to the launcher
+and undoes the lock. Being owner also means:
 
 - Android keeps the app's owner service bound, which starts the app's background service
   (the one the push link already runs in).
@@ -309,6 +311,31 @@ adb -s <serial> logcat -d -s Daylight-Owner
 After a release the app is neither owner nor an active admin; set it again with the
 command above. `dpm remove-active-admin` does not work for this (Android allows it only
 for test-only apps).
+
+### The lock and sessions (build 38)
+
+The first start of the lock waits for home: `POST /home/confirm` within 10 minutes
+(`home.confirmWindowSec`), or the lock releases itself and sets the owner hold. Read the
+state, confirm, and get out of it:
+
+```bash
+node cli/daylight-device.mjs tablet get /home              # lock.applied, lock.confirmed, lock.releasesAtMs
+node cli/daylight-device.mjs tablet post /home/confirm     # once home can reach the tablet
+node cli/daylight-device.mjs tablet owner release          # undo HOME and the lock (owner hold set)
+node cli/daylight-device.mjs tablet owner resume           # apply them again
+```
+
+When the control API is down, the lifeline's `POST /owner/release` (and the crash-loop
+guard after 5 quick deaths) releases lock task, the status bar, the keyguard and HOME; the
+two user restrictions wait for the payload's release. With the lock on, the kiosk window
+still opens for a cast (`POST /screen`, `/kiosk/foreground`, `/kiosk/load`) inside the lock,
+loads only the household origin, and closes on Back or after 2 minutes idle
+(`webview.backButton: close`, `webview.closeIdleSec: 120`), back to the locked home.
+
+Sessions come from home (`POST /session`, `POST /session/end`, `GET /session`; see the
+README, "`native-home`"). A game session needs the game downloaded in the Games tab first:
+otherwise the start answers `409 game_not_on_device`. RetroArch runs with its kiosk keys
+(`games.kioskMode: true`): no menu, and quitting returns to the home.
 
 ### Grants (adb, once)
 

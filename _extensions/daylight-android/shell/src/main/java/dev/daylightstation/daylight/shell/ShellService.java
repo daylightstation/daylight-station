@@ -85,7 +85,9 @@ public class ShellService extends Service implements ShellServer.Host {
      */
     private void guardAgainstCrashLoop() {
         final CrashLoopGuard guard = crashGuard;
-        int starts = guard.recordStart(System.currentTimeMillis());
+        long installedAt = 0;
+        try { installedAt = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime; } catch (Exception ignored) { }
+        int starts = guard.recordStart(System.currentTimeMillis(), installedAt);
         if (CrashLoopGuard.tripped(starts)) {
             String why = "crash loop: " + starts + " starts in a row without " + (CrashLoopGuard.HEALTHY_AFTER_MS / 1000) + " s up";
             OwnerRelease.Device device = ownerDevice();

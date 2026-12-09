@@ -320,7 +320,7 @@ and is disconnected; the others are not affected.
 | `debug-tools` | `GET /debug/info`, `GET /debug/screenshot`, `POST /debug/eval`, `GET /debug/html`, `GET /debug/fps`, `POST /debug/exec`, `GET /debug/logcat`, `POST /speak`, `POST /sound` |
 | `webview-host` | `GET /kiosk/status`, `POST /kiosk/load`, `POST /kiosk/load-start`, `POST /kiosk/reload`, `POST /kiosk/foreground`, `POST /kiosk/renderer/reset`, `POST /kiosk/restart`, `POST /kiosk/overlay` |
 | `device-owner` | `GET /device-owner`, `POST /device-owner/release`, `POST /device-owner/resume`, `GET /device-owner/wifi`, `POST /device-owner/wifi` |
-| `native-home` | `GET /home` |
+| `native-home` | `GET /home`, `POST /home/confirm`, `GET /session`, `POST /session`, `POST /session/end` |
 | `lockdown` | `GET /lockdown`, `POST /lockdown/lock`, `POST /lockdown/unlock`, `POST /lockdown/input` |
 | `screen-power` | `POST /screen`, `POST /screen/brightness`, `POST /device/reboot` |
 | `volume` | `GET /volume`, `POST /volume` |
@@ -360,7 +360,8 @@ missing provider is a normal state.
 | `LinkKeySource` | `notifications` | `one-tap-actions`: the link key for the links its surfaces launch (carried in the fragment, kept for the life of the install) |
 | `ActionList` | `one-tap-actions` | `widgets`: the actions and their keyed links, in process only |
 | `PackageGate` | `lockdown` | `lease-gate`: a closed package is kept from the front, and hidden as well where this app is device owner |
-| `KioskSurface` | `webview-host` | `lockdown`, `screen-power`, `app-launcher` and `debug-tools`: the kiosk window, its page, evaluate and capture |
+| `FrontSurface` | `webview-host` (inside `KioskSurface`), `native-home` | what is the device's front: in the foreground, bring it to the front, lock task on or off |
+| `KioskSurface` | `webview-host` | `lockdown`, `screen-power`, `app-launcher` and `debug-tools`: the kiosk window, its page, evaluate and capture. It extends `FrontSurface` |
 | `LockdownControl` | `lockdown` | `webview-host` (what is in front, recall), `app-launcher` (a launched app may stay in front) |
 | `DeviceAdminAccess` | `device-owner` | `lockdown` (the admin and owner facts its owner mode reads), `webview-host` (reboot support), `screen-power` (screen off, reboot) |
 | `ScreenControl` | `screen-power` | `webview-host` for `daylight.screen()`; without it the bridge call answers `false` |
@@ -410,7 +411,7 @@ for `webview.backButton`, `webview.homeButton`, `webview.interceptKeys` and
 
 ```yaml
 keys:
-  Back: history-stay      # page | reload | ignore | history | history-stay
+  Back: history-stay      # page | reload | ignore | history | history-stay | close
   Home: reload            # reload | page | ignore
   MediaRewind: start      # any other button: pass | page | start
   MediaPlayPause: pass
@@ -431,7 +432,8 @@ breaks a rule fails the build's tests. Settings with a rule today:
 | Key | Rule |
 |-----|------|
 | `bluetooth.mode` | `roles` or `gamepad` |
-| `webview.backButton` | `page`, `reload`, `ignore`, `history` or `history-stay` |
+| `webview.backButton` | `page`, `reload`, `ignore`, `history`, `history-stay` or `close` (closes the kiosk window, for a window opened over the native home) |
+| `webview.closeIdleSec` | 0 to 86400 |
 | `webview.homeButton` | `reload`, `page` or `ignore` |
 | `webview.keyActions` | comma-separated `Name=action`; a key name from `daylight:key` or `Key<code>` (a code with a name is that key: `Key89` is `MediaRewind`), not `Back`; the action `start`. One action per key per 2 s |
 | `webview.loadTimeoutSec` | 1 to 600 |
@@ -523,7 +525,8 @@ declare none.
 | `webview-host` | `webview.startUrl` | STRING | empty | a device file's value must be https |
 | `webview-host` | `webview.bridgeOrigins` | STRING | empty |  |
 | `webview-host` | `webview.allowedOrigins` | STRING | empty | origins the main frame may navigate to beyond the start URL's |
-| `webview-host` | `webview.backButton` | STRING | `reload` | `page`, `reload`, `ignore`, `history` (the phone and the tablet) |
+| `webview-host` | `webview.backButton` | STRING | `reload` | `page`, `reload`, `ignore`, `history` (the phone), `history-stay`, `close` (the tablet) |
+| `webview-host` | `webview.closeIdleSec` | INTEGER | 0 | 0 to 86400. Seconds with no touch, key, page load or sound before the kiosk window closes itself; 0 never. The tablet's window opens over the native home only for a cast |
 | `webview-host` | `webview.homeButton` | STRING | `ignore` | `reload`, `page`, `ignore`; `reload` on the Shield. Acts only once the kiosk is the home app (kiosk.md, "The home app") |
 | `webview-host` | `webview.interceptKeys` | STRING | empty |  |
 | `webview-host` | `webview.keyActions` | STRING | empty | `Name=action` pairs; the one action is `start` (load the start URL). `MediaRewind=start` on the Shield |
@@ -617,7 +620,7 @@ build of that device and names the placeholder, never a value.
 | `webview-host` | all | The kiosk: a fullscreen WebView, the `window.daylight` page bridge, page-load recovery, the overlay layers | `webview.*`, `recovery.*` |
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
 | `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, the owner hold with the release and resume of every capability's owner policy, the fallback Wi-Fi network. Changes nothing until the app is made owner | none |
-| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME. Requires `device-owner` | `home.claim`, `home.statusLine` |
+| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec` |
 | `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
 | `volume` | all | A stream's volume as a percentage | none |
@@ -681,7 +684,9 @@ releasing every holder at once), and these routes:
 
 What applies owner policy provides `OwnerPolicyHolder` (`lockdown`: lock task, the
 status bar, restrictions, hidden packages; `native-home`: the persistent HOME and its
-alias). The owner hold (`OwnerHold`, a file beside the payload state) is the one switch:
+alias, and its lock). Both apply it through one class, `core.owner.OwnerPolicy` (with
+`DevicePolicy`, its port over `DevicePolicyManager`), which lockdown's owner mode and the
+native home's lock share. The owner hold (`OwnerHold`, a file beside the payload state) is the one switch:
 while it is set no holder applies anything, across payload swaps and restarts. It is set
 by `POST /device-owner/release`, by the lifeline's `POST /owner/release`, by the shell's
 crash-loop guard, and when ownership is transferred to this app. Only
@@ -709,7 +714,7 @@ home). Packages a kiosk owner hid stay hidden: on a kiosk, `POST
 is not `testOnly`; the release receiver is the way out.
 
 Listing `device-owner` applies nothing. Being owner applies nothing either: the only
-code that sets owner policy is `lockdown`'s owner mode and `native-home`'s HOME.
+code that sets owner policy is `lockdown`'s owner mode and `native-home`'s HOME and lock.
 
 ### `native-home`
 
@@ -736,14 +741,55 @@ installed. It never hides or disables another launcher or Settings. Releasing ow
 policy clears the preference and disables the alias, which hands HOME back to the
 device's own launcher.
 
+**The lock** (`home.lock`, off by default, on for the tablet), applied as device owner
+with no owner hold: lock task rooted in the home (`HomeHost.setLockTask`), with this app the
+only lock-task package; the status bar and the keyguard disabled; the user restrictions
+`no_safe_boot` and `no_add_user`; RetroArch (`com.retroarch.ra32`, `com.retroarch.aarch64`)
+hidden while no game session runs. Nothing else: it never sets `no_debugging_features`,
+never restricts installs from unknown sources, and never hides the device's launcher or
+Settings. A release (`POST /device-owner/release`, the crash-loop guard, commit-confirm)
+undoes all of it and shows RetroArch again; `POST /device-owner/resume` applies it again.
+The home is also the device's `FrontSurface`.
+
+**Commit-confirm.** The first time the lock is applied it waits for home's confirmation:
+unless `POST /home/confirm` arrives within `home.confirmWindowSec` (600 s by default, 60 to
+3600), the lock releases itself through the same release as `POST
+/device-owner/release` and sets the owner hold (`commit-confirm: the lock was not
+confirmed within ... s`). A lock that leaves home unable to reach the tablet therefore
+undoes itself. The confirmation is stored (`state/home-lock.json`) under the lock's
+version, so a restart or a later resume needs no new one; a build whose lock applies
+something new asks again. A release before the window ends clears the wait.
+
+**Sessions.** Home starts one experience at a time on the tablet, for someone, for so
+long. `experience.kind` is `game` (its `ref` is the game id from `GET
+/api/v1/emulator/library`, such as `pokemon-red`, and the game must be downloaded on the
+tablet) or `video` (`ref` is `<source>:<id>`, played in the native player). `title` is
+optional and defaults to `ref`. A game starts through the Games tab's own start
+(RetroArch with the tablet's config); for the session's life RetroArch is shown and on the
+lock-task list, so the game runs inside the lock and quitting it returns to the home. At
+the end, by `POST /session/end` or when the time is used up, the home comes to the front,
+a video is paused, and RetroArch leaves the list and is hidden again.
+
+Revisions are newer-wins. A start is taken only when its `rev` is newer than the last
+end's and the running session's; the same `rev` as the running session is a retry and
+answers that session. So a start that arrives after the end that cancelled it is
+ignored. Time is used time, counted on the elapsed clock and saved at least once a
+minute (`state/sessions.json`): a reboot neither extends a session nor loses it.
+
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/home` | `{attached, claimed, alias, deviceOwner, ownerHold, error}`: whether the Activity has the payload's screen, whether HOME is claimed, the alias state, and what claiming last met |
+| GET | `/home` | `{attached, claimed, alias, deviceOwner, ownerHold, error, lock:{wanted, applied, lockTaskActive, error, confirmed, releasesAtMs}}`: whether the Activity has the payload's screen, whether HOME is claimed, the alias state, what claiming last met, and the lock (`releasesAtMs` is when an unconfirmed lock releases itself) |
+| POST | `/home/confirm` | `{confirmed}`: home confirms the lock; it no longer releases itself |
+| GET | `/session` | `{active, session?:{rev, for, experience:{kind, ref, title}, durationMs, remainingMs, startedAt, reason}}` |
+| POST | `/session` | `{rev, for, experience:{kind, ref, title?}, durationMs, reason?}` → `{session}`. `400 bad_request` (a kind other than `game` or `video`, a ref of the wrong form, a duration of 0 or over 12 h); `409 stale_revision`; `409 game_not_on_device`; `501 unsupported` when the build has no games or no player; `502 launch_failed` (the session is ended again) |
+| POST | `/session/end` | `{rev}` → `{ended}`: ends the running session when `rev` is at least its own. A build without sessions answers `404 unknown_route` |
 
 ### The shell's crash-loop guard
 
 The shell counts its own process starts (`files/shell-starts.json`, outside the payload
-store). A process that stays up 120 s clears the count. At 5 starts in a row without such
+store). A process that stays up 120 s clears the count, and so does the first start of a
+newly installed APK (`lastUpdateTime` changed), so updates sent one after another never trip
+it. At 5 starts in a row without such
 a run, a device-owner build runs the same release as the lifeline's `POST /owner/release`
 (the persistent HOME, the HOME alias where the build has the native home, lock-task
 packages, the status bar, the keyguard), sets the owner hold so no payload applies the
