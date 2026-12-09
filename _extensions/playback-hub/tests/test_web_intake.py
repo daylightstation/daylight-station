@@ -216,6 +216,110 @@ r = run_stream("kc-s24", [b"x"], popen_error=OSError("no sh"))
 check(r["answers"] == [({"ok": False, "error": "stream failed to start"}, 500)], f"spawn fails -> 500 {r['answers']}")
 check(r["killed"] == [] and r["codes"] == [], "spawn fails -> nothing to kill, no headers")
 
+# --- events (SSE) -------------------------------------------------------------
+import json as _json  # noqa: E402
+import queue as _queue  # noqa: E402
+
+
+class ScriptQueue:
+    """Subscriber queue stand-in: get() returns the script's items in order;
+    "EMPTY" raises queue.Empty (the 15 s timeout)."""
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.timeouts = []
+
+    def get(self, timeout=None):
+        self.timeouts.append(timeout)
+        item = self.script.pop(0) if self.script else "EMPTY"
+        if item == "EMPTY":
+            raise _queue.Empty()
+        return item
+
+
+class FakeBroadcaster:
+    def __init__(self, q):
+        self.q = q
+        self.unsubscribed = []
+
+    def subscribe(self):
+        return self.q
+
+    def unsubscribe(self, q):
+        self.unsubscribed.append(q)
+
+
+class SseWfile(Wfile):
+    def __init__(self, fail_after=None):
+        super().__init__(fail_after)
+        self.flushes = 0
+
+    def flush(self):
+        self.flushes += 1
+
+
+def run_events(script, fail_after, error=BrokenPipeError):
+    q = ScriptQueue(script)
+    fb = FakeBroadcaster(q)
+    headers, codes = [], []
+    saved = web.INTAKE_EVENTS
+    web.INTAKE_EVENTS = fb
+    try:
+        with Harness() as t:
+            h = t.h
+            h.wfile = SseWfile(fail_after)
+            if error is not BrokenPipeError:
+                orig = h.wfile.write
+
+                def write(b, orig=orig):
+                    if h.wfile.writes >= fail_after:
+                        raise error()
+                    return orig(b)
+                h.wfile.write = write
+            h.send_response = lambda code: codes.append(code)
+            h.send_header = lambda k, v: headers.append((k, v))
+            h.end_headers = lambda: None
+            h._intake_events()
+            return dict(q=q, fb=fb, headers=headers, codes=codes, wfile=h.wfile,
+                        text=h.wfile.data.decode(), state_reads=t.state_reads)
+    finally:
+        web.INTAKE_EVENTS = saved
+
+
+def frames(text):
+    return [f for f in text.split("\n\n") if f]
+
+
+r = run_events(["kc-s24", "EMPTY", "gone-id", "kc-s24"], fail_after=4)
+check(r["codes"] == [200], f"events 200 {r['codes']}")
+check(("Content-Type", "text/event-stream") in r["headers"], f"event-stream {r['headers']}")
+check(("Cache-Control", "no-store") in r["headers"], f"no-store {r['headers']}")
+check(("X-Accel-Buffering", "no") in r["headers"], f"no proxy buffering {r['headers']}")
+fs = frames(r["text"])
+check(len(fs) == 4, f"hello, intake, ping, intake {fs}")
+check(fs[0] == 'event: hello\ndata: {"sources": ["kc-s24"]}', f"hello first {fs[0]!r}")
+ev1 = fs[1].split("\n")
+check(ev1[0] == "event: intake" and ev1[1].startswith("data: "), f"intake event {fs[1]!r}")
+view = _json.loads(ev1[1][len("data: "):])
+check(view["id"] == "kc-s24" and view["connected"] is True and view["state"] == STATE
+      and set(view) == {"id", "name", "connected", "state", "sampled_at"}, f"intake event carries the view {view}")
+check(fs[2] == ": ping", f"timeout -> ping {fs[2]!r}")
+check(fs[3].startswith("event: intake\n"), "vanished id skipped, next event sent")
+check(r["state_reads"] == 2, f"view read per event, not for the vanished id {r['state_reads']}")
+check(r["q"].timeouts and all(x == 15 for x in r["q"].timeouts), f"waits 15 s {r['q'].timeouts}")
+check(r["wfile"].flushes >= 4, f"flushed after writes {r['wfile'].flushes}")
+check(r["fb"].unsubscribed == [r["q"]], "BrokenPipe -> unsubscribed once")
+
+r = run_events([], fail_after=1, error=ConnectionResetError)
+check(frames(r["text"]) == ['event: hello\ndata: {"sources": ["kc-s24"]}'], f"reset on ping {r['text']!r}")
+check(r["fb"].unsubscribed == [r["q"]], "ConnectionReset -> unsubscribed")
+
+r = run_events([], fail_after=0)
+check(r["text"] == "" and r["fb"].unsubscribed == [r["q"]], "client gone before hello -> unsubscribed")
+
+check("intake_events" in web.HUB_FEATURES, "intake_events advertised in HUB_FEATURES")
+check(isinstance(web.INTAKE_EVENTS, web.intake_events.Broadcaster), "module-level broadcaster")
+
 # --- features -----------------------------------------------------------------
 check("intake" in web.HUB_FEATURES, "intake advertised in HUB_FEATURES")
 
@@ -229,12 +333,16 @@ def route(method, path):
     h._intake_state = lambda iid: seen.append(("state", iid))
     h._intake_stream = lambda iid: seen.append(("stream", iid))
     h._intake_command = lambda iid: seen.append(("command", iid))
+    h._intake_events = lambda: seen.append(("events",))
     h.send_error = lambda code, *a: seen.append(("error", code))
     getattr(h, method)()
     return seen
 
 
 check(route("do_GET", "/api/intake") == [("list",)], "GET /api/intake -> list")
+check(route("do_GET", "/api/intake/events") == [("events",)], "GET events route")
+check(route("do_GET", "/api/intake/events/state") == [("state", "events")], "4-segment routes unchanged by the events route")
+check(route("do_POST", "/api/intake/events") == [("error", 404)], "POST events -> 404")
 check(route("do_GET", "/api/intake/kc-s24/state") == [("state", "kc-s24")], "GET state route")
 check(route("do_GET", "/api/intake/kc-s24/stream.mp3?t=1") == [("stream", "kc-s24")], "GET stream route")
 check(route("do_POST", "/api/intake/kc-s24/command") == [("command", "kc-s24")], "POST command route")

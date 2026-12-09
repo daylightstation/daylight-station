@@ -164,6 +164,7 @@ The central cache (`cache/<plex_id>.mp3`, single-writer via `cache_manager.sh`) 
 | `slot_link.py` | Status words, the link keeper (`keep`, auto-reconnect), Fix + bounded pairing — see "Just works" above |
 | `telemetry_ship.py` | Sends the telemetry spool to the household log store every 5 s (run by the daemon) — see "Observability" |
 | `intake.py` | Audio intake: a phone streams to the hub as to a speaker; config, AVRCP, commands, and the `run` loop — see "Audio intake" |
+| `intake_events.py` | Audio intake push: BlueZ D-Bus signals -> debounced per-source events for `GET /api/intake/events` — see "Audio intake" |
 | `contrib/wireplumber/52-daylight-intake.lua` | Keeps phone streams off the default sink; limits BlueZ roles — see "Audio intake" |
 | `peak_meter.py` | `/api/verify/<color>` peak-meter helper — samples pipewire sink monitor port via `pw-cat` |
 | `validate_config.py` | Pre-flight validation of `devices.yml` (schema, MAC format, queue URLs) — called from `playback-hub.sh` on every load |
@@ -615,6 +616,19 @@ the journal: `intake.sink.started <id>`, `intake.linked <id> <node>`,
 | `GET /api/intake/<id>/state` | one source, same shape |
 | `POST /api/intake/<id>/command` | body `{"command": "play"\|"pause"\|"stop"\|"next"\|"previous"}`; 400 unknown command, 502 phone refused |
 | `GET /api/intake/<id>/stream.mp3` | live MP3 of the sink; 503 when no audio comes out of the pipeline |
+| `GET /api/intake/events` | Server-Sent Events: `hello` (`{sources: [ids]}`) on connect, then `intake` with the full state view (same shape as `/state`) whenever a source changes, and a `: ping` comment every 15 s of quiet |
+
+**Push.** `intake_events.py` (started by `web.py` at server start) listens on
+the system bus for BlueZ `PropertiesChanged` under each entry's device path:
+`MediaPlayer1` Status/Track/Position, `MediaTransport1` State, `Device1`
+Connected, `MediaControl1` Player/Connected. A burst of signals for one source
+(play/pause sends Position, Status, Position within ~50 ms) becomes one
+`intake` event 150 ms after the first. The backend holds
+`/api/intake/events` open to react at once and keeps polling `/api/intake`
+as a slow fallback. Without `python3-dbus` / `python3-gi` or a system bus,
+`web.py` logs `intake.events.unavailable <err>` once and serves the stream
+with pings only; a main loop that dies logs `intake.events.loop.failed` and
+restarts after 5 s.
 
 **Pairing a phone** (once, on the entry's controller):
 
@@ -1147,7 +1161,7 @@ on boot via linger — `loginctl enable-linger kckern`):
 | Unit | Role | Restart after changing |
 |------|------|------------------------|
 | `playback-hub.service` | the `playback-hub.sh monitor` daemon (+ its `slot_link.py keep` child and the `telemetry_ship.py` runs) | `playback-hub.sh`, `slot_link.py` (`telemetry_ship.py` is read fresh every run) |
-| `playback-hub-web.service` | `web.py` REST API on :8080 | `web.py`, `peak_meter.py`, `slot_link.py`, `intake.py` |
+| `playback-hub-web.service` | `web.py` REST API on :8080 | `web.py`, `peak_meter.py`, `slot_link.py`, `intake.py`, `intake_events.py` |
 | `playback-hub-intake.service` | `intake.py run`, the audio intake loop (unit file in `contrib/systemd/`, install to `~/.config/systemd/user/`) | `intake.py` |
 
 Restarting `playback-hub.service` stops every slot's mpv — deploy it only when
@@ -1155,7 +1169,7 @@ Restarting `playback-hub.service` stops every slot's mpv — deploy it only when
 
 ```bash
 # deploy + reload (run the systemctl as kckern with the user bus)
-scp peak_meter.py playback-hub.sh web.py slot_link.py telemetry_ship.py intake.py {user}@{env.playback_hub_host}:~/playback-hub/
+scp peak_meter.py playback-hub.sh web.py slot_link.py telemetry_ship.py intake.py intake_events.py {user}@{env.playback_hub_host}:~/playback-hub/
 ssh {env.playback_hub_host} 'sudo -u kckern XDG_RUNTIME_DIR=/run/user/1000 \
   systemctl --user restart playback-hub-web.service playback-hub.service'
 ```
