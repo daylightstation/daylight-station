@@ -107,6 +107,8 @@ export function createLiveStreamKeeper({
   }
 
   const onPlaying = () => {
+    // A play() promise some browsers never settle must not block retries.
+    pending = false;
     playAttempt = 0;
     reloadAttempt = 0;
     clearPlayTimer();
@@ -114,6 +116,7 @@ export function createLiveStreamKeeper({
     standDownReset();
   };
   const onPause = () => {
+    pending = false;
     if (disposed || hidden() || fightSuspended) return;
     const t = now();
     replays = replays.filter((at) => t - at < PAUSE_FIGHT_WINDOW_MS);
