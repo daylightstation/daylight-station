@@ -9,9 +9,18 @@
  *     kind: started | progressed | changed | ended
  *     data: the session snapshot, or { sourceId } for ended
  *
+ * Published types:
+ *   intake.session.started | progressed | changed  — data = full snapshot
+ *     ({ sourceId, sourceName, transport, track, positionMs, sampledAt })
+ *   intake.session.ended                            — data = { sourceId }
+ *
  * A source that is disconnected, has no observation, or is no longer listed
  * ends its session. A malformed observation for one source logs
- * `intake.observe.invalid` and the other sources carry on.
+ * `intake.observe.invalid` and the other sources carry on. A publish that
+ * throws logs `intake.publish.failed` and the remaining events still go out.
+ * After `endAfterFailures` (default 3) consecutive gateway failures every
+ * session is ended (once per outage): a hub that cannot be read cannot vouch
+ * that the phone is still playing.
  *
  * Loop semantics (mirrors HubStatusBroadcaster):
  *   - SERIAL — ticks never overlap; tick()/refresh() during one in flight
@@ -23,9 +32,19 @@
  *       backoffMs = min(maxBackoff, interval * 2 ** min(failures, 4))
  *   - On the first success after a streak: `intake.observe.recovered`, and
  *     the cadence returns to `intervalMs`.
- *   - Never throws out of the loop.
+ *   - Never throws out of the loop: an unexpected error logs
+ *     `intake.observe.loop_error` and the loop carries on after a backoff
+ *     wait. Only when that wait itself fails does the loop stop
+ *     (`intake.observe.loop_stopped`); start() can then restart it.
  *
- * Lifecycle: start() is idempotent; stop() awaits the in-flight iteration.
+ * Lifecycle: start() is idempotent; stop() awaits the in-flight iteration
+ * (up to one wait). Each start() runs a new generation; a loop from an older
+ * generation exits when it wakes, so stop() then start() never leaves two
+ * loops polling.
+ *
+ * refresh(): false without polling while stopped. While a tick is in flight
+ * it chains one follow-up tick (shared by every refresh made meanwhile), so
+ * the answer reflects the state after the caller's command.
  */
 
 import { ValidationError } from '#domains/core/errors/index.mjs';
@@ -40,11 +59,14 @@ export class IntakeObserver {
   /** @type {() => number} */ #clock;
   /** @type {number} */ #intervalMs;
   /** @type {number} */ #maxBackoffMs;
+  /** @type {number} */ #endAfterFailures;
   /** @type {object} */ #logger;
 
   #running = false;
+  #generation = 0;
   #loopPromise = null;
   /** @type {Promise<boolean>|null} */ #ticking = null;
+  /** @type {Promise<boolean>|null} */ #followUp = null;
   #consecutiveFailures = 0;
   /** Sources whose last observation was malformed (warn once per streak). */
   #invalid = new Set();
@@ -58,6 +80,7 @@ export class IntakeObserver {
    *   clock?: () => number,
    *   intervalMs?: number,
    *   maxBackoffMs?: number,
+   *   endAfterFailures?: number,
    *   logger?: object
    * }} deps
    */
@@ -69,6 +92,7 @@ export class IntakeObserver {
     clock = () => Date.now(),
     intervalMs = 1000,
     maxBackoffMs = 15000,
+    endAfterFailures = 3,
     logger,
   } = {}) {
     if (!gateway) throw new Error('IntakeObserver: gateway required');
@@ -86,6 +110,7 @@ export class IntakeObserver {
     this.#clock = clock;
     this.#intervalMs = intervalMs;
     this.#maxBackoffMs = maxBackoffMs;
+    this.#endAfterFailures = endAfterFailures;
     this.#logger = logger || console;
   }
 
@@ -93,15 +118,17 @@ export class IntakeObserver {
   start() {
     if (this.#running) return;
     this.#running = true;
-    this.#loopPromise = this.#run();
+    const generation = ++this.#generation;
+    this.#loopPromise = this.#run(generation);
   }
 
   /** Stop the loop. Awaits the in-flight iteration. */
   async stop() {
     this.#running = false;
-    if (this.#loopPromise) {
-      await this.#loopPromise;
-      this.#loopPromise = null;
+    const loop = this.#loopPromise;
+    if (loop) {
+      await loop;
+      if (this.#loopPromise === loop) this.#loopPromise = null;
     }
   }
 
@@ -118,11 +145,22 @@ export class IntakeObserver {
 
   /**
    * Tick now, outside the cadence — after a command, so screens settle on
-   * the phone's new state at once.
+   * the phone's new state at once. False without polling while stopped.
+   * A tick already in flight may have read the phone before the command, so
+   * one follow-up tick is chained after it and shared by every refresh made
+   * meanwhile.
    * @returns {Promise<boolean>}
    */
   refresh() {
-    return this.tick();
+    if (!this.#running) return Promise.resolve(false);
+    if (!this.#ticking) return this.tick();
+    if (!this.#followUp) {
+      this.#followUp = this.#ticking.then(() => {
+        this.#followUp = null;
+        return this.tick();
+      });
+    }
+    return this.#followUp;
   }
 
   async #observe() {
@@ -160,6 +198,7 @@ export class IntakeObserver {
           nextProbeMs,
         });
       }
+      if (this.#consecutiveFailures === this.#endAfterFailures) this.#endAll();
       return false;
     }
   }
@@ -185,13 +224,33 @@ export class IntakeObserver {
     }
   }
 
+  /** The hub has been unreachable too long: end every session. */
+  #endAll() {
+    const now = this.#clock();
+    const sessions = this.#registry.list();
+    if (sessions.length > 0) {
+      this.#logger.info?.('intake.observe.sessions_ended_on_outage', {
+        consecutiveFailures: this.#consecutiveFailures, sessionCount: sessions.length,
+      });
+    }
+    for (const session of sessions) {
+      this.#publish(this.#registry.end(session.sourceId), session.sourceId, now);
+    }
+  }
+
+  /** Publish one registry result; a failed publish is logged, never thrown. */
   #publish({ kind, session }, sourceId, now) {
     if (kind === 'unchanged') return;
-    this.#eventPublisher.publish({
-      topic: TOPIC,
-      type: `intake.session.${kind}`,
-      data: session ? session.toSnapshot(now) : { sourceId },
-    });
+    const type = `intake.session.${kind}`;
+    try {
+      this.#eventPublisher.publish({
+        topic: TOPIC,
+        type,
+        data: session ? session.toSnapshot(now) : { sourceId },
+      });
+    } catch (err) {
+      this.#logger.warn?.('intake.publish.failed', { type, sourceId, error: err?.message });
+    }
   }
 
   /** @returns {number} ms until the next tick, before subtracting elapsed */
@@ -201,13 +260,32 @@ export class IntakeObserver {
       : Math.min(this.#maxBackoffMs, this.#intervalMs * 2 ** Math.min(this.#consecutiveFailures, 4));
   }
 
-  async #run() {
-    while (this.#running) {
-      const startedAt = this.#clock();
-      await this.tick();
-      if (!this.#running) break;
-      const elapsed = this.#clock() - startedAt;
-      await this.#scheduler.wait(Math.max(0, this.#delay() - elapsed));
+  /** @param {number} generation this loop's start() generation */
+  async #run(generation) {
+    const current = () => this.#running && generation === this.#generation;
+    try {
+      while (current()) {
+        try {
+          const startedAt = this.#clock();
+          await this.tick();
+          if (!current()) break;
+          const elapsed = this.#clock() - startedAt;
+          await this.#scheduler.wait(Math.max(0, this.#delay() - elapsed));
+        } catch (err) {
+          const backoffMs = Math.min(this.#maxBackoffMs, this.#intervalMs * 2);
+          this.#logger.warn?.('intake.observe.loop_error', { error: err?.message, nextTickMs: backoffMs });
+          if (!current()) break;
+          try {
+            await this.#scheduler.wait(backoffMs);
+          } catch (waitErr) {
+            // No working timer: stop instead of spinning. start() can restart.
+            this.#logger.error?.('intake.observe.loop_stopped', { error: waitErr?.message });
+            break;
+          }
+        }
+      }
+    } finally {
+      if (generation === this.#generation) this.#running = false;
     }
   }
 }

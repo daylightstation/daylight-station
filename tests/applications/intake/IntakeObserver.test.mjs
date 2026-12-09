@@ -180,16 +180,131 @@ describe('IntakeObserver', () => {
     expect(gateway.listCalls).toBe(2);
   });
 
-  it('refresh() shares a tick already in flight', async () => {
-    let release;
+  it('refresh() returns false without polling when stopped', async () => {
     gateway.setSources([source()]);
-    gateway.listHook = () => new Promise((r) => { release = r; });
+    expect(await observer.refresh()).toBe(false);
+    expect(gateway.listCalls).toBe(0);
+  });
+
+  it('refresh() during a tick in flight chains exactly one follow-up tick', async () => {
+    const releases = [];
+    gateway.setSources([source()]);
+    gateway.listHook = () => new Promise((r) => releases.push(r));
+    observer.start();                       // loop tick #1 in flight
+    await settle();
     const a = observer.refresh();
     const b = observer.refresh();
     expect(b).toBe(a);
-    release();
+    releases.shift()();                     // finish tick #1
+    await settle();
+    expect(gateway.listCalls).toBe(2);      // follow-up started, after #1
+    releases.shift()();
     expect(await a).toBe(true);
-    expect(gateway.listCalls).toBe(1);
-    expect(published).toHaveLength(1);
+    expect(gateway.listCalls).toBe(2);
+    const stopping = observer.stop();
+    scheduler.releaseAll();
+    await stopping;
+  });
+
+  it('refresh() with nothing in flight runs one tick', async () => {
+    gateway.setSources([]);
+    observer.start();
+    await settle();                         // loop tick done, now waiting
+    expect(await observer.refresh()).toBe(true);
+    expect(gateway.listCalls).toBe(2);
+    const stopping = observer.stop();
+    scheduler.releaseAll();
+    await stopping;
+  });
+
+  it('the loop survives a scheduler that rejects once', async () => {
+    gateway.setSources([]);
+    let failOnce = true;
+    const realWait = scheduler.wait.bind(scheduler);
+    scheduler.wait = (ms) => {
+      if (failOnce) { failOnce = false; return Promise.reject(new Error('timer broke')); }
+      return realWait(ms);
+    };
+    observer.start();
+    await settle();                         // tick 1, wait rejects, backoff wait parks
+    expect(logger.events('warn')).toContain('intake.observe.loop_error');
+    scheduler.release();
+    await settle();                         // tick 2
+    scheduler.release();
+    await settle();                         // tick 3
+    expect(gateway.listCalls).toBe(3);
+    const stopping = observer.stop();
+    scheduler.releaseAll();
+    await stopping;
+  });
+
+  it('the loop can be restarted after it stops on its own', async () => {
+    gateway.setSources([]);
+    scheduler.wait = () => Promise.reject(new Error('timer broke'));
+    observer.start();
+    await settle();
+    expect(logger.events('error')).toContain('intake.observe.loop_stopped');
+    const calls = gateway.listCalls;
+    scheduler.wait = (ms) => ManualScheduler.prototype.wait.call(scheduler, ms);
+    observer.start();
+    await settle();
+    expect(gateway.listCalls).toBe(calls + 1);
+    const stopping = observer.stop();
+    scheduler.releaseAll();
+    await stopping;
+  });
+
+  it('stop() then start() without awaiting leaves exactly one loop', async () => {
+    gateway.setSources([]);
+    observer.start();
+    await settle();                         // loop 1 parked in wait
+    const stopping = observer.stop();
+    observer.start();                       // loop 2 starts at once
+    await settle();
+    expect(gateway.listCalls).toBe(2);
+    scheduler.releaseAll();                 // wakes both; loop 1 must exit
+    await settle();
+    expect(gateway.listCalls).toBe(3);
+    scheduler.release();
+    await settle();
+    expect(gateway.listCalls).toBe(4);
+    await stopping;
+    const final = observer.stop();
+    scheduler.releaseAll();
+    await final;
+  });
+
+  it('ends every session once after endAfterFailures consecutive failures', async () => {
+    gateway.setSources([source(), source({ id: 'ipad', name: 'iPad', title: 'Reverie' })]);
+    await observer.tick();
+    published.length = 0;
+    gateway.setError(new Error('hub down'));
+    await observer.tick();
+    await observer.tick();
+    expect(published).toEqual([]);
+    await observer.tick();                  // third failure
+    expect(published).toEqual([
+      { topic: 'intake:session', type: 'intake.session.ended', data: { sourceId: 'pixel' } },
+      { topic: 'intake:session', type: 'intake.session.ended', data: { sourceId: 'ipad' } },
+    ]);
+    expect(registry.list()).toEqual([]);
+    await observer.tick();
+    expect(published).toHaveLength(2);
+  });
+
+  it('a publish failure is logged and the other events still go out', async () => {
+    gateway.setSources([source(), source({ id: 'ipad', name: 'iPad', title: 'Reverie' })]);
+    let first = true;
+    const sent = [];
+    const flaky = new IntakeObserver({
+      gateway, registry, scheduler, logger, clock: () => now,
+      eventPublisher: { publish: (e) => { if (first) { first = false; throw new Error('bus gone'); } sent.push(e); } },
+    });
+    expect(await flaky.tick()).toBe(true);
+    expect(sent.map((e) => e.data.sourceId)).toEqual(['ipad']);
+    const failed = logger.entries.find((e) => e.event === 'intake.publish.failed');
+    expect(failed.level).toBe('warn');
+    expect(failed.data).toMatchObject({ type: 'intake.session.started', sourceId: 'pixel' });
+    expect(logger.events('warn')).not.toContain('intake.observe.failed');
   });
 });

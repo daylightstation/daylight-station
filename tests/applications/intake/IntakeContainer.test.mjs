@@ -63,10 +63,14 @@ describe('IntakeContainer', () => {
       status: 'paused', positionMs: 0, sampledAt: 1000,
       track: { title: 'Clair de Lune', artist: null, album: null, durationMs: null }
     } }]);
-    const c = new IntakeContainer(deps);
+    const parked = { wait: () => new Promise(() => {}) };
+    const c = new IntakeContainer({ ...deps, scheduler: parked });
+    await c.start();
+    await settle();                         // first loop tick done, loop parked
+    expect(gateway.listCalls).toBe(1);
     await c.sendIntakeCommand.execute('pixel', 'pause');
     expect(gateway.sends).toEqual([{ id: 'pixel', command: 'pause' }]);
-    expect(gateway.listCalls).toBe(1);
+    expect(gateway.listCalls).toBe(2);
     expect(published.map((e) => e.type)).toEqual(['intake.session.started']);
     expect(c.listIntakeSessions.execute()).toHaveLength(1);
   });
