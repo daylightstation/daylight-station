@@ -23,7 +23,7 @@ const ROADMAP = {
   piano: [...KIOSK, 'synth', 'midi-bridge', 'bluetooth-controls', 'audio-guard'],
   // Phase 6: the microphone, the app launcher for RetroArch, the lease gate, Bluetooth gamepads.
   // Remote keys reach the page as ordinary keydown through webview-host.
-  shield: [...KIOSK, 'bluetooth-controls', 'mic-bridge', 'lease-gate'],
+  shield: [...KIOSK, 'bluetooth-controls', 'mic-bridge', 'lease-gate', 'files'],
 };
 const SWITCHES = {
   portal: ['hid.enabled', 'volumeKeys.enabled', 'presence.enabled'],
