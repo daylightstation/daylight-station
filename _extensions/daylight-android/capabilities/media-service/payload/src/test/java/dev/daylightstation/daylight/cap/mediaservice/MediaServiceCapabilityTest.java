@@ -511,9 +511,9 @@ public class MediaServiceCapabilityTest {
                 sent.add("GET " + url);
                 if (url.endsWith("/config")) return new Reply(200, "{\"devices\":{\"office-tv\":{\"fleet\":true,\"name\":\"Office\"},"
                         + "\"gametab\":{\"fleet\":true,\"name\":\"Game tablet\"},\"garage-tv\":{\"fleet\":true}}}");
-                if (url.endsWith("/media/screens")) return new Reply(200, "{\"screens\":[{\"id\":\"fleet:office-tv\",\"screenId\":\"office-tv\",\"wakeable\":true},"
-                        + "{\"id\":\"fleet:gametab\",\"screenId\":\"gametab\",\"wakeable\":false},"
-                        + "{\"id\":\"browser:mac-1d0c\",\"screenId\":null,\"name\":\"Mac\",\"online\":true,\"wakeable\":false}]}");
+                if (url.endsWith("/media/screens")) return new Reply(200, "{\"screens\":[{\"id\":\"fleet:office-tv\",\"screenId\":\"office-tv\",\"wakeable\":true,\"power\":\"device\",\"volume\":false},"
+                        + "{\"id\":\"fleet:gametab\",\"screenId\":\"gametab\",\"wakeable\":false,\"power\":\"screen\",\"volume\":true},"
+                        + "{\"id\":\"browser:mac-1d0c\",\"screenId\":null,\"name\":\"Mac\",\"online\":true,\"wakeable\":false,\"power\":null,\"volume\":false}]}");
                 return new Reply(200, "{\"ok\":true}");
             }
             @Override public Reply postJson(String url, String json) { throw new AssertionError(); }
@@ -526,9 +526,30 @@ public class MediaServiceCapabilityTest {
         assertFalse(byId.get("gametab").getBoolean("wakeable"));
         assertFalse("home did not say", byId.get("garage-tv").has("wakeable"));
         assertFalse("a browser screen has no wake path", byId.get("browser:mac-1d0c").getBoolean("wakeable"));
+        // What the power button toggles and whether volume steps ride along the same way.
+        assertEquals("device", byId.get("office-tv").getString("power"));
+        assertEquals("screen", byId.get("gametab").getString("power"));
+        assertFalse("no power button", byId.get("browser:mac-1d0c").has("power"));
+        assertFalse(byId.get("office-tv").getBoolean("volume"));
+        assertTrue(byId.get("gametab").getBoolean("volume"));
+        assertFalse("home did not say", byId.get("garage-tv").has("power") || byId.get("garage-tv").has("volume"));
         assertEquals(2, sent.size());
         assertTrue(cap.call(new JSONObject().put("op", "screen-wake").put("device", "office-tv")).body.getBoolean("woken"));
         assertTrue(sent.get(2), sent.get(2).endsWith("/api/v1/device/office-tv/on"));
+        // The power button and Vol +/−: home's toggle routes, home's volume step.
+        cap.call(new JSONObject().put("op", "screen-power").put("device", "office-tv").put("power", "device"));
+        assertTrue(sent.get(3), sent.get(3).endsWith("/api/v1/device/office-tv/toggle"));
+        cap.call(new JSONObject().put("op", "screen-power").put("device", "gametab").put("power", "screen"));
+        assertTrue(sent.get(4), sent.get(4).endsWith("/api/v1/device/gametab/screen/toggle"));
+        cap.call(new JSONObject().put("op", "screen-volume").put("device", "gametab").put("step", "up"));
+        assertTrue(sent.get(5), sent.get(5).endsWith("/api/v1/device/gametab/volume/+"));
+        cap.call(new JSONObject().put("op", "screen-volume").put("device", "gametab").put("step", "down"));
+        assertTrue(sent.get(6), sent.get(6).endsWith("/api/v1/device/gametab/volume/-"));
+        // Anything else is refused before a call.
+        assertEquals(400, cap.call(new JSONObject().put("op", "screen-power").put("device", "office-tv").put("power", "mains")).status);
+        assertEquals(400, cap.call(new JSONObject().put("op", "screen-volume").put("device", "gametab").put("step", "max")).status);
+        assertEquals(400, cap.call(new JSONObject().put("op", "screen-volume").put("device", "../x").put("step", "up")).status);
+        assertEquals(7, sent.size());
     }
 
     @Test public void aKeyedMediaLinkStartsThePlayerWithAContentIdAndNothingElse() throws Exception {
