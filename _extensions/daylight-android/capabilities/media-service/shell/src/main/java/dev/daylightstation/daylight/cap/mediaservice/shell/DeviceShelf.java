@@ -37,8 +37,8 @@ import java.util.concurrent.ExecutorService;
  * a player. Takes no room when the player has neither pins nor plays.
  */
 final class DeviceShelf {
-    /** Starts a tile on the player: {@code how} is "play" (one item) or "queue" (a collection). */
-    interface Play { void start(String how, String contentId, String title, String art); }
+    /** Starts a tile on the player: {@code mediaId} is the tile's (ShelfTiles.Tile.mediaId), read by Starting.screenLoad. */
+    interface Play { void start(String mediaId, String title, String art); }
 
     private static final long WAIT_MS = 6_000;
     private static final int COVER_PX = 240;
@@ -139,9 +139,9 @@ final class DeviceShelf {
         cell.setContentDescription(tile.title + (tile.pinned ? ", pinned" : ""));
         UiTelemetry.tag(cell, tile.pinned ? "shelf.pinned" : "shelf.played");
         cell.setOnClickListener(v -> {
-            UiTelemetry.note(PayloadMedia.OBSERVE, "remote.shelf.play", "device", device, "id", tile.playId,
-                    "how", tile.how, "pinned", tile.pinned, "kind", tile.kind);
-            play.start(tile.how, tile.playId, tile.title, tile.thumbnail);
+            UiTelemetry.note(PayloadMedia.OBSERVE, "remote.shelf.play", "device", device, "id", tile.mediaId,
+                    "pinned", tile.pinned, "kind", tile.kind);
+            play.start(tile.mediaId, tile.title, tile.thumbnail);
         });
         cell.setOnLongClickListener(v -> { togglePin(tile); return true; });
         return cell;

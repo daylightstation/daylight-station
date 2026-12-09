@@ -1,5 +1,6 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -24,15 +25,20 @@ public class ShelfTilesTest {
         assertEquals("plex:2", tiles.get(1).id);
     }
 
-    @Test public void aShowCarriesOnFromItsLastEpisodeAndAnAlbumQueues() throws Exception {
+    @Test public void aShowCarriesOnInsideItsQueueAndAnAlbumQueues() throws Exception {
         JSONObject shelf = new JSONObject().put("played", new JSONArray()
-                .put(it("plex:show", "collection", "show").put("lastContentId", "plex:e5"))
-                .put(it("plex:album", "collection", "album")));
+                .put(it("plex:59493", "collection", "show").put("lastContentId", "plex:266154"))
+                .put(it("plex:album", "collection", "album"))
+                .put(it("plex:bare", "collection", "show"))
+                .put(it("plex:671918#2", "item", "movie")));
         List<ShelfTiles.Tile> tiles = ShelfTiles.of(shelf);
-        assertEquals("play", tiles.get(0).how);
-        assertEquals("plex:e5", tiles.get(0).playId);
-        assertEquals("queue", tiles.get(1).how);
-        assertEquals("plex:album", tiles.get(1).playId);
+        // The show's queue from the episode played here last: never the episode alone (a one-item queue, no Next).
+        assertEquals("p:plex:266154|plex:59493", tiles.get(0).mediaId);
+        assertArrayEquals(new String[] { "queue", "plex:59493", "plex:266154" }, Starting.screenLoad(tiles.get(0).mediaId));
+        assertEquals("c:plex:album", tiles.get(1).mediaId);
+        assertEquals("a show with no last episode plays from home's start", "c:plex:bare", tiles.get(2).mediaId);
+        assertEquals("p:plex:671918#2", tiles.get(3).mediaId);
+        assertArrayEquals(new String[] { "play", "plex:671918#2", "" }, Starting.screenLoad(tiles.get(3).mediaId));
     }
 
     @Test public void atMostTwoRowsOfFour() throws Exception {

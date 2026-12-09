@@ -159,8 +159,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         remoteStatus = extras.getString(RemoteControlService.EXTRA_STATUS, "");
         remoteReach = extras.getString(RemoteControlService.EXTRA_REACH, "");
         remoteLocked = extras.getString(RemoteControlService.EXTRA_LOCKED, "");
+        remoteContext = ShowContext.decode(extras.getString(RemoteControlService.EXTRA_CONTEXT, ""));
         render();
     }
+    /** The screen's current item's show and season (RemoteControlService.EXTRA_CONTEXT): View season / View show. */
+    private ShowContext remoteContext = ShowContext.NONE;
     /** The target's refused controls (RemoteControlService.EXTRA_LOCKED); "" for a screen. */
     private String remoteLocked = "";
     /** Over the stage while the screen has nothing to play: what to start there, or a way out. */
@@ -1044,6 +1047,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         remoteStatus = "";
         remoteReach = "";
         remoteLocked = "";
+        remoteContext = ShowContext.NONE;
         earlyExtras = null;
         shownArtwork = null;
         // A pad the zone opened for the last target (a bare deck) does not carry over; one the person chose does.
@@ -2596,7 +2600,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             }
             if (load != null) {
                 note("player.starting", "how", "screen");
-                startOnScreen(load[0], load[1], shuffle, s.title, s.art, s.longForm);
+                startOnScreen(load, shuffle, s.title, s.art, s.longForm);
                 return;
             }
         }
@@ -2868,6 +2872,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 speedButton.setTextColor(Math.abs(speed - 1f) > 0.001f ? theme.primary : theme.ink);
             }
             repeatButton.setVisibility(sf.controls.repeat ? View.VISIBLE : View.GONE);
+            placeShuffle(ShuffleControl.Slot.SHUFFLE);
+            renderContext(false);
             lyricsButton.setVisibility(sf.controls.lyrics && begun.textKind.isEmpty() ? View.VISIBLE : View.GONE);
             // A tapped text item opens on its stage at once (spec 5.7: the row's header and Loading, never
             // the cover first, and the text stage stays up when it was already); anything else on the cover.
@@ -2914,6 +2920,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // An idle screen: the header already says Ready and the panel is the invitation; no title line.
         title.setVisibility(bareDeck && idleScreen ? View.GONE : View.VISIBLE);
         title.setTextColor(hasItem ? theme.ink : theme.inkMuted);
+        renderContext(hasItem);
         if (hasItem) {
             namesMeta = meta;
             renderNames();
@@ -2991,15 +2998,18 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
         boolean shuffled = c != null && c.getShuffleModeEnabled();
         int mode = c == null ? Player.REPEAT_MODE_OFF : c.getRepeatMode();
-        toggle(shuffleButton, shuffled, hasItem && can(Player.COMMAND_SET_SHUFFLE_MODE), shuffled ? "Shuffle, on" : "Shuffle, off");
-        if (hasItem && shuffleRefused()) {
+        // Where shuffle sits and whether it works (ShuffleControl): a screen's video keeps it beside speed, and a
+        // screen with one item queued shows it dimmed; the state is the screen's own (its snapshot's config.shuffle).
+        ShuffleControl sc = shuffleControl(hasItem, jumps);
+        toggle(shuffleButton, shuffled, sc.works, sc.description(shuffled, targetName));
+        if (sc.why != ShuffleControl.Why.NONE) {
             // Dimmed as unavailable, but a tap still answers (shuffleTapped says why).
             shuffleButton.setEnabled(true);
-            shuffleButton.setContentDescription("Shuffle, not available on " + targetName);
         }
+        placeShuffle(sc.slot);
         // Long items trade shuffle for speed; music never shows one (the session holds it at 1x).
         float speed = c == null ? 1f : c.getPlaybackParameters().speed;
-        shuffleButton.setVisibility(jumps ? View.GONE : View.VISIBLE);
+        shuffleButton.setVisibility(sc.slot == ShuffleControl.Slot.NONE ? View.GONE : View.VISIBLE);
         speedButton.setVisibility(jumps ? View.VISIBLE : View.GONE);
         speedButton.setText(LongForm.speedLabel(speed));
         speedButton.setTextColor(Math.abs(speed - 1f) > 0.001f ? theme.primary : theme.ink);
@@ -3098,6 +3108,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         enable(prev, false);
         enable(next, false);
         for (View v : new View[] { shuffleButton, repeatButton, queueButton, lyricsButton, speedButton, leftEdgeBox, rightEdgeBox }) enable(v, false);
+        renderContext(false);
         moreButton.setImageTintList(ColorStateList.valueOf(theme.inkMuted));
         enable(moreButton, false);
         lyricsBadge.setVisibility(View.GONE);
@@ -4421,7 +4432,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             if (shelf == null || !target.equals(shelfFor)) {
                 shelfFor = target;
                 shelf = new DeviceShelf(this, theme, media, io, target,
-                        (how, id, title, art) -> startOnScreen(how, id, false, title, art, false));
+                        (mediaId, title, art) -> {
+                            String[] load = Starting.screenLoad(mediaId);
+                            if (load != null) startOnScreen(load, false, title, art, false);
+                        });
             }
             if (shelf.view().getParent() instanceof ViewGroup) ((ViewGroup) shelf.view().getParent()).removeView(shelf.view());
             startList.addView(shelf.view());
@@ -4453,7 +4467,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                         () -> {
                             // Continue listening is long audio only: a book's frame from the first draw.
                             if (here) playHereNow(mediaId, false, title, item.optString("subtitle"), item.optString("art"), true);
-                            else startOnScreen("play", id, false, title, item.optString("art"), true);
+                            else startOnScreen(new String[] { "play", id, "" }, false, title, item.optString("art"), true);
                         }, item.optString("art")));
             }
         } catch (Exception unreadable) { /* the Play tab fills this cache; without it the list is shorter */ }
@@ -4464,7 +4478,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             startList.addView(startRow(0, p.title, null, "start.playlist",
                     () -> {
                         if (here) playHereNow("c:" + id, true, p.title, "", p.art, false);
-                        else startOnScreen("queue", id, true, p.title, p.art, false);
+                        else startOnScreen(new String[] { "queue", id, "" }, true, p.title, p.art, false);
                     }, p.art));
         }
         if (here) {
@@ -4534,8 +4548,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         render();
     }
 
-    /** One tap starts it on the screen (the web's Play on); the player then follows what the screen does. */
-    private void startOnScreen(String how, String contentId, boolean shuffle, String title, String art, boolean longForm) {
+    /** How long the start waits for home to name an episode's show (EpisodeContext); without an answer it goes as it was. */
+    private static final long CONTEXT_WAIT_MS = 3_000;
+
+    /**
+     * One tap starts it on the screen (the web's Play on); the player then follows what the screen does.
+     * {@code load} is {how, content id, start item} (Starting.screenLoad). One Plex item is first asked of home
+     * for its show (EpisodeContext): an episode goes as its show's queue started at itself, never alone.
+     */
+    private void startOnScreen(String[] load, boolean shuffle, String title, String art, boolean longForm) {
         final String device = target, name = targetName;
         final Starting mine = new Starting(device, "", title, "", art, SystemClock.elapsedRealtime());
         mine.longForm = longForm;
@@ -4547,11 +4568,21 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         main.postDelayed(this::render, Starting.SLOW_MS + 50);
         main.postDelayed(this::render, mine.giveUpMs + 50);
         render();
-        note("player.start", "how", how);
+        note("player.start", "how", load[0], "start", !EpisodeContext.item(load).isEmpty(), "shuffle", shuffle);
         startIo.execute(() -> {
             String line;
             try {
-                JSONObject request = ScreenCommands.load(device, how, contentId, shuffle);
+                String[] sent = load;
+                if (EpisodeContext.asks(load)) {
+                    try {
+                        JSONObject parents = new JSONObject(media.parents(EpisodeContext.item(load), CONTEXT_WAIT_MS)).optJSONObject("parents");
+                        sent = EpisodeContext.inShow(load, parents);
+                    } catch (Exception unanswered) {
+                        Log.w(TAG, "start on screen: no show context (" + unanswered.getClass().getSimpleName() + "), sent as asked");
+                    }
+                    if (sent != load) Log.i(TAG, "start on screen: an episode goes in its show's queue " + sent[1] + " from " + sent[2]);
+                }
+                JSONObject request = ScreenCommands.load(device, sent[0], sent[1], shuffle, sent[2]);
                 JSONObject reply = new JSONObject(media.screenCommand(request, PlayBudget.SCREEN_MS));
                 boolean ok = reply.optBoolean("accepted", false);
                 line = startLine(reply, name);
@@ -4675,7 +4706,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     speakerOffer = null;
                     speakerStart.done();
                     NowPlayingNote.starting(device, name, title, "", art, SystemClock.elapsedRealtime(), "c:" + listId);
-                    startOnScreen("queue", listId, shuffle, title, art, longForm);
+                    startOnScreen(new String[] { "queue", listId, "" }, shuffle, title, art, longForm);
                 };
                 switch (decision) {
                     case SEND:
@@ -5997,6 +6028,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         albumLine.setOnClickListener(v -> lookupLine(albumLine, "albums"));
         UiTelemetry.tag(artistLine, "player.artist");
         UiTelemetry.tag(albumLine, "player.album");
+        deck.addView(buildContextRow(), new LinearLayout.LayoutParams(-1, -2));
         chapterLine = centred();
         chapterLine.setPadding(0, dp(Space.XS), 0, 0);
         chapterLine.setVisibility(View.GONE);
@@ -6058,11 +6090,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         moreButton.setOnClickListener(v -> openMore());
         repeatButton = icon(R.drawable.daylight_np_repeat, "Repeat", 0, this::cycleRepeat);
         // Where it plays is the header's Switch (DeviceSurface): the row has no Play on button of its own.
+        UiTelemetry.tag(shuffleButton, "player.shuffle");
         for (ImageButton b : new ImageButton[] { queueButton, lyricsButton, shuffleButton, moreButton, repeatButton }) {
             FrameLayout slot = new FrameLayout(this);
             slot.addView(b, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
-            if (b == shuffleButton) slot.addView(speedButton, new FrameLayout.LayoutParams(dp(64), dp(48), Gravity.CENTER));
-            if (b == lyricsButton) slot.addView(textButton, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
+            if (b == shuffleButton) { slot.addView(speedButton, new FrameLayout.LayoutParams(dp(64), dp(48), Gravity.CENTER)); shuffleSlot = slot; }
+            if (b == lyricsButton) { slot.addView(textButton, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER)); lyricsSlot = slot; }
             bottom.addView(slot, new LinearLayout.LayoutParams(0, dp(52), 1));
         }
         LinearLayout.LayoutParams bottomLp = new LinearLayout.LayoutParams(-1, -2);
@@ -6548,10 +6581,83 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      */
     private boolean shuffleRefused() { return remote() && locks(remoteLocked, "shuffle"); }
 
+    /** The icon row's shuffle and lyrics slots: shuffle moves to lyrics' slot beside speed on a screen's video. */
+    private FrameLayout shuffleSlot, lyricsSlot;
+
+    /** Puts the shuffle button in its slot (ShuffleControl.Slot); NONE leaves it where it is (it is hidden). */
+    private void placeShuffle(ShuffleControl.Slot slot) {
+        FrameLayout want = slot == ShuffleControl.Slot.BESIDE_SPEED ? lyricsSlot : slot == ShuffleControl.Slot.SHUFFLE ? shuffleSlot : null;
+        if (want == null || shuffleButton.getParent() == want) return;
+        ((ViewGroup) shuffleButton.getParent()).removeView(shuffleButton);
+        want.addView(shuffleButton, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
+    }
+
+    /** Under the names on a screen: View season · View show for the item playing there (ShowContext). */
+    private LinearLayout contextRow;
+    private TextView viewSeason, viewShow;
+
+    private LinearLayout buildContextRow() {
+        contextRow = new LinearLayout(this);
+        contextRow.setGravity(Gravity.CENTER);
+        viewSeason = dev.daylightstation.daylight.shellkit.Buttons.text(this, "View season");
+        viewShow = dev.daylightstation.daylight.shellkit.Buttons.text(this, "View show");
+        viewSeason.setOnClickListener(v -> openContext(true));
+        viewShow.setOnClickListener(v -> openContext(false));
+        UiTelemetry.tag(viewSeason, "player.view-season");
+        UiTelemetry.tag(viewShow, "player.view-show");
+        contextRow.addView(viewSeason, new LinearLayout.LayoutParams(-2, -2));
+        contextRow.addView(viewShow, new LinearLayout.LayoutParams(-2, -2));
+        contextRow.setVisibility(View.GONE);
+        return contextRow;
+    }
+
+    /**
+     * View season and View show: on a screen, for the item playing there, each only when the screen's snapshot
+     * names that id (a button that could open nothing is never drawn), whatever queue the screen was started with.
+     */
+    private void renderContext(boolean hasItem) {
+        if (contextRow == null) return;
+        ShowContext ctx = remoteContext;
+        boolean on = hasItem && remote() && deviceKind() == DeviceSurface.Kind.SCREEN && (ctx.hasSeason() || ctx.hasShow());
+        contextRow.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on) return;
+        viewSeason.setVisibility(ctx.hasSeason() ? View.VISIBLE : View.GONE);
+        viewShow.setVisibility(ctx.hasShow() ? View.VISIBLE : View.GONE);
+        viewSeason.setContentDescription(ctx.seasonTitle.isEmpty() ? "View season" : "View " + ctx.seasonTitle);
+        viewShow.setContentDescription(ctx.showTitle.isEmpty() ? "View show" : "View " + ctx.showTitle);
+        for (TextView b : new TextView[] { viewSeason, viewShow }) theme.style(b, Type.LABEL, theme.ink, true);
+    }
+
+    /** Opens the season's or the show's page, scoped to this screen: its Play and Shuffle play there. */
+    private void openContext(boolean season) {
+        ShowContext ctx = remoteContext;
+        String id = season ? ctx.seasonId : ctx.showId;
+        if (id.isEmpty() || !remote()) return;
+        note("player.view-context", "level", season ? "season" : "show");
+        BrowseActivity.openOn(this, ShowContext.page(id), season ? "season" : "show",
+                season ? ctx.seasonTitle : ctx.showTitle, season ? ctx.showTitle : "", target, targetName);
+    }
+
+    /** Shuffle's place and state for what is loaded now (ShuffleControl). */
+    private ShuffleControl shuffleControl(boolean hasItem, boolean jumps) {
+        MediaController c = controller;
+        return ShuffleControl.of(deviceKind() == DeviceSurface.Kind.SCREEN, jumps, hasItem,
+                c == null ? 0 : c.getMediaItemCount(), shuffleRefused(), can(Player.COMMAND_SET_SHUFFLE_MODE));
+    }
+
     private void shuffleTapped() {
-        if (!shuffleRefused()) { controller.setShuffleModeEnabled(!controller.getShuffleModeEnabled()); return; }
-        note("player.shuffle-refused");
-        String said = "Shuffle can\u2019t change on " + targetName + " while it plays. Start the playlist again with Shuffle.";
+        MediaController c = controller;
+        boolean hasItem = c != null && c.getCurrentMediaItem() != null;
+        ShuffleControl sc = shuffleControl(hasItem, MediaKind.controls(kind()).jumps);
+        if (sc.works) {
+            boolean on = !c.getShuffleModeEnabled();
+            note("player.shuffle", "on", on, "target", remote() ? "screen" : "local", "items", c.getMediaItemCount());
+            c.setShuffleModeEnabled(on);
+            return;
+        }
+        String said = sc.refusal(targetName);
+        if (said.isEmpty()) return;
+        note("player.shuffle-refused", "why", sc.why == ShuffleControl.Why.ONE_ITEM ? "one-item" : "locked");
         volumeLine = said;
         render();
         main.postDelayed(() -> { if (said.equals(volumeLine)) { volumeLine = ""; render(); } }, 6000);

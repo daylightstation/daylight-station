@@ -1272,7 +1272,33 @@ or the text stage's compact transport: `QueueSnackbar.Anchor`), its Undo takes a
 (a swipe across it does nothing), and a new source that replaced the item just handed to a
 screen offers no Undo. Shuffle on a hub speaker (`config.locked` has `shuffle`) stays dimmed,
 and a tap says why in the status line: the hub cannot reshuffle what it plays; start the
-playlist again with Shuffle. A speaker's snapshot read again between its heartbeats (the same
+playlist again with Shuffle.
+
+**An episode on a screen plays in its show.** Every start of one item on a screen goes
+through `startOnScreen` with `Starting.screenLoad`'s {how, content id, start item}: `c:<list>`
+loads the list, `p:<item>|<list>` (an episode on its season's page, a track on its album's,
+a shelf show tile) loads the list's queue started at the item (`load queue=<list>
+startItem=<item>`), and `p:<item>` one item. Before a Plex item is sent, home is asked for
+its parents (the payload's `parents` op, `Lookup.parents`: an episode's
+`{show, season}` from `GET /api/v1/info/plex/<id>`'s `grandparentId` / `parentId`), and
+an episode goes as its show's queue from itself (`EpisodeContext`), so Next works and the
+show rolls into the next season. Search results, Continue watching's Play on… and the
+season page all take this path. With no answer within 3 s the load goes as it was.
+
+**View season · View show.** Under the names, for a screen's item, two text buttons
+open the season's and the show's page (`BrowseActivity.openOn`, scoped to that screen, so
+Play and Shuffle play on page there play on it). They come from the screen's session
+snapshot only (`currentItem.showId` / `seasonId`, with `showTitle` / `seasonTitle`:
+`ShowContext`, passed from `ScreenPlayer` to Now playing as the `context` session extra),
+whatever queue the screen was started with. An id the snapshot does not name has no button.
+
+**Shuffle on a screen.** The icon row keeps shuffle for a screen's video or long item, in
+lyrics' slot beside speed (`ShuffleControl`); this phone and a speaker keep the old rule
+(speed in shuffle's place for a long item or a video). The button shows the screen's own
+state (the snapshot's `config.shuffle`) and a tap sends the existing session command
+(`screen-command shuffle`: `PUT /api/v1/device/<id>/session/shuffle {enabled, commandId}`).
+With one item queued on a screen it stays, dimmed, described as not available, and a tap
+says there is nothing to shuffle. A speaker's snapshot read again between its heartbeats (the same
 `meta.updatedAt`, state, item and position) does not re-base the position (`ScreenSnapshot.sameReport`).
 
 ### The device surface
@@ -1908,8 +1934,11 @@ and the screen remote.
     on it, four across and at most two rows (`DeviceShelf`, `ShelfTiles`). Home keeps both, so
     every phone shows the same shelf: the payload's `screen-shelf` reads
     `GET /api/v1/media/household/favourites?deviceId=` and `GET /api/v1/media/screens/<id>/played-here`.
-    A tap plays the tile there (a show carries on from the episode played there last; an album or
-    playlist plays as a queue). A long press pins it or takes the pin off (`screen-pin`, a
+    A tap plays the tile there. A show carries on from the episode played there last inside the
+    show's queue (`ShelfTiles.mediaId`: `p:<episode>|<show>`, sent as `load queue=<show>
+    startItem=<episode>`), so the screen resumes that episode at its saved place and goes on
+    through the show into the later seasons; it is never a one-item play of the episode. An
+    album or playlist, or a show with no last episode, plays as a queue; a film as one item. A long press pins it or takes the pin off (`screen-pin`, a
     household favourite scoped to the player; a pinned tile wears a pin).
   - **Other:** the household's own hardware and services, from `GET /api/v1/fleet/status` (the
     payload's `fleet` op; backend `FleetStatusService`): the home server (uptime), the playback
@@ -2964,8 +2993,12 @@ One screen, `BrowseActivity` (not exported), in three modes:
   watched is optimistic: the check and the word change at once and go back, with the place,
   if home did not take the mark; the mark goes back to the level the page was opened from
   and makes the payload's held video levels stale, and home's about is not asked again after it
-  (it would only overwrite the page). There is no Shuffle, no Keep, no speed or chapters on any of them, and no
-  "Next up" line on a show until Continue watching exists.
+  (it would only overwrite the page). There is no Shuffle on this phone, no Keep, no speed or chapters on any of them, and no
+  "Next up" line on a show until Continue watching exists. A show's or a season's page has
+  **Shuffle play on…** beside Play on… (`MediaKind.Action.SHUFFLE_ON`): the screen picker
+  without This phone, and the pick loads the show or season there with `shuffle=1`; on a page
+  scoped to a screen (opened from its search or from View season / View show) it reads
+  **Shuffle play on <screen>** and starts there at once.
 - **A video row's sheet** (long-press, or TalkBack's "More options"): **Play**, **Play next**,
   **Add to queue** (a video queue is ordered, never shuffled), **Play on…** (the screen
   picker; a screen plays it through the existing remote path), and for a film or an episode
@@ -5372,7 +5405,7 @@ then on every activity of the app is covered without code of its own. It records
 | `player.stage.conflict` | Now playing's stage check (`StageWatch`), 400 ms after a render: more than one stage view up at once (`artFrame`, `lyricsView`, `lyricsCover`, `queueBox`, `textStage`, `startBox`, each `VISIBLE` with alpha over 0.05; the lyrics with their small cover count as one). Logged when the same set is seen on two checks in a row, once per set and target, at most one every 10 s. `views` (sorted), `detail` (each view's `alpha`, `bounds` and `drawn` rect in the stage's px), `stage`, `device` (the target's id), `remoteReach`, `hasItem`, `starting`, `startShownFor`, `recent`: the last 8 stage fades, one per line (`<elapsedMs> <view> show|hide < <caller frames>`, up to 6 frames of the app's own code) |
 | `player.stage.overflow` | A visible stage view draws outside the stage (its lists may reach into the page margin by a flat list item's padding, no further): `view`, `overflowPx`, `side` (`left`, `top`, `right`, `bottom`), `drawn`, `stageBox`, `stage`, `device`, `remoteReach`, `hasItem`, `startShownFor`, `recent`. Once per view and target, at most one every 10 s |
 | `player.position.drift` | Every 30 s while a screen or a speaker plays: the drawn position (`PositionClock`) just before each tick's report against the report (`PositionDrift`). `device`, `speaker`, `windowMs`, `ticks`, `landings` (ticks 100 ms or more off), `meanAbsMs` and `maxAbsMs` over the landings, `snaps` (1 s or more, shown at once), `behind` (landings where the report was behind the drawn position), `backward` (ticks where the drawn position went back) and `maxBackMs` |
-| `player.start` `how: handoff`, `player.shuffle-refused` | A hand-off from this phone to a screen shows its Starting frame; a tap on shuffle that the target refuses (a hub speaker) |
+| `player.start` (`how`: `play`, `queue` or `handoff`; `start`: a list started at one item; `shuffle`), `player.shuffle` (`on`, `target`: `local` or `screen`, `items`), `player.shuffle-refused` (`why`: `locked` or `one-item`), `player.view-context` (`level`: `season` or `show`) | A start on a screen (or a hand-off from this phone showing its Starting frame); a shuffle toggle; a tap on a dimmed shuffle (a hub speaker that refuses it, or a screen with one item queued); View season / View show |
 | `home.on_home` | Each time Capture or Services is drawn: `tab`, `source` (`android`, Android's pinned list; `records`, the fallback), `launcher` (the Home package), `ids` on the home screen, `disagree` (ids where Daylight's placement records and Android's list differ) |
 | `placement.request`, `placement.added`, `placement.refused`, `placement.unconfirmed`, `placement.busy` | A shortcut placement: `id`, `request`, `kind` (`action` or `bookmark`), `launcher`; `added` (from Android's callback) adds `waitedMs`; `refused` adds `why`; `unconfirmed` is logged once per request when Android never answered; `busy` when another placement was still waiting |
 | `placement.added_sheet`, `placement.added_sheet.go_home`, `placement.added_sheet.add_again` | The sheet a ✓ row opens and its two buttons, with `id` |
@@ -5381,7 +5414,7 @@ then on every activity of the app is covered without code of its own. It records
 | `device.state` | A Devices tile's state when it changes: `device`, `from`, `to` (`playing`, `paused`, `ready`, `asleep`, `off`, `unknown`), `status`, `wakeable` |
 | `device.open` (`state`, `pad`), `device.choice` (`choice`: `play-something`, `turn-on`, `another-device`, `open-anyway`), `device.wake` / `device.wake.answer` (`woken`, `status`, `ms`) / `device.wake.failed` | What a tap on a tile led to, and each wake request with its outcome |
 | `watch.add`, `watch.remove` (`device`, `watched`), `mini.rails` (`rails`, `folded`, on change) | Which remote players are watched and how the mini player stack is drawn |
-| `remote.shelf.read`, `remote.shelf.play` (`id`, `how`, `pinned`, `kind`), `remote.pin`, `remote.unpin` (`id`, `kind`, `ok`) | A player's shelf |
+| `remote.shelf.read`, `remote.shelf.play` (`id`: the tile's media id, `p:<last episode>|<show>` for a show; `pinned`, `kind`), `remote.pin`, `remote.unpin` (`id`, `kind`, `ok`) | A player's shelf |
 | `privacy.switch` (`id`, `on`), `privacy.grant-screen` (`check`, `granted`) | This device's privacy page |
 | `telemetry.dropped` | `count`, when the cap (below) threw old events away |
 

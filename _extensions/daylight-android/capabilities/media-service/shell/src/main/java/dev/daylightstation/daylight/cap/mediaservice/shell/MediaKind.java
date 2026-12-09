@@ -25,6 +25,8 @@ final class MediaKind {
     enum Action {
         PLAY, RESUME, CONTINUE, SHUFFLE_ARTIST,
         SHUFFLE, PLAY_ON, KEEP, SPEED, CHAPTERS,
+        /** Shuffle play on a screen (a show or a season: a video is never shuffled on this phone). */
+        SHUFFLE_ON,
         PLAY_FROM_START, MARK_FINISHED, ADD_TO_PLAYLISTS
     }
 
@@ -93,9 +95,10 @@ final class MediaKind {
             case "movie": case "episode":
                 return new ActionSet(started ? Action.RESUME : Action.PLAY, Collections.singletonList(Action.PLAY_ON),
                         started ? Arrays.asList(Action.PLAY_FROM_START, Action.MARK_FINISHED) : Collections.singletonList(Action.MARK_FINISHED));
-            // A show or a season plays its queue in order (the backend's: unwatched first).
+            // A show or a season plays its queue in order (the backend's: unwatched first); on a screen it can
+            // also be shuffled (the screen's load with shuffle), never on this phone.
             case "show": case "season":
-                return new ActionSet(Action.PLAY, Collections.singletonList(Action.PLAY_ON), Collections.emptyList());
+                return new ActionSet(Action.PLAY, Arrays.asList(Action.PLAY_ON, Action.SHUFFLE_ON), Collections.emptyList());
             default:
                 return NONE;
         }
