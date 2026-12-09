@@ -4637,6 +4637,41 @@ cmd_ipc() { # slot json -> 0 applied, 1 skipped (reason on stdout)
 # and its connect/watchdog path starts a cast on a slot that had no mpv at the
 # tap; this job never does either.
 #   args: slot cast_id device_json mpv_pid_at_tap (empty: no mpv then)
+# A cast to a speaker with no player at the tap. Not connected: the daemon's
+# connect handler starts the armed queue when it connects. Already connected
+# with no player: no connect will come, so the job starts the cast itself.
+# Before 2026-12-08 the job returned here, and a connected, idle bulb sat armed
+# with no player until every phone's start timed out. start_playback's own
+# slot lock keeps a watchdog respawn at the same moment from starting a second.
+play_job_start_idle() {
+    local slot="$1" cid="$2" device_json="$3" tag="$4" mac="$5" dir="$6"
+    if ! cast_mine "$slot" "$cid"; then
+        logev "$tag" cast.play_job result=superseded step=start; return 0
+    fi
+    local device_path="" conn=""
+    if device_path=$(device_path_for_mac "$mac" 2>/dev/null); then
+        conn=$(busctl --system get-property org.bluez "$device_path" \
+            org.bluez.Device1 Connected 2>/dev/null)
+    fi
+    if [[ "$conn" != "b true" ]]; then
+        logev "$tag" cast.play_job result=waiting step=start why=not_connected; return 0
+    fi
+    local pid; pid=$(cat "$dir/mpv.pid" 2>/dev/null) || pid=""
+    if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+        logev "$tag" cast.play_job result=skipped step=start why=player_running; return 0
+    fi
+    local queue_url; queue_url=$(armed_queue_url "$slot")
+    if [[ -z "$queue_url" ]]; then
+        logev "$tag" cast.play_job result=skipped step=start why=no_queue; return 0
+    fi
+    logev "$tag" cast.play_job result=starting step=start
+    start_playback "$slot" "$tag" "$mac" "$queue_url" "$(selected_shuffle "$device_json")" \
+        "$(jq -r 'if has("resume_queue") then .resume_queue else true end' <<< "$device_json")" \
+        "$(jq -r 'if has("resume_track") then .resume_track else true end' <<< "$device_json")" \
+        "$(selected_bumper "$device_json")" \
+        || logev "$tag" cast.play_job result=start_failed step=start
+}
+
 play_job() {
     local slot="$1" cid="$2" device_json="$3" tap_pid="${4:-}"
     local mac name cls ha_entity_id tag dir sock
@@ -4663,10 +4698,15 @@ play_job() {
         fi
     fi
 
-    # Reload only the player that was live at the tap. No mpv then: the
-    # daemon starts this cast itself. A different mpv now (the watchdog started
-    # one during a slow light step) already plays the armed queue.
-    [[ -n "$tap_pid" ]] || return 0
+    # Reload only the player that was live at the tap. No mpv then: a speaker
+    # that connects later gets its player from the daemon's connect handler;
+    # one already connected starts it here (play_job_start_idle). A different
+    # mpv now (the watchdog started one during a slow light step) already plays
+    # the armed queue.
+    if [[ -z "$tap_pid" ]]; then
+        play_job_start_idle "$slot" "$cid" "$device_json" "$tag" "$mac" "$dir"
+        return 0
+    fi
     sock="$dir/mpv-socket"
     if ! kill -0 "$tap_pid" 2>/dev/null || [[ "$(cat "$dir/mpv.pid" 2>/dev/null)" != "$tap_pid" ]] \
         || [[ ! -S "$sock" ]]; then

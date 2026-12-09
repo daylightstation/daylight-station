@@ -47,7 +47,8 @@ ha_call_service() {
     return 0
 }
 device_path_for_mac() { echo "/org/bluez/hci0/dev_X"; }
-busctl() { case "$*" in *Disconnect*) return 1 ;; *) echo "b false" ;; esac; }
+BT_CONNECTED=false
+busctl() { case "$*" in *Disconnect*) return 1 ;; *) echo "b $BT_CONNECTED" ;; esac; }
 timeout() { shift; "$@"; }
 fetch_and_cache() { sleep "$FETCH_DELAY"; echo "fetch $3 shuffle=$4" >> "$CALLS"; printf 'a\tu\tt\n' > "$(slot_dir "$1")/.bg_remaining"; }
 get_cached_path() { echo "/c/$1.mp3"; }
@@ -75,7 +76,7 @@ count() { local n=0; [[ -f "$CALLS" ]] && n=$(grep -c "^$1" "$CALLS"); echo "$n"
 reset() { rm -f "$CALLS"; disarm_slot 5; disarm_slot 1
           rm -f "$(slot_dir 5)/mpv-socket" "$(slot_dir 1)/mpv-socket" "$(slot_dir 5)/mpv.pid" "$(slot_dir 1)/mpv.pid"
           HA_DELAY=0; FETCH_DELAY=0; LIGHT=off; IPC_OK=1; GET_HOOK=""; TURN_ON_HOOK=""; TURN_ON_OK=1; START_DELAY=0
-          TURN_OFF_HOOK=""; TURN_OFF_OK=1; LIGHT_FILE=""; rm -f "$(slot_dir 5)/.light_off_pending"; }
+          TURN_OFF_HOOK=""; TURN_OFF_OK=1; LIGHT_FILE=""; BT_CONNECTED=false; rm -f "$(slot_dir 5)/.light_off_pending"; }
 field() { jq -c ".$2" "$(slot_dir "$1")/.armed.json" 2>/dev/null; }
 reasons() { jq -r '[.skipped[] | "\(.color):\(.reason)"] | join(",")' <<< "$1"; }
 
@@ -361,6 +362,30 @@ assert_eq "#EXTINF:-1,One" "$(sed -n 4p "$d1/playlist.m3u")" "5d: titles travel 
 assert_eq "#EXTM3U" "$(head -1 "$d1/playlist.m3u")" "5d: header kept"
 assert_eq "2" "$(playlist_index_of "$d1/playlist.m3u" 2)" "5d: resume by track id finds the natural index"
 assert_false "[[ -f '$d1/.playlist_order' ]]" "5d: order file consumed"
+
+# S1. a connected speaker with no player: the job starts the armed cast itself
+reset; LIGHT=on; BT_CONNECTED=true; arm_slot 5 620707 "" "" api
+light_job
+assert_eq "1" "$(count 'start_playback 5')" "S1: connected and idle -> the job starts the player"
+assert_true "grep -q '\"step\":\"start\".*' '$(slot_dir 5)/events.jsonl' && grep -q '\"result\":\"starting\"' '$(slot_dir 5)/events.jsonl'" "S1: logged starting"
+
+# S2. not connected: left to the connect handler, never started here
+reset; LIGHT=on; BT_CONNECTED=false; arm_slot 5 620707 "" "" api
+light_job
+assert_eq "0" "$(count 'start_playback')" "S2: not connected -> no start from the job"
+
+# S3. a player came up during the light step (the watchdog): not started twice
+reset; LIGHT=on; BT_CONNECTED=true; arm_slot 5 620707 "" "" api
+sleep 30 & live=$!; echo "$live" > "$(slot_dir 5)/mpv.pid"
+light_job
+kill "$live" 2>/dev/null
+assert_eq "0" "$(count 'start_playback')" "S3: a live player -> no second start"
+
+# S4. superseded before the start: the newer cast's job starts it, not this one
+reset; LIGHT=on; BT_CONNECTED=true; arm_slot 5 620707 "" "" api; cid=$(cast_id_of 5)
+arm_slot 5 2 "" "" api
+play_job 5 "$cid" "$(cast_device_json 5)" "" >/dev/null 2>&1
+assert_eq "0" "$(count 'start_playback')" "S4: a superseded job does not start a player"
 
 # 6. a play spool event exists for the arm
 assert_true "grep -q '\"event\":\"playback-hub.cast.armed\"' '$TELEMETRY_SPOOL'" "6: cast.armed spooled"
