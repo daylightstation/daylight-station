@@ -383,6 +383,64 @@ describe('IntakeObserver', () => {
       await stopIt(pushObserver);
     });
 
+    it('a poll in flight when a push lands does not overwrite the pushed state', async () => {
+      pushObserver.start();
+      await settle();                         // boot poll: no sources
+      pushGateway.emitSource(source({ status: 'playing' }));
+      expect(published.map((e) => e.type)).toEqual(['intake.session.started']);
+
+      const releases = [];
+      pushGateway.listHook = () => new Promise((r) => releases.push(r));
+      pushGateway.setSources([source({ status: 'playing' })]);   // what the poll read
+      now = 2000;
+      const polling = pushObserver.tick();    // request starts at 2000
+      await settle();
+      now = 2100;
+      pushGateway.emitSource(source({ status: 'paused', positionMs: 1100, sampledAt: 2100 }));
+      expect(published.map((e) => e.type)).toEqual(['intake.session.started', 'intake.session.changed']);
+      now = 2200;
+      releases.shift()();                     // the older poll answer lands
+      expect(await polling).toBe(true);
+      expect(published).toHaveLength(2);
+      expect(registry.list()[0].toSnapshot(now).transport).toBe('paused');
+      pushGateway.listHook = null;
+      await stopIt(pushObserver);
+    });
+
+    it('a poll in flight does not end a source a later push reported', async () => {
+      pushObserver.start();
+      await settle();
+      const releases = [];
+      pushGateway.listHook = () => new Promise((r) => releases.push(r));
+      now = 2000;
+      const polling = pushObserver.tick();    // will answer: no sources
+      await settle();
+      now = 2100;
+      pushGateway.emitSource(source({ sampledAt: 2100 }));
+      releases.shift()();
+      await polling;
+      expect(published.map((e) => e.type)).toEqual(['intake.session.started']);
+      pushGateway.listHook = null;
+      await stopIt(pushObserver);
+    });
+
+    it('a poll started after the push is applied normally', async () => {
+      pushObserver.start();
+      await settle();
+      now = 2000;
+      pushGateway.emitSource(source({ status: 'paused', positionMs: 0, sampledAt: 2000 }));
+      now = 3000;
+      pushGateway.setSources([source({ status: 'playing', positionMs: 0, sampledAt: 3000 })]);
+      await pushObserver.tick();
+      expect(published.map((e) => e.type)).toEqual(['intake.session.started', 'intake.session.changed']);
+      expect(registry.list()[0].toSnapshot(now).transport).toBe('playing');
+      now = 4000;
+      pushGateway.setSources([]);
+      await pushObserver.tick();               // vanished, and nothing pushed since: ended
+      expect(published.at(-1).type).toBe('intake.session.ended');
+      await stopIt(pushObserver);
+    });
+
     it('a malformed pushed observation is logged and skipped; a throwing publish is isolated', async () => {
       pushObserver.start();
       await settle();

@@ -57,6 +57,12 @@
  * generation's watch are ignored. A watch() that throws logs
  * `intake.push.unavailable` and polling carries on.
  *
+ * Push beats a poll that was already in flight: a pushed source records
+ * when it was applied, and a poll whose request started at or before that
+ * moment leaves the source alone (neither folds nor ends it), so an older
+ * answer cannot flip 'paused' back to 'playing' or undo a track change. A
+ * poll that started after the push folds normally and drops the mark.
+ *
  * Waking a wait uses no timer: each wait races the scheduler's wait against
  * a plain promise that disconnect and stop() resolve. stop() therefore
  * returns without sitting out a long resync wait.
@@ -96,6 +102,8 @@ export class IntakeObserver {
   #wake = null;
   /** Sources whose last observation was malformed (warn once per streak). */
   #invalid = new Set();
+  /** sourceId → clock() when a pushed view of it was applied. */
+  #lastPushAt = new Map();
 
   /**
    * @param {{
@@ -218,7 +226,9 @@ export class IntakeObserver {
       return;
     }
     try {
-      this.#publish(this.#fold(source), source.id, this.#clock());
+      const now = this.#clock();
+      this.#lastPushAt.set(source.id, now);
+      this.#publish(this.#fold(source), source.id, now);
     } catch (err) {
       this.#logger.warn?.('intake.push.apply_failed', { sourceId: source.id, error: err?.message });
     }
@@ -262,18 +272,29 @@ export class IntakeObserver {
 
   async #observe() {
     try {
+      const requestStartedAt = this.#clock();
       const sources = await this.#gateway.listSources();
       const now = this.#clock();
+      // A push applied since the request went out is newer than its answer.
+      const pushedSince = (id) => {
+        const at = this.#lastPushAt.get(id);
+        if (at === undefined) return false;
+        if (at >= requestStartedAt) return true;
+        this.#lastPushAt.delete(id);
+        return false;
+      };
       const listed = new Set();
       for (const source of sources) {
         listed.add(source.id);
+        if (pushedSince(source.id)) continue;
         this.#publish(this.#fold(source), source.id, now);
       }
       for (const session of this.#registry.list()) {
-        if (!listed.has(session.sourceId)) {
+        if (!listed.has(session.sourceId) && !pushedSince(session.sourceId)) {
           this.#publish(this.#registry.end(session.sourceId), session.sourceId, now);
         }
       }
+      for (const id of this.#lastPushAt.keys()) if (!listed.has(id)) pushedSince(id);
       for (const id of this.#invalid) if (!listed.has(id)) this.#invalid.delete(id);
       if (this.#consecutiveFailures > 0) {
         this.#logger.info?.('intake.observe.recovered', {
