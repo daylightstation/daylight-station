@@ -63,6 +63,13 @@ export class SecretsHandler {
     return this.#provider.setUserAuth(username, service, value);
   }
 
+  /** @returns {Promise<object|null>} the credential as its store holds it now */
+  async readUserAuthFresh(username, service) {
+    return typeof this.#provider.readUserAuthFresh === 'function'
+      ? this.#provider.readUserAuthFresh(username, service)
+      : this.#provider.getUserAuth(username, service);
+  }
+
   // ─── Household Auth ─────────────────────────────────
 
   getHouseholdAuth(householdId, service) {
@@ -94,8 +101,13 @@ export class SecretsHandler {
 
   // ─── Lifecycle ──────────────────────────────────────
 
-  async flush() {
-    await this.#provider.flush();
+  /**
+   * @param {{timeoutMs?: number}} [opts]
+   * @returns {Promise<{pending: number}>}
+   */
+  async flush(opts) {
+    const result = await this.#provider.flush(opts);
+    return result && typeof result.pending === 'number' ? result : { pending: 0 };
   }
 }
 

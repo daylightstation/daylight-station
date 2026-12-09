@@ -1987,8 +1987,9 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     householdSaveFile,
     // Through the secrets provider, never the files: a refreshed token must
     // land in the provider's store (YAML, encrypted file or Infisical) and in
-    // the copy every later getUserAuth reads.
-    userLoadAuth: (username, service) => configService.getUserAuth(service, username),
+    // the copy every later getUserAuth reads. Loads re-read the store, so a
+    // token a CLI rotated (or a hand edit) is seen without a restart.
+    userLoadAuth: (username, service) => configService.getUserAuthFresh(service, username),
     userSaveAuth: (username, service, data) => configService.setUserAuth(service, data, username),
   };
 
@@ -5359,10 +5360,11 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   app.use(errorHandlerMiddleware());
 
   // Graceful shutdown: let pending secret writes (a refreshed OAuth token on
-  // its way to Infisical) land before the process exits.
+  // its way to Infisical) land before the process exits. 5 s, well inside
+  // Docker's default 10 s stop grace.
   process.on('SIGTERM', async () => {
     try {
-      await configService.flushSecrets();
+      await configService.flushSecrets({ timeoutMs: 5000 });
     } catch (err) {
       rootLogger.error?.('secrets.shutdown.flush_error', { error: err?.message });
     }

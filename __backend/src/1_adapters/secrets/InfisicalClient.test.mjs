@@ -111,3 +111,64 @@ describe('InfisicalClient.listFolders', () => {
     expect(calls.find((c) => c.path === '/api/v1/folders').query).toMatchObject({ workspaceId: 'proj', environment: 'prod', path: '/' });
   });
 });
+
+describe('InfisicalClient error redaction', () => {
+  const PHRASE = 'pass phrase with "quotes" and spaces';
+  const PAD = '. '.repeat(97) + '.'; // 195 chars, no token-shaped run
+
+  it('redacts_before_truncating: a value straddling the 200-char cut leaks no prefix (read)', async () => {
+    const { fn } = fakeFetch({
+      'GET /api/v3/secrets/raw': () => jsonRes(500, { message: `${PAD}${PHRASE}` }),
+      'GET /api/v4/secrets': () => jsonRes(500, { message: `${PAD}${PHRASE}` }),
+    });
+    const c = client(fn);
+    c.addSensitiveSource(() => [PHRASE]);
+    const err = await c.listSecrets({ path: '/system' }).catch((e) => e);
+    expect(err).toBeInstanceOf(InfisicalError);
+    expect(err.message).not.toContain('pass ');
+  });
+
+  it('redacts_before_truncating: the written value straddling the cut leaks no prefix (write)', async () => {
+    const { fn } = fakeFetch({
+      'PATCH /api/v3/secrets/raw/a__b': () => jsonRes(500, { message: `${PAD}${PHRASE}` }),
+    });
+    const err = await client(fn).upsertSecret({ path: '/system', name: 'a__b', value: PHRASE }).catch((e) => e);
+    expect(err.message).not.toContain('pass ');
+  });
+
+  it('redacts_before_truncating: getSecretValue read failures too', async () => {
+    const { fn } = fakeFetch({
+      'GET /api/v3/secrets/raw/k': () => jsonRes(500, { message: `${PAD}${PHRASE}` }),
+    });
+    const c = client(fn);
+    c.addSensitiveSource(() => [PHRASE]);
+    const err = await c.getSecretValue({ path: '/system', name: 'k' }).catch((e) => e);
+    expect(err.message).not.toContain('pass ');
+  });
+});
+
+describe('InfisicalClient folders for writes (I7)', () => {
+  it('createFolder POSTs /api/v1/folders with workspace, environment, name and path', async () => {
+    const { fn, calls } = fakeFetch({ 'POST /api/v1/folders': () => jsonRes(200, { folder: {} }) });
+    await client(fn).createFolder({ name: 'user_bob' });
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/folders');
+    expect(post.body).toEqual({ workspaceId: 'proj', environment: 'prod', name: 'user_bob', path: '/' });
+  });
+
+  it('createFolder failure carries the status', async () => {
+    const { fn } = fakeFetch({ 'POST /api/v1/folders': () => jsonRes(403, { message: 'no' }) });
+    const err = await client(fn).createFolder({ name: 'user_bob' }).catch((e) => e);
+    expect(err).toBeInstanceOf(InfisicalError);
+    expect(err.status).toBe(403);
+  });
+
+  it('upsert into a folder that does not exist says so (reason folder_missing)', async () => {
+    const { fn } = fakeFetch({
+      'PATCH /api/v3/secrets/raw/a__b': () => jsonRes(404, { message: 'Secret not found' }),
+      'POST /api/v3/secrets/raw/a__b': () => jsonRes(404, { message: 'Folder with path /user_bob not found' }),
+    });
+    const err = await client(fn).upsertSecret({ path: '/user_bob', name: 'a__b', value: 'v' }).catch((e) => e);
+    expect(err.status).toBe(404);
+    expect(err.reason).toBe('folder_missing');
+  });
+});

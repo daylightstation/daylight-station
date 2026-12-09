@@ -269,3 +269,241 @@ describe('InfisicalSecretsProvider — writes', () => {
     expect(JSON.stringify(calls)).not.toContain(LEAK);
   });
 });
+
+// ─── Fix wave (final review 2026-12-09) ──────────────────────────────────
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+function httpError(status, extra = {}) {
+  return Object.assign(new Error(`write failed: HTTP ${status}`), { name: 'InfisicalError', status, ...extra });
+}
+
+describe('InfisicalSecretsProvider — flush result (I1, M11)', () => {
+  it('flush_resolves_pending_count: 0 when everything landed', async () => {
+    const { provider } = build();
+    await provider.initialize();
+    provider.setUserAuth('alice', 'strava', { refresh: 'r2' });
+    expect(await provider.flush()).toEqual({ pending: 0 });
+    expect(await provider.flush()).toEqual({ pending: 0 });
+  });
+
+  it('flush_resolves_pending_count: n when it gave up', async () => {
+    const { provider, client } = build({ flushTimeoutMs: 20 });
+    await provider.initialize();
+    client.state.down = true;
+    provider.setUserAuth('alice', 'strava', { refresh: 'x' });
+    expect(await provider.flush()).toEqual({ pending: 1 });
+  });
+
+  it('flush_honours_timeoutMs_option', async () => {
+    const { provider, client } = build({ flushTimeoutMs: 60_000 });
+    await provider.initialize();
+    client.state.down = true;
+    provider.setUserAuth('alice', 'strava', { refresh: 'x' });
+    const started = Date.now();
+    expect(await provider.flush({ timeoutMs: 20 })).toEqual({ pending: 1 });
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});
+
+describe('InfisicalSecretsProvider — reload vs completed write (I4, M1)', () => {
+  it('reload_overlapping_completed_write_keeps_new_value', async () => {
+    const { provider, client, timers } = build();
+    await provider.initialize();
+    const gate = deferred();
+    const reached = deferred();
+    const realList = client.listSecrets;
+    client.listSecrets = async (args) => {
+      if (args.path === '/user_alice') { reached.resolve(); await gate.promise; }
+      return realList(args);
+    };
+    const reload = timers.runAll(); // /system and /household already snapshotted when /user_alice blocks
+    await reached.promise;
+    provider.setSystemAuth('openai', 'api_key', 'sk-2');
+    await provider.flush();
+    gate.resolve();
+    await reload;
+    expect(provider.getSystemAuth('openai', 'api_key')).toBe('sk-2');
+    // and the next write diffs against what Infisical really holds
+    client.state.calls.length = 0;
+    provider.setSystemAuth('openai', 'api_key', 'sk-2');
+    await provider.flush();
+    expect(client.state.calls.filter((c) => c.startsWith('upsert'))).toEqual([]);
+  });
+
+  it('refreshHouseholdAuth_keeps_a_pending_write (M1)', async () => {
+    const { provider, client } = build();
+    await provider.initialize();
+    client.upsertSecret = async () => { throw new Error('write refused'); };
+    provider.setHouseholdAuth('default', 'plex', { token: 'pending-new' });
+    await tick();
+    expect(await provider.refreshHouseholdAuth('default', 'plex')).toEqual({ refreshed: true });
+    expect(provider.getHouseholdAuth('default', 'plex')).toEqual({ token: 'pending-new' });
+  });
+
+  it('refreshHouseholdAuth_overlapping_completed_write_keeps_new_value', async () => {
+    const { provider, client } = build();
+    await provider.initialize();
+    const gate = deferred();
+    const reached = deferred();
+    const realList = client.listSecrets;
+    client.listSecrets = async (args) => {
+      const snapshot = await realList(args);
+      reached.resolve();
+      await gate.promise;
+      return snapshot;
+    };
+    const refresh = provider.refreshHouseholdAuth('default', 'plex');
+    await reached.promise;
+    provider.setHouseholdAuth('default', 'plex', { token: 'written-during-refresh' });
+    await provider.flush();
+    gate.resolve();
+    await refresh;
+    expect(provider.getHouseholdAuth('default', 'plex')).toEqual({ token: 'written-during-refresh' });
+  });
+});
+
+describe('InfisicalSecretsProvider — permanent write failures (I7)', () => {
+  it('a_403_is_rejected_not_retried', async () => {
+    const { provider, client, calls, timers } = build({ flushTimeoutMs: 5000 });
+    await provider.initialize();
+    client.upsertSecret = async () => { throw httpError(403); };
+    provider.setUserAuth('alice', 'strava', { refresh: 'denied' });
+    const started = Date.now();
+    expect(await provider.flush()).toEqual({ pending: 0 });
+    expect(Date.now() - started).toBeLessThan(1000);
+    const rejected = calls.filter((c) => c.event === 'secrets.write.rejected');
+    expect(rejected).toEqual([{ level: 'error', event: 'secrets.write.rejected', data: { scope: 'user', service: 'strava', status: 403 } }]);
+    expect(calls.some((c) => c.event === 'secrets.write.retry')).toBe(false);
+    expect(provider.status().rejectedWrites).toBe(1);
+    expect(timers.pending.filter((t) => t.ms <= 300_000 && t.ms !== 300_000).length).toBe(0);
+  });
+
+  it('a_secret_name_error_is_rejected', async () => {
+    const { provider, calls } = build();
+    await provider.initialize();
+    provider.setUserAuth('alice', 'strava', { '': 'no-field-name' });
+    expect(await provider.flush()).toEqual({ pending: 0 });
+    expect(calls.find((c) => c.event === 'secrets.write.rejected')?.data).toEqual({ scope: 'user', service: 'strava', cause: 'SecretNameError' });
+  });
+
+  it('429_401_408_stay_transient', async () => {
+    for (const status of [401, 408, 429, 500]) {
+      const { provider, client, calls } = build({ flushTimeoutMs: 20 });
+      await provider.initialize();
+      client.upsertSecret = async () => { throw httpError(status); };
+      provider.setUserAuth('alice', 'strava', { refresh: 'later' });
+      expect(await provider.flush()).toEqual({ pending: 1 });
+      expect(calls.some((c) => c.event === 'secrets.write.retry')).toBe(true);
+      expect(calls.some((c) => c.event === 'secrets.write.rejected')).toBe(false);
+    }
+  });
+
+  it('a_missing_folder_is_created_once_then_the_write_lands', async () => {
+    const { provider, client } = build();
+    await provider.initialize();
+    const realUpsert = client.upsertSecret;
+    client.upsertSecret = async (args) => {
+      if (!client.folders[args.path]) throw httpError(404, { reason: 'folder_missing' });
+      return realUpsert(args);
+    };
+    client.createFolder = vi.fn(async ({ name, path }) => { client.folders[`${path === '/' ? '' : path}/${name}`] = {}; });
+    provider.setUserAuth('bob', 'strava', { refresh: 'first' });
+    expect(await provider.flush()).toEqual({ pending: 0 });
+    expect(client.createFolder).toHaveBeenCalledTimes(1);
+    expect(client.createFolder).toHaveBeenCalledWith({ name: 'user_bob', path: '/' });
+    expect(client.folders['/user_bob']).toEqual({ strava__refresh: 'first' });
+  });
+
+  it('a_folder_that_stays_missing_is_rejected', async () => {
+    const { provider, client, calls } = build();
+    await provider.initialize();
+    client.upsertSecret = async () => { throw httpError(404, { reason: 'folder_missing' }); };
+    client.createFolder = vi.fn(async () => {});
+    provider.setUserAuth('bob', 'strava', { refresh: 'first' });
+    expect(await provider.flush()).toEqual({ pending: 0 });
+    expect(client.createFolder).toHaveBeenCalledTimes(1);
+    expect(calls.find((c) => c.event === 'secrets.write.rejected')?.data).toEqual({ scope: 'user', service: 'strava', status: 404 });
+  });
+});
+
+describe('InfisicalSecretsProvider — outage at boot (I8)', () => {
+  it('default_boot_timeout_is_15s', async () => {
+    const mod = await import('./InfisicalSecretsProvider.mjs');
+    expect(mod.DEFAULT_BOOT_TIMEOUT_MS).toBe(15_000);
+  });
+
+  it('retry_backoff_5s_doubling_cap_60s', async () => {
+    const { provider, client, timers } = build();
+    client.state.down = true;
+    await provider.initialize();
+    const delays = [];
+    for (let i = 0; i < 6; i++) {
+      delays.push(timers.pending[0].ms);
+      await timers.runAll();
+    }
+    expect(delays).toEqual([5000, 10_000, 20_000, 40_000, 60_000, 60_000]);
+  });
+
+  it('logs_reads_missed_while_unavailable_and_names_them_on_recovery', async () => {
+    const { provider, client, timers, calls } = build();
+    client.state.down = true;
+    await provider.initialize();
+    expect(provider.getUserAuth('alice', 'strava')).toBeNull();
+    expect(provider.getUserAuth('alice', 'strava')).toBeNull();
+    expect(provider.getHouseholdAuth('default', 'plex')).toBeNull();
+    const misses = calls.filter((c) => c.event === 'secrets.read.miss_while_unavailable');
+    expect(misses.map((c) => c.data)).toEqual([{ scope: 'user', service: 'strava' }, { scope: 'household', service: 'plex' }]);
+    client.state.down = false;
+    await timers.runAll();
+    expect(calls.find((c) => c.event === 'secrets.infisical.recovered')?.data).toEqual({ missedReads: ['user/strava', 'household/plex'] });
+    expect(JSON.stringify(calls)).not.toContain(LEAK);
+  });
+});
+
+describe('InfisicalSecretsProvider — readUserAuthFresh (I2)', () => {
+  it('re-lists the user folder and returns the value changed in Infisical', async () => {
+    let t = 0;
+    const { provider, client } = build({ now: () => t });
+    await provider.initialize();
+    client.folders['/user_alice'].strava__refresh = 'rotated-elsewhere';
+    expect(await provider.readUserAuthFresh('alice', 'strava')).toEqual({ refresh: 'rotated-elsewhere', expires_at: 1700000000 });
+    expect(provider.getUserAuth('alice', 'strava').refresh).toBe('rotated-elsewhere');
+  });
+
+  it('is rate-limited per folder (30 s) and then answers from memory', async () => {
+    let t = 0;
+    const { provider, client } = build({ now: () => t });
+    await provider.initialize();
+    await provider.readUserAuthFresh('alice', 'strava');
+    client.folders['/user_alice'].strava__refresh = 'later-edit';
+    client.state.calls.length = 0;
+    t += 1000;
+    expect((await provider.readUserAuthFresh('alice', 'strava')).refresh).toBe('r1');
+    expect(client.state.calls).toEqual([]);
+    t += 30_000;
+    expect((await provider.readUserAuthFresh('alice', 'strava')).refresh).toBe('later-edit');
+  });
+
+  it('keeps a pending write over what it re-read', async () => {
+    const { provider, client } = build();
+    await provider.initialize();
+    client.upsertSecret = async () => { throw new Error('write refused'); };
+    provider.setUserAuth('alice', 'strava', { refresh: 'mine' });
+    await tick();
+    expect(await provider.readUserAuthFresh('alice', 'strava')).toEqual({ refresh: 'mine' });
+  });
+
+  it('a failed re-read answers from memory', async () => {
+    const { provider, client } = build();
+    await provider.initialize();
+    client.state.down = true;
+    expect((await provider.readUserAuthFresh('alice', 'strava')).refresh).toBe('r1');
+  });
+});

@@ -12,6 +12,7 @@
  *   PATCH  {domain}/api/v3/secrets/raw/{name}   (update; POST same URL on 404 = create)
  *   DELETE {domain}/api/v3/secrets/raw/{name}   (404 = already gone)
  *   GET    {domain}/api/v1/folders?workspaceId=&environment=&path=
+ *   POST   {domain}/api/v1/folders  {workspaceId, environment, name, path}
  *
  * Error text never carries a value:
  *   - login errors carry the HTTP status only (a server may echo the request);
@@ -20,11 +21,13 @@
  *     any run of 32+ token characters (the shape of a device token or a JWT).
  */
 export class InfisicalError extends Error {
-  constructor(message, { status = null, step = null } = {}) {
+  constructor(message, { status = null, step = null, reason = null } = {}) {
     super(message);
     this.name = 'InfisicalError';
     this.status = status;
     this.step = step;
+    /** 'folder_missing' when a write's folder does not exist */
+    this.reason = reason;
   }
 }
 
@@ -100,8 +103,8 @@ export class InfisicalClient {
 
   async #readFailure(res) {
     const body = await this.#json(res);
-    const raw = typeof body?.message === 'string' ? body.message.slice(0, 200) : '';
-    const msg = this.redact(raw);
+    // Redact the whole message first: a value straddling the cut must not leave its prefix.
+    const msg = typeof body?.message === 'string' ? this.redact(body.message).slice(0, 200) : '';
     return new InfisicalError(`read failed: HTTP ${res.status}${msg ? ` ${msg}` : ''}`, { status: res.status, step: 'read' });
   }
 
@@ -152,10 +155,12 @@ export class InfisicalClient {
 
   async #failure(res, step, extraSensitive = []) {
     const body = await this.#json(res);
-    let raw = typeof body?.message === 'string' ? body.message.slice(0, 200) : '';
-    // The value being written is redacted whatever its length.
+    let raw = typeof body?.message === 'string' ? body.message : '';
+    // The value being written is redacted whatever its length. Redaction runs
+    // on the whole message, then it is cut: a value straddling the cut must
+    // not leave its prefix behind.
     for (const v of extraSensitive) if (typeof v === 'string' && v) raw = raw.split(v).join('[redacted]');
-    const msg = this.redact(raw);
+    const msg = this.redact(raw).slice(0, 200);
     return new InfisicalError(`${step} failed: HTTP ${res.status}${msg ? ` ${msg}` : ''}`, { status: res.status, step });
   }
 
@@ -193,8 +198,25 @@ export class InfisicalClient {
       method, headers: { ...headers, 'Content-Type': 'application/json' }, body, signal,
     });
     let res = await this.#authorized(send('PATCH'), signal);
-    if (res.status === 404) res = await this.#authorized(send('POST'), signal);
+    if (res.status === 404) {
+      res = await this.#authorized(send('POST'), signal);
+      // PATCH 404 = no such secret; a create that 404s too has no folder to land in.
+      if (res.status === 404) {
+        const err = await this.#failure(res, 'write', [value]);
+        err.reason = 'folder_missing';
+        throw err;
+      }
+    }
     if (!res.ok) throw await this.#failure(res, 'write', [value]);
+  }
+
+  /** Create one folder (e.g. /user_bob for a first credential). */
+  async createFolder({ name, path = '/', signal } = {}) {
+    const body = JSON.stringify({ workspaceId: this.#projectId, environment: this.#environment, name, path });
+    const res = await this.#authorized((headers) => this.#fetch(`${this.#domain}/api/v1/folders`, {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body, signal,
+    }), signal);
+    if (!res.ok) throw await this.#failure(res, 'folder create');
   }
 
   /** Delete one secret; a missing secret counts as deleted. */

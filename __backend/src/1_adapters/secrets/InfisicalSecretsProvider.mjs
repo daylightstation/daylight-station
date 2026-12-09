@@ -11,14 +11,19 @@ import { decodeName, decodeValue, encodeName, encodeValue, folderFor, parseFolde
  * the values in effect. Nothing is ever cached to disk.
  *
  * Infisical unreachable at boot: initialize() returns after bootTimeoutMs with
- * nothing loaded (status 'unavailable'), keeps retrying, and getters answer
- * from `fallback` (a file provider, during migration only) or null.
+ * nothing loaded (status 'unavailable'), keeps retrying (5 s, doubling, capped
+ * at retryDelayMs), and getters answer from `fallback` (a file provider,
+ * during migration only) or null. Every name read as null while unavailable
+ * is logged once, and listed again on recovery: a component that read its
+ * credential once at startup holds null until it is restarted.
  *
  * Logs carry scopes, service names and folder names. Never a value.
  */
 
-export const DEFAULT_BOOT_TIMEOUT_MS = 5000;
+export const DEFAULT_BOOT_TIMEOUT_MS = 15_000;
+/** Cap of the retry backoff while Infisical is unavailable. */
 export const DEFAULT_RETRY_DELAY_MS = 60_000;
+export const DEFAULT_RETRY_FIRST_MS = 5_000;
 export const DEFAULT_RELOAD_INTERVAL_MS = 300_000;
 export const DEFAULT_REFRESH_INTERVAL_MS = 30_000;
 export const DEFAULT_FLUSH_TIMEOUT_MS = 10_000;
@@ -40,6 +45,16 @@ function describeCause(err) {
   return `${err.name || 'Error'}${code ? ` ${code}` : ''}`;
 }
 
+/**
+ * A write Infisical will never accept as sent: a 4xx other than 401 (login
+ * again), 408 and 429 (try later), or a name that cannot be encoded.
+ */
+function isPermanent(err) {
+  if (err?.name === 'SecretNameError') return true;
+  const status = err?.status;
+  return Number.isInteger(status) && status >= 400 && status < 500 && ![401, 408, 429].includes(status);
+}
+
 function clone(v) {
   return v && typeof v === 'object' ? structuredClone(v) : v;
 }
@@ -55,6 +70,8 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
   #defaultHouseholdId;
   #bootTimeoutMs;
   #retryDelayMs;
+  #retryFirstMs;
+  #retryAttempt = 0;
   #reloadIntervalMs;
   #refreshIntervalMs;
   #setTimer;
@@ -70,11 +87,19 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
   #lastFolderRefresh = new Map();
   #inflightFolder = new Map();
   #flushTimeoutMs;
+  #writeRetryFirstMs;
   /** key -> fields last written to (or read from) Infisical */
   #persisted = new Map();
   /** key -> { folder, service, latest, pending, running, waitingRetry, attempt } */
   #jobs = new Map();
   #idleWaiters = [];
+  /** Write generations: key -> { gen, folder, apply, value } of the newest write. */
+  #written = new Map();
+  #gen = 0;
+  #flushing = 0;
+  #rejectedWrites = 0;
+  /** `${scope}/${service}` read as null while Infisical was unavailable */
+  #missedWhileUnavailable = new Set();
 
   /**
    * @param {object} opts
@@ -83,10 +108,13 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
    * @param {import('#system/secrets/ISecretsProvider.mjs').ISecretsProvider|null} [opts.fallback]
    * @param {string} [opts.defaultHouseholdId='default']
    * @param {number} [opts.bootTimeoutMs]
-   * @param {number} [opts.retryDelayMs]
+   * @param {number} [opts.retryDelayMs] - cap of the retry backoff while unavailable
+   * @param {number} [opts.retryFirstMs] - first retry delay (doubles per failure)
+   * @param {number} [opts.writeRetryFirstMs] - first write retry delay (doubles per failure)
    * @param {number} [opts.reloadIntervalMs] - full reload period while ready
    * @param {number} [opts.refreshIntervalMs] - refreshHouseholdAuth rate limit per folder
    * @param {Function} [opts.setTimer] - (fn, ms) => handle; defaults to an unref'd setTimeout
+   *   (ref'd again while a flush() waits, so a CLI does not exit mid-write)
    * @param {() => number} [opts.now]
    */
   constructor({
@@ -94,6 +122,7 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
     bootTimeoutMs = DEFAULT_BOOT_TIMEOUT_MS, retryDelayMs = DEFAULT_RETRY_DELAY_MS,
     reloadIntervalMs = DEFAULT_RELOAD_INTERVAL_MS, refreshIntervalMs = DEFAULT_REFRESH_INTERVAL_MS,
     setTimer, now = () => Date.now(), flushTimeoutMs = DEFAULT_FLUSH_TIMEOUT_MS,
+    retryFirstMs = DEFAULT_RETRY_FIRST_MS, writeRetryFirstMs = RETRY_FIRST_MS,
   } = {}) {
     super();
     if (!client) throw new Error('InfisicalSecretsProvider requires a client');
@@ -103,6 +132,8 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
     this.#defaultHouseholdId = defaultHouseholdId;
     this.#bootTimeoutMs = bootTimeoutMs;
     this.#retryDelayMs = retryDelayMs;
+    this.#retryFirstMs = retryFirstMs;
+    this.#writeRetryFirstMs = writeRetryFirstMs;
     this.#reloadIntervalMs = reloadIntervalMs;
     this.#refreshIntervalMs = refreshIntervalMs;
     this.#setTimer = setTimer ?? ((fn, ms) => {
@@ -124,11 +155,17 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
   }
 
   status() {
-    return { state: this.#state, loadedAt: this.#loadedAt, lastCause: this.#lastCause };
+    return { state: this.#state, loadedAt: this.#loadedAt, lastCause: this.#lastCause, rejectedWrites: this.#rejectedWrites };
   }
 
   #schedule(lastOk) {
-    const ms = lastOk || this.#state === 'ready' ? this.#reloadIntervalMs : this.#retryDelayMs;
+    let ms = this.#reloadIntervalMs;
+    if (!lastOk && this.#state !== 'ready') {
+      this.#retryAttempt += 1;
+      ms = Math.min(this.#retryFirstMs * 2 ** (this.#retryAttempt - 1), this.#retryDelayMs);
+    } else {
+      this.#retryAttempt = 0;
+    }
     this.#setTimer(async () => {
       const ok = await this.#loadWithTimeout(this.#state === 'ready' ? 'reload' : 'retry');
       this.#schedule(ok);
@@ -153,7 +190,13 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
       this.#state = 'ready';
       this.#loadedAt = this.#now();
       this.#lastCause = null;
-      if (!wasReady) this.#logger?.info?.('secrets.infisical.loaded', { attempt, ...this.#counts() });
+      if (!wasReady) {
+        this.#logger?.info?.('secrets.infisical.loaded', { attempt, ...this.#counts() });
+        if (attempt !== 'boot') {
+          this.#logger?.warn?.('secrets.infisical.recovered', { missedReads: [...this.#missedWhileUnavailable] });
+        }
+        this.#missedWhileUnavailable.clear();
+      }
       return true;
     }
     this.#lastCause = result === 'timeout' ? 'timeout' : describeCause(result);
@@ -172,7 +215,9 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
   }
 
   async #loadAll(signal) {
+    const sinceGen = this.#gen;
     const next = emptyData();
+    const persistedNext = new Map();
     for (const folder of await this.#client.listFolders({ path: '/', signal })) {
       const where = parseFolder(folder);
       if (!where) {
@@ -185,18 +230,37 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
       const entries = await this.#client.listSecrets({ path: `/${folder}`, signal });
       const decoded = this.#decodeFolder(folder, entries);
       this.#place(next, where, decoded);
-      for (const [service, fields] of Object.entries(decoded.services)) {
-        const key = this.#key(`/${folder}`, service);
-        if (!this.#jobs.has(key)) this.#persisted.set(key, clone(fields));
-      }
-      for (const [flatKey, value] of Object.entries(decoded.flat)) {
-        const key = this.#key(`/${folder}`, FLAT + flatKey);
-        if (!this.#jobs.has(key)) this.#persisted.set(key, value);
-      }
+      this.#collectPersisted(persistedNext, `/${folder}`, decoded);
     }
-    // A write not yet in Infisical stays in effect over what was just read.
-    for (const job of this.#jobs.values()) job.apply(next, job.latest);
+    this.#install(persistedNext, sinceGen);
+    this.#reapply(next, sinceGen);
     this.#data = next;
+  }
+
+  #collectPersisted(into, folder, decoded) {
+    for (const [service, fields] of Object.entries(decoded.services)) into.set(this.#key(folder, service), clone(fields));
+    for (const [flatKey, value] of Object.entries(decoded.flat)) into.set(this.#key(folder, FLAT + flatKey), value);
+  }
+
+  /** True when `key` was written after generation `sinceGen`, or still has a write queued. */
+  #newerThan(key, sinceGen) {
+    return this.#jobs.has(key) || (this.#written.get(key)?.gen ?? 0) > sinceGen;
+  }
+
+  /** What was read becomes "what Infisical holds", except for keys written since the read began. */
+  #install(persistedNext, sinceGen) {
+    for (const [key, fields] of persistedNext) if (!this.#newerThan(key, sinceGen)) this.#persisted.set(key, fields);
+  }
+
+  /**
+   * A snapshot read from Infisical is older than every write made since it
+   * began (landed or not) and than every write still queued: put those back.
+   */
+  #reapply(data, sinceGen, folder = null) {
+    for (const [key, w] of this.#written) {
+      if (folder && w.folder !== folder) continue;
+      if (this.#newerThan(key, sinceGen)) w.apply(data, w.value);
+    }
   }
 
   /** @returns {{services: object, flat: object}} */
@@ -246,7 +310,16 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
       this.#noteRead(scope, service, 'file');
       return fb;
     }
+    this.#noteMiss(scope, service);
     return null;
+  }
+
+  #noteMiss(scope, service) {
+    if (this.#state === 'ready') return;
+    const key = `${scope}/${service}`;
+    if (this.#missedWhileUnavailable.has(key)) return;
+    this.#missedWhileUnavailable.add(key);
+    this.#logger?.warn?.('secrets.read.miss_while_unavailable', { scope, service });
   }
 
   #noteRead(scope, service, source) {
@@ -267,7 +340,9 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
   getSystemAuthService(platform) {
     const own = this.#data.system[platform];
     if (own && typeof own === 'object' && Object.keys(own).length > 0) return clone(own);
-    return this.#fallback?.getSystemAuthService?.(platform) ?? null;
+    const fb = this.#fallback?.getSystemAuthService?.(platform) ?? null;
+    if (fb === null) this.#noteMiss('system', platform);
+    return fb;
   }
 
   getUserAuth(username, service) {
@@ -289,7 +364,25 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
    * @returns {Promise<{refreshed: boolean, reason?: string}>}
    */
   refreshHouseholdAuth(householdId /* , service */) {
-    const folder = folderFor('household', { householdId });
+    return this.#refreshFolder(folderFor('household', { householdId }));
+  }
+
+  /**
+   * One user's credential as Infisical holds it now (changed by a CLI or by
+   * hand since the last reload). Re-lists the user's folder, at most once per
+   * refresh interval; otherwise, or on failure, answers from memory.
+   * @returns {Promise<object|null>}
+   */
+  async readUserAuthFresh(username, service) {
+    let folder = null;
+    try { folder = folderFor('user', { username }); } catch { /* not a folder name: memory only */ }
+    if (folder) await this.#refreshFolder(folder);
+    await this.#fallback?.readUserAuthFresh?.(username, service);
+    return this.getUserAuth(username, service);
+  }
+
+  /** Single-flight and rate-limited per folder. */
+  #refreshFolder(folder) {
     const running = this.#inflightFolder.get(folder);
     if (running) return running;
     const at = this.#now();
@@ -299,8 +392,19 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
     this.#lastFolderRefresh.set(folder, at);
     const run = (async () => {
       try {
+        const sinceGen = this.#gen;
         const entries = await this.#client.listSecrets({ path: folder });
-        this.#data.households[householdId] = this.#decodeFolder(folder.slice(1), entries).services;
+        const name = folder.slice(1);
+        const where = parseFolder(name);
+        const decoded = this.#decodeFolder(name, entries);
+        const fresh = emptyData();
+        this.#place(fresh, where, decoded);
+        this.#reapply(fresh, sinceGen, folder);
+        const persistedNext = new Map();
+        this.#collectPersisted(persistedNext, folder, decoded);
+        this.#install(persistedNext, sinceGen);
+        if (where.scope === 'household') this.#data.households[where.householdId] = fresh.households[where.householdId] ?? {};
+        else if (where.scope === 'user') this.#data.users[where.username] = fresh.users[where.username] ?? {};
         return { refreshed: true };
       } catch (err) {
         this.#logger?.warn?.('secrets.infisical.refresh_failed', { folder, cause: describeCause(err) });
@@ -314,7 +418,8 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
   // ─── Writes ─────────────────────────────────────────
   // Memory first (the next read sees it), then persisted in the background:
   // one write at a time per (folder, service), newest value wins, failures
-  // retried with backoff until they land. flush() waits for the queue.
+  // retried with backoff until they land. A write Infisical refuses for good
+  // (isPermanent) is dropped and logged at error. flush() waits for the queue.
 
   setSecret(key, value) {
     const apply = (data, v) => { if (v === null || v === undefined) delete data.secrets[key]; else data.secrets[key] = clone(v); };
@@ -337,17 +442,36 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
     this.#write(folderFor('household', { householdId }), service, value, apply);
   }
 
-  async flush() {
-    if (this.#jobs.size === 0) return;
+  /**
+   * Wait for queued writes. While it waits, its own timer and every retry
+   * timer keep the process alive (a CLI must not exit mid-write).
+   * @param {{timeoutMs?: number}} [opts]
+   * @returns {Promise<{pending: number}>} writes still not in Infisical (0 = all landed)
+   */
+  async flush({ timeoutMs = this.#flushTimeoutMs } = {}) {
+    if (this.#jobs.size === 0) return { pending: 0 };
+    this.#flushing += 1;
+    for (const job of this.#jobs.values()) job.retryTimer?.ref?.();
     let timer;
     const idle = new Promise((resolve) => this.#idleWaiters.push(resolve));
     const timeout = new Promise((resolve) => {
-      timer = setTimeout(() => resolve('timeout'), this.#flushTimeoutMs);
-      timer.unref?.();
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
     });
-    const result = await Promise.race([idle, timeout]);
-    clearTimeout(timer);
-    if (result === 'timeout') this.#logger?.warn?.('secrets.write.flush_timeout', { pending: this.#jobs.size });
+    let result;
+    try {
+      result = await Promise.race([idle, timeout]);
+    } finally {
+      clearTimeout(timer);
+      this.#flushing -= 1;
+      if (this.#flushing === 0) for (const job of this.#jobs.values()) job.retryTimer?.unref?.();
+    }
+    const pending = this.#jobs.size;
+    if (result === 'timeout') this.#logger?.warn?.('secrets.write.flush_timeout', { pending });
+    return { pending };
+  }
+
+  #notifyIfIdle() {
+    if (this.#jobs.size === 0) for (const resolve of this.#idleWaiters.splice(0)) resolve();
   }
 
   #key(folder, service) {
@@ -357,6 +481,8 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
   #write(folder, service, value, apply) {
     apply(this.#data, value);
     const key = this.#key(folder, service);
+    this.#gen += 1;
+    this.#written.set(key, { gen: this.#gen, folder, apply, value: clone(value) });
     let job = this.#jobs.get(key);
     if (!job) {
       job = { folder, service, apply, latest: undefined, pending: undefined, running: false, waitingRetry: false, attempt: 0 };
@@ -377,23 +503,50 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
       await this.#persist(key, job, value);
       job.attempt = 0;
     } catch (err) {
+      let failure = err;
+      if (isPermanent(failure) && failure.reason === 'folder_missing' && !job.folderCreated && this.#client.createFolder) {
+        // The first credential for a user with no folder yet: create it once, then write again.
+        job.folderCreated = true;
+        try {
+          await this.#client.createFolder({ name: job.folder.slice(1), path: '/' });
+          this.#logger?.info?.('secrets.infisical.folder_created', { folder: job.folder });
+          if (!job.pending) job.pending = { value };
+          job.running = false;
+          return this.#run(key);
+        } catch (createErr) {
+          failure = createErr;
+          if (!isPermanent(createErr)) job.folderCreated = false;
+        }
+      }
+      const [scope, service] = this.#describeKey(job);
+      if (isPermanent(failure)) {
+        this.#jobs.delete(key);
+        this.#rejectedWrites += 1;
+        const why = Number.isInteger(failure?.status)
+          ? { status: failure.status }
+          : { cause: failure?.name === 'SecretNameError' ? 'SecretNameError' : describeCause(failure) };
+        this.#logger?.error?.('secrets.write.rejected', { scope, service, ...why });
+        this.#notifyIfIdle();
+        return;
+      }
       if (!job.pending) job.pending = { value };
       job.running = false;
       job.attempt += 1;
       job.waitingRetry = true;
-      const delay = Math.min(RETRY_FIRST_MS * 2 ** (job.attempt - 1), RETRY_CAP_MS);
-      const [scope, service] = this.#describeKey(job);
-      this.#logger?.warn?.('secrets.write.retry', { scope, service, attempt: job.attempt, cause: describeCause(err) });
-      this.#setTimer(() => {
+      const delay = Math.min(this.#writeRetryFirstMs * 2 ** (job.attempt - 1), RETRY_CAP_MS);
+      this.#logger?.warn?.('secrets.write.retry', { scope, service, attempt: job.attempt, cause: describeCause(failure) });
+      job.retryTimer = this.#setTimer(() => {
+        job.retryTimer = null;
         job.waitingRetry = false;
         return this.#run(key);
       }, delay);
+      if (this.#flushing > 0) job.retryTimer?.ref?.();
       return;
     }
     job.running = false;
     if (job.pending) return this.#run(key);
     this.#jobs.delete(key);
-    if (this.#jobs.size === 0) for (const resolve of this.#idleWaiters.splice(0)) resolve();
+    this.#notifyIfIdle();
   }
 
   #describeKey(job) {

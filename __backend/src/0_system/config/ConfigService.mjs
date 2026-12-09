@@ -133,6 +133,18 @@ export class ConfigService {
     return this.#config.auth?.users?.[user]?.[service] ?? null;
   }
 
+  /**
+   * One user's credential as its store holds it now (a token rotated by a CLI
+   * or by hand since boot). Same arguments as getUserAuth.
+   * @returns {Promise<object|null>}
+   */
+  async getUserAuthFresh(service, username = null) {
+    const user = username ?? this.getHeadOfHousehold();
+    if (!user) return null;
+    if (this.#secretsHandler) return this.#secretsHandler.readUserAuthFresh(user, service);
+    return this.#config.auth?.users?.[user]?.[service] ?? null;
+  }
+
   getHouseholdAuth(service, householdId = null) {
     const hid = householdId ?? this.getDefaultHouseholdId();
 
@@ -163,9 +175,14 @@ export class ConfigService {
     return this.#requireSecrets('setSystemAuth').setSystemAuth(platform, key, value);
   }
 
-  /** Wait for pending secret writes (Infisical persists asynchronously). */
-  async flushSecrets() {
-    await this.#secretsHandler?.flush?.();
+  /**
+   * Wait for pending secret writes (Infisical persists asynchronously).
+   * @param {{timeoutMs?: number}} [opts]
+   * @returns {Promise<{pending: number}>} writes not yet persisted (0 = all landed)
+   */
+  async flushSecrets(opts) {
+    if (!this.#secretsHandler?.flush) return { pending: 0 };
+    return (await this.#secretsHandler.flush(opts)) ?? { pending: 0 };
   }
 
   #requireSecrets(method) {

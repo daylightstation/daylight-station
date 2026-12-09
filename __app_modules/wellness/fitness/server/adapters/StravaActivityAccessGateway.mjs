@@ -38,7 +38,8 @@ export class StravaActivityAccessGateway {
       this.logger.warn?.('strava.client.no_token_store', { username });
       throw new Error(`Activity access unavailable for user: ${username} (no token store)`);
     }
-    // Read the store first: configService caches auth at boot and never reloads.
+    // Read the store first: it re-reads the secrets store (getUserAuthFresh), so
+    // a token rotated outside this process is seen; getUserAuth is memory only.
     const auth = (await this.authStore?.load?.(username, 'strava'))
       || this.configService.getUserAuth('strava', username)
       || {};

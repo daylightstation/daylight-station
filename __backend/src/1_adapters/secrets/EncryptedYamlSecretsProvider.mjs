@@ -141,6 +141,28 @@ export class EncryptedYamlSecretsProvider extends ISecretsProvider {
   }
 
   getUserAuth(username, service) { return this.#users[username]?.[service] ?? null; }
+
+  /**
+   * Re-read and decrypt one user file now (a CLI refreshed the token, or it
+   * was edited). A deleted file reads as null; one that fails to read or
+   * decrypt keeps memory and is logged.
+   * @returns {Promise<object|null>} a copy
+   */
+  async readUserAuthFresh(username, service) {
+    const rel = authFilePath('user', { username, service });
+    if (!fileExists(path.join(this.#dataDir, rel))) {
+      if (this.#users[username]) delete this.#users[username][service];
+      return null;
+    }
+    try {
+      const value = this.#readFile(rel);
+      if (value) (this.#users[username] ??= {})[service] = value;
+    } catch (err) {
+      this.#logger?.warn?.('secrets.encrypted.reread_failed', { file: rel, code: err?.code ?? 'unknown' });
+    }
+    const current = this.getUserAuth(username, service);
+    return current ? structuredClone(current) : null;
+  }
   getHouseholdAuth(householdId, service) { return this.#households[householdId]?.[service] ?? null; }
 
   // ─── Writes (file first, then memory: a failed write leaves memory as on disk) ──

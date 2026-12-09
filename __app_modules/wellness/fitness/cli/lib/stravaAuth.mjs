@@ -15,6 +15,7 @@
  */
 
 import { CliError } from "./context.mjs";
+import { saveUserAuthOrFail } from './secretsWrite.mjs';
 import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 import { parseStravaJson } from "../../server/adapters/strava/stravaJson.mjs";
 
@@ -104,9 +105,8 @@ export async function refreshIfNeeded(ctx, { force = false, username } = {}) {
     updated_at: new Date().toISOString(),
   };
 
-  const secrets = await secretsFor(ctx);
-  secrets.setUserAuth('strava', updated, user);
-  await secrets.flushSecrets();
+  // Strava has already rotated the refresh token: a write that did not land fails loudly.
+  await saveUserAuthOrFail(await secretsFor(ctx), user, 'strava', updated);
   return updated;
 }
 

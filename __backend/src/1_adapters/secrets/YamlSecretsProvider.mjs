@@ -111,6 +111,23 @@ export class YamlSecretsProvider extends ISecretsProvider {
     return this.#userAuth[username]?.[service] ?? null;
   }
 
+  /**
+   * Re-read one user file now (a CLI refreshed the token, or it was edited by
+   * hand). A deleted file reads as null; an unparseable one keeps memory.
+   * @returns {Promise<object|null>} a copy
+   */
+  async readUserAuthFresh(username, service) {
+    const rel = authFilePath('user', { username, service });
+    if (!fileExists(path.join(this.#dataDir, rel))) {
+      if (this.#userAuth[username]) delete this.#userAuth[username][service];
+      return null;
+    }
+    const value = this.#loadYaml(rel);
+    if (value) (this.#userAuth[username] ??= {})[service] = value;
+    const current = this.getUserAuth(username, service);
+    return current ? structuredClone(current) : null;
+  }
+
   getHouseholdAuth(householdId, service) {
     return this.#householdAuth[householdId]?.[service] ?? null;
   }

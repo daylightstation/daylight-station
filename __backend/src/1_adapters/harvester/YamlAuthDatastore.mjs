@@ -48,7 +48,7 @@ export class YamlAuthDatastore {
   async load(username, service) {
     try {
       if (this.#io.userLoadAuth) {
-        return this.#io.userLoadAuth(username, service) ?? null;
+        return (await this.#io.userLoadAuth(username, service)) ?? null;
       }
       return null;
     } catch (error) {
