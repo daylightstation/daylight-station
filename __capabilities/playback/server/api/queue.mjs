@@ -4,6 +4,7 @@ import { asyncHandler } from '#system/http/middleware/index.mjs';
 import { parseActionRouteId } from "#api/v1/utils/actionRouteParser.mjs";
 import { splatPath } from "#api/utils/wildcard.mjs";
 import { presentPublicResources } from "#api/v1/presenters/publicResourceRefs.mjs";
+import { episodeContextOf } from '#shared/contracts/media/episodeContext.mjs';
 
 // Same rule as content-catalog's listConfigCodec isPlainObject; kept local so the
 // playback API does not import another capability's domain.
@@ -69,6 +70,9 @@ export function toQueueItem(item) {
     parentId: item.metadata?.parentId,
     parentIndex: item.metadata?.parentIndex,
     itemIndex: item.metadata?.itemIndex,
+    // A TV episode's show and season as content ids (showId, seasonId, showTitle,
+    // seasonTitle): the screen reports them on its currentItem.
+    ...episodeContextOf(item),
 
     // Audio metadata
     artist: item.metadata?.artist || item.metadata?.grandparentTitle,
@@ -193,11 +197,18 @@ export function createQueueRouter(config) {
     const limit = Number.isFinite(limitParsed) && limitParsed > 0 ? limitParsed : null;
 
     const profile = req.query.profile;
+    // `start=<contentId>`: begin at that item (ContentAccessService.queue). In
+    // order, a show or list is answered in its own order (a show's seasons and
+    // episodes, not the watched/unwatched order) with `startIndex` at the item;
+    // shuffled, the item is first and the rest follow shuffled; an ordered work
+    // (a book) keeps its order and only its start moves. An id not in the queue
+    // is ignored. A restarted episode, a hand-off and a move onto a speaker use it.
+    const start = typeof req.query.start === 'string' && req.query.start.trim() ? req.query.start.trim() : null;
     if (profile !== undefined && profile !== 'audio-only') {
       return res.status(400).json({ error: 'Unknown playback profile' });
     }
     const outcome = await contentAccessService.queue({
-      compoundId, parsedSource, localId, shuffle, ...(profile && { profile }),
+      compoundId, parsedSource, localId, shuffle, ...(profile && { profile }), ...(start && { start }),
     });
     const resolvedSource = outcome.source;
 
@@ -216,33 +227,12 @@ export function createQueueRouter(config) {
 
     const finalId = outcome.finalId;
     const audioConfig = outcome.audio;
-    // `start=<contentId>`: begin at that item. In order, the queue keeps its
-    // order and `startIndex` points at it (as a book's does); shuffled, it is
-    // placed first and the rest follow shuffled. An ordered work (a book,
-    // which always names its own start) is never reordered: only its start
-    // moves. An id not in the queue is ignored. A move onto a speaker plays
-    // the session's queue this way.
-    // Known limit: a station sequence is ordered before this, so a shuffled
-    // start goes ahead of its pinned head.
-    const start = typeof req.query.start === 'string' && req.query.start.trim() ? req.query.start.trim() : null;
-    let startItems = outcome.items;
-    let startId = outcome.startId ?? null;
-    if (start) {
-      const at = startItems.findIndex((item) => item?.id === start || (item?.localId != null && `${item.source}:${item.localId}` === start));
-      if (at >= 0) {
-        const found = startItems[at];
-        const orderedWork = Boolean(outcome.startId);
-        if (shuffle && !orderedWork) startItems = [found, ...startItems.slice(0, at), ...startItems.slice(at + 1)];
-        startId = found.id;
-      } else {
-        logger.info?.('queue.start.unknown', { compoundId, start });
-      }
-    }
+    if (start && !outcome.startId) logger.info?.('queue.start.unknown', { compoundId, start });
     const { items, totalDuration, startIndex } = queuePresentationService.prepare({
       containerId: finalId,
-      items: startItems,
+      items: outcome.items,
       limit,
-      ...(startId && { startId }),
+      ...(outcome.startId && { startId: outcome.startId }),
       ...(profile && { profile }),
     });
 
@@ -263,8 +253,10 @@ export function createQueueRouter(config) {
       totalDuration,
       // An ordered work (a book, a talk series, a course heard as audio) is answered in
       // its own order, never reordered or shuffled; startIndex is where to start (the
-      // part heard last, at its resumePosition). Absent for shows and music, whose
-      // order already starts at the next item. A client that ignores it starts at 0.
+      // part heard last, at its resumePosition). A `start=` in order answers the
+      // container's order with startIndex at that item. Absent for shows and music
+      // otherwise, whose order already starts at the next item. A client that ignores
+      // it starts at 0.
       ...(Number.isInteger(startIndex) && { startIndex }),
       thumbnail: outcome.thumbnail || queueItems[0]?.thumbnail || null,
       ...(audioConfig && { audio: audioConfig }),

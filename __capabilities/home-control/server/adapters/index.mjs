@@ -10,7 +10,6 @@ export { HomeAssistantAdapter } from "./homeassistant/index.mjs";
 
 // Device adapters
 export { TVControlAdapter } from "./tv/index.mjs";
-export { KioskAdapter } from "./kiosk/index.mjs";
 export { TaskerAdapter } from "./tasker/index.mjs";
 export { RemoteExecAdapter } from "./remote-exec/index.mjs";
 

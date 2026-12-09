@@ -238,7 +238,7 @@ describe('ScreenSessionControlsHost', () => {
     expect(view.getByTestId('screen-next-countdown-announce').textContent).toMatch(/cancel/i);
   });
 
-  describe('TV input: D-pad and OK only (FKB swallows Esc)', () => {
+  describe('TV input: D-pad and OK only (Esc may never arrive)', () => {
     const ep = (n) => ({ contentId: `plex:${n}`, title: `Ep ${n}`, type: 'episode' });
     const actionsFor = () => ({ advance: vi.fn(), stop: vi.fn(), finish: vi.fn(), restartQueue: vi.fn() });
 

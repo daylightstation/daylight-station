@@ -1,53 +1,13 @@
 # ADB (Android Debug Bridge) Integration
 
-ADB provides low-level command-line control of Android devices over the network. DaylightStation uses it as a **fallback recovery mechanism** when the primary content control adapter (Fully Kiosk Browser REST API) becomes unreachable — typically after a crash, OOM kill, or forced restart.
+ADB provides low-level command-line control of Android devices over the network. The household kiosks run the DaylightStation Android app, which the backend controls through the app's own control API (the `daylight-android` provider below). ADB is the side channel: the host-side camera probe, the reboot fallback when the app cannot reboot the device, the excursion guard on a device without the app, the independent presence signal for play-session observation, and the default-HOME watchdog.
 
 **Android docs:** [ADB overview](https://developer.android.com/tools/adb) | [Developer options](https://developer.android.com/studio/debug/dev-options#enable)
 
----
-
-## How It Fits
-
-```
-Phone: /device/{id}/load
-    ↓
-Device.loadContent()
-    ↓
-ResilientContentAdapter.load()
-    ├─ Try: FullyKioskContentAdapter  ← HTTP REST to FKB on port 2323
-    │       (primary)
-    │
-    └─ On connection error (ECONNREFUSED / ETIMEDOUT / EHOSTUNREACH):
-        └─ AdbAdapter recovery:
-            1. adb connect {host}:{port}
-            2. adb shell am start -n {launch_activity}
-            3. Wait 5s for app boot
-            4. Retry FullyKiosk REST
-```
-
-ADB is used in two ways:
-
-1. **Lazy MIC release** — During `prepareForContent()`, the FK adapter checks if FKB's mic-blocking background services (`SoundMeterService`, `MotionDetectorService`) are still running via `dumpsys activity services`. Only if detected does it force-stop and relaunch FKB via ADB. This avoids the 10-20s restart penalty on every call when services are already disabled.
-
-2. **Connection-error recovery** — `ResilientContentAdapter` triggers ADB recovery when the primary FK REST API is unreachable (ECONNREFUSED, ETIMEDOUT, EHOSTUNREACH). Application-level errors (bad URL, auth failure) do **not** trigger recovery.
-
-### Fleet diagnostics with `fkb.cli.mjs`
-
-`tools/cli/fkb.cli.mjs` is the fleet-wide operator CLI for any Android device running
-Fully Kiosk. Select the device with `FKB_HOST` and supply that device's Fully
-password with `FKB_PW`:
-
-```bash
-FKB_HOST={device-ip}:2323 FKB_PW=... node tools/cli/fkb.cli.mjs info
-FKB_HOST={device-ip}:2323 FKB_PW=... node tools/cli/fkb.cli.mjs adb-connect
-FKB_HOST={device-ip}:2323 FKB_PW=... node tools/cli/fkb.cli.mjs adb 'dumpsys input'
-```
-
-The CLI derives the ADB target IP from `FKB_HOST`; `FKB_ADB_PORT` overrides the
-default ADB port `5555`. Its no-environment default and automatic password
-fallback are conveniences for the piano tablet only, not a limitation on which
-fleet devices the CLI can manage. Always set both `FKB_HOST` and `FKB_PW` when
-targeting a different device.
+For day-to-day operation of a kiosk use the fleet CLI,
+`node tools/cli/daylight-device.cli.mjs <device> <command>` (see
+`__docs/reference/android/README.md`, "The fleet CLI"). Its `exec` and `logcat`
+commands run as the app; ADB is needed only for what the app's uid cannot do.
 
 ---
 
@@ -55,61 +15,40 @@ targeting a different device.
 
 ### devices.yml
 
-Add a `fallback` block under `content_control` for any Android device:
+An ADB target is a `fallback` block under a device's `content_control`:
 
 ```yaml
 devices:
-  livingroom-tv:
-    type: shield-tv
+  {device-id}:
     content_control:
-      provider: fully-kiosk
-      host: <device-ip>
-      port: 2323
-      auth_ref: fullykiosk
+      provider: daylight-android
+      # host, port, auth_ref: see below
       fallback:
         provider: adb
-        host: <device-ip>        # Device IP (same as FKB host)
+        host: {device-address}
         port: 5555              # ADB port (default 5555)
-        launch_activity: de.ozerov.fully/.TvActivity
 ```
 
 | Field | Required | Description |
 |-------|----------|-------------|
 | `provider` | Yes | Must be `adb` |
-| `host` | Yes | Device IP address on LAN |
+| `host` | Yes | Device address on the LAN |
 | `port` | No | ADB TCP port (default: `5555`) |
-| `launch_activity` | Yes | Fully qualified Android activity to launch for recovery |
 
-**Common launch activities:**
-
-| App | Activity |
-|-----|----------|
-| Fully Kiosk Browser (TV) | `de.ozerov.fully/.TvActivity` |
-| Fully Kiosk Browser (phone/tablet) | `de.ozerov.fully/.FullyKioskActivity` |
-
-Without a `fallback` block, the device uses the raw FullyKiosk adapter with no recovery.
-
-### How the factory wires it
-
-`DeviceFactory.mjs` reads the config and decides at startup:
-
-1. If `fallback.provider === 'adb'`: creates `AdbAdapter` first
-2. Creates `FullyKioskContentAdapter` with the ADB adapter injected (for pre-emptive MIC release)
-3. Wraps in `ResilientContentAdapter` with the same ADB adapter (for connection-error recovery)
-4. If no fallback: creates raw `FullyKioskContentAdapter` (no ADB)
+Without a `fallback` block the device has no ADB channel.
 
 ### The `daylight-android` provider
 
-A kiosk device runs either Fully Kiosk Browser or the DaylightStation Android
-kiosk app. `content_control.provider` says which, and switching a device from
-one to the other is a change to that one field (and `volume.provider`).
+A kiosk device runs the DaylightStation Android kiosk app, and
+`content_control.provider: daylight-android` says so (with `volume.provider` for
+its volume).
 
 ```yaml
 devices:
   {device-id}:
     type: tablet
     content_control:
-      provider: daylight-android     # or: fully-kiosk
+      provider: daylight-android
       host: {device-address}
       port: {control-port}           # the app's control API port
       auth_ref: daylight-android     # household auth file, see below
@@ -156,26 +95,23 @@ then fails as `AUTH_REJECTED`.
 `volume:` block names the provider. The volume adapter reuses the content
 control address and token, so `volume.provider: daylight-android` is refused on
 a device whose content control is another provider. An `adb` fallback is handed
-to the content adapter directly. `ResilientContentAdapter` is not used: it
-recovers by relaunching Fully's activity, and the Android kiosk app restarts
-itself through its own control API.
+to the content adapter directly; the Android kiosk app restarts itself through
+its own control API, so ADB is not a recovery path for content.
 
-**How it differs from the Fully adapter.** The public methods and the result
-fields are the same (`load`, `loadStartUrl`, `getStatus`, `prepareForContent`,
-`screenOn`, `screenOff`, `reboot`, `healAudioBridge`, `getMetrics`;
-`getStatus().provider` is `daylight-android`). The behaviour behind them is
-shorter, because the app confirms what Fully could only acknowledge:
+**What the adapter does.** Public methods: `load`, `loadStartUrl`,
+`getStatus`, `prepareForContent`, `screenOn`, `screenOff`, `reboot`,
+`healAudioBridge`, `getMetrics`; `getStatus().provider` is `daylight-android`.
 
-| Operation | Fully Kiosk | Android kiosk app |
-|-----------|-------------|-------------------|
-| `load` | `loadURL` is acknowledged on receipt; the adapter polls `currentUrl` to verify, or defers that with `verifyAsync` | `POST /kiosk/load` answers after the page's main frame has finished, so a plain load is `verified: true`. With `verifyAsync` the load is sent with `wait:false`, returns on the acknowledgement as `verified: 'async'`, and the outcome is read in the background from `lastLoad` in `GET /kiosk/status`, bounded to 30 s, stopped as soon as a newer load replaces it (`daylightandroid.load.async-superseded`, debug), matched on the `loadId` the acknowledgement returned (on the URL, with a `daylightandroid.load.async-verify-url-fallback` warning, when it returned none), and logged (`daylightandroid.load.async-verified` / `async-unverified` / `async-verify-failed`). Only an unreachable device is retried |
-| `prepareForContent` | screen on, foreground-and-poll, disable Fully's motion and acoustic detection, ADB mic check, ADB force-restart when the mic is blocked, relaunch companion apps, camera probe | `POST /screen {on:true}`, `POST /kiosk/foreground`, then for the `full` profile on a device with the `mic-bridge` capability a mic check and bridge restart, then the same ADB camera probe |
-| `healAudioBridge` | force-stop and relaunch each companion app | restart the in-app mic bridge when another process holds the mic, or when forced; `companions` is always empty |
-| `reboot` | ADB when configured, else Fully's `rebootDevice` | `POST /device/reboot`; a drop or timeout after the request went out counts as the reboot. ADB when the app cannot reboot the device (it needs device owner) or the request never reached it |
-| Volume read | parsed out of `deviceInfo` | `GET /volume`, which also reports the hardware index and its maximum |
+| Operation | Behaviour |
+|-----------|-----------|
+| `load` | `POST /kiosk/load` answers after the page's main frame has finished, so a plain load is `verified: true`. With `verifyAsync` the load is sent with `wait:false`, returns on the acknowledgement as `verified: 'async'`, and the outcome is read in the background from `lastLoad` in `GET /kiosk/status`, bounded to 30 s, stopped as soon as a newer load replaces it (`daylightandroid.load.async-superseded`, debug), matched on the `loadId` the acknowledgement returned (on the URL, with a `daylightandroid.load.async-verify-url-fallback` warning, when it returned none), and logged (`daylightandroid.load.async-verified` / `async-unverified` / `async-verify-failed`). Only an unreachable device is retried |
+| `prepareForContent` | `POST /screen {on:true}`, `POST /kiosk/foreground`, then for the `full` profile on a device with the `mic-bridge` capability a mic check and bridge restart, then the ADB camera probe |
+| `healAudioBridge` | restart the in-app mic bridge when another process holds the mic, or when forced; `companions` is always empty |
+| `reboot` | `POST /device/reboot`; a drop or timeout after the request went out counts as the reboot. ADB when the app cannot reboot the device (it needs device owner) or the request never reached it |
+| Volume read | `GET /volume`, which also reports the hardware index and its maximum |
 
 **Result codes.** `DaylightAndroidRestClient` returns `{ ok: true, data }` or
-`{ ok: false, code, error }`, the shape the Fully client returns:
+`{ ok: false, code, error }`:
 
 | Condition | `code` |
 |-----------|--------|
@@ -193,44 +129,37 @@ shorter, because the app confirms what Fully could only acknowledge:
 `getStatus().appVersion` is the shell's version name (`appVersion` on the
 app's `/status` route), or the payload version when the shell reports none.
 
-**Other consumers of a kiosk device.** Three more places talk to a kiosk
-directly, and each picks its client from the same `provider` field:
+**Other consumers of a kiosk device.** These places talk to a kiosk directly,
+through the same `content_control` block:
 
-| Consumer | Fully Kiosk | Android kiosk app |
-|----------|-------------|-------------------|
-| Arcade metering, enforcement and supervision ([Arcade game sessions](../gaming/arcade-game-sessions.md)) | `FullyKioskRestClient` | `DaylightAndroidArcadeKioskClient`: foreground from `GET /lockdown`, return to the kiosk with `POST /kiosk/foreground`, announcements with `POST /speak`, and the countdown film through the web overlay (`POST /kiosk/overlay {url, gravity}`, driven by `DaylightAndroidArcadeGameOverlay`) |
-| Excursion guard ([Android app launch](../content/android-app-launch.md#excursion-guard)) | `AndroidForegroundProbe` over the ADB fallback | `DaylightAndroidForegroundProbe`: package and activity from `GET /lockdown`, `POST /kiosk/foreground`; no ADB needed |
-| Admin console ([Fully Kiosk Admin Console](./fully-kiosk-admin-console.md#devices-on-the-android-kiosk-app)) | `FullyKioskRemoteAdministrationAdapter` | `DaylightAndroidRemoteAdministrationAdapter` |
-| Piano screen authority (`piano.screen_power_sync`) | through `deviceService` → the content adapter | the same path: it follows `content_control.provider` with no setting of its own |
-| Piano bridge supervisor and MIDI wake (`piano.bridge_supervisor`, `piano.midi_wake`) | the old piano-bridge APK on its own port, unauthenticated; relaunch through `launch-app` | only when the piano app config sets `bridge_provider: daylight-android` (see below) |
+| Consumer | Client |
+|----------|--------|
+| Arcade metering, enforcement and supervision ([Arcade game sessions](../gaming/arcade-game-sessions.md)) | `DaylightAndroidArcadeKioskClient`: `readForeground()` from `GET /lockdown`, `returnToKiosk()` with `POST /kiosk/foreground`, announcements with `speak(text)` (`POST /speak`), and the countdown film through `showWebOverlay(url, gravity)` / `clearOverlay()` (`POST /kiosk/overlay`, driven by `DaylightAndroidArcadeGameOverlay`) |
+| Excursion guard ([Android app launch](../content/android-app-launch.md#excursion-guard)) | `DaylightAndroidForegroundProbe`: package and activity from `GET /lockdown`, `POST /kiosk/foreground`; no ADB needed |
+| Admin console ([Device console](./device-console.md)) | `DaylightAndroidRemoteAdministrationAdapter` |
+| Parental stop input lock (`input-lock`, [Parental stop](../supervision/parental-stop.md)) | `DaylightAndroidInputLockAdapter`: `POST /lockdown/input` |
+| Piano screen authority (`piano.screen_power_sync`) | through `deviceService` → the content adapter |
+| Piano bridge supervisor and MIDI wake (`piano.bridge_supervisor`, `piano.midi_wake`) | the tablet's control port and lifeline (see below) |
 
-**The piano bridge on the Android kiosk app.** The piano tablet's MIDI bridge is
-a separate APK under Fully and a capability inside the app on this provider. The
-piano app config picks which one the backend talks to with one top-level key:
-
-```yaml
-# piano app config
-bridge_provider: daylight-android   # default: piano-bridge
-```
-
-With `daylight-android`, the bridge supervisor's health probe (`GET /status`),
-its speaker actions (`POST /speaker/reconnect`, `/speaker/bt-cycle`) and the MIDI
-wake's note socket go to the tablet's control port, with the token header from
-the auth file; the supervisor's relaunch becomes `POST /restart` on the app's
-lifeline port (`content_control.lifeline_port`, default the control port plus
-one), which restarts the payload even while the control port is down. The
-address, port and token come from the tablet's `content_control` block, so
-`bridge_provider: daylight-android` is refused, with an error naming
-`provider-mismatch`, while that block still says `fully-kiosk`. A manual screen-off hold
-reaches the app's own note wake the way it reached the old APK: the old APK
-got `fkbWakeSuppressUntilEpochMs` by a read-merge-write of its `/config`; the
-app gets `POST /settings {key: "power.wakeSuppressUntilSec", value}`, the
-deadline in epoch seconds rounded up (0 clears it when the panel is woken on
-purpose). Each relay logs `piano-midi-wake.suppress-relayed`, or
-`piano-midi-wake.suppress-relay-failed` with the status; the screen authority's
-reconcile still holds the screen off either way. The relay times out after
-10 s. A hold lasts at most 24 hours (`DeviceScreenControlService`), and only a
-hold on the piano tablet itself touches its note wake.
+**The piano bridge.** The piano tablet's MIDI bridge is the app's `midi-bridge`
+capability. The bridge supervisor's health probe (`GET /status`), its speaker
+actions (`POST /speaker/reconnect`, `/speaker/bt-cycle`) and the MIDI wake's note
+socket go to the tablet's control port, with the token header from the auth
+file; the supervisor's relaunch is `POST /restart` on the app's lifeline port
+(`content_control.lifeline_port`, default the control port plus one), which
+restarts the payload even while the control port is down. The address, port and
+token come from the tablet's `content_control` block
+(`__app_modules/learning/piano/server/composition/bridge-endpoint.mjs`); a block
+that names another provider or has no host is refused with an error naming
+`provider-mismatch`, and a missing token with `no-token`. A manual screen-off
+hold reaches the app's note wake as `POST /settings {key:
+"power.wakeSuppressUntilSec", value}`, the deadline in epoch seconds rounded up
+(0 clears it when the panel is woken on purpose). Each relay logs
+`piano-midi-wake.suppress-relayed`, or `piano-midi-wake.suppress-relay-failed`
+with the status; the screen authority's reconcile still holds the screen off
+either way. The relay times out after 10 s. A hold lasts at most 24 hours
+(`DeviceScreenControlService`), and only a hold on the piano tablet itself
+touches its note wake.
 
 The backend's override is held in memory, so after a backend restart, or a
 relay that failed, the tablet could keep a deadline nothing clears. The bridge
@@ -244,17 +173,7 @@ tried again on the next reachable check until one succeeds
 tablet is reported as `unauthorized`, apart from an unreachable bridge: the
 supervisor logs `piano-bridge.supervisor.unauthorized` once (no credential in it),
 skips the relaunch and the down alert, keeps probing, and logs
-`piano-bridge.supervisor.authorized` when a probe succeeds again. Setting the key back, or removing it,
-returns both to the old bridge. `bridge_url` and `bridge_supervisor.package` are
-used only by `piano-bridge`.
-
-The single-device `KioskAdapter` in the home-control capability (system `kiosk`
-app config) speaks Fully's protocol only and is not built when that config
-names another provider. It and the tasker adapter call through the system
-`HttpClient` the composition root passes in. That legacy adapter puts the
-kiosk password in the request URL, which the HTTP client logs; it is dormant
-(no `kiosk` app config names a host) and should move onto
-`FullyKioskRestClient` before it is ever configured.
+`piano-bridge.supervisor.authorized` when a probe succeeds again.
 
 A failure also carries `deviceCode`, the device's fixed word for it
 (`no_kiosk_activity`, `not_in_foreground`, `not_ready`, `not_installed`, ...).
@@ -284,8 +203,9 @@ HTTP 400 `origin_not_allowed`. That is configuration, so it is not retried:
 `unavailable`), `bridgeReason` and `rendererLosses` from the device. The app
 offers `window.daylight` only where the WebView can inject it at document
 start; on a device where it cannot, `bridge` is `unavailable` and the page runs
-as it would in an ordinary browser (see
-[Fully Kiosk JavaScript API](./fully-kiosk-js.md#the-windowdaylight-bridge)).
+as it would in an ordinary browser. The page reaches the bridge through
+`frontend/src/lib/kioskBridge.js`; the bridge itself is described in
+[the kiosk reference](../android/kiosk.md).
 
 **Mic bridge restart.** `POST /mic/restart` answering 409 `not_ready` is
 retried once after a short pause; any other failure stands.
@@ -295,9 +215,7 @@ Log events from these adapters are prefixed `daylightandroid.` (for example
 `daylightandroid.prepareForContent.micRestarted`).
 
 The Admin console for these devices is described in
-[Fully Kiosk Admin Console](./fully-kiosk-admin-console.md#devices-on-the-android-kiosk-app),
-and the in-page bridge in
-[Fully Kiosk JavaScript API](./fully-kiosk-js.md#the-windowdaylight-bridge).
+[Device console](./device-console.md).
 
 ---
 
@@ -336,9 +254,9 @@ keys of the phone's entry (`quick_input`, …) are unaffected.
 | File | Purpose |
 |------|---------|
 | `__backend/src/1_adapters/devices/AdbAdapter.mjs` | Low-level ADB CLI wrapper (`connect`, `shell`, `launchActivity`, `isProcessRunning`) |
-| `__backend/src/1_adapters/devices/ResilientContentAdapter.mjs` | Wraps primary + ADB; triggers recovery on connection errors |
-| `__backend/src/1_adapters/devices/FullyKioskContentAdapter.mjs` | Primary content control via FKB REST API |
-| `__backend/src/3_applications/devices/services/DeviceFactory.mjs` | Reads config, wires adapters together |
+| `__backend/src/1_adapters/devices/AndroidForegroundProbe.mjs` | Foreground package and activity over ADB (excursion guard) |
+| `__backend/src/1_adapters/devices/AndroidHomeActivityProbe.mjs` | Default HOME read and repair over ADB (home watchdog) |
+| `__backend/src/3_applications/devices/services/DeviceFactory.mjs` | Builds devices from their blueprints |
 | `__backend/src/1_adapters/devices/DaylightAndroidRestClient.mjs` | Control API client for the Android kiosk app (token header, result codes) |
 | `__backend/src/1_adapters/devices/DaylightAndroidContentAdapter.mjs` | Content control via the Android kiosk app |
 | `__backend/src/1_adapters/devices/DaylightAndroidVolumeAdapter.mjs` | Stream volume via the Android kiosk app |
@@ -351,8 +269,8 @@ const adb = new AdbAdapter({ host: '<device-ip>', port: 5555 }, { logger });
 
 await adb.connect();                        // adb connect <device-ip>:5555
 await adb.shell('input keyevent KEYCODE_WAKEUP');  // Run shell command
-await adb.launchActivity('de.ozerov.fully/.TvActivity');  // am start -n ...
-await adb.isProcessRunning('de.ozerov.fully');  // Check if FKB is alive
+await adb.launchActivity('<package>/<activity>');  // am start -n ...
+await adb.isProcessRunning('<package>');    // Check if a process is alive
 adb.getMetrics();                           // { commands, errors, recoveries }
 ```
 
@@ -364,10 +282,10 @@ failed operation: it logs at debug, and a successful retry emits
 
 ### Play-session observation
 
-The console arcade-game-session observer uses Fully Kiosk's `foregroundApp` as its
-primary presence signal and ADB as an independent confirmer. While the emulator
+The console arcade-game-session observer uses the kiosk app's report of what is in
+front (`GET /lockdown`) as its primary presence signal and ADB as an independent confirmer. While the emulator
 is foregrounded, `pidof` plus `/proc/<pid>/stat` CPU deltas distinguish actual
-emulation from a paused or failed core. If Fully Kiosk REST is unavailable, the
+emulation from a paused or failed core. If the kiosk app's control API is unavailable, the
 observer falls back to `dumpsys window` for the focused package, then applies the
 same process/CPU test. An ADB-only observation is labelled `channel: adb`; if
 both presence paths fail, the observer publishes `unknown`/`loaded: null` and
@@ -379,16 +297,6 @@ heartbeat, and connecting a monitor would start capture and displace its real
 audio consumer. Any future device-side telemetry must use a separate endpoint
 and remain corroborating evidence rather than equating companion liveness with
 gameplay.
-
-### ResilientContentAdapter behavior
-
-- Implements the same `IContentControl` interface as `FullyKioskContentAdapter` (`load`, `prepareForContent`, `getStatus`)
-- Only triggers recovery on connection errors (`ECONNREFUSED`, `ETIMEDOUT`, `EHOSTUNREACH`)
-- Recovery sequence: ADB connect → launch activity → wait 5s → retry primary
-- Response includes `recovery` field showing whether recovery was attempted and if it succeeded
-- `getMetrics()` aggregates primary adapter metrics + recovery stats
-
----
 
 ## Device Setup
 
@@ -492,32 +400,25 @@ ADB network connections **do not survive device reboots** on most devices. After
 
 Shield TV generally persists network debugging across reboots if the setting stays enabled. Other devices vary.
 
-The `ResilientContentAdapter` calls `adb connect` on every recovery attempt, so a stale connection is re-established automatically.
+`AdbAdapter.shell()` reconnects once on a `device not found` / `offline` answer, so a stale connection is re-established automatically.
 
 ---
 
 ## Use Cases
 
-### Shield TV kiosk (current)
+### Kiosks on the DaylightStation Android app
 
-The primary use case. The Shield TV runs Fully Kiosk Browser as a kiosk. FKB occasionally crashes or gets killed by Android's memory manager. When this happens, the FKB REST API becomes unreachable. ADB recovery restarts FKB and retries the content load.
-
-The same ADB fallback also keeps the Shield's default HOME app set when an app
-update clears it (`device_control.home`); see "Default home watchdog" in
+The Shield, the Portal and the piano tablet run the DaylightStation Android app.
+Their `fallback` block gives the backend the host-side camera probe and a reboot
+path where the app cannot reboot the device (no device owner). The same ADB
+fallback keeps the Shield's default HOME app set when an app update clears it
+(`device_control.home`); see "Default home watchdog" in
 `__docs/reference/android/kiosk.md`.
 
-### Wall-mounted tablets
+### Other Android devices
 
-Any Android tablet running Fully Kiosk Browser can use the same setup:
-
-1. Install FKB on the tablet
-2. Enable developer options and network debugging
-3. Add the tablet to `devices.yml` with `content_control` + `fallback` config
-4. Use the tablet's FKB activity name (typically `de.ozerov.fully/.FullyKioskActivity` for non-TV builds)
-
-### Other Android apps
-
-The `launch_activity` field is not limited to FKB. Any Android app can be launched via ADB as a recovery target. Use `adb shell dumpsys activity top` on the device to find the current activity name.
+`AdbAdapter.launchActivity` starts any installed activity. Use
+`adb shell dumpsys activity top` on the device to find an activity name.
 
 ---
 
@@ -528,27 +429,13 @@ The `launch_activity` field is not limited to FKB. Any Android app can be launch
 | `adb connect` times out | Device not on network, or ADB not enabled | Verify device IP, enable network debugging |
 | `adb devices` shows `unauthorized` | RSA key not accepted | Look at the device screen for the authorization dialog, tap "Allow" |
 | `adb devices` shows `offline` | Stale connection | `adb disconnect` then `adb connect` again |
-| Recovery succeeds but FKB still unreachable | FKB crashed during boot, or wrong activity name | Check `launch_activity` matches installed FKB variant |
 | `adb: command not found` | `adb` not installed on host | Install `android-tools` (Alpine) or `android-platform-tools` (macOS) |
-| Recovery triggers but content doesn't load | 5s boot wait too short for slow device | Consider a slower device or check FKB startup time |
 
 ---
 
 ## Logging
 
-Recovery events are logged with the `resilient.*` prefix:
-
-| Event | Level | Meaning |
-|-------|-------|---------|
-| `resilient.load.primaryFailed` | warn | FKB unreachable, starting ADB recovery |
-| `resilient.recovery.start` | info | ADB connect + launch beginning |
-| `resilient.recovery.connectFailed` | error | `adb connect` failed |
-| `resilient.recovery.launchFailed` | error | `adb shell am start` failed |
-| `resilient.recovery.complete` | info | Recovery finished, retrying primary |
-| `resilient.load.recoverySuccess` | info | Content loaded after recovery |
-| `resilient.load.recoveryFailed` | error | Content still failed after recovery |
-
-Low-level shell recovery also emits:
+Shell recovery emits:
 
 | Event | Level | Meaning |
 |---|---|---|
@@ -556,18 +443,6 @@ Low-level shell recovery also emits:
 | `adb.shell.autoReconnect` | info / debug | One reconnect is being attempted (debug while the device is already known to be away) |
 | `adb.shell.recovered` | info | Reconnect and command retry both succeeded |
 | `adb.exec.error` | error | A command ultimately failed or was not a reconnectable miss |
-
-Lazy MIC release events use the `fullykiosk.*` prefix:
-
-| Event | Level | Meaning |
-|-------|-------|---------|
-| `fullykiosk.isMicBlocked.result` | info | Mic check completed (blocked: true/false) |
-| `fullykiosk.isMicBlocked.connectFailed` | warn | ADB connect failed, skipping mic check |
-| `fullykiosk.prepareForContent.micBlocked` | info | Mic-blocking services detected, triggering force-restart |
-| `fullykiosk.prepareForContent.micClear` | info | No mic-blocking services, skipping force-restart |
-| `fullykiosk.prepareForContent.adbForceStop` | info | FKB force-stopped via ADB (ok: true/false) |
-| `fullykiosk.prepareForContent.adbRelaunch` | info | FKB relaunched via ADB (ok: true/false) |
-| `fullykiosk.prepareForContent.adbRestart.failed` | warn | ADB connect failed during force-restart |
 
 ADB-level events use the `adb.*` prefix:
 

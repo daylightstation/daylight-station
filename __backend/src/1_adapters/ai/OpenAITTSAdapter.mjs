@@ -129,6 +129,7 @@ export class OpenAITTSAdapter {
    * @param {Voice} [options.voice] - Voice to use
    * @param {string} [options.model] - Model to use
    * @param {string} [options.responseFormat='mp3'] - Output format (mp3, opus, aac, flac)
+   * @param {string} [options.instructions] - How to speak (gpt-4o-mini-tts and later)
    * @param {number} [options.speed=1.0] - Speed (0.25 to 4.0)
    * @returns {Promise<ReadableStream>} Audio stream
    */
@@ -166,6 +167,11 @@ export class OpenAITTSAdapter {
 
       if (options.responseFormat) {
         requestBody.response_format = options.responseFormat;
+      }
+
+      // Spoken-style instructions (gpt-4o-mini-tts and later; tts-1 ignores them).
+      if (options.instructions) {
+        requestBody.instructions = String(options.instructions);
       }
 
       if (options.speed) {

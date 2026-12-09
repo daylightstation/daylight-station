@@ -2,7 +2,9 @@
  * HomeAssistantDeviceAdapter - Device control via Home Assistant scripts
  *
  * Implements IDeviceControl port using Home Assistant scripts for power control.
- * Supports multiple displays per device with configurable on/off/volume scripts.
+ * Supports multiple displays per device with configurable on/off scripts.
+ * Volume is not here: a TV's level is a `volume:` block with
+ * `provider: homeassistant` (HomeAssistantVolumeAdapter).
  *
  * @module adapters/devices
  */
@@ -14,7 +16,6 @@ import { InfrastructureError } from '#system/utils/errors/index.mjs';
  * @property {string} provider - Always 'homeassistant'
  * @property {string} on_script - Script entity to turn on display
  * @property {string} off_script - Script entity to turn off display
- * @property {string} [volume_script] - Script entity to set volume
  */
 
 import { IDeviceControl } from '#apps/devices/ports/IDeviceControl.mjs';
@@ -162,37 +163,6 @@ export class HomeAssistantDeviceAdapter extends IDeviceControl {
       state: Object.values(displayStates).includes('on') ? 'on' : 'off',
       displays: displayStates
     };
-  }
-
-  /**
-   * Set volume via HA script
-   * @param {number} level - Volume level 0-100
-   * @returns {Promise<Object>}
-   */
-  async setVolume(level) {
-    // Find first display with volume script
-    for (const [displayId, config] of Object.entries(this.#displays)) {
-      if (config.volume_script) {
-        this.#logger.info?.('device.ha.setVolume', { displayId, level });
-        const result = await this.#gateway.runScript(config.volume_script);
-        return {
-          ok: result.ok,
-          displayId,
-          level,
-          error: result.error
-        };
-      }
-    }
-
-    return { ok: false, error: 'No volume script configured' };
-  }
-
-  /**
-   * Check if this adapter provides volume control
-   * @returns {boolean}
-   */
-  hasVolumeControl() {
-    return Object.values(this.#displays).some(d => d.volume_script);
   }
 
   /**

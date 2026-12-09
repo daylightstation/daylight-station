@@ -66,6 +66,8 @@ public class RemoteControlService extends MediaSessionService {
     static final String EXTRA_REACH = "reach";
     /** Session extra: the controls the target refuses (config.locked, comma list: "input,queueEdit,…"); "" for a screen. */
     static final String EXTRA_LOCKED = "locked";
+    /** Session extra: the current item's show and season (ShowContext.encode); "" when the screen names none. */
+    static final String EXTRA_CONTEXT = "context";
     static final String PREFS = "daylight.remote";
     private static final long WAIT_MS = 4000;
     private static final long WATCHED_MS = 1000, PLAYING_MS = 5000, RESTING_MS = 15000;
@@ -115,6 +117,7 @@ public class RemoteControlService extends MediaSessionService {
             extras.putString(EXTRA_STATUS, line);
             extras.putString(EXTRA_REACH, player == null ? "" : player.reach().name());
             extras.putString(EXTRA_LOCKED, player == null ? "" : player.lockedWords());
+            extras.putString(EXTRA_CONTEXT, player == null ? "" : player.contextWords());
             if (session != null) session.setSessionExtras(new Bundle(extras));
         });
         player.addListener(new Player.Listener() {

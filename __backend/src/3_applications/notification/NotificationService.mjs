@@ -16,6 +16,7 @@ function toNotificationRecord(intent) {
     attention: intent.attention,
     view: intent.view,
     approval: intent.approval,
+    car: intent.car,
     metadata: intent.metadata,
     dedupeKey: intent.dedupeKey,
     createdAt: intent.createdAt,

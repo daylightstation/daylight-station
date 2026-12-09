@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  *
  * Lifted from the settings sheet so the connect gate can share it: the connect
  * screen is the HIGHEST lock-out-risk surface (no piano paired → no BLE/MIDI
- * wake; once the backlight is off, touch is dead → only FKB REST recovers it),
+ * wake; once the backlight is off, touch is dead → only a remote screen-on command recovers it),
  * so a stray tap MUST NOT blank the screen.
  *
  * @param {() => any} fn        Action to run on confirm; its return is forwarded.

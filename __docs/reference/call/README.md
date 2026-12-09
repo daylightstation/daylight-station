@@ -330,11 +330,11 @@ _time:1h AND context.component:useWebRTCPeer    # the TV's pc-created, or its ab
 - `pc-created` on the TV with no answer on the phone means the answer was the
   message lost; the next `waiting` re-offers.
 
-- `webcam.access-error-final` on a Fully Kiosk TV means FKB's `webcamAccess`
-  is off. Call preparation now sets it on every dispatch; if it still fails,
-  check the Android-level CAMERA grant for `de.ozerov.fully`. The microphone is
-  deliberately NOT granted to the WebView — it belongs to the native audio
-  bridge (`__docs/reference/integrations/audio-bridge.md`).
+- `webcam.access-error-final` on the TV means the kiosk WebView was refused
+  the camera: check the app's `webview.allowCamera` setting and the
+  Android-level CAMERA grant for the kiosk app's package. The microphone
+  reaches the call through the app's native mic bridge (`mic-bridge`; see
+  `__docs/reference/integrations/audio-bridge.md`).
 
 For a wake failure, follow the lease's `dispatchId` into `wake-and-load.*`
 events. For a blank or partial call, compare `peerRevision`, signaling

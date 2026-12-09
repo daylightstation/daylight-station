@@ -23,7 +23,7 @@ import Keypad from "./Keypad.jsx";
 import LaunchCard from "./LaunchCard.jsx";
 import { useSelfService } from "./useSelfService.js";
 
-vi.mock("../../../../../frontend/src/lib/fkb.js", () => ({ screenOff: vi.fn() }));
+vi.mock("../../../../../frontend/src/lib/kioskBridge.js", () => ({ screenOff: vi.fn() }));
 vi.mock("../schoolLog.js", () => ({
   schoolLog: { selfService: vi.fn(), selfServiceDebug: vi.fn(), selfServiceError: vi.fn() },
 }));

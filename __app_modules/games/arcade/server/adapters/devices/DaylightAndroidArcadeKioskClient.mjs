@@ -1,20 +1,17 @@
 /**
- * The DaylightStation Android kiosk app, seen through the kiosk-client shape
- * the arcade adapters already use: `command(name, params) -> { ok, data }`.
+ * What the arcade asks of the DaylightStation Android kiosk app, one method per
+ * need, each answered by one call on the app's control API:
  *
- * The arcade's observation source, terminator and speaker were written against
- * Fully's REST client and call three of its commands. This client answers
- * those three from the app's control API, so the same adapters serve a device
- * on either provider:
+ *   readForeground  -> GET  /lockdown         (what is in front)
+ *   returnToKiosk   -> POST /kiosk/foreground (bring the kiosk back in front)
+ *   speak           -> POST /speak            (announce over a game)
+ *   showWebOverlay  -> POST /kiosk/overlay    (the countdown film)
+ *   clearOverlay    -> POST /kiosk/overlay    ({url:''})
  *
- *   deviceInfo    -> GET  /lockdown         (what is in front)
- *   toForeground  -> POST /kiosk/foreground (return to the kiosk)
- *   textToSpeech  -> POST /speak
- *
- * Every other command answers UNSUPPORTED without a request. That includes the
- * settings the Fully overlay driver writes (`webOverlayUrl`): on this app the
- * countdown film goes through `showWebOverlay` / `clearOverlay` below
- * (`POST /kiosk/overlay`), driven by DaylightAndroidArcadeGameOverlay.
+ * Results are the rest client's `{ ok, data }`, or its failure unchanged.
+ * Callers: RetroArchArcadeGameObservationSource (readForeground),
+ * KioskArcadeGameTerminator (returnToKiosk), KioskArcadeGameSpeaker (speak),
+ * DaylightAndroidArcadeGameOverlay (the overlay pair).
  *
  * Contract: ops:docs/superpowers/specs/2026-11-16-daylight-android-control-api.md
  * ("Arcade overlay and supervision").
@@ -30,8 +27,27 @@ export class DaylightAndroidArcadeKioskClient {
     this.#rest = restClient;
   }
 
-  /** Marks the client for the composition, which picks the overlay driver by it. */
-  get provider() { return 'daylight-android'; }
+  /**
+   * What is in front, from `GET /lockdown`: `{ ok: true, data }` where
+   * `data.foreground` is the foreground package, or null when the app does not
+   * report one. A failed request is returned as the rest client gave it.
+   */
+  async readForeground() {
+    const result = await this.#rest.get('/lockdown');
+    if (!result?.ok) return result;
+    const foreground = typeof result.data?.foreground === 'string' ? result.data.foreground : null;
+    return { ok: true, data: { ...result.data, foreground } };
+  }
+
+  /** Bring the kiosk back in front of whatever app is showing. */
+  returnToKiosk() {
+    return this.#rest.post('/kiosk/foreground');
+  }
+
+  /** Say `text` through the device's text-to-speech; `locale` is optional. */
+  speak(text, { locale } = {}) {
+    return this.#rest.post('/speak', { text, ...(locale ? { locale } : {}) });
+  }
 
   /** Draw `url` as the non-interactive web overlay; `gravity` is `top` or `bottom`. */
   showWebOverlay(url, gravity) {
@@ -44,24 +60,6 @@ export class DaylightAndroidArcadeKioskClient {
    */
   clearOverlay() {
     return this.#rest.post('/kiosk/overlay', { url: '' });
-  }
-
-  async command(name, params = {}) {
-    if (name === 'deviceInfo' || name === 'getDeviceInfo') {
-      const result = await this.#rest.get('/lockdown');
-      if (!result?.ok) return result;
-      const foreground = typeof result.data?.foreground === 'string' ? result.data.foreground : null;
-      // `foregroundApp` is the name Fully's deviceInfo uses and the arcade reads.
-      return { ok: true, data: { ...result.data, foreground, foregroundApp: foreground } };
-    }
-    if (name === 'toForeground') return this.#rest.post('/kiosk/foreground');
-    if (name === 'textToSpeech') {
-      return this.#rest.post('/speak', {
-        text: params.text,
-        ...(params.locale ? { locale: params.locale } : {}),
-      });
-    }
-    return { ok: false, code: 'UNSUPPORTED', error: `The Android kiosk app has no equivalent of ${name}` };
   }
 }
 

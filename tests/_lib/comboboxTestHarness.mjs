@@ -170,13 +170,12 @@ export class ComboboxTestHarness {
           }
 
           // Ambient household-infra noise: this dev backend also polls
-          // devices (FullyKiosk tablets, the playback-hub at :8080) and
+          // devices (the playback-hub at :8080) and
           // serves canvas art to other clients. Their connection errors and
           // 404s land in the same dev.log during test windows and are
           // unrelated to the flow under test.
           const isAmbientInfraNoise =
-            /"event"\s*:\s*"fullykiosk\./.test(line)
-            || (/"event"\s*:\s*"http\.error"/.test(line) && /:8080\/api\//.test(line))
+            (/"event"\s*:\s*"http\.error"/.test(line) && /:8080\/api\//.test(line))
             || (/"errorType"\s*:\s*"NotFoundError"/.test(line) && /canvas\.mjs/.test(line));
           if (isAmbientInfraNoise) {
             this.backendWarnings.push(line);

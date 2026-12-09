@@ -51,7 +51,7 @@ function attemptPolicyErrors(userId, body) {
  *   Studio takes (recordings), scoped to a user:
  *   GET    /users/:userId/studio           → { takes: [{id,title,created,durationMs,eventCount,favorite}] }
  *   GET    /users/:userId/studio/:id        → full take (events)
- *   POST   /users/:userId/studio            → { id, ... }  (body: { title, durationMs, events })
+ *   POST   /users/:userId/studio            → { id, ... }  (body: { title, v?, durationMs, events }; v 2 = events may include {type:'cc'})
  *   PATCH  /users/:userId/studio/:id        → curate (body: { title?, favorite? })
  *   DELETE /users/:userId/studio/:id        → { ok, id }
  *
@@ -635,7 +635,7 @@ export function createPianoRouter({ pianoContainer, schoolLearnerDirectory = nul
 
   router.post('/users/:userId/studio', asyncHandler((req, res) => {
     if (!ds.isKnownUser(req.params.userId)) return res.status(400).json({ error: 'Invalid user' });
-    const { title, durationMs, events } = req.body || {};
+    const { title, v, durationMs, events } = req.body || {};
     if (!Array.isArray(events) || events.length === 0) {
       return res.status(400).json({ error: 'events (non-empty array) required' });
     }
@@ -644,12 +644,14 @@ export function createPianoRouter({ pianoContainer, schoolLearnerDirectory = nul
       id,
       userId: req.params.userId,
       title: title || `Take ${id}`,
+      // Take format: 1 = notes only (page recorder), 2 = notes and controllers (app recorder).
+      v: Number.isInteger(v) && v >= 1 && v <= 2 ? v : 1,
       created: new Date().toISOString(),
       durationMs: Number(durationMs) || 0,
       events,
     };
     ds.saveStudioTake(req.params.userId, id, data);
-    logger.info?.('piano.studio.save', { userId: req.params.userId, id, events: events.length });
+    logger.info?.('piano.studio.save', { userId: req.params.userId, id, events: events.length, v: data.v });
     res.status(201).json(data);
   }));
 

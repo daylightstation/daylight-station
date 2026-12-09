@@ -148,7 +148,21 @@ public final class DeviceCatalog {
         return ((String) raw).trim();
     }
 
-    public static DeviceCatalog load(File root) {
+    /**
+     * Where a household's device files live. They describe one household, so they stay out
+     * of the repo: $DAYLIGHT_ANDROID_DEVICES, else $DAYLIGHT_BASE_PATH/data/household/android.
+     * The repo's devices/ holds only _example.yml.
+     */
+    public static File devicesDir(java.util.Map<String, String> env) {
+        String dir = env.get("DAYLIGHT_ANDROID_DEVICES");
+        if (dir != null && !dir.trim().isEmpty()) return new File(dir.trim());
+        String base = env.get("DAYLIGHT_BASE_PATH");
+        if (base != null && !base.trim().isEmpty()) return new File(base.trim(), "data/household/android");
+        throw new CatalogException("no device files: set DAYLIGHT_BASE_PATH (device files in "
+                + "data/household/android) or DAYLIGHT_ANDROID_DEVICES; devices/_example.yml is the template");
+    }
+
+    public static DeviceCatalog load(File root, File devicesDir) {
         Map<String, CapabilitySpec> caps = new TreeMap<>();
         File[] capDirs = new File(root, "capabilities").listFiles(File::isDirectory);
         if (capDirs != null) {
@@ -207,7 +221,7 @@ public final class DeviceCatalog {
             }
         }
         Map<String, DeviceSpec> devices = new TreeMap<>();
-        File[] files = new File(root, "devices").listFiles((d, n) -> n.endsWith(".yml") && !n.startsWith("_"));
+        File[] files = devicesDir.listFiles((d, n) -> n.endsWith(".yml") && !n.startsWith("_"));
         if (files != null) {
             for (File f : files) {
                 String fileId = f.getName().substring(0, f.getName().length() - ".yml".length());
@@ -355,6 +369,18 @@ public final class DeviceCatalog {
                 }
                 defaults.put(e.getKey(), v);
             }
+        }
+
+        // What each button does (keys:), turned into the kiosk's key settings. Only one place may say it.
+        Map<String, Object> keyMap = KeyMapSource.parse(doc.get("keys"), where);
+        if (!keyMap.isEmpty()) {
+            if (!capabilities.contains("webview-host")) throw new CatalogException(where + ": keys needs the 'webview-host' capability");
+            for (String setting : KeyMapSource.SETTINGS) {
+                if (defaults.containsKey(setting)) {
+                    throw new CatalogException(where + ": '" + setting + "' is set by keys:, so it cannot also be in defaults");
+                }
+            }
+            defaults.putAll(keyMap);
         }
 
         // Emulator cores packed into the APK (the shell's GameLaunchActivity hands RetroArch

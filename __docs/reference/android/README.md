@@ -1,61 +1,43 @@
 # DaylightStation Android
 
 One Android codebase builds a separate app for each household device from a device
-file (`_extensions/daylight-android/devices/<id>.yml`). This page describes how a
-built app behaves and how to operate it. The kiosk capabilities that replace Fully
-Kiosk Browser have their own page, `__docs/reference/android/kiosk.md`. The native
+file, `<id>.yml`. Device files describe one household, so they are kept with its data,
+in `$DAYLIGHT_BASE_PATH/data/household/android/` (or `$DAYLIGHT_ANDROID_DEVICES`), not in
+the repo; the repo holds the template, `_extensions/daylight-android/devices/_example.yml`.
+The build, `tools/verify-build.mjs` and the device CLI read that folder
+(`tools/devices-dir.mjs`). In these pages `devices/<id>.yml` means that file. This page describes how a
+built app behaves and how to operate it. The kiosk capabilities have their own page, `__docs/reference/android/kiosk.md`. The native
 screens' tokens and components (window classes, navigation rail, grids, shelves, sheets)
 are in [the design system](design-system.md). Building,
 adding a device and adding a capability are covered in
 `_extensions/daylight-android/README.md`.
 
-## Status: built, nothing switched
+## Status
 
-The [build README](../../../_extensions/daylight-android/README.md#build-and-commissioning-status) identifies the qualified revision and device versions. Start with [phone acceptance](../../runbooks/android/phone-acceptance.md), then use the [kiosk cutover procedure](../../runbooks/android/kiosk-cutover.md).
+Since 2026-12-08 every Android kiosk in the household runs this app: the piano
+tablet, the Portal and the living-room Shield. Fully Kiosk Browser and the old
+helper apps (the piano bridge and portal-keys) are retired, and the backend has
+no adapter for them. The
+[build README](../../../_extensions/daylight-android/README.md#build-and-commissioning-status)
+identifies the build. The phone build is covered by
+[phone acceptance](../../runbooks/android/phone-acceptance.md) and
+[the phone reference](phone.md).
 
-**Nothing here runs a device yet.** Fully Kiosk Browser and the old helper apps
-still run all three devices. The kiosk capabilities are in the build and have never
-run on a device.
-
-**What has been on hardware.** On 2026-11-16 the phase 1 build (shell, payload
-loader, control API, lifeline) was installed on the Portal beside the existing
-apps; its payload loaded and the control API answered. Reboot survival was not
-tested. That is the only hardware fact.
-
-**Phase 2 is complete in the build and has never run on a device.** It copied the
-working helper code out of the old helper apps into capabilities, with behavior
-unchanged except where "Differences from the old helpers" says otherwise. Every
-Bluetooth, MIDI, audio, USB and microphone path is the old code under a new
-package, compiled and covered by JVM tests, and unproven in its new process.
-
-**Phase 3's Android side is complete in the build and has never run on a device.**
-Every device lists the six kiosk capabilities (`webview-host`, `lockdown`,
-`screen-power`, `volume`, `app-launcher`, `debug-tools`), serves every route of
-the control API contract's kiosk tables, and has its start URL compiled in from
-`{private-tokens-file}`. Everything said about them below is what the code does
-under JVM tests and what the built APKs declare. The three device builds are:
+The kiosk builds:
 
 | Device | Capabilities |
 |---|---|
-| `piano` | `webview-host`, `debug-tools`, `accessibility`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `synth`, `midi-bridge`, `bluetooth-controls` (roles), `audio-guard` |
-| `portal` | `webview-host`, `debug-tools`, `accessibility`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `volume-keys`, `hid-input`, `presence` |
-| `shield` | `webview-host`, `debug-tools`, `accessibility`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `bluetooth-controls` (gamepad), `mic-bridge`, `lease-gate` |
+| `piano` | `webview-host`, `debug-tools`, `accessibility`, `device-owner`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `synth`, `midi-bridge`, `bluetooth-controls` (roles), `audio-guard` |
+| `portal` | `webview-host`, `debug-tools`, `accessibility`, `device-owner`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `volume-keys`, `hid-input`, `presence` |
+| `shield` | `webview-host`, `debug-tools`, `accessibility`, `device-owner`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `bluetooth-controls` (gamepad), `mic-bridge`, `lease-gate` |
 
-Lockdown is built in and switched off (`lockdown.enabled: false` in all three
-device files) until a device's home app is switched, because the app is installed
-beside Fully until then. For the same reason installing adds no home candidate
-(the HOME filter is on an alias that is installed disabled) and every coexistence
-switch is compiled off, so the old helper apps keep the hardware they hold. Both
-are described in `kiosk.md`.
+Each kiosk is the home app with lockdown on and required (`lockdown.enabled` and
+`lockdown.required` in its device file), and its coexistence switches are on,
+except the Shield's `lease.enabled`, which stays off until the lease is
+provisioned. Both are described in `kiosk.md`.
 
-Switching a device from Fully to this app is a per-device procedure with its own
-checks: `__docs/runbooks/android/kiosk-cutover.md`. The backend adapters and the
-page's bridge wrapper are built separately against the same contract.
-
-On the Daylight provider, trusted kiosk pages use the scoped native methods on
-`window.daylight` for piano tools and Portal input. The control port requires a
-token. Fully keeps the legacy helper transport during coexistence. Check the
-actual page workflow with the old helper stopped during each device sitting.
+Trusted kiosk pages use the scoped native methods on `window.daylight` for piano
+tools and Portal input. The control port requires a token.
 
 ## Shell and payload
 
@@ -228,7 +210,10 @@ download:
    (`older_version`).
 
 The install itself needs a tap on the device's confirmation dialog unless the app
-is device owner. With `update.autoConfirm` on, the app taps its own dialog through
+is device owner. As device owner the system installs it with no dialog: the answer is
+`state: installing` (never `awaiting_confirmation`), and the app restarts on the new
+version. `GET /update` turns an `installing` that never completed into `failed`
+(`not_installed`) after the confirmation window. With `update.autoConfirm` on, the app taps its own dialog through
 its accessibility service, **and only for a request that carried a `sha256` which
 matched**. A request without one still reaches the dialog, and a person has to
 tap it; the answer's `confirming` says which happened. The outcome is written to
@@ -334,12 +319,14 @@ and is disconnected; the others are not affected.
 | core | `GET /status`, `GET /capabilities`, `GET /settings`, `POST /settings`, `DELETE /settings`, `GET /payload`, `POST /payload`, `POST /payload/rollback`, `POST /update`, `GET /update`, `GET /beat`, `POST /beat`, `GET /wifi`, `GET /log`, `GET /crashlog`, `GET /diagnostics`, `POST /accessibility/enable` |
 | `debug-tools` | `GET /debug/info`, `GET /debug/screenshot`, `POST /debug/eval`, `GET /debug/html`, `GET /debug/fps`, `POST /debug/exec`, `GET /debug/logcat`, `POST /speak`, `POST /sound` |
 | `webview-host` | `GET /kiosk/status`, `POST /kiosk/load`, `POST /kiosk/load-start`, `POST /kiosk/reload`, `POST /kiosk/foreground`, `POST /kiosk/renderer/reset`, `POST /kiosk/restart`, `POST /kiosk/overlay` |
+| `device-owner` | `GET /device-owner`, `POST /device-owner/release`, `POST /device-owner/resume`, `GET /device-owner/wifi`, `POST /device-owner/wifi` |
+| `native-home` | `GET /home`, `POST /home/confirm`, `GET /session`, `POST /session`, `POST /session/end` |
 | `lockdown` | `GET /lockdown`, `POST /lockdown/lock`, `POST /lockdown/unlock`, `POST /lockdown/input` |
 | `screen-power` | `POST /screen`, `POST /screen/brightness`, `POST /device/reboot` |
 | `volume` | `GET /volume`, `POST /volume` |
 | `app-launcher` | `POST /launch` |
 | `synth` | `POST /panic` |
-| `midi-bridge` | `POST /connect`, `POST /forget`, `POST /scan`, `GET /midi/tap`, `GET /midi/send`, `POST /midi/send`, `POST /reset`, `GET /loopback`, `POST /loopback`, `POST /tone` |
+| `midi-bridge` | `POST /connect`, `POST /forget`, `POST /scan`, `GET /midi/tap`, `GET /midi/send`, `POST /midi/send`, `GET /doctor`, `POST /doctor/check`, `POST /doctor/fix`, `GET /loopback`, `POST /loopback`, `POST /tone` |
 | `audio-guard` | `GET /speaker`, `POST /speaker`, `POST /speaker/reconnect`, `POST /speaker/bt-cycle`, `POST /audio-guard/bootstrap`, `POST /audio-guard/override`, `POST /audio-guard/volume-check` |
 | `bluetooth-controls` | `GET /bluetooth`, `POST /bluetooth/{scan, scan/stop, pair, unpair, connect, disconnect, pairing, power}` |
 | `volume-keys` | `POST /accessibility/silence-beep` |
@@ -373,8 +360,10 @@ missing provider is a normal state.
 | `LinkKeySource` | `notifications` | `one-tap-actions`: the link key for the links its surfaces launch (carried in the fragment, kept for the life of the install) |
 | `ActionList` | `one-tap-actions` | `widgets`: the actions and their keyed links, in process only |
 | `PackageGate` | `lockdown` | `lease-gate`: a closed package is kept from the front, and hidden as well where this app is device owner |
-| `KioskSurface` | `webview-host` | `lockdown`, `screen-power`, `app-launcher` and `debug-tools`: the kiosk window, its page, evaluate and capture |
-| `LockdownControl`, `DeviceAdminAccess` | `lockdown` | `webview-host` (what is in front, recall, reboot support), `screen-power` (screen off, reboot), `app-launcher` (a launched app may stay in front) |
+| `FrontSurface` | `webview-host` (inside `KioskSurface`), `native-home` | what is the device's front: in the foreground, bring it to the front, lock task on or off |
+| `KioskSurface` | `webview-host` | `lockdown`, `screen-power`, `app-launcher` and `debug-tools`: the kiosk window, its page, evaluate and capture. It extends `FrontSurface` |
+| `LockdownControl` | `lockdown` | `webview-host` (what is in front, recall), `app-launcher` (a launched app may stay in front) |
+| `DeviceAdminAccess` | `device-owner` | `lockdown` (the admin and owner facts its owner mode reads), `webview-host` (reboot support), `screen-power` (screen off, reboot) |
 | `ScreenControl` | `screen-power` | `webview-host` for `daylight.screen()`; without it the bridge call answers `false` |
 | `VolumeControl` | `volume` | `webview-host` for `daylight.volume()`; without it the answer is `{}` |
 | `AppLaunch` | `app-launcher` | `webview-host` for `daylight.launch()`; without it the answer is `false` |
@@ -411,6 +400,30 @@ A setting's value comes from three layers. The highest one present wins:
 `GET /settings` shows the effective `value`, the `default` (layer 2 or 3) and
 whether an override is in effect.
 
+### The `keys:` block
+
+A kiosk's device file may say what each remote or keyboard button does in one
+`keys:` block, one line per button, instead of the four key settings. The build
+reads it (`buildSrc/.../KeyMapSource.java`) and turns it into the device defaults
+for `webview.backButton`, `webview.homeButton`, `webview.interceptKeys` and
+`webview.keyActions`. A file with the block may not also set any of the four in
+`defaults:`, and the block needs `webview-host`.
+
+```yaml
+keys:
+  Back: history-stay      # page | reload | ignore | history | history-stay | close
+  Home: reload            # reload | page | ignore
+  MediaRewind: start      # any other button: pass | page | start
+  MediaPlayPause: pass
+```
+
+For any button other than Back and Home, `pass` lets the page have it as an
+ordinary key press (an unlisted button does the same), `page` keeps it from the
+system and sends it to the page as `daylight:key`, and `start` loads the start
+page. A button is one `KeyRouter` names (`VolumeUp`, `Menu`, `MediaRewind`...) or
+`Key` and an Android key code. D-pad and Select always go to the page. A runtime
+override of one of the four settings still wins until it is removed.
+
 Some settings also carry a rule: a fixed set of values (`allowed` in
 `GET /settings`) or a number range (`min` and `max`). A value outside the rule is
 refused with `400 invalid_setting` when it is set, and a device file whose default
@@ -419,7 +432,8 @@ breaks a rule fails the build's tests. Settings with a rule today:
 | Key | Rule |
 |-----|------|
 | `bluetooth.mode` | `roles` or `gamepad` |
-| `webview.backButton` | `page`, `reload`, `ignore` or `history` |
+| `webview.backButton` | `page`, `reload`, `ignore`, `history`, `history-stay` or `close` (closes the kiosk window, for a window opened over the native home) |
+| `webview.closeIdleSec` | 0 to 86400 |
 | `webview.homeButton` | `reload`, `page` or `ignore` |
 | `webview.keyActions` | comma-separated `Name=action`; a key name from `daylight:key` or `Key<code>` (a code with a name is that key: `Key89` is `MediaRewind`), not `Back`; the action `start`. One action per key per 2 s |
 | `webview.loadTimeoutSec` | 1 to 600 |
@@ -511,7 +525,8 @@ declare none.
 | `webview-host` | `webview.startUrl` | STRING | empty | a device file's value must be https |
 | `webview-host` | `webview.bridgeOrigins` | STRING | empty |  |
 | `webview-host` | `webview.allowedOrigins` | STRING | empty | origins the main frame may navigate to beyond the start URL's |
-| `webview-host` | `webview.backButton` | STRING | `reload` | `page`, `reload`, `ignore`, `history` (the phone and the game tablet) |
+| `webview-host` | `webview.backButton` | STRING | `reload` | `page`, `reload`, `ignore`, `history` (the phone), `history-stay`, `close` (the tablet) |
+| `webview-host` | `webview.closeIdleSec` | INTEGER | 0 | 0 to 86400. Seconds with no touch, key, page load or sound before the kiosk window closes itself; 0 never. The tablet's window opens over the native home only for a cast |
 | `webview-host` | `webview.homeButton` | STRING | `ignore` | `reload`, `page`, `ignore`; `reload` on the Shield. Acts only once the kiosk is the home app (kiosk.md, "The home app") |
 | `webview-host` | `webview.interceptKeys` | STRING | empty |  |
 | `webview-host` | `webview.keyActions` | STRING | empty | `Name=action` pairs; the one action is `start` (load the start URL). `MediaRewind=start` on the Shield |
@@ -521,7 +536,7 @@ declare none.
 | `webview-host` | `webview.showWhenLocked` | BOOLEAN | false | true in the kiosk device files |
 | `webview-host` | `webview.allowMixedContent` | BOOLEAN | false |  |
 | `webview-host` | `webview.debugging` | BOOLEAN | false |  |
-| `webview-host` | `webview.launchOnBoot` | BOOLEAN | false | A coexistence switch on the Shield: false until its cutover (runbook step 9), then true |
+| `webview-host` | `webview.launchOnBoot` | BOOLEAN | false | A coexistence switch on the Shield: true since its cutover |
 | `webview-host` | `recovery.reloadOnPageFailureSec` | INTEGER | 30 | 0 to 3600 |
 | `webview-host` | `recovery.maxRetrySec` | INTEGER | 300 | 0 to 86400 |
 | `webview-host` | `recovery.reloadOnNetworkReturn` | BOOLEAN | true |  |
@@ -604,7 +619,9 @@ build of that device and names the placeholder, never a value.
 | `debug-tools` | all | Remote diagnostics: screenshot, run a script in the page, the page's HTML, frame rate, a shell command (off by default), the device log, speech, a sound | `debug.*` |
 | `webview-host` | all | The kiosk: a fullscreen WebView, the `window.daylight` page bridge, page-load recovery, the overlay layers | `webview.*`, `recovery.*` |
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
-| `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, device admin, owner mode where this app is device owner | `lockdown.*` |
+| `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, the owner hold with the release and resume of every capability's owner policy, the fallback Wi-Fi network. Changes nothing until the app is made owner | none |
+| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels` |
+| `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
 | `volume` | all | A stream's volume as a percentage | none |
 | `app-launcher` | all | Starts an allowed app from the kiosk | `launcher.allowed`, `launcher.confirmMs` |
@@ -625,7 +642,7 @@ build of that device and names the placeholder, never a value.
 | `android-auto` | phone | Declares the media library service to Android Auto. Declarations only, no payload | none |
 | `car-actions` | phone | A templated list of household actions in Android Auto (Car App Library 1.3.0-rc01, phone flavor only), with a voice memo recorded through the car's microphone into the quick-input queue; the car host is held to a pinned certificate | `car.actions`, `car.hostPins` |
 | `quick-input` | phone | Captures a recording, typed text or a photo and uploads it to a configured destination (the Journalist, Nutribot) from a queue kept on disk | `input.dest.1` to `input.dest.8` (`identity.user` must be set and `identity.device` must be `fleet:<key>`) |
-| `push-receiver` | phone, gametab | Household pushes over one WebSocket to the backend's bus (no Firebase): hello with the inbox token, show and ack, cancel and dismiss, a foreground service that keeps the link with the app closed (`phone.md`, "The push link") | `push.enabled`, `push.background`, `push.attentionMax`, `push.helloSec`, `push.helloBackgroundSec` |
+| `push-receiver` | phone, tablet | Household pushes over one WebSocket to the backend's bus (no Firebase): hello with the inbox token, show and ack, cancel and dismiss, a foreground service that keeps the link with the app closed (`phone.md`, "The push link") | `push.enabled`, `push.background`, `push.attentionMax`, `push.helloSec`, `push.helloBackgroundSec` |
 
 The phone's capabilities are described in `__docs/reference/android/phone.md`.
 
@@ -640,13 +657,183 @@ What each ported capability adds to a device that lists it. HTTP routes need the
 token like every other route; WebSocket messages are JSON text frames on the
 control port, keyed by `type`.
 
+### `device-owner`
+
+Device ownership on its own, so a device can be made owner without becoming a kiosk
+(the tablet). `lockdown` requires it and keeps only the kiosk's behaviour.
+
+The shell half declares three components:
+
+| Component | Guard | What it is |
+|---|---|---|
+| `dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver` | `BIND_DEVICE_ADMIN` (the system only) | The device-admin receiver, with `res/xml/daylight_device_admin.xml` (`force-lock`, `support-transfer-ownership`). The device-owner component. Its class name is the one it had under `lockdown`, kept byte for byte: Android stores the owner as package/class, and the Portal has been owner with this name since 2026-12-08 |
+| `dev.daylightstation.daylight.cap.deviceowner.shell.DaylightOwnerService` | `BIND_DEVICE_ADMIN` | The `DEVICE_ADMIN_SERVICE` Android keeps bound for an owner app; it starts the shell service |
+| `dev.daylightstation.daylight.cap.deviceowner.shell.ReleaseOwnerReceiver` | `android.permission.DUMP` (adb's shell user and the system only) | Gives ownership up with `clearDeviceOwnerApp`, from adb, with the payload broken or no control API at all |
+
+The payload provides `DeviceAdminAccess` (admin active, device owner, the
+`device_admin` feature, `lockNow`, `reboot`), `OwnerPolicyControl` (the owner hold and
+releasing every holder at once), and these routes:
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/device-owner` | `{adminFeature, adminActive, deviceOwner, ownerHold, holders, adminComponent, setCommand, releaseCommand}`. Reads the device-policy service on each call. `holders` names the capabilities that apply owner policy (`lockdown`, `native-home`) |
+| POST | `/device-owner/release` | Set the owner hold, then undo every holder's owner policy, each tried even when one before it failed. `{released:true, ownerHold, holders}`; `409 not_device_owner`; `500 release_incomplete` with what failed (the hold stays set). Ownership itself stays |
+| POST | `/device-owner/resume` | Clear the hold and let every holder apply its policy again where its own rules say so. `{resumed:true, ownerHold:null, deviceOwner, holders}`; `500 resume_incomplete` with what failed |
+| POST | `/device-owner/wifi` | `{ssid, psk}`: save one more WPA2 network (a fallback, such as a parent's hotspot) that the device joins by itself when its usual network is gone; the current network is not left. Saving the same SSID again updates its password. `400` for an SSID over 32 bytes or with a double quote, or a password that is not 8 to 63 characters or 64 hex digits; `501` when this app is not device owner; `{ok:false, error:"wifi_not_saved"}` when the system refused it. The password is never stored by the app, logged or returned |
+| GET | `/device-owner/wifi` | `{saved}`: the saved SSIDs, or null when the system does not list them to this app (Android 10 and later without location permission). A save is in the shell log either way |
+
+What applies owner policy provides `OwnerPolicyHolder` (`lockdown`: lock task, the
+status bar, restrictions, hidden packages; `native-home`: the persistent HOME and its
+alias, and its lock). Both apply it through one class, `core.owner.OwnerPolicy` (with
+`DevicePolicy`, its port over `DevicePolicyManager`), which lockdown's owner mode and the
+native home's lock share. The owner hold (`OwnerHold`, a file beside the payload state) is the one switch:
+while it is set no holder applies anything, across payload swaps and restarts. It is set
+by `POST /device-owner/release`, by the lifeline's `POST /owner/release`, by the shell's
+crash-loop guard, and when ownership is transferred to this app. Only
+`POST /device-owner/resume` clears it. There is no network route that clears device
+ownership: that is the adb release below.
+
+A build with no control API (`control.bind: none`, the phone) has no route;
+read the state over adb instead.
+
+```bash
+# Make the app device owner. Needs no account on the device and one user.
+adb shell dpm set-device-owner <package>/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver
+# Is it owner? "Device Owner:" names the package and the component.
+adb shell dumpsys device_policy | grep -A3 "Device Owner"
+# Give ownership up. result=-1 released, 1 not device owner, 2 failed; data says why.
+adb shell am broadcast -a dev.daylightstation.daylight.action.RELEASE_DEVICE_OWNER \
+  -n <package>/dev.daylightstation.daylight.cap.deviceowner.shell.ReleaseOwnerReceiver
+```
+
+The release is logged under the logcat tag `Daylight-Owner`. Clearing ownership also
+removes the app as an active admin, and Android drops what the owner set through
+its own policies (user restrictions, lock-task packages, the persistent preferred
+home). Packages a kiosk owner hid stay hidden: on a kiosk, `POST
+/device-owner/release` first, which undoes every owner policy, then the adb release. `dpm remove-active-admin` cannot remove a device owner of an app that
+is not `testOnly`; the release receiver is the way out.
+
+Listing `device-owner` applies nothing. Being owner applies nothing either: the only
+code that sets owner policy is `lockdown`'s owner mode and `native-home`'s HOME and lock.
+
+### `native-home`
+
+The tablet's HOME is a native Activity, with no WebView. The shell half declares
+`dev.daylightstation.daylight.cap.nativehome.shell.HomeActivity` (not exported,
+`singleTask`, not resizable, no picture-in-picture, not in Recents, `lockTaskMode
+if_whitelisted`, immersive, keeps the screen on, shows over the keyguard should one be up,
+Back does nothing, and the hardware volume keys do nothing while it is in front: no change
+and no volume panel). It shows the time and
+one line until the payload attaches its screen, and again whenever the payload's screen
+throws (it retries with the kiosk window's back-off). It publishes itself as the shell
+component `home-activity` (`HomeHost`); the payload attaches a `HomeController`.
+
+The device manifest declares the disabled HOME alias
+(`dev.daylightstation.daylight.cap.lockdown.shell.KioskHome`, the name lockdown has
+always switched) targeting `HomeActivity` in a build that lists `native-home`, with or
+without `webview-host`. Installing therefore adds no home candidate. The kiosk window
+stays the app's launcher entry and opens over the home for a cast.
+
+The payload shows the locked home: the time, the date, and `home.statusLine` when it is
+set, in the design system's tokens (`DaylightTheme`, `Space`). Nothing on it can be
+tapped. As device owner, with no owner hold and `home.claim` on (the default), it
+enables the alias and makes it the persistent preferred HOME
+(`addPersistentPreferredActivity`), so Home and boot land here whatever other launcher is
+installed. It never hides or disables another launcher or Settings. Releasing owner
+policy clears the preference and disables the alias, which hands HOME back to the
+device's own launcher.
+
+**The lock screen.** The home replaces Android's lock screen. Whenever it claims HOME it
+disables the keyguard (`setKeyguardDisabled`), whether or not the lock is on, and nothing
+enables it again: not `POST /device-owner/release`, not the lifeline's `POST /owner/release`
+or the crash-loop guard (on a build with the native home), not commit-confirm. A wake (the
+power button, or home's `POST /screen {on:true}`) lands on the home with no swipe or PIN
+screen. A small **Screen off** icon in the top corner (`home.screen_off` in UiTelemetry)
+turns the display off (`lockNow`, as device owner). Screen on is the power button or home's
+screen-power call; the home does not turn the screen on by itself, so a home brought to the
+front at night (a session's end) leaves a dark screen dark. The volume keys work as usual
+in a cast's window and in a session's game or player, and remote volume (`POST /volume`)
+never passes through a key.
+
+**Photo panels** (`home.panels`, empty by default). A row of small rounded panels under
+the date, one per saved query, view only. The setting names the household's saved queries
+in order (`a-photos,b-photos,...`, at most 6, letters, digits and `-`); the app holds no
+name of its own. Each panel shows the photos of `GET /api/v1/queue/query:<name>?limit=40`,
+whose `items[].thumbnail` (an Immich proxy path) is made absolute against the backend's
+origin; a thumbnail on any other origin is skipped. The thumbnails are cached on disk, up to
+40 per query (`state/home-panels/<name>/`), refreshed every 4 hours (a failed refresh is
+tried again after 10 minutes and keeps the last batch), and the slideshow runs from the
+cache, so it goes on offline. One panel changes every 15 s, in turn, so with four panels
+each changes once a minute; the change is a 1.5 s crossfade, with no pan or zoom. Photos are
+decoded at panel size as RGB_565, off the main thread, and nothing runs while the home is
+paused. `GET /home` lists each panel's `{query, photos, fetchedAtMs, error}`.
+
+**The lock** (`home.lock`, off by default, on for the tablet), applied as device owner
+with no owner hold: lock task rooted in the home (`HomeHost.setLockTask`), with this app the
+only lock-task package; the status bar and the keyguard disabled; the user restrictions
+`no_safe_boot` and `no_add_user`; RetroArch (`com.retroarch.ra32`, `com.retroarch.aarch64`)
+hidden while no game session runs. Nothing else: it never sets `no_debugging_features` (or `no_adjust_volume`, which would mute the device and remote volume),
+never restricts installs from unknown sources, and never hides the device's launcher or
+Settings. A release (`POST /device-owner/release`, the crash-loop guard, commit-confirm)
+undoes all of it and shows RetroArch again; `POST /device-owner/resume` applies it again.
+The home is also the device's `FrontSurface`.
+
+**Commit-confirm.** The first time the lock is applied it waits for home's confirmation:
+unless `POST /home/confirm` arrives within `home.confirmWindowSec` (600 s by default, 60 to
+3600), the lock releases itself through the same release as `POST
+/device-owner/release` and sets the owner hold (`commit-confirm: the lock was not
+confirmed within ... s`). A lock that leaves home unable to reach the tablet therefore
+undoes itself. The confirmation is stored (`state/home-lock.json`) under the lock's
+version, so a restart or a later resume needs no new one; a build whose lock applies
+something new asks again. A release before the window ends clears the wait.
+
+**Sessions.** Home starts one experience at a time on the tablet, for someone, for so
+long. `experience.kind` is `game` (its `ref` is the game id from `GET
+/api/v1/emulator/library`, such as `pokemon-red`, and the game must be downloaded on the
+tablet) or `video` (`ref` is `<source>:<id>`, played in the native player). `title` is
+optional and defaults to `ref`. A game starts through the Games tab's own start
+(RetroArch with the tablet's config); for the session's life RetroArch is shown and on the
+lock-task list, so the game runs inside the lock and quitting it returns to the home. At
+the end, by `POST /session/end` or when the time is used up, the home comes to the front,
+a video is paused, and RetroArch leaves the list and is hidden again.
+
+Revisions are newer-wins. A start is taken only when its `rev` is newer than the last
+end's and the running session's; the same `rev` as the running session is a retry and
+answers that session. So a start that arrives after the end that cancelled it is
+ignored. Time is used time, counted on the elapsed clock and saved at least once a
+minute (`state/sessions.json`): a reboot neither extends a session nor loses it.
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/home` | `{attached, claimed, alias, deviceOwner, ownerHold, error, panels, lock:{wanted, applied, lockTaskActive, error, confirmed, releasesAtMs}}`: whether the Activity has the payload's screen, whether HOME is claimed, the alias state, what claiming last met, and the lock (`releasesAtMs` is when an unconfirmed lock releases itself) |
+| POST | `/home/confirm` | `{confirmed}`: home confirms the lock; it no longer releases itself |
+| GET | `/session` | `{active, session?:{rev, for, experience:{kind, ref, title}, durationMs, remainingMs, startedAt, reason}}` |
+| POST | `/session` | `{rev, for, experience:{kind, ref, title?}, durationMs, reason?}` → `{session}`. `400 bad_request` (a kind other than `game` or `video`, a ref of the wrong form, a duration of 0 or over 12 h); `409 stale_revision`; `409 game_not_on_device`; `501 unsupported` when the build has no games or no player; `502 launch_failed` (the session is ended again) |
+| POST | `/session/end` | `{rev}` → `{ended}`: ends the running session when `rev` is at least its own. A build without sessions answers `404 unknown_route` |
+
+### The shell's crash-loop guard
+
+The shell counts its own process starts (`files/shell-starts.json`, outside the payload
+store). A process that stays up 120 s clears the count, and so does the first start of a
+newly installed APK (`lastUpdateTime` changed), so updates sent one after another never trip
+it. At 5 starts in a row without such
+a run, a device-owner build runs the same release as the lifeline's `POST /owner/release`
+(the persistent HOME, the HOME alias where the build has the native home, lock-task
+packages, the status bar, the keyguard), sets the owner hold so no payload applies the
+policy again, logs `CRASHLOOP` in the shell log, and starts counting from zero. The
+payload's own rollback (3 starts in 10 minutes on one payload) runs first; the guard is for
+a death the rollback did not end, such as a broken shell. The lifeline's `/status` shows
+`crashGuard`: `starts`, `limit`, `healthyAfterMs` and the last trip
+(`trippedAtMs`, `trippedAfter`, `tripOutcome`). `POST /device-owner/resume` applies the
+policy again once the cause is fixed.
+
 ### The kiosk capabilities
 
 `webview-host`, `lockdown`, `screen-power`, `volume`, `app-launcher` and
 `debug-tools` are described in `__docs/reference/android/kiosk.md`: their routes
 with every error code, their settings, the `window.daylight` page bridge, the
-lockdown modes per device, what reloads a page, the one-time ADB grants per
-device, and what differs from Fully Kiosk Browser.
+lockdown modes per device, what reloads a page, and the one-time ADB grants per
+device.
 
 ### `synth`
 
@@ -688,7 +875,9 @@ drops, and checks delivery by sending a probe note the instrument echoes back.
 | HTTP | `POST /scan?ms=` | Nearby BLE devices: `name`, `mac`, `rssi`, `isTarget`, `isBlocklisted` |
 | HTTP | `GET /midi/tap` | The last 64 raw chunks the read port delivered, with counters |
 | HTTP | `GET`, `POST /midi/send?hex=&repeat=&inMs=` | Write raw MIDI, SysEx included. `hex` may be the POST body. `inMs` sends that many ms from now on the device's clock |
-| HTTP | `POST /reset` | Reconnect, then bounce the Bluetooth radio if the echo still fails; answers `fixed`, `recoveredAt`, `steps`. With the write port still closed it answers `fixed: false` and `reason: write_port_closed` |
+| HTTP | `GET /doctor` | The piano doctor's latest check, the open incident, the fix in progress and the last fix's answer (below) |
+| HTTP | `POST /doctor/check` | Check every layer now; answers as `GET /doctor` |
+| HTTP | `POST /doctor/fix[?from=L1\|L2\|L3]` | Check, then apply the fix for the failed layer and wait for it (up to a few minutes). `from` runs the Bluetooth ladder from that rung even on a passing check; it is refused while the piano is off USB or the router is away |
 | HTTP | `GET /loopback`, `POST /loopback` | The echo check's rolling state; `POST` probes now and waits for the echo. With no open write port it answers at once: `sent: false`, `echoed: false`, `reason: write_port_closed` |
 | HTTP | `POST /tone?note=&velocity=&ms=` | One audible note, then an echo probe. With no open write port: `ok: false`, `error: write_port_closed`, and no note |
 | WS out | `note.on` `{note, velocity, t}`, `note.off` `{note, t}` | Live notes; `t` is the key event's epoch ms |
@@ -699,15 +888,70 @@ The note frames are built by the same code as the old piano bridge's, and a test
 compares them byte for byte with that bridge's output. `/status` carries `ble`,
 `outVerified` and `midiWrite`; `/diagnostics` carries `midiIn` and `ble`. The
 heartbeat carries `ble`, `bleUptimeS`, `bleReconnects`, `midiWriteOpen`,
-`midiInOpen`, `outVerified`, `loopRttMs`, `loopMisses` and `linkVerdict` (`DOWN`,
-`VERIFIED`, or `ZOMBIE` for a connected link the instrument does not answer), and
-a probe runs before each beat. Each live note goes to the capabilities that
-subscribed (the synth first) and then to the WebSocket.
+`midiInOpen`, `outVerified`, `loopRttMs`, `loopMisses`, `linkVerdict` (`DOWN`,
+`VERIFIED`, or `ZOMBIE` for a connected link the instrument does not answer) and
+`doctorVerdict`. The echo probe runs with each doctor check. Each live note goes to
+the capabilities that subscribed (the synth first) and then to the WebSocket.
 
 Settings: `midi.targetMac`, `midi.targetName`, `midi.blocklistMacs`
 (comma-separated), `midi.scanTimeoutMs` (15000), `midi.reconnectDelayMs` (3000),
 `midi.enabled` (true), `midi.serviceUuid`. Changing any of them except the name
 rebuilds the link. It offers the `midi` role to `bluetooth-controls`.
+`doctor.jamcorderUrl` (empty) is the piano's MIDI router, for the doctor's first two
+layers; empty skips them. `doctor.autoFix` (true): off, the doctor still checks and
+logs, and fixes only when asked.
+
+#### The piano doctor
+
+The doctor runs in the background (every minute, from 20 s after a start) and on
+request. It checks the layers between the piano and the page in order, each with its
+own witness, and the first that fails is the verdict:
+
+| # | Layer | Witness | Verdict when it fails |
+|---|---|---|---|
+| 1 | Router reachable | `GET <doctor.jamcorderUrl>/api/device-state/get` answers | `jamcorder-unreachable` |
+| 2 | Piano on the router's USB | the router's `midiConverters.activeInputs` contains `usb` | `piano-off-usb` |
+| 3 | Tablet linked | Android says CONNECTED, and the router has a client subscribed to its BLE MIDI characteristic | `ble-down`, or `ble-zombie` when only the router side is missing |
+| 4 | Delivery | the piano echoes the probe note | `ble-zombie` |
+| 5 | Page listening | the piano page, when it is in front, is subscribed and polled the bridge in the last 10 s | `page-deaf` |
+
+All passing is `ok`. The router's client list cannot name the tablet: BLE privacy
+gives the tablet a changing address, so layer 3 counts subscribed clients. The
+router's uptime is read as seconds since it set its clock, which it does at boot.
+
+Fixes, by verdict:
+
+- `piano-off-usb`, `jamcorder-unreachable`: nothing automatic. The page shows "Turn
+  the piano off and on again." or "The MIDI box is off or restarting. Wait a minute."
+  The router is asked every 5 s for the first 30 minutes, so the time to return is
+  measured; after that, every minute. The app never restarts the router: its restart
+  is what knocks the piano off USB.
+- `ble-down`, `ble-zombie`: L1 drop the MIDI device and connect again; L2 bounce the
+  tablet's Bluetooth radio; L3 forget the router in Android Bluetooth, scan, pair
+  again through `bluetooth-controls` (which presses the pairing dialog's Pair button
+  through accessibility when `bluetooth.systemPairingDialog` is on) and connect.
+  Each rung is judged by a full check; the ladder stops at the first that passes. L3
+  runs only after L1 and L2 failed in the same run, or when asked by name.
+- `page-deaf`: drop the page's subscription (its next poll subscribes again), then
+  reload the page.
+
+An automatic fix runs after two checks in a row with the same fixable verdict, then
+again after 10 min, 30 min, 1 h, 2 h and every 4 h while the incident stays open. A
+`ble-zombie` is fixed automatically only when the router says the piano is on USB:
+with no router address, a missing echo may be a piano that is switched off.
+
+Log lines (log store, the device's `context.app`):
+
+| Event | When | Fields |
+|---|---|---|
+| `piano.doctor.check` | a verdict change at once; the same verdict at most every 10 min; every check a person or a fix asked for | `verdict`, `source`, `jamcorderUp`, `pianoOnUsb`, `bleConnected`, `jamcorderSeesTablet`, `echo` (`ok`, `timeout`, `not-sent`), `bytesInSinceLast`, `pageSubscribed`, `pageLastFrameAgoMs`, `jamcorderUptimeS`, `bleReconnects`, `bleUptimeS`, `wifiRssi`, `thermal`, `incidentId` |
+| `piano.doctor.incident.opened` | a verdict leaves `ok` | `incidentId`, `verdict`, `previousVerdict`, `jamcorderUptimeS`, `bleUptimeS`, `bleReconnects`, `tabletUptimeMs`, `pianoOnUsbBefore` |
+| `piano.doctor.fix.attempt`, `.result` | each rung | `incidentId`, `rung`, `before`, `after`, `fixed`, `ms`, `error`, `source` |
+| `piano.doctor.manual` | something the doctor saw and did not cause | `incidentId`, `observed`: `piano on usb again` (`awayMs`), `jamcorder restart`, `pairing changed`, `tablet reboot` |
+| `piano.doctor.incident.closed` | the verdict is `ok` again | `incidentId`, `verdict`, `lastVerdict`, `resolvedBy` (a rung, `manual: piano power`, or `self`), `durationMs`, `fixAttempts`, `presses` |
+| `piano.maintenance.opened`, `.closed`, `.action` | the page's maintenance panel | `incidentId`, `verdict`, `action`, `state`, `tool`; `presses` counts the actions |
+
+The piano page reaches the doctor through `window.daylight.piano` (see `kiosk.md`).
 
 ### `bluetooth-controls`
 
@@ -927,7 +1171,8 @@ Behavior that changed in the port, for whoever switches a device over.
 | `GET /update` | Started an install (piano-bridge) | Reports the install's state; `POST /update` starts one |
 | `/config` | One file of keys | `GET`, `POST`, `DELETE /settings`, typed, with new key names |
 | A setting change | Rebuilt MIDI and the speaker together | Rebuilds only the link the setting belongs to |
-| `POST /loopback`, `/tone`, `/reset` with the MIDI write port closed | `echoed: true`, and so "delivery verified" and `fixed: true` | `echoed: false` with `reason: write_port_closed`; `/tone` answers `ok: false` and plays nothing; `/reset` answers `fixed: false` |
+| `POST /loopback`, `/tone` with the MIDI write port closed | `echoed: true`, and so "delivery verified" | `echoed: false` with `reason: write_port_closed`; `/tone` answers `ok: false` and plays nothing |
+| `POST /reset` (L1 reconnect, L2 radio bounce, judged by the echo alone) | Reset Bluetooth when the piano was off the router's USB | Removed. `POST /doctor/fix` fixes the layer that failed and never touches Bluetooth for a piano off USB |
 | Synth library in a debug APK | CMake's unoptimized `Debug` build | Optimized (`RelWithDebInfo`) in every variant |
 | Portal Bluetooth diagnostics | `/bluetooth*` on the ops port, `/btdiag`, `/btscan` on the control port | `/hid/bluetooth*`, `/hid/bluetooth/radio`, `/hid/bluetooth/radio/scan` |
 | Portal key events | WebSocket on the old control port | `key` messages on the control port's WebSocket |
@@ -977,9 +1222,9 @@ The backend's arcade Bluetooth service reaches a device whose
 same REST client as the other kiosk calls, and sends the device token as
 `X-Daylight-Token` (`DaylightAndroidBluetoothAdapter`, chosen in
 `__app_modules/games/arcade/server/composition/arcadeBluetooth.mjs`). The device
-still opts in with a `bluetooth_bridge` block; a `url` in it is ignored. Until the
-Shield's backend entry switches provider at the cutover, the calls go to
-audio-bridge's own port with no token, as before. See
+still opts in with a `bluetooth_bridge` block; a `url` in it is ignored. A device on another provider that names a
+`bluetooth_bridge.url` is reached at that URL (audio-bridge's own port, no token).
+See
 [RetroArch integration](../integrations/retroarch.md) for the error mapping.
 
 ## Lifeline
@@ -994,6 +1239,7 @@ Served by the shell on `control.lifelinePort`.
 | POST | `/payload/rollback` | Go back to the previous payload |
 | POST | `/restart` | Stop and start the current payload in place |
 | POST | `/settings/reset` | Stop the payload, delete every stored settings override and its backup, start the payload again (the baked one when none is current) |
+| POST | `/update?url=<apk-url>&sha256=<64 hex>` | Install a new shell APK with no payload: the same checks as the control API's `POST /update` (the `sha256` is required here; this app's package; a `versionCode` at or above the installed one). `200 {state: installing \| awaiting_confirmation, bytes, sha256Verified}`: installing as device owner, which needs no tap. `400` for a missing or malformed `sha256`, `409` for a refused APK or an update already running, `502` when the download failed, `504` when it timed out. As device owner the app is replaced at once and the answer can be lost with the old process: read `versionCode` from `/status` afterwards |
 | POST | `/owner/release` | Where this app is device owner: set the owner hold, clear the persistent home preference and the lock-task packages, enable the status bar and the keyguard, and ask the kiosk Activity to leave lock task. Needs no payload. `409 not_device_owner` elsewhere; `500 release_incomplete` with what failed |
 | GET | `/log` | The tail of the shell's log, as plain text |
 
@@ -1039,6 +1285,45 @@ read settings; it deletes one file, whose path it shares with the payload throug
 `PayloadState` in `shell-api`. A payload built from this revision therefore needs
 a shell built from this revision or later.
 
+### When a kiosk is dark or unreachable
+
+Try these in order. `dd` is the fleet CLI for the device (next section).
+
+1. **Does the lifeline answer?** `dd lifeline status`.
+   - Read the payload's `active`, `current`, `previous`, `baked`, `lastError` and
+     `recoveryReason` fields. A cleanup timeout or failed cleanup with no active
+     payload fences this process: same-process rollback and restart return
+     `refused: process recovery required`. Stop the application process and start
+     its service again (the keep-alive broadcast in step 3); the shell extracts the
+     installed APK's baked payload and clears the old rollback pointer. Check
+     `active == current == baked` and `previous: null` afterwards.
+   - For an ordinary payload failure with a known previous payload:
+     `dd lifeline rollback`, then `dd lifeline restart`.
+   - The payload cannot start with the stored settings: `dd lifeline reset-settings`.
+     This deletes every stored override and its backup; secrets
+     (`lockdown.exitPin`, `presence.token`, `lease.credential`) must be set again
+     afterwards. Lockdown stays enforced on a device built with
+     `lockdown.required: true`.
+   - `dd lifeline log | tail -40` says what the shell did last.
+2. **The lifeline answers and the screen is held by lockdown.**
+   - `dd lockdown unlock 30` (control port). It relocks by itself.
+   - No control port: on a touch device, seven quick taps in the top-left corner
+     and the exit PIN.
+   - This app is device owner and the payload is broken: `dd lifeline owner-release`.
+     The shell clears the home preference, the lock-task list, the status-bar and
+     keyguard policies and leaves lock task, with no payload involved.
+3. **Nothing answers on either port.**
+   - Is the device on the network at all? Check the router's client list. The
+     Portal drops off the network with its display off unless this app holds its
+     locks; a dark Portal that does not answer may only need its screen touched.
+   - ADB, where it is still up (`adb connect {device-address}:5555`):
+     `adb -s <serial> shell am broadcast -n <package>/dev.daylightstation.daylight.shell.BootReceiver -a dev.daylightstation.daylight.KEEPALIVE`
+     starts the shell service without starting an Activity. Then go to 1.
+   - ADB over WiFi does **not** survive a reboot on the Portal. After a reboot
+     there the lifeline and the app's own `POST /update` are the only remote ways
+     in.
+4. **Someone at the device, nothing else works.** Power-cycle it.
+
 ## The fleet CLI
 
 `tools/cli/daylight-device.cli.mjs` talks to any device by name. It reads the device's
@@ -1058,6 +1343,7 @@ for `node tools/cli/daylight-device.cli.mjs <device>`.
 | `dd payload`, `dd payload push <url> <sha256>`, `dd payload rollback` | `GET /payload`, `POST /payload`, `POST /payload/rollback` |
 | `dd update`, `dd update <apk-url> [sha256]` | `GET /update`, `POST /update` |
 | `dd lifeline [status\|rollback\|restart\|reset-settings\|owner-release\|log]` | The lifeline port |
+| `dd lifeline update <apk-url> <sha256>` | The lifeline's `POST /update` |
 | `dd kiosk` | `GET /kiosk/status` |
 | `dd load <url> [--no-wait]` (alias `url`), `dd load-start`, `dd reload` | `POST /kiosk/load`, `/kiosk/load-start`, `/kiosk/reload` |
 | `dd foreground`, `dd renderer-reset`, `dd restart` | `POST /kiosk/foreground`, `/kiosk/renderer/reset`, `/kiosk/restart` |
@@ -1069,7 +1355,9 @@ for `node tools/cli/daylight-device.cli.mjs <device>`.
 | `dd lockdown`, `dd lockdown lock`, `dd lockdown unlock [minutes]` (aliases `lock`, `unlock`) | `GET /lockdown`, `POST /lockdown/lock`, `/lockdown/unlock` |
 | `dd lockdown input lock [--revision n] [--for minutes]`, `dd lockdown input release [--revision n]` | `POST /lockdown/input` |
 | `dd lockdown home on\|off` | `POST /lockdown/home` |
-| `dd lockdown owner release`, `dd lockdown owner resume`, `dd lockdown owner transfer <package/receiver>` | `POST /lockdown/owner/release`, `/lockdown/owner/resume`, `/lockdown/owner/transfer` |
+| `dd owner`, `dd owner release`, `dd owner resume` | `GET /device-owner`, `POST /device-owner/release`, `/device-owner/resume` |
+| `dd owner wifi`, `dd owner wifi <ssid> --psk-file <path>` | `GET /device-owner/wifi`, `POST /device-owner/wifi` (the password is read from the file, never from the command line) |
+| `dd lockdown owner transfer <package/receiver>` | `POST /lockdown/owner/transfer` |
 | `dd shot [file]` | `GET /debug/screenshot`; writes the PNG and prints its path |
 | `dd eval [--timeout ms] <js>`, `dd eval-file <path>` | `POST /debug/eval`; prints the result |
 | `dd html [file]` | `GET /debug/html` |
@@ -1099,25 +1387,6 @@ lines only.
 
 The token is sent as a header. It is never in a URL, and every line the CLI
 prints, errors included, has it removed.
-
-For someone coming from `tools/cli/fkb.cli.mjs`:
-
-| `fkb` | `daylight-device <device>` |
-|---|---|
-| `info` | `kiosk` (page, battery, memory, WiFi), `status`, `info` |
-| `shot [path]` | `shot [file]` |
-| `get [key]`, `set <key> <value>` | `settings`, `settings get <key>`, `settings set <key> <value>` |
-| `reload` | `load-start` (the start URL) or `reload` (the current page) |
-| `url <url>` | `load <url>` |
-| `restart` | `renderer-reset` (the renderer) or `restart` (the payload) |
-| `screen on\|off`, `brightness <n>`, `tts <text>`, `launch <package>` | The same words; `speak` is the name, `tts` an alias |
-| `inject <js>`, `inject-file <path>` | `eval <js>`, `eval-file <path>`: in the live page, with no reload, and the value comes back |
-| `fps`, `jank [minFps]` | `fps [ms] [--min n]`, `jank [minFps]`: the same exit codes as `fkb jank`, with no reload |
-| `install <apk-url>` | `update <apk-url> [sha256]` |
-| `adb <shell command>` | `exec <command>` once `debug.execEnabled` is true; `logcat [lines] [filter]` |
-| `cmd <fullyCmd> [k=v]` | `get <path>`, `post <path>` |
-| `keepawake`, `recovery` | Not commands: they are settings with those defaults (`power.*`, `recovery.*`) |
-| `back-script` | Not needed: `webview.backButton` |
 
 What the CLI cannot do: OS-level globals that only ADB's shell user may change
 (`settings put global ...`), since `exec` runs as the app.
@@ -1164,8 +1433,7 @@ first line. The token comes from that file only, travels as the header, and is
 filtered out of every printed line. A tokens file that is not valid YAML is
 reported by line number only: the parser's own message quotes the file.
 
-The cutover runbooks (`__docs/runbooks/android/{portal,piano,shield}-cutover.md`)
-say which flags each step passes. Tests run it against a fake control server
+Tests run it against a fake control server
 (`cli/acceptance.test.mjs`), including tests that keep its route tables in step
 with the routes the core and capability sources register.
 
@@ -1329,11 +1597,6 @@ What the JVM tests of the review fixes do not show, and a device has to:
   storage, which holds the control token and the stored settings, secret ones
   included. ADB is enabled on these devices by design, so ADB access to a device
   is access to its token. `verify-build.mjs` prints the build type it checked.
-- Fully Kiosk Browser and the old helpers still run every device.
-- Nothing from phase 2 or phase 3 has run on a device.
-- Old state does not move by itself: on-device overrides, the presence token, the
-  USB allowlist, the crash log and the instrument files stay with the old apps
-  until each device's switch copies what matters.
 - Unchecked on hardware: whether the overlay window is up early enough for the
   Shield to grant the microphone at boot, what a held microphone looks like to the
   app, and which page code consumed the Portal's old keyboard socket.

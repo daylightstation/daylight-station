@@ -28,7 +28,7 @@ function recordFor(stream, ms) {
 /**
  * EffectAudit — autonomous sweep: for each permutation, apply the effect via
  * MIDI CC, play a fixed staccato note, record the mic, upload the clip. Renders
- * large status text so a Fully Kiosk screenshot reveals run state.
+ * large status text so a kiosk screenshot reveals run state.
  */
 export function EffectAudit({ autoRun = false }) {
   const logger = useMemo(() => getLogger().child({ component: 'piano-effect-audit' }), []);

@@ -28,6 +28,20 @@ describe('OpenAIAdapter chat options', () => {
     }, expect.objectContaining({ timeout: 1800 }));
   });
 
+  it('turns reasoning off for a reasoning model unless the caller chose an effort', async () => {
+    const adapter = new OpenAIAdapter(
+      { apiKey: 'test-key', model: 'gpt-5.6-terra' },
+      { httpClient: { post: vi.fn() }, logger: { debug() {}, info() {}, warn() {}, error() {} } },
+    );
+    adapter.callApi = vi.fn(async () => ({ choices: [{ message: { content: 'ok' } }] }));
+    await adapter.chat([{ role: 'user', content: 'Hi' }], { maxTokens: 60, temperature: 0.4 });
+    expect(adapter.callApi.mock.calls[0][1]).toMatchObject({ model: 'gpt-5.6-terra', reasoning_effort: 'none', max_completion_tokens: 60, temperature: 0.4 });
+    await adapter.chat([{ role: 'user', content: 'Hi' }], { reasoningEffort: 'low' });
+    expect(adapter.callApi.mock.calls[1][1].reasoning_effort).toBe('low');
+    await adapter.chat([{ role: 'user', content: 'Hi' }], { model: 'gpt-4.1' });
+    expect(adapter.callApi.mock.calls[2][1]).not.toHaveProperty('reasoning_effort');
+  });
+
   it('keeps max_tokens for the older model families', async () => {
     const adapter = new OpenAIAdapter(
       { apiKey: 'test-key' },

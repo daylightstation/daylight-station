@@ -5,6 +5,7 @@ Bluetooth auto-play on a Raspberry Pi."""
 import http.server
 import json
 import os
+import queue
 import random
 import re
 import signal
@@ -18,6 +19,8 @@ from urllib.parse import urlparse, parse_qs
 
 import yaml
 
+import intake
+import intake_events
 import slot_link
 
 PORT = 8080
@@ -1571,7 +1574,17 @@ def spool_event(evt, level="info", data=None, slot=None, color=None, label=None)
 # What this hub's API can do, for a caller that deploys separately (the
 # backend reads it before sending a field an older hub would ignore). Served by
 # GET /api/features; /api/status stays the bare per-slot list it always was.
-HUB_FEATURES = ("shuffle", "start", "skip_reasons", "fast_play")
+HUB_FEATURES = ("shuffle", "start", "skip_reasons", "fast_play", "intake", "intake_events")
+
+# Intake push: the D-Bus watcher (started in __main__, never on import, so
+# tests stay off the bus) notifies this; each /api/intake/events client
+# subscribes to it.
+INTAKE_EVENTS = intake_events.Broadcaster()
+INTAKE_EVENTS_PING_S = 15
+
+
+# The stream process factory; tests replace it with a fake.
+_popen = subprocess.Popen
 
 
 def play_status(payload):
@@ -1647,6 +1660,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/api/verify/"):
             color = path[len("/api/verify/"):]
             return self._verify_audio(color)
+        if path == "/api/intake":
+            return self._intake_list()
+        if path == "/api/intake/events":
+            return self._intake_events()
+        if path.startswith("/api/intake/"):
+            parts = path.strip("/").split("/")  # ['api','intake','<id>','state'|'stream.mp3']
+            if len(parts) == 4 and parts[3] == "state":
+                return self._intake_state(parts[2])
+            if len(parts) == 4 and parts[3] == "stream.mp3":
+                return self._intake_stream(parts[2])
         self.send_error(404)
 
     def do_POST(self):
@@ -1667,6 +1690,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._post_play()
         if path.startswith("/api/fix/"):
             return self._fix(path[len("/api/fix/"):].strip("/"))
+        if path.startswith("/api/intake/"):
+            parts = path.strip("/").split("/")
+            if len(parts) == 4 and parts[3] == "command":
+                return self._intake_command(parts[2])
         self.send_error(404)
 
     def do_PUT(self):
@@ -1684,6 +1711,114 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_error(404)
 
     # ---- handlers ----
+
+    # ---- intake: a phone streaming to the hub as to a speaker ----
+
+    def _intake_entries(self):
+        return intake.read_entries(_load_config_doc())
+
+    def _intake_view(self, entry):
+        connected = intake.is_connected(entry)
+        return {"id": entry["id"], "name": entry["name"],
+                "connected": connected,
+                "state": intake.read_state(entry) if connected else None,
+                "sampled_at": int(time.time() * 1000)}
+
+    def _intake_list(self):
+        return self._json({"sources": [self._intake_view(e) for e in self._intake_entries()]})
+
+    def _intake_state(self, iid):
+        entry = intake.find_entry(self._intake_entries(), iid)
+        if not entry:
+            return self._json({"ok": False, "error": "unknown intake source"}, 404)
+        return self._json(self._intake_view(entry))
+
+    def _intake_command(self, iid):
+        entry = intake.find_entry(self._intake_entries(), iid)
+        if not entry:
+            return self._json({"ok": False, "error": "unknown intake source"}, 404)
+        try:
+            body = self._read_body()
+        except ValueError:  # bad JSON or Content-Length: no command
+            body = None
+        command = body.get("command") if isinstance(body, dict) else None
+        if not isinstance(command, str) or not intake.player_method(command):
+            return self._json({"ok": False, "error": "unknown command"}, 400)
+        if not intake.send_command(entry, command):
+            return self._json({"ok": False, "error": "phone did not accept the command"}, 502)
+        return self._json({"ok": True})
+
+    def _sse(self, event, data):
+        self.wfile.write(("event: %s\ndata: %s\n\n" % (event, json.dumps(data))).encode())
+        self.wfile.flush()
+
+    def _intake_events(self):
+        """GET /api/intake/events: Server-Sent Events. `hello` with the
+        source ids, then an `intake` event with the full state view whenever
+        a source changes, and a `: ping` comment after 15 s of quiet (which is
+        also how a gone client is noticed). Ends when the client goes away."""
+        q = INTAKE_EVENTS.subscribe()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            self._sse("hello", {"sources": [e["id"] for e in self._intake_entries()]})
+            while True:
+                try:
+                    iid = q.get(timeout=INTAKE_EVENTS_PING_S)
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    continue
+                entry = intake.find_entry(self._intake_entries(), iid)
+                if entry is None:
+                    continue  # removed from config since the signal
+                self._sse("intake", self._intake_view(entry))
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            INTAKE_EVENTS.unsubscribe(q)
+
+    def _intake_stream(self, iid):
+        """Live MP3 of the phone's sink until EOF or the client goes away.
+        The pipeline runs in its own process group and the whole group is
+        killed: killing `sh` alone would orphan pw-record, leaving a tap on
+        the sink."""
+        entry = intake.find_entry(self._intake_entries(), iid)
+        if not entry:
+            return self._json({"ok": False, "error": "unknown intake source"}, 404)
+        try:
+            proc = _popen(intake.stream_argv(entry), stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, start_new_session=True,
+                          env={**os.environ, **intake.PW_ENV})
+        except OSError:
+            return self._json({"ok": False, "error": "stream failed to start"}, 500)
+        try:
+            # First chunk before the headers: a pipeline that exits at once
+            # (no sink, no encoder) answers 503 instead of an empty 200.
+            chunk = proc.stdout.read1(4096)
+            if not chunk:
+                return self._json({"ok": False, "error": "no audio from intake"}, 503)
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            while chunk:
+                self.wfile.write(chunk)
+                chunk = proc.stdout.read1(4096)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
 
     def _get_status(self):
         devices = read_devices()
@@ -2244,6 +2379,9 @@ if __name__ == "__main__":
     # and every other endpoint must keep answering meanwhile.
     server = http.server.ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     server.daemon_threads = True
+    intake_events.start_dbus_watcher(
+        lambda: intake.read_entries(_load_config_doc()), INTAKE_EVENTS,
+        log=lambda msg: print(msg, flush=True))
     print(f"MusiCozy web UI running on http://0.0.0.0:{PORT}")
     try:
         server.serve_forever()

@@ -916,7 +916,7 @@ function GratitudeApp({
 
   // Long press detection for category cycling
   // Made robust for:
-  // 1. NVIDIA Shield / Fully Kiosk double-hit issue
+  // 1. NVIDIA Shield remote double-hit issue
   // 2. Orphan keyup events when entering app with keyboard
   useEffect(() => {
     const LONG_PRESS_DURATION = 500; // ms

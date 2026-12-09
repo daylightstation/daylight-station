@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import getLogger from '../../../../../frontend/src/lib/logging/Logger.js';
 import { usePianoMidi } from './PianoMidiContext.jsx';
 import { usePianoConnection } from './usePianoConnection.js';
 import { usePianoKioskConfig } from './PianoConfig.jsx';
+import { markMaintenance } from './pianoBridgeClient.js';
 import { usePianoScreenOff } from './usePianoScreenOff.js';
 import { screenOffFailureMessage } from './useScreenControl.js';
 import { useArmedAction } from '../../../../../frontend/src/lib/identity/useArmedAction.js';
@@ -64,7 +65,7 @@ const TOOLS = Object.freeze([
 
 export default function OperatorDrawer({ open, onClose }) {
   const midi = usePianoMidi();
-  const { health, repair, repairConnection } = usePianoConnection();
+  const { health, repair, repairConnection, doctor } = usePianoConnection();
   const { config, pianoId } = usePianoKioskConfig();
   const turnOffPianoScreen = usePianoScreenOff();
   const logger = useMemo(() => getLogger().child({ component: 'piano-maintenance', pianoId }), [pianoId]);
@@ -73,9 +74,14 @@ export default function OperatorDrawer({ open, onClose }) {
   const [action, setAction] = useState({ state: 'idle', message: null, name: null });
   const [feedbackOpen, setFeedbackOpen] = useState(false);
 
+  // The doctor's incident, so a press can be tied to the failure it was meant to fix.
+  const incidentRef = useRef(null);
+  incidentRef.current = doctor || null;
+
   const report = useCallback((name, state, message, detail = {}) => {
     setAction({ name, state, message });
-    const data = { action: name, state, ...detail };
+    if (state !== 'working') markMaintenance('action', { action: name, state });
+    const data = { action: name, state, incidentId: incidentRef.current?.incidentId ?? null, verdict: incidentRef.current?.verdict ?? null, ...detail };
     if (state === 'failed') logger.warn('piano.maintenance.action', data);
     else logger.info('piano.maintenance.action', data);
   }, [logger]);
@@ -84,6 +90,7 @@ export default function OperatorDrawer({ open, onClose }) {
 
   const openTool = useCallback((entry) => {
     logger.info(entry.event, {});
+    markMaintenance('action', { action: 'tool', tool: entry.id, state: 'opened' });
     setTool(entry.id);
   }, [logger]);
   const closeTool = useCallback(() => setTool(null), []);
@@ -127,6 +134,17 @@ export default function OperatorDrawer({ open, onClose }) {
   // an armed tile, an open tool or a stale result line would otherwise greet
   // the next open. Closing forgets all of it.
   useEffect(() => {
+    if (!open) return undefined;
+    markMaintenance('opened');
+    return () => markMaintenance('closed');
+  }, [open]);
+
+  const repairPressed = useCallback(() => {
+    markMaintenance('action', { action: 'repair', state: 'pressed' });
+    return repairConnection();
+  }, [repairConnection]);
+
+  useEffect(() => {
     if (open) return;
     disarmScreen(); disarmReload(); disarmReboot();
     setTool(null);
@@ -152,8 +170,8 @@ export default function OperatorDrawer({ open, onClose }) {
             <StatusRow label="Sound" tone={outputUp ? 'on' : 'off'} text={outputUp ? (health.output.name || 'connected') : 'not connected'} />
             <StatusRow label="Bridge" tone={bridge.tone} text={bridge.text} />
           </div>
-          <p className="piano-settings__advice">{ready ? 'Keys, sound and bridge are all connected.' : 'Try Repair connection first. Still nothing? Open Bluetooth pairing.'}</p>
-          <SettingsTile layout="row" icon="repair" label="Repair connection" hint="Reconnect keys, sound and bridge" className="piano-settings__repair" emphasis={ready ? 'default' : 'primary'} disabled={repairing} onPress={repairConnection} message={repairing ? 'Repairing…' : repair.message} tone={repairing ? 'working' : repair.state === 'failed' ? 'failed' : repair.state === 'success' ? 'success' : 'idle'} />
+          <p className="piano-settings__advice">{doctor?.advice || (ready && (!doctor?.verdict || doctor.verdict === 'ok') ? 'Keys, sound and bridge are all connected.' : 'Try Repair connection first. Still nothing? Open Bluetooth pairing.')}</p>
+          <SettingsTile layout="row" icon="repair" label="Repair connection" hint="Reconnect keys, sound and bridge" className="piano-settings__repair" emphasis={ready ? 'default' : 'primary'} disabled={repairing} onPress={repairPressed} message={repairing ? 'Repairing…' : repair.message} tone={repairing ? 'working' : repair.state === 'failed' ? 'failed' : repair.state === 'success' ? 'success' : 'idle'} />
         </section>
         <SettingsTile layout="row" icon="feedback" label="Record feedback" hint="Tell us what went wrong" className="piano-settings__feedback" onPress={() => setFeedbackOpen(true)} />
       </div>

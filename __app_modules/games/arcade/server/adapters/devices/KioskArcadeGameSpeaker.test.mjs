@@ -7,11 +7,11 @@ describe('KioskArcadeGameSpeaker', () => {
   it('speaks through the kiosk', async () => {
     const said = [];
     const s = new KioskArcadeGameSpeaker({
-      clientsByDevice: new Map([['tv', { command: async (c, p) => { said.push([c, p.text]); return { ok: true }; } }]]),
+      clientsByDevice: new Map([['tv', { speak: async (text) => { said.push(text); return { ok: true }; } }]]),
       logger: quiet,
     });
     expect(await s.say('tv', 'five minutes left')).toBe(true);
-    expect(said).toEqual([['textToSpeech', 'five minutes left']]);
+    expect(said).toEqual(['five minutes left']);
   });
 
   it('is a no-op for an unknown device or empty text', async () => {
@@ -21,7 +21,7 @@ describe('KioskArcadeGameSpeaker', () => {
 
   it('never throws when the device will not speak', async () => {
     const s = new KioskArcadeGameSpeaker({
-      clientsByDevice: new Map([['tv', { command: async () => { throw new Error('offline'); } }]]),
+      clientsByDevice: new Map([['tv', { speak: async () => { throw new Error('offline'); } }]]),
       logger: quiet,
     });
     expect(await s.say('tv', 'hello')).toBe(false);

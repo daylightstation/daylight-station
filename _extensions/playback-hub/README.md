@@ -163,6 +163,9 @@ The central cache (`cache/<plex_id>.mp3`, single-writer via `cache_manager.sh`) 
 | `avrcp_dispatch.py` | Per-slot evdev → mpv IPC bridge; translates AVRCP button events to mpv commands with volume clamping |
 | `slot_link.py` | Status words, the link keeper (`keep`, auto-reconnect), Fix + bounded pairing — see "Just works" above |
 | `telemetry_ship.py` | Sends the telemetry spool to the household log store every 5 s (run by the daemon) — see "Observability" |
+| `intake.py` | Audio intake: a phone streams to the hub as to a speaker; config, AVRCP, commands, and the `run` loop — see "Audio intake" |
+| `intake_events.py` | Audio intake push: BlueZ D-Bus signals -> debounced per-source events for `GET /api/intake/events` — see "Audio intake" |
+| `contrib/wireplumber/52-daylight-intake.lua` | Keeps phone streams off the default sink; limits BlueZ roles — see "Audio intake" |
 | `peak_meter.py` | `/api/verify/<color>` peak-meter helper — samples pipewire sink monitor port via `pw-cat` |
 | `validate_config.py` | Pre-flight validation of `devices.yml` (schema, MAC format, queue URLs) — called from `playback-hub.sh` on every load |
 | `sync_config.sh` | Cron-driven rsync of `devices.yml` from DaylightStation SSOT in Dropbox |
@@ -270,6 +273,27 @@ A private slot, or a public slot whose cast never played, ends its session on a 
 **Limits.** At most one power-cycle and one re-pair per cast (`cast_power_cycles`, `cast_repairs` in `.armed.json`), so a drop after a ladder has already power-cycled only pages. The re-pair's own power-cycle is part of the re-pair. Every `.armed.json` update and every disarm runs under `flock` on `slots/<N>/.armed.lock`, and an update writes only if the file still exists, so a stop is never undone.
 
 **Logs.** Each step is `cast.reconnect step=page|power_cycle|repair result=ok|fail|skipped took_sec=<n>` (a skip carries `why=done_once|light_off|not_our_light|no_bond`); a hold is `cast.hold`, a run cut short `cast.reconnect_stopped`, the bond steps `cast.unbonded`, `cast.light_on_for_repair`, `cast.repaired result=ok|fail`, `cast.unpaired`, a resume inside a cast `resume.mid_cast`, the end `cast.ended reason=no_connect|light_off|no_reconnect`. Tests: `tests/test_cast_reconnect.sh`, `tests/test_slot_link.py` (hold).
+
+### Pairing mode and auto re-pair
+
+A speaker the hub powers (`ha_entity_id`, the switch it hangs on) can carry how it enters pairing mode, and whether the hub re-pairs it on its own:
+
+```yaml
+auto_repair: true                                # re-pair when its pairing drops
+pair_mode: { cycles: 1, off_sec: 4, on_sec: 2, boot_sec: 15 }
+```
+
+`pair_mode` is the speaker's recipe, run through its switch once its bond is removed: `cycles` off/on power cycles (1-10), each off held `off_sec`, on for `on_sec` between cycles (not after the last), then `boot_sec` before the scan for it. Missing keys take one cycle, `CAST_POWER_OFF_SEC` (4) and `CAST_BOOT_SEC` (15). The cast ladder's re-pair (step 3 above) uses the same recipe. A battery speaker or headset has no switch and gets neither key (`validate_config.py` refuses them without `ha_entity_id`).
+
+With `auto_repair: true` the link keeper asks the hub to re-pair the speaker (`playback-hub.sh repair <slot> [adapter] [why]`) when its bond is gone (`why=unpaired`, whether or not anything wants to play), or when something wants it and it has been away for 3 minutes (`why=outage`, `REPAIR_AFTER_SEC`). It asks once an hour per slot. The hub decides:
+
+- **Powered only.** The light must read on. A light that reads off means the speaker is off, not that its pairing dropped: nothing is cycled (`why=unpowered`). A re-pair does turn the light off and on, so a bulb in a room light flickers while it runs.
+- **Not over a cast.** An armed slot is left to its cast's ladder (`why=cast_owns`).
+- **Once an hour, one at a time** (`AUTO_REPAIR_GAP_SEC`, `slots/<N>/.last_auto_repair`, `flock` on `.auto_repair.lock`).
+- **The adapter** is the one the keeper names, else the speaker's bond, else `adapter:` in its config, else the one it last paired on (`slots/<N>/.last_adapter`).
+- It removes the bond, runs the recipe, and pairs, trusts and connects on that adapter with the keeper held off. A failed pair keeps `.cast_unbonded` and raises the same one `cast_unpaired` alert as a cast's re-pair.
+
+**Logs.** `bt.auto_repair_asked why=` (keeper), `bt.auto_repair result=start|ok|fail|skipped why=` (hub), `bt.pair_mode cycles= off_sec= on_sec=`. Tests: `tests/test_auto_repair.sh`, `tests/test_slot_link.py` (`AutoRepair`).
 
 ### Wind-down sessions
 
@@ -537,6 +561,97 @@ Tests: `tests/test_telemetry_spool.sh`, `tests/test_telemetry_ship.py`,
 Per-slot `avrcp_dispatch.py` listens on the evdev node BlueZ creates for each connected headset (`/dev/input/eventN`) and forwards play/pause/next/prev/volume key events to mpv via the per-slot JSON IPC socket. Volume up/down is clamped to the slot's `volume.min`/`volume.max` from `devices.yml`.
 
 This replaces an earlier `mpv-mpris` D-Bus approach which was unreliable across mpv versions.
+
+## Audio intake
+
+A phone can pair with the hub as a Bluetooth speaker and stream to it (the hub
+takes the A2DP sink role on a spare controller). Each phone gets its own
+PipeWire sink, `daylight-intake.<id>`, whose output goes nowhere; the hub reads
+the phone's track and play state over AVRCP, sends it transport commands, and
+serves the sink as a live MP3 stream. `intake.py` holds the logic; `web.py`
+exposes it.
+
+**Config.** An `intake:` list in `devices.yml` (edit the SSOT, see §7), one
+entry per phone:
+
+```yaml
+intake:
+  - id: kc-s24            # [a-z0-9-], used in URLs and the sink name
+    name: KC's S24
+    mac: DC:69:E2:E5:AB:E8
+    controller: hci8      # a controller no headset slot uses
+```
+
+**Trust.** The phone must be Trusted on its controller, or BlueZ rejects its
+A2DP channel when no pairing agent is running. The loop sets `Trusted` on
+every pass, so a fresh bond is fixed within a minute.
+
+**Never the default sink.** The intake sink is a `pw-loopback` that is never
+made the default (a headset is), and the phone's `bluez_input.*` node must not
+be autoconnected, or its audio plays in a child's headset.
+`contrib/wireplumber/52-daylight-intake.lua` sets `node.autoconnect=false` on
+`bluez_input.*` and limits the BlueZ roles so the hub is never a phone's
+hands-free unit (calls never route here). It edits `bluez_monitor`, so it goes
+in `bluetooth.lua.d/`, after `50-bluez-config` and before `90-enable-all`:
+
+```bash
+scp contrib/wireplumber/52-daylight-intake.lua \
+  {user}@{env.playback_hub_host}:~/.config/wireplumber/bluetooth.lua.d/
+ssh {env.playback_hub_host} 'sudo -u kckern XDG_RUNTIME_DIR=/run/user/1000 \
+  systemctl --user restart wireplumber'   # brief blip on connected headsets
+```
+
+**The loop.** `intake.py run` (unit `playback-hub-intake.service`) reloads the
+config, trusts each phone and starts its sink every 60 s, and every 250 ms
+links the phone's stream node into its sink. The node exists only while the
+phone streams, and the phone gives up if it is not linked quickly. Logs go to
+the journal: `intake.sink.started <id>`, `intake.linked <id> <node>`,
+`intake.config.failed`, `intake.tick.failed`.
+
+**Routes** (on :8080):
+
+| Route | Answer |
+|---|---|
+| `GET /api/intake` | `{sources: [{id, name, connected, state, sampled_at}]}`; `state` is null while disconnected |
+| `GET /api/intake/<id>/state` | one source, same shape |
+| `POST /api/intake/<id>/command` | body `{"command": "play"\|"pause"\|"stop"\|"next"\|"previous"}`; 400 unknown command, 502 phone refused |
+| `GET /api/intake/<id>/stream.mp3` | live MP3 of the sink; 503 when no audio comes out of the pipeline |
+| `GET /api/intake/events` | Server-Sent Events: `hello` (`{sources: [ids]}`) on connect, then `intake` with the full state view (same shape as `/state`) whenever a source changes, and a `: ping` comment every 15 s of quiet |
+
+**Push.** `intake_events.py` (started by `web.py` at server start) listens on
+the system bus for BlueZ `PropertiesChanged` under each entry's device path:
+`MediaPlayer1` Status/Track/Position, `MediaTransport1` State, `Device1`
+Connected, `MediaControl1` Player/Connected. A burst of signals for one source
+(play/pause sends Position, Status, Position within ~50 ms) becomes one
+`intake` event 150 ms after the first. Position-only updates, which a playing
+phone sends every few hundred ms, wait 1 s instead, so playback yields about
+one event a second; any other change cuts a pending Position wait to 150 ms.
+The backend holds
+`/api/intake/events` open to react at once and keeps polling `/api/intake`
+as a slow fallback. Without `python3-dbus` / `python3-gi` or a system bus,
+`web.py` logs `intake.events.unavailable <err>` once and serves the stream
+with pings only. The watcher uses its own private bus connection (the shared
+one, with a process-wide GLib loop, made libdbus exit `web.py` when
+`slot_link.py` closed its connections). A dropped bus logs
+`intake.events.bus.disconnected`, a dying loop `intake.events.loop.failed`,
+a failed reconnect `intake.events.connect.failed`; each retries after 5 s.
+
+**Pairing a phone** (once, on the entry's controller):
+
+```bash
+bluetoothctl
+  select <controller address>     # from `list`; the entry's hciN
+  discoverable on
+  pairable on
+  agent NoInputNoOutput
+  default-agent
+  # pair from the phone's Bluetooth settings, then:
+  trust <phone MAC>
+```
+
+**Verify:** `curl -s http://{env.playback_hub_host}:8080/api/intake` shows the
+phone `connected: true`, and once it plays, a `state` with the track and
+`intake.linked` in `journalctl --user -u playback-hub-intake`.
 
 ---
 
@@ -1052,14 +1167,15 @@ on boot via linger — `loginctl enable-linger kckern`):
 | Unit | Role | Restart after changing |
 |------|------|------------------------|
 | `playback-hub.service` | the `playback-hub.sh monitor` daemon (+ its `slot_link.py keep` child and the `telemetry_ship.py` runs) | `playback-hub.sh`, `slot_link.py` (`telemetry_ship.py` is read fresh every run) |
-| `playback-hub-web.service` | `web.py` REST API on :8080 | `web.py`, `peak_meter.py`, `slot_link.py` |
+| `playback-hub-web.service` | `web.py` REST API on :8080 | `web.py`, `peak_meter.py`, `slot_link.py`, `intake.py`, `intake_events.py` |
+| `playback-hub-intake.service` | `intake.py run`, the audio intake loop (unit file in `contrib/systemd/`, install to `~/.config/systemd/user/`) | `intake.py` |
 
 Restarting `playback-hub.service` stops every slot's mpv — deploy it only when
 `/api/status` shows no slot `Playing`.
 
 ```bash
 # deploy + reload (run the systemctl as kckern with the user bus)
-scp peak_meter.py playback-hub.sh web.py slot_link.py telemetry_ship.py {user}@{env.playback_hub_host}:~/playback-hub/
+scp peak_meter.py playback-hub.sh web.py slot_link.py telemetry_ship.py intake.py intake_events.py {user}@{env.playback_hub_host}:~/playback-hub/
 ssh {env.playback_hub_host} 'sudo -u kckern XDG_RUNTIME_DIR=/run/user/1000 \
   systemctl --user restart playback-hub-web.service playback-hub.service'
 ```

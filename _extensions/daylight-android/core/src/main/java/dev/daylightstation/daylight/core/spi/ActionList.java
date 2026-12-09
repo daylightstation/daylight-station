@@ -29,6 +29,13 @@ public interface ActionList {
     default String mediaContentId(String actionId) { return null; }
 
     /**
+     * The id of the GAME action that starts the downloaded game with this library id (the
+     * id GET /api/v1/emulator/library lists, such as "pokemon-red"), or null when that game
+     * is not on this device. A session start runs it with {@link #run(String)}.
+     */
+    default String gameActionId(String gameId) { return null; }
+
+    /**
      * One action as GET /actions lists it, {id, label, icon, kind, target}, or null when
      * no action has this id. A surface of another capability decides from the kind
      * whether it can show the action (the car screen shows no web page).

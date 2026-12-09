@@ -373,6 +373,57 @@ class KeeperLoop(unittest.TestCase):
         self.assertEqual(len(self.alerts), 1)
 
 
+class AutoRepair(unittest.TestCase):
+    """auto_repair: true on a speaker the hub powers: the keeper asks the hub to
+    re-pair it (bond gone, or away for minutes while wanted), once an hour."""
+
+    def setUp(self):
+        self.clock = Clock()
+        self.devices = [
+            {"slot": 5, "mac": BULB, "name": "10-SYNC", "queue": "1", "class": "public",
+             "ha_entity_id": "switch.bulb", "auto_repair": True},
+            {"slot": 1, "mac": RED, "name": "musiCozy", "queue": "674397"},
+        ]
+        self.base = make_base(self.devices)
+        self.asked = []
+
+    def keeper(self, bz):
+        return sl.Keeper(self.base, bz, clock=self.clock, sleep=self.clock.sleep, pscan=lambda hci: True,
+                         threaded=False, repair=lambda d, a, why: self.asked.append((d["slot"], a, why)))
+
+    def run_ticks(self, k, n):
+        for _ in range(n):
+            k.tick()
+            self.clock.sleep(sl.TICK_SEC)
+
+    def test_lost_bond_is_asked_once_an_hour_even_with_nothing_to_play(self):
+        self.devices[0]["queue"] = ""          # nothing wants it: the bond is still worth having back
+        (self.base / ".devices.runtime.json").write_text(json.dumps({"devices": self.devices}))
+        k = self.keeper(FakeBlueZ([rec(BULB, "hci3", paired=False)]))
+        self.run_ticks(k, 30)
+        self.assertEqual(self.asked, [(5, "hci3", "unpaired")])
+        self.clock.sleep(sl.REPAIR_ASK_GAP_SEC)
+        self.run_ticks(k, 2)
+        self.assertEqual(len(self.asked), 2)
+        self.assertIn("bt.auto_repair_asked", [e["evt"] for e in events(self.base, 5)])
+
+    def test_outage_while_wanted_asks_after_three_minutes(self):
+        (self.base / "slots/5/.armed.json").write_text(json.dumps({"queue": "1", "source": "schedule"}))
+        k = self.keeper(FakeBlueZ([rec(BULB, "hci3")]))
+        self.run_ticks(k, 30)                  # 2 min away: not yet
+        self.assertEqual(self.asked, [])
+        self.run_ticks(k, 40)                  # past 3 min: one ask
+        self.assertEqual(self.asked, [(5, "hci3", "outage")])
+
+    def test_never_without_auto_repair_or_a_power_switch(self):
+        self.devices[0]["auto_repair"] = False
+        self.devices[1]["auto_repair"] = True  # a battery headset: no switch to cycle
+        (self.base / ".devices.runtime.json").write_text(json.dumps({"devices": self.devices}))
+        k = self.keeper(FakeBlueZ([rec(BULB, "hci3", paired=False), rec(RED, "hci1", paired=False)]))
+        self.run_ticks(k, 80)
+        self.assertEqual(self.asked, [])
+
+
 class Fix(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()

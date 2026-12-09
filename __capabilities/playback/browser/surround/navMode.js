@@ -6,8 +6,8 @@
  * module contract stay read-only — the state travels as a DOM CustomEvent in
  * one direction and a seek in the other, exactly as `surround-seek` already does.
  *
- * WHY UP-PAST-THE-TOP EXITS. FKB swallows Esc on the Shield, and the remote has
- * only a D-pad and OK, so every state must be escapable from those four keys
+ * WHY UP-PAST-THE-TOP EXITS. Back does not reliably reach the page as Esc on
+ * the Shield, and the remote has only a D-pad and OK, so every state must be escapable from those four keys
  * alone. Up is the one direction that has a natural edge to fall off.
  */
 

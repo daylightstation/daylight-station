@@ -1,6 +1,7 @@
 /**
- * PianoBridgeSupervisorService — keeps the piano-bridge APK alive from OUTSIDE
- * the tablet, and makes sure a person hears about it when it cannot.
+ * PianoBridgeSupervisorService — keeps the piano tablet's MIDI bridge (the
+ * DaylightStation Android app's midi-bridge capability) alive from OUTSIDE the
+ * tablet, and makes sure a person hears about it when it cannot.
  *
  * Why this exists (2026-09-30): the bridge process on the yellow-room tablet died
  * on 2026-09-27 and stayed dead for two days. The kiosk showed "Piano connection
@@ -13,16 +14,12 @@
  * Every `intervalMs` this service reads the bridge's health over the LAN:
  *
  * - **Down** (control plane unreachable for `downConfirmChecks` checks in a row):
- *   relaunch the app through Fully Kiosk (`startApplication`, an explicit launch
- *   that also clears Android's stopped state), backing off between attempts.
+ *   restart the app's payload through its lifeline, backing off between attempts.
  *   If it is still down `alertAfterMs` after it went down, push once.
- * - **One-way** (bridge up, piano powered, echo unverified for `oneWayAlertAfterMs`):
- *   push once. Repair belongs to the APK's own escalation ladder; see
- *   __docs/runbooks/piano-kiosk-midi.md.
- * - **Link missing** (no echo, piano on, and the JamCorder itself reports no
- *   Bluetooth client for `holdMs`): reboot the tablet, the one repair that cleared
- *   the 2026-11-18 outage. Only when nobody is using the kiosk, within a cap, and
- *   with a push whenever it cannot act.
+ * - **One-way** (bridge up, piano powered, no echo): with `link` recovery, climb the
+ *   PianoLinkRecoveryPolicy ladder (tablet Bluetooth cycle, adapter reset, instrument
+ *   power cycle), then push once if it is still one-way. Without it, push once after
+ *   `oneWayAlertAfterMs`.
  * - **Speaker** (bridge up, piano on, A2DP speaker disconnected): climb the
  *   PianoSpeakerRecoveryPolicy ladder — A2DP reconnect, tablet Bluetooth off/on,
  *   plug power-cycle — silently, then push once and flag the kiosk banner.
@@ -35,6 +32,7 @@
 import {
   initialSpeakerEpisode, decideSpeaker, forceGiveUp, speakerPublicState,
 } from './PianoSpeakerRecoveryPolicy.mjs';
+import { initialLinkEpisode, decideLink, linkPublicState } from './PianoLinkRecoveryPolicy.mjs';
 
 const DEFAULT_INTERVAL_MS = 30_000;
 const DEFAULT_DOWN_CONFIRM_CHECKS = 2;
@@ -48,15 +46,6 @@ const WEEKLY_WEEKDAY = 'Sun';
 const WEEKLY_HOUR = 18;
 const DEFAULT_LOG_MODULE = 'piano-bridge-supervisor';
 const READY_CONFIRM_MS = 10 * 60_000;
-const DEFAULT_LINK_HOLD_MS = 3 * 60_000;
-const DEFAULT_MIN_REBOOT_GAP_MS = HOUR_MS;
-const DEFAULT_MAX_REBOOTS_PER_DAY = 3;
-const DEFAULT_REBOOT_GRACE_MS = 5 * 60_000;
-const DEFAULT_POWER_ON_SETTLE_MS = 5 * 60_000;
-const DEFAULT_RETRY_AFTER_FAILURE_MS = 5 * 60_000;
-const LOG_MATCH_WINDOW_MS = 60_000;
-// IDLE is an operator's /forget; NO_BLUETOOTH and NO_LOCATION are not cured by a reboot.
-const LINK_REPAIR_BLE_STATES = new Set(['CONNECTED', 'CONNECTING', 'SCANNING', 'FAILED']);
 
 export class PianoBridgeSupervisorService {
   #probe; #relaunch; #readPianoPower; #notify; #compose;
@@ -77,20 +66,14 @@ export class PianoBridgeSupervisorService {
   // one-way episode
   #oneWaySince = null;
   #alertedOneWay = false;
-  // missing-link episode
-  #linkRepair = null;
-  #linkMissingSince = null;
-  #linkToldReasons = new Set();
-  #linkLoggedReasons = new Set();
-  #linkReboots = [];           // this process's reboots; the log store can lag or lose them
-  #linkRebootsSinceEcho = 0;
-  #linkAwaitingEcho = false;
-  #linkRebootSeen = false;     // the bridge actually went away after the reboot request
-  #linkRetryAt = 0;
-  #rebootGraceUntil = 0;
-  #lastPianoPower = null;
-  #pianoOnAt = null;
-  #recoveredPushAt = null;     // one "back" card per tick, whichever alarm it answers
+  // link recovery (one-way ladder)
+  #link = null;
+  #linkEpisode = initialLinkEpisode();
+  // The speaker and link ladders share the tablet's Bluetooth radio and the piano's
+  // plug: one ladder's action breaks what the other is judging (2026-12-09: a speaker
+  // radio cycle undid a link repair 12 s after it worked). While one holds, the
+  // other does not act or judge.
+  #hold = null; // { owner: 'speaker'|'link', action, until }
   // speaker episode
   #speaker = null;
   #speakerEpisode = initialSpeakerEpisode();
@@ -111,7 +94,7 @@ export class PianoBridgeSupervisorService {
   /**
    * @param {Object} opts
    * @param {import('../ports/IPianoBridgeHealthProbe.mjs').IPianoBridgeHealthProbe} opts.probe
-   * @param {() => Promise<{ok:boolean, error?:string}>} opts.relaunch - start the APK via FKB
+   * @param {() => Promise<{ok:boolean, error?:string}>} opts.relaunch - restart the app's payload
    * @param {() => Promise<'on'|'off'|'unknown'>} [opts.readPianoPower]
    * @param {(push:{title:string,message:string,data:Object}) => Promise<void>} [opts.notify]
    * @param {(event:Object) => Object|null} opts.compose - push text composer
@@ -120,11 +103,6 @@ export class PianoBridgeSupervisorService {
    * @param {string} [opts.location]
    * @param {string} [opts.timezone]
    * @param {(health:Object) => Promise<void>} [opts.afterReachable] - runs after each reachable check
-   * @param {Object|null} [opts.linkRepair]
-   * @param {() => Promise<number|null>} opts.linkRepair.readJamcorderClients
-   * @param {() => Promise<{idle:boolean, reason?:string|null}>} opts.linkRepair.checkKioskIdle
-   * @param {() => Promise<{ok:boolean, error?:string}>} opts.linkRepair.reboot
-   * @param {(logsql:string) => Promise<Object[]>} opts.linkRepair.queryLogs - reboot history survives restarts here
    */
   constructor({
     probe, relaunch, readPianoPower = null, notify = null, compose,
@@ -136,7 +114,7 @@ export class PianoBridgeSupervisorService {
     oneWayAlertAfterMs = DEFAULT_ONE_WAY_ALERT_AFTER_MS,
     relaunchBackoffMs = DEFAULT_RELAUNCH_BACKOFF_MS,
     speaker = null,
-    linkRepair = null,
+    link = null,
     logModule = DEFAULT_LOG_MODULE,
     afterReachable = null,
   } = {}) {
@@ -162,15 +140,7 @@ export class PianoBridgeSupervisorService {
     this.#oneWayAlertAfterMs = oneWayAlertAfterMs;
     this.#relaunchBackoffMs = relaunchBackoffMs.length ? relaunchBackoffMs : DEFAULT_RELAUNCH_BACKOFF_MS;
     this.#speaker = speaker;
-    this.#linkRepair = linkRepair ? {
-      holdMs: DEFAULT_LINK_HOLD_MS,
-      minRebootGapMs: DEFAULT_MIN_REBOOT_GAP_MS,
-      maxRebootsPerDay: DEFAULT_MAX_REBOOTS_PER_DAY,
-      rebootGraceMs: DEFAULT_REBOOT_GRACE_MS,
-      powerOnSettleMs: DEFAULT_POWER_ON_SETTLE_MS,
-      retryAfterFailureMs: DEFAULT_RETRY_AFTER_FAILURE_MS,
-      ...Object.fromEntries(Object.entries(linkRepair).filter(([, v]) => v !== undefined)),
-    } : null;
+    this.#link = link;
     this.#logModule = logModule;
     this.#afterReachable = typeof afterReachable === 'function' ? afterReachable : null;
   }
@@ -189,7 +159,7 @@ export class PianoBridgeSupervisorService {
       oneWayAlertAfterMs: this.#oneWayAlertAfterMs,
       canNotify: !!this.#notify,
       speakerRecovery: !!this.#speaker,
-      linkRepair: !!this.#linkRepair,
+      linkRecovery: this.#link ? this.#link.adapter.describe() : null,
     });
   }
 
@@ -205,7 +175,6 @@ export class PianoBridgeSupervisorService {
     try {
       const health = await this.#probe.readHealth();
       this.#ticks += 1;
-      if (!health?.reachable || health?.unauthorized) this.#linkMissingSince = null;
       if (health?.unauthorized) {
         this.#onUnauthorized();
       } else if (health?.reachable) {
@@ -223,8 +192,7 @@ export class PianoBridgeSupervisorService {
         }
       } else await this.#onUnreachable(health);
       if (this.#speaker) {
-        // A rebooting tablet has no speaker link; the ladder must not chase that.
-        if (this.#clock.now() >= this.#rebootGraceUntil) await this.#checkSpeaker(health);
+        await this.#checkSpeaker(health);
         await this.#checkReadiness();
         await this.#checkWeekly();
       }
@@ -254,11 +222,6 @@ export class PianoBridgeSupervisorService {
 
   async #onUnreachable(health) {
     const now = this.#clock.now();
-    // We rebooted the tablet: its bridge is supposed to be gone for a while.
-    if (now < this.#rebootGraceUntil) {
-      this.#linkRebootSeen = true;
-      return;
-    }
     this.#failedChecks += 1;
     if (this.#failedChecks < this.#downConfirmChecks) {
       this.#logger.warn?.('piano-bridge.supervisor.check-failed', {
@@ -313,7 +276,6 @@ export class PianoBridgeSupervisorService {
       this.#alertedDown = false;
     }
 
-    await this.#checkLink(health, now);
     await this.#checkOneWay(health, now);
 
     if (this.#ticks % HEARTBEAT_EVERY_TICKS === 0) {
@@ -325,13 +287,14 @@ export class PianoBridgeSupervisorService {
   }
 
   async #checkOneWay(health, now) {
+    if (this.#link) { await this.#checkLink(health, now); return; }
     if (health.outVerified !== false) {
       if (health.outVerified === true && (this.#oneWaySince !== null || this.#alertedOneWay)) {
         const downMs = this.#oneWaySince === null ? null : now - this.#oneWaySince;
         this.#logger.info?.('piano-bridge.supervisor.one-way-cleared', {
           deviceId: this.#deviceId, downMs, alerted: this.#alertedOneWay,
         });
-        if (this.#alertedOneWay && this.#recoveredPushAt !== now) await this.#push('recovered', { downMs });
+        if (this.#alertedOneWay) await this.#push('recovered', { downMs });
         this.#oneWaySince = null;
         this.#alertedOneWay = false;
       }
@@ -349,8 +312,6 @@ export class PianoBridgeSupervisorService {
       this.#logger.warn?.('piano-bridge.supervisor.one-way-suspected', { deviceId: this.#deviceId, ble: health.ble });
       return;
     }
-    // "Keys still reach the screen" would be false: the link-missing push covers this.
-    if (this.#linkMissingSince !== null) return;
     if (!this.#alertedOneWay && now - this.#oneWaySince >= this.#oneWayAlertAfterMs) {
       this.#logger.error?.('piano-bridge.supervisor.one-way', {
         reason: 'keys-reach-the-bridge-not-the-screen',
@@ -360,147 +321,101 @@ export class PianoBridgeSupervisorService {
     }
   }
 
-  // ── missing link ────────────────────────────────────────────────────────
+  // ── link recovery ───────────────────────────────────────────────────────
 
   async #checkLink(health, now) {
-    const repair = this.#linkRepair;
-    if (!repair) return;
-    const deviceId = this.#deviceId;
-    const power = await this.#pianoPower();
-    if (power === 'on' && this.#lastPianoPower !== 'on') this.#pianoOnAt = now;
-    this.#lastPianoPower = power;
-    if (power === 'off') this.#resetLinkEpisode();
-
-    if (health.outVerified !== false) {
-      if (health.outVerified === true) await this.#onLinkEchoed(now);
-      this.#linkMissingSince = null;
-      return;
+    if (this.#heldByOther('link', now)) return;
+    const ep = this.#linkEpisode;
+    // /status carries the doctor's last echo, up to a minute old. While anything looks
+    // wrong, ask for a fresh one: a rung is judged by its own echo, not an old one.
+    let outVerified = typeof health.outVerified === 'boolean' ? health.outVerified : null;
+    if (outVerified === false || ep.phase !== 'ok') {
+      const probe = await this.#link.actions.probeEcho();
+      if (typeof probe.echoed === 'boolean') outVerified = probe.echoed;
     }
-    await this.#checkRebootHappened(now);
-
-    const speakerRepairing = !!this.#speaker && speakerPublicState(this.#speakerEpisode) === 'recovering';
-    if (power !== 'on' || !LINK_REPAIR_BLE_STATES.has(health.ble) || speakerRepairing
-        || await this.#jamcorderClients() !== 0) {
-      this.#linkMissingSince = null;
-      return;
+    const pianoPower = outVerified === false ? await this.#pianoPower() : 'unknown';
+    let busy = false;
+    if (outVerified === false && pianoPower === 'on') {
+      const activity = await this.#link.actions.activity();
+      if (activity.doctorFixing) {
+        // The tablet is repairing its own link; judge after it finishes.
+        this.#logger.debug?.('piano.link.doctor-fixing', { deviceId: this.#deviceId });
+        return;
+      }
+      busy = !!activity.busy;
     }
-    if (this.#linkMissingSince === null) {
-      this.#linkMissingSince = now;
-      this.#logger.warn?.('piano-bridge.supervisor.link-missing', { deviceId, ble: health.ble });
-    }
-    if (now - this.#linkMissingSince < repair.holdMs) return;
-    // Someone who just switched the piano on is very likely standing at it.
-    if (this.#pianoOnAt !== null && now - this.#pianoOnAt < repair.powerOnSettleMs) return;
-    if (now < this.#linkRetryAt) return;
-
-    const blocked = await this.#linkRebootBlocker(now);
-    if (blocked) {
-      await this.#onLinkRebootBlocked(blocked);
-      return;
-    }
-
-    let error = null;
-    try {
-      const response = await repair.reboot();
-      if (response?.ok === false) error = response.error ?? 'reboot refused';
-    } catch (err) {
-      error = String(err?.message ?? err);
-    }
-    if (error !== null) {
-      this.#logger.error?.('piano-bridge.supervisor.link-reboot-failed', { deviceId, error });
-      this.#linkRetryAt = now + repair.retryAfterFailureMs;
-      await this.#onLinkRebootBlocked('reboot-failed', error);
-      return;
-    }
-    // Logged only once accepted: this line is the history a restarted backend reads back.
-    this.#logger.warn?.('piano-bridge.supervisor.link-reboot', {
-      deviceId, ble: health.ble, missingForMs: now - this.#linkMissingSince,
+    const adapter = this.#link.adapter.describe();
+    const { episode, action } = decideLink(ep, { outVerified, pianoPower, bridgeUp: true, busy }, now, {
+      ...(this.#link.policy ?? {}),
+      adapterResetAvailable: !!adapter.canReset,
+      powerCycleAvailable: !!this.#link.plugCycle,
     });
-    this.#linkReboots.push(now);
-    this.#linkRebootsSinceEcho += 1;
-    this.#linkMissingSince = null;
-    this.#linkAwaitingEcho = true;
-    this.#linkRebootSeen = false;
-    this.#oneWaySince = null;
-    this.#rebootGraceUntil = now + repair.rebootGraceMs;
+    this.#linkEpisode = episode;
+    await this.#onLinkAction(action, now, adapter);
   }
 
-  /** Fully Kiosk being unreachable also reads as an accepted reboot, so check it happened. */
-  async #checkRebootHappened(now) {
-    if (!this.#linkAwaitingEcho || this.#linkRebootSeen || now < this.#rebootGraceUntil) return;
-    this.#logger.error?.('piano-bridge.supervisor.link-reboot-unconfirmed', { deviceId: this.#deviceId });
-    this.#linkAwaitingEcho = false;
-    await this.#onLinkRebootBlocked('reboot-failed', 'bridge never went away');
-  }
-
-  async #jamcorderClients() {
-    try {
-      return await this.#linkRepair.readJamcorderClients();
-    } catch {
-      return null;
+  async #onLinkAction(action, now, adapter) {
+    const deviceId = this.#deviceId;
+    if (action.type === 'none') return;
+    if (action.type === 'deferred') {
+      this.#logger.info?.('piano.link.deferred', { deviceId, rung: action.step.rung, action: action.step.action, reason: action.reason, waitedMs: action.waitedMs });
+      return;
     }
-  }
-
-  /** @returns {Promise<string|null>} why the tablet must not be rebooted now */
-  async #linkRebootBlocker(now) {
-    const repair = this.#linkRepair;
-    let times;
-    try {
-      const rows = await repair.queryLogs(
-        `"piano-bridge.supervisor.link-reboot" AND _time:24h AND ${this.#logScope()}`,
-      );
-      times = rows.map((r) => Date.parse(r._time));
-    } catch {
-      return 'unknown';
-    }
-    if (times.some((at) => !Number.isFinite(at))) return 'unknown';
-    this.#linkReboots = this.#linkReboots.filter((at) => now - at < DAY_MS);
-    for (const own of this.#linkReboots) {
-      // The sink flushes late, so an own reboot may or may not be in the rows yet.
-      if (!times.some((at) => Math.abs(at - own) < LOG_MATCH_WINDOW_MS)) times.push(own);
-    }
-    if (times.length >= repair.maxRebootsPerDay
-        || this.#linkRebootsSinceEcho >= repair.maxRebootsPerDay) return 'cap';
-
-    let idle;
-    try {
-      idle = await repair.checkKioskIdle();
-    } catch {
-      return 'unknown';
-    }
-    if (!idle?.idle) return idle?.reason === 'no-telemetry' ? 'unknown' : 'busy';
-    return times.some((at) => now - at < repair.minRebootGapMs) ? 'gap' : null;
-  }
-
-  async #onLinkRebootBlocked(reason, error = null) {
-    if (!this.#linkLoggedReasons.has(reason)) {
-      this.#linkLoggedReasons.add(reason);
-      this.#logger.warn?.('piano-bridge.supervisor.link-reboot-blocked', { deviceId: this.#deviceId, reason, error });
-    }
-    // A reboot still inside its gap is the repair working; nobody needs to act yet.
-    if (reason === 'gap' || this.#linkToldReasons.has(reason)) return;
-    const since = this.#linkMissingSince === null ? null : new Date(this.#linkMissingSince).toISOString();
-    if (await this.#push('no-link', { reason, since })) this.#linkToldReasons.add(reason);
-  }
-
-  async #onLinkEchoed(now) {
-    const told = this.#linkToldReasons.size > 0;
-    if (this.#linkAwaitingEcho || told) {
-      this.#logger.info?.('piano-bridge.supervisor.link-repaired', {
-        deviceId: this.#deviceId, rebooted: this.#linkAwaitingEcho, alerted: told,
-        afterRebootMs: this.#linkAwaitingEcho ? now - this.#linkReboots.at(-1) : null,
+    if (action.type === 'attempt') {
+      if (action.opened) {
+        this.#oneWaySince = now;
+        this.#logger.warn?.('piano.link.one-way', { deviceId, adapter: adapter.kind });
+      }
+      for (const s of action.skipped) this.#logger.info?.('piano.link.rung-skipped', { deviceId, ...s });
+      const { step } = action;
+      this.#takeHold('link', step, now);
+      this.#logger.info?.('piano.link.attempt', { deviceId, rung: step.rung, action: step.action, adapter: adapter.kind });
+      let result;
+      try {
+        if (step.action === 'linkCycle') result = await this.#link.actions.linkCycle(step.settleMs);
+        else if (step.action === 'adapterReset') result = await this.#link.adapter.reset();
+        else {
+          try { await this.#link.holdScreen?.(step.offMs + step.checkAfterMs); } catch (err) {
+            this.#logger.warn?.('piano.link.screen-hold-failed', { deviceId, error: String(err?.message ?? err) });
+          }
+          result = await this.#link.plugCycle(step.offMs);
+        }
+      } catch (err) {
+        result = { ok: false, error: String(err?.message ?? err) };
+      }
+      const level = result?.ok ? 'info' : 'warn';
+      this.#logger[level]?.('piano.link.attempt-result', {
+        deviceId, rung: step.rung, action: step.action, ok: !!result?.ok, error: result?.error ?? null, ms: result?.ms ?? null,
       });
+      if (result?.unpowered) {
+        this.#logger.error?.('piano.link.instrument-unpowered', { deviceId, error: result.error ?? null });
+        this.#alertedOneWay = await this.#push('one-way', { since: new Date(this.#oneWaySince ?? now).toISOString(), reason: 'instrument-unpowered' });
+      }
+      return;
     }
-    if (told && await this.#push('recovered', {})) this.#recoveredPushAt = now;
-    this.#linkRebootsSinceEcho = 0;
-    this.#resetLinkEpisode();
+    if (action.type === 'recovered') {
+      this.#logger.info?.('piano.link.recovered', { deviceId, rung: action.rung, durationMs: action.durationMs, alerted: !!action.alerted });
+      if (this.#alertedOneWay) await this.#push('recovered', { downMs: action.durationMs });
+      this.#oneWaySince = null;
+      this.#alertedOneWay = false;
+      return;
+    }
+    if (action.type === 'ended') {
+      this.#logger.info?.('piano.link.ended', { deviceId, rung: action.rung, reason: action.reason });
+      this.#oneWaySince = null;
+      return;
+    }
+    if (action.type === 'gave-up') {
+      this.#logger.error?.('piano.link.gave-up', { deviceId, reason: action.reason, skipped: action.skipped, adapter: adapter.kind });
+      if (action.notify && !this.#alertedOneWay) {
+        this.#alertedOneWay = await this.#push('one-way', { since: new Date(this.#oneWaySince ?? now).toISOString(), reason: action.reason });
+      }
+    }
   }
 
-  #resetLinkEpisode() {
-    this.#linkToldReasons.clear();
-    this.#linkLoggedReasons.clear();
-    this.#linkAwaitingEcho = false;
-    this.#linkRetryAt = 0;
+  /** For the admin surface and tests. */
+  linkState() {
+    return { state: linkPublicState(this.#linkEpisode), rung: this.#linkEpisode.rung };
   }
 
   async #pianoPower() {
@@ -514,8 +429,21 @@ export class PianoBridgeSupervisorService {
 
   // ── speaker ─────────────────────────────────────────────────────────────
 
+  #heldByOther(owner, now) {
+    const h = this.#hold;
+    if (!h || now >= h.until) return false;
+    if (h.owner === owner) return false;
+    this.#logger.debug?.('piano.recovery.held', { deviceId: this.#deviceId, waiting: owner, holder: h.owner, action: h.action, remainingMs: h.until - now });
+    return true;
+  }
+
+  #takeHold(owner, step, now) {
+    this.#hold = { owner, action: step.action, until: now + (step.settleMs ?? 0) + (step.offMs ?? 0) + step.checkAfterMs };
+  }
+
   async #checkSpeaker(health) {
     const now = this.#clock.now();
+    if (this.#heldByOther('speaker', now)) return;
     const bridgeUp = !!health?.reachable;
     const speaker = typeof health?.speaker === 'boolean' ? health.speaker : null;
     // Power only matters while the speaker is down; skip the HA read otherwise.
@@ -555,6 +483,8 @@ export class PianoBridgeSupervisorService {
       if (action.opened) this.#logger.warn?.('piano.speaker.dropped', { deviceId });
       for (const s of action.skipped) this.#logger.info?.('piano.speaker.rung-skipped', { deviceId, ...s });
       const { step } = action;
+      // An A2DP reconnect leaves the radio alone; every other rung touches the radio or the plug.
+      if (step.action !== 'a2dpReconnect') this.#takeHold('speaker', step, now);
       this.#logger.info?.('piano.speaker.attempt', {
         deviceId, rung: step.rung, action: step.action, settleMs: step.settleMs ?? null, offMs: step.offMs ?? null,
       });

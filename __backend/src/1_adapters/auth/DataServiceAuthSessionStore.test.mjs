@@ -92,3 +92,28 @@ describe('DataServiceAuthSessionStore', () => {
     expect(s.list()).toEqual([]);
   });
 });
+
+describe('DataServiceAuthSessionStore state path', () => {
+  function pathStore(files) {
+    const writes = [];
+    const dataService = { system: { read: p => files[p] ?? null, write: (p, v) => { writes.push(p); files[p] = structuredClone(v); } } };
+    const s = new DataServiceAuthSessionStore({ dataService, idFn: () => 'sid-new', logger: { info: vi.fn(), warn: vi.fn() } });
+    return { s, writes };
+  }
+
+  it('reads legacy auth/sessions when state/auth-sessions is absent, writes only to the new path', () => {
+    const files = { 'auth/sessions': { sessions: [{ id: 'old-1', username: 'alice', lastSeenAt: '2026-01-01T00:00:00Z' }] } };
+    const { s, writes } = pathStore(files);
+    expect(s.isActive('old-1')).toBe(true);
+    s.create({ username: 'alice' });
+    expect(writes).toEqual(['state/auth-sessions']);
+    expect(files['state/auth-sessions'].sessions.map(r => r.id)).toEqual(['old-1', 'sid-new']);
+  });
+
+  it('prefers state/auth-sessions when it exists', () => {
+    const files = { 'state/auth-sessions': { sessions: [{ id: 'n', username: 'a' }] }, 'auth/sessions': { sessions: [{ id: 'o', username: 'a' }] } };
+    const { s } = pathStore(files);
+    expect(s.isActive('n')).toBe(true);
+    expect(s.isActive('o')).toBe(false);
+  });
+});

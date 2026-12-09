@@ -27,6 +27,7 @@ piano:   # piano-bridge
     - android.permission.BLUETOOTH_SCAN
     - android.permission.BLUETOOTH_CONNECT
   added:
+    android.permission.REQUEST_DELETE_PACKAGES: lockdown removes the old kiosk browser and helpers after a cutover (POST /lockdown/owner/uninstall, device owner, no prompt)
     android.permission.RECORD_AUDIO: page microphone for the kiosk WebView (webview-host), granted over ADB or inert
     android.permission.CAMERA: page camera for the kiosk WebView (webview-host), granted over ADB or inert
     android.permission.WRITE_SETTINGS: system brightness (screen-power), granted over ADB with appops or inert
@@ -47,6 +48,7 @@ portal:  # portal-keys
     - android.permission.ACCESS_WIFI_STATE
     - android.permission.ACCESS_NETWORK_STATE
   added:
+    android.permission.REQUEST_DELETE_PACKAGES: lockdown removes the old kiosk browser and helpers after a cutover (POST /lockdown/owner/uninstall, device owner, no prompt)
     android.permission.POST_NOTIFICATIONS: base set of every device since phase 1
     android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: core battery exemption, shared by all devices
     android.permission.RECORD_AUDIO: page microphone for the kiosk WebView (webview-host), granted over ADB or inert
@@ -70,6 +72,7 @@ shield:  # audio-bridge and supervision-guard together
     - android.permission.BLUETOOTH_CONNECT
     - android.permission.WAKE_LOCK
   added:
+    android.permission.REQUEST_DELETE_PACKAGES: lockdown removes the old kiosk browser and helpers after a cutover (POST /lockdown/owner/uninstall, device owner, no prompt)
     android.permission.POST_NOTIFICATIONS: base set of every device since phase 1
     android.permission.REQUEST_INSTALL_PACKAGES: core self-update, shared by all devices
     android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: core battery exemption, shared by all devices
@@ -82,4 +85,6 @@ shield:  # audio-bridge and supervision-guard together
     android.permission.MODIFY_AUDIO_SETTINGS: WebRTC audio for the kiosk WebView (webview-host)
     android.permission.QUERY_ALL_PACKAGES: at target 30 other packages are invisible without it; lockdown names the activity in front and app-launcher resolves what it starts
     android.permission.WRITE_SETTINGS: system brightness (screen-power), granted over ADB with appops or inert
+    android.permission.READ_EXTERNAL_STORAGE: files shares RetroArch's folder read-only with the backend (replaces the X-plore file server)
+    android.permission.MANAGE_EXTERNAL_STORAGE: files, all-files access on Android 11, granted over ADB with appops or inert
   dropped: {}

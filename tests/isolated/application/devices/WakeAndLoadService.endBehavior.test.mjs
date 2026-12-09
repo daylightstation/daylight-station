@@ -30,7 +30,7 @@ describe('WakeAndLoadService — end-behavior propagation', () => {
 
   beforeEach(() => {
     broadcast = vi.fn();
-    // 0 subscribers forces fall-through to device.loadContent (FKB path)
+    // 0 subscribers forces fall-through to device.loadContent (kiosk URL path)
     eventBus = {
       getTopicSubscriberCount: vi.fn().mockReturnValue(0),
       waitForMessage: vi.fn().mockRejectedValue(new Error('not used')),

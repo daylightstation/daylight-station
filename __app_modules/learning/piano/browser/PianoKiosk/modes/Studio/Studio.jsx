@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
-import { Routes, Route, NavLink, useLocation } from 'react-router-dom';
+import { Routes, Route, NavLink } from 'react-router-dom';
 import getLogger from '../../../../../../../frontend/src/lib/logging/Logger.js';
 import { DaylightAPI } from '../../../../../../../frontend/src/lib/api.mjs';
 import { usePianoMidi, usePianoMidiNotes } from '../../PianoMidiContext.jsx';
@@ -24,7 +24,7 @@ import RecordButton from './RecordButton.jsx';
  */
 export function Studio() {
   const logger = useMemo(() => getLogger().child({ component: 'piano-studio' }), []);
-  const { subscribe, connected } = usePianoMidi();
+  const { connected } = usePianoMidi();
   const { isPlaying } = usePianoMidiNotes();
   const { currentUser } = usePianoUser();
   // Guests can play but can't persist takes (backend 400s /users/guest/studio;
@@ -33,16 +33,10 @@ export function Studio() {
   // point. The always-on MIDI history still captures guest play at household
   // level, so nothing is truly lost by hiding explicit recording.
   const canRecord = isPersistentUser(currentUser);
-  const { recording, start, stop } = useStudioRecorder(subscribe);
-  const { pathname } = useLocation();
-  // The Record button lives in the tab bar, but must stay hidden on the individual
-  // take-playback route (recordings/<id>): playback synthesizes notes that feed the
-  // recorder, so an on-screen Record there would re-record the take. The list route
-  // (/recordings, no trailing id segment) still shows it.
-  // NOTE: this matches ANY single segment under recordings/. If a future non-:id
-  // child route is added (e.g. recordings/new), tighten this so it doesn't also
-  // hide the button there.
-  const onPlaybackRoute = /\/recordings\/[^/]+\/?$/.test(pathname);
+  // The app records (useStudioRecorder). Playback is played by the app too, and the
+  // app drops the piano's echo of what it plays, so Record is safe on every route,
+  // the take-playback one included.
+  const { available: recorderAvailable, recording, start, stop } = useStudioRecorder();
   const [takes, setTakes] = useState([]);
   const [confirmId, setConfirmId] = useState(null);
   // A stopped take awaiting the user's keep/discard decision (review lifecycle).
@@ -77,9 +71,9 @@ export function Studio() {
     try {
       const title = `Take ${new Date().toLocaleString()}`;
       const res = await DaylightAPI(studioBase, {
-        title, durationMs: take.durationMs, events: take.events,
+        title, v: take.v, durationMs: take.durationMs, events: take.events,
       }, 'POST');
-      logger.info('studio.save', { id: res?.id, events: take.events.length });
+      logger.info('studio.save', { id: res?.id, events: take.events.length, v: take.v, untimed: take.untimed });
       await loadTakes();
     } catch (err) {
       logger.error('studio.save-failed', { error: err.message });
@@ -94,8 +88,8 @@ export function Studio() {
       logger.info('studio.record-stop', { events: take.events.length, durMs: take.durationMs });
       if (take.events.length > 0) setPendingTake(take);
     } else {
-      logger.info('studio.record-start', {});
-      start();
+      const started = start();
+      logger.info('studio.record-start', { started });
     }
   }, [recording, start, stop, logger]);
 
@@ -142,11 +136,13 @@ export function Studio() {
         <NavLink to="recordings" className={({ isActive }) => `piano-studio__tab${isActive ? ' is-active' : ''}`}>
           Recordings
         </NavLink>
-        {!onPlaybackRoute && ((canRecord || recording) ? (
-          <RecordButton recording={recording} elapsedMs={elapsedMs} onToggle={onRecordToggle} />
-        ) : (
-          <span className="piano-studio__guest-note">Pick a player to record</span>
-        ))}
+        {(() => {
+          if (recording || (canRecord && recorderAvailable)) {
+            return <RecordButton recording={recording} elapsedMs={elapsedMs} onToggle={onRecordToggle} />;
+          }
+          if (!canRecord) return <span className="piano-studio__guest-note">Pick a player to record</span>;
+          return <span className="piano-studio__guest-note">Record on the piano</span>;
+        })()}
       </nav>
 
       <Routes>

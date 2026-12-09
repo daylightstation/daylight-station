@@ -932,7 +932,7 @@ export function useMediaResilience({
 
   // Presentation logic
   // Stall detection is now handled externally by useCommonMediaController
-  const isStalled = externalStalled === true;
+  const isStalled = !disabled && externalStalled === true;
   const isRecovering = status === STATUS.recovering;
   const isStartup = status === STATUS.startup;
   const isUserPaused = userIntent === USER_INTENT.paused;
@@ -940,7 +940,10 @@ export function useMediaResilience({
   // flag is stale (e.g. a `waiting` event whose matching `playing` was missed
   // because the element was swapped out by a recovery). The spinner must never
   // sit on top of visibly-playing video — advancement is the authority.
-  const isBuffering = (playbackHealth.isWaiting || playbackHealth.isStalledEvent) && !playbackHealth.isAdvancing;
+  // A disabled item's element says nothing about playback (a title card has
+  // none; a remote timeline's is an endless live relay that buffers at will).
+  const isBuffering = !disabled
+    && (playbackHealth.isWaiting || playbackHealth.isStalledEvent) && !playbackHealth.isAdvancing;
 
   // "Stuck": mid-playback, not paused, the clock is NOT advancing, and we're either
   // flagged stalled/buffering OR sitting in a seek that won't complete (a forward

@@ -103,6 +103,7 @@ What order a container comes back in depends on what it is
 | A program (`preserveOrder`) | The program's own order, resume positions attached | absent | shuffles |
 | An ordered work: a book, a talk series, a course heard as audio | The container's own order, never reordered | **present** | **ignored** (same order, same start) |
 | A show, a season, a music list, anything else | Unwatched first in order, then watched by recency. Songs are never resumable, so a music list keeps its own order | absent | shuffles both pools |
+| Any of these asked with `start=<contentId>` | The container's own order (an ordered work: unchanged), the start item at its saved place | **at the item** | the item first, the rest shuffled (`startIndex` 0); an ordered work ignores it |
 
 An **ordered work** is a container whose items come from a library that the
 household media config names `books` or `talks`:

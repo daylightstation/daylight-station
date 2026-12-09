@@ -83,15 +83,15 @@ export async function installFeedApi({ configService, dataService, userService, 
       plexToken: mediaLibConfig?.token || null,
       logger: rootLogger.child({ module: 'plex-feed' }),
     });
-    const googleAuth = dataService.system.read('auth/google');
+    const googleApiKey = configService.getSystemAuth('google', 'api_key');
     const pipedHost = configService.resolveServiceUrl('piped');
     const youtubeContentAdapter = pipedHost ? new YouTubeAdapter({
       host: pipedHost,
       httpClient: feedHttpClient,
       logger: rootLogger.child({ module: 'youtube-adapter' }),
     }) : null;
-    const youtubeAdapter = googleAuth?.api_key ? new YouTubeFeedAdapter({
-      apiKey: googleAuth.api_key,
+    const youtubeAdapter = googleApiKey ? new YouTubeFeedAdapter({
+      apiKey: googleApiKey,
       youtubeAdapter: youtubeContentAdapter,
       httpClient: feedHttpClient,
       logger: rootLogger.child({ module: 'youtube-feed' }),

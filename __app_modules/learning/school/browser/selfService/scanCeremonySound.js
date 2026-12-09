@@ -6,9 +6,9 @@
  * `journeySfx.js` (Gaming) already uses in this frontend — rather than
  * loading an audio asset, so there is nothing to fail to fetch.
  *
- * Probed on the Portal panel's own FKB REST API (2026-08-22):
- * `autoplayAudio: true`, so a programmatic `AudioContext` cue should sound
- * without a prior gesture on this device — but a WebView flag permitting
+ * The kiosk app's WebView does not require a user gesture for media
+ * playback, so a programmatic `AudioContext` cue should sound without a prior
+ * gesture on this device — but a WebView flag permitting
  * autoplay and audio actually reaching the speaker are two different claims,
  * so this must never be the ONLY acknowledgement (see ScanCeremony.jsx's
  * visible banner, which renders regardless of whether this played).
@@ -18,10 +18,7 @@
  * `useSpaceInvadersGame.js` already reads for its own buzzer) so the cue
  * rides the Portal's `volume.defaultMaster` curve (`portal.yml`) instead of
  * playing at raw full volume — otherwise the ceremony would be the loudest
- * thing in the room. Deliberately NOT the FKB alarm path
- * (`playAlarmSoundOnMovement`/`alarmSoundFileUrl`) — that is a different
- * subsystem with its own volume, and the Portal's Control Center already had
- * to be disabled once over it (see `portal.yml`).
+ * thing in the room.
  */
 import { getEffectiveMaster } from "../../../../../frontend/src/lib/volume/ScreenVolumeContext.js";
 import getLogger from "../../../../../frontend/src/lib/logging/Logger.js";

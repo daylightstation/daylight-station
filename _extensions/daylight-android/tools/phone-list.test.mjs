@@ -2,16 +2,20 @@
 // expected permissions and exported components from the device file and each
 // capability.yml; this holds what they derive to a list a person has read, so a
 // capability that gains a permission or exports a component changes a line here too.
-import test from 'node:test';
+import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { devicesDirIfPresent } from './devices-dir.mjs';
 import { EXPECTED_COMPONENTS, isPersonal, permissionsFor } from './verify-lib.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const phone = parse(readFileSync(join(root, 'devices', 'phone.yml'), 'utf8'));
+const DEVICES = devicesDirIfPresent();
+// These tests pin the household's own device files; a clone without them skips.
+const test = DEVICES ? nodeTest : (name) => nodeTest(name, { skip: 'no household device files' }, () => {});
+const phone = DEVICES ? parse(readFileSync(join(DEVICES, 'phone.yml'), 'utf8')) : {};
 const capabilities = Object.fromEntries(
   readdirSync(join(root, 'capabilities'))
     .filter((name) => existsSync(join(root, 'capabilities', name, 'capability.yml')))
@@ -78,6 +82,7 @@ test('the push link adds five closed components (with the approval screens) and 
     'activity dev.daylightstation.daylight.cap.pushreceiver.shell.ApprovalActivity exported=false permission=null',
     'activity dev.daylightstation.daylight.cap.pushreceiver.shell.AttentionActivity exported=false permission=null',
     'activity dev.daylightstation.daylight.cap.pushreceiver.shell.TermsActivity exported=false permission=null',
+    'receiver dev.daylightstation.daylight.cap.pushreceiver.shell.CarReplyReceiver exported=false permission=null',
     'receiver dev.daylightstation.daylight.cap.pushreceiver.shell.PushBootReceiver exported=false permission=null',
     'service dev.daylightstation.daylight.cap.pushreceiver.shell.PushLinkService exported=false permission=null',
   ]);
@@ -150,6 +155,7 @@ test('the widget chooser is exported and Freematics setup is private', () => {
   const own = Object.entries(EXPECTED_COMPONENTS).filter(([key]) => key.includes('.cap.widgets.'));
   assert.deepEqual(own.map(([key, row]) => `${key} exported=${row.exported} permission=${row.permission}`).sort(), [
     'activity dev.daylightstation.daylight.cap.widgets.shell.ButtonWidgetConfigActivity exported=true permission=null',
+    'activity dev.daylightstation.daylight.cap.widgets.shell.FleetMemberActivity exported=false permission=null',
     'activity dev.daylightstation.daylight.cap.widgets.shell.FreematicsActivity exported=false permission=null',
     'activity dev.daylightstation.daylight.cap.widgets.shell.PhoneHomeActivity exported=true permission=null',
     'receiver dev.daylightstation.daylight.cap.widgets.shell.ButtonWidgetProvider exported=false permission=null',

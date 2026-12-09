@@ -57,8 +57,8 @@ export function createLaunchRouter(config) {
 
   /**
    * GET /intent/:contentId - Resolve launch intent params for a content ID.
-   * Returns { target, params } that FKB clients can use with fully.startIntent()
-   * to launch apps directly without ADB. Query `device` = the calling kiosk.
+   * Returns { target, params } a kiosk can use to launch apps directly
+   * without ADB. Query `device` = the calling kiosk.
    * A launch the gate refuses answers 403 { code: PLAY_TIME_NEEDED | NOT_ELIGIBLE }.
    */
   router.get('/intent{/*splat}', async (req, res) => {

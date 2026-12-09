@@ -864,7 +864,8 @@ describe('Player session port', () => {
     });
     expect(captured.meta.playbackOwner.playbackRevision).toBe(afterConfigBurst.meta.playbackOwner.playbackRevision);
     expect(captured.meta.playbackOwner.queueRevision).toBeGreaterThan(afterConfigBurst.meta.playbackOwner.queueRevision);
-    expect(captured.config).toMatchObject({ volume: 73, playbackRate: 1.25 });
+    // The player's own level stays out of the published volume: that is the screen master (1 outside a provider).
+    expect(captured.config).toMatchObject({ volume: 100, playbackRate: 1.25 });
     bridge.stop();
   });
 

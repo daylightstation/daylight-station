@@ -59,14 +59,4 @@ public class ClosedWritePortTest {
         assertFalse(r.getBoolean("echoed"));
         assertFalse(r.toString().contains("VERIFIED - "));
     }
-
-    @Test public void aResetIsNotFixedWhileTheWritePortIsClosed() throws Exception {
-        CoreRuntime core = TestCore.create(tmp.newFolder());
-        MidiLink link = closedLink(core);
-        assertFalse(link.verifyEcho());
-        JSONObject verdict = link.resetVerdict(false, "L2");
-        assertFalse(verdict.getBoolean("fixed"));
-        assertEquals("write_port_closed", verdict.getString("reason"));
-        assertTrue(verdict.getString("verdict").contains("write port"));
-    }
 }

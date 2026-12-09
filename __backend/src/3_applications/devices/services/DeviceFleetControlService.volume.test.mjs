@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { DeviceFleetControlService } from './DeviceFleetControlService.mjs';
+import { DeviceFleetControlService, stepVolumeLevel } from './DeviceFleetControlService.mjs';
 import { VolumeBoostService } from './VolumeBoostService.mjs';
 
 const fakeClock = (start = 0) => {
@@ -220,5 +220,60 @@ describe('DeviceFleetControlService volume governance', () => {
     const state = await service.volumeState('portal');
 
     expect(state.result).toMatchObject({ ok: true, level: 55, ceiling: 55, ceilingSource: 'cap' });
+  });
+});
+
+describe('a volume step (+ / -)', () => {
+  it('moves one hardware notch from what the device reports', () => {
+    // 18 notches (Android STREAM_MUSIC), at notch 9: the level that lands on notch 10, and on 8.
+    expect(stepVolumeLevel({ level: 50, appliedIndex: 9, maxIndex: 18 }, 1)).toBe(56);
+    expect(stepVolumeLevel({ level: 50, appliedIndex: 9, maxIndex: 18 }, -1)).toBe(45);
+    // Rounding down, as the device maps it, each lands exactly on its notch.
+    for (let i = 0; i <= 18; i++) expect(Math.floor((stepVolumeLevel({ level: 0, appliedIndex: i - 1, maxIndex: 18 }, 1) * 18) / 100)).toBe(Math.max(0, i));
+    // Never past either end.
+    expect(stepVolumeLevel({ level: 100, appliedIndex: 18, maxIndex: 18 }, 1)).toBe(100);
+    expect(stepVolumeLevel({ level: 0, appliedIndex: 0, maxIndex: 18 }, -1)).toBe(0);
+  });
+
+  it('without notches, steps five', () => {
+    expect(stepVolumeLevel({ level: 40 }, 1)).toBe(45);
+    expect(stepVolumeLevel({ level: 2 }, -1)).toBe(0);
+    expect(stepVolumeLevel({ level: 98 }, 1)).toBe(100);
+  });
+
+  it('steps from the device\'s reading and keeps the cap', async () => {
+    const device = makeDevice({ cap: 55, boostMax: 85 });
+    device.getVolume = vi.fn(async () => ({ ok: true, level: 50, appliedIndex: 9, maxIndex: 18 }));
+    const { service } = makeService(device, { boosts: new VolumeBoostService({ clock: fakeClock() }) });
+
+    const down = await service.volume('portal', '-');
+    expect(device.applied).toEqual([45]);
+    expect(down.kind).toBe('ok');
+
+    const up = await service.volume('portal', '+');
+    // Notch 10 is level 56, over the everyday cap of 55.
+    expect(device.applied).toEqual([45, 55]);
+    expect(up.capped).toBe(true);
+  });
+
+  it('a device whose level cannot be read does not step, and says so', async () => {
+    const device = makeDevice();
+    device.getVolume = vi.fn(async () => ({ ok: false, error: 'Volume read not supported' }));
+    const { service } = makeService(device);
+    const result = await service.volume('portal', '+');
+    expect(device.setVolume).not.toHaveBeenCalled();
+    expect(result).toEqual({ kind: 'ok', result: { ok: false, error: 'Volume read not supported' } });
+  });
+
+  it('a step is not the deprecated set-a-level use of the route', async () => {
+    const device = makeDevice();
+    const logger = { info: vi.fn(), warn: vi.fn() };
+    const service = new DeviceFleetControlService({
+      devices: { get: () => device }, configuration: {}, logger,
+    });
+    await service.volume('portal', '+');
+    expect(logger.warn).not.toHaveBeenCalledWith('device.volume.deprecated', expect.anything());
+    await service.volume('portal', 30);
+    expect(logger.warn).toHaveBeenCalledWith('device.volume.deprecated', expect.anything());
   });
 });

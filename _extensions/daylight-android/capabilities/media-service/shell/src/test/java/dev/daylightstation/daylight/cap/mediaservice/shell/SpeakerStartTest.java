@@ -63,6 +63,7 @@ public class SpeakerStartTest {
     @Test public void onlyAListOnADeviceIsStarted() {
         assertEquals("plex:440630", SpeakerStart.listId("c:plex:440630"));
         assertNull(SpeakerStart.listId("p:plex:1"));
+        assertNull("an item inside its list is not a widget list", SpeakerStart.listId("p:plex:1|plex:2"));
         assertNull(SpeakerStart.listId(null));
         assertTrue(SpeakerStart.validDevice("speaker-grey"));
         assertFalse(SpeakerStart.validDevice("fleet:speaker-grey"));

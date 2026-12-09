@@ -56,9 +56,15 @@ final class BridgeScript {
                 + "bluetoothCommand:function(action,body){return tool('pianoBluetoothCommand',JSON.stringify({action:action,body:body}));},"
                 + "midiTap:function(){return tool('pianoMidiTap');},checkVolume:function(){return tool('pianoCheckVolume');},"
                 + "wifi:function(){return tool('pianoWifi');},"
-                + "startRepair:function(){return c('pianoRepair')==='true';},"
-                + "repairResult:function(){var r=c('pianoRepairResult');return r?JSON.parse(r):{fixed:false,reason:'unavailable'};},"
-                + "send:function(bytes,inMs){return c('pianoSend',JSON.stringify({bytes:Array.from(bytes),inMs:inMs||0}))==='true';}});}"
+                // The piano doctor: its latest verdict, a check or a fix on request (both answer at
+                // once; doctor() shows the outcome), and the maintenance panel's log lines.
+                + "doctor:function(){var r=c('pianoDoctor');return r?JSON.parse(r):null;},"
+                + "checkDoctor:function(){return c('pianoDoctorCheck')==='true';},"
+                + "fixDoctor:function(){return c('pianoDoctorFix')==='true';},"
+                + "maintenance:function(event,detail){return c('pianoMaintenance',JSON.stringify({event:event,detail:detail||{}}))==='true';},"
+                + "send:function(bytes,inMs){return c('pianoSend',JSON.stringify({bytes:Array.from(bytes),inMs:inMs||0}))==='true';},"
+                // The bridge's sequencer and recorder: playback and capture off the page's clock.
+                + "seq:function(m,a){var r=c('pianoSeq',JSON.stringify({m:m,a:a||{}}));return r?JSON.parse(r):null;}});}"
                 + ("portal".equals(deviceId) ? portalShim() : "")
                 + "window.daylight=Object.freeze({"
                 + ("portal".equals(deviceId) ? "portal:window===window.top?portal:null," : "")

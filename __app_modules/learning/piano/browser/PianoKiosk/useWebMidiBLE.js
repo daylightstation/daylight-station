@@ -8,6 +8,7 @@ import {
 import { createNoteStore } from './noteStore.js';
 import { resolveNoteTime, webMidiEventEpochMs } from './noteTime.js';
 import { bridgeSendMidi, bridgeSendMidiAt, bridgeOutUp } from './bridgeMidiOut.js';
+import { createLagWindow } from './lagWindow.js';
 
 const STORAGE_KEY = 'piano-kiosk-midi-input-id';
 
@@ -38,7 +39,7 @@ export function isPortDelivering(port) {
 // dead link. The cooldown is the important half: a permanently dead port (the
 // JamCorder unplugged, say) must not re-acquire MIDI access every few seconds.
 // Unbounded recovery churn is what got an earlier auto-recovery attempt reverted
-// for flapping the APK's BLE link (fda53ea6b), so the ceiling here is deliberate.
+// for flapping the bridge's BLE link (fda53ea6b), so the ceiling here is deliberate.
 const OUT_FAIL_TICKS_BEFORE_RESET = 3;
 const OUT_RESET_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -55,10 +56,14 @@ function logger() {
   return _logger;
 }
 
+// Every bridge note's delivery lag, reported as one summary per minute.
+const bridgeLag = createLagWindow();
+
 // Resolve the time a hardware note is stored under (event time when trusted,
 // else receipt) and report on it: an untimed/skewed note is a sampled warn, and
-// the bridge's delivery lag (receipt - event) is a sampled info so grading
-// drift can be read from the log store. Returns the epoch ms to store.
+// the bridge's delivery lag (receipt - event) goes into a per-minute summary
+// (piano.input.bridge-lag.minute) so grading drift can be read from the log
+// store. Returns the epoch ms to store.
 export function stampNote(eventTime, source) {
   const receipt = Date.now();
   const r = resolveNoteTime(eventTime, receipt);
@@ -69,7 +74,8 @@ export function stampNote(eventTime, source) {
       skewMs: typeof eventTime === 'number' && Number.isFinite(eventTime) ? receipt - eventTime : null,
     }, { maxPerMinute: 6, aggregate: true, level: 'warn' });
   } else if (source === 'bridge') {
-    logger().sampled('piano.input.bridge-lag', { lagMs: r.lagMs }, { maxPerMinute: 6, aggregate: true });
+    const minute = bridgeLag.record(r.lagMs, receipt);
+    if (minute) logger().info('piano.input.bridge-lag.minute', minute);
   }
   return r.time;
 }
@@ -92,7 +98,7 @@ const hex = (bytes) => bytes.map((b) => (b & 0xff).toString(16).padStart(2, '0')
 function emitOut(out, bytes, event, extra = {}) {
   const seq = ++_outSeq;
   const t = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : Date.now();
-  // Bridge-first (2026-08-23): the APK write path is the only OUT segment with a
+  // Bridge-first (2026-08-23): the app's write path is the only OUT segment with a
   // delivery verdict (the piano's echo). The Web MIDI handle — which can go
   // zombie with no witness — is the fallback, not the default.
   if (bridgeSendMidi(bytes)) {
@@ -153,8 +159,8 @@ function flushOut(out, bytes) {
  *
  * @param {{ preferredInputName?: string, acquireInput?: boolean }} [opts]
  *   acquireInput (default true): when false, the hook binds MIDI OUTPUT only
- *   and never arms a Web MIDI input. Used when a native bridge (the
- *   piano-bridge APK) is the sole BLE-MIDI reader — a second Web MIDI input
+ *   and never arms a Web MIDI input. Used when a native bridge (the Android
+ *   app's midi-bridge) is the sole BLE-MIDI reader — a second Web MIDI input
  *   subscription fights it for the single BLE connection. Notes then arrive
  *   via feedNote() (see usePianoBridgeNotes) instead of handleRawMidi.
  */
@@ -374,11 +380,11 @@ export function useWebMidiBLE({ preferredInputName, acquireInput = true } = {}) 
     inputRef.current = input;
   }, [pickInput]);
 
-  // True when the piano-bridge APK is the OUT path AND we are not the note-in
+  // True when the app's page bridge is the OUT path AND we are not the note-in
   // path — i.e. the browser needs Web MIDI for nothing at all.
   //
   // 2026-08-26: Android exposes ONE BluetoothGatt for the JamCorder, shared by the
-  // APK and Chromium, and it permits one outstanding GATT operation at a time. A
+  // Android app and Chromium, and it permits one outstanding GATT operation at a time. A
   // Web MIDI acquisition racing a BLE reconnect stalls an operation and blocks the
   // queue behind it, so every ATT Write Command (all MIDI OUT) is silently dropped
   // while notifications (MIDI IN) keep flowing — inbound data doesn't use that
@@ -460,7 +466,7 @@ export function useWebMidiBLE({ preferredInputName, acquireInput = true } = {}) 
       if (acquireInput) {
         bindInput(access); // initial bind is synchronous — fast first connect
       } else {
-        // Bridge mode: notes come from the piano-bridge APK over WebSocket, so we
+        // Bridge mode: notes come from the app's page bridge, so we
         // do NOT listen to the Web MIDI input. BUT we still OPEN it: on this
         // Android/BLE-MIDI stack, opening the OUTPUT port alone does not attach
         // Chrome to the device's write path — verified on-device, the JamCorder's
@@ -543,7 +549,7 @@ export function useWebMidiBLE({ preferredInputName, acquireInput = true } = {}) 
     if (status !== 'connected') return undefined;
     const t = setInterval(() => {
       // Bridge owns OUT → hold no Web MIDI at all, and police nothing here (the
-      // APK's loopback is the OUT verdict). This is also the boot-race catch:
+      // app's loopback is the OUT verdict). This is also the boot-race catch:
       // bridgeOutUp() only turns true after the first successful probe, which is
       // not a React signal, so a page that grabbed Web MIDI before then gives it
       // back on the next tick rather than keeping the shared GATT client alive.
@@ -633,7 +639,7 @@ export function useWebMidiBLE({ preferredInputName, acquireInput = true } = {}) 
   ), [selectProgram]);
 
   // Local Control (CC 122): false silences the piano's onboard voice so a
-  // rendered instrument (APK) is the only sound; true restores onboard sound.
+  // rendered instrument (the app's synth) is the only sound; true restores onboard sound.
   const sendLocalControl = useCallback((on, channel = 0) => {
     const out = outputRef.current;
     if (!out && !bridgeOutUp()) return false;
@@ -804,7 +810,7 @@ export function useWebMidiBLE({ preferredInputName, acquireInput = true } = {}) 
     return true;
   }, []);
 
-  // Store-only note feed for an external note source (the piano-bridge WS in
+  // Store-only note feed for an external note source (the page bridge in
   // acquireInput:false mode — see usePianoBridgeNotes). Updates the SAME note
   // store as hardware MIDI input so every consumer (keyboard, waterfall,
   // monitor) sees it identically, but never echoes to the MIDI output (a

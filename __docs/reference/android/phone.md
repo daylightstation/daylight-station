@@ -1,6 +1,6 @@
 # DaylightStation Android on the phone
 
-`devices/phone.yml` builds the owner's own phone app from the same codebase as the
+The phone's device file, `phone.yml` in the household's Android folder (see [the README](README.md)), builds the owner's own phone app from the same codebase as the
 kiosks. This page covers what is different on the phone and the capabilities that
 exist only for it. The phone has no control API and no lifeline. Building, the
 routes (which the phone registers and serves to nobody), settings and the fleet CLI are in
@@ -28,7 +28,7 @@ under "What the phone does not have".
 ## Phone home
 
 The home is laid out by the [design system](design-system.md): a bottom bar on a phone and
-a navigation rail from 600 dp up (the game tablet in either orientation), Continue
+a navigation rail from 600 dp up (the tablet in either orientation), Continue
 listening as a shelf of covers with Show all, rows and shortcuts in grids whose column count
 follows the window, and sheets that become centred dialogs on a wide screen.
 
@@ -388,7 +388,7 @@ characters.
 | `media:<contentId>` | Plays that household item natively (`media-service`) |
 | `player:[target]` | Opens Now playing (`media-service`): `player:` on the last target it showed, `player:local` on this phone, `player:<device id>` as the remote for that screen (`player:office-tv`). The phone's `actions.14` is `now-playing\|Now playing\|play\|player:` |
 | `api:/api/...` | Sends an empty `POST` to that backend path and shows the outcome |
-| `game:<system>:<rom file>` | Starts RetroArch (the buildbot's `com.retroarch.ra32`, or `com.retroarch.aarch64` where that is the one installed) on `/sdcard/Games/<folder>/<rom file>` with that system's core (nes, snes, genesis, gb, gbc, gba; `RetroArchGame.java`). A game downloaded in the Games tab is a game action too, made by the app, never a settings line (see "Games tab" below). A pinned game shortcut goes to the shell's `GameLaunchActivity` (no window), which starts RetroArch, with the game's box art from `Android/data/<package>/files/boxart/<id>.jpg` (or `.png`, `.webp`) as its icon. Used by the game tablet (`__docs/runbooks/android/game-tablet.md`) |
+| `game:<system>:<rom file>` | Starts RetroArch (the buildbot's `com.retroarch.ra32`, or `com.retroarch.aarch64` where that is the one installed) on `/sdcard/Games/<folder>/<rom file>` with that system's core (nes, snes, genesis, gb, gbc, gba; `RetroArchGame.java`). A game downloaded in the Games tab is a game action too, made by the app, never a settings line (see "Games tab" below). A pinned game shortcut goes to the shell's `GameLaunchActivity` (no window), which starts RetroArch, with the game's box art from `Android/data/<package>/files/boxart/<id>.jpg` (or `.png`, `.webp`) as its icon. Used by the tablet (`__docs/runbooks/android/tablet.md`) |
 | `location:share` | A placeholder. A tap shows "Location sharing is not built yet" and does nothing else; `GET /actions` marks it `placeholder: true`. See "On my way" below |
 
 Long-press Daylight for four shortcuts. **Journal voice** and **Meal voice** open
@@ -452,12 +452,13 @@ is runner-neutral (`GET /api/v1/emulator/handheld`, from `handheld.yml`; see
 |---|---|
 | The app | Where RetroArch is missing, the tab shows **Install RetroArch** with home's copy for this device's CPU. The payload downloads it into the app's cache (size and SHA-256 checked against home's answer) and the shell's `EmulatorInstallActivity` installs it through `PackageInstaller`; Android asks the owner to confirm, and the first time to allow "Install unknown apps" for Daylight. |
 | The cores | Packed into the APK by the device file's `gameCores:` (the phone: fceumm, snes9x, genesis_plus_gx, gambatte, mgba for arm64-v8a), unpacked on install in the app's library folder as `lib<core>_libretro_android.so`. `GameLaunchActivity` hands RetroArch that file as `LIBRETRO` at each start, so nothing is installed inside RetroArch. A build without the core falls back to RetroArch's own core folder. |
-| The settings | With `games.runnerConfig: true` (the phone and the game tablet), each list that reaches home writes `retroarch.cfg` in the games folder from home's settings (only when the text changed; a value with a quote or a line break is left out; `{root}` becomes the presentation folder), and games start with it as `CONFIGFILE`. RetroArch's defaults fill every other key, and RetroArch's own config is never edited. Off by default; turning it off deletes the written file. Landscape only (`screen_orientation: "1"`). |
-| Switching games | RetroArch cannot take a new game while one is open (it sticks or crashes), and from Android 14 no app may end another's process (`killBackgroundProcesses` logs `Invalid packageName`). This RetroArch build has no network command port either (`network_cmd_enable` opens nothing). So from Android 14 every game starts with RetroArch's `QUITFOCUS` extra, as external launchers do: RetroArch quits when it leaves the screen, and every start finds it closed. Leaving a game ends it; the battery save is written every `autosave_interval` (10 s). Up to Android 13 (the game tablet) Daylight ends the old RetroArch instead, and returning to the same game resumes it. |
+| The settings | With `games.runnerConfig: true` (the phone and the tablet), each list that reaches home writes `retroarch.cfg` in the games folder from home's settings (only when the text changed; a value with a quote or a line break is left out; `{root}` becomes the presentation folder), and games start with it as `CONFIGFILE`. RetroArch's defaults fill every other key, and RetroArch's own config is never edited. Off by default; turning it off deletes the written file. Landscape only (`screen_orientation: "1"`). |
+| Kiosk mode | `games.kioskMode: true` (the tablet) adds RetroArch's kiosk keys to the written config: `kiosk_mode_enable`, no menu toggle by key, button, combo or Back, no core or online updater, quit at the first press, and auto save and load states. A game shows no RetroArch menu, and quitting returns to the app (`RetroArchRunner.KIOSK`). Needs `games.runnerConfig`. |
+| Switching games | RetroArch cannot take a new game while one is open (it sticks or crashes), and from Android 14 no app may end another's process (`killBackgroundProcesses` logs `Invalid packageName`). This RetroArch build has no network command port either (`network_cmd_enable` opens nothing). So from Android 14 every game starts with RetroArch's `QUITFOCUS` extra, as external launchers do: RetroArch quits when it leaves the screen, and every start finds it closed. Leaving a game ends it; the battery save is written every `autosave_interval` (10 s). Up to Android 13 (the tablet) Daylight ends the old RetroArch instead, and returning to the same game resumes it. |
 | Bezels and shaders | Home's presentation (`GET /api/v1/emulator/handheld/presentation/retroarch?w=&h=` for this screen) is copied into `retroarch/` in the games folder by `PresentationSync`, on the download thread, at every start of the app and each time the Games tab lists (no tab has to be opened for a device to follow home): per-core overrides with this screen's viewport, CRT and Game Boy shaders, the bezel overlays (whose buttons are the touch controls, so the same overlay serves a controller and a touch player) and controller maps. A file is fetched again only when home's digest or its viewport changed (each is recorded as it lands, so a copy cut short by the app closing resumes); one home stops listing is deleted; every download is checked against home's SHA-256. The phone and the tablet read this one source. |
 
 Downloaded ROMs are `roms/<system>/<game id>.<ext>` and covers `boxart/<id>.<ext>` in the
-games folder: this app's external files folder up to Android 10 (the game tablet), and
+games folder: this app's external files folder up to Android 10 (the tablet), and
 `Download/Daylight/` from Android 11, where no other app can read the app's own folder. The
 app creates and deletes its own files there without a permission, and RetroArch (targetSdk
 28, storage granted) reads them. A reinstall that changes the signing key leaves the old
@@ -880,7 +881,7 @@ queue-add event's `kind` follows the same rule. What it changes:
   - one-tap actions: `/api/v1/emulator/library`, `/handheld` and presentation files are served
     to anyone; a ROM (`/api/v1/emulator/rom/...`) needs an admitted caller (signed in or a
     declared screen), so on an emulator a game download is refused `401 admission_required`
-    unless a `phone-emulator` (or `gametab-emulator`) entry is added to `devices.yml`. The
+    unless a `phone-emulator` (or `tablet-emulator`) entry is added to `devices.yml`. The
     phone configures no `api:` action; one would reach its route as the emulator;
   - bookmarks, notifications and car actions call no backend route of their own.
   Why: from 2026-11-27 an emulator on a laptop sent `fleet:phone` and `phone-` session ids, so its
@@ -908,7 +909,7 @@ queue-add event's `kind` follows the same rule. What it changes:
 ### Read along: scripture, talks, poems and hymns
 
 A scripture chapter, a General Conference talk, a poem or a hymn plays on the phone (and the
-game tablet) with its text in Now playing: the text follows the reading, a tap plays from a
+tablet) with its text in Now playing: the text follows the reading, a tap plays from a
 block, and the text is there offline, in search, in the library, in the car's lists and when a
 screen is the target (ops:docs/superpowers/specs/2026-12-01-phone-readalong-design.md; home's
 side is `__docs/reference/media/media-app-technical.md` §2.12 **Text routes**). School
@@ -1256,7 +1257,7 @@ targets are Media3 sessions behind one `MediaController` (see **The device surfa
 
 | Piece | Installed (shell half) | Payload |
 |---|---|---|
-| `NowPlayingActivity` (not exported) | Laid out after Plexamp (ops:docs/superpowers/specs/2026-11-26-phone-player-parity-design.md). Top: the device header (close, the target's kind icon, its name with a caret and what it is doing, search; a tap on the name switches; see **The device surface**). The **stage** holds the cover (square, or 16:9 for a video still; swipe it left for next, right for previous, with a haptic tick), or the **lyrics** or the **queue** in its place (Back returns to the cover). Under it the **seek bar is the track's loudness** (Plex's analysis, as bars; a plain line when there is none), elapsed on the left and remaining on the right (tap: the length; remembered). Then artist, title (bold) and album (year), centred, and the audio quality ("FLAC · 24-bit · 96 kHz", "MP3 · 256 kbps · 44.1 kHz") when the backend knows it. One transport row: previous, play/pause in a disc of the cover's color, next; an item of 20 minutes or more adds back 10 / forward 10 at its ends. One icon row: queue, lyrics (enabled only when the track has lyrics), shuffle, ⋮ (the item sheet: Sleep timer, Progress bar for a book with chapters, Keep on this phone or its state, Crossfade on this phone, Stop; then Clear queue and Remove from this phone; the queue itself is in sections, see **The queue** below), repeat. For a screen, a two-sided switch (**Player · D-pad**) under the deck chooses between the media controls and the D-pad: the two are never shown together, and the D-pad side hides the seek row, transport and icon row in its place. A long item (a book, a talk, a course: `MediaKind.controls`) shows speed in shuffle's place and no repeat, lyrics or crossfade. The seek bar of an item of 10 minutes or more shows a time scale while it is touched (see **The seek bar's time scale**). The page takes its colors from the cover (`CoverColor`, `DaylightTheme.withAccent`) over a soft copy of it. With a screen as the target the volume keys set the screen's volume and show the level for a moment. The status line shows only when something is wrong, or a sleep timer is set. A control is enabled only when the target's player makes its command available. It opens as a sheet rising from the bottom, and the down chevron, Back or a **swipe down** drops it. The swipe starts anywhere (the cover, the titles, empty space) except a control that drags by itself (the seek bar, a queue row's handle, the D-pad); on the queue, lyrics or chapters it starts only while that list is at its top, so scrolling back up a list never closes the player. The sheet follows the finger with the screen below showing through (Android 11+), and let go past a quarter of the height, or with a downward fling of at least 48 dp, it falls to the mini player; short of that it springs back. Sideways on the cover still skips (`DismissGesture`). The name opens the target picker (the bottom sheet described under **Lookup and browse**), which says what each player is doing (Off, Nothing playing, the title); off players are folded under **Off · N** and can't be picked. A screen with nothing on it shows **Play something on <screen>** in the stage: Continue listening and your playlists, one tap starting it there (the payload's `screen-command` `load`, i.e. `GET /api/v1/device/<id>/load?play|queue=…&deferredRetry=0`, as the web's Play on). An off screen offers this phone or another screen instead. While the start panel is up (nothing loaded) the deck keeps only its title (none at all for a ready screen, whose header already says Ready): the empty seek row, the transport and icon row and a status repeating the title are hidden, so the panel has their height; a failure or a volume change still shows its line, and the D-pad's answer line stays blank. **Chapters** (a long item whose chapters the backend or the kept copy knows): a line under the album (with the bar on the chapter, "Canto 7 of 33 · 2 h 46 min left in book"; on the whole book "Chapter 4 of 12 · 9 min left in chapter", or "4/12 · The Return · 9 min left" for a named one; time left at 1×, whatever the speed (see **Time left** under Lookup and browse); the line is reserved blank for any long item so nothing jumps, and a tap opens the list), the seek bar on the current chapter or, by choice, the whole book with chapter notches only when they are 24 dp apart (see **The seek bar's time scale**; numbered in the press-and-hold zoom), a **chapter rail** under a chapter-scoped bar (`ChapterRail`, `ChapterRailView`: one small segment per chapter, a rounded rectangle 6 dp tall and at least 8 dp wide with a 2 dp radius (wider than tall, so never a pill), all the same width, finished ones filled at 70 % ink, the current one in the accent, the rest outlined; chapters too many for 8 dp segments with 3 dp gaps at the rail's width are grouped by the smallest number that fits (on a phone's rail of about 267 dp, 24 segments fit: Paradise's 33 cantos go two to a segment in 17 segments, 45 chapters two in 23, 242 chapters eleven in 22), and the highlight always rests on exactly the one segment holding the current chapter, sliding over 200 ms when that segment changes; a plain tap on another segment goes to its first chapter with a haptic tick, a tap on the current one does nothing (a grouped rail never jumps back to its group's start); **press and slide scrubs**: past the touch slop the finger's x maps linearly across each segment to the chapters it holds (`ChapterRail.Layout.chapterAt`), so a grouped rail still reaches every chapter (Paradise's even cantos too), with a tick per chapter, the highlight following the finger's segment and the description saying the chapter under it, and the release goes to that chapter (past either end of the rail is the first or last chapter; a release far off the rail does nothing); TalkBack reads "Chapter 24 of 33" and offers **Previous chapter** and **Next chapter**, and a double-tap is Next chapter (none on the last chapter); hidden in Whole book mode, its place kept for any long item so nothing jumps), Next / Previous by chapter (Previous restarts the chapter when more than 3 s in), the queue's place shows **Chapters · N** for a single-file book (number, name, length; a tap goes there), the sleep timer offers **End of chapter** (pauses at that chapter's end, fading over its last minute), and the session subtitle names the chapter (notification, lock screen, Android Auto). No chapters means none of this shows | Opens it on a `media/now-playing?target=` link (a `player:` action); `track-levels`, `track-lyrics` and `track-chapters` read `GET /api/v1/track/levels/<source>/<id>?samples=N`, `GET /api/v1/track/lyrics/<source>/<id>` and `GET /api/v1/track/chapters/<source>/<id>` (chapters: without home, the ones kept with the track, then the ones seen this session) (none, or an older backend's 404, is "none": the strip is a line and the button is off) |
+| `NowPlayingActivity` (not exported) | Laid out after Plexamp (ops:docs/superpowers/specs/2026-11-26-phone-player-parity-design.md). Top: the device header (close, the target's kind icon, its name with a caret and what it is doing, search; a tap on the name switches; see **The device surface**). The **stage** holds the cover (square, or 16:9 for a video still; swipe it left for next, right for previous, with a haptic tick), or the **lyrics** or the **queue** in its place (Back returns to the cover); it takes whatever height the rows under it leave. Under it artist, title (bold) and album (year), centred, the audio quality ("FLAC · 24-bit · 96 kHz", "MP3 · 256 kbps · 44.1 kHz") when the backend knows it, and the status line. Then the **control zone**: the **seek bar is the track's loudness** (Plex's analysis, as bars; a plain line when there is none), elapsed on the left and remaining on the right (tap: the length; remembered). One transport row: previous, play/pause in a disc of the cover's color, next; an item of 20 minutes or more adds back 10 / forward 10 at its ends. One icon row: queue, lyrics (enabled only when the track has lyrics), shuffle, ⋮ (the item sheet: Sleep timer, Progress bar for a book with chapters, Keep on this phone or its state, Crossfade on this phone, Stop; then Clear queue and Remove from this phone; the queue itself is in sections, see **The queue** below), repeat. For a screen the zone's other face is the D-pad, in the same box; under the zone a screen or speaker has the device rail (power, Vol − / Vol +) and a screen the two-sided switch (**Player · D-pad**), always the last row, which chooses the face (see **The device surface**). A long item (a book, a talk, a course: `MediaKind.controls`) shows speed in shuffle's place and no repeat, lyrics or crossfade. The seek bar of an item of 10 minutes or more shows a time scale while it is touched (see **The seek bar's time scale**). The page takes its colors from the cover (`CoverColor`, `DaylightTheme.withAccent`) over a soft copy of it. With a screen or speaker as the target the volume keys set its session volume and show the level for a moment. The status line shows only when something is wrong, a press was answered (the D-pad, the rail), or a sleep timer is set. A control is enabled only when the target's player makes its command available. It opens as a sheet rising from the bottom, and the down chevron, Back or a **swipe down** drops it. The swipe starts anywhere (the cover, the titles, empty space) except a control that drags by itself (the seek bar, a queue row's handle, the D-pad); on the queue, lyrics or chapters it starts only while that list is at its top, so scrolling back up a list never closes the player. The sheet follows the finger with the screen below showing through (Android 11+), and let go past a quarter of the height, or with a downward fling of at least 48 dp, it falls to the mini player; short of that it springs back. Sideways on the cover still skips (`DismissGesture`). The name opens the target picker (the bottom sheet described under **Lookup and browse**), which says what each player is doing (Off, Nothing playing, the title); off players are folded under **Off · N** and can't be picked. A screen with nothing on it shows **Play something on <screen>** in the stage: Continue listening and your playlists, one tap starting it there (the payload's `screen-command` `load`, i.e. `GET /api/v1/device/<id>/load?play|queue=…&deferredRetry=0`, as the web's Play on). An off screen offers this phone or another screen instead. While the start panel is up (nothing loaded) the deck keeps only its title (none at all for a ready screen, whose header already says Ready) and a status repeating the title is hidden; on this phone or a speaker the empty seek row, transport and icon row are hidden too, so the panel has their height, while a screen's control zone keeps its height and turns to the D-pad. A failure or a volume change still shows its line. **Chapters** (a long item whose chapters the backend or the kept copy knows): a line under the album (with the bar on the chapter, "Canto 7 of 33 · 2 h 46 min left in book"; on the whole book "Chapter 4 of 12 · 9 min left in chapter", or "4/12 · The Return · 9 min left" for a named one; time left at 1×, whatever the speed (see **Time left** under Lookup and browse); the line is reserved blank for any long item so nothing jumps, and a tap opens the list), the seek bar on the current chapter or, by choice, the whole book with chapter notches only when they are 24 dp apart (see **The seek bar's time scale**; numbered in the press-and-hold zoom), a **chapter rail** under a chapter-scoped bar (`ChapterRail`, `ChapterRailView`: one small segment per chapter, a rounded rectangle 6 dp tall and at least 8 dp wide with a 2 dp radius (wider than tall, so never a pill), all the same width, finished ones filled at 70 % ink, the current one in the accent, the rest outlined; chapters too many for 8 dp segments with 3 dp gaps at the rail's width are grouped by the smallest number that fits (on a phone's rail of about 267 dp, 24 segments fit: Paradise's 33 cantos go two to a segment in 17 segments, 45 chapters two in 23, 242 chapters eleven in 22), and the highlight always rests on exactly the one segment holding the current chapter, sliding over 200 ms when that segment changes; a plain tap on another segment goes to its first chapter with a haptic tick, a tap on the current one does nothing (a grouped rail never jumps back to its group's start); **press and slide scrubs**: past the touch slop the finger's x maps linearly across each segment to the chapters it holds (`ChapterRail.Layout.chapterAt`), so a grouped rail still reaches every chapter (Paradise's even cantos too), with a tick per chapter, the highlight following the finger's segment and the description saying the chapter under it, and the release goes to that chapter (past either end of the rail is the first or last chapter; a release far off the rail does nothing); TalkBack reads "Chapter 24 of 33" and offers **Previous chapter** and **Next chapter**, and a double-tap is Next chapter (none on the last chapter); hidden in Whole book mode, its place kept for any long item so nothing jumps), Next / Previous by chapter (Previous restarts the chapter when more than 3 s in), the queue's place shows **Chapters · N** for a single-file book (number, name, length; a tap goes there), the sleep timer offers **End of chapter** (pauses at that chapter's end, fading over its last minute), and the session subtitle names the chapter (notification, lock screen, Android Auto). No chapters means none of this shows | Opens it on a `media/now-playing?target=` link (a `player:` action); `track-levels`, `track-lyrics` and `track-chapters` read `GET /api/v1/track/levels/<source>/<id>?samples=N`, `GET /api/v1/track/lyrics/<source>/<id>` and `GET /api/v1/track/chapters/<source>/<id>` (chapters: without home, the ones kept with the track, then the ones seen this session) (none, or an older backend's 404, is "none": the strip is a line and the button is off) |
 | `RemoteControlService`, a Media3 `MediaSessionService` (not exported, session id `screen-remote`) | A second session beside `DaylightMediaService`, holding a `ScreenPlayer`. Its notification and lock-screen card drive the screen; it reports remote playback (0–100), so the phone's volume keys set the screen's volume while it is the active session | — |
 | `ScreenPlayer`, a `SimpleBasePlayer` | The screen's snapshot as a Media3 player: its queue by `queueItemId`, its position carried forward while it plays. Every call becomes one command (`ScreenCommands`); its future completes after the session is read again, so the controls settle on what the screen did | `screens`, `screen-session`, `screen-command` (`ScreenRemote`): `GET /api/v1/device/config`, `GET /api/v1/device/<id>/session`, and the transport, queue, shuffle, repeat and volume routes of `__docs/reference/media/media-app-technical.md` §4 |
 
@@ -1272,14 +1273,44 @@ or the text stage's compact transport: `QueueSnackbar.Anchor`), its Undo takes a
 (a swipe across it does nothing), and a new source that replaced the item just handed to a
 screen offers no Undo. Shuffle on a hub speaker (`config.locked` has `shuffle`) stays dimmed,
 and a tap says why in the status line: the hub cannot reshuffle what it plays; start the
-playlist again with Shuffle. A speaker's snapshot read again between its heartbeats (the same
+playlist again with Shuffle.
+
+**An episode on a screen plays in its show.** Every start of one item on a screen goes
+through `startOnScreen` with `Starting.screenLoad`'s {how, content id, start item}: `c:<list>`
+loads the list, `p:<item>|<list>` (an episode on its season's page, a track on its album's,
+a shelf show tile) loads the list's queue started at the item (`load queue=<list>
+startItem=<item>`), and `p:<item>` one item. Before a Plex item is sent, home is asked for
+its parents (the payload's `parents` op, `Lookup.parents`: an episode's
+`{show, season}` from `GET /api/v1/info/plex/<id>`'s `grandparentId` / `parentId`), and
+an episode goes as its show's queue from itself (`EpisodeContext`), so Next works and the
+show rolls into the next season. Search results, Continue watching's Play on… and the
+season page all take this path. With no answer within 3 s the load goes as it was.
+
+**View season · View show.** Under the names, for a screen's item, two text buttons
+open the season's and the show's page (`BrowseActivity.openOn`, scoped to that screen, so
+Play and Shuffle play on page there play on it). They come from the screen's session
+snapshot only (`currentItem.showId` / `seasonId`, with `showTitle` / `seasonTitle`:
+`ShowContext`, passed from `ScreenPlayer` to Now playing as the `context` session extra),
+whatever queue the screen was started with. An id the snapshot does not name has no button.
+
+**Shuffle on a screen.** The icon row keeps shuffle for a screen's video or long item, in
+lyrics' slot beside speed (`ShuffleControl`); this phone and a speaker keep the old rule
+(speed in shuffle's place for a long item or a video). The button shows the screen's own
+state (the snapshot's `config.shuffle`) and a tap sends the existing session command
+(`screen-command shuffle`: `PUT /api/v1/device/<id>/session/shuffle {enabled, commandId}`).
+With one item queued on a screen it stays, dimmed, described as not available, and a tap
+says there is nothing to shuffle. A speaker's snapshot read again between its heartbeats (the same
 `meta.updatedAt`, state, item and position) does not re-base the position (`ScreenSnapshot.sameReport`).
 
 ### The device surface
 
 Connecting to a device and playing on it are one screen: Now playing, about one target at a
 time (ops spec 2026-12-07, phone device surface). The rules are in `DeviceSurface`; a speaker
-and a screen use the same layout, and the only difference is the device controls row.
+and a screen use the same layout, and the only difference is what sits under the deck.
+
+Top to bottom: the header; the stage (the only part that takes what height is left); the names
+and the status line; the **control zone**; the **device rail**; and, for a screen, the **Player ·
+D-pad switch**, always the last row.
 
 - **The header.** Close, the target's kind icon, its name, and under the name what it is
   doing (`DeviceSurface.reachLine`): Playing, Paused, Idle, Starting… (a start or a hand-off
@@ -1303,18 +1334,50 @@ and a screen use the same layout, and the only difference is the device controls
   Now playing on that device with the item starting there (`starting.play`, as Play on… does
   for a picked screen); pages opened from a scoped Browse keep the scope. On this phone the
   icon opens the ordinary search.
-- **The device controls row.** Under the deck (and under the queue's strip while the queue is
-  open), only for a target that has device controls (`DeviceSurface.controls`): a screen has a
-  **D-pad** chip; a speaker has no row, because its volume is the phone's volume keys; this
-  phone has none. The row is hidden in fullscreen and in the picture-in-picture window.
-- **The D-pad.** The chip opens the pad under the row; it slides in and the stage gives up
-  the height, so the transport and the pad are on screen together (in two panes the row and
-  the pad sit in the supporting pane under the deck). Back, or the chip again, closes it. The
-  pad is one ring, as on a TV remote: up, down, left and right on its rim and OK in the middle;
-  Back is outside it on the left and the key that puts the pad away on the right; a line under
-  them gives a press's answer. While the pad is open the chip's row is hidden. These are the keys the screen's input route takes (`ScreenRemote` `input`:
-  `navigate`, `select`, `escape`); Home, the colour keys and a screen's power and input are not
-  on the pad, because that route does not take them and no target lists them.
+- **The control zone.** Under the names and the status line, one box (`controlZone`) with two
+  faces: the player face (the seek row, the transport and the icon row) and, for a screen, the
+  D-pad face. The face that is not up is `INVISIBLE`, never `GONE` (`DeviceSurface.faces`), so
+  the zone is as tall as the taller face whichever is up, and the rail and switch under it stay
+  where they are. The faces crossfade over 120 ms, the same both ways. This phone and a speaker
+  have only the player face; with nothing loaded their empty rows give their height to the
+  start panel. A screen's zone keeps its height with nothing loaded: when it goes off or idle
+  with nothing loaded, the zone turns to the D-pad by itself (`DeviceSurface.autoFace`), and
+  when something loads a pad it opened by itself goes back to the player (a pad the person chose
+  stays).
+- **The device rail.** Under the zone, the same whichever face is up: **Power** on the left,
+  **Vol −** and **Vol +** on the right (`DeviceSurface.controls`); a button the target does not
+  have keeps its place empty, and a target with neither has no rail. A screen shows each only
+  where home's screen list says it has it (`power`, `volume` on `GET /api/v1/media/screens`, which
+  the payload's `screens` op copies onto each player; kept in prefs, so the rail is drawn at once
+  on the next open). A speaker has volume only. This phone has no rail.
+  - Power is a toggle decided at home, never guessed here: the payload's `screen-power`, `GET
+    /api/v1/device/<id>/toggle` for `power: "device"` (a TV's power control) or `GET
+    /api/v1/device/<id>/screen/toggle` for `power: "screen"` (a tablet's own display through the
+    Daylight app). The status line says "Switching <name>…", then "<name> is on" / "is off", "is
+    still switching" (no answer within 30 s: a TV can take a minute to confirm), "is in a call"
+    (409), or "Couldn't switch <name>: <home's words>".
+  - Volume on a screen is its hardware level through home: the payload's `screen-volume`, `GET
+    /api/v1/device/<id>/volume/+` or `/-` (one hardware notch from the level the screen reports,
+    under its cap); the status line says "Volume 56 on <name>" or why not. On a speaker the
+    buttons are the volume keys' path exactly (a session volume command through the speaker's
+    player, `ScreenCommands.VOLUME_STEP` from its level), and are dimmed until its player
+    offers volume.
+- **The switch.** For a screen, **Player · D-pad**, the last row, is the zone's page indicator and
+  the way to change face. A sideways swipe on the zone does the same (`ZoneSwipe`): to the left
+  for the D-pad, to the right for the player. It starts only on the zone's own background (never
+  on a key: a ring key takes its touch on touch-down to repeat while held, nor on the seek bar
+  or a button), is taken only once it is at least 24 dp across and twice as far across as up or
+  down, and flips when let go 56 dp across. The swipe down to close lets go of anything sideways
+  and the zone lets go of anything that goes down first, so the two never take the same drag.
+  TalkBack has no swipe: the switch is the accessible way. Back does not change face (it leaves
+  the screen, as from the player). The rail and switch are hidden in fullscreen and in the
+  picture-in-picture window; the queue and the text stage take the deck and with it the zone,
+  so opening them puts the zone back to the player.
+- **The D-pad.** The pad is one ring, as on a TV remote: up, down, left and right on its rim and
+  OK in the middle; Back is outside it on the left (the same width is kept empty on the right).
+  A press's answer is said on the status line. These are the keys the screen's input route takes (`ScreenRemote` `input`:
+  `navigate`, `select`, `escape`); Home, the colour keys and a screen's input are not on the
+  pad, because that route does not take them and no target lists them.
 
 There is no separate remote-control mode, no **Browse on <screen>** row on the idle panel and
 no **Play on** button in the icon row any more. The idle panel's own rows (**Play on another
@@ -1672,8 +1735,8 @@ and the screen remote.
   them all, a screen sends nothing and behaves as before. `ScreenPlayer.commandsFor`
   then leaves out shuffle, repeat, `COMMAND_CHANGE_MEDIA_ITEMS` and speed, so Now playing
   hides those buttons; a tap on a queue row still jumps (`COMMAND_SEEK_TO_MEDIA_ITEM`
-  stays), while swipe-to-remove and a row's **Remove** go. `input` hides the device
-  controls row (the D-pad); a target whose registry type is
+  stays), while swipe-to-remove and a row's **Remove** go. `input` takes away the D-pad
+  face and the switch; a target whose registry type is
   `speaker`, or whose id starts with `speaker-`, has no D-pad either, before its session
   or the target list has answered. The list reaches Now
   playing as the session extra `locked`.
@@ -1696,14 +1759,15 @@ and the screen remote.
 - **Where it opens.** Setup's Play tab ("Now playing"), a `player:` action, and a tap
   on either media notification (the phone's own now opens Now playing on This phone,
   not the web view).
-- **D-pad.** With a screen as the target, the **D-pad** chip in the device controls row
-  opens the pad under the transport (see **The device surface**): up, down, left, right, OK
+- **D-pad.** With a screen as the target, the **D-pad** side of the switch (or a swipe to the
+  left on the control zone) turns the zone to the pad (see **The device surface**): up, down, left, right, OK
   and Back, for screen-framework screens (the FHE menu, Party Games / Charades, any menu). A direction repeats while
   held (400 ms, then every 150 ms); each press is a haptic tick. Presses go one at a
   time, in order, on their own thread; one still waiting after 2 s is dropped. Each is
   `POST /api/v1/device/<id>/input` and the screen acks delivery: a missed press says
   "<screen> did not respond", a server without the route "Home needs an update for
-  this". The pad shows the screen's own state (off, not on, can't reach home) otherwise.
+  this", on the status line, which shows the screen's own state (off, not on, can't reach home)
+  otherwise.
   Logcat: `remote input <action> [direction] -> <status>`.
 - **Lyrics.** Synced lyrics follow the song: the line being sung is bold at a third of
   the height, the others dimmed; a tap on a line seeks there; after a scroll by hand
@@ -1838,10 +1902,11 @@ and the screen remote.
     it), read into one state (`DeviceState`): the title in the accent while **Playing**,
     "Title · paused" (**Paused**), **Ready** (it answers, nothing loaded), **Asleep** (it does
     not answer and home can wake it), **Off** (it does not answer and home cannot: a Bluetooth
-    speaker, the game tablet), or "Not answering" (**Unknown**: no answer yet, or the wake path
+    speaker, the tablet), or "Not answering" (**Unknown**: no answer yet, or the wake path
     is not known). Whether home can wake it is the household screen list's `wakeable`
-    (`GET /api/v1/media/screens`: the device has `device_control` in devices.yml), which the
-    payload's `screens` op copies onto each player; the phone never works it out itself. Off
+    (`GET /api/v1/media/screens`: the device has `device_control` in devices.yml, or the Daylight
+    app turns its own screen on), which the payload's `screens` op copies onto each player with
+    `power` and `volume` (Now playing's rail); the phone never works them out itself. Off
     tiles are dimmed and listed last. Asked when drawn and every 20 s while Devices is on
     screen; a failed answer keeps the last line.
     A tap opens what the state calls for: Playing or Paused, Now playing with the pad folded;
@@ -1851,13 +1916,30 @@ and the screen remote.
     (Now playing's target picker) and **Open anyway**; Unknown, a wake attempt and then the pad.
     Turning on is the payload's `screen-wake` (`GET /api/v1/device/<id>/on`, home's power
     control; refused on a read-only emulator like any screen command).
+  - **Phones playing to home.** A phone streaming over Bluetooth to the playback hub (it sees
+    the hub as a speaker; backend `GET /api/v1/intake`) gets a tile at the top of Speakers, in
+    the same grid: the phone's picture, its name, and a line like a player's (the title in the
+    accent while playing, "Title · paused", "Stopped"), then where it shows ("· on Office").
+    Only the phones home lists appear; with none, nothing is added. The payload's `intake` op
+    reads the list and, when the list does not carry it, each phone's `screen`
+    (`GET /api/v1/intake/<id>`); the last answer is kept in prefs (`daylight.home` `intake`), and
+    it is asked when Speakers opens and every 20 s while it is shown. A tap opens a sheet:
+    **Play** / **Pause** (`intake-command`, `POST …/<id>/command`), **Move to…** (Now playing's
+    picker headed "Move <phone> to", screens only, the one it shows on checked; a pick is
+    `intake-move`, `POST …/<id>/move {screen}`, which loads `intake:<id>` there and clears the
+    old screen, and Now playing then follows that screen), and **Stop** (`intake-stop`,
+    `POST …/<id>/stop`: pauses the phone and clears its screen). A 404 or 503 from move or stop says
+    home cannot do that yet. All three are refused on a read-only emulator like a screen command.
   - **A player's shelf.** On a screen's start panel (Now playing, nothing loaded) and above
     Recent searches when search plays on a player: what is pinned to it, then what was played
     on it, four across and at most two rows (`DeviceShelf`, `ShelfTiles`). Home keeps both, so
     every phone shows the same shelf: the payload's `screen-shelf` reads
     `GET /api/v1/media/household/favourites?deviceId=` and `GET /api/v1/media/screens/<id>/played-here`.
-    A tap plays the tile there (a show carries on from the episode played there last; an album or
-    playlist plays as a queue). A long press pins it or takes the pin off (`screen-pin`, a
+    A tap plays the tile there. A show carries on from the episode played there last inside the
+    show's queue (`ShelfTiles.mediaId`: `p:<episode>|<show>`, sent as `load queue=<show>
+    startItem=<episode>`), so the screen resumes that episode at its saved place and goes on
+    through the show into the later seasons; it is never a one-item play of the episode. An
+    album or playlist, or a show with no last episode, plays as a queue; a film as one item. A long press pins it or takes the pin off (`screen-pin`, a
     household favourite scoped to the player; a pinned tile wears a pin).
   - **Other:** the household's own hardware and services, from `GET /api/v1/fleet/status` (the
     payload's `fleet` op; backend `FleetStatusService`): the home server (uptime), the playback
@@ -1894,7 +1976,8 @@ and the screen remote.
 
 Logs: `adb logcat -s Daylight-Media` shows `remote screen <id>`, `remote command
 <kind> <action> -> <status> <code>`, `remote resting`, `now playing target <id>`,
-`now playing stage <art|lyrics|queue>`, `now playing detail: lyrics <none|synced|plain>`
+`now playing stage <art|lyrics|queue>`, `now playing detail: lyrics <none|synced|plain>`,
+`now playing pad <shown|hidden> [by the zone] for <id>`, `remote power <id> (<how>) -> <status> <code>`
 and `sleep timer: …`.
 No title or content id is logged.
 
@@ -2302,6 +2385,46 @@ A level is kept in memory for a minute and served from there, except the **kept 
 (`BrowseCache.cacheable`), so a keep shows at once. When the backend is
 out of reach the last answer is served, however old; a level never loaded fails
 (an empty shelf would read as an empty library).
+
+**When home does not answer a car's list.** The installed service (`LibraryCallback`,
+`CarFallback`, `CarBrowseStore`) never gives Android Auto an empty list or leaves it
+waiting:
+
+- **On disk.** Home's answer to the root and to the first page of each of its tabs is
+  saved in `car-browse.json` (no-backup files), with titles, subtitles and the https
+  artwork addresses. Bounded: the root and at most 7 tabs, 60 entries a level, text
+  clipped to 160 characters, addresses over 512 left out, and a file over 256 KB is
+  neither written nor read. A level is written only when it changed (written beside
+  the file and renamed over it). Never saved: the "Starting up…" entry, a retry row,
+  the kept tab, and the payload's own offline answer (what is on this phone, led by
+  the kept header). A broken file is deleted and the next good answer writes a new one.
+- **Cold start.** A car that binds before the payload is up gets the saved root and tabs
+  at once instead of "Starting up…", and every list given that way is told to refresh
+  (`childrenChanged`) when the payload attaches. With nothing saved it is as before.
+- **Home failed or is slow.** In order: the page this process showed last (memory), the
+  saved first page, else one browsable row **Can't reach home** ("Offline · tap to try
+  again" or "Home isn't answering · tap to try again", the cause from the payload's
+  `reason` and Android's validated network, `FailureWords`). A saved list leads with the
+  same row ("… · showing the last saved list"); the root's tabs never do, as a row would
+  take a tab. Opening the row (id `retry:<level>`) asks home for that level again. 401 /
+  403 gives **Home refused this phone** instead of an old list. A later page with nothing
+  known, and failures that home's absence does not explain (`bad_request`,
+  `not_configured`, `not_found`, an unreadable answer), are a library error as before.
+- **Deadline.** A list home has not answered in 6 s (`CAR_DEADLINE_MS`) is given the same
+  fallback. When home's answer arrives after that, it is kept (memory and disk) and the
+  car is told to ask the list again.
+- **No error state with a resolution button.** Media3 1.1.1 bridges only an
+  expired-authentication library error (`RESULT_ERROR_SESSION_AUTHENTICATION_EXPIRED`
+  with a resolution intent in the params) into the legacy playback state, with the fixed
+  words "Authentication required"; there is no such state for an unreachable home, so
+  the list carries the message.
+- **Telemetry** (`UiTelemetry`, screen `Car`, ids and counts only, never a title):
+  `car.browse.fallback` {parent, page, source `memory|disk|notice|error`, cause, code,
+  trigger `failed|deadline`, entries}, `car.browse.late` {parent, ms} and
+  `car.browse.starting` {parent, page, saved}.
+
+Unproven in a car or the Desktop Head Unit: how a head unit draws the row and a saved
+tab, and whether it re-asks a list on `childrenChanged` after the deadline answered.
 
 **Lists update when a keep lands.** Media3 1.1.1's `MediaLibrarySession.Callback.onSubscribe`
 refuses every subscription by default, so a `notifyChildrenChanged` reached no browser. The
@@ -2871,8 +2994,12 @@ One screen, `BrowseActivity` (not exported), in three modes:
   watched is optimistic: the check and the word change at once and go back, with the place,
   if home did not take the mark; the mark goes back to the level the page was opened from
   and makes the payload's held video levels stale, and home's about is not asked again after it
-  (it would only overwrite the page). There is no Shuffle, no Keep, no speed or chapters on any of them, and no
-  "Next up" line on a show until Continue watching exists.
+  (it would only overwrite the page). There is no Shuffle on this phone, no Keep, no speed or chapters on any of them, and no
+  "Next up" line on a show until Continue watching exists. A show's or a season's page has
+  **Shuffle play on…** beside Play on… (`MediaKind.Action.SHUFFLE_ON`): the screen picker
+  without This phone, and the pick loads the show or season there with `shuffle=1`; on a page
+  scoped to a screen (opened from its search or from View season / View show) it reads
+  **Shuffle play on <screen>** and starts there at once.
 - **A video row's sheet** (long-press, or TalkBack's "More options"): **Play**, **Play next**,
   **Add to queue** (a video queue is ordered, never shuffled), **Play on…** (the screen
   picker; a screen plays it through the existing remote path), and for a film or an episode
@@ -4997,6 +5124,31 @@ under `defaults:` in `devices/phone.yml` (for example `push.budget.wakeupsPerHou
 `push.budget.sampleMin: 5`), send a burst of pushes with the screen off in each of two
 periods, and send nothing for one period to see it turn off.
 
+### In the car
+
+While the phone projects to Android Auto (`CarProjection`: Android Auto's
+provider `androidx.car.app.connection`, column `CarConnectionState` 2, and its
+`CAR_CONNECTION_UPDATED` broadcast), the push link's pushes go through
+`CarRouter` by their `car.mode` (push standard, **In the car**):
+
+- `speak`: posted to one MessagingStyle conversation from "Daylight"
+  (`AndroidCarMessenger`, channel `daylight-car`, tag `car:daylight`), updated in
+  place with the drive's last six lines. Android Auto reads it aloud. It has
+  **Reply** (RemoteInput, semantic reply, no UI) and **Mark as read** (clears the
+  conversation). A message that cannot be posted shows on the phone instead.
+- `hold`: not shown, acked as `held`. Kept in `car-held.json` in the payload
+  state (newest 30), and one card ("N updates while you drove", the newest five
+  titles) is posted when projection ends.
+- `never`, and every push off the car: the phone renderer as always.
+
+A reply goes from the shell's `CarReplyReceiver` (not exported; only the
+conversation's own PendingIntents) to the payload port `push-car` (`CarPort`),
+which shows it in the conversation at once and has `CarReplyPresser` sign a
+`notification:press` with the device key (no person asked) and post it as action
+`CAR_REPLY`. A reply that does not reach home adds a line saying why, read
+aloud. Android 9 and later; `automotive_app_desc.xml` declares
+`<uses name="notification"/>`.
+
 ### Local notices
 
 | What | Channel | Posted by |
@@ -5250,20 +5402,20 @@ then on every activity of the app is covered without code of its own. It records
 | `ui.tap`, `ui.swipe` | `control`: the telemetry tag (`UiTelemetry.tag`), else the control's accessibility label, else its id; a swipe adds `direction` |
 | `ui.screen.shown`, `ui.screen.hidden` | `visibleMs` on hidden |
 | `player.dismiss` (`how`: `swipe`, `chevron` or `back`), `player.stage`, `player.target`, `player.scrub` (`fromPct`, `toPct`), `player.swipe-skip`, `player.lyrics-seek`, `player.sleep`, `player.time-display`, `player.detail` (`waveform`, `quality`, `lyrics`), `remote.input` (`action`, `direction`, `status`) | Now playing's own; `target` is `local` or `screen` |
-| `device.switch` (`to`: `local` or the device id, `choice`: `move` or `control`), `device.move-to`, `device.search` (`scoped`), `device.pad` (`open`) | Now playing as the device surface: a Switch or Move to… pick, the header's search, the D-pad opened or closed |
+| `device.switch` (`to`: `local` or the device id, `choice`: `move` or `control`), `device.move-to`, `device.search` (`scoped`), `device.pad` (`open`, `auto`: the zone turned it by itself), `device.pad-swipe` (`to`: `pad` or `player`), `device.power` (`how`: `device` or `screen`), `device.volume` (`up`) | Now playing as the device surface: a Switch or Move to… pick, the header's search, the control zone's face changed (by the switch, a swipe, or by itself on a bare screen), a rail press (a speaker's volume is logged as `remote.command` `volume`) |
 | `player.stage.conflict` | Now playing's stage check (`StageWatch`), 400 ms after a render: more than one stage view up at once (`artFrame`, `lyricsView`, `lyricsCover`, `queueBox`, `textStage`, `startBox`, each `VISIBLE` with alpha over 0.05; the lyrics with their small cover count as one). Logged when the same set is seen on two checks in a row, once per set and target, at most one every 10 s. `views` (sorted), `detail` (each view's `alpha`, `bounds` and `drawn` rect in the stage's px), `stage`, `device` (the target's id), `remoteReach`, `hasItem`, `starting`, `startShownFor`, `recent`: the last 8 stage fades, one per line (`<elapsedMs> <view> show|hide < <caller frames>`, up to 6 frames of the app's own code) |
 | `player.stage.overflow` | A visible stage view draws outside the stage (its lists may reach into the page margin by a flat list item's padding, no further): `view`, `overflowPx`, `side` (`left`, `top`, `right`, `bottom`), `drawn`, `stageBox`, `stage`, `device`, `remoteReach`, `hasItem`, `startShownFor`, `recent`. Once per view and target, at most one every 10 s |
 | `player.position.drift` | Every 30 s while a screen or a speaker plays: the drawn position (`PositionClock`) just before each tick's report against the report (`PositionDrift`). `device`, `speaker`, `windowMs`, `ticks`, `landings` (ticks 100 ms or more off), `meanAbsMs` and `maxAbsMs` over the landings, `snaps` (1 s or more, shown at once), `behind` (landings where the report was behind the drawn position), `backward` (ticks where the drawn position went back) and `maxBackMs` |
-| `player.start` `how: handoff`, `player.shuffle-refused` | A hand-off from this phone to a screen shows its Starting frame; a tap on shuffle that the target refuses (a hub speaker) |
+| `player.start` (`how`: `play`, `queue` or `handoff`; `start`: a list started at one item; `shuffle`), `player.shuffle` (`on`, `target`: `local` or `screen`, `items`), `player.shuffle-refused` (`why`: `locked` or `one-item`), `player.view-context` (`level`: `season` or `show`) | A start on a screen (or a hand-off from this phone showing its Starting frame); a shuffle toggle; a tap on a dimmed shuffle (a hub speaker that refuses it, or a screen with one item queued); View season / View show |
 | `home.on_home` | Each time Capture or Services is drawn: `tab`, `source` (`android`, Android's pinned list; `records`, the fallback), `launcher` (the Home package), `ids` on the home screen, `disagree` (ids where Daylight's placement records and Android's list differ) |
 | `placement.request`, `placement.added`, `placement.refused`, `placement.unconfirmed`, `placement.busy` | A shortcut placement: `id`, `request`, `kind` (`action` or `bookmark`), `launcher`; `added` (from Android's callback) adds `waitedMs`; `refused` adds `why`; `unconfirmed` is logged once per request when Android never answered; `busy` when another placement was still waiting |
 | `placement.added_sheet`, `placement.added_sheet.go_home`, `placement.added_sheet.add_again` | The sheet a ✓ row opens and its two buttons, with `id` |
-| `remote.command`, `remote.command.failed` | Every command to another device, from the one place they all pass (`PayloadMedia.screenCommand`: Now playing, the remote service, speaker starts, queue verbs): `device`, `command`, `control`, `action`, `status`, `accepted`, `code`, `ms`; a failure has `error` |
+| `remote.command`, `remote.command.failed` | Every command to another device, from the one place they all pass (`PayloadMedia.screenCommand`: Now playing, the remote service, speaker starts, queue verbs; the rail's power and volume through `PayloadMedia.screenPower` / `screenVolume`, `command` `screen-power` / `screen-volume`, `control` `power`, `volume-up`, `volume-down`): `device`, `command`, `control`, `action`, `status`, `accepted`, `code`, `ms`; a failure has `error` |
 | `remote.session` | What a screen or speaker said when it changed (`PayloadMedia.screenSession`, a transition, never every poll): `device`, `from`, `to` (`<status>:<state>`, or `unreachable`), `item` (content id), `ms` |
 | `device.state` | A Devices tile's state when it changes: `device`, `from`, `to` (`playing`, `paused`, `ready`, `asleep`, `off`, `unknown`), `status`, `wakeable` |
 | `device.open` (`state`, `pad`), `device.choice` (`choice`: `play-something`, `turn-on`, `another-device`, `open-anyway`), `device.wake` / `device.wake.answer` (`woken`, `status`, `ms`) / `device.wake.failed` | What a tap on a tile led to, and each wake request with its outcome |
 | `watch.add`, `watch.remove` (`device`, `watched`), `mini.rails` (`rails`, `folded`, on change) | Which remote players are watched and how the mini player stack is drawn |
-| `remote.shelf.read`, `remote.shelf.play` (`id`, `how`, `pinned`, `kind`), `remote.pin`, `remote.unpin` (`id`, `kind`, `ok`) | A player's shelf |
+| `remote.shelf.read`, `remote.shelf.play` (`id`: the tile's media id, `p:<last episode>|<show>` for a show; `pinned`, `kind`), `remote.pin`, `remote.unpin` (`id`, `kind`, `ok`) | A player's shelf |
 | `privacy.switch` (`id`, `on`), `privacy.grant-screen` (`check`, `granted`) | This device's privacy page |
 | `telemetry.dropped` | `count`, when the cap (below) threw old events away |
 

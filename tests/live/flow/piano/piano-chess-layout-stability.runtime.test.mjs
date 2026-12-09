@@ -72,31 +72,10 @@ const VERDICTS = {
   unmapped: verdictFor('unmapped'),
 };
 
-/** The kiosk's MIDI input is bridge-first; without this the board never mounts. */
+/** The kiosk's MIDI input is the tablet app's page bridge; without it the board never mounts. */
 async function stubPianoBridge(page) {
   await page.addInitScript(() => {
-    const Native = window.WebSocket;
-    class BridgeSocket {
-      constructor(url) {
-        this.url = String(url);
-        this.readyState = 0;
-        window.setTimeout(() => { this.readyState = 1; this.onopen?.(new Event('open')); }, 0);
-      }
-
-      send() {}
-
-      close() {
-        if (this.readyState === 3) return;
-        this.readyState = 3;
-        this.onclose?.({ code: 1000, reason: 'test complete' });
-      }
-    }
-    function TestWebSocket(url, protocols) {
-      if (String(url).startsWith('ws://localhost:8770')) return new BridgeSocket(url);
-      return protocols === undefined ? new Native(url) : new Native(url, protocols);
-    }
-    for (const key of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED']) TestWebSocket[key] = Native[key];
-    window.WebSocket = TestWebSocket;
+    window.daylight = { deviceId: 'piano', piano: { subscribe: () => () => {}, send: () => true } };
   });
 }
 

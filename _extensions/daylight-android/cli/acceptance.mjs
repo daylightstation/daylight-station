@@ -21,6 +21,8 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { fleetFromProvider } from './providerFleet.mjs';
+import { devicesDir } from '../tools/devices-dir.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -65,8 +67,13 @@ export const CAPABILITY_ROUTES = {
   'debug-tools': ['GET /debug/fps', 'GET /debug/html', 'GET /debug/info', 'GET /debug/logcat', 'GET /debug/screenshot',
     'POST /debug/eval', 'POST /debug/exec', 'POST /sound', 'POST /speak'],
   accessibility: [],
+  'device-owner': ['GET /device-owner', 'GET /device-owner/wifi', 'POST /device-owner/release', 'POST /device-owner/resume',
+    'POST /device-owner/wifi'],
+  'native-home': ['GET /home', 'GET /session', 'POST /home/confirm', 'POST /session', 'POST /session/end'],
   lockdown: ['GET /lockdown', 'POST /lockdown/home', 'POST /lockdown/input', 'POST /lockdown/lock',
-    'POST /lockdown/owner/release', 'POST /lockdown/owner/resume', 'POST /lockdown/owner/transfer', 'POST /lockdown/unlock'],
+    'POST /lockdown/owner/transfer',
+    'POST /lockdown/owner/uninstall', 'POST /lockdown/unlock'],
+  files: ['GET /files/list', 'GET /files/read', 'GET /files/roots'],
   'screen-power': ['POST /device/reboot', 'POST /screen', 'POST /screen/brightness'],
   volume: ['GET /volume', 'POST /volume'],
   'app-launcher': ['POST /launch'],
@@ -77,8 +84,8 @@ export const CAPABILITY_ROUTES = {
     'POST /hid/bluetooth/scan-direct', 'POST /usb-hid/config', 'POST /usb-hid/retry'],
   presence: ['GET /presence'],
   synth: ['POST /panic'],
-  'midi-bridge': ['GET /loopback', 'GET /midi/send', 'GET /midi/tap', 'POST /connect', 'POST /forget', 'POST /loopback',
-    'POST /midi/send', 'POST /reset', 'POST /scan', 'POST /tone'],
+  'midi-bridge': ['GET /doctor', 'GET /loopback', 'GET /midi/send', 'GET /midi/tap', 'POST /connect', 'POST /doctor/check',
+    'POST /doctor/fix', 'POST /forget', 'POST /loopback', 'POST /midi/send', 'POST /scan', 'POST /tone'],
   'bluetooth-controls': ['GET /bluetooth'],
   'audio-guard': ['GET /speaker', 'POST /audio-guard/bootstrap', 'POST /audio-guard/override', 'POST /audio-guard/volume-check',
     'POST /speaker', 'POST /speaker/bt-cycle', 'POST /speaker/reconnect'],
@@ -400,6 +407,12 @@ export function buildChecks(deviceFile, opts = {}) {
     const l = r.json;
     return pass(`enabled ${l.enabled}, locked ${l.locked}, mode ${l.mode}, owner ${l.deviceOwner}, home ${l.homeIsKiosk}, recalls ${l.recallsSinceBoot}${l.allowedAppsError ? `, allowedAppsError ${short(l.allowedAppsError)}` : ''}`);
   }, has('lockdown'));
+  add('device-owner.status', 'GET /device-owner reports the admin and owner facts', async ({ api }) => {
+    const r = await api.control('GET', '/device-owner');
+    if (!ok(r) || typeof r.json.deviceOwner !== 'boolean') return fail(`/device-owner ${why(r)}`);
+    const d = r.json;
+    return pass(`adminFeature ${d.adminFeature}, adminActive ${d.adminActive}, owner ${d.deviceOwner}`);
+  }, has('device-owner'));
 
   // ── debug ──
   const debug = has('debug-tools');
@@ -486,7 +499,7 @@ export function buildChecks(deviceFile, opts = {}) {
       return fail(`running ${m.running}, heldByOther ${m.heldByOther}, lastError ${m.lastError} ${short(m.lastErrorDetail || '')}`);
     }
     const evidence = `running, streaming ${m.streaming}, clients ${m.clients}`;
-    return capture ? manual(`${evidence}. ${afterReboot ? 'Without touching the Shield after reboot, start' : 'Start'} a Home Line call or approved recording. Verify the consumer receives PCM audio frames and have a person confirm audible speech. See the Shield cutover runbook for consumer-side evidence.`) : pass(evidence);
+    return capture ? manual(`${evidence}. ${afterReboot ? 'Without touching the Shield after reboot, start' : 'Start'} a Home Line call or approved recording. Verify the consumer receives PCM audio frames and have a person confirm audible speech.`) : pass(evidence);
   };
   const mic = has('mic-bridge');
   add('mic.status', 'GET /mic/status answers; when enabled the mic service reports healthy', ({ api }) => micCheck(api), mic);
@@ -612,7 +625,7 @@ export function buildChecks(deviceFile, opts = {}) {
     if (!kiosk) return pass(result.evidence);
     const k = await api.control('GET', '/kiosk/status');
     return ok(k) && k.json.ready ? pass(`${result.evidence}; page ready`) : fail(`${result.evidence}; page not ready: ${why(k)}`);
-  }, debug, optIn((o) => o.reboot, 'pass --reboot (stage 8 of the cutover runbook first)'));
+  }, debug, optIn((o) => o.reboot, 'pass --reboot (reboots the device)'));
 
   add('reboot.mic-capture', 'manual proof that the consumer receives audible microphone audio after a verified reboot', ({ api, opts: o, state }) => {
     if (!o.reboot) return skip('pass --reboot and select --only reboot to verify the reboot first');
@@ -667,7 +680,7 @@ export function buildChecks(deviceFile, opts = {}) {
     'Tap through the page: buttons respond. Seven quick taps top-left: the PIN prompt (only with lockdown.exitPin set).',
   ), kiosk && id !== 'shield');
   add('keys.remote', 'remote keys reach the page', async () => manual(
-    'D-pad, select, back, play/pause on the menu: each moves or acts as it does under Fully (compare with the fkb.keyCapture audit).',
+    'D-pad, select, back, play/pause on the menu: the D-pad moves the focus, select opens, Back steps back, play/pause toggles playback.',
   ), id === 'shield');
   add('mic.call', 'a Home Line call from a phone, five minutes both ways', async () => manual(
     "Call the TV from a phone. Look for: audio and video both ways; 'dd get /mic/status' streaming true, clients 1.",
@@ -890,17 +903,13 @@ export async function runAcceptance({ deviceFile, host, token, opts, deps = {} }
   return counts.FAIL > 0 ? 1 : 0;
 }
 
+/** The tokens file named by the environment, or null: the fleet then comes from the secrets provider. */
 function tokensPath() {
-  if (process.env.DAYLIGHT_ANDROID_TOKENS) return process.env.DAYLIGHT_ANDROID_TOKENS;
-  // Legacy location; the tokens now live in Infisical. Run this CLI through
-  // tools/private-from-infisical.sh, which sets DAYLIGHT_ANDROID_TOKENS.
-  const legacy = process.env.DAYLIGHT_BASE_PATH ? join(process.env.DAYLIGHT_BASE_PATH, 'data/household/auth/daylight-android.yml') : null;
-  if (legacy && existsSync(legacy)) return legacy;
-  throw new Error('no tokens file: run through tools/private-from-infisical.sh (it reads the device file from Infisical), or set DAYLIGHT_ANDROID_TOKENS');
+  return process.env.DAYLIGHT_ANDROID_TOKENS || null;
 }
 
 /** The device file, refused for a device with no control API. */
-export function loadDeviceFile(name, dir = join(HERE, '..', 'devices')) {
+export function loadDeviceFile(name, dir = devicesDir()) {
   const path = join(dir, `${name}.yml`);
   if (!/^[a-z][a-z0-9]*$/.test(name) || !existsSync(path)) throw new Error(`unknown device '${name}'`);
   const file = parse(readFileSync(path, 'utf8'));
@@ -943,7 +952,7 @@ export async function main(argv, deps = {}) {
     }
     return 0;
   }
-  const fleet = deps.fleet ?? readTokensFile(tokensPath());
+  const fleet = deps.fleet ?? (tokensPath() ? readTokensFile(tokensPath()) : await fleetFromProvider());
   const { host, token, overridden } = resolveTarget(opts.device, opts, fleet);
   if (overridden) (deps.out ?? ((line) => console.log(line)))(`the token goes to ${host} (--host), not the tokens file's host`);
   return runAcceptance({ deviceFile, host, token, opts, deps });

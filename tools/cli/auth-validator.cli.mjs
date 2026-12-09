@@ -186,7 +186,6 @@ const validateHousehold = (householdId) => {
         { service: 'memos', required: ['token'], desc: 'Memos notes' },
         { service: 'payroll', required: ['auth_cookie'], desc: 'Payroll' },
         { service: 'ifttt', required: ['key'], desc: 'IFTTT automation' },
-        { service: 'fully_kiosk', required: ['password'], desc: 'Fully Kiosk' },
     ];
 
     for (const { service, required, desc } of householdAuthFiles) {

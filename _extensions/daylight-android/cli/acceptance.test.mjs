@@ -3,11 +3,16 @@ import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
+import { devicesDirIfPresent } from '../tools/devices-dir.mjs';
 import { fileURLToPath } from 'node:url';
 import {
   CAPABILITY_ROUTES, CORE_ROUTES, buildChecks, loadDeviceFile, main, parseOptions, resolveTarget, runAcceptance, selected, serveBadPayload,
 } from './acceptance.mjs';
+
+const DEVICES = devicesDirIfPresent();
+// These tests pin the household's own device files; a clone without them skips.
+const test = DEVICES ? nodeTest : (name) => nodeTest(name, { skip: 'no household device files' }, () => {});
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TOKEN = 't'.repeat(48);
@@ -119,6 +124,7 @@ async function fakeDevice({ id = 'portal', capabilities, faults = {}, settings =
       case 'POST /launch':
         if (body.package === 'com.example.absent') return json(res, 200, { ok: false, error: 'not_installed' });
         s.front = body.package; return json(res, 200, { ok: true, launched: true, component: `${body.package}/.Main` });
+      case 'GET /device-owner': return json(res, 200, { ok: true, adminFeature: true, adminActive: false, deviceOwner: false });
       case 'GET /lockdown': return json(res, 200, { ok: true, enabled: false, locked: false, mode: 'app', deviceOwner: false, homeIsKiosk: false, recallsSinceBoot: 0, foreground: s.front });
       case 'GET /debug/screenshot': res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(Buffer.from('89504e470d0a1a0a0000', 'hex'));
       case 'POST /debug/eval': return json(res, 200, { ok: true, result: 42 });
@@ -760,7 +766,7 @@ test('each kiosk device file builds checks for its own helpers only', () => {
   assert.ok(ids('portal').includes('keys.volume') && !ids('portal').includes('speaker.status'));
 });
 
-const PHONE_ONLY = ['android-auto', 'biometric', 'bookmarks', 'car-actions', 'media-service', 'notifications', 'one-tap-actions', 'quick-input', 'widgets'];
+const PHONE_ONLY = ['android-auto', 'biometric', 'bookmarks', 'car-actions', 'location', 'media-service', 'notifications', 'one-tap-actions', 'push-receiver', 'quick-input', 'widgets'];
 
 test('CORE_ROUTES matches the routes the core sources register', () => {
   const dir = join(HERE, '..', 'core', 'src', 'main');

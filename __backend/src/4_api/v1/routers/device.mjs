@@ -389,8 +389,8 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
   });
 
   // The kiosk just opened another Android app itself (e.g. the menu's Settings
-  // pairing screen). Fully lets the rest of that app's package through while it
-  // is in front, so the backend watches the foreground until the kiosk is back
+  // pairing screen). The kiosk lets the rest of that app's package through while
+  // it is in front, so the backend watches the foreground until the kiosk is back
   // and pulls it home if the trip wanders. Only packages with a policy are
   // guarded; for anything else this answers `guarded: false` and does nothing.
   router.post('/:deviceId/excursion', (req, res) => {
@@ -446,6 +446,9 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
   router.get('/:deviceId/session', asyncHandler(async (req, res) => {
     if (!requireSessions(sessionService, res)) return;
     const result = sessionService.snapshot(req.params.deviceId);
+    // Asleep or not heard from, but home can wake it: a load turns it on first
+    // (wake-and-load), so it answers as ready with nothing playing.
+    if ((result == null || !result.online) && sessionService.canWake?.(req.params.deviceId)) return res.status(204).end();
     if (result === null || result === undefined) return notFound(res);
     if (!result.online) return res.status(503).json({ offline: true, lastKnown: result.snapshot, lastSeenAt: result.lastSeenAt });
     const snap = result.snapshot;
@@ -693,9 +696,15 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
     return res.json(result.result);
   }));
 
+  // Power on when off, off when on (the phone remote's power button). The reply's
+  // `action` says which ran; turning off keeps /off's video-call guard.
   router.get('/:deviceId/toggle', asyncHandler(async (req, res) => {
     const result = await fleetService.toggle(req.params.deviceId, req.query.display);
-    return result.kind === 'not_found' ? notFound(res) : res.json(result.result);
+    if (result.kind === 'not_found') return notFound(res);
+    if (result.kind === 'busy') {
+      return res.status(409).json(buildErrorBody({ error: 'Active videocall in progress', code: ERROR_CODES.DEVICE_BUSY }));
+    }
+    return res.json(result.result);
   }));
 
   router.get('/:deviceId/screen/toggle', asyncHandler(async (req, res) => {
@@ -842,6 +851,7 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
     return res.json(result.result);
   }));
 
+  // A level 0-100, or '+' / '-' for one hardware step from the level the device reports.
   router.get('/:deviceId/volume/:level', asyncHandler(async (req, res) => {
     const parsedLevel = parseInt(req.params.level, 10);
     const result = await fleetService.volume(req.params.deviceId,

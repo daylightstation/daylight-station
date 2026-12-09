@@ -47,12 +47,36 @@ final class PianoPage implements NoteListener {
     }
 
     @Override public void controlChange(int controller, int value, int channel) {
+        controlChange(controller, value, channel, -1L);
+    }
+
+    @Override public void controlChange(int controller, int value, int channel, long t) {
         try {
             JSONObject frame = new JSONObject().put("type", "control.change").put("controller", controller).put("value", value);
             if (channel >= 0) frame.put("ch", channel);
+            // The event time, as on notes: a pedal recorded against note times must not lag them.
+            if (t > 0) frame.put("t", t);
             offer(frame);
         }
         catch (JSONException ignored) { }
+    }
+
+    /** A transport frame (seq.state, seq.ended, rec.state) for this page, in order with the notes. */
+    void offerFrame(JSONObject frame) {
+        try { offer(frame); } catch (JSONException ignored) { }
+    }
+
+    /** Largest pianoSeq argument: a load part of a few thousand rows fits well inside it. */
+    static final int SEQ_ARG_MAX = 256 * 1024;
+
+    /** {"m": "seq.play", "a": {...}} to the transport; the answer as JSON text, "" when refused. */
+    static String seq(dev.daylightstation.daylight.core.spi.PianoTransport transport, String owner, String arg) throws JSONException {
+        if (transport == null || arg == null || arg.isEmpty() || arg.length() > SEQ_ARG_MAX) return "";
+        JSONObject request = new JSONObject(arg);
+        String method = request.optString("m", "");
+        if (!method.startsWith("seq.") && !method.startsWith("rec.")) return "";
+        JSONObject reply = transport.call(owner, method, request.optJSONObject("a"));
+        return reply == null ? "" : reply.toString();
     }
 
     static boolean send(PianoOutput out, String arg) throws JSONException {

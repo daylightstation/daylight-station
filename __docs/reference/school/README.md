@@ -163,8 +163,8 @@ week. Future modules cannot be opened early.
 
 ## 1. What School is
 
-The Portal — a repurposed Facebook Portal panel, touch-only, running FullyKiosk
-— **is** the school device, the way the living-room screen is the TV. Its
+The Portal — a repurposed Facebook Portal panel, touch-only, running the
+DaylightStation Android app — **is** the school device, the way the living-room screen is the TV. Its
 screen renders the School app as its whole surface rather than a menu
 containing a School entry.
 
@@ -1876,11 +1876,10 @@ school:
 The first returns an abandoned launch card to the keypad. The second turns off
 the display only while the keypad is idle; activity resets it, and cards,
 runners, scans, and in-flight requests suppress it. The keypad always provides
-a two-tap **Turn off screen** control. Screen-off first uses Fully Kiosk's local
-JavaScript control bridge. When that bridge is absent (as on the Facebook
-Portal), it falls back to the registered screen device's backend FKB REST
-adapter. The panel stays on and shows a visible failure only when both paths
-fail; standalone browser School never sends a physical-device command.
+a two-tap **Turn off screen** control. Screen-off uses the kiosk app's page
+bridge (`screenOff()` in `frontend/src/lib/kioskBridge.js`, `daylight.screen(false)`).
+When that fails the panel stays on and shows a visible failure; standalone
+browser School never sends a physical-device command.
 
 The locked resting screen is a stable two-pane wall: the keypad takes a third
 of the panel and a read-only per-learner status board the other two thirds.

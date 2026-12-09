@@ -9,7 +9,7 @@ import { FilesystemProxyMediaRepository } from "#adapters/proxy/FilesystemProxyM
 import { TalkAudioRendition } from "../adapters/text/TalkAudioRendition.mjs";
 import { FilesystemProxyAssetCache } from "#adapters/proxy/FilesystemProxyAssetCache.mjs";
 import { KomgaCompositeImageSource } from "#adapters/proxy/KomgaCompositeImageSource.mjs";
-import { XploreThumbnailSource } from "#adapters/proxy/XploreThumbnailSource.mjs";
+import { DeviceFileThumbnailSource } from "#adapters/proxy/DeviceFileThumbnailSource.mjs";
 import { HttpDynamicStreamGateway } from "#adapters/proxy/HttpDynamicStreamGateway.mjs";
 import { RegistryPlaybackStreamGateway } from "#adapters/proxy/RegistryPlaybackStreamGateway.mjs";
 import { RegistrySubtitleStreamGateway } from "#adapters/proxy/RegistrySubtitleStreamGateway.mjs";
@@ -47,8 +47,8 @@ export function createCatalogProxyServices({ logger, mediaBasePath, registry, pr
   const remoteThumbnailService = retroarchProxy
     ? new RemoteThumbnailService({
       cache: proxyAssetCache,
-      source: new XploreThumbnailSource({
-        baseUrl: retroarchProxy.baseUrl,
+      source: new DeviceFileThumbnailSource({
+        fileSource: retroarchProxy.fileSource,
         thumbnailsPath: retroarchProxy.thumbnailsPath,
       }),
       delay: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),

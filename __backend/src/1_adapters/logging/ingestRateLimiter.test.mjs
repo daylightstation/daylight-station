@@ -4,7 +4,7 @@ import { createIngestRateLimiter, ingestRateKey } from './ingestRateLimiter.mjs'
 const evt = (over = {}) => ({
   event: 'bridge.socket-error',
   level: 'error',
-  context: { app: 'piano-kiosk', component: 'piano-bridge-notes', ip: '172.30.40.88', userAgent: 'Mac/Chrome151' },
+  context: { app: 'piano-kiosk', component: 'midi-notes', ip: '172.30.40.88', userAgent: 'Mac/Chrome151' },
   ...over,
 });
 
@@ -48,7 +48,7 @@ describe('ingestRateLimiter', () => {
       data: { throttledEvent: 'bridge.socket-error', throttledLevel: 'error', phase: 'throttling' },
     });
     // The summary carries the client, so a flood is traceable to its origin.
-    expect(first.summary.context).toMatchObject({ ip: '172.30.40.88', component: 'piano-bridge-notes' });
+    expect(first.summary.context).toMatchObject({ ip: '172.30.40.88', component: 'midi-notes' });
   });
 
   it('does not emit a summary on every suppressed event', () => {

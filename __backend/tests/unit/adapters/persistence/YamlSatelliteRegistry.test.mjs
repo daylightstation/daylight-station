@@ -33,6 +33,26 @@ describe('YamlSatelliteRegistry', () => {
     assert.strictEqual(s.mediaPlayerEntity, 'media_player.kitchen');
   });
 
+  it('loads an in-process satellite without a token, found only by id', async () => {
+    const cfg = makeFakeConfigService({
+      satellites: [{ id: 'car', in_process: true, allowed_skills: ['memory'], scopes_allowed: ['memory:**'] }],
+    });
+    const registry = new YamlSatelliteRegistry({ configService: cfg, logger: console });
+    await registry.load();
+    const car = await registry.findById('car');
+    assert.strictEqual(car.id, 'car');
+    assert.strictEqual(car.mediaPlayerEntity, null);
+    assert.strictEqual(await registry.findByToken(''), null);
+    assert.strictEqual((await registry.list()).length, 1);
+  });
+
+  it('skips a token-less satellite that is not in-process', async () => {
+    const cfg = makeFakeConfigService({ satellites: [{ id: 'lost', media_player_entity: 'media_player.x', allowed_skills: ['memory'] }] });
+    const registry = new YamlSatelliteRegistry({ configService: cfg, logger: { warn() {}, info() {} } });
+    await registry.load();
+    assert.strictEqual(await registry.findById('lost'), null);
+  });
+
   it('returns null for unknown token', async () => {
     const cfg = makeFakeConfigService({ satellites: [] });
     const registry = new YamlSatelliteRegistry({ configService: cfg, logger: console });

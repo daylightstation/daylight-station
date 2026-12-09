@@ -16,6 +16,9 @@ import { InMemoryPushDeviceRegistry } from '#adapters/notification/InMemoryPushD
 import { attachAndroidPushBusListener } from '#adapters/notification/AndroidPushBusListener.mjs';
 import { InboxTokenPushDeviceAuth } from '#adapters/notification/InboxTokenPushDeviceAuth.mjs';
 import { CompositePushChannel } from '#apps/notification/CompositePushChannel.mjs';
+
+/** How long a car message stays answerable by voice: one drive's worth. */
+const CAR_REPLY_TTL_MS = 15 * 60 * 1000;
 import { RespondToNotificationAction } from '#apps/notification/usecases/RespondToNotificationAction.mjs';
 import { NotificationPolicy } from '#domains/notification/services/NotificationPolicy.mjs';
 import { YamlNotificationLedgerStore } from '#adapters/persistence/yaml/YamlNotificationLedgerStore.mjs';
@@ -66,7 +69,7 @@ export const DEFAULT_PREFERENCES = DEFAULT_NOTIFICATION_PREFERENCES;
  * @param {Function} [deps.timezone] - () => the household's IANA zone, for reminder times.
  * @param {Object} [deps.logger]
  * @returns {Object} { container, notificationService, ledgerStore, pushDevices,
- *   notificationActions, calendarReminders, dismissPush }
+ *   notificationActions, calendarReminders, dismissPush, carMessageText }
  */
 export function bootstrapNotifications(deps = {}) {
   const {
@@ -91,7 +94,16 @@ export function bootstrapNotifications(deps = {}) {
     attachAndroidPushBusListener({ eventBus, registry: pushDevices, clock: pushClock, deviceAuth: pushDeviceAuth, logger });
   }
   const haPush = new PushNotificationAdapter({ haGateway, resolveNotifyService, publicUrl, logger });
-  const androidPush = eventBus?.sendToClient ? new AndroidAppPushAdapter({ eventBus, registry: pushDevices, clock: pushClock, logger }) : null;
+  const androidPush = eventBus?.sendToClient ? new AndroidAppPushAdapter({
+    eventBus, registry: pushDevices, clock: pushClock, logger,
+    // A car message's reply nonce: one phone, the notification id, for a 15-minute drive window.
+    issueReplyChallenge: typeof deviceProofs?.issueChallenge === 'function'
+      ? ({ deviceId, subject }) => {
+        const issued = deviceProofs.issueChallenge({ deviceId, context: 'notification:press', subject, ttlMs: CAR_REPLY_TTL_MS });
+        return issued?.ok ? issued.challenge : null;
+      }
+      : null,
+  }) : null;
 
   const adapters = [
     new AppNotificationAdapter({ eventBus }),
@@ -144,7 +156,9 @@ export function bootstrapNotifications(deps = {}) {
   // Takes a card away by tag on a user's app devices (an approval another approver answered).
   const dismissPush = ({ username, tag }) => androidPush?.dismiss({ username, tag }) ?? [];
 
-  return { container, notificationService, ledgerStore, pushDevices, notificationActions, calendarReminders, dismissPush };
+  // What a car message said, for the agent answering its reply (null without the Android link).
+  const carMessageText = (id) => androidPush?.carMessageText?.(id) ?? null;
+  return { container, notificationService, ledgerStore, pushDevices, notificationActions, calendarReminders, dismissPush, carMessageText };
 }
 
 /**

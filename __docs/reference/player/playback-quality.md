@@ -236,7 +236,8 @@ explicit quality (no cap, no `transcode`, not `adaptive=false`) and an unexpired
 entry exists, the remembered rung becomes the play's quality exactly as explicit
 quality would: `maxResolution`/`maxVideoBitrate` on the response and in the
 stream URL, plus `qualitySource: "risk-memory"`, and `playback.start-rung` is
-logged. Explicit quality always wins. Like any cap, the ceiling forces a video
+logged. Capacity admission (next section) can lower it further, and then the
+source reads `"admission"`. Explicit quality always wins. Like any cap, the ceiling forces a video
 encode; entries come only from plays that were already re-encoded.
 
 The Player (`hooks/useQualityLadder.js`) sends its display (`?device=` id,
@@ -253,6 +254,59 @@ only that snapshot. A write re-reads the file, applies one outcome, replaces
 it atomically and refreshes the snapshot. A Dropbox conflicted copy beside it
 is never read; an unreadable file reads as empty (`playback.risk-memory.unreadable`)
 and the next write replaces it. Config changes take effect on restart.
+
+## Capacity admission
+
+A new video encode that would land on a busy encoder starts a rung lower
+instead of starting at the top rung and starving. It is part of the automatic
+ladder and is off with it (`adaptive_quality.enabled`). It is also off until
+the household turns it on with `admission.enabled: true`.
+
+```yaml
+# household player config
+adaptive_quality:
+  enabled: true
+  admission:
+    enabled: true
+    busy_encodes: 3          # encodes already running at which a new one starts lower
+    busy_load_per_core: 1.5  # one-minute host load per core at which a new one starts lower
+```
+
+On `/api/v1/play/...`, for a play whose provider description says the picture
+will be re-encoded (`expectedConversion: "video"`, judged on the request's own
+quality) and which has no explicit quality, the server reads two numbers:
+
+- **Running encodes**: Plex's `GET /transcode/sessions`, counting sessions whose
+  `videoDecision` is `transcode` and that are not `complete` (every client's,
+  not only this app's). The count is cached for 5 s and a read that has not
+  answered within 1 s counts as unknown.
+- **Host load per core**: the one-minute load average over the CPU count. In
+  the container this is the host's load (load average is not namespaced).
+
+Each busy signal lowers the start by one resolution rung of the ladder table,
+from the top rung or from risk memory's remembered rung: three running encodes
+start the fourth at 720p/4000, and a host that is also loaded starts it at
+480p/2000. Never below the floor, and a play is never refused. An unknown
+number changes nothing. The load is read only for a play admission could
+lower: a direct play, a remux, audio, a person's quality choice and
+`adaptive=false` never wait on it. Load is a start hint only; nothing steps a
+play down mid-play from it (the ladder does that from delivery evidence).
+
+The ceiling then travels exactly like risk memory's: `maxResolution` /
+`maxVideoBitrate` on the response and in the stream URL, `qualitySource:
+"admission"`, and the client's ladder steps on from it if the play still
+starves. A ladder step from an admitted start is reported to risk memory like
+any other step, so a play admitted low on a busy evening can be remembered low;
+risk memory's expiry and healthy-play demotion bound that. Log rows:
+`playback.admission` (info, the ceiling with `busy`, `activeEncodes`,
+`loadPerCore`, `from`), `playback.admission.full-rung` (debug),
+`playback.admission.census-timeout` / `census-failed` (warn), and
+`playback.admission.ready` at boot.
+
+The decision is `domain/playback/decideAdmission.mjs` (pure); the load read is
+`adapters/playback/ConversionLoadProbe.mjs` (port `IConversionLoadProbe`) with
+the Plex count from `adapters/plex/PlexTranscodeCensus.mjs`, composed in
+`app.mjs`.
 
 ## Quality while a movie is held
 

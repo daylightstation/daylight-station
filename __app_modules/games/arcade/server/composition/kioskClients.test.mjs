@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createArcadeKioskClient } from './kioskClients.mjs';
-import { FullyKioskRestClient } from '#adapters/devices/FullyKioskRestClient.mjs';
 import { DaylightAndroidArcadeKioskClient } from '../adapters/devices/DaylightAndroidArcadeKioskClient.mjs';
 
 const quiet = { debug() {}, info() {}, warn: vi.fn(), error() {} };
@@ -10,34 +9,10 @@ function http(response = { status: 200, data: { ok: true, foreground: 'net.examp
   return { get: vi.fn(async () => response), post: vi.fn(async () => response), delete: vi.fn() };
 }
 const configService = {
-  getHouseholdAuth: vi.fn(ref => (ref === 'fullykiosk' ? { password: 'pw' } : { 'livingroom-tv': { token: TOKEN } })),
+  getHouseholdAuth: vi.fn(() => ({ 'livingroom-tv': { token: TOKEN } })),
 };
 
 describe('createArcadeKioskClient', () => {
-  it('builds a Fully client for a fully-kiosk device, with the password from auth', async () => {
-    const httpClient = http({ status: 200, data: { foregroundApp: 'x' } });
-    const client = createArcadeKioskClient({
-      deviceId: 'livingroom-tv',
-      control: { provider: 'fully-kiosk', host: 'fully.test', port: 2323, auth_ref: 'fullykiosk' },
-      configService, httpClient, logger: quiet,
-    });
-
-    expect(client).toBeInstanceOf(FullyKioskRestClient);
-    await client.command('deviceInfo');
-    const url = new URL(httpClient.get.mock.calls[0][0]);
-    expect(url.host).toBe('fully.test:2323');
-    expect(url.searchParams.get('password')).toBe('pw');
-  });
-
-  it('keeps building a Fully client when no provider is named, as before', () => {
-    const client = createArcadeKioskClient({
-      deviceId: 'livingroom-tv',
-      control: { host: 'fully.test', port: 2323, password: 'inline' },
-      configService, httpClient: http(), logger: quiet,
-    });
-    expect(client).toBeInstanceOf(FullyKioskRestClient);
-  });
-
   it('builds the Android kiosk client for a daylight-android device, with the per-device token as a header', async () => {
     const httpClient = http();
     const client = createArcadeKioskClient({
@@ -47,8 +22,8 @@ describe('createArcadeKioskClient', () => {
     });
 
     expect(client).toBeInstanceOf(DaylightAndroidArcadeKioskClient);
-    const result = await client.command('deviceInfo');
-    expect(result.data.foregroundApp).toBe('net.example.kiosk');
+    const result = await client.readForeground();
+    expect(result.data.foreground).toBe('net.example.kiosk');
     const [url, config] = httpClient.get.mock.calls[0];
     expect(url).toBe('http://kiosk.test:8780/lockdown');
     expect(config.headers['X-Daylight-Token']).toBe(TOKEN);
@@ -63,7 +38,7 @@ describe('createArcadeKioskClient', () => {
       configService, httpClient, logger: quiet,
     });
 
-    await client.command('deviceInfo');
+    await client.readForeground();
 
     expect(httpClient.get.mock.calls[0][1].headers['X-Daylight-Token']).toBe(TOKEN);
     expect(quiet.warn).toHaveBeenCalledWith('arcade.kiosk.inline_token_ignored', { deviceId: 'livingroom-tv' });
@@ -77,5 +52,13 @@ describe('createArcadeKioskClient', () => {
       configService, httpClient: http(), logger: quiet,
     })).toBeNull();
     expect(quiet.warn).toHaveBeenCalledWith('arcade.kiosk.unconfigured', { deviceId: 'livingroom-tv', provider: 'daylight-android' });
+  });
+
+  it('returns null for a device on any other provider, or none', () => {
+    for (const control of [{ provider: 'websocket', host: 'panel.test' }, { host: 'panel.test', port: 2323 }]) {
+      quiet.warn.mockClear();
+      expect(createArcadeKioskClient({ deviceId: 'panel', control, configService, httpClient: http(), logger: quiet })).toBeNull();
+      expect(quiet.warn).toHaveBeenCalledWith('arcade.kiosk.unconfigured', { deviceId: 'panel', provider: control.provider ?? null });
+    }
   });
 });

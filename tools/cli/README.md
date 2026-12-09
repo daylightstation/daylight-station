@@ -416,46 +416,19 @@ concert-index: where the music and the talk are inside a concert video
 
 Typical run: `chapters`, then `classify` where the media lives, then `evidence` from their output. `classify` needs [uv](https://docs.astral.sh/uv/) (the script declares its own dependencies), or `--python` pointing at an interpreter with `panns_inference`, `torch` and `numpy` installed. The first run downloads the model checkpoint.
 
-## Piano Bridge Bluetooth controls
+## Piano tablet Bluetooth controls
 
-The standalone bridge CLI runs through `node tools/cli/pianobridge.cli.mjs`. It shares
-its implementation with the application's CLI entry and satellite `pbctl.mjs`,
-including diagnostic, payload, kiosk, audio, and MIDI commands. Set `PB_HOST` to
-the target bridge's `host:port` before using it.
-
-```bash
-node tools/cli/pianobridge.cli.mjs bluetooth          # actual adapter/device state
-node tools/cli/pianobridge.cli.mjs bluetooth list     # alias for status
-node tools/cli/pianobridge.cli.mjs bluetooth scan     # discovery for 12000 ms
-node tools/cli/pianobridge.cli.mjs bluetooth scan 5000
-node tools/cli/pianobridge.cli.mjs bluetooth stop
-node tools/cli/pianobridge.cli.mjs bluetooth pair "$ADDRESS"
-node tools/cli/pianobridge.cli.mjs bluetooth unpair "$ADDRESS"
-node tools/cli/pianobridge.cli.mjs bluetooth connect "$ADDRESS" audio
-node tools/cli/pianobridge.cli.mjs bluetooth disconnect "$ADDRESS" midi
-node tools/cli/pianobridge.cli.mjs bluetooth power on
-node tools/cli/pianobridge.cli.mjs bluetooth power off
-node tools/cli/pianobridge.cli.mjs bluetooth confirm "$ADDRESS" yes
-node tools/cli/pianobridge.cli.mjs bluetooth confirm "$ADDRESS" no
-node tools/cli/pianobridge.cli.mjs bluetooth pin "$ADDRESS" "$PAIRING_PIN"
-node tools/cli/pianobridge.cli.mjs bluetooth cancel "$ADDRESS"
-```
-
-`ADDRESS` is the device's six-byte colon-separated Bluetooth address. Both
-`connect` and `disconnect` accept `audio` or `midi`. Scan durations must be whole
-milliseconds from 1000 through 30000. PINs must contain 1–16 UTF-8 bytes without
-control characters; CLI output redacts submitted PINs and PIN/passkey fields.
-Capabilities in `bluetooth status` describe which actions the running bridge
-supports; unsupported operations return an error.
-
-Actions send JSON to `/bluetooth/*`. An accepted request reports acceptance;
-poll `bluetooth status` for observed bonding and connection state. A successful
-POST alone does not establish a connection. Invalid arguments, HTTP failures,
-bridge errors, malformed responses, and transport failures exit nonzero.
-Bluetooth controls use the bridge API directly without opening Android Settings.
-
-Run the CLI contract tests without contacting a device:
+The piano tablet's Bluetooth roles (the MIDI link and the speaker) are served by the
+DaylightStation Android app's `bluetooth-controls` capability. Use the generic device
+CLI against its routes (`GET /bluetooth`, `POST /bluetooth/{scan, scan/stop, pair,
+unpair, connect, disconnect, pairing, power}`; see `__docs/reference/android/README.md`):
 
 ```bash
-node --test __app_modules/learning/piano/cli/bluetooth-control.test.mjs
+node tools/cli/daylight-device.cli.mjs piano get /bluetooth
+node tools/cli/daylight-device.cli.mjs piano post /bluetooth/scan '{"durationMs":12000}'
+node tools/cli/daylight-device.cli.mjs piano post /bluetooth/connect '{"address":"AA:BB:CC:DD:EE:FF","profile":"midi"}'
 ```
+
+An accepted request reports acceptance; read `GET /bluetooth` for the observed bonding
+and connection state.
+

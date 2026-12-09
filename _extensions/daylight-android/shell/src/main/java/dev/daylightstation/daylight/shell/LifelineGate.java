@@ -50,6 +50,11 @@ final class LifelineGate {
                 if (!loaderReady) return new Refusal(503, "loader not ready");
                 if (!post) return new Refusal(405, "POST only");
                 return null;
+            case "/update":
+                // Needs no loader either: it replaces a payload that cannot serve.
+                if (!post) return new Refusal(405, "POST only");
+                if (!(hasUrl && hasSha256)) return new Refusal(400, "url and sha256 required");
+                return null;
             case "/owner/release":
                 // Needs no loader: it is for a device whose payload cannot be started.
                 if (!post) return new Refusal(405, "POST only");

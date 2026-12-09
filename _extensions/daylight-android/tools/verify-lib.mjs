@@ -286,11 +286,16 @@ export const EXPECTED_COMPONENTS = {
   'receiver dev.daylightstation.daylight.shell.InstallReceiver': { exported: false, permission: null },
   // BOOT_COMPLETED and MY_PACKAGE_REPLACED are protected broadcasts: only the system sends them.
   'receiver dev.daylightstation.daylight.shell.BootReceiver': { exported: true, permission: null },
+  // device-owner. The admin receiver keeps the class name it had under lockdown: Android
+  // stores the device owner by that name, and the Portal is owner with it.
   'receiver dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver': { exported: true, permission: BIND_ADMIN },
-  'service dev.daylightstation.daylight.cap.lockdown.shell.DaylightOwnerService': { exported: true, permission: BIND_ADMIN },
+  'service dev.daylightstation.daylight.cap.deviceowner.shell.DaylightOwnerService': { exported: true, permission: BIND_ADMIN },
+  // Gives device ownership up. Only adb (the shell user) and the system hold DUMP.
+  'receiver dev.daylightstation.daylight.cap.deviceowner.shell.ReleaseOwnerReceiver': { exported: true, permission: 'android.permission.DUMP' },
   'service dev.daylightstation.daylight.cap.accessibility.shell.DaylightAccessibilityService': { exported: true, permission: 'android.permission.BIND_ACCESSIBILITY_SERVICE' },
   'provider dev.daylightstation.daylight.cap.micbridge.shell.MicAnchorProvider': { exported: false, permission: null },
   'provider dev.daylightstation.daylight.cap.synth.shell.SynthEngineProvider': { exported: false, permission: null },
+  'activity dev.daylightstation.daylight.cap.widgets.shell.FleetMemberActivity': { exported: false, permission: null },
   'activity dev.daylightstation.daylight.cap.widgets.shell.FreematicsActivity': { exported: false, permission: null },
   'activity dev.daylightstation.daylight.cap.widgets.shell.PhoneHomeActivity': { exported: true, permission: null },
   'receiver dev.daylightstation.daylight.cap.widgets.shell.ButtonWidgetProvider': { exported: false, permission: null },
@@ -378,6 +383,7 @@ export const EXPECTED_COMPONENTS = {
   // An approval push's terms sheet and deny message: started only by ApprovalActivity.
   'activity dev.daylightstation.daylight.cap.pushreceiver.shell.TermsActivity': { exported: false, permission: null },
   // BOOT_COMPLETED, MY_PACKAGE_REPLACED: sent by the system, which reaches a receiver that is not exported.
+  'receiver dev.daylightstation.daylight.cap.pushreceiver.shell.CarReplyReceiver': { exported: false, permission: null },
   'receiver dev.daylightstation.daylight.cap.pushreceiver.shell.PushBootReceiver': { exported: false, permission: null },
   // The biometric prompt for one IdentityConfirmation: started only by this app's payload.
   'activity dev.daylightstation.daylight.cap.biometric.shell.ConfirmActivity': { exported: false, permission: null },

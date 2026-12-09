@@ -11,7 +11,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('../../../../../frontend/src/lib/api.mjs', () => ({ DaylightAPI: h.DaylightAPI }));
-vi.mock('../../../../../frontend/src/lib/fkb.js', () => ({ launchIntent: h.launchIntent }));
+vi.mock('../../../../../frontend/src/lib/kioskBridge.js', () => ({ launchIntent: h.launchIntent }));
 vi.mock('../../../../../frontend/src/services/WebSocketService.js', () => ({ wsService: { send: h.send } }));
 // Capture the subscriber so tests can push messages at it directly.
 vi.mock('../../../../../frontend/src/hooks/useWebSocket.js', () => ({
@@ -189,13 +189,13 @@ describe('useKioskLaunchCommand', () => {
     ));
   });
 
-  it('reports when FKB is unavailable', async () => {
+  it('reports when the kiosk bridge is unavailable', async () => {
     h.launchIntent.mockReturnValue(false);
     mount();
     await deliver({ deviceId: 'yellow-room-tablet', contentId: CONTENT });
 
     await waitFor(() => expect(h.send).toHaveBeenCalledWith(
-      expect.objectContaining({ ok: false, error: 'fkb_unavailable' })
+      expect.objectContaining({ ok: false, error: 'kiosk_bridge_unavailable' })
     ));
   });
 

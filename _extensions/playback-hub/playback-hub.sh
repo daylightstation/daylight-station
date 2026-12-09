@@ -53,6 +53,7 @@ HUB_RECOVERY_COOLDOWN=1800       # seconds between daemon self-restarts; prevent
 CAST_PAGE_WAIT_SEC=20            # cast reconnect ladder: seconds to wait for a link after a page or a power-cycle
 CAST_POWER_OFF_SEC=4             # seconds a public speaker's light stays off in a power-cycle
 CAST_BOOT_SEC=15                 # seconds a public speaker needs to boot after its light comes back on
+AUTO_REPAIR_GAP_SEC=3600         # one auto re-pair per speaker per hour at most (auto_repair: true)
 CAST_REPAIR_WAIT_SEC=30          # seconds to wait for a link after a re-pair
 CAST_RECONNECT_SEC_DEFAULT=60    # default `cast_reconnect_sec`: how long a public cast that dropped is held open for its speaker
 CAST_PLAY_WAKE_SEC=20            # a play's wake window: seconds a speaker gets to connect by itself before the cast check starts its ladder (scheduled wakes get BT_WAKE_TIMEOUT)
@@ -2373,6 +2374,95 @@ cast_step_log() {
     logev "$tag" cast.reconnect step="$step" result="$result" took_sec="$(( $(cast_now) - t0 ))" "$@"
 }
 
+# How a powered speaker enters pairing mode, from its config:
+#   pair_mode: { cycles: 1, off_sec: 4, on_sec: 2, boot_sec: 15 }
+# cycles   off->on power cycles through its switch (some bulbs want three)
+# off_sec  how long each off lasts
+# on_sec   how long it stays on between cycles (not after the last)
+# boot_sec after the last on, before the scan for it
+# Missing keys take today's single cycle (CAST_POWER_OFF_SEC, CAST_BOOT_SEC).
+#   args: slot -> "cycles off_sec on_sec boot_sec"
+pair_mode_recipe() {
+    local dj; dj=$(cast_device_json "$1"); [[ -n "$dj" ]] || dj='{}'
+    jq -r --argjson off "$CAST_POWER_OFF_SEC" --argjson boot "$CAST_BOOT_SEC" '
+        (.pair_mode // {}) as $p
+        | def n($v; $d): if ($v|type) == "number" and $v >= 0 then ($v|floor) else $d end;
+          "\(n($p.cycles; 1) | if . < 1 then 1 else . end) \(n($p.off_sec; $off)) \(n($p.on_sec; 2)) \(n($p.boot_sec; $boot))"
+    ' <<< "$dj" 2>/dev/null || echo "1 $CAST_POWER_OFF_SEC 2 $CAST_BOOT_SEC"
+}
+
+# The recipe's power cycles, ending on (the boot wait is the caller's).
+#   args: entity tag cycles off_sec on_sec
+pair_mode_cycle() {
+    local entity="$1" tag="$2" cycles="$3" off="$4" on="$5" i
+    for (( i = 1; i <= cycles; i++ )); do
+        ha_call_service switch turn_off "$entity" || true
+        cast_sleep "$off"
+        ha_call_service switch turn_on "$entity" || true
+        (( i < cycles )) && cast_sleep "$on"
+    done
+    logev "$tag" bt.pair_mode cycles="$cycles" off_sec="$off" on_sec="$on"
+}
+
+# auto_repair: true on a speaker the hub powers (ha_entity_id): re-pair it when
+# its pairing drops, with no cast waiting. slot_link.py's keeper asks (a bond
+# gone, or a powered speaker away for minutes while something wants it); this
+# decides. Never on an unpowered speaker (its light reads off: nothing dropped,
+# it is off), never while a cast owns the slot (its reconnect ladder re-pairs),
+# once an hour at most, one at a time. The light ends on, as it was found.
+#   args: slot [adapter] [why]
+auto_repair_slot() {
+    local slot="$1" adapter="${2:-}" why="${3:-requested}" dj mac name entity label tag dir ctrl
+    dj=$(cast_device_json "$slot")
+    [[ -n "$dj" ]] || return 1
+    mac=$(jq -r '.mac' <<< "$dj"); name=$(jq -r '.name // "device"' <<< "$dj")
+    entity=$(jq -r '.ha_entity_id // empty' <<< "$dj"); label=$(speaker_label "$dj")
+    tag=$(device_tag "$slot" "$mac" "$name"); dir=$(slot_dir "$slot")
+    if [[ "$(jq -r '.auto_repair // false' <<< "$dj")" != true || -z "$entity" ]]; then
+        logev "$tag" bt.auto_repair result=skipped why=not_enabled; return 0
+    fi
+    if is_armed_for_play "$slot"; then
+        logev "$tag" bt.auto_repair result=skipped why=cast_owns; return 0
+    fi
+    exec 7>"$dir/.auto_repair.lock"
+    if command -v flock >/dev/null 2>&1 && ! flock -n 7; then
+        logev "$tag" bt.auto_repair result=skipped why=running; return 0
+    fi
+    local last now; last=$(cat "$dir/.last_auto_repair" 2>/dev/null) || last=0
+    [[ "$last" =~ ^[0-9]+$ ]] || last=0; now=$(cast_now)
+    if (( now - last < AUTO_REPAIR_GAP_SEC )); then
+        logev "$tag" bt.auto_repair result=skipped why=recent ago_sec="$(( now - last ))"; return 0
+    fi
+    if [[ "$(ha_get_state "$entity" 2>/dev/null)" != "on" ]]; then
+        logev "$tag" bt.auto_repair result=skipped why=unpowered; return 0
+    fi
+    ctrl="$adapter"
+    [[ -n "$ctrl" ]] || ctrl=$(hci_for_mac "$mac" 2>/dev/null) || ctrl=""
+    [[ -n "$ctrl" ]] || ctrl=$(jq -r '.adapter // empty' <<< "$dj")
+    [[ -n "$ctrl" ]] || ctrl=$(cat "$dir/.last_adapter" 2>/dev/null) || ctrl=""
+    if [[ -z "$ctrl" ]]; then
+        logev "$tag" bt.auto_repair result=skipped why=no_adapter; return 0
+    fi
+    echo "$now" > "$dir/.last_auto_repair"
+    local cycles off on boot; read -r cycles off on boot <<< "$(pair_mode_recipe "$slot")"
+    logev "$tag" bt.auto_repair result=start why="$why" adapter="$ctrl" cycles="$cycles"
+    cast_keeper_hold "$slot" $(( 120 + cycles * (off + on) + boot ))
+    : > "$dir/.cast_unbonded"; rm -f "$dir/.cast_unbonded_alerted"
+    bt_remove_bond_on_controller "$ctrl" "$mac" || true
+    pair_mode_cycle "$entity" "$tag" "$cycles" "$off" "$on"
+    cast_sleep "$boot"
+    if bt_repair_on_controller "$ctrl" "$mac"; then
+        rm -f "$dir/.cast_unbonded" "$dir/.cast_unbonded_alerted"
+        echo "$ctrl" > "$dir/.last_adapter"
+        logev "$tag" bt.auto_repair result=ok adapter="$ctrl"
+    else
+        logev "$tag" bt.auto_repair result=fail adapter="$ctrl"
+        cast_unpaired_alert "$slot" "$label" "$tag"
+    fi
+    cast_keeper_hold "$slot" 0
+    return 0
+}
+
 # The re-pair: remove the bond, power-cycle so the speaker boots into pairing
 # mode, pair on the same controller. Once the bond is gone the pair attempt
 # always runs, even if the cast ends meanwhile (the speaker would otherwise be
@@ -2396,14 +2486,26 @@ cast_repair() {
     logev "$tag" cast.unbonded adapter="$ctrl"
     bt_remove_bond_on_controller "$ctrl" "$mac" || true
 
+    # The speaker's own pairing-mode recipe (pair_mode_recipe): every cycle but
+    # the last runs whole here; the last one's off and on follow the cast's
+    # light rules below.
+    local cycles off on boot i
+    read -r cycles off on boot <<< "$(pair_mode_recipe "$slot")"
     local did_off=no
     if cast_mine "$slot" "$id"; then
+        for (( i = 1; i < cycles; i++ )); do
+            ha_call_service switch turn_off "$entity" || true
+            cast_sleep "$off"
+            ha_call_service switch turn_on "$entity" || true
+            cast_sleep "$on"
+        done
         ha_call_service switch turn_off "$entity" || true
         did_off=yes
-        cast_sleep "$CAST_POWER_OFF_SEC"
+        cast_sleep "$off"
     fi
     case "$(cast_fate "$slot" "$id")" in
-        mine) ha_call_service switch turn_on "$entity" || true ;;
+        mine) ha_call_service switch turn_on "$entity" || true
+              logev "$tag" bt.pair_mode cycles="$cycles" off_sec="$off" on_sec="$on" ;;
         superseded)   # the newer cast owns the light; only undo this cycle's own off
             [[ "$did_off" == yes ]] && { ha_call_service switch turn_on "$entity" || true; } ;;
         gone)
@@ -2413,7 +2515,7 @@ cast_repair() {
                 forced=yes
             fi ;;
     esac
-    cast_sleep "$CAST_BOOT_SEC"
+    cast_sleep "$boot"
     # A stop during the boot wait ends the session, which can switch the light
     # (the speaker's power) back off. The bond is already gone, so pairing an
     # unpowered speaker would fail and leave it unpaired for nothing: power it
@@ -2423,11 +2525,12 @@ cast_repair() {
         logev "$tag" cast.light_on_for_repair entity="$entity" reason=stopped_during_boot
         ha_call_service switch turn_on "$entity" || true
         forced=yes
-        cast_sleep "$CAST_BOOT_SEC"
+        cast_sleep "$boot"
     fi
 
     if bt_repair_on_controller "$ctrl" "$mac"; then
         rm -f "$dir/.cast_unbonded" "$dir/.cast_unbonded_alerted"
+        echo "$ctrl" > "$dir/.last_adapter"
         logev "$tag" cast.repaired result=ok adapter="$ctrl"
     else
         logev "$tag" cast.repaired result=fail adapter="$ctrl"
@@ -4637,6 +4740,41 @@ cmd_ipc() { # slot json -> 0 applied, 1 skipped (reason on stdout)
 # and its connect/watchdog path starts a cast on a slot that had no mpv at the
 # tap; this job never does either.
 #   args: slot cast_id device_json mpv_pid_at_tap (empty: no mpv then)
+# A cast to a speaker with no player at the tap. Not connected: the daemon's
+# connect handler starts the armed queue when it connects. Already connected
+# with no player: no connect will come, so the job starts the cast itself.
+# Before 2026-12-08 the job returned here, and a connected, idle bulb sat armed
+# with no player until every phone's start timed out. start_playback's own
+# slot lock keeps a watchdog respawn at the same moment from starting a second.
+play_job_start_idle() {
+    local slot="$1" cid="$2" device_json="$3" tag="$4" mac="$5" dir="$6"
+    if ! cast_mine "$slot" "$cid"; then
+        logev "$tag" cast.play_job result=superseded step=start; return 0
+    fi
+    local device_path="" conn=""
+    if device_path=$(device_path_for_mac "$mac" 2>/dev/null); then
+        conn=$(busctl --system get-property org.bluez "$device_path" \
+            org.bluez.Device1 Connected 2>/dev/null)
+    fi
+    if [[ "$conn" != "b true" ]]; then
+        logev "$tag" cast.play_job result=waiting step=start why=not_connected; return 0
+    fi
+    local pid; pid=$(cat "$dir/mpv.pid" 2>/dev/null) || pid=""
+    if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+        logev "$tag" cast.play_job result=skipped step=start why=player_running; return 0
+    fi
+    local queue_url; queue_url=$(armed_queue_url "$slot")
+    if [[ -z "$queue_url" ]]; then
+        logev "$tag" cast.play_job result=skipped step=start why=no_queue; return 0
+    fi
+    logev "$tag" cast.play_job result=starting step=start
+    start_playback "$slot" "$tag" "$mac" "$queue_url" "$(selected_shuffle "$device_json")" \
+        "$(jq -r 'if has("resume_queue") then .resume_queue else true end' <<< "$device_json")" \
+        "$(jq -r 'if has("resume_track") then .resume_track else true end' <<< "$device_json")" \
+        "$(selected_bumper "$device_json")" \
+        || logev "$tag" cast.play_job result=start_failed step=start
+}
+
 play_job() {
     local slot="$1" cid="$2" device_json="$3" tap_pid="${4:-}"
     local mac name cls ha_entity_id tag dir sock
@@ -4663,10 +4801,15 @@ play_job() {
         fi
     fi
 
-    # Reload only the player that was live at the tap. No mpv then: the
-    # daemon starts this cast itself. A different mpv now (the watchdog started
-    # one during a slow light step) already plays the armed queue.
-    [[ -n "$tap_pid" ]] || return 0
+    # Reload only the player that was live at the tap. No mpv then: a speaker
+    # that connects later gets its player from the daemon's connect handler;
+    # one already connected starts it here (play_job_start_idle). A different
+    # mpv now (the watchdog started one during a slow light step) already plays
+    # the armed queue.
+    if [[ -z "$tap_pid" ]]; then
+        play_job_start_idle "$slot" "$cid" "$device_json" "$tag" "$mac" "$dir"
+        return 0
+    fi
     sock="$dir/mpv-socket"
     if ! kill -0 "$tap_pid" 2>/dev/null || [[ "$(cat "$dir/mpv.pid" 2>/dev/null)" != "$tap_pid" ]] \
         || [[ ! -S "$sock" ]]; then
@@ -4989,6 +5132,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
         stop)    stop_all ;;
         cmd)     shift; handle_cmd "$@" ;;
         alert)   shift; dispatch_alert "$@" ;;   # used by slot_link.py keep
+        repair)  shift; auto_repair_slot "$@" ;;  # used by slot_link.py keep (auto_repair: true)
         profile-fallback) shift; profile_fallback "$@" ;;
         *)       echo "Usage: $0 {monitor|stop|cmd <action> <target> [args]}" ;;
     esac

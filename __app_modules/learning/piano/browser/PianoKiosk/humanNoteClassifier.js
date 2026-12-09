@@ -13,7 +13,7 @@
  * channel, Oct–Nov 2026): the keys play on channel 1; the rhythm pattern is on
  * channel 10 (GM percussion — kick 36, side-stick 37, hi-hat 42, congas 62–64,
  * triangle 80/81, shaker 82); auto-accompaniment parts sit on channels 5–9 and
- * 11–13. The tablet's piano-bridge forwards notes WITHOUT a channel, so for
+ * 11–13. The tablet's MIDI bridge can forward notes WITHOUT a channel, so for
  * those the classifier recognises the rhythm loop by its shape instead:
  *
  *   - rhythm loop: a 10 s window with ≥20 notes, ≥40% on core GM-percussion

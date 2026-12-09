@@ -15,6 +15,7 @@ import { resolveContentId } from "../surround-segments.mjs";
 // applies it, so there is nothing left to compare against here.
 import { nextSegmentAction, previousSegmentAction } from "../surround-segment-nav.mjs";
 import { clipWindow, bumpIncrement, bumpTarget } from "./clipSeek.js";
+import { episodePlaceToOpen, openEpisodePlace } from "../player/lib/episodePlace.js";
 import { SURROUND_NAV_EVENT, SURROUND_NAV_STATE_EVENT, NAV_IDLE_MS } from "../surround-nav-mode.mjs";
 
 /**
@@ -381,8 +382,11 @@ export function useMediaKeyboardHandler(config) {
     // Let the pause overlay handle the arrows — unless the caller bound them to
     // something of its own (e.g. ContentScroller's singalong scroll nudge, which
     // is most useful precisely while paused). An explicit override always wins.
-    if (!keyboardOverrides.ArrowUp) conditionalOverrides['ArrowUp'] = () => {};
-    if (!keyboardOverrides.ArrowDown) conditionalOverrides['ArrowDown'] = () => {};
+    // A paused TV episode on a screen: Down opens its season, Up its show
+    // (player/lib/episodePlace.js; the pause overlay says so).
+    const place = episodePlaceToOpen(meta);
+    if (!keyboardOverrides.ArrowUp) conditionalOverrides['ArrowUp'] = place?.show ? () => openEpisodePlace(place, 'show') : () => {};
+    if (!keyboardOverrides.ArrowDown) conditionalOverrides['ArrowDown'] = place?.season ? () => openEpisodePlace(place, 'season') : () => {};
     if (!pausedNoticeLogged.current) {
       logger.debug('ui.key.ignored-when-paused', { keys: ['ArrowUp', 'ArrowDown'], queuePosition });
       pausedNoticeLogged.current = true;

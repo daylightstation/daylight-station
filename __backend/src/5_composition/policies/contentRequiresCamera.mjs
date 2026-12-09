@@ -2,7 +2,7 @@
  * contentRequiresCamera — decide whether the given trigger query needs the
  * Shield TV camera to be available.
  *
- * Default is "no camera" so we only pay the FKB camera-availability check
+ * Default is "no camera" so we only pay the kiosk camera-availability check
  * (~4s per cold trigger) on flows that genuinely need it. Add a query shape
  * here (with a corresponding test) when a new camera-using flow appears.
  *

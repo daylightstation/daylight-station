@@ -2,8 +2,8 @@
 //
 // The backend's last canonical snapshot (DeviceLivenessService) lives only in
 // server memory — a household power cut takes the server down with the
-// screen — so each screen persists its own session in browser storage (FKB /
-// kiosk WebViews keep localStorage across a reboot) and re-adopts it PAUSED
+// screen — so each screen persists its own session in browser storage (the
+// kiosk app's WebView keeps localStorage across a reboot) and re-adopts it PAUSED
 // on cold start.
 //
 // Only a session somebody is still in is kept: playing, paused, buffering,
@@ -35,6 +35,9 @@ export function restorableSnapshot(snapshot) {
   if (!snapshot?.currentItem || !RESTORABLE_STATES.has(snapshot.state)) return null;
   if (!Array.isArray(snapshot.queue?.items) || snapshot.queue.items.length === 0) return null;
   if (snapshot.currentItem.isLive === true) return null;
+  // A remote-timeline item (a phone on the playback hub): the phone holds the
+  // position, and a restored stream would relay whatever it plays by then.
+  if (snapshot.currentItem.remoteTimeline === true) return null;
   const { controls: _controls, ...rest } = snapshot;
   const meta = { ...rest.meta };
   delete meta.playbackOwner;

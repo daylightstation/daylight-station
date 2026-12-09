@@ -1,14 +1,13 @@
 import {describe,it,expect,vi} from 'vitest';
-import {PortalKeysLockdownAdapter} from '../../../__backend/src/1_adapters/devices/PortalKeysLockdownAdapter.mjs';
 import {ShutdownService} from '../../../__backend/src/3_applications/shutdown/ShutdownService.mjs';
 import express from 'express';
 import request from 'supertest';
-import {createSupervisionRuntime} from '../../../__backend/src/5_composition/modules/supervision.mjs';
+import {createPortalInputLock,createSupervisionRuntime} from '../../../__backend/src/5_composition/modules/supervision.mjs';
 import {supervisionFixture,parent} from '../../_fixtures/supervision/workflow.mjs';
 const credentials={secret:'s'.repeat(48),devices:{portal:{credential:'p'.repeat(48)},garage:{credential:'g'.repeat(48)}}};
-const configuration={enabled:true,scope_id:'child-public',scopes:{'child-public':['portal','garage']},garage_device_id:'garage',devices:[{id:'portal',required_capabilities:['browser','portal-keys']},{id:'garage',required_capabilities:['browser']}]};
+const configuration={enabled:true,scope_id:'child-public',scopes:{'child-public':['portal','garage']},garage_device_id:'garage',devices:[{id:'portal',required_capabilities:['browser','input-lock']},{id:'garage',required_capabilities:['browser']}]};
 async function setup(extra={}){
- const h=await supervisionFixture();const runtime=await createSupervisionRuntime({...h,configuration,credentials,householdId:'home',makeId:()=>crypto.randomUUID(),verifyParentCredentials:async()=>parent,authenticateParent:async()=>parent,consumers:[{deviceId:'portal',capability:'portal-keys',capabilities:['portal-keys'],stop:async()=>({blocked:true}),release:async()=>({blocked:false})}],...extra});
+ const h=await supervisionFixture();const runtime=await createSupervisionRuntime({...h,configuration,credentials,householdId:'home',makeId:()=>crypto.randomUUID(),verifyParentCredentials:async()=>parent,authenticateParent:async()=>parent,consumers:[{deviceId:'portal',capability:'input-lock',capabilities:['input-lock'],stop:async()=>({blocked:true}),release:async()=>({blocked:false})}],...extra});
  const app=express();app.use(express.json());app.use('/api/v1/supervision',runtime.router);return {...h,runtime,app};
 }
 describe('production supervision composition',()=>{
@@ -19,7 +18,7 @@ describe('production supervision composition',()=>{
   await h.runtime.reconciler.reconcile();expect(await h.runtime.guard.authorize({deviceId:'portal',activityId:'school:workspace'})).toMatchObject({epoch:0});h.runtime.dispose();
  });
  it('an unknown required capability is visibly missing and denies ordinary access',async()=>{
-  const h=await setup({consumers:[]});expect((await h.runtime.health()).missing).toContainEqual({deviceId:'portal',capability:'portal-keys'});
+  const h=await setup({consumers:[]});expect((await h.runtime.health()).missing).toContainEqual({deviceId:'portal',capability:'input-lock'});
   await expect(h.runtime.guard.authorize({deviceId:'portal',activityId:'school:workspace'})).rejects.toMatchObject({status:403});h.runtime.dispose();
  });
  it('removing configuration cannot turn a persisted stop into disabled bootstrap',async()=>{
@@ -66,34 +65,33 @@ it('malformed but parseable legacy lock records migrate as blocked',async()=>{
  const legacy=readLegacyStops({configService:{getHouseholdPath:name=>name},load:()=>({lockedBy:'user_9'})});expect(legacy.invalid).toBe(true);
 });
 
-it('configured and legacy auth refs reach their own consumers',async()=>{
- const fixtureSecret='configured-portal-secret',legacySecret='legacy-portal-secret',requests=[];
- const fetchFn=vi.fn(async(url,request)=>{
-  const body=JSON.parse(request.body);requests.push({url,...request});
-  return {ok:true,json:async()=>({lockdownActive:body.locked,lockdownProtocolVersion:2,lockdownRevision:body.revision})};
- });
- vi.stubGlobal('fetch',fetchFn);
+it('supervision and legacy shutdown reach the Daylight input lock through the device auth ref',async()=>{
+ const secret='configured-portal-secret',requests=[];
+ const httpClient={
+  get:vi.fn(async()=>({status:200,data:{ok:true}})),delete:vi.fn(async()=>({status:200,data:{ok:true}})),
+  post:vi.fn(async(url,body,config)=>{requests.push({url,body,headers:config.headers});return {status:200,data:{ok:true,inputReady:true,inputLocked:body.locked,revision:body.revision??0}};}),
+ };
  let runtime;
  try{
   const h=await supervisionFixture();
   const authLookups=[];
   const configService={
    getHouseholdDevices:()=>({devices:{}}),getHouseholdPath:name=>name,
-   getHouseholdAuth:(ref,householdId)=>{authLookups.push([ref,householdId]);return ref==='configured-portal'?{token:fixtureSecret}:ref==='legacy-portal'?legacySecret:null;},
+   getDeviceConfig:id=>id==='portal'?{content_control:{provider:'daylight-android',host:'portal.test',auth_ref:'daylight-android'}}:null,
+   getHouseholdAuth:(ref,householdId)=>{authLookups.push([ref,householdId]);return ref==='daylight-android'?{portal:{token:secret}}:null;},
   };
-  const configured={enabled:true,scopes:{'child-public':['portal']},devices:[{id:'portal',required_capabilities:['portal-keys'],portal_keys:{base_url:'http://configured.test:8771/',auth_ref:'configured-portal'}}]};
-  runtime=await createSupervisionRuntime({...h,configuration:configured,credentials,configService,householdId:'home',legacy:{}});
+  const configured={enabled:true,scopes:{'child-public':['portal']},devices:[{id:'portal',required_capabilities:['input-lock']}]};
+  runtime=await createSupervisionRuntime({...h,configuration:configured,credentials,configService,householdId:'home',legacy:{},httpClient});
   await runtime.service.stop({actor:parent,scopeId:'child-public',idempotencyKey:'auth-ref'});
   await runtime.reconciler.reconcile();
-  const nativeRequest=requests.find(value=>value.url==='http://configured.test:8771/lockdown' && JSON.parse(value.body).locked);
-  expect(nativeRequest.headers['X-Lockdown-Token']).toBe(fixtureSecret);
-  expect((await runtime.health()).consumers).toContainEqual(expect.objectContaining({deviceId:'portal',capability:'portal-keys',acknowledged:true,blocked:true}));
-  expect(authLookups).toContainEqual(['configured-portal','home']);
+  const nativeRequest=requests.find(value=>value.url==='http://portal.test:8780/lockdown/input' && value.body.locked);
+  expect(nativeRequest.headers['X-Daylight-Token']).toBe(secret);
+  expect((await runtime.health()).consumers).toContainEqual(expect.objectContaining({deviceId:'portal',capability:'input-lock',acknowledged:true,blocked:true}));
+  expect(authLookups).toContainEqual(['daylight-android','home']);
 
-  // app.mjs already builds this legacy boundary independently when supervision is disabled.
-  const legacyConfig={duration_seconds:1800,portal_keys:{base_url:'http://legacy.test:8771',auth_ref:'legacy-portal'}};
-  const auth=configService.getHouseholdAuth(legacyConfig.portal_keys.auth_ref,'home');
-  const portal=new PortalKeysLockdownAdapter({baseUrl:legacyConfig.portal_keys.base_url,token:typeof auth==='string'?auth:auth?.token,fetchFn,logger:{info(){}}});
+  // app.mjs builds the same actuator for the legacy shutdown when supervision is disabled.
+  requests.length=0;
+  const portal=createPortalInputLock({configService,householdId:'home',deviceId:'portal',httpClient,logger:{}});
   const legacyFixture=await supervisionFixture();
   await legacyFixture.repository.transaction(state=>{state.devices={};state.revisions={};state.outbox=[];});
   const disabledRuntime=await createSupervisionRuntime({...legacyFixture,configuration:null,householdId:'home'});
@@ -101,29 +99,30 @@ it('configured and legacy auth refs reach their own consumers',async()=>{
   let saved=null,legacyRuntimeDelegatedToSupervision=false;
   const legacyRuntime=new ShutdownService({
    repo:{read:async()=>({state:saved,invalid:false}),save:async state=>{saved=state;}},
-   notifier:{publishState(){}},getPolicy:()=>({durationSeconds:legacyConfig.duration_seconds,targets:['school:portal']}),portal,
+   notifier:{publishState(){}},getPolicy:()=>({durationSeconds:1800,targets:['school:portal']}),portal,
    supervision:disabledRuntime.enabled?{activate:async()=>{legacyRuntimeDelegatedToSupervision=true;}}:null,logger:{warn(){}},
   });
-  const state=await legacyRuntime.activate({readerId:'reader',tagUid:'fixture',now:1000});
+  // The device refuses a deadline already in the past, so the window is real time.
+  const now=Date.now(),until=now+1800000;
+  const state=await legacyRuntime.activate({readerId:'reader',tagUid:'fixture',now});
   expect(legacyRuntimeDelegatedToSupervision).toBe(false);
-  expect(state.lockedUntil).toBe('1970-01-01T00:30:01.000Z');
-  const legacyRequest=requests.find(value=>value.url==='http://legacy.test:8771/lockdown');
-  expect(legacyRequest.headers['X-Lockdown-Token']).toBe(legacySecret);
-  expect(JSON.parse(legacyRequest.body)).toEqual({locked:true,lockedUntil:1801000});
-  expect(authLookups).toContainEqual(['legacy-portal','home']);
-  await legacyRuntime.reconcile(1801001);
-  expect(await legacyRuntime.status('school:portal',1801001)).toMatchObject({locked:false});
-  expect(JSON.parse(requests.at(-1).body)).toEqual({locked:false,lockedUntil:null});
- }finally{runtime?.dispose();vi.unstubAllGlobals();}
+  expect(state.lockedUntil).toBe(new Date(until).toISOString());
+  const legacyRequest=requests.find(value=>value.url==='http://portal.test:8780/lockdown/input');
+  expect(legacyRequest.headers['X-Daylight-Token']).toBe(secret);
+  expect(legacyRequest.body).toEqual({locked:true,lockedUntil:until});
+  await legacyRuntime.reconcile(until+1);
+  expect(await legacyRuntime.status('school:portal',until+1)).toMatchObject({locked:false});
+  expect(requests.at(-1).body).toEqual({locked:false,lockedUntil:null});
+ }finally{runtime?.dispose();}
 });
 it('reports and alerts for every absent required consumer using the configured parent recipient',async()=>{
  let now=100000;const intents=[];
  const h=await setup({clock:{now:()=>now},monotonicNow:()=>now,consumers:[],configuration:{...configuration,enforcement_alerts:{recipient_id:'configured-parent'}},notificationService:{send:async intent=>{intents.push(intent);return [{channel:'push',accepted:true,delivered:null}];}}});
  try{
   await h.runtime.service.stop({actor:parent,scopeId:'child-public',idempotencyKey:'missing'});await h.runtime.reconciler.reconcile();
-  expect((await h.runtime.health()).consumers).toContainEqual(expect.objectContaining({deviceId:'portal',capability:'portal-keys',acknowledged:false,error:'CAPABILITY_UNAVAILABLE'}));
+  expect((await h.runtime.health()).consumers).toContainEqual(expect.objectContaining({deviceId:'portal',capability:'input-lock',acknowledged:false,error:'CAPABILITY_UNAVAILABLE'}));
   now+=5000;await h.runtime.reconciler.reconcile();
-  expect(intents).toContainEqual(expect.objectContaining({metadata:expect.objectContaining({username:'configured-parent',deviceId:'portal',capability:'portal-keys',deliveryRequired:'push'})}));
+  expect(intents).toContainEqual(expect.objectContaining({metadata:expect.objectContaining({username:'configured-parent',deviceId:'portal',capability:'input-lock',deliveryRequired:'push'})}));
   expect((await h.runtime.health()).incidents.some(incident=>incident.alert.status==='accepted')).toBe(true);
  }finally{h.runtime.dispose();}
 });

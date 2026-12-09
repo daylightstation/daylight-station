@@ -95,6 +95,7 @@ import { SyllabusManagementService } from "../application/SyllabusManagementServ
 import { SurfaceProgramLauncher } from "../application/SurfaceProgramLauncher.mjs";
 import { StoryTimeProgramLauncher } from "../application/StoryTimeProgramLauncher.mjs";
 import { PrintedActivityProgramLauncher } from "../application/PrintedActivityProgramLauncher.mjs";
+import { PrereaderCardSequence } from "../application/PrereaderCardSequence.mjs";
 import { RecordPrintedActivityScan } from "../application/usecases/RecordPrintedActivityScan.mjs";
 import { YamlPrintedActivityStore } from "../adapters/persistence/YamlPrintedActivityStore.mjs";
 import { PRINTED_ACTIVITY_PROGRAM_ID } from "../domain/printedActivity.mjs";
@@ -1377,7 +1378,25 @@ export async function createSchoolLifecycle({
   // A card tap prints every `printOnCardTap` sheet owed today instead of the
   // agenda (a child who cannot read). Absent launcher: agenda taps only.
   const printedActivityLauncher = launchers.get(PRINTED_ACTIVITY_PROGRAM_ID) ?? null;
+  // `school.yml prereaders:` — a learner here gets the next thing on each card
+  // tap (sheet, Portal program, or where to go), never an agenda.
+  const prereaderSequence = new PrereaderCardSequence({
+    assignments: stores.assignments, launchers,
+    prereaders: () => (Array.isArray(cfg.prereaders) ? cfg.prereaders : []),
+    studyDay: () => studyDayForInstant(clock().getTime(), { timezone }),
+    householdSchedule: () => liveCalendar.schedule(),
+    dayOffPolicy: () => liveCalendar.policy(),
+    dayBypasses: programDayBypassStore,
+    logger,
+  });
   const resolvePersonalCard = new ResolvePersonalCard({
+    prereader: {
+      isPrereader: (learnerId) => prereaderSequence.isPrereader(learnerId),
+      steps: ({ learnerId }) => prereaderSequence.steps({ learnerId }),
+      launchScreen: ({ learnerId, programId, corpusId }) => launchers.get(programId)?.launch?.({
+        userId: learnerId, corpusId, programInstance: corpusId,
+      }) ?? { decision: 'failed', message: 'That could not open.' },
+    },
     buildAgenda, receipts,
     cardTapSheets: printedActivityLauncher ? {
       picks: ({ learnerId }) => printedActivityLauncher.cardTapPicks({ userId: learnerId }),

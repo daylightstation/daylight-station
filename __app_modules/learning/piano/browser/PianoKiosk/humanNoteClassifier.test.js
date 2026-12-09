@@ -7,7 +7,7 @@ import clockwork from './__fixtures__/humanNotes/clockwork-playback.json';
 
 const T0 = 1_762_000_000_000;
 
-/** Feeds a fixture's notes (channel-less, like the piano-bridge) and returns each verdict. */
+/** Feeds a fixture's notes (channel-less, as the tablet bridge may send them) and returns each verdict. */
 function run(notes, opts) {
   const c = createHumanNoteClassifier(opts);
   const out = notes.map(([ms, note, velocity]) => ({ ms, note, ...c.classify({ note, velocity, time: T0 + ms }) }));

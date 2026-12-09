@@ -44,6 +44,8 @@ PAIR_WINDOW_SEC = 120        # Fix on an unpaired slot scans this long for the s
 FIX_PLAY_WAIT_SEC = 25       # Fix waits this long for audio to start after the link is up
 FIX_CONNECT_TIMEOUT_SEC = 10 # per Fix Connect; worst case 10+4+10+25 s stays under a 60 s proxy
 FIX_NOTE_TTL_SEC = 600       # a Fix/pairing note shows in status for this long
+REPAIR_AFTER_SEC = 180       # auto_repair: true -> ask for a re-pair after this long away while wanted
+REPAIR_ASK_GAP_SEC = 3600    # ... and ask at most once an hour per slot (the hub also keeps to one an hour)
 
 STATUS_WORDS = {
     "playing": "Playing",
@@ -657,7 +659,7 @@ class Player:
 
 class Keeper:
     def __init__(self, base, bluez, *, clock=time.time, sleep=time.sleep, alert=None,
-                 pscan=adapter_has_pscan, threaded=True, bluez_factory=None):
+                 pscan=adapter_has_pscan, threaded=True, bluez_factory=None, repair=None):
         self.base = Path(base)
         self.bluez = bluez
         # Each attempt thread gets its own bus connection (a blocking Connect
@@ -666,6 +668,8 @@ class Keeper:
         self.clock = clock
         self.sleep = sleep
         self.alert = alert or (lambda *a: None)
+        # auto_repair: true speakers: asks the hub to re-pair one (playback-hub.sh repair).
+        self.repair = repair or (lambda *a: None)
         self.pscan = pscan
         self.threaded = threaded
         self.inflight = set()
@@ -711,6 +715,11 @@ class Keeper:
                     self._save(slot, {"misses": 0, "wants": want, "reason": reason, "connected_at": now})
                 actions[slot] = "connected"
                 continue
+            if auto_repairs(device) and not bonded(rec):
+                # A powered speaker that lost its bond: the hub re-pairs it (it checks the power).
+                adapter = choose_pair_adapter(records, device["mac"], [d["mac"] for d in load_devices(self.base)])
+                actions[slot] = "repair" if self._ask_repair(device, link, adapter, "unpaired") else "unpaired"
+                continue
             if not want:
                 if link.get("misses") or link.get("wants") or link.get("reason") != reason:
                     self._save(slot, {"misses": 0, "wants": False, "reason": reason})
@@ -744,6 +753,18 @@ class Keeper:
             else:
                 self._attempt(device, rec, records, reason)
         return actions
+
+    def _ask_repair(self, device, link, adapter, why, save=True):
+        """Ask the hub to re-pair an auto_repair speaker, once an hour per slot."""
+        now = self.clock()
+        if now - (link.get("repair_asked_at") or 0) < REPAIR_ASK_GAP_SEC:
+            return False
+        link["repair_asked_at"] = now
+        if save:
+            self._save(device["slot"], dict(link, reason="unpaired" if why == "unpaired" else link.get("reason")))
+        logev(self.base, device, "bt.auto_repair_asked", why=why, adapter=adapter)
+        self.repair(device, adapter, why)
+        return True
 
     def _attempt(self, device, rec, records, reason):
         slot = device["slot"]
@@ -788,6 +809,8 @@ class Keeper:
                 now = self.clock()
             link.update(misses=misses, next_at=now + delay, wants=True, reason=reason,
                         last_error=plain_error(err), last_attempt_at=now)
+            if auto_repairs(device) and now - link["outage_start"] >= REPAIR_AFTER_SEC:
+                self._ask_repair(device, link, adapter, "outage", save=False)
             if (misses >= ALERT_AFTER_MISSES and not link.get("alerted")
                     and reason in ("schedule", "armed", "session")):
                 link["alerted"] = True
@@ -812,6 +835,25 @@ class Keeper:
             except Exception as e:
                 print(f"[link-keeper] tick error: {e}", file=sys.stderr, flush=True)
             self.sleep(TICK_SEC)
+
+
+def auto_repairs(device):
+    """auto_repair: true on a speaker the hub powers (its ha_entity_id switch)."""
+    return device.get("auto_repair") is True and bool(device.get("ha_entity_id"))
+
+
+def shell_repair(base):
+    script = Path(base) / "playback-hub.sh"
+
+    def repair(device, adapter, why):
+        try:
+            # Detached: a re-pair takes minutes and the keeper must keep paging the rest.
+            subprocess.Popen([str(script), "repair", str(device["slot"]), adapter or "", why],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except Exception:
+            pass
+    return repair
 
 
 def shell_alert(base):
@@ -1102,7 +1144,8 @@ def main(argv):
     ap.add_argument("action", choices=["keep", "status"])
     args = ap.parse_args(argv)
     if args.action == "keep":
-        Keeper(args.base, open_bluez(), alert=shell_alert(args.base), bluez_factory=open_bluez).run()
+        Keeper(args.base, open_bluez(), alert=shell_alert(args.base), bluez_factory=open_bluez,
+               repair=shell_repair(args.base)).run()
     else:
         bz = open_bluez()
         records, ok = read_records(bz)

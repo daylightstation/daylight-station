@@ -8,7 +8,7 @@
  * left — and it keeps working if the kiosk's activity name ever changes.
  */
 
-/** `mResumedActivity: ActivityRecord{66e989c u0 de.ozerov.fully/.LauncherReplacement t10957}` */
+/** `mResumedActivity: ActivityRecord{66e989c u0 com.example.kiosk/.MainActivity t10957}` */
 const RESUMED = /mResumedActivity:\s*ActivityRecord\{\S+\s+u\d+\s+([^\s/]+)\/(\S+)/;
 
 export function parseResumedActivity(output) {

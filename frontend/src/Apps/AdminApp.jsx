@@ -20,7 +20,7 @@ import MemberEditor from '../modules/Admin/Household/MemberEditor.jsx';
 import DevicesIndex from '../modules/Admin/Household/DevicesIndex.jsx';
 import SessionsIndex, { SessionRevocationProvider } from '../modules/Admin/Household/SessionsIndex.jsx';
 import DeviceEditor from '../modules/Admin/Household/DeviceEditor.jsx';
-import FullyKioskConsole from '../modules/Admin/Household/FullyKioskConsole.jsx';
+import DeviceConsole from '../modules/Admin/Household/DeviceConsole.jsx';
 import IntegrationsIndex from '../modules/Admin/System/IntegrationsIndex.jsx';
 import IntegrationDetail from '../modules/Admin/System/IntegrationDetail.jsx';
 import NotificationsIndex from '../modules/Admin/Notifications/NotificationsIndex.jsx';
@@ -100,7 +100,7 @@ function AdminApp() {
               <Route path="household/members/:username" element={<MemberEditor />} />
               <Route path="household/sessions" element={<SessionsIndex />} />
               <Route path="household/devices" element={<DevicesIndex />} />
-              <Route path="household/devices/:deviceId/fully-kiosk" element={<FullyKioskConsole />} />
+              <Route path="household/devices/:deviceId/console" element={<DeviceConsole />} />
               <Route path="household/devices/:deviceId" element={<DeviceEditor />} />
 
               {/* Economy */}

@@ -19,7 +19,10 @@ import { randomUUID } from 'node:crypto';
  * bearer material never lands on disk, so a readable backup of this file grants
  * nobody anything.
  */
-const PATH = 'auth/sessions';
+const PATH = 'state/auth-sessions';
+// Legacy location, read-only fallback so a deploy ahead of the migration does
+// not sign every device out. Writes always go to PATH.
+const LEGACY_PATH = 'auth/sessions';
 
 export class DataServiceAuthSessionStore {
   #dataService; #clock; #idFn; #logger;
@@ -30,7 +33,7 @@ export class DataServiceAuthSessionStore {
   }
 
   #all() {
-    const raw = this.#dataService.system.read(PATH);
+    const raw = this.#dataService.system.read(PATH) ?? this.#dataService.system.read(LEGACY_PATH);
     return Array.isArray(raw?.sessions) ? raw.sessions : [];
   }
 

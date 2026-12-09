@@ -24,12 +24,13 @@ public class ScreenPowerCapabilityTest {
     private CoreRuntime core;
     private ScreenPowerCapability cap;
 
-    /** What lockdown provides, with the answers a test wants. */
+    /** What device-owner provides, with the answers a test wants. */
     private static final class FakeAdmin implements DeviceAdminAccess {
         boolean active, owner;
         int locks, reboots;
         @Override public boolean adminActive() { return active; }
         @Override public boolean isOwner() { return owner; }
+        @Override public boolean adminFeature() { return true; }
         @Override public void lockNow() { locks++; }
         @Override public void reboot() {
             if (!owner) throw new UnsupportedException("device owner required");

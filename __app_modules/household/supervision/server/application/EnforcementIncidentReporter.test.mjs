@@ -5,7 +5,7 @@ function fixture(){let state=emptySupervisionState(),now=1000;const queue=serial
  const repository={read:async()=>structuredClone(state),transaction:fn=>queue(async()=>{const next=structuredClone(state);const value=await fn(next);validateSupervisionState(next);state=next;return structuredClone(value);})};
  const notifyIncident=async event=>{parentAlerts.push(event);return {delivered:true};};
  const options={repository,notifyIncident,monotonicNow:()=>now};
- const row={deviceId:'portal',capability:'portal-keys',commandRevision:2,blocked:false,acknowledged:false,lastContactAt:null,error:'CAPABILITY_UNAVAILABLE'};
+ const row={deviceId:'portal',capability:'input-lock',commandRevision:2,blocked:false,acknowledged:false,lastContactAt:null,error:'CAPABILITY_UNAVAILABLE'};
  return {repository,parentAlerts,options,row,observe:(reporter,time,health=row)=>{now=time;return reporter.observe({health:[health],desiredBlocked:true,nowMs:time});}};
 }
 it('one missing-ACK incident emits one alert and one later recovery',async()=>{
@@ -53,7 +53,7 @@ it('uses the configured parent push route, retries failed delivery, and does not
  const adapter=new PushNotificationAdapter({haGateway:{callService:async(...args)=>{calls.push(args);return {ok};}},resolveNotifyService:()=> 'mobile_app_parent'});
  const service=new NotificationService({adapters:[adapter],preferenceLoader:()=>({getChannelsFor:()=>['app']}),policy:new NotificationPolicy(),ledgerStore:{getLastSent:()=>null,recordSent:value=>sent.push(value)},clock:{now:()=>new Date(6000)}});
  const notify=createEnforcementIncidentNotifier({notificationService:service,recipientId:'parent'});
- const event={incidentId:'incident-1',type:'enforcement-unverified',deviceId:'portal',capability:'portal-keys',commandRevision:2,at:new Date(6000).toISOString()};
+ const event={incidentId:'incident-1',type:'enforcement-unverified',deviceId:'portal',capability:'input-lock',commandRevision:2,at:new Date(6000).toISOString()};
  expect(await notify(event)).toMatchObject({accepted:false});expect(sent).toHaveLength(0);
  ok=true;expect(await notify(event)).toMatchObject({accepted:true,delivered:null});expect(sent).toHaveLength(1);expect(calls).toHaveLength(2);
  expect(sent[0].dedupeKey).toBe('incident-1:enforcement-unverified');
@@ -70,7 +70,7 @@ it('retains pending legacy incident metadata across disk reopen without changing
   // This test is the ledger's writer; LedgerWriterGate refuses every other host.
   const asWriter={writer:{writer_env:'incident-test'},environment:'incident-test'};
   const before=await readFile(datastore.path(),'utf8');repository=datastore.incidentRepository(asWriter);
-  let now=1000;const row={deviceId:'portal',capability:'portal-keys',commandRevision:1000,acknowledged:false,desiredBlocked:true};
+  let now=1000;const row={deviceId:'portal',capability:'input-lock',commandRevision:1000,acknowledged:false,desiredBlocked:true};
   let reporter=new EnforcementIncidentReporter({repository,monotonicNow:()=>now,notifyIncident:async()=>({accepted:false,delivered:false})});
   await reporter.observe({health:[row],nowMs:now});now=6000;await reporter.observe({health:[row],nowMs:now});await repository.close();
   repository=datastore.incidentRepository(asWriter);const alerts=[];reporter=new EnforcementIncidentReporter({repository,notifyIncident:async event=>{alerts.push(event);return {accepted:true,delivered:null};}});

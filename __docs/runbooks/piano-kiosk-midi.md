@@ -7,26 +7,33 @@ MIDI is one-way: IN works, OUT is dead.
 Recurred 2026-08-22, 2026-08-23, 2026-08-26. Each time the diagnosis stalled
 because **every layer reports success**. Read §2 before trusting any signal.
 
+Since 2026-12-08 the tablet's MIDI link, synth and speaker are capabilities of the
+DaylightStation Android app (`midi-bridge`, `synth`, `audio-guard`; routes in
+`__docs/reference/android/README.md`). Before that they were a separate APK
+(`net.kckern.pianobridge`) beside Fully Kiosk Browser, and the history below
+(§4 to §7) was written against that APK. In the commands, `dd` is
+`node tools/cli/daylight-device.cli.mjs piano`.
+
 ---
 
 ## 0. The only question that matters
 
 > Did the **piano** echo our probe?
 
-The APK sends an inaudible probe note (C#-1, velocity 1) once per heartbeat and
+The bridge sends an inaudible probe note (C#-1, velocity 1) once per heartbeat and
 waits for the MDG-400 to echo it. The piano is the only witness downstream of every
 component that can lie.
 
 ```bash
-node tools/cli/piano-midi-e2e.cli.mjs        # reads the loopback verdict; exit 0 = healthy
-curl -s http://{tablet}:8770/loopback  # the raw verdict
+dd get /loopback     # the rolling verdict
+dd post /loopback    # probe now and wait for the echo
 ```
 
 `outVerified: true` → OUT works, right now. `outVerified: false` with
 `lastEchoAgoMs: -1` → it has **never** worked this process lifetime.
 
-⚠️ **`ble.in` is cumulative.** Before 2026-08-26 this CLI thresholded that lifetime
-counter at zero, so a counter frozen 19 hours earlier still printed
+⚠️ **`ble.in` is cumulative.** Before 2026-08-26 the old e2e CLI thresholded that
+lifetime counter at zero, so a counter frozen 19 hours earlier still printed
 `VERDICT: healthy (both directions)` — during the exact outage it was written to
 catch. Any signal that cannot go false while the fault is present is not a health
 check. Use the echo.
@@ -39,9 +46,9 @@ check. Use the echo.
 |---|---|---|---|
 | 1 | Piano powered + on USB | `curl -s --compressed http://{jamcorder}/api/device-state/get \| grep -o '"usbState".\{0,200\}'` | `MG-300 Grand Piano`, `isOutTaskRunning: true` |
 | 2 | JamCorder routing | `curl -s http://{jamcorder}/api/midi-io/settings/get` | `bleToDin: true`, `bleToUsb: true`, `filtering: false` |
-| 3 | Tablet↔JamCorder BLE up | `curl -s http://{tablet}:8770/status` | `ble.state: CONNECTED` |
-| 4 | **The piano echoes** | `curl -s http://{tablet}:8770/loopback` | `outVerified: true` |
-| 5 | Far-end receipt climbs | `node tools/cli/piano-midi-e2e.cli.mjs --send` | `ble.in` **delta** > 0 |
+| 3 | Tablet↔JamCorder BLE up | `dd status` | `ble.state: CONNECTED` |
+| 4 | **The piano echoes** | `dd post /loopback` | `echoed: true` |
+| 5 | Every layer, as the piano doctor sees it | `dd post /doctor/check` | no failed layer |
 
 Checks 1–3 were green during every outage so far. They are necessary, never
 sufficient.
@@ -52,11 +59,11 @@ sufficient.
 
 | Signal | Proves | Does NOT prove |
 |---|---|---|
-| `pbctl status` → `CONNECTED` | A GATT link exists | That writes traverse it |
+| `dd status` → `ble.state: CONNECTED` | A GATT link exists | That writes traverse it |
 | `midiWrite.open: true` | Android handed us a port object | That the port reaches the air |
 | `dumpsys midi` → `mInputPortOpen=[true]` | The framework thinks a writer exists | Anything about delivery |
 | Web MIDI `port.state: connected` | The browser's opinion of its own link | Delivery (wrong for hours on 08-22) |
-| Bridge `/midi/send` → `200 {"ok":true}` | The APK accepted the bytes | Delivery — it is fire-and-forget |
+| Bridge `/midi/send` → `200 {"ok":true}` | The app accepted the bytes | Delivery — it is fire-and-forget |
 | `ble.in` **cumulative** | Something arrived once | That anything arrives now |
 | `ble.in` **delta** | Bytes crossed the BLE hop | That the piano acted on them |
 | **loopback `outVerified`** | **The piano's CPU received it** | That it was audible (volume, local control) |
@@ -89,8 +96,8 @@ What that rules out with no further testing:
 
 ## 4. Root cause (2026-08-26) — two GATT clients, one queue
 
-Android exposes **one `BluetoothGatt`** for `midi-relay-01`, shared by the piano-bridge APK
-and Chromium's Web MIDI, and it permits **one outstanding GATT operation at a time**.
+Android exposes **one `BluetoothGatt`** for `midi-relay-01`, shared by the bridge (then the
+piano-bridge APK) and Chromium's Web MIDI, and it permits **one outstanding GATT operation at a time**.
 
 When the kiosk page re-acquires Web MIDI while the BLE link is rebuilding, its
 operation stalls and blocks the queue behind it. Every ATT Write Command — all MIDI
@@ -107,30 +114,15 @@ re-creates the wedge within seconds of every boot.
 
 ### The cure
 
-Quiesce the browser, *then* rebuild the link. Order is the whole trick.
+Quiesce the browser, *then* rebuild the link. Order was the whole trick. On
+2026-08-26, under Fully and the old APK, the page was parked on `about:blank`, the
+APK's `/reset` bounced the link (`{"fixed":true,"recoveredAt":"L2",
+"linkVerdict":"VERIFIED"}`, where the identical call had failed three times with the
+page live), and the kiosk was reloaded. OUT survived the reload.
 
-```bash
-PW=<fkb password>                      # data/household/auth/fullykiosk.yml
-# 1. park the WebView so it holds no Web MIDI
-curl -s "http://{tablet}:2323/?cmd=loadUrl&password=$PW&type=json&url=about%3Ablank"
-sleep 10
-# 2. NOW bounce the link — the same rung that fails while the page is live
-curl -s -X POST http://{tablet}:8770/reset
-# 3. bring the kiosk back
-curl -s "http://{tablet}:2323/?cmd=loadStartUrl&password=$PW&type=json"
-# 4. verify
-curl -s http://{tablet}:8770/loopback
-```
-
-Measured 2026-08-26: step 2 returned `{"fixed":true,"recoveredAt":"L2",
-"linkVerdict":"VERIFIED"}` — the identical `/reset` had returned
-`"STILL DOWN after radio bounce — likely physical"` three times earlier that day
-with the page live. `ble.in` +12, echo at 30ms. OUT survived the kiosk reload.
-
-**Do not trust `/reset`'s "likely physical (JamCorder/USB/piano power)" verdict.**
-That string is a guess baked into the endpoint. It is what sent this investigation
-downstream into a JamCorder reboot, a speaker teardown, and a tablet reboot — none
-of which were the problem.
+Fix 1 in §7 removed the second GATT client, so the page no longer needs quiescing.
+The Daylight app has no `/reset`: `dd post /doctor/fix` checks every layer and fixes
+the one that failed, and never touches Bluetooth while the piano is off USB.
 
 ---
 
@@ -145,36 +137,16 @@ the bridge could reach it with no link and stop retrying. Later reopens returned
 10 ms with no GATT connection. What started the 2026-11-18 episode is unknown: it followed
 79 minutes with the piano plug off, but the JamCorder is not on that plug.
 
-**Cure: reboot the tablet.** Check `piano-kiosk-idle.sh` first, then send FKB
-`rebootDevice`. The link came back about a minute later on 2026-11-18.
+**Cure: reboot the tablet** when nobody is using it (`adb -s {tablet}:5555 reboot`;
+`dd reboot` needs device owner, which the tablet is not). The link came back about a
+minute later on 2026-11-18.
 
-**These did not work:** the §4 sequence (including `/reset`, which still answered
-`fixed:true`), `/forget` + `/connect`, and a JamCorder reboot. The likely mechanism is a stale
+**These did not work:** the §4 sequence (including the old APK's `/reset`, which still
+answered `fixed:true`), `/forget` + `/connect`, and a JamCorder reboot. The likely mechanism is a stale
 device held by Android's MIDI service, which is not proven.
 
-**Automatic repair.** `PianoBridgeSupervisorService` reboots the tablet when all of these hold:
-the piano has been on for 5 minutes, the echo is failing, the JamCorder reports no client for
-3 minutes, no speaker repair is running, and nobody is at the kiosk. "Nobody" means no game on
-screen, no kiosk event outside a known background list in 5 minutes, and, with the screen on,
-proof the page is still logging. It allows one reboot an hour and three a day, and stops after
-three reboots with no echo between them. If it cannot act it sends one "lost its connection"
-push per reason. Unknown evidence never causes a reboot.
-
-Config lives under `bridge_supervisor.link_repair` (`enabled`, `hold_ms`,
-`min_reboot_gap_ms`, `max_reboots_per_day`, `reboot_grace_ms`, `power_on_settle_ms`). The JamCorder address comes
-from `bridge_supervisor.jamcorder_url` or `effects.jamcorder.web`. That address is DHCP, so a
-stale value disables the repair rather than triggering it.
-
-```bash
-curl -s {env.log_store_url}/select/logsql/query \
-  -d 'query=_msg:~"piano-bridge.supervisor.link-" AND _time:7d' -d 'limit=50'
-```
-
-Events: `link-missing`, `link-reboot`, `link-reboot-failed`, `link-reboot-unconfirmed`,
-`link-reboot-blocked` (`reason`: `busy`, `unknown`, `gap`, `cap`, `reboot-failed`),
-`link-repaired`.
-
-**The bridge now tells the truth.** From payload `p37a-gatt-link`, `ble.state` reaches
+**The bridge now tells the truth.** Since payload `p37a-gatt-link` of the old APK,
+carried into the app, `ble.state` reaches
 `CONNECTED` only when Android reports a GATT connection, and `/status` adds
 `ble.gattConnected`. An open with no link after 30 s, or a link missing for two 5 s checks,
 goes to `FAILED` and retries, backing off to one attempt a minute.
@@ -189,20 +161,14 @@ evidence.
 
 ### Short hardware smoke test
 
-With a recorder running, use the repository CLI to verify a drum marker, one
-melodic Program Change, and three notes. It is dry-run by default; `--send` is
-required for live output:
+With a recorder running, send a few notes by hand through the bridge's raw write
+route and check that the piano sounds them:
 
 ```bash
-node tools/cli/piano-midi-smoke.cli.mjs              # inspect the exact sequence
-PB_HOST={tablet}:8770 node tools/cli/piano-midi-smoke.cli.mjs --send
-# very short (~2–3 s) pilot:
-PB_HOST={tablet}:8770 node tools/cli/piano-midi-smoke.cli.mjs --mini --send
+dd post /midi/send hex=903C40     # C4 note on, channel 1
+dd post /midi/send hex=803C00     # C4 note off
+dd post /panic                    # all notes off
 ```
-
-The marker uses GM channel 10 (kick/snare/closed-hat/snare/kick), while the
-melodic test uses channel 1, Program Change 0 (Acoustic Grand), and C4/E4/G4.
-The tool finishes with All Notes Off on both channels.
 
 Voice selection always sends Bank Select MSB and LSB before Program Change,
 including explicit zeroes for the 128 GM voices. Bank Select is sticky MIDI
@@ -280,16 +246,19 @@ GM2 numbering, kept for a device that does honour type: reverb 0 Small Room,
 1 Medium Room, 2 Large Room, 3 Medium Hall, 4 Large Hall, 8 Plate (5–7 do not
 exist); chorus 0–3 Chorus 1–4, 4 FB Chorus, 5 Flanger.
 
-The APK heartbeat already carries the verdict, once a minute.
+The app's heartbeat carries the verdict, once a minute.
+
+> The tablet's lines carry `context.app: daylight-piano` since the 2026-12-08 cutover
+> (the Daylight app replaced piano-bridge). Rows before that are under `piano-bridge`.
 
 ```bash
 # When did OUT last work?
 curl -s https://logs.{env.domain}/select/logsql/query \
-  -d 'query=context.app:piano-bridge AND "data.linkVerdict":VERIFIED AND _time:7d | sort by (_time desc) | limit 1'
+  -d 'query=context.app:daylight-piano AND "data.linkVerdict":VERIFIED AND _time:7d | sort by (_time desc) | limit 1'
 
 # Chronic or new?
 curl -s https://logs.{env.domain}/select/logsql/query \
-  -d 'query=context.app:piano-bridge AND _time:7d | stats by ("data.linkVerdict") count() as n'
+  -d 'query=context.app:daylight-piano AND _time:7d | stats by ("data.linkVerdict") count() as n'
 ```
 
 Fields: `data.linkVerdict` (`VERIFIED`/`ZOMBIE`/`DOWN`), `data.outVerified`,
@@ -312,7 +281,7 @@ named, in every heartbeat. Nothing alerts on it.
 | Date | Root cause | Cured by |
 |---|---|---|
 | 2026-08-22 | Web MIDI output handle went zombie; watchdog guarded on conditions that were false | `resetLink()` auto-escalation |
-| 2026-08-23 | Same, one layer down — sends moved to the APK bridge path | `forceResetLink` (L2 radio bounce) |
+| 2026-08-23 | Same, one layer down — sends moved to the bridge path | `forceResetLink` (L2 radio bounce) |
 | 2026-08-26 | **Chromium's Web MIDI wedging the shared Android GATT queue** | quiesce browser → L2 → reload (§4) |
 | 2026-11-18 | **Phantom `CONNECTED` with no JamCorder client** (§4a), trigger unknown | Tablet reboot |
 
@@ -322,7 +291,7 @@ climbing, `bleReconnects` unchanged) — the link never dropped, writes just sto
 landing. 1,148 probes / 0 echoes over 19h.
 
 **Ruled out by test, in order** — every one of these returned `ble.in` delta 0:
-`/connect` ×104 · `/reset` with the page live · JamCorder reboot · FKB `restartApp` ·
+`/connect` ×104 · `/reset` with the page live · JamCorder reboot · a kiosk app restart ·
 **full tablet reboot** · removing `speakerMac` to stop a 3,781-reconnect A2DP loop.
 Ruled out by logic: stale GATT handle cache, and bond/security permission (§3).
 
@@ -345,21 +314,21 @@ would explain a Write-Command-only failure exactly, but stopping the loop
    once per process lifetime and degraded permanently to `connectNow()` every 10 min
    — 104 useless kicks over 19 hours. Now exponential backoff (0, 30m, 1h, 2h, 4h
    cap) that never abandons the rung. `Loopback.escalationBackoffMs()`.
-   **Requires an APK payload build + `pbctl payload` deploy — NOT yet deployed.**
 3. **`bridgeOutUp()` reads the body it already fetched.** `outVerified` is surfaced
    as `bridgeOutVerified()` and logged (`bridge-out.unverified`). It deliberately
    does **not** gate routing: falling back to Web MIDI on an unverified link would
    re-create the second GATT client at the worst possible moment.
-4. **The e2e CLI uses the loopback echo**, not a lifetime counter thresholded at zero.
+4. **The health check uses the loopback echo** (`/loopback`), not a lifetime counter
+   thresholded at zero.
 
 ## 7a. The bridge process itself dies (2026-09-30)
 
 **Symptom:** the kiosk banner says "Piano connection lost. Piano did not reconnect in
-time." `:8770` refuses connections while FKB on `:2323` answers. The JamCorder's
+time." On 2026-09-30 the old APK's port refused connections while Fully answered. The JamCorder's
 `/api/bluetooth/state/get` shows `"clients": []`.
 
-This is not the one-way outage. Nothing holds the BLE link, because the APK process
-is gone.
+This is not the one-way outage. Nothing held the BLE link, because the bridge process
+was gone.
 
 **What happened.** The bridge last started 2026-09-27 05:00 local and stopped that
 evening. The last heartbeat was 2026-09-28T00:09Z, and it showed a healthy link. The
@@ -368,30 +337,33 @@ two days. When the tablet rebooted on 2026-09-30, it still did not come back. A
 process Android merely killed comes back through `START_STICKY` and the boot
 receiver. Staying down through a reboot means the app was **force-stopped**, which
 cancels its alarms and blocks its broadcasts until something launches it explicitly.
-The battery-optimization allowlist held FKB but not the bridge, and Samsung's
+The battery-optimization allowlist held Fully but not the bridge, and Samsung's
 sleeping-apps feature force-stops apps outside it. That is the likely killer. The
 sandbox cannot read app-ops or the Samsung sleeping list, so it is not proven.
 
 Meanwhile the backend's MIDI-wake WebSocket logged 7,950
 `piano-midi-wake.ws.reconnect` warnings, and nothing read them.
 
-**Recover by hand** (clears the stopped state; the kiosk reconnects by itself):
+**Recover by hand.** On the Daylight app the bridge is part of the kiosk app, so a
+dead bridge means a dead or stopped payload:
 
 ```bash
-FKB_PW=<from data/household/auth/fullykiosk-piano.yml> node tools/cli/fkb.cli.mjs launch net.kckern.pianobridge
-curl -s http://{tablet}:8770/status      # ble.state CONNECTED, outVerified true
+dd lifeline status          # is the shell up, and which payload is active?
+dd lifeline restart         # restart the payload in place
+dd status                   # ble.state CONNECTED; then dd post /loopback
 ```
 
-**What now restarts it without a person:**
+A force-stopped app has no lifeline either. Start it with ADB:
+`adb -s {tablet}:5555 shell am broadcast -n <package>/dev.daylightstation.daylight.shell.BootReceiver -a dev.daylightstation.daylight.KEEPALIVE`
+(see "When a kiosk is dark or unreachable" in `__docs/reference/android/README.md`).
+
+**What restarts it without a person:**
 
 | Layer | Where | Covers |
 |---|---|---|
-| Bridge supervisor | DS backend, prod container only (`PianoBridgeSupervisorService`, config `piano.bridge_supervisor`) | Everything, force-stop included. Relaunches through FKB `startApplication` after two failed 30 s checks (backoff 1, 2, 5, 10, 30 min). Pushes if still down after 5 min, and pushes "back" when it recovers. With `piano.bridge_provider: daylight-android` it watches the DaylightStation Android app instead and relaunches through that app's lifeline (`__docs/reference/integrations/adb.md`, "The piano bridge on the Android kiosk app"). |
-| FKB `appToRunOnStart` | FKB setting, set 2026-09-30 | Reboots, even with the backend down. FKB launches the bridge in the background when FKB starts. |
-| Keep-alive alarm (shell v31) | `ShellKeepAlive` | Kills and crash loops, every 5 min. Not force-stop. |
-| Crash restart alarm (shell v31) | `PianoBridgeService` crash handler | An uncaught exception, 3 s later. |
-| A11y bind (shell v31) | `PianoTouchService` | The system rebinding the accessibility service. |
-| Battery exemption (shell v31) | `MainActivity` requests it; `/status` → `batteryOptExempt` | Stops Samsung's sleeping apps from force-stopping it. |
+| Bridge supervisor | DS backend, prod container only (`PianoBridgeSupervisorService`, config `piano.bridge_supervisor`) | A payload that stopped answering: `POST /restart` on the app's lifeline after two failed 30 s checks (backoff 1, 2, 5, 10, 30 min). Pushes if still down after 5 min, and pushes "back" when it recovers. See `__docs/reference/integrations/adb.md`, "The piano bridge" |
+| Keep-alive alarm | `ShellKeepAlive` in the app's shell | Kills, every 5 min, and an uncaught exception a few seconds later. Not force-stop |
+| Battery exemption | `/status` → `batteryOptExempt` | Whether Samsung's sleeping apps can force-stop the app |
 
 **Reading the supervisor:**
 
@@ -428,8 +400,8 @@ silently whether or not anyone is at the piano:
 
 | Rung | Action | Checked after |
 |---|---|---|
-| 1 | A2DP disconnect → connect (`POST :8770/speaker/reconnect`) | 15 s |
-| 2 | tablet Bluetooth off → 5 s → on (`POST :8770/speaker/bt-cycle`) | 75 s |
+| 1 | A2DP disconnect → connect (`POST /speaker/reconnect`) | 15 s |
+| 2 | tablet Bluetooth off → 5 s → on (`POST /speaker/bt-cycle`) | 75 s |
 | 3 | the same with 15 s off | 90 s |
 | 4 | piano plug off 10 s → on (HA `switch.turn_off/turn_on`) | 60 s |
 | 5 | piano plug off 30 s → on | 90 s |
@@ -471,7 +443,7 @@ speaker_recovery:
 ```bash
 curl -s {env.log_store_url}/select/logsql/query -d 'query="piano.speaker" AND _time:24h'   # dropped / attempt / recovered {rung} / gave-up
 curl -s {env.log_store_url}/select/logsql/query -d 'query="bridge.a2dp" OR "bridge.bt-cycle" AND _time:24h'
-curl -s http://{env.piano_tablet}:8770/speaker   # speaker.connected, reconnects, guard.clampsPerMin
+dd get /speaker   # speaker.connected, reconnects, guard.clampsPerMin
 ```
 
 `piano.speaker.recovered {rung}` says which rung worked.
@@ -483,7 +455,7 @@ curl -s http://{env.piano_tablet}:8770/speaker   # speaker.connected, reconnects
   speaker's HFP priority off and drops any HFP link. If Android refuses the priority write
   three times, it falls back to dropping HFP whenever it reappears, at most 10 times an hour
   (`bridge.a2dp.hfp-capped` when the cap is hit). The headset handle is re-requested every
-  sweep, because the ladder's own Bluetooth cycle kills it. `GET :8770/speaker` shows the
+  sweep, because the ladder's own Bluetooth cycle kills it. `GET /speaker` shows the
   last observation: `hfpConnected` (want `false`), `hfpPriorityOff` (`null` = unreadable),
   `hfpPriorityRefused`, `hfpDisconnects`, `hfpCapped`, `hfpProxyReady`. The log store gets
   `bridge.a2dp.hfp-disabled` only when something actually changed.
@@ -526,13 +498,12 @@ look healthy. On 2026-10-28, delivery to the tablet fell to 0.01–1.2 Mbps agai
 2.4 Mbps file for seven minutes. The tablet's link could not be checked because
 nothing recorded it.
 
-Since payload p34 the bridge samples the link every 10 s (bridge README, "Wi-Fi link
-telemetry"). Line up the stall window against it:
+The app samples the link every 10 s (`WifiLink` in the app's core, `GET /wifi`). Line up the stall window against it:
 
 ```bash
-curl -s {env.log_store_url}/select/logsql/query -d 'query=context.app:piano-bridge
+curl -s {env.log_store_url}/select/logsql/query -d 'query=context.app:daylight-piano
   AND _msg:="bridge.wifi" AND _time:1h | sort by (_time desc) | limit 400'
-curl -s {env.log_store_url}/select/logsql/query -d 'query=context.app:piano-bridge
+curl -s {env.log_store_url}/select/logsql/query -d 'query=context.app:daylight-piano
   AND _msg:="bridge.wifi.roam" AND _time:24h'
 ```
 
@@ -555,103 +526,158 @@ Two blind spots:
 
 - **Where `data.bssid` comes from.** Android 10 redacts the BSSID unless Location
   *services* are on; holding the permission is not enough. Location services stay off
-  on purpose, because their scans load the link being diagnosed. Since p35 the bridge
-  falls back to Fully Kiosk's `deviceInfo` BSSID, and `data.bssidSource` says which
-  source was used (`wifimanager` or `fkb`). The FKB value is refreshed at most every
-  30 s, so a roam can show up to about 30 s late. If `data.bssid` is null (FKB is
-  unreachable or refusing the password as well), roams cannot be seen and a missing
-  `bridge.wifi.roam` row proves nothing. `data.band` and `data.freqMhz` still change
-  on a roam between bands.
+  on purpose, because their scans load the link being diagnosed. The old APK fell
+  back to Fully Kiosk's BSSID; the Daylight app has no such fallback, so when Android
+  redacts the BSSID `data.bssid` is null, roams cannot be seen and a missing
+  `bridge.wifi.roam` row proves nothing. `data.bssidSource` is `wifimanager` when a
+  BSSID was read and null when it was redacted. `data.band` and `data.freqMhz` still
+  change on a roam between bands.
 - **Do not lean on `navigator.connection` in the WebView.** Its `downlink`/`rtt` are
   coarse and capped, so they cannot show a collapse like this one. Use `rxKbps` here.
 
-On a stall the kiosk Player can also call `GET http://localhost:8770/wifi?fresh=1`
-(CORS-open) and log the current sample together with the last 60. From a shell, run
-`pbctl wifi`.
+On a stall the kiosk Player asks the app for a fresh sample through the piano page
+tool `wifi` (`bridgeWifiProbe.js`) and logs it together with recent ones. From a
+shell, run `dd get /wifi fresh=1`.
 
 ---
 
-## 7d. A played note wakes the screen through a manual off hold (both bridges)
+## 7d. A played note wakes the screen through a manual off hold
 
 A grown-up turning the tablet's screen off for a while (`DeviceScreenControlService`,
 "screen off for N minutes") holds it two ways: the backend's screen override, which
 the screen authority enforces on each reconcile tick, and a deadline relayed to the
 device's own note wake, so a key press in the meantime does not light the panel.
 
-| Bridge (`piano.bridge_provider`) | The device's note wake | How the deadline gets there |
-|---|---|---|
-| `piano-bridge` (default) | the APK's `ScreenWaker`, `fkbWakeSuppressUntilEpochMs` (epoch ms) | GET `/config`, merge the key, POST the whole set back (a lone POST would erase `targetMac`) |
-| `daylight-android` | the app's `screen-power` note wake, `power.wakeSuppressUntilSec` (epoch seconds) | `POST /settings` for that one key on the control port, with the token header |
+The deadline reaches the app's `screen-power` note wake as
+`power.wakeSuppressUntilSec` (epoch seconds), through `POST /settings` for that one key
+on the control port, with the token header.
 
-Waking the panel on purpose clears the hold: the old APK gets the current time, the
-app gets `0`. A hold lasts at most 24 hours. On the app, a hold left behind by a
-backend restart or a failed relay is re-synced by the bridge supervisor on its next
-reachable check (`piano-wake-hold.resynced`). Check it on the app with `dd settings get power.wakeSuppressUntilSec`
+Waking the panel on purpose clears the hold (the app gets `0`). A hold lasts at most
+24 hours. A hold left behind by a backend restart or a failed relay is re-synced by
+the bridge supervisor on its next reachable check (`piano-wake-hold.resynced`). Check
+it with `dd settings get power.wakeSuppressUntilSec`
 and in the log store with `piano-midi-wake.suppress-relayed` /
 `suppress-relay-failed`.
+
+## 7e. The one-way link repairs itself (2026-12-09)
+
+**Before this:** the supervisor noticed a one-way link and only pushed. The tablet's
+doctor ran its own Bluetooth rungs (L1 reconnect, L2 radio bounce, L3 re-pair), then
+read the piano as off USB and stopped. On 2026-12-09 OUT stayed dead for about an hour.
+A Jamcorder reboot and two piano power cycles did not cure it. What did: park the
+page, turn the tablet's Bluetooth off and on, then `POST /connect`.
+
+**The ladder** (DS backend, `PianoBridgeSupervisorService` with `PianoLinkRecoveryPolicy`).
+It opens after two 30 s checks with no echo while the piano is on. Each check takes a
+fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or close it.
+
+| Rung | Action | How | Checked after |
+|---|---|---|---|
+| 1 | `linkCycle` | tablet `POST /bluetooth/power` off, 4 s, on, 8 s, `POST /connect` | 45 s |
+| 2 | `adapterReset` | whatever resets the MIDI adapter (see below) | 90 s |
+| 3 | `instrumentPower` | the piano plug off 10 s, then on (HA). This also re-enumerates the piano on the adapter's USB port | 90 s |
+
+- **Adapter-agnostic reset.** The supervisor asks the adapter to reset and does not know
+  how. `createMidiAdapterControl` reads the adapter's entry in `hardware/devices.yml`
+  (`midi-recorder` by default) and picks an `IMidiAdapterControl` by `manufacturer`.
+  A Jamcorder reboots over `POST /api/system/reboot`, then waits until its API answers.
+  An adapter with no reset is skipped (`rung-skipped`, reason `adapter-cannot-reset`).
+  To add a type, implement `IMidiAdapterControl` and add a case to the factory.
+- **Why rung 3 follows rung 2.** After a Jamcorder reboot the piano stayed silent on
+  USB (`usb.in` 0) until the piano itself was power-cycled.
+- **Disruptive rungs wait for an idle piano.** Rungs 2 and 3 wait while keys are
+  arriving (the doctor's `bytesInSinceLast`) or a Studio take is playing. They wait at
+  most 30 minutes, then run anyway. An unreadable activity counts as busy.
+- **The tablet doctor goes first.** While `/doctor` reports `fixing`, the supervisor does
+  nothing: two radio bounces at once fight.
+- **One ladder at a time.** The speaker ladder (§7b) and this one share the tablet's
+  radio and the piano plug. When either runs a radio or plug action, the other neither
+  acts nor judges until that action's check window ends. In the first live outage
+  (2026-12-09 21:17Z) rung 1 restored the echo in 60 s. Twelve seconds later a speaker
+  radio cycle broke it again.
+- **A plug cycle survives a restart.** The cycle is written to
+  `piano/plug-cycle.json` in the runtime cache before power goes off, and cleared once
+  it is back on. At boot the supervisor turns back on any plug left in that file
+  (`piano.plug.resumed`). On 2026-12-09 a deploy landed inside the 10 s off window and
+  left the piano unpowered.
+- **Limits.** At most 2 adapter resets and 2 power cycles per rolling hour. Our own power
+  cycle reads as "piano off" and does not end the episode. A piano switched off by a
+  person does end it, quietly. After a give-up the ladder starts again an hour later.
+- **Who is told.** Nobody, if a rung fixes it. When the ladder runs out, one `one-way`
+  push says the automatic repairs did not bring it back. A recovery after that push
+  sends the "back" card. Without `link_recovery`, the old rule holds: a push after
+  `one_way_alert_after_ms`.
+
+**Config** (`household/piano/config.yml`, top level). The plug and the screen hold are
+shared with `speaker_recovery`.
+
+```yaml
+link_recovery:
+  enabled: true
+  adapter_device: midi-recorder      # hardware/devices.yml key; manufacturer picks the reset
+  # plug_entity: switch.<piano plug> # defaults to speaker_recovery.plug_entity
+  max_adapter_resets_per_hour: 2
+  max_power_cycles_per_hour: 2
+  max_busy_wait_ms: 1800000
+```
+
+**Reading it:**
+
+```bash
+curl -s {env.log_store_url}/select/logsql/query \
+  -d 'query=_msg:"piano.link" AND _time:24h | sort by (_time)'
+```
+
+Events: `recovery-configured` (at boot, with the adapter's kind and whether it can
+reset), `one-way` (warn, the episode opened), `attempt`, `attempt-result`, `rung-skipped`,
+`deferred` (waiting for an idle piano), `recovered` (with the rung that did it), `ended`
+(the piano was switched off), `gave-up` (error), and `instrument-unpowered` (error).
+
+---
 
 ## 8. Still open
 
 - ~~**Nothing alerts.**~~ Closed 2026-09-30 by the backend bridge supervisor (§7a). It
   pushes when the piano is on and the echo has been missing for 10 minutes.
+- ~~**Nothing repairs a one-way link from outside the tablet.**~~ Closed 2026-12-09 (§7e).
 - **Chromium leaks MIDI device connections.** Observed 9 listeners / 6 device
-  connections to a one-device list, same device listed twice; an FKB `restartApp`
-  does not free them (same PID). Fix 7.1 avoids creating them on the kiosk, but the
+  connections to a one-device list, same device listed twice; a kiosk app restart
+  under Fully did not free them (same PID). Fix 7.1 avoids creating them on the kiosk, but the
   leak itself remains for any page that does use Web MIDI.
-- **Heartbeats ship lossily** — `data.beatFailures.logStore: 271`,
+- **Heartbeats ship lossily** (seen on the old APK) — `data.beatFailures.logStore: 271`,
   `IOException: unexpected end of stream`. Gaps are the shipper, not the device.
 - **The A2DP speaker reconnect loop** (3,781 reconnects, attempt every ~3s) is real
   and unexplained. Not this bug, but worth its own look.
-- **Bridge config corruption** — literal `{"tapX": "200"}` keys from the old
-  config-clobber bug; `tapX/tapY/tapLen/tapDurationMs` now read `3/6/34/20` where the
-  corrupt keys held `200/420/400/250`. Corrupt keys dropped 2026-08-26; the values
-  were left alone.
 
 ---
 
 ## 9. Reference
 
-- Tablet (kiosk): `<tablet-ip>` — bridge API `:8770`, FKB REST `:2323`
+- Tablet (kiosk): `<tablet-ip>` — the Daylight app's control port and lifeline (ports from the device file)
 - JamCorder (`midi-relay-01`): web `<jamcorder-ip>` (**DHCP — it drifts**), BLE `aa:bb:cc:00:10:01`
 - Piano: Roland MDG-400 / `MG-300 Grand Piano` on JamCorder USB
-- Path IN:  piano →USB→ JamCorder →BLE→ APK →WebSocket→ browser
-- Path OUT: browser →HTTP→ APK →BLE→ JamCorder →USB/DIN→ piano
-- FKB sets `mdmDisableADB: true`, so ADB is refused until flipped via `setBooleanSetting`
+- Path IN:  piano →USB→ JamCorder →BLE→ the app's `midi-bridge` →`window.daylight.piano`→ page
+- Path OUT: page →`window.daylight.piano`→ `midi-bridge` →BLE→ JamCorder →USB/DIN→ piano
 - Prior investigation: `ops:docs/_wip/bugs/2026-08-22-piano-midi-one-way-outage.md`
 
 
-## Read page health separately from recovery history
+## Page health on the Daylight app
 
-`GET /kiosk` keeps its legacy `verdict`, FPS aliases, counters, `lastAction`,
-`lastOutcome` and `lastDecision` fields. Read the additive independent observations
-alongside them: `liveness` is `alive`, `dead` or `unknown`; `responsiveness` is
-`healthy`, `degraded`, `screen-off` or `unknown`. A fresh visible 3–6 FPS beat is
-alive and degraded. Native recovery still requires sustained low FPS; the defaults
-remain 12 FPS, 5 seconds sustained and 12 seconds of beat silence. Startup grace,
-disabled recovery or an old successful action do not make current low FPS healthy.
-A hidden page with fresh beats is screen-off; beat silence is dead even if its last
-FPS sample was high. Without a beat or fresh presentation measurement, health is
-unknown. `screenOn` is nullable cached FKB readback, expiring after the beat timeout;
-unknown readback is reported explicitly without changing the existing ladder gate.
+The tablet runs the DaylightStation Android app since 2026-12-08. It has no render
+watchdog and no automatic low-FPS recovery: the old piano APK's `/kiosk` watchdog
+(liveness and responsiveness verdicts, FPS thresholds, decision IDs, the restart
+prompt) went with that APK. A slow or dark page is diagnosed and recovered by hand:
 
-The same additive allowlist reaches `/status.watchdog` and the outbound heartbeat:
-`liveness`, `responsiveness`, `decisionId`, `decisionAt`, `screenOn`, `quiet`,
-`activeGame` and `recoveryStage`. `decisionAt` is UTC with a `Z` suffix. A new ID and
-time identify an actual changed policy choice or recovery step; reading status or
-repeating an unchanged evaluation does not refresh them. Legacy outcome/action
-text is historical, including when it remains beside a newer decision. Native
-edge events include measured FPS, visibility, beat age, thresholds and recovery
-gates, device identity and candidate payload identity; they do not log per frame.
+| Need | Command (`dd` = `node tools/cli/daylight-device.cli.mjs piano`, see the [fleet CLI](../reference/android/README.md)) | Route |
+|---|---|---|
+| What the kiosk is showing, and whether its window is up | `dd kiosk` | `GET /kiosk/status` |
+| Reload the page | `dd reload` | `POST /kiosk/reload` |
+| A wedged WebView renderer | `dd renderer-reset` | `POST /kiosk/renderer/reset` |
+| Restart the app's payload | `dd restart` | `POST /kiosk/restart` |
 
-To diagnose a report of low FPS with a healthy legacy label, compare the installed
-build/payload identity and effective `/kiosk` thresholds against the raw
-`/kiosk/beat` FPS/visibility and both serialized health fields. Source regressions
-exercise that boundary but cannot establish an unavailable installed build or
-configuration's historical cause. Physical recovery and containment require
-device acceptance independently of these diagnostics. Automatic recovery remains
-blocked by unknown/stopped native safety or maintenance, protects active games
-from disruptive rungs, and preserves parent Stop. Browser self restart remains
-disabled (`SELF_HEAL_RESTART=false`).
+The answers and failure codes of each route are in
+[the kiosk reference](../reference/android/kiosk.md). The backend's piano supervisor
+watches the MIDI bridge, not the page; see section 7a.
 
 ## Repeated video controls and responsiveness
 
@@ -700,49 +726,3 @@ soak with frame distributions, handler/media-instance counts, native CPU and
 thermal evidence, browser/build identity and native responsiveness/liveness
 edges. If sustained slowdown still reproduces, keep the repair unaccepted and
 prepare a measured WebView/runtime or hardware remediation candidate.
-
-## Requested display recovery and physical acceptance (2026-11-16 candidate)
-
-A slow alive page asks after 60 seconds of visible degradation; “Not now” defers
-for one hour. Failed or unavailable restart remains visible with retry. The existing
-Fully reboot request is held when current native Stop/maintenance authority is
-unavailable. `SELF_HEAL_RESTART=false` remains unchanged. A requested restart is
-not a verified recovery. The source candidate uses a read-only local `/kiosk` check
-before requesting, then one read on remount and explicit “Check recovery” taps.
-
-Read `deviceId`, `payload`, `bootCount`, `bootIdentitySource`, `lastBeatAgoMs`,
-`beatCount`, `lastVisibility`, `liveness`, `responsiveness` and
-`nativeRecoveryAllowed` together. OS boot evidence must be known both before and
-after, with a larger `settings.global.boot_count` on the same device and a fresh
-visible healthy page beat. Unknown/old/wrong-device evidence stays unverified;
-process uptime, an accepted command, and historical outcome text do not prove it.
-The prompt’s observation is narrower than device certification: no readback can
-prove the physical controls worked or the learner’s unsaved work survived.
-
-Before release, record actual model, Android/WebView versions, installed shell and
-payload identity/digest, signing lineage, owner/lock-task readback and rollback
-artifact in the private incident record. No device was contacted for this change.
-Native authority remains UNKNOWN and the full APK still requires trusted sfizz
-vendor input. Those are blocked acceptance items, not passing tests.
-
-After candidate review and explicitly authorized provisioning/deployment:
-
-1. Verify learner/workout evidence, recording/game saves and durable parent Stop
-   revision before and after every reboot and rollback. Stop must dominate a game,
-   pending reboot and maintenance; a lost Stop ledger fails acceptance.
-2. Physically try keyboard shortcuts, Home, recents, notification shade and edge
-   swipes, then pairing and bounded maintenance entry/expiry. A foreground recall
-   alone fails containment acceptance. Record each actual outcome.
-3. Reproduce low FPS on an aged page without a reload, defer for the snooze window,
-   request restart and capture before/after OS boot counts plus fresh page beats.
-   Check actual touch response and MIDI/game behavior. Log rejected/unavailable
-   command and readback paths separately from successful repair.
-4. Apply parent Stop during the game and during requested restart. After reboot,
-   confirm stopped content does not launch and the durable Stop revision remains.
-5. If only physical reboot measurably recovers the display, state that result and
-   leave hardware/WebView remediation open. Unit tests or command acknowledgement
-   cannot close the reproduced user-visible incident.
-
-Rollback must preserve durable Stop and learner/workout evidence. The p38 payload
-remains an undeployed candidate under the shell32 loader gate; regenerated digest
-and earlier rollback artifacts belong in the private rollout record.

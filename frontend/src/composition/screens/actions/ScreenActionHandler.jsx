@@ -113,7 +113,7 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
   const pip = usePip();
   const hasMenuNav = useHasMenuNavigationContext();
   const nav=useOptionalMenuNavigationContext();const navContentRef=useRef(nav?.currentContent);navContentRef.current=nav?.currentContent;
-  const { step: stepVolume, toggleMute: toggleVolumeMute, stepSize: volumeStepSize } = useScreenVolume();
+  const { step: stepVolume, toggleMute: toggleVolumeMute, stepSize: volumeStepSize, setMaster: setMasterVolume } = useScreenVolume();
   const shaderRef = useRef(null);
   const prevShaderOpacity = useRef(null);
 
@@ -417,11 +417,20 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
     if (setting === 'repeat' && !['off', 'one', 'all'].includes(value)) return fail('INVALID_VALUE', 'repeat requires off|one|all');
     if (setting === 'volume' && !Number.isFinite(Number(value))) return fail('INVALID_VALUE', 'volume requires a number');
     if (setting === 'playbackRate' && !(Number.isFinite(value) && value > 0)) return fail('INVALID_VALUE', 'playbackRate requires a positive number');
+    if (setting === 'volume') {
+      // A remote's volume is the screen's master, the same dial as the keypad and the toast.
+      // It works with nothing playing and never touches the player's own level or the OS mixer.
+      const master = Math.max(0, Math.min(100, Number(value))) / 100;
+      setMasterVolume(master);
+      logger().info('media.config-set.master-volume', { value, master });
+      getActionBus().emit('media:session-control-applied', { commandId });
+      return;
+    }
     const dispatched = getPlayerQueueOpRegistry().dispatch({ op: 'set-config', setting, value, commandId });
     logger().info('media.config-set.dispatched', { setting, value, dispatched });
     if (!dispatched) fail('QUEUE_OWNER_UNAVAILABLE', 'No player is available to apply this setting');
     else getActionBus().emit('media:session-control-applied', { commandId });
-  }, []);
+  }, [setMasterVolume]);
 
   // --- Media playback controls ---
   const handleMediaSeek = useCallback((op, payload) => {
@@ -758,7 +767,7 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
     showOverlay(Component, {}, { mode: 'fullscreen' });
   }, [showOverlay]);
 
-  // Ad-hoc ArtMode scene: a display:content art:<preset> id (from a FKB URL param
+  // Ad-hoc ArtMode scene: a display:content art:<preset> id (from a URL param
   // or a WS display command) fetches the preset props and shows ArtMode fullscreen.
   // Works on any screen, independent of the screensaver config.
   const handleDisplayContent = useCallback((payload) => {

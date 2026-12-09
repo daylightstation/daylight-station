@@ -195,7 +195,10 @@ Then wait for `healthy` as in step 5. When a stable release exists, the human ca
 
 ## Room displays
 
-Any browser on the LAN can show a Daylight screen; a wall tablet in a kiosk browser (Fully Kiosk Browser on Android) or a mini PC running Chromium or Firefox in kiosk mode both work. Point it at a room route such as `http://<host>:3111/office`, `/tv` or `/fitness`. This is optional and not part of the install.
+Any browser on the LAN can show a Daylight screen at a room route such as `http://<host>:3111/office`, `/tv` or `/fitness`. This is optional and not part of the install.
+
+- **Android tablet or TV.** Build the DaylightStation Android app for the device with its start URL and install it ([Android builds](../../_extensions/daylight-android/README.md), sections Build and Add a device). Then add the device to `devices.yml` with `content_control.provider: daylight-android` (see [The `daylight-android` provider](../reference/integrations/adb.md#the-daylight-android-provider)).
+- **Mini PC.** Chromium or Firefox in kiosk mode pointed at the room route.
 
 ## Troubleshooting
 

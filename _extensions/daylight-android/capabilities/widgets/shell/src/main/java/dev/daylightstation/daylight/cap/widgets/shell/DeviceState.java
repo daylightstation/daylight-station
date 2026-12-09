@@ -9,11 +9,16 @@ import org.json.JSONObject;
  * <ul>
  * <li>PLAYING / PAUSED: something is loaded.</li>
  * <li>READY: it answers and nothing is loaded.</li>
- * <li>ASLEEP: it does not answer, and home can wake it (a TV's power script, a kiosk's ADB).</li>
+ * <li>ASLEEP: it does not answer, and home can wake it (a TV's power script, a kiosk's own app).
+ *     It reads "Ready": a send wakes it, so to the person holding the phone it is ready.</li>
  * <li>OFF: it does not answer and home cannot wake it (a Bluetooth speaker, the game tablet):
  *     someone has to turn it on where it is.</li>
  * <li>UNKNOWN: no answer yet, or one that says nothing (an error, the network).</li>
  * </ul>
+ *
+ * <p>UNKNOWN is about the check, never the player: the phone, the network or home failed. So it
+ * never replaces a state already shown ({@link #after}); a backend restart does not repaint every
+ * tile as not answering.</p>
  */
 enum DeviceState {
     PLAYING, PAUSED, READY, ASLEEP, OFF, UNKNOWN;
@@ -30,11 +35,16 @@ enum DeviceState {
         return UNKNOWN;
     }
 
+    /** What a tile shows after a fresh check: a failed check keeps what was already shown. */
+    static DeviceState after(DeviceState shown, DeviceState fresh) {
+        return fresh == UNKNOWN && shown != null && shown != UNKNOWN ? shown : fresh;
+    }
+
     /** The tile's line when nothing is loaded ("" for PLAYING and PAUSED, which say what plays). */
     String word() {
         switch (this) {
             case READY: return "Ready";
-            case ASLEEP: return "Asleep";
+            case ASLEEP: return "Ready";
             case OFF: return "Off";
             case UNKNOWN: return "Not answering";
             default: return "";

@@ -3,9 +3,8 @@
 /**
  * Keeps a kiosk's short trip into another Android app on a leash.
  *
- * Fully Kiosk only blocks apps that something OTHER than Fully launches. An app
- * Fully itself opened (the menu's `fully.startIntent`) is let through, and while
- * it is in front Fully lets the rest of that app's package through too. So the
+ * The kiosk's lockdown lets through an app the kiosk itself opened, and while
+ * it is in front it lets the rest of that app's package through too. So the
  * menu's "Pair Controller" entry, which opens Settings' pairing screen, also
  * opens a door to all of Shield Settings for as long as that screen is up.
  *

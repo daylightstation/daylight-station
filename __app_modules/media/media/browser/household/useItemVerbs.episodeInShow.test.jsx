@@ -1,0 +1,36 @@
+// A Carry on / History ▶ on a TV episode names the episode's show, so the play
+// is the show begun at the episode (useContentDispatch `showId`).
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
+
+const dispatchLeafVerb = vi.fn(() => 'cast');
+vi.mock('../search/useContentDispatch.js', () => ({
+  useContentDispatch: () => ({ dispatch: vi.fn(), dispatchLeafVerb, playContainerAsQueue: vi.fn(), playItemsAsQueue: vi.fn(), addContainerToQueue: vi.fn() }),
+}));
+vi.mock('../shell/NavProvider.jsx', () => ({ useNav: () => ({ push: vi.fn() }) }));
+vi.mock('./useHousehold.js', () => ({ useHouseholdActions: () => ({}), useScreenNamer: () => () => null }));
+vi.mock('../cast/usePhoneKeeps.jsx', () => ({ usePhoneKeeps: () => ({ run: () => false }) }));
+vi.mock('../../../../../frontend/src/lib/hooks/useApiResource.js', () => ({ peekApiResource: () => null }));
+
+import { useItemVerbs } from './useItemVerbs.jsx';
+
+const carryOnEntry = {
+  contentId: 'plex:266151', title: 'Hospital', type: 'episode', playhead: 245, duration: 437, finished: false,
+  parentId: '59494', grandparentId: '59493', parentTitle: 'Season 1', grandparentTitle: 'Bluey (2018)', spots: [],
+};
+
+beforeEach(() => dispatchLeafVerb.mockClear());
+
+describe('useItemVerbs: an episode plays in its show', () => {
+  it('passes the show from the household entry', () => {
+    const { result } = renderHook(() => useItemVerbs());
+    act(() => { result.current.run('playNow', { id: 'plex:266151', title: 'Hospital', type: 'episode' }, { entry: carryOnEntry }); });
+    expect(dispatchLeafVerb).toHaveBeenCalledWith('playNow', 'plex:266151', expect.anything(), expect.objectContaining({ showId: 'plex:59493' }));
+  });
+
+  it('a film names no show', () => {
+    const { result } = renderHook(() => useItemVerbs());
+    act(() => { result.current.run('playNow', { id: 'plex:5', title: 'A film', type: 'movie' }, { entry: { contentId: 'plex:5', type: 'movie', spots: [] } }); });
+    expect(dispatchLeafVerb.mock.calls.at(-1)[3]).not.toHaveProperty('showId');
+  });
+});

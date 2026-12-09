@@ -262,13 +262,12 @@ mounting path, so the runner, its session and its grant are indistinguishable
 from the ordinary route. It does NOT dispatch to the Portal: the work opens in
 the browser that asked, not on the tablet.
 
-**Card ladder needs FKB autoplay on the Portal.** The card ladder's cue and
-answer audio play without a tap-to-unlock gesture once the sitting's own
-**Start** button has run, but on the Portal itself FKB's autoplay setting
-still has to be **enabled** for that unlock to hold — a Portal with autoplay
-off leaves every clip behind a blocked-audio icon (`audio.played outcome:
-blocked` at warn; the trace shows `⚠ ♪ term auto → blocked`) instead of playing. Check it under FKB's own settings before
-troubleshooting "no sound" as a code bug.
+**Card ladder audio on the Portal.** The card ladder's cue and answer audio
+play without a tap-to-unlock gesture once the sitting's own **Start** button
+has run. The kiosk app's WebView does not require a gesture for media
+(`webview-host`), so a blocked clip (`audio.played outcome: blocked` at warn;
+the trace shows `⚠ ♪ term auto → blocked`) on the Portal is worth reading as a
+real fault, not a kiosk setting.
 
 **Testing the card ladder without touching a real learner's record**: open
 `/school/go/<learner>/card-ladder/test`, optionally with

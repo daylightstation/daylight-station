@@ -100,7 +100,7 @@ public class HidInputCapabilityTest {
         }
     }
 
-    // ── hid.enabled: installed beside portal-keys, which holds the keyboard ───
+    // ── hid.enabled: the USB keyboard claim is a live switch ───
 
     @Test public void withTheSwitchOffTheUsbKeyboardIsNotClaimedUntilItIsTurnedOn() throws Exception {
         java.io.File dir = tmp.newFolder();

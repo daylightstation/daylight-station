@@ -384,6 +384,41 @@ function buildCeremony(payload) {
         detail: payload.what === 'sheets' ? 'Your page is coming out of the printer.' : 'Your list is coming out of the printer.',
         at,
       };
+    case 'card-next':
+      // A pre-reader's card tap that printed nothing (2026-12-09): the next
+      // thing is somewhere else, the day is done, or the screen could not
+      // open it. The panel is the whole answer, so it is never blank.
+      // Every one of these is also spoken (`say`): the child it is for cannot read.
+      if (payload.step === 'day_done') {
+        return { tone: 'success', title: 'All done today!', detail: 'You finished everything.', at, say: 'All done today! You finished everything.' };
+      }
+      if (payload.step === 'go_elsewhere') {
+        const detail = payload.locationHint ? `It's ${payload.locationHint}.` : (payload.message ?? 'Ask a grown-up.');
+        return {
+          tone: 'success',
+          title: payload.label ? `Next: ${payload.label}` : 'Next',
+          detail,
+          at,
+          say: payload.label ? `${payload.label} is next. ${detail}` : detail,
+        };
+      }
+      if (payload.step === 'under_way') {
+        const detail = payload.message ?? 'You are still working on it.';
+        return {
+          tone: 'success',
+          title: payload.label ? `Keep going: ${payload.label}` : 'Keep going',
+          detail,
+          at,
+          say: detail,
+        };
+      }
+      return {
+        tone: 'warn',
+        title: payload.label ? `${payload.label} did not open` : 'That did not open',
+        detail: payload.message ?? 'Tap your card again.',
+        at,
+        say: 'That did not work. Ask a grown-up for help.',
+      };
     case 'agenda-suppressed':
       // Not an error — the tap worked and the printer is fine, there is
       // simply nothing new to say yet. `warn` is the closest existing tone
@@ -442,8 +477,8 @@ function buildCeremony(payload) {
       };
     case 'printed-activity-complete':
       // A grown-up scanned the QR on a printed sheet (a maze, a coloring page)
-      // and it counted. The scanner's slip prints in the same moment, but a
-      // child who cannot read the slip sees it here: the same success banner
+      // and it counted. No slip prints for a sheet that counts (2026-12-09),
+      // so this is the only confirmation: the same success banner
       // and rising pair as a graded sheet. Named by the sheet, never a count.
       return {
         tone: 'success',

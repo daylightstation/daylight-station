@@ -93,6 +93,26 @@ public class MergedManifestCheckTest {
         assertEquals(Collections.emptyList(), MergedManifestCheck.failures(xml, KIOSK_DEVICE));
     }
 
+    private static final String NATIVE_HOME = "dev.daylightstation.daylight.cap.nativehome.shell.HomeActivity";
+    private static final DeviceSpec TABLET = device("webview-host", "device-owner", "native-home");
+
+    private static String home(String resizeable) {
+        return "<activity android:name=\"" + NATIVE_HOME + "\" android:exported=\"false\" android:resizeableActivity=\""
+                + resizeable + "\" android:supportsPictureInPicture=\"false\" />";
+    }
+
+    @Test public void aNativeHomeBuildsAliasMustOpenTheNativeHome() {
+        String kiosk = activity("", null, null);
+        assertEquals(Collections.emptyList(), MergedManifestCheck.failures(manifest(kiosk + home("false") + alias("false", NATIVE_HOME)), TABLET));
+        assertTrue(MergedManifestCheck.failures(manifest(kiosk + home("false") + alias("false", KIOSK)), TABLET).toString()
+                .contains("does not target " + NATIVE_HOME));
+        assertTrue(MergedManifestCheck.failures(manifest(kiosk + home("true") + alias("false", NATIVE_HOME)), TABLET).toString()
+                .contains("resizeableActivity"));
+        assertTrue(MergedManifestCheck.failures(manifest(kiosk + home("false")), TABLET).toString().contains("exactly one HOME filter"));
+        String xml = DeviceManifestSource.render(TABLET);
+        assertEquals(Collections.emptyList(), MergedManifestCheck.failures(xml, TABLET));
+    }
+
     // ── a device with control.bind none: its own exact list ──────────────────
 
     private static final String LINK = "dev.daylightstation.daylight.cap.notifications.shell.LinkActivity";

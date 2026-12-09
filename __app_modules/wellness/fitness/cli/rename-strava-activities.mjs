@@ -23,7 +23,9 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import yaml from 'js-yaml';
 import dotenv from 'dotenv';
+import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 import { buildActivityDescription } from "../server/domain/services/buildActivityDescription.mjs";
+import { activityWindowOf } from "../server/application/activityWindow.mjs";
 import { fitnessHistoryDir } from "./lib/context.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -41,15 +43,16 @@ if (!BASE_PATH) {
 const DATA_DIR = path.join(BASE_PATH, 'data');
 
 const TSV_PATH = path.join(ROOT, 'strava-plex-media.tsv');
-const USER_AUTH_PATH = path.join(DATA_DIR, 'users', 'user_1', 'auth', 'strava.yml');
-const SYSTEM_AUTH_PATH = path.join(DATA_DIR, 'system', 'auth', 'strava.yml');
+const STRAVA_USER = 'user_1';
+// Every credential below comes from, and goes back to, the secrets provider.
+const secrets = await openSecrets({ dataDir: DATA_DIR });
 const FITNESS_HISTORY_DIR = fitnessHistoryDir(DATA_DIR);
 // The Plex server: PLEX_HOST=http://<host>:32400 (no default — lookups are skipped without it).
 const PLEX_HOST = process.env.PLEX_HOST || null;
 
 let PLEX_TOKEN = null;
 try {
-  PLEX_TOKEN = yaml.load(readTextFromPath(path.join(DATA_DIR, 'household', 'auth', 'plex.yml'))).token;
+  PLEX_TOKEN = secrets.getHouseholdAuth('plex').token;
 } catch { /* Plex auth unavailable — Plex lookups will be skipped */ }
 if (!PLEX_HOST) PLEX_TOKEN = null; // no server address: skip Plex lookups
 
@@ -149,8 +152,11 @@ async function plexSearch(query) {
 // --- Strava API ---
 
 async function refreshStravaToken() {
-  const systemAuth = yaml.load(readTextFromPath(SYSTEM_AUTH_PATH));
-  const userAuth = yaml.load(readTextFromPath(USER_AUTH_PATH));
+  const systemAuth = {
+    client_id: secrets.getSystemAuth('strava', 'client_id'),
+    client_secret: secrets.getSystemAuth('strava', 'client_secret'),
+  };
+  const userAuth = secrets.getUserAuth('strava', STRAVA_USER);
 
   const res = await fetch('https://www.strava.com/oauth/token', {
     method: 'POST',
@@ -172,12 +178,13 @@ async function refreshStravaToken() {
     expires_at: data.expires_at,
     updated_at: new Date().toISOString(),
   };
-  writeFileAtomic(USER_AUTH_PATH, yaml.dump(updatedAuth), { preserveMode: true });
+  secrets.setUserAuth('strava', updatedAuth, STRAVA_USER);
+  await secrets.flushSecrets();
   return data.access_token;
 }
 
 async function getStravaToken() {
-  const userAuth = yaml.load(readTextFromPath(USER_AUTH_PATH));
+  const userAuth = secrets.getUserAuth('strava', STRAVA_USER);
   const now = Math.floor(Date.now() / 1000);
   if (userAuth.access_token && userAuth.expires_at > now + 60) return userAuth.access_token;
   console.log('Refreshing Strava access token...');
@@ -200,6 +207,18 @@ async function renameActivity(accessToken, activityId, newName, description) {
   }
   if (!res.ok) throw new Error(`Rename failed for ${activityId}: ${res.status} ${await res.text()}`);
   return res.json();
+}
+
+/** The activity itself, for its time span (null when it cannot be read). */
+async function fetchActivity(accessToken, activityId) {
+  const res = await fetch(`https://www.strava.com/api/v3/activities/${activityId}`, {
+    headers: { 'Authorization': `Bearer ${accessToken}` },
+  });
+  if (res.status === 429) {
+    const retryAfter = res.headers.get('retry-after') || '900';
+    throw new Error(`Rate limited. Retry after ${retryAfter}s`);
+  }
+  return res.ok ? res.json() : null;
 }
 
 function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -329,12 +348,14 @@ function buildFallbackPayload(row) {
 /**
  * Resolve enrichment payload: session-based (primary) or TSV (fallback).
  */
-async function resolvePayload(session, row) {
-  // Primary: session-based via buildStravaDescription
+async function resolvePayload(session, row, window = null) {
+  // Primary: session-based via buildStravaDescription. `window` is the
+  // activity's own span: a household session can outlast one person's
+  // activity, and what played after they stopped is not theirs.
   if (session) {
     try {
       await hydrateSessionMedia(session);
-      const result = buildActivityDescription(session, {});
+      const result = buildActivityDescription(session, {}, null, { window });
       if (result?.name) return { ...result, source: 'session' };
     } catch { /* fall through to TSV */ }
   }
@@ -481,6 +502,8 @@ async function renameOnStrava(rows) {
     const preview = renames.slice(offset, offset + Math.min(limit, 20));
     for (const r of preview) {
       if (r.session) {
+        // Dry run reads no activity, so it previews the whole session; --apply
+        // describes only the activity's own span and may title it differently.
         const result = buildActivityDescription(r.session, {});
         const title = result?.name || '(needs Plex hydration)';
         console.log(`  ${r.stravaId} \u2192 [session] ${title}`);
@@ -502,7 +525,8 @@ async function renameOnStrava(rows) {
   for (let i = 0; i < toProcess.length; i++) {
     const { stravaId, session, row } = toProcess[i];
     try {
-      const payload = await resolvePayload(session, row);
+      const activity = session ? await fetchActivity(accessToken, stravaId) : null;
+      const payload = await resolvePayload(session, row, activityWindowOf(activity));
       if (!payload?.name) {
         console.log(`[${i + 1}/${toProcess.length}] - ${stravaId}: no enrichment available`);
         continue;
@@ -519,7 +543,8 @@ async function renameOnStrava(rows) {
         await delay(16 * 60 * 1000);
         try {
           const retryToken = await getStravaToken();
-          const payload = await resolvePayload(session, row);
+          const activity = session ? await fetchActivity(retryToken, stravaId) : null;
+          const payload = await resolvePayload(session, row, activityWindowOf(activity));
           if (payload?.name) {
             await renameActivity(retryToken, stravaId, payload.name, payload.description);
             success++; failed--;

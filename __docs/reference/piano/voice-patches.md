@@ -49,9 +49,9 @@ which puts the real voice back.
 The right column shows voice changes the keyboard itself sends when someone
 presses a panel button, with **Try** to load that address. On the tablet,
 Chromium holds no Web MIDI (released when the bridge owns OUT, see
-`useWebMidiBLE.relinquishWebMidi`) and the bridge WebSocket only carries notes,
-so this polls the bridge's raw read-port tap, `GET http://localhost:8770/midi/tap`
-(last 64 chunks, `BridgeCore.tapMidiIn`). Polling opens nothing on the BLE link.
+`useWebMidiBLE.relinquishWebMidi`) and the app's note feed only carries notes,
+so this polls the `midi-bridge` raw read-port tap through the piano page tool
+`midiTap` (last 64 chunks; `GET /midi/tap` on the control port). Polling opens nothing on the BLE link.
 Repeats from the piano's echo and the BLE flush re-send are collapsed
 (`bridgeMidiTap.dedupeChanges`). Off the tablet the column says it needs the bridge.
 

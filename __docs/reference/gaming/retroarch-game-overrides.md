@@ -53,7 +53,7 @@ global config when that game loads. The Android launch intent cannot carry
 per-launch config, so this file is the only per-game lever.
 
 - **On every launch.** `LaunchService` calls a `prepareLaunch` hook before both
-  the ADB launch (`POST /api/v1/launch`) and the FKB hand-off
+  the ADB launch (`POST /api/v1/launch`) and the kiosk hand-off
   (`GET /api/v1/launch/intent/:id`). For a `retroarch:` item it sets the file's
   `savestate_auto_load` line to the game's `resume` value over ADB
   (`RetroArchGameOverrideWriter`). The write is idempotent: the file is read

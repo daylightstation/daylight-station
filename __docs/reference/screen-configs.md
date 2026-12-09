@@ -185,7 +185,7 @@ GET /api/v1/device/<deviceId>/load?display=art:<preset>
 This works on **any** screen (a `screensaver:` block is not required) and **any**
 target, because delivery is transport-agnostic:
 
-- **FullyKiosk** targets receive it as a `?display=art:<preset>` URL parameter
+- **URL-loaded** targets (the DaylightStation Android app) receive it as a `?display=art:<preset>` URL parameter
   (consumed by the screen's autoplay parser).
 - **WebSocket** targets receive it as a structured `display` command on their topic
   (routed by the screen's command handler).

@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  * The cores are the ones RetroArch's Online Updater put
  * in its own folder; the config is the one RetroArch writes, which turns on the per-core
  * overrides that carry each system's bezel and shader. The layout is the game tablet's
- * (__docs/runbooks/android/game-tablet.md).
+ * (__docs/runbooks/android/tablet.md).
  */
 final class RetroArchGame {
     static final String PACKAGE = "com.retroarch.ra32";

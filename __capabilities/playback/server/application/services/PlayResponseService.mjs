@@ -2,6 +2,7 @@
 
 import { MediaProgress } from "../../../../content-catalog/server/progress.mjs";
 import { normalizePlaybackQuality } from '#shared/contracts/media/playbackQuality.mjs';
+import { episodeContextOf } from '#shared/contracts/media/episodeContext.mjs';
 import { isResumeWorthy } from '../../domain/services/isResumeWorthy.mjs';
 import { stampIso } from '../../domain/stampEpoch.mjs';
 
@@ -186,6 +187,8 @@ export class PlayResponseService {
       if (item.metadata.grandparentTitle) response.grandparentTitle = item.metadata.grandparentTitle;
       if (item.metadata.parentTitle) response.parentTitle = item.metadata.parentTitle;
       if (item.metadata.type === 'episode') response.episode = item.title;
+      // A TV episode's show and season as content ids (episodeContext.mjs).
+      Object.assign(response, episodeContextOf(item));
     }
 
     // Legacy field: expose localId under source key for backward compatibility

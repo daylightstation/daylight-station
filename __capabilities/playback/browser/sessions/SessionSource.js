@@ -3,6 +3,7 @@ import {
   createEmptyQueueSnapshot,
 } from '@shared-contracts/media/shapes.mjs';
 import getLogger from '../../../../frontend/src/lib/logging/Logger.js';
+import { getMasterVolume, subscribeMaster } from '../../../../frontend/src/lib/volume/ScreenVolumeContext.js';
 
 let _logger;
 function logger() {
@@ -168,7 +169,9 @@ export function createSessionSource({
     const queue = ownerCapture?.queue ?? buildQueueSnapshot(queueController);
 
     const cfg = ownerCapture?.config ?? (typeof player?.getConfig === 'function' ? player.getConfig() : null);
-    const config = normalizeConfig(cfg);
+    // A screen's volume is its master (the keypad, the toast, a remote's volume keys),
+    // never the player's per-item level and never the OS mixer.
+    const config = { ...normalizeConfig(cfg), volume: Math.round(getMasterVolume() * 100) };
     const playbackOwner = ownerCapture?.identity ?? null;
 
     return {
@@ -203,6 +206,15 @@ export function createSessionSource({
       } catch (err) {
         logger().warn('queue-subscribe-failed', { error: String(err?.message ?? err) });
       }
+    }
+
+    if (typeof onChange === 'function') {
+      // The master volume is part of the snapshot: a change publishes at once.
+      unsubs.push(subscribeMaster(() => {
+        try { onChange(); } catch (err) {
+          logger().warn('onChange-handler-threw', { error: String(err?.message ?? err) });
+        }
+      }));
     }
 
     if (player && typeof player.subscribe === 'function' && typeof onStateTransition === 'function') {

@@ -41,7 +41,7 @@ public class DeviceManifestSourceTest {
     @Test public void serviceTypesAndTheLauncherHandoffShareOneApplicationElement() {
         String xml = DeviceManifestSource.render(device(Collections.emptyList(), Arrays.asList("microphone"),
                 Arrays.asList("webview-host")));
-        assertEquals(1, count(xml, "<application>"));
+        assertEquals(1, count(xml, "<application android:icon="));
         assertTrue(xml.contains("android:foregroundServiceType=\"microphone\""));
         assertTrue(xml.contains("MainActivity"));
     }
@@ -57,7 +57,7 @@ public class DeviceManifestSourceTest {
     @Test public void aDeviceWithNeitherGetsAnEmptyManifest() {
         String xml = DeviceManifestSource.render(device(Collections.emptyList(), Collections.emptyList()));
         assertFalse(xml.contains("uses-permission"));
-        assertFalse(xml.contains("<application>"));
+        assertFalse(xml.contains("<application"));
     }
 
     // ── permissions only a kiosk needs ────────────────────────────────────────
@@ -102,7 +102,7 @@ public class DeviceManifestSourceTest {
     @Test public void aBuildWithLockdownCarriesTheHomeFilterOnADisabledAliasOnly() {
         String xml = DeviceManifestSource.render(device(Collections.emptyList(), Collections.emptyList(),
                 Arrays.asList("webview-host", "accessibility", "lockdown")));
-        assertEquals(1, count(xml, "<application>"));
+        assertEquals(1, count(xml, "<application android:icon="));
         assertEquals("the HOME category appears once", 1, count(xml, "android.intent.category.HOME"));
         assertEquals(1, count(xml, ALIAS));
         int at = xml.indexOf(ALIAS);
@@ -138,6 +138,33 @@ public class DeviceManifestSourceTest {
         assertFalse(xml.contains("category.HOME"));
         assertFalse(xml.contains("KioskActivity"));
         assertFalse(xml.contains("activity-alias"));
+    }
+
+    private static final String NATIVE_HOME = "dev.daylightstation.daylight.cap.nativehome.shell.HomeActivity";
+
+    @Test public void aNativeHomeBuildPointsTheDisabledAliasAtTheNativeHomeAndKeepsTheKioskWindow() {
+        String xml = DeviceManifestSource.render(device(Collections.emptyList(), Collections.emptyList(),
+                Arrays.asList("webview-host", "device-owner", "native-home")));
+        assertEquals(1, count(xml, "android.intent.category.HOME"));
+        int at = xml.indexOf(ALIAS);
+        String alias = xml.substring(at, xml.indexOf("</activity-alias>", at));
+        assertTrue(alias.contains("android:targetActivity=\"" + NATIVE_HOME + "\""));
+        assertTrue("installing must add no home candidate", alias.contains("android:enabled=\"false\""));
+        int home = xml.indexOf(NATIVE_HOME);
+        assertTrue("the target is restated before the alias", home > 0 && home < at);
+        String restated = xml.substring(home, at);
+        assertTrue(restated.contains("android:resizeableActivity=\"false\""));
+        assertTrue(restated.contains("android:supportsPictureInPicture=\"false\""));
+        assertFalse(restated.contains("intent-filter"));
+        // The kiosk window stays the launcher entry, for casts; it is not HOME.
+        assertTrue(xml.contains("<intent-filter tools:node=\"removeAll\" />"));
+    }
+
+    @Test public void aNativeHomeWithoutAKioskWindowStillGetsTheAlias() {
+        String xml = DeviceManifestSource.render(device(Collections.emptyList(), Collections.emptyList(),
+                Arrays.asList("device-owner", "native-home")));
+        assertEquals(1, count(xml, ALIAS));
+        assertFalse(xml.contains("KioskActivity"));
     }
 
     // ── https links of the household site ─────────────────────────────────────

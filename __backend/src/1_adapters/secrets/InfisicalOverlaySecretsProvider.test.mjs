@@ -137,12 +137,13 @@ describe('createSecretsProvider with Infisical', () => {
     expect(notConfigured[0].data.missing).toContain('INFISICAL_CLIENT_SECRET');
   });
 
-  it('no env option at all (CLI path): returns the file provider and logs nothing', async () => {
+  it('no env option at all (CLI path): returns the file provider and logs no infisical events', async () => {
     const { logger, calls } = makeLogger();
     const provider = createSecretsProvider(dataDir, SYSTEM_CONFIG, { logger });
     await provider.initialize();
     expect(provider.getHouseholdAuth('default', 'daylight-android').shield.token).toBe(YAML_TOKEN);
-    expect(calls).toHaveLength(0);
+    expect(calls.filter((c) => c.event.startsWith('secrets.infisical'))).toHaveLength(0);
+    expect(calls.map((c) => c.event)).toEqual(['secrets.plaintext']);
   });
 
   it('success: Infisical overrides the YAML and logs names and keys only', async () => {
@@ -333,7 +334,8 @@ describe('phone-inbox token check over the Infisical overlay', () => {
     expect(check('phone', YAML_PHONE)).toBe(true);
     expect(check('phone', NEW_PHONE)).toBe(true);
     expect(readFresh).toHaveBeenCalledWith('daylight-android');
-    expect(config.refreshHouseholdAuth('daylight-android')).toBeNull();
+    // the file provider answers a refresh itself (it re-reads that one file)
+    expect(typeof (await config.refreshHouseholdAuth('daylight-android'))?.refreshed).toBe('boolean');
   });
 
   it('refresh is single-flight and at most once per 30 s per name', async () => {

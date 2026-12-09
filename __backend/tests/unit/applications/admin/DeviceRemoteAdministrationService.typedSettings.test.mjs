@@ -22,10 +22,7 @@ function build(overrides = {}) {
       device: { id: 'tablet' },
       summary: {},
       details: {},
-      companionApps: [],
-      unsupportedActions: ['screensaver-start', 'screensaver-stop'],
     })),
-    readSettings: vi.fn(async () => ({ keepScreenOn: true })),
     readTypedSettings: vi.fn(async () => typed()),
     writeSetting: vi.fn(async () => ({ ok: true })),
     ...overrides,
@@ -35,7 +32,7 @@ function build(overrides = {}) {
 }
 
 describe('DeviceRemoteAdministrationService on a device that describes its own settings', () => {
-  it('passes the provider through in the status and leaves out actions the device does not have', async () => {
+  it('passes the provider through in the status and lists the actions the console offers', async () => {
     const { service } = build();
 
     const status = await service.getStatus('tablet');
@@ -44,14 +41,6 @@ describe('DeviceRemoteAdministrationService on a device that describes its own s
     expect(status.capabilities.actions).toContain('screen-on');
     expect(status.capabilities.actions).not.toContain('screensaver-start');
     expect(status.capabilities.actions).not.toContain('screensaver-stop');
-    expect(status).not.toHaveProperty('unsupportedActions');
-  });
-
-  it('keeps every action for a gateway that names none as unsupported', async () => {
-    const { service } = build({ readStatus: vi.fn(async () => ({ provider: 'fully-kiosk', device: { id: 'shield' } })) });
-    const status = await service.getStatus('shield');
-    expect(status.capabilities.actions).toContain('screensaver-start');
-    expect(status.provider).toBe('fully-kiosk');
   });
 
   it('lists every setting the device lists and makes the typed ones editable', async () => {
@@ -59,7 +48,7 @@ describe('DeviceRemoteAdministrationService on a device that describes its own s
 
     const { settings } = await service.getSettings('tablet');
 
-    expect(gateway.readSettings).not.toHaveBeenCalled();
+    expect(gateway.readTypedSettings).toHaveBeenCalledWith('tablet');
     expect(settings).toEqual([
       // Listed, never editable: these widen what the device will do or who may drive it.
       { key: 'control.port', type: 'number', value: 8780, editable: false, sensitive: false },
@@ -116,67 +105,32 @@ describe('DeviceRemoteAdministrationService on a device that describes its own s
     expect(gateway.writeSetting).not.toHaveBeenCalled();
   });
 
-  it('refuses debug.execEnabled with the error a non-whitelisted Fully key gets, and never reaches the gateway', async () => {
+  it('refuses debug.execEnabled as not editable, and never reaches the gateway', async () => {
     const { service, gateway } = build();
-    const typedError = await service.updateSetting('tablet', 'debug.execEnabled', true).catch(e => e);
-    const fully = build({ readTypedSettings: vi.fn(async () => null) });
-    const fullyError = await fully.service.updateSetting('shield', 'notOnTheList', true).catch(e => e);
+    const error = await service.updateSetting('tablet', 'debug.execEnabled', true).catch(e => e);
 
-    expect(typedError.code).toBe('INVALID_REMOTE_DEVICE_INPUT');
-    expect(typedError.code).toBe(fullyError.code);
-    expect(typedError.name).toBe(fullyError.name);
-    expect(typedError.message).toBe('Setting is not editable from the Admin console: debug.execEnabled');
+    expect(error.code).toBe('INVALID_REMOTE_DEVICE_INPUT');
+    expect(error.message).toBe('Setting is not editable from the Admin console: debug.execEnabled');
     expect(gateway.writeSetting).not.toHaveBeenCalled();
   });
 
-  describe('order of checks on the curated (Fully) path', () => {
-    const unreadable = () => build({
-      readTypedSettings: vi.fn(async () => { throw new Error('devices file unreadable'); }),
-      writeSetting: vi.fn(async () => { throw new Error('devices file unreadable'); }),
-    });
-
-    it('refuses a key off the whitelist before anything that reads the device list can fail', async () => {
-      const { service } = unreadable();
-      await expect(service.updateSetting('shield', 'notOnTheList', true))
-        .rejects.toMatchObject({ code: 'INVALID_REMOTE_DEVICE_INPUT' });
-    });
-
-    it('refuses a bad value for a whitelisted key before anything that reads the device list can fail', async () => {
-      const { service, gateway } = unreadable();
-      await expect(service.updateSetting('shield', 'keepScreenOn', 'yes'))
-        .rejects.toMatchObject({ code: 'INVALID_REMOTE_DEVICE_INPUT' });
-      expect(gateway.readTypedSettings).not.toHaveBeenCalled();
-    });
-
-    it('still surfaces a gateway failure for a key off the whitelist on a device that describes its settings', async () => {
-      const gatewayError = Object.assign(new Error('Kiosk app is unreachable'), { name: 'DeviceRemoteGatewayError', code: 'DAYLIGHT_ANDROID_UNREACHABLE' });
-      const { service } = build({ readTypedSettings: vi.fn(async () => { throw gatewayError; }) });
-      await expect(service.updateSetting('tablet', 'webview.zoom', 110)).rejects.toBe(gatewayError);
-    });
+  it('surfaces a gateway failure while reading the settings', async () => {
+    const gatewayError = Object.assign(new Error('Kiosk app is unreachable'), { name: 'DeviceRemoteGatewayError', code: 'DAYLIGHT_ANDROID_UNREACHABLE' });
+    const { service } = build({ readTypedSettings: vi.fn(async () => { throw gatewayError; }) });
+    await expect(service.updateSetting('tablet', 'webview.zoom', 110)).rejects.toBe(gatewayError);
   });
 
-  it('refuses a Fully setting name on a device that describes its own settings', async () => {
+  it('refuses the key when the settings cannot be read for any other reason', async () => {
+    const { service, gateway } = build({ readTypedSettings: vi.fn(async () => { throw new Error('devices file unreadable'); }) });
+    await expect(service.updateSetting('tablet', 'webview.zoom', 110))
+      .rejects.toMatchObject({ code: 'INVALID_REMOTE_DEVICE_INPUT' });
+    expect(gateway.writeSetting).not.toHaveBeenCalled();
+  });
+
+  it('refuses a key the device does not describe, such as an old Fully setting name', async () => {
     const { service, gateway } = build();
     await expect(service.updateSetting('tablet', 'keepScreenOn', true))
       .rejects.toMatchObject({ code: 'INVALID_REMOTE_DEVICE_INPUT' });
     expect(gateway.writeSetting).not.toHaveBeenCalled();
-  });
-
-  it('keeps the curated whitelist for a gateway whose settings are not self-describing', async () => {
-    const { service, gateway } = build({ readTypedSettings: vi.fn(async () => null) });
-
-    const { settings } = await service.getSettings('shield');
-    expect(settings).toEqual([{ key: 'keepScreenOn', type: 'boolean', value: true, editable: true, sensitive: false }]);
-
-    await service.updateSetting('shield', 'keepScreenOn', false);
-    expect(gateway.writeSetting).toHaveBeenCalledWith('shield', 'keepScreenOn', false);
-    await expect(service.updateSetting('shield', 'webview.startUrl', 'https://x.test/'))
-      .rejects.toMatchObject({ code: 'INVALID_REMOTE_DEVICE_INPUT' });
-  });
-
-  it('works with a gateway that has no readTypedSettings at all', async () => {
-    const { service, gateway } = build({ readTypedSettings: undefined });
-    await service.updateSetting('shield', 'keepScreenOn', false);
-    expect(gateway.writeSetting).toHaveBeenCalledWith('shield', 'keepScreenOn', false);
   });
 });

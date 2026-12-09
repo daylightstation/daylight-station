@@ -3,9 +3,8 @@
 /**
  * Buxfer CLI - Command-line interface for Buxfer financial API
  *
- * Reads credentials from the container data volume via docker exec
- * (data/household/auth/buxfer.yml), or from BUXFER_EMAIL + BUXFER_PASSWORD
- * env vars. All Buxfer API calls go direct — no app server needed.
+ * Reads the household `buxfer` credential through the secrets provider, or
+ * from BUXFER_EMAIL + BUXFER_PASSWORD env vars. All Buxfer API calls go direct — no app server needed.
  *
  * QUICK REFERENCE
  * ───────────────
@@ -59,9 +58,10 @@
  */
 
 import { execSync } from 'child_process';
+import { readBuxferCredsDirect } from './access.mjs';
 
 // ============================================================================
-// Config: read credentials from container
+// Config: credentials from the secrets provider; other data files from the container
 // ============================================================================
 
 const CONTAINER = 'daylight-station';
@@ -94,29 +94,17 @@ function parseSimpleYaml(text) {
 
 let _credentials = null;
 
-function getCredentials() {
+async function getCredentials() {
   if (_credentials) return _credentials;
 
-  // Try env vars first
-  if (process.env.BUXFER_EMAIL && process.env.BUXFER_PASSWORD) {
-    _credentials = { email: process.env.BUXFER_EMAIL, password: process.env.BUXFER_PASSWORD };
-    return _credentials;
-  }
-
-  // Read from container
-  const raw = dockerRead('data/household/auth/buxfer.yml');
-  if (!raw) {
-    console.error('Error: Cannot read Buxfer credentials.');
-    console.error('Set BUXFER_EMAIL + BUXFER_PASSWORD env vars, or ensure docker container is running.');
+  // Env vars first, else the household `buxfer` credential from the secrets provider
+  try {
+    _credentials = await readBuxferCredsDirect();
+  } catch (err) {
+    console.error(`Error: Cannot read Buxfer credentials. ${err.message}`);
+    console.error('Set BUXFER_EMAIL + BUXFER_PASSWORD env vars, or DAYLIGHT_BASE_PATH to the data tree.');
     process.exit(1);
   }
-
-  _credentials = parseSimpleYaml(raw);
-  if (!_credentials.email || !_credentials.password) {
-    console.error('Error: Buxfer credentials missing email or password.');
-    process.exit(1);
-  }
-
   return _credentials;
 }
 
@@ -130,7 +118,7 @@ let _tokenExpires = 0;
 async function getToken() {
   if (_token && Date.now() < _tokenExpires) return _token;
 
-  const { email, password } = getCredentials();
+  const { email, password } = await getCredentials();
   const url = `${BUXFER_API}/login?email=${encodeURIComponent(email)}&password=${encodeURIComponent(password)}`;
 
   const res = await fetch(url);

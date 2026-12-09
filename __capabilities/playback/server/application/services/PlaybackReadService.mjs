@@ -1,4 +1,5 @@
 import { decideStartRung, scopeKeyFor } from '../../domain/playback/decideStartRung.mjs';
+import { admissionApplies, decideAdmission } from '../../domain/playback/decideAdmission.mjs';
 
 /** Resolve playback reads and build their public DTO without exposing adapters to HTTP. */
 export class PlaybackReadService {
@@ -15,8 +16,11 @@ export class PlaybackReadService {
    * @param {Object} [deps.riskMemory] - playback risk memory (start rung): `{ repository
    *   (IPlaybackRiskRepository, snapshot reads only), policy (normalizeQualityLadder),
    *   settings (normalizeRiskMemory), environmentVersion }`. Absent = never consulted.
+   * @param {Object} [deps.admission] - capacity admission (start rung of a new encode on a
+   *   busy encoder): `{ probe (IConversionLoadProbe), policy (normalizeQualityLadder),
+   *   settings (normalizeAdmission) }`. Absent = never consulted.
    */
-  constructor({ contentIdResolver, contentCatalog, contentQueryService = null, playResponseService, isOrderedWork = null, pickOrderedStart = null, riskMemory = null, random = Math.random, now = () => new Date(), nowMs = () => Date.now(), logger = console }) {
+  constructor({ contentIdResolver, contentCatalog, contentQueryService = null, playResponseService, isOrderedWork = null, pickOrderedStart = null, riskMemory = null, admission = null, random = Math.random, now = () => new Date(), nowMs = () => Date.now(), logger = console }) {
     this.contentIdResolver = contentIdResolver;
     this.contentCatalog = contentCatalog;
     this.contentQueryService = contentQueryService;
@@ -24,6 +28,7 @@ export class PlaybackReadService {
     this.isOrderedWork = typeof isOrderedWork === 'function' ? isOrderedWork : null;
     this.pickOrderedStart = typeof pickOrderedStart === 'function' ? pickOrderedStart : null;
     this.riskMemory = riskMemory?.repository && riskMemory?.environmentVersion ? riskMemory : null;
+    this.admission = typeof admission?.probe?.read === 'function' && admission?.policy ? admission : null;
     this.random = random;
     this.now = now;
     this.nowMs = nowMs;
@@ -140,11 +145,49 @@ export class PlaybackReadService {
     const progressNamespace = await this.contentCatalog.progressNamespace(resolved, item.id);
     const watchState = await this.playResponseService.getWatchState(item, progressNamespace, source);
     if (bookmark && watchState?.bookmark) watchState.playhead = watchState.bookmark.playhead;
-    const start = this.#startRung(item, quality, reported);
-    const effective = start ? { ...quality, ...start } : quality;
-    const descriptor = this.contentCatalog.describeItem(item, resolved, session, effective);
-    const body = this.playResponseService.toPlayResponse(item, watchState, { descriptor, resume, session, quality: effective });
-    return { kind: 'found', body: start ? { ...body, qualitySource: 'risk-memory' } : body };
+    const start = await this.#startQuality(item, resolved, session, quality, reported);
+    const body = this.playResponseService.toPlayResponse(item, watchState, { descriptor: start.descriptor, resume, session, quality: start.quality });
+    return { kind: 'found', body: start.source ? { ...body, qualitySource: start.source } : body };
+  }
+
+  /**
+   * The quality a play starts at and its provider description. A request with
+   * no quality of its own may start below the top rung: at risk memory's
+   * remembered rung (`qualitySource: 'risk-memory'`), and lower still when a
+   * new video encode would land on a busy encoder (`'admission'`). Either
+   * ceiling then travels exactly like explicit quality (response fields, the
+   * stream url, the provider's decision).
+   */
+  async #startQuality(item, resolution, session, quality, reported) {
+    const remembered = this.#startRung(item, quality, reported);
+    const effective = remembered ? { ...quality, ...remembered } : quality;
+    const descriptor = this.contentCatalog.describeItem(item, resolution, session, effective);
+    // Whether the play would re-encode is judged on the request's own quality:
+    // any ceiling forces an encode, so the remembered one cannot be the reason.
+    const plain = remembered ? this.contentCatalog.describeItem(item, resolution, session, quality) : descriptor;
+    const admitted = await this.#admit(item, quality, plain?.expectedConversion ?? null, remembered);
+    if (!admitted) return { quality: effective, descriptor, source: remembered ? 'risk-memory' : null };
+    const lowered = { ...quality, ...admitted };
+    return { quality: lowered, descriptor: this.contentCatalog.describeItem(item, resolution, session, lowered), source: 'admission' };
+  }
+
+  /**
+   * Capacity admission's ceiling for a new video encode, or null. Reads the
+   * encoder's load only for a play it could lower (a video encode with no
+   * quality of its own); the probe is bounded and never throws.
+   */
+  async #admit(item, quality, expectedConversion, remembered) {
+    if (!this.admission || !item?.id) return null;
+    const { probe, policy, settings } = this.admission;
+    if (!admissionApplies({ policy, admission: settings, quality, expectedConversion }).applies) return null;
+    let load = { activeEncodes: null, loadPerCore: null };
+    try { load = await probe.read(); }
+    catch (error) { this.logger.warn?.('playback.admission.read-failed', { contentId: item.id, error: error?.message }); }
+    const { ceiling, reason, busy } = decideAdmission({ policy, admission: settings, quality, expectedConversion, startCeiling: remembered, load });
+    const fields = { contentId: item.id, reason, busy, activeEncodes: load?.activeEncodes ?? null, loadPerCore: load?.loadPerCore ?? null, from: remembered ?? null, ceiling };
+    if (ceiling) this.logger.info?.('playback.admission', fields);
+    else this.logger.debug?.('playback.admission.full-rung', fields);
+    return ceiling;
   }
 
   /**
@@ -222,11 +265,9 @@ export class PlaybackReadService {
   async #response(item, resolution, { reported = null, ...options }) {
     const progressNamespace = await this.contentCatalog.progressNamespace(resolution, item.id);
     const watchState = await this.playResponseService.getWatchState(item, progressNamespace, resolution.source);
-    const start = this.#startRung(item, options.quality, reported);
-    const quality = start ? { ...options.quality, ...start } : options.quality;
-    const descriptor = this.contentCatalog.describeItem(item, resolution, options.session, quality);
-    const body = this.playResponseService.toPlayResponse(item, watchState, { descriptor, ...options, quality });
-    return start ? { ...body, qualitySource: 'risk-memory' } : body;
+    const start = await this.#startQuality(item, resolution, options.session, options.quality, reported);
+    const body = this.playResponseService.toPlayResponse(item, watchState, { descriptor: start.descriptor, ...options, quality: start.quality });
+    return start.source ? { ...body, qualitySource: start.source } : body;
   }
 }
 

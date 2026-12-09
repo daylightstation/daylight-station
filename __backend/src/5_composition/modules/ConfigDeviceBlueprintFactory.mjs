@@ -1,4 +1,5 @@
 import { IDeviceBlueprintFactory } from '#apps/devices/ports/IDeviceBlueprintFactory.mjs';
+import { resolveDaylightAndroidToken } from './daylightAndroidAuth.mjs';
 
 /**
  * Composition-owned device graph builder. It translates deployment topology,
@@ -55,7 +56,7 @@ export class ConfigDeviceBlueprintFactory extends IDeviceBlueprintFactory {
         : null,
       osControl: source.os_control ? this.#createOsControl(source.os_control) : null,
       contentControl: source.content_control
-        ? this.#createContentControl(deviceId, source.content_control, source.camera_check)
+        ? this.#createContentControl(deviceId, source.content_control)
         : null,
       volumeControl: source.volume ? this.#createVolumeControl(deviceId, source) : null,
     };
@@ -129,7 +130,6 @@ export class ConfigDeviceBlueprintFactory extends IDeviceBlueprintFactory {
       displays[displayId] = {
         on_script: displayConfig.on_script,
         off_script: displayConfig.off_script,
-        volume_script: displayConfig.volume_script,
         state_sensor: displayConfig.state_sensor,
         ...(displayConfig.powerOnRetries != null && { powerOnRetries: displayConfig.powerOnRetries }),
       };
@@ -161,64 +161,42 @@ export class ConfigDeviceBlueprintFactory extends IDeviceBlueprintFactory {
   }
 
   /**
-   * Build the explicit volume capability from a `volume:` block.
-   *
-   * `fully-kiosk` reuses the panel's existing content_control credentials rather
-   * than asking for them twice — a panel has one password, and duplicating it in
-   * a second block is how the two drift apart. `daylight-android` does the same
-   * with the panel's address and per-device token.
+   * Build the explicit volume capability from a `volume:` block. The Android
+   * kiosk app reuses the panel's content_control address and per-device token
+   * rather than asking for them twice, so the two blocks cannot drift apart.
+   * Home Assistant drives a TV's speaker through its media_player entity.
    */
   #createVolumeControl(deviceId, source) {
     const config = source.volume;
     if (config.provider === 'daylight-android') {
       return this.#createDaylightAndroidVolumeControl(deviceId, source);
     }
-    if (config.provider !== 'fully-kiosk') {
-      this.#logger.warn?.('deviceFactory.unsupportedVolumeProvider', { provider: config.provider });
-      return null;
+    if (config.provider === 'homeassistant') {
+      return this.#createHomeAssistantVolumeControl(config);
     }
-    if (!this.#httpClient) {
-      this.#logger.warn?.('deviceFactory.noHttpClient');
-      return null;
-    }
-
-    const content = source.content_control;
-    if (content?.provider !== 'fully-kiosk') {
-      this.#logger.warn?.('deviceFactory.volumeWithoutFullyKioskContent', {
-        contentProvider: content?.provider ?? null,
-      });
-      return null;
-    }
-
-    let password = config.password || content.password;
-    const authRef = config.auth_ref || content.auth_ref;
-    if (!password && authRef && this.#configService) {
-      password = this.#configService.getHouseholdAuth?.(authRef)?.password;
-      if (!password) this.#logger.warn?.('deviceFactory.noAuthPassword', { auth_ref: authRef });
-    }
-
-    return this.#factories.fullyKioskVolume?.({
-      host: config.host || content.host,
-      port: config.port || content.port,
-      password: password || '',
-      stream: config.stream,
-    }, { httpClient: this.#httpClient, logger: this.#logger }) ?? null;
+    this.#logger.warn?.('deviceFactory.unsupportedVolumeProvider', { provider: config.provider });
+    return null;
   }
 
-  /**
-   * The Android kiosk app's token for one device. The household auth file
-   * named by `auth_ref` holds an entry per device id:
-   * `{ <deviceId>: { host, token } }`. That file is the only source.
-   */
+  #createHomeAssistantVolumeControl(config) {
+    if (!this.#haGateway) {
+      this.#logger.warn?.('deviceFactory.noHaGateway');
+      return null;
+    }
+    if (typeof config.entity !== 'string' || !config.entity.startsWith('media_player.')) {
+      this.#logger.warn?.('deviceFactory.volumeWithoutMediaPlayer', { entity: config.entity ?? null });
+      return null;
+    }
+    return this.#factories.homeAssistantVolume?.({ entity: config.entity }, {
+      gateway: this.#haGateway, logger: this.#logger,
+    }) ?? null;
+  }
+
+  /** The Android kiosk app's token for one device; see resolveDaylightAndroidToken. */
   #daylightAndroidToken(deviceId, config, block = 'content_control') {
-    // The token lives in the auth file only. devices.yml is ordinary config
-    // (edited from the Admin console, shown in editors); a token written
-    // there is ignored, and the warning names the device, never the value.
-    if (config.token) this.#logger.warn?.('deviceFactory.inlineTokenIgnored', { deviceId, block });
-    if (!config.auth_ref || !this.#configService) return '';
-    const token = this.#configService.getHouseholdAuth?.(config.auth_ref)?.[deviceId]?.token;
-    if (!token) this.#logger.warn?.('deviceFactory.noAuthToken', { auth_ref: config.auth_ref, deviceId });
-    return token || '';
+    return resolveDaylightAndroidToken({
+      configService: this.#configService, deviceId, config, block, logger: this.#logger,
+    });
   }
 
   #createDaylightAndroidVolumeControl(deviceId, source) {
@@ -245,15 +223,14 @@ export class ConfigDeviceBlueprintFactory extends IDeviceBlueprintFactory {
     }, { httpClient: this.#httpClient, logger: this.#logger }) ?? null;
   }
 
-  #createContentControl(deviceId, config, cameraCheck) {
+  #createContentControl(deviceId, config) {
     if (config.provider === 'daylight-android') {
       if (!this.#httpClient) {
         this.#logger.warn?.('deviceFactory.noHttpClient');
         return null;
       }
       // ADB here serves the host-side camera probe and the reboot fallback.
-      // There is no resilient wrapper: that one relaunches Fully's activity,
-      // and this app restarts itself through its own control API.
+      // The app restarts itself through its own control API.
       const adbAdapter = config.fallback?.provider === 'adb'
         ? this.#factories.adb?.({
           host: config.fallback.host,
@@ -266,49 +243,6 @@ export class ConfigDeviceBlueprintFactory extends IDeviceBlueprintFactory {
         token: this.#daylightAndroidToken(deviceId, config),
         daylightHost: this.#daylightHost,
       }, { httpClient: this.#httpClient, logger: this.#logger, adbAdapter }) ?? null;
-    }
-
-    if (config.provider === 'fully-kiosk') {
-      if (!this.#httpClient) {
-        this.#logger.warn?.('deviceFactory.noHttpClient');
-        return null;
-      }
-      let password = config.password;
-      if (!password && config.auth_ref && this.#configService) {
-        const auth = this.#configService.getHouseholdAuth?.(config.auth_ref);
-        password = auth?.password;
-        if (!password) this.#logger.warn?.('deviceFactory.noAuthPassword', { auth_ref: config.auth_ref });
-      }
-
-      let recovery = null;
-      let launchActivity = null;
-      if (config.fallback?.provider === 'adb') {
-        recovery = this.#factories.adb?.({
-          host: config.fallback.host,
-          port: config.fallback.port,
-        }, { logger: this.#logger }) ?? null;
-        launchActivity = config.fallback.launch_activity;
-        this.#logger.info?.('deviceFactory.resilientContentControl', {
-          primary: 'fully-kiosk',
-          fallback: 'adb',
-          adbSerial: `${config.fallback.host}:${config.fallback.port}`,
-        });
-      }
-
-      const primary = this.#factories.fullyKiosk?.({
-        host: config.host,
-        port: config.port,
-        password: password || '',
-        daylightHost: this.#daylightHost,
-        launchActivity,
-        companionApps: config.companion_apps || [],
-        cameraCheckPaths: cameraCheck?.paths,
-      }, { httpClient: this.#httpClient, logger: this.#logger, adbAdapter: recovery });
-      if (!primary) return null;
-
-      return recovery
-        ? this.#factories.resilient?.({ primary, recovery, launchActivity }, { logger: this.#logger }) ?? primary
-        : primary;
     }
 
     if (config.provider === 'websocket') {

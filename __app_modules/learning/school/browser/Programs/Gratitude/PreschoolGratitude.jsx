@@ -5,10 +5,11 @@ import ProfileAvatar from '../../../../../../frontend/src/lib/identity/ProfileAv
 import VoiceBand from '../SentenceLadder/rungs/VoiceBand.jsx';
 import useTakeRecorder from '../shared/useTakeRecorder.js';
 import { DEBRIEF_FLOOR, createVoiceMeter, meterLevel } from '../shared/speechFloor.js';
-import { speak } from '../shared/useProgramKeys.js';
+import { speak, hush } from '../shared/useProgramKeys.js';
 import { playScanCeremonyTone } from '../../selfService/scanCeremonySound.js';
 import { PRESCHOOL_HINTS, hintFor, unusedHints, steerLine } from './preschoolHints.js';
 import { gratitudeLog } from './gratitudeLog.js';
+import { useOwnExit } from '../../useOwnExit.js';
 import './PreschoolGratitude.scss';
 
 export const PRESCHOOL_LINES = Object.freeze({
@@ -19,7 +20,6 @@ export const PRESCHOOL_LINES = Object.freeze({
 });
 const RING_RADIUS = 45;
 /** Stop any spoken line now: the mic must never record the screen's own voice. */
-function hush() { try { window.speechSynthesis?.cancel(); } catch { /* optional browser facility */ } }
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 
 /** Which full-screen state a preschooler sees. One big action each. */
@@ -68,6 +68,8 @@ export default function PreschoolGratitude({ view, learnerId, learnerName = null
   const hearing = recorder.phase === 'saving' || uploading;
   const screen = preschoolScreen({ phase: view.phase, busy, listening, hearing, heard, error });
   const followUp = view.phase === 'follow-up' ? view.followUp : null;
+  // Green and red carry their own big exit; every other screen leaves the way out to the shell.
+  useOwnExit(screen === 'green' || screen === 'red');
 
   useEffect(() => { if (recorder.verdict) setNotice(PRESCHOOL_LINES.unheard); }, [recorder.verdict]);
   useEffect(() => { gratitudeLog.screen({ screen }); }, [screen]);

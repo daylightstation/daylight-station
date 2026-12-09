@@ -448,8 +448,8 @@ while that pick is confirming, loading, playing, celebrating, or returning.
 
 ### Delivery and recovery loops
 
-The wake is helpful, but it is not the delivery contract. A cold Android/Fully
-Kiosk resume may be slow, may reconnect its socket late, or may reload the page
+The wake is helpful, but it is not the delivery contract. A cold Android kiosk
+resume may be slow, may reconnect its socket late, or may reload the page
 after the command returns. The in-process session snapshot is the authority,
 and the screen's ACK of the exact presentation identity is the proof. Receipt
 of a WebSocket message is not proof: the face must be committed to the DOM, the

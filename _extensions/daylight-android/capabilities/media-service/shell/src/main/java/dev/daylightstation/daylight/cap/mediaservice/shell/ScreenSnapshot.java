@@ -124,6 +124,9 @@ final class ScreenSnapshot {
         return a == null ? b == null : b != null && a.queueItemId.equals(b.queueItemId);
     }
 
+    /** The show and season of the current item ({@code currentItem.showId} / {@code seasonId}); NONE when not said. */
+    ShowContext context = ShowContext.NONE;
+
     /** The snapshot named its state (a missing one reads as "idle" in {@link #state}). */
     boolean stateGiven;
     /** The newest note the screen shows ("Paused by Phone"), or empty. */
@@ -251,6 +254,7 @@ final class ScreenSnapshot {
         parsed.rateLocked = cur != null && (cur.optBoolean("isLive", false) || cur.optBoolean("embed", false)
                 || "embed".equals(cur.optString("format", "")) || "iframe".equals(cur.optString("format", "")));
         parsed.locked = locked(config);
+        parsed.context = ShowContext.of(cur);
         JSONObject meta = snap.optJSONObject("meta");
         parsed.updatedAt = meta == null ? "" : meta.optString("updatedAt", "");
         parsed.stateGiven = !snap.optString("state", "").isEmpty();

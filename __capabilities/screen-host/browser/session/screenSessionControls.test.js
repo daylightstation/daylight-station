@@ -596,3 +596,79 @@ describe('end of queue: turn the screen off (cast mode)', () => {
     expect(controls.getState().endOfQueue).toBe('stop');
   });
 });
+
+// Next is never a dead end for a TV episode (2026-12-09: a restarted Bluey
+// episode played as a one-item queue, with no Next and no next episode).
+describe('next episode after the last queued episode', () => {
+  const ep = (n, extra = {}) => item(n, { showId: 'plex:59493', seasonId: 'plex:59494', grandparentTitle: 'Bluey', parentTitle: 'Season 1', itemIndex: n, ...extra });
+  const nextEpisodes = [ep(2), ep(3)].map(({ queueItemId, ...rest }) => rest);
+  const flush = async () => { for (let i = 0; i < 5; i += 1) await Promise.resolve(); };
+
+  it('a one-episode queue gets the episodes after it in its show, marked next-episode', async () => {
+    const one = snapshotWith({ items: [ep(1)], currentIndex: 0 });
+    const { controls, ports } = setup({ snapshot: one, ports: { resolveNextEpisodes: vi.fn(async () => nextEpisodes) } });
+    controls.observeSnapshot(one);
+    await flush();
+    expect(ports.resolveNextEpisodes).toHaveBeenCalledWith({ current: ep(1), exclude: ['plex:1'] });
+    expect(ports.addAutoContinueBatch).toHaveBeenCalledTimes(1);
+    expect(ports.addAutoContinueBatch.mock.calls[0][0].map((it) => [it.contentId, it.addedBy]))
+      .toEqual([['plex:2', 'next-episode'], ['plex:3', 'next-episode']]);
+  });
+
+  it('asks once per last item, and again when the last added episode starts', async () => {
+    const one = snapshotWith({ items: [ep(1)], currentIndex: 0 });
+    const { controls, ports, setSnapshot } = setup({ snapshot: one, ports: { resolveNextEpisodes: vi.fn(async () => nextEpisodes) } });
+    controls.observeSnapshot(one);
+    controls.observeSnapshot(one);
+    await flush();
+    expect(ports.resolveNextEpisodes).toHaveBeenCalledTimes(1);
+    const later = snapshotWith({ items: [ep(1), ep(2), ep(3)], currentIndex: 2 });
+    setSnapshot(later);
+    controls.observeSnapshot(later);
+    await flush();
+    expect(ports.resolveNextEpisodes).toHaveBeenCalledTimes(2);
+  });
+
+  it('not while another item follows, and not for a film or a song', async () => {
+    const resolveNextEpisodes = vi.fn(async () => nextEpisodes);
+    const { controls } = setup({ ports: { resolveNextEpisodes } });
+    controls.observeSnapshot(snapshotWith({ items: [ep(1), ep(2)], currentIndex: 0 }));
+    controls.observeSnapshot(snapshotWith({ items: [item(7)], currentIndex: 0 }));
+    controls.observeSnapshot(snapshotWith({ items: [item(8, { format: 'audio', parentTitle: 'Album', grandparentTitle: 'Artist', itemIndex: 1 })], currentIndex: 0 }));
+    await flush();
+    expect(resolveNextEpisodes).not.toHaveBeenCalled();
+  });
+
+  it('not on Repeat or Shuffle', async () => {
+    const resolveNextEpisodes = vi.fn(async () => nextEpisodes);
+    const repeat = setup({ ports: { resolveNextEpisodes } });
+    repeat.controls.applyConfig('endOfQueue', 'repeat');
+    repeat.controls.observeSnapshot(snapshotWith({ items: [ep(1)], currentIndex: 0 }));
+    const shuffled = snapshotWith({ items: [ep(1)], currentIndex: 0 });
+    shuffled.config.shuffle = true;
+    setup({ ports: { resolveNextEpisodes } }).controls.observeSnapshot(shuffled);
+    await flush();
+    expect(resolveNextEpisodes).not.toHaveBeenCalled();
+  });
+
+  it('a newer command before the answer adds nothing', async () => {
+    let answer;
+    const one = snapshotWith({ items: [ep(1)], currentIndex: 0 });
+    const { controls, ports, setSnapshot } = setup({ snapshot: one,
+      ports: { resolveNextEpisodes: vi.fn(() => new Promise((resolve) => { answer = resolve; })) } });
+    controls.observeSnapshot(one);
+    setSnapshot(snapshotWith({ items: [item(9)], currentIndex: 0 }));
+    answer(nextEpisodes);
+    await flush();
+    expect(ports.addAutoContinueBatch).not.toHaveBeenCalled();
+  });
+
+  it('an end-of-queue off cast still plays the next episode: the queue no longer ends there', async () => {
+    const one = snapshotWith({ items: [ep(1)], currentIndex: 0 });
+    const { controls, ports } = setup({ snapshot: one, ports: { resolveNextEpisodes: vi.fn(async () => nextEpisodes), powerOff: vi.fn() } });
+    controls.applyCastEnd({ op: 'play-now', endOfQueue: 'off' });
+    controls.observeSnapshot(one);
+    await flush();
+    expect(ports.addAutoContinueBatch).toHaveBeenCalledTimes(1);
+  });
+});

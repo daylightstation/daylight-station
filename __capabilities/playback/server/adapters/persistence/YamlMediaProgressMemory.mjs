@@ -272,8 +272,11 @@ export class YamlMediaProgressMemory extends IMediaProgressMemory {
   async listSourceProgress(source) {
     const sourceDir = `${this.basePath}/${source}`;
 
+    // A source kept in one file (talk.yml, scriptures.yml: no library folder) is that
+    // file. Without this a talk series found no progress at all, so a list never
+    // started at the talk last heard and a hand-off restarted it from the top.
     if (!dirExists(sourceDir)) {
-      return [];
+      return this.listProgress(source);
     }
 
     // Get all YAML files in the source directory (e.g., 14_fitness, 24_church-series)

@@ -1,6 +1,6 @@
 // noteTime.js — pick the timestamp a live note is stored under.
 //
-// The piano-bridge payload (p20+) stamps note.on/note.off with `t`, the epoch ms
+// The Android app's midi-bridge stamps note.on/note.off with `t`, the epoch ms
 // of the Android MIDI event. Web MIDI carries event.timeStamp on the
 // performance clock. Either is better than the moment the WebView got round to
 // reading the message: a busy main thread adds tens to hundreds of ms, and a

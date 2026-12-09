@@ -32,7 +32,7 @@ function snapshotChanged(a, b) {
 
 /**
  * Hook that logs viewport metrics at mount and on every change.
- * Designed to diagnose Fully Kiosk Browser zoom shifts on NVIDIA Shield.
+ * Designed to diagnose WebView zoom shifts on NVIDIA Shield.
  *
  * @param {React.RefObject} containerRef - ref to .tv-app element for bounding rect
  * @param {object} [opts]

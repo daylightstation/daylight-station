@@ -1,6 +1,6 @@
 // kioskEnv — single place to answer "are we running on the garage fitness kiosk?"
 //
-// The garage fitness display is a fullscreen Firefox (NOT FullyKiosk), served
+// The garage fitness display is a fullscreen Firefox (NOT the Android kiosk app), served
 // from a non-localhost host. Dev/test runs in Chrome and/or on localhost. We use
 // that to keep governance (HR locks + the fingerprint UnlockPrompt) KIOSK-ONLY,
 // so a developer never gets locked out of content while working.

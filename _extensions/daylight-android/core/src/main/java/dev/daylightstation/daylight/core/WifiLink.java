@@ -27,12 +27,13 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * Each tick reads WifiManager.getConnectionInfo() (rssi, link rates, frequency, BSSID —
  * the SSID is deliberately never read, since the network name identifies the
- * household). Android 10 redacts the BSSID while Location services are off, so since
- * p35 the BSSID falls back to Fully Kiosk's deviceInfo (cached, refreshed at most
- * every 30 s on this timer, never on the HTTP thread); {@code bssidSource} says which.
- * plus TrafficStats total byte counters for real throughput, then:
+ * household), plus TrafficStats total byte counters for real throughput. Android 10
+ * redacts the BSSID while Location services are off (they stay off: their scans load
+ * the link being diagnosed); the sample then reports {@code bssid} and
+ * {@code bssidSource} as null, and a roam cannot be seen. Each tick then:
  *  - posts {@code bridge.wifi} (level warn when degraded) — same envelope and sink as
- *    the heartbeat, so {@code context.app:piano-bridge} finds it;
+ *    the heartbeat, so the device's {@code logstore.app} (e.g.
+ *    {@code context.app:daylight-piano}) finds it;
  *  - posts {@code bridge.wifi.roam} first when the BSSID changed;
  *  - keeps the last 60 samples for {@code GET /wifi}, which the kiosk Player asks on a stall.
  *
@@ -51,9 +52,6 @@ public final class WifiLink {
     static final int MAX_BACKLOG = 180;
     private static final int CONNECT_TIMEOUT_MS = 3000;
     private static final int READ_TIMEOUT_MS = 4000;
-    /** FKB deviceInfo (BSSID fallback) at most this often, and trusted this long. */
-    static final long FKB_REFRESH_MS = 30_000L;
-    static final long FKB_MAX_AGE_MS = 90_000L;
 
     private final Context ctx;
     private volatile CoreConfig cfg;
@@ -66,11 +64,6 @@ public final class WifiLink {
     private final AtomicInteger roams = new AtomicInteger();
     private final AtomicLong lastOkAtMs = new AtomicLong();
     private volatile String lastError;
-    // BSSID fallback cache. Written only on the timer thread; read anywhere.
-    private volatile String fkbBssid;
-    private volatile long fkbFetchedAtMs;
-    private volatile long fkbAttemptAtMs;
-    private final AtomicInteger fkbFailures = new AtomicInteger();
 
     public WifiLink(Context ctx, CoreConfig cfg) {
         this.ctx = ctx;
@@ -144,23 +137,9 @@ public final class WifiLink {
     }
 
     private void tick() {
-        refreshFkbBssid();
         sample();
         flush();
     }
-
-    /**
-     * Refresh FKB's BSSID if Android is redacting ours. Timer thread only, rate-limited
-     * to one deviceInfo per 30 s (FkbRest's 2.5 s / 4 s timeouts). The HTTP thread
-     * (/wifi?fresh=1) only ever reads the cache.
-     */
-    private void refreshFkbBssid() {
-        // No Fully client in this app. When Android redacts the BSSID it stays redacted.
-        // WifiLinkPolicy still carries the fallback logic and its tests for whatever
-        // phase 3 offers as a second source.
-    }
-
-    private volatile boolean lastWifiManagerBssidPresent;
 
     private WifiLinkPolicy.Reading read() {
         WifiLinkPolicy.Reading r = new WifiLinkPolicy.Reading();
@@ -186,8 +165,6 @@ public final class WifiLink {
         } catch (Throwable t) {
             lastError = "read: " + t;
         }
-        lastWifiManagerBssidPresent = WifiLinkPolicy.normalizeBssid(r.bssid) != null;
-        if (WifiLinkPolicy.fkbFresh(r.epochMs, fkbFetchedAtMs, FKB_MAX_AGE_MS)) r.fkbBssid = fkbBssid;
         try {
             r.rxBytes = TrafficStats.getTotalRxBytes();
             r.txBytes = TrafficStats.getTotalTxBytes();
@@ -265,8 +242,7 @@ public final class WifiLink {
             o.put("roams", roams.get());
             o.put("backlog", backlogSize());
             o.put("dropped", backlog.dropped());
-            o.put("failures", new JSONObject().put("logStore", logStoreFailures.get()).put("fkbBssid", fkbFailures.get()));
-            o.put("fkbBssidAgeMs", fkbFetchedAtMs == 0 ? -1 : System.currentTimeMillis() - fkbFetchedAtMs);
+            o.put("failures", new JSONObject().put("logStore", logStoreFailures.get()));
             o.put("lastOkAgoMs", lastOkAtMs.get() == 0 ? -1 : System.currentTimeMillis() - lastOkAtMs.get());
             o.put("lastError", lastError == null ? JSONObject.NULL : lastError);
         } catch (Exception ignored) { }

@@ -16,10 +16,10 @@ const noLog = { info() {}, warn() {}, debug() {}, error() {} };
 
 test('the old bridge: the socket opens with no options and a note.on wakes', () => {
   const { FakeWs, made } = fakeWs();
-  const a = new PianoMidiBridgeAdapter({ bridgeUrl: 'ws://tablet:8770', WebSocketImpl: FakeWs, logger: noLog, fetchImpl: async () => ({}) });
+  const a = new PianoMidiBridgeAdapter({ bridgeUrl: 'ws://tablet:8780/', WebSocketImpl: FakeWs, logger: noLog, fetchImpl: async () => ({}) });
   let woke = 0;
   a.start(() => { woke += 1; });
-  assert.equal(made[0].url, 'ws://tablet:8770');
+  assert.equal(made[0].url, 'ws://tablet:8780/');
   assert.equal(made[0].options, undefined);
   made[0].emit('message', Buffer.from('{"type":"note.on","note":60}'));
   assert.equal(woke, 1);
@@ -29,7 +29,7 @@ test('the old bridge: the socket opens with no options and a note.on wakes', () 
 test('the Android app: the upgrade carries the token header, and its note.on wakes the same way', () => {
   const { FakeWs, made } = fakeWs();
   const a = new PianoMidiBridgeAdapter({
-    bridgeUrl: 'ws://tablet:8780/', headers: { 'X-Daylight-Token': 'tok' }, relay: 'setting',
+    bridgeUrl: 'ws://tablet:8780/', headers: { 'X-Daylight-Token': 'tok' },
     WebSocketImpl: FakeWs, logger: noLog, fetchImpl: async () => ({}),
   });
   let woke = 0;
@@ -43,7 +43,7 @@ test('the Android app: the upgrade carries the token header, and its note.on wak
 test('the Android app: a suppress deadline is set as power.wakeSuppressUntilSec through POST /settings', async () => {
   const calls = [];
   const a = new PianoMidiBridgeAdapter({
-    bridgeUrl: 'ws://tablet:8780/', headers: { 'X-Daylight-Token': 'tok' }, relay: 'setting',
+    bridgeUrl: 'ws://tablet:8780/', headers: { 'X-Daylight-Token': 'tok' },
     logger: noLog, now: () => 1_800_000_000_000,
     fetchImpl: async (url, init) => { calls.push({ url, init }); return { ok: true, status: 200, json: async () => ({ ok: true }) }; },
   });
@@ -60,7 +60,7 @@ test('the Android app: a suppress deadline is set as power.wakeSuppressUntilSec 
 test('the Android app: a deadline now or past clears the hold with 0, and one past 2038 is held at the maximum', async () => {
   const bodies = [];
   const a = new PianoMidiBridgeAdapter({
-    bridgeUrl: 'ws://tablet:8780/', relay: 'setting', logger: noLog, now: () => 5_000_000,
+    bridgeUrl: 'ws://tablet:8780/', logger: noLog, now: () => 5_000_000,
     fetchImpl: async (url, init) => { bodies.push(JSON.parse(init.body)); return { ok: true, status: 200, json: async () => ({ ok: true }) }; },
   });
   await a.suppressWakeUntil(5_000_000);
@@ -73,12 +73,12 @@ test('the Android app: a refused or failed relay is logged, never thrown', async
   const warns = [];
   const logger = { ...noLog, warn: (e, d) => warns.push([e, d]) };
   const refused = new PianoMidiBridgeAdapter({
-    bridgeUrl: 'ws://tablet:8780/', relay: 'setting', logger, now: () => 0,
+    bridgeUrl: 'ws://tablet:8780/', logger, now: () => 0,
     fetchImpl: async () => ({ ok: false, status: 404, json: async () => ({ ok: false, error: 'unknown_setting' }) }),
   });
   await refused.suppressWakeUntil(60_000);
   const down = new PianoMidiBridgeAdapter({
-    bridgeUrl: 'ws://tablet:8780/', relay: 'setting', logger, now: () => 0,
+    bridgeUrl: 'ws://tablet:8780/', logger, now: () => 0,
     fetchImpl: async () => { throw new Error('ECONNREFUSED'); },
   });
   await down.suppressWakeUntil(60_000);
@@ -87,21 +87,11 @@ test('the Android app: a refused or failed relay is logged, never thrown', async
   assert.match(warns[1][1].error, /ECONNREFUSED/);
 });
 
-test('the old bridge keeps its read-merge-write relay', async () => {
-  const calls = [];
-  const a = new PianoMidiBridgeAdapter({
-    bridgeUrl: 'ws://tablet:8770', logger: noLog,
-    fetchImpl: async (url, init) => { calls.push([url, init.method]); return { ok: true, json: async () => ({ values: { targetMac: 'x' } }) }; },
-  });
-  await a.suppressWakeUntil(123);
-  assert.deepEqual(calls, [['http://tablet:8770/config', 'GET'], ['http://tablet:8770/config', 'POST']]);
-});
-
 test('the Android app: the setting relay has a timeout and reports a failure to onRelayFailed', async () => {
   const signals = [];
   let failed = 0;
   const a = new PianoMidiBridgeAdapter({
-    bridgeUrl: 'ws://tablet:8780/', relay: 'setting', logger: noLog, now: () => 0, onRelayFailed: () => { failed += 1; },
+    bridgeUrl: 'ws://tablet:8780/', logger: noLog, now: () => 0, onRelayFailed: () => { failed += 1; },
     fetchImpl: async (url, init) => { signals.push(init.signal instanceof AbortSignal); throw new Error('timeout'); },
   });
   await a.suppressWakeUntil(60_000);

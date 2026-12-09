@@ -23,8 +23,9 @@ describe('Satellite', () => {
     assert.throws(() => new Satellite({ ...valid, allowedSkills: [] }), /allowedSkills/);
   });
 
-  it('rejects missing mediaPlayerEntity', () => {
-    assert.throws(() => new Satellite({ ...valid, mediaPlayerEntity: null }), /mediaPlayerEntity/);
+  it('needs a mediaPlayerEntity only for the media skill', () => {
+    assert.throws(() => new Satellite({ ...valid, allowedSkills: ['memory', 'media'], mediaPlayerEntity: null }), /mediaPlayerEntity/);
+    assert.strictEqual(new Satellite({ ...valid, allowedSkills: ['memory'], mediaPlayerEntity: null }).mediaPlayerEntity, null);
   });
 
   it('canUseSkill returns true for allowed skills', () => {

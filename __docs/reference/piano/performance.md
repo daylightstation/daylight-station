@@ -1,7 +1,11 @@
 # Piano Kiosk — Performance and jank
 
 The piano tablet (Samsung SM-T590, Android 10, ~3 GB RAM) runs the app full-screen in
-Fully Kiosk Browser. The SPA is light, so when it feels slow the cause is almost never
+the DaylightStation Android app. Until 2026-12-08 it ran in Fully Kiosk Browser, with the
+piano-bridge APK beside it, and the dated investigations below were made then: the Fully
+settings, the APK's watchdog and touch pulse, and the `fkb`/`pbctl` commands they mention
+are gone. The findings about the tablet and its WebView still hold. `dd` below is
+`node tools/cli/daylight-device.cli.mjs piano`. The SPA is light, so when it feels slow the cause is almost never
 React render load — and it turned out not to be the GPU's raw speed either. This document
 records what actually limited frame rate, how to diagnose it on-device, and the watchdog
 that observes frame health.
@@ -38,28 +42,25 @@ tiled partial updates). Measured impact, same session, same interaction:
 | 50th pct frame | 77 ms | 27 ms |
 | 90th pct frame | 300 ms | 38 ms |
 
-> `graphicsAccelerationMode` is a per-device Fully Kiosk setting (persists across reboots).
-> It must be **0** on the piano tablet. A value of **1** (forced hardware) is the trap —
-> it sounds faster but disables tiling; **2** is software rendering. Set via the FKB REST
-> API: `node tools/cli/fkb.cli.mjs set graphicsAccelerationMode 0` then restart FKB.
+> `graphicsAccelerationMode` was a per-device Fully Kiosk setting; **1** (forced hardware)
+> was the trap. The DaylightStation Android app's WebView never calls `setLayerType`, so it
+> runs in the default tiled mode. A WebView host that forces a hardware layer brings this
+> symptom back.
 
 ### Measuring jank (the right way — and a pitfall)
 
-**`node tools/cli/fkb.cli.mjs jank [minFps]`** is the canonical check: it injects a `requestAnimationFrame`
-counter, reads the steady-state fps back out of an offscreen DOM node via `getHtmlSource`, and exits
-non-zero below the threshold (default 20). It is **pure FKB REST — no ADB** — so it works after a
-reboot (adb-over-wifi is non-persistent and dies on reboot; FKB's REST on `:2323` comes back on its
-own). Healthy steady-state on this tablet is **~60 fps**. Cron it to catch regressions.
+**`dd jank [minFps]`** is the canonical check: it wakes the screen, samples the live
+page's frame rate for a second and exits 0 at or above the threshold (default 20), 1 below
+it, and 2 with no reading (display off, no page, device unreachable). It does not reload
+the page, so it measures the aged page the user actually lives on. `dd fps [ms] [--min n]`
+samples for longer. Healthy steady-state on this tablet is **~60 fps**.
 
-> **Measurement pitfalls (2026-07-01):** (1) the older `fkb.cli fps` (screenshot) probe samples rAF
-> only ~2.5 s after a cold `loadStartUrl` — during the SPA's load/hydration burst — and under-reads a
-> healthy page; measure at steady state (the `jank` command waits ~10 s). (2) Always confirm
-> `screenOn:true` first — rAF throttles to ~1 fps while the FKB backlight is off. (3) **Both CLI
-> probes reload the page, and a fresh page can read 60 fps while the aged page the user actually
-> lives on has decayed to ~10 fps** (see the keep-alive regression below). Spot probes only measure
-> the latch state; aged-page decay is only visible in the passive `piano.watchdog` telemetry.
-> (4) Do NOT test via `injectJsCode` experiments containing `history.pushState`: FKB re-evaluates the
-> injected JS on history changes, so such probes multiply into an instance storm on an SPA.
+> **Measurement pitfalls (2026-07-01, under Fully):** (1) the old `fkb` probes reloaded
+> the page, and a fresh page can read 60 fps while the aged page has decayed to ~10 fps
+> (see the keep-alive regression below); aged-page decay is also visible in the passive
+> `piano.watchdog` telemetry. (2) Always confirm the screen is on first — rAF throttles to
+> ~1 fps while the backlight is off. (3) Fully re-evaluated injected JS on history changes,
+> so probes containing `history.pushState` multiplied into an instance storm on the SPA.
 
 ### The 2026-07-01 finding: an OS-level input-recency throttle (page-side unfixable)
 
@@ -77,7 +78,7 @@ Late-evening conclusion after instrumented elimination. The SM-T590 clamps the W
 **Page-side levers all FAILED** (each verified live via the always-on telemetry): compositor CSS
 animation ✗, playing muted video (silent-AAC track, exempt from the video-only power-pause) ✗,
 30 Hz `setInterval` canvas main-thread paint damage ✗, **unmuted audible playback** (subsonic
-40 Hz @ −35 dB, FKB `autoplayAudio=true`) ✗. The keep-alive stack in `KeepAliveVideo.jsx` is kept
+40 Hz @ −35 dB, Fully's `autoplayAudio=true`) ✗. The keep-alive stack in `KeepAliveVideo.jsx` is kept
 (harmless, and it still covers the older starvation modes), but no page content defeats this
 throttle.
 
@@ -86,13 +87,14 @@ throttle.
 2. During throttle, capture mechanism: `dumpsys gfxinfo`, CPU freqs (`cat /sys/devices/system/cpu/*/cpufreq/scaling_cur_freq`),
    renderer cgroup/priority — distinguishes Chromium renderer scheduling vs Samsung touch-boost DVFS.
 3. Try WebView command-line flags (`/data/local/tmp/webview-command-line`).
-4. **The designed fix (IMPLEMENTED 2026-07-02, pending on-device validation):** `PianoTouchService`
+4. **The designed fix (2026-07-02, in the old APK; confirmed NOT a lever on 2026-08-23 and
+   not carried into the Daylight app):** `PianoTouchService`
    (an `AccessibilityService` in the piano-bridge APK) + `TouchPulser` dispatch a tiny corner
    micro-swipe on each MIDI note (cadence-limited via `tapCadenceMs`) — the bridge already owns
    `MidiManager`, so *playing* becomes the OS-level input that un-throttles the UI. It ships entirely
    over the LAN — **no USB**: the bridge SELF-INSTALLS the new APK (`/update` → PackageInstaller) and
    SELF-ENABLES the service via `WRITE_SECURE_SETTINGS` (`SettingsControl.enableAccessibilityService`,
-   the ADB-free `settings put secure enabled_accessibility_services`). All knobs are live-tunable via
+   the ADB-free `settings put secure enabled_accessibility_services`). All knobs were live-tunable via
    `pbctl config set` (`tapWakeEnabled`, `tapCadenceMs`, `tapX/tapY/tapLen`).
    **OPEN QUESTION:** whether an accessibility-INJECTED gesture is treated as touch by the input-
    recency throttle is not yet confirmed on hardware — validate by toggling `tapWakeEnabled` and
@@ -101,15 +103,15 @@ throttle.
 
 ### The 2026-07-07 live check: Adaptive power saving found ARMED; the throttle is episodic, not a constant idle clock
 
-A remote settings audit (via the piano-bridge — see "no-ADB settings channel" below) plus a
+A remote settings audit (through the old piano-bridge APK) plus a
 controlled aged-page measurement, run while the kiosk was healthy:
 
 | Check | Result |
 |---|---|
 | `low_power` / `low_power_sticky` (battery saver) | 0 / 0 at check time |
-| **`adaptive_power_saving_setting`** | **1 — ARMED. Samsung flips battery saver on/off autonomously by "usage patterns."** Disabled 2026-07-07: `pbctl setsetting global adaptive_power_saving_setting 0` (revert: set 1). **Must stay 0.** |
+| **`adaptive_power_saving_setting`** | **1 — ARMED. Samsung flips battery saver on/off autonomously by "usage patterns."** Disabled 2026-07-07 (check: `adb shell settings get global adaptive_power_saving_setting`). **Must stay 0.** |
 | `app_standby_enabled` | 1 (usage buckets active — a never-touched kiosk can decay buckets; bucket read needs adb) |
-| GOS (`com.samsung.android.game.gos`) | present; whether FKB is game-classified is unchecked (needs adb) |
+| GOS (`com.samsung.android.game.gos`) | present; whether the kiosk app is game-classified is unchecked (needs adb) |
 | Thermal | all sensors ~26 °C, battery 24.9 °C — ruled out with data |
 | CPU | all cores at max 1.8 GHz |
 | `stay_on_while_plugged_in`=7, `wifi_sleep_policy`=2 | keepawake settings intact |
@@ -122,19 +124,18 @@ survives reboot** — matching both "the jank comes and goes with no page-side c
 "sometimes a reboot doesn't fix it."
 
 **Control measurement that reframes the throttle:** a **2.5-hour-old page** (screen off in
-daydream ~2 h) was woken via FKB REST `screenOn` — *not touch* — and immediately read
+daydream ~2 h) was woken through Fully's REST `screenOn` — *not touch* — and immediately read
 **60 fps, held at every 1-minute sample for a full 10 minutes with zero input**. So the 4–8 fps clamp is NOT
 a constant "no-touch-for-N-minutes" clock; it is **episodic**, active only under some system
 state — consistent with power-save-gated scheduling. The earlier "input-recency" framing
 likely described the *boost that masks* the state, not the throttle's own timer. During the
 next live episode the FIRST command to run is:
-`pbctl getsetting global low_power` (1 = smoking gun).
+`adb shell settings get global low_power` (1 = smoking gun).
 
-**The no-ADB settings channel:** adb-over-wifi dies on reboot, but the piano-bridge APK
-(`pbctl`) reads/writes Android settings without it — `getsetting/setsetting <global|secure|system> <key>`
-(per-key reads work from the app uid; `exec settings list` is permission-blocked) plus
-`exec`, `diag` (thermal/battery/cpu), and `kiosk` (beat-derived fps **without reloading the
-page** — the only honest aged-page probe; the CLI `jank`/`fps` probes reload and reset page age).
+**Settings without ADB:** the old APK read and wrote Android settings from its own uid. The
+Daylight app does not: `dd exec` runs as the app, which may not run the `settings` command,
+so global settings need ADB. `dd get /diagnostics` gives thermal, battery and CPU, and
+`dd jank` measures the aged page without reloading it.
 
 **Follow-ups:**
 1. **Settings sentry (recommended):** the watchdog beat-check should assert
@@ -142,12 +143,9 @@ page** — the only honest aged-page probe; the CLI `jank`/`fps` probes reload a
    surfaces can re-arm them.
 2. **One USB session** to re-arm `adb tcpip 5555` unlocks the deep checks: `dumpsys
    batterystats` power-save transitions correlated against `piano.watchdog.jank-start`
-   timestamps (the historical H1 test), `am get-standby-bucket` for FKB *and*
+   timestamps (the historical H1 test), `am get-standby-bucket` for the kiosk app *and*
    `com.google.android.webview`, GOS classification, and a perfetto capture during a live
    episode.
-3. **Watchdog refinement:** a screen-off daydream session was classified `DEAD` and burned
-   55 L1 touch-bursts against a dark screen. Screen-off should classify as `SLEEPING` (beats
-   legitimately stop when rAF suspends) with L1 skipped.
 
 Full hypothesis set, the compositor-alive/main-dead constraint analysis, and the ordered
 attack plan: `ops:docs/_wip/audits/2026-07-07-piano-kiosk-jank-fresh-hypotheses.md`.
@@ -155,14 +153,14 @@ attack plan: `ops:docs/_wip/audits/2026-07-07-piano-kiosk-jank-fresh-hypotheses.
 ### The 2026-08-23 live episode: it's THERMAL — a hot WiFi PA gets the GPU/memory clamped
 
 A ~2-hour 2-5 fps episode, worked entirely over the LAN (no ADB, nobody home), finally
-produced a mechanism that fits every observation. The forensics, all via `pbctl`-plane
-`/exec`, `/getsetting`, FKB REST, and screenshot diffing:
+produced a mechanism that fits every observation. The forensics, all through the old
+APK's `/exec` and `/getsetting`, Fully's REST API, and screenshot diffing:
 
 | Ruled OUT, with data | Evidence |
 |---|---|
 | Power-save scheduling (07-07's prime suspect) | `PowerManager.isPowerSaveMode()` = **false** DURING the episode (p13 exposes it) |
 | Every Samsung power toggle | `low_power` 0, `adaptive_power_saving_setting` 0, `restricted_device_performance` 0,0 (found 1,1 once, repaired — repair changed nothing) |
-| Page decay / FKB state / device state | Episode survived page reload, `restartApp`, full reboot, screen-off/on cycle |
+| Page decay / Fully state / device state | Episode survived page reload, `restartApp`, full reboot, screen-off/on cycle |
 | a11y-injected touch (07-01's designed fix) | **CONFIRMED NOT A LEVER**: neither the 34px micro-swipe nor a 400px/250ms swipe raised fps — Samsung's touch boost hooks the touchscreen driver, below a11y injection. `TouchPulser` cannot un-throttle |
 | The keep-alive dot / shimmer / page content | Hiding the dot changed nothing; `about:blank` idles the GPU (0%) — the page only *reveals* the state, per-frame cost is the disease |
 | CPU clamp / thermal on CPU sensors | All cores pinned 1.8 GHz, tsens ~42°C |
@@ -185,10 +183,13 @@ Samsung thermal engine caps GPU freq (and, per the 250 ms/frame math, memory ban
 every WebView frame costs 5-10x → main-thread frame delivery floors at 2-5 fps while
 compositor-only animation stays smooth. All software levers downstream of that are noise.
 
-**Standing instrumentation (payloads p13-p15):** every bridge heartbeat now carries
+> The tablet's lines carry `context.app: daylight-piano` since the 2026-12-08 cutover
+> (the Daylight app replaced piano-bridge). Rows before that are under `piano-bridge`.
+
+**Standing instrumentation (payloads p13-p15, carried into the Daylight app):** every heartbeat carries
 `pageRafFps`, `thermalStatus`, `powerSaveMode`, `hotZone`/`hotZoneC` (hottest thermal zone,
 normalized), `gpuMhz`, `gpuBusyPct`. The correlation that took hours to dig out is now one
-LogsQL query: `context.app:piano-bridge AND _msg:bridge.heartbeat | fields _time, data.pageRafFps, data.hotZoneC, data.gpuMhz`.
+LogsQL query: `context.app:daylight-piano AND _msg:bridge.heartbeat | fields _time, data.pageRafFps, data.hotZoneC, data.gpuMhz`.
 
 **Remedies (mostly physical — flag to the operator):** improve the tablet's WiFi situation
 (AP placement/band; the link is chronically poor), give the tablet airflow (it runs
@@ -198,7 +199,7 @@ to 2s cadence exactly when the radio is already struggling — a feedback loop w
 breaking). If `hotZoneC` reads a flat 80-84 for days regardless of load, suspect a
 degraded/stuck sensor pinning the thermal engine in mitigation — that would need service.
 
-Cleanups done the same day: FKB `injectJsCode` held a `history.pushState` back-button trap
+Cleanups done the same day (under Fully): its `injectJsCode` held a `history.pushState` back-button trap
 — the exact pattern this doc's own pitfall (4) warns multiplies into an instance storm on
 the SPA — now cleared; `webviewMixedContent` was 2 (blocked the page's `fetch` to
 `http://localhost:8770`, silently breaking the Operator drawer's Force Reset button) — now
@@ -217,7 +218,7 @@ classified imperceptible by the current WebView (Chrome 149) and unscheduled.
 
 **Fix: belt-and-suspenders keep-alive, both drivers compositor-perceptible** (KeepAliveVideo.jsx):
 a muted looping 2 KB near-black H.264 video (a binary asset since removed from the repo, 48 px, opaque, parked in
-the dark header band — FKB has `autoplayVideos=true` so no gesture is needed; the old video's real
+the dark header band — Fully had `autoplayVideos=true` so no gesture was needed; the old video's real
 defects were a broken source, 6 px size, and a needless gesture gate) **plus** the CSS transform
 driver, now opaque near-background color instead of ghost opacity. Telemetry (`keepalive.playing` /
 `keepalive.play-blocked` / `keepalive.stalled`) shows whether the media path is live on-device.
@@ -240,22 +241,20 @@ A transient load failure (e.g. the app restarts mid-load) can strand the WebView
 **"Webpage not available"** page. Because our JS is gone at that point, nothing in the SPA can
 recover it — the screensaver, MIDI wake, everything is dead until the page reloads. The
 symptom looks like "the screensaver stopped working" (screen stuck on), but the whole app is
-down. Confirm by fetching the DOM (`getHtmlSource` shows `<title>Webpage not available</title>`
-instead of `id="root"`); recover immediately with `node tools/cli/fkb.cli.mjs reload` (`loadStartUrl`).
+down. Confirm by fetching the DOM (`dd html` shows the error page instead of `id="root"`);
+recover immediately with `dd load-start`.
 
-FKB's own auto-reload settings prevent it from getting stuck: run **`node tools/cli/fkb.cli.mjs
-recovery`** (idempotent — re-run after any re-provision, like `keepawake`). It sets
-`reloadPageFailure=30` (retry a failed load after 30s — the key one), `reloadOnInternet` /
-`reloadOnWifiOn` / `waitInternetOnReload` (recover on connectivity return), and asserts
-`reloadOnIdle`/`reloadEachSeconds` **off** so a healthy idle session (e.g. a paused video) is
-never force-reloaded. These are per-device FKB settings and persist across reboots.
+The Daylight app recovers this by itself: a page that fails to load gets a local error
+page naming the URL and the error, and is retried with doubling backoff. A healthy page is
+not reloaded when the network returns; only a page in a failed state is (see "Differences
+from Fully Kiosk Browser" in `__docs/reference/android/kiosk.md`).
 
 ## Diagnosing on-device (what worked, what misled)
 
-The decisive tools were **adb** (via the in-container `AdbAdapter`, `tools/cli/pianobridge.cli.mjs`
-for the no-adb fallback) and Fully's REST/JS channel:
+The decisive tools were **adb** (via the in-container `AdbAdapter`) and, at the time,
+Fully's REST/JS channel; today `dd eval`, `dd html`, `dd shot` and `dd fps` cover the page side:
 
-- **`adb shell dumpsys gfxinfo de.ozerov.fully`** — the breakthrough. Its per-stage counters
+- **`adb shell dumpsys gfxinfo <kiosk package>`** — the breakthrough. Its per-stage counters
   (*Slow UI thread*, *Slow bitmap uploads*, *Slow issue draw commands*) split the frame time
   into CPU-UI vs texture-upload vs GPU-draw. "Slow bitmap uploads on nearly every frame" +
   a single full-screen texture in the GPU cache named the cause directly.
@@ -268,8 +267,8 @@ for the no-adb fallback) and Fully's REST/JS channel:
   flat (ruling out leaks). Do not conclude "compositor ceiling / weak hardware" from a
   low-fps + idle-JS reading; confirm with `gfxinfo` before blaming paint cost or the GPU.
 
-The bridge's own `cpu`/`exec` diagnostics are limited to its own process (SELinux blocks
-other-app `/proc` from `untrusted_app`); FKB CPU needs adb (shell uid). When adb-over-wifi
+The app's own `exec` diagnostics are limited to its own process (SELinux blocks
+other-app `/proc` from `untrusted_app`); other apps' CPU needs adb (shell uid). When adb-over-wifi
 is off (it does not survive reboots on this tablet), re-enable it (Developer Options →
 wireless debugging / `adb tcpip 5555`); the container's `AdbAdapter` reaches it from there.
 
@@ -302,38 +301,21 @@ what `dumpsys gfxinfo` is for.
 **The fatal limitation of the in-app instruments:** they live *inside* the WebView and report
 over WebSocket *to the DS backend*. When the WebView latches or its JS loop starves, the sensor
 stops firing and its telemetry channel dies with it — so the in-app tools can never call time of
-death. And the whole SPA (and its telemetry) dies if the bridge process it depends on dies. On
-2026-07-03 the piano-bridge APK crashed; the kiosk decayed to the throttle with no sound, and
+death. On 2026-07-03 the piano-bridge APK crashed; the kiosk decayed to the throttle with no sound, and
 *why the bridge died was unrecoverable* — `Diag` is an in-memory ring that died with the process.
 
-## The out-of-process watchdog (2026-07-03)
+## The out-of-process watchdog (2026-07-03, retired)
 
-The fix for that blind spot: move health-sensing to the one process that **survives** WebView
-failure — the piano-bridge APK — and give it authority to act. See
-`ops:docs/superpowers/plans/2026-07-03-piano-kiosk-out-of-process-watchdog.md`.
+The fix for that blind spot moved health-sensing into the old piano-bridge APK: the page
+posted a per-second beat to it, and its `KioskWatchdog` classified `HEALTHY | DECAYED | DEAD`
+and escalated through a touch burst, a reload, a renderer restart and a Fully reboot. Plan:
+`ops:docs/superpowers/plans/2026-07-03-piano-kiosk-out-of-process-watchdog.md`. It was not
+carried into the DaylightStation Android app. What remains there: the app's shell restarts a
+dead payload (keep-alive alarm, lifeline), `CrashLog` keeps a durable death record
+(`dd get /diagnostics` → `crash`), the heartbeat carries `pageRafFps`, and the backend's
+bridge supervisor restarts the payload when the control port stops answering.
 
-- **Heartbeat (page → bridge).** `useRenderWatchdog` POSTs a per-second beat
-  (`{fps, visibility, url}`) to `http://localhost:8770/kiosk/beat`. Beat *silence* is itself the
-  DEAD signal; decayed fps in the beats is the DECAYED signal. This is the only liveness view
-  that reflects the WebView's real event-loop health.
-- **`KioskWatchdog` (in the APK).** Classifies `HEALTHY | DECAYED | DEAD` and runs an escalation
-  ladder **immediately** on stall: **L1** `TouchPulser.burst` (invisible un-throttle) → **L2**
-  `loadStartUrl` (reload) → **L3** `restartApp` (renderer respawn) → **L4** `rebootDevice` (FKB
-  REST — the only rung that clears the hard latch). L2–L4 are suppressed inside the quiet window;
-  L4 is capped and its timestamp **persisted** so a reboot can't boot-loop.
-- **Durable death log (`CrashLog`).** Uncaught-exception handler + a running-marker that flags an
-  unclean previous death, all on disk so the *next* incident is diagnosable.
-- **Diagnostics API.** `pbctl diag` → `GET /diagnostics`: one snapshot of time, CPU, memory,
-  thermal, battery, bridge state, and **both** kiosk views (the WebView watchdog verdict *and*
-  FKB's own `deviceInfo` — distinguishing "WebView stalled" from "FKB app itself wedged").
-  `pbctl kiosk` / `pbctl crashlog` surface the watchdog state and durable death record.
-
-> Config (all live via `pbctl config set`, no rebuild): `watchdogMinFps`, `watchdogSustainSec`,
-> `watchdogBeatTimeoutMs`, `watchdogRecoverEnabled` (false = observe-only), `watchdogRebootEnabled`,
-> `watchdogRebootMinGapMs`. **`fkbPassword` MUST be set** or the L2–L4 FKB REST calls 401.
-
-The in-app `SELF_HEAL_RESTART` stays **off** — the bridge-hosted ladder is the self-heal now, and
-unlike the in-app restart it can escalate past `restartApp` to a real reboot when nothing else works.
+The in-app `SELF_HEAL_RESTART` stays **off**.
 
 ## Playback timing vs. rendering (sheet music)
 

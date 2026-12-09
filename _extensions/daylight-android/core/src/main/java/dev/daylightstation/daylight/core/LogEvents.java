@@ -18,8 +18,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * LogEvents — one-off events straight to the log store, beside the heartbeat.
  *
  * The heartbeat is a minute-by-minute summary; some things must land the moment they
- * happen (FKB losing the screen). Same jsonline endpoint and the same envelope as
- * {@link Heartbeat#toLogStoreLine}, so {@code context.app:piano-bridge} finds both.
+ * happen (the kiosk losing the screen). Same jsonline endpoint and the same envelope as
+ * {@link Heartbeat#toLogStoreLine}, so the device's {@code logstore.app} (e.g.
+ * {@code context.app:daylight-piano}) finds both.
  * Posts on one background thread; a failed post is logged and dropped, never retried.
  *
  * The thread belongs to the payload that is running. It is created at the first

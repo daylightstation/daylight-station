@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TranscodePrewarmService } from './TranscodePrewarmService.mjs';
 
-function build(queue) {
+function build(queue, resolveQueue = vi.fn(async () => queue)) {
   const contentCatalog = {
     resolvePlayables: vi.fn(async () => [...queue]),
     preparePlayback: vi.fn(async () => ({ kind: 'ready', url: '/proxy/plex/decided.mpd' })),
@@ -11,7 +11,7 @@ function build(queue) {
   const service = new TranscodePrewarmService({
     contentIdResolver: { resolve: () => ({ source: 'plex', localId: '727787' }) },
     contentCatalog,
-    queueService: { resolveQueue: vi.fn(async () => queue) },
+    queueService: { resolveQueue },
     httpClient: { get: vi.fn(async () => ({})) },
     logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
     clock: { now: () => 1_000_000 },
@@ -35,5 +35,15 @@ describe('TranscodePrewarmService — ordered work start', () => {
     const { service } = build(parts);
     const result = await service.prewarm('plex:727787', { deviceId: 'office-tv' });
     expect(result).toMatchObject({ status: 'ok', contentId: 'plex:1' });
+  });
+
+  it('passes the load\'s start item to the queue and prepares the item it starts at', async () => {
+    const episodes = [1, 2, 3].map((n) => ({ id: `plex:${n}`, source: 'plex', resumePosition: n === 2 ? 120 : 0 }));
+    const resolveQueue = vi.fn(async () => Object.assign([...episodes], { startIndex: 1 }));
+    const { service, contentCatalog } = build(episodes, resolveQueue);
+    const result = await service.prewarm('plex:59493', { deviceId: 'livingroom-tv', start: 'plex:2' });
+    expect(resolveQueue).toHaveBeenCalledWith(expect.anything(), 'plex', { shuffle: false, start: 'plex:2' });
+    expect(result).toMatchObject({ status: 'ok', contentId: 'plex:2' });
+    expect(contentCatalog.preparePlayback).toHaveBeenCalledWith(expect.anything(), episodes[1], { startOffset: 120 });
   });
 });

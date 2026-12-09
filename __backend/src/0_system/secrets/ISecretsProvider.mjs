@@ -32,6 +32,14 @@ export class ISecretsProvider {
   getSystemAuth(platform, key) { throw new Error('Not implemented'); }
 
   /**
+   * The whole system auth map for one platform (copy), or null when there is none.
+   * Providers that cannot enumerate keep this default.
+   * @param {string} platform
+   * @returns {object|null}
+   */
+  getSystemAuthService(platform) { return null; }
+
+  /**
    * Set system-level auth
    * @param {string} platform - Platform name
    * @param {string} key - Auth key
@@ -56,6 +64,16 @@ export class ISecretsProvider {
    * @param {object} value - Credentials object
    */
   setUserAuth(username, service, value) { throw new Error('Not implemented'); }
+
+  /**
+   * One user's credential as its store holds it now, for callers that must see
+   * a token rotated outside this process (a CLI refresh, a hand edit).
+   * Providers re-read their store; this default answers from memory.
+   * @param {string} username
+   * @param {string} service
+   * @returns {Promise<object|null>}
+   */
+  async readUserAuthFresh(username, service) { return this.getUserAuth(username, service); }
 
   // ─── Household Auth ─────────────────────────────────
 
@@ -85,9 +103,10 @@ export class ISecretsProvider {
 
   /**
    * Flush any pending writes (for providers with write buffering)
-   * @returns {Promise<void>}
+   * @param {{timeoutMs?: number}} [opts]
+   * @returns {Promise<{pending: number}>} writes not yet persisted (0 = all landed)
    */
-  async flush() {}
+  async flush(opts) { return { pending: 0 }; }
 }
 
 export default ISecretsProvider;

@@ -10,9 +10,10 @@ const deviceSource = {
     type: 'tablet',
     content_control: { provider: 'daylight-android', host: 'kiosk.test', port: 8780, auth_ref: 'daylight-android' },
   },
-  'fully-panel': {
-    content_control: { provider: 'fully-kiosk', host: 'fully.test', port: 2323, auth_ref: 'fkb' },
+  'web-panel': {
+    content_control: { provider: 'websocket', topic: 'panel' },
   },
+  'no-control': { type: 'speaker' },
   'no-auth': {
     content_control: { provider: 'daylight-android', host: 'kiosk.test' },
   },
@@ -60,19 +61,20 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
     it.each([
       ['../etc', 'INVALID_DEVICE_ID'],
       ['missing', 'DEVICE_NOT_FOUND'],
-      ['fully-panel', 'NOT_DAYLIGHT_ANDROID'],
+      ['web-panel', 'NOT_DAYLIGHT_ANDROID'],
+      ['no-control', 'NOT_DAYLIGHT_ANDROID'],
       ['no-auth', 'DAYLIGHT_ANDROID_CONFIGURATION_ERROR'],
       ['no-token', 'DAYLIGHT_ANDROID_CONFIGURATION_ERROR'],
     ])('rejects %s with %s before any request', async (deviceId, code) => {
       const { adapter, calls } = build();
-      await expect(adapter.readSettings(deviceId)).rejects.toMatchObject({ code });
+      await expect(adapter.readTypedSettings(deviceId)).rejects.toMatchObject({ code });
       expect(calls).toHaveLength(0);
     });
 
     it('reads the token for the device id from the auth file and sends it as a header only', async () => {
       const { adapter, calls, resolveAuth, logger } = build({ 'GET /settings': json({ settings: [] }) });
 
-      await adapter.readSettings('tablet');
+      await adapter.readTypedSettings('tablet');
 
       expect(resolveAuth).toHaveBeenCalledWith('daylight-android');
       expect(calls[0].url).toBe('http://kiosk.test:8780/settings');
@@ -102,6 +104,8 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
       ['speak', { text: 'Hello' }, '/speak', { text: 'Hello' }],
       ['launch-app', { package: 'org.example.player' }, '/launch', { package: 'org.example.player' }],
       ['reboot', {}, '/device/reboot', {}],
+      ['owner-release', {}, '/device-owner/release', {}],
+      ['owner-resume', {}, '/device-owner/resume', {}],
     ])('%s %j posts %s', async (action, params, route, body) => {
       const { adapter, calls } = build();
 
@@ -242,27 +246,8 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
   });
 
   describe('settings', () => {
-    it('readSettings turns the settings list into a key/value map', async () => {
-      const { adapter, calls } = build({
-        'GET /settings': json({
-          settings: [
-            { key: 'webview.startUrl', type: 'string', value: 'https://daylight.test/piano', default: '', overridden: true },
-            { key: 'webview.loadTimeoutSec', type: 'number', value: 20, default: 20, overridden: false },
-            { key: 'debug.execEnabled', type: 'boolean', value: false, default: false, overridden: false },
-          ],
-        }),
-      });
-
-      await expect(adapter.readSettings('tablet')).resolves.toEqual({
-        'webview.startUrl': 'https://daylight.test/piano',
-        'webview.loadTimeoutSec': 20,
-        'debug.execEnabled': false,
-      });
-      expect(calls[0]).toMatchObject({ method: 'GET', route: '/settings' });
-    });
-
     it('readTypedSettings returns the device descriptors with normalised types', async () => {
-      const { adapter } = build({
+      const { adapter, calls } = build({
         'GET /settings': json({
           settings: [
             { key: 'webview.startUrl', type: 'string', value: 'https://daylight.test/piano', default: '', overridden: true },
@@ -280,6 +265,7 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
         { key: 'debug.execEnabled', type: 'boolean', value: false },
         { key: 'update.channel', type: 'enum', value: 'stable' },
       ]);
+      expect(calls[0]).toMatchObject({ method: 'GET', route: '/settings' });
     });
 
     it.each([
@@ -292,9 +278,9 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
       await expect(adapter.readTypedSettings('tablet')).resolves.toEqual([{ key: 'k', type, value: 1 }]);
     });
 
-    it('readSettings rejects a body without a settings list', async () => {
+    it('readTypedSettings rejects a body without a settings list', async () => {
       const { adapter } = build({ 'GET /settings': json({ settings: 'nope' }) });
-      await expect(adapter.readSettings('tablet')).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+      await expect(adapter.readTypedSettings('tablet')).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
     });
 
     it('writeSetting posts the key and value with its type kept', async () => {
@@ -314,6 +300,100 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
       const { adapter } = build({ 'POST /settings': { status: 404, data: { ok: false, error: 'unknown_setting' } } });
       await expect(adapter.writeSetting('tablet', 'startURL', 'https://x.test/'))
         .rejects.toMatchObject({ code: 'DAYLIGHT_ANDROID_COMMAND_REJECTED' });
+    });
+  });
+
+  describe('session', () => {
+    const deviceSession = {
+      rev: 1765300000000,
+      for: 'kid-a',
+      experience: { kind: 'game', ref: 'pokemon-red', title: 'Pokémon Red' },
+      durationMs: 1_800_000,
+      remainingMs: 1_200_000,
+      startedAt: '2026-12-09T18:00:00.000Z',
+      reason: 'Math done',
+    };
+
+    it('readSession reads GET /session and passes the session through', async () => {
+      const { adapter, calls } = build({ 'GET /session': json({ active: true, session: deviceSession }) });
+
+      await expect(adapter.readSession('tablet')).resolves.toEqual({ active: true, session: deviceSession });
+      expect(calls[0]).toMatchObject({ method: 'GET', route: '/session' });
+      expect(calls[0].config.headers['X-Daylight-Token']).toBe(TOKEN);
+    });
+
+    it('readSession reports a locked device with no session', async () => {
+      const { adapter } = build({ 'GET /session': json({ active: false }) });
+      await expect(adapter.readSession('tablet')).resolves.toEqual({ active: false, session: null });
+    });
+
+    it('readSession fills what the device leaves out with null or empty', async () => {
+      const { adapter } = build({ 'GET /session': json({ active: true, session: { rev: 5, for: 'kid-a', experience: { kind: 'video' } } }) });
+      await expect(adapter.readSession('tablet')).resolves.toEqual({
+        active: true,
+        session: {
+          rev: 5, for: 'kid-a', experience: { kind: 'video', ref: '', title: '' },
+          durationMs: null, remainingMs: null, startedAt: null, reason: '',
+        },
+      });
+    });
+
+    it('readSession rejects an answer without an active flag', async () => {
+      const { adapter } = build({ 'GET /session': json({ session: deviceSession }) });
+      await expect(adapter.readSession('tablet')).rejects.toMatchObject({ code: 'DAYLIGHT_ANDROID_INVALID_RESPONSE' });
+    });
+
+    it('startSession posts the contract body to /session and returns the device session', async () => {
+      const { adapter, calls } = build({ 'POST /session': json({ session: deviceSession }) });
+      const start = {
+        rev: 1765300000000,
+        for: 'kid-a',
+        experience: { kind: 'game', ref: 'pokemon-red', title: 'Pokémon Red' },
+        durationMs: 1_800_000,
+        reason: 'Math done',
+      };
+
+      await expect(adapter.startSession('tablet', start)).resolves.toEqual(deviceSession);
+      expect(calls[0]).toMatchObject({ method: 'POST', route: '/session' });
+      expect(calls[0].body).toEqual(start);
+    });
+
+    it('startSession answers null when the device does not echo the session', async () => {
+      const { adapter } = build({ 'POST /session': json({}) });
+      await expect(adapter.startSession('tablet', {
+        rev: 1, for: 'kid-a', experience: { kind: 'video', ref: 'plex:1', title: 'Film' }, durationMs: 60_000, reason: '',
+      })).resolves.toBeNull();
+    });
+
+    it('endSession posts the rev to /session/end', async () => {
+      const { adapter, calls } = build();
+      await expect(adapter.endSession('tablet', { rev: 42 })).resolves.toEqual({ ended: true });
+      expect(calls[0]).toMatchObject({ method: 'POST', route: '/session/end' });
+      expect(calls[0].body).toEqual({ rev: 42 });
+    });
+
+    it.each([
+      ['readSession', [], 'GET /session'],
+      ['startSession', [{ rev: 1, for: 'kid-a', experience: { kind: 'game', ref: 'g', title: 'G' }, durationMs: 60_000, reason: '' }], 'POST /session'],
+      ['endSession', [{ rev: 1 }], 'POST /session/end'],
+    ])('%s on a build without the session player is unsupported, with a reason', async (method, args, route) => {
+      const { adapter } = build({ [route]: { status: 404, data: { ok: false, error: 'unknown_route', message: route } } });
+      const error = await adapter[method]('tablet', ...args).catch(e => e);
+      expect(error.code).toBe('DAYLIGHT_ANDROID_UNSUPPORTED');
+      expect(error.reason).toBe('no session player on this build');
+    });
+
+    it('a refused start stays a rejected command', async () => {
+      const { adapter } = build({ 'POST /session': { status: 400, data: { ok: false, error: 'stale_rev' } } });
+      await expect(adapter.startSession('tablet', {
+        rev: 1, for: 'kid-a', experience: { kind: 'game', ref: 'g', title: 'G' }, durationMs: 60_000, reason: '',
+      })).rejects.toMatchObject({ code: 'DAYLIGHT_ANDROID_COMMAND_REJECTED' });
+    });
+
+    it('resolves the device before any session request', async () => {
+      const { adapter, calls } = build();
+      await expect(adapter.readSession('web-panel')).rejects.toMatchObject({ code: 'NOT_DAYLIGHT_ANDROID' });
+      expect(calls).toHaveLength(0);
     });
   });
 
@@ -369,9 +449,7 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
       const status = await adapter.readStatus('tablet');
 
       expect(status.device).toEqual({ id: 'tablet', name: 'Piano tablet', type: 'tablet', address: 'kiosk.test:8780' });
-      expect(status.companionApps).toEqual([]);
       expect(status.provider).toBe('daylight-android');
-      expect(status.unsupportedActions).toEqual(['screensaver-start', 'screensaver-stop']);
       expect(status.summary).toMatchObject({
         deviceName: 'piano-tablet',
         model: 'SM-T590',
@@ -387,7 +465,6 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
         ramTotal: 2048 * 1024 * 1024,
         kioskLocked: true,
         foregroundPackage: 'net.example.kiosk',
-        screensaver: null,
         storageFree: null,
       });
       expect(status.details).toMatchObject({ ready: true, rendererAlive: true, payloadVersion: '1.4.0', sdkInt: 29 });

@@ -47,6 +47,9 @@ const KNOWN_UNCONNECTED_TOPICS = new Set([
   // wsService.subscribe('shutdown.state', ...).
   'shutdown.state',
   'fitness.transport.health', // Sensor bridge diagnostics; consumed only by fitness transport monitoring.
+  // IntakeObserver (media intake) — a phone streaming to the playback hub.
+  // Consumed by whichever screen is showing an intake item; often none.
+  'intake:session',
   ARCADE_SESSIONS_TOPIC,
 ]);
 

@@ -97,6 +97,20 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
         this.stopPlayback = stopPlayback;
     }
 
+    /** The car's saved lists (CarBrowseStore); null keeps nothing on disk. */
+    private CarBrowseStore store;
+    private java.util.function.BooleanSupplier networkUp = () -> true;
+    private android.content.Context telemetryContext;
+
+    /** Keeps the car's root and tabs on disk, and reads the network for the words of a list home did not answer. */
+    LibraryCallback withBrowseStore(CarBrowseStore browseStore, android.content.Context context) {
+        store = browseStore;
+        telemetryContext = context == null ? null : context.getApplicationContext();
+        networkUp = context == null ? () -> true
+                : () -> dev.daylightstation.daylight.shellkit.FailureWords.networkValidated(telemetryContext);
+        return this;
+    }
+
     LibraryCallback withStepBacks(ResumeStepBack.Ledger ledger) {
         stepBacks = ledger;
         return this;
@@ -235,10 +249,13 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
                     last == null || page > 0 ? ImmutableList.<MediaItem>of() : ImmutableList.of(last), params));
         }
         final SettableFuture<LibraryResult<ImmutableList<MediaItem>>> future = SettableFuture.create();
+        // A retry row ("Can't reach home") asks its own level again (CarFallback).
+        final String target = CarFallback.target(parentId);
+        final long began = android.os.SystemClock.elapsedRealtime();
         try {
             io.execute(() -> {
                 try {
-                    if (radio != null && DrivingRadio.DRIVE.equals(parentId)) {
+                    if (radio != null && DrivingRadio.DRIVE.equals(target)) {
                         List<MediaItem> drive = page == 0 ? radio.staples() : Collections.emptyList();
                         if (page == 0 && radio.enabled()) drive.add(0, NodeItems.drivingRadio(radio.todayTitle(), radio.todayArt()));
                         future.set(LibraryResult.ofItemList(drive, params));
@@ -247,32 +264,124 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
                         return;
                     }
                     List<BrowseAnswer.Entry> entries;
-                    if (BrowseAnswer.STARTING_ID.equals(parentId)) {
+                    if (BrowseAnswer.STARTING_ID.equals(target)) {
                         entries = Collections.emptyList();
                     } else {
                         try {
-                            entries = BrowseAnswer.parse(media.browse(parentId, page, pageSize, BROWSE_WAIT_MS));
+                            entries = BrowseAnswer.parse(media.browse(target, page, pageSize, BROWSE_WAIT_MS));
+                            remember(target, page, entries);
                         } catch (PayloadPort.NotReadyException noPayload) {
-                            entries = NodeItems.ROOT.equals(parentId) ? BrowseAnswer.starting() : Collections.<BrowseAnswer.Entry>emptyList();
+                            entries = whileStarting(target, page);
+                            servedWhileStarting.add(parentId);
                             tellWhenReady(session);
                         }
                     }
                     List<MediaItem> nodes = NodeItems.nodes(entries);
-                    Log.i(TAG, "library: " + parentId + " page " + page + " answers " + nodes.size() + " of " + entries.size());
-                    if (!entries.isEmpty()) lastPages.put(parentId + "#" + page, nodes);
-                    future.set(LibraryResult.ofItemList(nodes, params));
+                    Log.i(TAG, "library: " + target + " page " + page + " answers " + nodes.size() + " of " + entries.size());
+                    if (!future.set(LibraryResult.ofItemList(nodes, params))) answeredLate(session, parentId, target, began);
                 } catch (BrowseAnswer.Failed refused) {
-                    future.set(lastOr(parentId, page, params, LibraryResult.RESULT_ERROR_IO));
+                    // Already answered by the deadline: nothing more to give.
+                    if (!future.isDone()) future.set(fallback(parentId, page, params, refused.getMessage(), refused.reason, "failed",
+                            LibraryResult.RESULT_ERROR_IO));
                 } catch (Throwable broke) {
                     // The payload is replaceable code; whatever it throws must not take the service down.
                     Log.w(TAG, "browse failed: " + broke.getClass().getSimpleName());
-                    future.set(lastOr(parentId, page, params, LibraryResult.RESULT_ERROR_UNKNOWN));
+                    if (!future.isDone()) future.set(fallback(parentId, page, params, "", "", "failed", LibraryResult.RESULT_ERROR_UNKNOWN));
                 }
             });
+            // A car is never left waiting on home: past the deadline it gets what can be shown
+            // without home, and is told to ask again if home's answer comes after all.
+            if (!DrivingRadio.DRIVE.equals(target)) {
+                main.postDelayed(() -> {
+                    if (future.isDone()) return;
+                    try {
+                        firstIo.execute(() -> {
+                            if (future.isDone()) return;
+                            future.set(fallback(parentId, page, params, "", "", "deadline", LibraryResult.RESULT_ERROR_IO));
+                        });
+                    } catch (RuntimeException stopping) {
+                        future.set(LibraryResult.<ImmutableList<MediaItem>>ofError(LibraryResult.RESULT_ERROR_INVALID_STATE));
+                    }
+                }, CAR_DEADLINE_MS);
+            }
         } catch (RuntimeException stopping) {
             future.set(LibraryResult.<ImmutableList<MediaItem>>ofError(LibraryResult.RESULT_ERROR_INVALID_STATE));
         }
         return future;
+    }
+
+    /** How long a car waits for home's answer to a list before it is given what can be shown without home. */
+    static final long CAR_DEADLINE_MS = 6_000;
+
+    /** Home answered after the deadline had answered for it: kept, and the car is told to ask again. */
+    private void answeredLate(MediaLibrarySession session, String parentId, String target, long began) {
+        long ms = android.os.SystemClock.elapsedRealtime() - began;
+        Log.i(TAG, "library: " + target + " answered after the deadline, in " + ms + " ms; the car is told to ask again");
+        telemetry("car.browse.late", "parent", target, "ms", ms);
+        main.post(() -> {
+            try { childrenChanged(session, parentId); } catch (Throwable released) { /* the session went away */ }
+        });
+    }
+
+    /** Lists given from disk while no payload was loaded: asked again once one attaches. */
+    private final java.util.Set<String> servedWhileStarting = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * No payload yet (a car bound the service in a cold process): the saved list when there is
+     * one, so the first screen is the library at once; else the root's "Starting up…" and an
+     * empty level, as before.
+     */
+    private List<BrowseAnswer.Entry> whileStarting(String target, int page) {
+        List<BrowseAnswer.Entry> saved = page == 0 && store != null ? store.get(target) : null;
+        telemetry("car.browse.starting", "parent", target, "page", page, "saved", saved != null);
+        if (saved != null) return saved;
+        return NodeItems.ROOT.equals(target) ? BrowseAnswer.starting() : Collections.<BrowseAnswer.Entry>emptyList();
+    }
+
+    /** Home's answer, kept: in memory for every page, on disk for the root and its tabs' first pages. */
+    private void remember(String target, int page, List<BrowseAnswer.Entry> entries) {
+        if (entries.isEmpty()) return;
+        lastPages.put(target + "#" + page, entries);
+        if (store == null || page != 0) return;
+        try {
+            if (store.put(target, entries)) Log.i(TAG, "library: " + target + " saved for the car (" + entries.size() + ")");
+        } catch (RuntimeException notSaved) {
+            Log.w(TAG, "library: " + target + " not saved: " + notSaved.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * What a car is given when home did not answer (CarFallback): the last page, the saved
+     * first page, a "Can't reach home" row, or a library error. Never an empty list.
+     */
+    private LibraryResult<ImmutableList<MediaItem>> fallback(String parentId, int page, LibraryParams params,
+                                                             String code, String reason, String trigger, int error) {
+        String target = CarFallback.target(parentId);
+        List<BrowseAnswer.Entry> memory = lastPages.get(target + "#" + page);
+        List<BrowseAnswer.Entry> disk = page == 0 && store != null ? store.get(target) : null;
+        boolean network;
+        try { network = networkUp.getAsBoolean(); } catch (RuntimeException unknown) { network = true; }
+        dev.daylightstation.daylight.shellkit.FailureWords.Cause cause = CarFallback.cause(code, reason, network);
+        CarFallback.Source source = CarFallback.choose(code, cause, page, memory != null, disk != null);
+        List<BrowseAnswer.Entry> entries = CarFallback.entries(source, parentId, page, cause, memory, disk);
+        String from = source.name().toLowerCase(java.util.Locale.ROOT);
+        Log.i(TAG, "library: " + target + " page " + page + " not answered by home (" + trigger + ", "
+                + (code == null || code.isEmpty() ? "no answer" : code) + "): " + from);
+        telemetry("car.browse.fallback", "parent", target, "page", page, "source", from,
+                "cause", cause.name().toLowerCase(java.util.Locale.ROOT), "code", code == null || code.isEmpty() ? null : code,
+                "trigger", trigger, "entries", entries == null ? 0 : entries.size());
+        return entries == null ? LibraryResult.<ImmutableList<MediaItem>>ofError(error)
+                : LibraryResult.ofItemList(NodeItems.nodes(entries), params);
+    }
+
+    /** One car browse event for the household log (UiTelemetry, screen Car). Ids and counts only, never a title. */
+    private void telemetry(String name, Object... keyValues) {
+        try {
+            if (telemetryContext != null) dev.daylightstation.daylight.shellkit.UiTelemetry.note(telemetryContext, "Car", name, keyValues);
+            else dev.daylightstation.daylight.shellkit.UiTelemetry.note("Car", name, keyValues);
+        } catch (RuntimeException dropped) {
+            // Telemetry never fails a browse.
+        }
     }
 
     /** The legacy browsers (Android Auto's) following each parent: a broadcast does not reach them (SubscriptionBook). */
@@ -319,15 +428,10 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
      * The last page each car list answered, so a page home does not answer now shows what it
      * showed before rather than an error (audit: the car's lists failed bare).
      */
-    private final java.util.Map<String, List<MediaItem>> lastPages = java.util.Collections.synchronizedMap(
-            new java.util.LinkedHashMap<String, List<MediaItem>>(16, 0.75f, true) {
-                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, List<MediaItem>> e) { return size() > 48; }
+    private final java.util.Map<String, List<BrowseAnswer.Entry>> lastPages = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<String, List<BrowseAnswer.Entry>>(16, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, List<BrowseAnswer.Entry>> e) { return size() > 48; }
             });
-
-    private LibraryResult<ImmutableList<MediaItem>> lastOr(String parentId, int page, LibraryParams params, int error) {
-        List<MediaItem> last = lastPages.get(parentId + "#" + page);
-        return last != null ? LibraryResult.ofItemList(last, params) : LibraryResult.<ImmutableList<MediaItem>>ofError(error);
-    }
 
     /** One waiter at a time: when a payload attaches, browsers of the root are told to ask again. */
     private void tellWhenReady(final MediaLibrarySession session) {
@@ -339,6 +443,11 @@ final class LibraryCallback implements MediaLibrarySession.Callback {
                     new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
                         try {
                             childrenChanged(session, NodeItems.ROOT);
+                            // A tab given from disk while starting is asked again too.
+                            for (String parent : new ArrayList<>(servedWhileStarting)) {
+                                servedWhileStarting.remove(parent);
+                                if (!NodeItems.ROOT.equals(parent)) childrenChanged(session, parent);
+                            }
                         } catch (Throwable released) {
                             // The session was released while waiting.
                         }

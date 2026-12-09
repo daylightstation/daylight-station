@@ -5,7 +5,7 @@ import { guid } from '../lib/helpers.js';
 import { playbackLog } from '../lib/playbackLogger.js';
 import { shouldEmitTrackChanged } from '../lib/shouldEmitTrackChanged.js';
 import { resolveSourceContentKey } from '../utils/mediaIdentity.js';
-import { queueStartIndex } from '../lib/queueStart.js';
+import { queueStartIndex, queueRequestQuery } from '../lib/queueStart.js';
 import { shareFromParams, withItemShares } from '@shared-contracts/media/shareRef.mjs';
 
 // Module-level signature cache — survives React remounts for the same content.
@@ -310,9 +310,9 @@ export function useQueueController({ play, queue, clear, shuffle, onError, conte
         newQueue = [{ ...sourceObj, ...itemOverrides, guid: guid() }];
       } else if ((play && typeof play === 'object') || (queue && typeof queue === 'object')) {
         if (contentRef) {
-          const shuffleParam = isShuffle ? '?shuffle=true' : '';
+          // startItem: a hand-off names the item it was on; the list starts there.
           const response = await withTimeout(
-            DaylightAPI(`api/v1/queue/${contentRef}${shuffleParam}`),
+            DaylightAPI(`api/v1/queue/${contentRef}${queueRequestQuery({ shuffle: isShuffle, startItem: sourceObj.startItem })}`),
             queueFetchTimeoutMs,
             'fetch-timeout',
             { contentRef }

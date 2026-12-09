@@ -8,6 +8,7 @@ import { createPlayerSessionRegistry } from './playerSessionRegistry.js';
 import { createPlayerSessionBridge, normalizePlayableItem } from './playerSessionBridge.js';
 import { createRegistrySessionSource } from './registrySessionSource.js';
 import { createSessionSource } from './SessionSource.js';
+import { _publishMasterState, _resetForTests as resetMaster } from '../../../../frontend/src/lib/volume/ScreenVolumeContext.js';
 import { validatePlayableItem } from '../../../../shared/contracts/media/shapes.mjs';
 
 it('publishes the active quality policy including an explicit false', () => {
@@ -74,6 +75,23 @@ describe('normalizePlayableItem', () => {
     expect(normalizePlayableItem({ contentId: 'plex:1', duration: 60 })).toEqual({ contentId: 'plex:1', format: 'video', duration: 60 });
   });
 
+  it('a remote-timeline item (a phone on the hub) is flagged, keeps its duration, and is not live', () => {
+    const item = normalizePlayableItem({ id: 'intake:phone-1', format: 'audio', title: 'Test Book', duration: 3600,
+      metadata: { timeline: 'remote', intakeId: 'phone-1' } });
+    expect(item).toEqual({ contentId: 'intake:phone-1', format: 'audio', title: 'Test Book', duration: 3600, remoteTimeline: true });
+    expect(validatePlayableItem(item).valid).toBe(true);
+  });
+
+  it("a TV episode publishes its show and season from the /play answer or the queue item", () => {
+    const fromPlay = normalizePlayableItem({ id: 'plex:266151', format: 'hls_video', title: 'Hospital',
+      showId: 'plex:59493', seasonId: 'plex:59494', showTitle: 'Bluey (2018)', seasonTitle: 'Season 1' });
+    expect(fromPlay).toMatchObject({ showId: 'plex:59493', seasonId: 'plex:59494', showTitle: 'Bluey (2018)', seasonTitle: 'Season 1' });
+    expect(validatePlayableItem(fromPlay).valid).toBe(true);
+    const fromHint = normalizePlayableItem({ id: 'plex:266151', format: 'hls_video' }, { showId: 'plex:59493', seasonId: 'plex:59494' });
+    expect(fromHint).toMatchObject({ showId: 'plex:59493', seasonId: 'plex:59494' });
+    expect(normalizePlayableItem({ id: 'plex:1', format: 'audio', parentTitle: 'An Album' })).not.toHaveProperty('showId');
+  });
+
   it('maps mediaType to a known format and keeps valid formats', () => {
     expect(normalizePlayableItem({ id: 'x', mediaType: 'audio' }).format).toBe('audio');
     expect(normalizePlayableItem({ id: 'x', format: 'readalong' }).format).toBe('readalong');
@@ -106,6 +124,18 @@ describe('createPlayerSessionBridge', () => {
     bridge.start();
     return bridge;
   }
+
+  it("a currentItem takes its episode's show and season from the queue entry when the media info has none", () => {
+    const meta = { contentId: 'plex:266151', format: 'hls_video', title: 'Hospital' };
+    const queueSnapshot = { currentIndex: 0, upNextCount: 0, items: [{ queueItemId: 'g1', contentId: 'plex:266151',
+      showId: 'plex:59493', seasonId: 'plex:59494', showTitle: 'Bluey (2018)', seasonTitle: 'Season 1' }] };
+    const bridge = startBridge(() => makeHandle({ meta, queueSnapshot }));
+    vi.advanceTimersByTime(1000);
+    expect(registry.getCurrent().queueController.getCurrentItem()).toMatchObject({
+      contentId: 'plex:266151', showId: 'plex:59493', seasonId: 'plex:59494', showTitle: 'Bluey (2018)', seasonTitle: 'Season 1',
+    });
+    bridge.stop();
+  });
 
   it("exposes the bound Player's media element, read live, through the registered player", () => {
     const first = makeMediaEl();
@@ -450,6 +480,8 @@ describe('createPlayerSessionBridge', () => {
   });
 
   it('publishes a detached full legacy capture with owner revisions and current Player config', () => {
+    // The published volume is the screen master (0.73 here), not the player's own level (0.4).
+    resetMaster(); _publishMasterState(0.73, 0.73, false);
     const queueSnapshot = {
       items: [
         { queueItemId: 'a-1', contentId: 'plex:a', format: 'video', priority: 'queue' },
@@ -464,7 +496,7 @@ describe('createPlayerSessionBridge', () => {
       ownerInstanceId: 'legacy-player-owner-1', playbackRevision: 4, queueRevision: 7,
     };
     const handle = {
-      ...makeHandle({ queueSnapshot, meta: { contentId: 'plex:a', format: 'video' }, volume: 0.73, rate: 1.25 }),
+      ...makeHandle({ queueSnapshot, meta: { contentId: 'plex:a', format: 'video' }, volume: 0.4, rate: 1.25 }),
       getPlayerInstanceId: () => 'legacy-player-owner-1',
       getPlaybackIdentity: () => issuedIdentity,
       getShader: () => 'night',

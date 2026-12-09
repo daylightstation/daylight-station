@@ -1,41 +1,42 @@
 import { pagePiano } from './bridgeMidiOut.js';
 
-const RESET_URL = 'http://localhost:8770/reset';
+/**
+ * The piano doctor, in the Daylight app on the tablet. It checks each layer between
+ * the piano and this page and fixes only the one that failed. The page asks it to
+ * check or fix and reads its verdict; everything else happens natively.
+ */
 
-function verifiedResult(body) {
-  if (body?.fixed !== true) return { ok: false, reason: body?.reason || 'not-fixed', verdict: body?.verdict ?? null };
-  return { ok: true, reason: 'fixed', recoveredAt: body.recoveredAt ?? null, verdict: body.verdict ?? body.linkVerdict ?? null };
+/** The doctor's latest verdict, advice and fix in progress, or null off the tablet. */
+export function doctorSummary() {
+  try { return pagePiano()?.doctor?.() ?? null; } catch { return null; }
 }
 
-async function resetPagePiano(piano, timeoutMs) {
-  if (!piano.startRepair()) return { ok: false, reason: 'unavailable' };
+/** Log a maintenance-panel event with the incident it happened in: opened, closed or action. */
+export function markMaintenance(event, detail = {}) {
+  try { return pagePiano()?.maintenance?.(event, detail) === true; } catch { return false; }
+}
+
+const FAILED_TEXT = 'The piano link did not come back.';
+
+function fixResult(last) {
+  if (last.fixed === true) return { ok: true, reason: 'fixed', recoveredAt: last.rung ?? null, verdict: last.verdict ?? null };
+  if (last.advice) return { ok: false, reason: 'needs-a-person', verdict: last.advice };
+  return { ok: false, reason: last.reason || 'not-fixed', verdict: FAILED_TEXT };
+}
+
+/** Ask the doctor to fix the failed layer, and wait for its answer. */
+export async function resetPianoBridge({ timeoutMs = 240000, pollMs = 500 } = {}) {
+  const piano = pagePiano();
+  if (!piano?.fixDoctor) return { ok: false, reason: 'unavailable' };
+  const before = piano.doctor()?.lastFix?.seq ?? 0;
+  if (!piano.fixDoctor()) return { ok: false, reason: 'busy' };
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const result = piano.repairResult();
-    if (!result?.pending) return verifiedResult(result);
-    await new Promise((resolve) => setTimeout(resolve, Math.min(250, deadline - Date.now())));
+    await new Promise((resolve) => setTimeout(resolve, Math.min(pollMs, Math.max(0, deadline - Date.now()))));
+    const summary = piano.doctor();
+    if (summary && !summary.fixing && summary.lastFix && summary.lastFix.seq !== before) return fixResult(summary.lastFix);
   }
   return { ok: false, reason: 'timeout' };
-}
-
-/** Reset and verify the native piano bridge without leaking fetch details to UI. */
-export async function resetPianoBridge({ fetchImpl = fetch, timeoutMs = 65000 } = {}) {
-  const piano = pagePiano();
-  if (piano) return resetPagePiano(piano, timeoutMs);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetchImpl(RESET_URL, { method: 'POST', signal: controller.signal });
-    if (!response.ok) return { ok: false, reason: 'http-error', status: response.status };
-    let body;
-    try { body = await response.json(); } catch { return { ok: false, reason: 'invalid-response' }; }
-    if (body?.fixed !== true) return { ok: false, reason: 'not-fixed', verdict: body?.verdict ?? null };
-    return { ok: true, reason: 'fixed', recoveredAt: body?.recoveredAt ?? null, verdict: body?.verdict ?? null };
-  } catch (error) {
-    return { ok: false, reason: error?.name === 'AbortError' ? 'timeout' : 'unreachable', error: error?.message || 'request failed' };
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
 export default resetPianoBridge;

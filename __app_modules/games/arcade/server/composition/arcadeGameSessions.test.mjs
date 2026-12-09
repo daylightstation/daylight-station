@@ -5,9 +5,9 @@ import path from 'path';
 import { createArcadeGameSessionTracking, buildBezelTable } from "./arcadeGameSessions.mjs";
 
 const quiet = { info() {}, warn() {}, debug() {}, error() {} };
-const httpClient = { get: async () => ({ status: 200, data: {} }) };
+const httpClient = { get: async () => ({ status: 200, data: {} }), post: async () => ({ status: 200, data: {} }), delete: async () => ({ status: 200, data: {} }) };
 const configService = {
-  getHouseholdAuth: (ref) => (ref === 'fullykiosk' ? { password: 'pw' } : null),
+  getHouseholdAuth: (ref) => (ref === 'daylight-android' ? { 'livingroom-tv': { token: 't' } } : null),
   getHouseholdPath: (rel) => `/tmp/test-data/${rel}`,
 };
 const gamesConfig = { launch: { package: 'com.example.emulator' } };
@@ -15,11 +15,11 @@ const gamesConfig = { launch: { package: 'com.example.emulator' } };
 const metered = {
   arcade_session_observation: true,
   content_control: {
-    provider: 'fully-kiosk', host: '10.20.30.9', port: 2323, auth_ref: 'fullykiosk',
+    provider: 'daylight-android', host: '10.20.30.9', port: 8780, auth_ref: 'daylight-android',
     fallback: { provider: 'adb', host: '10.20.30.9', port: 5555 },
   },
 };
-const notMetered = { content_control: { provider: 'fully-kiosk', host: '10.20.30.8', port: 2323 } };
+const notMetered = { content_control: { provider: 'daylight-android', host: '10.20.30.8', port: 8780, auth_ref: 'daylight-android' } };
 
 // An ADB link to a kiosk that never answers: what an unreachable device looks
 // like, and no real `adb` process is spawned against the fixture hosts.
@@ -117,7 +117,7 @@ describe('arcade-game-session wiring is opt-in per device', () => {
   });
 
   it('tolerates a device with no ADB fallback — degraded, not broken', () => {
-    const noAdb = { arcade_session_observation: true, content_control: { host: '10.20.30.9', port: 2323, auth_ref: 'fullykiosk' } };
+    const noAdb = { arcade_session_observation: true, content_control: { provider: 'daylight-android', host: '10.20.30.9', port: 8780, auth_ref: 'daylight-android' } };
     const r = build({ 'livingroom-tv': noAdb });
     expect(r.trackers).toHaveLength(1);
   });
@@ -130,7 +130,7 @@ describe('arcade-game-session wiring is opt-in per device', () => {
         devicesConfig: {
           'livingroom-tv': {
             arcade_session_observation: true,
-            content_control: { host: '10.20.30.9', port: 2323, password: 'pw' },
+            content_control: { provider: 'daylight-android', host: '10.20.30.9', port: 8780, auth_ref: 'daylight-android' },
           },
         },
         gamesConfig,
@@ -140,7 +140,11 @@ describe('arcade-game-session wiring is opt-in per device', () => {
           getHouseholdAuth: () => null,
         },
         eventBus: { broadcast: (topic, payload) => events.push([topic, payload]) },
-        httpClient: { get: async () => ({ status: 200, data: { foregroundApp: 'com.example.emulator' } }) },
+        httpClient: {
+          get: async () => ({ status: 200, data: { ok: true, foreground: 'com.example.emulator' } }),
+          post: async () => ({ status: 200, data: { ok: true } }),
+          delete: async () => ({ status: 200, data: { ok: true } }),
+        },
         scheduler: { after: () => () => {} },
         now: () => '2026-09-12T20:00:00.000Z',
         newSessionId: () => 'ps_hand_started',
@@ -223,7 +227,7 @@ describe('catalog content resolver', () => {
 describe('overlay is a separate declaration from metering', () => {
   const meteredOnly = {
     arcade_session_observation: true,
-    content_control: { host: '10.20.30.9', port: 2323, auth_ref: 'fullykiosk', fallback: { provider: 'adb', host: '10.20.30.9' } },
+    content_control: { provider: 'daylight-android', host: '10.20.30.9', port: 8780, auth_ref: 'daylight-android', fallback: { provider: 'adb', host: '10.20.30.9' } },
   };
   const meteredWithOverlay = { ...meteredOnly, arcade_session_overlay: true };
 
@@ -321,55 +325,27 @@ describe('devices on the Android kiosk app', () => {
     r.stop();
   });
 
-  const fullHttp = { get: async () => ({ status: 200, data: { ok: true } }), post: async () => ({ status: 200, data: { ok: true } }), delete: async () => ({ status: 200, data: { ok: true } }) };
-  const daylightAuth = {
-    ...configService,
-    getHouseholdAuth: (ref) => (ref === 'daylight-android' ? { 'livingroom-tv': { token: 't' } } : configService.getHouseholdAuth(ref)),
-  };
-  const daylightMetered = {
-    arcade_session_observation: true,
-    content_control: {
-      provider: 'daylight-android', host: 'kiosk.test', port: 8780, auth_ref: 'daylight-android',
-      fallback: { provider: 'adb', host: 'kiosk.test', port: 5555 },
-    },
-  };
-
-  it('meters a daylight-android device beside a Fully one', async () => {
-    const r = build(
-      { 'livingroom-tv': daylightMetered, 'den-tv': metered },
-      { httpClient: fullHttp, configService: daylightAuth },
-    );
-    expect(r.trackers).toHaveLength(2);
-    await expect(r.start()).resolves.not.toThrow();
-    r.stop();
-  });
-
-  it('arms the countdown on a daylight-android device through its web overlay, beside a Fully one', async () => {
+  it('arms the countdown through the web overlay and clears it at startup', async () => {
     const posts = [];
-    const gets = [];
     const recording = {
-      get: async (url) => { gets.push(url); return { status: 200, data: { ok: true } }; },
+      get: async () => ({ status: 200, data: { ok: true } }),
       post: async (url, body) => { posts.push([url, body]); return { status: 200, data: { ok: true, shown: Boolean(body?.url), kind: body?.url ? 'web' : 'none' } }; },
       delete: async () => ({ status: 200, data: { ok: true } }),
     };
-    const warn = [];
-    const logger = { ...quiet, warn: (event, data) => warn.push([event, data]) };
     const r = build(
       {
-        'livingroom-tv': { ...daylightMetered, arcade_session_overlay: true },
-        'den-tv': { ...metered, arcade_session_overlay: true },
+        'livingroom-tv': { ...metered, arcade_session_overlay: true },
+        'den-tv': { ...metered, content_control: { ...metered.content_control, host: '10.20.30.7' }, arcade_session_overlay: true },
       },
-      { httpClient: recording, configService: daylightAuth, daylightHost: 'https://host', logger },
+      { httpClient: recording, daylightHost: 'https://host' },
     );
 
     expect(r.trackers).toHaveLength(2);
-    expect(warn.map(([event]) => event)).not.toContain('arcade.overlay.unsupported_provider');
-    // Startup clears any overlay left on a device with no open session: the
-    // daylight device through its overlay route, the Fully one through its setting.
+    // Startup clears any overlay left on a device with no open session.
     await r.start();
     r.stop();
-    expect(posts).toContainEqual(['http://kiosk.test:8780/kiosk/overlay', { url: '' }]);
-    expect(gets.some(url => url.startsWith('http://10.20.30.9:2323/') && url.includes('webOverlayUrl'))).toBe(true);
+    expect(posts).toContainEqual(['http://10.20.30.9:8780/kiosk/overlay', { url: '' }]);
+    expect(posts).toContainEqual(['http://10.20.30.7:8780/kiosk/overlay', { url: '' }]);
   });
 });
 

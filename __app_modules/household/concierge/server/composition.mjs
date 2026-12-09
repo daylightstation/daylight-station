@@ -17,6 +17,9 @@ export async function createConciergeServices(config) {
     mediaLogsDir,
     logger = console,
     agentUsageRecorder = null,
+    // Car replies (Android Auto): send the answer back, and recall what the car was told.
+    sendNotification = null,
+    recallCarMessage = null,
   } = config;
 
   if (!configService) throw new Error('createConciergeServices: configService required');
@@ -232,8 +235,23 @@ export async function createConciergeServices(config) {
     bundles: toolBundles.map(b => b.name),
   });
 
+  // A spoken reply in the car, answered as the in-process `car` satellite. Registered
+  // with the notification actions by the caller; absent without a way to send.
+  let carReplyHandler = null;
+  if (typeof sendNotification === 'function') {
+    const { AnswerCarReply } = await import("./application/usecases/AnswerCarReply.mjs");
+    carReplyHandler = new AnswerCarReply({
+      runAgent: (messages, context) => agentOrchestrator.run('concierge', messages, context),
+      findSatellite: (id) => conciergeSatelliteRegistry.findById(id),
+      sendNotification,
+      recallMessage: typeof recallCarMessage === 'function' ? recallCarMessage : () => null,
+      logger: logger.child({ component: 'car-reply' }),
+    });
+  }
+
   return {
     satelliteRegistry: conciergeSatelliteRegistry,
     advertisedModels: conciergeConfig?.advertised_models ?? ['daylight-house', 'gpt-4o-mini'],
+    carReplyHandler,
   };
 }

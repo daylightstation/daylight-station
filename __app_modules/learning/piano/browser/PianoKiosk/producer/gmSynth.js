@@ -38,7 +38,7 @@
  * envelope's `.cancel()` (~100ms release ramp — webaudiofont's own release).
  * GM drums ignore noteOff (one-shots), per GM convention.
  *
- * Suspended AudioContext (FKB WebView starts suspended until a gesture):
+ * Suspended AudioContext (the kiosk WebView starts suspended until a gesture):
  * `noteOn` auto-resumes a suspended context (fire-and-forget), and an explicit
  * `resume()` is exposed for callers that want to await it on first tap.
  * webaudiofont's queueWaveTable also calls resume() internally as a backstop.

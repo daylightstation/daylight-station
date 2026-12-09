@@ -1001,3 +1001,53 @@ describe('buildStravaDescription \u2014 polluted strava_notes', () => {
     expect(result.description).toContain('\uD83D\uDCDD "Legs were toast."');
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ACTIVITY WINDOW — one person's activity inside a longer household session
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe('buildActivityDescription with the activity window', () => {
+  // 2026-12-08, times in PST: the parent's watch ran 14:41:41-14:57:28; the
+  // kids kept going with a dance video that started 14:56:40 and ran an hour.
+  const at = (hms) => Date.parse(`2026-12-08T${hms}-08:00`);
+  const window = { startMs: at('14:41:41'), endMs: at('14:57:28') };
+  const media = (title, show, start, end, extra = {}) => ({
+    type: 'media', timestamp: at(start),
+    data: { contentType: 'episode', title, grandparentTitle: show, labels: [], start: at(start), end: at(end), ...extra },
+  });
+  const session = createSession({
+    events: [
+      { type: 'media', timestamp: at('14:41:42'), data: { contentType: 'track', title: 'Another One Bites The Dust', artist: 'Queen', start: at('14:41:42'), end: at('14:45:18') } },
+      media('Back', '10 Minute Max Built', '14:41:45', '14:52:01'),
+      { type: 'voice_memo', timestamp: at('14:52:00'), data: { transcript: 'I used 40 lbs for the rows.' } },
+      media('Bouncing Time!', 'Danny Go', '14:52:39', '14:55:58'),
+      media('Lava, Robots, Twist + more!', 'Danny Go', '14:56:40', '16:00:00'),
+      { type: 'voice_memo', timestamp: at('15:40:00'), data: { transcript: 'A kid talking much later.' } },
+    ],
+  });
+
+  it('titles the activity after what played during it, not the longest video of the session', () => {
+    const result = buildStravaDescription(session, {}, null, { window });
+    expect(result.name).toBe('10 Minute Max Built—Back');
+    expect(result.description).toContain('Bouncing Time!');
+    expect(result.description).not.toContain('Lava, Robots');
+    expect(result.description).toContain('40 lbs');
+    expect(result.description).not.toContain('much later');
+  });
+
+  it('keeps an item whose recorded span runs backwards when it started inside the activity', () => {
+    // 2026-12-01: "Max Built — Chest 1" was recorded 14:21:51 -> 14:21:36.
+    const broken = createSession({ events: [
+      media('Chest 1', 'Max Built', '14:45:00', '14:44:45'),
+      media('Later', 'Danny Go', '15:10:00', '15:09:00'),
+    ] });
+    const result = buildStravaDescription(broken, {}, null, { window });
+    expect(result.description).toContain('Chest 1');
+    expect(result.description).not.toContain('Later');
+  });
+
+  it('describes the whole session when no window is known (unchanged behaviour)', () => {
+    const result = buildStravaDescription(session, {}, null);
+    expect(result.name).toBe('Danny Go—Lava, Robots, Twist + more!');
+  });
+});

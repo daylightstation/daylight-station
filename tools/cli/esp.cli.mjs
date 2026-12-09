@@ -10,7 +10,7 @@
  *     DS6878 scanner --ClassicBT/SPP--> ATOM Lite --WiFi/WS--> backend
  *     SENSSUN scale  --BLE----------->  ATOM Lite --WiFi/WS--> backend
  *
- * Follows the pbctl/pkctl/fkb.cli idiom (command table + argv destructure)
+ * Follows the pbctl idiom (command table + argv destructure)
  * rather than dscli's strict-JSON contract: this output is read by a human
  * standing in a kitchen deciding whether to walk over and power-cycle something.
  *

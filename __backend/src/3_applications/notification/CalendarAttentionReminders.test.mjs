@@ -107,6 +107,18 @@ describe('CalendarAttentionReminders', () => {
     expect(sent[0].urgency).toBe('critical');
   });
 
+  it('is read aloud in the car: what, when and where', async () => {
+    const { reminders, sent } = setup({ events: [dentist] });
+    await reminders.run();
+    expect(sent[0].car).toEqual({ mode: 'speak', spoken: 'Dentist starts at 6:04 PM, at Main Street office.' });
+  });
+
+  it('is held for after the drive when its text cannot be spoken', async () => {
+    const { reminders, sent } = setup({ events: [{ ...dentist, summary: 'Zoom #standup', location: 'https://zoom.example/j/1' }] });
+    await reminders.run();
+    expect(sent[0].car).toEqual({ mode: 'hold', spoken: null });
+  });
+
   it('a title the view cannot hold still sends, without the view', async () => {
     const { reminders, sent } = setup({ events: [{ ...dentist, summary: 'pick-up-kids-school' }] });
     await reminders.run();

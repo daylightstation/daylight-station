@@ -373,4 +373,65 @@ public class ScreenRemoteTest {
         assertEquals(200, load.getString("error").length());
         assertEquals(200, load.getString("refusal").length());
     }
+
+    /** The power button: home's toggle answers which way it went (/toggle's action, /screen/toggle's screenOn). */
+    @Test public void thePowerButtonSaysWhichWayHomeTurnedIt() throws Exception {
+        body = "{\"ok\":true,\"verified\":true,\"action\":\"on\"}";
+        JSONObject on = remote.power("livingroom-tv", "device");
+        assertEquals("GET https://home.example/api/v1/device/livingroom-tv/toggle", calls.get(0));
+        assertTrue(on.getBoolean("accepted"));
+        assertTrue(on.getBoolean("on"));
+
+        body = "{\"screenOn\":false,\"override\":null,\"result\":{\"ok\":true}}";
+        JSONObject off = remote.power("piano-tablet", "screen");
+        assertEquals("GET https://home.example/api/v1/device/piano-tablet/screen/toggle", calls.get(1));
+        assertTrue(off.getBoolean("accepted"));
+        assertFalse(off.getBoolean("on"));
+    }
+
+    @Test public void aPowerToggleThatFailedCarriesHomesWords() throws Exception {
+        // The power control ran and failed (HA did not answer): 200 with ok:false.
+        body = "{\"ok\":false,\"error\":\"Script failed\",\"action\":\"on\"}";
+        JSONObject failed = remote.power("livingroom-tv", "device");
+        assertFalse(failed.getBoolean("accepted"));
+        assertEquals("Script failed", failed.getString("error"));
+        // The Daylight app refused the screen change: the inner result's error.
+        body = "{\"screenOn\":true,\"result\":{\"ok\":false,\"error\":\"Screen control not supported for this device\"}}";
+        assertEquals("Screen control not supported for this device", remote.power("portal", "screen").getString("error"));
+        // A video call on it: 409.
+        status = 409;
+        body = "{\"ok\":false,\"error\":\"Active videocall in progress\",\"code\":\"DEVICE_BUSY\"}";
+        JSONObject busy = remote.power("livingroom-tv", "device");
+        assertFalse(busy.getBoolean("accepted"));
+        assertEquals("DEVICE_BUSY", busy.getString("code"));
+    }
+
+    @Test public void aPowerKindOrDeviceHomeDidNotNameIsRefusedBeforeSending() throws Exception {
+        for (String how : new String[] { "", "mains", "DEVICE", null }) {
+            try { remote.power("livingroom-tv", how); fail(String.valueOf(how)); } catch (IllegalArgumentException expected) { }
+        }
+        try { remote.power("../x", "device"); fail(); } catch (IllegalArgumentException expected) { }
+        assertTrue(calls.isEmpty());
+    }
+
+    /** Vol + / Vol −: one hardware step at home, the level it landed on. */
+    @Test public void aVolumeStepAsksHomeForOneStepAndSaysTheLevel() throws Exception {
+        body = "{\"ok\":true,\"level\":56,\"appliedIndex\":10,\"maxIndex\":18}";
+        JSONObject up = remote.volumeStep("portal", true);
+        assertEquals("GET https://home.example/api/v1/device/portal/volume/+", calls.get(0));
+        assertTrue(up.getBoolean("accepted"));
+        assertEquals(56, up.getInt("level"));
+        remote.volumeStep("portal", false);
+        assertEquals("GET https://home.example/api/v1/device/portal/volume/-", calls.get(1));
+        // A level that cannot be read does not step.
+        body = "{\"ok\":false,\"error\":\"Volume read not supported\"}";
+        JSONObject refused = remote.volumeStep("portal", true);
+        assertFalse(refused.getBoolean("accepted"));
+        assertFalse(refused.has("level"));
+        assertEquals("Volume read not supported", refused.getString("error"));
+        // No volume control at all: 400.
+        status = 400;
+        body = "{\"error\":\"Device does not support volume control\"}";
+        assertFalse(remote.volumeStep("office-tv", true).getBoolean("accepted"));
+    }
 }

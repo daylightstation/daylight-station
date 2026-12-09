@@ -18,7 +18,7 @@ vi.mock("../logging/mediaLog.js", () => {
   return { default: stub, mediaLog: stub };
 });
 
-const screenDevice = (id, name, type = 'shield-tv', extra = {}) => ({ id, name, type, content_control: { provider: 'fully-kiosk' }, ...extra });
+const screenDevice = (id, name, type = 'shield-tv', extra = {}) => ({ id, name, type, content_control: { provider: 'daylight-android' }, ...extra });
 const office = screenDevice('office-tv', 'Office Screen', 'linux-pc');
 const living = screenDevice('livingroom-tv', 'Living Room TV');
 const bedroom = screenDevice('bedroom-tv', 'Bedroom TV');

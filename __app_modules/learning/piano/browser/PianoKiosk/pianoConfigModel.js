@@ -38,13 +38,13 @@ export const PIANO_CONFIG_DEFAULTS = {
   lessons: { collection: 'hannon' },
   games: null,
   midi: { preferredInputName: null },
-  effects: { dialect: 'gm2', route: 'pianobridge', transport: 'sysex', resend: 3 },
+  effects: { dialect: 'gm2', transport: 'sysex', resend: 3 },
   // Physical key range of this piano. 88 keys = A0(21)..C8(108); a 61-key board
   // would be 36..96, a 49-key 36..84. MIDI note numbers.
   keyboard: { startNote: 21, endNote: 108 },
   // OS Bluetooth-settings launcher for pairing the BLE-MIDI piano. Null = this
-  // client isn't an Android/FKB kiosk (no assumption). When set, the kiosk shows
-  // a "pair over Bluetooth" affordance that calls fully.startApplication(pkg, activity).
+  // client isn't an Android kiosk (no assumption). When set, the kiosk shows a
+  // "pair over Bluetooth" affordance that calls the kiosk bridge's startApplication(pkg, activity).
   // e.g. { package: 'com.android.settings', activity: 'com.android.settings.Settings$BluetoothSettingsActivity' }
   bluetooth: null,
   inactivityMinutes: 10,

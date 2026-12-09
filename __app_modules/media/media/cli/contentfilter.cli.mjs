@@ -38,10 +38,10 @@
  *   --out <path>            (export) write to file instead of stdout
  *   --section <id>          (match) Plex movie section id (default: all movie libs)
  *
- * Auth: reads data/household/auth/vidangel.yml ({ token, profile }) from the
- * data dir resolved via DAYLIGHT_BASE_PATH in .env. Override with
- * VIDANGEL_TOKEN / VIDANGEL_PROFILE env vars. Plex match reuses
- * data/household/auth/plex.yml + services.yml (or PLEX_TOKEN/PLEX_HOST).
+ * Auth: the household `vidangel` credential ({ token, profile }), read through
+ * the secrets provider of the data dir resolved via DAYLIGHT_BASE_PATH in .env.
+ * Override with VIDANGEL_TOKEN / VIDANGEL_PROFILE env vars. Plex match reuses
+ * the household `plex` credential + services.yml (or PLEX_TOKEN/PLEX_HOST).
  *
  * @module cli/contentfilter
  */
@@ -59,6 +59,7 @@ import {
 import { SubtitleCueReview, carryForwardDecisions } from '../server/application/content-filter/SubtitleCueReview.mjs';
 import { createLogger } from '#system/logging/logger.mjs';
 import { readDotEnv } from './_env.mjs';
+import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 import { snapTargets } from './contentfilter/snapTargets.mjs';
 
 const VA_BASE = 'https://api.vidangel.com';
@@ -106,15 +107,41 @@ const filterMediaDir = () => path.join(resolveMediaDir(), 'content-filter');
 const CATALOG_PATH = () => path.join(filterMediaDir(), 'vidangel-catalog.json');
 const MAP_PATH = () => path.join(filterMediaDir(), 'plex-vidangel-map.yml');
 
+// The secrets provider for the data dir, opened once before a command runs so the
+// synchronous loaders below can read from it. Null when it cannot be opened.
+let secrets = null;
+let secretsDir = null;
+let secretsFailure = null; // name/code of why it could not be opened, never a value
+async function ensureSecrets() {
+  // Look for the data dir without resolveDataDir(), which exits when there is none:
+  // a run on env-supplied tokens needs no data dir at all.
+  const base = process.env.DAYLIGHT_BASE_PATH || readDotEnv('DAYLIGHT_BASE_PATH');
+  const dir = process.env.DAYLIGHT_DATA_DIR || (base ? path.join(base, 'data') : null);
+  if (!dir) return;
+  if (secrets && secretsDir === dir) return;
+  try {
+    secrets = await openSecrets({ dataDir: dir });
+    secretsDir = dir;
+    secretsFailure = null;
+  } catch (err) {
+    secrets = null;
+    secretsFailure = err?.code || err?.name || 'error';
+  }
+}
+
+/** Say why a credential is absent: the provider failing is not the same as nothing stored. */
+function missingCredential(what, hint) {
+  if (secretsFailure) console.error(`Error: secrets provider unavailable: ${secretsFailure}. Cannot read the ${what}.`);
+  else console.error(`Error: no ${what}. ${hint}`);
+}
+
 function loadVidAngelAuth() {
   const token = process.env.VIDANGEL_TOKEN;
   const profile = process.env.VIDANGEL_PROFILE;
   if (token) return { token, profile: profile || '' };
-  const dataDir = resolveDataDir();
-  const cfg = loadYaml(path.join(dataDir, 'household', 'auth', 'vidangel.yml'));
+  const cfg = secrets?.getHouseholdAuth('vidangel');
   if (!cfg?.token) {
-    console.error('Error: no VidAngel token. Set VIDANGEL_TOKEN or create');
-    console.error(`  ${path.join(dataDir, 'household', 'auth', 'vidangel.yml')}  ({ token, profile }).`);
+    missingCredential('VidAngel token', 'Set VIDANGEL_TOKEN or store the household `vidangel` credential ({ token, profile }) in the secrets provider.');
     process.exit(1);
   }
   return { token: cfg.token, profile: String(cfg.profile ?? '') };
@@ -134,8 +161,7 @@ function findPlexConfig() {
   if (envHost && (envToken || envToken === '')) return { token: envToken, host: envHost.replace(/\/$/, '') };
   const dataDir = resolveDataDir();
   let token = envToken;
-  if (!token) token = loadYaml(path.join(dataDir, 'system', '..', 'household', 'auth', 'plex.yml'))?.token;
-  if (!token) token = loadYaml(path.join(dataDir, 'household', 'auth', 'plex.yml'))?.token;
+  if (!token) token = secrets?.getHouseholdAuth('plex')?.token;
   let host = envHost;
   let env;
   if (!host) {
@@ -146,6 +172,7 @@ function findPlexConfig() {
     host = (env && plexHosts[env]) || plexHosts[hostname()] || (inDocker ? plexHosts.docker : undefined);
   }
   if (!token || !host) {
+    if (!token && secretsFailure) console.error(`Error: secrets provider unavailable: ${secretsFailure}. Cannot read the Plex token.`);
     console.error('Error: could not resolve Plex token/host. Set PLEX_TOKEN and PLEX_HOST.');
     if (!host) {
       console.error(`Tried DAYLIGHT_ENV=${env}, hostname=${hostname()}, docker (only inside a container).`);
@@ -700,6 +727,7 @@ async function main() {
     printHelp();
     process.exit(0);
   }
+  await ensureSecrets();
 
   if (command === 'search' || command === 's') {
     const va = new VidAngel(loadVidAngelAuth());
@@ -1050,6 +1078,7 @@ async function main() {
     // Review clips run beside the run loop (clipWorker.mjs): a refine that takes hours does not hold them back.
     // loadPlexConfig reads the data dir the worker was lent.
     if (realDataDir && !process.env.DAYLIGHT_DATA_DIR) process.env.DAYLIGHT_DATA_DIR = realDataDir;
+    await ensureSecrets();
     const { runClipWorker, httpClipApi, resolveClipFilm } = await import('./contentfilter/clipWorker.mjs');
     const { chooseVideoSource, parsePathMap } = await import('./contentfilter/videoSource.mjs');
     const { proxyFileName, proxyFit } = await import('./contentfilter/videoProxy.mjs');

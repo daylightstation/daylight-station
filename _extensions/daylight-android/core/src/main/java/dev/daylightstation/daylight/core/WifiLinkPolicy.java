@@ -78,27 +78,15 @@ public final class WifiLinkPolicy {
     }
 
     /**
-     * The BSSID to report and where it came from: {bssid, "wifimanager"|"fkb"} or
-     * {null, null}. Android 10 redacts WifiInfo's BSSID unless Location services are on
-     * (deliberately left off: location scanning adds Wi-Fi scans to the link under
-     * diagnosis), but Fully Kiosk's deviceInfo still reports it, so it is the fallback.
+     * The BSSID to report and where it came from: {bssid, "wifimanager"} or {null, null}.
+     * Android 10 redacts WifiInfo's BSSID unless Location services are on (deliberately
+     * left off: location scanning adds Wi-Fi scans to the link under diagnosis), so a
+     * redacted BSSID is reported as null with a null source.
      */
-    public static String[] resolveBssid(String wifiManagerBssid, String fkbBssid) {
+    public static String[] resolveBssid(String wifiManagerBssid) {
         String w = normalizeBssid(wifiManagerBssid);
         if (w != null) return new String[] { w, "wifimanager" };
-        String f = normalizeBssid(fkbBssid);
-        if (f != null) return new String[] { f, "fkb" };
         return new String[] { null, null };
-    }
-
-    /** At most one FKB deviceInfo call per {@code minGapMs}; due when never fetched. */
-    public static boolean fkbRefreshDue(long nowMs, long lastAttemptMs, long minGapMs) {
-        return lastAttemptMs <= 0 || nowMs - lastAttemptMs >= minGapMs;
-    }
-
-    /** A cached FKB BSSID is usable only while younger than {@code maxAgeMs}. */
-    public static boolean fkbFresh(long nowMs, long fetchedAtMs, long maxAgeMs) {
-        return fetchedAtMs > 0 && nowMs - fetchedAtMs <= maxAgeMs;
     }
 
     /** Comma-joined reasons ("rssi", "linkSpeed", "disconnected"), or null when healthy. */
@@ -120,7 +108,6 @@ public final class WifiLinkPolicy {
         public int rxLinkSpeedMbps = -1;
         public int txLinkSpeedMbps = -1;
         public int freqMhz = -1;
-        public String fkbBssid;         // FKB deviceInfo fallback (fresh cache only), or null
         public String bssid;            // no SSID on purpose: the network name identifies the household
         public long rxBytes = -1;       // TrafficStats.getTotalRxBytes()
         public long txBytes = -1;
@@ -230,7 +217,7 @@ public final class WifiLinkPolicy {
                 rx = kbps(prev.rxBytes, r.rxBytes, dt);
                 tx = kbps(prev.txBytes, r.txBytes, dt);
             }
-            String[] resolved = resolveBssid(r.bssid, r.fkbBssid);
+            String[] resolved = resolveBssid(r.bssid);
             String bssid = resolved[0];
             String roamFrom = null;
             int roamFromFreq = -1, roamFromRssi = INVALID_RSSI;

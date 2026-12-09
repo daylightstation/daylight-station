@@ -1511,8 +1511,9 @@ load (logging `media.failed` at warn).
 
 ### Testing on the Portal
 
-FKB's **autoplay** setting must be enabled on the Portal for cue and answer
-audio to play without a tap-to-unlock stall — see the
+The kiosk app's WebView allows media playback without a user gesture
+(`setMediaPlaybackRequiresUserGesture(false)` in `webview-host`), so cue and answer
+audio play on the Portal without a tap-to-unlock stall — see the
 [School runbook](../../runbooks/school/README.md). Drive a scenario headless
 with `CARD_LADDER_TEST_LEARNER=<id> npm run test:browser --
 tests/live/flow/school/card-ladder-stage.runtime.test.mjs`, or open

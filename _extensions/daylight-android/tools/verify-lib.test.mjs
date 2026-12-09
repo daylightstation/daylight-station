@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import {
   bakedPayloadFailure, buildTypeLine, byVersion, componentFailures, declaredComponents, expectedPermission, newestVersion,
   parseApkComponents, parsePermissions, permissionFailures, sha256Hex, synthLibraryFailure, componentAttributeFailures, generatedComponents, isKiosk, kioskBasePermissions, permissionFailures as permissionFailuresAgain, HOME_ALIAS, homeAliasFailures, parseXmlTree, foregroundTypeMask, FOREGROUND_TYPE_BITS, carDeclarationFailures, libraryComponents,
-  expectedComponentTable, personalBuildFailures, backupFailures, permissionsFor,
+  expectedComponentTable, personalBuildFailures, backupFailures, permissionsFor, EXPECTED_COMPONENTS,
 } from './verify-lib.mjs';
 
 test('build-tools versions order by number, not by text', () => {
@@ -320,6 +320,15 @@ test('an admin receiver that lost its bind permission fails', () => {
   assert.deepEqual(componentAttributeFailures(tree(component('receiver', ADMIN, 'true', null))),
     [`receiver ${ADMIN} is guarded by no permission, expected android.permission.BIND_DEVICE_ADMIN`]);
   assert.match(componentAttributeFailures(tree(component('receiver', ADMIN, 'true', 'android.permission.INTERNET')))[0], /guarded by android\.permission\.INTERNET/);
+});
+
+test('the owner release receiver is reachable from adb only: guarded by DUMP', () => {
+  const RELEASE = 'dev.daylightstation.daylight.cap.deviceowner.shell.ReleaseOwnerReceiver';
+  assert.deepEqual(componentAttributeFailures(tree(component('receiver', RELEASE, 'true', 'android.permission.DUMP'))), []);
+  assert.deepEqual(componentAttributeFailures(tree(component('receiver', RELEASE, 'true', null))),
+    [`receiver ${RELEASE} is guarded by no permission, expected android.permission.DUMP`]);
+  // Device owners are stored by this exact name; the table must keep it.
+  assert.deepEqual(EXPECTED_COMPONENTS[`receiver ${ADMIN}`], { exported: true, permission: 'android.permission.BIND_DEVICE_ADMIN' });
 });
 
 test('a component with no row, or one that does not say whether it is exported, fails', () => {

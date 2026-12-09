@@ -23,22 +23,21 @@ import {
 } from "../browser/PianoChessGame/chordAddress.js";
 
 describe('parseArgs', () => {
-  it('defaults to the deployed chess route with the fake bridge on 8770', () => {
+  it('defaults to the deployed chess route', () => {
     const options = parseArgs([]);
     expect(options.url).toBe(DEFAULT_URL);
-    expect(options.bridgePort).toBe(8770);
     expect(options.user).toBe('guest');
     expect(options.headed).toBe(false);
     expect(options.json).toBe(false);
   });
 
-  it('reads url, user, bridge port, timeout, and the flags', () => {
+  it('reads url, user, timeout, and the flags', () => {
     const options = parseArgs([
       '--url', 'http://x:1/piano/games/chess', '--user', 'kckern',
-      '--bridge-port', '9000', '--timeout', '5', '--headed', '--json',
+      '--timeout', '5', '--headed', '--json',
     ]);
     expect(options).toMatchObject({
-      url: 'http://x:1/piano/games/chess', user: 'kckern', bridgePort: 9000,
+      url: 'http://x:1/piano/games/chess', user: 'kckern',
       timeoutMs: 5000, headed: true, json: true,
     });
   });

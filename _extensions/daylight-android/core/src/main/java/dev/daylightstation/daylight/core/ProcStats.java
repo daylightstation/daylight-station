@@ -26,7 +26,7 @@ import java.util.Map;
  *
  * It answers the only CPU question we CAN answer without ADB/root: "is the bridge
  * (or one of its threads — the synth, the BLE connector) the thing spinning?"
- * Other-process CPU (system_server, the Fully WebView) is unreachable here; that
+ * Other-process CPU (system_server, the WebView renderer) is unreachable here; that
  * needs `adb shell dumpsys cpuinfo` (shell uid) and has no in-app equivalent.
  */
 public final class ProcStats {

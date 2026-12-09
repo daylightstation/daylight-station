@@ -49,7 +49,10 @@ export class TranscodePrewarmService {
   async prewarm(contentRef, opts = {}) {
     const started = this.#clock.now();
     const preparing = opts.startTranscoder === false;
-    const preparedKey = this.#preparedKey(opts.deviceId, contentRef, opts.shuffle);
+    // `start`: the content id the queue begins at (a restarted episode); the
+    // prewarm prepares that item, as the screen will play it first.
+    const start = typeof opts.start === 'string' && opts.start ? opts.start : null;
+    const preparedKey = this.#preparedKey(opts.deviceId, contentRef, opts.shuffle, start);
     if (!preparing && preparedKey) {
       const reused = this.#takePrepared(preparedKey);
       if (reused) return this.#startFromPrepared(contentRef, opts.deviceId, reused);
@@ -68,7 +71,7 @@ export class TranscodePrewarmService {
         return { status: 'skipped', reason: 'no adapter' };
       }
       const items = await this.#queueService.resolveQueue(
-        playables, resolved.source, { shuffle: !!opts.shuffle }
+        playables, resolved.source, { shuffle: !!opts.shuffle, ...(start ? { start } : {}) }
       );
 
       if (!items?.length) {
@@ -82,7 +85,7 @@ export class TranscodePrewarmService {
       const queueContentIds = [...new Set(items.slice(0, MAX_QUEUE_CONTENT_IDS)
         .map((item) => item?.id).filter((id) => typeof id === 'string' && id))];
 
-      // An ordered work (a book) is answered in its order with the part to start at.
+      // An ordered work (a book), or a queue begun at `start`, is answered with the item to start at.
       const first = items[Number.isInteger(items.startIndex) ? items.startIndex : 0] ?? items[0];
       const startOffset = first.resumePosition || first.playhead || 0;
       const prepared = await this.#contentCatalog.preparePlayback(resolved, first, { startOffset });
@@ -134,9 +137,9 @@ export class TranscodePrewarmService {
     }
   }
 
-  #preparedKey(deviceId, contentRef, shuffle) {
+  #preparedKey(deviceId, contentRef, shuffle, start = null) {
     if (typeof deviceId !== 'string' || !deviceId || typeof contentRef !== 'string' || !contentRef) return null;
-    return `${deviceId}\u0000${contentRef}\u0000${shuffle ? 1 : 0}`;
+    return `${deviceId}\u0000${contentRef}\u0000${shuffle ? 1 : 0}${start ? `\u0000${start}` : ''}`;
   }
 
   #takePrepared(key) {

@@ -30,6 +30,12 @@ vi.mock('../../../../frontend/src/lib/api.mjs', () => ({
     if (bare === 'api/v1/play/query:tabernacle-songs') {
       return { id: 'plex:619001#7', title: 'Song 7', mediaUrl: '/stream/619001', duration: 5889 };
     }
+    // A show begun at an episode (startItem): the show's order, startIndex at it.
+    if (bare === 'api/v1/queue/plex:59493') {
+      const episodes = [1, 2, 3].map((n) => ({ id: `plex:${n}`, contentId: `plex:${n}`, title: `Episode ${n}`, mediaType: 'dash_video',
+        mediaUrl: `/v/${n}`, resumePosition: n === 2 ? 200 : null, showId: 'plex:59493', seasonId: 'plex:59494' }));
+      return { items: episodes, startIndex: 1 };
+    }
     if (bare.startsWith('api/v1/queue/')) return { items: [] };
     const contentId = bare.replace(/^api\/v1\/play\//, '');
     return { contentId, id: contentId, title: contentId, mediaUrl: `/stream/${contentId}` };
@@ -93,5 +99,18 @@ describe('a device load of a container on a running Player', () => {
     });
     await waitFor(() => expect(shown().dataset.contentId).toBe('query:tabernacle-songs'));
     expect(DaylightAPI.mock.calls.map(([p]) => p).some((p) => p.startsWith('api/v1/queue/'))).toBe(false);
+  });
+
+  it('a show begun at an episode (startItem) plays from it, with its place, and the later episodes after it', async () => {
+    const playerRef = await running();
+    await act(async () => {
+      getPlayerQueueOpRegistry().dispatch({ op: 'play-now', contentId: 'plex:59493', startItem: 'plex:2' });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(shown().dataset.contentId).toBe('plex:2'));
+    expect(DaylightAPI.mock.calls.map(([p]) => p)).toContain('api/v1/queue/plex:59493?start=plex%3A2');
+    const snap = playerRef.current.getQueueSnapshot();
+    expect(snap.items.map((i) => i.contentId)).toEqual(['plex:1', 'plex:2', 'plex:3']);
+    expect(snap.items[snap.currentIndex]).toMatchObject({ contentId: 'plex:2', resumePosition: 200 });
   });
 });

@@ -182,6 +182,15 @@ public final class BrowseActivity extends Activity {
         c.startActivity(i);
     }
 
+    /** A level scoped to a device (Now playing's View season / View show): its Play and Shuffle play on {@code device}. */
+    static void openOn(Context c, String parent, String kind, String title, String subtitle, String device, String name) {
+        Intent i = new Intent(c, BrowseActivity.class).putExtra("mode", "level").putExtra("parent", parent)
+                .putExtra("kind", kind).putExtra("title", title).putExtra("subtitle", subtitle).putExtra("art", "")
+                .putExtra(EXTRA_ON, device).putExtra(EXTRA_ON_NAME, name);
+        if (!(c instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        c.startActivity(i);
+    }
+
     /** Search, opened with words already in the field and one group shown first (Now playing's album or artist). */
     static void search(Context c, String query, String group) {
         Intent i = new Intent(c, BrowseActivity.class).putExtra("mode", MODE_SEARCH).putExtra("query", query).putExtra("group", group);
@@ -660,8 +669,8 @@ public final class BrowseActivity extends Activity {
         JSONArray recent = recent();
         // Searching to play on a player: its shelf (pinned, played here) sits above Recent searches.
         if (!onTarget.isEmpty()) {
-            if (shelf == null) shelf = new DeviceShelf(this, t, media, io, onTarget, (how, id, title, art) ->
-                    playOnTarget("queue".equals(how) ? "c:" + id : id, false, title, "", art, false));
+            if (shelf == null) shelf = new DeviceShelf(this, t, media, io, onTarget, (mediaId, title, art) ->
+                    playOnTarget(mediaId, false, title, "", art, false));
             if (shelf.view().getParent() instanceof android.view.ViewGroup) ((android.view.ViewGroup) shelf.view().getParent()).removeView(shelf.view());
             results.addFullSpan(shelf.view());
             shelf.refresh();
@@ -1942,6 +1951,15 @@ public final class BrowseActivity extends Activity {
                 UiTelemetry.tag(b, "browse.play_on");
                 return b;
             }
+            case SHUFFLE_ON: {
+                // A show or a season shuffled on a screen: straight to the screen a scoped page plays on, else the
+                // screen picker (no This phone: a video is never shuffled here).
+                boolean scoped = !onTarget.isEmpty();
+                ImageButton b = iconButton(R.drawable.daylight_np_shuffle, scoped ? "Shuffle play on " + onTargetName : "Shuffle play on…");
+                b.setOnClickListener(v -> { if (scoped) play(self(), true, title, subtitle, art); else shuffleOn(self(), title, subtitle, art); });
+                UiTelemetry.tag(b, "browse.shuffle_on");
+                return b;
+            }
             case KEEP: {
                 JSONObject k = KeepLabels.holding(dev.daylightstation.daylight.shellkit.KeptIndex.read(getFilesDir()), contentIdOf(parent));
                 boolean ready = k != null && dev.daylightstation.daylight.shellkit.KeptIndex.ready(k);
@@ -2999,21 +3017,32 @@ public final class BrowseActivity extends Activity {
      * from there.
      */
     private void playOn(String mediaId, String name, String by, String cover) {
-        action("play_on");
+        pickScreen(mediaId, name, by, cover, false);
+    }
+
+    /** Shuffle play on…: the screen picker without This phone; the pick loads the list shuffled there. */
+    private void shuffleOn(String mediaId, String name, String by, String cover) {
+        pickScreen(mediaId, name, by, cover, true);
+    }
+
+    private void pickScreen(String mediaId, String name, String by, String cover, boolean shuffle) {
+        action(shuffle ? "shuffle_on" : "play_on");
         SharedPreferences home = getSharedPreferences("daylight.home", MODE_PRIVATE);
         String cachedJson = home.getString("screens", "");
         List<TargetPicker.Target> targets = new ArrayList<>();
-        targets.add(new TargetPicker.Target(TargetPicker.LOCAL, "This phone", ""));
+        if (!shuffle) targets.add(new TargetPicker.Target(TargetPicker.LOCAL, "This phone", ""));
         targets.addAll(NowPlayingActivity.cachedScreens(cachedJson));
-        TargetPicker.Shown shown = TargetPicker.show(this, t, targets, "", targets.size() == 1 ? "Looking for screens…" : "",
+        int mine = shuffle ? 0 : 1;
+        TargetPicker.Shown shown = TargetPicker.show(this, t, targets, "", targets.size() == mine ? "Looking for screens…" : "",
                 media, main, (id, label, snapshot) -> {
                     if (TargetPicker.LOCAL.equals(id)) { play(mediaId, false, name, by, cover); return; }
-                    action("play_on_screen");
+                    action(shuffle ? "shuffle_on_screen" : "play_on_screen");
                     startActivity(Starting.put(new Intent(this, NowPlayingActivity.class)
                             .putExtra(NowPlayingActivity.EXTRA_TARGET, id)
                             .putExtra(Starting.EXTRA_TARGET_NAME, label)
                             .putExtra(RemoteControlService.EXTRA_SNAPSHOT, snapshot)
                             .putExtra(Starting.EXTRA_PLAY, true)
+                            .putExtra(Starting.EXTRA_SHUFFLE, shuffle)
                             .putExtra(Starting.EXTRA_LONG, MediaKind.spoken(kind))
                             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), mediaId, name, by, cover));
                 });
@@ -3030,7 +3059,7 @@ public final class BrowseActivity extends Activity {
                 if (isFinishing()) return;
                 if (list != null && !list.equals(cachedJson)) home.edit().putString("screens", list).apply();
                 shown.add(list == null ? new ArrayList<>() : NowPlayingActivity.cachedScreens(list),
-                        list == null && targets.size() > 1 ? "" : note);
+                        list == null && targets.size() > mine ? "" : note);
             });
         });
     }

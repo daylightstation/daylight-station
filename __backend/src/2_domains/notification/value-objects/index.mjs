@@ -6,3 +6,4 @@ export { NotificationPresentation } from './NotificationPresentation.mjs';
 export { NotificationAttention } from './NotificationAttention.mjs';
 export { NotificationView } from './NotificationView.mjs';
 export { NotificationApprovalPrompt } from './NotificationApprovalPrompt.mjs';
+export { NotificationCar, CAR_MODES } from './NotificationCar.mjs';

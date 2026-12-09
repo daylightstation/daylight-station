@@ -19,12 +19,16 @@ final class ShelfTiles {
     static final class Tile {
         final String id, kind, title, thumbnail, type;
         final boolean pinned;
-        /** What a tap starts: "play" one item, or "queue" a collection. */
-        final String how, playId;
+        /**
+         * What a tap starts, as a media id (Starting.screenLoad reads it): "p:<id>" one item, "c:<id>" a
+         * collection's queue, and a show "p:<last episode>|<show>": the show's queue from the episode played
+         * here last, so Next and the later seasons follow it.
+         */
+        final String mediaId;
 
-        Tile(String id, String kind, String title, String thumbnail, String type, boolean pinned, String how, String playId) {
+        Tile(String id, String kind, String title, String thumbnail, String type, boolean pinned, String mediaId) {
             this.id = id; this.kind = kind; this.title = title; this.thumbnail = thumbnail; this.type = type;
-            this.pinned = pinned; this.how = how; this.playId = playId;
+            this.pinned = pinned; this.mediaId = mediaId;
         }
 
         /** The pin record home keeps (screen-pin's item). */
@@ -47,6 +51,16 @@ final class ShelfTiles {
         return out;
     }
 
+    /**
+     * A show carries on from the episode played here last, inside the show's queue (never the episode alone);
+     * an album or a playlist, or a show with no last episode, plays as a queue; anything else as one item.
+     */
+    static String mediaId(String id, String kind, String type, String lastContentId) {
+        if (!"collection".equals(kind)) return "p:" + id;
+        boolean show = "show".equals(type) && lastContentId != null && !lastContentId.isEmpty() && !lastContentId.equals(id);
+        return show ? "p:" + lastContentId + "|" + id : "c:" + id;
+    }
+
     private static void add(List<Tile> out, Set<String> seen, JSONArray items, boolean pinned) {
         for (int i = 0; items != null && i < items.length() && out.size() < MAX; i++) {
             JSONObject o = items.optJSONObject(i);
@@ -55,11 +69,8 @@ final class ShelfTiles {
             if (id.isEmpty() || title.isEmpty() || !seen.add(id)) continue;
             String kind = "collection".equals(o.optString("kind")) ? "collection" : "item";
             String type = o.optString("type", "");
-            // A show carries on from the episode played here last; an album or playlist plays as a queue.
-            String last = o.optString("lastContentId", "");
-            boolean show = "collection".equals(kind) && "show".equals(type) && !last.isEmpty();
-            String how = "item".equals(kind) || show ? "play" : "queue";
-            out.add(new Tile(id, kind, title, o.optString("thumbnail", ""), type, pinned, how, show ? last : id));
+            out.add(new Tile(id, kind, title, o.optString("thumbnail", ""), type, pinned,
+                    mediaId(id, kind, type, o.optString("lastContentId", ""))));
         }
     }
 }

@@ -6,13 +6,6 @@ const STATUS_BY_CODE = Object.freeze({
   INVALID_REMOTE_DEVICE_INPUT: 400,
   INVALID_ACTION: 400,
   DEVICE_NOT_FOUND: 404,
-  NOT_FULLY_KIOSK: 422,
-  FKB_CONFIGURATION_ERROR: 503,
-  FKB_TIMEOUT: 504,
-  FKB_UNREACHABLE: 502,
-  FKB_AUTH_REJECTED: 502,
-  FKB_COMMAND_REJECTED: 502,
-  FKB_INVALID_RESPONSE: 502,
   NOT_DAYLIGHT_ANDROID: 422,
   DAYLIGHT_ANDROID_UNSUPPORTED: 501,
   DAYLIGHT_ANDROID_CONFIGURATION_ERROR: 503,
@@ -29,12 +22,6 @@ const STATUS_BY_CODE = Object.freeze({
 });
 
 const SAFE_MESSAGE_BY_CODE = Object.freeze({
-  FKB_CONFIGURATION_ERROR: 'Fully Kiosk is not configured correctly for this device.',
-  FKB_TIMEOUT: 'Fully Kiosk did not respond in time.',
-  FKB_UNREACHABLE: 'The Fully Kiosk device is unreachable.',
-  FKB_AUTH_REJECTED: 'Fully Kiosk rejected the configured credentials.',
-  FKB_COMMAND_REJECTED: 'Fully Kiosk rejected the command.',
-  FKB_INVALID_RESPONSE: 'Fully Kiosk returned an unexpected response.',
   DAYLIGHT_ANDROID_UNSUPPORTED: 'This device cannot perform that action.',
   DAYLIGHT_ANDROID_CONFIGURATION_ERROR: 'The kiosk app is not configured correctly for this device.',
   DAYLIGHT_ANDROID_TIMEOUT: 'The kiosk app did not respond in time.',
@@ -75,6 +62,19 @@ export function createAdminDeviceRemoteRouter({ service, logger = console } = {}
 
   router.put('/settings/:key', asyncHandler(async (req, res) => {
     res.json(await service.updateSetting(req.params.deviceId, req.params.key, req.body?.value));
+  }));
+
+  // The session player: one experience unlocked for one household member.
+  router.get('/session', asyncHandler(async (req, res) => {
+    res.json(await service.getSession(req.params.deviceId));
+  }));
+
+  router.post('/session', asyncHandler(async (req, res) => {
+    res.json(await service.startSession(req.params.deviceId, req.body || {}));
+  }));
+
+  router.post('/session/end', asyncHandler(async (req, res) => {
+    res.json(await service.endSession(req.params.deviceId));
   }));
 
   router.use((error, req, res, _next) => {

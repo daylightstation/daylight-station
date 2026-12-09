@@ -17,7 +17,7 @@ public final class VolumeKeysCapability implements Capability {
     private volatile Context context;
     /**
      * volumeKeys.enabled: whether this app filters the volume keys and silences the
-     * accessibility beep. Off while portal-keys still does both; on at the cutover.
+     * accessibility beep. A live switch: a change takes effect without a restart.
      */
     private LiveSwitch keysSwitch;
 

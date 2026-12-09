@@ -200,8 +200,8 @@ public class DeviceDefaultsTest {
     }
 
     /**
-     * webview.keyActions: the Shield's Rewind loads the start page, as Fully's key mapping
-     * (keycode 89 to loadStartUrl) did. No other device acts on a key unless its file says so.
+     * webview.keyActions: the Shield's Rewind (keycode 89) loads the start page. No other
+     * device acts on a key unless its file says so.
      */
     @Test public void theShieldLoadsTheStartPageOnRewind() throws Exception {
         java.util.List<String> entries = java.util.Arrays.asList(DeviceConfig.CAPABILITY_ENTRIES);
@@ -243,7 +243,7 @@ public class DeviceDefaultsTest {
         }
     }
 
-    /** The devices that replace Fully. A new kiosk is added here; every other device is held to the phone's rules. */
+    /** The kiosk devices. A new kiosk is added here; every other device is held to the phone's rules. */
     private static final java.util.Set<String> KIOSKS = new java.util.HashSet<>(java.util.Arrays.asList("piano", "portal", "shield"));
 
     /** Each part of the old helper apps that this app can take over, behind a switch that is applied live. */
@@ -327,7 +327,7 @@ public class DeviceDefaultsTest {
         }
         boolean kiosk = KIOSKS.contains(DeviceConfig.DEVICE_ID);
         if (entries.contains("dev.daylightstation.daylight.cap.webviewhost.WebViewHostCapability") && kiosk) {
-            // A kiosk replaces Fully only with all six kiosk capabilities.
+            // A kiosk device needs all six kiosk capabilities.
             for (String needed : new String[] { "lockdown.LockdownCapability", "screenpower.ScreenPowerCapability",
                     "volume.VolumeCapability", "applauncher.AppLauncherCapability", "debugtools.DebugToolsCapability" }) {
                 assertTrue("a kiosk device must list " + needed, entries.contains("dev.daylightstation.daylight.cap." + needed));

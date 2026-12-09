@@ -355,7 +355,7 @@ describe('ScreenActionHandler', () => {
       </ScreenOverlayProvider>
     );
 
-    it('hands shuffle, repeat and volume to the queue owner', () => {
+    it('hands shuffle, repeat and speed to the queue owner, but not volume', () => {
       const owner = vi.fn();
       getPlayerQueueOpRegistry().register(owner);
       const { unmount } = mountHandler();
@@ -364,7 +364,7 @@ describe('ScreenActionHandler', () => {
       act(() => getActionBus().emit('media:config-set', { setting: 'volume', value: 40, commandId: 'c3' }));
       expect(owner).toHaveBeenCalledWith(expect.objectContaining({ op: 'set-config', setting: 'shuffle', value: true }));
       expect(owner).toHaveBeenCalledWith(expect.objectContaining({ op: 'set-config', setting: 'repeat', value: 'all' }));
-      expect(owner).toHaveBeenCalledWith(expect.objectContaining({ op: 'set-config', setting: 'volume', value: 40 }));
+      expect(owner).not.toHaveBeenCalledWith(expect.objectContaining({ setting: 'volume' }));
       act(() => getActionBus().emit('media:config-set', { setting: 'playbackRate', value: 1.5, commandId: 'c4' }));
       expect(owner).toHaveBeenCalledWith(expect.objectContaining({ op: 'set-config', setting: 'playbackRate', value: 1.5 }));
       unmount();
@@ -1450,6 +1450,18 @@ describe('ScreenActionHandler', () => {
       const { onValue } = withProviders();
       act(() => getActionBus().emit('display:volume', { command: '-1' }));
       expect(onValue.mock.calls.at(-1)[0].master).toBeCloseTo(0.4);
+    });
+
+    it('a remote volume (media:config-set) sets the master, with or without a player', () => {
+      const { onValue } = withProviders();
+      const applied = [];
+      const off = getActionBus().subscribe('media:session-control-applied', (e) => applied.push(e));
+      act(() => getActionBus().emit('media:config-set', { setting: 'volume', value: 30, commandId: 'v1' }));
+      expect(onValue.mock.calls.at(-1)[0].master).toBeCloseTo(0.3);
+      act(() => getActionBus().emit('media:config-set', { setting: 'volume', value: 0, commandId: 'v2' }));
+      expect(onValue.mock.calls.at(-1)[0].muted).toBe(true);
+      expect(applied.map((e) => e.commandId)).toEqual(['v1', 'v2']);
+      off?.();
     });
 
     it('mute_toggle toggles muted state', () => {

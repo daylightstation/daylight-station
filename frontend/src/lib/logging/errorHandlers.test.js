@@ -100,7 +100,7 @@ describe('window.onerror', () => {
   it('marks an opaque "Script error." with its likely cause', () => {
     window.onerror('Script error.', '', 0, 0, null);
     expect(onerrors()[0].data).toMatchObject({
-      message: 'Script error.', opaque: true, likelyCause: expect.stringContaining('injectJsCode'),
+      message: 'Script error.', opaque: true, likelyCause: expect.stringContaining('injected by the kiosk host'),
     });
   });
 

@@ -11,11 +11,16 @@ export class Satellite {
     media_policy = null,
   }) {
     if (!id || typeof id !== 'string') throw new Error('Satellite.id is required');
-    if (!mediaPlayerEntity || typeof mediaPlayerEntity !== 'string') {
-      throw new Error('Satellite.mediaPlayerEntity is required');
-    }
     if (!Array.isArray(allowedSkills) || allowedSkills.length === 0) {
       throw new Error('Satellite.allowedSkills must be a non-empty list');
+    }
+    // Media plays on the satellite's own player; a satellite without the media skill
+    // (the car) has none.
+    if (mediaPlayerEntity != null && typeof mediaPlayerEntity !== 'string') {
+      throw new Error('Satellite.mediaPlayerEntity must be a string');
+    }
+    if (allowedSkills.includes('media') && !mediaPlayerEntity) {
+      throw new Error('Satellite.mediaPlayerEntity is required for the media skill');
     }
     if (!Array.isArray(scopes_allowed)) throw new Error('Satellite.scopes_allowed must be an array');
     if (!Array.isArray(scopes_denied)) throw new Error('Satellite.scopes_denied must be an array');
@@ -24,7 +29,7 @@ export class Satellite {
     }
 
     this.id = id;
-    this.mediaPlayerEntity = mediaPlayerEntity;
+    this.mediaPlayerEntity = mediaPlayerEntity ?? null;
     this.area = area;
     this.allowedSkills = Object.freeze([...allowedSkills]);
     this.defaultVolume = defaultVolume;

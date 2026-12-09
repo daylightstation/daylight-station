@@ -14,7 +14,7 @@ import { fileURLToPath } from 'url';
 import path from 'path';
 import axios from 'axios';
 import { getConfigService } from "../../../../tools/cli/_bootstrap.mjs";
-import { DataService } from '#adapters/persistence/files/DataService.mjs';
+import { saveUserAuthOrFail } from './lib/secretsWrite.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,9 +24,14 @@ const projectRoot = path.resolve(__dirname, '../../../..');
 process.chdir(projectRoot);
 
 const configService = await getConfigService();
-const dataService = new DataService({ configService });
-const userLoadAuth = (username, service) => dataService.user.read(`auth/${service}`, username);
-const userSaveAuth = (username, service, value) => dataService.user.write(`auth/${service}`, value, username);
+const userLoadAuth = (username, service) => configService.getUserAuth(service, username);
+// Saves and waits until the secrets store holds it; throws CliError otherwise.
+const userSaveAuth = (username, service, value) => saveUserAuthOrFail(configService, username, service, value);
+
+/** Response fields by name only: a token endpoint's body is full of secrets. */
+const describeBody = (data) => (data && typeof data === 'object'
+    ? `fields: ${Object.keys(data).join(', ') || '(none)'}`
+    : `${typeof data}, ${String(data ?? '').length} chars`);
 
 // Parse CLI args
 const args = process.argv.slice(2);
@@ -72,7 +77,7 @@ Current config:
   Username: ${username}
   Client ID: ${clientId ? clientId.substring(0, 8) + '...' : 'NOT SET'}
   Client Secret: ${clientSecret ? '***configured***' : 'NOT SET'}
-  Auth file: data/users/${username}/auth/fitnesssyncer.yml
+  Credential: the fitnesssyncer user credential for ${username}
 `);
 };
 
@@ -104,24 +109,28 @@ const exchangeCodeForTokens = async (authCode) => {
 
         if (!refresh_token) {
             console.error('❌ No refresh token in response');
-            console.error('   Response:', JSON.stringify(response.data, null, 2));
+            console.error(`   Response ${describeBody(response.data)}`);
             process.exit(1);
         }
 
-        // Save tokens to auth file
-        userSaveAuth(username, 'fitnesssyncer', {
+        // The code is spent: a save that does not land must fail loudly.
+        await userSaveAuth(username, 'fitnesssyncer', {
             refresh: refresh_token,
             client_id: clientId,
             client_secret: clientSecret
         });
 
-        console.log(`\n✅ Success! Tokens saved to auth file.`);
-        console.log(`   Refresh token: ${refresh_token.substring(0, 16)}...`);
+        console.log(`\n✅ Success! Tokens saved through the secrets provider.`);
+        console.log(`   Refresh token: received (${refresh_token.length} chars)`);
         console.log(`   Access token expires in: ${expires_in} seconds`);
-        console.log(`\n   Auth file: data/users/${username}/auth/fitnesssyncer.yml`);
+        console.log(`\n   Saved as: user "${username}", service "fitnesssyncer"`);
         console.log(`\n🎉 FitnessSyncer is now configured! Run the harvester to test.`);
 
     } catch (error) {
+        if (error.name === 'CliError') {
+            console.error(`❌ ${error.message}`);
+            process.exit(error.exitCode ?? 1);
+        }
         console.error('❌ Token exchange failed');
         console.error(`   Status: ${error.response?.status}`);
         console.error(`   Error: ${error.response?.data?.error || error.message}`);
@@ -161,7 +170,7 @@ const refreshExistingToken = async () => {
         const { access_token, refresh_token, expires_in } = response.data;
 
         if (refresh_token && refresh_token !== existingAuth.refresh) {
-            userSaveAuth(username, 'fitnesssyncer', {
+            await userSaveAuth(username, 'fitnesssyncer', {
                 refresh: refresh_token,
                 client_id: clientId,
                 client_secret: clientSecret
@@ -173,6 +182,10 @@ const refreshExistingToken = async () => {
         console.log(`   Access token expires in: ${expires_in} seconds`);
 
     } catch (error) {
+        if (error.name === 'CliError') {
+            console.error(`❌ ${error.message}`);
+            process.exit(error.exitCode ?? 1);
+        }
         console.error('❌ Token refresh failed');
         console.error(`   Status: ${error.response?.status}`);
         console.error(`   Error: ${error.response?.data?.error || error.message}`);

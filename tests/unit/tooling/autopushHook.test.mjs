@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url';
 const RELATIVE_HOOKS = 'tools/scripts/git-hooks';
 const HOOKS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..', RELATIVE_HOOKS);
 // Hermetic git: no inherited GIT_* (e.g. GIT_DIR from a hook), no user/system
-// config, no FKB password file.
+// config, no FKB password lookup.
 const ENV = {
   ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))),
-  GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', SECRET_GUARD_AUTH_FILE: '/nonexistent',
+  GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', SECRET_GUARD_FKB_PASSWORD_CMD: 'true',
 };
 
 const git = (cwd, ...args) => spawnSync('git', args, { cwd, env: ENV, encoding: 'utf8' });
@@ -127,6 +127,22 @@ describe('autopush hook', { timeout: 20000 }, () => {
     expect(r.stderr).toContain('zebrafish');
     expect(remoteMain()).toBe(before);
     expect(readFileSync(log(), 'utf8')).toContain('pre-push');
+  });
+
+  it('blocks a push that carries the FKB password from the lookup command', () => {
+    optIn();
+    const before = remoteMain();
+    const prev = ENV.SECRET_GUARD_FKB_PASSWORD_CMD;
+    ENV.SECRET_GUARD_FKB_PASSWORD_CMD = 'echo synthetic-fkb-canary';
+    try {
+      const r = commit(work, 'b.txt', 'curl with synthetic-fkb-canary in it');
+      expect(r.stderr).toContain('AUTO-PUSH FAILED');
+      expect(r.stderr).toContain('FKB password');
+      expect(r.stderr).not.toContain('synthetic-fkb-canary');
+      expect(remoteMain()).toBe(before);
+    } finally {
+      ENV.SECRET_GUARD_FKB_PASSWORD_CMD = prev;
+    }
   });
 
   it('stays blocked after a commit that deletes the flagged file', () => {

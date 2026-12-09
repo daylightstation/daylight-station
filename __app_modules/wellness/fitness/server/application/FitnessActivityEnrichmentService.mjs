@@ -21,6 +21,7 @@
 
 import moment from 'moment-timezone';
 import { buildActivityDescription } from "../domain/services/buildActivityDescription.mjs";
+import { activityWindowOf } from "./activityWindow.mjs";
 import { evaluateActivitySessionMatch } from "../domain/services/activitySessionMatch.mjs";
 import { absorbOverlappingSlivers } from "./sliverAbsorption.mjs";
 import { buildStravaSessionTimeline, applyStravaTimeline, buildRouteTrack } from "../domain/services/StravaSessionBuilder.mjs";
@@ -257,7 +258,9 @@ export class FitnessActivityEnrichmentService {
       const selectionConfig = this.#selectionConfig;
 
       // Build enrichment payload
-      const enrichment = buildActivityDescription(session, currentActivity, selectionConfig);
+      const enrichment = buildActivityDescription(session, currentActivity, selectionConfig, {
+        window: activityWindowOf(currentActivity),
+      });
       if (!enrichment) {
         this.#logger.info?.('strava.enrichment.nothing_to_enrich', { activityId });
         this.#jobStore.update(activityId, {
@@ -726,18 +729,19 @@ export class FitnessActivityEnrichmentService {
     // Build selection config for primary media selection
     const selectionConfig = this.#selectionConfig;
 
+    // The activity first: its span bounds what the description may name.
+    await this._ensureAuth();
+    const currentActivity = await this.#activityGateway.getActivity(activityId);
+
     // Build fresh description with the new memo included
-    const enrichment = buildActivityDescription(augmentedSession, {}, selectionConfig);
+    const enrichment = buildActivityDescription(augmentedSession, {}, selectionConfig, {
+      window: activityWindowOf(currentActivity),
+    });
     if (!enrichment?.description) {
       this.#logger.debug?.('strava.voice_memo_backfill.no_description', { sessionId, activityId });
       return;
     }
 
-    // Ensure auth
-    await this._ensureAuth();
-
-    // Fetch current Strava activity to compare
-    const currentActivity = await this.#activityGateway.getActivity(activityId);
     if (currentActivity?.description?.trim() === enrichment.description.trim()) {
       this.#logger.debug?.('strava.voice_memo_backfill.unchanged', { sessionId, activityId });
       return;

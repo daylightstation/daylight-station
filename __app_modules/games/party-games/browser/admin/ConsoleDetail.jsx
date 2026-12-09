@@ -20,7 +20,7 @@ const RESULT_MESSAGES = {
   not_allowed: 'That title is not on this device\'s allowlist.',
   intent_resolve_failed: 'The device could not resolve the game.',
   target_malformed: 'The game is misconfigured — no launch target.',
-  fkb_unavailable: 'The device is not running the kiosk browser.'
+  kiosk_bridge_unavailable: 'The kiosk app on the device is not answering.'
 };
 
 const ConsoleDetail = () => {

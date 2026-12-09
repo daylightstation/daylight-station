@@ -1,16 +1,5 @@
 import { inDaylightShell } from '../../../frontend/src/lib/daylightKiosk.js';
 import { useEffect } from 'react';
-import getLogger from '../../../frontend/src/lib/logging/Logger.js';
-
-const DEFAULT_PORT = 8774;
-const RECONNECT_MIN_MS = 1000;
-const RECONNECT_MAX_MS = 30000;
-
-let _logger;
-function logger() {
-  if (!_logger) _logger = getLogger().child({ component: 'portal-hid' });
-  return _logger;
-}
 
 function validMessage(value) {
   return value && value.type === 'keyboard'
@@ -127,49 +116,18 @@ export function dispatchPortalHidMessage(message) {
   return true;
 }
 
-export function usePortalHidKeyboard({ enabled = true, port = DEFAULT_PORT } = {}) {
+/**
+ * Delivers the Portal's bonded Bluetooth keyboard into the page. The Daylight
+ * Android app claims the keyboard natively and hands each key to
+ * `window.daylight.portal.subscribeKeyboard`; this hook replays it as DOM
+ * keyboard events. Inert anywhere but the Portal's Daylight shell.
+ */
+export function usePortalHidKeyboard() {
   useEffect(() => {
-    if (!enabled || typeof window === 'undefined') return undefined;
-    if (inDaylightShell()) {
-      if (window.daylight?.deviceId !== 'portal') return undefined;
-      return window.daylight.portal?.subscribeKeyboard(dispatchPortalHidMessage);
-    }
-    if (!('WebSocket' in window)) return undefined;
-    let ws;
-    let timer;
-    let stopped = false;
-    let retryMs = RECONNECT_MIN_MS;
-    const url = `ws://127.0.0.1:${port}/`;
-
-    const schedule = () => {
-      if (stopped) return;
-      timer = setTimeout(connect, retryMs);
-      retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS);
-    };
-    const connect = () => {
-      if (stopped) return;
-      try { ws = new WebSocket(url); } catch { schedule(); return; }
-      ws.onopen = () => {
-        retryMs = RECONNECT_MIN_MS;
-        logger().info('portal-hid-connected', { url });
-      };
-      ws.onmessage = (event) => {
-        try { dispatchPortalHidMessage(JSON.parse(event.data)); } catch { /* malformed input is inert */ }
-      };
-      ws.onerror = () => { };
-      ws.onclose = schedule;
-    };
-    connect();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      if (ws) {
-        ws.onclose = null;
-        ws.onmessage = null;
-        try { ws.close(); } catch { /* already closed */ }
-      }
-    };
-  }, [enabled, port]);
+    if (typeof window === 'undefined' || !inDaylightShell()) return undefined;
+    if (window.daylight?.deviceId !== 'portal') return undefined;
+    return window.daylight.portal?.subscribeKeyboard(dispatchPortalHidMessage);
+  }, []);
 }
 
 export default usePortalHidKeyboard;

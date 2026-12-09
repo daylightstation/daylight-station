@@ -95,7 +95,7 @@ public class VolumeKeysCapabilityTest {
         }
     }
 
-    // ── volumeKeys.enabled: installed beside portal-keys, which filters the keys ─
+    // ── volumeKeys.enabled: the key filter is a live switch ─
 
     @Test public void withTheSwitchOffNoKeyFilterIsAddedUntilItIsTurnedOn() throws Exception {
         java.io.File dir = tmp.newFolder();

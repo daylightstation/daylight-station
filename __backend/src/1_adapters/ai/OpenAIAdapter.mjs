@@ -9,6 +9,7 @@ import { IAIGateway } from '#apps/common/ports/IAIGateway.mjs';
 import { InfrastructureError } from '#system/utils/errors/index.mjs';
 import { retryTransient } from '#system/utils/retryTransient.mjs';
 import { estimateCostUsd, estimateTranscriptionCostUsd } from './aiPricing.mjs';
+import { isReasoningModel } from './callDefaults.mjs';
 import { createScopedView, usageAttribution } from './usageAttribution.mjs';
 import { isQuotaExhausted } from '#system/utils/retryTransient.mjs';
 
@@ -48,7 +49,7 @@ export class OpenAIAdapter extends IAIGateway {
   /**
    * @param {Object} config
    * @param {string} config.apiKey - OpenAI API key
-   * @param {string} [config.model='gpt-4o'] - Default model
+   * @param {string} [config.model='gpt-5.6-terra'] - Default model (household integrations.yml `ai: model`)
    * @param {number} [config.maxTokens=1000] - Default max tokens
    * @param {number} [config.timeout=60000] - Request timeout in ms
    * @param {Object} [deps] - Dependencies
@@ -72,8 +73,8 @@ export class OpenAIAdapter extends IAIGateway {
     }
 
     this.apiKey = config.apiKey;
-    this.model = config.model || 'gpt-4.1';
-    this.miniModel = config.miniModel || config.mini_model || 'gpt-4.1-mini';
+    this.model = config.model || 'gpt-5.6-terra';
+    this.miniModel = config.miniModel || config.mini_model || 'gpt-5.6-luna';
     this.maxTokens = config.maxTokens || 1000;
     this.timeout = config.timeout || 60000;
     this.pricing = config.pricing || null;
@@ -410,8 +411,14 @@ export class OpenAIAdapter extends IAIGateway {
       data.temperature = options.temperature;
     }
 
-    if (options.reasoningEffort !== undefined) {
-      data.reasoning_effort = options.reasoningEffort;
+    // A reasoning model (gpt-5 onward, o-series) spends its completion budget on reasoning
+    // unless told not to. Callers written for gpt-4.1 pass small budgets and no effort, so
+    // the effort is 'none' unless the caller chose one.
+    const reasoningEffort = options.reasoningEffort !== undefined
+      ? options.reasoningEffort
+      : (isReasoningModel(model) ? 'none' : undefined);
+    if (reasoningEffort !== undefined) {
+      data.reasoning_effort = reasoningEffort;
     }
 
     if (options.jsonMode) {

@@ -36,6 +36,7 @@ import path from 'path';
 import yaml from 'js-yaml';
 import axios from 'axios';
 import { readDotEnv } from './_env.mjs';
+import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 
 // Hard request timeout so a stalled connection (e.g. an overloaded Plex that
 // stops responding mid-request) throws instead of hanging the process forever.
@@ -44,8 +45,7 @@ axios.defaults.timeout = 30000;
 
 // ============================================================================
 // Config: read auth + host from the local data tree ($DAYLIGHT_BASE_PATH/data,
-// falling back to the repo's .env), else from the container via docker exec
-// (matches the buxfer.cli.mjs pattern — self-contained, no app server bootstrap)
+// falling back to the repo's .env); the credential goes through the secrets provider
 // ============================================================================
 
 const CONTAINER = 'daylight-station';
@@ -67,7 +67,7 @@ function dockerRead(filePath) {
     }
 }
 
-// filePath is relative to the app root (e.g. data/household/auth/plex.yml)
+// filePath is relative to the app root (e.g. data/system/config/services.yml)
 function readDataFile(filePath) {
     const dataDir = localDataDir();
     if (dataDir) {
@@ -77,7 +77,25 @@ function readDataFile(filePath) {
     return dockerRead(filePath);
 }
 
-function loadConfig() {
+// The Plex token comes from the secrets provider (whatever the system config
+// selects), never from a file under the data tree.
+async function readPlexToken() {
+    const dataDir = localDataDir();
+    if (!dataDir) {
+        console.error('Error: cannot find the data directory to read the Plex credential.');
+        console.error('Set DAYLIGHT_BASE_PATH (or put it in .env), or set PLEX_TOKEN (and PLEX_HOST).');
+        process.exit(1);
+    }
+    const secrets = await openSecrets({ dataDir });
+    const token = secrets.getHouseholdAuth('plex')?.token;
+    if (!token) {
+        console.error('Error: the household `plex` credential has no `token` field.');
+        process.exit(1);
+    }
+    return token;
+}
+
+async function loadConfig() {
     // Env overrides let the CLI run anywhere (e.g. a workstation that is not the
     // Docker host) without `docker exec`. If both are set we skip Docker entirely.
     const envToken = process.env.PLEX_TOKEN;
@@ -86,21 +104,8 @@ function loadConfig() {
         return { token: envToken, host: envHost };
     }
 
-    // Token from household auth (env override wins)
-    let token = envToken;
-    if (!token) {
-        const authRaw = readDataFile('data/household/auth/plex.yml');
-        if (!authRaw) {
-            console.error('Error: cannot read data/household/auth/plex.yml from the local data tree or the daylight-station container.');
-            console.error('Set DAYLIGHT_BASE_PATH (or put it in .env), or set PLEX_TOKEN (and PLEX_HOST).');
-            process.exit(1);
-        }
-        token = (yaml.load(authRaw) || {}).token;
-        if (!token) {
-            console.error('Error: data/household/auth/plex.yml has no `token` field.');
-            process.exit(1);
-        }
-    }
+    // Token from the household credential (env override wins)
+    const token = envToken || await readPlexToken();
 
     // Host from services.yml — keyed by current hostname (env override wins)
     let host = envHost;
@@ -230,8 +235,7 @@ function chunk(list, size) {
  * Plex API client for CLI operations
  */
 class PlexCLI {
-    constructor() {
-        const { token, host } = loadConfig();
+    constructor({ token, host }) {
         this.token = token;
         this.baseUrl = host.replace(/\/$/, '');
     }
@@ -2057,7 +2061,7 @@ async function main() {
         process.exit(0);
     }
 
-    const plex = new PlexCLI();
+    const plex = new PlexCLI(await loadConfig());
 
     try {
         switch (command) {

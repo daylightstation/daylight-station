@@ -43,7 +43,7 @@
 
       A throw while the app bundle EXECUTES happens before any listener the
       bundle itself installs, and before anything a kiosk can inject after load
-      (FullyKiosk's injectJsCode runs post-load). The result is a black panel
+      (the kiosk app's injected scripts run post-load). The result is a black panel
       with an empty #root, nothing in the log store, and no way to tell a dead
       app from a dead display without physically standing in front of it. That
       cost eighty minutes of a school Portal outage on 2026-08-25.
@@ -67,7 +67,7 @@
       and went on rendering underneath it for another 23 minutes. Nothing had
       failed to start. The panel offered "a grown-up can reload the page" to a
       wall tablet with no address bar, no keyboard and no reload button; the
-      only way out was FullyKiosk's REST API from a laptop.
+      only way out was a remote command from a laptop.
 
       Two rules now, and neither may be weakened:
 

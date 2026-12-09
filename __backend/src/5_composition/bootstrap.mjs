@@ -192,16 +192,14 @@ import { DeviceFactory } from '#apps/devices/services/DeviceFactory.mjs';
 
 import { ConfigDeviceBlueprintFactory } from '#composition/modules/ConfigDeviceBlueprintFactory.mjs';
 import { HomeAssistantDeviceAdapter } from '#adapters/devices/HomeAssistantDeviceAdapter.mjs';
-import { FullyKioskContentAdapter } from '#adapters/devices/FullyKioskContentAdapter.mjs';
-import { FullyKioskVolumeAdapter } from '#adapters/devices/FullyKioskVolumeAdapter.mjs';
 import { DaylightAndroidContentAdapter } from '#adapters/devices/DaylightAndroidContentAdapter.mjs';
 import { DaylightAndroidVolumeAdapter } from '#adapters/devices/DaylightAndroidVolumeAdapter.mjs';
+import { HomeAssistantVolumeAdapter } from '#adapters/devices/HomeAssistantVolumeAdapter.mjs';
 import { WebSocketContentAdapter } from '#adapters/devices/WebSocketContentAdapter.mjs';
 import { PhoneInboxContentAdapter } from '#adapters/devices/PhoneInboxContentAdapter.mjs';
 import { getPhoneInboxService } from '#composition/modules/phoneInbox.mjs';
 import { SshOsAdapter } from '#adapters/devices/SshOsAdapter.mjs';
 import { AdbAdapter } from '#adapters/devices/AdbAdapter.mjs';
-import { ResilientContentAdapter } from '#adapters/devices/ResilientContentAdapter.mjs';
 import { ScreenAddressResolver } from '#adapters/devices/ScreenAddressResolver.mjs';
 
 // Camera imports
@@ -934,12 +932,7 @@ export function createProxyService(config) {
  * Create home automation adapters
  * @param {Object} config
  * @param {Object} [config.haGateway] - Home Assistant adapter (from composition root)
- * @param {Object} [config.kiosk] - Kiosk config
- * @param {string} [config.kiosk.host] - Kiosk device host
- * @param {number} [config.kiosk.port] - Kiosk port
- * @param {string} [config.kiosk.password] - Kiosk password
- * @param {string} [config.kiosk.daylightHost] - Daylight host for kiosk
- * @param {Object} [config.httpClient] - System HttpClient for the kiosk and tasker adapters
+ * @param {Object} [config.httpClient] - System HttpClient for the tasker adapter
  * @param {Object} [config.tasker] - Tasker config
  * @param {string} [config.tasker.host] - Tasker device host
  * @param {number} [config.tasker.port] - Tasker port
@@ -982,6 +975,15 @@ export function createHomeAutomationAdapters(config) { return owned_createHomeAu
  */
 export {createPlaybackHubServices} from '../../../__app_modules/media/media/server/composition/playback-hub.mjs';
 
+/**
+ * Create the audio intake services: a phone streaming to the playback hub as
+ * a Bluetooth speaker becomes the playable live item `intake:<id>`. Uses the
+ * same `services.playback_hub` entry; registers the `intake` content source
+ * and returns `{ container, router }` for /api/v1/intake, or null when no hub
+ * is configured.
+ */
+export {createIntakeServices, createIntakeScreens} from '../../../__app_modules/media/media/server/composition/intake.mjs';
+
 // =============================================================================
 // Camera Bootstrap
 // =============================================================================
@@ -1007,7 +1009,7 @@ export function createCameraServices(config) { return owned_createCameraServices
  * @param {Object} config
  * @param {Object} config.devicesConfig - Device configurations keyed by device ID
  * @param {Object} config.haGateway - Home Assistant gateway (for device_control)
- * @param {Object} [config.httpClient] - HTTP client for Fully Kiosk API
+ * @param {Object} [config.httpClient] - HTTP client for the Android kiosk app API
  * @param {Object} [config.wsBus] - WebSocket broadcast service
  * @param {Object} [config.remoteExec] - Remote execution service (for SSH)
  * @param {string} [config.daylightHost] - Base URL for content loading
@@ -1041,11 +1043,9 @@ export async function createDeviceServices(config) {
       deviceControl: (adapterConfig, deps) => new HomeAssistantDeviceAdapter(adapterConfig, deps),
       sshOs: (adapterConfig, deps) => new SshOsAdapter(adapterConfig, deps),
       adb: (adapterConfig, deps) => new AdbAdapter(adapterConfig, deps),
-      fullyKiosk: (adapterConfig, deps) => new FullyKioskContentAdapter(adapterConfig, deps),
-      fullyKioskVolume: (adapterConfig, deps) => new FullyKioskVolumeAdapter(adapterConfig, deps),
       daylightAndroid: (adapterConfig, deps) => new DaylightAndroidContentAdapter(adapterConfig, deps),
       daylightAndroidVolume: (adapterConfig, deps) => new DaylightAndroidVolumeAdapter(adapterConfig, deps),
-      resilient: (adapterConfig, deps) => new ResilientContentAdapter(adapterConfig, deps),
+      homeAssistantVolume: (adapterConfig, deps) => new HomeAssistantVolumeAdapter(adapterConfig, deps),
       websocket: (adapterConfig, deps) => new WebSocketContentAdapter(adapterConfig, deps),
       phoneInbox: (adapterConfig, deps) => new PhoneInboxContentAdapter(adapterConfig, { ...deps, inbox: getPhoneInboxService({ logger }) }),
     },
@@ -1084,6 +1084,7 @@ export async function createDeviceServices(config) {
  * @param {Object} [config.devicesConfig] - Raw devices config (keyed by deviceId)
  * @param {Function} [config.broadcast] - WebSocket broadcast function
  * @param {Object} [config.sendHubCommand] - Playback hub SendHubCommand; loads for `speaker-*` devices go through it
+ * @param {Object} [config.playLedger] - Media play ledger (nowPlaying), a second source of truth before a playback timeout
  * @param {Object} [config.logger] - Logger instance
  * @returns {{ wakeAndLoadService: WakeAndLoadService }}
  */
@@ -1092,6 +1093,7 @@ export function createWakeAndLoadService(config) {
     deviceService, haGateway, devicesConfig, broadcast, eventBus,
     prewarmService, sessionControlService, commandHandlerLivenessService, deviceLivenessService,
     sendHubCommand = null,
+    playLedger = null,
     logger = console,
   } = config;
 
@@ -1130,6 +1132,13 @@ export function createWakeAndLoadService(config) {
     sendPush: config.sendPush ?? null,
     commandHandlerLivenessService,
     deviceLivenessService,
+    // What the play ledger holds as playing on the screen now: read before a
+    // playback timeout is declared. Ledger screens are `fleet:<deviceId>`.
+    screenNowPlaying: playLedger
+      ? (deviceId) => playLedger.nowPlaying({ nowEpoch: Date.now() })
+        .filter((entry) => entry.screenId === deviceId || entry.deviceId === deviceId)
+        .map((entry) => entry.contentId)
+      : null,
     // A load for a playback-hub speaker is the hub's play command, never a
     // screen load: built without a hub too, when it refuses every speaker load.
     hubSpeakerLoad: new HubSpeakerLoad({ sendHubCommand, clock: { now: () => Date.now() }, logger }),
@@ -1806,8 +1815,8 @@ export function createHarvesterServices(config) {
   const getUserDir = (user) => configService.getUserDir(user);
   const secret = (key) => configService?.getSecret?.(key);
   // OAuth client credentials are system-scoped; user auth holds refresh tokens.
-  // Do not use the legacy flat-secret names here: production stores these in
-  // data/system/auth/google.yml.
+  // Do not use the legacy flat-secret names here: production stores these as
+  // the system `google` credential.
   const googleClientId = configService.getSystemAuth?.('google', 'client_id') || secret('GOOGLE_CLIENT_ID');
   const googleClientSecret = configService.getSystemAuth?.('google', 'client_secret') || secret('GOOGLE_CLIENT_SECRET');
   const googleRedirectUri = configService.getSystemAuth?.('google', 'redirect_uri') || secret('GOOGLE_REDIRECT_URI');

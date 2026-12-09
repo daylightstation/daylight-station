@@ -44,7 +44,7 @@ public class DeviceCatalogTest {
     @Test public void loadsADeviceAndItsCapabilities() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL);
-        DeviceCatalog c = DeviceCatalog.load(root);
+        DeviceCatalog c = Catalogs.load(root);
         DeviceSpec d = c.device("portal");
         assertEquals("dev.daylightstation.daylight.portal", d.packageName);
         assertEquals(26, d.minSdk);
@@ -60,71 +60,104 @@ public class DeviceCatalogTest {
     }
 
     @Test public void emptyTreeLoadsAsEmptyCatalog() throws Exception {
-        assertTrue(DeviceCatalog.load(tmp.newFolder("empty")).devices().isEmpty());
+        assertTrue(Catalogs.load(tmp.newFolder("empty")).devices().isEmpty());
     }
 
     @Test public void filesStartingWithUnderscoreAreNotDevices() throws Exception {
         File root = root();
         write(new File(root, "devices/_example.yml"), PORTAL);
-        assertTrue(DeviceCatalog.load(root).devices().isEmpty());
+        assertTrue(Catalogs.load(root).devices().isEmpty());
+    }
+
+    private File rootWithKiosk() throws Exception {
+        File root = root();
+        write(new File(root, "capabilities/webview-host/capability.yml"),
+              "entry: dev.daylightstation.daylight.cap.webviewhost.WebViewHostCapability\n");
+        write(new File(root, "capabilities/webview-host/payload/build.gradle"), "");
+        return root;
+    }
+
+    @Test public void theKeysBlockBecomesTheKioskKeySettings() throws Exception {
+        File root = rootWithKiosk();
+        write(new File(root, "devices/portal.yml"), PORTAL.replace("[debug-tools]", "[debug-tools, webview-host]")
+                + "keys:\n  Back: history-stay\n  Home: reload\n  MediaRewind: start\n");
+        DeviceSpec d = Catalogs.load(root).device("portal");
+        assertEquals("history-stay", d.defaults.get("webview.backButton"));
+        assertEquals("reload", d.defaults.get("webview.homeButton"));
+        assertEquals("MediaRewind=start", d.defaults.get("webview.keyActions"));
+        assertEquals("", d.defaults.get("webview.interceptKeys"));
+        assertEquals(false, d.defaults.get("debug.execEnabled"));
+    }
+
+    @Test public void aButtonIsSaidInOnePlaceOnly() throws Exception {
+        File root = rootWithKiosk();
+        write(new File(root, "devices/portal.yml"), PORTAL.replace("[debug-tools]", "[debug-tools, webview-host]")
+                + "  webview.keyActions: \"MediaRewind=start\"\nkeys:\n  Back: reload\n");
+        assertTrue(message(() -> Catalogs.load(root)).contains("'webview.keyActions' is set by keys:"));
+    }
+
+    @Test public void theKeysBlockNeedsTheKiosk() throws Exception {
+        File root = rootWithKiosk();
+        write(new File(root, "devices/portal.yml"), PORTAL + "keys:\n  Back: reload\n");
+        assertTrue(message(() -> Catalogs.load(root)).contains("keys needs the 'webview-host' capability"));
     }
 
     @Test public void rejectsAnUnknownCapability() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL.replace("[debug-tools]", "[debug-tools, synth]"));
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("unknown capability 'synth'"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("unknown capability 'synth'"));
     }
 
     @Test public void rejectsAnIdThatDoesNotMatchTheFileName() throws Exception {
         File root = root();
         write(new File(root, "devices/shield.yml"), PORTAL);
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("id 'portal' must match file name 'shield'"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("id 'portal' must match file name 'shield'"));
     }
 
     @Test public void rejectsMinSdkAboveTargetSdk() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL.replace("minSdk: 26", "minSdk: 30"));
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("minSdk 30 is above targetSdk 28"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("minSdk 30 is above targetSdk 28"));
     }
 
     @Test public void rejectsEqualControlAndLifelinePorts() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL.replace("lifelinePort: 8781", "lifelinePort: 8780"));
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("control.port and control.lifelinePort must differ"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("control.port and control.lifelinePort must differ"));
     }
 
     @Test public void rejectsAMissingRequiredKey() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL.replace("package: dev.daylightstation.daylight.portal\n", ""));
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("portal.yml: missing 'package'"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("portal.yml: missing 'package'"));
     }
 
     @Test public void rejectsACapabilityWithAPayloadButNoEntry() throws Exception {
         File root = root();
         write(new File(root, "capabilities/debug-tools/capability.yml"), "notes: none\n");
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("capability 'debug-tools' has a payload but no 'entry'"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("capability 'debug-tools' has a payload but no 'entry'"));
     }
 
     @Test public void rejectsANonStringEntryEvenWithoutAPayload() throws Exception {
         File root = root();
         write(new File(root, "capabilities/overlay/capability.yml"), "entry: 5\n");
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("capability 'overlay': 'entry' must be a string"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("capability 'overlay': 'entry' must be a string"));
     }
 
     @Test public void rejectsANonScalarDefault() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL.replace("debug.execEnabled: false", "debug.execEnabled: [1]"));
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("defaults 'debug.execEnabled' must be a string, boolean or integer"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("defaults 'debug.execEnabled' must be a string, boolean or integer"));
     }
 
     @Test public void rejectsAVersionNameThatCouldBreakOutOfGeneratedJava() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL.replace("versionName: \"0.1\"", "versionName: '0.1\"; int x = 1; //'"));
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("shell.versionName"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("shell.versionName"));
         write(new File(root, "devices/portal.yml"), PORTAL.replace("versionName: \"0.1\"", "versionName: \"0.1 beta\""));
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("must match [A-Za-z0-9._-]+"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("must match [A-Za-z0-9._-]+"));
         write(new File(root, "devices/portal.yml"), PORTAL.replace("versionName: \"0.1\"", "versionName: \"0.1-foundation_2\""));
-        assertEquals("0.1-foundation_2", DeviceCatalog.load(root).device("portal").shellVersionName);
+        assertEquals("0.1-foundation_2", Catalogs.load(root).device("portal").shellVersionName);
     }
 
     @Test public void rejectsAnIdThatIsAnAndroidSourceSetName() throws Exception {
@@ -134,7 +167,7 @@ public class DeviceCatalogTest {
                   "entry: dev.daylightstation.daylight.cap.debugtools.DebugToolsCapability\n");
             write(new File(root, "capabilities/debug-tools/payload/build.gradle"), "");
             write(new File(root, "devices/" + reserved + ".yml"), PORTAL.replace("id: portal", "id: " + reserved));
-            assertTrue(reserved, message(() -> DeviceCatalog.load(root)).contains("id '" + reserved + "' is reserved"));
+            assertTrue(reserved, message(() -> Catalogs.load(root)).contains("id '" + reserved + "' is reserved"));
         }
         assertTrue(DeviceCatalog.RESERVED_IDS.contains("androidTest"));
     }
@@ -143,7 +176,7 @@ public class DeviceCatalogTest {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL);
         write(new File(root, "devices/shield.yml"), PORTAL.replace("id: portal", "id: shield"));
-        String m = message(() -> DeviceCatalog.load(root));
+        String m = message(() -> Catalogs.load(root));
         assertTrue(m, m.contains("package 'dev.daylightstation.daylight.portal' is used by both"));
         assertTrue(m, m.contains("portal") && m.contains("shield"));
     }
@@ -151,7 +184,7 @@ public class DeviceCatalogTest {
     @Test public void aDeviceFileCannotInstantiateArbitraryJavaTypes() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL + "extra: !!java.io.File /nonexistent\n");
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("portal.yml: not valid YAML"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("portal.yml: not valid YAML"));
     }
 
     @Test public void rejectsACapabilityWhoseRequirementIsNotListed() throws Exception {
@@ -161,7 +194,7 @@ public class DeviceCatalogTest {
         write(new File(root, "capabilities/volume-keys/payload/build.gradle"), "");
         write(new File(root, "capabilities/accessibility/capability.yml"), "permissions: []\n");
         write(new File(root, "devices/portal.yml"), PORTAL.replace("[debug-tools]", "[debug-tools, volume-keys]"));
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("capability 'volume-keys' requires 'accessibility'"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("capability 'volume-keys' requires 'accessibility'"));
     }
 
     @Test public void rejectsANativeCapabilityOnADeviceWithoutAbis() throws Exception {
@@ -169,14 +202,14 @@ public class DeviceCatalogTest {
         write(new File(root, "capabilities/synth/capability.yml"), "entry: a.b.Synth\nnative: true\n");
         write(new File(root, "capabilities/synth/payload/build.gradle"), "");
         write(new File(root, "devices/portal.yml"), PORTAL.replace("[debug-tools]", "[debug-tools, synth]"));
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("capability 'synth' has native code; 'abis' must not be empty"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("capability 'synth' has native code; 'abis' must not be empty"));
     }
 
     @Test public void readsExtraPermissionsAndForegroundServiceTypes() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL
                 + "permissions: [android.permission.VIBRATE]\nforegroundServiceTypes: [microphone, location]\n");
-        DeviceSpec d = DeviceCatalog.load(root).device("portal");
+        DeviceSpec d = Catalogs.load(root).device("portal");
         assertEquals(java.util.Arrays.asList("android.permission.VIBRATE"), d.extraPermissions);
         assertEquals(java.util.Arrays.asList("microphone", "location"), d.foregroundServiceTypes);
     }
@@ -186,14 +219,14 @@ public class DeviceCatalogTest {
     @Test public void aDeviceListensOnTheLanUnlessItsFileSaysLoopback() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL);
-        assertEquals("lan", DeviceCatalog.load(root).device("portal").controlBind);
+        assertEquals("lan", Catalogs.load(root).device("portal").controlBind);
         write(new File(root, "devices/portal.yml"),
                 PORTAL.replace("lifelinePort: 8781 }", "lifelinePort: 8781, bind: loopback }"));
-        assertEquals("loopback", DeviceCatalog.load(root).device("portal").controlBind);
+        assertEquals("loopback", Catalogs.load(root).device("portal").controlBind);
         // A device nobody operates remotely: no control server and no lifeline.
         write(new File(root, "devices/portal.yml"),
                 PORTAL.replace("lifelinePort: 8781 }", "lifelinePort: 8781, bind: none }"));
-        assertEquals("none", DeviceCatalog.load(root).device("portal").controlBind);
+        assertEquals("none", Catalogs.load(root).device("portal").controlBind);
     }
 
     @Test public void rejectsAControlBindThatIsNotLanOrLoopback() throws Exception {
@@ -201,7 +234,7 @@ public class DeviceCatalogTest {
         for (String bad : new String[] { "bind: everywhere", "bind: 0.0.0.0", "bind: 7", "bind: \"\"" }) {
             write(new File(root, "devices/portal.yml"),
                     PORTAL.replace("lifelinePort: 8781 }", "lifelinePort: 8781, " + bad + " }"));
-            assertTrue(bad, message(() -> DeviceCatalog.load(root)).contains("control.bind must be 'lan', 'loopback' or 'none'"));
+            assertTrue(bad, message(() -> Catalogs.load(root)).contains("control.bind must be 'lan', 'loopback' or 'none'"));
         }
     }
 
@@ -218,22 +251,22 @@ public class DeviceCatalogTest {
         File root = rootWithNotifications();
         write(new File(root, "devices/portal.yml"), PORTAL.replace("[debug-tools]", "[debug-tools, notifications]")
                 + "appLinks: { host: \"{portal_link_host}\" }\n");
-        assertEquals("{portal_link_host}", DeviceCatalog.load(root).device("portal").appLinksHost);
+        assertEquals("{portal_link_host}", Catalogs.load(root).device("portal").appLinksHost);
         write(new File(root, "devices/portal.yml"), PORTAL);
-        assertEquals("", DeviceCatalog.load(root).device("portal").appLinksHost);
+        assertEquals("", Catalogs.load(root).device("portal").appLinksHost);
     }
 
     @Test public void appLinksNeedTheCapabilityThatReceivesThem() throws Exception {
         File root = rootWithNotifications();
         write(new File(root, "devices/portal.yml"), PORTAL + "appLinks: { host: \"{portal_link_host}\" }\n");
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("appLinks needs the 'notifications' capability"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("appLinks needs the 'notifications' capability"));
     }
 
     @Test public void rejectsAnAppLinksHostThatIsNotAString() throws Exception {
         File root = rootWithNotifications();
         for (String bad : new String[] { "appLinks: { host: 7 }\n", "appLinks: { }\n", "appLinks: { host: \"\" }\n", "appLinks: [x]\n" }) {
             write(new File(root, "devices/portal.yml"), PORTAL.replace("[debug-tools]", "[debug-tools, notifications]") + bad);
-            String m = message(() -> DeviceCatalog.load(root));
+            String m = message(() -> Catalogs.load(root));
             assertTrue(bad + " -> " + m, m.contains("appLinks"));
         }
     }
@@ -251,11 +284,11 @@ public class DeviceCatalogTest {
         File root = rootWithGames();
         write(new File(root, "devices/portal.yml"), PORTAL.replace("[debug-tools]", "[debug-tools, one-tap-actions]")
                 + "gameCores: { abis: [arm64-v8a], cores: [snes9x, genesis_plus_gx] }\n");
-        DeviceSpec d = DeviceCatalog.load(root).device("portal");
+        DeviceSpec d = Catalogs.load(root).device("portal");
         assertEquals(java.util.Arrays.asList("snes9x", "genesis_plus_gx"), d.gameCores);
         assertEquals(java.util.Arrays.asList("arm64-v8a"), d.gameCoreAbis);
         write(new File(root, "devices/portal.yml"), PORTAL);
-        assertTrue(DeviceCatalog.load(root).device("portal").gameCores.isEmpty());
+        assertTrue(Catalogs.load(root).device("portal").gameCores.isEmpty());
     }
 
     @Test public void rejectsGameCoresItCannotPack() throws Exception {
@@ -269,7 +302,7 @@ public class DeviceCatalogTest {
         };
         for (String[] c : cases) {
             write(new File(root, "devices/portal.yml"), c[0]);
-            String m = message(() -> DeviceCatalog.load(root));
+            String m = message(() -> Catalogs.load(root));
             assertTrue(c[0] + " -> " + m, m.contains(c[1]));
         }
     }
@@ -277,14 +310,14 @@ public class DeviceCatalogTest {
     @Test public void rejectsAnUnknownForegroundServiceType() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL + "foregroundServiceTypes: [telepathy]\n");
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("unknown foregroundServiceType 'telepathy'"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("unknown foregroundServiceType 'telepathy'"));
     }
 
     @Test public void aCapabilityFileCannotInstantiateArbitraryJavaTypes() throws Exception {
         File root = root();
         write(new File(root, "capabilities/debug-tools/capability.yml"),
               "entry: dev.daylightstation.daylight.cap.debugtools.DebugToolsCapability\nextra: !!java.io.File /nonexistent\n");
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("capability 'debug-tools': not valid YAML"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("capability 'debug-tools': not valid YAML"));
     }
 
     private File rootWithSynthAndGuard() throws Exception {
@@ -300,43 +333,43 @@ public class DeviceCatalogTest {
         File root = rootWithSynthAndGuard();
         write(new File(root, "devices/portal.yml"),
               PORTAL.replace("capabilities: [debug-tools]", "capabilities: [debug-tools, audio-guard, synth]"));
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("capability 'synth' must be listed before 'audio-guard'"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("capability 'synth' must be listed before 'audio-guard'"));
     }
 
     @Test public void acceptsTheRightOrderAndADeviceWithoutTheEarlierCapability() throws Exception {
         File root = rootWithSynthAndGuard();
         write(new File(root, "devices/portal.yml"),
               PORTAL.replace("capabilities: [debug-tools]", "capabilities: [synth, debug-tools, audio-guard]"));
-        assertEquals(java.util.Arrays.asList("synth", "debug-tools", "audio-guard"), DeviceCatalog.load(root).device("portal").capabilities);
+        assertEquals(java.util.Arrays.asList("synth", "debug-tools", "audio-guard"), Catalogs.load(root).device("portal").capabilities);
         // startsAfter orders, it does not require: a device may guard its audio with no synth at all.
         write(new File(root, "devices/portal.yml"),
               PORTAL.replace("capabilities: [debug-tools]", "capabilities: [audio-guard, debug-tools]"));
-        assertEquals(2, DeviceCatalog.load(root).device("portal").capabilities.size());
+        assertEquals(2, Catalogs.load(root).device("portal").capabilities.size());
     }
 
     @Test public void rejectsStartsAfterNamingAnUnknownCapability() throws Exception {
         File root = root();
         write(new File(root, "capabilities/audio-guard/capability.yml"), "entry: a.b.AudioGuard\nstartsAfter: [synthh]\n");
         write(new File(root, "capabilities/audio-guard/payload/build.gradle"), "");
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("startsAfter unknown capability 'synthh'"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("startsAfter unknown capability 'synthh'"));
     }
 
     /** The real tree: the piano lists synth ahead of audio-guard, and the build would refuse the reverse. */
     @Test public void theRealAudioGuardDeclaresThatItStartsAfterTheSynth() throws Exception {
         File da = new File("..").getCanonicalFile();
         org.junit.Assume.assumeTrue(new File(da, "capabilities/audio-guard/capability.yml").isFile());
-        assertEquals(java.util.Collections.singletonList("synth"), DeviceCatalog.load(da).capability("audio-guard").startsAfter);
+        assertEquals(java.util.Collections.singletonList("synth"), Catalogs.load(da).capability("audio-guard").startsAfter);
     }
 
-    /** The app's name comes from the device file (D16); without one it is "Home", never the brand. */
+    /** The app's name comes from the device file (D16); without one it is "Daylight". */
     @Test public void theLabelComesFromTheDeviceFile() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL);
-        assertEquals("Home", DeviceCatalog.load(root).device("portal").label);
+        assertEquals("Daylight", Catalogs.load(root).device("portal").label);
         write(new File(root, "devices/portal.yml"), PORTAL + "label: Kitchen\n");
-        assertEquals("Kitchen", DeviceCatalog.load(root).device("portal").label);
+        assertEquals("Kitchen", Catalogs.load(root).device("portal").label);
         write(new File(root, "devices/portal.yml"), PORTAL + "label: \"\"\n");
         File bad = root;
-        assertTrue(message(() -> DeviceCatalog.load(bad)).contains("label"));
+        assertTrue(message(() -> Catalogs.load(bad)).contains("label"));
     }
 }

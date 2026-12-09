@@ -133,6 +133,18 @@ export class ConfigService {
     return this.#config.auth?.users?.[user]?.[service] ?? null;
   }
 
+  /**
+   * One user's credential as its store holds it now (a token rotated by a CLI
+   * or by hand since boot). Same arguments as getUserAuth.
+   * @returns {Promise<object|null>}
+   */
+  async getUserAuthFresh(service, username = null) {
+    const user = username ?? this.getHeadOfHousehold();
+    if (!user) return null;
+    if (this.#secretsHandler) return this.#secretsHandler.readUserAuthFresh(user, service);
+    return this.#config.auth?.users?.[user]?.[service] ?? null;
+  }
+
   getHouseholdAuth(service, householdId = null) {
     const hid = householdId ?? this.getDefaultHouseholdId();
 
@@ -141,6 +153,46 @@ export class ConfigService {
     }
     // Fallback for tests
     return this.#config.auth?.households?.[hid]?.[service] ?? null;
+  }
+
+  /**
+   * Save one user's credentials for a service (e.g. a refreshed OAuth token).
+   * Goes through the secrets provider, so the next getUserAuth sees it and
+   * the provider's store (YAML, encrypted file, Infisical) persists it.
+   */
+  setUserAuth(service, value, username = null) {
+    const user = username ?? this.getHeadOfHousehold();
+    if (!user) throw new Error(`setUserAuth(${service}): no username and no head of household`);
+    return this.#requireSecrets('setUserAuth').setUserAuth(user, service, value);
+  }
+
+  setHouseholdAuth(service, value, householdId = null) {
+    const hid = householdId ?? this.getDefaultHouseholdId();
+    return this.#requireSecrets('setHouseholdAuth').setHouseholdAuth(hid, service, value);
+  }
+
+  setSystemAuth(platform, key, value) {
+    return this.#requireSecrets('setSystemAuth').setSystemAuth(platform, key, value);
+  }
+
+  /**
+   * Wait for pending secret writes (Infisical persists asynchronously).
+   * @param {{timeoutMs?: number}} [opts]
+   * @returns {Promise<{pending: number}>} writes not yet persisted (0 = all landed)
+   */
+  async flushSecrets(opts) {
+    if (!this.#secretsHandler?.flush) return { pending: 0 };
+    return (await this.#secretsHandler.flush(opts)) ?? { pending: 0 };
+  }
+
+  /** The secrets provider's health ({state, lastCause, ...}), or null when it reports none. */
+  getSecretsStatus() {
+    return this.#secretsHandler?.status?.() ?? null;
+  }
+
+  #requireSecrets(method) {
+    if (!this.#secretsHandler) throw new Error(`${method}: ConfigService has no secrets handler`);
+    return this.#secretsHandler;
   }
 
   /**
@@ -586,6 +638,17 @@ export class ConfigService {
     }
     // Fallback for tests
     return this.#config.systemAuth?.[platform]?.[key] ?? null;
+  }
+
+  /**
+   * The whole system credential for a platform (copy of its field map), or null.
+   * @param {string} platform
+   * @returns {object|null}
+   */
+  getSystemAuthService(platform) {
+    if (this.#secretsHandler) return this.#secretsHandler.getSystemAuthService(platform);
+    const map = this.#config.systemAuth?.[platform];
+    return map ? { ...map } : null;
   }
 
   /**

@@ -19,7 +19,7 @@ import java.util.Locale;
  *
  * Checked against the platform: the window's package and whether that package is a
  * system app; that the install session this app committed still exists, was created
- * by this package and (because Updater names it in the session parameters) installs
+ * by this package and (because the shell's installer names it in the session parameters) installs
  * this package. Not available from the platform: which session the dialog on screen
  * belongs to. The accessibility tree of the installer carries no session id.
  */

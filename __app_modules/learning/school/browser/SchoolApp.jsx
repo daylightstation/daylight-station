@@ -32,6 +32,7 @@ import Icon from "./home/icons/Icon.jsx";
 import { configure as configureLogger } from "../../../../frontend/src/lib/logging/Logger.js";
 import { SchoolBreadcrumbProvider } from "./SchoolBreadcrumbContext.jsx";
 import { useSchoolBreadcrumbBar } from "./useSchoolBreadcrumb.js";
+import { OwnExitContext, useOwnExitRegistry } from "./useOwnExit.js";
 import { groupBySubject, subjectLabel } from "./home/subjects.js";
 
 import FlashcardDeckBrowser from "./Programs/Flashcards/FlashcardDeckBrowser.jsx";
@@ -294,6 +295,7 @@ function SchoolShell({ clear, mode = null, idleTimeoutSeconds = null, screenOffT
     cubeLaunch, setCubeLaunch, debriefLaunch, setDebriefLaunch, gratitudeLaunch, setGratitudeLaunch,
     bookLaunch, setBookLaunch, bankLaunch, setBankLaunch, clearActivity,
   } = useSchoolActivityState({initialGratitude:()=>readGratitudeLaunch(urlBase)});
+  const ownExit = useOwnExitRegistry();
   const flashcardStudyApi = useMemo(() => ({ open: schoolApi.flashcardOpen, review: schoolApi.flashcardReview, heartbeat: schoolApi.flashcardHeartbeat, summary: schoolApi.flashcardSummary, preview: schoolApi.flashcardPreview }), [schoolApi]);
   const [runNonce, setRunNonce] = useState(0); // Try-again remount counter   // bounded runner or shared remediation session
   // Whether the NEXT runner mount should open its session fresh (Task 17):
@@ -1224,6 +1226,7 @@ function SchoolShell({ clear, mode = null, idleTimeoutSeconds = null, screenOffT
     </div>;
   }
   return (
+    <OwnExitContext.Provider value={ownExit.claim}>
     <div className={`school-app${lock.locked ? ' school-app--locked' : ''}`}>
       {!lock.locked && (
       <header className="school-app__header">
@@ -1344,7 +1347,6 @@ function SchoolShell({ clear, mode = null, idleTimeoutSeconds = null, screenOffT
             <div className="school-lock-split" data-side={lockSide}>
               <Keypad
                 onSubmit={selfService.submit}
-                screenId={screenId}
                 busy={selfService.busy}
                 message={selfService.message}
                 degraded={selfService.degraded}
@@ -1634,29 +1636,21 @@ function SchoolShell({ clear, mode = null, idleTimeoutSeconds = null, screenOffT
 }} />
           </LocalMountCommit>
         )}
-        {/* A program mounted from the keypad has no header behind it (lock
-            mode omits the whole header, apple included), so without this there
-            is NO way back to the keypad — the never-dead-end rule, broken by
-            the one action that opens a section rather than a runner. Runners
-            carry their own onExit; a section does not.
+        {/* A section opened on a locked panel has no header behind it (lock
+            mode omits the whole header, apple included), so the shell draws a
+            corner Done as its way back to the keypad: the never-dead-end rule.
 
-            NOT ON A PREVIEW. `launch-preview:<payload>` is a section like any
-            other as far as the router is concerned, so a locked Portal drew
-            this over the preview card — a live, full-strength "Done" sitting on
-            a screen whose own banner says nothing here is live, and the THIRD
-            way off one screen after "Leave preview" and the card's "Go back".
-            The preview already carries its exit in the band above the card,
-            deliberately outside it, so the never-dead-end rule is satisfied
-            without this: the honest fix is not to draw it.
+            One exit per screen. A screen that shows its own way out (a Done,
+            a Back, a "Stop for now") says so with `useOwnExit(true)` while it
+            is on screen, and the corner Done stays away; when no mounted screen
+            claims it, the corner Done is drawn. The claim belongs to the
+            screen, so a section whose exit comes and goes (Gratitude's green
+            screen has Done, its microphone screens do not) gets exactly one.
 
-            NOR ON THE SHELF. It is a workspace, not a section (design §2),
-            and carries its own always-visible Done; a second one, drawn
-            bottom-right over its `history ›` link, would be a duplicate.
-
-            NOR ON THE DEBRIEF (2026-11-20). Its rail carries "Stop for now" on
-            every unfinished screen and its summary carries Done; this one was
-            a second Done in the corner of the summary. */}
-        {lock.locked && section && !launchPreviewLink && !active && !courseId && section !== 'book-shelf' && section !== 'bank' && section !== 'school-debrief' && (
+            Never on a launch preview: it carries its exit in the band above
+            the card. Never over a runner (`active`) or the language ladder
+            (`courseId`): those are not sections and carry their own onExit. */}
+        {lock.locked && section && !launchPreviewLink && !active && !courseId && !ownExit.claimed && (
           <SchoolButton variant="secondary"
             className="school-app__locked-exit"
             data-testid="selfservice-section-exit"
@@ -1754,7 +1748,7 @@ function SchoolShell({ clear, mode = null, idleTimeoutSeconds = null, screenOffT
           </LocalMountCommit>
         )}
         {/* The coin bank: out here with the shelf for the same reason (the
-            panel mounts it LOCKED), with its own Back and no Done overlay. */}
+            panel mounts it LOCKED), with its own Back. */}
         {section === 'bank' && !active && bankLaunch && bankLaunch.learnerId === currentUser?.id && (
           <LocalMountCommit requestId={bankLaunch?.mountRequestId} confirm={confirmLocalMount}>
             <SchoolActivityHost activityId="economy-bank" renderProps={{
@@ -1775,6 +1769,7 @@ function SchoolShell({ clear, mode = null, idleTimeoutSeconds = null, screenOffT
           onPick={onPick} onDismiss={onDismiss} onGuest={onGuest} />
       )}
     </div>
+    </OwnExitContext.Provider>
   );
 }
 

@@ -15,6 +15,7 @@ import ProfileAvatar from "../../../../../frontend/src/lib/identity/ProfileAvata
 import ScreenHeader from "../shared/ScreenHeader.jsx";
 import ScanStatusChip from "./ScanStatusChip.jsx";
 import { schoolLog } from "../schoolLog.js";
+import { useOwnExit } from "../useOwnExit.js";
 
 /**
  * The window word after the launcher's label (design §3): the label carries
@@ -226,6 +227,8 @@ export default function BookShelf({ learnerId, grant, idleTimeoutSeconds, onExit
   useEffect(() => { reportRef.current?.(scanReady); }, [scanReady]);
   useEffect(() => () => reportRef.current?.(false), []);
 
+  // The header's Done is always on screen while the shelf is.
+  useOwnExit(view !== 'closed');
   if (view === 'closed') return null;
   // The server's study day, re-read on every shelf fetch; the DayPickers are
   // keyed on it, so a rollover reaching the next read remounts them with a

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 
 const fkb = vi.hoisted(() => ({
-  isFKBAvailable: vi.fn(() => true),
+  isKioskBridgeAvailable: vi.fn(() => true),
   launchApp: vi.fn(() => true),
   launchAndroidTarget: vi.fn(() => true),
   onResume: vi.fn(),
@@ -12,7 +12,7 @@ const api = vi.hoisted(() => ({
   DaylightAPI: vi.fn(async () => ({ ok: true, guarded: true })),
   DaylightMediaPath: (p) => p,
 }));
-vi.mock("../../../../../frontend/src/lib/fkb.js", () => fkb);
+vi.mock("../../../../../frontend/src/lib/kioskBridge.js", () => fkb);
 vi.mock("../../../../../frontend/src/lib/api.mjs", () => api);
 
 import AndroidLaunchCard from "./AndroidLaunchCard.jsx";

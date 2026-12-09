@@ -86,32 +86,48 @@ final class ScreenRemote {
                         .put("type", type.matches("[a-z0-9-]{1,32}") ? type : ""));
             }
         }
-        // Home's screen list, read once: the browsers open as screens, and each player's wake path.
+        // Home's screen list, read once: the browsers open as screens, and what home can do to each player.
         JSONArray household = householdScreens();
         addLiveBrowsers(items, household);
-        addWakeable(items, household);
+        addHomeControls(items, household);
         return Replies.ok().put("items", items);
     }
 
+    /** The power kinds home's screen list names (media/screens {@code power}); anything else is no power button. */
+    static final Pattern POWER = Pattern.compile("device|screen");
+
     /**
-     * Whether home can wake each player, as home's own screen list says ({@code wakeable}: power
-     * control in devices.yml), never worked out again here. Left out when that list cannot be read:
-     * the phone then calls a player that does not answer "Not answering" rather than guessing.
+     * What home can do to each player, as home's own screen list says, never worked out again here:
+     * {@code wakeable} (it can turn the screen on before content loads), {@code power} (what the power
+     * button toggles: "device" or "screen"; left out for none) and {@code volume} (its hardware level
+     * steps). Each is carried only when the list says it; all are left out when the list cannot be
+     * read: the phone then calls a player that does not answer "Not answering", and shows no power or
+     * volume buttons, rather than guessing.
      */
-    private static void addWakeable(JSONArray items, JSONArray screens) throws org.json.JSONException {
+    private static void addHomeControls(JSONArray items, JSONArray screens) throws org.json.JSONException {
         if (screens == null) return;
-        java.util.Map<String, Boolean> wakeable = new java.util.HashMap<>();
+        java.util.Map<String, JSONObject> said = new java.util.HashMap<>();
         for (int i = 0; i < screens.length(); i++) {
             JSONObject s = screens.optJSONObject(i);
-            if (s == null || !s.has("wakeable")) continue;
+            if (s == null) continue;
+            JSONObject controls = new JSONObject();
+            if (s.opt("wakeable") instanceof Boolean) controls.put("wakeable", s.getBoolean("wakeable"));
+            Object power = s.opt("power");
+            if (power instanceof String && POWER.matcher((String) power).matches()) controls.put("power", power);
+            if (s.opt("volume") instanceof Boolean) controls.put("volume", s.getBoolean("volume"));
             // A configured screen by its fleet id, a browser screen by its own ("browser:<token>").
             String id = s.optString("screenId", "");
-            wakeable.put(id.isEmpty() ? s.optString("id", "") : id, s.optBoolean("wakeable"));
+            if (s.isNull("screenId")) id = "";
+            said.put(id.isEmpty() ? s.optString("id", "") : id, controls);
         }
         for (int i = 0; i < items.length(); i++) {
             JSONObject item = items.optJSONObject(i);
-            Boolean w = item == null ? null : wakeable.get(item.optString("id"));
-            if (w != null) item.put("wakeable", w);
+            JSONObject controls = item == null ? null : said.get(item.optString("id"));
+            if (controls == null) continue;
+            for (java.util.Iterator<String> k = controls.keys(); k.hasNext(); ) {
+                String key = k.next();
+                item.put(key, controls.get(key));
+            }
         }
     }
 
@@ -157,6 +173,61 @@ final class ScreenRemote {
     JSONObject wake(String device) throws Exception {
         Http.Reply r = http.get(url.apply("/api/v1/device/" + checked(device) + "/on"));
         return Replies.ok().put("woken", r.ok()).put("status", r.status);
+    }
+
+    /**
+     * The power button: home turns the player on when it is off and off when it is on, decided there
+     * from the player's real state, never here. {@code how} is the screen list's {@code power}:
+     * "device" is its power control (GET /api/v1/device/<id>/toggle, a TV), "screen" the Daylight app's
+     * own display (GET /api/v1/device/<id>/screen/toggle, a tablet). {accepted, status, on?, code?, error?}:
+     * {@code on} is the state home turned it to, when it said. Sent once; a timeout is said, not retried.
+     */
+    JSONObject power(String device, String how) throws Exception {
+        if (how == null || !POWER.matcher(how).matches()) throw new IllegalArgumentException("power");
+        String path = "/api/v1/device/" + checked(device) + ("screen".equals(how) ? "/screen/toggle" : "/toggle");
+        Http.Reply r;
+        try {
+            r = http.get(url.apply(path));
+        } catch (java.net.SocketTimeoutException sentNoAnswer) {
+            return Replies.ok().put("status", 0).put("accepted", false).put("code", "no_answer").put("error", "");
+        }
+        JSONObject answer = parse(r.body);
+        // /toggle answers the on/off result with its action; /screen/toggle {screenOn, result}.
+        JSONObject inner = answer.optJSONObject("result");
+        boolean ok = r.ok() && answer.optBoolean("ok", true) && (inner == null || inner.optBoolean("ok", true));
+        JSONObject reply = Replies.ok().put("status", r.status).put("accepted", ok);
+        String action = answer.optString("action", "");
+        if (action.equals("on") || action.equals("off")) reply.put("on", action.equals("on"));
+        else if (answer.opt("screenOn") instanceof Boolean) reply.put("on", answer.getBoolean("screenOn"));
+        if (!ok) {
+            reply.put("code", answer.optString("code", ""));
+            String error = answer.optString("error", inner == null ? "" : inner.optString("error", ""));
+            reply.put("error", capped(error));
+        }
+        return reply;
+    }
+
+    /**
+     * Vol + / Vol − on a screen whose hardware level home steps (the screen list's {@code volume}): one
+     * step from the level the screen reports, under its cap (GET /api/v1/device/<id>/volume/+ or /-).
+     * {accepted, status, level?, error?}: {@code level} is the 0-100 level it was set to.
+     */
+    JSONObject volumeStep(String device, boolean up) throws Exception {
+        String path = "/api/v1/device/" + checked(device) + "/volume/" + (up ? "+" : "-");
+        Http.Reply r;
+        try {
+            r = http.get(url.apply(path));
+        } catch (java.net.SocketTimeoutException sentNoAnswer) {
+            return Replies.ok().put("status", 0).put("accepted", false).put("code", "no_answer").put("error", "");
+        }
+        JSONObject answer = parse(r.body);
+        boolean ok = r.ok() && answer.optBoolean("ok", false);
+        JSONObject reply = Replies.ok().put("status", r.status).put("accepted", ok);
+        if (ok && answer.has("level") && !Double.isNaN(answer.optDouble("level", Double.NaN))) {
+            reply.put("level", (int) Math.max(0, Math.min(100, Math.round(answer.getDouble("level")))));
+        }
+        if (!ok) reply.put("error", capped(answer.optString("error", "")));
+        return reply;
     }
 
     /**
@@ -401,6 +472,12 @@ final class ScreenRemote {
                 .append("&dispatchId=").append(java.net.URLEncoder.encode(commandId, "UTF-8"))
                 .append("&deferredRetry=0");
         if (request.optBoolean("shuffle", false)) q.append("&shuffle=1");
+        // A list handed off mid-way: the item to start it at (the screen asks /queue with start=).
+        String startItem = request.optString("startItem", "");
+        if (!queue.isEmpty() && !startItem.isEmpty()) {
+            if (!CONTENT.matcher(startItem).matches()) throw new IllegalArgumentException("startItem");
+            q.append("&startItem=").append(java.net.URLEncoder.encode(startItem, "UTF-8"));
+        }
         Http.Reply r;
         try {
             r = http.get(url.apply("/api/v1/device/" + checked(device) + "/load?" + q));

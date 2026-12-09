@@ -29,8 +29,6 @@ const ACTIONS = Object.freeze({
   'reset-webview': noParams,
   foreground: noParams,
   'restart-app': noParams,
-  'screensaver-start': noParams,
-  'screensaver-stop': noParams,
   'kiosk-lock': noParams,
   'kiosk-unlock': noParams,
   'maintenance-enable': noParams,
@@ -59,58 +57,8 @@ const ACTIONS = Object.freeze({
     return { package: packageName };
   }),
   reboot: noParams,
-});
-
-const BOOLEAN_SETTINGS = [
-  'keepScreenOn',
-  'preventSleepWhileScreenOff',
-  'setWifiWakelock',
-  'reloadOnWifiOn',
-  'reloadOnInternet',
-  'waitInternetOnReload',
-  'restartOnCrash',
-  'reloadOnScreenOn',
-  'reloadOnScreensaverStop',
-  'skipReloadIfStartUrlShowing',
-  'autoplayAudio',
-  'autoplayVideos',
-  'enableFullscreenVideos',
-  'enableZoom',
-];
-
-const DURATION_SETTINGS = [
-  'reloadPageFailure',
-  'reloadOnIdle',
-  'reloadEachSeconds',
-  'timeToRestartUnresponsiveWebview',
-  'screensaverTimeout',
-];
-
-const SETTING_SCHEMAS = Object.freeze({
-  startURL: {
-    type: 'url',
-    normalize: value => webUrl(value, 'value'),
-  },
-  screenBrightness: {
-    type: 'number',
-    normalize: value => blankOrInteger(value, 'value', 0, 255),
-  },
-  screensaverBrightness: {
-    type: 'number',
-    normalize: value => blankOrInteger(value, 'value', 0, 255),
-  },
-  screensaverWallpaperURL: {
-    type: 'url',
-    normalize: value => wallpaperUrl(value),
-  },
-  ...Object.fromEntries(BOOLEAN_SETTINGS.map(key => [key, {
-    type: 'boolean',
-    normalize: value => boolean(value, 'value'),
-  }])),
-  ...Object.fromEntries(DURATION_SETTINGS.map(key => [key, {
-    type: 'number',
-    normalize: value => integer(value, 'value', 0, 86_400),
-  }])),
+  'owner-release': noParams,
+  'owner-resume': noParams,
 });
 
 /**
@@ -152,12 +100,16 @@ function isProtectedTypedSetting(key) {
 /** The console has one numeric control; an integer setting is shown as a number. */
 const consoleType = type => (type === 'integer' ? 'number' : type);
 
-const SENSITIVE_SETTING_KEYS = new Set([
-  'wifiKey',
-  'sebConfigKey',
-  'sebExamKey',
-  'volumeLicenseKey',
-]);
+/** A session lasts from one minute to four hours. */
+const SESSION_MIN_MS = 60_000;
+const SESSION_MAX_MS = 240 * 60_000;
+const SESSION_KINDS = Object.freeze(['game', 'video']);
+/** A game id as the emulator library names it (`pokemon-red`). */
+const GAME_REF_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+/** A content id: `<source>:<local id>` (`plex:266151`). */
+const CONTENT_REF_RE = /^[a-z][a-z0-9_-]*:[^\s]{1,255}$/;
+const SESSION_FIELDS = ['for', 'experience', 'durationMs', 'reason'];
+const EXPERIENCE_FIELDS = ['kind', 'ref', 'title'];
 
 function invalid(message, field) {
   return new InvalidInputError(message, { code: 'INVALID_REMOTE_DEVICE_INPUT', context: { field } });
@@ -169,11 +121,6 @@ function integer(value, field, min, max) {
     throw invalid(`${field} must be an integer from ${min} to ${max}`, field);
   }
   return number;
-}
-
-function blankOrInteger(value, field, min, max) {
-  if (value === '' || value === null) return '';
-  return integer(value, field, min, max);
 }
 
 function boolean(value, field) {
@@ -200,18 +147,8 @@ function webUrl(value, field) {
   return parsed.toString();
 }
 
-function wallpaperUrl(value) {
-  if (value === '' || value === null) return '';
-  if (typeof value !== 'string' || value.length > 2048) {
-    throw invalid('value must be a URL no longer than 2048 characters', 'value');
-  }
-  if (value.startsWith('fully://')) return value;
-  return webUrl(value, 'value');
-}
-
 function isSensitiveSetting(key) {
-  return SENSITIVE_SETTING_KEYS.has(key)
-    || /(password|secret|token|credential)/i.test(key);
+  return /(password|secret|token|credential)/i.test(key);
 }
 
 function displayType(value) {
@@ -228,21 +165,30 @@ export class DeviceRemoteAdministrationService {
   #gateway;
   #logger;
 
-  constructor({ gateway, logger = console } = {}) {
+  #readHouseholdMembers;
+  #clock;
+  #lastRev = 0;
+
+  /**
+   * @param {Object} deps
+   * @param {Function} [deps.readHouseholdMembers] - `() => string[]`, the
+   *   household's user ids as configured now. Without it no session starts.
+   * @param {Function} [deps.clock] - `() => epoch ms`, for session revisions
+   */
+  constructor({ gateway, logger = console, readHouseholdMembers = null, clock = Date.now } = {}) {
     if (!gateway) throw new Error('DeviceRemoteAdministrationService requires gateway');
     this.#gateway = gateway;
     this.#logger = logger;
+    this.#readHouseholdMembers = typeof readHouseholdMembers === 'function' ? readHouseholdMembers : null;
+    this.#clock = clock;
   }
 
   async getStatus(deviceId) {
-    // `provider` rides through in the result so the console can word itself;
-    // `unsupportedActions` is the gateway saying which of the shared action
-    // names this kind of device has no equivalent for.
-    const { unsupportedActions = [], ...result } = (await this.#gateway.readStatus(deviceId)) ?? {};
+    const result = (await this.#gateway.readStatus(deviceId)) ?? {};
     return {
       ok: true,
       ...result,
-      capabilities: { actions: Object.keys(ACTIONS).filter(action => !unsupportedActions.includes(action)) },
+      capabilities: { actions: Object.keys(ACTIONS) },
       fetchedAt: new Date().toISOString(),
     };
   }
@@ -252,53 +198,33 @@ export class DeviceRemoteAdministrationService {
   }
 
   /**
-   * Settings the device describes itself (key, type, value), or null when it
-   * does not, in which case the curated whitelist above decides what is
-   * editable.
+   * The settings the device describes itself (key, type, value). The device
+   * rejects unknown keys and wrong types itself, so every setting it lists may
+   * be edited, except credential-like keys, protected keys, and types this
+   * console has no control for.
    */
-  async #typedSettings(deviceId) {
-    const typed = await this.#gateway.readTypedSettings?.(deviceId);
-    return Array.isArray(typed) ? typed : null;
-  }
-
   async getSettings(deviceId) {
     const typed = await this.#typedSettings(deviceId);
-    if (typed) {
-      // A device that types its own settings rejects unknown keys and wrong
-      // types itself, so every setting it lists may be edited, except
-      // credential-like keys and types this console has no control for.
-      const settings = typed
-        .slice()
-        .sort((left, right) => left.key.localeCompare(right.key))
-        .map(({ key, type, value }) => {
-          const sensitive = isSensitiveSetting(key);
-          const editableType = Object.hasOwn(TYPED_SETTING_NORMALIZERS, type);
-          return {
-            key,
-            type: editableType ? consoleType(type) : displayType(value),
-            value: sensitive ? null : value,
-            editable: editableType && !sensitive && !isProtectedTypedSetting(key),
-            sensitive,
-          };
-        });
-      return { ok: true, settings, fetchedAt: new Date().toISOString() };
-    }
-
-    const raw = await this.#gateway.readSettings(deviceId);
-    const settings = Object.entries(raw || {})
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, value]) => {
+    const settings = typed
+      .slice()
+      .sort((left, right) => left.key.localeCompare(right.key))
+      .map(({ key, type, value }) => {
         const sensitive = isSensitiveSetting(key);
-        const schema = SETTING_SCHEMAS[key];
+        const editableType = Object.hasOwn(TYPED_SETTING_NORMALIZERS, type);
         return {
           key,
-          type: schema?.type || displayType(value),
+          type: editableType ? consoleType(type) : displayType(value),
           value: sensitive ? null : value,
-          editable: Boolean(schema) && !sensitive,
+          editable: editableType && !sensitive && !isProtectedTypedSetting(key),
           sensitive,
         };
       });
     return { ok: true, settings, fetchedAt: new Date().toISOString() };
+  }
+
+  async #typedSettings(deviceId) {
+    const typed = await this.#gateway.readTypedSettings(deviceId);
+    return Array.isArray(typed) ? typed : [];
   }
 
   async performAction(deviceId, action, params = {}) {
@@ -326,36 +252,156 @@ export class DeviceRemoteAdministrationService {
     }
   }
 
+  /**
+   * The one experience the device is unlocked for, if any.
+   */
+  async getSession(deviceId) {
+    const result = (await this.#gateway.readSession(deviceId)) ?? {};
+    return {
+      ok: true,
+      active: result.active === true,
+      session: result.active === true ? (result.session ?? null) : null,
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * Unlock one experience for one household member. The service assigns the
+   * revision, so a start that arrives late after an end is ignored by the device.
+   */
+  async startSession(deviceId, input) {
+    const session = { rev: this.#nextRev(), ...this.#normalizeSession(input) };
+    const startedAt = Date.now();
+    try {
+      const reported = await this.#gateway.startSession(deviceId, session);
+      this.#logger.info?.('device.session.started', {
+        deviceId,
+        for: session.for,
+        kind: session.experience.kind,
+        ref: session.experience.ref,
+        durationMs: session.durationMs,
+        rev: session.rev,
+      });
+      return { ok: true, session: reported ?? session, fetchedAt: new Date().toISOString() };
+    } catch (error) {
+      this.#logger.warn?.('device.session.start.failed', {
+        deviceId,
+        for: session.for,
+        kind: session.experience.kind,
+        ref: session.experience.ref,
+        code: error?.code,
+        durationMs: Date.now() - startedAt,
+      });
+      throw error;
+    }
+  }
+
+  /**
+   * End the session now. The session being ended is read first so the log
+   * names who and what; a failed read does not stop the end.
+   */
+  async endSession(deviceId) {
+    let ending = null;
+    try {
+      const current = await this.#gateway.readSession(deviceId);
+      ending = current?.active ? current.session : null;
+    } catch (error) {
+      // The end goes out anyway; when the device cannot be read, the end
+      // below fails with the same cause.
+      if (error?.code === 'DAYLIGHT_ANDROID_UNSUPPORTED') throw error;
+    }
+    const rev = this.#nextRev();
+    try {
+      await this.#gateway.endSession(deviceId, { rev });
+      this.#logger.info?.('device.session.ended', {
+        deviceId,
+        for: ending?.for ?? null,
+        kind: ending?.experience?.kind ?? null,
+        ref: ending?.experience?.ref ?? null,
+        rev,
+      });
+      return { ok: true, ended: true, rev, fetchedAt: new Date().toISOString() };
+    } catch (error) {
+      this.#logger.warn?.('device.session.end.failed', { deviceId, rev, code: error?.code });
+      throw error;
+    }
+  }
+
+  /** Epoch ms, and always above the last revision this service gave out. */
+  #nextRev() {
+    const now = Math.floor(Number(this.#clock()) || 0);
+    this.#lastRev = Math.max(now, this.#lastRev + 1);
+    return this.#lastRev;
+  }
+
+  #normalizeSession(input) {
+    const body = input ?? {};
+    if (typeof body !== 'object' || Array.isArray(body)) throw invalid('session must be an object', 'session');
+    // `rev` is the service's to assign, so a client cannot send one.
+    const unexpectedField = Object.keys(body).find(key => !SESSION_FIELDS.includes(key));
+    if (unexpectedField) throw invalid(`Unexpected session field: ${unexpectedField}`, unexpectedField);
+    const person = limitedText(body.for, 'for', { max: 64 });
+    let members;
+    try {
+      members = this.#readHouseholdMembers ? this.#readHouseholdMembers() : null;
+    } catch {
+      members = null;
+    }
+    if (!Array.isArray(members)) {
+      throw invalid('The household roster could not be read, so no session can start', 'for');
+    }
+    if (!members.includes(person)) throw invalid(`Not a household member: ${person}`, 'for');
+
+    const experienceInput = body.experience;
+    if (!experienceInput || typeof experienceInput !== 'object' || Array.isArray(experienceInput)) {
+      throw invalid('experience must be an object', 'experience');
+    }
+    const unexpected = Object.keys(experienceInput).find(key => !EXPERIENCE_FIELDS.includes(key));
+    if (unexpected) throw invalid(`Unexpected experience field: ${unexpected}`, `experience.${unexpected}`);
+    const kind = experienceInput.kind;
+    if (!SESSION_KINDS.includes(kind)) {
+      throw invalid(`experience.kind must be one of ${SESSION_KINDS.join(', ')}`, 'experience.kind');
+    }
+    const ref = limitedText(experienceInput.ref, 'experience.ref', { max: 300 });
+    if (!(kind === 'game' ? GAME_REF_RE : CONTENT_REF_RE).test(ref)) {
+      throw invalid(kind === 'game'
+        ? 'experience.ref must be a game id'
+        : 'experience.ref must be a content id such as plex:12345', 'experience.ref');
+    }
+    const title = experienceInput.title === undefined || experienceInput.title === ''
+      ? ref
+      : limitedText(experienceInput.title, 'experience.title', { max: 200 });
+
+    const durationMs = typeof body.durationMs === 'string' && body.durationMs.trim() !== ''
+      ? Number(body.durationMs)
+      : body.durationMs;
+    if (!Number.isInteger(durationMs) || durationMs < SESSION_MIN_MS || durationMs > SESSION_MAX_MS) {
+      throw invalid('durationMs must be whole milliseconds from 1 to 240 minutes', 'durationMs');
+    }
+    const reason = body.reason === undefined || body.reason === null
+      ? ''
+      : limitedText(body.reason, 'reason', { allowEmpty: true, max: 200 });
+
+    return { for: person, experience: { kind, ref, title }, durationMs, reason };
+  }
+
   async updateSetting(deviceId, key, value) {
     const notEditable = () => invalid(`Setting is not editable from the Admin console: ${key}`, 'key');
     if (isSensitiveSetting(key)) throw notEditable();
 
-    // The curated checks come first and touch nothing but their arguments, as
-    // they always have: a bad key or value for a Fully device is refused
-    // before anything that reads the device list can fail.
-    let schema = SETTING_SCHEMAS[key] ?? null;
-    let normalized = schema ? schema.normalize(value) : undefined;
-
-    // Only then is the device asked whether it describes its own settings.
-    // For a key off the curated list, a failure that is not the gateway's own
-    // (an unreadable device list, say) leaves the answer the curated list
-    // already gave.
+    // Only a gateway failure is passed on; any other failure to read the
+    // device's settings (an unreadable device list, say) refuses the key.
     let typed;
     try {
       typed = await this.#typedSettings(deviceId);
     } catch (error) {
-      if (schema || error?.name === 'DeviceRemoteGatewayError') throw error;
+      if (error?.name === 'DeviceRemoteGatewayError') throw error;
       throw notEditable();
     }
-    if (typed) {
-      const listed = typed.find(setting => setting.key === key);
-      const normalize = listed ? TYPED_SETTING_NORMALIZERS[listed.type] : null;
-      if (!listed || !normalize || isProtectedTypedSetting(key)) throw notEditable();
-      schema = { type: consoleType(listed.type), normalize };
-      normalized = normalize(value);
-    } else if (!schema) {
-      throw notEditable();
-    }
+    const listed = typed.find(setting => setting.key === key);
+    const normalize = listed ? TYPED_SETTING_NORMALIZERS[listed.type] : null;
+    if (!listed || !normalize || isProtectedTypedSetting(key)) throw notEditable();
+    const normalized = normalize(value);
     const startedAt = Date.now();
     try {
       await this.#gateway.writeSetting(deviceId, key, normalized);
@@ -367,7 +413,7 @@ export class DeviceRemoteAdministrationService {
       });
       return {
         ok: true,
-        setting: { key, type: schema.type, value: normalized, editable: true, sensitive: false },
+        setting: { key, type: consoleType(listed.type), value: normalized, editable: true, sensitive: false },
         fetchedAt: new Date().toISOString(),
       };
     } catch (error) {

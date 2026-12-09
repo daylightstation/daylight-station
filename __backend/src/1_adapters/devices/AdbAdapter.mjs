@@ -2,7 +2,7 @@
  * AdbAdapter - Android Debug Bridge CLI wrapper
  *
  * Provides low-level ADB operations for Android device control.
- * Used as a recovery mechanism when higher-level APIs (e.g., Fully Kiosk REST) are unreachable.
+ * Used as a recovery mechanism when higher-level APIs (e.g., the kiosk app's control API) are unreachable.
  *
  * @module adapters/devices
  */
@@ -145,7 +145,7 @@ export class AdbAdapter {
 
   /**
    * Launch an Android activity
-   * @param {string} activity - Fully qualified activity (e.g. "de.ozerov.fully/.TvActivity")
+   * @param {string} activity - Fully qualified activity (e.g. "com.example.app/.MainActivity")
    * @returns {Promise<{ok: boolean, output?: string, error?: string}>}
    */
   async launchActivity(activity) {

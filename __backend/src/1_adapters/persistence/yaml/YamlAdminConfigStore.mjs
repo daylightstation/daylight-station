@@ -43,12 +43,14 @@ const hasRevisionPrecondition = content => Object.hasOwn(content || {}, 'expecte
 /** Filesystem/YAML implementation of the semantic admin config boundary. */
 export class YamlAdminConfigStore extends IAdminConfigStore {
   #dataRoot;
+  #configService;
 
-  constructor({ dataRoot,assertWritable=()=>{} }) {
+  constructor({ dataRoot, configService = null, assertWritable=()=>{} }) {
     super();
     if (!dataRoot) throw new Error('YamlAdminConfigStore requires dataRoot');
     this.#dataRoot = path.resolve(dataRoot);
     this.assertWritable=assertWritable;
+    this.#configService = configService;
   }
 
   #resolve(configPath) {
@@ -198,7 +200,8 @@ export class YamlAdminConfigStore extends IAdminConfigStore {
   }
   writeMemberProfile(username, value) { return this.#writeYaml(`users/${username}/profile.yml`, value); }
   readMemberLogin(username) {
-    const record = this.#readTextRecord(`users/${username}/auth/login.yml`);
+    const record = this.#readTextRecord(`users/${username}/account/login.yml`)
+      ?? this.#readTextRecord(`users/${username}/auth/login.yml`); // legacy fallback
     return record ? (yaml.load(record.raw) ?? {}) : null;
   }
   readDevices() { return this.#readYaml('household/hardware/devices.yml', {}).devices || {}; }
@@ -213,12 +216,13 @@ export class YamlAdminConfigStore extends IAdminConfigStore {
 
   readIntegrations() { return this.#readYaml('household/integrations.yml', {}); }
   readServices() { return this.#readYaml('system/config/services.yml', {}); }
+  // Whether a credential is held, asked of the secrets provider (never the files).
   getProviderAuthLocations(provider) {
-    const household = this.#resolve(`household/auth/${provider}.yml`);
-    const system = this.#resolve(`system/auth/${provider}.yml`);
+    const config = this.#configService;
+    if (!config) return { household: false, system: false };
     return {
-      household: Boolean(household && fileExists(household)),
-      system: Boolean(system && fileExists(system)),
+      household: config.getHouseholdAuth(provider) != null,
+      system: Object.keys(config.getSystemAuthService(provider) ?? {}).length > 0,
     };
   }
 

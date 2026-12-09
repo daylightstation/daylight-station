@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import {presentEnforcement} from './enforcementPresentation.js';
-const ackAt1000={deviceId:'portal',capability:'portal-keys',commandRevision:2,blocked:true,acknowledged:true,lastContactAt:1000};
+const ackAt1000={deviceId:'portal',capability:'input-lock',commandRevision:2,blocked:true,acknowledged:true,lastContactAt:1000};
 it('expires a nominally acknowledged control after 5000 ms',()=>{expect(presentEnforcement(ackAt1000,6001).state).toBe('unverified');});
 it('distinguishes a fresh native ACK from physical verification',()=>{
  expect(presentEnforcement(ackAt1000,6000).state).toBe('acknowledged');

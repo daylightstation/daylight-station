@@ -53,7 +53,9 @@ export function createDeviceTokenCheck({ tokenFor, now = () => Date.now(), logge
  *     once per 30 s per name) and answers with the value in effect now; the next
  *     request sees the refreshed value. The YAML is never read for it, so a token
  *     rotated in Infisical leaves the old YAML token refused.
- *   - anything else is re-read from its YAML file, as before.
+ *   - anything else (a file provider, plain or encrypted) re-reads that one file
+ *     now, synchronously, at most once per 30 s per file, so a token rotated on
+ *     disk is accepted without a restart.
  * @param {{configService:Object, readFresh:(ref:string)=>Object|null, authRefFor:(deviceId:string)=>string}} deps
  */
 export function createHouseholdTokenLookup({ configService, readFresh, authRefFor }) {

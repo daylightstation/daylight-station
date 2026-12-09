@@ -708,7 +708,7 @@ export function useSelfService({
   // Escape → lock screen. DELIBERATELY does not preventDefault or stop
   // propagation, and is not even bound while the panel is idle: `portal.yml`
   // maps idle escape to `reload`, the kiosk's only refresh affordance since
-  // FKB has no address bar. Swallowing it would strand the panel on a bad
+  // the kiosk app's WebView has no address bar. Swallowing it would strand the panel on a bad
   // deploy with no way to pick up the next one.
   useSchoolCommandListener((e) => {
 if (view === 'keypad') return undefined;
@@ -729,8 +729,8 @@ if (view === 'keypad') return undefined;
   /**
    * THE TOUCH EQUIVALENT OF THAT ESCAPE KEY.
    *
-   * The note above is about a keyboard the wall panel does not have: FKB shows
-   * no address bar, lock mode draws no header (so not even SchoolApp's apple,
+   * The note above is about a keyboard the wall panel does not have: the
+   * kiosk app shows no address bar, lock mode draws no header (so not even SchoolApp's apple,
    * which is the reload affordance everywhere else), and the keypad is the
    * resting state — so a panel left on a stale bundle had nothing to tap. The
    * Keypad wires this to a Clear pressed on an ALREADY-EMPTY entry: the second

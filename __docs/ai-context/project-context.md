@@ -256,7 +256,7 @@ git rev-parse HEAD > {env.ops_docs}/docs-last-updated.txt
 | Arcade game sessions (metered arcade time: observation, budget, overlay) | `__docs/reference/gaming/arcade-game-sessions.md` |
 | Arcade save progress (who may save: signed-in self / fingerprint-verified at an `identityScreens` screen / anonymous none; battery vs state resume, launch card, autosave, Restart vs Erase, recovery, manual restore) | `__docs/reference/gaming/emulator-progress.md` |
 | Emulator game hooks (per-ROM memory-map sidecars `roms/<rom>.yml`, states + `hold`, `effect:` bindings, `effects.yml` Home Assistant registry with snapshot/restore, zone-LED hold, Zigbee rate limit; WRAM calibration scratch pages, ENOFRAMES retry; Super Mario Land underground lights) | `__docs/reference/gaming/emulator-game-hooks.md` |
-| Kiosk devices on the DaylightStation Android app (`content_control.provider: daylight-android`: devices.yml shape, per-device token, adapters vs Fully, arcade/excursion/admin consumers, `window.daylight` page bridge) | `__docs/reference/integrations/adb.md` (The `daylight-android` provider) |
+| Kiosk devices on the DaylightStation Android app (`content_control.provider: daylight-android`: devices.yml shape, per-device token, the adapters, arcade/excursion/admin consumers, `window.daylight` page bridge) | `__docs/reference/integrations/adb.md` (The `daylight-android` provider) |
 | Bluetooth screen (garage: paired devices with one status, device page with a live device face (keycaps from input.yml `buttons:`/`layout:`), two-press Forget, nearby search in first-seen order that never pairs, pair one picked address with passkey display, How to pair from input.yml, per-remote button mapping behind the admin fingerprint (`fitness/remote-buttons.yml`, `/api/v1/fitness/remote-buttons`, kiosk runtime), one navigation in fitness Settings / arcade / game menu, D-Bus helpers, reconnect, inventory replay; claiming a remote's presses; remotes as arcade game controllers via `emulator:` maps) | `__docs/reference/gaming/controller-pairing.md` |
 | Living-room Controllers screen (home-menu Bluetooth gamepad manager on the Shield: status, Fix, Re-pair from scratch, PIN, audio-bridge `/bluetooth` API) | `__docs/reference/integrations/retroarch.md` (Controllers screen) |
 | Shield RetroArch savestate auto-load (off by default; per-game `resume` in catalog overrides; launch-time override files) | `__docs/reference/gaming/retroarch-game-overrides.md` |
@@ -265,6 +265,7 @@ git rev-parse HEAD > {env.ops_docs}/docs-last-updated.txt
 | State Gates (assertions, gate policy, entitlements, replay) | `__docs/reference/state-gates/README.md` |
 | DoNow (household "start this, there, now" dispatch) | `__docs/reference/donow/README.md` |
 | Home dashboard (`/home`: Today timeline lanes, device mosaic, history drawer, doorbell clips, rooms, cameras; `household/home/dashboard.yml` entities/timeline/mosaic policy) | `__docs/reference/home/README.md` |
+| Speech, the household voice (server text-to-speech as kept mp3 clips for screens with no voice of their own, e.g. the Portal: `GET /api/v1/speech/clip`, browser `speak()`/`stopSpeaking()`, School `speak`/`hush` and spoken ceremonies, `data/household/speech/config.yml`, OpenAI or Amazon Polly providers, the Polly-only IAM policy) | `__docs/reference/speech/README.md` |
 | Nutrition (scan-enriched food logging) | `__docs/reference/nutrition/README.md` |
 | Finance transaction categorization (rules, LLM naming, Jev category shadow/promote) | `__docs/reference/finance/categorization.md` |
 | Finance day-to-day burn-down + rebalance (chart, fungible Shopping↔Housewares retags in the hourly sync, `dayToDay.rebalance` rule) | `__docs/reference/finance/day-to-day-rebalance.md` |
@@ -305,16 +306,13 @@ git rev-parse HEAD > {env.ops_docs}/docs-last-updated.txt
 | Participant launches (agenda activities on a screen: screens never sign in, identified from devices.yml; admin edits require sign-in; names and photos from the household directory; engaged-game resume rule; no launch UI on auto-start) | `__docs/reference/content/participant-launch.md` |
 | Webapp design system (tokens, primitives, packs) | `__docs/reference/frontend/design-system.md` |
 | DaylightStation Android (one codebase, per-device APKs: device YAML, capabilities, shell + payload, control API and error codes, every setting, helper capabilities, lifeline, fleet CLI `tools/cli/daylight-device.cli.mjs`) | `__docs/reference/android/README.md` |
-| DaylightStation Android kiosk (replaces Fully: `webview-host` and the `window.daylight` page bridge, `lockdown` modes per device, `screen-power`, `volume`, `app-launcher`, `debug-tools` routes with error codes, response statuses that changed, coexistence switches, the disabled HOME alias, `lockdown.required`, owner release and transfer, one-time ADB grants, differences from Fully; the backend default-HOME watchdog: `device_control.home` `{component, watch}`, 5-min ADB read + `set-home-activity` repair, repair cap, `device.home.*` logs) | `__docs/reference/android/kiosk.md` |
+| DaylightStation Android kiosk (`webview-host` and the `window.daylight` page bridge, `lockdown` modes per device, `screen-power`, `volume`, `app-launcher`, `debug-tools` routes with error codes, coexistence switches, the disabled HOME alias, `lockdown.required`, owner release and transfer, one-time ADB grants; the backend default-HOME watchdog: `device_control.home` `{component, watch}`, 5-min ADB read + `set-home-activity` repair, repair cap, `device.home.*` logs) | `__docs/reference/android/kiosk.md` |
 | DaylightStation Android on the phone (`devices/phone.yml`: not a kiosk, no control API or lifeline (`control.bind: none`), debugging over adb, `daylight://` and https links through one link activity, the install key, `bookmarks`, `one-tap-actions` as launcher shortcuts / tiles / pinned shortcuts, `widgets`, native audio (`media-service`: Media3 library session, browse tree, backend media endpoints, progress reports, who may connect), `android-auto` and the Desktop Head Unit, `car-actions` (a templated household-actions list and a voice memo in Android Auto, behind a binder gate that admits only the Android Auto pinned in `car.hostPins`), pinning media from the site (`pinMedia`, recorded only on the owner's confirmation), the "On my way" placeholder, `quick-input` (voice, text and photo to configured destinations: the recorder, the text screen, the system camera with EXIF removed, one on-disk upload queue, the intake's answers, per-destination holds; was `voice-memo`), local notifications and the in-app permission prompt, what the phone does not have, the private values a phone build needs) | `__docs/reference/android/phone.md` |
 | Phone Now playing + screen remote (one player for this phone or a screen: `NowPlayingActivity`, `RemoteControlService` second Media3 session, `ScreenPlayer` `SimpleBasePlayer` over the device session API, `player:` action, `media.remoteName`) | `__docs/reference/android/phone.md` (`media-service` → Now playing and the screen remote) |
 | Phone readalong (scripture, conference talks, poems and hymns with their text: `textKind`, the text stage (following, tap/Undo, The reading is here anchors, Aa, `stage.text.<kind>`), a talk's picture stages + video-track rule, Read along library, Scripture / Hymns and poems search + reference row, kept text (`kept/text/`), car; home's `/api/v1/text/item\|anchors\|browse`, `catalog/text-collections`, anchor store, talk `?stream=audio`; config `play_on_demand.text_collections`, manifest `timing:`, canonical ids) | `__docs/reference/android/phone.md` (Read along), `__docs/reference/media/media-app-technical.md` (§2.12 Text routes), `__docs/reference/content/content-configuration.md` (Read along) |
 | Phone build on-device acceptance (nothing in it has been run: a first-install sequence for one sitting, the open questions V4 to V7, install and sideload check, links, one-tap surfaces warm and cold, native playback, pinning media from the site, Android Auto on the Desktop Head Unit, the car list and its host pinning, the car voice memo, voice, text and photo quick inputs, notifications) | `__docs/runbooks/android/phone-acceptance.md` |
-| Game tablet (debloated SM-T590 with RetroArch + the phone app: debloat list and reversible script, ra32 not Play RetroArch, cores from the Online Updater, gl + GLSL shaders (slang renders black, crt-geom too slow), crt-pi curved + Harlequin GB at 3x, bezel viewport offsets from centre, FPS readout is not game speed (use the frame counter), `gametab` device) | `__docs/runbooks/android/game-tablet.md` |
+| Tablet (managed SM-T590 with RetroArch + the Daylight app as device owner, updated over its control API: debloat list and reversible script, ra32 not Play RetroArch, cores from the Online Updater, gl + GLSL shaders (slang renders black, crt-geom too slow), crt-pi curved + Harlequin GB at 3x, bezel viewport offsets from centre, FPS readout is not game speed (use the frame counter), `gametab` device) | `__docs/runbooks/android/tablet.md` |
 | Garmin watch remote (Forerunner app that sends D-pad presses to a screen over Wi-Fi HTTP: `POST /device/:id/input`, key map, what Menu and Charades accept, Connect IQ limits (no WebSocket, central-only BLE), unverified Wi-Fi/HTTP questions, BLE relay fallback, build with `monkeyc`) | `__docs/reference/integrations/garmin-watch-remote.md` |
-| Switching a kiosk from Fully to DaylightStation Android (per-device cutover: pre-flight, install, grants, route and bridge checks, device-specific checks, recovery when a kiosk is dark or unreachable, the Portal ownership transfer rehearsal, self-update and reboot proofs, payload push/rollback, escape attempts, home-app switch, rollback to Fully) | `__docs/runbooks/android/kiosk-cutover.md` |
-| Living-room Shield Home button under Fully (Projectivy is HOME, Fully never is on Android TV; "Select a Home app" chooser after an app update clears the default (Kocowa), the backend HOME watchdog, Rewind reloads, updating Fully's website build with a certificate check, Tasker/Button Mapper off and how to undo) | `__docs/runbooks/android/shield-home-and-fully.md` |
-| One-sitting cutover per kiosk with the acceptance runner `tools/cli/daylight-acceptance.cli.mjs` (PASS/FAIL/MANUAL per check over the control API; Portal ownership transfer from portal-keys, piano MIDI/speaker hand-over and the backend `bridge_provider` switch, Shield mic-first; go/no-go and rollback per step; the two-week soak and the phase 8 trigger) | `__docs/runbooks/android/portal-cutover.md`, `piano-cutover.md`, `shield-cutover.md` |
 
 ---
 
@@ -348,25 +346,20 @@ git rev-parse HEAD > {env.ops_docs}/docs-last-updated.txt
 
 ---
 
-## Shield TV / FKB Operations
+## Shield TV Operations
 
 ### Debugging Checklist
 
-When debugging Shield TV issues (audio bridge, video calls, content loading), **always check these first**:
+When debugging Shield TV issues (microphone, video calls, content loading), **always check these first**. `dd` is `node tools/cli/daylight-device.cli.mjs shield` (see `__docs/reference/android/README.md`, "The fleet CLI").
 
-1. **Is FKB running?** — FKB crashes or fails to start after reboots. If it's not running, nothing works (no WebView, no REST API, no content). Start it: `adb shell am start -n de.ozerov.fully/.TvActivity`
-2. **Is FKB REST API reachable?** — `curl http://{shield-ip}:2323/?cmd=deviceInfo&password=...`. ECONNREFUSED = FKB not running. HTML login page = wrong password. JSON = working.
-3. **Are FKB background services disabled?** — `motionDetection`, `motionDetectionAcoustic`, `acousticScreenOn` all hold audio/camera resources and MUST be disabled for the audio bridge to work. Disable via `setBooleanSetting` REST API.
-4. **Is the AudioBridge service running?** — `adb shell dumpsys activity services net.kckern.audiobridge`
-5. **Is anything else holding the MIC?** — `adb shell logcat -d | grep getInputForAttr` shows who's being denied. `adb shell ps -A | grep fully` to check FKB PID against AudioRecord logs.
-
-### FKB Password
-
-Stored in `data/household/auth/fullykiosk.yml`. Used by `FullyKioskContentAdapter` via `auth_ref` in `devices.yml`. The password contains special characters — when using in URLs, it must be URL-encoded. The adapter uses `URLSearchParams` which handles this automatically.
+1. **Is the DaylightStation Android app answering?** `dd status`. If the control port does not answer, `dd lifeline status` says whether the shell is up and which payload is active; `dd lifeline restart` restarts the payload.
+2. **Is the kiosk page up?** `dd kiosk` gives the page, the screen state and what is in front. `dd load-start` loads the start URL again.
+3. **Is the microphone bridge streaming?** `dd get /mic/status` (`running`, `streaming`, `clients`, `lastError`); `dd post /mic/restart` restarts it.
+4. **Is anything else holding the MIC?** `adb shell logcat -d | grep getInputForAttr` shows who is being denied.
 
 ### Android 11 Foreground Service Mic Restriction
 
-On Shield TV (API 30), **a foreground service whose start is requested from the background is denied the microphone** (`allowWhileInUsePermissionInFgs=false`, `AudioRecord init failed`). Android decides this when the start is requested, and FKB's kiosk mode kills any activity we launch (~28ms). **Fix: an overlay anchor.** AudioBridge is a real foreground service (`startForeground()` with type `microphone|location`; the device shows `isForeground=true`). Before requesting the start, the caller (`BootReceiver`, `MainActivity`) shows `OverlayAnchor`, a 1x1 transparent overlay window, and the start follows 400 ms later, so it counts as a foreground start. This needs `SYSTEM_ALERT_WINDOW` (`appops set net.kckern.audiobridge SYSTEM_ALERT_WINDOW allow`), granted once. The DaylightStation Android Shield build's `mic-bridge` does the same with its own anchor (`MicAnchorProvider`, `SYSTEM_ALERT_WINDOW` granted at the cutover).
+On Shield TV (API 30), **a foreground service whose start is requested from the background is denied the microphone** (`allowWhileInUsePermissionInFgs=false`, `AudioRecord init failed`). Android decides this when the start is requested, and a kiosk that owns the screen leaves no foreground activity to start it from. **Fix: an overlay anchor.** AudioBridge is a real foreground service (`startForeground()` with type `microphone|location`; the device shows `isForeground=true`). Before requesting the start, the caller (`BootReceiver`, `MainActivity`) shows `OverlayAnchor`, a 1x1 transparent overlay window, and the start follows 400 ms later, so it counts as a foreground start. This needs `SYSTEM_ALERT_WINDOW` (`appops set net.kckern.audiobridge SYSTEM_ALERT_WINDOW allow`), granted once. The DaylightStation Android Shield build's `mic-bridge` does the same with its own anchor (`MicAnchorProvider`, `SYSTEM_ALERT_WINDOW` granted once).
 
 ### AudioBridge Design Doc
 
@@ -513,7 +506,7 @@ If the hostname is unreachable (off-network), go in over SSH instead:
 
 | Key | Meaning |
 |-----|---------|
-| `context.source` | `backend` \| `frontend` \| `cron` \| `webhook`; HTTP clients: `android` \| `piano-bridge` \| `satellite` \| `playback-hub` |
+| `context.source` | `backend` \| `frontend` \| `cron` \| `webhook`; HTTP clients: `android` \| `satellite` \| `playback-hub` |
 | `context.app` | Subsystem — `piano`, `fitness`, `api`, … |
 | `context.module` / `context.component` | Finer unit within the app |
 | `context.deviceId` | Frontend only: which screen (`?device=` on the kiosk URL) |
@@ -535,7 +528,7 @@ it is `ops:docs/_wip/audits/2026-11-28-log-quality-audit.md`):
 | Real traffic only, without test harnesses (headless browsers) | add `NOT context.harness:true` (frontend lines) / `NOT data.harness:true` (`http.response`). |
 | A backend restart or deploy | `server.stopping {signal, uptimeSec}` then `server.started {bootMs}`. The gap between them is how long the house had no backend. A `server.started` with no `server.stopping` before it was a crash or a kill. |
 | Browser events that arrived late, after the page's socket died | `context.redelivered:true`, behind one `logging.transport.redelivered {count}` per resend. The backend drops repeats by `eid`. |
-| A kiosk that stopped answering | `fullykiosk.device.stillUnreachable` / `fullykiosk.device.reachable`, `adb.device.stillUnreachable` / `adb.device.reachable` — not one line per poll. |
+| A kiosk that stopped answering | `adb.device.stillUnreachable` / `adb.device.reachable` — not one line per poll. |
 | Playback hub (speakers) | `context.source:playback-hub`; events `playback-hub.*` (casts, light decisions, reconnect steps, remote commands); `playback-hub.window` once a minute per slot; a gap means the hub or its link home was down (events spooled during a link outage arrive late with their own timestamps). See `_extensions/playback-hub/README.md` (Observability). |
 
 Useful LogsQL: `_time:5m`, `AND`/`OR`/`NOT`, `field:value`, `"exact phrase"`,

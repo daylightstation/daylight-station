@@ -83,13 +83,29 @@ export function makePrintAgendaHandler({ resolvePersonalCard, realtime, presence
       }
     }
 
+    // A pre-reader's tap that printed nothing: the panel is the only answer.
+    // A program that opened needs no banner, since the program itself is on the
+    // screen. Everything else (go somewhere else, all done, could not open)
+    // is said on the panel, because a tap that shows nothing gets tapped harder.
+    if (['go_elsewhere', 'under_way', 'day_done', 'launch_failed'].includes(result?.status)) {
+      try {
+        realtime?.cardNext?.({
+          learnerId, step: result.status, label: result.label ?? null,
+          locationHint: result.locationHint ?? null, message: result.message ?? null,
+          timestamp: clock().getTime(),
+        });
+      } catch (err) {
+        try { logger?.warn?.('nfc.tap.ack_failed', { location, learnerId, error: err?.message }); } catch { /* ignore */ }
+      }
+    }
+
     // `print_failed` is the one status that tells the child to scan again —
     // ResolvePersonalCard REPORTS it rather than throwing, so nothing else would
     // release the 30s trigger debounce and the retry it asked for would be
     // swallowed with the handler never invoked. Every other status is a finished
     // answer: a printed agenda and a cooldown suppression both WANT the lockout,
     // and an unknown learner is no more known on the next tap.
-    if (result?.status === 'print_failed') return { ...result, retryable: true };
+    if (result?.status === 'print_failed' || result?.status === 'launch_failed') return { ...result, retryable: true };
 
     return result ?? { status: 'unknown' };
   };
@@ -484,7 +500,7 @@ export function makeReadingSessionHandler({
     // IT IS NOT A VERDICT, AND AN EARLIER VERSION OF THIS LINE PRETENDED IT
     // WAS. A `broadcastLikelyMissed` boolean derived from a 1.5s threshold was
     // wrong on its face: `prepareForContent` spends ~13.5s on the HEALTHY path
-    // (FKB foreground verification alone took 11.97s in the incident), so a TV
+    // (kiosk foreground verification alone took 11.97s in the incident), so a TV
     // that was already on, already subscribed, and received the broadcast
     // perfectly would still have been flagged and warned about. A field that
     // fires on every ordinary tap teaches you to ignore it.

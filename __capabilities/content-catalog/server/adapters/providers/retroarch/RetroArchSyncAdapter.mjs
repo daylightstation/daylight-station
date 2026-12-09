@@ -1,131 +1,119 @@
-// __backend/src/1_adapters/content/retroarch/RetroArchSyncAdapter.mjs
-
 /**
- * Syncs RetroArch game catalog from X-plore WiFi File Manager.
- * Implements ISyncSource.
+ * Syncs the RetroArch game catalog from the files RetroArch keeps on the
+ * device: its playlists (games), its saves (last played) and its thumbnails
+ * (box-art aspect ratio). Implements ISyncSource.
+ *
+ * The files are read through an IDeviceFileSource (`fileSource`); which program
+ * on the device serves them is chosen by the device config, not here.
  */
 import { ISyncSource } from "../../../application/ports/ISyncSource.mjs";
 
+const DEFAULT_SAVES_PATH = '/storage/emulated/0/RetroArch/saves';
+/** Thumbnail reads in flight at once; the device serves them one phone's worth at a time. */
+const MEASURE_CONCURRENCY = 8;
+
 export class RetroArchSyncAdapter extends ISyncSource {
-  #xploreBaseUrl;
+  #fileSource;
   #sourceConfig;
   #consoleConfig;
-  #thumbnailBasePath;
-  #httpClient;
   #readCatalog;
   #writeCatalog;
-  #downloadThumbnail;
   #logger;
 
   constructor(options) {
     super();
-    this.#xploreBaseUrl = options.xploreBaseUrl;
-    this.#sourceConfig = options.sourceConfig;
-    this.#consoleConfig = options.consoleConfig;
-    this.#thumbnailBasePath = options.thumbnailBasePath;
-    this.#httpClient = options.httpClient;
+    if (typeof options?.fileSource?.list !== 'function' || typeof options?.fileSource?.read !== 'function') {
+      throw new Error('RetroArchSyncAdapter requires fileSource');
+    }
+    this.#fileSource = options.fileSource;
+    this.#sourceConfig = options.sourceConfig || {};
+    this.#consoleConfig = options.consoleConfig || {};
     this.#readCatalog = options.readCatalog;
     this.#writeCatalog = options.writeCatalog;
-    this.#downloadThumbnail = options.downloadThumbnail;
     this.#logger = options.logger || console;
   }
 
   async sync() {
     this.#logger.info?.('retroarch.sync.start');
-    const baseUrl = this.#xploreBaseUrl;
+    const playlistsPath = trimSlash(this.#sourceConfig.playlists_path);
 
-    // 1. Fetch playlist directory listing (X-plore returns { files: [{ n, size, ... }] })
-    const playlistDir = `${baseUrl}${this.#sourceConfig.playlists_path}?cmd=list`;
-    const dirResponse = await this.#httpClient.get(playlistDir);
-    const files = dirResponse.data?.files || [];
-    const playlists = files.filter(f => f.n?.endsWith('.lpl'));
+    // 1. List the playlists directory
+    const entries = await this.#fileSource.list(playlistsPath);
+    const playlists = entries.filter(entry => !entry.isDirectory && entry.name.endsWith('.lpl'));
 
     this.#logger.info?.('retroarch.sync.playlistsFetched', { count: playlists.length });
 
-    // 2. Fetch and parse each playlist (RetroArch .lpl format: { items: [{ path, label, core_path }] })
+    // 2. Read and parse each playlist (RetroArch .lpl format: { items: [{ path, label, core_path }] })
     const games = {};
+    /** Unencoded thumbnail path per game, for measuring below. */
+    const thumbnailPaths = new Map();
     let totalGames = 0;
 
     for (const playlist of playlists) {
-      const playlistUrl = `${baseUrl}${this.#sourceConfig.playlists_path}/${encodeURIComponent(playlist.n)}`;
-      let data;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          const response = await this.#httpClient.get(playlistUrl, { params: { cmd: 'file' }, timeout: 15000 });
-          data = response.data;
-          break;
-        } catch (err) {
-          this.#logger.warn?.('retroarch.sync.retrying', { playlist: playlist.n, attempt: attempt + 1, error: err.message });
-          if (attempt === 2) throw err;
-          await new Promise(r => setTimeout(r, 500));
-        }
-      }
+      const data = await this.#readPlaylist(`${playlistsPath}/${playlist.name}`, playlist.name);
       const items = data?.items || [];
 
-      const consoleId = this.#resolveConsoleId(items[0]?.core_path, playlist.n);
+      const consoleId = this.#resolveConsoleId(items[0]?.core_path, playlist.name);
       if (!consoleId) {
-        this.#logger.warn?.('retroarch.sync.unknownCore', { playlist: playlist.n, core: items[0]?.core_path });
+        this.#logger.warn?.('retroarch.sync.unknownCore', { playlist: playlist.name, core: items[0]?.core_path });
         continue;
       }
 
       // Playlist name (minus .lpl) is the RetroArch thumbnail directory name
-      const playlistName = playlist.n.replace(/\.lpl$/, '');
+      const playlistName = playlist.name.replace(/\.lpl$/, '');
       const thumbSubdir = this.#sourceConfig.thumbnail_subdir || 'Named_Boxarts';
 
       if (!games[consoleId]) games[consoleId] = [];
-      games[consoleId].push(...items.map(item => ({
-        id: this.#slugify(item.label),
-        title: item.label,
-        rom: item.path,
-        thumbnail: `${encodeURIComponent(playlistName)}/${thumbSubdir}/${encodeURIComponent(this.#sanitizeThumbnailName(item.label))}.png`,
-        crc32: item.crc32
-      })));
+      for (const item of items) {
+        const thumbnailName = this.#sanitizeThumbnailName(item.label);
+        const game = {
+          id: this.#slugify(item.label),
+          title: item.label,
+          rom: item.path,
+          thumbnail: `${encodeURIComponent(playlistName)}/${thumbSubdir}/${encodeURIComponent(thumbnailName)}.png`,
+          crc32: item.crc32
+        };
+        thumbnailPaths.set(game, `${playlistName}/${thumbSubdir}/${thumbnailName}.png`);
+        games[consoleId].push(game);
+      }
 
       totalGames += items.length;
     }
 
-    // 2b. Measure thumbnail dimensions and fetch save file timestamps in parallel
-    const thumbsPath = this.#sourceConfig.thumbnails_path;
-    const savesPath = this.#sourceConfig.saves_path || '/storage/emulated/0/RetroArch/saves';
-
-    // Fetch saves directory listing (non-fatal)
+    // 2b. Save file timestamps (non-fatal)
+    const savesPath = trimSlash(this.#sourceConfig.saves_path || DEFAULT_SAVES_PATH);
     const saveTimesMap = {};
     try {
-      const savesResponse = await this.#httpClient.get(`${baseUrl}${savesPath}?cmd=list`, { timeout: 10000 });
-      const saveFiles = savesResponse.data?.files || [];
+      const saveFiles = await this.#fileSource.list(savesPath);
       for (const f of saveFiles) {
-        if (!f.n || !f.time) continue;
+        if (f.isDirectory || !f.modifiedMs) continue;
         // Strip extension (.srm, .sav, .rtc) to get the ROM base name
-        const baseName = f.n.replace(/\.(srm|sav|rtc|state\d*)$/i, '');
+        const baseName = f.name.replace(/\.(srm|sav|rtc|state\d*)$/i, '');
         // Keep the most recent timestamp per base name
-        if (!saveTimesMap[baseName] || f.time > saveTimesMap[baseName]) {
-          saveTimesMap[baseName] = f.time;
+        if (!saveTimesMap[baseName] || f.modifiedMs > saveTimesMap[baseName]) {
+          saveTimesMap[baseName] = f.modifiedMs;
         }
       }
       this.#logger.info?.('retroarch.sync.savesFetched', { count: Object.keys(saveTimesMap).length });
     } catch (err) {
-      this.#logger.warn?.('retroarch.sync.savesSkipped', { error: err.message });
+      this.#logger.warn?.('retroarch.sync.savesSkipped', { error: err.message, code: err.code });
     }
 
-    // Measure thumbnails
-    const measurePromises = [];
-    for (const [consoleId, gameList] of Object.entries(games)) {
-      for (const game of gameList) {
-        if (!game.thumbnail) continue;
-        measurePromises.push(
-          this.#measurePngDimensions(`${baseUrl}${thumbsPath}/${game.thumbnail}`)
-            .then(dims => { if (dims) game.thumbRatio = dims.height / dims.width; })
-            .catch(() => {}) // non-fatal — leave thumbRatio undefined
-        );
-      }
-    }
-    await Promise.all(measurePromises);
+    // 2c. Measure thumbnails (non-fatal per game — leave thumbRatio undefined)
+    const thumbsPath = trimSlash(this.#sourceConfig.thumbnails_path);
+    const toMeasure = thumbsPath ? [...thumbnailPaths.entries()] : [];
+    await runPool(toMeasure, MEASURE_CONCURRENCY, async ([game, relativePath]) => {
+      try {
+        const dims = await this.#measurePngDimensions(`${thumbsPath}/${relativePath}`);
+        if (dims) game.thumbRatio = dims.height / dims.width;
+      } catch { /* non-fatal */ }
+    });
     this.#logger.info?.('retroarch.sync.thumbnailsMeasured', {
-      measured: measurePromises.length,
+      measured: toMeasure.length,
       withRatio: Object.values(games).flat().filter(g => g.thumbRatio).length
     });
 
-    // 2c. Match save timestamps to games by ROM filename
+    // 2d. Match save timestamps to games by ROM filename
     let savesMatched = 0;
     for (const gameList of Object.values(games)) {
       for (const game of gameList) {
@@ -159,6 +147,21 @@ export class RetroArchSyncAdapter extends ISyncSource {
     this.#logger.info?.('retroarch.sync.complete', { totalGames });
 
     return { synced: totalGames, errors: 0 };
+  }
+
+  /** Read one playlist, retrying twice; a playlist that cannot be read fails the sync. */
+  async #readPlaylist(path, name) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const file = await this.#fileSource.read(path);
+        return JSON.parse(file.bytes.toString('utf8'));
+      } catch (err) {
+        this.#logger.warn?.('retroarch.sync.retrying', { playlist: name, attempt: attempt + 1, error: err.message, code: err.code });
+        if (attempt === 2) throw err;
+        await new Promise(r => setTimeout(r, 500));
+      }
+    }
+    return null;
   }
 
   async getStatus() {
@@ -203,17 +206,26 @@ export class RetroArchSyncAdapter extends ISyncSource {
     return label.replace(/[&:/]/g, '_');
   }
 
-  /** Fetch a PNG from X-plore and read width/height from the IHDR chunk header */
-  async #measurePngDimensions(url) {
-    const response = await this.#httpClient.get(`${url}?cmd=file`, {
-      responseType: 'arraybuffer',
-      timeout: 10000
-    });
-    const buf = Buffer.from(response.data);
+  /** Read a PNG from the device and take width/height from its IHDR chunk header */
+  async #measurePngDimensions(path) {
+    const { bytes: buf } = await this.#fileSource.read(path);
     // PNG signature (8 bytes) + IHDR length (4) + IHDR type (4) + width (4) + height (4) = 24 bytes
     if (buf.length < 24 || buf[0] !== 0x89 || buf[1] !== 0x50) return null;
     return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
   }
+}
+
+function trimSlash(path) {
+  return path ? String(path).replace(/\/+$/, '') : path;
+}
+
+/** Run `work` over `items` with at most `limit` in flight. */
+async function runPool(items, limit, work) {
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) await work(items[next++]);
+  });
+  await Promise.all(workers);
 }
 
 export default RetroArchSyncAdapter;

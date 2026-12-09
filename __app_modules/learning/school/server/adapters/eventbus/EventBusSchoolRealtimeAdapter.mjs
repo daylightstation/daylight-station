@@ -234,6 +234,8 @@ export class EventBusSchoolRealtimeAdapter extends ISchoolRealtimeGateway {
   readingRoomChanged(location, { kind, ...announcement }) { return this.#broadcast(`reading:${location}`, { event: kind, ...announcement }); }
   printAgendaReady(announcement) { return this.#broadcast('omr', { event: 'agenda-suppressed', ...announcement }); }
   cardPrinted(announcement) { return this.#broadcast('omr', { event: 'card-printed', ...announcement }); }
+  /** A pre-reader's tap that printed nothing: what is next, or that the day is done. */
+  cardNext(announcement) { return this.#broadcast('omr', { event: 'card-next', ...announcement }); }
   printScanResolved({ kind, ...announcement }) { return this.#broadcast(DEFAULT_PRINT_TOPIC, { event: kind, ...announcement }); }
 }
 

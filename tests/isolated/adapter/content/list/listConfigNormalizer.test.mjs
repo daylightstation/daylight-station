@@ -208,7 +208,7 @@ describe('normalizeListItem', () => {
     });
   });
 
-  // ── Android app items (client-side FKB launch) ──────────
+  // ── Android app items (client-side kiosk launch) ──────────
   describe('android items', () => {
     it('parses android: prefix into android key with package and activity', () => {
       const item = { label: 'Gospel Stream', input: 'android:org.lds.stream/.ux.androidtv.main.TvMainActivity' };

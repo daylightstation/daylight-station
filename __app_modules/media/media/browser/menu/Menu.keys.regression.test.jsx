@@ -7,8 +7,8 @@ import { render, cleanup, act } from '@testing-library/react';
 // targets, on events another handler already handled, during composition and with modifiers.
 // The 300ms select cooldown now lives in a ref, so it no longer resets when the handler's
 // dependencies change (a selection re-renders the menu): that is the one intended difference.
-vi.mock('../../../../../frontend/src/lib/fkb.js', () => ({
-  isFKBAvailable: () => false, launchApp: () => true, launchAndroidTarget: () => true,
+vi.mock('../../../../../frontend/src/lib/kioskBridge.js', () => ({
+  isKioskBridgeAvailable: () => false, launchApp: () => true, launchAndroidTarget: () => true,
   onResume: () => {}, launchIntent: () => false, scheduleDismissAfterLaunch: () => {},
 }));
 vi.mock('../../../../../frontend/src/lib/api.mjs', () => ({

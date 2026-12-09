@@ -1085,7 +1085,7 @@ describe('PlaySharedMedia: pre-deploy review', () => {
     const real = { ok: false, error: 'TV did not start', steps: { load: { ok: false, method: 'websocket', wsError: 'origin.kind: must be device|routine' } } };
 
     it('a load that played through the URL fallback (rejection recorded, ok true) is not retried', async () => {
-      const load = vi.fn(async () => ({ ok: true, steps: { load: { ok: true, method: 'fkb-fallback', wsError: 'origin.kind: must be device|routine' } } }));
+      const load = vi.fn(async () => ({ ok: true, steps: { load: { ok: true, method: 'url-fallback', wsError: 'origin.kind: must be device|routine' } } }));
       const { useCase } = build({ load });
       const { jobId } = useCase.accept({ url: V1, target: 'tv' });
       await flush();

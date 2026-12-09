@@ -4,10 +4,14 @@ import { usePianoMidi } from './PianoMidiContext.jsx';
 import { usePianoSound } from './usePianoSound.js';
 import { usePianoMix } from './usePianoMix.js';
 import { usePianoKioskConfig } from './PianoConfig.jsx';
-import { resetPianoBridge } from './pianoBridgeClient.js';
+import { doctorSummary, resetPianoBridge } from './pianoBridgeClient.js';
 import { derivePianoHealth, pianoHealthCopy, runPianoRepair } from './pianoConnection.js';
 
 export const Ctx = createContext(null);
+
+// How often the page reads the doctor's verdict. Reading is a cheap native call; the
+// doctor itself checks every minute, and every few seconds while the piano is away.
+const DOCTOR_POLL_MS = 5000;
 
 const repairMessage = (result) => {
   if (result.ok) return 'Piano reconnected — settings restored.';
@@ -33,6 +37,15 @@ export function PianoConnectionProvider({ children }) {
   const attemptRef = useRef(0);
   const snapshotRef = useRef({ health: state, generation: midi.bindingGeneration || 0 });
   snapshotRef.current = { health: state, generation: midi.bindingGeneration || 0 };
+
+  const [doctor, setDoctor] = useState(() => doctorSummary());
+  useEffect(() => {
+    const timer = setInterval(() => setDoctor((prev) => {
+      const next = doctorSummary();
+      return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
+    }), DOCTOR_POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => { if (state === 'ready') setEverReady(true); }, [state]);
   useEffect(() => {
@@ -60,6 +73,7 @@ export function PianoConnectionProvider({ children }) {
       });
       const message = repairMessage(result);
       setRepair({ state: result.ok ? 'success' : 'failed', message, result });
+      setDoctor(doctorSummary());
       const logData = { ...result, measuredElapsedMs: Date.now() - started };
       if (result.ok) logger.info('piano.connection.repair.completed', logData);
       else logger.warn('piano.connection.repair.failed', logData);
@@ -77,6 +91,6 @@ export function PianoConnectionProvider({ children }) {
     output: { state: midi.midiHealth?.out || 'down', name: midi.outputName || null },
     bridge: { state: midi.bridgeLink || 'idle', unavailable: !!midi.bridgeUnavailable },
   }), [state, everReady, midi.midiHealth, midi.inputName, midi.outputName, midi.bridgeLink, midi.bridgeUnavailable]);
-  const value = useMemo(() => ({ health, repair, repairConnection }), [health, repair, repairConnection]);
+  const value = useMemo(() => ({ health, repair, repairConnection, doctor }), [health, repair, repairConnection, doctor]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

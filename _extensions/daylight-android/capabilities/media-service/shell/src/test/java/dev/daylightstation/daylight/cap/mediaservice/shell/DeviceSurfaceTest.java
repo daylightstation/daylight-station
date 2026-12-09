@@ -20,25 +20,111 @@ public class DeviceSurfaceTest {
                 NowPlayingActivity.speakerTarget("", "office-hub")));
     }
 
-    @Test public void aScreenHasTheRowWithTheDpad() {
-        DeviceSurface.Controls c = DeviceSurface.controls(DeviceSurface.Kind.SCREEN);
-        assertTrue(c.row);
-        assertTrue(c.pad);
-        assertTrue(c.volumeKeys);
+    @Test public void aScreenHasTheDpadAndTheRailButtonsHomeNamed() {
+        DeviceSurface.Controls tv = DeviceSurface.controls(DeviceSurface.Kind.SCREEN, "device", false);
+        assertTrue(tv.pad);
+        assertTrue(tv.power);
+        assertFalse("home did not say its volume steps", tv.volume);
+        assertEquals(DeviceSurface.VolumePath.NONE, tv.volumePath);
+        assertTrue(tv.rail);
+        assertTrue(tv.volumeKeys);
+
+        DeviceSurface.Controls tablet = DeviceSurface.controls(DeviceSurface.Kind.SCREEN, "screen", true);
+        assertTrue(tablet.power);
+        assertTrue(tablet.volume);
+        assertEquals("a screen's Vol +/- is home's hardware step", DeviceSurface.VolumePath.HOME_STEP, tablet.volumePath);
+
+        DeviceSurface.Controls bare = DeviceSurface.controls(DeviceSurface.Kind.SCREEN, "", false);
+        assertTrue("the D-pad needs nothing from home", bare.pad);
+        assertFalse(bare.power);
+        assertFalse("no rail when home named neither", bare.rail);
+        assertFalse("an unknown power kind is no button", DeviceSurface.controls(DeviceSurface.Kind.SCREEN, "mains", false).power);
+        assertFalse(DeviceSurface.controls(DeviceSurface.Kind.SCREEN, null, false).power);
     }
 
-    @Test public void aSpeakerHasNoRowOnlyTheVolumeKeys() {
-        DeviceSurface.Controls c = DeviceSurface.controls(DeviceSurface.Kind.SPEAKER);
-        assertFalse(c.row);
-        assertFalse(c.pad);
-        assertTrue(c.volumeKeys);
+    @Test public void aSpeakerHasTheRailWithVolumeOnlyThroughItsSession() {
+        // Whatever the list says: a speaker has no D-pad and no power; its volume is the playback hub's.
+        for (String power : new String[] { "", "device", "screen" }) {
+            DeviceSurface.Controls c = DeviceSurface.controls(DeviceSurface.Kind.SPEAKER, power, true);
+            assertFalse(c.pad);
+            assertFalse(c.power);
+            assertTrue(c.volume);
+            assertEquals("the same path as the volume keys", DeviceSurface.VolumePath.SESSION, c.volumePath);
+            assertTrue(c.rail);
+            assertTrue(c.volumeKeys);
+        }
     }
 
     @Test public void thisPhoneHasNoDeviceControls() {
-        DeviceSurface.Controls c = DeviceSurface.controls(DeviceSurface.Kind.PHONE);
-        assertFalse(c.row);
+        DeviceSurface.Controls c = DeviceSurface.controls(DeviceSurface.Kind.PHONE, "device", true);
         assertFalse(c.pad);
+        assertFalse(c.power);
+        assertFalse(c.volume);
+        assertFalse(c.rail);
         assertFalse(c.volumeKeys);
+    }
+
+    /** The rug pull: a face that is not up keeps its height (INVISIBLE), never GONE, so the switch stays put. */
+    @Test public void aScreensFacesAreNeverGoneSoTheZoneKeepsItsHeight() {
+        final int visible = android.view.View.VISIBLE, invisible = android.view.View.INVISIBLE, gone = android.view.View.GONE;
+        assertArrayEquals(new int[] { visible, invisible }, DeviceSurface.faces(true, false));
+        assertArrayEquals(new int[] { invisible, visible }, DeviceSurface.faces(true, true));
+        for (boolean up : new boolean[] { false, true }) {
+            int[] f = DeviceSurface.faces(true, up);
+            assertNotEquals(gone, f[0]);
+            assertNotEquals(gone, f[1]);
+            assertEquals("exactly one face is up", 1, (f[0] == visible ? 1 : 0) + (f[1] == visible ? 1 : 0));
+        }
+        // No D-pad (this phone, a speaker): the pad takes no room; the player face is the zone.
+        assertArrayEquals(new int[] { visible, gone }, DeviceSurface.faces(false, false));
+        assertArrayEquals(new int[] { visible, gone }, DeviceSurface.faces(false, true));
+    }
+
+    /**
+     * The zone's height with each face up, as a FrameLayout measures it: every child that is not GONE counts.
+     * The same both ways, so the rail and switch under it are at the same place in both modes.
+     */
+    @Test public void theZoneIsAsTallAsItsTallerFaceWhicheverIsUp() {
+        int playerFace = 236, padFace = 188;
+        for (int[] heights : new int[][] { { playerFace, padFace }, { padFace, playerFace } }) {
+            int playerUp = zone(DeviceSurface.faces(true, false), heights);
+            int padUp = zone(DeviceSurface.faces(true, true), heights);
+            assertEquals(playerUp, padUp);
+            assertEquals(Math.max(heights[0], heights[1]), padUp);
+        }
+    }
+
+    private static int zone(int[] visibility, int[] heights) {
+        int h = 0;
+        for (int i = 0; i < visibility.length; i++) if (visibility[i] != android.view.View.GONE) h = Math.max(h, heights[i]);
+        return h;
+    }
+
+    @Test public void aBareScreenOpensTheDpadAndPutsItBackOnlyIfItOpenedIt() {
+        DeviceSurface.Kind tv = DeviceSurface.Kind.SCREEN;
+        assertEquals("off or idle with nothing loaded: the pad", Boolean.TRUE, DeviceSurface.autoFace(tv, false, true, false, false));
+        assertNull("already on the pad", DeviceSurface.autoFace(tv, false, true, true, false));
+        assertEquals("something loaded: back to the player", Boolean.FALSE, DeviceSurface.autoFace(tv, true, false, true, true));
+        assertNull("the person chose the pad: it stays", DeviceSurface.autoFace(tv, true, false, true, false));
+        assertNull("still bare: the person's switch to the player is not overruled", DeviceSurface.autoFace(tv, true, true, false, false));
+        assertNull("still playing", DeviceSurface.autoFace(tv, false, false, false, false));
+        assertNull("a speaker has no pad", DeviceSurface.autoFace(DeviceSurface.Kind.SPEAKER, false, true, false, false));
+        assertNull("nor this phone", DeviceSurface.autoFace(DeviceSurface.Kind.PHONE, false, true, false, false));
+    }
+
+    @Test public void theRailSaysWhatHomeDid() {
+        assertEquals("Switching Living Room TV…", DeviceSurface.powerAsking("Living Room TV"));
+        assertEquals("Living Room TV is on", DeviceSurface.powerLine("Living Room TV", true, true, "", ""));
+        assertEquals("Living Room TV is off", DeviceSurface.powerLine("Living Room TV", true, false, "", ""));
+        assertEquals("Portal switched", DeviceSurface.powerLine("Portal", true, null, "", ""));
+        assertEquals("Living Room TV is still switching", DeviceSurface.powerLine("Living Room TV", false, null, "no_answer", ""));
+        assertEquals("Living Room TV is in a call", DeviceSurface.powerLine("Living Room TV", false, null, "DEVICE_BUSY", "Active videocall in progress"));
+        assertEquals("Couldn't switch Portal: Script failed", DeviceSurface.powerLine("Portal", false, null, "", " Script failed "));
+        assertEquals("Couldn't switch Portal", DeviceSurface.powerLine("Portal", false, null, "", ""));
+        assertEquals("Volume 56 on Portal", DeviceSurface.volumeLine("Portal", true, 56, ""));
+        assertEquals("Volume changed on Portal", DeviceSurface.volumeLine("Portal", true, -1, ""));
+        assertEquals("Couldn't change the volume on Portal: Volume read not supported",
+                DeviceSurface.volumeLine("Portal", false, -1, "Volume read not supported"));
     }
 
     @Test public void theHeaderSaysWhatTheTargetIsDoing() {

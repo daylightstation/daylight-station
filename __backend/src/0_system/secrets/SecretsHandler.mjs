@@ -43,6 +43,12 @@ export class SecretsHandler {
     return this.#provider.getSystemAuth(platform, key);
   }
 
+  getSystemAuthService(platform) {
+    return typeof this.#provider.getSystemAuthService === 'function'
+      ? this.#provider.getSystemAuthService(platform)
+      : null;
+  }
+
   setSystemAuth(platform, key, value) {
     return this.#provider.setSystemAuth(platform, key, value);
   }
@@ -55,6 +61,13 @@ export class SecretsHandler {
 
   setUserAuth(username, service, value) {
     return this.#provider.setUserAuth(username, service, value);
+  }
+
+  /** @returns {Promise<object|null>} the credential as its store holds it now */
+  async readUserAuthFresh(username, service) {
+    return typeof this.#provider.readUserAuthFresh === 'function'
+      ? this.#provider.readUserAuthFresh(username, service)
+      : this.#provider.getUserAuth(username, service);
   }
 
   // ─── Household Auth ─────────────────────────────────
@@ -86,10 +99,20 @@ export class SecretsHandler {
       : 'file';
   }
 
+  /** The provider's health ({state, lastCause, ...}), or null when it reports none (file providers). */
+  status() {
+    return typeof this.#provider.status === 'function' ? this.#provider.status() : null;
+  }
+
   // ─── Lifecycle ──────────────────────────────────────
 
-  async flush() {
-    await this.#provider.flush();
+  /**
+   * @param {{timeoutMs?: number}} [opts]
+   * @returns {Promise<{pending: number}>}
+   */
+  async flush(opts) {
+    const result = await this.#provider.flush(opts);
+    return result && typeof result.pending === 'number' ? result : { pending: 0 };
   }
 }
 

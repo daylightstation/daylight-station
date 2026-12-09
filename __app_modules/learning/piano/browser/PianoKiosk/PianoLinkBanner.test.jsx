@@ -6,6 +6,7 @@ const connection = vi.hoisted(() => ({
   health: { state: 'ready', everReady: true },
   repair: { state: 'idle', message: null },
   repairConnection,
+  doctor: null,
 }));
 vi.mock('./usePianoConnection.js', () => ({ usePianoConnection: () => connection }));
 const speaker = vi.hoisted(() => ({ needsHelp: false, told: false }));
@@ -21,6 +22,14 @@ describe('PianoLinkBanner', () => {
     connection.repair = { state: 'idle', message: null };
     speaker.needsHelp = false;
     speaker.told = false;
+    connection.doctor = null;
+  });
+
+  it("shows the doctor's advice even while the link reads ready, with nothing to press", () => {
+    connection.doctor = { verdict: 'piano-off-usb', advice: 'Turn the piano off and on again.' };
+    render(<PianoLinkBanner />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Turn the piano off and on again.');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('stays out of the way while ready or making the initial connection', () => {

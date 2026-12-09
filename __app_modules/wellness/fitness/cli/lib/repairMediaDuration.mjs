@@ -32,6 +32,7 @@
  */
 
 import path from 'path';
+import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 import { fileExists as existsSync, readDirectory as readdirSync } from '#system/utils/FileIO.mjs';
 import { parseArgs, bool, str } from "./argv.mjs";
 import { CliError } from "./context.mjs";
@@ -148,7 +149,7 @@ export async function run(argv, ctx) {
 
   let plexToken = null;
   if (!NO_PLEX) {
-    plexToken = ctx.loadYamlSafe(path.join(ctx.dataDir, 'household', 'auth', 'plex'))?.token || null;
+    plexToken = (await openSecrets({ dataDir: ctx.dataDir })).getHouseholdAuth('plex')?.token || null;
     if (!plexToken) {
       console.log('No Plex token found — falling back to played-span reconstruction only.\n');
     }

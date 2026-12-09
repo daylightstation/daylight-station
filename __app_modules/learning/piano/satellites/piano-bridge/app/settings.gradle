@@ -1,2 +1,0 @@
-rootProject.name = 'PianoBridge'
-include ':app', ':shell-api', ':payload'

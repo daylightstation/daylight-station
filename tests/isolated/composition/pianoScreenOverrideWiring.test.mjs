@@ -10,7 +10,11 @@ const deviceService = { get: () => fakeDevice };
 const haGateway = { getState: async () => ({ state: 'off' }), callService: async () => ({}) };
 
 function configService(block) {
-  return { getHouseholdAppConfig: () => block };
+  return {
+    getHouseholdAppConfig: () => block,
+    getDeviceConfig: () => ({ content_control: { provider: 'daylight-android', host: 'tablet.invalid', port: 8780, auth_ref: 'daylight-android' } }),
+    getHouseholdAuth: () => ({ 'yellow-room-tablet': { token: 't'.repeat(40) } }),
+  };
 }
 
 describe('screen-override composition wiring', () => {
@@ -22,7 +26,7 @@ describe('screen-override composition wiring', () => {
   });
 
   it('the midi-wake factory injects the shared override', () => {
-    const cfg = configService({ midi_wake: { enabled: true, device_id: 'yellow-room-tablet', bridge_url: 'ws://x:8770' } });
+    const cfg = configService({ midi_wake: { enabled: true, device_id: 'yellow-room-tablet' } });
     const bridge = { start() {}, stop() {}, suppressWakeUntil: async () => {} };
     const { pianoMidiWakeService } = createPianoMidiWake({
       deviceService,

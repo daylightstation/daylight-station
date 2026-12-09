@@ -5,8 +5,8 @@
 //   daylight-device help
 //
 // Host and token come from a private file (never the repo):
-//   $DAYLIGHT_ANDROID_TOKENS, else $DAYLIGHT_BASE_PATH/data/household/auth/daylight-android.yml
-// Ports come from devices/<device>.yml.
+//   $DAYLIGHT_ANDROID_TOKENS (a file), else the household daylight-android credential via the secrets provider
+// Ports come from the device file (tools/devices-dir.mjs says where those live).
 //
 // A device whose control.bind is none (the phone) has no control API: every command for
 // it answers with how that device is debugged instead (adb).
@@ -17,6 +17,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { fleetFromProvider } from './providerFleet.mjs';
+import { devicesDir } from '../tools/devices-dir.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -35,6 +37,7 @@ Device and payload
   payload rollback                 back to the previous payload
   update [<apk-url> [sha256]]      install a new shell APK; with no URL, how the last one went
   lifeline [status|rollback|restart|reset-settings|owner-release|log]   the shell's own port, for when the payload is down
+  lifeline update <apk-url> <sha256>   install a shell APK through the shell, with the payload down
 
 Kiosk page
   kiosk                            page, screen, foreground, battery, memory, WiFi
@@ -60,6 +63,13 @@ Screen, sound, apps
   launch --intent <intent-uri>
   reboot                           reboot the device (device owner only)
 
+Device owner
+  owner [status]                   admin and owner facts, the owner hold, what applies owner policy
+  owner release                    undo every capability's owner policy; stays released until resume
+  owner resume                     clear the hold and apply owner policy again
+  owner wifi                       the saved Wi-Fi networks
+  owner wifi <ssid> --psk-file <path>   save a fallback network; the password is read from the file
+
 Lockdown
   lockdown [status]                locked, mode, what is in front, recalls
   lockdown lock                    (alias: lock)
@@ -67,9 +77,8 @@ Lockdown
   lockdown input lock [--revision n] [--for minutes]   stop the volume keys
   lockdown input release [--revision n]
   lockdown home on|off             make this app a home candidate, or stop it being one
-  lockdown owner release           undo every owner policy; stays released until resume
-  lockdown owner resume            act as device owner again
   lockdown owner transfer <package/receiver>   hand device ownership to that admin
+  lockdown owner uninstall <package>           remove an app (device owner; never this app)
 
 Diagnostics
   shot [file]                      screenshot to a PNG file; prints the path
@@ -192,7 +201,7 @@ function parseSettings(sub, rest) {
 }
 
 function parseLockdown(sub, rest, now) {
-  const text = 'usage: lockdown [status | lock | unlock [minutes] | input lock|release … | home on|off | owner release|resume|transfer …]';
+  const text = 'usage: lockdown [status | lock | unlock [minutes] | input lock|release … | home on|off | owner transfer|uninstall …]';
   if (!sub || sub === 'status') return get('/lockdown');
   if (sub === 'lock' && rest.length === 0) return post('/lockdown/lock');
   if (sub === 'unlock') return parseUnlock(rest);
@@ -202,9 +211,11 @@ function parseLockdown(sub, rest, now) {
     return post('/lockdown/home', { enabled: rest[0] === 'on' });
   }
   if (sub === 'owner') {
-    const ownerUsage = 'usage: lockdown owner release | lockdown owner resume | lockdown owner transfer <package/receiver>';
+    const ownerUsage = 'usage: lockdown owner transfer <package/receiver> | lockdown owner uninstall <package> (release and resume: owner release|resume)';
     const [action, ...more] = rest;
-    if ((action === 'release' || action === 'resume') && more.length === 0) return post(`/lockdown/owner/${action}`);
+    if (action === 'uninstall' && more.length === 1 && /^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/.test(more[0])) {
+      return post('/lockdown/owner/uninstall', { package: more[0] });
+    }
     // The device checks the target against lockdown.ownerTransferTarget; this only checks its shape.
     if (action === 'transfer' && more.length === 1 && /^[A-Za-z][\w.]*\/[\w.$]+$/.test(more[0])) {
       return post('/lockdown/owner/transfer', { to: more[0] });
@@ -262,6 +273,25 @@ function parseOverlay(args) {
     return post('/kiosk/overlay', body);
   }
   throw new Error(text);
+}
+
+const OWNER_USAGE = 'usage: owner [status | release | resume | wifi [<ssid> --psk-file <path>]]';
+
+/** device-owner's routes. A Wi-Fi password is read from a file, never taken on the command line. */
+function parseOwner(sub, rest, readFile) {
+  if (!sub || sub === 'status') {
+    if (rest.length) throw new Error(OWNER_USAGE);
+    return get('/device-owner');
+  }
+  if ((sub === 'release' || sub === 'resume') && rest.length === 0) return post(`/device-owner/${sub}`);
+  if (sub === 'wifi') {
+    if (rest.length === 0) return get('/device-owner/wifi');
+    const { rest: ssid, opts } = options(rest, ['psk-file'], [], { usage: OWNER_USAGE });
+    if (ssid.length !== 1 || !opts['psk-file']) throw new Error(OWNER_USAGE);
+    const psk = readFile(opts['psk-file']).replace(/\r?\n$/, '');
+    return post('/device-owner/wifi', { ssid: ssid[0], psk });
+  }
+  throw new Error(OWNER_USAGE);
 }
 
 function parsePayload(sub, rest) {
@@ -355,8 +385,8 @@ function parseKiosk(command, args, { now, readFile }) {
       return get(`/debug/fps?ms=${ms}`, { ...extra, timeoutMs: ms + 20000 });
     }
     case 'jank': {
-      // What `fkb jank` did, without reloading the page: wake the screen (no frame runs
-      // with the display off), then sample the live page for a second.
+      // Wake the screen (no frame runs with the display off), then sample the live page's
+      // frame rate for a second, without reloading it.
       if (args.length > 1) throw new Error('usage: jank [minFps]');
       const minFps = args.length ? integer(args[0], 'usage: jank [minFps]', 0) : 20;
       return get('/debug/fps?ms=1000', { minFps, jank: true, timeoutMs: 21000, pre: post('/screen', { on: true }) });
@@ -393,7 +423,14 @@ export function parseArgs(args, env = {}) {
   if (command === 'settings') return parseSettings(sub, rest);
   if (command === 'lockdown') return parseLockdown(sub, rest, now);
   if (command === 'payload') return parsePayload(sub, rest);
+  if (command === 'owner') return parseOwner(sub, rest, readFile);
   if (command === 'lifeline') {
+    if (sub === 'update') {
+      // The shell's own install, for a payload that is down. The lifeline reads query parameters.
+      if (rest.length !== 2) throw new Error('usage: lifeline update <apk-url> <sha256>');
+      const query = `url=${encodeURIComponent(rest[0])}&sha256=${sha256(rest[1])}`;
+      return { plane: 'lifeline', method: 'POST', path: `/update?${query}`, timeoutMs: 600000 };
+    }
     const route = LIFELINE[sub || 'status'];
     if (!route) throw new Error(`unknown lifeline command '${sub}'; known: ${Object.keys(LIFELINE).join(', ')}`);
     return { plane: 'lifeline', ...route };
@@ -427,13 +464,9 @@ export function buildRequest(device, ports, parsed) {
   return { url: `http://${device.host}:${port}${parsed.path}`, method: parsed.method, headers, body };
 }
 
+/** The tokens file named by the environment, or null: the fleet then comes from the secrets provider. */
 function tokensPath() {
-  if (process.env.DAYLIGHT_ANDROID_TOKENS) return process.env.DAYLIGHT_ANDROID_TOKENS;
-  // Legacy location; the tokens now live in Infisical. Run this CLI through
-  // tools/private-from-infisical.sh, which sets DAYLIGHT_ANDROID_TOKENS.
-  const legacy = process.env.DAYLIGHT_BASE_PATH ? join(process.env.DAYLIGHT_BASE_PATH, 'data/household/auth/daylight-android.yml') : null;
-  if (legacy && existsSync(legacy)) return legacy;
-  throw new Error('no tokens file: run through tools/private-from-infisical.sh (it reads the device file from Infisical), or set DAYLIGHT_ANDROID_TOKENS');
+  return process.env.DAYLIGHT_ANDROID_TOKENS || null;
 }
 
 /** Removes the token from anything about to be printed: a device, a proxy or an error could echo it. */
@@ -559,14 +592,15 @@ export async function main(argv) {
   }
   // A device with no control API is answered before the private file is opened: there
   // is no host or token for it to hold.
-  const deviceFile = join(HERE, '..', 'devices', `${name}.yml`);
+  const deviceFile = join(devicesDir(), `${name}.yml`);
   const known = /^[a-z][a-z0-9]*$/.test(name) && existsSync(deviceFile);
   const unreachable = known ? noControlApi(name, parse(readFileSync(deviceFile, 'utf8')).control) : null;
   if (unreachable) throw new Error(unreachable);
   let fleet;
   try {
-    fleet = parse(readFileSync(tokensPath(), 'utf8'));
+    fleet = tokensPath() ? parse(readFileSync(tokensPath(), 'utf8')) : await fleetFromProvider();
   } catch (e) {
+    if (!tokensPath()) throw e;
     // A YAML error quotes the lines around the fault, which can hold a token: pass on the line only.
     if (e?.code === 'ENOENT' || !e?.linePos) throw new Error(e?.code === 'ENOENT' ? 'the tokens file does not exist' : 'tokens file could not be read');
     throw new Error(`tokens file is not valid YAML (line ${e.linePos[0].line})`);

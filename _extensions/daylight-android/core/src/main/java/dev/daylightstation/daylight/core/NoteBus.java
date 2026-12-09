@@ -36,6 +36,11 @@ public final class NoteBus {
     }
 
     public void controlChange(int controller, int value, int channel) {
-        for (NoteListener l : listeners) { try { l.controlChange(controller, value, channel); } catch (Throwable ignored) { } }
+        controlChange(controller, value, channel, -1L);
+    }
+
+    /** {@code epochMs} is the event time (as for notes), -1 when unknown. */
+    public void controlChange(int controller, int value, int channel, long epochMs) {
+        for (NoteListener l : listeners) { try { l.controlChange(controller, value, channel, epochMs); } catch (Throwable ignored) { } }
     }
 }

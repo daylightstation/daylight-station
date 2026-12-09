@@ -109,7 +109,7 @@ function agendaFingerprint(agenda) {
 }
 
 export class ResolvePersonalCard {
-  #buildAgenda; #receipts; #roster; #logger; #cooldown; #cooldownMinutes; #clock; #tokens; #captureAgenda; #cardTapSheets;
+  #buildAgenda; #receipts; #roster; #logger; #cooldown; #cooldownMinutes; #clock; #tokens; #captureAgenda; #cardTapSheets; #prereader;
 
   /**
    * One in-flight resolution per learner.
@@ -146,11 +146,15 @@ export class ResolvePersonalCard {
    *   used ONLY to revoke a token minted by a tap that then got suppressed
    *   (L-5); a household that has not wired self-service access codes simply
    *   never has anything to revoke.
+   * @param {object} [deps.prereader] - the pre-reader card sequence
+   *   (`{isPrereader, next, launchScreen}`): a learner in `school.yml
+   *   prereaders:` gets the next thing on each tap, never an agenda. Absent,
+   *   every card taps exactly as before.
    */
   constructor({
     buildAgenda, receipts, roster = null, cooldown = null, cooldownMinutes = null,
     clock = () => new Date(), logger = console, tokens = null, captureAgenda = null,
-    cardTapSheets = null,
+    cardTapSheets = null, prereader = null,
   } = {}) {
     if (!buildAgenda || !receipts) throw new Error('ResolvePersonalCard requires buildAgenda and receipts');
     this.#buildAgenda = buildAgenda;
@@ -163,12 +167,14 @@ export class ResolvePersonalCard {
     this.#logger = logger;
     this.#tokens = tokens;
     this.#cardTapSheets = cardTapSheets;
+    this.#prereader = prereader;
   }
 
   /**
    * @param {object} args
    * @param {string} args.learnerId - resolved from the card's registry record
-   * @returns {Promise<{ status: 'agenda_printed'|'activity_printed'|'agenda_suppressed'|'print_failed'|'unknown_learner',
+   * @returns {Promise<{ status: 'agenda_printed'|'activity_printed'|'agenda_suppressed'|'print_failed'|'unknown_learner'
+   *                       |'program_opened'|'launch_failed'|'go_elsewhere'|'under_way'|'day_done',
    *                     learnerId: string|null, offers: object[], printed: boolean,
    *                     message: string, sinceMinutes?: number, cooldownMinutes?: number }>}
    */
@@ -203,6 +209,9 @@ export class ResolvePersonalCard {
       }));
       return { status: 'unknown_learner', learnerId: null, offers: [], printed: printed.printed, message: 'We do not know that card.' };
     }
+
+    const step = await this.#prereaderStep(learnerId);
+    if (step) return step;
 
     const sheets = await this.#printCardTapSheets(learnerId);
     if (sheets) return sheets;
@@ -246,6 +255,83 @@ export class ResolvePersonalCard {
       printed: true,
       message: 'Printing your list.',
     };
+  }
+
+  /**
+   * A pre-reader's tap: the next thing, never an agenda (2026-12-09).
+   *
+   * `PrereaderCardSequence.steps` ranks the day; this tries them in order. A
+   * sheet prints through the same launcher as a `printOnCardTap` sheet; an
+   * on-screen program opens on the Portal. A desk step that FAILS (unreadable
+   * PDF, busy screen, a launcher that throws) is logged and passed over, so
+   * one broken item never blocks the rest of the day (the 2026-12-04 lesson).
+   * Work elsewhere, work under way and a finished day are said on the panel
+   * (`go_elsewhere`, `under_way`, `day_done`). When every desk step failed and
+   * nothing elsewhere is left, the first failure is the honest answer
+   * (`print_failed` / `launch_failed`, both retryable), never "All done".
+   *
+   * Null (not a pre-reader, or the plan could not be read) falls through to
+   * the ordinary card path, so a broken read never leaves a tap unanswered.
+   */
+  async #prereaderStep(learnerId) {
+    if (!this.#prereader?.isPrereader?.(learnerId)) return null;
+    const steps = await this.#prereader.steps({ learnerId });
+    if (!Array.isArray(steps) || steps.length === 0) return null;
+    const log = (step, extra) => this.#logger.info?.('school.card.prereader-step', {
+      learnerId, step: step.kind, programId: step.programId ?? null, corpusId: step.corpusId ?? null, ...extra,
+    });
+    const attempt = async (fn) => {
+      try { return await fn(); } catch (err) { return { decision: 'failed', message: null, error: err?.message ?? String(err) }; }
+    };
+    let failure = null;
+
+    for (const step of steps) {
+      if (step.kind === 'sheet') {
+        const outcome = this.#cardTapSheets
+          ? await attempt(() => this.#cardTapSheets.launch({ learnerId, corpusId: step.corpusId }))
+          : { decision: 'failed', message: null };
+        log(step, { decision: outcome?.decision ?? null, code: outcome?.code ?? null, error: outcome?.error ?? null });
+        if (outcome?.decision === 'dispatched') {
+          return { status: 'activity_printed', learnerId, offers: [], printed: true, message: outcome.message ?? 'Printing your page.' };
+        }
+        if (outcome?.code === 'just-printed') {
+          return { status: 'under_way', learnerId, offers: [], printed: false, programId: step.programId, label: step.label, message: 'Your page just printed. Check the printer.' };
+        }
+        failure ??= { status: 'print_failed', learnerId, offers: [], printed: false, message: outcome?.message ?? 'Your page did not print. Try again.' };
+        continue;
+      }
+      if (step.kind === 'screen') {
+        const outcome = await attempt(() => this.#prereader.launchScreen({ learnerId, programId: step.programId, corpusId: step.corpusId ?? null }));
+        log(step, { decision: outcome?.decision ?? null, error: outcome?.error ?? null });
+        if (outcome?.decision === 'dispatched') {
+          return { status: 'program_opened', learnerId, offers: [], printed: false, programId: step.programId, label: step.label, message: `${step.label} is on the screen.` };
+        }
+        failure ??= {
+          status: 'launch_failed', learnerId, offers: [], printed: false, programId: step.programId, label: step.label,
+          message: outcome?.message ?? `${step.label} could not open. Try again.`,
+        };
+        continue;
+      }
+      if (step.kind === 'elsewhere') {
+        log(step, { locationHint: step.locationHint ?? null, passedOver: failure?.status ?? null });
+        return {
+          status: 'go_elsewhere', learnerId, offers: [], printed: false,
+          programId: step.programId, label: step.label, locationHint: step.locationHint ?? null,
+          message: step.locationHint ? `${step.label} is next, ${step.locationHint}.` : `${step.label} is next.`,
+        };
+      }
+      // Under way or done: a failure that is still outstanding is the truer answer.
+      if (failure) return failure;
+      log(step, { reason: step.reason ?? null });
+      if (step.kind === 'waiting') {
+        return {
+          status: 'under_way', learnerId, offers: [], printed: false, programId: step.programId, label: step.label,
+          message: step.reason === 'sheet-in-hand' ? `Finish your ${step.label.toLowerCase()}, then scan it.` : `${step.label} is still going.`,
+        };
+      }
+      return { status: 'day_done', learnerId, offers: [], printed: false, message: 'All done for today!' };
+    }
+    return failure;
   }
 
   /**

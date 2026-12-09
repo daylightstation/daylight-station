@@ -3,6 +3,7 @@ import { NotificationAction } from '#domains/notification/value-objects/Notifica
 import { isFreshDevice } from '#domains/notification/services/PushRoute.mjs';
 import { NotificationAttention } from '#domains/notification/value-objects/NotificationAttention.mjs';
 import { NotificationView } from '#domains/notification/value-objects/NotificationView.mjs';
+import { NotificationCar } from '#domains/notification/value-objects/NotificationCar.mjs';
 
 export const ANDROID_ACK_TIMEOUT_MS = 4000;
 /** A device whose last hello said it is in the background (helloEverySec > 60): a dozing radio answers slower. */
@@ -45,6 +46,8 @@ export function toAndroidWire(intent) {
     view: viewWire(NotificationView.from(intent.view ?? null)),
     // What the app signs a decision against and draws the terms sheet from; null off an approval card.
     approval,
+    // Speak in the car, hold until the drive ends, or never reach the car (push-receiver decides while projecting).
+    car: NotificationCar.from(intent.car).toWire(),
     createdAt: intent.createdAt ?? null,
   };
 }
@@ -74,12 +77,15 @@ export class AndroidAppPushAdapter extends INotificationChannel {
   #ackTimeoutMs;
   #backgroundAckTimeoutMs;
   #logger;
+  #issueReplyChallenge;
+  #carSaid = new Map(); // notification id -> what a car message said, for its reply (newest 50)
   #pending = new Map(); // notification id -> Map(connectionId -> { deviceId, resolve })
 
   get channel() { return 'push-android'; }
 
-  constructor({ eventBus, registry, clock = null, ackTimeoutMs = ANDROID_ACK_TIMEOUT_MS, backgroundAckTimeoutMs = ANDROID_BACKGROUND_ACK_TIMEOUT_MS, logger } = {}) {
+  constructor({ eventBus, registry, clock = null, ackTimeoutMs = ANDROID_ACK_TIMEOUT_MS, backgroundAckTimeoutMs = ANDROID_BACKGROUND_ACK_TIMEOUT_MS, issueReplyChallenge = null, logger } = {}) {
     super();
+    this.#issueReplyChallenge = typeof issueReplyChallenge === 'function' ? issueReplyChallenge : null;
     this.#eventBus = eventBus;
     this.#registry = registry;
     this.#clock = clock;
@@ -97,6 +103,31 @@ export class AndroidAppPushAdapter extends INotificationChannel {
       });
       waiting.resolve(true);
     });
+  }
+
+  /**
+   * A message read aloud in the car can be answered by voice. The answer is a
+   * `notification:press` (action CAR_REPLY) that needs a proof over a nonce issued
+   * to that one phone, so each phone gets its own. Without an issuer, or when it
+   * refuses, the message goes without one and the phone offers no reply.
+   */
+  #withCarReply(notification, intent, deviceId) {
+    if (notification.car?.mode !== 'speak' || !this.#issueReplyChallenge) return notification;
+    let reply = null;
+    try {
+      reply = this.#issueReplyChallenge({ deviceId, subject: intent.id });
+    } catch (error) {
+      this.#logger?.warn?.('notification.android.car-reply-challenge-failed', { id: intent.id, deviceId, error: error.message });
+    }
+    if (!reply?.id || !reply?.nonce) return notification;
+    this.#carSaid.set(intent.id, notification.car.spoken);
+    while (this.#carSaid.size > 50) this.#carSaid.delete(this.#carSaid.keys().next().value);
+    return { ...notification, car: { ...notification.car, reply: { nonceId: reply.id, nonce: reply.nonce, expiresAt: reply.expiresAt ?? null } } };
+  }
+
+  /** What the car message with this id said, while it is still among the newest 50. */
+  carMessageText(id) {
+    return this.#carSaid.get(id) ?? null;
   }
 
   #targets(intent) {
@@ -118,8 +149,9 @@ export class AndroidAppPushAdapter extends INotificationChannel {
 
     const waits = new Map();
     this.#pending.set(intent.id, waits);
-    const message = { type: 'push.notification', notification: toAndroidWire(intent) };
+    const notification = toAndroidWire(intent);
     const attempts = devices.map((device) => {
+      const message = { type: 'push.notification', notification: this.#withCarReply(notification, intent, device.deviceId) };
       const timeoutMs = this.#timeoutFor(device, intent);
       const acked = new Promise((resolve) => {
         const timer = setTimeout(() => resolve(false), timeoutMs);

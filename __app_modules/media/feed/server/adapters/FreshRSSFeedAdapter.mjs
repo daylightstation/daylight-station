@@ -2,7 +2,7 @@
  * FreshRSSFeedAdapter
  *
  * Wraps FreshRSS Google Reader API for structured feed access.
- * Authenticates per-user via API key from auth/freshrss.yml.
+ * Authenticates per-user via API key from the user's freshrss credential.
  *
  * GReader API base: /api/greader.php/reader/api/0/
  *
@@ -16,20 +16,20 @@ const GREADER_BASE = '/api/greader.php/reader/api/0';
 
 export class FreshRSSFeedAdapter {
   #freshrssHost;
-  #dataService;
+  #configService;
   #fetchFn;
   #logger;
 
   /**
    * @param {Object} config
    * @param {string} config.freshrssHost - FreshRSS server URL
-   * @param {Object} config.dataService - DataService for reading user auth
+   * @param {Object} config.configService - ConfigService, the user's freshrss credential
    * @param {Function} [config.fetchFn] - fetch implementation (for testing)
    * @param {Object} [config.logger]
    */
-  constructor({ freshrssHost, dataService, fetchFn, logger = console }) {
+  constructor({ freshrssHost, configService, fetchFn, logger = console }) {
     this.#freshrssHost = freshrssHost;
-    this.#dataService = dataService;
+    this.#configService = configService;
     this.#fetchFn = fetchFn || globalThis.fetch;
     this.#logger = logger;
   }
@@ -39,7 +39,7 @@ export class FreshRSSFeedAdapter {
    * @private
    */
   #getApiKey(username) {
-    const auth = this.#dataService.user.read('auth/freshrss', username);
+    const auth = this.#configService.getUserAuth('freshrss', username);
     if (!auth?.key) throw new Error('FreshRSS API key not configured');
     return auth.key;
   }

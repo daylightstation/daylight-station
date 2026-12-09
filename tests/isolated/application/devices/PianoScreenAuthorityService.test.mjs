@@ -10,7 +10,7 @@ function makeLogger() {
 }
 
 /**
- * A stateful FKB-like device. `getStatus()` reflects an internal screenOn that
+ * A stateful kiosk-like device. `getStatus()` reflects an internal screenOn that
  * `setScreen()` mutates — models a healthy device that obeys commands. Tests can
  * force drift via `_setScreenOn` to simulate the browser turning the panel on.
  */

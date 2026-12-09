@@ -172,6 +172,15 @@ public class ScreenCommandsTest {
         assertTrue(list.optBoolean("shuffle"));
     }
 
+    /** A list handed off mid-way starts at the item playing (canonical id); one item never carries it. */
+    @Test public void aListHandOffNamesTheItemToStartAt() {
+        JSONObject list = ScreenCommands.load("d", "queue", "text:talk/ldsgc/ldsgc202510", false, "readalong:talks/ldsgc202510/25");
+        assertEquals("text:talk/ldsgc/ldsgc202510", list.optString("queue"));
+        assertEquals("talk:ldsgc/ldsgc202510/25", list.optString("startItem"));
+        assertFalse(ScreenCommands.load("d", "play", "plex:7", false, "plex:8").has("startItem"));
+        assertFalse(ScreenCommands.load("d", "queue", "plex:6", false, "").has("startItem"));
+    }
+
     /** A text container goes to the screen as it is: only one item's id is made canonical. */
     @Test public void aLoadPassesAContainerAsItIs() {
         assertEquals("talk:ldsgc202510", ScreenCommands.load("d", "queue", "talk:ldsgc202510", false).optString("queue"));

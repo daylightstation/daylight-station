@@ -1,4 +1,5 @@
 import { deliveryObservationSummary } from './lib/recovery/deliveryObservation.js';
+import { hasNoNativeTimeline, isRemoteTimeline } from './lib/remoteTimeline.js';
 import { heldQueueStart } from './lib/heldQueueStart.js';
 import { createRecoveryIdentity, recoverySessionKey, sameRecoveryTarget } from './lib/recovery/recoveryIdentity.js';
 import { getRecoveryLedger } from './lib/recoveryLedger.js';
@@ -42,6 +43,7 @@ import { OnDeckCard } from './components/OnDeckCard.jsx';
 import { advanceSteps } from './advanceSteps.js';
 import { getPlayerQueueOpRegistry } from './lib/queueOpRegistry.js';
 import { getNaturalEndPolicy } from './lib/naturalEndPolicy.js';
+import { episodePlaceToOpen } from './lib/episodePlace.js';
 import { AuxiliaryPlayerContext } from './lib/auxiliaryPlayerContext.js';
 import { getTrackOwner, hasTrackOwners, subscribeTrackOwners } from './lib/trackPolicy.js';
 import { trackEngineFor } from './lib/engineTracks.js';
@@ -55,7 +57,7 @@ import { REVIEW_ACTIVE } from "../player-support/reviewParams.js";
 import { DaylightAPI } from '../../../../frontend/src/lib/api.mjs';
 import { seekToLiveEdge } from "../media/liveEdge.js";
 import { problemClearedByPlaying } from './lib/lastProblem.js';
-import { queueStartIndex } from './lib/queueStart.js';
+import { queueStartIndex, queueRequestQuery } from './lib/queueStart.js';
 import { getActionBus } from "../../../../frontend/src/lib/input/ActionBus.js";
 import {
   hasNativePlaybackRenderer,
@@ -127,10 +129,10 @@ const isShuffleParam = (v) => v === true || v === 1 || v === '1' || v === 'true'
  * pick of the container, and a surround-segments pick is a bare clip: no
  * `segment` window and no `surround` (2026-12-02, a whole concert with no frame).
  */
-async function resolveQueueCommand(contentId, { clearRest, containerAware = false, shuffle = false, quality, signal }) {
+async function resolveQueueCommand(contentId, { clearRest, containerAware = false, shuffle = false, startItem = null, quality, signal }) {
   if (clearRest || containerAware) {
     try {
-      const queue = await DaylightAPI(`api/v1/queue/${contentId}${shuffle ? '?shuffle=true' : ''}`, {}, 'GET', { signal });
+      const queue = await DaylightAPI(`api/v1/queue/${contentId}${queueRequestQuery({ shuffle, startItem })}`, {}, 'GET', { signal });
       if (signal.aborted) return null;
       if (Array.isArray(queue?.items) && queue.items.length > (clearRest ? 0 : 1)) {
         const items = queue.items.map(item => item.format === 'audio' || item.mediaType === 'audio'
@@ -855,6 +857,8 @@ const Player = forwardRef(function Player(props, ref) {
   }, [currentMediaGuid, requestedRendererContentId, cancelPendingRendererOperation, clearRemountTimer]);
 
   const effectiveMeta = resolvedMeta || singlePlayerProps || null;
+  // A paused TV episode on a screen offers its season (Down) and show (Up).
+  const episodePlace = useMemo(() => episodePlaceToOpen(effectiveMeta), [effectiveMeta]);
   const plexId = queue?.plex || play?.plex || effectiveMeta?.plex || effectiveMeta?.assetId || null;
 
   // Live now-playing mirror for external session bridges (screen-framework
@@ -2041,6 +2045,14 @@ const Player = forwardRef(function Player(props, ref) {
   // Self-contained formats (titlecard, etc.) have no media element —
   // suppress the resilience overlay which would never exit startup.
   const isSelfContainedFormat = effectiveMeta?.format === 'titlecard';
+  // A remote-timeline item (a phone on the playback hub) plays an endless live
+  // stream whose clock means nothing; its renderer keeps that stream alive and
+  // the phone owns the position. Startup deadlines, stall jolts and remounts
+  // would only loop "Recovering…" on it (see remoteTimeline.js).
+  const isRemoteTimelineItem = isRemoteTimeline(effectiveMeta) || isRemoteTimeline(activeSource);
+  // No native position to restart, carry or seek to (live or remote timeline).
+  const noNativeTimeline = isRemoteTimelineItem
+    || hasNoNativeTimeline(effectiveMeta) || hasNoNativeTimeline(activeSource);
 
   const { overlayProps, cancelDeadline, requestRecovery } = useMediaResilience({
     getMediaEl: transportAdapter.getMediaEl,
@@ -2076,7 +2088,7 @@ const Player = forwardRef(function Player(props, ref) {
     // Self-contained formats (titlecard) have no media element — disable resilience monitoring
     held: heldForCurrentVisit,
     requestHeld,
-    disabled: isSelfContainedFormat
+    disabled: isSelfContainedFormat || isRemoteTimelineItem
   });
 
   // Cancel stale resilience deadline when media guid changes.
@@ -2216,11 +2228,11 @@ const Player = forwardRef(function Player(props, ref) {
       requireObserver: observerIds.length > 0,
       source: 'queue-natural-completion',
       format: effectiveMeta?.format ?? activeSource?.format ?? null,
-      isLive: effectiveMeta?.isLive === true || activeSource?.isLive === true,
+      isLive: noNativeTimeline,
     });
     if (!result.ok) repeatRestartGateRef.current = null;
-  }, [activeSource?.format, activeSource?.isLive, beginRendererBoundary, completionAssetId,
-    effectiveMeta?.format, effectiveMeta?.isLive, issueOwnerRevision, playbackMetrics.seconds, beginRecoveryVisit]);
+  }, [activeSource?.format, beginRendererBoundary, completionAssetId,
+    effectiveMeta?.format, noNativeTimeline, issueOwnerRevision, playbackMetrics.seconds, beginRecoveryVisit]);
   // Latest-state actions handed to a natural-end policy. Held in a ref so a
   // policy acting seconds later (countdown, similar lookup) never runs a
   // stale closure.
@@ -2531,6 +2543,13 @@ const Player = forwardRef(function Player(props, ref) {
     || exposedMediaRef.current
     || null;
 
+  // The registered controller's own state when it is a remote timeline (its
+  // element clock is a live stream's), else null.
+  const readRemoteTimelineState = () => withTransport(
+    (api) => (api.remoteTimeline === true ? api.getPlaybackState?.() ?? null : null),
+    () => null,
+  );
+
   const stopOwner = useCallback(() => {
     // Stop retains the queue, so an independently requested Add can still append.
     retireQueueLookups(PLAYBACK_START_QUEUE_OPS);
@@ -2540,11 +2559,16 @@ const Player = forwardRef(function Player(props, ref) {
     cancelPendingRendererOperation('stop');
     ownerStoppedRef.current = true;
     stoppedSeekRef.current = null;
+    // A controller that owns Stop (a remote timeline: pause the phone, keep
+    // its live stream) does it itself; otherwise Stop is native.
+    if (withTransport((api) => (typeof api.stop === 'function' ? (api.stop(), true) : false), () => false)) {
+      return { ok: true };
+    }
     const el = _getMediaElFallback();
     try { el?.pause?.(); } catch { /* best-effort native Stop */ }
     try { if (el) el.currentTime = 0; } catch { /* non-seekable source */ }
     return { ok: true };
-  }, [cancelPendingRendererOperation, issueOwnerRevision, acceptRecoveryIntent, retireQueueLookups]);
+  }, [cancelPendingRendererOperation, issueOwnerRevision, acceptRecoveryIntent, retireQueueLookups, withTransport]);
 
   const playOwner = useCallback(() => {
     const restarting = ownerStoppedRef.current;
@@ -2559,7 +2583,9 @@ const Player = forwardRef(function Player(props, ref) {
       return { ok: true };
     }
     const format = effectiveMeta?.format ?? activeSource?.format;
-    const live = effectiveMeta?.isLive === true || activeSource?.isLive === true;
+    // A live or remote-timeline item has no native position to restart from:
+    // Play goes straight to its controller (a remote timeline: the phone).
+    const live = noNativeTimeline;
     if (restarting && mountedMediaRegistrationRef.current?.node && !live
       && ['audio', 'video', 'hls_video', 'dash_video'].includes(format)) {
       // A new visit commits a fresh native binding. Retired callbacks remain
@@ -2585,7 +2611,7 @@ const Player = forwardRef(function Player(props, ref) {
       () => _getMediaElFallback()?.play?.(),
     );
   }, [issueOwnerRevision, withTransport, playQueue, queueSnapshot, applyQueueSnapshot, setTargetTimeSeconds, beginRecoveryVisit, acceptRecoveryIntent,
-    effectiveMeta?.format, effectiveMeta?.isLive, effectiveMeta?.segment?.start, activeSource?.format, activeSource?.isLive,
+    effectiveMeta?.format, noNativeTimeline, effectiveMeta?.segment?.start, activeSource?.format,
     beginRendererBoundary, completionAssetId]);
 
   const pauseOwner = useCallback(() => {
@@ -2633,6 +2659,14 @@ const Player = forwardRef(function Player(props, ref) {
 
   const seekOwnerRelative = useCallback((delta) => {
     if (!Number.isFinite(delta)) return false;
+    // A controller with its own relative seek (a remote timeline, whose element
+    // clock is a live stream's) takes the delta as given.
+    const relative = withTransport((api) => (typeof api.seekRelative === 'function' ? api : null), () => null);
+    if (relative) {
+      acceptRecoveryIntent('seek');
+      relative.seekRelative(delta);
+      return true;
+    }
     const el = _getMediaElFallback();
     const current = Number.isFinite(el?.currentTime)
       ? el.currentTime
@@ -2642,7 +2676,7 @@ const Player = forwardRef(function Player(props, ref) {
       : withTransport((api) => api.getDuration?.(), () => null);
     const target = Math.max(0, Number(current || 0) + delta);
     return seekOwner(Number.isFinite(duration) && duration > 0 ? Math.min(target, duration) : target);
-  }, [seekOwner, withTransport]);
+  }, [seekOwner, withTransport, acceptRecoveryIntent]);
 
   const adoptSessionSnapshot = useCallback((incoming, options = {}) => {
     if (options.reason === 'recovery-quality' && !sameRecoveryTarget(options.target, recoveryIdentity.getTarget())) {
@@ -2655,7 +2689,8 @@ const Player = forwardRef(function Player(props, ref) {
     // A live item has no position to carry (a move, a restore): it mounts at
     // its live edge, with no renderer boundary or start seek, as a local
     // adoption does (PlayerBridge). The boundary refuses live by design.
-    const adoptsLive = adoptedCurrent?.isLive === true || adopted.currentItem?.isLive === true;
+    // A remote-timeline item likewise: the phone holds its position.
+    const adoptsLive = hasNoNativeTimeline(adoptedCurrent) || hasNoNativeTimeline(adopted.currentItem);
     // Which observers must ack the new renderer before its operation starts.
     // A caller that names them (the session bridge) is taken as given; a
     // local caller (the held card's Lower quality, the quality ladder) names
@@ -2681,7 +2716,7 @@ const Player = forwardRef(function Player(props, ref) {
       source: 'legacy-adoption',
       target: options.reason === 'recovery-quality' ? options.target : undefined,
       format: adoptedCurrent.format,
-      isLive: adoptedCurrent.isLive === true,
+      isLive: hasNoNativeTimeline(adoptedCurrent),
     };
     if (boundaryRequest) {
       const boundaryInspected = inspectRendererBoundaryRequest(boundaryRequest);
@@ -2874,7 +2909,11 @@ const Player = forwardRef(function Player(props, ref) {
       });
     },
     // Original content time is opt-in; legacy transport getCurrentTime stays native.
-    getContentTime: () => readContentPosition(_getMediaElFallback()?.currentTime, nowPlayingRef.current?.item?.contentTimeline),
+    getContentTime: () => {
+      const remote = readRemoteTimelineState();
+      if (remote && Number.isFinite(remote.currentTime)) return remote.currentTime;
+      return readContentPosition(_getMediaElFallback()?.currentTime, nowPlayingRef.current?.item?.contentTimeline);
+    },
     getCurrentTime: () => {
       const t = withTransport((api) => api.getCurrentTime?.());
       if (Number.isFinite(t)) return t;
@@ -2988,6 +3027,10 @@ const Player = forwardRef(function Player(props, ref) {
       if (ownerStoppedRef.current) return queueSnapshot.items.length > 0 ? 'ready' : 'idle';
       if (playQueue.length === 0 && queueSnapshot.items.length > 0) return 'ready';
       if (queueSnapshot.items.length === 0 && playQueue.length === 0) return 'idle';
+      // A remote timeline's live stream always plays; the phone says whether
+      // the item is playing or paused.
+      const remote = readRemoteTimelineState();
+      if (remote) return remote.isPaused ? 'paused' : 'playing';
       return null;
     },
     adoptSessionSnapshot,
@@ -3113,6 +3156,10 @@ const Player = forwardRef(function Player(props, ref) {
         playbackLog('remote-rate-refused', { reason: 'live', value: payload.value }, { level: 'info' });
         return fail('RATE_UNSUPPORTED', 'Playback speed cannot change on a live stream');
       }
+      if (isRemoteTimelineItem) {
+        playbackLog('remote-rate-refused', { reason: 'remote-timeline', value: payload.value }, { level: 'info' });
+        return fail('RATE_UNSUPPORTED', "Playback speed is set on the phone playing this item");
+      }
       // Only a native video or audio renderer applies a rate: a readalong or
       // singalong scroller, an image, an app or an embed would ignore it.
       if (!hasNativePlaybackRenderer(format ?? mediaType ?? 'video')) {
@@ -3153,6 +3200,7 @@ const Player = forwardRef(function Player(props, ref) {
       clearRest: op === 'play-now' && payload.clearRest,
       containerAware: op === 'play-now' && payload.clearRest === undefined,
       shuffle: isShuffleParam(payload.shuffle),
+      startItem: payload.startItem ?? null,
       quality,
       signal,
     }))
@@ -3261,7 +3309,7 @@ const Player = forwardRef(function Player(props, ref) {
     }
 
     pushOnDeck(item, { displaceToQueue: !!onDeckCfg?.displace_to_queue });
-  }, [queueSnapshot, applyQueueSnapshot, issueOwnerRevision, setRepeatMode, setIsContinuous, setOwnerVolume, setOwnerPlaybackRate, effectiveMeta?.format, effectiveMeta?.mediaType, effectiveMeta?.contentId, activeSource?.format, activeSource?.mediaType, activeSource?.contentId, playQueue, onDeck, onDeckCfg, pushOnDeck, flashOnDeck, playNow, replaceQueue, append, playerInstanceId, queueShader, classes, setShader, setShaderUserCycled, stopOwner, playOwner, pauseOwner, toggleOwner, seekOwner, seekOwnerRelative, advance, isQueue, singleAdvance, effectiveMeta?.isLive, activeSource?.isLive, beginRecoveryVisit, retryHeldPlayback, retireQueueLookups]);
+  }, [queueSnapshot, applyQueueSnapshot, issueOwnerRevision, setRepeatMode, setIsContinuous, setOwnerVolume, setOwnerPlaybackRate, effectiveMeta?.format, effectiveMeta?.mediaType, effectiveMeta?.contentId, activeSource?.format, activeSource?.mediaType, activeSource?.contentId, playQueue, onDeck, onDeckCfg, pushOnDeck, flashOnDeck, playNow, replaceQueue, append, playerInstanceId, queueShader, classes, setShader, setShaderUserCycled, stopOwner, playOwner, pauseOwner, toggleOwner, seekOwner, seekOwnerRelative, advance, isQueue, singleAdvance, effectiveMeta?.isLive, activeSource?.isLive, isRemoteTimelineItem, beginRecoveryVisit, retryHeldPlayback, retireQueueLookups]);
 
   // Register once in mount order while the ref supplies the latest stateful
   // callback. Re-registering on every queue change would let a background
@@ -3301,6 +3349,7 @@ const Player = forwardRef(function Player(props, ref) {
       />
       <PlayerOverlayPaused
         {...overlayProps}
+        episodePlace={episodePlace}
         isExhausted={heldForCurrentVisit || overlayProps.isExhausted}
         suppressForBlackout={suppressOverlaysForBlackout}
         suppressPauseOverlay={props.suppressPauseOverlay}

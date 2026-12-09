@@ -34,6 +34,12 @@ public final class MiniPlayer {
 
     /** The extra that makes Now playing open its target picker (Play on…); NowPlayingActivity reads it. */
     public static final String EXTRA_PICKER = "np.picker";
+    /**
+     * The extras that make Now playing open its picker to move a phone playing to home (audio intake) to a
+     * screen: the phone's source id and its name. The Devices tab's Speakers sends them; NowPlayingActivity reads them.
+     */
+    public static final String EXTRA_INTAKE_MOVE = "np.intakeMove";
+    public static final String EXTRA_INTAKE_NAME = "np.intakeName";
 
     /** The mini player's view tag: a line drawn over the screen (a keep in progress) sits above it. */
     public static final String VIEW_TAG = "daylight.miniPlayer";

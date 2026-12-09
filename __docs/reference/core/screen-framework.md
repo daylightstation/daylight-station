@@ -410,6 +410,17 @@ input. It is acked with `remote:input-delivered` once delivered. The sender is
 Garmin watch can send the same request over Wi-Fi
 (`__docs/reference/integrations/garmin-watch-remote.md`).
 
+### Remote volume is the screen master
+
+A screen has one volume: the software master in `ScreenVolumeProvider` (the keypad's
+`display:volume`, the volume toast). A remote's volume is that same dial. A `config`
+command with `setting: volume` (`PUT /api/v1/device/:id/session/volume`, 0 to 100, from
+the phone's volume keys) sets the master through `media:config-set`
+(`ScreenActionHandler`), with or without a player mounted, and shows the toast. It never
+changes the player's own level or the OS mixer. The session snapshot's `config.volume` is
+the master × 100 (`SessionSource`), and a master change publishes the snapshot at once,
+so the phone reads back the level it set. A screen with `volume.fixed` ignores it.
+
 **Two trigger sources for overlays:**
 - **Screen-level (subscriptions):** External events (MIDI keyboard, doorbell) auto-invoke overlays per YAML config
 - **Widget-level (programmatic):** Widgets call `showOverlay()` directly (menu item selects video)

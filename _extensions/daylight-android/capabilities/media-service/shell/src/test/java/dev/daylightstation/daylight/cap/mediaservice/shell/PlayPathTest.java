@@ -54,9 +54,11 @@ public class PlayPathTest {
     // ── what a screen is asked to load ──────────────────────────────────────
 
     @Test public void aMediaIdBecomesAScreenLoad() {
-        assertArrayEquals(new String[] { "queue", "plex:5" }, Starting.screenLoad("c:plex:5"));
-        assertArrayEquals(new String[] { "play", "plex:7" }, Starting.screenLoad("p:plex:7|plex:5"));
-        assertArrayEquals(new String[] { "play", "plex:7" }, Starting.screenLoad("p:plex:7"));
+        assertArrayEquals(new String[] { "queue", "plex:5", "" }, Starting.screenLoad("c:plex:5"));
+        // An item inside its list (an episode on its season's page) starts that list's queue at itself, never alone.
+        assertArrayEquals(new String[] { "queue", "plex:5", "plex:7" }, Starting.screenLoad("p:plex:7|plex:5"));
+        assertArrayEquals(new String[] { "play", "plex:7", "" }, Starting.screenLoad("p:plex:7"));
+        assertArrayEquals(new String[] { "play", "plex:7", "" }, Starting.screenLoad("p:plex:7|"));
         assertNull(Starting.screenLoad("root"));
         assertNull(Starting.screenLoad("c:"));
         assertNull(Starting.screenLoad(null));

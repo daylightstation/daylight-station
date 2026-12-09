@@ -8,11 +8,12 @@ import java.nio.file.Files;
  * A marker that says: this app may be device owner, and it is not to apply owner policy.
  *
  * It is a file because three parties that cannot call each other have to agree on it.
- * The lifeline sets it when it releases owner policy for a payload that is broken. The
- * device-admin receiver sets it when ownership is transferred to this app, so that
- * arriving ownership applies nothing by itself. The lockdown payload reads it on every
- * decision and treats the app as not being in owner mode while it exists, and sets or
- * clears it for POST /lockdown/owner/release and /lockdown/owner/resume.
+ * The lifeline sets it when it releases owner policy for a payload that is broken, and the
+ * shell's crash-loop guard when the app keeps dying. The device-admin receiver sets it when
+ * ownership is transferred to this app, so that arriving ownership applies nothing by
+ * itself. The device-owner payload sets and clears it for POST /device-owner/release and
+ * /device-owner/resume; every capability that applies owner policy (lockdown, native-home)
+ * reads it and applies nothing while it exists.
  *
  * It lives beside the payload's state and survives payload swaps, restarts and the
  * lifeline's settings reset.

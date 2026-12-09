@@ -3,8 +3,8 @@
  *
  * The Portal's WebView never sees an IME for the bonded physical keyboard —
  * neither AOSP LatinIME nor fcitx5 with its Hangul plugin emits a composition
- * event for physical keys there (see `_extensions/portal-keys/README.md`). So
- * composition happens in the page.
+ * event for physical keys there, and the Daylight app delivers the keyboard
+ * as raw key events. So composition happens in the page.
  *
  * Input is keyed off `KeyboardEvent.code`, never `key`, so the result does not
  * depend on whatever layout Android believes is attached.

@@ -25,11 +25,14 @@ const STRAVA_DESC_LIMIT = 700;
  * @param {Object} session - Parsed session YAML data
  * @param {Object} [currentActivity] - Current provider activity (for skip logic)
  * @param {Object} [warmupConfig] - { warmup_labels, warmup_description_tags, warmup_title_patterns }
+ * @param {Object} [options]
+ * @param {{startMs: number, endMs: number}|null} [options.window] - the activity's own
+ *   span. When given, only what happened during it is described (see withinActivityWindow).
  * @returns {{ name: string|null, description: string|null }|null}
  *   null if nothing to enrich
  */
-export function buildActivityDescription(session, currentActivity = {}, warmupConfig = null) {
-  const events = session?.timeline?.events || [];
+export function buildActivityDescription(session, currentActivity = {}, warmupConfig = null, { window = null } = {}) {
+  const events = withinActivityWindow(session?.timeline?.events || [], window);
 
   // Extract media events — separate episodes from music tracks
   const mediaEvents = events.filter(e => e?.type === 'media');
@@ -144,6 +147,60 @@ export function buildActivityDescription(session, currentActivity = {}, warmupCo
   }
 
   return { name, description };
+}
+
+// An item counts toward an activity when at least this much of it played
+// inside the activity, or at least half of it did (a short song wholly inside).
+const MIN_WINDOW_OVERLAP_MS = 60 * 1000;
+// A memo is often recorded just after the workout ends.
+const MEMO_GRACE_MS = 10 * 60 * 1000;
+
+/**
+ * Keep only the events that belong to ONE person's activity.
+ *
+ * A household session can outlast any one participant: the kids carry on
+ * after a parent has stopped their watch. Described whole, the parent's
+ * activity was titled after a kids' video that started 48 s before their
+ * watch stopped and ran another hour (2026-12-08). With the activity's own
+ * span, media must have played inside it (MIN_WINDOW_OVERLAP_MS, or half of
+ * the item), and a kept item is clipped to the span so ranking weighs only
+ * the part this person was there for; its per-item rings no longer apply to
+ * the clipped part and are dropped (ranking then falls back to time).
+ * Voice memos count from the start to MEMO_GRACE_MS after the end.
+ * Without a window, events pass through unchanged.
+ */
+export function withinActivityWindow(events, window) {
+  const startMs = window?.startMs;
+  const endMs = window?.endMs;
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return events;
+  const out = [];
+  for (const event of events) {
+    if (event?.type === 'voice_memo') {
+      const at = event.timestamp;
+      if (!Number.isFinite(at) || (at >= startMs && at <= endMs + MEMO_GRACE_MS)) out.push(event);
+      continue;
+    }
+    if (event?.type !== 'media') { out.push(event); continue; }
+    const data = event.data || {};
+    const itemStart = Number.isFinite(data.start) ? data.start : event.timestamp;
+    const itemEnd = Number.isFinite(data.end) ? data.end
+      : (Number.isFinite(itemStart) && Number.isFinite(data.durationSeconds) ? itemStart + data.durationSeconds * 1000 : itemStart);
+    if (!Number.isFinite(itemStart)) { out.push(event); continue; }
+    // A span that is missing or runs backwards (some recorded media events end
+    // before they start) says nothing about how long it played: such an item
+    // belongs to the activity when it started inside it.
+    if (!(itemEnd > itemStart)) {
+      if (itemStart >= startMs && itemStart <= endMs) out.push(event);
+      continue;
+    }
+    const overlap = Math.min(itemEnd, endMs) - Math.max(itemStart, startMs);
+    const span = Math.max(0, itemEnd - itemStart);
+    if (overlap <= 0 || (overlap < MIN_WINDOW_OVERLAP_MS && overlap < span / 2)) continue;
+    if (itemStart >= startMs && itemEnd <= endMs) { out.push(event); continue; }
+    const { rings: _rings, ...rest } = data;
+    out.push({ ...event, data: { ...rest, start: Math.max(itemStart, startMs), end: Math.min(itemEnd, endMs) } });
+  }
+  return out;
 }
 
 // The exact openings of the blocks this module writes. Quoted blocks

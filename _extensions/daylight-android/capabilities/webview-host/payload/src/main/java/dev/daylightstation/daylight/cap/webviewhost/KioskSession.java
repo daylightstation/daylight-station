@@ -246,8 +246,43 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         }
     }
 
+    /** When something last happened in the window: a touch, a key, a page load. Main thread. */
+    private long lastActivityAt;
+    private final Runnable idleCheck = new Runnable() {
+        @Override public void run() {
+            if (!resumed || activity == null) return;
+            int idleSec = 0;
+            try { idleSec = (Integer) core.settings().get("webview.closeIdleSec"); } catch (RuntimeException ignored) { }
+            if (idleSec <= 0) return;
+            boolean sound = false;
+            try {
+                android.media.AudioManager am = (android.media.AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+                sound = am != null && am.isMusicActive();
+            } catch (RuntimeException ignored) { }
+            if (IdleClose.due(System.currentTimeMillis(), lastActivityAt, idleSec, sound)) {
+                closeWindow("idle " + idleSec + " s");
+                return;
+            }
+            ui.postDelayed(this, IdleClose.CHECK_MS);
+        }
+    };
+
+    private void touched() { lastActivityAt = System.currentTimeMillis(); }
+
+    /** Close the kiosk window; what is beneath it (the native home) is in front again. */
+    private void closeWindow(String why) {
+        Activity a = activity;
+        if (a == null) return;
+        note("window closed (" + why + ")");
+        ui.removeCallbacks(idleCheck);
+        a.finish();
+    }
+
     @Override public void onHostResumed() {
         resumed = true;
+        touched();
+        ui.removeCallbacks(idleCheck);
+        ui.postDelayed(idleCheck, IdleClose.CHECK_MS);
         openPendingLink(true);
         applyWindowFlags();
         long now = System.currentTimeMillis();
@@ -262,6 +297,7 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
 
     @Override public void onHostPaused() {
         resumed = false;
+        ui.removeCallbacks(idleCheck);
         clearPortalFrames();
         pausedAt = System.currentTimeMillis();
         String to = pausedAt - lastLaunchAt < 3000 ? lastLaunched : null;
@@ -284,6 +320,7 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
             if (!down) hideCustomView();
             return true;
         }
+        touched();
         KeyRouter.Decision d = KeyRouter.route(ev.getKeyCode(), down, ev.getRepeatCount(), backMode,
                 KeyRouter.parseIntercept(str("webview.interceptKeys")),
                 KeyRouter.parseKeyActionsOrEmpty(str("webview.keyActions")));
@@ -302,6 +339,13 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
                             || CallCapturePolicy.serviceRoot(shortcutLaunch, mainUrl))) finishPhoneShortcut();
                     else if (web != null && web.canGoBack()) web.goBack();
                     else if (activity != null) activity.finish();
+                    return true;
+                case CLOSE:
+                    closeWindow("Back");
+                    return true;
+                case HISTORY_STAY:
+                    // A kiosk: Back steps back through the page history and stops at its start.
+                    if (web != null && web.canGoBack()) web.goBack();
                     return true;
                 case RELOAD:
                     if (web != null) {
@@ -604,12 +648,29 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         }
     }
 
-    private PianoPage pianoPage;
+    private volatile PianoPage pianoPage;
     private volatile boolean midiStopped;
-    private final PianoRepair pianoRepair = new PianoRepair();
+    /** When the piano page last took from the bridge: a status poll or a frame read. 0 when never. */
+    private volatile long pianoTakenAt;
 
-    private synchronized void detachPiano() {
-        if (pianoPage != null) core.notes().unsubscribe(pianoPage);
+    /** Carries the transport's frames into whichever page subscribed last. */
+    private volatile dev.daylightstation.daylight.core.spi.PianoTransport.Listener transportFrames;
+
+    private synchronized void detachPiano() { detachPiano(true); }
+
+    /** {@code release}: stop what the page's transport calls started. False only when the same page re-subscribes. */
+    private synchronized void detachPiano(boolean release) {
+        if (pianoPage != null) {
+            core.notes().unsubscribe(pianoPage);
+            // The page is gone, so is whatever it was playing or recording: a reload, a
+            // navigation or a renderer rebuild must never leave the piano playing.
+            dev.daylightstation.daylight.core.spi.PianoTransport t = core.services().find(dev.daylightstation.daylight.core.spi.PianoTransport.class);
+            if (t != null) {
+                if (release) t.release(pianoPage.token);
+                if (transportFrames != null) t.unlisten(transportFrames);
+            }
+        }
+        transportFrames = null;
         pianoPage = null;
     }
 
@@ -618,30 +679,76 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         if (midiStopped || !"piano".equals(core.deviceId()) || out == null || !origins.allows(mainUrl)
                 || !BridgeDispatcher.pianoPath(mainUrl) || !tokens.topFrame(token)) return "";
         if ("pianoSubscribe".equals(method)) {
-            detachPiano();
+            // The same document subscribing again keeps its playback; a new one ends the old one's.
+            detachPiano(pianoPage == null || !token.equals(pianoPage.token));
             pianoPage = new PianoPage(token, () -> ui.post(() -> {
                 if (web != null && !errorPage && origins.allows(mainUrl) && BridgeDispatcher.pianoPath(mainUrl))
                     web.evaluateJavascript("window.dispatchEvent(new Event('daylight:midiready'))", null);
             }));
             core.notes().subscribe(pianoPage);
+            dev.daylightstation.daylight.core.spi.PianoTransport transport = core.services().find(dev.daylightstation.daylight.core.spi.PianoTransport.class);
+            if (transport != null) {
+                transportFrames = pianoPage::offerFrame;
+                transport.listen(transportFrames);
+            }
             return "true";
         }
         if (pianoPage == null || !token.equals(pianoPage.token)) return "";
         switch (method) {
-            case "pianoRead": return pianoPage.drain();
-            case "pianoUnsubscribe": detachPiano(); return "true";
+            case "pianoRead": pianoTakenAt = System.currentTimeMillis(); return pianoPage.drain();
+            // The page is still here (the shim unsubscribes before every re-subscribe), so what
+            // it plays keeps playing; navigation and teardown are what release it.
+            case "pianoUnsubscribe": detachPiano(false); return "true";
             case "pianoStatus":
+                pianoTakenAt = System.currentTimeMillis();
                 JSONObject status = core.status().collect(dev.daylightstation.daylight.core.StatusBoard.Surface.FRAME, new JSONObject());
                 JSONObject result = new JSONObject().put("type", "status");
                 for (String key : new String[]{"speakerOk", "outVerified", "midiInOpen", "midiWriteOpen"})
                     if (status.opt(key) instanceof Boolean) result.put(key, status.getBoolean(key));
                 return result.toString();
-            case "pianoRepair": return String.valueOf(pianoRepair.start(token, out, bridgeExec));
-            case "pianoRepairResult": return pianoRepair.result(token);
+            case "pianoDoctor": case "pianoDoctorCheck": case "pianoDoctorFix": case "pianoMaintenance":
+                return doctorCall(method, arg);
             case "pianoSend": return String.valueOf(PianoPage.send(out, arg));
+            case "pianoSeq":
+                return PianoPage.seq(core.services().find(dev.daylightstation.daylight.core.spi.PianoTransport.class), token, arg);
             default: return "";
         }
     }
+
+    /** The page's view of the piano doctor. The doctor runs in midi-bridge, on its own thread. */
+    private String doctorCall(String method, String arg) throws Exception {
+        dev.daylightstation.daylight.core.spi.PianoDoctorAccess doctor = core.services().find(dev.daylightstation.daylight.core.spi.PianoDoctorAccess.class);
+        if (doctor == null) return "";
+        switch (method) {
+            case "pianoDoctor": { JSONObject summary = doctor.summary(); return summary == null ? "" : summary.toString(); }
+            case "pianoDoctorCheck": return String.valueOf(doctor.requestCheck("page"));
+            case "pianoDoctorFix": return String.valueOf(doctor.requestFix("page"));
+            default: {
+                if (arg.length() > 2048) return "";
+                JSONObject request = new JSONObject(arg);
+                doctor.maintenance(request.getString("event"), request.optJSONObject("detail"));
+                return "true";
+            }
+        }
+    }
+
+    /** The piano doctor's last layer: is the piano page listening? */
+    final dev.daylightstation.daylight.core.spi.PianoPageWitness pianoWitness = new dev.daylightstation.daylight.core.spi.PianoPageWitness() {
+        @Override public State state() {
+            boolean visible = "piano".equals(core.deviceId()) && visibleKioskPage() && BridgeDispatcher.pianoPath(mainUrl);
+            long at = pianoTakenAt;
+            return new State(visible, pianoPage != null, at == 0 ? -1 : System.currentTimeMillis() - at);
+        }
+        @Override public boolean resubscribe() {
+            // The page's next status poll finds no subscription and makes a new one.
+            detachPiano();
+            return true;
+        }
+        @Override public boolean reload() {
+            try { loadAccepted(reloadUrl()); return true; }
+            catch (Exception e) { return false; }
+        }
+    };
 
     private String shim() {
         return BridgeScript.shim(sessionKey, core.payloadVersion(), core.deviceId(), WebViewHostCapability.pinMediaOffered(core));
@@ -778,6 +885,7 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
 
     private final class PageClient extends WebViewClient {
         @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            touched();
             if (view != web) return;
             documentCommitted = false;
             clearCallRequests();
@@ -1067,6 +1175,7 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         TouchRoot(Context c) { super(c); }
 
         @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) touched();
             TouchObserver o = touches;
             if (o != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 try { o.onTouchDown(ev.getX(), ev.getY(), getWidth(), getHeight()); } catch (Throwable ignored) { }
@@ -1080,8 +1189,20 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         if (activity == null) return;
         if (keepScreenOn) activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        activity.getWindow().getDecorView().setSystemUiVisibility(immersive ? IMMERSIVE : View.SYSTEM_UI_FLAG_VISIBLE);
+        boolean full = immersive || Boolean.TRUE.equals(core.settings().get("webview.immersive"));
+        activity.getWindow().getDecorView().setSystemUiVisibility(full ? IMMERSIVE : View.SYSTEM_UI_FLAG_VISIBLE);
+        activity.setRequestedOrientation(orientation(String.valueOf(core.settings().get("webview.orientation"))));
     }
+
+    /** webview.orientation as the Activity's requested orientation. */
+    static int orientation(String setting) {
+        if ("landscape".equals(setting)) return android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        if ("portrait".equals(setting)) return android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT;
+        return android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    }
+
+    /** webview.immersive or webview.orientation changed. */
+    void applyWindowSettings() { ui.post(this::applyWindowFlags); }
 
     // ── the page bridge ───────────────────────────────────────────────────────
 
@@ -1204,7 +1325,7 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
     /** Called from the capability's stop(), on any thread. Does not wait for the main thread. */
     void shutdown() {
         detachPortal();
-        synchronized (this) { midiStopped = true; detachPiano(); pianoRepair.stop(); }
+        synchronized (this) { midiStopped = true; detachPiano(); }
         bridgeExec.shutdown();
         ui.post(() -> {
             overlayText = "";

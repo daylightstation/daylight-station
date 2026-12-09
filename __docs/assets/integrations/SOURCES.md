@@ -3,7 +3,7 @@
 The logos identify integrations or providers discussed in the project documentation. The marks belong to their respective owners.
 
 - Audiobookshelf, Buxfer, ClickUp, FreshRSS, GitHub, Gmail, Google Calendar, Goodreads, Home Assistant, Immich, Jellyfin, Joplin, Komga, OwnTracks, Plex, Reddit, Reolink, Strava, Telegram, Todoist, YouTube, and Zigbee2MQTT come from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons/tree/main/png). The [Apache 2.0 license](LICENSE-dashboard-icons.txt) accompanies the collection.
-- FitnessSyncer and Fully Kiosk Browser use their official site icons. [FitnessSyncer](https://static.fitnesssyncer.com/resources/large.png) · [Fully Kiosk Browser](https://www.fully-kiosk.com/content/img/favicon-fully-180.png)
+- FitnessSyncer uses its official site icon. [FitnessSyncer](https://static.fitnesssyncer.com/resources/large.png)
 - GeoPulse comes from the [GeoPulse v2.5.1 app icon](https://github.com/tess1o/geopulse/blob/v2.5.1/frontend/public/apple-touch-icon.png).
 - Jamcorder uses the app icon published by [Jamcorder on the App Store](https://apps.apple.com/us/app/jamcorder/id6486307109).
 - Last.fm and Letterboxd use the [Last.fm touch icon](https://www.last.fm/static/images/lastfm_avatar_applemusic.b06eb8ad89be.png) and [Letterboxd three-dot decal](https://letterboxd.com/about/brand/).

@@ -14,7 +14,7 @@ import "./Menu.scss";
 import MenuNavigationContext from "../../../../../__capabilities/screen-host/browser/menu-context.mjs";
 import { MenuSkeleton } from "./MenuSkeleton.jsx";
 import { ArcadeSelector } from "./ArcadeSelector.jsx";
-import { isFKBAvailable } from "../../../../../frontend/src/lib/fkb.js";
+import { isKioskBridgeAvailable } from "../../../../../frontend/src/lib/kioskBridge.js";
 import { isPlayerKeyboardActive } from "../../../../../__capabilities/playback/browser/player-support/playerKeyboardOwnership.js";
 import { useMenuPerfMonitor } from "./hooks/useMenuPerfMonitor.js";
 
@@ -566,8 +566,8 @@ const MenuItem = React.memo(function MenuItem({
   );
 });
 
-// Cache FKB availability once at module load (won't change during session)
-const _fkbAvailable = isFKBAvailable();
+// Cache kiosk bridge availability once at module load (won't change during session)
+const _kioskBridgeAvailable = isKioskBridgeAvailable();
 
 /**
  * Progressively reveals images beyond the initial viewport.
@@ -1030,7 +1030,7 @@ function MenuItems({
     }
 
     const isAndroid = !!item.android;
-    const isDisabled = item.disabled || (isAndroid && !_fkbAvailable);
+    const isDisabled = item.disabled || (isAndroid && !_kioskBridgeAvailable);
 
     return { item, itemKey, imageSrc, isDisabled };
   }), [items, findKeyForItem]);

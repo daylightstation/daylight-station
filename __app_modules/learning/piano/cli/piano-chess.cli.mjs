@@ -8,8 +8,9 @@
  * move a piece. This CLI is that missing check: it stands in for the player.
  *
  * It drives the DEPLOYED page through the same door the kiosk uses — a fake
- * piano bridge on ws://localhost:8770 (`usePianoBridgeNotes` is bridge-first,
- * so this both satisfies the connect gate and delivers notes). It reads the
+ * piano page bridge (`window.daylight.piano`, which the DaylightStation Android
+ * app injects on the tablet; `usePianoBridgeNotes` subscribes to it), so this
+ * both satisfies the connect gate and delivers notes. It reads the
  * live chord map off the board's own rim (the map is seeded per game and can
  * re-deal, so it must be read, never assumed), plays the chord of a movable
  * White piece twice to pick it up, reads a destination badge, plays that
@@ -24,13 +25,11 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname, resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { WebSocketServer } from 'ws';
 import { chromium } from 'playwright';
 import { INITIAL_FEN, legalMoves } from "../../../../__capabilities/gaming/portable/rulesets/chess/engine.mjs";
 
 export const DEFAULT_URL = 'https://daylightlocal.kckern.net/piano/games/chess';
 const DEFAULT_USER = 'guest';
-const DEFAULT_BRIDGE_PORT = 8770;
 
 // Hold/gap timing against the game's own clocks: the cursor settles a stable
 // chord after 140ms (read on a 25ms tick), and the second recognition must
@@ -58,7 +57,6 @@ export function parseArgs(argv) {
   const options = {
     url: DEFAULT_URL,
     user: DEFAULT_USER,
-    bridgePort: DEFAULT_BRIDGE_PORT,
     timeoutMs: 30_000,
     screenshot: null,
     headed: false,
@@ -69,7 +67,6 @@ export function parseArgs(argv) {
     const token = argv[index];
     if (token === '--url') options.url = requiredValue(argv, index++, token);
     else if (token === '--user') options.user = requiredValue(argv, index++, token);
-    else if (token === '--bridge-port') options.bridgePort = positiveNumber(requiredValue(argv, index++, token), token);
     else if (token === '--timeout') options.timeoutMs = positiveNumber(requiredValue(argv, index++, token), token) * 1000;
     else if (token === '--screenshot') options.screenshot = resolvePath(requiredValue(argv, index++, token));
     else if (token === '--headed') options.headed = true;
@@ -207,52 +204,48 @@ export function pickSource(fen = INITIAL_FEN) {
  * The fake piano bridge                                              *
  * ------------------------------------------------------------------ */
 
+// Runs in the page before any app script: the tablet app's piano page bridge,
+// reduced to what note-in needs. Notes are pushed in from the CLI.
+function installFakePagePiano() {
+  const listeners = new Set();
+  window.__fakePianoFrames = (frames) => { for (const f of frames) for (const fn of listeners) fn(f); };
+  window.__fakePianoSubscribers = () => listeners.size;
+  window.daylight = {
+    deviceId: 'piano',
+    piano: {
+      subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+      send() { return true; },
+    },
+  };
+}
+
 class FakePianoBridge {
-  constructor(port) {
-    this.port = port;
-    this.server = null;
+  constructor() {
+    this.page = null;
   }
 
-  start() {
-    return new Promise((resolve, reject) => {
-      const server = new WebSocketServer({ port: this.port });
-      server.once('listening', () => { this.server = server; resolve(); });
-      server.once('error', (error) => reject(new Error(
-        error?.code === 'EADDRINUSE'
-          ? `port ${this.port} is already taken — a real or leftover piano bridge is running`
-          : `bridge server failed: ${error.message}`,
-      )));
-    });
+  async attach(context) {
+    await context.addInitScript(installFakePagePiano);
   }
 
-  async waitForClient(timeoutMs) {
+  async waitForClient(page, timeoutMs) {
+    this.page = page;
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      if ([...(this.server?.clients ?? [])].some((client) => client.readyState === 1)) return;
+      if (await page.evaluate(() => window.__fakePianoSubscribers?.() ?? 0)) return;
       await sleep(50);
     }
-    throw new Error('the page never connected to the bridge');
+    throw new Error('the page never subscribed to the piano bridge');
   }
 
-  broadcast(frame) {
-    const data = JSON.stringify(frame);
-    for (const client of this.server?.clients ?? []) {
-      if (client.readyState === 1) client.send(data);
-    }
+  broadcast(frames) {
+    return this.page.evaluate((f) => window.__fakePianoFrames(f), frames);
   }
 
   async playChord(notes, { holdMs = CHORD_HOLD_MS } = {}) {
-    for (const note of notes) this.broadcast({ type: 'note.on', note, velocity: 96 });
+    await this.broadcast(notes.map((note) => ({ type: 'note.on', note, velocity: 96 })));
     await sleep(holdMs);
-    for (const note of notes) this.broadcast({ type: 'note.off', note, velocity: 0 });
-  }
-
-  close() {
-    return new Promise((resolve) => {
-      if (!this.server) { resolve(); return; }
-      for (const client of this.server.clients) client.terminate();
-      this.server.close(() => resolve());
-    });
+    await this.broadcast(notes.map((note) => ({ type: 'note.off', note, velocity: 0 })));
   }
 }
 
@@ -305,15 +298,15 @@ export async function verifyPianoChess(options, { onProgress = () => {} } = {}) 
     }
   };
 
-  const bridge = new FakePianoBridge(options.bridgePort);
+  const bridge = new FakePianoBridge();
   let browser = null;
   let page = null;
   try {
-    await step('bridge-listen', `fake piano bridge on ws://localhost:${options.bridgePort}`, () => bridge.start());
 
     await step('page-open', `open ${options.url} and find the board`, async () => {
       browser = await chromium.launch({ headless: !options.headed });
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+      await bridge.attach(context);
       page = await context.newPage();
       page.on('pageerror', (error) => report.pageErrors.push(error.message));
       const target = new URL(options.url);
@@ -326,7 +319,7 @@ export async function verifyPianoChess(options, { onProgress = () => {} } = {}) 
       return { squares };
     });
 
-    await step('bridge-connect', 'the page connects to the bridge', () => bridge.waitForClient(options.timeoutMs));
+    await step('bridge-connect', 'the page subscribes to the piano bridge', () => bridge.waitForClient(page, options.timeoutMs));
 
     const rimMap = await step('read-rim', 'read the live chord map off the board rim', async () => {
       const rim = await page.evaluate(readRimFromDocument, null);
@@ -411,7 +404,6 @@ export async function verifyPianoChess(options, { onProgress = () => {} } = {}) 
     await page?.goto('about:blank', { waitUntil: 'domcontentloaded', timeout: 10_000 }).catch(() => {});
     await new Promise((resolve) => { setTimeout(resolve, 800); });
     await browser?.close().catch(() => {});
-    await bridge.close().catch(() => {});
   }
   return report;
 }
@@ -427,7 +419,6 @@ const USAGE = `Piano Chess playability verifier — plays a real move on the dep
 Options:
   --url <url>          Game route (default ${DEFAULT_URL})
   --user <id>          Kiosk identity (default ${DEFAULT_USER})
-  --bridge-port <n>    Fake piano bridge port (default ${DEFAULT_BRIDGE_PORT})
   --timeout <seconds>  Per-operation timeout (default 30)
   --screenshot <path>  Save the final board (also captures failures)
   --headed             Show Chromium while the verifier plays

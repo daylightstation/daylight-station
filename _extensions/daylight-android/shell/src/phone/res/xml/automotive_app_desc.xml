@@ -2,4 +2,5 @@
 <!-- The sideloaded phone uses Android Auto's standard media browser. -->
 <automotiveApp>
     <uses name="media" />
+    <uses name="notification" />
 </automotiveApp>

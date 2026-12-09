@@ -68,7 +68,7 @@ public class SpecialPermissionsTest {
     interface ThrowingRunnable { void run() throws Exception; }
 
     @Test public void aDeclaredPermissionJoinsTheCapabilitysSetAndTheDeviceListsItsChecksInOrder() throws Exception {
-        DeviceCatalog c = DeviceCatalog.load(root(FULL_SCREEN + BATTERY, null));
+        DeviceCatalog c = Catalogs.load(root(FULL_SCREEN + BATTERY, null));
         assertEquals(java.util.Arrays.asList("android.permission.VIBRATE", "android.permission.USE_FULL_SCREEN_INTENT"),
                 c.capability("push").permissions);
         List<SpecialPermissionSpec> s = c.specialPermissions(c.device("phone"));
@@ -85,7 +85,7 @@ public class SpecialPermissionsTest {
     }
 
     @Test public void theExpectedSetOfAPersonalBuildHoldsUseFullScreenIntent() throws Exception {
-        DeviceCatalog c = DeviceCatalog.load(root(FULL_SCREEN, null));
+        DeviceCatalog c = Catalogs.load(root(FULL_SCREEN, null));
         DeviceSpec phone = c.device("phone");
         PersonalBuild.Expectation want = PersonalBuild.expectation(phone, c);
         assertTrue(want.permissions.contains("android.permission.USE_FULL_SCREEN_INTENT"));
@@ -103,16 +103,16 @@ public class SpecialPermissionsTest {
 
     @Test public void anUnknownCheckIsRefused() throws Exception {
         File root = root(FULL_SCREEN.replace("fullScreenIntent", "telepathy"), null);
-        assertTrue(message(() -> DeviceCatalog.load(root)).contains("unknown check 'telepathy'"));
+        assertTrue(message(() -> Catalogs.load(root)).contains("unknown check 'telepathy'"));
     }
 
     @Test public void aDuplicateIdIsRefusedInOneCapabilityAndAcrossADevice() throws Exception {
         File same = root(FULL_SCREEN + FULL_SCREEN, null);
-        assertTrue(message(() -> DeviceCatalog.load(same)).contains("id 'full-screen' is listed twice"));
+        assertTrue(message(() -> Catalogs.load(same)).contains("id 'full-screen' is listed twice"));
         tmp.delete();
         tmp.create();
         File across = root(FULL_SCREEN, FULL_SCREEN.replace("fullScreenIntent", "postNotifications"));
-        String m = message(() -> DeviceCatalog.load(across));
+        String m = message(() -> Catalogs.load(across));
         assertTrue(m, m.contains("special permission 'full-screen' is declared by both 'notifications' and 'push'"));
     }
 
@@ -135,13 +135,13 @@ public class SpecialPermissionsTest {
             tmp.delete();
             tmp.create();
             File root = root(c[0], null);
-            String m = message(() -> DeviceCatalog.load(root));
+            String m = message(() -> Catalogs.load(root));
             assertTrue(m, m.contains(c[1]));
         }
     }
 
     @Test public void theDeviceConfigCarriesTheListAsJson() throws Exception {
-        DeviceCatalog c = DeviceCatalog.load(root(FULL_SCREEN, null));
+        DeviceCatalog c = Catalogs.load(root(FULL_SCREEN, null));
         String src = DeviceConfigSource.render(c.device("phone"), c, "p1");
         assertTrue(src, src.contains("SPECIAL_PERMISSIONS = \"[{\\\"id\\\":\\\"full-screen\\\",\\\"check\\\":\\\"fullScreenIntent\\\","));
         assertTrue(src, src.contains("\\\"uses\\\":\\\"Alarms show over the lock screen.\\\","
@@ -153,7 +153,7 @@ public class SpecialPermissionsTest {
 
     /** requires: names the switches of the same capability the entry is checked under. */
     @Test public void anEntryMayRequireSwitchesOfItsCapabilityAndTheDeviceConfigCarriesThem() throws Exception {
-        DeviceCatalog c = DeviceCatalog.load(root(FULL_SCREEN + "    requires: [battery]\n" + BATTERY, null));
+        DeviceCatalog c = Catalogs.load(root(FULL_SCREEN + "    requires: [battery]\n" + BATTERY, null));
         List<SpecialPermissionSpec> s = c.specialPermissions(c.device("phone"));
         assertEquals(java.util.Arrays.asList("battery"), s.get(0).requires);
         assertEquals("requires defaults to none", java.util.Collections.emptyList(), s.get(1).requires);
@@ -174,7 +174,7 @@ public class SpecialPermissionsTest {
             tmp.delete();
             tmp.create();
             File root = root(c[0], null);
-            String m = message(() -> DeviceCatalog.load(root));
+            String m = message(() -> Catalogs.load(root));
             assertTrue(m, m.contains(c[1]));
         }
     }

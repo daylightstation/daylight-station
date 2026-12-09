@@ -4,7 +4,7 @@
  * Takes `(channel, note, velocity)` events (Task 4.2's transport feeds these
  * from loop playback) and delivers each to the best available "tier" — an
  * adapter over a voice backend (onboard Roland via BLE, browser gmSynth, and
- * eventually the APK sfizz tier). Tiers are supplied in PRIORITY ORDER
+ * eventually the Android app's sfizz tier). Tiers are supplied in PRIORITY ORDER
  * (highest first); routing is per-channel via each tier's `supports(channel)`.
  *
  * Tier adapter contract (Task 3.2 builds the real ones):

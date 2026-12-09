@@ -5,11 +5,12 @@ import { NotificationPresentation } from '../value-objects/NotificationPresentat
 import { NotificationAttention } from '../value-objects/NotificationAttention.mjs';
 import { NotificationView } from '../value-objects/NotificationView.mjs';
 import { NotificationApprovalPrompt } from '../value-objects/NotificationApprovalPrompt.mjs';
+import { NotificationCar } from '../value-objects/NotificationCar.mjs';
 
 const DEVICE_ID = /^[A-Za-z0-9_.-]{1,64}$/;
 
 export class NotificationIntent {
-  constructor({ id = null, title, body, category, urgency, recipient = null, presentation = null, attention = null, view = null, approval = null, actions = [], metadata = {}, dedupeKey, createdAt } = {}) {
+  constructor({ id = null, title, body, category, urgency, recipient = null, presentation = null, attention = null, view = null, approval = null, car = null, actions = [], metadata = {}, dedupeKey, createdAt } = {}) {
     if (!NotificationCategory.isValid(category)) {
       throw new Error(`Invalid notification category: "${category}". Valid: ${NotificationCategory.values().join(', ')}`);
     }
@@ -32,6 +33,8 @@ export class NotificationIntent {
     // a full-screen view shows (absent: the phone draws title, body and actions).
     this.attention = NotificationAttention.from(attention, { importance: this.presentation.importance });
     this.view = NotificationView.from(view);
+    // What it does while the phone projects to Android Auto (absent: held until the drive ends).
+    this.car = NotificationCar.from(car);
     // An approval card's signing prompt: only on an approval addressed to one device
     // (its nonce is that device's).
     this.approval = NotificationApprovalPrompt.from(approval);

@@ -29,6 +29,16 @@ public class KeyRouterTest {
         assertTrue(KeyRouter.validBackMode("history"));
     }
 
+    @Test public void backInHistoryStayModeStepsBackAndIsItsOwnKind() {
+        assertEquals(Kind.CONSUME, KeyRouter.route(KeyRouter.BACK, true, "history-stay", NONE).kind);
+        assertEquals(Kind.HISTORY_STAY, KeyRouter.route(KeyRouter.BACK, false, "history-stay", NONE).kind);
+        assertTrue(KeyRouter.validBackMode("history-stay"));
+        // A kiosk window over the native home: Back closes it.
+        assertEquals(Kind.CONSUME, KeyRouter.route(KeyRouter.BACK, true, "close", NONE).kind);
+        assertEquals(Kind.CLOSE, KeyRouter.route(KeyRouter.BACK, false, "close", NONE).kind);
+        assertTrue(KeyRouter.validBackMode("close"));
+    }
+
     @Test public void backInIgnoreModeIsSwallowed() {
         assertEquals(Kind.CONSUME, KeyRouter.route(KeyRouter.BACK, true, "ignore", NONE).kind);
         assertEquals(Kind.CONSUME, KeyRouter.route(KeyRouter.BACK, false, "ignore", NONE).kind);

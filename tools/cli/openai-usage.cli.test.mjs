@@ -151,6 +151,11 @@ describe('openai-usage CLI', () => {
       roots.push(root);
       await fs.mkdir(path.join(root, 'data/system/auth'), { recursive: true });
       await fs.writeFile(path.join(root, 'data/system/auth/openai.yml'), 'api_key: sk-proj-test\nadmin_key: sk-admin-test\n');
+      // the smallest tree a ConfigService accepts
+      await fs.mkdir(path.join(root, 'data/household'), { recursive: true });
+      await fs.mkdir(path.join(root, 'data/users/alice'), { recursive: true });
+      await fs.writeFile(path.join(root, 'data/household/household.yml'), 'head: alice\nusers: [alice]\n');
+      await fs.writeFile(path.join(root, 'data/users/alice/profile.yml'), 'username: alice\n');
       vi.stubEnv('DAYLIGHT_BASE_PATH', root);
       const seen = [];
       vi.stubGlobal('fetch', vi.fn(async (url) => {

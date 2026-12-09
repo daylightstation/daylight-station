@@ -1,7 +1,7 @@
 /**
  * ScreenOverrideService — the single source of "is there a live manual screen
  * intent for this device, and what is it?". A Map<deviceId,{state,until}> with an
- * injected clock. Knows nothing about pianos, FKB, or Home Assistant.
+ * injected clock. Knows nothing about pianos, kiosks, or Home Assistant.
  *
  * Read by PianoScreenAuthorityService (poll early-return + reconcile enforce),
  * PianoMidiWakeService (note-on suppression), the device router (toggle/override

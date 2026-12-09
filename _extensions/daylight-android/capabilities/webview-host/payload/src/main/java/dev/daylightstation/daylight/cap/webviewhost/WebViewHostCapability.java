@@ -73,9 +73,13 @@ public final class WebViewHostCapability implements Capability {
         // and changes nothing on it, as before the setting existed.
         core.settings().declare("webview.homeButton", Type.STRING, HomePress.DEFAULT_MODE,
                 SettingsRegistry.oneOf(HomePress.MODES));
+        // Seconds with no touch, key, page load or sound before the kiosk window closes itself
+        // (IdleClose). 0, the default, never: a kiosk window is the device's front. The tablet
+        // sets it, where the window opens over the native home only for a cast.
+        core.settings().declare("webview.closeIdleSec", Type.INTEGER, 0, SettingsRegistry.range(0, 86_400));
         core.settings().declare("webview.interceptKeys", Type.STRING, "");
         // Keys the kiosk acts on itself, as "Name=action" pairs: "MediaRewind=start" loads the
-        // start URL on Rewind, as Fully's key mapping to loadStartUrl does. Empty (every
+        // start URL on Rewind (the Shield's remote). Empty (every
         // device's default): no key does anything here. Read at each press.
         core.settings().declare("webview.keyActions", Type.STRING, "", KeyRouter::keyActionsProblem);
         core.settings().declare("webview.loadTimeoutSec", Type.INTEGER, 20, SettingsRegistry.range(1, 600));
@@ -87,6 +91,17 @@ public final class WebViewHostCapability implements Capability {
         // on a personal device the site stays behind the lock.
         core.settings().declare("webview.showWhenLocked", Type.BOOLEAN, false);
         core.settings().onChange(key -> { if ("webview.showWhenLocked".equals(key) && running) session.applyLockScreen(); });
+        // Full screen: the status and navigation bars hidden, a swipe from the edge shows them
+        // translucent over the page for a moment. Without it they show only while lockdown
+        // holds them hidden (lockdown.immersive). A kiosk's device file says true.
+        core.settings().declare("webview.immersive", Type.BOOLEAN, false);
+        // The window's orientation: any (the sensor and the user decide), landscape (either
+        // landscape side, by the sensor) or portrait (either portrait side).
+        core.settings().declare("webview.orientation", Type.STRING, "any",
+                SettingsRegistry.oneOf("any", "landscape", "portrait"));
+        core.settings().onChange(key -> {
+            if (("webview.immersive".equals(key) || "webview.orientation".equals(key)) && running) session.applyWindowSettings();
+        });
         core.settings().declare("webview.allowMixedContent", Type.BOOLEAN, false);
         core.settings().declare("webview.debugging", Type.BOOLEAN, false);
         core.settings().declare("webview.launchOnBoot", Type.BOOLEAN, false);
@@ -99,6 +114,7 @@ public final class WebViewHostCapability implements Capability {
         if ("portal".equals(core.deviceId())) core.services().provide(dev.daylightstation.daylight.core.spi.PortalKeyboard.class,
                 session::keyboardTarget);
         core.services().provide(KioskSurface.class, session);
+        if ("piano".equals(core.deviceId())) core.services().provide(dev.daylightstation.daylight.core.spi.PianoPageWitness.class, session.pianoWitness);
         core.services().provide(dev.daylightstation.daylight.core.spi.PageOpener.class, session);
 
         Router router = core.router();

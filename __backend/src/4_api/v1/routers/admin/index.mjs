@@ -114,7 +114,7 @@ export function createAdminRouter(config) {
 
   // Device administration is a separate capability from household-config CRUD.
   if (deviceRemoteAdministrationService) {
-    router.use('/household/devices/:deviceId/fully-kiosk', createAdminDeviceRemoteRouter({
+    router.use('/household/devices/:deviceId/console', createAdminDeviceRemoteRouter({
       service: deviceRemoteAdministrationService,
       logger: logger.child?.({ submodule: 'device-remote' }) || logger,
     }));

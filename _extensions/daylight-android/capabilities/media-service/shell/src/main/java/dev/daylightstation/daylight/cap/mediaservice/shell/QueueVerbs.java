@@ -145,7 +145,9 @@ final class QueueVerbs {
         IO.execute(() -> {
             JSONObject reply = null;
             try {
-                JSONObject request = ScreenCommands.load(device, list ? "queue" : "play", content, q.model().shuffled());
+                // A list starts at the item playing here, not at its own first item.
+                JSONObject request = ScreenCommands.load(device, list ? "queue" : "play", content, q.model().shuffled(),
+                        list ? BrowseActivity.contentIdOf(now.mediaId) : null);
                 reply = new JSONObject(media.screenCommand(request, PlayBudget.SCREEN_MS));
                 Log.i(TAG, "handoff to a screen: " + (reply.optBoolean("accepted") ? "accepted" : "refused " + reply.optString("code")));
             } catch (Exception failed) {

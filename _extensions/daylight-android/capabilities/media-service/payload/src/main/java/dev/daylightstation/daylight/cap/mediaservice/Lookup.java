@@ -654,13 +654,27 @@ final class Lookup {
     /**
      * What a track belongs to, from its info: {album:{id, title, kind}, artist:{id, title, kind}}
      * as browse media ids, a book library's being a book and an author, a talks library's a
-     * series and a speaker.
+     * series and a speaker. An episode's are its show and season instead:
+     * {show:{id, title, kind:"show"}, season:{id, title, kind:"season"}} (a screen start queues the
+     * show from the episode, never the episode alone).
      */
     static JSONObject parents(JSONObject info, LibraryKinds kinds) throws JSONException {
         JSONObject out = new JSONObject();
         JSONObject meta = info == null ? null : info.optJSONObject("metadata");
         if (meta == null) return out;
         String source = ContentId.source(Json.first(Json.str(info, "contentId"), Json.str(info, "id"), "plex:0"));
+        if ("episode".equals(Json.first(Json.str(info, "type"), Json.str(meta, "type")))) {
+            String season = Json.str(meta, "parentId"), show = Json.str(meta, "grandparentId");
+            if (!show.isEmpty() && ContentId.valid(source + ":" + show)) {
+                out.put("show", new JSONObject().put("id", MediaId.container(source + ":" + show))
+                        .put("title", Json.str(meta, "grandparentTitle")).put("kind", "show"));
+            }
+            if (!season.isEmpty() && ContentId.valid(source + ":" + season)) {
+                out.put("season", new JSONObject().put("id", MediaId.container(source + ":" + season))
+                        .put("title", Json.str(meta, "parentTitle")).put("kind", "season"));
+            }
+            return out;
+        }
         String library = kinds.ofItem(info);
         String album = Json.str(meta, "albumId"), artist = Json.str(meta, "artistId");
         if (!album.isEmpty() && ContentId.valid(source + ":" + album)) {

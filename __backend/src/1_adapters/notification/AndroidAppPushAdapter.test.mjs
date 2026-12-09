@@ -189,6 +189,44 @@ describe('toAndroidWire', () => {
   it('sends no view when the producer gave none', () => {
     expect(toAndroidWire(intent()).view).toBeNull();
   });
+  it('carries what the push does in the car: held unless the producer says speak', () => {
+    expect(toAndroidWire(intent()).car).toEqual({ mode: 'hold', spoken: null });
+    const i = new NotificationIntent({ id: 'n', title: 'Garage open', body: 'Open 20 min', category: 'household_alert', urgency: 'high',
+      car: { mode: 'speak', spoken: 'The garage door has been open for twenty minutes.' } });
+    expect(toAndroidWire(i).car).toEqual({ mode: 'speak', spoken: 'The garage door has been open for twenty minutes.' });
+  });
+});
+
+describe('AndroidAppPushAdapter car replies', () => {
+  const spoken = (id = 'c1') => new NotificationIntent({ id, title: 'Garage open', body: 'Open 20 min', category: 'household_alert', urgency: 'high',
+    recipient: { username: 'u' }, car: { mode: 'speak', spoken: 'The garage door has been open for twenty minutes.' } });
+
+  it('gives each phone its own reply nonce on a spoken message, and remembers what it said', async () => {
+    const registry = new InMemoryPushDeviceRegistry();
+    registry.recordHello({ username: 'u', deviceId: 'phone', connectionId: 'c1', atMs: NOW - 1000 });
+    registry.recordHello({ username: 'u', deviceId: 'tablet', connectionId: 'c2', atMs: NOW - 1000 });
+    const eventBus = fakeBus({ acks: { c1: {} } });
+    const issue = vi.fn(({ deviceId, subject }) => ({ id: `ch-${deviceId}`, nonce: `nonce-${deviceId}`, expiresAt: '2026-12-08T20:15:00.000Z', subject }));
+    const adapter = new AndroidAppPushAdapter({ eventBus, registry, clock, ackTimeoutMs: 30, issueReplyChallenge: issue });
+    await adapter.send(spoken('m1'));
+    const byConnection = Object.fromEntries(eventBus.sent.map(s => [s.connectionId, s.message.notification.car]));
+    expect(byConnection.c1.reply).toEqual({ nonceId: 'ch-phone', nonce: 'nonce-phone', expiresAt: '2026-12-08T20:15:00.000Z' });
+    expect(byConnection.c2.reply.nonceId).toBe('ch-tablet');
+    expect(issue).toHaveBeenCalledWith({ deviceId: 'phone', subject: 'm1' });
+    expect(adapter.carMessageText('m1')).toBe('The garage door has been open for twenty minutes.');
+  });
+
+  it('issues nothing for a held push, or without an issuer', async () => {
+    const issue = vi.fn();
+    const { eventBus, adapter } = setup({ bus: { acks: { c1: {} } } });
+    await adapter.send(spoken('m2'));
+    expect(eventBus.sent[0].message.notification.car).toEqual({ mode: 'speak', spoken: 'The garage door has been open for twenty minutes.' });
+    const registry = new InMemoryPushDeviceRegistry();
+    registry.recordHello({ username: 'u', deviceId: 'phone', connectionId: 'c1', atMs: NOW - 1000 });
+    const bus2 = fakeBus({ acks: { c1: {} } });
+    await new AndroidAppPushAdapter({ eventBus: bus2, registry, clock, ackTimeoutMs: 30, issueReplyChallenge: issue }).send(intent());
+    expect(issue).not.toHaveBeenCalled();
+  });
 });
 
 describe('AndroidAppPushAdapter reconnect during the ack wait', () => {

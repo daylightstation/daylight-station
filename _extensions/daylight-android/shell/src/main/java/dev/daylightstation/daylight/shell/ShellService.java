@@ -36,6 +36,10 @@ public class ShellService extends Service implements ShellServer.Host {
     private static final int LIFELINE_READ_TIMEOUT_MS = 5000;
     private static final java.util.concurrent.atomic.AtomicBoolean CRASH_HANDLER_INSTALLED =
             new java.util.concurrent.atomic.AtomicBoolean();
+    /** A process start is counted once, however often the service is created in it. */
+    private static final java.util.concurrent.atomic.AtomicBoolean START_COUNTED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+    private CrashLoopGuard crashGuard;
 
     /** Read by lifeline threads and by the component listener, written on the main thread. */
     private volatile PayloadLoader loader;
@@ -70,6 +74,35 @@ public class ShellService extends Service implements ShellServer.Host {
             installRestartOnCrash();
             ShellKeepAlive.schedule(this);
         }
+        crashGuard = new CrashLoopGuard(getFilesDir());
+        if (START_COUNTED.compareAndSet(false, true)) guardAgainstCrashLoop();
+    }
+
+    /**
+     * Count this process start; at the limit, give the device back (see CrashLoopGuard).
+     * Runs before the payload boots, so a payload that would apply the policy again finds
+     * the owner hold already set.
+     */
+    private void guardAgainstCrashLoop() {
+        final CrashLoopGuard guard = crashGuard;
+        long installedAt = 0;
+        try { installedAt = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime; } catch (Exception ignored) { }
+        int starts = guard.recordStart(System.currentTimeMillis(), installedAt);
+        if (CrashLoopGuard.tripped(starts)) {
+            String why = "crash loop: " + starts + " starts in a row without " + (CrashLoopGuard.HEALTHY_AFTER_MS / 1000) + " s up";
+            OwnerRelease.Device device = ownerDevice();
+            String outcome;
+            if (device == null || !device.isOwner()) {
+                outcome = "not device owner: nothing to release";
+            } else {
+                ShellServer.Reply r = OwnerRelease.run(device, why);
+                outcome = "release status " + r.status + ": " + r.body;
+            }
+            ShellLog.note("CRASHLOOP", why + "; " + outcome);
+            guard.recordTrip(System.currentTimeMillis(), starts, outcome);
+        }
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                () -> guard.markHealthy(System.currentTimeMillis()), CrashLoopGuard.HEALTHY_AFTER_MS);
     }
 
     /**
@@ -149,19 +182,31 @@ public class ShellService extends Service implements ShellServer.Host {
 
     @Override public PayloadLoader loaderOrNull() { return loader; }
 
-    /** By name: the admin receiver is declared by the lockdown capability's shell half, which this module cannot see. */
-    private static final String ADMIN_CLASS = "dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver";
+    @Override public org.json.JSONObject crashGuard() {
+        CrashLoopGuard g = crashGuard;
+        return g == null ? null : g.status();
+    }
+
+    /** The lifeline's POST /update: the same flow and checks as the payload's. */
+    @Override public dev.daylightstation.daylight.api.ApkUpdate.Committed installApk(String url, String sha256) throws Exception {
+        return dev.daylightstation.daylight.api.ApkUpdate.run(url, sha256, new File(getCacheDir(), "lifeline-update.apk"),
+                (from, dest) -> dev.daylightstation.daylight.api.ApkUpdate.download(from, dest,
+                        dev.daylightstation.daylight.api.ApkUpdate.MAX_BYTES, "apk"),
+                new ShellApkInstaller(this), () -> { });
+    }
 
     /**
-     * The device-owner calls behind the lifeline's POST /owner/release. Null on a device
-     * with no device-policy service. A build without the lockdown capability has no
-     * admin receiver; isOwner() is then false and nothing else is called.
+     * The device-owner calls behind the lifeline's POST /owner/release and the crash-loop guard. Null on a device
+     * with no device-policy service. The admin receiver is named, not referenced: the
+     * device-owner capability's shell half declares it, and this module cannot see it. A
+     * build without that capability has no admin receiver; isOwner() is then false and
+     * nothing else is called.
      */
     @Override public OwnerRelease.Device ownerDevice() {
         final android.app.admin.DevicePolicyManager dpm =
                 (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
         if (dpm == null) return null;
-        final android.content.ComponentName admin = new android.content.ComponentName(getPackageName(), ADMIN_CLASS);
+        final android.content.ComponentName admin = new android.content.ComponentName(getPackageName(), dev.daylightstation.daylight.api.DeviceOwner.ADMIN_RECEIVER);
         return new OwnerRelease.Device() {
             @Override public boolean isOwner() {
                 try { return dpm.isDeviceOwnerApp(getPackageName()); } catch (Exception e) { return false; }
@@ -173,6 +218,12 @@ public class ShellService extends Service implements ShellServer.Host {
             @Override public void clearLockTaskPackages() { dpm.setLockTaskPackages(admin, new String[0]); }
             @Override public void enableStatusBar() { dpm.setStatusBarDisabled(admin, false); }
             @Override public void enableKeyguard() { dpm.setKeyguardDisabled(admin, false); }
+            @Override public boolean hasNativeHome() { return BuildConfig.NATIVE_HOME; }
+            @Override public void disableHomeAlias() {
+                getPackageManager().setComponentEnabledSetting(
+                        new android.content.ComponentName(getPackageName(), dev.daylightstation.daylight.api.HomeHost.HOME_ALIAS),
+                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP);
+            }
             @Override public void stopLockTask() {
                 // The kiosk Activity, when one exists, is the task that is locked.
                 final Object host = ShellComponents.get(dev.daylightstation.daylight.api.KioskHost.COMPONENT);
@@ -268,6 +319,7 @@ public class ShellService extends Service implements ShellServer.Host {
             return l == null ? "{\"ok\":false,\"error\":\"loader not ready\"}" : l.status().toString();
         }
         @Override public void note(String kind, String message) { ShellLog.note(kind, message); }
+        @Override public dev.daylightstation.daylight.api.ApkUpdate.Installer apkInstaller() { return new ShellApkInstaller(ShellService.this); }
     }
 
     /** An Android emulator (the SDK images), from Build: the same test as the payload's inbox. */

@@ -17,7 +17,7 @@ vi.mock('./PianoMidiContext.jsx', () => ({ usePianoMidi: () => midi }));
 vi.mock('./PianoConfig.jsx', () => ({ usePianoKioskConfig: () => ({ pianoId: 'default', config: { bluetooth: 'pkg/.Bluetooth', screensaver: { deviceId: 'tablet-1' } } }) }));
 vi.mock('./usePianoScreenOff.js', () => ({ usePianoScreenOff: () => screenOff }));
 vi.mock('./useScreenControl.js', () => ({ screenOffFailureMessage: () => 'Couldn’t turn off display.' }));
-vi.mock('../../../../../frontend/src/lib/fkb.js', () => ({ launchAndroidTarget }));
+vi.mock('../../../../../frontend/src/lib/kioskBridge.js', () => ({ launchAndroidTarget }));
 vi.mock('../../../../../frontend/src/lib/api.mjs', () => ({ DaylightAPI: daylightAPI }));
 vi.mock('./ClickCalibration.jsx', () => ({ default: ({ onBack }) => <div data-testid="click-calibration"><button type="button" onClick={onBack}>Back</button></div> }));
 vi.mock('./PianoMidiMonitor.jsx', () => ({ default: () => <div data-testid="midi-monitor">MIDI log</div> }));
@@ -33,8 +33,24 @@ describe('Piano maintenance', () => {
     vi.useFakeTimers(); repairConnection.mockClear(); screenOff.mockClear(); launchAndroidTarget.mockClear(); daylightAPI.mockClear(); midi.sendNote.mockReset().mockReturnValue(true); midi.sendPanic.mockReset().mockReturnValue(true);
     Object.assign(connection.health, { state: 'offline', copy: 'not connected', input: { state: 'down', name: null }, output: { state: 'down', name: null }, bridge: { state: 'unavailable', unavailable: true } });
     Object.assign(connection.repair, { state: 'idle', message: null });
+    connection.doctor = null;
   });
   afterEach(() => { vi.runOnlyPendingTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it("logs opening, presses and closing with the doctor, and shows the doctor's advice", async () => {
+    const maintenance = vi.fn(() => true);
+    window.daylight = { piano: { maintenance } };
+    connection.doctor = { verdict: 'piano-off-usb', incidentId: 'abc12345', advice: 'Turn the piano off and on again.' };
+    try {
+      const { rerender } = renderDrawer();
+      expect(maintenance).toHaveBeenCalledWith('opened', {});
+      expect(screen.getByText('Turn the piano off and on again.')).toBeTruthy();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Repair connection' })); });
+      expect(maintenance).toHaveBeenCalledWith('action', { action: 'repair', state: 'pressed' });
+      rerender(<><button type="button">opener</button><OperatorDrawer open={false} onClose={vi.fn()} /></>);
+      expect(maintenance).toHaveBeenCalledWith('closed', {});
+    } finally { delete window.daylight; }
+  });
 
   it('uses a named dialog, a single repair action, and no raw MIDI controls', () => {
     renderDrawer();

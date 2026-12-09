@@ -207,6 +207,52 @@ describe('PersistenceManager — validation', () => {
     });
   });
 
+  describe('_consolidateEvents — media spans', () => {
+    const session = (events, now) => ({
+      startTime: now - 3600000,
+      endTime: now,
+      roster: [{ id: 'alice', name: 'Alice' }],
+      deviceAssignments: [{ deviceId: '90001', userId: 'alice' }],
+      timeline: { timebase: { tickCount: 6 }, series: { 'user:alice:heart_rate': [80, 85, 90, 88, 92, 95] }, events },
+    });
+    const ev = (type, timestamp, contentId, title) => ({ type, timestamp, data: { contentId, ...(title ? { title } : {}) } });
+
+    it('a stopped-then-restarted item spans first start to session end, never ending before it starts', () => {
+      // 2026-12-01: played 14:19:53-14:21:36, restarted 14:21:51 and played on.
+      const now = Date.now();
+      const data = session([
+        ev('media_start', now - 2000000, 'plex:1', 'Chest 1'),
+        ev('media_end', now - 1897000, 'plex:1'),
+        ev('media_start', now - 1882000, 'plex:1', 'Chest 1'),
+      ], now);
+      new PersistenceManager().validateSessionPayload(data);
+      const [media] = data.timeline.events.filter(e => e.type === 'media');
+      expect(media.data.start).toBe(now - 2000000);
+      expect(media.data.end).toBe(now);
+    });
+
+    it('a restarted item that stopped again ends at its last stop', () => {
+      const now = Date.now();
+      const data = session([
+        ev('media_start', now - 2000000, 'plex:1', 'Chest 1'),
+        ev('media_end', now - 1897000, 'plex:1'),
+        ev('media_start', now - 1882000, 'plex:1', 'Chest 1'),
+        ev('media_end', now - 500000, 'plex:1'),
+      ], now);
+      new PersistenceManager().validateSessionPayload(data);
+      const [media] = data.timeline.events.filter(e => e.type === 'media');
+      expect(media.data).toMatchObject({ start: now - 2000000, end: now - 500000 });
+    });
+
+    it('an item still playing when the session ends ends with the session', () => {
+      const now = Date.now();
+      const data = session([ev('media_start', now - 600000, 'plex:2', 'Lava, Robots')], now);
+      new PersistenceManager().validateSessionPayload(data);
+      const [media] = data.timeline.events.filter(e => e.type === 'media');
+      expect(media.data).toMatchObject({ start: now - 600000, end: now });
+    });
+  });
+
   describe('_consolidateEvents — media blip filtering', () => {
     it('should filter out media events watched less than 30 seconds', () => {
       const pm = new PersistenceManager();

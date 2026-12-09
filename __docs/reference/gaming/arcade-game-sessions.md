@@ -106,8 +106,8 @@ longer distinguish playing from paused, or confirmed play fails to produce a
 durable session for two consecutive observations. Alarms fire on transitions
 rather than repeating every interval.
 
-Fully Kiosk's `foregroundApp` is the primary presence signal. If that REST call
-fails, the observer reads Android's focused activity over ADB and continues with
+The kiosk app's report of what is in front (`GET /lockdown` on the Android kiosk
+app's control port) is the primary presence signal. If that REST call fails, the observer reads Android's focused activity over ADB and continues with
 the same process/CPU confirmation. Only when neither presence channel can answer
 does it publish `unknown` from channel `none`.
 
@@ -270,20 +270,15 @@ The film has no bundle, so it ships its own logs over its socket as
 contact it visibly degrades instead of continuing to tick: a frozen clock that
 still looks authoritative would tell a child they have time they may not.
 
-The film is a web page the kiosk draws over other apps, and each kiosk app has
-its own way to put it there. Each device gets the driver for its
-`content_control.provider`:
-
-| Provider | Driver | Arm | Disarm |
-|---|---|---|---|
-| `fully-kiosk` | `FullyKioskArcadeGameOverlay` | settings `webOverlayGravity`, `webOverlayUrl` | `webOverlayUrl` set empty |
-| `daylight-android` | `DaylightAndroidArcadeGameOverlay` | `POST /kiosk/overlay {url, gravity}` | `POST /kiosk/overlay {url: ""}` |
-
-Both check that the page resolves before arming and refuse to arm when it does
-not. On the Android kiosk app the web overlay and the text message are
+The film is a web page the kiosk draws over other apps. A device whose
+`content_control.provider` is `daylight-android` gets
+`DaylightAndroidArcadeGameOverlay`, which arms it with
+`POST /kiosk/overlay {url, gravity}` and disarms it with
+`POST /kiosk/overlay {url: ""}`. It checks that the page resolves before arming
+and refuses to arm when it does not. On the Android kiosk app the web overlay and the text message are
 separate layers: the film counts as armed when the answer says the web layer
 is showing, and disarming clears that layer only, so a message put up from the
-Admin console stays. A declared device with no usable kiosk address is left
+Admin console stays. A declared device on another provider, or with no usable kiosk address, is left
 unmetered (`arcade.kiosk.unconfigured`) and the rest carry on. The kiosk client for each device
 is chosen in `__app_modules/games/arcade/server/composition/kioskClients.mjs`.
 

@@ -6,7 +6,7 @@
  * shape as ScreenOverrideService: the household already has one time-boxed
  * override primitive and a second one that behaved differently would be a trap.
  *
- * It knows nothing about Fully Kiosk, streams, or where the cap comes from. The
+ * It knows nothing about the kiosk app, streams, or where the cap comes from. The
  * cap is device configuration; this is only the temporary permission to go above
  * it, and the deadline that permission expires on.
  *

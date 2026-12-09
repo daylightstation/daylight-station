@@ -7,10 +7,10 @@ const KIOSK_PKG = 'com.example.kiosk';
 const CONTENT = { contentId: 'game:a', title: 'Game A' };
 const DEVICE = 'livingroom-tv';
 
-function makeKiosk(foregroundApp) {
-  return { command: async () => (foregroundApp === undefined
+function makeKiosk(foreground) {
+  return { readForeground: async () => (foreground === undefined
     ? { ok: false }
-    : { ok: true, data: { foregroundApp } }) };
+    : { ok: true, data: { foreground } }) };
 }
 
 /** ADB fake: `ticks` is a queue of utime+stime totals, one per poll. */
@@ -91,7 +91,7 @@ describe('observation source — debounce on leaving the foreground', () => {
 
   it('the miss counter resets when the game comes back', async () => {
     let fg = KIOSK_PKG;
-    const kiosk = { command: async () => ({ ok: true, data: { foregroundApp: fg } }) };
+    const kiosk = { readForeground: async () => ({ ok: true, data: { foreground: fg } }) };
     const s = source(kiosk, makeAdb({ ticks: [100, 250] }));
     await observe(s);            // miss 1
     fg = PKG;

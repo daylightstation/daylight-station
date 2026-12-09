@@ -31,6 +31,7 @@ import { stravaApi } from "./stravaAuth.mjs";
 import { CliError } from "./context.mjs";
 import { buildActivityDescription, extractUserNotes } from "../../server/domain/services/buildActivityDescription.mjs";
 import { buildSelectionConfig } from "../../server/domain/services/selectPrimaryMedia.mjs";
+import { activityWindowOf } from "../../server/application/activityWindow.mjs";
 
 export const spec = {
   name: 'repair-notes',
@@ -104,7 +105,7 @@ export async function repairSession(session, { getActivity, updateActivity, sele
     return { changed: false, notes, droppedText, strava: 'fetch failed', error };
   }
   const current = activity?.description || '';
-  const fresh = buildActivityDescription(next, {}, selectionConfig)?.description;
+  const fresh = buildActivityDescription(next, {}, selectionConfig, { window: activityWindowOf(activity) })?.description;
   const ours = pushed?.description != null
     ? current === pushed.description
     : extractUserNotes(current) === null;

@@ -4,14 +4,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { devicesDirIfPresent } from './devices-dir.mjs';
 
-const DEVICES = join(dirname(fileURLToPath(import.meta.url)), '..', 'devices');
+const DEVICES = devicesDirIfPresent();
+// These tests pin the household's own device files; a clone without them skips.
+const test = DEVICES ? nodeTest : (name) => nodeTest(name, { skip: 'no household device files' }, () => {});
 const load = (id) => ({ text: readFileSync(join(DEVICES, `${id}.yml`), 'utf8'), file: parse(readFileSync(join(DEVICES, `${id}.yml`), 'utf8')) });
 
-const KIOSK = ['webview-host', 'debug-tools', 'accessibility', 'lockdown', 'screen-power', 'volume', 'app-launcher'];
+// device-owner: lockdown requires it (the admin receiver, DeviceAdminAccess, the adb release).
+const KIOSK = ['webview-host', 'debug-tools', 'accessibility', 'device-owner', 'lockdown', 'screen-power', 'volume', 'app-launcher'];
 const ROADMAP = {
   // Phase 4: kiosk set plus volume keys, the USB keyboard and presence.
   portal: [...KIOSK, 'volume-keys', 'hid-input', 'presence'],
@@ -20,12 +24,12 @@ const ROADMAP = {
   piano: [...KIOSK, 'synth', 'midi-bridge', 'bluetooth-controls', 'audio-guard'],
   // Phase 6: the microphone, the app launcher for RetroArch, the lease gate, Bluetooth gamepads.
   // Remote keys reach the page as ordinary keydown through webview-host.
-  shield: [...KIOSK, 'bluetooth-controls', 'mic-bridge', 'lease-gate'],
+  shield: [...KIOSK, 'bluetooth-controls', 'mic-bridge', 'lease-gate', 'files'],
 };
 const SWITCHES = {
   portal: ['hid.enabled', 'volumeKeys.enabled', 'presence.enabled'],
   piano: ['midi.enabled', 'speaker.enabled'],
-  // webview.launchOnBoot: during coexistence it would put the kiosk over Fully at each boot.
+  // webview.launchOnBoot: before cutover it would put the kiosk over the old kiosk app at each boot.
   shield: ['mic.enabled', 'lease.enabled', 'webview.launchOnBoot'],
 };
 // Switches that need no further decision once the device is cut over. The Shield's lease
@@ -38,7 +42,7 @@ for (const [id, want] of Object.entries(ROADMAP)) {
   });
 
   // `cutover:` in the device file says where the device is: `before` (installed beside
-  // Fully, nothing armed) or `done` (the runbook's make-it-permanent step). The test
+  // an old kiosk app, nothing armed) or `done` (the runbook's make-it-permanent step). The test
   // follows the marker, so making a device permanent is one edit, not a broken test.
   test(`${id}: lockdown and the coexistence switches match the device's cutover marker`, () => {
     const { cutover, defaults } = load(id).file;
@@ -65,19 +69,26 @@ test('shield: the page may launch the emulator the media menu starts today', () 
   assert.match(load('shield').file.defaults['launcher.allowed'], /(^|,)com\.retroarch\.aarch64(,|$)/);
 });
 
-test('shield: lockdown and the launcher allow what Fully whitelists today', () => {
+test('shield: lockdown and the launcher allow the same apps', () => {
   const { defaults } = load('shield').file;
-  const fully = ['com.retroarch.aarch64', 'org.lds.stream', 'us.zoom.videomeetings',
+  const allowed = ['com.retroarch.aarch64', 'org.lds.stream', 'us.zoom.videomeetings',
     'com.alldigital.android.livingscriptures', 'org.byutv.android'];
   for (const key of ['lockdown.allowedApps', 'launcher.allowed']) {
-    assert.deepEqual(defaults[key].split(',').sort(), [...fully].sort(), key);
+    assert.deepEqual(defaults[key].split(',').sort(), [...allowed].sort(), key);
   }
 });
 
-test('shield: Rewind loads the start page, as Fully maps keycode 89 to loadStartUrl', () => {
-  assert.equal(load('shield').file.defaults['webview.keyActions'], 'MediaRewind=start');
+test('shield: Rewind (keycode 89) loads the start page', () => {
+  assert.equal(load('shield').file.keys.MediaRewind, 'start');
 });
 
-test('piano: until its cutover it ships under the old bridge identity the supervisor queries', () => {
-  assert.equal(load('piano').file.defaults['logstore.app'], 'piano-bridge');
+test('shield: Back steps back through the TV menus and Home reloads', () => {
+  const { keys } = load('shield').file;
+  assert.equal(keys.Back, 'history-stay');
+  assert.equal(keys.Home, 'reload');
+});
+
+test('piano: logs under the old bridge identity until its cutover and as daylight-piano after it', () => {
+  const { cutover, defaults } = load('piano').file;
+  assert.equal(defaults['logstore.app'], cutover === 'done' ? 'daylight-piano' : 'piano-bridge');
 });

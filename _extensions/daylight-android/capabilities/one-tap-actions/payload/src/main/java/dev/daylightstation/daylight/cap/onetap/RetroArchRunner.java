@@ -30,6 +30,33 @@ final class RetroArchRunner implements EmulatorRunner {
 
     @Override public String configFile() { return CONFIG_FILE; }
 
+    /**
+     * RetroArch with nothing of its own to reach: kiosk mode hides every settings screen,
+     * the menu has no key, no gamepad combination and no touch-overlay button, Back does
+     * not open it, and one quit ends RetroArch at once, which leaves lock task on the
+     * Daylight home beneath it. Saves stay automatic.
+     */
+    static final Map<String, String> KIOSK;
+    static {
+        Map<String, String> m = new java.util.LinkedHashMap<>();
+        m.put("kiosk_mode_enable", "true");
+        m.put("menu_show_core_updater", "false");
+        m.put("menu_show_online_updater", "false");
+        m.put("input_menu_toggle", "nul");
+        m.put("input_menu_toggle_btn", "nul");
+        m.put("input_menu_toggle_axis", "nul");
+        m.put("input_menu_toggle_gamepad_combo", "0");
+        m.put("back_as_menu_toggle_enable", "false");
+        m.put("input_overlay_hide_in_menu", "true");
+        m.put("quit_press_twice", "false");
+        m.put("pause_nonactive", "false");
+        m.put("savestate_auto_save", "true");
+        m.put("savestate_auto_load", "true");
+        KIOSK = java.util.Collections.unmodifiableMap(m);
+    }
+
+    @Override public Map<String, String> kioskSettings() { return KIOSK; }
+
     @Override public String renderConfig(Map<String, String> settings) {
         StringBuilder out = new StringBuilder("# Written by Daylight from home's handheld setup; edits here are replaced.\n");
         for (Map.Entry<String, String> e : new TreeMap<>(settings).entrySet()) {

@@ -16,10 +16,16 @@
 import moment from 'moment-timezone';
 import { buildActivityDescription, extractUserNotes } from "../domain/services/buildActivityDescription.mjs";
 import { absorbOverlappingSlivers } from "./sliverAbsorption.mjs";
+import { activityWindowOf } from "./activityWindow.mjs";
 import { buildStravaSessionTimeline, applyStravaTimeline } from "../domain/services/StravaSessionBuilder.mjs";
 import { checkSessionIntegrity } from "../domain/services/sessionIntegrity.mjs";
 
-const RECONCILE_COOLDOWN_MS = 60 * 60 * 1000; // 1 hour
+// Shorter than the hourly schedule on purpose. A session is stamped when the
+// run reaches it, seconds to minutes after the run starts; with a cooldown of
+// exactly one hour the next run, an hour after the previous START, found it
+// still cooling and skipped it for a second hour (2026-12-09: a corrected
+// description waited 02:23 -> 03:23). 50 min leaves 10 min for a slow run.
+export const RECONCILE_COOLDOWN_MS = 50 * 60 * 1000;
 const INTER_SESSION_DELAY_MS = 200;
 // Cap on Pass 4 stream fetches per sweep; any backlog waits for the next hour.
 const MAX_TIMELINE_REBUILDS_PER_SWEEP = 10;
@@ -234,7 +240,7 @@ export class ActivityReconciliationService {
    */
   async #pass1SessionToStrava(session, activity, selectionConfig) {
     // Build what we would enrich with (pass {} so the builder never short-circuits)
-    const enrichment = buildActivityDescription(session, {}, selectionConfig);
+    const enrichment = buildActivityDescription(session, {}, selectionConfig, { window: activityWindowOf(activity) });
     if (!enrichment) return false;
 
     const pushed = session.strava?.pushed || {};

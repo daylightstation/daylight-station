@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { DaylightAPI } from '../../../../../frontend/src/lib/api.mjs';
 import { wsService } from '../../../../../frontend/src/services/WebSocketService.js';
 import { useWebSocketSubscription } from '../../../../../frontend/src/hooks/useWebSocket.js';
-import { launchIntent } from '../../../../../frontend/src/lib/fkb.js';
+import { launchIntent } from '../../../../../frontend/src/lib/kioskBridge.js';
 import { KIOSK_DEVICE_ID } from './kioskDeviceIdentity.js';
 import getLogger from '../../../../../frontend/src/lib/logging/Logger.js';
 
@@ -23,8 +23,8 @@ function logger() {
  * kioskLaunchRelay.mjs), and this hook performs the launch in-page.
  *
  * It has to happen in-page: passing intent extras (RetroArch's ROM/LIBRETRO)
- * requires FKB's `fully.startIntent`, which only exists inside the kiosk
- * WebView. The backend cannot reach it from outside.
+ * requires the kiosk bridge's `startIntent` (lib/kioskBridge.js), which only
+ * exists inside the kiosk WebView. The backend cannot reach it from outside.
  *
  * Device targeting is enforced HERE, not by the bus. Frontend subscriptions sync
  * to the server as '*', so every kiosk sees every relayed message — without the
@@ -192,9 +192,9 @@ export function useKioskLaunchCommand({
 
     const launched = launchIntent(target.slice(0, slash), target.slice(slash + 1), params);
     if (!launched) {
-      // FKB absent (a laptop tab) or the URI was rejected.
+      // Kiosk bridge absent (a laptop tab) or the URI was rejected.
       logger().error('launch-failed', { contentId, target });
-      publishResult({ contentId, ...attemptEcho(msg), ok: false, error: 'fkb_unavailable' });
+      publishResult({ contentId, ...attemptEcho(msg), ok: false, error: 'kiosk_bridge_unavailable' });
       return;
     }
 

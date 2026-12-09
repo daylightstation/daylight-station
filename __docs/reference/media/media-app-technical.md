@@ -59,14 +59,29 @@ Resolves a container ID to an ordered list of `PlayableItem`s.
 
 **Query:** `shuffle` (bool), `limit` (int), `skip` (int), `start` (content id).
 
-`start=<contentId>` begins the queue at that item: in order, the order is kept
-and `startIndex` points at it (the same field an ordered work, a book, answers
-with); with `shuffle`, it is placed first and the rest follow shuffled
-(`startIndex` 0). A book is never reordered; only its start moves. An id not in
-the queue is ignored (log `queue.start.unknown`). Known limit: a station-sequence
-playlist (pinned head, station IDs between songs; `__docs/reference/player/surround/sequences.md`)
-is ordered before `start` is applied, so a shuffled `start` goes first, ahead
-of the pinned head, rather than after it.
+`start=<contentId>` begins the queue at that item (`QueueService.resolveQueue`
+`start`, so the queue route and the transcode prewarm answer the same queue):
+
+- in order, a show, season or list comes back in its **own** order (a show's
+  seasons and episodes, never the watched/unwatched order) with `startIndex`
+  at the item, so what follows it is what comes after it in the container and
+  Previous reaches what came before. A watched episode is found like any other:
+  a show's queue lists every episode;
+- with `shuffle`, the item is first and the rest follow shuffled (`startIndex` 0);
+- a book (an ordered work) is never reordered; only its start moves.
+
+The start item keeps its saved place (`resumePosition`). An id not in the queue
+is ignored (log `queue.start.unknown`). A station-sequence playlist (pinned
+head, station IDs between songs; `__docs/reference/player/surround/sequences.md`)
+is ordered before `start` is applied: in order `startIndex` points at the item,
+shuffled the item goes first, ahead of the pinned head.
+
+A TV episode item carries its show and season: `showId` and `seasonId`
+(content ids qualified with the episode's source, `plex:59493`, `plex:59494`),
+`showTitle` and `seasonTitle`, beside the raw `parentId` / `parentTitle` /
+`grandparentTitle`. The `/play` answer for an episode carries the same four
+fields (`shared/contracts/media/episodeContext.mjs`). A song's album and artist
+are never a show.
 
 **Response (200):**
 ```json
@@ -415,6 +430,7 @@ Dispatches content to a remote surface.
 | `shader` | string | Apply shader. |
 | `volume` | int 0–10002 | Initial volume. |
 | `shuffle` | `1` | Enable shuffle. |
+| `startItem` | contentId | With `queue` (or a container `play`): begin the screen's queue at this item, the rest of the container after it in its own order (a show: the later episodes, rolling into the next season); the item resumes at its saved place. With `shuffle=1` the item is first and the rest follow shuffled. The screen passes it to `/api/v1/queue` as `start` (warm command and cold page URL alike) and the transcode prewarm prepares that item. Example: `load?queue=plex:59493&startItem=plex:266151`. |
 | `repeat` | `1` | Enable repeat. |
 | `open` | path | Route the target to a specific app surface before dispatching. |
 | `dispatchId` | UUID | **(amended)** Correlates WS `wake-progress` events. |
@@ -545,11 +561,60 @@ again), and only when PLAY names a screen (never for "here"). Logs
 `play.prepared {contentId, targetIds, ms}`; a build without the route logs
 `play.prepare-unavailable` once.
 
-#### `GET /api/v1/device/:id/volume/:level` *(deprecated)*
-Live volume on a remote surface without re-dispatch. **Deprecated** — use
-§4.5 `PUT /api/v1/device/:id/session/volume` instead. The handler is
-retained for backward compatibility and emits a `device.volume.deprecated`
-warn on every call.
+#### `GET /api/v1/device/:id/volume/:level` *(deprecated for levels)*
+Live volume on a remote surface without re-dispatch. **Deprecated** for a
+level (0-100) — use §4.5 `PUT /api/v1/device/:id/session/volume` instead. The
+handler is retained for backward compatibility and emits a
+`device.volume.deprecated` warn on every call that sets a level.
+
+`:level` may also be `+` or `-`: one step of the screen's **hardware** level,
+which the session route does not offer (the phone remote's Vol + / Vol −). How
+it steps depends on the device's `volume:` block provider:
+
+- `daylight-android` (a kiosk panel): the step starts from the level the device
+  reports (`getVolume`), moves one hardware notch when the device reports its
+  index and range (else 5), and is held under the everyday cap like any level.
+- `homeassistant` (a TV's `media_player` entity): the step is HA's own
+  `media_player.volume_up` / `volume_down`, one of the TV's notches, without
+  reading the level first. Going up under a cap (or `boost_max`) reads the
+  entity's `volume_level` first and does not step at or past it; at the cap it
+  answers `{ ok: true, level, stepped: 0, capped: true }`.
+
+A TV whose entity is `unavailable`/`unknown` (an LG webOS TV while off) or
+`off`/`standby` answers `{ ok: false, reason: 'unavailable' | 'off', error }`;
+nothing is called and the TV is not powered on. A device whose level cannot be
+read and that has no step of its own (an SSH mixer) answers
+`{ ok: false, error }` and nothing is set. Only screens with a `volume:` block
+have `volume: true` in the screen list.
+
+##### The `volume:` block (devices.yml)
+
+| Key | Providers | Meaning |
+|---|---|---|
+| `provider` | all | `daylight-android` (the kiosk app's `/volume`) or `homeassistant` (a `media_player` entity) |
+| `stream` | `daylight-android` | Android `AudioManager.STREAM_*` (default 3, music); host and token come from `content_control` |
+| `entity` | `homeassistant` | The `media_player.*` entity. A level (0-100) is `media_player.volume_set` with `volume_level` = level/100; `+`/`-` is `volume_up`/`volume_down`; the read is the entity's `volume_level` × 100 |
+| `cap` | all | The everyday ceiling (0-100); a step or level never goes past it |
+| `boost_max` | all | The highest a time-boxed boost may reach; enforced in `Device` for every caller |
+
+```yaml
+livingroom-tv:
+  volume:
+    provider: homeassistant
+    entity: media_player.living_room_tv
+```
+
+There is no Home Assistant volume script under `device_control`: that block is
+power only.
+
+#### `GET /api/v1/device/:id/toggle`
+Power on when off, off when on, decided by the backend from the device's
+`device_control` state (`?display=` reads one display). An unknown or
+unreadable state turns it on. Answers the on or off result with
+`action: "on" | "off"`. Turning off during an active video call is **409**
+`DEVICE_BUSY`, as `/off` without `force`. A screen whose own display the
+Daylight app turns on and off uses `GET /api/v1/device/:id/screen/toggle`
+instead (`{ screenOn, override, result }`).
 
 ### 2.4 Household media memory
 
@@ -1279,12 +1344,20 @@ a confirmed rename never breaks them.
   "name": "Den TV", "configuredName": "Living Room TV",
   "wasName": "Living Room TV", "renamedAt": "2026-10-03T08:00:00.000Z",
   "room": "Living Room", "type": "shield-tv", "configured": true, "wakeable": true,
+  "power": "device", "volume": true,
   "source": "configured", "firstSeen": null, "lastSeen": "2026-10-03T05:00:00.000Z",
   "online": true, "retiredAt": null, "aliases": ["browser:c74f…"] }
 ```
 
 `kind`: `screen` (fleet) | `browser` | `added`. `wakeable`: devices.yml has
-`device_control` (a routine can turn it on). `online`: from fleet liveness,
+`device_control`, or a `content_control` that turns its own screen on
+(`daylight-android`) (a routine can turn it on). `power`: what a remote's
+power button toggles: `"device"` (`device_control`, `GET
+/api/v1/device/:id/toggle`), `"screen"` (the Daylight app's own display,
+`GET /api/v1/device/:id/screen/toggle`), or `null`. `volume`: home can step
+its hardware level (`GET /api/v1/device/:id/volume/+` and `/-`): a `volume:`
+block (`daylight-android` or `homeassistant`). A speaker's volume is the playback hub's
+and is not in this list. `online`: from fleet liveness,
 null when unknown (browsers, or no heartbeat since the backend started).
 `aliases`: duplicates merged into it.
 
@@ -2381,7 +2454,7 @@ path "sent"; the receiver-outcome watchdog then decides (§9.14).
 `WakeAndLoadService` does not turn that adapter error into a WebSocket-fallback
 broadcast either: it returns `{ ok: false, failedStep: 'load', error: 'Screen
 not connected' }` (a terminal "Not sent" in Media). A zero subscriber count
-alone still takes the fallback, because a cold FKB screen has no subscriber
+alone still takes the fallback, because a cold kiosk screen has no subscriber
 until the page the fallback loads subscribes; but if that base-page load also
 fails and the count is still zero, the load fails the same way instead of
 broadcasting to no one.
@@ -2400,18 +2473,32 @@ time; a late result or rejection is logged as `wake-and-load.prewarm.late` and
 never touches the query already sent to the screen. A permanent prewarm failure
 (unresolvable content) still fails the dispatch at `prewarm`.
 
-**Receiver-outcome watchdog.** After a successful load, the service
-watches `device-state:<deviceId>` for 90 s (an adopt load too when it plays on
-arrival, so a hand-off reads started only once the screen reports the adopted
-item playing; a paused adopt is not watched). Nothing counts until the receiver
-acknowledged this `dispatchId` (`device-ack`), and the snapshot must carry an
-owner (`sessionId`, `ownerId`, `playbackOwner` with integer revisions). Add
-(requested, or `appliedAs: 'add'` under Add only) confirms the `queue` step from
-a same-owner queue revision with the current item unchanged. Play confirms the
-`playback` step from a `playing` state whose owner advanced past the pre-load
-snapshot (new session, new owner instance, or higher `playbackRevision`), on
-one **basis**, logged on `wake-and-load.playback.armed`, `.confirmed`
-(with `matchedBy`) and `.timeout` (`.armed`/`.timeout` also carry `requestedContentId`, the original ref such as `office-program`, beside the resolved `expectedContentId`):
+**Receiver-outcome watchdog.** A dispatch that names content (or a hand-off
+that plays on arrival; a paused adopt is not watched) subscribes to
+`device-state:<deviceId>` when the dispatch begins, before anything is sent to
+the screen. After a successful load the watchdog takes that subscription over:
+it replays every state the screen reported since the dispatch began, then
+checks the screen's current session snapshot (`DeviceLivenessService`, the
+data `GET /device/:id/session` serves), then keeps watching live states for
+90 s. A cold page loaded from a URL can start playing while the load step is
+still waiting for its ack (2026-12-09 living room: playing 8.5 s before the
+15 s URL-ack wait ended), so watching only from the arm would miss it.
+
+The snapshot must carry an owner (`sessionId`, `ownerId`, `playbackOwner` with
+integer revisions). Add (requested, or `appliedAs: 'add'` under Add only)
+confirms the `queue` step from a same-owner queue revision with the current
+item unchanged, and needs the receiver's ack of this `dispatchId`
+(`device-ack`); so does Show briefly. Play confirms the `playback` step from a
+`playing` state whose owner advanced past the pre-load snapshot (new session,
+new owner instance, or higher `playbackRevision`), on one **basis**, logged on
+`wake-and-load.playback.armed`, `.confirmed` (with `matchedBy` and
+`commandAcknowledged`) and `.timeout` (`.armed`/`.timeout` also carry
+`requestedContentId`, the original ref such as `office-program`, beside the
+resolved `expectedContentId`). A content-proven match (`item-action`,
+`candidate`, `queue-overlap`) confirms without the ack: a page loaded from a
+URL may never send one, but it reports what it plays. `fresh-owned-playing`
+accepts any fresh playing item, so only the ack ties it to the dispatch and it
+still needs one.
 
 | Basis | When | Confirms on |
 |---|---|---|
@@ -2426,9 +2513,31 @@ alone made every program dispatch time out. A screen that never reaches
 `playing` (for example, its own queue fetch timed out) still ends in
 `playback: timeout`.
 
+**Second sources before a Play timeout.** When the 90 s run out, two sources
+are read once before the start is called failed: the session snapshot (online,
+`state: 'playing'`, current item an expected id or the item action's entry
+current) and the play ledger (`PlayLedgerRecorder.nowPlaying` for the screen,
+injected at composition as `screenNowPlaying`; a ledger read that throws logs
+`wake-and-load.ledger-read-failed` and counts as empty). Either one showing the
+expected content playing confirms: `wake-and-load.playback.confirmed` with
+`matchedBy: 'snapshot'` or `'ledger'`, and a `playback` `confirmed` progress
+event carrying the same `matchedBy`. Add and Show briefly have no second source.
+
+**A timeout says why.** `wake-and-load.playback.timeout` (and `.queue.timeout`)
+carries what was last seen from the screen: `screenReported` (any state since
+the dispatch began), `lastScreenEvent` (that state's `reason`: `change`,
+`heartbeat`, `initial`), `lastScreenEventAt`, `lastScreenState`,
+`lastScreenContentId`, `pageStarted` (the page acked the dispatch or reported
+state), `snapshotState` (`offline` when the liveness cache says so),
+`snapshotContentId`, `ledgerContentIds`, and a short `reason`. The `timeout`
+progress event carries `reason` and the same fields as `lastScreen`; the start
+status appends the reason to its error, for example "The screen did not
+confirm playback (the screen reported nothing after the start)".
+
 **Verified by:**
-- `tests/isolated/application/devices/WakeAndLoadService.program-dispatch.test.mjs` — prewarm deadline (default and injected), late result/rejection isolation, program confirmation by resolved candidate / queue overlap / fresh-owned-playing fallback, ack still required, unresolved program that never plays still times out
+- `tests/isolated/application/devices/WakeAndLoadService.program-dispatch.test.mjs` — prewarm deadline (default and injected), late result/rejection isolation, program confirmation by resolved candidate / queue overlap / fresh-owned-playing fallback (which still requires the ack), unresolved program that never plays still times out
 - `tests/isolated/application/devices/WakeAndLoadService.watchdog.test.mjs`, `…playback-watchdog.test.mjs`, `…addOnly.test.mjs` — owner/ack correlation, Add, item actions
+- `tests/isolated/application/devices/WakeAndLoadService.coldUrlConfirm.test.mjs` — the 2026-12-09 cold URL load replayed (playing before the URL-ack wait ends reads `started`), confirmation without an ack from content-proven states, the arming snapshot check, `snapshot`/`ledger` second sources, and the timeout's last-seen fields
 - `__backend/tests/unit/suite/4_api/v1/routers/device.load-adopt.test.mjs` — adopt body validation + idempotency-conflict mapping
 - `__backend/tests/unit/suite/3_applications/devices/DispatchIdempotencyService.test.mjs` — 60s TTL cache semantics
 - `__backend/tests/unit/suite/3_applications/devices/WakeAndLoadService.test.mjs` — adoptSnapshot wake path
@@ -3173,6 +3282,26 @@ decision O2, revised) and plays on:
 Policy: `shared/contracts/media/continuation.mjs`; resolver:
 `screen-framework/session/continuationResolver.js`.
 
+**Next is never a dead end for a TV episode.** When a screen's queue would
+end on a TV episode (its current item is the last one queued and carries a
+`showId`), the screen adds the episodes after it in its show
+(`/api/v1/queue/<showId>?start=<episode>`, the show's own order), five at a
+time, marked `addedBy: "next-episode"`, and the next five when the last of
+them starts. So Next and the natural end both play the next episode, a season
+finale rolls into the next season's first, and the countdown below runs
+between them. Not on Repeat (`endOfQueue: repeat` or `repeat: all`) or with
+Shuffle on; Stop, Stop after this one and the sleep timer still stop. A cast's
+`off` turns the screen off only when the show has no more episodes. Logs:
+`next-episode.added` (`after`, `showId`, `count`), `next-episode.none`,
+`next-episode.resolve-failed`, `next-episode.add-failed`. Resolver:
+`__capabilities/screen-host/browser/session/nextEpisodeResolver.js`.
+
+**View season / View show.** Paused on a screen, a TV episode's pause overlay
+names its show (▲) and season (▼); Up opens the show and Down the season in
+the screen's browse menu (`menu:open` with its content id, as `?list=` does).
+Offered only where a screen handles `menu:open`, so a Player in the Media app
+keeps its arrows (`__capabilities/playback/browser/player/lib/episodePlace.js`).
+
 **Next episode and stop after this one (RQ-STEER-20).** At the natural end of
 an episode whose next queue item is also an episode, the screen shows a
 10-second countdown (`controls.countdown`), cancellable from the screen (its
@@ -3349,8 +3478,8 @@ without sending that screen a transport stop (`planQuiet` `musicOnly` targets). 
 
 ### 6.x Screen prompts and TV input (D-pad, OK, unreliable Back)
 
-A screen on the Shield/FKB receives only arrow keys (`navigate`), Enter
-(`select`) and an `escape` that FKB may swallow. Every prompt a screen host
+A screen on the Shield receives only arrow keys (`navigate`), Enter
+(`select`) and an `escape` that the kiosk may swallow. Every prompt a screen host
 renders over playback is operable with `navigate`/`select` alone:
 
 | Prompt (host) | Input contract |
@@ -3483,10 +3612,29 @@ Shape returned by `GET /api/v1/play/:source/*`. Authoritative definition:
   "format": "video" | "dash_video" | "audio" | "singalong" | "readalong" | "readable_paged" | "readable_flow" | "app" | "image" | "composite",
   "title": "<string>",
   "duration": <seconds, optional>,
-  "thumbnail": "<url, optional>"
+  "thumbnail": "<url, optional>",
+  "showId": "<source>:<showKey>, TV episode only",
+  "seasonId": "<source>:<seasonKey>, TV episode only",
+  "showTitle": "<string>, TV episode only",
+  "seasonTitle": "<string>, TV episode only"
   /* format-specific fields */
 }
 ```
+
+A TV episode names its place in its show: `showId` and `seasonId` are content
+ids qualified with the episode's own source, so any client can open or queue
+them; `showTitle` and `seasonTitle` beside them. A screen's session snapshot
+carries them on `currentItem` (from the `/play` answer, else the queue item),
+so `GET /api/v1/device/:id/session` answers, for an episode of Bluey:
+
+```json
+"currentItem": { "contentId": "plex:266151", "format": "dash_video", "title": "Hospital",
+  "showId": "plex:59493", "seasonId": "plex:59494", "showTitle": "Bluey (2018)", "seasonTitle": "Season 1" }
+```
+
+Absent for anything that is not an episode (a film, a song: an album and an
+artist are a parent and grandparent too, never a show). The validator refuses
+an id without its source (`shared/contracts/media/episodeContext.mjs`).
 
 ### 9.2 `SessionSnapshot`
 Central portable type.
@@ -3818,7 +3966,8 @@ Published on `device-start:<deviceId>`; validated by `validateDeviceStartStatus`
 ```
 `delivered` = the content reached the screen (`load` done); `queued` = it
 was taken as a queue add (Add only, or a requested add) — nothing started;
-`started` = playback confirmed; a playback/queue `timeout` is a failure. A
+`started` = playback confirmed; a playback/queue `timeout` is a failure, its
+`error` ending in the watchdog's reason in parentheses when it gives one (§4.7). A
 dispatch never inherits an earlier dispatch's `contentId`. `lastFailure` stays until a later start succeeds. Late terminal
 events from a superseded dispatch are ignored.
 

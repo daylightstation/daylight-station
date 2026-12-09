@@ -164,7 +164,7 @@ test('Device console navigation confirms before leaving its dirty editor', async
     if (request.method() === 'PUT') writes.push(path);
     if (path === '/api/v1/admin/household/devices/fixture') {
       return route.fulfill({ json: { device: {
-        id: 'fixture', type: 'linux-pc', content_control: { provider: 'fully-kiosk' },
+        id: 'fixture', type: 'linux-pc', content_control: { provider: 'daylight-android' },
         os_control: { fixtureField: 'Original' },
       } } });
     }
@@ -175,7 +175,7 @@ test('Device console navigation confirms before leaving its dirty editor', async
   const field = page.getByLabel('fixtureField', { exact: true });
   await expect(field).toHaveValue('Original');
   await field.fill('Unsaved device draft');
-  const consoleButton = page.getByRole('button', { name: 'Fully Kiosk Console', exact: true });
+  const consoleButton = page.getByRole('button', { name: 'Kiosk Console', exact: true });
   await consoleButton.click();
   const dialog = page.getByRole('dialog', { name: 'Discard unsaved changes?' });
   await expect(dialog).toBeVisible();
@@ -187,7 +187,7 @@ test('Device console navigation confirms before leaving its dirty editor', async
 
   await consoleButton.click();
   await page.getByRole('button', { name: 'Discard', exact: true }).click();
-  await expect(page).toHaveURL('/admin/household/devices/fixture/fully-kiosk');
+  await expect(page).toHaveURL('/admin/household/devices/fixture/console');
   expect(writes).toEqual([]);
 });
 

@@ -8,7 +8,7 @@ const socket=vi.hoisted(()=>({handler:null,connected:true}));
 const navigation = vi.hoisted(() => ({ push: null }));
 vi.mock("../../../../../__capabilities/screen-host/browser/menu-navigation.mjs",()=>({useMenuNavigationContext:()=>({push:navigation.push})}));
 vi.mock("../../../../../frontend/src/composition/screens/widgets/builtins.js",()=>({registerBuiltinWidgets:()=>{}}));
-vi.mock('@/lib/fkb.js',async importOriginal=>({...await importOriginal(),bindBackButton:()=>{},enableGlobalKeyCapture:()=>{}}));
+vi.mock('@/lib/kioskBridge.js',async importOriginal=>({...await importOriginal(),bindBackButton:()=>{},enableGlobalKeyCapture:()=>{}}));
 import { fetchSession } from "../../../../../__capabilities/gaming/browser/platform/api/sessionClient.js";
 vi.mock("../../../../../__capabilities/gaming/browser/platform/api/sessionClient.js", () => ({ fetchSession: vi.fn() }));
 import {fetchBoot,createSession} from "./sessionClient.js";

@@ -6,7 +6,7 @@
  * start" over a piano kiosk that was rendering at 59.9fps — and kept rendering
  * underneath it for 23 minutes. The panel's only advice was "a grown-up can
  * reload the page", offered to a wall tablet with no address bar, no keyboard
- * and no reload button. Recovery required FullyKiosk's REST API from a laptop.
+ * and no reload button. Recovery required a remote command from a laptop.
  *
  * These are the three invariants that make that impossible. They exercise the
  * REAL script block, lifted out of index.html at run time, so the test cannot

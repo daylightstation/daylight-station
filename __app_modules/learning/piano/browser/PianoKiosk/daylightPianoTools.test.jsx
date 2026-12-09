@@ -1,12 +1,11 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import { createBluetoothClient } from './bluetoothClient.js';
 import { checkBridgeMediaVolume } from './bridgeAudioVolume.js';
 import { fetchBridgeWifi } from './bridgeWifiProbe.js';
 import { useBridgeMidiTap } from './useBridgeMidiTap.js';
 
-it('uses selected piano tools without the old helper and preserves native pairing refusal', async () => {
-  const offline = vi.fn(async () => { throw Error('legacy helper absent'); });
+it('uses the piano page tools and preserves native pairing refusal', async () => {
   const state = { ok: true, adapter: { enabled: true }, devices: [] };
   let polls = 0;
   window.daylight = {deviceId: 'piano', piano: {
@@ -18,13 +17,12 @@ it('uses selected piano tools without the old helper and preserves native pairin
   }};
   let result;
   try {
-    const client = createBluetoothClient({fetchImpl:offline});
+    const client = createBluetoothClient();
     expect(await client.state()).toEqual(state);
     await expect(client.command('pair', {address:'AA:BB:CC:DD:EE:FF'})).rejects.toMatchObject({code:'permission_denied'});
-    expect(await checkBridgeMediaVolume({fetchImpl:offline})).toMatchObject({available:true, silent:false});
-    expect(await fetchBridgeWifi({fetchImpl:offline})).toMatchObject({current:{rssi:-44}});
-    result = renderHook(() => useBridgeMidiTap({enabled:true,intervalMs:10,fetchImpl:offline}));
+    expect(await checkBridgeMediaVolume()).toMatchObject({available:true, silent:false});
+    expect(await fetchBridgeWifi()).toMatchObject({current:{rssi:-44}});
+    result = renderHook(() => useBridgeMidiTap({enabled:true,intervalMs:10}));
     await waitFor(() => expect(result.result.current.changes[0]?.pc).toBe(8));
-    expect(offline).not.toHaveBeenCalled();
   } finally { result?.unmount(); delete window.daylight; }
 });

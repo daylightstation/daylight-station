@@ -3,7 +3,7 @@ import { DaylightAndroidForegroundProbe } from './DaylightAndroidForegroundProbe
 import { AndroidExcursionGuard } from '#apps/devices/services/AndroidExcursionGuard.mjs';
 
 const ok = (data = {}) => ({ ok: true, data: { ok: true, ...data } });
-const KIOSK = 'de.ozerov.fully';
+const KIOSK = 'daylight-android';
 
 function build(status, { post = vi.fn(async () => ok({ kioskInForeground: true })) } = {}) {
   const get = vi.fn(async () => (typeof status === 'function' ? status() : status));

@@ -199,7 +199,6 @@ getDefaultUsername()                // Returns head of household
 | `PAYROLL_*` | System | Household | → `household[-{hid}]/auth/payroll.yml` |
 | `FOURSQUARE_TOKEN` | System | Household | → `household[-{hid}]/auth/foursquare.yml` |
 | `MEMOS_TOKEN` | System | Household | → `household[-{hid}]/auth/memos.yml` |
-| `FULLY_KIOSK_PASSWORD` | System | Household | → `household[-{hid}]/auth/fully_kiosk.yml` |
 | `IFTTT_KEY` | System | Household | → `household[-{hid}]/auth/ifttt.yml` |
 | **❌ Move to User** ||||
 | `GOOGLE_REFRESH_TOKEN` | System | User | → `users/{username}/auth/google.yml` |
@@ -498,7 +497,6 @@ After migration, these secrets are now stored in tiered auth files and can be re
 - `MEMOS_TOKEN` → `memos.yml`
 - `PAYROLL_AUTH`, `PAYROLL_BASE`, `PAYROLL_COMPANY`, `PAYROLL_EMPLOYEE`, `PAYROLL_AUTHKEY` → `payroll.yml`
 - `IFTTT_KEY` → `ifttt.yml`
-- `FULLY_KIOSK_PASSWORD` → `fully_kiosk.yml`
 
 **Migrated to User Auth (`data/users/{username}/auth/`):**
 - `GOOGLE_REFRESH_TOKEN`, `GGL_ACCESS` → `google.yml`

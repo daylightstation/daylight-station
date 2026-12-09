@@ -1,5 +1,9 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createSessionSource } from './SessionSource.js';
+import { _publishMasterState, _resetForTests } from '../../../../frontend/src/lib/volume/ScreenVolumeContext.js';
+
+// A screen's snapshot reports its master volume, whatever the player's own level is.
+beforeEach(() => { _resetForTests(); _publishMasterState(0.8, 0.8, false); });
 import { validateSessionSnapshot } from '@shared-contracts/media/shapes.mjs';
 
 function makeQueue(initial = {}) {
@@ -216,7 +220,20 @@ describe('createSessionSource', () => {
     expect(source.getSnapshot().sessionId).toBe('forced-id');
   });
 
+  it('reports the screen master as the volume, and a master change publishes', () => {
+    const queue = makeQueue();
+    const player = makePlayer();
+    const source = createSessionSource({ queueController: queue, player, ownerId: 'tv-1' });
+    const onChange = vi.fn();
+    const off = source.subscribe({ onChange });
+    _publishMasterState(0.35, 0.35, false);
+    expect(onChange).toHaveBeenCalled();
+    expect(source.getSnapshot().config.volume).toBe(35);
+    off();
+  });
+
   it('defaults config to canonical defaults when player has no getConfig', () => {
+    _publishMasterState(0.5, 0.5, false);
     const queue = makeQueue();
     const player = makePlayer();  // no getConfig
     const source = createSessionSource({ queueController: queue, player, ownerId: 'tv-1' });

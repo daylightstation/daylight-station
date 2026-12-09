@@ -10,16 +10,18 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 
 /**
- * SystemDiagnostics — ONE consolidated snapshot of everything the bridge can see,
- * served at GET /diagnostics for `pbctl diag`. It composes the piecemeal endpoints
- * (/cpu /info) with new signals (thermal, wall-clock time) and — crucially — the
- * two independent views of the co-resident Fully Kiosk app:
+ * SystemDiagnostics — one consolidated snapshot of what the app can see, served by
+ * the control server at GET /diagnostics (CoreRuntime; {@code not_ready} until the
+ * payload has started). {@link #snapshot} returns:
  *
- *   • kiosk.webview  — the KioskWatchdog verdict from the page heartbeat
- *                      (is the WebView actually presenting frames / stalled?).
- *   • kiosk.fkbApp   — FKB's OWN deviceInfo over REST (is the FKB app itself alive,
- *                      what URL/screen-state, how much RAM it sees). If unreachable,
- *                      FKB itself is wedged — a different failure from a stalled WebView.
+ *   • time     — wall clock (epochMs, iso, timezone) and uptimeMs since boot.
+ *   • cpu      — this process's own threads ({@link ProcStats}, a 500 ms sample).
+ *   • device   — {@link DeviceProbe#info}: build, memory, battery.
+ *   • thermal  — the readable /sys/class/thermal zones, or a note when none are.
+ *   • crash    — the last recorded crash ({@link CrashLog}).
+ *
+ * plus one section per capability that contributes to the DIAGNOSTICS surface of the
+ * {@link StatusBoard}, named after it.
  *
  * Nothing here throws: every section degrades to an {error|note} field so a single
  * SELinux-blocked read (e.g. thermal on this Knox build) never sinks the whole call.

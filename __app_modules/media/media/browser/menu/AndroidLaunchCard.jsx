@@ -1,7 +1,7 @@
 // frontend/src/modules/Menu/AndroidLaunchCard.jsx
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import getLogger from "../../../../../frontend/src/lib/logging/Logger.js";
-import { isFKBAvailable, launchApp, launchAndroidTarget, onResume } from "../../../../../frontend/src/lib/fkb.js";
+import { isKioskBridgeAvailable, launchApp, launchAndroidTarget, onResume } from "../../../../../frontend/src/lib/kioskBridge.js";
 import { DaylightAPI, DaylightMediaPath } from "../../../../../frontend/src/lib/api.mjs";
 import { useHotkey } from '@/lib/hooks/useHotkey.js';
 import { ANY_WINDOW_KEY } from './remoteKeys.js';
@@ -43,8 +43,8 @@ const AndroidLaunchCard = ({ android, title, image, onClose }) => {
       return;
     }
 
-    if (!isFKBAvailable()) {
-      logger.info('android-launch.fkb-unavailable', { package: android.package });
+    if (!isKioskBridgeAvailable()) {
+      logger.info('android-launch.bridge-unavailable', { package: android.package });
       setStatus('unavailable');
       return;
     }
@@ -70,14 +70,14 @@ const AndroidLaunchCard = ({ android, title, image, onClose }) => {
       return;
     }
 
-    // If the app launches successfully, FKB goes to background and JS execution
+    // If the app launches successfully, the kiosk app goes to background and JS execution
     // suspends. This timer only fires if we're still in the foreground — meaning
     // the app didn't launch. That's our verification signal.
     verifyTimerRef.current = setTimeout(() => {
       logger.warn('android-launch.still-foreground', {
         package: android.package,
         retryCount,
-        verdict: 'app did not launch — FKB still in foreground',
+        verdict: 'app did not launch — kiosk app still in foreground',
       });
       setStatus('failed');
     }, VERIFY_DELAY_MS);
@@ -89,7 +89,7 @@ const AndroidLaunchCard = ({ android, title, image, onClose }) => {
     return () => { attemptRef.current += 1; clearTimeout(verifyTimerRef.current); };
   }, [attemptLaunch]);
 
-  // If FKB fires onResume, the user came back from the launched app — dismiss
+  // If the kiosk app fires onResume, the user came back from the launched app — dismiss
   useEffect(() => {
     if (status !== 'launching') return;
     onResume(() => {

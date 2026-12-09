@@ -13,9 +13,8 @@ const BYTES_PER_MB = 1024 * 1024;
 
 /**
  * Admin action name → [route, params → body, request options].
- * The names are the ones the Admin console sends for either provider. The
- * screensaver actions are absent on purpose: this app has no screensaver (the
- * piano page owns its own), so they are refused as INVALID_ACTION.
+ * The names are the ones the Admin console sends. An unknown name is refused
+ * as INVALID_ACTION.
  */
 const ACTION_ROUTES = Object.freeze({
   'screen-on': ['/screen', () => ({ on: true })],
@@ -37,10 +36,12 @@ const ACTION_ROUTES = Object.freeze({
   speak: ['/speak', ({ text, locale }) => ({ text, ...(locale ? { locale } : {}) })],
   'launch-app': ['/launch', ({ package: packageName }) => ({ package: packageName })],
   reboot: ['/device/reboot'],
+  // Owner policy (lock task, the persistent HOME, restrictions) of every capability that
+  // applies it. Release stays in force until resume; device ownership itself is never
+  // cleared over the network.
+  'owner-release': ['/device-owner/release'],
+  'owner-resume': ['/device-owner/resume'],
 });
-
-/** Admin actions this app has no equivalent for; the console hides them. */
-const UNSUPPORTED_ACTIONS = Object.freeze(['screensaver-start', 'screensaver-stop']);
 
 /**
  * The app's setting types are exactly STRING, BOOLEAN and INTEGER. They are
@@ -61,6 +62,9 @@ const CONFLICT_WORDS = Object.freeze({
   update_in_progress: 'an update is already running',
   not_ready: 'the device is not ready yet',
 });
+
+/** What an operator is told when a build has no session routes. */
+const NO_SESSION_PLAYER = 'no session player on this build';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -83,6 +87,7 @@ const DROPS_CONNECTION = Object.freeze({
  * running the DaylightStation Android kiosk app.
  *
  * Contract: ops:docs/superpowers/specs/2026-11-16-daylight-android-control-api.md
+ * Session routes: __docs/reference/integrations/device-console.md#device-contract
  */
 export class DaylightAndroidRemoteAdministrationAdapter extends IDeviceRemoteAdministrationGateway {
   #readDevices;
@@ -129,8 +134,6 @@ export class DaylightAndroidRemoteAdministrationAdapter extends IDeviceRemoteAdm
       device: target.device,
       summary: normalizeSummary(details),
       details,
-      companionApps: [],
-      unsupportedActions: [...UNSUPPORTED_ACTIONS],
     };
   }
 
@@ -143,14 +146,6 @@ export class DaylightAndroidRemoteAdministrationAdapter extends IDeviceRemoteAdm
       fail('Device did not return a PNG screenshot', 'INVALID_RESPONSE');
     }
     return { buffer, contentType: 'image/png', capturedAt: new Date().toISOString() };
-  }
-
-  /**
-   * @returns {Promise<Object>} key → current value, the shape the Fully
-   *   adapter returns, built from the app's list of setting descriptors.
-   */
-  async readSettings(deviceId) {
-    return Object.fromEntries((await this.#settings(deviceId)).map(setting => [setting.key, setting.value]));
   }
 
   /**
@@ -186,6 +181,45 @@ export class DaylightAndroidRemoteAdministrationAdapter extends IDeviceRemoteAdm
     if (Object.hasOwn(DROPS_CONNECTION, action) && !response.ok && !response.neverSent
       && ['TIMEOUT', 'UNREACHABLE'].includes(response.code)) {
       return { accepted: true, message: DROPS_CONNECTION[action] };
+    }
+    return this.#data(response);
+  }
+
+  /**
+   * The session player's state (`GET /session`). A build without the session
+   * player answers 404 `unknown_route`, which is reported as unsupported.
+   */
+  async readSession(deviceId) {
+    const target = this.#target(deviceId);
+    const data = this.#sessionData(await target.client.get('/session'));
+    if (!data || typeof data.active !== 'boolean') {
+      fail('Device returned invalid session data', 'DAYLIGHT_ANDROID_INVALID_RESPONSE');
+    }
+    return { active: data.active, session: data.active ? normalizeSession(data.session) : null };
+  }
+
+  async startSession(deviceId, { rev, for: person, experience, durationMs, reason }) {
+    const target = this.#target(deviceId);
+    const body = {
+      rev,
+      for: person,
+      experience: { kind: experience.kind, ref: experience.ref, title: experience.title },
+      durationMs,
+      reason,
+    };
+    const data = this.#sessionData(await target.client.post('/session', body));
+    return data?.session ? normalizeSession(data.session) : null;
+  }
+
+  async endSession(deviceId, { rev }) {
+    const target = this.#target(deviceId);
+    this.#sessionData(await target.client.post('/session/end', { rev }));
+    return { ended: true };
+  }
+
+  #sessionData(response) {
+    if (!response?.ok && response?.status === 404 && response?.deviceCode === 'unknown_route') {
+      fail(`This device cannot do that: ${NO_SESSION_PLAYER}`, 'DAYLIGHT_ANDROID_UNSUPPORTED', { reason: NO_SESSION_PLAYER });
     }
     return this.#data(response);
   }
@@ -291,7 +325,7 @@ function first(source, ...keys) {
 const megabytes = value => (typeof value === 'number' && Number.isFinite(value) ? value * BYTES_PER_MB : null);
 
 /**
- * The summary keys are the ones the Admin console reads for a Fully device.
+ * The summary keys are the ones the Admin console reads.
  * A field this app does not report is null. Memory is reported in megabytes
  * and converted, since the console formats those two fields as bytes.
  */
@@ -323,8 +357,29 @@ function normalizeSummary(data) {
     kioskLocked: first(data, 'locked'),
     kioskMode: null,
     maintenanceMode: null,
-    screensaver: null,
     foregroundPackage: first(data, 'foreground'),
+  };
+}
+
+const finiteOrNull = value => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+const textOrEmpty = value => (typeof value === 'string' ? value : '');
+
+/** The session as the console reads it; anything the device leaves out is null or empty. */
+function normalizeSession(session) {
+  if (!session || typeof session !== 'object') return null;
+  const experience = session.experience && typeof session.experience === 'object' ? session.experience : {};
+  return {
+    rev: finiteOrNull(session.rev),
+    for: textOrEmpty(session.for),
+    experience: {
+      kind: textOrEmpty(experience.kind),
+      ref: textOrEmpty(experience.ref),
+      title: textOrEmpty(experience.title),
+    },
+    durationMs: finiteOrNull(session.durationMs),
+    remainingMs: finiteOrNull(session.remainingMs),
+    startedAt: session.startedAt ?? null,
+    reason: textOrEmpty(session.reason),
   };
 }
 

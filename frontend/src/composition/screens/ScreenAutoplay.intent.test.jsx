@@ -8,7 +8,7 @@ import {ScreenOverlayProvider,useScreenOverlay} from '../../../../__capabilities
 import {getActionBus} from '../../../../__capabilities/screen-host/browser/input.mjs';
 import * as api from '../../lib/api.mjs';
 vi.mock('./widgets/builtins.js',()=>({registerBuiltinWidgets(){}}));
-vi.mock('../../lib/fkb.js',async original=>({...await original(),bindBackButton(){},enableGlobalKeyCapture(){}}));
+vi.mock('../../lib/kioskBridge.js',async original=>({...await original(),bindBackButton(){},enableGlobalKeyCapture(){}}));
 function Driver(){const nav=useMenuNavigationContext(),overlay=useScreenOverlay();return <><button onClick={()=>nav.push({type:'app',props:{open:'new'}})}>Stack activity</button><button onClick={()=>overlay.showOverlay(()=><div>New fullscreen</div>,{},{priority:'high'})}>Fullscreen activity</button><output data-testid="stack">{JSON.stringify(nav.stack)}</output></>;}
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();});
 for(const mode of ['route','query']) for(const intent of ['Escape','hardware','stack','fullscreen','menu-event']) for(const outcome of ['success','failure']) {

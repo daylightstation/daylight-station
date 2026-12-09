@@ -9,36 +9,8 @@ test('Card Game tactical hand and scale challenge fit the 1280x800 piano viewpor
       const key = window.localStorage.key(index);
       if (key?.startsWith('gaming:card-game:')) window.localStorage.removeItem(key);
     }
-    const NativeWebSocket = window.WebSocket;
-    class BridgeSocket {
-      constructor(url) {
-        this.url = String(url);
-        this.readyState = 0;
-        window.setTimeout(() => {
-          this.readyState = 1;
-          this.onopen?.(new Event('open'));
-        }, 0);
-      }
-
-      send() {}
-
-      close() {
-        if (this.readyState === 3) return;
-        this.readyState = 3;
-        this.onclose?.({ code: 1000, reason: 'test complete' });
-      }
-    }
-    function TestWebSocket(url, protocols) {
-      if (String(url).startsWith('ws://localhost:8770')) return new BridgeSocket(url);
-      return protocols === undefined
-        ? new NativeWebSocket(url)
-        : new NativeWebSocket(url, protocols);
-    }
-    TestWebSocket.CONNECTING = NativeWebSocket.CONNECTING;
-    TestWebSocket.OPEN = NativeWebSocket.OPEN;
-    TestWebSocket.CLOSING = NativeWebSocket.CLOSING;
-    TestWebSocket.CLOSED = NativeWebSocket.CLOSED;
-    window.WebSocket = TestWebSocket;
+    // The tablet app's piano page bridge, so the game mounts without a piano.
+    window.daylight = { deviceId: 'piano', piano: { subscribe: () => () => {}, send: () => true } };
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/piano/games/card-game', { waitUntil: 'networkidle' });

@@ -43,7 +43,7 @@ describe('resolvePianoConfig', () => {
     expect(cfg.midi.preferredInputName).toBe('Roland');
     expect(cfg.videos.plexCollection).toBe('222'); // per-piano overrides shared
     expect(cfg.inactivityMinutes).toBe(5);          // inherited from shared
-    expect(cfg.effects).toEqual({ dialect: 'gs', route: 'pianobridge', transport: 'sysex', resend: 5 });
+    expect(cfg.effects).toEqual({ dialect: 'gs', transport: 'sysex', resend: 5 });
   });
   it('the synthesized default piano inherits straight from shared top-level', () => {
     const raw = { videos: { plexCollection: '999' } };
@@ -187,11 +187,11 @@ describe('resolvePianoConfig', () => {
 describe('effects config', () => {
   it('resolves every field per-piano over shared over defaults', () => {
     const raw = {
-      effects: { dialect: 'gs', route: 'pianobridge', transport: 'cc', resend: 2 },
+      effects: { dialect: 'gs', transport: 'cc', resend: 2 },
       pianos: { upstairs: { effects: { transport: 'sysex', resend: 4 } } },
     };
-    expect(resolvePianoConfig(raw, 'upstairs').effects).toEqual({ dialect: 'gs', route: 'pianobridge', transport: 'sysex', resend: 4 });
-    expect(resolvePianoConfig({}, 'default').effects).toEqual({ dialect: 'gm2', route: 'pianobridge', transport: 'sysex', resend: 3 });
+    expect(resolvePianoConfig(raw, 'upstairs').effects).toEqual({ dialect: 'gs', transport: 'sysex', resend: 4 });
+    expect(resolvePianoConfig({}, 'default').effects).toEqual({ dialect: 'gm2', transport: 'sysex', resend: 3 });
   });
 
   it('does not expose retired rendered voice catalogs', () => {

@@ -841,7 +841,7 @@ export class ListAdapter {
     for (const item of items) {
       if (item.active === false || !isShownNow(item, ctx)) continue;
 
-      // Android items are client-side only (FKB app launch) — pass through without content resolution
+      // Android items are client-side only (kiosk app launch) — pass through without content resolution
       if (item.android) {
         results.push({
           id: `android:${item.android.package}/${item.android.activity}`,

@@ -24,10 +24,15 @@ import dev.daylightstation.daylight.core.SettingsRegistry;
 import dev.daylightstation.daylight.core.SettingsRegistry.Type;
 import dev.daylightstation.daylight.core.UnsupportedException;
 import dev.daylightstation.daylight.core.kiosk.AllowRules;
+import dev.daylightstation.daylight.core.owner.AndroidDevicePolicy;
+import dev.daylightstation.daylight.core.owner.DevicePolicy;
+import dev.daylightstation.daylight.core.owner.OwnerPolicy;
 import dev.daylightstation.daylight.core.spi.DeviceAdminAccess;
 import dev.daylightstation.daylight.core.spi.InputLock;
 import dev.daylightstation.daylight.core.spi.KioskSurface;
 import dev.daylightstation.daylight.core.spi.LockdownControl;
+import dev.daylightstation.daylight.core.spi.OwnerPolicyControl;
+import dev.daylightstation.daylight.core.spi.OwnerPolicyHolder;
 import dev.daylightstation.daylight.core.spi.PackageGate;
 import dev.daylightstation.daylight.core.spi.PairingDialogExemption;
 
@@ -119,21 +124,6 @@ public final class LockdownCapability implements Capability, LockdownControl {
         // Not over our own PIN prompt, and not over a pairing dialog the page asked for.
         if (System.currentTimeMillis() - pinPromptAtMs < PIN_PROMPT_MS || pairingDialogAllowed()) return;
         try { c.sendBroadcast(new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)); } catch (Exception ignored) { }
-    };
-
-    private final DeviceAdminAccess admin = new DeviceAdminAccess() {
-        @Override public boolean adminActive() { OwnerPolicy o = owner; return o != null && o.adminActive(); }
-        @Override public boolean isOwner() { OwnerPolicy o = owner; return o != null && o.isOwner(); }
-        @Override public void lockNow() {
-            OwnerPolicy o = owner;
-            if (o == null) throw new UnsupportedException("device admin required");
-            o.lockNow();
-        }
-        @Override public void reboot() {
-            OwnerPolicy o = owner;
-            if (o == null) throw new UnsupportedException("device owner required");
-            o.reboot();
-        }
     };
 
     private final InputLock inputLockService = new InputLock() {
@@ -237,9 +227,9 @@ public final class LockdownCapability implements Capability, LockdownControl {
         });
 
         core.services().provide(LockdownControl.class, this);
-        core.services().provide(DeviceAdminAccess.class, admin);
         core.services().provide(InputLock.class, inputLockService);
         core.services().provide(PackageGate.class, gate);
+        core.services().provide(OwnerPolicyHolder.class, holder);
 
         Router router = core.router();
         router.route("GET", "/lockdown", req -> Router.Response.json(200, status()));
@@ -286,28 +276,23 @@ public final class LockdownCapability implements Capability, LockdownControl {
                     .put("note", enabled ? "this app is now a home candidate; the default home app is chosen on the device"
                             : "this app is no longer a home candidate"));
         });
-        // Undo every owner policy this app applied and stop acting as owner until resume.
-        router.route("POST", "/lockdown/owner/release", req -> {
+        // Remove an app from the device: the old kiosk browser and helpers after a cutover.
+        // Device owner only, never this app. The owner policy is re-applied afterwards.
+        router.route("POST", "/lockdown/owner/uninstall", req -> {
+            JSONObject body = Requests.body(req);
+            if (!(body.opt("package") instanceof String) || !((String) body.opt("package")).matches("[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+")) {
+                throw new IllegalArgumentException("body needs 'package': a package name");
+            }
+            String pkg = (String) body.opt("package");
             OwnerPolicy o = owner;
             if (o == null) return Router.Response.error(409, "not_ready", "message", "lockdown is not started");
-            if (!o.isOwner()) return Router.Response.error(409, "not_device_owner", "message", "this app is not device owner; there is no owner policy to release");
-            String failed = releaseOwner("released by request");
-            if (failed != null) {
-                return Router.Response.json(500, Replies.err("release_incomplete").put("message", failed).put("ownerHold", String.valueOf(ownerHold)));
-            }
-            return Router.Response.json(200, Replies.ok().put("released", true).put("mode", mode()).put("ownerHold", String.valueOf(ownerHold))
-                    .put("note", "owner policy is released and stays released until POST /lockdown/owner/resume"));
-        });
-        router.route("POST", "/lockdown/owner/resume", req -> {
-            if (owner == null) return Router.Response.error(409, "not_ready", "message", "lockdown is not started");
-            if (!dev.daylightstation.daylight.api.OwnerHold.clear(core.shell().payloadDir())) {
-                return Router.Response.error(500, "internal", "message", "the owner hold could not be removed");
-            }
-            readOwnerHold();
+            if (!o.isOwner()) return Router.Response.error(409, "not_device_owner", "message", "this app is not device owner");
+            String failed = o.uninstall(pkg);
             refreshFacts();
             applyLocked(locked());
-            note("owner hold cleared by request; mode=" + mode());
-            return Router.Response.json(200, Replies.ok().put("mode", mode()).put("locked", locked()));
+            note("uninstall " + pkg + (failed == null ? ": removed" : " FAILED: " + failed));
+            if (failed != null) return Router.Response.json(409, Replies.err("uninstall_failed").put("package", pkg).put("message", failed));
+            return Router.Response.json(200, Replies.ok().put("package", pkg).put("uninstalled", true));
         });
         // Hand device ownership to another admin. Only to the one this device names in
         // lockdown.ownerTransferTarget; with that setting empty every transfer is refused.
@@ -331,8 +316,10 @@ public final class LockdownCapability implements Capability, LockdownControl {
             String cannot = o.transferRefusal();
             if (cannot != null) throw new UnsupportedException(cannot);
             // Released first: a transfer carries the owner's policies to the new owner,
-            // and the receiving app is to start from a clean device.
-            String failed = releaseOwner("ownership transfer to " + to[0]);
+            // and the receiving app is to start from a clean device. Every holder's policy,
+            // through device-owner, which sets the hold.
+            OwnerPolicyControl control = core.services().require(OwnerPolicyControl.class, "device-owner");
+            String failed = control.releaseAll("ownership transfer to " + to[0]);
             if (failed != null) {
                 return Router.Response.json(500, Replies.err("release_incomplete").put("message", failed)
                         .put("transferred", false).put("policyReleased", false));
@@ -345,7 +332,7 @@ public final class LockdownCapability implements Capability, LockdownControl {
                 return Router.Response.json(500, Replies.err("transfer_failed").put("exception", t.getClass().getSimpleName())
                         .put("message", String.valueOf(t.getMessage())).put("transferred", false).put("policyReleased", true)
                         .put("note", "this app is still device owner; its policy was released and is not re-applied. "
-                                + "POST /lockdown/owner/resume to apply it again"));
+                                + "POST /device-owner/resume to apply it again"));
             }
             refreshFacts();
             note("device ownership transferred to " + target);
@@ -396,7 +383,8 @@ public final class LockdownCapability implements Capability, LockdownControl {
         ownPackage = ctx.getPackageName();
         trail = new ForegroundTrail(ownPackage);
         DevicePolicy policy = devicePolicyForTest;
-        owner = new OwnerPolicy(policy != null ? policy : new AndroidDevicePolicy(ctx), ownPackage);
+        // The admin and owner facts are device-owner's, which this capability requires.
+        owner = new OwnerPolicy(policy != null ? policy : new AndroidDevicePolicy(ctx, core.services().find(DeviceAdminAccess.class)), ownPackage);
         shield = new StatusBarShield(ctx);
         if (homeAlias == null) homeAlias = new HomeAlias.Android(ctx);
         File stateDir = new File(core.shell().payloadDir(), "state");
@@ -675,7 +663,7 @@ public final class LockdownCapability implements Capability, LockdownControl {
         }
     }
 
-    /** The grant is the fragile part (portal-keys README): put our service back when it is found unbound. */
+    /** The grant is the fragile part: put our service back when it is found unbound. */
     private void selfEnableAccessibility() {
         Context c = context;
         if (c == null || a11y.bound() || !bool("lockdown.selfEnableAccessibility")) return;
@@ -733,7 +721,7 @@ public final class LockdownCapability implements Capability, LockdownControl {
     /**
      * Owner policy was released on purpose, or ownership has just arrived by transfer:
      * this app may be the owner and is not to act as one until somebody says so
-     * (POST /lockdown/owner/resume). Read from the marker every five seconds and after
+     * (POST /device-owner/resume). Read from the marker every five seconds and after
      * each route that changes it, so GET /lockdown never touches a file.
      */
     private volatile String ownerHold;
@@ -760,19 +748,37 @@ public final class LockdownCapability implements Capability, LockdownControl {
         return OwnerHide.packages(str("lockdown.ownerHidePackages"), ownPackage, webViewPackage());
     }
 
-    /** Set the hold, undo every owner policy and leave lock task. Null when all of it was done. */
-    private String releaseOwner(String why) {
-        OwnerPolicy o = owner;
-        if (o == null) return "lockdown is not started";
-        if (!dev.daylightstation.daylight.api.OwnerHold.set(core.shell().payloadDir(), why)) return "the owner hold could not be stored";
-        readOwnerHold();
-        KioskSurface surface = surface();
-        if (surface != null) surface.setLockTask(false);
-        String failed = o.release(hideList());
-        ownerError = failed;
-        note("owner policy released (" + why + ")" + (failed == null ? "" : ": " + failed));
-        return failed;
-    }
+    /**
+     * lockdown's part of POST /device-owner/release and /device-owner/resume, which set and
+     * clear the owner hold before calling these.
+     */
+    private final OwnerPolicyHolder holder = new OwnerPolicyHolder() {
+        @Override public String name() { return "lockdown"; }
+
+        /** Undo every owner policy lockdown applied and leave lock task. Null when all of it was done. */
+        @Override public String releaseOwnerPolicy() {
+            OwnerPolicy o = owner;
+            if (o == null) return null;          // not started: nothing was applied
+            readOwnerHold();
+            KioskSurface surface = surface();
+            if (surface != null) surface.setLockTask(false);
+            if (!o.isOwner()) return null;
+            String failed = o.release(hideList());
+            ownerError = failed;
+            note("owner policy released" + (failed == null ? "" : ": " + failed));
+            return failed;
+        }
+
+        @Override public String resumeOwnerPolicy() {
+            if (owner == null) return null;
+            readOwnerHold();
+            refreshFacts();
+            applyLocked(locked());
+            note("owner hold cleared; mode=" + mode());
+            // What applying it met, if anything, is GET /lockdown's ownerError.
+            return null;
+        }
+    };
 
     private String hidingUnsupportedReason() {
         if (ownerMode()) return null;

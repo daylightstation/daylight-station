@@ -208,15 +208,26 @@ test('lockdown home switches the HOME alias on and off', () => {
   for (const bad of [[], ['yes'], ['on', 'now']]) assert.throws(() => parseArgs(['lockdown', 'home', ...bad]), /usage: lockdown home on\|off/);
 });
 
-test('lockdown owner releases, resumes and transfers device ownership', () => {
-  assert.deepEqual([req('lockdown', 'owner', 'release').method, req('lockdown', 'owner', 'release').url], ['POST', `${BASE}/lockdown/owner/release`]);
-  assert.equal(req('lockdown', 'owner', 'resume').url, `${BASE}/lockdown/owner/resume`);
+test('lockdown owner transfers device ownership; release and resume are device-owner commands', () => {
   const target = 'net.kckern.portalkeys/net.kckern.portalkeys.PortalAdminReceiver';
   assert.equal(req('lockdown', 'owner', 'transfer', target).url, `${BASE}/lockdown/owner/transfer`);
   assert.deepEqual(bodyOf('lockdown', 'owner', 'transfer', target), { to: target });
-  for (const bad of [[], ['transfer'], ['transfer', 'not a component'], ['transfer', 'a/b', 'c'], ['release', 'now'], ['take']]) {
+  for (const bad of [[], ['transfer'], ['transfer', 'not a component'], ['transfer', 'a/b', 'c'], ['release'], ['resume'], ['take']]) {
     assert.throws(() => parseArgs(['lockdown', 'owner', ...bad]), /usage: lockdown owner/);
   }
+  assert.deepEqual([req('owner', 'release').method, req('owner', 'release').url], ['POST', `${BASE}/device-owner/release`]);
+  assert.equal(req('owner', 'resume').url, `${BASE}/device-owner/resume`);
+  assert.equal(req('owner').url, `${BASE}/device-owner`);
+  assert.throws(() => parseArgs(['owner', 'release', 'now']), /usage: owner/);
+});
+
+test('owner wifi reads the password from a file and never from the arguments', () => {
+  assert.deepEqual([req('owner', 'wifi').method, req('owner', 'wifi').url], ['GET', `${BASE}/device-owner/wifi`]);
+  const p = parseArgs(['owner', 'wifi', 'Hotspot', '--psk-file', '/x/psk'], { readFile: (path) => (path === '/x/psk' ? 'pa55word-here\n' : '') });
+  assert.equal(p.path, '/device-owner/wifi');
+  assert.deepEqual(p.body, { ssid: 'Hotspot', psk: 'pa55word-here' });
+  assert.throws(() => parseArgs(['owner', 'wifi', 'Hotspot']), /usage: owner/);
+  assert.throws(() => parseArgs(['owner', 'wifi', 'Hotspot', 'pa55word-here']), /usage: owner/);
 });
 
 test('lifeline owner-release posts to the lifeline port, for a device whose payload is broken', () => {
@@ -520,4 +531,14 @@ test('a device that listens is driven as before', () => {
   assert.equal(noControlApi('portal', { port: 8780, lifelinePort: 8781, bind: 'lan' }), null);
   assert.equal(noControlApi('x', { port: 8780, lifelinePort: 8781, bind: 'loopback' }), null);
   assert.equal(noControlApi('x', undefined), null);
+});
+
+test('lifeline update installs through the shell with the url and sha256 in the query', () => {
+  const sha = 'a'.repeat(64);
+  const p = parseArgs(['lifeline', 'update', 'http://h:1/t 38.apk', sha]);
+  assert.equal(p.plane, 'lifeline');
+  assert.equal(p.method, 'POST');
+  assert.equal(p.path, `/update?url=${encodeURIComponent('http://h:1/t 38.apk')}&sha256=${sha}`);
+  assert.throws(() => parseArgs(['lifeline', 'update', 'http://h:1/t.apk']), /usage: lifeline update/);
+  assert.throws(() => parseArgs(['lifeline', 'update', 'http://h:1/t.apk', 'nothex']), /sha256/);
 });

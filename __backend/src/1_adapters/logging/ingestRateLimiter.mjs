@@ -52,7 +52,7 @@ const shortHash = (value) => {
 /**
  * Identity of the thing being said, and who is saying it.
  * `component` is included because it is the unit a flood actually belongs to
- * (`piano-bridge-notes`), not the coarser app.
+ * (for example `midi-notes`), not the coarser app.
  */
 export function ingestRateKey(event) {
   const ctx = event?.context || {};

@@ -332,21 +332,57 @@ export class ScreenPlaybackService {
 export function playGroupOf(row) {
   const kind = row?.kind ?? null;
   if (kind === 'episode' && row.grandparentId) return { id: row.grandparentId, kind: 'collection' };
+  // What it was played from (a playlist, an album, a list) comes before the track's own album: a song played
+  // from a playlist is that playlist's play.
+  const from = row?.context?.launchedFrom?.id;
+  if (typeof from === 'string' && from && from !== row?.contentId) return { id: from, kind: 'collection' };
   if (kind === 'track' && row.parentId) return { id: row.parentId, kind: 'collection' };
   return { id: row?.contentId ?? null, kind: 'item' };
 }
 
-/** Plays grouped (playGroupOf), newest first: one entry per group, with its newest play and count. Pure. */
-export function groupPlays(rows, limit) {
-  const groups = new Map();
-  for (const row of rows || []) {
-    const g = playGroupOf(row);
-    if (!g.id) continue;
-    const had = groups.get(g.id);
-    if (had) { had.plays += 1; continue; }
-    if (groups.size >= limit) continue;
-    groups.set(g.id, { id: g.id, kind: g.kind, lastPlayedAt: row.startedAt, lastContentId: row.contentId, lastTitle: row.title ?? null, plays: 1 });
+/**
+ * The group of each row (playGroupOf), with a queue's tracks put under the play that opened it. A row played on
+ * from a queue (`context.initiation: 'queue'`) with no album or show of its own belongs to the cast before it:
+ * a playlist cast to a speaker opens with the playlist's own row, then records one bare track per song. Rows are
+ * newest first. Pure.
+ */
+export function playGroupsOf(rows) {
+  const list = rows || [];
+  const out = new Array(list.length);
+  let open = null;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const row = list[i];
+    const own = playGroupOf(row);
+    const followsQueue = row?.context?.initiation === 'queue';
+    if (followsQueue && own.kind === 'item' && open) { out[i] = open; continue; }
+    out[i] = own;
+    // What a later queue row joins: this play's group, as a collection (it holds more than one item).
+    if (!followsQueue) open = own.id ? { id: own.id, kind: 'collection' } : null;
   }
+  return out;
+}
+
+/** Plays grouped (playGroupsOf), newest first: one entry per group, with its newest play and count. Pure. */
+export function groupPlays(rows, limit) {
+  const list = rows || [];
+  const of = playGroupsOf(list);
+  const groups = new Map();
+  list.forEach((row, i) => {
+    const g = of[i];
+    if (!g.id) return;
+    const had = groups.get(g.id);
+    if (had) {
+      had.plays += 1;
+      // A cast's opening play alone looks like an item; a track played after it makes it a collection.
+      if (g.kind === 'collection') had.kind = 'collection';
+      return;
+    }
+    if (groups.size >= limit) return;
+    groups.set(g.id, { id: g.id, kind: g.kind, lastPlayedAt: row.startedAt, lastContentId: row.contentId, lastTitle: row.title ?? null, plays: 1 });
+  });
+  // An item whose id opened a queue is that queue's collection.
+  const queued = new Set(of.filter((g) => g && g.kind === 'collection').map((g) => g.id));
+  for (const g of groups.values()) if (queued.has(g.id)) g.kind = 'collection';
   return [...groups.values()];
 }
 

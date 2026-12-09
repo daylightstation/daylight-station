@@ -45,9 +45,8 @@ async function readYaml(absPath) {
  * out-of-band push that does not touch debriefs.yml or pollute the next cron run.
  */
 async function sendToTelegram(cfg, debrief) {
-  const auth = await readYaml(path.join(cfg.getDataDir(), 'system', 'auth', 'telegram.yml'));
-  const token = auth?.journalist?.token;
-  if (!token) throw new Error('journalist bot token missing (system/auth/telegram.yml).');
+  const token = cfg.getSystemAuth('telegram', 'journalist')?.token;
+  if (!token) throw new Error('journalist bot token missing (system telegram credential).');
 
   const convDir = path.join(cfg.getDataDir(), 'users', USERNAME, 'conversations', 'journalist');
   const files = await readdir(convDir);

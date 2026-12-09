@@ -287,16 +287,19 @@ vi.mock("../../../../__capabilities/playback/browser/player/Player.jsx", () => (
 // The reading shelf (book-shelf UI design §2) is stubbed to the shape SchoolApp
 // depends on — its root class, its heading — and records the props it was
 // handed, so the mount contract is asserted here without the real hook's
-// fetches. The cube runner is stubbed likewise so "the shelf, not the cube"
+// fetches (it claims its own exit, as the real shelf does). The cube runner is stubbed likewise so "the shelf, not the cube"
 // is a direct observation rather than an absence.
 const bookShelfProps = vi.fn();
 const bookShelfMounts = vi.fn();
 vi.mock("./books/BookShelf.jsx", async () => {
   const { useEffect } = await import('react');
+  const { useOwnExit } = await import('./useOwnExit.js');
   return {
     default: (props) => {
       bookShelfProps(props);
       useEffect(() => { bookShelfMounts(); }, []);
+      // The real shelf claims its header Done while it is up.
+      useOwnExit(true);
       return <section className="school-books"><h2>Reading</h2></section>;
     },
   };
@@ -1364,6 +1367,70 @@ describe('SchoolApp — Gratitude authorization from the real keypad hook', () =
       expect(await screen.findByTestId('selfservice-keypad')).toBeInTheDocument();
       expect(service.open).not.toHaveBeenCalled();
     } finally { transport.mockRestore(); schoolApi.roster.mockImplementation(roster); window.history.replaceState({}, '', oldUrl); }
+  });
+
+  // One exit per screen. The locked shell draws its corner Done only while no
+  // mounted screen claims its own exit (useOwnExit), so a screen whose exit
+  // comes and goes gets exactly one either way.
+  describe('one exit per locked screen', () => {
+    async function restoreGratitude(view, body) {
+      const service = { open: vi.fn(async () => ({ learnerId: 'kid1', studyDay: today, today, serverNow: '2026-11-16T18:00:00Z', draft: null, prompt: { id: 'gratitude', text: 'What are you grateful for today?', required: true }, ...view })) };
+      const transport = serveGratitude(service);
+      const oldUrl = window.location.pathname + window.location.search;
+      window.history.replaceState({}, '', '/screens/portal/gratitude');
+      localStorage.setItem('school:user', 'kid1');
+      sessionStorage.setItem('school:gratitude-launch:/screens/portal', JSON.stringify({ mountRequestId: 'before-reload', learnerId: 'kid1', gratitudeGrant: signedGrant, today }));
+      try {
+        render(<SchoolApp mode="locked" />);
+        await body();
+      } finally { transport.mockRestore(); window.history.replaceState({}, '', oldUrl); }
+    }
+
+    it('the preschool "Thank you!" screen shows its own Done and no corner Done', async () => {
+      await restoreGratitude({ mode: 'preschool', phase: 'completed', subject: 'My dog' }, async () => {
+        expect(await screen.findByRole('heading', { name: 'Thank you!' })).toBeInTheDocument();
+        expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(1);
+        expect(document.querySelector('.preschool-gratitude__exit')).not.toBeNull();
+        expect(screen.queryByTestId('selfservice-section-exit')).toBeNull();
+      });
+    });
+
+    it('the preschool microphone screen, which has no exit of its own, keeps the corner Done', async () => {
+      await restoreGratitude({ mode: 'preschool', phase: 'draft' }, async () => {
+        expect(await screen.findByRole('heading', { name: 'What made you happy today?' })).toBeInTheDocument();
+        expect(screen.getByTestId('selfservice-section-exit')).toHaveTextContent('Done');
+        expect(screen.getAllByRole('button', { name: 'Done' })).toHaveLength(1);
+      });
+    });
+
+    it('the preschool break screen shows its own Back to School and no corner Done', async () => {
+      await restoreGratitude({ mode: 'preschool', phase: 'cooldown', reason: 'nonsense', retryAt: '2026-11-16T18:30:00Z' }, async () => {
+        expect(await screen.findByRole('heading', { name: "Let's take a break" })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Back to School' })).toBeInTheDocument();
+        expect(screen.queryByTestId('selfservice-section-exit')).toBeNull();
+      });
+    });
+
+    it('the written "Thank you!" screen shows its own Back to School and no corner Done', async () => {
+      await restoreGratitude({ phase: 'completed', subject: 'My dog' }, async () => {
+        expect(await screen.findByText('Your gratitude is saved for today.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Back to School' })).toBeInTheDocument();
+        expect(screen.queryByTestId('selfservice-section-exit')).toBeNull();
+      });
+    });
+
+    it('the debrief keeps its rail\'s "Stop for now" and draws no corner Done', async () => {
+      render(<SchoolApp mode="locked" />);
+      await screen.findByTestId('selfservice-keypad');
+      let mounted;
+      await act(async () => {
+        launchHook.claim('kid1');
+        mounted = launchHook.onLaunch({ kind: 'program', program: 'school-debrief', learnerId: 'kid1', debriefGrant: 'opaque-debrief-grant' }, 'kid1');
+      });
+      expect(await mounted).toBe(true);
+      expect(await screen.findByRole('button', { name: 'Stop for now' })).toBeInTheDocument();
+      expect(screen.queryByTestId('selfservice-section-exit')).toBeNull();
+    });
   });
 });
 

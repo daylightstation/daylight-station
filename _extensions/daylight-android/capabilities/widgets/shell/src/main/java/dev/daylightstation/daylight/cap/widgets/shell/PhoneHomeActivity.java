@@ -511,6 +511,7 @@ public class PhoneHomeActivity extends Activity {
         devicesTabs = null;
         devicesView = null;
         otherBox = null;
+        intakeBox = null;
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(t.background);
@@ -2341,6 +2342,7 @@ public class PhoneHomeActivity extends Activity {
     /** The Devices tab's strip and panes; null on any other tab. */
     private dev.daylightstation.daylight.shellkit.SwipeTabs devicesTabs;
     private static final String[] DEVICE_PANES = { "Screens", "Speakers", "Other" };
+    private static final int PANE_SPEAKERS = 1;
     private static final int PANE_OTHER = 2;
 
     /**
@@ -2360,6 +2362,8 @@ public class PhoneHomeActivity extends Activity {
         for (int i = 0; i < 2; i++) {
             final int k = i;
             tabs.add(DEVICE_PANES[i], pane(() -> {
+                // Speakers opens with the phones playing to home (the hub is their speaker); none, nothing.
+                if (k == PANE_SPEAKERS) addIntake(players ? remote : null);
                 boxes[k] = new LinearLayout(this);
                 boxes[k].setOrientation(LinearLayout.VERTICAL);
                 boxes[k].setClipChildren(false);
@@ -2377,6 +2381,7 @@ public class PhoneHomeActivity extends Activity {
             try { UiTelemetry.event(this, "home", "devices.pane", new JSONObject().put("pane", DEVICE_PANES[index])); }
             catch (org.json.JSONException ignored) { }
             if (index == PANE_OTHER) refreshOther();
+            if (index == PANE_SPEAKERS) refreshIntake();
         });
         return tabs;
     }
@@ -2512,6 +2517,131 @@ public class PhoneHomeActivity extends Activity {
         return tile;
     }
 
+    /**
+     * Phones playing to home: a phone streaming over Bluetooth to the playback hub (the payload's
+     * {@code intake} op, GET /api/v1/intake). Tiles at the top of Speakers, only while home lists one;
+     * none adds nothing. Drawn at once from the last answer (prefs daylight.home {@code intake}), asked
+     * when Speakers opens and every 20 s while it is shown.
+     */
+    private LinearLayout intakeBox;
+    /** Now playing, for Move to…; null in a build without a player. */
+    private Intent intakeRemote;
+
+    private void addIntake(Intent remote) {
+        intakeRemote = remote;
+        intakeBox = new LinearLayout(this);
+        intakeBox.setOrientation(LinearLayout.VERTICAL);
+        intakeBox.setVisibility(View.GONE);
+        column.addView(intakeBox, new LinearLayout.LayoutParams(-1, -2));
+        fillIntake(getSharedPreferences("daylight.home", MODE_PRIVATE).getString("intake", ""));
+        refreshIntake();
+    }
+
+    private void refreshIntake() {
+        if (intakeBox == null) return;
+        LinearLayout box = intakeBox;
+        call("media", "{\"op\":\"intake\"}", reply -> {
+            if (box != intakeBox) return;
+            String now = reply.toString();
+            getSharedPreferences("daylight.home", MODE_PRIVATE).edit().putString("intake", now).apply();
+            fillIntake(now);
+        }, failure -> { /* the tiles keep their last answer */ });
+    }
+
+    private void fillIntake(String json) {
+        if (intakeBox == null) return;
+        java.util.List<JSONObject> sessions = IntakeWords.sessions(json);
+        intakeBox.removeAllViews();
+        intakeBox.setVisibility(sessions.isEmpty() ? View.GONE : View.VISIBLE);
+        if (sessions.isEmpty()) return;
+        String screens = getSharedPreferences("daylight.home", MODE_PRIVATE).getString("screens", "");
+        AdaptiveGrid tiles = new AdaptiveGrid(this, 148, 4).gutter(Space.S).rowGap(Space.S);
+        for (JSONObject s : sessions) tiles.addItem(intakeTile(s, IntakeWords.screenName(s.optString("screen"), screens)));
+        intakeBox.addView(tiles, new LinearLayout.LayoutParams(-1, -2));
+        View gap = new View(this);
+        intakeBox.addView(gap, new LinearLayout.LayoutParams(-1, dp(Space.S)));
+    }
+
+    /** One phone as a speaker's tile: the phone's picture, its name, and what it plays and where (IntakeWords.line). */
+    private View intakeTile(JSONObject s, String screenName) {
+        String name = s.optString("name", s.optString("id"));
+        String line = IntakeWords.line(s, screenName);
+        boolean live = IntakeWords.playing(s);
+        LinearLayout tile = new LinearLayout(this);
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+        tile.setMinimumHeight(dp(68));
+        tile.setPadding(dp(Space.S), dp(Space.S), dp(Space.S), dp(Space.S));
+        tile.setBackground(t.pressable(t.round(t.surface, Radius.MEDIUM)));
+        ImageView picture = new ImageView(this);
+        picture.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_phone);
+        picture.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
+        picture.setBackground(t.round(t.surfaceVariant, Radius.SMALL));
+        picture.setPadding(dp(11), dp(11), dp(11), dp(11));
+        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        tile.addView(picture, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPaddingRelative(dp(Space.M), 0, 0, 0);
+        TextView title = t.text(this, name, Type.LABEL, t.ink, true);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        words.addView(title);
+        TextView sub = t.text(this, line, Type.LABEL, live ? t.primary : t.inkMuted, false);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sub.getTextSize() * 0.88f);
+        words.addView(sub);
+        tile.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
+        tile.setContentDescription(name + ", " + line);
+        tile.setOnClickListener(v -> intakeSheet(s, name, line, screenName));
+        UiTelemetry.tag(tile, "devices.intake");
+        return tile;
+    }
+
+    /** A phone playing to home: Play or Pause, Move to… a screen (Now playing's picker), Stop. */
+    private void intakeSheet(JSONObject s, String name, String line, String screenName) {
+        String id = s.optString("id"), screen = s.optString("screen");
+        boolean playing = IntakeWords.playing(s);
+        dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "Home")
+                .heading(name, line)
+                .row(playing ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_mini_pause : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play,
+                        playing ? "Pause" : "Play", null, () -> intakeCommand(id, playing ? "pause" : "play"));
+        if (intakeRemote != null) {
+            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_cast, "Move to\u2026",
+                    screenName.isEmpty() ? "Show it on a screen" : "Show it on another screen", () -> {
+                        UiTelemetry.note("Home", "intake.move-to", "source", id);
+                        Intent open = new Intent(intakeRemote)
+                                .putExtra(dev.daylightstation.daylight.shellkit.MiniPlayer.EXTRA_INTAKE_MOVE, id)
+                                .putExtra(dev.daylightstation.daylight.shellkit.MiniPlayer.EXTRA_INTAKE_NAME, name)
+                                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        // Over the screen it shows on, when there is one: the picker checks it.
+                        if (!screen.isEmpty()) open.putExtra("target", screen).putExtra("targetName", screenName);
+                        startActivity(open);
+                    });
+        }
+        sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_stop, "Stop",
+                screenName.isEmpty() ? "Pauses the phone" : "Pauses the phone and clears " + screenName, () -> intakeStop(id))
+                .show();
+    }
+
+    private void intakeCommand(String id, String command) {
+        UiTelemetry.note("Home", "intake.command", "source", id, "command", command);
+        call("media", request("intake-command", "source", id, "command", command).toString(), reply -> {
+            String why = IntakeWords.refusal(reply, command);
+            if (why != null) toast(why);
+            timer.postDelayed(this::refreshIntake, 1500);
+        }, failure -> toast("Couldn't reach home"));
+    }
+
+    private void intakeStop(String id) {
+        UiTelemetry.note("Home", "intake.stop", "source", id);
+        call("media", request("intake-stop", "source", id).toString(), reply -> {
+            String why = IntakeWords.refusal(reply, "stop");
+            if (why != null) toast(why);
+            timer.postDelayed(this::refreshIntake, 1500);
+        }, failure -> toast("Couldn't reach home"));
+    }
+
     private static final String PRIVACY = "dev.daylightstation.daylight.cap.notifications.shell.PrivacyActivity";
 
     private static final int FLEET_MEMBER = 0x0F1E;
@@ -2588,6 +2718,7 @@ public class PhoneHomeActivity extends Activity {
             if (devicesView != null && devicesView.isShown()) {
                 for (String id : new java.util.ArrayList<>(deviceTiles.keySet())) askLive(id);
                 if (devicesTabs != null && devicesTabs.current() == PANE_OTHER) refreshOther();
+                if (devicesTabs != null && devicesTabs.current() == PANE_SPEAKERS) refreshIntake();
             }
             timer.postDelayed(this, LIVE_POLL_MS);
         }
@@ -2644,7 +2775,7 @@ public class PhoneHomeActivity extends Activity {
      * One player as a short tile: its picture (the cover of what it plays, else the kind of device:
      * TV, PC, tablet, speaker, headset) with what the phone does with it as a small badge on the
      * corner (the D-pad for a screen, volume for a speaker), its name, and what it is doing now
-     * ("Flows", "Flows · paused", "Ready", "Asleep", "Off": DeviceState). An off player is dimmed and
+     * ("Flows", "Flows · paused", "Ready", "Off": DeviceState). An off player is dimmed and
      * listed last. A tap opens what its state calls for ({@link #tapped}).
      */
     private final class DeviceTile {
@@ -2807,7 +2938,10 @@ public class PhoneHomeActivity extends Activity {
             int status = reply.optInt("status", 0);
             JSONObject snap = reply.optJSONObject("snapshot");
             JSONObject item = snap == null ? null : snap.optJSONObject("currentItem");
-            now = DeviceState.of(status, snap, wakeable);
+            DeviceState fresh = DeviceState.of(status, snap, wakeable);
+            // A failed check (home restarting, the network) keeps the tile as it was.
+            if (DeviceState.after(now, fresh) != fresh) return;
+            now = fresh;
             // What the household's players are doing, as this phone saw it: each change, not each poll.
             dev.daylightstation.daylight.shellkit.UiTelemetry.transition("Home", "device.state", "tile:" + id, now.name().toLowerCase(java.util.Locale.ROOT),
                     "device", id, "status", status, "wakeable", wakeable);

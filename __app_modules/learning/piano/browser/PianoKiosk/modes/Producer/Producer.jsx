@@ -48,7 +48,7 @@
  *
  * Sound wiring: ONE voiceRouter per mount over [onboardGmTier, gmSynthTier].
  * The gmSynth's AudioContext is created LAZILY on the first user gesture that
- * needs sound (ensureAudio — FKB WebView starts contexts suspended); until
+ * needs sound (ensureAudio — the kiosk WebView starts contexts suspended); until
  * then the gm tier's facade no-ops and the onboard tier (if the GM probe
  * verified the piano, config.producer.voiceTiers.onboardGm) carries sound.
  */
@@ -264,7 +264,7 @@ export function Producer() {
 
   /**
    * First-gesture audio unlock: create + resume the gmSynth's AudioContext
-   * (FKB WebView starts suspended), then re-push every layer's program/gain —
+   * (the kiosk WebView starts suspended), then re-push every layer's program/gain —
    * configureLayer calls made before the synth existed no-op'd on its facade.
    */
   const ensureAudio = useCallback(() => {

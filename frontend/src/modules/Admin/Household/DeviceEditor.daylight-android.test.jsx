@@ -37,16 +37,11 @@ describe('DeviceEditor Android kiosk app entry point', () => {
       content_control: { provider: 'daylight-android', host: 'kiosk.test' },
     });
     expect(await screen.findByRole('button', { name: 'Kiosk Console' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Fully Kiosk Console' })).toBeNull();
   });
 
-  it('keeps the Fully Kiosk label for a Fully device', async () => {
-    renderEditor({
-      id: 'tablet',
-      type: 'shield-tv',
-      content_control: { provider: 'fully-kiosk', host: 'fully.test' },
-    });
-    expect(await screen.findByRole('button', { name: 'Fully Kiosk Console' })).toBeTruthy();
+  it('does not show the console link for other content providers', async () => {
+    renderEditor({ id: 'tablet', type: 'linux-pc', content_control: { provider: 'websocket' } });
+    await screen.findByText('tablet');
     expect(screen.queryByRole('button', { name: 'Kiosk Console' })).toBeNull();
   });
 });

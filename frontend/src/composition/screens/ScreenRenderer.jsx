@@ -13,7 +13,7 @@ import { PipManager } from "../../../../__capabilities/screen-host/browser/pip.m
 import { usePip } from "../../../../__capabilities/screen-host/browser/pip.mjs";
 import { ScreenVolumeProvider } from "../../../../__capabilities/screen-host/browser/providers.mjs";
 import { MasterVolumeToast } from "../../../../__capabilities/screen-host/browser/overlays.mjs";
-import { PortalKeysBridge } from "../../../../__capabilities/screen-host/browser/lifecycle.mjs";
+import { PortalInputBridge } from "../../../../__capabilities/screen-host/browser/lifecycle.mjs";
 import { registerBuiltinWidgets } from './widgets/builtins.js';
 import { getActionBus } from "../../../../__capabilities/screen-host/browser/input.mjs";
 import { createInputManager } from "../../../../__capabilities/screen-host/browser/input.mjs";
@@ -39,7 +39,7 @@ import { MenuNavigationProvider } from "../../../../__capabilities/screen-host/b
 import { useMenuNavigationContext } from "../../../../__capabilities/screen-host/browser/menu-navigation.mjs";
 import { parseAutoplayParams, autoplayToAction, AUTOPLAY_ACTIONS } from '../../lib/parseAutoplayParams.js';
 import { getApp } from '../../lib/appRegistry.js';
-import { bindBackButton, enableGlobalKeyCapture } from '../../lib/fkb.js';
+import { bindBackButton, enableGlobalKeyCapture } from '../../lib/kioskBridge.js';
 import getLogger from '../../lib/logging/Logger.js';
 import { useInitialActionGate } from "../../../../__capabilities/screen-host/browser/lifecycle.mjs";
 import { useFleetDeviceIdentity } from "../../../../__capabilities/screen-host/browser/lifecycle.mjs";
@@ -557,7 +557,7 @@ export function ScreenRenderer({ screenId: propScreenId }) {
             fixed={config.volume?.fixed}
           >
             <MasterVolumeToast />
-            <PortalKeysBridge config={config.portalKeys} />
+            <PortalInputBridge />
             {/* Screen-level surround setting: 'auto' (default) or 'off', and
                 nothing else. Read by SurroundHost at the two player seams. */}
             <SurroundSettingContext.Provider value={config.surround ?? 'auto'}>

@@ -11,7 +11,7 @@ import { createGmSynth, DRUM_CHANNEL } from '../../producer/gmSynth.js';
  *   Load & play arpeggio — C major arpeggio staggered across three channels:
  *       piano (ch0, program 0), fingered bass (ch1, program 33), strings
  *       (ch2, program 48). First tap also creates + resumes the AudioContext
- *       (the FKB WebView starts it suspended until a gesture).
+ *       (the kiosk WebView starts it suspended until a gesture).
  *   Drum bar — one bar of kick / snare / closed-hat on channel 9 (MIDI ch10).
  *
  * Listen for: acceptable tap→sound latency, no glitching while the three

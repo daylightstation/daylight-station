@@ -35,7 +35,7 @@ public final class DeviceSpec {
      * never name a brand (D16); only these places name the app, and the device file decides.
      */
     public final String label;
-    public static final String DEFAULT_LABEL = "Home";
+    public static final String DEFAULT_LABEL = "Daylight";
     /**
      * The device file's `gameCores:`: emulator cores (libretro names, e.g. snes9x) packed into
      * the APK for each of {@link #gameCoreAbis}, so RetroArch loads them from this app's own

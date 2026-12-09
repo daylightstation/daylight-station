@@ -72,7 +72,7 @@ describe('useWebMidiBLE OUT auto-recover', () => {
   it('rate-limits the escalation so a dead link cannot thrash the BLE stack', async () => {
     // A permanently dead port (e.g. the JamCorder powered off) must not trigger a
     // re-acquire every couple of seconds — that is the churn that got an earlier
-    // auto-recovery attempt reverted for flapping the APK's BLE link.
+    // auto-recovery attempt reverted for flapping the bridge's BLE link.
     const { calls } = mockAccess({ outState: 'disconnected' });
     const { result } = renderHook(() => useWebMidiBLE({ acquireInput: false }));
     await act(async () => { await result.current.connect(); });

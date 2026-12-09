@@ -7,7 +7,7 @@ import { SessionStatePublisher } from '../../../../__capabilities/screen-host/br
  * ScreenSessionPublishers — Mounts the per-screen WS publishers based on the
  * screen's `websocket:` YAML block. Two independent publishers, two gates:
  *   - CommandAckPublisher mounts when `commands: true`. Required for backend
- *     WS-first dispatch to confirm delivery and avoid the FKB-URL steamroll.
+ *     WS-first dispatch to confirm delivery and avoid the URL-reload steamroll.
  *   - SessionStatePublisher mounts when `publishState: true`. Used for live
  *     session-state hand-off.
  */

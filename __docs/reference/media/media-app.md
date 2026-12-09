@@ -104,7 +104,7 @@ whichever control started it. Each record is one attempt at one screen, keyed
 Inside the household's Android phone app, Now Playing shows one more secondary
 button beside Quality…: **Add to home screen** (`shell/AddToHomeScreenButton.jsx`).
 Everywhere else (ordinary browsers, kiosks, a frame) it is not drawn: it
-appears only while `canPinMedia()` from `frontend/src/lib/fkb.js` answers
+appears only while `canPinMedia()` from `frontend/src/lib/kioskBridge.js` answers
 `true`, asked when Now Playing mounts and again whenever the item changes.
 
 **What it pins** (`shell/homeScreenPin.js` `pinTarget`). The playlist, album
@@ -138,7 +138,7 @@ A refusal stays until dismissed, like every problem row. The button is
 disabled for five seconds after a tap, the same window in which the phone
 refuses a second request. The log carries the kind (`container` or `item`)
 and the outcome (`media` events `home-screen-pin.shown`,
-`home-screen-pin.requested`, and `fkb.pinMedia.result`), never the content id
+`home-screen-pin.requested`, and `kiosk-bridge.pinMedia.result`), never the content id
 or the label.
 
 ## Keeping your place
@@ -867,7 +867,11 @@ tiles left out, which opens that section as a wrapping grid (the
    household is partway through is here, not under Favourites. The first card
    is larger; each says how much is left and on which screen, a series' next
    episode, or, when screens hold different spots, both ("12 m on Kid's
-   tablet · 1 h 20 m on Living Room TV").
+   tablet · 1 h 20 m on Living Room TV"). Playing a TV episode from here (its
+   ▶, a chosen spot, Start over) plays it in its show: the episode first, from
+   that spot, then the show's later episodes in order, rolling into the next
+   season, here or on a screen (`useContentDispatch`, `showId`). Any item
+   verb's Play of an episode the household list holds does the same.
 3. *(Occasions, job 3: not built yet. Their section goes here, between Carry
    on and Something for now: `SECTION_ORDER` in `HomeView.jsx`.)*
 4. **Something for now** (job 5): today's picks from the household's own
@@ -2644,8 +2648,8 @@ NF-A11Y, NF-DEV):
 - **Notices never take page space.** Measured layout shift while an outcome
   row leaves is under 0.02.
 
-**Screens on the TV (Shield/FKB) accept only the D-pad, OK (Enter) and an
-unreliable Back** (FKB swallows Esc). Every prompt a screen shows is therefore
+**Screens on the TV (Shield) accept only the D-pad, OK (Enter) and an
+unreliable Back** (the kiosk may swallow Esc). Every prompt a screen shows is therefore
 operable with arrows and OK alone: the next-episode countdown takes focus on
 **Cancel** (arrows move to **Play now**, OK presses, Back cancels as well);
 **Put it back** is pressed by OK while it is on screen; the sleep fade offers

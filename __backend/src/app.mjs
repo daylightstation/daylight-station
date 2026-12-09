@@ -1,5 +1,6 @@
 import { createSavedWaypointsReader } from '../../__capabilities/lifelog/server/composition.mjs';
 import { createLocationModule } from '../../__capabilities/location/server/public.mjs';
+import { createSpeechModule } from '../../__capabilities/speech/server/public.mjs';
 import { createDeviceTrustModule } from '../../__capabilities/device-trust/server/public.mjs';
 import { createApprovalsModule } from '../../__capabilities/approvals/server/public.mjs';
 import { JoplinAdapter } from '#adapters/joplin/JoplinAdapter.mjs';
@@ -99,6 +100,7 @@ import { UserIdentityService } from "./2_domains/messaging/services/UserIdentity
 import { TelegramIdentityAdapter } from "./1_adapters/messaging/TelegramIdentityAdapter.mjs";
 import { HttpClient } from "./0_system/services/HttpClient.mjs";
 import { PlexSessionAdapter } from "../../__capabilities/playback/server/adapters/plex/PlexSessionAdapter.mjs";
+import { PlexTranscodeCensus } from "../../__capabilities/playback/server/adapters/plex/PlexTranscodeCensus.mjs";
 import { PlaybackSessionRegistry } from "../../__capabilities/playback/server/public.mjs";
 import { ReportPlaybackSession } from "../../__capabilities/playback/server/public.mjs";
 import { createPlexSurfaceIdentityResolver } from '#composition/modules/plexSurfaceIdentity.mjs';
@@ -111,6 +113,7 @@ import { createLogger } from "./0_system/logging/logger.mjs";
 import { formatLocalTimestamp as formatLocalTimestampWithOffset } from '#system/logging/localTimestamp.mjs';
 import { DEFAULT_TIMEZONE } from '#domains/core/utils/timezone.mjs';
 import { getPhoneInboxService, createDeviceTokenCheck, createHouseholdTokenLookup } from '#composition/modules/phoneInbox.mjs';
+import { findDeviceFileSource } from '#composition/modules/deviceFileSource.mjs';
 import { YamlPhoneInboxStore } from '#adapters/persistence/yaml/YamlPhoneInboxStore.mjs';
 import { YamlHouseholdAuthReader } from '#adapters/persistence/yaml/YamlHouseholdAuthReader.mjs';
 import { ingestFrontendLogs } from '#adapters/logging/FrontendLogIngestion.mjs';
@@ -119,7 +122,7 @@ import { registerClientIngress } from '#composition/modules/clientIngress.mjs';
 import { loadLoggingConfig, resolveLoggerLevel } from "./0_system/logging/config.mjs";
 
 // Bootstrap functions
-import { initializeIntegrations, loadHouseholdIntegrations, loadSystemBots, getMessagingAdapter, createContentRegistry, createMediaProgressMemory, createFeedServices, createFinanceServices, createEntropyServices, createHomeAutomationAdapters, createPlaybackHubServices, createDeviceServices, createWakeAndLoadService, createDispatchIdempotencyService, createTranscodePrewarmService, createHardwareAdapters, createProxyService, createMessagingServices, createJournalistServices, createHomebotServices, createLifelogServices, createEventBus, createDeviceLivenessService, broadcastEvent, createHarvesterServices, createNewsReporterServices, createAgentsServices, createConciergeServices, createCostServices, createMediaServices } from "#composition/bootstrap.mjs";
+import { initializeIntegrations, loadHouseholdIntegrations, loadSystemBots, getMessagingAdapter, createContentRegistry, createMediaProgressMemory, createFeedServices, createFinanceServices, createEntropyServices, createHomeAutomationAdapters, createPlaybackHubServices, createIntakeServices, createIntakeScreens, createDeviceServices, createWakeAndLoadService, createDispatchIdempotencyService, createTranscodePrewarmService, createHardwareAdapters, createTTSAdapterInstance, createProxyService, createMessagingServices, createJournalistServices, createHomebotServices, createLifelogServices, createEventBus, createDeviceLivenessService, broadcastEvent, createHarvesterServices, createNewsReporterServices, createAgentsServices, createConciergeServices, createCostServices, createMediaServices } from "#composition/bootstrap.mjs";
 
 import { bootstrapLifeplan } from "../../__app_modules/personal/life/server/composition.mjs";
 import { createPushSender, createNotifyServiceRecipientResolver, bootstrapNotifications } from '#composition/modules/notifications.mjs';
@@ -244,9 +247,7 @@ import { ListConfigCodec } from "../../__capabilities/content-catalog/server/ada
 
 import { AdminImageFileStore } from '#adapters/admin/AdminImageFileStore.mjs';
 import { FetchAdminImageSource } from '#adapters/admin/FetchAdminImageSource.mjs';
-import { FullyKioskRemoteAdministrationAdapter } from '#adapters/devices/FullyKioskRemoteAdministrationAdapter.mjs';
 import { DaylightAndroidRemoteAdministrationAdapter } from '#adapters/devices/DaylightAndroidRemoteAdministrationAdapter.mjs';
-import { ProviderRoutedRemoteAdministrationGateway } from '#adapters/devices/ProviderRoutedRemoteAdministrationGateway.mjs';
 import { CameraEvents, LessonPositionReporter } from "#apps/events/RealtimePublications.mjs";
 
 import { createCameraRouter } from "../../__app_modules/household/camera/server/api/camera.mjs";
@@ -836,7 +837,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   }
 
   // Typed-decision model (IDecisionGateway, TypeSafe Jev). Config-driven when
-  // integrations.yml declares `decision`; otherwise system/auth/jev.yml.
+  // integrations.yml declares `decision`; otherwise the system `jev` credential.
   let decisionGateway = householdAdapters?.has?.('decision') ? householdAdapters.get('decision') : null;
   const jevApiKey = configService.getSystemAuth?.('jev', 'api_key');
   if (!decisionGateway && jevApiKey) {
@@ -911,7 +912,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   // what it reports over HTTP reaches the bus as if sent on one (device-state for the
   // fleet and the picker, device-ack for the dispatch). Only devices whose
   // content_control.provider is phone-inbox are served.
-  const householdAuthReader = new YamlHouseholdAuthReader({ resolvePath: (rel) => dataService.household.resolvePath(rel) });
+  const householdAuthReader = new YamlHouseholdAuthReader({ configService });
   getPhoneInboxService({ logger: rootLogger.child?.({ module: 'phone-inbox' }) ?? rootLogger }).connect({
     serves: (deviceId) => configService.getDeviceConfig?.(deviceId)?.content_control?.provider === 'phone-inbox',
     publish: (message) => eventBus.publishAsClient?.(`phone-inbox:${message.deviceId}`, message),
@@ -920,8 +921,9 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     // miss (at most once a minute per device) the token is asked for again: an entry
     // served from Infisical is refreshed there (at most once per 30 s, in the
     // background, so a later request sees it: the phone waits 5 min after a 401, so up
-    // to five minutes after a rotation); one served from YAML
-    // re-reads the file. Either way a rotated token needs no restart. A request with
+    // to five minutes after a rotation); one served from a file provider (plain or
+    // encrypted) is re-read from its file at once (at most once per 30 s per file).
+    // Either way a rotated token needs no restart. A request with
     // NO token is let in while content_control.allow_unauthenticated is not false
     // (default true: the transition to phone builds that send one; logged). A token
     // that is present and wrong: 401.
@@ -1245,11 +1247,16 @@ export async function createApp({ server, logger, configPaths, configExists, ena
 
   const progressSyncSources = progressSyncService ? new Set(['abs']) : null;
 
-  // Build RetroArch thumbnail proxy config from device file_server + games source config
+  // Files RetroArch keeps on the device (playlists, saves, thumbnails), read
+  // through whichever provider the device's `file_server` block names.
   const retroarchAppConfig = configService.getHouseholdAppConfig(null, 'games');
-  const raFileServer = Object.values(configService.getHouseholdDevices()?.devices || {}).find(d => d.file_server)?.file_server;
-  const retroarchProxy = (raFileServer && retroarchAppConfig?.source?.thumbnails_path)
-    ? { baseUrl: `http://${raFileServer.host}:${raFileServer.port}`, thumbnailsPath: retroarchAppConfig.source.thumbnails_path }
+  const deviceFileSource = findDeviceFileSource({
+    configService,
+    httpClient: axios,
+    logger: rootLogger.child({ module: 'device-files' }),
+  });
+  const retroarchProxy = (deviceFileSource && retroarchAppConfig?.source?.thumbnails_path)
+    ? { fileSource: deviceFileSource, thumbnailsPath: retroarchAppConfig.source.thumbnails_path }
     : null;
 
   // Household economy — per-user wallets, earn/deposit, metered spend sessions.
@@ -1301,7 +1308,16 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   // Playback risk memory: start rungs the client quality ladder learned, keyed
   // by the transcode policy version (a bump forgets them). Store and player
   // config are read once here; the play path reads the in-memory snapshot.
+  // Capacity admission reads Plex's running encodes (read-only census) and the
+  // host load before a new encode, and only then.
+  const plexTranscodeCensus = mediaLibConfig?.host
+    ? new PlexTranscodeCensus(
+      { host: mediaLibConfig.host, token: mediaLibConfig.token },
+      { httpClient: new HttpClient({ logger: rootLogger.child({ module: 'plex-transcode-census' }) }) },
+    )
+    : null;
   const playbackRiskMemory = await createPlaybackRiskMemory({
+    countActiveEncodes: plexTranscodeCensus ? () => plexTranscodeCensus.countActiveVideoEncodes() : null,
     filePath: configService.getHouseholdPath('playback/risk-memory.yml', householdId),
     loadPlayerConfig: new ConfigApiYamlSource({ playerConfigPath: path.join(configService.getHouseholdPath('', householdId), 'player', 'config') }).loadPlayerConfig,
     environmentVersion: PLEX_TRANSCODE_POLICY_VERSION,
@@ -1971,8 +1987,12 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     userSaveFileDirect,
     saveImage,
     householdSaveFile,
-    userLoadAuth: (username, service) => dataService.user.read(`auth/${service}`, username),
-    userSaveAuth: (username, service, data) => dataService.user.write(`auth/${service}`, data, username),
+    // Through the secrets provider, never the files: a refreshed token must
+    // land in the provider's store (YAML, encrypted file or Infisical) and in
+    // the copy every later getUserAuth reads. Loads re-read the store, so a
+    // token a CLI rotated (or a hand edit) is seen without a restart.
+    userLoadAuth: (username, service) => configService.getUserAuthFresh(service, username),
+    userSaveAuth: (username, service, data) => configService.setUserAuth(service, data, username),
   };
 
   const harvesterServices = createHarvesterServices({
@@ -2357,6 +2377,27 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     aiUsageLedger,
     logger: hardwareLogger
   });
+
+  // Speech capability (__docs/reference/speech/README.md): the household voice
+  // as cached clips, for screens with no voice of their own (the Portal).
+  const speechOpenAiKey = configService.getSystemAuth?.('openai', 'api_key') || ttsApiKey || '';
+  const speechModule = createSpeechModule({
+    config: configService.getHouseholdAppConfig(householdId, 'speech'),
+    // Its own client: `hardwareAdapters.ttsAdapter` is only built when an
+    // httpClient is passed, which it is not, so it is always null here.
+    // The OpenAI key lives in system auth (`openai.yml api_key`), as the
+    // integration loader reads it; the `OPENAI_API_KEY` secret is a fallback.
+    openaiSpeechClient: speechOpenAiKey
+      ? createTTSAdapterInstance({ apiKey: speechOpenAiKey, httpClient: new HttpClient({ logger: rootLogger.child({ module: 'speech-openai' }) }), aiUsageLedger, logger: rootLogger.child({ module: 'speech-openai' }) })
+      : null,
+    httpClient: new HttpClient({ logger: rootLogger.child({ module: 'speech-http' }) }),
+    secret: (name) => configService.getSecret(name) || null,
+    clipRoot: mediaBasePath ? `${mediaBasePath}/speech/clips` : null,
+    spendPath: configService.getHouseholdPath('speech/spend'),
+    timezone: configService.getTimezone?.() || null,
+    logger: rootLogger.child({ module: 'speech' }),
+  });
+  v1Routers.speech = speechModule.router;
 
   // Attach the printer registry so routers can resolve printers by location
   hardwareAdapters.printerRegistry = printerRegistry;
@@ -2777,19 +2818,11 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   supervisionIdentity=adminIntervention;
 
   // Home automation domain
-  const kioskConfig = configService.getAppConfig('kiosk') || {};
   const taskerConfig = configService.getAppConfig('tasker') || {};
   const remoteExecConfig = configService.getAppConfig('remote_exec') || {};
   const homeAutomationAdapters = createHomeAutomationAdapters({
     // Config-driven HA adapter (use .has() to avoid NoOp)
     haGateway: householdAdapters?.has?.('home_automation') ? householdAdapters.get('home_automation') : null,
-    kiosk: {
-      provider: kioskConfig.provider,
-      host: kioskConfig.host || '',
-      port: kioskConfig.port || 5000,
-      password: kioskConfig.password || '',
-      daylightHost: kioskConfig.daylightHost || `http://localhost:${process.env.PORT || 3111}`
-    },
     tasker: {
       host: taskerConfig.host || '',
       port: taskerConfig.port || 1821
@@ -2867,6 +2900,34 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     }
   } catch (err) {
     rootLogger.error('playback-hub.bootstrap_failed', {
+      error: err?.message,
+      stack: err?.stack,
+    });
+  }
+
+  // Audio intake — a phone streaming to the playback hub as a Bluetooth
+  // speaker becomes the playable live item `intake:<id>`. Container starts the
+  // IntakeObserver and is stopped on SIGTERM below.
+  let intakeContainer = null;
+  try {
+    const intakeServices = await createIntakeServices({
+      configService,
+      eventBus,
+      contentRegistry,
+      // Built later in createApp: read only when a phone is routed/moved/stopped.
+      screens: createIntakeScreens({
+        wakeAndLoadService: () => wakeAndLoadService,
+        sessionControlService: () => sessionControlService,
+        deviceService: () => deviceServices?.deviceService,
+      }),
+      logger: rootLogger.child({ module: 'intake' }),
+    });
+    if (intakeServices) {
+      intakeContainer = intakeServices.container;
+      v1Routers['intake'] = intakeServices.router;
+    }
+  } catch (err) {
+    rootLogger.error('intake.bootstrap_failed', {
       error: err?.message,
       stack: err?.stack,
     });
@@ -2988,8 +3049,8 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     logger: rootLogger.child({ module: 'piano-screen-authority' }),
   });
 
-  // MIDI-note → tablet-screen wake. An always-on WS client of the piano-bridge
-  // APK's note fan-out: playing the piano pokes FKB screenOn even when the WebView
+  // MIDI-note → tablet-screen wake. An always-on WS client of the tablet app's
+  // piano note stream: playing the piano wakes the screen even when the WebView
   // is dark (so its own Web-MIDI/touch wake can't fire). Debounced; disabled by
   // default (config `piano.midi_wake.enabled`). Complements the power-edge wake in
   // PianoScreenAuthorityService — no two-writer conflict (that service force-OFFs
@@ -3060,6 +3121,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     sessionControlService,
     commandHandlerLivenessService,
     deviceLivenessService,
+    playLedger,
     // Media-app plays to a `speaker-*` device go to the hub's play command.
     sendHubCommand: playbackHubContainer?.sendHubCommand ?? null,
     // "TV didn't turn on" — to the device's own HA target, through NotificationService.
@@ -3546,8 +3608,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   };
   const shutdownConfig = readShutdownConfig();
   const portal = createPortalInputLock({
-    configService, householdId, deviceId:shutdownConfig.portal_keys?.device_id ?? 'portal',
-    portalKeys:shutdownConfig.portal_keys, httpClient:axios,
+    configService, householdId, deviceId:'portal', httpClient:axios,
     logger: rootLogger.child({ module: 'shutdown-portal' }),
   });
   const getShutdownPolicy = () => {
@@ -3578,7 +3639,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   const shutdownIncidentRepository=shutdownIncidents.repository;
   const shutdownIncidentReporter=shutdownIncidents.reporter;
   const shutdownService = new ShutdownService({
-    incidentReporter:shutdownIncidentReporter,incidentReporting:shutdownIncidents.status,portalDeviceId:shutdownConfig.portal_keys?.device_id??'portal',
+    incidentReporter:shutdownIncidentReporter,incidentReporting:shutdownIncidents.status,portalDeviceId:'portal',
     supervision:parentalSupervision.enabled?{
       activate:async({readerId,tagUid})=>parentalSupervision.service.stop({actor:{id:`nfc:${readerId??'configured-reader'}`,roles:['guardian'],authenticatedBy:'configured-nfc-trigger'},scopeId:parentalSupervision.configuration.scope_id??'child-public',source:'nfc',idempotencyKey:supervisionCommandId()}),
       status:async target=>{const deviceId=parentalSupervision.configuration.legacy_targets?.[target]??target.split(':').at(-1);const state=await parentalSupervision.service.status({deviceId});return {locked:state.active,lockedUntil:null,persistent:true,epoch:state.epoch};},
@@ -3861,7 +3922,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   // Messaging domain (provides telegramAdapter for chatbots)
   // System bot config (bot_id, webhook_path per platform) from system/config/bots.yml
   const systemBots = configService.getSystemConfig('bots') || {};
-  // Webhook secret_token lives with the bot token in system/auth/telegram.yml;
+  // Webhook secret_token lives with the bot token in the system `telegram` credential;
   // bots.yml may still carry one (older layout).
   const telegramSecretFor = (bot) => {
     const auth = configService.getSystemAuth('telegram', bot);
@@ -3900,7 +3961,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     );
   }
 
-  // Load system-level bots from config (system/bots.yml + system/auth/telegram.yml)
+  // Load system-level bots from config (system/bots.yml + the system `telegram` credential)
   // This creates bot adapters that can be looked up by household messaging platform
   try {
     const botsLoaded = loadSystemBots({
@@ -4900,44 +4961,38 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   // in these services; the sub-routers are thin HTTP shells.
   const adminApiLogger = rootLogger.child({ module: 'admin-api' });
   // D5: the admin services decide WHICH config file; this store does the I/O.
-  const adminConfigStore = new YamlAdminConfigStore({ dataRoot: configService.getDataDir(),assertWritable:agendaOwnership.assertFileWritable });
+  const adminConfigStore = new YamlAdminConfigStore({ dataRoot: configService.getDataDir(), configService, assertWritable:agendaOwnership.assertFileWritable });
   const householdAdminService = new HouseholdAdminService({
     configStore: adminConfigStore,
     logger: adminApiLogger.child?.({ submodule: 'household' }) || adminApiLogger
   });
   const deviceRemoteAdministrationService = new DeviceRemoteAdministrationService({
-    // A fleet can hold both kiosk providers at once. Devices on the Android
-    // kiosk app go to its adapter; every other device id goes to the Fully
-    // adapter, which answers exactly as it did when it was the only gateway.
-    gateway: new ProviderRoutedRemoteAdministrationGateway({
+    // Every kiosk runs the DaylightStation Android app; its adapter refuses a
+    // device on any other provider as NOT_DAYLIGHT_ANDROID.
+    gateway: new DaylightAndroidRemoteAdministrationAdapter({
       readDevices: () => adminConfigStore.readDevices(),
-      gateways: {
-        'daylight-android': new DaylightAndroidRemoteAdministrationAdapter({
-          readDevices: () => adminConfigStore.readDevices(),
-          resolveAuth: authRef => configService.getHouseholdAuth(authRef),
-          httpClient: axios,
-          logger: adminApiLogger.child?.({ submodule: 'daylight-android-transport' }) || adminApiLogger,
-        }),
-      },
-      fallback: new FullyKioskRemoteAdministrationAdapter({
-        readDevices: () => adminConfigStore.readDevices(),
-        resolveAuth: authRef => configService.getHouseholdAuth(authRef),
-        httpClient: axios,
-        logger: adminApiLogger.child?.({ submodule: 'fully-kiosk-transport' }) || adminApiLogger,
-      }),
+      resolveAuth: authRef => configService.getHouseholdAuth(authRef),
+      httpClient: axios,
+      logger: adminApiLogger.child?.({ submodule: 'daylight-android-transport' }) || adminApiLogger,
     }),
+    // A session is for a household member; the roster is read fresh on each start.
+    readHouseholdMembers: () => {
+      const users = adminConfigStore.readHousehold()?.users;
+      return Array.isArray(users)
+        ? users.map(user => (typeof user === 'string' ? user : user?.username ?? user?.id)).filter(Boolean)
+        : [];
+    },
     logger: adminApiLogger.child?.({ submodule: 'device-remote' }) || adminApiLogger,
   });
 
-  // Off-tablet watcher for the piano-bridge APK: relaunches it through FKB when its
-  // control plane goes dark and pushes when that does not work. The tablet cannot
+  // Off-tablet watcher for the tablet app's piano bridge: restarts the app through
+  // its lifeline port when the control API goes dark and pushes when that does not work. The tablet cannot
   // be trusted to restart its own bridge (2026-09-30: dead two days, unnoticed).
   // Prod container only, so a dev backend on the same data tree neither
   // relaunches the app nor pages anyone a second time.
   if (isDocker && enableScheduler) {
     createPianoBridgeSupervisor({
       configService,
-      remoteAdmin: deviceRemoteAdministrationService,
       haGateway: homeAutomationAdapters.haGateway,
       sendPush: createPushSender({
         notificationService: notificationStack.notificationService,
@@ -5177,20 +5232,14 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
 
   // Register RetroArch sync source if config exists
   const retroarchConfig = configService.getHouseholdAppConfig(null, 'games');
-  const deviceConfigs = configService.getHouseholdDevices()?.devices || {};
-  const fileServer = Object.values(deviceConfigs).find(d => d.file_server)?.file_server;
-  const xploreBaseUrl = fileServer ? `http://${fileServer.host}:${fileServer.port}` : null;
-  if (retroarchConfig?.consoles && xploreBaseUrl) {
+  if (retroarchConfig?.consoles && deviceFileSource) {
     const { RetroArchSyncAdapter } = await import("../../__capabilities/content-catalog/server/adapters/providers/retroarch/RetroArchSyncAdapter.mjs");
     const retroarchSyncAdapter = new RetroArchSyncAdapter({
-      xploreBaseUrl,
+      fileSource: deviceFileSource,
       sourceConfig: retroarchConfig.source || {},
       consoleConfig: retroarchConfig.consoles,
-      thumbnailBasePath: configService.getHouseholdPath('gaming/retroarch/thumbnails'),
-      httpClient: axios,
       readCatalog: () => dataService.household.read('gaming/retroarch/catalog'),
       writeCatalog: (data) => dataService.household.write('gaming/retroarch/catalog', data),
-      downloadThumbnail: async () => {},
       logger: rootLogger.child({ module: 'retroarch-sync' })
     });
     syncService.registerSyncSource('retroarch', retroarchSyncAdapter);
@@ -5246,7 +5295,10 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
       devicesConfig,
       mediaLogsDir: join(configService.getMediaDir(), 'logs'),
       logger: rootLogger.child({ module: 'concierge' }),
+      sendNotification: (intent) => notificationStack.notificationService.send(intent),
+      recallCarMessage: (id) => notificationStack.carMessageText(id),
     });
+    if (conciergeServices.carReplyHandler) notificationStack.notificationActions.register(conciergeServices.carReplyHandler);
 
     const bearerAuth = satelliteBearerAuth({
       satelliteRegistry: conciergeServices.satelliteRegistry,
@@ -5322,6 +5374,17 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   // Error handler middleware - must be last
   app.use(errorHandlerMiddleware());
 
+  // Graceful shutdown: let pending secret writes (a refreshed OAuth token on
+  // its way to Infisical) land before the process exits. 5 s, well inside
+  // Docker's default 10 s stop grace.
+  process.on('SIGTERM', async () => {
+    try {
+      await configService.flushSecrets({ timeoutMs: 5000 });
+    } catch (err) {
+      rootLogger.error?.('secrets.shutdown.flush_error', { error: err?.message });
+    }
+  });
+
   // Graceful shutdown: flush pending progress sync writes
   if (progressSyncService) {
     process.on('SIGTERM', async () => {
@@ -5338,6 +5401,18 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
         rootLogger.info?.('playback-hub.shutdown.complete');
       } catch (err) {
         rootLogger.error?.('playback-hub.shutdown.error', { error: err?.message });
+      }
+    });
+  }
+
+  // Graceful shutdown: stop the IntakeObserver loop cleanly.
+  if (intakeContainer) {
+    process.on('SIGTERM', async () => {
+      try {
+        await intakeContainer.stop();
+        rootLogger.info?.('intake.shutdown.complete');
+      } catch (err) {
+        rootLogger.error?.('intake.shutdown.error', { error: err?.message });
       }
     });
   }

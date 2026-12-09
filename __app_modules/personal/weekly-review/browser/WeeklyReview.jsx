@@ -260,8 +260,8 @@ export default function WeeklyReview({ dispatch, dismiss, clear }) {
     };
   }, [logger]);
 
-  // Proactive AudioBridge heal: relaunch the Shield companion from FKB's
-  // foreground BEFORE the recorder probes the mic. Capped at 6s so a slow/dead
+  // Proactive AudioBridge heal: relaunch the Shield companion from the kiosk
+  // app's foreground BEFORE the recorder probes the mic. Capped at 6s so a slow/dead
   // Shield never blocks the review — bridgeReady flips true either way.
   useEffect(() => {
     if (bridgeHealRef.current) return;
@@ -522,7 +522,7 @@ export default function WeeklyReview({ dispatch, dismiss, clear }) {
         return;
       }
       // Reconnect failed — the Shield companion may have lost the mic. Force a
-      // heal (relaunch from FKB foreground), give it a moment, then retry once
+      // heal (relaunch from the kiosk app's foreground), give it a moment, then retry once
       // more before falling through to finalize-and-exit.
       logger.warn('bridge-heal.reactive');
       await DaylightAPI('/api/v1/device/audio-bridge/heal', { force: true }, 'POST').catch(() => {});
@@ -725,7 +725,7 @@ export default function WeeklyReview({ dispatch, dismiss, clear }) {
       onPageBack, onPageForward, onJumpOldest]);
 
   // Pop guard: prevent MenuNavigationContext from popping the app while recording or uploading.
-  // Handles remote Back button (FKB/Shield popstate) and any other pop() caller.
+  // Handles remote Back button (Shield popstate) and any other pop() caller.
   // modalTypeRef is declared above near the preflight effect — reuse it here.
   const isRecordingRef = useRef(isRecording);
   isRecordingRef.current = isRecording;

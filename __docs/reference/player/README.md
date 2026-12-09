@@ -149,6 +149,63 @@ was dropped from the default on 2026-11-21); audio keeps its bar and timing text
 title and timing, so it is not the default. `night` tints the picture and keeps a
 red progress bar.
 
+## Remote timeline items
+
+Some audio items play on another device and are only heard here. A phone
+streaming to the playback hub is offered as `intake:<id>`: its `mediaUrl` is an
+endless live MP3 of whatever the phone plays (silence while it is paused), and
+its play response marks it `metadata.timeline: 'remote'` with the book's
+`positionMs`, `durationMs`, `playbackState`, `artist`, `album` and `intakeId`.
+
+Such an item renders exactly like a Plex track or audiobook (the same
+`AudioPlayer` surface: header "artist - album", title, cover from
+`image || thumbnail`, progress bar, timing, shader curtain), but AudioPlayer
+gives it a different controller:
+
+| | Plex / file audio | Remote timeline |
+|---|---|---|
+| Controller | `useCommonMediaController` | `hooks/useRemoteMediaController.js` |
+| `seconds` / `duration` / paused | the `<audio>` element | `hooks/useRemoteTimeline.js`: metadata, then `intake:session` pushes for `metadata.intakeId`, projected each second on the local receive clock while `transport === 'playing'` |
+| play / pause / toggle | the element | `POST /api/v1/intake/<id>/command` `play` / `pause` |
+| seek (keys, remote `seek-rel`) | the element | one `next` (+15 s) or `previous` (−15 s) per press, by the sign of the delta |
+| seek to a target (`seek-abs`, `seek(target)`) | the element | one ±15 s step toward the target, however far it is |
+| Stop | pause + rewind the element | command `pause` |
+| Play after Stop | renderer restart at the item's start | command `play` (no renderer boundary) |
+| progress-bar click | seek | nothing (a no-op) |
+| speed (`set-rate`) | applied | refused: the phone sets its own speed |
+| shader curtain | on near start and end | always off |
+| unknown duration (`durationMs` 0/null) | n/a | timing shows the position only |
+| play/log writes, power-cut restore | yes | none (not resumable, never persisted) |
+
+`lib/remoteTimeline.js` holds the pure state and the two predicates:
+`isRemoteTimeline(item)` (a play response with `metadata.timeline: 'remote'`,
+or a session PlayableItem the bridge flagged `remoteTimeline: true`) and
+`hasNoNativeTimeline(item)` (live or remote timeline). Every place where the
+element's own position is the point — renderer boundaries (Play after Stop,
+the queue's repeat restart, session adoption), persistence — asks
+`hasNoNativeTimeline`; everything that displays length or progress treats the
+item like a track. Intake items are not `isLive`.
+
+The `<audio>` element only carries the live stream, and
+`lib/liveStreamKeeper.js` owns it: played on mount and kept playing, never
+paused, seeked or timed. A refused `play()` (autoplay) is retried on a timer
+(2 s doubling to 30 s), once on the next document `pointerdown`/`keydown`, and
+when the page becomes visible; the first refusal logs
+`remote-stream.play-refused` at warn. A stray pause is replayed, never while
+the page is hidden and at most 3 times in 10 s; past that it logs
+`remote-stream.pause-fight` and stands down until the element plays, a
+transport command arrives, or the page turns visible. An `error` or `ended`
+reloads the source with backoff (1 s doubling to 30 s), never a queue advance.
+
+Player.jsx turns `useMediaResilience` off for these items (`disabled`, as for
+a title card), so no startup deadline, stall jolt or remount runs on a stream
+whose clock means nothing. Player-level transport reaches the item through the
+registered controller: `stopOwner` and `seekOwnerRelative` use the
+controller's own `stop` and `seekRelative` when it has them, and
+`getContentTime` / `getOwnerState` report the phone's position and pause state
+to session bridges. A session that ends leaves the item on screen, stopped
+where it was.
+
 ## Resilience layers
 
 Playback resilience is defense-in-depth: several independent watchdogs, each
@@ -387,8 +444,8 @@ through `__capabilities/playback/browser/linkProbe.mjs`
 (`registerPlaybackLinkProbe(() => Promise<object>)`). On each `playback.stalled`
 the controller calls it, bounded to 1.5 s and with errors swallowed, and logs
 `playback.stalled.link` with the same `mediaKey`/`currentTime` and a `link`
-payload. The piano kiosk registers the bridge's `GET :8770/wifi` (RSSI, link
-speed, band, BSSID, recent throughput). See `__docs/runbooks/piano-kiosk-midi.md`
+payload. The piano kiosk registers the DaylightStation Android app's Wi-Fi sample (the piano
+page tool `wifi`: RSSI, link speed, band, BSSID, recent throughput). See `__docs/runbooks/piano-kiosk-midi.md`
 §7c.
 
 ```

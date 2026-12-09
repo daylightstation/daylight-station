@@ -13,6 +13,8 @@ Validation rules:
   - Every device must have a `color` (canonical id). Colors must be unique.
   - `class` defaults to `private`. Allowed: `private` | `public`.
   - `class: public` requires `ha_entity_id`.
+  - `auto_repair: true` and `pair_mode` need `ha_entity_id`; `pair_mode` keys are
+    cycles (1-10), off_sec, on_sec (0-60) and boot_sec (0-120), integers.
   - `volume.min <= volume.default <= volume.max <= volume.explicit_max`, all in [0, 100].
   - Every `scheduled` entry must reference an existing device color via
     `target`, and must have `time` and `queue`.
@@ -94,6 +96,23 @@ def main(yml_path):
             fail(f"device {color!r} class must be private or public, got {cls!r}")
         if cls == "public" and not dev.get("ha_entity_id"):
             fail(f"public device {color!r} requires ha_entity_id")
+
+        # Re-pairing through its power switch: only a speaker the hub powers.
+        if "auto_repair" in dev:
+            if type(dev["auto_repair"]) is not bool:
+                fail(f"device {color!r} auto_repair must be true or false")
+            if dev["auto_repair"] and not dev.get("ha_entity_id"):
+                fail(f"device {color!r} auto_repair needs ha_entity_id (the switch that powers it)")
+        if "pair_mode" in dev:
+            mode = dev["pair_mode"]
+            if not isinstance(mode, dict) or not dev.get("ha_entity_id"):
+                fail(f"device {color!r} pair_mode must be a mapping, on a device with ha_entity_id")
+            unknown = set(mode) - {"cycles", "off_sec", "on_sec", "boot_sec"}
+            if unknown:
+                fail(f"device {color!r} pair_mode has unknown keys {sorted(unknown)}")
+            for field, low, high in (("cycles", 1, 10), ("off_sec", 0, 60), ("on_sec", 0, 60), ("boot_sec", 0, 120)):
+                if field in mode and (type(mode[field]) is not int or not low <= mode[field] <= high):
+                    fail(f"device {color!r} pair_mode.{field} must be an integer {low}-{high}")
 
         if "wind_down" in dev:
             profile = dev["wind_down"]

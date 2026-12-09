@@ -15,7 +15,7 @@ import { useScreenVolume } from '../../../lib/volume/ScreenVolumeContext.js';
 import { getPlayerQueueOpRegistry } from "../../../../../__capabilities/playback/browser/contracts.mjs";
 import { setNaturalEndPolicy } from "../../../../../__capabilities/playback/browser/contracts.mjs";
 import { getScreenItemActions } from '../actions/screenItemActions.js';
-import { createContinuationResolver } from "../../../../../__capabilities/screen-host/browser/session.mjs";
+import { createContinuationResolver, createNextEpisodeResolver } from "../../../../../__capabilities/screen-host/browser/session.mjs";
 import {
   loadPersistedSession, savePersistedSession, updatePersistedSpot, clearPersistedSession, POWER_RESTORE_DELAY_MS,
 } from "../../../../../__capabilities/screen-host/browser/session.mjs";
@@ -58,6 +58,7 @@ export function ScreenSessionControlsHost({ controls, source }) {
   setFadeRef.current = setFade;
   const ownerId = controls?.ownerId ?? source?.ownerId ?? null;
   const resolveContinuation = useMemo(() => createContinuationResolver({ ownerId }), [ownerId]);
+  const resolveNextEpisodes = useMemo(() => createNextEpisodeResolver(), []);
 
   // --- Ports ---------------------------------------------------------------
   useEffect(() => {
@@ -68,6 +69,7 @@ export function ScreenSessionControlsHost({ controls, source }) {
       setFade: (value) => setFadeRef.current?.(value),
       restoreSnapshot: (snapshot, opts) => requestRestore(snapshot, opts),
       resolveContinuation,
+      resolveNextEpisodes,
       addAutoContinueBatch: async (items) => {
         const operationId = `auto-continue-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
         const result = await getScreenItemActions(source).execute({
@@ -85,7 +87,7 @@ export function ScreenSessionControlsHost({ controls, source }) {
     );
     logger().info('mounted', { ownerId });
     return () => { unregister(); logger().info('unmounted', { ownerId }); };
-  }, [controls, source, resolveContinuation, ownerId]);
+  }, [controls, source, resolveContinuation, resolveNextEpisodes, ownerId]);
 
   // --- Power off (end of queue `off`) ---------------------------------------
   // The port is bound at once on any device screen, so a cast's `off` (sent by
@@ -385,7 +387,7 @@ export function ScreenSessionSurfaces({ controls }) {
 }
 
 /**
- * TV input is D-pad, OK and an unreliable Back (FKB swallows Esc). A
+ * TV input is D-pad, OK and an unreliable Back (Esc may never arrive). A
  * non-modal prompt button owns OK only while it is on screen: OK activates it,
  * arrows and everything else still reach the player. It carries focus styling
  * so a keyboard user can see it too.

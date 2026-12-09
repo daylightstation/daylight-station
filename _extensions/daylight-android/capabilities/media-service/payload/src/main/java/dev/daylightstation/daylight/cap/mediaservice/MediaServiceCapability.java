@@ -111,6 +111,8 @@ public final class MediaServiceCapability implements Capability {
     private MediaApi api;
     /** The phone as a screen's remote. Replaced in tests. */
     ScreenRemote screens;
+    /** Phones playing to home (the playback hub's audio intake). Replaced in tests. */
+    IntakeRemote intake;
     private LongSupplier clock;
     private Launcher launcher;
     private volatile ExecutorService worker;
@@ -161,6 +163,7 @@ public final class MediaServiceCapability implements Capability {
         // and the screen remote keep the ordinary read timeout.
         if (api == null) api = new BackendMediaApi(backend, BackendHttp.fast(clientDevice, CONNECT_MS, READ_MS_MEDIA));
         if (screens == null) screens = new ScreenRemote(http, backend::url, () -> (String) core.settings().get(REMOTE_NAME));
+        if (intake == null) intake = new IntakeRemote(http, backend::url);
         if (clock == null) clock = System::currentTimeMillis;
         // The tabs a car shows: "Label=target;Label=target", a target being recent,
         // catalog or a container's content id.
@@ -1160,7 +1163,24 @@ public final class MediaServiceCapability implements Capability {
             // Waking a player changes the household (a TV turns on): the same guard as a command.
             if ("screen-wake".equals(op)) return writesHousehold() ? new Outcome(200, screens.wake(Json.str(request, "device")))
                     : failure(403, EMULATOR_READ_ONLY);
+            // The power button and Vol +/− change the household (a TV turns off): the same guard as a command.
+            if ("screen-power".equals(op)) return writesHousehold() ? new Outcome(200, screens.power(Json.str(request, "device"), Json.str(request, "power")))
+                    : failure(403, EMULATOR_READ_ONLY);
+            if ("screen-volume".equals(op)) return writesHousehold()
+                    ? new Outcome(200, screens.volumeStep(Json.str(request, "device"), "up".equals(Json.str(request, "step")) ? true
+                            : "down".equals(Json.str(request, "step")) ? false : badStep()))
+                    : failure(403, EMULATOR_READ_ONLY);
             if ("screen-command".equals(op)) return writesHousehold() ? new Outcome(200, screens.command(request))
+                    : failure(403, EMULATOR_READ_ONLY);
+            // Phones playing to home (IntakeRemote): the list, and play / pause, Move to… and Stop on one.
+            if ("intake".equals(op)) return new Outcome(200, intake.sessions());
+            if ("intake-command".equals(op)) return writesHousehold()
+                    ? new Outcome(200, intake.command(Json.str(request, "source"), Json.str(request, "command")))
+                    : failure(403, EMULATOR_READ_ONLY);
+            if ("intake-move".equals(op)) return writesHousehold()
+                    ? new Outcome(200, intake.move(Json.str(request, "source"), Json.str(request, "screen")))
+                    : failure(403, EMULATOR_READ_ONLY);
+            if ("intake-stop".equals(op)) return writesHousehold() ? new Outcome(200, intake.stop(Json.str(request, "source")))
                     : failure(403, EMULATOR_READ_ONLY);
             return failure(400, "bad_request");
         } catch (IllegalArgumentException refused) {
@@ -1174,6 +1194,9 @@ public final class MediaServiceCapability implements Capability {
             return withReason(failure(502, "unreachable"), FailureReason.of(unreachable));
         }
     }
+
+    /** A screen-volume step that is neither "up" nor "down": refused before anything is sent. */
+    private static boolean badStep() { throw new IllegalArgumentException("step"); }
 
     private static Outcome failure(int status, String code) {
         return new Outcome(status, Replies.err(code));
