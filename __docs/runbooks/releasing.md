@@ -2,7 +2,8 @@
 
 Daylight Station develops on `main` and releases by tagging it. There is no
 long-lived release branch. Each release tag publishes a server image to
-`ghcr.io/daylightstation/daylight-station`. Pushes to `main` do not.
+`ghcr.io/daylightstation/daylight-station`, and a nightly job publishes `main`
+to the beta channel. A push to `main` does not publish anything by itself.
 
 ## Versions and channels
 
@@ -14,16 +15,25 @@ leading zero. The tag adds a `v`.
 | `v2027.1.0-beta.1` | beta | `:2027.1.0-beta.1`, `:beta` |
 | `v2027.1.0` | stable | `:2027.1.0`, `:2027.1`, `:stable`, `:latest`, `:beta` |
 | `v2027.1.1` | stable patch | `:2027.1.1`, `:2027.1`, `:stable`, `:latest`, `:beta` |
+| nightly, 09:30 UTC | beta build of `main` | `:nightly-YYYYMMDD`, `:beta` |
 
 - **`:stable`** (alias `:latest`) is the newest stable release. Installs should
   use it.
-- **`:beta`** is the newest release of either kind. A stable release moves it
-  too, so beta testers are never left on an old beta.
+- **`:beta`** is the newest build of any kind: a release, or `main` from the
+  night before. The nightly job skips a day when `main` has no commits in the
+  last 25 hours, so a release stays on `:beta` until `main` moves again. A
+  stable release moves `:beta` too, so beta testers are never left on an old
+  beta.
 - **`:2027.1`** follows patches within one month's release, and
   **`:2027.1.0`** never moves.
 
 The workflow is `.github/workflows/release-image.yml`. It rejects tags that do
-not match `vYYYY.M.PATCH` or `vYYYY.M.PATCH-beta.N`.
+not match `vYYYY.M.PATCH` or `vYYYY.M.PATCH-beta.N`. Run it by hand with an
+empty tag to test-build a branch without pushing.
+
+The first publish creates the package as private. Make it public once, under
+the organization's **Packages → daylight-station → Package settings → Change
+visibility**, or no one can pull it without signing in.
 
 ## Cut a beta
 

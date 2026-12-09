@@ -1,13 +1,17 @@
 name: Release image
 
 # Publishes the server image to ghcr.io/daylightstation/daylight-station for
-# named releases only. Pushes to main do not build an image.
+# named releases, and a nightly beta of main. Pushes to main do not build an
+# image by themselves.
 #
 #   v2027.1.0-beta.1   ->  :2027.1.0-beta.1  :beta
 #   v2027.1.0          ->  :2027.1.0  :2027.1  :stable  :latest  :beta
 #
+#   nightly (09:30 UTC)  ->  :nightly-YYYYMMDD  :beta   (only when main moved in
+#                                                       the last day)
+#
 # A stable release also moves :beta, so the beta channel always runs the newest
-# release of either kind. Each release also gets a draft GitHub Release with
+# build of any kind: a release, or main from the night before. Each release also gets a draft GitHub Release with
 # tools/docker/compose.yaml attached. Procedure: __docs/runbooks/releasing.md
 #
 # Manual run: give a release tag to rebuild and republish it, or leave the tag
@@ -16,6 +20,8 @@ name: Release image
 on:
   push:
     tags: ['v[0-9]*']
+  schedule:
+    - cron: '30 9 * * *'
   workflow_dispatch:
     inputs:
       tag:
@@ -50,6 +56,12 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          if [ "$EVENT" = "schedule" ]; then
+            version="nightly-$(date -u +%Y%m%d)"
+            echo "Nightly beta of main: $IMAGE:$version, $IMAGE:beta"
+            { echo "push=true"; echo "nightly=true"; echo "channel=beta"; echo "ref=refs/heads/main"; echo "version=$version"; echo "tags=$IMAGE:$version,$IMAGE:beta"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$EVENT" = "push" ]; then tag="$REF_NAME"; else tag="$INPUT_TAG"; fi
           if [ -z "$tag" ]; then
             echo "Test build of $REF_NAME; nothing will be pushed."
@@ -78,7 +90,22 @@ jobs:
           ref: ${{ steps.rel.outputs.ref }}
           persist-credentials: false
 
+      - name: Skip a nightly when main has not moved
+        id: fresh
+        env:
+          NIGHTLY: ${{ steps.rel.outputs.nightly }}
+        run: |
+          set -euo pipefail
+          age=$(( $(date -u +%s) - $(git log -1 --format=%ct) ))
+          if [ "$NIGHTLY" = "true" ] && [ "$age" -gt 90000 ]; then
+            echo "main has no commits in the last 25 hours; nothing to publish."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build metadata
+        if: steps.fresh.outputs.build == 'true'
         id: meta
         run: |
           {
@@ -88,15 +115,17 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
+        if: steps.fresh.outputs.build == 'true'
 
       - uses: docker/login-action@v3
-        if: steps.rel.outputs.push == 'true'
+        if: steps.rel.outputs.push == 'true' && steps.fresh.outputs.build == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/build-push-action@v6
+        if: steps.fresh.outputs.build == 'true'
         with:
           context: .
           file: tools/docker/Dockerfile
@@ -119,7 +148,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Draft the GitHub Release
-        if: steps.rel.outputs.push == 'true'
+        if: steps.rel.outputs.push == 'true' && steps.rel.outputs.nightly != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.rel.outputs.tag }}
