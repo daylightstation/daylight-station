@@ -166,7 +166,7 @@ export class IntakeSession {
       sourceId: this.#sourceId,
       sourceName: this.#sourceName,
       transport: this.#transport,
-      track: Object.freeze(this.#track.toJSON()),
+      track: this.#track.toSnapshot(),
       positionMs: Math.round(this.projectedPositionMs(now)),
       durationMs: this.#track.durationMs,
       sampledAt: this.#position.sampledAt

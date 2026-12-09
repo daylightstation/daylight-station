@@ -65,9 +65,12 @@ describe('IntakeTrack', () => {
     expect(a.equals(null)).toBe(false);
   });
 
-  it('serializes with toJSON()', () => {
+  it('gives a frozen plain view with toSnapshot()', () => {
     const t = new IntakeTrack({ title: 'S', artist: 'A', album: null, durationMs: 5 });
-    expect(t.toJSON()).toEqual({ title: 'S', artist: 'A', album: null, durationMs: 5 });
+    const snap = t.toSnapshot();
+    expect(snap).toEqual({ title: 'S', artist: 'A', album: null, durationMs: 5 });
+    expect(Object.isFrozen(snap)).toBe(true);
+    expect(t.toJSON).toBeUndefined();
   });
 
   it('is frozen', () => {

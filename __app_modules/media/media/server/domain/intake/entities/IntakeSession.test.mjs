@@ -178,5 +178,6 @@ describe('IntakeSession projection and snapshot', () => {
     });
     expect(Number.isInteger(snap.positionMs)).toBe(true);
     expect(Object.isFrozen(snap)).toBe(true);
+    expect(Object.isFrozen(snap.track)).toBe(true);
   });
 });

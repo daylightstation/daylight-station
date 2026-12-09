@@ -74,14 +74,18 @@ export class IntakeTrack {
       && other.durationMs === this.#durationMs;
   }
 
-  /** @returns {{ title: string, artist: string|null, album: string|null, durationMs: number|null }} */
-  toJSON() {
-    return {
+  /**
+   * Plain, frozen view of the track. Deliberately not toJSON(): domain
+   * objects do not define their serialized form (audit rule domains-tojson).
+   * @returns {{ title: string, artist: string|null, album: string|null, durationMs: number|null }}
+   */
+  toSnapshot() {
+    return Object.freeze({
       title: this.#title,
       artist: this.#artist,
       album: this.#album,
       durationMs: this.#durationMs
-    };
+    });
   }
 }
 
