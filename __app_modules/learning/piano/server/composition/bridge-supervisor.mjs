@@ -32,7 +32,7 @@
  *     plug_entity: switch....                # instrument plug; defaults to speaker_recovery's
  *     max_adapter_resets_per_hour: 2
  *     max_power_cycles_per_hour: 2
- *     max_busy_wait_ms: 1800000              # how long a disruptive rung waits for an idle piano
+ *     max_busy_wait_ms: (unset)              # cap on waiting for an idle piano; unset = wait
  *
  * @module 5_composition/modules/pianoBridgeSupervisor
  */

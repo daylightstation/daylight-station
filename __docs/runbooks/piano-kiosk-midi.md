@@ -586,8 +586,10 @@ fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or clo
 - **Why rung 3 follows rung 2.** After a Jamcorder reboot the piano stayed silent on
   USB (`usb.in` 0) until the piano itself was power-cycled.
 - **Disruptive rungs wait for an idle piano.** Rungs 2 and 3 wait while keys are
-  arriving (the doctor's `bytesInSinceLast`) or a Studio take is playing. They wait at
-  most 30 minutes, then run anyway. An unreadable activity counts as busy.
+  arriving (the doctor's `bytesInSinceLast`) or a Studio take is playing, for as long as
+  that lasts. With OUT dead the piano still sounds from its own keys; a reboot and a power
+  cut under a child in a lesson cost more (2026-12-09). `max_busy_wait_ms` sets a cap if
+  one is ever wanted. An unreadable activity counts as busy.
 - **The tablet doctor goes first.** While `/doctor` reports `fixing`, the supervisor does
   nothing: two radio bounces at once fight.
 - **One ladder at a time.** The speaker ladder (§7b) and this one share the tablet's
@@ -618,7 +620,7 @@ link_recovery:
   # plug_entity: switch.<piano plug> # defaults to speaker_recovery.plug_entity
   max_adapter_resets_per_hour: 2
   max_power_cycles_per_hour: 2
-  max_busy_wait_ms: 1800000
+  # max_busy_wait_ms: unset = disruptive rungs never run while someone plays
 ```
 
 **Reading it:**
