@@ -204,17 +204,18 @@ check(FL not in calls and FR not in calls, "pw-link -l fails -> no pw-link calls
 spawned = []
 def fake_spawn(argv, **kw):
     spawned.append(list(argv))
+    return "PROC"
 check(intake.ensure_sink(e, run=fake({"pw-link -i": (0, "alsa_output.x:playback_FL\n")}),
-                         spawn=fake_spawn) is True, "missing sink -> spawned")
+                         spawn=fake_spawn) == "PROC", "missing sink -> spawned, returns the process")
 check(len(spawned) == 1 and spawned[0][0] == "pw-loopback"
       and any("node.name=daylight-intake.kc-s24" in a for a in spawned[0]), "spawns one pw-loopback for the sink")
 spawned.clear()
 present = "daylight-intake.kc-s24:playback_FL\ndaylight-intake.kc-s24:playback_FR\n"
-check(intake.ensure_sink(e, run=fake({"pw-link -i": (0, present)}), spawn=fake_spawn) is False,
-      "sink present -> False")
+check(intake.ensure_sink(e, run=fake({"pw-link -i": (0, present)}), spawn=fake_spawn) is None,
+      "sink present -> None")
 check(spawned == [], "sink present -> nothing spawned")
-check(intake.ensure_sink(e, run=fake({"pw-link -i": (1, "")}), spawn=fake_spawn) is False,
-      "pw-link -i fails -> False")
+check(intake.ensure_sink(e, run=fake({"pw-link -i": (1, "")}), spawn=fake_spawn) is None,
+      "pw-link -i fails -> None")
 check(spawned == [], "pw-link -i fails -> nothing spawned")
 
 # stream_argv
@@ -226,6 +227,107 @@ try:
     check(False, "unsafe sink name rejected")
 except ValueError:
     check(True, "unsafe sink name rejected")
+
+# --- run_loop ---
+class FakeProc:
+    def __init__(self):
+        self.rc = None
+        self.terminated = False
+    def poll(self):
+        return self.rc
+    def terminate(self):
+        self.terminated = True
+        self.rc = -15
+    def wait(self, timeout=None):
+        return self.rc
+
+def loop_env(responses, doc=None, load=None):
+    env = {"now": 0.0, "logs": [], "procs": [], "calls": []}
+    def run(argv, timeout=5):
+        env["calls"].append(list(argv))
+        if env.get("raise_on") and env["raise_on"](argv):
+            raise RuntimeError("boom")
+        for key, val in responses.items():
+            if key in " ".join(argv):
+                return val
+        return (0, "")
+    def spawn(argv, **kw):
+        p = FakeProc()
+        env["procs"].append((list(argv), p))
+        return p
+    def sleep(s):
+        env["now"] += s
+    env["kw"] = dict(sleep=sleep, run=run, spawn=spawn, clock=lambda: env["now"],
+                     log=env["logs"].append)
+    env["load"] = load or (lambda: doc)
+    return env
+
+LOOP_DOC = {"intake": [{"id": "kc-s24", "mac": "DC:69:E2:E5:AB:E8", "controller": "hci8"}]}
+STREAMING = {"Trusted": (0, "b true\n"), "pw-link -i": (0, ""), "pw-link -o": (0, outputs),
+             "pw-link -l": (0, "")}
+
+# 1. one tick: trust read, one sink spawn, one FL+FR link pair, both logged
+env = loop_env(STREAMING, doc=LOOP_DOC)
+intake.run_loop(env["load"], ticks=1, **env["kw"])
+trust_reads = [c for c in env["calls"] if c[:2] == ["busctl", "get-property"] and c[-1] == "Trusted"]
+check(len(trust_reads) == 1, "loop tick 1: one Trusted read")
+check(len(env["procs"]) == 1 and env["procs"][0][0][0] == "pw-loopback", "loop tick 1: one pw-loopback")
+check(env["calls"].count(FL) == 1 and env["calls"].count(FR) == 1, "loop tick 1: one FL+FR link pair")
+check("intake.sink.started kc-s24" in env["logs"], "loop logs sink.started")
+check("intake.linked kc-s24 " + NODE in env["logs"], "loop logs linked")
+check(env["now"] == 0.0, "no sleep after the last tick")
+
+# 2. three ticks 0.25s apart: one maintenance pass, a link attempt every tick
+env = loop_env(STREAMING, doc=LOOP_DOC)
+intake.run_loop(env["load"], ticks=3, **env["kw"])
+check(len(env["procs"]) == 1, "3 ticks: one spawn total")
+check(sum(1 for c in env["calls"] if c[-1] == "Trusted") == 1, "3 ticks: one maintenance pass")
+check(sum(1 for c in env["calls"] if c == ["pw-link", "-o"]) == 3, "3 ticks: link attempted every tick")
+check(env["now"] == 0.5, "slept link_every between ticks")
+
+# 3. config load fails on a later maintenance pass: previous entries kept, logged once
+loads = {"n": 0}
+def flaky_load():
+    loads["n"] += 1
+    if loads["n"] > 1:
+        raise OSError("disk gone")
+    return LOOP_DOC
+env = loop_env(STREAMING, load=flaky_load)
+intake.run_loop(env["load"], ticks=3, maintain_every=0.25, **env["kw"])
+check(loads["n"] == 3, "config reloaded each maintenance pass")
+check(sum(1 for c in env["calls"] if c == ["pw-link", "-o"]) == 3, "failed reload keeps previous entries")
+check(env["logs"].count("intake.config.failed disk gone") == 1, "config failure logged once")
+
+# 4. a tick whose run raises is logged and the loop continues
+env = loop_env(STREAMING, doc=LOOP_DOC)
+state = {"n": 0}
+def raise_first_list(argv):
+    if argv == ["pw-link", "-o"]:
+        state["n"] += 1
+        return state["n"] == 1
+    return False
+env["raise_on"] = raise_first_list
+intake.run_loop(env["load"], ticks=2, **env["kw"])
+check("intake.tick.failed boom" in env["logs"], "tick failure logged")
+check("intake.linked kc-s24 " + NODE in env["logs"], "loop continued and linked on the next tick")
+
+# 5. an exited pw-loopback handle is dropped on the next maintenance pass
+env = loop_env(STREAMING, doc=LOOP_DOC)
+orig_spawn = env["kw"]["spawn"]
+def spawn_then_exit(argv, **kw):
+    p = orig_spawn(argv, **kw)
+    if len(env["procs"]) == 1:
+        p.rc = 0  # the first one exits right away
+    return p
+env["kw"]["spawn"] = spawn_then_exit
+intake.run_loop(env["load"], ticks=2, maintain_every=0.25, **env["kw"])
+check(len(env["procs"]) == 2, "exited sink respawned on the next pass")
+check(not env["procs"][0][1].terminated, "exited handle dropped, not terminated")
+check(env["logs"].count("intake.sink.started kc-s24") == 2, "respawn logged")
+# a still-running handle whose sink vanished is stopped before the respawn
+env = loop_env(STREAMING, doc=LOOP_DOC)
+intake.run_loop(env["load"], ticks=2, maintain_every=0.25, **env["kw"])
+check(len(env["procs"]) == 2 and env["procs"][0][1].terminated, "live duplicate stopped on respawn")
 
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)

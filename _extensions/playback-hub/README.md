@@ -163,6 +163,8 @@ The central cache (`cache/<plex_id>.mp3`, single-writer via `cache_manager.sh`) 
 | `avrcp_dispatch.py` | Per-slot evdev → mpv IPC bridge; translates AVRCP button events to mpv commands with volume clamping |
 | `slot_link.py` | Status words, the link keeper (`keep`, auto-reconnect), Fix + bounded pairing — see "Just works" above |
 | `telemetry_ship.py` | Sends the telemetry spool to the household log store every 5 s (run by the daemon) — see "Observability" |
+| `intake.py` | Audio intake: a phone streams to the hub as to a speaker; config, AVRCP, commands, and the `run` loop — see "Audio intake" |
+| `contrib/wireplumber/52-daylight-intake.lua` | Keeps phone streams off the default sink; limits BlueZ roles — see "Audio intake" |
 | `peak_meter.py` | `/api/verify/<color>` peak-meter helper — samples pipewire sink monitor port via `pw-cat` |
 | `validate_config.py` | Pre-flight validation of `devices.yml` (schema, MAC format, queue URLs) — called from `playback-hub.sh` on every load |
 | `sync_config.sh` | Cron-driven rsync of `devices.yml` from DaylightStation SSOT in Dropbox |
@@ -558,6 +560,78 @@ Tests: `tests/test_telemetry_spool.sh`, `tests/test_telemetry_ship.py`,
 Per-slot `avrcp_dispatch.py` listens on the evdev node BlueZ creates for each connected headset (`/dev/input/eventN`) and forwards play/pause/next/prev/volume key events to mpv via the per-slot JSON IPC socket. Volume up/down is clamped to the slot's `volume.min`/`volume.max` from `devices.yml`.
 
 This replaces an earlier `mpv-mpris` D-Bus approach which was unreliable across mpv versions.
+
+## Audio intake
+
+A phone can pair with the hub as a Bluetooth speaker and stream to it (the hub
+takes the A2DP sink role on a spare controller). Each phone gets its own
+PipeWire sink, `daylight-intake.<id>`, whose output goes nowhere; the hub reads
+the phone's track and play state over AVRCP, sends it transport commands, and
+serves the sink as a live MP3 stream. `intake.py` holds the logic; `web.py`
+exposes it.
+
+**Config.** An `intake:` list in `devices.yml` (edit the SSOT, see §7), one
+entry per phone:
+
+```yaml
+intake:
+  - id: kc-s24            # [a-z0-9-], used in URLs and the sink name
+    name: KC's S24
+    mac: DC:69:E2:E5:AB:E8
+    controller: hci8      # a controller no headset slot uses
+```
+
+**Trust.** The phone must be Trusted on its controller, or BlueZ rejects its
+A2DP channel when no pairing agent is running. The loop sets `Trusted` on
+every pass, so a fresh bond is fixed within a minute.
+
+**Never the default sink.** The intake sink is a `pw-loopback` that is never
+made the default (a headset is), and the phone's `bluez_input.*` node must not
+be autoconnected, or its audio plays in a child's headset.
+`contrib/wireplumber/52-daylight-intake.lua` sets `node.autoconnect=false` on
+`bluez_input.*` and limits the BlueZ roles so the hub is never a phone's
+hands-free unit (calls never route here). It edits `bluez_monitor`, so it goes
+in `bluetooth.lua.d/`, after `50-bluez-config` and before `90-enable-all`:
+
+```bash
+scp contrib/wireplumber/52-daylight-intake.lua \
+  {user}@{env.playback_hub_host}:~/.config/wireplumber/bluetooth.lua.d/
+ssh {env.playback_hub_host} 'sudo -u kckern XDG_RUNTIME_DIR=/run/user/1000 \
+  systemctl --user restart wireplumber'   # brief blip on connected headsets
+```
+
+**The loop.** `intake.py run` (unit `playback-hub-intake.service`) reloads the
+config, trusts each phone and starts its sink every 60 s, and every 250 ms
+links the phone's stream node into its sink. The node exists only while the
+phone streams, and the phone gives up if it is not linked quickly. Logs go to
+the journal: `intake.sink.started <id>`, `intake.linked <id> <node>`,
+`intake.config.failed`, `intake.tick.failed`.
+
+**Routes** (on :8080):
+
+| Route | Answer |
+|---|---|
+| `GET /api/intake` | `{sources: [{id, name, connected, state, sampled_at}]}`; `state` is null while disconnected |
+| `GET /api/intake/<id>/state` | one source, same shape |
+| `POST /api/intake/<id>/command` | body `{"command": "play"\|"pause"\|"stop"\|"next"\|"previous"}`; 400 unknown command, 502 phone refused |
+| `GET /api/intake/<id>/stream.mp3` | live MP3 of the sink; 503 when no audio comes out of the pipeline |
+
+**Pairing a phone** (once, on the entry's controller):
+
+```bash
+bluetoothctl
+  select <controller address>     # from `list`; the entry's hciN
+  discoverable on
+  pairable on
+  agent NoInputNoOutput
+  default-agent
+  # pair from the phone's Bluetooth settings, then:
+  trust <phone MAC>
+```
+
+**Verify:** `curl -s http://{env.playback_hub_host}:8080/api/intake` shows the
+phone `connected: true`, and once it plays, a `state` with the track and
+`intake.linked` in `journalctl --user -u playback-hub-intake`.
 
 ---
 
@@ -1073,14 +1147,15 @@ on boot via linger — `loginctl enable-linger kckern`):
 | Unit | Role | Restart after changing |
 |------|------|------------------------|
 | `playback-hub.service` | the `playback-hub.sh monitor` daemon (+ its `slot_link.py keep` child and the `telemetry_ship.py` runs) | `playback-hub.sh`, `slot_link.py` (`telemetry_ship.py` is read fresh every run) |
-| `playback-hub-web.service` | `web.py` REST API on :8080 | `web.py`, `peak_meter.py`, `slot_link.py` |
+| `playback-hub-web.service` | `web.py` REST API on :8080 | `web.py`, `peak_meter.py`, `slot_link.py`, `intake.py` |
+| `playback-hub-intake.service` | `intake.py run`, the audio intake loop (unit file in `contrib/systemd/`, install to `~/.config/systemd/user/`) | `intake.py` |
 
 Restarting `playback-hub.service` stops every slot's mpv — deploy it only when
 `/api/status` shows no slot `Playing`.
 
 ```bash
 # deploy + reload (run the systemctl as kckern with the user bus)
-scp peak_meter.py playback-hub.sh web.py slot_link.py telemetry_ship.py {user}@{env.playback_hub_host}:~/playback-hub/
+scp peak_meter.py playback-hub.sh web.py slot_link.py telemetry_ship.py intake.py {user}@{env.playback_hub_host}:~/playback-hub/
 ssh {env.playback_hub_host} 'sudo -u kckern XDG_RUNTIME_DIR=/run/user/1000 \
   systemctl --user restart playback-hub-web.service playback-hub.service'
 ```

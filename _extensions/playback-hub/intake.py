@@ -15,6 +15,9 @@ import json
 import os
 import re
 import subprocess
+import sys
+import time
+from pathlib import Path
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 MAC_RE = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
@@ -160,16 +163,16 @@ def ensure_trusted(entry, run=_run):
 
 def ensure_sink(entry, run=_run, spawn=subprocess.Popen):
     """A loopback sink per phone, never the default; its output goes nowhere.
-    If PipeWire cannot be listed, do nothing rather than spawn duplicates."""
+    If PipeWire cannot be listed, do nothing rather than spawn duplicates.
+    Returns the spawned process, or None when nothing was spawned."""
     rc, out = run(["pw-link", "-i"])
     if rc != 0 or (entry["sink"] + ":playback_FL") in out:
-        return False
-    spawn(["pw-loopback", "-m", "[FL FR]",
+        return None
+    return spawn(["pw-loopback", "-m", "[FL FR]",
            "--capture-props=media.class=Audio/Sink node.name=%s node.description=Daylight-Intake-%s audio.position=[FL,FR]"
            % (entry["sink"], entry["id"]),
            "--playback-props=node.name=%s-out node.autoconnect=false node.passive=true" % entry["sink"]],
           env={**os.environ, **PW_ENV}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return True
 
 
 def link_once(entry, run=_run):
@@ -230,3 +233,83 @@ def stream_argv(entry, bitrate_k=128):
             "--format s16 --rate 48000 --channels 2 - "
             "| ffmpeg -hide_banner -loglevel error -fflags nobuffer -f s16le -ar 48000 -ac 2 -i - "
             "-c:a libmp3lame -b:a %dk -flush_packets 1 -f mp3 pipe:1" % (sink, sink, bitrate_k)]
+
+
+def _stop(proc):
+    try:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=2)
+    except Exception:
+        pass
+
+
+def run_loop(load_doc, ticks=None, sleep=time.sleep, run=_run, spawn=subprocess.Popen,
+             clock=time.monotonic, link_every=0.25, maintain_every=60.0, log=print):
+    """Keep every phone trusted, its sink up, and its stream linked.
+
+    Maintenance (reload config, trust, sink, reap exited pw-loopback
+    processes) runs on the first tick and every `maintain_every` seconds.
+    Linking runs every tick: the stream node appears only while the phone
+    streams and must be linked fast or the phone gives up. A failing tick is
+    logged and the loop goes on. `ticks` bounds the loop (tests)."""
+    entries = []
+    procs = {}  # entry id -> pw-loopback process this loop spawned
+    last_maintain = None
+    config_failed = False
+    n = 0
+    while ticks is None or n < ticks:
+        n += 1
+        try:
+            now = clock()
+            if last_maintain is None or now - last_maintain >= maintain_every:
+                last_maintain = now
+                try:
+                    entries = read_entries(load_doc())
+                    config_failed = False
+                except Exception as err:
+                    if not config_failed:
+                        log("intake.config.failed %s" % err)
+                    config_failed = True
+                ids = {e["id"] for e in entries}
+                for iid, proc in list(procs.items()):
+                    if proc.poll() is not None:
+                        del procs[iid]  # exited (and reaped); ensure_sink respawns
+                    elif iid not in ids:
+                        _stop(procs.pop(iid))  # entry removed from config
+                for e in entries:
+                    ensure_trusted(e, run=run)
+                    proc = ensure_sink(e, run=run, spawn=spawn)
+                    if proc is not None:
+                        old = procs.get(e["id"])
+                        if old is not None:
+                            _stop(old)  # its sink is gone; do not keep a duplicate
+                        procs[e["id"]] = proc
+                        log("intake.sink.started %s" % e["id"])
+            for e in entries:
+                node = link_once(e, run=run)
+                if node:
+                    log("intake.linked %s %s" % (e["id"], node))
+        except Exception as err:
+            log("intake.tick.failed %s" % err)
+        if ticks is None or n < ticks:
+            sleep(link_every)
+
+
+# Same file web.py reads (BASE / devices.yml).
+DEVICES_YAML = Path(os.environ.get("PLAYBACK_HUB_DIR") or Path.home() / "playback-hub") / "devices.yml"
+
+
+def _load_doc(path):
+    import yaml  # hub dependency; imported here so the pure helpers need none
+    if not Path(path).exists():
+        return {}
+    with open(path) as f:
+        return yaml.safe_load(f) or {}
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["run"]:
+        print("usage: intake.py run", file=sys.stderr)
+        sys.exit(2)
+    run_loop(lambda: _load_doc(DEVICES_YAML), log=lambda msg: print(msg, flush=True))
