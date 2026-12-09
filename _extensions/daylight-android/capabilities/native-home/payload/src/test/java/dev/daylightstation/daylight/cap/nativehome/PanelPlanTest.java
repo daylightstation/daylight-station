@@ -17,7 +17,7 @@ public class PanelPlanTest {
         assertNull(PanelPlan.problem("a-photos,b-photos,c-photos,d-photos"));
         assertNotNull(PanelPlan.problem("a-photos,../x"));
         assertNotNull(PanelPlan.problem("a-photos,a-photos"));
-        assertNotNull(PanelPlan.problem("a,b,c,d,e,f,g"));
+        assertNotNull("one panel per corner: at most four", PanelPlan.problem("a,b,c,d,e"));
         assertNotNull("no escapes or other query kinds", PanelPlan.problem("query:a"));
     }
 

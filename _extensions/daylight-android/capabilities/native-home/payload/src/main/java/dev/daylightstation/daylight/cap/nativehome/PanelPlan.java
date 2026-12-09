@@ -19,7 +19,8 @@ import java.util.regex.Pattern;
  * keep their rhythm across a pause.
  */
 final class PanelPlan {
-    static final int MAX_PANELS = 6;
+    /** One per corner of the home. */
+    static final int MAX_PANELS = 4;
     static final long STAGGER_MS = 15_000L;
     private static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9-]{0,62}");
 

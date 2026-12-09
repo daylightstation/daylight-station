@@ -340,6 +340,19 @@ with no rebuild. `GET /home` shows each panel's cached count and last error. The
 `X-Daylight-Device: fleet:tablet`; an error of HTTP 401 or 403 means the backend did not
 accept that device for `/api/v1/queue` or the Immich proxy.
 
+From build 40 the panels sit in the four corners, and a failed fetch is tried again after
+1, 2, 4, 8, then every 10 minutes for as long as it fails; each failure is in the log store
+as `home.panel.failed` (`query`, `error`, `failures`, `retryInSec`). Build 39 tried again only
+every 10 minutes and sent the same URL each time; on 2026-12-09 its first fetch met a 502
+during a backend restart and the retry at 10 minutes got an answer within about 12 ms that
+never reached the backend, and the panels stayed empty. `am force-stop` does nothing to this
+app: Android refuses to force-stop a device owner ("Ignoring request to force stop protected
+package").
+
+The padlock sits on the edge with the USB-C port (`home.keyEdge`, `bottom` by default, as the
+device's edge held in portrait). Check it against the tablet once and set `home.keyEdge` if
+the port is on another edge.
+
 ### The lock and sessions (build 38)
 
 The first start of the lock waits for home: `POST /home/confirm` within 10 minutes

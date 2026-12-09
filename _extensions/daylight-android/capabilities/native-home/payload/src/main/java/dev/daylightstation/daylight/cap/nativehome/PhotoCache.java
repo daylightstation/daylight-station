@@ -31,13 +31,27 @@ final class PhotoCache {
     static final int MAX_PHOTOS = 40;
     static final long MAX_BYTES = 1_500_000L;
     static final long REFRESH_MS = 4L * 60 * 60 * 1000;
-    static final long RETRY_MS = 10L * 60 * 1000;
+    /** After a failed refresh: 1 minute, doubling to at most 10. */
+    static final long RETRY_MIN_MS = 60_000L;
+    static final long RETRY_MAX_MS = 10L * 60 * 1000;
+
+    /** How long to wait after this many failures in a row (1 or more). */
+    static long retryAfterMs(int failures) {
+        long ms = RETRY_MIN_MS;
+        for (int i = 1; i < failures && ms < RETRY_MAX_MS; i++) ms *= 2;
+        return Math.min(ms, RETRY_MAX_MS);
+    }
 
     /** Downloads one file. Returns the HTTP status; the file is written only on 200. */
     interface Fetch { int to(String url, File dest, long limit) throws IOException; }
 
     /** Whether a downloaded file is an image that decodes (BitmapFactory bounds on Android). */
     interface Check { boolean isImage(File f); }
+
+    static final java.util.Map<String, String> NO_CACHE = java.util.Collections.unmodifiableMap(new java.util.HashMap<String, String>() {{
+        put("Cache-Control", "no-cache");
+        put("Pragma", "no-cache");
+    }});
 
     private final File root;
     private final Http http;
@@ -83,8 +97,16 @@ final class PhotoCache {
      * Fetch a new batch. Returns how many photos it holds; throws (and keeps the last
      * batch) when none came.
      */
-    int refresh(Backend backend, String query, long nowMs) throws IOException {
-        Http.Reply r = http.get(backend.url("/api/v1/queue/query:" + query + "?limit=" + MAX_PHOTOS));
+    int refresh(Backend backend, String query, long nowMs) throws IOException { return refresh(backend, query, nowMs, 0); }
+
+    /**
+     * As above. Every request asks proxies for a fresh answer (Cache-Control: no-cache), and
+     * a retry ({@code attempt} > 0) also carries its own query parameter, so a proxy that
+     * keeps an error answer (a 502 from a restart) cannot hand the same answer back.
+     */
+    int refresh(Backend backend, String query, long nowMs, int attempt) throws IOException {
+        String path = "/api/v1/queue/query:" + query + "?limit=" + MAX_PHOTOS + (attempt > 0 ? "&retry=" + attempt : "");
+        Http.Reply r = http.get(backend.url(path), NO_CACHE);
         if (!r.ok()) throw new IOException("the query answered HTTP " + r.status);
         JSONArray items;
         try { items = new JSONObject(r.body).optJSONArray("items"); }
@@ -154,6 +176,7 @@ final class PhotoCache {
             c.setConnectTimeout(10_000);
             c.setReadTimeout(20_000);
             c.setRequestProperty("X-Daylight-Device", device.value());
+            for (java.util.Map.Entry<String, String> h : NO_CACHE.entrySet()) c.setRequestProperty(h.getKey(), h.getValue());
             try {
                 int status = c.getResponseCode();
                 if (status != 200) return status;

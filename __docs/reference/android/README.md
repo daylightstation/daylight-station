@@ -621,7 +621,7 @@ build of that device and names the placeholder, never a value.
 | `webview-host` | all | The kiosk: a fullscreen WebView, the `window.daylight` page bridge, page-load recovery, the overlay layers | `webview.*`, `recovery.*` |
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
 | `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, the owner hold with the release and resume of every capability's owner policy, the fallback Wi-Fi network. Changes nothing until the app is made owner | none |
-| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels` |
+| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels`, `home.keyEdge` |
 | `usb-key` | tablet | A USB key: Android's USB dispatch starts the shell's `UsbKeyActivity` for a Yubico security key or a USB flash drive, which hands the device's facts to the payload (port `usb-key`). It records and logs attaches and removals; what a key may do arrives as a payload swap | none |
 | `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
@@ -757,18 +757,37 @@ front at night (a session's end) leaves a dark screen dark. The volume keys work
 in a cast's window and in a session's game or player, and remote volume (`POST /volume`)
 never passes through a key.
 
-**Photo panels** (`home.panels`, empty by default). A row of small rounded panels under
-the date, one per saved query, view only. The setting names the household's saved queries
-in order (`a-photos,b-photos,...`, at most 6, letters, digits and `-`); the app holds no
-name of its own. Each panel shows the photos of `GET /api/v1/queue/query:<name>?limit=40`,
-whose `items[].thumbnail` (an Immich proxy path) is made absolute against the backend's
-origin; a thumbnail on any other origin is skipped. The thumbnails are cached on disk, up to
-40 per query (`state/home-panels/<name>/`), refreshed every 4 hours (a failed refresh is
-tried again after 10 minutes and keeps the last batch), and the slideshow runs from the
-cache, so it goes on offline. One panel changes every 15 s, in turn, so with four panels
-each changes once a minute; the change is a 1.5 s crossfade, with no pan or zoom. Photos are
-decoded at panel size as RGB_565, off the main thread, and nothing runs while the home is
-paused. `GET /home` lists each panel's `{query, photos, fetchedAtMs, error}`.
+**Photo panels** (`home.panels`, empty by default). Large rounded panels in the screen's
+four corners, one per saved query, view only; the clock, the date and Screen off keep the
+middle. The setting names the household's saved queries in order (`a-photos,b-photos,...`,
+at most 4, letters, digits and `-`); the app holds no name of its own. Each panel shows the
+photos of `GET /api/v1/queue/query:<name>?limit=40`, whose `items[].thumbnail` (an Immich
+proxy path) is made absolute against the backend's origin; a thumbnail on any other origin
+is skipped. The thumbnails are cached on disk, up to 40 per query
+(`state/home-panels/<name>/`), refreshed every 4 hours, and the slideshow runs from the
+cache, so it goes on offline. An empty cache is fetched 5 s after the payload starts. A
+failed refresh keeps the last batch and is tried again after 1 minute, then 2, 4, 8 and
+every 10 minutes after that, without end; every failure is logged with its count and the
+next try, and sent as the telemetry event `home.panel.failed` (a success after failures as
+`home.panel.refreshed`). Each request asks for `Cache-Control: no-cache`, and a retry adds
+`&retry=<n>`, so a proxy that kept an error answer (a 502 from a backend restart) cannot hand
+it back. One panel changes every 15 s, in turn, so with four panels each changes once a
+minute; the change is a 1.5 s crossfade, with no pan or zoom. Photos are decoded at panel
+size as RGB_565, off the main thread, and nothing runs while the home is paused. `GET /home`
+lists each panel's `{query, photos, fetchedAtMs, error, failures}`.
+
+**Burn-in.** Everything on the home but the padlock moves together round a circle of 14 dp,
+one step a minute (8 steps), so no panel edge or digit stays on the same pixels.
+
+**The padlock** (`home.keyEdge`: `bottom` by default, or `top`, `left`, `right`). A small
+padlock centred on the edge that holds the USB-C port, named as the device's edge in its
+natural (portrait) orientation; it follows the port when the device turns, and the panels
+keep clear of it. It is shut while the lock is applied and opens (the shackle lifts and
+swings) when the lock is released. A USB device plugged in (the `usb-key` event) makes it
+glow; under the lock it then shakes and stays shut, because no key opens the tablet yet.
+Telemetry: `home.key.seen` with the device kind. The lock and sessions send
+`home.lock.applied`, `.released`, `.confirmed`, `.unconfirmed`, `home.session.started`,
+`.ended` and `home.screen_off`.
 
 **The lock** (`home.lock`, off by default, on for the tablet), applied as device owner
 with no owner hold: lock task rooted in the home (`HomeHost.setLockTask`), with this app the

@@ -103,4 +103,12 @@ public class PhotoCacheTest {
         cache.keepOnly(java.util.Collections.singletonList("b-photos"));
         assertTrue(cache.photos("a-photos").isEmpty());
     }
+
+    @Test public void aFailedRefreshIsTriedAgainSoonThenLessOften() {
+        assertEquals(60_000, PhotoCache.retryAfterMs(1));
+        assertEquals(120_000, PhotoCache.retryAfterMs(2));
+        assertEquals(480_000, PhotoCache.retryAfterMs(4));
+        assertEquals(600_000, PhotoCache.retryAfterMs(5));
+        assertEquals(600_000, PhotoCache.retryAfterMs(50));
+    }
 }

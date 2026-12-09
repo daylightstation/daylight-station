@@ -77,6 +77,8 @@ public final class NativeHomeCapability implements Capability {
     static final String LOCK = "home.lock";
     static final String CONFIRM_WINDOW = "home.confirmWindowSec";
     static final String PANELS = "home.panels";
+    /** The device's edge, held in its natural orientation, that has the USB-C port: the padlock sits there. */
+    static final String KEY_EDGE = "home.keyEdge";
 
     /** The only user restrictions the tablet's lock sets. Never no_debugging_features. */
     static final List<String> RESTRICTIONS = Collections.unmodifiableList(Arrays.asList("no_safe_boot", "no_add_user"));
@@ -121,6 +123,7 @@ public final class NativeHomeCapability implements Capability {
     /** Per query: the last refresh's outcome and when it was tried. */
     private final java.util.Map<String, String> panelErrors = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, Long> panelTriedAt = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, Integer> panelFailures = new java.util.concurrent.ConcurrentHashMap<>();
     private java.util.concurrent.ScheduledExecutorService panelJobs;
     private final HomeScreen screen = new HomeScreen(this::statusLine, this::screenOff, new HomeScreen.Panels() {
         @Override public int count() { return panelQueries.size(); }
@@ -131,7 +134,7 @@ public final class NativeHomeCapability implements Capability {
             if (c == null || panel < 0 || panel >= q.size() || panel >= o.length) return null;
             return o[panel].next(c.photos(q.get(panel)));
         }
-    });
+    }, () -> String.valueOf(core.settings().get(NativeHomeCapability.KEY_EDGE)));
     private volatile HomeHost host;
     private SessionBook book = new SessionBook();
     private long lastPersistAt;
@@ -154,9 +157,11 @@ public final class NativeHomeCapability implements Capability {
         s.declare(LOCK, Type.BOOLEAN, false);
         s.declare(CONFIRM_WINDOW, Type.INTEGER, 600, SettingsRegistry.range(60, 3600));
         s.declare(PANELS, Type.STRING, "", PanelPlan::problem);
+        s.declare(KEY_EDGE, Type.STRING, "bottom", Padlock::problem);
         backend = Backend.from(core);
         s.onChange(key -> {
             if (STATUS_LINE.equals(key)) MainThread.post(screen::refresh);
+            if (KEY_EDGE.equals(key)) MainThread.post(screen::keyEdgeChanged);
             if (PANELS.equals(key) && running) {
                 usePanels();
                 MainThread.post(screen::panelsChanged);
@@ -198,6 +203,7 @@ public final class NativeHomeCapability implements Capability {
         if (device == null) device = JVM;
         synchronized (this) { book = SessionBook.fromJson(read(new File(stateDir, "sessions.json")), device.elapsed()); }
         running = true;
+        core.events().subscribe(onUsbKey);
         // Hears the Activity that already exists (a payload swap leaves it up) and any later one.
         core.components().watch(HomeHost.COMPONENT, instance -> {
             if (!running) return;
@@ -215,7 +221,11 @@ public final class NativeHomeCapability implements Capability {
             t.setDaemon(true);
             return t;
         });
-        if (core.shell().context() != null) panelJobs.scheduleWithFixedDelay(this::refreshPanels, 5, 60, java.util.concurrent.TimeUnit.SECONDS);
+        // Every minute, from 5 s after start (an empty cache is fetched at once). Nothing it
+        // throws may end the schedule: a scheduled task that throws is never run again.
+        if (core.shell().context() != null) panelJobs.scheduleWithFixedDelay(() -> {
+            try { refreshPanels(); } catch (Throwable t) { note("panel refresh failed: " + t.getClass().getSimpleName()); }
+        }, 5, 60, java.util.concurrent.TimeUnit.SECONDS);
         if (core.shell().context() != null) {
             timer = new Timer("native-home", true);
             timer.schedule(new TimerTask() {
@@ -228,6 +238,7 @@ public final class NativeHomeCapability implements Capability {
 
     @Override public void stop() {
         running = false;
+        try { core.events().unsubscribe(onUsbKey); } catch (Throwable ignored) { }
         Timer t = timer;
         timer = null;
         if (t != null) t.cancel();
@@ -300,6 +311,7 @@ public final class NativeHomeCapability implements Capability {
         try {
             a.lockNow();
             note("screen off (the home's control)");
+            telemetry("home.screen_off");
         } catch (RuntimeException e) {
             note("screen off failed: " + e.getClass().getSimpleName());
         }
@@ -318,8 +330,10 @@ public final class NativeHomeCapability implements Capability {
         }
         if (!lockApplied || !java.util.Objects.equals(failed, lockError)) {
             note(failed == null ? "lock applied" + (game ? " (game session: RetroArch allowed)" : "") : "lock not fully applied: " + failed);
+            telemetry("home.lock.applied", "game", game, "error", failed);
         }
         lockApplied = true;
+        MainThread.post(() -> screen.setUnlocked(false));
         lockError = failed;
         HomeHost h = host;
         if (h != null && h.resumed() && !h.lockTaskActive()) h.setLockTask(true);
@@ -334,8 +348,10 @@ public final class NativeHomeCapability implements Capability {
         if (o == null) return null;
         String failed = o.isOwner() ? o.release(RESTRICTIONS, RETROARCH, true) : null;
         lockApplied = false;
+        MainThread.post(() -> screen.setUnlocked(true));
         lockError = null;
         note("lock released (" + why + ")" + (failed == null ? "" : ": " + failed));
+        telemetry("home.lock.released", "why", why, "error", failed);
         return failed;
     }
 
@@ -384,7 +400,7 @@ public final class NativeHomeCapability implements Capability {
         if (jobs != null && core.shell().context() != null) jobs.execute(this::refreshPanels);
     }
 
-    /** Fetch the batches that are due; a failed one is tried again after RETRY_MS. Off the main thread. */
+    /** Fetch the batches that are due; a failed one is tried again after 1, 2, 4... up to 10 minutes. Off the main thread. */
     void refreshPanels() {
         PhotoCache c = cache;
         if (c == null) return;
@@ -395,16 +411,24 @@ public final class NativeHomeCapability implements Capability {
         for (String query : q) {
             if (!c.due(query, now)) continue;
             Long tried = panelTriedAt.get(query);
-            if (tried != null && panelErrors.containsKey(query) && now - tried < PhotoCache.RETRY_MS) continue;
+            int failures = panelFailures.getOrDefault(query, 0);
+            if (tried != null && failures > 0 && now - tried < PhotoCache.retryAfterMs(failures)) continue;
             panelTriedAt.put(query, now);
             try {
-                int n = c.refresh(backend, query, now);
+                int n = c.refresh(backend, query, now, failures);
                 panelErrors.remove(query);
-                note("panel " + query + ": " + n + " photos cached");
+                panelFailures.remove(query);
+                note("panel " + query + ": " + n + " photos cached" + (failures > 0 ? " after " + failures + " failed tries" : ""));
+                telemetry("home.panel.refreshed", "query", query, "photos", n, "afterFailures", failures);
                 MainThread.post(screen::fillEmpty);
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                int inARow = panelFailures.merge(query, 1, Integer::sum);
                 String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                if (!why.equals(panelErrors.put(query, why))) note("panel " + query + " not refreshed: " + why);
+                panelErrors.put(query, why);
+                long next = PhotoCache.retryAfterMs(inARow) / 1000;
+                note("panel " + query + " not refreshed (" + inARow + " in a row, next try in " + next + " s): " + why);
+                telemetry("home.panel.failed", "query", query, "error", why, "failures", inARow,
+                        "cached", c.photos(query).size(), "retryInSec", next);
             }
         }
     }
@@ -417,7 +441,8 @@ public final class NativeHomeCapability implements Capability {
             out.put(new JSONObject().put("query", query)
                     .put("photos", c == null ? 0 : c.photos(query).size())
                     .put("fetchedAtMs", c == null ? 0 : c.fetchedAt(query))
-                    .put("error", err == null ? JSONObject.NULL : err));
+                    .put("error", err == null ? JSONObject.NULL : err)
+                    .put("failures", panelFailures.getOrDefault(query, 0)));
         }
         return out;
     }
@@ -460,6 +485,7 @@ public final class NativeHomeCapability implements Capability {
         s.put("confirmed", LOCK_FINGERPRINT).put("confirmedAtMs", device.now());
         write(confirmFile(), s.toString());
         note("lock confirmed by home");
+        telemetry("home.lock.confirmed");
         return Replies.ok().put("confirmed", LOCK_FINGERPRINT);
     }
 
@@ -509,6 +535,7 @@ public final class NativeHomeCapability implements Capability {
             persistSessions();
         }
         note("session " + s.rev + " started: " + s.kind + " " + s.ref + " for " + s.forWhom + ", " + (s.durationMs / 60_000) + " min");
+        telemetry("home.session.started", "rev", s.rev, "kind", s.kind, "ref", s.ref, "for", s.forWhom, "durationMs", s.durationMs);
         apply();
         try {
             if (gameAction != null) core.services().find(ActionList.class).run(gameAction);
@@ -538,6 +565,7 @@ public final class NativeHomeCapability implements Capability {
     private void finish(SessionBook.Session s, String why) {
         if (s == null) return;
         note("session " + s.rev + " ended: " + why);
+        telemetry("home.session.ended", "rev", s.rev, "kind", s.kind, "ref", s.ref, "why", why, "usedMs", s.consumedMs);
         apply();
         if ("video".equals(s.kind)) device.pauseMedia();
         device.bringHomeToFront();
@@ -558,6 +586,7 @@ public final class NativeHomeCapability implements Capability {
             OwnerPolicyControl c = core.services().find(OwnerPolicyControl.class);
             String why = "commit-confirm: the lock was not confirmed within " + core.settings().get(CONFIRM_WINDOW) + " s";
             note(why);
+            telemetry("home.lock.unconfirmed", "windowSec", core.settings().get(CONFIRM_WINDOW));
             if (c != null) c.releaseAll(why);
         }
         if (lockApplied) {
@@ -627,7 +656,43 @@ public final class NativeHomeCapability implements Capability {
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
+    /**
+     * The usb-key capability's events drive the padlock. A key is checked by nothing yet (the
+     * unlock itself comes later), so every key that goes in glows, then is refused: the
+     * padlock shakes and stays shut, which is the truth about the lock.
+     */
+    private final dev.daylightstation.daylight.core.EventBus.Listener onUsbKey = (topic, detail) -> {
+        if (!"usb-key".equals(topic) || detail == null || !running) return;
+        String event = detail.optString("event");
+        if ("attached".equals(event)) {
+            org.json.JSONObject d = detail.optJSONObject("device");
+            String kind = d == null ? "other" : d.optString("kind", "other");
+            telemetry("home.key.seen", "kind", kind, "locked", lockApplied);
+            MainThread.post(screen::keySeen);
+            if (lockApplied) MainThread.postDelayed(screen::keyRefused, 1200);
+        } else if ("detached".equals(event)) {
+            MainThread.post(screen::keyGone);
+        }
+    };
+
     private void note(String message) { if (core.shell() != null) core.shell().note("HOME", message); }
+
+    /**
+     * An event for the household log store, through the app's offline telemetry queue
+     * (UiTelemetry, posted to /api/v1/client-log when home can be reached). Only on a
+     * device: the JVM tests have no shell-kit, and Telemetry is not loaded there.
+     */
+    private void telemetry(String name, Object... keyValues) {
+        Object ctx = core.shell() == null ? null : core.shell().context();
+        if (!(ctx instanceof Context)) return;
+        try { Telemetry.note((Context) ctx, name, keyValues); } catch (Throwable ignored) { }
+    }
+
+    private static final class Telemetry {
+        static void note(Context c, String name, Object... keyValues) {
+            dev.daylightstation.daylight.shellkit.UiTelemetry.note(c, "home", name, keyValues);
+        }
+    }
 
     private static String read(File f) {
         try { return f.isFile() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : null; }

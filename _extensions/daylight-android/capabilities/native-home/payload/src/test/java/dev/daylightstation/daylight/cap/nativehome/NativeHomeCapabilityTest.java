@@ -365,4 +365,33 @@ public class NativeHomeCapabilityTest {
             fail("a name that is not a saved query's is refused");
         } catch (RuntimeException expected) { }
     }
+
+    @Test public void aFailedPanelRefreshIsTriedAgainWithinAMinuteAndPastAProxysCachedError() throws Exception {
+        PhotoCacheTest.FakeHttp http = new PhotoCacheTest.FakeHttp();
+        http.down = true;   // home restarting: every request fails
+        FakeDevice clock = new FakeDevice();
+        cap.usePanelsForTest(http, new PhotoCacheTest.FakeFetch(), f -> true);
+        cap.useDeviceForTest(clock);
+        core.settings().set(dev.daylightstation.daylight.core.backend.Backend.BASE_URL, "https://home.example");
+        core.settings().set(NativeHomeCapability.PANELS, "a-photos");
+        cap.start();
+        cap.refreshPanels();
+        JSONObject p = TestCore.get(core, "/home").getJSONArray("panels").getJSONObject(0);
+        assertEquals(1, p.getInt("failures"));
+        assertEquals(0, p.getInt("photos"));
+        int asked = http.asked.size();
+        cap.refreshPanels();
+        assertEquals("not again at once", asked, http.asked.size());
+
+        // Home is back; a retry asks with its own parameter, which no proxy has an answer for.
+        http.down = false;
+        http.answers.put("https://home.example/api/v1/queue/query:a-photos?limit=40&retry=1",
+                new dev.daylightstation.daylight.core.backend.Http.Reply(200, PhotoCacheTest.answer("/api/v1/proxy/immich/assets/1/thumbnail")));
+        clock.advance(61_000);
+        cap.refreshPanels();
+        p = TestCore.get(core, "/home").getJSONArray("panels").getJSONObject(0);
+        assertEquals(1, p.getInt("photos"));
+        assertEquals(0, p.getInt("failures"));
+        assertTrue(p.isNull("error"));
+    }
 }
