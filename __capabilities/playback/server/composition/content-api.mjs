@@ -22,19 +22,25 @@ import { PlaybackRiskRepository } from "../adapters/playback/PlaybackRiskReposit
 import { RecordPlaybackOutcome } from "../application/usecases/RecordPlaybackOutcome.mjs";
 import { normalizeRiskMemory } from "../domain/playback/decideStartRung.mjs";
 import { createPlaybackOutcomesRouter } from "../api/playbackOutcomes.mjs";
+import { normalizeAdmission } from "../domain/playback/decideAdmission.mjs";
+import { ConversionLoadProbe } from "../adapters/playback/ConversionLoadProbe.mjs";
 
 /**
- * Playback risk memory (start rungs learned from the client's quality ladder).
- * The household player config (`adaptive_quality`, with `risk_memory`) and the
- * store are read once here at boot; the play path reads only the snapshot.
- * A config change takes effect on restart, like other household config.
+ * Playback start rungs: risk memory (rungs learned from the client's quality
+ * ladder) and capacity admission (a new encode on a busy encoder starts
+ * lower). The household player config (`adaptive_quality`, with `risk_memory`
+ * and `admission`) and the store are read once here at boot; the play path
+ * reads only the snapshot and the bounded load probe. A config change takes
+ * effect on restart, like other household config.
  *
  * @param {object} p
  * @param {string|null} p.filePath           the household's risk-memory YAML
  * @param {() => object|null} p.loadPlayerConfig  the household player config
  * @param {string} p.environmentVersion      provider transcode-policy version
+ * @param {(() => Promise<number>)|null} [p.countActiveEncodes]  the media server's running
+ *   video encodes (provider census); absent = admission sees host load only
  */
-export async function createPlaybackRiskMemory({ filePath, loadPlayerConfig, environmentVersion, logger }) {
+export async function createPlaybackRiskMemory({ filePath, loadPlayerConfig, environmentVersion, countActiveEncodes = null, logger }) {
   const log = logger?.child?.({ module: 'playback-risk-memory' }) ?? logger;
   let raw = null;
   try { raw = loadPlayerConfig?.() ?? null; }
@@ -45,8 +51,11 @@ export async function createPlaybackRiskMemory({ filePath, loadPlayerConfig, env
   await repository.load();
   log?.info?.('playback.risk-memory.ready', { enabled: policy.enabled, scope: settings.scope, expiryDays: settings.expiryDays, demoteAfter: settings.demoteAfter, environmentVersion });
   const recordPlaybackOutcome = new RecordPlaybackOutcome({ riskRepository: repository, environmentVersion, policy, riskMemory: settings, logger: log });
+  const admissionSettings = normalizeAdmission(raw?.adaptive_quality?.admission);
+  log?.info?.('playback.admission.ready', { enabled: policy.enabled && admissionSettings.enabled, busyEncodes: admissionSettings.busyEncodes, busyLoadPerCore: admissionSettings.busyLoadPerCore, census: typeof countActiveEncodes === 'function' });
   return {
     riskMemory: { repository, policy, settings, environmentVersion },
+    admission: { probe: new ConversionLoadProbe({ countActiveEncodes, logger: log }), policy, settings: admissionSettings },
     recordPlaybackOutcome,
     outcomesRouter: createPlaybackOutcomesRouter({ recordPlaybackOutcome, logger: log }),
   };
@@ -119,7 +128,7 @@ export function createPlaybackProgressOperations({ contentCatalog, mediaProgress
   return { updateContentProgress, recordPlaybackProgress, markContentWatched };
 }
 
-export function createPlaybackReadOperations({ contentCatalog, contentIdResolver, contentQueryService, playResponseService, mediaProgressMemory = null, configService = null, riskMemory = null, logger }) {
+export function createPlaybackReadOperations({ contentCatalog, contentIdResolver, contentQueryService, playResponseService, mediaProgressMemory = null, configService = null, riskMemory = null, admission = null, logger }) {
   // A book plays on the play route as it does in the queue: the same library-kinds
   // rule (play_on_demand.library_kinds) decides what is a book, it ignores shuffle,
   // and a play starts where the queue would (QueueService.orderedStart).
@@ -135,6 +144,7 @@ export function createPlaybackReadOperations({ contentCatalog, contentIdResolver
     isOrderedWork: (playables) => orderedWorks.isOrderedWork(playables),
     pickOrderedStart: (playables, source) => orderedWorks.orderedStart(playables, source),
     riskMemory,
+    admission,
     logger,
   });
 

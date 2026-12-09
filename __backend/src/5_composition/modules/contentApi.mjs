@@ -57,7 +57,7 @@ import { createWatchCompletionRules } from "#shared/contracts/media/watchComplet
  * @param {import('#system/proxy/ProxyService.mjs').ProxyService} [config.proxyService] - Proxy service for external services
  * @param {import('#apps/content/usecases/ComposePresentationUseCase.mjs').ComposePresentationUseCase} [config.composePresentationUseCase] - Use case for composing presentations
  * @param {Object<string, string>} [config.prefixAliases] - Prefix aliases (e.g., { hymn: 'singalong:hymn' })
- * @param {Object} [config.playbackRiskMemory] - createPlaybackRiskMemory() result (start rungs + outcomes route)
+ * @param {Object} [config.playbackRiskMemory] - createPlaybackRiskMemory() result (start rungs: risk memory + admission, outcomes route)
  * @param {Object} [config.logger] - Logger instance
  * @returns {Object} Router configuration
  */
@@ -106,7 +106,7 @@ export function createApiRouters(config) {
 
   const { contentDiscovery, listBrowse, itemService } = createContentBrowseOperations({ contentCatalog, logger, contentIdResolver, contentQueryService, menuMemory });
 
-  const { playbackReadService } = createPlaybackReadOperations({ contentCatalog, contentIdResolver, contentQueryService, playResponseService, mediaProgressMemory, configService, riskMemory: playbackRiskMemory?.riskMemory ?? null, logger });
+  const { playbackReadService } = createPlaybackReadOperations({ contentCatalog, contentIdResolver, contentQueryService, playResponseService, mediaProgressMemory, configService, riskMemory: playbackRiskMemory?.riskMemory ?? null, admission: playbackRiskMemory?.admission ?? null, logger });
 
   const { proxyLogger, proxyMediaService, mintPlaybackStream, getSubtitleSidecar, compositeHeroService, dynamicStreamService, remoteThumbnailService } = createCatalogProxyServices({ logger, mediaBasePath, registry, proxyService, configService, retroarchProxy });
   const passthroughHandlers = createProxyPassthroughHandlers(proxyService);

@@ -99,6 +99,7 @@ import { UserIdentityService } from "./2_domains/messaging/services/UserIdentity
 import { TelegramIdentityAdapter } from "./1_adapters/messaging/TelegramIdentityAdapter.mjs";
 import { HttpClient } from "./0_system/services/HttpClient.mjs";
 import { PlexSessionAdapter } from "../../__capabilities/playback/server/adapters/plex/PlexSessionAdapter.mjs";
+import { PlexTranscodeCensus } from "../../__capabilities/playback/server/adapters/plex/PlexTranscodeCensus.mjs";
 import { PlaybackSessionRegistry } from "../../__capabilities/playback/server/public.mjs";
 import { ReportPlaybackSession } from "../../__capabilities/playback/server/public.mjs";
 import { createPlexSurfaceIdentityResolver } from '#composition/modules/plexSurfaceIdentity.mjs';
@@ -1298,7 +1299,16 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   // Playback risk memory: start rungs the client quality ladder learned, keyed
   // by the transcode policy version (a bump forgets them). Store and player
   // config are read once here; the play path reads the in-memory snapshot.
+  // Capacity admission reads Plex's running encodes (read-only census) and the
+  // host load before a new encode, and only then.
+  const plexTranscodeCensus = mediaLibConfig?.host
+    ? new PlexTranscodeCensus(
+      { host: mediaLibConfig.host, token: mediaLibConfig.token },
+      { httpClient: new HttpClient({ logger: rootLogger.child({ module: 'plex-transcode-census' }) }) },
+    )
+    : null;
   const playbackRiskMemory = await createPlaybackRiskMemory({
+    countActiveEncodes: plexTranscodeCensus ? () => plexTranscodeCensus.countActiveVideoEncodes() : null,
     filePath: configService.getHouseholdPath('playback/risk-memory.yml', householdId),
     loadPlayerConfig: new ConfigApiYamlSource({ playerConfigPath: path.join(configService.getHouseholdPath('', householdId), 'player', 'config') }).loadPlayerConfig,
     environmentVersion: PLEX_TRANSCODE_POLICY_VERSION,
