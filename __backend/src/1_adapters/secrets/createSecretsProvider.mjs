@@ -4,6 +4,7 @@ import { EncryptedYamlSecretsProvider } from './EncryptedYamlSecretsProvider.mjs
 import { VaultSecretsProvider } from './VaultSecretsProvider.mjs';
 import { InfisicalClient, isAllowedInfisicalDomain } from './InfisicalClient.mjs';
 import { InfisicalOverlaySecretsProvider } from './InfisicalOverlaySecretsProvider.mjs';
+import { readSecretFile } from './secretFiles.mjs';
 
 function createFileProvider(dataDir, systemConfig, options = {}) {
   const providerType = systemConfig.secrets?.provider ?? 'yaml';
@@ -22,25 +23,43 @@ function createFileProvider(dataDir, systemConfig, options = {}) {
  * Infisical connection settings. Credentials come only from the environment;
  * the project id and environment may also sit in system config
  * (`secrets.infisical.projectId` / `.environment`), the env var wins.
- * @returns {{configured: boolean, missing: string[], settings?: object}}
+ *
+ * The client secret may come from INFISICAL_CLIENT_SECRET_FILE (preferred: a
+ * read-only mounted file stays out of `docker inspect` and environ dumps) or
+ * INFISICAL_CLIENT_SECRET. The file must not be inside the data folder.
+ *
+ * @param {object} env
+ * @param {object} [infisicalConfig]
+ * @param {{dataDir?: string}} [opts]
+ * @returns {{configured: boolean, missing: string[], invalid: string[], settings?: object}}
  */
-export function resolveInfisicalSettings(env = {}, infisicalConfig = {}) {
+export function resolveInfisicalSettings(env = {}, infisicalConfig = {}, { dataDir } = {}) {
+  const invalid = [];
+  let clientSecret = env.INFISICAL_CLIENT_SECRET || null;
+  if (env.INFISICAL_CLIENT_SECRET_FILE) {
+    try {
+      clientSecret = readSecretFile(env.INFISICAL_CLIENT_SECRET_FILE, { dataDir, label: 'INFISICAL_CLIENT_SECRET_FILE' });
+    } catch {
+      clientSecret = null;
+      invalid.push('INFISICAL_CLIENT_SECRET_FILE');
+    }
+  }
   const settings = {
     domain: env.INFISICAL_DOMAIN || null,
     clientId: env.INFISICAL_CLIENT_ID || null,
-    clientSecret: env.INFISICAL_CLIENT_SECRET || null,
+    clientSecret,
     projectId: env.INFISICAL_PROJECT_ID || infisicalConfig?.projectId || null,
     environment: env.INFISICAL_ENVIRONMENT || infisicalConfig?.environment || 'prod',
   };
   const missing = [
     ['INFISICAL_DOMAIN', settings.domain],
     ['INFISICAL_CLIENT_ID', settings.clientId],
-    ['INFISICAL_CLIENT_SECRET', settings.clientSecret],
+    ['INFISICAL_CLIENT_SECRET', settings.clientSecret || invalid.length ? 'x' : null],
     ['INFISICAL_PROJECT_ID', settings.projectId],
   ].filter(([, v]) => !v).map(([k]) => k);
-  if (missing.length) return { configured: false, missing, invalid: [] };
-  const invalid = isAllowedInfisicalDomain(settings.domain) ? [] : ['INFISICAL_DOMAIN'];
-  return invalid.length ? { configured: false, missing, invalid } : { configured: true, missing, invalid, settings };
+  if (settings.domain && !isAllowedInfisicalDomain(settings.domain)) invalid.push('INFISICAL_DOMAIN');
+  if (missing.length || invalid.length) return { configured: false, missing, invalid };
+  return { configured: true, missing, invalid, settings };
 }
 
 /**
@@ -67,7 +86,7 @@ export function createSecretsProvider(dataDir, systemConfig, options = {}) {
   if (!env) return base;
 
   const infisicalConfig = systemConfig.secrets?.infisical ?? {};
-  const resolved = resolveInfisicalSettings(env, infisicalConfig);
+  const resolved = resolveInfisicalSettings(env, infisicalConfig, { dataDir });
   if (resolved.invalid?.length) {
     // Never send credentials over plain HTTP (loopback excepted).
     logger?.error?.('secrets.infisical.config_invalid', {

@@ -1,13 +1,17 @@
 // __backend/src/1_adapters/secrets/InfisicalClient.mjs
 
 /**
- * Minimal read-only Infisical client: Universal Auth login, then one secret
- * read at a time. No write calls exist here on purpose.
+ * Minimal Infisical client: Universal Auth login, secret reads, folder
+ * listing, and the writes the secrets provider needs (upsert, delete).
  *
  * Endpoints (self-hosted instance exposes both v3 and v4):
- *   POST {domain}/api/v1/auth/universal-auth/login  {clientId, clientSecret} -> {accessToken}
- *   GET  {domain}/api/v3/secrets/raw/{name}?workspaceId=&environment=&secretPath=
- *   GET  {domain}/api/v4/secrets/{name}?projectId=&environment=&secretPath=   (fallback on 404)
+ *   POST   {domain}/api/v1/auth/universal-auth/login  {clientId, clientSecret} -> {accessToken}
+ *   GET    {domain}/api/v3/secrets/raw/{name}?workspaceId=&environment=&secretPath=
+ *   GET    {domain}/api/v4/secrets/{name}?projectId=&environment=&secretPath=   (fallback on 404)
+ *   GET    {domain}/api/v3/secrets/raw?workspaceId=&environment=&secretPath=     (list; v4 fallback on 404)
+ *   PATCH  {domain}/api/v3/secrets/raw/{name}   (update; POST same URL on 404 = create)
+ *   DELETE {domain}/api/v3/secrets/raw/{name}   (404 = already gone)
+ *   GET    {domain}/api/v1/folders?workspaceId=&environment=&path=
  *
  * Error text never carries a value:
  *   - login errors carry the HTTP status only (a server may echo the request);
@@ -127,6 +131,91 @@ export class InfisicalClient {
       res = await this.#fetch(`${this.#domain}/api/v4/secrets/${enc}?${v4}`, { headers, signal });
     }
     return res;
+  }
+
+  /**
+   * Run one request with a valid access token. A 401 on a token from an
+   * earlier login (expired or revoked) clears it, logs in again and retries once.
+   * @param {(headers: object) => Promise<Response>} send
+   */
+  async #authorized(send, signal) {
+    let freshLogin = false;
+    if (!this.#accessToken) { await this.login({ signal }); freshLogin = true; }
+    let res = await send({ Authorization: `Bearer ${this.#accessToken}` });
+    if (res.status === 401 && !freshLogin) {
+      this.#accessToken = null;
+      await this.login({ signal });
+      res = await send({ Authorization: `Bearer ${this.#accessToken}` });
+    }
+    return res;
+  }
+
+  async #failure(res, step, extraSensitive = []) {
+    const body = await this.#json(res);
+    let raw = typeof body?.message === 'string' ? body.message.slice(0, 200) : '';
+    // The value being written is redacted whatever its length.
+    for (const v of extraSensitive) if (typeof v === 'string' && v) raw = raw.split(v).join('[redacted]');
+    const msg = this.redact(raw);
+    return new InfisicalError(`${step} failed: HTTP ${res.status}${msg ? ` ${msg}` : ''}`, { status: res.status, step });
+  }
+
+  #scope(path) {
+    return { workspaceId: this.#projectId, environment: this.#environment, secretPath: path };
+  }
+
+  /**
+   * Every secret in one folder (not recursive).
+   * @returns {Promise<Array<{name: string, value: string}>>}
+   */
+  async listSecrets({ path = '/', signal } = {}) {
+    const res = await this.#authorized(async (headers) => {
+      const v3 = new URLSearchParams(this.#scope(path));
+      let r = await this.#fetch(`${this.#domain}/api/v3/secrets/raw?${v3}`, { headers, signal });
+      if (r.status === 404) {
+        const v4 = new URLSearchParams({ projectId: this.#projectId, environment: this.#environment, secretPath: path });
+        r = await this.#fetch(`${this.#domain}/api/v4/secrets?${v4}`, { headers, signal });
+      }
+      return r;
+    }, signal);
+    if (!res.ok) throw await this.#failure(res, 'list');
+    const body = await this.#json(res);
+    if (!Array.isArray(body?.secrets)) throw new InfisicalError('list failed: response has no secrets array', { step: 'list' });
+    return body.secrets
+      .filter((x) => typeof x?.secretKey === 'string' && typeof x?.secretValue === 'string')
+      .map((x) => ({ name: x.secretKey, value: x.secretValue }));
+  }
+
+  /** Create or update one secret. */
+  async upsertSecret({ path = '/', name, value, signal } = {}) {
+    const url = `${this.#domain}/api/v3/secrets/raw/${encodeURIComponent(name)}`;
+    const body = JSON.stringify({ ...this.#scope(path), secretValue: value, type: 'shared' });
+    const send = (method) => (headers) => this.#fetch(url, {
+      method, headers: { ...headers, 'Content-Type': 'application/json' }, body, signal,
+    });
+    let res = await this.#authorized(send('PATCH'), signal);
+    if (res.status === 404) res = await this.#authorized(send('POST'), signal);
+    if (!res.ok) throw await this.#failure(res, 'write', [value]);
+  }
+
+  /** Delete one secret; a missing secret counts as deleted. */
+  async deleteSecret({ path = '/', name, signal } = {}) {
+    const url = `${this.#domain}/api/v3/secrets/raw/${encodeURIComponent(name)}`;
+    const body = JSON.stringify({ ...this.#scope(path), type: 'shared' });
+    const res = await this.#authorized((headers) => this.#fetch(url, {
+      method: 'DELETE', headers: { ...headers, 'Content-Type': 'application/json' }, body, signal,
+    }), signal);
+    if (res.status === 404) return;
+    if (!res.ok) throw await this.#failure(res, 'delete');
+  }
+
+  /** @returns {Promise<string[]>} folder names directly under `path` */
+  async listFolders({ path = '/', signal } = {}) {
+    const q = new URLSearchParams({ workspaceId: this.#projectId, environment: this.#environment, path });
+    const res = await this.#authorized((headers) => this.#fetch(`${this.#domain}/api/v1/folders?${q}`, { headers, signal }), signal);
+    if (!res.ok) throw await this.#failure(res, 'folders');
+    const body = await this.#json(res);
+    if (!Array.isArray(body?.folders)) throw new InfisicalError('folders failed: response has no folders array', { step: 'folders' });
+    return body.folders.map((f) => f?.name).filter((n) => typeof n === 'string');
   }
 
   /**
