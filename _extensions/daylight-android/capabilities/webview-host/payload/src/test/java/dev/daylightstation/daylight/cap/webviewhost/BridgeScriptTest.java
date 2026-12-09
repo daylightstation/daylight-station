@@ -40,6 +40,14 @@ public class BridgeScriptTest {
         assertTrue("installing twice must be harmless", js.contains("if(window.daylight)return;"));
     }
 
+    @Test public void thePianoShimReachesTheDoctorAndNoLongerTheOldRepair() {
+        String js = BridgeScript.shim("tok-123", "p3-kiosk", "piano");
+        for (String member : new String[] { "doctor:", "checkDoctor:", "fixDoctor:", "maintenance:" })
+            assertTrue("missing " + member, js.contains(member));
+        assertFalse(js.contains("startRepair"));
+        assertFalse(js.contains("repairResult"));
+    }
+
     @Test public void theShimOffersThePageNothingBeyondTheContract() {
         String js = BridgeScript.shim("tok-123", "p3-kiosk", "piano");
         for (String absent : new String[] { "eval", "exec", "setting", "screenshot", "logcat", "html:", "unlock" }) {

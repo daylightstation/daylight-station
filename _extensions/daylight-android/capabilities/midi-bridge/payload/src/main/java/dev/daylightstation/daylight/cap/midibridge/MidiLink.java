@@ -96,7 +96,6 @@ public class MidiLink {
 
     /** The connector half of the old startBleMidi(). */
     public synchronized void start() {
-        stopped = false;
         if (loopback == null) loopback = new Loopback(this);
         midiManager = (MidiManager) ctx.getSystemService(Context.MIDI_SERVICE);
         if (midiManager == null) {
@@ -118,19 +117,10 @@ public class MidiLink {
         }
     }
 
-    /** Set by stop(). A force-reset ladder that is running sees it and takes no further step. */
-    private volatile boolean stopped;
-
-    public void stop() {
-        stopped = true;
-        // Before taking the lock: the reset thread may need it to finish.
-        Loopback lb = loopback;
-        if (lb != null) lb.stop();
-        synchronized (this) {
-            if (bleConnector != null) { bleConnector.stop(); bleConnector = null; }
-            if (midiPortExec != null) { midiPortExec.shutdownNow(); midiPortExec = null; }
-            closeMidi();
-        }
+    public synchronized void stop() {
+        if (bleConnector != null) { bleConnector.stop(); bleConnector = null; }
+        if (midiPortExec != null) { midiPortExec.shutdownNow(); midiPortExec = null; }
+        closeMidi();
     }
 
     /** After a midi.* setting change: the MIDI half of the old reloadConfigAndReconnect(). */
@@ -296,102 +286,6 @@ public class MidiLink {
 
     public Loopback getLoopback() { return loopback; }
 
-    /**
-     * Escalating force-reset of the MIDI link, verified by the piano's echo at each
-     * step. This is what the Operator drawer's reset SHOULD have been doing all along.
-     * Runs on a worker thread (BLE ops + waits); returns a JSON verdict.
-     */
-    public org.json.JSONObject forceResetLink() {
-        org.json.JSONObject o = new org.json.JSONObject();
-        org.json.JSONArray steps = new org.json.JSONArray();
-        try {
-            CrashLog.note("RESET", "force-reset requested");
-            if (stopped) return o.put("error", "stopped").put("steps", steps);
-            // L1: forget + reconnect the BLE device (drops both ports, re-opens fresh).
-            steps.put(step("L1 BLE reconnect", () -> {
-                if (bleConnector != null) { bleConnector.forget(); sleepMs(1200); bleConnector.connectNow(); }
-                waitConnected(LINK_WAIT_MS);
-            }));
-            if (verifyEcho()) { o.put("fixed", true).put("recoveredAt", "L1").put("steps", steps); return finishReset(o); }
-            // The radio is not bounced for a link that is being torn down.
-            if (stopped) return o.put("error", "stopped").put("steps", steps);
-
-            // L2: bounce the tablet's Bluetooth radio (BLUETOOTH_ADMIN). The nuclear
-            // option for a stack-level zombie the connector alone can't clear.
-            steps.put(step("L2 radio bounce", () -> {
-                android.bluetooth.BluetoothAdapter a = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
-                if (a != null) {
-                    try { a.disable(); } catch (Throwable ignored) {}
-                    sleepMs(3000);
-                    try { a.enable(); } catch (Throwable ignored) {}
-                    sleepMs(6000);
-                }
-                if (bleConnector != null) bleConnector.connectNow();
-                waitConnected(LINK_WAIT_MS);
-            }));
-            resetVerdict(o, verifyEcho(), "L2").put("steps", steps);
-            return finishReset(o);
-        } catch (Throwable t) {
-            try { o.put("error", t.getClass().getSimpleName() + ": " + t.getMessage()).put("steps", steps); } catch (Exception ignored) {}
-            return o;
-        }
-    }
-
-    private org.json.JSONObject finishReset(org.json.JSONObject o) {
-        try {
-            boolean fixed = o.optBoolean("fixed");
-            CrashLog.note("RESET", fixed ? "force-reset OK (" + o.optString("recoveredAt") + ")" : "force-reset FAILED — still down");
-            o.put("linkVerdict", loopback != null && loopback.snapshot().optBoolean("outVerified") ? "VERIFIED" : "DOWN");
-            o.put("ok", true);
-        } catch (Exception ignored) {}
-        return o;
-    }
-
-    private interface ResetStep { void run() throws Exception; }
-    private org.json.JSONObject step(String name, ResetStep body) {
-        org.json.JSONObject s = new org.json.JSONObject();
-        long t0 = System.currentTimeMillis();
-        try { body.run(); s.put("step", name).put("ms", System.currentTimeMillis() - t0); }
-        catch (Exception e) { try { s.put("step", name).put("error", e.getMessage()); } catch (Exception ignored) {} }
-        return s;
-    }
-    boolean verifyEcho() { return loopback != null && loopback.probeAndWait().optBoolean("echoed"); }
-
-    /** The last rung's verdict. */
-    org.json.JSONObject resetVerdict(boolean fixed, String rung) throws org.json.JSONException {
-        return resetVerdict(new org.json.JSONObject(), fixed, rung);
-    }
-
-    private org.json.JSONObject resetVerdict(org.json.JSONObject o, boolean fixed, String rung) throws org.json.JSONException {
-        o.put("fixed", fixed).put("recoveredAt", fixed ? rung : JSONObject.NULL);
-        if (!fixed && !midiWriteOpen) {
-            // No probe could be written, so the echo check says nothing about the piano.
-            o.put("reason", Loopback.REASON_WRITE_PORT_CLOSED);
-            o.put("verdict", "STILL DOWN: the MIDI write port did not open after the reset");
-        } else if (!fixed) {
-            o.put("verdict", "STILL DOWN after radio bounce — likely physical (JamCorder/USB/piano power)");
-        }
-        return o;
-    }
-    /**
-     * An interrupt ends the wait and stays set, so every later wait in the ladder ends
-     * at once too. Steps already begun still finish: Bluetooth that was switched off
-     * is switched on again, only without the settling time.
-     */
-    private void sleepMs(long ms) {
-        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-    }
-    private static final long LINK_WAIT_MS = GattLinkGate.CONFIRM_TIMEOUT_MS + 5_000L;
-
-    private void waitConnected(long budgetMs) {
-        long end = System.currentTimeMillis() + budgetMs;
-        while (System.currentTimeMillis() < end && !stopped && !Thread.currentThread().isInterrupted()) {
-            org.json.JSONObject st = bleConnector == null ? null : bleConnector.status();
-            if (st != null && "CONNECTED".equals(st.optString("state"))) return;
-            sleepMs(500);
-        }
-    }
-
     private void tapMidiIn(byte[] data, int offset, int count) {
         midiInChunks++; midiInBytes += count;
         StringBuilder sb = new StringBuilder(count * 3 + 16);
@@ -411,6 +305,9 @@ public class MidiLink {
         } catch (Exception ignored) { }
         return o;
     }
+
+    /** MIDI bytes the read port has delivered since this link started. */
+    public long midiInBytes() { return midiInBytes; }
 
     public String getMidiWriteLastError() { return midiWriteLastError; }
 

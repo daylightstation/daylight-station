@@ -6,7 +6,7 @@
 //
 // Host and token come from a private file (never the repo):
 //   $DAYLIGHT_ANDROID_TOKENS, else $DAYLIGHT_BASE_PATH/data/household/auth/daylight-android.yml
-// Ports come from devices/<device>.yml.
+// Ports come from the device file (tools/devices-dir.mjs says where those live).
 //
 // A device whose control.bind is none (the phone) has no control API: every command for
 // it answers with how that device is debugged instead (adb).
@@ -17,6 +17,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { devicesDir } from '../tools/devices-dir.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -559,7 +560,7 @@ export async function main(argv) {
   }
   // A device with no control API is answered before the private file is opened: there
   // is no host or token for it to hold.
-  const deviceFile = join(HERE, '..', 'devices', `${name}.yml`);
+  const deviceFile = join(devicesDir(), `${name}.yml`);
   const known = /^[a-z][a-z0-9]*$/.test(name) && existsSync(deviceFile);
   const unreachable = known ? noControlApi(name, parse(readFileSync(deviceFile, 'utf8')).control) : null;
   if (unreachable) throw new Error(unreachable);

@@ -13,6 +13,11 @@ public final class BluetoothController {
         boolean scan(int durationMs) throws Exception;
         boolean stopScan() throws Exception;
         boolean pair(String address) throws Exception;
+        /**
+         * Pair, and when {@code confirm} is true, confirm the pairing prompt on the
+         * person's behalf (the piano doctor's re-pair, with nobody at the panel).
+         */
+        default boolean pair(String address, boolean confirm) throws Exception { return pair(address); }
         boolean unpair(String address) throws Exception;
         boolean connect(String address, String profile) throws Exception;
         boolean disconnect(String address, String profile) throws Exception;
@@ -102,7 +107,10 @@ public final class BluetoothController {
                     String address = ((String) rawAddress).toUpperCase(Locale.US);
                     if (port.policy().manageableOnly && !manageable(address))
                         return error("unsupported_device", "Select a discovered game controller");
-                    if ("pair".equals(action)) accepted = port.pair(address);
+                    if ("pair".equals(action)) {
+                        if (body.has("confirm") && !(body.opt("confirm") instanceof Boolean)) return invalid("confirm must be a boolean");
+                        accepted = body.optBoolean("confirm") ? port.pair(address, true) : port.pair(address);
+                    }
                     else if ("unpair".equals(action)) accepted = port.unpair(address);
                     else if ("pairing".equals(action)) {
                         if (!(body.opt("accept") instanceof Boolean)) return invalid("accept must be a boolean");

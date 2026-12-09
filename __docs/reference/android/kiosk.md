@@ -932,3 +932,18 @@ origin and an unlocked input revision. The piano page under `/piano` has
 scoped Bluetooth state and command methods, MIDI tap, audio-volume check and
 Wi-Fi sample methods. Each uses the corresponding native service and its
 existing device permission decisions. Fully continues using its legacy helpers.
+
+The piano page also reaches the piano doctor (`midi-bridge`, see README "The piano
+doctor"), from the subscribed top document only:
+
+| Method | Answers |
+|---|---|
+| `doctor()` | `{verdict, checkedAgoMs, incidentId, advice, fixing, lastFix: {seq, fixed, verdict, rung, reason, advice, after}}`, or null with no doctor |
+| `checkDoctor()` | `true` when a check was queued; it answers at once |
+| `fixDoctor()` | `true` when a fix was queued; `false` while one waits. Read `doctor()` until `fixing` is false and `lastFix.seq` has changed |
+| `maintenance(event, detail)` | Logs `piano.maintenance.<event>` (`opened`, `closed`, `action`) with the open incident; `detail` keeps only `action`, `state` and `tool` |
+
+The page's Repair button and Reconnect run `fixDoctor()`. When the verdict carries
+`advice` (the piano is off USB, or the MIDI box is away), the page shows it in place
+of the connection banner, with nothing to press: no automatic fix applies to those
+layers. `startRepair` and `repairResult` are gone.

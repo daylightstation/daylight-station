@@ -4,11 +4,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { devicesDirIfPresent } from './devices-dir.mjs';
 
-const DEVICES = join(dirname(fileURLToPath(import.meta.url)), '..', 'devices');
+const DEVICES = devicesDirIfPresent();
+// These tests pin the household's own device files; a clone without them skips.
+const test = DEVICES ? nodeTest : (name) => nodeTest(name, { skip: 'no household device files' }, () => {});
 const load = (id) => ({ text: readFileSync(join(DEVICES, `${id}.yml`), 'utf8'), file: parse(readFileSync(join(DEVICES, `${id}.yml`), 'utf8')) });
 
 const KIOSK = ['webview-host', 'debug-tools', 'accessibility', 'lockdown', 'screen-power', 'volume', 'app-launcher'];

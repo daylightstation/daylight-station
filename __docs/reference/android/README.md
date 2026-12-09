@@ -1,7 +1,11 @@
 # DaylightStation Android
 
 One Android codebase builds a separate app for each household device from a device
-file (`_extensions/daylight-android/devices/<id>.yml`). This page describes how a
+file, `<id>.yml`. Device files describe one household, so they are kept with its data,
+in `$DAYLIGHT_BASE_PATH/data/household/android/` (or `$DAYLIGHT_ANDROID_DEVICES`), not in
+the repo; the repo holds the template, `_extensions/daylight-android/devices/_example.yml`.
+The build, `tools/verify-build.mjs` and the device CLI read that folder
+(`tools/devices-dir.mjs`). In these pages `devices/<id>.yml` means that file. This page describes how a
 built app behaves and how to operate it. The kiosk capabilities that replace Fully
 Kiosk Browser have their own page, `__docs/reference/android/kiosk.md`. The native
 screens' tokens and components (window classes, navigation rail, grids, shelves, sheets)
@@ -339,7 +343,7 @@ and is disconnected; the others are not affected.
 | `volume` | `GET /volume`, `POST /volume` |
 | `app-launcher` | `POST /launch` |
 | `synth` | `POST /panic` |
-| `midi-bridge` | `POST /connect`, `POST /forget`, `POST /scan`, `GET /midi/tap`, `GET /midi/send`, `POST /midi/send`, `POST /reset`, `GET /loopback`, `POST /loopback`, `POST /tone` |
+| `midi-bridge` | `POST /connect`, `POST /forget`, `POST /scan`, `GET /midi/tap`, `GET /midi/send`, `POST /midi/send`, `GET /doctor`, `POST /doctor/check`, `POST /doctor/fix`, `GET /loopback`, `POST /loopback`, `POST /tone` |
 | `audio-guard` | `GET /speaker`, `POST /speaker`, `POST /speaker/reconnect`, `POST /speaker/bt-cycle`, `POST /audio-guard/bootstrap`, `POST /audio-guard/override`, `POST /audio-guard/volume-check` |
 | `bluetooth-controls` | `GET /bluetooth`, `POST /bluetooth/{scan, scan/stop, pair, unpair, connect, disconnect, pairing, power}` |
 | `volume-keys` | `POST /accessibility/silence-beep` |
@@ -688,7 +692,9 @@ drops, and checks delivery by sending a probe note the instrument echoes back.
 | HTTP | `POST /scan?ms=` | Nearby BLE devices: `name`, `mac`, `rssi`, `isTarget`, `isBlocklisted` |
 | HTTP | `GET /midi/tap` | The last 64 raw chunks the read port delivered, with counters |
 | HTTP | `GET`, `POST /midi/send?hex=&repeat=&inMs=` | Write raw MIDI, SysEx included. `hex` may be the POST body. `inMs` sends that many ms from now on the device's clock |
-| HTTP | `POST /reset` | Reconnect, then bounce the Bluetooth radio if the echo still fails; answers `fixed`, `recoveredAt`, `steps`. With the write port still closed it answers `fixed: false` and `reason: write_port_closed` |
+| HTTP | `GET /doctor` | The piano doctor's latest check, the open incident, the fix in progress and the last fix's answer (below) |
+| HTTP | `POST /doctor/check` | Check every layer now; answers as `GET /doctor` |
+| HTTP | `POST /doctor/fix[?from=L1\|L2\|L3]` | Check, then apply the fix for the failed layer and wait for it (up to a few minutes). `from` runs the Bluetooth ladder from that rung even on a passing check; it is refused while the piano is off USB or the router is away |
 | HTTP | `GET /loopback`, `POST /loopback` | The echo check's rolling state; `POST` probes now and waits for the echo. With no open write port it answers at once: `sent: false`, `echoed: false`, `reason: write_port_closed` |
 | HTTP | `POST /tone?note=&velocity=&ms=` | One audible note, then an echo probe. With no open write port: `ok: false`, `error: write_port_closed`, and no note |
 | WS out | `note.on` `{note, velocity, t}`, `note.off` `{note, t}` | Live notes; `t` is the key event's epoch ms |
@@ -699,15 +705,70 @@ The note frames are built by the same code as the old piano bridge's, and a test
 compares them byte for byte with that bridge's output. `/status` carries `ble`,
 `outVerified` and `midiWrite`; `/diagnostics` carries `midiIn` and `ble`. The
 heartbeat carries `ble`, `bleUptimeS`, `bleReconnects`, `midiWriteOpen`,
-`midiInOpen`, `outVerified`, `loopRttMs`, `loopMisses` and `linkVerdict` (`DOWN`,
-`VERIFIED`, or `ZOMBIE` for a connected link the instrument does not answer), and
-a probe runs before each beat. Each live note goes to the capabilities that
-subscribed (the synth first) and then to the WebSocket.
+`midiInOpen`, `outVerified`, `loopRttMs`, `loopMisses`, `linkVerdict` (`DOWN`,
+`VERIFIED`, or `ZOMBIE` for a connected link the instrument does not answer) and
+`doctorVerdict`. The echo probe runs with each doctor check. Each live note goes to
+the capabilities that subscribed (the synth first) and then to the WebSocket.
 
 Settings: `midi.targetMac`, `midi.targetName`, `midi.blocklistMacs`
 (comma-separated), `midi.scanTimeoutMs` (15000), `midi.reconnectDelayMs` (3000),
 `midi.enabled` (true), `midi.serviceUuid`. Changing any of them except the name
 rebuilds the link. It offers the `midi` role to `bluetooth-controls`.
+`doctor.jamcorderUrl` (empty) is the piano's MIDI router, for the doctor's first two
+layers; empty skips them. `doctor.autoFix` (true): off, the doctor still checks and
+logs, and fixes only when asked.
+
+#### The piano doctor
+
+The doctor runs in the background (every minute, from 20 s after a start) and on
+request. It checks the layers between the piano and the page in order, each with its
+own witness, and the first that fails is the verdict:
+
+| # | Layer | Witness | Verdict when it fails |
+|---|---|---|---|
+| 1 | Router reachable | `GET <doctor.jamcorderUrl>/api/device-state/get` answers | `jamcorder-unreachable` |
+| 2 | Piano on the router's USB | the router's `midiConverters.activeInputs` contains `usb` | `piano-off-usb` |
+| 3 | Tablet linked | Android says CONNECTED, and the router has a client subscribed to its BLE MIDI characteristic | `ble-down`, or `ble-zombie` when only the router side is missing |
+| 4 | Delivery | the piano echoes the probe note | `ble-zombie` |
+| 5 | Page listening | the piano page, when it is in front, is subscribed and polled the bridge in the last 10 s | `page-deaf` |
+
+All passing is `ok`. The router's client list cannot name the tablet: BLE privacy
+gives the tablet a changing address, so layer 3 counts subscribed clients. The
+router's uptime is read as seconds since it set its clock, which it does at boot.
+
+Fixes, by verdict:
+
+- `piano-off-usb`, `jamcorder-unreachable`: nothing automatic. The page shows "Turn
+  the piano off and on again." or "The MIDI box is off or restarting. Wait a minute."
+  The router is asked every 5 s for the first 30 minutes, so the time to return is
+  measured; after that, every minute. The app never restarts the router: its restart
+  is what knocks the piano off USB.
+- `ble-down`, `ble-zombie`: L1 drop the MIDI device and connect again; L2 bounce the
+  tablet's Bluetooth radio; L3 forget the router in Android Bluetooth, scan, pair
+  again through `bluetooth-controls` (which presses the pairing dialog's Pair button
+  through accessibility when `bluetooth.systemPairingDialog` is on) and connect.
+  Each rung is judged by a full check; the ladder stops at the first that passes. L3
+  runs only after L1 and L2 failed in the same run, or when asked by name.
+- `page-deaf`: drop the page's subscription (its next poll subscribes again), then
+  reload the page.
+
+An automatic fix runs after two checks in a row with the same fixable verdict, then
+again after 10 min, 30 min, 1 h, 2 h and every 4 h while the incident stays open. A
+`ble-zombie` is fixed automatically only when the router says the piano is on USB:
+with no router address, a missing echo may be a piano that is switched off.
+
+Log lines (log store, the device's `context.app`):
+
+| Event | When | Fields |
+|---|---|---|
+| `piano.doctor.check` | a verdict change at once; the same verdict at most every 10 min; every check a person or a fix asked for | `verdict`, `source`, `jamcorderUp`, `pianoOnUsb`, `bleConnected`, `jamcorderSeesTablet`, `echo` (`ok`, `timeout`, `not-sent`), `bytesInSinceLast`, `pageSubscribed`, `pageLastFrameAgoMs`, `jamcorderUptimeS`, `bleReconnects`, `bleUptimeS`, `wifiRssi`, `thermal`, `incidentId` |
+| `piano.doctor.incident.opened` | a verdict leaves `ok` | `incidentId`, `verdict`, `previousVerdict`, `jamcorderUptimeS`, `bleUptimeS`, `bleReconnects`, `tabletUptimeMs`, `pianoOnUsbBefore` |
+| `piano.doctor.fix.attempt`, `.result` | each rung | `incidentId`, `rung`, `before`, `after`, `fixed`, `ms`, `error`, `source` |
+| `piano.doctor.manual` | something the doctor saw and did not cause | `incidentId`, `observed`: `piano on usb again` (`awayMs`), `jamcorder restart`, `pairing changed`, `tablet reboot` |
+| `piano.doctor.incident.closed` | the verdict is `ok` again | `incidentId`, `verdict`, `lastVerdict`, `resolvedBy` (a rung, `manual: piano power`, or `self`), `durationMs`, `fixAttempts`, `presses` |
+| `piano.maintenance.opened`, `.closed`, `.action` | the page's maintenance panel | `incidentId`, `verdict`, `action`, `state`, `tool`; `presses` counts the actions |
+
+The piano page reaches the doctor through `window.daylight.piano` (see `kiosk.md`).
 
 ### `bluetooth-controls`
 
@@ -927,7 +988,8 @@ Behavior that changed in the port, for whoever switches a device over.
 | `GET /update` | Started an install (piano-bridge) | Reports the install's state; `POST /update` starts one |
 | `/config` | One file of keys | `GET`, `POST`, `DELETE /settings`, typed, with new key names |
 | A setting change | Rebuilt MIDI and the speaker together | Rebuilds only the link the setting belongs to |
-| `POST /loopback`, `/tone`, `/reset` with the MIDI write port closed | `echoed: true`, and so "delivery verified" and `fixed: true` | `echoed: false` with `reason: write_port_closed`; `/tone` answers `ok: false` and plays nothing; `/reset` answers `fixed: false` |
+| `POST /loopback`, `/tone` with the MIDI write port closed | `echoed: true`, and so "delivery verified" | `echoed: false` with `reason: write_port_closed`; `/tone` answers `ok: false` and plays nothing |
+| `POST /reset` (L1 reconnect, L2 radio bounce, judged by the echo alone) | Reset Bluetooth when the piano was off the router's USB | Removed. `POST /doctor/fix` fixes the layer that failed and never touches Bluetooth for a piano off USB |
 | Synth library in a debug APK | CMake's unoptimized `Debug` build | Optimized (`RelWithDebInfo`) in every variant |
 | Portal Bluetooth diagnostics | `/bluetooth*` on the ops port, `/btdiag`, `/btscan` on the control port | `/hid/bluetooth*`, `/hid/bluetooth/radio`, `/hid/bluetooth/radio/scan` |
 | Portal key events | WebSocket on the old control port | `key` messages on the control port's WebSocket |

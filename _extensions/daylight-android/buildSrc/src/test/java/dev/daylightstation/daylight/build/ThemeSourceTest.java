@@ -8,7 +8,6 @@ import static org.junit.Assert.fail;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -81,11 +80,6 @@ public class ThemeSourceTest {
             while (m.find()) names.add(m.group(1));
             assertEquals(set, ThemeSource.COLORS, names);
         }
-    }
-
-    @Test public void phoneFileParses() {
-        assertEquals(Collections.singletonMap("mode", "system"),
-                DeviceCatalog.load(projectDir()).device("phone").theme);
     }
 
     private static File projectDir() {

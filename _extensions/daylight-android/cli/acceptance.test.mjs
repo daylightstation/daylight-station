@@ -3,11 +3,16 @@ import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
+import { devicesDirIfPresent } from '../tools/devices-dir.mjs';
 import { fileURLToPath } from 'node:url';
 import {
   CAPABILITY_ROUTES, CORE_ROUTES, buildChecks, loadDeviceFile, main, parseOptions, resolveTarget, runAcceptance, selected, serveBadPayload,
 } from './acceptance.mjs';
+
+const DEVICES = devicesDirIfPresent();
+// These tests pin the household's own device files; a clone without them skips.
+const test = DEVICES ? nodeTest : (name) => nodeTest(name, { skip: 'no household device files' }, () => {});
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const TOKEN = 't'.repeat(48);

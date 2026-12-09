@@ -21,6 +21,7 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { devicesDir } from '../tools/devices-dir.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -77,8 +78,8 @@ export const CAPABILITY_ROUTES = {
     'POST /hid/bluetooth/scan-direct', 'POST /usb-hid/config', 'POST /usb-hid/retry'],
   presence: ['GET /presence'],
   synth: ['POST /panic'],
-  'midi-bridge': ['GET /loopback', 'GET /midi/send', 'GET /midi/tap', 'POST /connect', 'POST /forget', 'POST /loopback',
-    'POST /midi/send', 'POST /reset', 'POST /scan', 'POST /tone'],
+  'midi-bridge': ['GET /doctor', 'GET /loopback', 'GET /midi/send', 'GET /midi/tap', 'POST /connect', 'POST /doctor/check',
+    'POST /doctor/fix', 'POST /forget', 'POST /loopback', 'POST /midi/send', 'POST /scan', 'POST /tone'],
   'bluetooth-controls': ['GET /bluetooth'],
   'audio-guard': ['GET /speaker', 'POST /audio-guard/bootstrap', 'POST /audio-guard/override', 'POST /audio-guard/volume-check',
     'POST /speaker', 'POST /speaker/bt-cycle', 'POST /speaker/reconnect'],
@@ -900,7 +901,7 @@ function tokensPath() {
 }
 
 /** The device file, refused for a device with no control API. */
-export function loadDeviceFile(name, dir = join(HERE, '..', 'devices')) {
+export function loadDeviceFile(name, dir = devicesDir()) {
   const path = join(dir, `${name}.yml`);
   if (!/^[a-z][a-z0-9]*$/.test(name) || !existsSync(path)) throw new Error(`unknown device '${name}'`);
   const file = parse(readFileSync(path, 'utf8'));

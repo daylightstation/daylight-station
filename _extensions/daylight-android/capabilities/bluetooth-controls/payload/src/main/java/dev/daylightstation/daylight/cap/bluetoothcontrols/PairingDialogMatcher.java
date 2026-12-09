@@ -35,6 +35,28 @@ final class PairingDialogMatcher {
         finally { if (root != null) root.recycle(); }
     }
 
+    /** When the dialog matches, press its Pair button. True once pressed. */
+    static boolean confirm(AccessibilityService service, String expectedName, String expectedAddress) {
+        if (!matches(service, expectedName, expectedAddress)) return false;
+        AccessibilityNodeInfo root = null;
+        try {
+            root = service.getRootInActiveWindow();
+            if (root == null) return false;
+            for (String id : new String[] { "android:id/button1", "com.android.settings:id/button1" }) {
+                java.util.List<AccessibilityNodeInfo> found = root.findAccessibilityNodeInfosByViewId(id);
+                if (found == null) continue;
+                boolean pressed = false;
+                for (AccessibilityNodeInfo node : found) {
+                    if (!pressed && node.isEnabled() && node.isClickable()) pressed = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    node.recycle();
+                }
+                if (pressed) return true;
+            }
+            return false;
+        } catch (Exception e) { return false; }
+        finally { if (root != null) root.recycle(); }
+    }
+
     private static final class PairingEvidence {
         final StringBuilder title = new StringBuilder();
         final StringBuilder text = new StringBuilder();

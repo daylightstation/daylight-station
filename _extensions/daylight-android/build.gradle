@@ -15,7 +15,9 @@ allprojects {
 }
 
 // Parsed and validated by buildSrc. Every module reads devices from here.
-ext.catalog = dev.daylightstation.daylight.build.DeviceCatalog.load(rootDir)
+// Device files are household data: DeviceCatalog.devicesDir says where (not in the repo).
+ext.devicesDir = dev.daylightstation.daylight.build.DeviceCatalog.devicesDir(System.getenv())
+ext.catalog = dev.daylightstation.daylight.build.DeviceCatalog.load(rootDir, ext.devicesDir)
 // Addresses and device identities resolve from the private file, never from the repo.
 def privatePath = project.findProperty('controlTokens') ?: System.getenv('DAYLIGHT_ANDROID_TOKENS')
 ext.placeholders = dev.daylightstation.daylight.build.Placeholders.load(privatePath ? new File(privatePath.toString()) : null)
