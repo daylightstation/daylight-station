@@ -354,6 +354,14 @@ preview cut to the panel's exact square on the tablet (about 30 KB each, refresh
 Wi-Fi only). After installing 40, Samsung's launcher stayed in front, unlocked, until Home
 was pressed; from 41 a new process with the lock on brings the home forward itself.
 
+### A child's page (build 43)
+
+A tap on a child's photo panel opens their page: today's school work and a chess game against
+the tablet. The panel names its child in `home.panels` as `<user id>=<query>`, for example
+`a=a-photos,b=b-photos`; a panel without `<user id>=` stays view only. The page is the site's
+`/tablet/kid/<user id>` (any browser shows it too, for a check). Back, or two idle minutes,
+returns to the locked home.
+
 ### Parent code (build 42)
 
 A long press on the padlock asks for the six-digit code from the parent's authenticator

@@ -14,6 +14,9 @@ import java.util.regex.Pattern;
  * "a-photos,b-photos": one panel each, fed by GET /api/v1/queue/query:<name>. The tablet
  * holds no name of its own; the list is the device's runtime config.
  *
+ * An entry may name whose panel it is, "<user id>=<query>" ("a=a-photos"): a tap on that
+ * panel opens that person's page. A panel without a person is view only.
+ *
  * Pace: one panel changes every STAGGER_MS, in turn, so with four panels each changes once a
  * minute, 15 s after the one before it. The turn is read from the wall clock, so the panels
  * keep their rhythm across a pause.
@@ -29,12 +32,32 @@ final class PanelPlan {
     /** The query names, or IllegalArgumentException. Empty: no panels. */
     static List<String> parse(String setting) {
         List<String> out = new ArrayList<>();
+        for (String[] e : entries(setting)) {
+            if (out.contains(e[1])) throw new IllegalArgumentException("'" + e[1] + "' is listed twice");
+            out.add(e[1]);
+        }
+        return out;
+    }
+
+    /** Each panel's person (a household user id), or "" for a view-only panel, in panel order. */
+    static List<String> people(String setting) {
+        List<String> out = new ArrayList<>();
+        for (String[] e : entries(setting)) out.add(e[0]);
+        return out;
+    }
+
+    /** {person or "", query} per entry, or IllegalArgumentException. */
+    private static List<String[]> entries(String setting) {
+        List<String[]> out = new ArrayList<>();
         if (setting == null || setting.trim().isEmpty()) return out;
         for (String raw : setting.split(",")) {
-            String name = raw.trim();
+            String entry = raw.trim();
+            int colon = entry.indexOf('=');
+            String person = colon < 0 ? "" : entry.substring(0, colon).trim();
+            String name = colon < 0 ? entry : entry.substring(colon + 1).trim();
+            if (colon >= 0 && !NAME.matcher(person).matches()) throw new IllegalArgumentException("'" + person + "' is not a user id (a-z, 0-9, '-')");
             if (!NAME.matcher(name).matches()) throw new IllegalArgumentException("'" + name + "' is not a saved query's name (a-z, 0-9, '-')");
-            if (out.contains(name)) throw new IllegalArgumentException("'" + name + "' is listed twice");
-            out.add(name);
+            out.add(new String[] { person, name });
         }
         if (out.size() > MAX_PANELS) throw new IllegalArgumentException("at most " + MAX_PANELS + " panels");
         return out;

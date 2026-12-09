@@ -21,6 +21,15 @@ public class PanelPlanTest {
         assertNotNull("no escapes or other query kinds", PanelPlan.problem("query:a"));
     }
 
+    @Test public void anEntryMayNameWhosePanelItIs() {
+        String setting = "kid-a=kid-a-photos, kid-b-photos";
+        assertEquals(Arrays.asList("kid-a-photos", "kid-b-photos"), PanelPlan.parse(setting));
+        assertEquals(Arrays.asList("kid-a", ""), PanelPlan.people(setting));
+        assertNotNull("a person is a user id", PanelPlan.problem("../x=kid-a-photos"));
+        assertNotNull(PanelPlan.problem("kid-a="));
+        assertNotNull("one query per panel even with people", PanelPlan.problem("a=q,b=q"));
+    }
+
     @Test public void onePanelChangesEveryFifteenSecondsInTurn() {
         long t0 = 1_800_000_000_000L - Math.floorMod(1_800_000_000_000L, 60_000L);
         assertEquals(0, PanelPlan.turn(t0, 4));

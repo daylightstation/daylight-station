@@ -125,7 +125,8 @@ public class NativeHomeCapabilityTest {
 
     private static final class FakeDevice implements NativeHomeCapability.Device {
         long elapsed = 1_000, now = 1_800_000_000_000L;
-        int homeBrought, paused;
+        int homeBrought, paused, pageWindows;
+        @Override public void openPageWindow() { pageWindows++; }
         long processAge = Long.MAX_VALUE;
         @Override public long processAgeMs() { return processAge; }
         @Override public long elapsed() { return elapsed; }
@@ -475,5 +476,19 @@ public class NativeHomeCapabilityTest {
         assertEquals(0, clock.homeBrought);
         holder().resumeOwnerPolicy();
         assertEquals(1, clock.homeBrought);
+    }
+
+    @Test public void aTapOnAPersonsPanelOpensTheirPageAndAViewOnlyPanelDoesNothing() throws Exception {
+        locked();
+        core.settings().set(dev.daylightstation.daylight.core.backend.Backend.BASE_URL, "https://home.example");
+        final List<String> opened = new ArrayList<>();
+        core.services().provide(dev.daylightstation.daylight.core.spi.PageOpener.class, url -> { opened.add(url); return "pending"; });
+        core.settings().set(NativeHomeCapability.PANELS, "kid-a=kid-a-photos,kid-b-photos");
+        cap.openPersonPage("kid-a");
+        assertEquals(java.util.Collections.singletonList("https://home.example/tablet/kid/kid-a"), opened);
+        assertEquals(1, clock.pageWindows);
+        org.json.JSONArray panels = TestCore.get(core, "/home").getJSONArray("panels");
+        assertEquals("kid-a", panels.getJSONObject(0).getString("person"));
+        assertTrue(panels.getJSONObject(1).isNull("person"));
     }
 }

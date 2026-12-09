@@ -19,6 +19,7 @@ import dev.daylightstation.daylight.core.owner.AndroidDevicePolicy;
 import dev.daylightstation.daylight.core.owner.DevicePolicy;
 import dev.daylightstation.daylight.core.owner.OwnerPolicy;
 import dev.daylightstation.daylight.core.spi.ActionList;
+import dev.daylightstation.daylight.core.spi.PageOpener;
 import dev.daylightstation.daylight.core.spi.DeviceAdminAccess;
 import dev.daylightstation.daylight.core.spi.FrontSurface;
 import dev.daylightstation.daylight.core.spi.LinkHandler;
@@ -108,7 +109,12 @@ public final class NativeHomeCapability implements Capability {
         default boolean onWifi() { return true; }
         /** How long ago this process started, in ms (a new install or a boot starts one). */
         default long processAgeMs() { return Long.MAX_VALUE; }
+        /** Start this app's page window (webview-host's KioskActivity) in front. */
+        default void openPageWindow() { }
     }
+
+    /** A person's page on the site: their school work and a chess game. */
+    static final String PERSON_PAGE = "/tablet/kid/";
 
     /** A lock first applied this soon after the process started brings the home forward. */
     static final long FRESH_PROCESS_MS = 120_000;
@@ -131,6 +137,8 @@ public final class NativeHomeCapability implements Capability {
     private volatile boolean lockApplied;
     private volatile String lockError;
     private volatile List<String> panelQueries = Collections.emptyList();
+    /** Per panel: whose it is (a user id), or "" for a view-only panel. */
+    private volatile List<String> panelPeople = Collections.emptyList();
     private volatile PanelPlan.Order[] orders = new PanelPlan.Order[0];
     private volatile PhotoCache cache;
     private Http http;
@@ -152,6 +160,14 @@ public final class NativeHomeCapability implements Capability {
             PhotoCache c = cache;
             if (c == null || panel < 0 || panel >= q.size() || panel >= o.length) return null;
             return o[panel].next(c.photos(q.get(panel)));
+        }
+        @Override public boolean opens(int panel) {
+            List<String> p = panelPeople;
+            return panel >= 0 && panel < p.size() && !p.get(panel).isEmpty();
+        }
+        @Override public void open(int panel) {
+            List<String> p = panelPeople;
+            if (panel >= 0 && panel < p.size() && !p.get(panel).isEmpty()) openPersonPage(p.get(panel));
         }
     }, () -> String.valueOf(core.settings().get(NativeHomeCapability.KEY_EDGE)), parentActions);
     private volatile HomeHost host;
@@ -443,8 +459,15 @@ public final class NativeHomeCapability implements Capability {
     /** Read home.panels: the queries and a fresh order for each panel. */
     private synchronized void usePanels() {
         List<String> q;
-        try { q = PanelPlan.parse((String) core.settings().get(PANELS)); }
-        catch (IllegalArgumentException e) { q = Collections.emptyList(); }
+        List<String> people;
+        try {
+            q = PanelPlan.parse((String) core.settings().get(PANELS));
+            people = PanelPlan.people((String) core.settings().get(PANELS));
+        } catch (IllegalArgumentException e) {
+            q = Collections.emptyList();
+            people = Collections.emptyList();
+        }
+        panelPeople = Collections.unmodifiableList(new java.util.ArrayList<>(people));
         PanelPlan.Order[] o = new PanelPlan.Order[q.size()];
         for (int i = 0; i < o.length; i++) o[i] = new PanelPlan.Order(new java.util.Random());
         orders = o;
@@ -497,12 +520,32 @@ public final class NativeHomeCapability implements Capability {
         }
     }
 
+    /**
+     * A tap on a person's panel: their page (GET {@link #PERSON_PAGE}<id> on the site) in this
+     * app's page window over the home. Back or two idle minutes (webview.closeIdleSec) close it.
+     */
+    void openPersonPage(String person) {
+        PageOpener opener = core.services().find(PageOpener.class);
+        if (opener == null || !backend.configured()) {
+            note("no page for " + person + ": " + (opener == null ? "this build has no page window" : "the site's address is not set"));
+            return;
+        }
+        String url = backend.baseUrl() + PERSON_PAGE + person;
+        String how = opener.open(url);
+        device.openPageWindow();
+        note("page for " + person + " opened (" + how + ")");
+        telemetry("home.person.page_opened", "for", person, "how", how);
+    }
+
     private org.json.JSONArray panelStatus() throws Exception {
         org.json.JSONArray out = new org.json.JSONArray();
         PhotoCache c = cache;
         for (String query : panelQueries) {
             String err = panelErrors.get(query);
+            int i = panelQueries.indexOf(query);
+            String person = i >= 0 && i < panelPeople.size() ? panelPeople.get(i) : "";
             out.put(new JSONObject().put("query", query)
+                    .put("person", person.isEmpty() ? JSONObject.NULL : person)
                     .put("photos", c == null ? 0 : c.photos(query).size())
                     .put("fetchedAtMs", c == null ? 0 : c.fetchedAt(query))
                     .put("error", err == null ? JSONObject.NULL : err)
@@ -990,6 +1033,15 @@ public final class NativeHomeCapability implements Capability {
                         || nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET));
             } catch (RuntimeException e) {
                 return false;
+            }
+        }
+
+        @Override public void openPageWindow() {
+            try {
+                context.startActivity(new Intent().setClassName(context, "dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            } catch (RuntimeException refused) {
+                android.util.Log.w("Daylight-Home", "page window not started: " + refused);
             }
         }
 

@@ -25,12 +25,12 @@ import dev.daylightstation.daylight.shellkit.UiTelemetry;
 
 /**
  * The locked home: the time, the date and one status line, centred, in the design
- * system's tokens. The one thing on it that can be tapped is Screen off, a small icon under
- * the date: a locked tablet offers nothing else until a parent starts a session or
- * casts to it. Screen on is the power button or home's screen-power call.
+ * system's tokens. What can be tapped: Screen off, a small icon under the date; a panel
+ * that names its person, which opens that person's page; and a long press on the padlock
+ * for the parent code. Screen on is the power button or home's screen-power call.
  *
  * In the screen's four corners, large rounded photo panels (home.panels), one per saved
- * query, view only; the clock, the date and Screen off keep the middle. One panel changes every 15 s, in turn (PanelPlan), with a soft crossfade and
+ * query; the clock, the date and Screen off keep the middle. One panel changes every 15 s, in turn (PanelPlan), with a soft crossfade and
  * no pan or zoom. Photos come from the disk cache (PhotoCache) and are decoded at panel
  * size, off the main thread, as RGB_565. Nothing runs while the home is paused (the
  * screen off, a cast or a session in front).
@@ -42,6 +42,10 @@ final class HomeScreen implements HomeController {
     interface Panels {
         int count();
         String next(int panel);
+        /** Whether a tap on this panel opens someone's page. */
+        default boolean opens(int panel) { return false; }
+        /** A tap on the panel. */
+        default void open(int panel) { }
     }
 
     static final int FADE_MS = 1500;
@@ -306,6 +310,11 @@ final class HomeScreen implements HomeController {
             panel.addView(back);
             panel.addView(front);
             layers[i] = new ImageView[] { back, front };
+            if (panels.opens(i)) {
+                final int which = i;
+                panel.setOnClickListener(v -> panels.open(which));
+                UiTelemetry.tag(panel, "home.panel.open");
+            }
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(panelPx, panelPx, CORNERS[i]);
             lp.setMargins(cornerMargin, cornerMargin, cornerMargin, cornerMargin);
             stage.addView(panel, 0, lp);

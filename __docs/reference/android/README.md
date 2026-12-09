@@ -758,9 +758,15 @@ in a cast's window and in a session's game or player, and remote volume (`POST /
 never passes through a key.
 
 **Photo panels** (`home.panels`, empty by default). Rounded panels in the screen's four
-corners, each a third of what the shorter edge leaves after the margins, one per saved query,
-view only; the clock, the date and Screen off keep the
-middle. The setting names the household's saved queries in order (`a-photos,b-photos,...`,
+corners, each a third of what the shorter edge leaves after the margins, one per saved query;
+the clock, the date and Screen off keep the middle. An entry may name whose panel it is,
+`<user id>=<query>` (`a=a-photos`): a tap on that panel opens that person's page, the site's
+`/tablet/kid/<user id>`, in the page window over the home (`PageOpener`, logged as
+`home.person.page_opened`). The page shows their school work for today (the dry-run agenda,
+`GET /api/v1/school/lifecycle/learners/<id>/agenda/preview?format=json`) and a chess game
+against the device by touch (the portable opponent, so the game itself needs no network;
+kept per player in the page's localStorage). Back or `webview.closeIdleSec` closes it. A
+panel without a person is view only. `GET /home` shows each panel's `person`. The setting names the household's saved queries in order (`a-photos,b-photos,...`,
 at most 4, letters, digits and `-`); the app holds no name of its own. Each panel shows the
 photos of `GET /api/v1/queue/query:<name>?limit=40`, whose `items[].thumbnail` (an Immich
 proxy path) is made absolute against the backend's origin; a thumbnail on any other origin
