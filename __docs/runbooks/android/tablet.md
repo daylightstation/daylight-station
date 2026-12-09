@@ -219,14 +219,17 @@ downloading the cores.
 ## Daylight app
 
 The device file `tablet.yml` (in the household Android folder,
-`$DAYLIGHT_BASE_PATH/data/household/android/`) is the phone's build without the car
-capabilities and without camera or location actions, plus a LAN control API
-(`control: { port: 8780, lifelinePort: 8781 }`, token-checked) so home can manage and
-update it with no cable. Build with `./gradlew :shell:assembleTabletDebug` as in
-`__docs/reference/android/phone.md`. The backend accepts its Play on, Keep and quick inputs
-only once `tablet` is listed in the household devices file, with
-`content_control.provider: phone-inbox` like the phone. The control address and token are
-the `tablet` entry of the private file (`DAYLIGHT_ANDROID_PRIVATE`).
+`$DAYLIGHT_BASE_PATH/data/household/android/`) is the tablet's native runtime config: a
+managed tablet with a LAN control API (`control: { port: 8780, lifelinePort: 8781 }`,
+token-checked) so home can manage and update it with no cable. Its HOME is the native home
+(`native-home`): a locked screen with the time, the date and one status line. The kiosk
+window (`webview-host`) opens over it for a cast and loads the household screen page,
+whose ordinary web config is `household/screens/tablet.yml`. Build with
+`./gradlew :shell:assembleTabletDebug` as in `__docs/reference/android/phone.md`. The
+backend reaches it once `tablet` is listed in the household devices file with
+`content_control.provider: daylight-android` like the other managed Android screens. The
+control address and token are the `tablet` entry of the private file
+(`DAYLIGHT_ANDROID_PRIVATE`).
 
 The device was `gametab` (package `dev.daylightstation.daylight.gametab`) until
 2026-12-09. The package changed with the name, so ownership was moved: the old app was
@@ -238,11 +241,11 @@ The build lists `device-owner`, and the app is device owner of the tablet withou
 kiosk. The capability is described in
 `__docs/reference/android/README.md`, "`device-owner`".
 
-**What it does today: nothing visible.** Nothing locks. There is no lock task, no home
-app change, no hidden package, no user restriction and no disabled status bar: the only
-code that applies owner policy is `lockdown`, and this build does not list it. Being owner
-makes a later lock-down possible (lock task, hiding apps, blocking uninstall, a forced
-home) without a factory reset. It also means:
+**What it does.** As owner, `native-home` makes the native home the persistent preferred
+HOME (Home and boot land there). Nothing else is locked: no lock task, no hidden package,
+no user restriction, no disabled status bar. The Samsung launcher and Settings stay
+installed and visible; releasing owner policy hands HOME back to the launcher. Being owner
+also means:
 
 - Android keeps the app's owner service bound, which starts the app's background service
   (the one the push link already runs in).
@@ -271,7 +274,29 @@ accounts on the device" or "several users" when the tablet is not in that state.
 adb -s <serial> shell dumpsys device_policy | grep -A3 "Device Owner"
 ```
 
-**Release.** The way out is adb. The receiver is
+**Release owner policy (no cable).** Reversible, and ownership stays:
+
+```bash
+node cli/daylight-device.mjs tablet owner release   # HOME goes back to the Samsung launcher
+node cli/daylight-device.mjs tablet owner           # ownerHold says why it is held
+node cli/daylight-device.mjs tablet owner resume    # the native home is HOME again
+```
+
+With the payload down, the lifeline's `POST /owner/release` does the same from the shell
+(`node cli/daylight-device.mjs tablet lifeline owner-release`). The shell also does it by
+itself after 5 starts in a row that never stayed up 120 s (the crash-loop guard: the
+lifeline's `/status` shows `crashGuard`, and the shell log has a `CRASHLOOP` line). The
+hold stays until `owner resume`.
+
+**Fallback Wi-Fi.** One more network the tablet joins by itself when home's is gone (a
+parent's hotspot). The password is read from a file, never typed on the command line,
+and the app neither stores nor logs it:
+
+```bash
+node cli/daylight-device.mjs tablet owner wifi "<ssid>" --psk-file <path>
+```
+
+**Release ownership.** The way out is adb. The receiver is
 guarded by `android.permission.DUMP`, which only adb's shell user and the system hold:
 
 ```bash
@@ -311,7 +336,8 @@ permissions need no grant: a later shell update may add them.
 ### Updates over the air
 
 The control API's `POST /update` downloads an APK, checks its sha256 and installs it.
-Because the app is device owner, the install needs no tap on the tablet.
+Because the app is device owner, the install needs no tap on the tablet, and the answer is
+`state: installing`.
 
 ```bash
 # serve the APK on the LAN, then:
@@ -319,9 +345,18 @@ node cli/daylight-device.mjs tablet update http://<host>:<port>/tablet-<n>.apk <
 node cli/daylight-device.mjs tablet status    # shellVersionCode is the new build
 ```
 
-Checked 2026-12-09: build 35 → 36 installed in under 15 s with no tap. The first answer
-still reads `awaiting_confirmation` ("tap Update on the device") although no confirmation
-is shown; `status` is the check. Raise `shell.versionCode` in `tablet.yml` for every build.
+Checked 2026-12-09: build 35 → 36 installed in under 15 s with no tap. Raise
+`shell.versionCode` in `tablet.yml` for every build.
+
+When the payload is down, the lifeline installs the same way, with the same checks (the
+sha256 is required there):
+
+```bash
+node cli/daylight-device.mjs tablet lifeline update http://<host>:<port>/tablet-<n>.apk <sha256>
+```
+
+The app is replaced at once, so this answer can be lost with the old process: read
+`versionCode` from the lifeline's `/status` afterwards.
 
 Wi-Fi adb (`adb tcpip 5555`, then `adb connect <address>:5555`) works until the tablet
 restarts; it needs the cable to turn on again. The control API, updates and ownership do

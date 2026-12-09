@@ -7,7 +7,7 @@ package dev.daylightstation.daylight.cap.deviceowner.shell;
  * Clearing ownership also removes the app as an active admin, and Android drops what
  * the owner set through the owner's own policies (user restrictions, lock-task
  * packages, persistent preferred activities). Packages a kiosk owner hid stay hidden:
- * on a kiosk, POST /lockdown/owner/release first.
+ * on a kiosk, POST /device-owner/release first.
  */
 final class ClearOwner {
     /** am broadcast prints these as result=N. */

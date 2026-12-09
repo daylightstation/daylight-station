@@ -1,12 +1,10 @@
 package dev.daylightstation.daylight.core;
 
-import java.util.regex.Pattern;
-
 /**
- * The decisions behind POST /update, as pure functions. The APK is fetched over
- * plain HTTP from an address the caller names, so nothing about it is taken on
- * trust: it must be this app, not older than what is installed, and, when the
- * caller says what it should hash to, exactly that file.
+ * The payload's own decisions behind POST /update, as pure functions: confirming the
+ * system's dialog for the user, and how long an install may wait for it. The checks on
+ * the APK itself are the shell's ({@link dev.daylightstation.daylight.api.ApkUpdate}),
+ * shared with the lifeline.
  */
 final class UpdatePolicy {
     /** How long a committed install may wait for its confirmation before GET /update calls it failed. */
@@ -22,37 +20,7 @@ final class UpdatePolicy {
      */
     static final long INSTALLER_EXEMPT_MS = CONFIRM_WINDOW_MS + 30_000L;
 
-    private static final Pattern SHA256 = Pattern.compile("[0-9a-fA-F]{64}");
-
     private UpdatePolicy() { }
-
-    static boolean wellFormedSha256(String sha256) { return sha256 != null && SHA256.matcher(sha256).matches(); }
-
-    /**
-     * Null when the download may go on, otherwise why it is refused.
-     * @param expected what the caller said the APK hashes to, or null when it said nothing
-     * @param actual   the sha256 of what was downloaded
-     */
-    static String shaRefusal(String expected, String actual) {
-        if (expected == null) return null;
-        if (actual != null && expected.equalsIgnoreCase(actual)) return null;
-        return "sha256_mismatch: expected " + expected.toLowerCase(java.util.Locale.ROOT) + ", the download is " + actual;
-    }
-
-    /**
-     * Null when the staged APK may be installed, otherwise why it is refused.
-     * @param apkPackage the package the APK declares, or null when it could not be read as an APK
-     */
-    static String apkRefusal(String apkPackage, long apkVersionCode, String ownPackage, long installedVersionCode) {
-        if (apkPackage == null) return "not_an_apk: the download could not be read as an Android package";
-        if (!apkPackage.equals(ownPackage)) {
-            return "wrong_package: the APK is " + apkPackage + ", this app is " + ownPackage;
-        }
-        if (apkVersionCode < installedVersionCode) {
-            return "older_version: the APK is versionCode " + apkVersionCode + ", installed is " + installedVersionCode;
-        }
-        return null;
-    }
 
     /**
      * Whether the system's confirmation dialog may be tapped on the user's behalf.

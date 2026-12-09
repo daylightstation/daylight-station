@@ -59,9 +59,11 @@ shell to restart the payload, and a refusal by the shell is in the shell log.
 
 `GET /update` now carries `sha256Verified` and `confirming`, as the contract lists.
 
-New routes: `POST /lockdown/home`, `POST /lockdown/owner/release`,
-`POST /lockdown/owner/resume`, `POST /lockdown/owner/transfer`, and on the lifeline
-`POST /owner/release`. They are described under `lockdown` below.
+New routes: `POST /lockdown/home`, `POST /lockdown/owner/transfer`, and on the lifeline
+`POST /owner/release`. They are described under `lockdown` below. Releasing and resuming
+owner policy moved to `device-owner` (`POST /device-owner/release`,
+`/device-owner/resume`, `README.md`, "`device-owner`"), which releases every capability
+that applies owner policy at once.
 
 ## `webview-host`
 
@@ -298,7 +300,7 @@ mode leaves lock task and gives the status bar back without a payload restart.
 | Device | What is possible |
 |---|---|
 | Shield | `app` only. It has no `android.software.device_admin` feature: no device admin, no device owner, no lock task |
-| Portal | `owner`: this app has been device owner since the cutover (2026-12-08). `app` while an owner hold is set, until `POST /lockdown/owner/resume`. Its admin declares `support-transfer-ownership` |
+| Portal | `owner`: this app has been device owner since the cutover (2026-12-08). `app` while an owner hold is set, until `POST /device-owner/resume`. Its admin declares `support-transfer-ownership` |
 | Piano tablet | `app`, with a device admin for screen-off once it is activated |
 
 **The home app.** Installing a build that lists `lockdown` adds no home candidate.
@@ -359,8 +361,6 @@ is not logged.
 | POST | `/lockdown/lock` | | `{locked:true, mode}`; 501 with reason `lockdown.enabled is false` when lockdown is neither enabled nor required |
 | POST | `/lockdown/unlock` | `{forMs?}` | `{locked:false, relockAtMs}`; 501 as above; 400 for a `forMs` that is not a positive number |
 | POST | `/lockdown/home` | `{enabled}` | `{homeAlias, homeIsKiosk, home, note}`; 400 without a boolean; 409 `not_ready` before lockdown has started; 500 `home_alias_failed` with `message` when the package manager refused |
-| POST | `/lockdown/owner/release` | | `{released:true, mode, ownerHold}` after every owner policy is undone; 409 `not_device_owner`; 500 `release_incomplete` with what failed |
-| POST | `/lockdown/owner/resume` | | `{mode, locked}`: the hold is cleared and owner policy is applied again if the kiosk is locked |
 | POST | `/lockdown/owner/transfer` | `{to:"<package>/<receiver>"}` | `{transferred:true, to, deviceOwner:false}`; 409 `transfer_not_configured` (the setting is empty), `target_not_allowed`, `not_device_owner`; 501 below Android 9; 500 `transfer_failed` with `exception`, `message`, `policyReleased:true` |
 | POST | `/lockdown/input` | `{locked, lockedUntil?, revision?}` | `{inputLocked, revision, lockedUntil}`; 409 `stale_revision` for an older or conflicting command |
 
@@ -388,7 +388,8 @@ missing; and every write is forced to disk before it replaces the file.
 
 **Releasing and moving device ownership.** Where this app is device owner:
 
-- `POST /lockdown/owner/release` undoes every policy owner mode sets: the
+- `POST /device-owner/release` (the `device-owner` capability's route, which calls
+  lockdown as one of its owner-policy holders) undoes every policy owner mode sets: the
   persistent preferred HOME, the lock-task packages and features, the status-bar
   and keyguard policies, the four user restrictions and every package in
   `lockdown.ownerHidePackages`. A test over a recording stand-in for
@@ -396,7 +397,8 @@ missing; and every write is forced to disk before it replaces the file.
   before. It also sets an **owner hold**: a marker beside the payload's state that
   survives restarts, payload swaps and a settings reset. While it exists this app
   reports `mode: app` and applies no owner policy, though it is still the owner.
-  `POST /lockdown/owner/resume` clears it.
+  `POST /device-owner/resume` clears it, and lockdown applies its policy again if the
+  kiosk is locked.
 - An unlock does less: it leaves lock task and gives the status bar back, and
   keeps the home preference, the restrictions and the hidden packages for the
   relock.
@@ -413,7 +415,7 @@ missing; and every write is forced to disk before it replaces the file.
   system refuses the transfer, the answer has the exception and this app stays the
   owner with its policy released and held.
 - When ownership is transferred **to** this app, its admin receiver sets the owner
-  hold and logs the event. Nothing is applied until `POST /lockdown/owner/resume`.
+  hold and logs the event. Nothing is applied until `POST /device-owner/resume`.
 - None of these gives ownership up: after each the app is still device owner. To
   stop being owner, release the policy here first, then use the `device-owner`
   capability's adb release (`clearDeviceOwnerApp`; `README.md`, "`device-owner`").
@@ -492,7 +494,7 @@ the accessibility service only while the setting is on.
 | `lockdown.immersive` | true | Immersive fullscreen while locked |
 | `lockdown.statusBarShield` | true | A touch-eating strip over the status bar while locked; needs `SYSTEM_ALERT_WINDOW` |
 | `lockdown.selfEnableAccessibility` | true | Put the accessibility service back when it is found unbound; needs `WRITE_SECURE_SETTINGS` |
-| `lockdown.ownerRestrictions` | false (true on the Portal) | Owner mode: the four user restrictions. They persist until `POST /lockdown/owner/release` |
+| `lockdown.ownerRestrictions` | false (true on the Portal) | Owner mode: the four user restrictions. They persist until `POST /device-owner/release` |
 | `lockdown.ownerHidePackages` | empty (on the Portal, the list the old helper had) | Owner mode: packages to hide |
 | `lockdown.dismissControlCenter` | false (true on the Portal) | Push the Portal's Control Center back down |
 
@@ -517,7 +519,7 @@ The receiver is the `device-owner` capability's; its class name has not changed
 since it was lockdown's. This app has been device owner on the Portal since its
 cutover (2026-12-08). No command here sets it; `POST /lockdown/owner/transfer`
 hands it on. Giving ownership up altogether (`clearDeviceOwnerApp`) is the
-`device-owner` capability's adb release, after `POST /lockdown/owner/release`.
+`device-owner` capability's adb release, after `POST /device-owner/release`.
 
 ## `screen-power`
 

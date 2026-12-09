@@ -140,6 +140,33 @@ public class DeviceManifestSourceTest {
         assertFalse(xml.contains("activity-alias"));
     }
 
+    private static final String NATIVE_HOME = "dev.daylightstation.daylight.cap.nativehome.shell.HomeActivity";
+
+    @Test public void aNativeHomeBuildPointsTheDisabledAliasAtTheNativeHomeAndKeepsTheKioskWindow() {
+        String xml = DeviceManifestSource.render(device(Collections.emptyList(), Collections.emptyList(),
+                Arrays.asList("webview-host", "device-owner", "native-home")));
+        assertEquals(1, count(xml, "android.intent.category.HOME"));
+        int at = xml.indexOf(ALIAS);
+        String alias = xml.substring(at, xml.indexOf("</activity-alias>", at));
+        assertTrue(alias.contains("android:targetActivity=\"" + NATIVE_HOME + "\""));
+        assertTrue("installing must add no home candidate", alias.contains("android:enabled=\"false\""));
+        int home = xml.indexOf(NATIVE_HOME);
+        assertTrue("the target is restated before the alias", home > 0 && home < at);
+        String restated = xml.substring(home, at);
+        assertTrue(restated.contains("android:resizeableActivity=\"false\""));
+        assertTrue(restated.contains("android:supportsPictureInPicture=\"false\""));
+        assertFalse(restated.contains("intent-filter"));
+        // The kiosk window stays the launcher entry, for casts; it is not HOME.
+        assertTrue(xml.contains("<intent-filter tools:node=\"removeAll\" />"));
+    }
+
+    @Test public void aNativeHomeWithoutAKioskWindowStillGetsTheAlias() {
+        String xml = DeviceManifestSource.render(device(Collections.emptyList(), Collections.emptyList(),
+                Arrays.asList("device-owner", "native-home")));
+        assertEquals(1, count(xml, ALIAS));
+        assertFalse(xml.contains("KioskActivity"));
+    }
+
     // ── https links of the household site ─────────────────────────────────────
 
     private static final String LINK_ACTIVITY = "dev.daylightstation.daylight.cap.notifications.shell.LinkActivity";

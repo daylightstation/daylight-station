@@ -6,18 +6,16 @@ import android.content.Intent;
 import android.content.pm.PackageInstaller;
 
 /**
- * InstallReceiver — handles PackageInstaller status callbacks for the self-update
- * flow (see {@link Updater}).
+ * InstallReceiver: PackageInstaller status callbacks for the self-update flow (see
+ * {@link ShellApkInstaller}).
  *
- * On Android 10 without a device owner, {@code Session.commit()} returns
+ * Without device owner, {@code Session.commit()} returns
  * STATUS_PENDING_USER_ACTION carrying a confirm Intent that MUST be launched (with
  * NEW_TASK, since a receiver has no activity context) to surface the one-tap install
- * dialog. Every terminal status is written to the Diag ring buffer so the result is
- * visible over the LAN via GET /log — no ADB.
+ * dialog. Every terminal status is written to the shell log, so the result is
+ * visible over the LAN through the lifeline GET /log, with no adb.
  */
 public class InstallReceiver extends BroadcastReceiver {
-
-    private static final String TAG = "PianoBridge-Update";
 
     @Override
     public void onReceive(Context context, Intent intent) {

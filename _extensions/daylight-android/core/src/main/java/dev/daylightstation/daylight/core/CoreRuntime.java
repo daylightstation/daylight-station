@@ -43,12 +43,12 @@ public final class CoreRuntime implements CoreContext {
     private volatile boolean stopped;
     /** Guards `started` and the moment a capability joins it, against a concurrent stop(). */
     private final Object lifecycle = new Object();
-    /** idle, downloading, awaiting_confirmation or failed. */
+    /** idle, downloading, installing (device owner: no dialog), awaiting_confirmation or failed. */
     private volatile String updateState = "idle";
     private volatile String updateError;
     /** Of the last update that reached the installer. Reported by GET /update. */
     private volatile boolean updateSha256Verified, updateConfirming;
-    /** When the install session behind awaiting_confirmation was committed. */
+    /** When the install session behind installing or awaiting_confirmation was committed. */
     private volatile long updateCommittedAtMs;
     /** Test seam for the confirmation window. */
     private volatile java.util.function.LongSupplier updateClock = System::currentTimeMillis;
@@ -150,8 +150,12 @@ public final class CoreRuntime implements CoreContext {
         if (shell.context() != null) {
             CoreServices d = new CoreServices(this, config);
             device = d;
-            updateInstaller = (url, sha256, verified) -> UpdateFlow.run(url, sha256, new File(d.ctx.getCacheDir(), "update.apk"),
-                    (from, dest) -> Downloads.to(from, dest, Downloads.MAX_UPDATE_BYTES, "apk"), d.updateDevice(), verified);
+            final UpdateFlow.Device updateDevice = d.updateDevice();
+            updateInstaller = updateDevice == null ? null : (url, sha256, verified) -> UpdateFlow.run(url, sha256,
+                    new File(d.ctx.getCacheDir(), "update.apk"),
+                    (from, dest) -> dev.daylightstation.daylight.api.ApkUpdate.download(from, dest,
+                            dev.daylightstation.daylight.api.ApkUpdate.MAX_BYTES, "apk"),
+                    updateDevice, verified);
             d.start();
             // stop() ran while the services were starting and may not have seen them.
             if (stopped) { try { d.stop(); } catch (Throwable ignored) { } }
@@ -265,7 +269,7 @@ public final class CoreRuntime implements CoreContext {
             // found out only after the whole download.
             if (sha != null) {
                 sha = sha.trim();
-                if (!UpdatePolicy.wellFormedSha256(sha)) throw new IllegalArgumentException("'sha256' must be 64 hex characters");
+                if (!dev.daylightstation.daylight.api.ApkUpdate.wellFormedSha256(sha)) throw new IllegalArgumentException("'sha256' must be 64 hex characters");
             }
             UpdateInstaller installer = updateInstaller;
             if (installer == null) return Router.Response.json(409, Replies.err("not_ready"));
@@ -282,19 +286,21 @@ public final class CoreRuntime implements CoreContext {
                 updateConfirming = false;
                 updateState = "downloading";
                 UpdateFlow.Result result = installer.fetchAndInstall(url, sha, this::exemptInstallerFromRecall);
-                // The session is committed. Without device owner Android now shows a confirm
-                // dialog; the result lands in the shell log (lifeline GET /log), not here.
+                // The session is committed. A device owner's update installs with no dialog and
+                // replaces this process; otherwise Android now shows a confirm dialog. Either way
+                // the result lands in the shell log (lifeline GET /log), not here.
                 updateCommittedAtMs = updateClock.getAsLong();
                 updateSha256Verified = sha != null;
                 updateConfirming = result.confirming;
-                updateState = "awaiting_confirmation";
-                String note = result.confirming ? "confirming on the device"
+                updateState = result.silent ? "installing" : "awaiting_confirmation";
+                String note = result.silent ? "device owner: the system installs it with no confirmation; the app restarts on the new version"
+                        : result.confirming ? "confirming on the device"
                         : config.updateAutoConfirm() && sha == null
                                 ? "tap Update on the device to confirm (update.autoConfirm applies only to a request that carries sha256)"
                                 : "tap Update on the device to confirm";
                 return Replies.json(Replies.ok().put("action", "update").put("state", updateState).put("bytes", result.bytes)
                         .put("sha256Verified", sha != null).put("confirming", result.confirming).put("note", note));
-            } catch (UpdateFlow.Refused e) {
+            } catch (dev.daylightstation.daylight.api.ApkUpdate.Refused e) {
                 updateState = "failed";
                 updateError = e.getMessage();
                 endInstallerExemption();
@@ -402,15 +408,20 @@ public final class CoreRuntime implements CoreContext {
     }
 
     /**
-     * An install that was confirmed replaces this process. One that is still awaiting
-     * its confirmation after the window was dismissed or failed, so the state moves
-     * to failed with the reason, and the confirmation stops looking for the dialog.
+     * An install that was confirmed (or, on a device owner, simply done) replaces this
+     * process. One that is still awaiting its confirmation, or still installing, after the
+     * window was dismissed or failed, so the state moves to failed with the reason, and
+     * the confirmation stops looking for the dialog.
      */
     private void settleUpdateState() {
-        if (!"awaiting_confirmation".equals(updateState)) return;
+        boolean installing = "installing".equals(updateState);
+        if (!installing && !"awaiting_confirmation".equals(updateState)) return;
         if (!UpdatePolicy.confirmationExpired(updateCommittedAtMs, updateClock.getAsLong())) return;
-        updateError = "not_confirmed: the install was not confirmed within "
-                + (UpdatePolicy.CONFIRM_WINDOW_MS / 1000) + " s (dismissed or failed; see the lifeline GET /log)";
+        updateError = installing
+                ? "not_installed: the system did not install it within " + (UpdatePolicy.CONFIRM_WINDOW_MS / 1000)
+                        + " s (see the lifeline GET /log)"
+                : "not_confirmed: the install was not confirmed within "
+                        + (UpdatePolicy.CONFIRM_WINDOW_MS / 1000) + " s (dismissed or failed; see the lifeline GET /log)";
         updateState = "failed";
         endInstallerExemption();
         CoreServices d = device;

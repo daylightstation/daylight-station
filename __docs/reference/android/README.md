@@ -210,7 +210,10 @@ download:
    (`older_version`).
 
 The install itself needs a tap on the device's confirmation dialog unless the app
-is device owner. With `update.autoConfirm` on, the app taps its own dialog through
+is device owner. As device owner the system installs it with no dialog: the answer is
+`state: installing` (never `awaiting_confirmation`), and the app restarts on the new
+version. `GET /update` turns an `installing` that never completed into `failed`
+(`not_installed`) after the confirmation window. With `update.autoConfirm` on, the app taps its own dialog through
 its accessibility service, **and only for a request that carried a `sha256` which
 matched**. A request without one still reaches the dialog, and a person has to
 tap it; the answer's `confirming` says which happened. The outcome is written to
@@ -316,7 +319,8 @@ and is disconnected; the others are not affected.
 | core | `GET /status`, `GET /capabilities`, `GET /settings`, `POST /settings`, `DELETE /settings`, `GET /payload`, `POST /payload`, `POST /payload/rollback`, `POST /update`, `GET /update`, `GET /beat`, `POST /beat`, `GET /wifi`, `GET /log`, `GET /crashlog`, `GET /diagnostics`, `POST /accessibility/enable` |
 | `debug-tools` | `GET /debug/info`, `GET /debug/screenshot`, `POST /debug/eval`, `GET /debug/html`, `GET /debug/fps`, `POST /debug/exec`, `GET /debug/logcat`, `POST /speak`, `POST /sound` |
 | `webview-host` | `GET /kiosk/status`, `POST /kiosk/load`, `POST /kiosk/load-start`, `POST /kiosk/reload`, `POST /kiosk/foreground`, `POST /kiosk/renderer/reset`, `POST /kiosk/restart`, `POST /kiosk/overlay` |
-| `device-owner` | `GET /device-owner` |
+| `device-owner` | `GET /device-owner`, `POST /device-owner/release`, `POST /device-owner/resume`, `GET /device-owner/wifi`, `POST /device-owner/wifi` |
+| `native-home` | `GET /home` |
 | `lockdown` | `GET /lockdown`, `POST /lockdown/lock`, `POST /lockdown/unlock`, `POST /lockdown/input` |
 | `screen-power` | `POST /screen`, `POST /screen/brightness`, `POST /device/reboot` |
 | `volume` | `GET /volume`, `POST /volume` |
@@ -612,7 +616,8 @@ build of that device and names the placeholder, never a value.
 | `debug-tools` | all | Remote diagnostics: screenshot, run a script in the page, the page's HTML, frame rate, a shell command (off by default), the device log, speech, a sound | `debug.*` |
 | `webview-host` | all | The kiosk: a fullscreen WebView, the `window.daylight` page bridge, page-load recovery, the overlay layers | `webview.*`, `recovery.*` |
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
-| `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, `GET /device-owner`. Changes nothing until the app is made owner | none |
+| `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, the owner hold with the release and resume of every capability's owner policy, the fallback Wi-Fi network. Changes nothing until the app is made owner | none |
+| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME. Requires `device-owner` | `home.claim`, `home.statusLine` |
 | `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
 | `volume` | all | A stream's volume as a percentage | none |
@@ -663,11 +668,25 @@ The shell half declares three components:
 | `dev.daylightstation.daylight.cap.deviceowner.shell.ReleaseOwnerReceiver` | `android.permission.DUMP` (adb's shell user and the system only) | Gives ownership up with `clearDeviceOwnerApp`, from adb, with the payload broken or no control API at all |
 
 The payload provides `DeviceAdminAccess` (admin active, device owner, the
-`device_admin` feature, `lockNow`, `reboot`) and one route:
+`device_admin` feature, `lockNow`, `reboot`), `OwnerPolicyControl` (the owner hold and
+releasing every holder at once), and these routes:
 
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/device-owner` | `{adminFeature, adminActive, deviceOwner, adminComponent, setCommand, releaseCommand}`. Reads the device-policy service on each call |
+| GET | `/device-owner` | `{adminFeature, adminActive, deviceOwner, ownerHold, holders, adminComponent, setCommand, releaseCommand}`. Reads the device-policy service on each call. `holders` names the capabilities that apply owner policy (`lockdown`, `native-home`) |
+| POST | `/device-owner/release` | Set the owner hold, then undo every holder's owner policy, each tried even when one before it failed. `{released:true, ownerHold, holders}`; `409 not_device_owner`; `500 release_incomplete` with what failed (the hold stays set). Ownership itself stays |
+| POST | `/device-owner/resume` | Clear the hold and let every holder apply its policy again where its own rules say so. `{resumed:true, ownerHold:null, deviceOwner, holders}`; `500 resume_incomplete` with what failed |
+| POST | `/device-owner/wifi` | `{ssid, psk}`: save one more WPA2 network (a fallback, such as a parent's hotspot) that the device joins by itself when its usual network is gone; the current network is not left. Saving the same SSID again updates its password. `400` for an SSID over 32 bytes or with a double quote, or a password that is not 8 to 63 characters or 64 hex digits; `501` when this app is not device owner; `{ok:false, error:"wifi_not_saved"}` when the system refused it. The password is never stored by the app, logged or returned |
+| GET | `/device-owner/wifi` | `{saved}`: the saved SSIDs, or null when the system does not list them to this app (Android 10 and later without location permission). A save is in the shell log either way |
+
+What applies owner policy provides `OwnerPolicyHolder` (`lockdown`: lock task, the
+status bar, restrictions, hidden packages; `native-home`: the persistent HOME and its
+alias). The owner hold (`OwnerHold`, a file beside the payload state) is the one switch:
+while it is set no holder applies anything, across payload swaps and restarts. It is set
+by `POST /device-owner/release`, by the lifeline's `POST /owner/release`, by the shell's
+crash-loop guard, and when ownership is transferred to this app. Only
+`POST /device-owner/resume` clears it. There is no network route that clears device
+ownership: that is the adb release below.
 
 A build with no control API (`control.bind: none`, the phone) has no route;
 read the state over adb instead.
@@ -686,12 +705,54 @@ The release is logged under the logcat tag `Daylight-Owner`. Clearing ownership 
 removes the app as an active admin, and Android drops what the owner set through
 its own policies (user restrictions, lock-task packages, the persistent preferred
 home). Packages a kiosk owner hid stay hidden: on a kiosk, `POST
-/lockdown/owner/release` first, which undoes every policy `lockdown` set, then the
-adb release. `dpm remove-active-admin` cannot remove a device owner of an app that
+/device-owner/release` first, which undoes every owner policy, then the adb release. `dpm remove-active-admin` cannot remove a device owner of an app that
 is not `testOnly`; the release receiver is the way out.
 
 Listing `device-owner` applies nothing. Being owner applies nothing either: the only
-code that sets owner policy is `lockdown`'s owner mode.
+code that sets owner policy is `lockdown`'s owner mode and `native-home`'s HOME.
+
+### `native-home`
+
+The tablet's HOME is a native Activity, with no WebView. The shell half declares
+`dev.daylightstation.daylight.cap.nativehome.shell.HomeActivity` (not exported,
+`singleTask`, not resizable, no picture-in-picture, not in Recents, `lockTaskMode
+if_whitelisted`, immersive, keeps the screen on, Back does nothing). It shows the time and
+one line until the payload attaches its screen, and again whenever the payload's screen
+throws (it retries with the kiosk window's back-off). It publishes itself as the shell
+component `home-activity` (`HomeHost`); the payload attaches a `HomeController`.
+
+The device manifest declares the disabled HOME alias
+(`dev.daylightstation.daylight.cap.lockdown.shell.KioskHome`, the name lockdown has
+always switched) targeting `HomeActivity` in a build that lists `native-home`, with or
+without `webview-host`. Installing therefore adds no home candidate. The kiosk window
+stays the app's launcher entry and opens over the home for a cast.
+
+The payload shows the locked home: the time, the date, and `home.statusLine` when it is
+set, in the design system's tokens (`DaylightTheme`, `Space`). Nothing on it can be
+tapped. As device owner, with no owner hold and `home.claim` on (the default), it
+enables the alias and makes it the persistent preferred HOME
+(`addPersistentPreferredActivity`), so Home and boot land here whatever other launcher is
+installed. It never hides or disables another launcher or Settings. Releasing owner
+policy clears the preference and disables the alias, which hands HOME back to the
+device's own launcher.
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/home` | `{attached, claimed, alias, deviceOwner, ownerHold, error}`: whether the Activity has the payload's screen, whether HOME is claimed, the alias state, and what claiming last met |
+
+### The shell's crash-loop guard
+
+The shell counts its own process starts (`files/shell-starts.json`, outside the payload
+store). A process that stays up 120 s clears the count. At 5 starts in a row without such
+a run, a device-owner build runs the same release as the lifeline's `POST /owner/release`
+(the persistent HOME, the HOME alias where the build has the native home, lock-task
+packages, the status bar, the keyguard), sets the owner hold so no payload applies the
+policy again, logs `CRASHLOOP` in the shell log, and starts counting from zero. The
+payload's own rollback (3 starts in 10 minutes on one payload) runs first; the guard is for
+a death the rollback did not end, such as a broken shell. The lifeline's `/status` shows
+`crashGuard`: `starts`, `limit`, `healthyAfterMs` and the last trip
+(`trippedAtMs`, `trippedAfter`, `tripOutcome`). `POST /device-owner/resume` applies the
+policy again once the cause is fixed.
 
 ### The kiosk capabilities
 
@@ -1105,6 +1166,7 @@ Served by the shell on `control.lifelinePort`.
 | POST | `/payload/rollback` | Go back to the previous payload |
 | POST | `/restart` | Stop and start the current payload in place |
 | POST | `/settings/reset` | Stop the payload, delete every stored settings override and its backup, start the payload again (the baked one when none is current) |
+| POST | `/update?url=<apk-url>&sha256=<64 hex>` | Install a new shell APK with no payload: the same checks as the control API's `POST /update` (the `sha256` is required here; this app's package; a `versionCode` at or above the installed one). `200 {state: installing \| awaiting_confirmation, bytes, sha256Verified}`: installing as device owner, which needs no tap. `400` for a missing or malformed `sha256`, `409` for a refused APK or an update already running, `502` when the download failed, `504` when it timed out. As device owner the app is replaced at once and the answer can be lost with the old process: read `versionCode` from `/status` afterwards |
 | POST | `/owner/release` | Where this app is device owner: set the owner hold, clear the persistent home preference and the lock-task packages, enable the status bar and the keyguard, and ask the kiosk Activity to leave lock task. Needs no payload. `409 not_device_owner` elsewhere; `500 release_incomplete` with what failed |
 | GET | `/log` | The tail of the shell's log, as plain text |
 
@@ -1208,6 +1270,7 @@ for `node tools/cli/daylight-device.cli.mjs <device>`.
 | `dd payload`, `dd payload push <url> <sha256>`, `dd payload rollback` | `GET /payload`, `POST /payload`, `POST /payload/rollback` |
 | `dd update`, `dd update <apk-url> [sha256]` | `GET /update`, `POST /update` |
 | `dd lifeline [status\|rollback\|restart\|reset-settings\|owner-release\|log]` | The lifeline port |
+| `dd lifeline update <apk-url> <sha256>` | The lifeline's `POST /update` |
 | `dd kiosk` | `GET /kiosk/status` |
 | `dd load <url> [--no-wait]` (alias `url`), `dd load-start`, `dd reload` | `POST /kiosk/load`, `/kiosk/load-start`, `/kiosk/reload` |
 | `dd foreground`, `dd renderer-reset`, `dd restart` | `POST /kiosk/foreground`, `/kiosk/renderer/reset`, `/kiosk/restart` |
@@ -1219,7 +1282,9 @@ for `node tools/cli/daylight-device.cli.mjs <device>`.
 | `dd lockdown`, `dd lockdown lock`, `dd lockdown unlock [minutes]` (aliases `lock`, `unlock`) | `GET /lockdown`, `POST /lockdown/lock`, `/lockdown/unlock` |
 | `dd lockdown input lock [--revision n] [--for minutes]`, `dd lockdown input release [--revision n]` | `POST /lockdown/input` |
 | `dd lockdown home on\|off` | `POST /lockdown/home` |
-| `dd lockdown owner release`, `dd lockdown owner resume`, `dd lockdown owner transfer <package/receiver>` | `POST /lockdown/owner/release`, `/lockdown/owner/resume`, `/lockdown/owner/transfer` |
+| `dd owner`, `dd owner release`, `dd owner resume` | `GET /device-owner`, `POST /device-owner/release`, `/device-owner/resume` |
+| `dd owner wifi`, `dd owner wifi <ssid> --psk-file <path>` | `GET /device-owner/wifi`, `POST /device-owner/wifi` (the password is read from the file, never from the command line) |
+| `dd lockdown owner transfer <package/receiver>` | `POST /lockdown/owner/transfer` |
 | `dd shot [file]` | `GET /debug/screenshot`; writes the PNG and prints its path |
 | `dd eval [--timeout ms] <js>`, `dd eval-file <path>` | `POST /debug/eval`; prints the result |
 | `dd html [file]` | `GET /debug/html` |

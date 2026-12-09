@@ -32,6 +32,8 @@ android {
                 // the notification group): the device file's label:, default "Daylight".
                 manifestPlaceholders.appLabel = d.label
                 buildConfigField 'int', 'LIFELINE_PORT', "${d.lifelinePort}"
+                // The native home is the HOME alias's target: the shell's release switches the alias off.
+                buildConfigField 'boolean', 'NATIVE_HOME', "${d.capabilities.contains('native-home')}"
                 // lan, loopback or none: where the lifeline listens, if anywhere. The payload reads the same
                 // value from its generated DeviceConfig for the control server.
                 buildConfigField 'String', 'CONTROL_BIND', "\"${d.controlBind}\""

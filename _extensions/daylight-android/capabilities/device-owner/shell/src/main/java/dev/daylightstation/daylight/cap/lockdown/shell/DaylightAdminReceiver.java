@@ -25,7 +25,7 @@ public final class DaylightAdminReceiver extends DeviceAdminReceiver {
      * Device ownership has just been transferred to this app (API 28). Nothing is
      * applied because of it. The owner hold is set, so the lockdown payload, which
      * would otherwise see "device owner" on its next pass and apply owner policy by
-     * itself, stays in app mode until POST /lockdown/owner/resume. The event is logged.
+     * itself, stays in app mode until POST /device-owner/resume. The event is logged.
      */
     @Override
     public void onTransferOwnershipComplete(Context context, PersistableBundle bundle) {

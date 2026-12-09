@@ -21,7 +21,7 @@ public class ShellServerTest {
         { "GET", "/" }, { "GET", "/status" }, { "GET", "/payload" }, { "POST", "/payload" },
         { "POST", "/payload/rollback" }, { "POST", "/restart" }, { "GET", "/log" }, { "GET", "/nope" },
         { "DELETE", "/payload" }, { "GET", "/restart" }, { "POST", "/settings/reset" }, { "GET", "/settings/reset" },
-        { "POST", "/owner/release" }, { "GET", "/owner/release" },
+        { "POST", "/owner/release" }, { "GET", "/owner/release" }, { "POST", "/update" }, { "GET", "/update" },
     };
 
     @Rule public TemporaryFolder tmp = new TemporaryFolder();
@@ -32,7 +32,19 @@ public class ShellServerTest {
         @Override public PayloadLoader loaderOrNull() { return loader; }
         @Override public int versionCode() { return 3; }
         @Override public OwnerRelease.Device ownerDevice() { return ownerDevice; }
+        @Override public dev.daylightstation.daylight.api.ApkUpdate.Committed installApk(String url, String sha256) throws Exception {
+            installs.add(url + " " + sha256);
+            if (install == null) throw new IllegalStateException("no installer");
+            return install.call();
+        }
+        @Override public JSONObject crashGuard() {
+            try { return new JSONObject().put("starts", 1); } catch (Exception e) { throw new IllegalStateException(e); }
+        }
     };
+
+    /** What the lifeline's POST /update does on this fake device. */
+    private java.util.concurrent.Callable<dev.daylightstation.daylight.api.ApkUpdate.Committed> install;
+    private final java.util.List<String> installs = new java.util.ArrayList<>();
 
     /** What the service would hand the lifeline. Null: a device with no device-policy service. */
     private OwnerRelease.Device ownerDevice;
@@ -242,5 +254,54 @@ public class ShellServerTest {
         ShellServer.Reply none = server().handle("POST", "/owner/release", TOKEN, null, null);
         assertEquals("no device-policy service on this device", 409, none.status);
         assertFalse(body(none).getBoolean("ok"));
+    }
+
+    // ── POST /update ─────────────────────────────────────────────────────────
+
+    @Test public void updateNeedsPostUrlAndAWellFormedSha256AndWorksWithNoLoader() throws Exception {
+        loader = null;
+        assertEquals(405, server().handle("GET", "/update", TOKEN, "http://192.0.2.10/a.apk", SHA).status);
+        assertEquals(400, server().handle("POST", "/update", TOKEN, "http://192.0.2.10/a.apk", null).status);
+        assertEquals(400, server().handle("POST", "/update", TOKEN, null, SHA).status);
+        assertEquals(400, server().handle("POST", "/update", TOKEN, "http://192.0.2.10/a.apk", "abc").status);
+        assertTrue("nothing was fetched for a bad request", installs.isEmpty());
+        install = () -> committed(9, true);
+        ShellServer.Reply r = server().handle("POST", "/update", TOKEN, "http://192.0.2.10/a.apk", SHA);
+        assertEquals(200, r.status);
+        assertEquals("installing", body(r).getString("state"));
+        assertEquals(java.util.Collections.singletonList("http://192.0.2.10/a.apk " + SHA), installs);
+    }
+
+    @Test public void updateMapsEachFailureToAStatus() throws Exception {
+        install = () -> { throw new dev.daylightstation.daylight.api.ApkUpdate.Refused("older_version: the APK is versionCode 3"); };
+        ShellServer.Reply refused = server().handle("POST", "/update", TOKEN, "http://192.0.2.10/a.apk", SHA);
+        assertEquals(409, refused.status);
+        assertTrue(body(refused).getString("error").startsWith("older_version"));
+        install = () -> { throw new java.io.IOException("connection refused"); };
+        assertEquals(502, server().handle("POST", "/update", TOKEN, "http://192.0.2.10/a.apk", SHA).status);
+        install = () -> { throw new java.net.SocketTimeoutException("read timed out"); };
+        assertEquals(504, server().handle("POST", "/update", TOKEN, "http://192.0.2.10/a.apk", SHA).status);
+        install = () -> committed(9, false);
+        assertEquals("awaiting_confirmation",
+                body(server().handle("POST", "/update", TOKEN, "http://192.0.2.10/a.apk", SHA)).getString("state"));
+    }
+
+    @Test public void statusCarriesTheCrashGuard() throws Exception {
+        assertEquals(1, body(server().handle("GET", "/status", TOKEN, null, null)).getJSONObject("crashGuard").getInt("starts"));
+    }
+
+    /** ApkUpdate.Committed has no public constructor: the real flow makes one. */
+    private dev.daylightstation.daylight.api.ApkUpdate.Committed committed(long bytes, final boolean silent) throws Exception {
+        java.io.File staged = tmp.newFile();
+        return dev.daylightstation.daylight.api.ApkUpdate.run("http://x", null, staged, (u, d) -> bytes,
+                new dev.daylightstation.daylight.api.ApkUpdate.Installer() {
+                    @Override public dev.daylightstation.daylight.api.ApkUpdate.ApkInfo inspect(java.io.File f) {
+                        return new dev.daylightstation.daylight.api.ApkUpdate.ApkInfo("p", 1);
+                    }
+                    @Override public String ownPackage() { return "p"; }
+                    @Override public long installedVersionCode() { return 1; }
+                    @Override public int commit(java.io.File f) { return 1; }
+                    @Override public boolean installsSilently() { return silent; }
+                }, () -> { });
     }
 }

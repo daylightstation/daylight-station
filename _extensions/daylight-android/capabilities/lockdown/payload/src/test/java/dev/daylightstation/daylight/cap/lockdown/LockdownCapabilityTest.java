@@ -87,6 +87,16 @@ public class LockdownCapabilityTest {
         core = TestCore.createWithContext(dir, ctx);
         FakeSurface surface = new FakeSurface();
         core.services().provide(KioskSurface.class, surface);
+        // device-owner's part, as it does it: set the hold, then release every holder.
+        final CoreRuntime c = core;
+        core.services().provide(dev.daylightstation.daylight.core.spi.OwnerPolicyControl.class,
+                new dev.daylightstation.daylight.core.spi.OwnerPolicyControl() {
+                    @Override public String releaseAll(String why) {
+                        dev.daylightstation.daylight.api.OwnerHold.set(c.shell().payloadDir(), why);
+                        return holder().releaseOwnerPolicy();
+                    }
+                    @Override public String hold() { return dev.daylightstation.daylight.api.OwnerHold.reason(c.shell().payloadDir()); }
+                });
         cap = new LockdownCapability();
         core.add(cap);
         core.prepare(realDefaults);
@@ -885,6 +895,23 @@ public class LockdownCapabilityTest {
 
     private static final String OLD_OWNER = "net.kckern.portalkeys/net.kckern.portalkeys.PortalAdminReceiver";
 
+    /** lockdown's owner-policy holder, which POST /device-owner/release and /resume call. */
+    private dev.daylightstation.daylight.core.spi.OwnerPolicyHolder holder() {
+        return core.services().find(dev.daylightstation.daylight.core.spi.OwnerPolicyHolder.class);
+    }
+
+    /** POST /device-owner/release as device-owner does it. Null when all was released. */
+    private String release() {
+        dev.daylightstation.daylight.api.OwnerHold.set(core.shell().payloadDir(), "released by request");
+        return holder().releaseOwnerPolicy();
+    }
+
+    /** POST /device-owner/resume as device-owner does it. */
+    private String resume() {
+        dev.daylightstation.daylight.api.OwnerHold.clear(core.shell().payloadDir());
+        return holder().resumeOwnerPolicy();
+    }
+
     /** Owner mode, locked, with an exit PIN, the HOME alias enabled and the Portal's hide list. */
     private FakeDevicePolicy lockedAsOwner(File dir) throws Exception {
         FakeDevicePolicy policy = new FakeDevicePolicy();
@@ -904,9 +931,8 @@ public class LockdownCapabilityTest {
         assertFalse("the device is under owner policy", untouched.equals(policy.state()));
         assertEquals(1, policy.preferredHome.size());
 
-        JSONObject r = call("POST", "/lockdown/owner/release", null);
-        assertEquals(200, r.getInt("_status"));
-        assertTrue(r.getBoolean("released"));
+        assertEquals("lockdown is one of the holders device-owner releases", "lockdown", holder().name());
+        assertNull(release());
         assertEquals("the device is as it was before this app held it", untouched, policy.state());
         assertTrue(policy.calls.contains("clearPersistentPreferredActivities " + OWN));
 
@@ -923,7 +949,7 @@ public class LockdownCapabilityTest {
     @Test public void aReleaseSurvivesAPayloadRestartAndResumeAppliesPolicyAgain() throws Exception {
         File dir = tmp.newFolder();
         FakeDevicePolicy policy = lockedAsOwner(dir);
-        call("POST", "/lockdown/owner/release", null);
+        assertNull(release());
         String released = policy.state();
 
         // The next payload over the same state directory.
@@ -931,26 +957,25 @@ public class LockdownCapabilityTest {
         assertEquals("the hold is on disk: the new payload applies nothing", released, next.state());
         assertEquals("app", call("GET", "/lockdown", null).getString("mode"));
 
-        JSONObject resumed = call("POST", "/lockdown/owner/resume", null);
-        assertEquals(200, resumed.getInt("_status"));
-        assertEquals("owner", resumed.getString("mode"));
+        assertNull(resume());
+        assertEquals("owner", call("GET", "/lockdown", null).getString("mode"));
         assertTrue(next.statusBarDisabled);
         assertEquals(1, next.preferredHome.size());
         assertTrue(call("GET", "/lockdown", null).isNull("ownerHold"));
     }
 
-    @Test public void ownerReleaseIsRefusedWhenThereIsNothingToRelease() throws Exception {
-        assertEquals("not started", 409, call("POST", "/lockdown/owner/release", null).getInt("_status"));
+    @Test public void releaseTouchesNothingWhereThisAppIsNotOwnerAndTheRoutesAreGone() throws Exception {
+        assertNull("not started: nothing was applied", holder().releaseOwnerPolicy());
         FakeDevicePolicy policy = new FakeDevicePolicy();
         policy.owner = false;
         realPolicy = policy;
         File dir = tmp.newFolder();
         startForReal(new FakeContext(dir), dir);
-        JSONObject r = call("POST", "/lockdown/owner/release", null);
-        assertEquals(409, r.getInt("_status"));
-        assertEquals("not_device_owner", r.getString("error"));
+        assertNull(release());
         assertTrue(policy.calls.isEmpty());
-        assertEquals(401, core.router().dispatch("POST", "/lockdown/owner/release", "wrong", Collections.emptyMap(), null).status);
+        // Release and resume are device-owner's routes now, for every holder at once.
+        assertEquals(404, call("POST", "/lockdown/owner/release", null).getInt("_status"));
+        assertEquals(404, call("POST", "/lockdown/owner/resume", null).getInt("_status"));
     }
 
     @Test public void transferIsRefusedUnlessTheTargetIsTheOneThisDeviceNames() throws Exception {

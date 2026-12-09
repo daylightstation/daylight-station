@@ -7,7 +7,13 @@ public final class DeviceManifestSource {
     /** The capability that gives the build its (disabled) HOME alias. It requires the kiosk capability. */
     static final String LOCKDOWN_CAPABILITY = "lockdown";
     static final String KIOSK_ACTIVITY = "dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity";
-    /** The disabled alias that carries the HOME filter. The lockdown payload enables it by this name. */
+    /** The capability whose shell half declares the native home Activity. Where it is listed, HOME is that Activity. */
+    static final String NATIVE_HOME_CAPABILITY = "native-home";
+    static final String NATIVE_HOME_ACTIVITY = "dev.daylightstation.daylight.cap.nativehome.shell.HomeActivity";
+    /**
+     * The disabled alias that carries the HOME filter. The lockdown and native-home payloads
+     * enable it by this name (the name stays lockdown's: devices already hold it as their home).
+     */
     public static final String HOME_ALIAS = "dev.daylightstation.daylight.cap.lockdown.shell.KioskHome";
 
     /** The capability whose shell half declares the link activity. */
@@ -33,6 +39,17 @@ public final class DeviceManifestSource {
     }
 
     private DeviceManifestSource() { }
+
+    /** The build has the disabled HOME alias: it lists native-home, or a kiosk window with lockdown. */
+    public static boolean hasHomeAlias(DeviceSpec d) {
+        return d.capabilities.contains(NATIVE_HOME_CAPABILITY)
+                || (d.capabilities.contains(KIOSK_CAPABILITY) && d.capabilities.contains(LOCKDOWN_CAPABILITY));
+    }
+
+    /** What the HOME alias opens: the native home where the build lists it, else the kiosk window. */
+    public static String homeTarget(DeviceSpec d) {
+        return d.capabilities.contains(NATIVE_HOME_CAPABILITY) ? NATIVE_HOME_ACTIVITY : KIOSK_ACTIVITY;
+    }
 
     /** For a device with no appLinks, whose manifest needs nothing from the private file. */
     public static String render(DeviceSpec d) { return render(d, Placeholders.load(null)); }
@@ -90,7 +107,7 @@ public final class DeviceManifestSource {
         // webview-host shell half) is the app's front door, so the setup Activity
         // gives up its MAIN/LAUNCHER filter. It stays exported and startable by name.
         boolean kiosk = d.capabilities.contains(KIOSK_CAPABILITY);
-        if (!d.foregroundServiceTypes.isEmpty() || kiosk || !linkHost.isEmpty() || personal) {
+        if (!d.foregroundServiceTypes.isEmpty() || kiosk || !linkHost.isEmpty() || personal || hasHomeAlias(d)) {
             if (personal) {
                 // Every address a personal device is built with is https (PersonalBuild.urlFailures),
                 // and it joins networks outside the house: no plain-http request leaves it.
@@ -149,6 +166,8 @@ public final class DeviceManifestSource {
             // front of an unattended kiosk at the next Home press.
             // The Activity is restated first: an alias must follow its target in the
             // merged manifest, and the merger keeps this file's order.
+            // With native-home the alias opens the native home instead, which declares
+            // the same two attributes itself; the kiosk window then opens over it for a cast.
             if (kiosk && d.capabilities.contains(LOCKDOWN_CAPABILITY)) {
                 s.append("        <activity android:name=\"").append(KIOSK_ACTIVITY).append("\"\n");
                 // A locked kiosk is never one half of a split screen and never a picture-in-
@@ -157,8 +176,16 @@ public final class DeviceManifestSource {
                 s.append("            android:resizeableActivity=\"false\"\n");
                 s.append("            android:supportsPictureInPicture=\"false\"\n");
                 s.append("            android:exported=\"true\" tools:node=\"merge\" />\n");
+            }
+            if (hasHomeAlias(d)) {
+                if (d.capabilities.contains(NATIVE_HOME_CAPABILITY)) {
+                    s.append("        <activity android:name=\"").append(NATIVE_HOME_ACTIVITY).append("\"\n");
+                    s.append("            android:resizeableActivity=\"false\"\n");
+                    s.append("            android:supportsPictureInPicture=\"false\"\n");
+                    s.append("            android:exported=\"false\" tools:node=\"merge\" />\n");
+                }
                 s.append("        <activity-alias android:name=\"").append(HOME_ALIAS).append("\"\n");
-                s.append("            android:targetActivity=\"").append(KIOSK_ACTIVITY).append("\"\n");
+                s.append("            android:targetActivity=\"").append(homeTarget(d)).append("\"\n");
                 s.append("            android:enabled=\"false\"\n");
                 s.append("            android:exported=\"true\">\n");
                 s.append("            <intent-filter>\n");
