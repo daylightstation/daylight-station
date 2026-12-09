@@ -576,6 +576,19 @@ final class GameShelf {
     }
 
     /** The action id of the downloaded game with this library id (any system), or null. */
+    /** What ActionList.downloadedGames answers: [{gameId, title, system, art?}]. */
+    JSONArray downloaded() throws Exception {
+        File files = host.filesDir();
+        JSONArray out = new JSONArray();
+        for (DownloadedGames.Entry e : store().all()) {
+            JSONObject o = new JSONObject().put("gameId", e.gameId).put("title", e.label).put("system", e.system);
+            File art = files == null ? null : artOf(files, e.id);
+            if (art != null) o.put("art", art.getPath());
+            out.put(o);
+        }
+        return out;
+    }
+
     String actionIdFor(String gameId) {
         for (DownloadedGames.Entry e : store().all()) if (e.gameId.equals(gameId)) return e.id;
         return null;

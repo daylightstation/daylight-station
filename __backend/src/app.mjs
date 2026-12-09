@@ -394,6 +394,7 @@ import { createHarvestRouter } from "./4_api/v1/routers/harvest.mjs";
 // API versioning
 import { createApiRouter } from "./4_api/v1/routers/api.mjs";
 import { createFleetRouter } from "./4_api/v1/routers/fleet.mjs";
+import { createHouseholdRouter } from "./4_api/v1/routers/household.mjs";
 import { createFleetStatus } from '#composition/modules/fleetMembers.mjs';
 
 import { createFeedbackRouter } from "./4_api/v1/routers/feedback.mjs";
@@ -4480,6 +4481,9 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   // Fleet status: the household's own hardware and services that are not screens
   // or speakers, for the phone's Devices tab (Other): GET /api/v1/fleet/status and
   // each member's drill-down, GET /api/v1/fleet/:id (composition: fleetMembers).
+  // The household roster for any picker outside one app (the tablet's parent menu):
+  // GET /api/v1/household/roster.
+  v1Routers.household = createHouseholdRouter({ userService });
   v1Routers.fleet = createFleetRouter({ fleetStatus: createFleetStatus({
     eventBus, playbackHubContainer, dataService, configService, checkoutDirectory: __dirname, logger: rootLogger,
     haGateway: householdAdapters?.has?.('home_automation') ? householdAdapters.get('home_automation') : null,

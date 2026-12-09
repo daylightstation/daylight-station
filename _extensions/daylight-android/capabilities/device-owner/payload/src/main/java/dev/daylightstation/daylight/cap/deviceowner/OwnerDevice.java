@@ -20,4 +20,10 @@ interface OwnerDevice {
 
     /** The SSIDs of the saved networks this app can see, or null when the system does not say. */
     java.util.List<String> savedWifi();
+
+    /**
+     * Network names in range, strongest first. As device owner this app grants itself the
+     * location permission scanning needs; with location off the system lists nothing.
+     */
+    default java.util.List<String> scanWifi() { return new java.util.ArrayList<>(); }
 }

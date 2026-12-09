@@ -36,6 +36,13 @@ public interface ActionList {
     default String gameActionId(String gameId) { return null; }
 
     /**
+     * The games downloaded on this device, playable offline: [{gameId, title, system, art?}],
+     * where gameId is the library id {@link #gameActionId} takes and art, when there is one,
+     * is the path of its box art on this device. Empty for a build without games.
+     */
+    default org.json.JSONArray downloadedGames() { return new org.json.JSONArray(); }
+
+    /**
      * One action as GET /actions lists it, {id, label, icon, kind, target}, or null when
      * no action has this id. A surface of another capability decides from the kind
      * whether it can show the action (the car screen shows no web page).

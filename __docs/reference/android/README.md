@@ -621,7 +621,7 @@ build of that device and names the placeholder, never a value.
 | `webview-host` | all | The kiosk: a fullscreen WebView, the `window.daylight` page bridge, page-load recovery, the overlay layers | `webview.*`, `recovery.*` |
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
 | `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, the owner hold with the release and resume of every capability's owner policy, the fallback Wi-Fi network. Changes nothing until the app is made owner | none |
-| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels`, `home.keyEdge` |
+| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels`, `home.keyEdge`, `home.parentTotp` |
 | `usb-key` | tablet | A USB key: Android's USB dispatch starts the shell's `UsbKeyActivity` for a Yubico security key or a USB flash drive, which hands the device's facts to the payload (port `usb-key`). It records and logs attaches and removals; what a key may do arrives as a payload swap | none |
 | `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
@@ -788,6 +788,41 @@ already in front or a game session's RetroArch may be: lock task begins only whe
 resumes, and without this the launcher stayed in front with the bars showing until someone
 pressed Home. A payload swap inside a running process does not do it, so a cast in front is
 left alone. Logged as `home.front_after_start`.
+
+**The parent code** (`home.parentTotp`, update 42). A long press on the padlock opens a
+six-digit pad for a TOTP code (RFC 6238: SHA-1, 30 s, 6 digits) from the parent's
+authenticator. A code one step either side of now counts; a code already used never does
+again. Three wrong codes in a row are free, then the pad refuses every code for 30 s, 1, 2, 4
+minutes and so on, at most an hour; the count, the lockout and the last used step are kept in
+`state/parent-gate.json`, so a restart changes nothing. It works offline. There is no fixed
+PIN. The secret is a private setting: the device file may only name a placeholder
+(`home.parentTotp: "{tablet_totp_secret}"`, resolved from the private tokens file at build
+time; the build refuses a literal value), and `GET /settings` shows only `(set)`. `GET /home`
+answers `parentUnlock: {configured, lockedOutUntil, failures}`, never the secret.
+
+A right code opens the parent menu, which closes itself after 60 s with no touch:
+- **Start a session:** "Who's there?" shows the household roster with each face, in the
+  look and balance of the piano's ProfilePicker, from `GET /api/v1/household/roster` and
+  `/api/v1/static/img/users/<id>?w=192`, cached in `state/parent-roster/` (refreshed daily;
+  a failure is retried after 1, 2, 4, 8, then every 10 minutes), so it works with Wi-Fi down.
+  Then a duration (15, 30, 60 min) and a game downloaded on the tablet
+  (`ActionList.downloadedGames`, offline) or a video found with home's search (online). This
+  is the same session as `POST /session`: `for` is the person, `reason` is "parent on
+  device", and its `rev` comes from the wall clock, newer than any the tablet has seen, so
+  home's next start still wins. The admin Session panel reads it from the tablet.
+- **End the session**, when one runs.
+- **Join Wi-Fi:** the networks in range (as device owner the app grants itself location;
+  with location off none are listed) or a typed name, and the password, saved through
+  device-owner (`OwnerWifi`). The password is never logged or kept.
+- **Close.**
+
+Telemetry: `home.parent.unlock_ok`, `home.parent.unlock_failed` (`failures`, never the
+digits), `home.parent.lockout`, `home.parent.session_started`, `home.parent.session_ended`,
+`home.parent.wifi`, `home.parent.roster_failed`.
+
+**After an owner-policy resume.** `POST /device-owner/resume` with another app in front
+starts the home too (logged as `home.front_after_resume`), with the same exceptions as after
+an update.
 
 **Burn-in.** Everything on the home but the padlock moves together round a circle of 14 dp,
 one step a minute (8 steps), so no panel edge or digit stays on the same pixels.

@@ -17,7 +17,7 @@ import android.view.animation.OvershootInterpolator;
  *   keySeen()          a key was plugged in: the padlock glows while it is checked
  *   refused()          the key did not open it: the padlock shakes and stays shut
  *
- * View only; it takes no touches. Main thread only.
+ * A tap does nothing; a long press opens the parent code (HomeScreen). Main thread only.
  */
 final class Padlock extends View {
     private final Paint body = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -46,6 +46,7 @@ final class Padlock extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         setClickable(false);
         setFocusable(false);
+        setLongClickable(true);
         describe(false);
     }
 
@@ -101,7 +102,7 @@ final class Padlock extends View {
     }
 
     private void describe(boolean open) {
-        String what = open ? "Unlocked" : "Locked: plug in the USB key here";
+        String what = open ? "Unlocked" : "Locked. A parent can press and hold for the parent code";
         setContentDescription(what);
     }
 

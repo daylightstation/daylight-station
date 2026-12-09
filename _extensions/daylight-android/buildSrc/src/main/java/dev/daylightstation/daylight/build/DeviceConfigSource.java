@@ -23,6 +23,8 @@ public final class DeviceConfigSource {
             CapabilitySpec c = catalog.capability(name);
             if (c.hasPayload) entries.add(c.entry);
         }
+        List<String> literal = PrivateDefaults.failures(device, device.defaults);
+        if (!literal.isEmpty()) throw new CatalogException(String.join("; ", literal));
         Map<String, Object> resolved = placeholders.resolveAll(device.defaults, device.id + ".yml");
         // A device with no control API is somebody's own phone: every address it is built with is https.
         List<String> plain = PersonalBuild.urlFailures(device, resolved);

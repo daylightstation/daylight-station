@@ -354,6 +354,16 @@ preview cut to the panel's exact square on the tablet (about 30 KB each, refresh
 Wi-Fi only). After installing 40, Samsung's launcher stayed in front, unlocked, until Home
 was pressed; from 41 a new process with the lock on brings the home forward itself.
 
+### Parent code (build 42)
+
+A long press on the padlock asks for the six-digit code from the parent's authenticator
+(1Password). The secret is `placeholders.tablet_totp_secret` in the private tokens file
+(base32), baked in as `home.parentTotp: "{tablet_totp_secret}"`; enrol it in 1Password from
+an `otpauth://totp/Daylight:tablet?secret=<secret>&issuer=Daylight` QR. To rotate it, change
+the placeholder and build again. `tablet get /home` shows `parentUnlock.configured` and any
+lockout. The menu's "Who's there?" needs `GET /api/v1/household/roster` on the backend
+(added with build 42); until home has it, the menu says the faces have not arrived.
+
 The padlock sits on the edge with the USB-C port (`home.keyEdge`, `bottom` by default, as the
 device's edge held in portrait). Check it against the tablet once and set `home.keyEdge` if
 the port is on another edge.

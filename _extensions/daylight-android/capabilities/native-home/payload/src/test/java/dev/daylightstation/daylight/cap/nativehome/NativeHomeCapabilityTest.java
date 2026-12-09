@@ -423,4 +423,57 @@ public class NativeHomeCapabilityTest {
         locked();
         assertEquals(0, clock.homeBrought);
     }
+
+    // ── the parent code ──────────────────────────────────────────────────────
+
+    /** RFC 6238's SHA-1 test key, in base32: a test secret, never a household's. */
+    private static final String TEST_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+    private static final byte[] TEST_KEY = "12345678901234567890".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+
+    @Test public void theParentCodeOpensWithTheRightCodeAndTheSecretIsNeverShown() throws Exception {
+        locked();
+        JSONObject p = TestCore.get(core, "/home").getJSONObject("parentUnlock");
+        assertFalse(p.getBoolean("configured"));
+        assertEquals("not_set_up", cap.parentForTest().tryCode("123456"));
+        core.settings().set(NativeHomeCapability.PARENT_TOTP, TEST_SECRET);
+        assertTrue(TestCore.get(core, "/home").getJSONObject("parentUnlock").getBoolean("configured"));
+        assertFalse("never the secret", TestCore.get(core, "/home").toString().contains(TEST_SECRET));
+        assertFalse(TestCore.get(core, "/settings").toString().contains(TEST_SECRET));
+        String right = Totp.code(TEST_KEY, Totp.step(clock.now));
+        String wrong = right.equals("000000") ? "000001" : "000000";
+        assertEquals("wrong", cap.parentForTest().tryCode(wrong));
+        assertEquals("open", cap.parentForTest().tryCode(right));
+        assertEquals("used once", "wrong", cap.parentForTest().tryCode(right));
+        cap.parentForTest().tryCode(wrong);
+        cap.parentForTest().tryCode(wrong);
+        assertTrue(TestCore.get(core, "/home").getJSONObject("parentUnlock").getLong("lockedOutUntil") > clock.now);
+        assertEquals("locked", cap.parentForTest().tryCode(Totp.code(TEST_KEY, Totp.step(clock.now) + 1)));
+    }
+
+    @Test public void aParentStartsASessionForAKidThatHomeSeesAsAnyOther() throws Exception {
+        locked();
+        assertNull(cap.parentForTest().startSession("kid-a", "game", "pokemon-red", "Pokemon Red", 30));
+        JSONObject s = TestCore.get(core, "/session");
+        assertTrue(s.getBoolean("active"));
+        JSONObject session = s.getJSONObject("session");
+        assertEquals("kid-a", session.getString("for"));
+        assertEquals("parent on device", session.getString("reason"));
+        assertEquals(30 * 60_000L, session.getLong("durationMs"));
+        assertTrue("a device rev is from the wall clock", session.getLong("rev") >= clock.now);
+        // Home's next start, newer, still wins.
+        JSONObject r = post("/session", game(session.getLong("rev") + 1, 60_000));
+        assertEquals(200, r.getInt("_status"));
+        assertNull(cap.parentForTest().endSession());
+        assertFalse(TestCore.get(core, "/session").getBoolean("active"));
+        assertNotNull("a game not on the tablet is refused", cap.parentForTest().startSession("kid-a", "game", "not-here", "Not here", 15));
+    }
+
+    @Test public void aResumeWithAnotherAppInFrontBringsTheHomeForward() throws Exception {
+        host = new FakeHost();
+        host.resumed = false;
+        locked();
+        assertEquals(0, clock.homeBrought);
+        holder().resumeOwnerPolicy();
+        assertEquals(1, clock.homeBrought);
+    }
 }

@@ -79,6 +79,13 @@ public final class NativeHomeCapability implements Capability {
     static final String PANELS = "home.panels";
     /** The device's edge, held in its natural orientation, that has the USB-C port: the padlock sits there. */
     static final String KEY_EDGE = "home.keyEdge";
+    /**
+     * The parent code's secret: base32 TOTP (SHA-1, 30 s, 6 digits), the one 1Password holds.
+     * Private: the device file names a {placeholder} from the private tokens file
+     * ({tablet_totp_secret}); it is never in the repo and never returned.
+     */
+    static final String PARENT_TOTP = "home.parentTotp";
+    static final String PARENT_REASON = "parent on device";
 
     /** The only user restrictions the tablet's lock sets. Never no_debugging_features. */
     static final List<String> RESTRICTIONS = Collections.unmodifiableList(Arrays.asList("no_safe_boot", "no_add_user"));
@@ -136,6 +143,7 @@ public final class NativeHomeCapability implements Capability {
     private final java.util.Map<String, Long> panelTriedAt = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, Integer> panelFailures = new java.util.concurrent.ConcurrentHashMap<>();
     private java.util.concurrent.ScheduledExecutorService panelJobs;
+    private final ParentActions parentActions = new ParentActions();
     private final HomeScreen screen = new HomeScreen(this::statusLine, this::screenOff, new HomeScreen.Panels() {
         @Override public int count() { return panelQueries.size(); }
         @Override public String next(int panel) {
@@ -145,7 +153,7 @@ public final class NativeHomeCapability implements Capability {
             if (c == null || panel < 0 || panel >= q.size() || panel >= o.length) return null;
             return o[panel].next(c.photos(q.get(panel)));
         }
-    }, () -> String.valueOf(core.settings().get(NativeHomeCapability.KEY_EDGE)));
+    }, () -> String.valueOf(core.settings().get(NativeHomeCapability.KEY_EDGE)), parentActions);
     private volatile HomeHost host;
     private SessionBook book = new SessionBook();
     private long lastPersistAt;
@@ -156,6 +164,7 @@ public final class NativeHomeCapability implements Capability {
     void useDevicePolicyForTest(DevicePolicy d) { devicePolicy = d; }
     void useDeviceForTest(Device d) { device = d; }
     void useHostForTest(HomeHost h) { host = h; }
+    ParentMenu.Actions parentForTest() { return parentActions; }
     void usePanelsForTest(Http h, PhotoCache.Fetch f, PhotoCache.Shrink s) { http = h; fetch = f; shrink = s; }
 
     @Override public String name() { return "native-home"; }
@@ -169,6 +178,7 @@ public final class NativeHomeCapability implements Capability {
         s.declare(CONFIRM_WINDOW, Type.INTEGER, 600, SettingsRegistry.range(60, 3600));
         s.declare(PANELS, Type.STRING, "", PanelPlan::problem);
         s.declare(KEY_EDGE, Type.STRING, "bottom", Padlock::problem);
+        s.declarePrivate(PARENT_TOTP, Totp::problem);
         backend = Backend.from(core);
         s.onChange(key -> {
             if (STATUS_LINE.equals(key)) MainThread.post(screen::refresh);
@@ -209,6 +219,8 @@ public final class NativeHomeCapability implements Capability {
             panelPx = () -> HomeScreen.panelPx(c);
         }
         cache = new PhotoCache(new File(stateDir, "home-panels"), http, fetch, shrink, panelPx);
+        roster = new Roster(new File(stateDir, "parent-roster"), http, fetch, shrink);
+        synchronized (gateLock) { gate = ParentGate.fromJson(parse(read(new File(stateDir, "parent-gate.json")))); }
         usePanels();
         if (device == null) device = JVM;
         synchronized (this) { book = SessionBook.fromJson(read(new File(stateDir, "sessions.json")), device.elapsed()); }
@@ -363,11 +375,23 @@ public final class NativeHomeCapability implements Capability {
         if (broughtAfterStart) return;
         broughtAfterStart = true;
         long age = device.processAgeMs();
-        if (age > FRESH_PROCESS_MS || game) return;
-        if (h != null && h.resumed()) return;
-        note("lock applied " + (age / 1000) + " s after the process started: home brought to the front");
-        telemetry("home.front_after_start", "processAgeMs", age);
+        if (age > FRESH_PROCESS_MS) return;
+        if (bringForward(h, game, "lock applied " + (age / 1000) + " s after the process started")) {
+            telemetry("home.front_after_start", "processAgeMs", age);
+        }
+    }
+
+    /**
+     * Starts the home when the lock is on and something else is in front, so lock task
+     * resumes without a press of Home. Not while a game session's RetroArch may be in front,
+     * and not when the home is already resumed. True when it started the home.
+     */
+    private boolean bringForward(HomeHost h, boolean game, String why) {
+        if (game || !lockApplied) return false;
+        if (h != null && h.resumed()) return false;
+        note(why + ": home brought to the front");
         device.bringHomeToFront();
+        return true;
     }
 
     /** Undo the lock (not HOME). Null when all of it was done. */
@@ -408,6 +432,8 @@ public final class NativeHomeCapability implements Capability {
 
         @Override public String resumeOwnerPolicy() {
             apply();
+            // Resumed with another app in front: lock task begins only when the home resumes.
+            if (bringForward(host, gameRunning(), "owner policy resumed")) telemetry("home.front_after_resume");
             return error != null ? error : lockError;
         }
     };
@@ -432,6 +458,7 @@ public final class NativeHomeCapability implements Capability {
 
     /** Fetch the batches that are due; a failed one is tried again after 1, 2, 4... up to 10 minutes. Off the main thread. */
     void refreshPanels() {
+        refreshRoster();
         PhotoCache c = cache;
         if (c == null) return;
         List<String> q = panelQueries;
@@ -682,6 +709,7 @@ public final class NativeHomeCapability implements Capability {
                 .put("ownerHold", h == null ? JSONObject.NULL : h)
                 .put("error", error == null ? JSONObject.NULL : error)
                 .put("panels", panelStatus())
+                .put("parentUnlock", parentStatus())
                 .put("lock", new JSONObject()
                         .put("wanted", bool(LOCK))
                         .put("applied", lockApplied)
@@ -689,6 +717,189 @@ public final class NativeHomeCapability implements Capability {
                         .put("error", lockError == null ? JSONObject.NULL : lockError)
                         .put("confirmed", LOCK_FINGERPRINT.equals(s.optString("confirmed")))
                         .put("releasesAtMs", deadline == null ? JSONObject.NULL : deadline));
+    }
+
+    // ── the parent code and menu ──────────────────────────────────────────────
+
+    private volatile Roster roster;
+    private final Object gateLock = new Object();
+    private ParentGate gate = new ParentGate();
+    private long rosterTriedAt;
+    private int rosterFailures;
+
+    private JSONObject parentStatus() throws Exception {
+        synchronized (gateLock) {
+            return new JSONObject().put("configured", parentKey() != null)
+                    .put("lockedOutUntil", gate.lockedOutUntilMs > device.now() ? gate.lockedOutUntilMs : 0)
+                    .put("failures", gate.failures);
+        }
+    }
+
+    /** The secret as bytes, or null when it is not set up or not base32. */
+    private byte[] parentKey() {
+        Object v = core.settings().get(PARENT_TOTP);
+        if (!(v instanceof String) || ((String) v).isEmpty()) return null;
+        try { return Totp.base32((String) v); } catch (IllegalArgumentException e) { return null; }
+    }
+
+    /**
+     * The roster for "Who's there?", once a day while home answers. A failure is tried again
+     * after 1, 2, 4, 8, then every 10 minutes, as the photo panels are.
+     */
+    private void refreshRoster() {
+        Roster r = roster;
+        if (r == null || !backend.configured()) return;
+        long now = device.now();
+        if (!r.due(now)) return;
+        if (rosterFailures > 0 && now - rosterTriedAt < PhotoCache.retryAfterMs(rosterFailures)) return;
+        rosterTriedAt = now;
+        try {
+            int n = r.refresh(backend, now);
+            note("parent roster: " + n + " people cached" + (rosterFailures > 0 ? " after " + rosterFailures + " failed tries" : ""));
+            rosterFailures = 0;
+        } catch (Throwable e) {
+            rosterFailures++;
+            String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            note("parent roster not refreshed (" + rosterFailures + " in a row, next try in "
+                    + PhotoCache.retryAfterMs(rosterFailures) / 1000 + " s): " + why);
+            telemetry("home.parent.roster_failed", "error", why, "failures", rosterFailures);
+        }
+    }
+
+    /** A revision newer than any session this tablet has seen, from the wall clock. */
+    private synchronized long nextRev() {
+        SessionBook.Session s = book.active();
+        long seen = Math.max(s == null ? Long.MIN_VALUE : s.rev, book.lastEndRev());
+        return Math.max(device.now(), seen + 1);
+    }
+
+    /** What the parent menu asks; called off the main thread. */
+    final class ParentActions implements ParentMenu.Actions {
+        @Override public String tryCode(String code) {
+            byte[] key = parentKey();
+            ParentGate.Result r;
+            int failures;
+            long until;
+            synchronized (gateLock) {
+                r = gate.attempt(key, code, device.now());
+                failures = gate.failures;
+                until = gate.lockedOutUntilMs;
+                try { write(new File(stateDir, "parent-gate.json"), gate.toJson().toString()); }
+                catch (Exception e) { note("parent gate not saved: " + e.getClass().getSimpleName()); }
+            }
+            switch (r) {
+                case OPEN:
+                    note("parent code accepted");
+                    telemetry("home.parent.unlock_ok");
+                    return "open";
+                case WRONG:
+                    // The count only: never the digits.
+                    telemetry("home.parent.unlock_failed", "failures", failures);
+                    if (until > device.now()) {
+                        note("parent code: " + failures + " wrong in a row, locked for " + ((until - device.now()) / 1000) + " s");
+                        telemetry("home.parent.lockout", "failures", failures, "lockedOutUntil", until);
+                    }
+                    return "wrong";
+                case LOCKED:
+                    return "locked";
+                default:
+                    return "not_set_up";
+            }
+        }
+
+        @Override public long lockedOutUntil() {
+            synchronized (gateLock) { return gate.lockedOutUntilMs; }
+        }
+
+        @Override public List<Roster.Person> people() {
+            Roster r = roster;
+            return r == null ? Collections.<Roster.Person>emptyList() : r.people();
+        }
+
+        @Override public org.json.JSONArray games() {
+            ActionList a = core.services().find(ActionList.class);
+            return a == null ? new org.json.JSONArray() : a.downloadedGames();
+        }
+
+        @Override public boolean online() {
+            if (!backend.configured()) return false;
+            try { return http.get(backend.url("/api/v1/ping")).ok(); } catch (Exception e) { return false; }
+        }
+
+        @Override public org.json.JSONArray searchVideos(String text) throws Exception {
+            String q = java.net.URLEncoder.encode(text, "UTF-8");
+            Http.Reply r = http.get(backend.url("/api/v1/content/query/search?text=" + q + "&take=12"));
+            if (!r.ok()) throw new java.io.IOException("search answered HTTP " + r.status);
+            org.json.JSONArray items = new JSONObject(r.body).optJSONArray("items");
+            org.json.JSONArray out = new org.json.JSONArray();
+            if (items == null) return out;
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject it = items.optJSONObject(i);
+                String id = it == null ? "" : it.optString("id");
+                // Menus are the household's own folders, not something to play.
+                if (!id.matches("[a-z][a-z0-9_-]{0,31}:[^\\s]{1,160}") || id.startsWith("menu:")) continue;
+                out.put(new JSONObject().put("ref", id).put("title", it.optString("title", id)));
+            }
+            return out;
+        }
+
+        @Override public String startSession(String forId, String kind, String ref, String title, int minutes) {
+            try {
+                long rev = nextRev();
+                JSONObject body = new JSONObject().put("rev", rev).put("for", forId)
+                        .put("experience", new JSONObject().put("kind", kind).put("ref", ref).put("title", title))
+                        .put("durationMs", minutes * 60_000L).put("reason", PARENT_REASON);
+                Router.Response r = NativeHomeCapability.this.startSession(body);
+                if (r.status != 200) {
+                    JSONObject e = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
+                    return e.optString("message", e.optString("error", "HTTP " + r.status));
+                }
+                telemetry("home.parent.session_started", "rev", rev, "for", forId, "kind", kind, "ref", ref, "minutes", minutes);
+                return null;
+            } catch (Exception e) {
+                return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+        }
+
+        @Override public JSONObject activeSession() {
+            try {
+                JSONObject s = sessionStatus();
+                return s.optBoolean("active") ? s.optJSONObject("session") : null;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
+        @Override public String endSession() {
+            try {
+                SessionBook.Session s;
+                synchronized (NativeHomeCapability.this) { s = book.active(); }
+                if (s == null) return "no session is running";
+                SessionBook.Session ended = endBook(nextRev());
+                if (ended != null) finish(ended, "ended by a parent on the tablet");
+                telemetry("home.parent.session_ended", "rev", s.rev, "for", s.forWhom);
+                return null;
+            } catch (Exception e) {
+                return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+        }
+
+        @Override public List<String> scanWifi() {
+            dev.daylightstation.daylight.core.spi.OwnerWifi w = core.services().find(dev.daylightstation.daylight.core.spi.OwnerWifi.class);
+            return w == null ? Collections.<String>emptyList() : w.scan();
+        }
+
+        @Override public String joinWifi(String ssid, String password) {
+            dev.daylightstation.daylight.core.spi.OwnerWifi w = core.services().find(dev.daylightstation.daylight.core.spi.OwnerWifi.class);
+            if (w == null) return "this build cannot join Wi-Fi";
+            String failed = w.join(ssid, password);
+            telemetry("home.parent.wifi", "ok", failed == null);
+            return failed;
+        }
+    }
+
+    private static JSONObject parse(String text) {
+        try { return text == null || text.isEmpty() ? null : new JSONObject(text); } catch (Exception e) { return null; }
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

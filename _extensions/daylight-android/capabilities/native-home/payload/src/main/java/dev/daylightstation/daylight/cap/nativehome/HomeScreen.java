@@ -85,11 +85,17 @@ final class HomeScreen implements HomeController {
     private final java.util.function.Supplier<String> keyEdge;
     private boolean unlocked;
 
-    HomeScreen(Status status, Runnable screenOff, Panels panels, java.util.function.Supplier<String> keyEdge) {
+    private final ParentMenu.Actions parentActions;
+    /** Main thread only. The parent pad and menu, over the home. */
+    private ParentMenu parent;
+
+    HomeScreen(Status status, Runnable screenOff, Panels panels, java.util.function.Supplier<String> keyEdge,
+               ParentMenu.Actions parentActions) {
         this.status = status;
         this.screenOff = screenOff;
         this.panels = panels;
         this.keyEdge = keyEdge;
+        this.parentActions = parentActions;
     }
 
     // ── The padlock (posted to the main thread by the capability) ─────────────
@@ -133,7 +139,7 @@ final class HomeScreen implements HomeController {
         float r = Space.px(stage.getContext(), DRIFT_DP);
         for (int i = 0; i < stage.getChildCount(); i++) {
             View v = stage.getChildAt(i);
-            if (v == padlock) continue;
+            if (v == padlock || ParentMenu.OVERLAY_TAG.equals(v.getTag())) continue;
             if (animate) v.animate().translationX(d[0] * r).translationY(d[1] * r).setDuration(2000).start();
             else { v.setTranslationX(d[0] * r); v.setTranslationY(d[1] * r); }
         }
@@ -246,6 +252,13 @@ final class HomeScreen implements HomeController {
         padlock = new Padlock(a, theme.inkMuted, theme.primary, theme.background);
         frame.addView(padlock, new FrameLayout.LayoutParams(padlockPx, padlockPx, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         padlock.setOpen(unlocked, true);
+        // A long press on the padlock asks for the parent code; a tap does nothing.
+        parent = new ParentMenu(a, frame, parentActions);
+        padlock.setOnLongClickListener(v -> {
+            if (parent != null && !parent.isOpen()) parent.openPad();
+            return true;
+        });
+        UiTelemetry.tag(padlock, "home.parent.padlock");
         placedRotation = -1;
         place();
         drift(false);
@@ -378,6 +391,8 @@ final class HomeScreen implements HomeController {
         panelViews.clear();
         if (padlock != null) padlock.close();
         padlock = null;
+        if (parent != null) parent.shutdown();
+        parent = null;
         layers = new ImageView[0][];
     }
 

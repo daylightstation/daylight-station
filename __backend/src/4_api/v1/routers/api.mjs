@@ -141,6 +141,7 @@ export function createApiRouter(config) {
     '/dev': 'dev',
     '/device': 'device',
     '/fleet': 'fleet',  // GET /fleet/status: the household's own hardware and services (FleetStatusService)
+    '/household': 'household',  // GET /household/roster: household.yml users in household order, for any picker
     '/homeline': 'homeline',
     '/trigger': 'trigger',
     '/canvas': 'canvas',
