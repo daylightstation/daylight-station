@@ -34,6 +34,7 @@ import { existsSync } from 'fs';
 import fs from 'fs';
 import yaml from 'js-yaml';
 import axios from 'axios';
+import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 
 // Resolve data directory (same search order as backend)
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -98,15 +99,9 @@ const command = positionalArgs[0];
 // ============================================================================
 
 class PlexSync {
-    constructor() {
-        // Load Plex auth from data/household/auth/plex.yml
-        const authPath = path.join(DATA_PATH, 'household/auth/plex.yml');
-        if (!existsSync(authPath)) {
-            console.error(`Error: Plex auth not found at ${authPath}`);
-            process.exit(1);
-        }
-        const auth = yaml.load(fs.readFileSync(authPath, 'utf-8')) || {};
-        this.token = auth.token;
+    constructor(plexAuth) {
+        // The household `plex` credential, read through the secrets provider
+        this.token = plexAuth?.token;
 
         if (!this.token) {
             console.error('Error: Plex token not found in auth config');
@@ -1013,7 +1008,7 @@ async function main() {
         process.exit(1);
     }
 
-    const plex = new PlexSync();
+    const plex = new PlexSync((await openSecrets({ dataDir: DATA_PATH })).getHouseholdAuth('plex'));
 
     try {
         switch (command) {

@@ -23,6 +23,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import yaml from 'js-yaml';
 import dotenv from 'dotenv';
+import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 import { buildActivityDescription } from "../server/domain/services/buildActivityDescription.mjs";
 import { activityWindowOf } from "../server/application/activityWindow.mjs";
 import { fitnessHistoryDir } from "./lib/context.mjs";
@@ -42,15 +43,16 @@ if (!BASE_PATH) {
 const DATA_DIR = path.join(BASE_PATH, 'data');
 
 const TSV_PATH = path.join(ROOT, 'strava-plex-media.tsv');
-const USER_AUTH_PATH = path.join(DATA_DIR, 'users', 'user_1', 'auth', 'strava.yml');
-const SYSTEM_AUTH_PATH = path.join(DATA_DIR, 'system', 'auth', 'strava.yml');
+const STRAVA_USER = 'user_1';
+// Every credential below comes from, and goes back to, the secrets provider.
+const secrets = await openSecrets({ dataDir: DATA_DIR });
 const FITNESS_HISTORY_DIR = fitnessHistoryDir(DATA_DIR);
 // The Plex server: PLEX_HOST=http://<host>:32400 (no default — lookups are skipped without it).
 const PLEX_HOST = process.env.PLEX_HOST || null;
 
 let PLEX_TOKEN = null;
 try {
-  PLEX_TOKEN = yaml.load(readTextFromPath(path.join(DATA_DIR, 'household', 'auth', 'plex.yml'))).token;
+  PLEX_TOKEN = secrets.getHouseholdAuth('plex').token;
 } catch { /* Plex auth unavailable — Plex lookups will be skipped */ }
 if (!PLEX_HOST) PLEX_TOKEN = null; // no server address: skip Plex lookups
 
@@ -150,8 +152,11 @@ async function plexSearch(query) {
 // --- Strava API ---
 
 async function refreshStravaToken() {
-  const systemAuth = yaml.load(readTextFromPath(SYSTEM_AUTH_PATH));
-  const userAuth = yaml.load(readTextFromPath(USER_AUTH_PATH));
+  const systemAuth = {
+    client_id: secrets.getSystemAuth('strava', 'client_id'),
+    client_secret: secrets.getSystemAuth('strava', 'client_secret'),
+  };
+  const userAuth = secrets.getUserAuth('strava', STRAVA_USER);
 
   const res = await fetch('https://www.strava.com/oauth/token', {
     method: 'POST',
@@ -173,12 +178,13 @@ async function refreshStravaToken() {
     expires_at: data.expires_at,
     updated_at: new Date().toISOString(),
   };
-  writeFileAtomic(USER_AUTH_PATH, yaml.dump(updatedAuth), { preserveMode: true });
+  secrets.setUserAuth('strava', updatedAuth, STRAVA_USER);
+  await secrets.flushSecrets();
   return data.access_token;
 }
 
 async function getStravaToken() {
-  const userAuth = yaml.load(readTextFromPath(USER_AUTH_PATH));
+  const userAuth = secrets.getUserAuth('strava', STRAVA_USER);
   const now = Math.floor(Date.now() / 1000);
   if (userAuth.access_token && userAuth.expires_at > now + 60) return userAuth.access_token;
   console.log('Refreshing Strava access token...');

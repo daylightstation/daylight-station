@@ -2,8 +2,8 @@
 
 /**
  * payroll-sync CLI — runs PayrollSyncService against TriNet + Buxfer with
- * the bulletproof transfer logic. Reads credentials from the local Dropbox
- * mirror; no docker exec required.
+ * the bulletproof transfer logic. Reads credentials through the secrets
+ * provider of the local data tree; no docker exec required.
  *
  * Usage:
  *   node tools/cli/payroll-sync.cli.mjs [token]   # token defaults to auth_cookie
@@ -30,8 +30,16 @@ const { BuxferAdapter } = await import("../server/adapters/BuxferAdapter.mjs");
 const { TriNetPayrollGateway } = await import("../server/adapters/TriNetPayrollGateway.mjs");
 const { FinanceStorePayrollRepository } = await import("../server/adapters/FinanceStorePayrollRepository.mjs");
 
-const buxferCreds = yaml.load(fs.readFileSync(`${DATA}/household/auth/buxfer.yml`, 'utf-8'));
-const payrollAuth = yaml.load(fs.readFileSync(`${DATA}/household/auth/payroll.yml`, 'utf-8'));
+// Credentials come from the secrets provider: Buxfer is the household's, the
+// payroll login belongs to the user (user scope `payroll`).
+const { openSecrets } = await import("#composition/secrets/openSecrets.mjs");
+const secrets = await openSecrets({ dataDir: DATA });
+const buxferCreds = secrets.getHouseholdAuth('buxfer');
+const payrollAuth = secrets.getUserAuth('payroll');
+if (!buxferCreds || !payrollAuth) {
+  console.error('Missing credentials: household `buxfer` and user `payroll` are both required.');
+  process.exit(1);
+}
 
 const httpClient = {
   get: async (url, opts = {}) => {
@@ -114,7 +122,7 @@ const service = new PayrollSyncService({
 
 const token = process.argv[2] || payrollConfig.authCookie;
 if (!token) {
-  console.error('No token provided and auth_cookie missing from payroll.yml');
+  console.error('No token provided and auth_cookie missing from the payroll credential');
   process.exit(1);
 }
 

@@ -5,8 +5,8 @@
  *   dscli ha state <entity_id>   — Get current state + attributes for one entity.
  *
  * Auth + base URL come from the household's homeassistant integration
- * (data/household/integrations.yml + data/household/auth/homeassistant.yml
- * + data/system/config/services.yml).
+ * (data/household/integrations.yml + the household `homeassistant`
+ * credential + data/system/config/services.yml).
  */
 
 import { printJson, printError, EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_CONFIG } from '../_output.mjs';

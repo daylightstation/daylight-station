@@ -54,10 +54,10 @@
  *   --json                 Raw JSON output
  *
  * Keys (never pass a key value on the command line):
- *   app key    `api_key:` in <dataDir>/system/auth/openai.yml (the key the system
+ *   app key    `api_key` of the system `openai` credential (the key the system
  *              calls OpenAI with), or $OPENAI_API_KEY. Used for everything by default.
- *   admin key  Only if the app key lacks api.usage.read: `admin_key:` in the same
- *              file, $OPENAI_ADMIN_KEY, or --admin-key-file <path>. It must come
+ *   admin key  Only if the app key lacks api.usage.read: `admin_key` in the same
+ *              credential, $OPENAI_ADMIN_KEY, or --admin-key-file <path>. It must come
  *              from the app key's org, or the reports describe another account.
  *   dataDir    $DAYLIGHT_BASE_PATH/data (read from .env when unset)
  *
@@ -78,7 +78,7 @@
 import path from 'node:path';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import YAML from 'yaml';
+import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 
 const API = 'https://api.openai.com/v1';
 const DAY_S = 86400;
@@ -273,10 +273,17 @@ function dataDir() {
   return path.join(base, 'data');
 }
 
-function authFile() {
-  const file = path.join(dataDir(), 'system/auth/openai.yml');
-  return existsSync(file) ? (YAML.parse(readFileSync(file, 'utf8')) || {}) : {};
+// The system `openai` credential, read through the secrets provider once per run
+// (runCli loads it before any command) so the key helpers below stay synchronous.
+let systemAuth = {};
+async function loadSystemAuth() {
+  const secrets = await openSecrets({ dataDir: dataDir() });
+  systemAuth = {
+    api_key: secrets.getSystemAuth('openai', 'api_key'),
+    admin_key: secrets.getSystemAuth('openai', 'admin_key'),
+  };
 }
+const authFile = () => systemAuth;
 
 /**
  * The key the org reports are read with. Defaults to the system's own key so
@@ -291,7 +298,7 @@ function adminKey(flags) {
 
 function appKey() {
   const key = authFile().api_key || process.env.OPENAI_API_KEY;
-  if (!key) throw new Error('No app key in system/auth/openai.yml (api_key) or $OPENAI_API_KEY');
+  if (!key) throw new Error('No app key in the system `openai` credential (api_key) or $OPENAI_API_KEY');
   return String(key).trim();
 }
 
@@ -305,8 +312,8 @@ async function getJson(url, key) {
   if (!res.ok) {
     const msg = typeof body.error === 'string' ? body.error : body.error?.message || res.statusText;
     const hint = /Missing scopes: api\.(usage|management)\.read/.test(msg)
-      ? '\n  This key cannot read org reports. Create an admin key (sk-admin-…) in the SAME org as system/auth/openai.yml'
-        + ' (platform.openai.com → Settings → Admin keys) and put it in that file as admin_key.'
+      ? '\n  This key cannot read org reports. Create an admin key (sk-admin-…) in the SAME org as the system `openai` credential'
+        + ' (platform.openai.com → Settings → Admin keys) and store it in that credential as admin_key.'
       : '';
     throw new Error(`${res.status} ${url.replace(API, '')}: ${msg}${hint}`);
   }
@@ -391,6 +398,7 @@ function labelFns(list, allowed, names) {
 
 export async function runCli(argv, out = console.log) {
   const { command, flags } = parseArgs(argv);
+  if (command && command !== 'help') await loadSystemAuth().catch(() => {});
   const since = flags.since || defaultSince();
   const until = flags.until || null;
   const emit = (rows, columns, footer) => {

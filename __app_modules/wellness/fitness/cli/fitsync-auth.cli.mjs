@@ -70,7 +70,7 @@ Current config:
   Username: ${username}
   Client ID: ${clientId ? clientId.substring(0, 8) + '...' : 'NOT SET'}
   Client Secret: ${clientSecret ? '***configured***' : 'NOT SET'}
-  Auth file: data/users/${username}/auth/fitnesssyncer.yml
+  Credential: the fitnesssyncer user credential for ${username}
 `);
 };
 

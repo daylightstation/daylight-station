@@ -5,7 +5,7 @@
 //   daylight-device help
 //
 // Host and token come from a private file (never the repo):
-//   $DAYLIGHT_ANDROID_TOKENS, else $DAYLIGHT_BASE_PATH/data/household/auth/daylight-android.yml
+//   $DAYLIGHT_ANDROID_TOKENS (a file that tools/private-from-infisical.sh writes)
 // Ports come from the device file (tools/devices-dir.mjs says where those live).
 //
 // A device whose control.bind is none (the phone) has no control API: every command for
@@ -434,10 +434,8 @@ export function buildRequest(device, ports, parsed) {
 
 function tokensPath() {
   if (process.env.DAYLIGHT_ANDROID_TOKENS) return process.env.DAYLIGHT_ANDROID_TOKENS;
-  // Legacy location; the tokens now live in Infisical. Run this CLI through
+  // The tokens live in the secrets provider. Run this CLI through
   // tools/private-from-infisical.sh, which sets DAYLIGHT_ANDROID_TOKENS.
-  const legacy = process.env.DAYLIGHT_BASE_PATH ? join(process.env.DAYLIGHT_BASE_PATH, 'data/household/auth/daylight-android.yml') : null;
-  if (legacy && existsSync(legacy)) return legacy;
   throw new Error('no tokens file: run through tools/private-from-infisical.sh (it reads the device file from Infisical), or set DAYLIGHT_ANDROID_TOKENS');
 }
 

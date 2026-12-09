@@ -106,7 +106,7 @@ export function getHttpClient() {
 
 /**
  * The typed-decision model (IDecisionGateway, Jev), or null when
- * system/auth/jev.yml has no api_key. Callers must treat null as
+ * the system `jev` credential has no api_key. Callers must treat null as
  * "no model" and keep their non-model behaviour.
  *
  * Mirrors the fallback wiring in __backend/src/app.mjs (decisionGateway).
@@ -148,7 +148,7 @@ export async function getHaGateway() {
     }
     const auth = cfg.getHouseholdAuth('homeassistant');
     if (!auth?.token) {
-      throw new Error('Home Assistant auth token missing (data/household/auth/homeassistant.yml).');
+      throw new Error('Home Assistant auth token missing (household `homeassistant` credential).');
     }
     const baseUrl = cfg.resolveServiceUrl?.('homeassistant');
     if (!baseUrl) {
@@ -188,7 +188,7 @@ export async function getContentQuery() {
       throw new Error('Plex host not configured (set in data/system/config/services.yml).');
     }
     if (!plexAuth?.token) {
-      throw new Error('Plex auth token missing (data/household/auth/plex.yml).');
+      throw new Error('Plex auth token missing (household `plex` credential).');
     }
 
     const { createContentRegistry } = await import('#composition/bootstrap.mjs');
@@ -243,7 +243,7 @@ export async function getMemory() {
 /**
  * Build the household's Buxfer adapter for finance operations.
  *
- * Auth from data/household/auth/buxfer.yml (email + password).
+ * Auth from the household `buxfer` credential (email + password).
  * Throws with a clear message if creds are missing.
  */
 export async function getFinance() {
@@ -313,7 +313,7 @@ export async function getConciergeConfig() {
  *
  * Lookup order (mirrors tools/cli/buxfer.cli.mjs):
  *   1. BUXFER_EMAIL + BUXFER_PASSWORD env vars
- *   2. `sudo docker exec daylight-station cat data/household/auth/buxfer.yml`
+ *   2. the household `buxfer` credential, via the secrets provider
  *
  * The dockerExec param is overridable for testing.
  */
@@ -323,7 +323,7 @@ export async function getConciergeConfig() {
  * Build a Buxfer adapter without going through ConfigService — for `--direct`
  * usage where the user doesn't have the data volume mounted or the app server
  * isn't running. Credentials come from BUXFER_EMAIL+BUXFER_PASSWORD env or via
- * `sudo docker exec daylight-station cat data/household/auth/buxfer.yml`.
+ * the household `buxfer` credential read through the secrets provider.
  */
 export async function getFinanceDirect() {
   if (_financeDirect) return _financeDirect;

@@ -895,10 +895,8 @@ export async function runAcceptance({ deviceFile, host, token, opts, deps = {} }
 
 function tokensPath() {
   if (process.env.DAYLIGHT_ANDROID_TOKENS) return process.env.DAYLIGHT_ANDROID_TOKENS;
-  // Legacy location; the tokens now live in Infisical. Run this CLI through
+  // The tokens live in the secrets provider. Run this CLI through
   // tools/private-from-infisical.sh, which sets DAYLIGHT_ANDROID_TOKENS.
-  const legacy = process.env.DAYLIGHT_BASE_PATH ? join(process.env.DAYLIGHT_BASE_PATH, 'data/household/auth/daylight-android.yml') : null;
-  if (legacy && existsSync(legacy)) return legacy;
   throw new Error('no tokens file: run through tools/private-from-infisical.sh (it reads the device file from Infisical), or set DAYLIGHT_ANDROID_TOKENS');
 }
 

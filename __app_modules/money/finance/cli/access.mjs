@@ -1,39 +1,32 @@
-import { execSync } from 'node:child_process';
-
-export function readBuxferCredsDirect({ env = process.env, dockerExec = null } = {}) {
+/**
+ * Buxfer credentials without the app server or the bootstrap chain: env first,
+ * else the household `buxfer` credential from the secrets provider of the data dir.
+ */
+export async function readBuxferCredsDirect({ env = process.env, openSecretsFn = null } = {}) {
   if (env.BUXFER_EMAIL && env.BUXFER_PASSWORD) {
     return { email: env.BUXFER_EMAIL, password: env.BUXFER_PASSWORD };
   }
-  const exec = dockerExec || (() => execSync(
-    `sudo docker exec daylight-station sh -c 'cat data/household/auth/buxfer.yml'`,
-    { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] },
-  ).trim());
-
-  let raw;
-  try { raw = exec(); }
+  const dataDir = env.DAYLIGHT_DATA_PATH || (env.DAYLIGHT_BASE_PATH ? `${env.DAYLIGHT_BASE_PATH}/data` : null);
+  if (!dataDir) {
+    throw new Error('Buxfer credentials missing: set BUXFER_EMAIL+BUXFER_PASSWORD or DAYLIGHT_BASE_PATH.');
+  }
+  const open = openSecretsFn || (await import('#composition/secrets/openSecrets.mjs')).openSecrets;
+  let auth;
+  try { auth = (await open({ dataDir, env })).getHouseholdAuth('buxfer'); }
   catch (err) {
-    throw new Error(
-      'Buxfer credentials missing: set BUXFER_EMAIL+BUXFER_PASSWORD or ensure ' +
-      `sudo docker exec daylight-station is reachable (${err.message}).`,
-    );
+    throw new Error(`Buxfer credentials unreadable from the secrets provider (${err.message}).`);
   }
-  // Minimal YAML: each line `key: value`, optional quotes
-  const out = {};
-  for (const line of raw.split('\n')) {
-    const m = line.match(/^\s*(email|password):\s*(.+)$/);
-    if (m) out[m[1]] = m[2].trim().replace(/^['"]|['"]$/g, '');
+  if (!auth?.email || !auth?.password) {
+    throw new Error('Buxfer credentials missing: the household `buxfer` credential needs email + password.');
   }
-  if (!out.email || !out.password) {
-    throw new Error('Buxfer credentials parsed but email/password missing.');
-  }
-  return out;
+  return { email: auth.email, password: auth.password };
 }
 
 export async function createFinanceAccess({ getConfigService, getHttpClient }) {
     const cfg = await getConfigService();
     const auth = cfg.getHouseholdAuth('buxfer');
     if (!auth?.email || !auth?.password) {
-      throw new Error('Buxfer credentials missing (data/household/auth/buxfer.yml requires email + password).');
+      throw new Error('Buxfer credentials missing (the household `buxfer` credential requires email + password).');
     }
     const { BuxferAdapter } = await import('../server/adapters/BuxferAdapter.mjs');
     return new BuxferAdapter(
@@ -42,7 +35,7 @@ export async function createFinanceAccess({ getConfigService, getHttpClient }) {
     );
 }
 export async function createDirectFinanceAccess({ getHttpClient }) {
-  const auth = readBuxferCredsDirect();
+  const auth = await readBuxferCredsDirect();
   const { BuxferAdapter } = await import('../server/adapters/BuxferAdapter.mjs');
   return new BuxferAdapter(
     { email: auth.email, password: auth.password },

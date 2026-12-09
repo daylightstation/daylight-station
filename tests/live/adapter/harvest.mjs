@@ -22,6 +22,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { configService, initConfigService } from '#backend/src/0_system/config/index.mjs';
+import { createSecretsProvider } from '#backend/src/1_adapters/secrets/createSecretsProvider.mjs';
 import { dataService } from '#adapters/persistence/files/DataService.mjs';
 import { createHarvesterServices } from '#composition/bootstrap.mjs';
 import { loadYaml, saveYaml } from '#backend/src/0_system/utils/FileIO.mjs';
@@ -122,13 +123,12 @@ function createIo(dataDir) {
       const filePath = path.join(dataDir, 'households', 'default', relativePath);
       saveYaml(filePath, content);
     },
+    // Credentials go through the secrets provider, never a file under the tree.
     userLoadAuth(username, service) {
-      const filePath = path.join(dataDir, 'users', username, 'auth', `${service}.yml`);
-      return loadYaml(filePath);
+      return configService.getUserAuth(service, username);
     },
     userSaveAuth(username, service, data) {
-      const filePath = path.join(dataDir, 'users', username, 'auth', `${service}.yml`);
-      saveYaml(filePath, data);
+      return configService.setUserAuth(service, data, username);
     },
   };
 }
@@ -353,7 +353,7 @@ async function main() {
 
   // Initialize config
   if (!configService.isReady()) {
-    await initConfigService(dataPath);
+    await initConfigService(dataPath, { secretsProviderFactory: createSecretsProvider });
   }
 
   const username = configService.getHeadOfHousehold();

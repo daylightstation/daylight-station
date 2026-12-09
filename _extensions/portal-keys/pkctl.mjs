@@ -24,6 +24,7 @@ import yaml from 'js-yaml';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { openSecrets } from '#composition/secrets/openSecrets.mjs';
 import { resolveDeviceHostOrExit } from '../../tools/cli/_deviceHost.mjs';
 
 const HOST = await resolveDeviceHostOrExit({ hostVar: 'PK_HOST', deviceVar: 'PK_DEVICE', port: 8771 });
@@ -143,7 +144,7 @@ async function preflight() {
   const lines = [];
   let pw;
   try {
-    pw = fkbPassword();
+    pw = await fkbPassword();
   } catch (e) {
     return { ok: false, lines: ['✗ could not read FKB password: ' + e.message] };
   }
@@ -171,10 +172,10 @@ async function preflight() {
 }
 
 /** Portal credentials must never come from the unrelated piano tablet's cache. */
-function fkbPassword() {
+async function fkbPassword() {
   if (process.env.FKB_PW) return process.env.FKB_PW.trim();
-  const path = join(dataDir(), 'household', 'auth', 'fullykiosk.yml');
-  const value = yaml.load(readFileSync(path, 'utf8'))?.password;
+  const secrets = await openSecrets({ dataDir: dataDir() });
+  const value = secrets.getHouseholdAuth('fullykiosk')?.password;
   if (typeof value !== 'string' || !value.trim()) throw new Error('Portal Fully password missing from private auth');
   return value.trim();
 }
@@ -417,7 +418,7 @@ const commands = {
 
   // The password comes from private household auth and is never printed.
   async fkbpw() {
-    const pw = fkbPassword();
+    const pw = await fkbPassword();
     const out = await req(`/config?key=fkbPassword&value=${encodeURIComponent(pw)}`);
     if (out?.fkbPasswordSet) console.log('✓ fkbPassword pushed to device');
     else pretty(out);
