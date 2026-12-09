@@ -35,3 +35,11 @@ export {
 } from './ISessionControl.mjs';
 
 export { IDeviceTransportGateway, isDeviceTransportGateway } from './IDeviceTransportGateway.mjs';
+
+export {
+  IDeviceFileSource,
+  DeviceFileSourceError,
+  DeviceFileErrorCode,
+  isDeviceFileSource,
+  assertDeviceFileSource
+} from './IDeviceFileSource.mjs';
