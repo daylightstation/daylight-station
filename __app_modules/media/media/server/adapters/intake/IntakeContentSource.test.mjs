@@ -40,7 +40,7 @@ describe('IntakeContentSource', () => {
     expect(source.getCapabilities()).toEqual(['playable']);
   });
 
-  it('builds a live audio PlayableItem from the session', async () => {
+  it('builds a remote-timeline audio PlayableItem from the session', async () => {
     const { source, getIntakeSession } = build();
     const item = await source.getItem('intake:kc-s24');
     expect(getIntakeSession.execute).toHaveBeenCalledWith('kc-s24');
@@ -60,7 +60,6 @@ describe('IntakeContentSource', () => {
     });
     expect(item.metadata).toEqual({
       contentFormat: 'audio',
-      live: true,
       timeline: 'remote',
       transport: 'remote',
       intakeId: 'kc-s24',

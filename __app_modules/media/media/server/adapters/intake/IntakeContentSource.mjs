@@ -8,8 +8,11 @@
  * Reads sessions through the intake application's use cases, never the hub
  * gateway: an item exists only while the observer holds a session for it.
  *
- * The item is live: the phone owns the timeline (`metadata.timeline:
- * 'remote'`), so there is nothing to resume or seek. Title and artist follow
+ * The phone owns the timeline (`metadata.timeline: 'remote'`): position,
+ * duration and play state come from the session, so there is nothing to
+ * resume or seek locally. It is not marked `live`: it has a real timeline,
+ * and `live` would make remotes treat it as live TV (no duration, "go to
+ * live"). Title and artist follow
  * the AudioPlayer's fields (`title`, `metadata.artist`, `metadata.album`).
  * No resolveSiblings: the content-source contract keeps optional methods
  * absent when unsupported, and a missing method answers "no siblings".
@@ -88,7 +91,6 @@ export class IntakeContentSource {
       thumbnail: null,
       metadata: {
         contentFormat: 'audio',
-        live: true,
         timeline: 'remote',
         transport: 'remote',
         intakeId: session.sourceId,
