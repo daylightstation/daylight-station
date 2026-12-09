@@ -9,22 +9,19 @@ const SUPPRESS_MAX_SEC = 2147483647;
 const RELAY_TIMEOUT_MS = 10_000;
 
 /**
- * Transport adapter for the bridge's note WebSocket, and on the old piano-bridge
- * APK its config endpoint.
+ * Transport adapter for the DaylightStation Android app's note WebSocket.
  *
- * `headers` go on the WebSocket upgrade and the relay: the DaylightStation
- * Android app's control port refuses both without its token header.
+ * `headers` go on the WebSocket upgrade and the relay: the app's control port
+ * refuses both without its token header.
  *
- * `relay` says how a wake-suppress deadline reaches the device's own note wake:
- * - `config` (default): the old APK's `fkbWakeSuppressUntilEpochMs`, by a
- *   read-merge-write of its `/config` (a lone POST would erase the rest of it).
- * - `setting`: the Android app's `power.wakeSuppressUntilSec` (epoch seconds,
- *   0 = none), by `POST /settings`. One key per request, so nothing else is touched.
+ * A wake-suppress deadline reaches the device's own note wake as the app's
+ * `power.wakeSuppressUntilSec` setting (epoch seconds, 0 = none), by
+ * `POST /settings`. One key per request, so nothing else is touched.
  * See composition/bridge-endpoint.mjs.
  */
 export class PianoMidiBridgeAdapter extends IPianoMidiBridge {
   #settingRelay = Promise.resolve();
-  #bridgeUrl; #logger; #WebSocketImpl; #fetchImpl; #headers; #relay; #now; #onRelayFailed;
+  #bridgeUrl; #logger; #WebSocketImpl; #fetchImpl; #headers; #now; #onRelayFailed;
   #backoffBaseMs; #backoffMaxMs; #backoff; #ws; #stopped; #onNoteOn;
 
   constructor({
@@ -35,7 +32,6 @@ export class PianoMidiBridgeAdapter extends IPianoMidiBridge {
     backoffBaseMs = DEFAULT_BACKOFF_BASE_MS,
     backoffMaxMs = DEFAULT_BACKOFF_MAX_MS,
     headers = {},
-    relay = 'config',
     now = () => Date.now(),
     onRelayFailed = null,
   } = {}) {
@@ -53,8 +49,6 @@ export class PianoMidiBridgeAdapter extends IPianoMidiBridge {
     this.#stopped = false;
     this.#onNoteOn = null;
     this.#headers = { ...headers };
-    if (relay !== 'config' && relay !== 'setting') throw new Error(`PianoMidiBridgeAdapter relay must be config or setting, not ${relay}`);
-    this.#relay = relay;
     this.#now = now;
     this.#onRelayFailed = typeof onRelayFailed === 'function' ? onRelayFailed : null;
   }
@@ -113,37 +107,11 @@ export class PianoMidiBridgeAdapter extends IPianoMidiBridge {
   }
 
   async suppressWakeUntil(deadlineMs) {
-    if (this.#relay === 'setting') {
-      this.#settingRelay = this.#settingRelay.then(() => this.#relaySetting(deadlineMs));
-      return this.#settingRelay;
-    }
-    const httpBase = this.#bridgeUrl.replace(/^ws(s?):\/\//i, 'http$1://').replace(/\/+$/, '');
-    const url = `${httpBase}/config`;
-    try {
-      const response = await this.#fetchImpl(url, { method: 'GET' });
-      let values = null;
-      if (response?.ok) {
-        try { values = (await response.json())?.values ?? null; } catch { values = null; }
-      }
-      if (!values || typeof values !== 'object') {
-        this.#logger.warn?.('piano-midi-wake.suppress-relay-skipped', { reason: 'config-unreadable' });
-        return;
-      }
-      const merged = { ...values, fkbWakeSuppressUntilEpochMs: String(deadlineMs) };
-      const yaml = Object.entries(merged).map(([key, value]) => `${key}: ${value}`).join('\n') + '\n';
-      await this.#fetchImpl(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain' },
-        body: yaml,
-      });
-    } catch (err) {
-      this.#logger.warn?.('piano-midi-wake.suppress-relay-failed', {
-        error: String(err?.message ?? err),
-      });
-    }
+    this.#settingRelay = this.#settingRelay.then(() => this.#relaySetting(deadlineMs));
+    return this.#settingRelay;
   }
 
-  /** The Android app: one setting, epoch seconds rounded up; 0 clears the hold. */
+  /** One setting, epoch seconds rounded up; 0 clears the hold. */
   async #relaySetting(deadlineMs) {
     const httpBase = this.#bridgeUrl.replace(/^ws(s?):\/\//i, 'http$1://').replace(/\/+$/, '');
     const value = deadlineMs > this.#now() ? Math.min(Math.ceil(deadlineMs / 1000), SUPPRESS_MAX_SEC) : 0;

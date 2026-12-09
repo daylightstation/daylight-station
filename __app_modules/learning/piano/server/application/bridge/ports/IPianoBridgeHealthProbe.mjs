@@ -1,5 +1,5 @@
 /**
- * Reads the piano-bridge APK's health from OUTSIDE the tablet.
+ * Reads the tablet app's piano bridge health from OUTSIDE the tablet.
  *
  * `readHealth()` never throws. An unreachable bridge is a normal answer
  * (`reachable: false`), because that is exactly the state the supervisor exists

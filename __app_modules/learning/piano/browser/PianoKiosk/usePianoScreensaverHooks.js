@@ -78,7 +78,7 @@ export function useScreenOffCooldown() {
 
 // ── Screensaver controller ───────────────────────────────────────────────────
 const POLL_INTERVAL_MS = 15_000;
-// A device screen read (a live Fully Kiosk call) that has not answered by then
+// A device screen read (a live call to the kiosk app) that has not answered by then
 // counts as failed, so a hung read cannot hold a wake back.
 export const SCREEN_READ_TIMEOUT_MS = 1_500;
 

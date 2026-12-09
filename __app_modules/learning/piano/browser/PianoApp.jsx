@@ -45,8 +45,6 @@ import PianoChallengePlacement from './PianoKiosk/PianoChallengePlacement.jsx';
 import { PianoPicker } from './PianoKiosk/PianoPicker.jsx';
 import { useRenderWatchdog } from './PianoKiosk/useRenderWatchdog.js';
 import { installBridgeWifiProbe } from './PianoKiosk/bridgeWifiProbe.js';
-import { useJankRebootPrompt } from './PianoKiosk/useJankRebootPrompt.js';
-import RebootPromptModal from './PianoKiosk/RebootPromptModal.jsx';
 import { applyPianoBodyTheme } from "./pianoBodyTheme.js";
 import { Videos } from './PianoKiosk/modes/Videos/Videos.jsx';
 import { Music } from './PianoKiosk/modes/Music/Music.jsx';
@@ -96,7 +94,7 @@ function PianoFleetPublisher() {
 
 /**
  * Listens for a parent-initiated app launch from the admin UI and performs it
- * in-page (intent extras need FKB's startIntent, which only exists here).
+ * in-page (intent extras need the kiosk bridge's startIntent, which only exists here).
  *
  * Mounted beside ScreensaverDriver so it runs whether or not anyone is at the
  * keyboard — the whole point is that a parent can start a game remotely.
@@ -275,18 +273,8 @@ function PianoShell() {
   const MODE_LABELS = { videos: 'Courses', playalong: 'Playalong', singalong: 'Karaoke', music: 'Music', sheetmusic: 'Sheet Music', games: 'Games', exercises: 'Exercises', placement: 'PianoChallenge', studio: 'Studio', composer: 'Composer', producer: 'Producer' };
   const modeKey = Object.keys(MODE_LABELS).find((k) => location.pathname.includes(`/${k}`));
   const modeLabel = modeKey ? MODE_LABELS[modeKey] : '';
-  // The bridge watchdog is outside the WebView, and a DEAD WebView previously
-  // gave it no way to distinguish the menu from a child mid-game. Send only the
-  // game id (never the player or position) so it can keep recovery non-disruptive
-  // while a game is open. The next beat clears this when the player exits.
-  const watchdogActivity = useMemo(() => {
-    const gamePrefix = `${basePath.replace(/\/$/, '')}/games/`;
-    if (!location.pathname.startsWith(gamePrefix)) return null;
-    const id = location.pathname.slice(gamePrefix.length).split('/')[0];
-    return id ? { type: 'game', id } : null;
-  }, [basePath, location.pathname]);
-  useRenderWatchdog({ activity: watchdogActivity });
-  // Video stalls on this kiosk log the tablet's Wi-Fi link (bridge GET /wifi).
+  useRenderWatchdog();
+  // Video stalls on this kiosk log the tablet's Wi-Fi link (the app's `wifi` page tool).
   useEffect(() => installBridgeWifiProbe(), []);
 
   return (
@@ -459,12 +447,6 @@ export default function PianoApp() {
   const logger = useMemo(() => getLogger().child({ component: 'piano-app', app: PIANO_KIOSK_LOG_APP, sessionLog: true }), []);
   useEffect(() => { logger.info('piano-app.mount', {}); }, [logger]);
   useEffect(() => applyPianoBodyTheme(), []);
-  // User-controlled recovery: instead of silently reloading/restarting/rebooting
-  // when the SM-T590 render latch hits, ask the user (reboot now / not now → snooze
-  // 1h → re-arm). The bridge watchdog is configured to only auto-act on a TRUE hang
-  // (no heartbeat), leaving this alive-but-slow case to the user. See
-  // useJankRebootPrompt.js / reference_piano_tablet_jank_current_state.
-  const jankReboot = useJankRebootPrompt();
   // Always-on frame telemetry (1/min): the 2026-07-01 jank hunt stalled because
   // fps was only measured inside the side-scroller or via probes that reloaded
   // the page (fresh pages read 60 while aged pages had decayed to ~10). This
@@ -481,7 +463,6 @@ export default function PianoApp() {
       <PlaybackSurfaceProvider input="touch">
         <PianoRoutes />
       </PlaybackSurfaceProvider>
-      <RebootPromptModal {...jankReboot} />
     </PianoConfigProvider>
   );
 }

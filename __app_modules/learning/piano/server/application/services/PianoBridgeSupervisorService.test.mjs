@@ -19,7 +19,7 @@ function rig({ health = { reachable: true, ble: 'CONNECTED', outVerified: true }
     probe: { readHealth: async () => state.health },
     relaunch: async () => {
       relaunches.push(t);
-      if (relaunchThrows) throw new Error('FKB unreachable');
+      if (relaunchThrows) throw new Error('lifeline unreachable');
       return { ok: true };
     },
     readPianoPower: async () => state.power,

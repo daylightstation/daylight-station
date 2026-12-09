@@ -82,7 +82,7 @@ describe('useRenderWatchdog', () => {
   }
 
   it('files a report once a jank episode is sustained past the grace window', () => {
-    renderHook(() => useRenderWatchdog({ heartbeat: false, onBeat: undefined }));
+    renderHook(() => useRenderWatchdog());
 
     // graceMs is 8s and sustainSeconds is 4, so 12 one-fps seconds crosses both.
     for (let i = 0; i < 13; i += 1) frame();
@@ -95,7 +95,7 @@ describe('useRenderWatchdog', () => {
   });
 
   it('does not file while frames are healthy', () => {
-    renderHook(() => useRenderWatchdog({ heartbeat: false }));
+    renderHook(() => useRenderWatchdog());
 
     // 60 frames per simulated second is a healthy screen.
     for (let s = 0; s < 15; s += 1) {

@@ -17,7 +17,7 @@ vi.mock('./PianoMidiContext.jsx', () => ({ usePianoMidi: () => midi }));
 vi.mock('./PianoConfig.jsx', () => ({ usePianoKioskConfig: () => ({ pianoId: 'default', config: { bluetooth: 'pkg/.Bluetooth', screensaver: { deviceId: 'tablet-1' } } }) }));
 vi.mock('./usePianoScreenOff.js', () => ({ usePianoScreenOff: () => screenOff }));
 vi.mock('./useScreenControl.js', () => ({ screenOffFailureMessage: () => 'Couldn’t turn off display.' }));
-vi.mock('../../../../../frontend/src/lib/fkb.js', () => ({ launchAndroidTarget }));
+vi.mock('../../../../../frontend/src/lib/kioskBridge.js', () => ({ launchAndroidTarget }));
 vi.mock('../../../../../frontend/src/lib/api.mjs', () => ({ DaylightAPI: daylightAPI }));
 vi.mock('./ClickCalibration.jsx', () => ({ default: ({ onBack }) => <div data-testid="click-calibration"><button type="button" onClick={onBack}>Back</button></div> }));
 vi.mock('./PianoMidiMonitor.jsx', () => ({ default: () => <div data-testid="midi-monitor">MIDI log</div> }));

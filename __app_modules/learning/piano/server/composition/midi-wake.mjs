@@ -1,7 +1,8 @@
 /**
  * PianoMidiWakeService factory — reads the piano app config's `midi_wake` block
  * and, when enabled, constructs + starts the service that wakes the piano tablet's
- * FKB backlight on a BLE-MIDI note (via the always-on piano-bridge WS fan-out).
+ * screen on a BLE-MIDI note (via the DaylightStation Android app's note socket on
+ * its control port; see composition/bridge-endpoint.mjs).
  *
  * Mirrors bootstrap/pianoScreenPowerSync. DISABLED BY DEFAULT — nothing connects
  * until `midi_wake.enabled: true` in `household/piano/config.yml`.
@@ -11,7 +12,7 @@
 
 import { PianoMidiWakeService } from "../application/services/PianoMidiWakeService.mjs";
 import { PianoMidiBridgeAdapter } from "../adapters/bridge/PianoMidiBridgeAdapter.mjs";
-import { resolvePianoBridgeEndpoint, PIANO_BRIDGE } from "./bridge-endpoint.mjs";
+import { resolvePianoBridgeEndpoint } from "./bridge-endpoint.mjs";
 import { getPianoWakeHoldSync } from "./wake-hold-sync.mjs";
 
 
@@ -49,14 +50,8 @@ export function createPianoMidiWake({
   }
 
   const deviceId = cfg.device_id || cfg.deviceId;
-  const bridgeUrl = cfg.bridge_url || cfg.bridgeUrl;
-  // bridge_provider (top level of the piano config) picks the old piano-bridge APK or
-  // the DaylightStation Android app's control port; see composition/bridge-endpoint.mjs.
-  const usesOldBridge = (piano.bridge_provider || PIANO_BRIDGE) === PIANO_BRIDGE;
-  if (!deviceId || (usesOldBridge && !bridgeUrl)) {
-    logger.warn?.('piano-midi-wake.skipped_missing_config', {
-      deviceId: deviceId || null, bridgeUrl: bridgeUrl || null,
-    });
+  if (!deviceId) {
+    logger.warn?.('piano-midi-wake.skipped_missing_config', { deviceId: null });
     return { pianoMidiWakeService: null };
   }
 
@@ -66,9 +61,9 @@ export function createPianoMidiWake({
     return { pianoMidiWakeService: null };
   }
 
-  const endpoint = resolvePianoBridgeEndpoint({ piano, deviceId, bridgeUrl, configService, logger, event: 'piano-midi-wake' });
+  const endpoint = resolvePianoBridgeEndpoint({ deviceId, configService, logger, event: 'piano-midi-wake' });
   if (!endpoint) {
-    logger.error?.('piano-midi-wake.not-started', { deviceId, provider: piano.bridge_provider || PIANO_BRIDGE });
+    logger.error?.('piano-midi-wake.not-started', { deviceId });
     return { pianoMidiWakeService: null };
   }
 
@@ -76,21 +71,18 @@ export function createPianoMidiWake({
     deviceService,
     logger,
     deviceId,
-    bridge: bridgeFactory(endpoint.provider === PIANO_BRIDGE
-      ? { bridgeUrl, logger }
-      : {
-        bridgeUrl: endpoint.wsUrl, headers: endpoint.headers, relay: 'setting', logger,
-        // A relay that did not arrive is re-synced on the supervisor's next reachable tick.
-        onRelayFailed: () => getPianoWakeHoldSync({ endpoint, deviceId, getScreenOverrideService, logger })?.relayFailed(),
-      }),
-    prepareWake: endpoint.provider === PIANO_BRIDGE ? null : () =>
-      getPianoWakeHoldSync({ endpoint, deviceId, getScreenOverrideService, logger }).prepareWake(),
+    bridge: bridgeFactory({
+      bridgeUrl: endpoint.wsUrl, headers: endpoint.headers, logger,
+      // A relay that did not arrive is re-synced on the supervisor's next reachable tick.
+      onRelayFailed: () => getPianoWakeHoldSync({ endpoint, deviceId, getScreenOverrideService, logger })?.relayFailed(),
+    }),
+    prepareWake: () => getPianoWakeHoldSync({ endpoint, deviceId, getScreenOverrideService, logger }).prepareWake(),
     cooldownMs: cfg.cooldown_ms ?? cfg.cooldownMs,
     screenOverride: getScreenOverrideService(),
   });
   service.start();
   instance = service;
-  logger.info?.('piano-midi-wake.created', { deviceId, provider: endpoint.provider, bridgeUrl: endpoint.provider === PIANO_BRIDGE ? bridgeUrl : endpoint.wsUrl });
+  logger.info?.('piano-midi-wake.created', { deviceId, provider: endpoint.provider, bridgeUrl: endpoint.wsUrl });
   return { pianoMidiWakeService: service };
 }
 

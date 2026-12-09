@@ -24,7 +24,6 @@ keep:
   - frontend/public/icon-512.png
   - frontend/public/apple-touch-icon.png
   - _extensions/audio-bridge/app/gradle/wrapper/gradle-wrapper.jar
-  - __app_modules/learning/piano/satellites/piano-bridge/app/gradle/wrapper/gradle-wrapper.jar
   - _extensions/daylight-android/gradle/wrapper/gradle-wrapper.jar
   - frontend/src/lib/audio/speex_aec.js
   # Globs (not exact files) on purpose: these two trees are tiny synthetic stubs

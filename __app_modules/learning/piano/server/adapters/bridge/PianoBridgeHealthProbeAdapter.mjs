@@ -3,7 +3,7 @@ import { IPianoBridgeHealthProbe } from "../../application/bridge/ports/IPianoBr
 const DEFAULT_TIMEOUT_MS = 5000;
 
 /**
- * HTTP probe of the piano-bridge APK control plane (`:8770`): `GET /status` for
+ * HTTP probe of the DaylightStation Android app's control API on the tablet: `GET /status` for
  * liveness, BLE state and the A2DP speaker, `GET /loopback` for the piano's echo verdict.
  * See __docs/runbooks/piano-kiosk-midi.md §0 for why the echo is the only proof
  * that MIDI OUT works.

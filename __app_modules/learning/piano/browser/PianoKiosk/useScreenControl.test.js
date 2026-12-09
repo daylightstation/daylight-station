@@ -18,11 +18,11 @@ describe('useScreenControl.turnOffScreen', () => {
     DaylightAPI.mockReset();
     usePianoKioskConfig.mockReset();
   });
-  afterEach(() => { delete global.fully; });
+  afterEach(() => { delete global.daylight; });
 
-  it('uses the FKB bridge and makes no API call when the bridge is present', async () => {
+  it('uses the kiosk bridge and makes no API call when the bridge is present', async () => {
     const turnScreenOff = vi.fn();
-    global.fully = { turnScreenOff };
+    global.daylight = { screen: (on) => (on ? true : turnScreenOff()) };
     setConfig('piano-tablet');
     const { result } = renderHook(() => useScreenControl());
 
@@ -31,7 +31,7 @@ describe('useScreenControl.turnOffScreen', () => {
 
     expect(turnScreenOff).toHaveBeenCalledTimes(1);
     expect(DaylightAPI).not.toHaveBeenCalled();
-    expect(out).toEqual({ ok: true, lever: 'fkb' });
+    expect(out).toEqual({ ok: true, lever: 'bridge' });
   });
 
   it('falls back to the backend API when the bridge is unavailable', async () => {
@@ -48,7 +48,7 @@ describe('useScreenControl.turnOffScreen', () => {
 
   it('bridge works even when deviceId is null (the robustness point)', async () => {
     const turnScreenOff = vi.fn();
-    global.fully = { turnScreenOff };
+    global.daylight = { screen: (on) => (on ? true : turnScreenOff()) };
     setConfig(null);
     const { result } = renderHook(() => useScreenControl());
 

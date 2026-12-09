@@ -1,7 +1,7 @@
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 /**
- * The bridge's speaker-repair endpoints (`:8770`), used by the supervisor's
+ * The tablet app's speaker-repair endpoints (its control API), used by the supervisor's
  * speaker ladder. Never throws: every outcome is `{ok, error}`, because a failed
  * rung is a normal step on the ladder, not an exception.
  */

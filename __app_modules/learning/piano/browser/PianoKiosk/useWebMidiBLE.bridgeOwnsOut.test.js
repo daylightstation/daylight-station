@@ -13,8 +13,8 @@ import { useWebMidiBLE } from './useWebMidiBLE.js';
 
 // Why this file exists — the 2026-08-26 one-way outage.
 //
-// Android exposes ONE BluetoothGatt for the JamCorder, shared by the piano-bridge
-// APK and Chromium's Web MIDI, and it permits one outstanding GATT operation at a
+// Android exposes ONE BluetoothGatt for the JamCorder, shared by the Android
+// app's midi-bridge and Chromium's Web MIDI, and it permits one outstanding GATT operation at a
 // time. When the kiosk page re-acquired Web MIDI while the BLE link was rebuilding,
 // its operation stalled and blocked the queue behind it: every ATT Write Command
 // (all MIDI OUT) was silently dropped, while notifications (MIDI IN) kept flowing

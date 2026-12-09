@@ -44,9 +44,9 @@ describe('ingestFrontendLogs', () => {
     });
 
     test('a client kind is kept, and an existing component is not overwritten', () => {
-      ingestFrontendLogs({ event: 'bridge.wifi', level: 'info', context: { source: 'piano-bridge' } });
+      ingestFrontendLogs({ event: 'bridge.wifi', level: 'info', context: { source: 'android' } });
       ingestFrontendLogs({ event: 'x', level: 'info', context: { source: 'FitnessContext', component: 'roster' } });
-      expect(dispatchedEvents[0].context.source).toBe('piano-bridge');
+      expect(dispatchedEvents[0].context.source).toBe('android');
       expect(dispatchedEvents[1].context).toMatchObject({ source: 'frontend', component: 'roster' });
     });
 

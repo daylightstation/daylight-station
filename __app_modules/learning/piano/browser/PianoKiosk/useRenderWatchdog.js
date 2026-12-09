@@ -1,18 +1,18 @@
 import { useEffect } from 'react';
 import getLogger from '../../../../../frontend/src/lib/logging/Logger.js';
 import { autoReport } from '../../../../../frontend/src/lib/diagnostics/autoReport.js';
-import { canRestartApp, restartApp } from '../../../../../frontend/src/lib/fkb.js';
+import { canRestartApp, restartApp } from '../../../../../frontend/src/lib/kioskBridge.js';
 
 /**
- * Self-heal watchdog for the Fully Kiosk WebView.
+ * Self-heal watchdog for the kiosk WebView.
  *
  * On the piano tablet (SM-T590, Android 10, aging Adreno GPU) the renderer's
  * compositor can get stuck after certain navigations — the renderer pegs a CPU
  * core and the page drops to a few fps (JS keeps running, frames stop
  * presenting). A page reload does NOT clear it; only a renderer-process restart
- * does. The kiosk bridge exposes `restartApp()` (lib/fkb.js: `fully.restartApp()`
- * on Fully, `daylight.restartApp()` on the Android kiosk app),
- * which respawns the WebView cleanly — on-device, no network, survives reboots.
+ * does. The kiosk bridge exposes `restartApp()` (lib/kioskBridge.js:
+ * `daylight.restartApp()` on the Android kiosk app), which respawns the WebView
+ * cleanly — on-device, no network, survives reboots.
  *
  * This hook watches frame-presentation rate via requestAnimationFrame. When the
  * effective fps stays below `minFps` for `sustainSeconds` consecutive seconds
@@ -22,62 +22,6 @@ import { canRestartApp, restartApp } from '../../../../../frontend/src/lib/fkb.j
  */
 
 export const WATCHDOG_DEFAULTS = { minFps: 12, sustainSeconds: 4, graceMs: 8000 };
-
-/**
- * The bridge's heartbeat ingest. localhost is a secure context, so the HTTPS
- * kiosk may POST here despite mixed-content rules (same exemption that lets
- * `ws://localhost:8770` work in usePianoVoiceBridge). The APK's out-of-process
- * KioskWatchdog uses the beat stream as the ONE liveness signal that reflects
- * the WebView's real event-loop health — if the loop starves or the WebView
- * latches, beats slow or stop and the bridge (which survives WebView failure)
- * sees exactly that and self-heals.
- */
-export const DEFAULT_BEAT_URL = 'http://localhost:8770/kiosk/beat';
-
-/**
- * Pure builder for a heartbeat payload. Kept separate so it is unit-testable
- * without a DOM. `fps` is frames presented in the last ~1s.
- * `activity`, when present, is deliberately small: it tells the out-of-process
- * watchdog that a game is in progress without sending a player name or game state.
- * Preserve raw measured FPS here: native status reports freshness and responsiveness
- * separately, and applies its own sustain/grace gates to recovery decisions.
- * @returns {{fps:number, visibility:string, url:string, sinceLoadMs:number, ts:number, activity?:{type:string,id:string}}}
- */
-export function buildBeat(fps, { visibility, url, sinceLoadMs, ts, activity } = {}) {
-  const beat = {
-    fps: Math.round(fps),
-    visibility: visibility || 'unknown',
-    url: url || '',
-    sinceLoadMs: Math.round(sinceLoadMs) || 0,
-    ts: ts || 0,
-  };
-  // Keep this allow-list tight: the bridge needs only enough context to avoid
-  // destroying an active game, not a user's identity or their game position.
-  if (activity?.type === 'game' && typeof activity.id === 'string' && activity.id) {
-    beat.activity = { type: 'game', id: activity.id };
-  }
-  return beat;
-}
-
-/**
- * Fire-and-forget heartbeat POST. Never throws — a dead/unreachable bridge is
- * itself the signal the bridge infers from beat silence, so failures are mute.
- */
-function sendBeat(beatUrl, payload) {
-  if (typeof fetch !== 'function') return;
-  try {
-    fetch(beatUrl, {
-      method: 'POST',
-      mode: 'no-cors', // opaque response; text/plain body needs no preflight
-      headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify(payload),
-      keepalive: true, // survive an unload/navigation so the last beat still lands
-      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
-        ? AbortSignal.timeout(1500)
-        : undefined,
-    }).catch(() => { /* bridge down → silence is the DEAD signal */ });
-  } catch { /* never let telemetry break the render loop */ }
-}
 
 /**
  * Self-heal restart is DISABLED pending root-cause of the SM-T590 frame-clock
@@ -113,25 +57,17 @@ export function tickWatchdog(state, fps, { minFps, sustainSeconds }) {
  * @param {number} [opts.sustainSeconds=4]
  * @param {number} [opts.graceMs=8000] - ignore jank during initial load
  * @param {() => void} [opts.onRestart] - override the restart action (tests)
- * @param {string} [opts.beatUrl] - heartbeat ingest URL (default DEFAULT_BEAT_URL)
- * @param {boolean} [opts.heartbeat=true] - post a per-second beat to the bridge
- * @param {(payload:object) => void} [opts.onBeat] - override the beat sender (tests)
- * @param {{type:string,id:string}|null} [opts.activity] - active game, if any
  */
 export function useRenderWatchdog({
   minFps = WATCHDOG_DEFAULTS.minFps,
   sustainSeconds = WATCHDOG_DEFAULTS.sustainSeconds,
   graceMs = WATCHDOG_DEFAULTS.graceMs,
   onRestart,
-  beatUrl = DEFAULT_BEAT_URL,
-  heartbeat = true,
-  onBeat,
-  activity = null,
 } = {}) {
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return undefined;
     // The self-heal restart is gated (see SELF_HEAL_RESTART). When enabled it
-    // uses the kiosk bridge (Fully or the Android kiosk app, via lib/fkb.js) or
+    // uses the kiosk bridge (the Android kiosk app, via lib/kioskBridge.js) or
     // an injected action (tests). When disabled the
     // loop still runs as a passive fps sensor — measuring is cheap and the
     // episode telemetry is how we diagnose the stall.
@@ -157,20 +93,6 @@ export function useRenderWatchdog({
         const fps = (frames * 1000) / (t - windowStart);
         frames = 0;
         windowStart = t;
-        // Heartbeat every second, unconditionally (even during the grace window):
-        // the bridge needs a continuous liveness stream, and an early beat during
-        // load is useful, not noise. Sent BEFORE the jank gate so a starving loop
-        // still emits its last few beats.
-        if (heartbeat) {
-          const payload = buildBeat(fps, {
-            visibility: typeof document !== 'undefined' ? document.visibilityState : 'unknown',
-            url: typeof location !== 'undefined' ? location.href : '',
-            sinceLoadMs: t - startedAt,
-            ts: Date.now(),
-            activity,
-          });
-          if (onBeat) onBeat(payload); else sendBeat(beatUrl, payload);
-        }
         if (t - startedAt >= graceMs) {
           if (fps < minFps) {
             jankSeconds += 1;
@@ -239,7 +161,7 @@ export function useRenderWatchdog({
     };
     rafId = window.requestAnimationFrame(loop);
     return () => window.cancelAnimationFrame(rafId);
-  }, [minFps, sustainSeconds, graceMs, onRestart, beatUrl, heartbeat, onBeat, activity]);
+  }, [minFps, sustainSeconds, graceMs, onRestart]);
 }
 
 export default useRenderWatchdog;

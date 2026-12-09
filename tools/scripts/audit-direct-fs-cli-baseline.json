@@ -21,7 +21,6 @@
     "__app_modules/learning/piano/cli/piano-chess.cli.mjs",
     "__app_modules/learning/piano/cli/piano-goodfaith-calibrate.cli.mjs",
     "__app_modules/learning/piano/cli/piano-legit-calibrate.cli.mjs",
-    "__app_modules/learning/piano/cli/piano-midi-e2e.cli.mjs",
     "__app_modules/learning/piano/cli/piano-producer-catalog.cli.mjs",
     "__app_modules/learning/piano/cli/piano-producer-prefabs.cli.mjs",
     "__app_modules/learning/piano/cli/piano-segment-calibrate.cli.mjs",

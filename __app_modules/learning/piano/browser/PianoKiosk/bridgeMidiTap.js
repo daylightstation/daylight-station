@@ -2,11 +2,11 @@
 //
 // On the tablet Chromium holds no Web MIDI at all (useWebMidiBLE relinquishes it
 // when the bridge owns OUT — a second GATT client caused the 2026-08 one-way
-// outage), and the bridge WebSocket only fans out notes. So Program Change and
-// Bank Select coming FROM the piano are invisible to the page, except here: the
-// bridge APK keeps the last 64 raw chunks its read port received, untouched by
-// parsing, at GET /midi/tap (BridgeCore.tapMidiIn). Polling that is passive — it
-// opens nothing on the BLE link.
+// outage), and the app's note feed carries notes, not voice changes. So Program
+// Change and Bank Select coming FROM the piano are invisible to the page, except
+// here: the app's midi-bridge keeps the last 64 raw chunks its read port
+// received, untouched by parsing, behind the piano page tool `midiTap`. Polling
+// that is passive — it opens nothing on the BLE link.
 //
 // Snapshot shape: { tap: { chunks, bytes, runningStatusUses, recent: ["<ms%100000> B0 00 00", …] } }
 // `chunks` is a running total, so the number of NEW chunks since the last poll is
@@ -14,7 +14,6 @@
 //
 // Pure parsing + diffing here; the polling hook is useBridgeMidiTap.
 
-export const TAP_URL = 'http://localhost:8770/midi/tap';
 export const TAP_WINDOW = 64;
 
 /** One tap line → array of byte values (the leading ms field dropped). */

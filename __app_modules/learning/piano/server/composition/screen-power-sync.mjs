@@ -1,7 +1,7 @@
 /**
  * PianoScreenAuthorityService factory — reads the piano app config's
  * `screen_power_sync` block and, when enabled, constructs + starts the service
- * that reconciles the piano tablet's FKB screen to the piano's real power.
+ * that reconciles the piano tablet's screen to the piano's real power.
  *
  * Mirrors bootstrap/screenPresence. DISABLED BY DEFAULT — this touches a physical
  * screen, so nothing changes on-device until `screen_power_sync.enabled: true` is
@@ -11,7 +11,7 @@
  */
 
 import { getPianoWakeHoldSync } from './wake-hold-sync.mjs';
-import { resolvePianoBridgeEndpoint, DAYLIGHT_ANDROID } from './bridge-endpoint.mjs';
+import { resolvePianoBridgeEndpoint } from './bridge-endpoint.mjs';
 import { PianoScreenAuthorityService } from '../application/services/PianoScreenAuthorityService.mjs';
 import { NodeApplicationScheduler } from '#adapters/scheduling/NodeApplicationScheduler.mjs';
 
@@ -67,12 +67,9 @@ export function createPianoScreenPowerSync({
     return { pianoScreenAuthorityService: null };
   }
 
-  let prepareWake = null;
-  if (piano.bridge_provider === DAYLIGHT_ANDROID) {
-    const endpoint = resolvePianoBridgeEndpoint({ piano, deviceId, configService, logger });
-    const sync = getPianoWakeHoldSync({ endpoint, deviceId, getScreenOverrideService, logger });
-    prepareWake = () => sync?.prepareWake() ?? false;
-  }
+  const endpoint = resolvePianoBridgeEndpoint({ deviceId, configService, logger });
+  const sync = getPianoWakeHoldSync({ endpoint, deviceId, getScreenOverrideService, logger });
+  const prepareWake = () => sync?.prepareWake() ?? false;
   const service = new PianoScreenAuthorityService({
     prepareWake,
     haGateway,

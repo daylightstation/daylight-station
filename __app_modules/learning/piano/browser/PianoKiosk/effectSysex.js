@@ -7,10 +7,10 @@
 // this unit") — so every tone change was transmitted correctly and discarded by the
 // instrument. Nothing was broken enough to look broken.
 //
-// SysEx could not be sent from the browser at all: the FKB WebView is permanently
+// SysEx could not be sent from the browser at all: the tablet WebView is
 // denied Web MIDI SysEx (`requestMIDIAccess({sysex:true})` → NotAllowedError,
-// re-verified on Chrome 151). These bytes therefore go out over the piano-bridge
-// APK's `midi.raw` WebSocket command, which writes them straight to BLE.
+// re-verified on Chrome 151). These bytes therefore go out through the Android
+// app's piano page bridge (`send`), which writes them straight to BLE.
 //
 // The byte sequences and the checksum rule are transcribed from the verified block
 // in `data/household/piano/config.yml`.

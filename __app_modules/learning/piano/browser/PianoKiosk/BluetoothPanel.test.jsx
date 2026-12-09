@@ -9,6 +9,7 @@ const makeState = (changes = {}) => ({ ok: true, adapter: { supported: true, ena
 const device = (changes = {}) => ({ address, name: 'Piano speaker', type: 'classic', bond: 'bonded', connected: false, profiles: [], role: null, rssi: -40, ...changes });
 let current;
 let requests;
+let transport;
 const flush = () => act(async () => {});
 const press = async (name) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); };
 const tick = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(1000); }); };
@@ -17,12 +18,18 @@ beforeEach(() => {
   vi.useFakeTimers();
   current = makeState(); requests = [];
   Object.values(logs).forEach((log) => log.mockClear());
-  vi.stubGlobal('fetch', vi.fn(async (url, options) => {
-    requests.push({ path: url.replace('http://localhost:8770', ''), ...options, body: options.body && JSON.parse(options.body) });
+  // The piano page tools, driven through a fetch-shaped transport so a test can
+  // hold or fail one call: (path, { method, body }) → { ok, status, json }.
+  transport = vi.fn(async (url, options) => {
+    requests.push({ path: url, ...options, body: options.body && JSON.parse(options.body) });
     return { ok: true, json: async () => options.method === 'GET' ? structuredClone(current) : { ok: true, accepted: true } };
-  }));
+  });
+  window.daylight = { deviceId: 'piano', piano: {
+    bluetoothState: async () => (await transport('/bluetooth', { method: 'GET' })).json(),
+    bluetoothCommand: async (action, body) => (await transport(`/bluetooth/${action}`, { method: 'POST', body: JSON.stringify(body) })).json(),
+  } };
 });
-afterEach(() => { cleanup(); vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.clearAllTimers(); vi.useRealTimers(); delete window.daylight; });
 const mount = async () => { const result = render(<BluetoothPanel onBack={vi.fn()} />); await flush(); return result; };
 const sent = (path) => requests.filter((request) => request.path === `/bluetooth/${path}` && request.method === 'POST');
 
@@ -99,7 +106,7 @@ describe('Bluetooth in the piano kiosk', () => {
     current.devices = [device()];
     current.lastError = 'Pair the audio device before connecting';
     await mount();
-    fetch.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ ok: false, code: 'audio_failed', error: 'Pair the audio device before connecting' }) });
+    transport.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ ok: false, code: 'audio_failed', error: 'Pair the audio device before connecting' }) });
     await press('Connect audio');
     await press('Forget');
     await press('Confirm forget');
@@ -236,10 +243,10 @@ describe('Bluetooth in the piano kiosk', () => {
 
   const holdPairing = () => {
     const releases = [];
-    const base = fetch.getMockImplementation();
-    fetch.mockImplementation(async (url, options) => {
+    const base = transport.getMockImplementation();
+    transport.mockImplementation(async (url, options) => {
       if (options.method === 'POST' && url.endsWith('/bluetooth/pairing')) {
-        requests.push({ path: url.replace('http://localhost:8770', ''), ...options, body: JSON.parse(options.body) });
+        requests.push({ path: url, ...options, body: JSON.parse(options.body) });
         const reply = await new Promise((resolve) => { releases.push(resolve); });
         return { ok: true, json: async () => reply || ({ ok: true, accepted: true }) };
       }
@@ -326,7 +333,7 @@ describe('Bluetooth in the piano kiosk', () => {
   it('shows bridge errors and disables device commands when state becomes unavailable', async () => {
     current.devices = [device()];
     await mount();
-    fetch.mockResolvedValue({ ok: false, status: 403, json: async () => ({ ok: false, code: 'permission_denied', error: 'Bluetooth permission required' }) });
+    transport.mockResolvedValue({ ok: false, status: 403, json: async () => ({ ok: false, code: 'permission_denied', error: 'Bluetooth permission required' }) });
     await press('Connect audio');
     expect(screen.getByRole('alert')).toHaveTextContent('Bluetooth permission required');
     await tick();
@@ -336,7 +343,7 @@ describe('Bluetooth in the piano kiosk', () => {
   it('keeps a rejected command visible when status polling recovers', async () => {
     current.devices = [device()];
     await mount();
-    fetch.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ ok: false, code: 'audio_failed', error: 'Speaker rejected audio connection' }) });
+    transport.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ ok: false, code: 'audio_failed', error: 'Speaker rejected audio connection' }) });
     await press('Connect audio');
     await tick();
     expect(screen.getByRole('alert')).toHaveTextContent('Speaker rejected audio connection');

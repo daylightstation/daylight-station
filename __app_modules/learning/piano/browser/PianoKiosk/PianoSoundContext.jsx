@@ -37,10 +37,9 @@ export function PianoSoundProvider({ children }) {
   // instrument has no read-back — nothing can confirm a message landed.
   const effectsCfg = useMemo(() => ({
     dialect: config?.effects?.dialect === 'gs' ? 'gs' : 'gm2',
-    route: config?.effects?.route || 'pianobridge',
     transport: config?.effects?.transport === 'cc' ? 'cc' : 'sysex',
     resend: Number(config?.effects?.resend) > 0 ? Number(config.effects.resend) : 3,
-  }), [config?.effects?.dialect, config?.effects?.route, config?.effects?.transport, config?.effects?.resend]);
+  }), [config?.effects?.dialect, config?.effects?.transport, config?.effects?.resend]);
 
   // ── Onboard hardware: the configured device's voice + effects ──
   const [deviceVoice, setDeviceVoice] = useState(() => device?.voiceGroups?.[0]?.voices?.[0] || null);
@@ -79,10 +78,9 @@ export function PianoSoundProvider({ children }) {
    * That is the whole reason reverb/chorus never did anything.
    *
    * SysEx cannot come from the browser (the WebView is denied Web MIDI SysEx), so
-   * it goes over the piano-bridge APK. When that route is unavailable — no bridge
-   * (a laptop), or an older APK without `midi.raw` — fall back to the old CC path
-   * rather than sending nothing: harmless on this unit, and correct on any device
-   * that does honour CC.
+   * it goes over the Android app's piano page bridge. When that is unavailable
+   * (a laptop) fall back to the old CC path rather than sending nothing: harmless
+   * on this unit, and correct on any device that does honour CC.
    *
    * Returns 'sysex' or 'cc' so the log records which route actually carried it.
    */
@@ -99,8 +97,7 @@ export function PianoSoundProvider({ children }) {
       sendControlChange(fx.levelCC, eff.on ? eff.level : 0);
       return 'cc';
     }
-    const bridgeRoute = effectsCfg.route === 'pianobridge';
-    const ops = bridgeRoute && sendSysex
+    const ops = sendSysex
       ? planEffectSysex(name, eff, { dialect: effectsCfg.dialect, levelCC: fx.levelCC })
       : [];
     let sentAny = false;
@@ -114,7 +111,7 @@ export function PianoSoundProvider({ children }) {
       }
     }
     if (sentAny) return 'sysex';
-    logger.warn('piano.device.effect-fallback', { pianoId, name, route: effectsCfg.route, transport: effectsCfg.transport });
+    logger.warn('piano.device.effect-fallback', { pianoId, name, transport: effectsCfg.transport });
     sendControlChange(fx.typeCC, eff.type);
     sendControlChange(fx.levelCC, eff.on ? eff.level : 0);
     return 'cc';

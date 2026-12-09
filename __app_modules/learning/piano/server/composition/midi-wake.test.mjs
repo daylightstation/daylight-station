@@ -24,40 +24,27 @@ function setup(piano, contentControl) {
   };
   return { args, logs, opts: () => bridgeOpts };
 }
-const wake = { enabled: true, device_id: 'yellow-room-tablet', bridge_url: 'ws://old-bridge:8770' };
+const wake = { enabled: true, device_id: 'yellow-room-tablet' };
 const android = { provider: 'daylight-android', host: 'tablet.invalid', port: 8780, auth_ref: 'daylight-android' };
 
-test('default: the old bridge URL, unchanged', () => {
-  const s = setup({ midi_wake: wake }, { provider: 'fully-kiosk', host: 'tablet.invalid' });
-  assert.ok(createPianoMidiWake(s.args).pianoMidiWakeService);
-  assert.equal(s.opts().bridgeUrl, 'ws://old-bridge:8770');
-  assert.equal(s.opts().headers, undefined);
-  assert.equal(s.opts().relay, undefined, 'the old bridge keeps its /config relay (the adapter default)');
-});
-
-test('bridge_provider daylight-android: the control port socket with the token header, relaying through the setting', () => {
-  const s = setup({ bridge_provider: 'daylight-android', midi_wake: wake }, android);
+test('the control port socket with the token header, relaying through the setting', () => {
+  const s = setup({ midi_wake: wake }, android);
   assert.ok(createPianoMidiWake(s.args).pianoMidiWakeService);
   assert.equal(typeof s.opts().onRelayFailed, 'function');
   assert.deepEqual({ ...s.opts(), logger: undefined, onRelayFailed: undefined }, {
-    bridgeUrl: 'ws://tablet.invalid:8780/', headers: { 'X-Daylight-Token': TOKEN }, relay: 'setting', logger: undefined, onRelayFailed: undefined,
+    bridgeUrl: 'ws://tablet.invalid:8780/', headers: { 'X-Daylight-Token': TOKEN }, logger: undefined, onRelayFailed: undefined,
   });
   assert.ok(!JSON.stringify(s.logs).includes(TOKEN));
   assert.equal(s.logs.find((l) => l.event === 'piano-midi-wake.created').data.provider, 'daylight-android');
 });
 
-test('bridge_provider daylight-android needs no bridge_url', () => {
-  const s = setup({ bridge_provider: 'daylight-android', midi_wake: { enabled: true, device_id: 'yellow-room-tablet' } }, android);
-  assert.ok(createPianoMidiWake(s.args).pianoMidiWakeService);
-});
-
-test('bridge_provider daylight-android while the tablet still says fully-kiosk: an error, nothing starts', () => {
-  const s = setup({ bridge_provider: 'daylight-android', midi_wake: wake }, { provider: 'fully-kiosk', host: 'tablet.invalid' });
+test('a tablet whose content control is not the Android app: an error, nothing starts', () => {
+  const s = setup({ midi_wake: wake }, { provider: 'adb', host: 'tablet.invalid' });
   assert.equal(createPianoMidiWake(s.args).pianoMidiWakeService, null);
   assert.ok(s.logs.some((l) => l.event === 'piano-midi-wake.provider-mismatch' && l.level === 'error'));
 });
 
-// ── the hold reaches the device's own note wake, on both providers ──
+// ── the hold reaches the device's own note wake ──
 import { PianoMidiWakeService } from '../application/services/PianoMidiWakeService.mjs';
 import { PianoMidiBridgeAdapter } from '../adapters/bridge/PianoMidiBridgeAdapter.mjs';
 
@@ -79,8 +66,8 @@ function holdHarness(adapterOptions) {
   return { NOW, requests, service };
 }
 
-test('daylight-android: a manual hold sets power.wakeSuppressUntilSec, and waking on purpose clears it', async () => {
-  const h = holdHarness({ bridgeUrl: 'ws://tablet.invalid:8780/', headers: { 'X-Daylight-Token': TOKEN }, relay: 'setting' });
+test('a manual hold sets power.wakeSuppressUntilSec, and waking on purpose clears it', async () => {
+  const h = holdHarness({ bridgeUrl: 'ws://tablet.invalid:8780/', headers: { 'X-Daylight-Token': TOKEN } });
   h.service.suppressWakeUntil(h.NOW + 2 * 3_600_000);
   await h.service._relayDone();
   h.service.resumeWake();
@@ -91,19 +78,8 @@ test('daylight-android: a manual hold sets power.wakeSuppressUntilSec, and wakin
   ]);
 });
 
-test('piano-bridge: the same hold still goes to the old APK by read-merge-write of /config', async () => {
-  const h = holdHarness({ bridgeUrl: 'ws://old-bridge.invalid:8770' });
-  h.service.suppressWakeUntil(h.NOW + 60_000);
-  await h.service._relayDone();
-  assert.deepEqual(h.requests.map((r) => [r.method, r.url]), [
-    ['GET', 'http://old-bridge.invalid:8770/config'], ['POST', 'http://old-bridge.invalid:8770/config'],
-  ]);
-  assert.match(h.requests[1].body, /targetMac: kept/);
-  assert.match(h.requests[1].body, new RegExp(`fkbWakeSuppressUntilEpochMs: ${h.NOW + 60_000}`));
-});
-
 test('a failed relay arms the shared wake-hold sync the supervisor reconciles', () => {
-  const s = setup({ bridge_provider: 'daylight-android', midi_wake: wake }, android);
+  const s = setup({ midi_wake: wake }, android);
   createPianoMidiWake(s.args);
   const armed = [];
   const endpoint = { provider: 'daylight-android', httpBase: 'http://tablet.invalid:8780', headers: {} };

@@ -1,8 +1,7 @@
 import { pianoToolResponse, inDaylightShell } from './pianoPageTools.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import getLogger from '../../../../../frontend/src/lib/logging/Logger.js';
-import { bridgeHostPlausible } from './bridgeHost.js';
-import { TAP_URL, chunkBytes, splitMessages, newChunks, voiceChanges, dedupeChanges } from './bridgeMidiTap.js';
+import { chunkBytes, splitMessages, newChunks, voiceChanges, dedupeChanges } from './bridgeMidiTap.js';
 
 const MAX_CHANGES = 8;
 
@@ -13,7 +12,7 @@ const MAX_CHANGES = 8;
  *
  * @returns {{ state: 'off'|'unavailable'|'listening'|'error', changes: {ch,msb,lsb,pc,at}[], clear: () => void }}
  */
-export function useBridgeMidiTap({ enabled, intervalMs = 400, fetchImpl } = {}) {
+export function useBridgeMidiTap({ enabled, intervalMs = 400 } = {}) {
   const logger = useMemo(() => getLogger().child({ component: 'piano-midi-tap' }), []);
   const [state, setState] = useState('off');
   const [changes, setChanges] = useState([]);
@@ -21,12 +20,11 @@ export function useBridgeMidiTap({ enabled, intervalMs = 400, fetchImpl } = {}) 
 
   useEffect(() => {
     if (!enabled) { setState('off'); return undefined; }
-    if (!inDaylightShell() && !fetchImpl && !bridgeHostPlausible()) {
+    if (!inDaylightShell()) {
       setState('unavailable');
-      logger.info('piano.midi-tap.unavailable', { reason: 'no-bridge-host' });
+      logger.info('piano.midi-tap.unavailable', { reason: 'not-in-daylight-app' });
       return undefined;
     }
-    const doFetch = fetchImpl || ((...a) => fetch(...a));
     memo.current = { total: null, status: { status: 0 }, banks: {}, last: null };
     let stopped = false;
     let failures = 0;
@@ -35,7 +33,7 @@ export function useBridgeMidiTap({ enabled, intervalMs = 400, fetchImpl } = {}) 
 
     const poll = async () => {
       try {
-        const res = await pianoToolResponse('midiTap', [], () => doFetch(TAP_URL, { cache: 'no-store' }));
+        const res = await pianoToolResponse('midiTap', []);
         if (res.ok === false) throw new Error('MIDI tap unavailable');
         const body = await res.json();
         if (stopped) return;
@@ -66,7 +64,7 @@ export function useBridgeMidiTap({ enabled, intervalMs = 400, fetchImpl } = {}) 
       if (timer) clearTimeout(timer);
       logger.info('piano.midi-tap.stop', {});
     };
-  }, [enabled, intervalMs, fetchImpl, logger]);
+  }, [enabled, intervalMs, logger]);
 
   const clear = useMemo(() => () => setChanges([]), []);
   return { state, changes, clear };

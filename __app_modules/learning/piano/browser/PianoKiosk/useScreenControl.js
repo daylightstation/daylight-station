@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import getLogger from '../../../../../frontend/src/lib/logging/Logger.js';
 import { DaylightAPI } from '../../../../../frontend/src/lib/api.mjs';
-import * as fkb from '../../../../../frontend/src/lib/fkb.js';
+import * as kioskBridge from '../../../../../frontend/src/lib/kioskBridge.js';
 import { usePianoKioskConfig } from './PianoConfig.jsx';
 
 let _logger;
@@ -27,7 +27,7 @@ export function screenOffFailureMessage(res) {
  * useScreenControl — single source of truth for the manual "turn off the screen"
  * burn-in kill switch, shared by the connect gate and the settings sheet.
  *
- * `turnOffScreen()` prefers the FKB JS bridge (`fully.turnScreenOff()`) because
+ * `turnOffScreen()` prefers the kiosk bridge (`daylight.screen(false)`) because
  * it is instant and needs neither the network nor a configured `deviceId`. When
  * the bridge is absent (returns false), it falls back to the backend screen
  * override (`POST /api/v1/device/:deviceId/screen/override {state:'off'}`) — a
@@ -43,10 +43,10 @@ export function useScreenControl() {
   const deviceId = config?.screensaver?.deviceId ?? null;
 
   const turnOffScreen = useCallback(async () => {
-    // 1) FKB JS bridge — instant, no network, no deviceId required.
-    if (fkb.screenOff()) {
-      logger().info('piano.screen-control.off', { lever: 'fkb' });
-      return { ok: true, lever: 'fkb' };
+    // 1) Kiosk bridge — instant, no network, no deviceId required.
+    if (kioskBridge.screenOff()) {
+      logger().info('piano.screen-control.off', { lever: 'bridge' });
+      return { ok: true, lever: 'bridge' };
     }
 
     // 2) Backend fallback — only works when a deviceId is configured.

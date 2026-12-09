@@ -1,9 +1,9 @@
 /**
- * Where a device CLI (pbctl, pkctl, fkb, the piano MIDI checks) should connect.
+ * Where a device CLI (for example ata.cli.mjs) should connect.
  *
  * No CLI carries a household address. The target comes from, in order:
- *   1. a host env var (`PB_HOST=<ip>:8770`) — an explicit address wins;
- *   2. a device id (`PB_DEVICE=<id>`, or the CLI's own flag) looked up in the
+ *   1. a host env var (`ATA_HOST=<ip>:<port>`) — an explicit address wins;
+ *   2. a device id (`ATA_DEVICE=<id>`, or the CLI's own flag) looked up in the
  *      household device registry through the app API (`GET /api/v1/device/config`,
  *      base `$DAYLIGHT_BASE_URL`, default http://localhost:3111). The address is the
  *      device's `content_control.host`, else its top-level `host`.
