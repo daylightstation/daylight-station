@@ -20,6 +20,7 @@ import { resolveHouseholdEntry, resumePlan } from "./householdModel.js";
 import { useHouseholdActions, useScreenNamer } from "./useHousehold.js";
 import { SpotChooser } from "./SpotChooser.jsx";
 import { usePhoneKeeps } from "../cast/usePhoneKeeps.jsx";
+import { episodeContextOf } from '@shared-contracts/media/episodeContext.mjs';
 
 /** The household entry (spots) for an item, from whatever the start page already loaded. */
 function householdEntryFor(contentId) {
@@ -41,7 +42,13 @@ export function useItemVerbs() {
   const [choice, setChoice] = useState(null);
 
   const playLeaf = useCallback((item, entry, from) => {
-    const plan = resumePlan(entry === undefined ? householdEntryFor(item.id) : entry);
+    const record = entry === undefined ? householdEntryFor(item.id) : entry;
+    const plan = resumePlan(record);
+    // A TV episode plays in its show: the show begun at the episode, its later
+    // episodes after it (useContentDispatch `showId`). The household entry
+    // names the show (its grandparentId); a bare tile item does not.
+    const showId = episodeContextOf({ id: item.id, metadata: record ?? item }).showId ?? null;
+    if (showId) from = { ...from, showId };
     if (plan.kind === 'choose') {
       mediaLog.spotChoiceShown({ contentId: item.id, spots: plan.spots.length });
       setChoice({ item, spots: plan.spots, from });

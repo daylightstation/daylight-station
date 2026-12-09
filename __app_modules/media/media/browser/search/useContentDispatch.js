@@ -69,6 +69,28 @@ import { usePlayDestination } from "../habits/usePlayDestination.js";
 import { isContainerInput } from "../session/containerExpansion.js";
 import { mediaPlayContext, containerLaunch } from "../lib/mediaPlayContext.js";
 import { compactCollection } from '@shared-contracts/media/item-action.mjs';
+import { DaylightAPI } from "../../../../../frontend/src/lib/api.mjs";
+
+/**
+ * A TV episode's show begun at it (`/api/v1/queue/<show>?start=<episode>`): the
+ * episode, then the show's later episodes in order (rolling into the next
+ * season), at most MAX_QUEUE_ITEMS. Empty when the show cannot be read or does
+ * not list the episode.
+ */
+export async function showQueueFrom(showId, episodeId, { api = DaylightAPI } = {}) {
+  try {
+    const answer = await api(`api/v1/queue/${showId}?start=${encodeURIComponent(episodeId)}`);
+    const items = Array.isArray(answer?.items) ? answer.items : [];
+    const at = items.findIndex((entry) => entry?.contentId === episodeId);
+    if (at < 0) return [];
+    return items.slice(at, at + MAX_QUEUE_ITEMS).map((entry) => ({
+      id: entry.contentId, title: entry.title ?? null, thumbnail: entry.thumbnail ?? null, type: 'episode', itemType: 'leaf',
+    }));
+  } catch (error) {
+    mediaLog.showQueueFailed({ showId, contentId: episodeId, error: error?.message ?? String(error) });
+    return [];
+  }
+}
 
 // Screens that apply an item action's start position: Media sessions (named
 // browsers, and screens commanded over the websocket). Others load by URL and
@@ -178,10 +200,10 @@ export function useContentDispatch() {
     // `opts.collectionItems`: several leaf items played as one queue, in order
     // (playItemsAsQueue). The owner applies them as one item action.
     const collectionItems = Array.isArray(opts.collectionItems) && opts.collectionItems.length
-      ? opts.collectionItems.map(entry => withPlayContext(
+      ? opts.collectionItems.map((entry, index) => (index === 0 && entry.id === id ? input : withPlayContext(
         { ...(resultToQueueInput({ ...entry, id: entry.id }) ?? { contentId: entry.id, title: entry.title ?? null }), ...quality?.getOverrides(entry.id) },
         entry.id, entry, opts, { remote, resumed: false, container: false },
-      ))
+      )))
       : undefined;
     if (PLAY_KINDS.has(kind)) {
       // Only choices teach: a screen picked (Play on…, Play here), the aim,
@@ -314,6 +336,18 @@ export function useContentDispatch() {
   const dispatchLeafVerb = useCallback((verb, id, item, opts = {}) => {
     const kind = ({ upNext: 'playFirst', playOn: 'playNow', addOn: 'add' })[verb] ?? verb;
     if (!['playNow', 'add', 'playNext', 'playFirst', 'shuffle'].includes(kind)) return undefined;
+    // A TV episode played from Carry on or History (`opts.showId`, useItemVerbs):
+    // its show begun at it, the episode first (from its spot, or from `startAt`)
+    // and the later episodes after it, as one queue, here or on a screen.
+    if (kind === 'playNow' && typeof opts.showId === 'string' && opts.showId && !opts.collectionItems) {
+      const { showId, ...rest } = opts;
+      const dest = Array.isArray(rest.targetIds) ? { targetIds: rest.targetIds, source: 'chosen' } : destinationFor(item);
+      if (dest.source === 'ask') return 'ask';
+      showQueueFrom(showId, id).then((list) => {
+        runAction('playNow', id, item, list.length > 1 ? { ...rest, collectionItems: list } : rest);
+      });
+      return dest.targetIds.length > 0 ? 'cast' : 'local';
+    }
     if (controller || Object.keys(quality?.getOverrides(id) ?? {}).length || !['playNow', 'add'].includes(kind)) return runAction(kind, id, item, opts);
     const title = item?.title ?? null;
     const dest = Array.isArray(opts.targetIds) ? { targetIds: opts.targetIds, source: 'chosen' } : destinationFor(item);

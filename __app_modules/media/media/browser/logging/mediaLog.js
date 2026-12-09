@@ -290,6 +290,9 @@ export const mediaLog = {
   // (surface 'dock' = the box refocused, 'sheet' = the phone search reopened).
   searchReturned:         info('search.returned'),
   playSent:               info('play.sent'),
+  // An episode played in its show: the show's queue could not be read, so the
+  // episode plays alone (search/useContentDispatch.js showQueueFrom).
+  showQueueFailed:        warn('play.show-queue-failed'),
   // Info view warm-up (cast/usePrepareStart.js): the server prepared the
   // stream for the destination PLAY names, without touching the screen.
   playPrepared:           info('play.prepared'),
