@@ -194,6 +194,12 @@ check(intake.link_once(e, run=fake({"pw-link -o": (0, outputs), "pw-link -l": (0
       "both linked -> no-op")
 check(FL not in calls and FR not in calls, "both linked -> no pw-link calls")
 
+# pw-link -l fails: the listing is unknown, so nothing is linked
+calls.clear()
+check(intake.link_once(e, run=fake({"pw-link -o": (0, outputs), "pw-link -l": (1, "")})) is None,
+      "pw-link -l fails -> None")
+check(FL not in calls and FR not in calls, "pw-link -l fails -> no pw-link calls")
+
 # ensure_sink
 spawned = []
 def fake_spawn(argv, **kw):
@@ -218,7 +224,7 @@ check("-f mp3" in argv[2] and "pipe:1" in argv[2], "stream encodes mp3 to stdout
 try:
     intake.stream_argv({**e, "sink": "x'; rm -rf /"})
     check(False, "unsafe sink name rejected")
-except AssertionError:
+except ValueError:
     check(True, "unsafe sink name rejected")
 
 print("\n%d failure(s)" % len(FAILS))

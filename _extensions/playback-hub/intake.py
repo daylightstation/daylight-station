@@ -186,7 +186,9 @@ def link_once(entry, run=_run):
                  and p[:-len(":output_FL")] + ":output_FR" in ports), None)
     if not node:
         return None
-    _, links = run(["pw-link", "-l"])
+    rc, links = run(["pw-link", "-l"])
+    if rc != 0:
+        return None  # unknown listing: linking blind could double-link
     missing = _missing_channels(links, node, entry["sink"])
     for ch in missing:
         run(["pw-link", "%s:output_%s" % (node, ch), "%s:playback_%s" % (entry["sink"], ch)])
@@ -213,19 +215,16 @@ def _missing_channels(listing, node, sink):
             if not _port_linked(listing, "%s:output_%s" % (node, ch), "%s:playback_%s" % (sink, ch))]
 
 
-def _is_linked(listing, node, sink):
-    """Both channels linked into the sink."""
-    return not _missing_channels(listing, node, sink)
-
-
 def stream_argv(entry, bitrate_k=128):
     """Live MP3 of the phone's sink on stdout. Low latency: no read-ahead.
 
     The sink name is interpolated into `sh -c` and into the single-quoted -P
     block unquoted. That is safe only because ID_RE ([a-z0-9-]) restricts the
-    id it is built from; the assert keeps that guarantee explicit."""
+    id it is built from; the check keeps that guarantee explicit (and, unlike
+    an assert, survives `python -O`)."""
     sink = entry["sink"]
-    assert SINK_RE.match(sink), "unsafe sink name"
+    if not SINK_RE.match(sink or ""):
+        raise ValueError("unsafe intake sink name")
     return ["sh", "-c",
             "pw-record --target %s -P '{ stream.capture.sink=true node.name=%s-tap }' "
             "--format s16 --rate 48000 --channels 2 - "

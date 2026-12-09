@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""web.py intake API: list, state, command, the live MP3 stream and routing.
+
+Stdlib + the project's own web module only. No HTTP server is started: the
+handler is built with Handler.__new__ and its I/O methods are replaced, so the
+tests call the route methods directly. intake's D-Bus calls and the stream
+process are replaced with fakes.
+
+Run: python3 tests/test_web_intake.py
+"""
+import signal
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import web  # noqa: E402
+
+FAILED = 0
+RAN = 0
+
+
+def check(cond, msg):
+    global FAILED, RAN
+    RAN += 1
+    if not cond:
+        FAILED += 1
+        print(f"  FAIL: {msg}")
+
+
+DOC = {"intake": [{"id": "kc-s24", "name": "KC's S24",
+                   "mac": "DC:69:E2:E5:AB:E8", "controller": "hci8"}]}
+STATE = {"status": "playing", "position_ms": 1000,
+         "track": {"title": "T", "artist": "A", "album": "B", "duration_ms": 5000}}
+
+
+class Harness:
+    def __init__(self, body=None, connected=True, accept=True):
+        self.answers = []
+        self.commands = []
+        self.body = body
+        self.connected = connected
+        self.accept = accept
+        h = web.Handler.__new__(web.Handler)
+        h._read_body = lambda: self.body
+        h._json = lambda data, status=200: self.answers.append((data, status))
+        self.h = h
+
+    def send_command(self, entry, command):
+        self.commands.append((entry["id"], command))
+        return self.accept
+
+    def __enter__(self):
+        self._saved = (web._load_config_doc, web.intake.read_state,
+                       web.intake.is_connected, web.intake.send_command)
+        web._load_config_doc = lambda: DOC
+        web.intake.read_state = lambda entry: STATE
+        web.intake.is_connected = lambda entry: self.connected
+        web.intake.send_command = self.send_command
+        return self
+
+    def __exit__(self, *a):
+        (web._load_config_doc, web.intake.read_state,
+         web.intake.is_connected, web.intake.send_command) = self._saved
+
+    def last(self):
+        return self.answers[-1]
+
+
+# --- list ---------------------------------------------------------------------
+with Harness(connected=False) as t:
+    t.h._intake_list()
+    data, status = t.last()
+    check(status == 200, f"list 200 {t.last()}")
+    srcs = data.get("sources")
+    check(isinstance(srcs, list) and len(srcs) == 1, f"one source {data}")
+    s = srcs[0]
+    check(s["id"] == "kc-s24" and s["name"] == "KC's S24", f"id and name {s}")
+    check(s["state"] == STATE, "state from read_state")
+    check(s["connected"] is False, "connected from is_connected")
+    check(isinstance(s["sampled_at"], int) and s["sampled_at"] > 1_600_000_000_000, f"sampled_at ms {s}")
+    check(set(s) == {"id", "name", "connected", "state", "sampled_at"}, f"view keys {set(s)}")
+
+# --- state --------------------------------------------------------------------
+with Harness() as t:
+    t.h._intake_state("kc-s24")
+    data, status = t.last()
+    check(status == 200 and data["id"] == "kc-s24" and data["connected"] is True
+          and data["state"] == STATE, f"state view {t.last()}")
+    t.h._intake_state("nope")
+    check(t.last() == ({"ok": False, "error": "unknown intake source"}, 404), f"state unknown 404 {t.last()}")
+
+# --- command ------------------------------------------------------------------
+with Harness(body={"command": "pause"}) as t:
+    t.h._intake_command("kc-s24")
+    check(t.last() == ({"ok": True}, 200), f"command ok {t.last()}")
+    check(t.commands == [("kc-s24", "pause")], f"fake saw pause {t.commands}")
+for body in ({"command": "bogus"}, {}, None, ["pause"], "pause", {"command": None}, {"command": ["pause"]}):
+    with Harness(body=body) as t:
+        t.h._intake_command("kc-s24")
+        check(t.last() == ({"ok": False, "error": "unknown command"}, 400) and t.commands == [],
+              f"command body {body!r} -> 400, no call: {t.last()} {t.commands}")
+with Harness(body={"command": "next"}, accept=False) as t:
+    t.h._intake_command("kc-s24")
+    check(t.last() == ({"ok": False, "error": "phone did not accept the command"}, 502), f"refused 502 {t.last()}")
+with Harness(body={"command": "pause"}) as t:
+    t.h._intake_command("nope")
+    check(t.last()[1] == 404 and t.commands == [], f"command unknown 404 {t.last()}")
+# invalid JSON in the request body: treated as no command
+with Harness() as t:
+    del t.h._read_body
+    t.h.headers = {"Content-Length": "5"}
+    t.h.rfile = __import__("io").BytesIO(b"{bad!")
+    t.h._intake_command("kc-s24")
+    check(t.last() == ({"ok": False, "error": "unknown command"}, 400) and t.commands == [],
+          f"invalid JSON -> 400 {t.last()}")
+
+
+# --- stream -------------------------------------------------------------------
+class FakeStdout:
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+
+    def read1(self, n):
+        return self.chunks.pop(0) if self.chunks else b""
+
+
+class FakeProc:
+    pid = 4242
+
+    def __init__(self, chunks):
+        self.stdout = FakeStdout(chunks)
+        self.waited = False
+
+    def wait(self, timeout=None):
+        self.waited = True
+        return 0
+
+
+class Wfile:
+    def __init__(self, fail_after=None):
+        self.data = b""
+        self.writes = 0
+        self.fail_after = fail_after
+
+    def write(self, b):
+        if self.fail_after is not None and self.writes >= self.fail_after:
+            raise BrokenPipeError()
+        self.writes += 1
+        self.data += b
+
+
+def run_stream(iid, chunks, fail_after=None):
+    spawned, killed, headers, codes = [], [], [], []
+    proc = FakeProc(chunks)
+
+    def popen(argv, **kw):
+        spawned.append((argv, kw))
+        return proc
+
+    saved = (web._popen, web.os.killpg)
+    web._popen = popen
+    web.os.killpg = lambda pid, sig: killed.append((pid, sig))
+    try:
+        with Harness() as t:
+            h = t.h
+            h.wfile = Wfile(fail_after)
+            h.send_response = lambda code: codes.append(code)
+            h.send_header = lambda k, v: headers.append((k, v))
+            h.end_headers = lambda: None
+            h._intake_stream(iid)
+            return dict(spawned=spawned, killed=killed, headers=headers, codes=codes,
+                        data=h.wfile.data, proc=proc, answers=t.answers)
+    finally:
+        web._popen, web.os.killpg = saved
+
+
+r = run_stream("kc-s24", [b"ID3", b"abc", b"def"])
+check(r["codes"] == [200], f"stream 200 {r['codes']}")
+check(("Content-Type", "audio/mpeg") in r["headers"], f"audio/mpeg {r['headers']}")
+check(("Cache-Control", "no-store") in r["headers"], f"no-store {r['headers']}")
+check(r["data"] == b"ID3abcdef", f"stream bytes copied {r['data']!r}")
+check(len(r["spawned"]) == 1, "one process")
+argv, kw = r["spawned"][0]
+check(argv == web.intake.stream_argv(web.intake.read_entries(DOC)[0]), f"stream argv {argv}")
+check(kw.get("start_new_session") is True, "own process group")
+check(r["killed"] == [(4242, signal.SIGKILL)], f"group killed on EOF {r['killed']}")
+check(r["proc"].waited, "process reaped")
+
+r = run_stream("kc-s24", [b"a", b"b", b"c"], fail_after=1)
+check(r["data"] == b"a", f"stopped at disconnect {r['data']!r}")
+check(r["killed"] == [(4242, signal.SIGKILL)], f"group killed on BrokenPipe {r['killed']}")
+check(r["proc"].waited, "process reaped after disconnect")
+
+r = run_stream("nope", [b"x"])
+check(r["spawned"] == [] and r["killed"] == [], "unknown id -> no process")
+check(r["answers"] == [({"ok": False, "error": "unknown intake source"}, 404)], f"stream unknown 404 {r['answers']}")
+
+# --- features -----------------------------------------------------------------
+check("intake" in web.HUB_FEATURES, "intake advertised in HUB_FEATURES")
+
+
+# --- routing ------------------------------------------------------------------
+def route(method, path):
+    seen = []
+    h = web.Handler.__new__(web.Handler)
+    h.path = path
+    h._intake_list = lambda: seen.append(("list",))
+    h._intake_state = lambda iid: seen.append(("state", iid))
+    h._intake_stream = lambda iid: seen.append(("stream", iid))
+    h._intake_command = lambda iid: seen.append(("command", iid))
+    h.send_error = lambda code, *a: seen.append(("error", code))
+    getattr(h, method)()
+    return seen
+
+
+check(route("do_GET", "/api/intake") == [("list",)], "GET /api/intake -> list")
+check(route("do_GET", "/api/intake/kc-s24/state") == [("state", "kc-s24")], "GET state route")
+check(route("do_GET", "/api/intake/kc-s24/stream.mp3?t=1") == [("stream", "kc-s24")], "GET stream route")
+check(route("do_POST", "/api/intake/kc-s24/command") == [("command", "kc-s24")], "POST command route")
+check(route("do_GET", "/api/intake/kc-s24/bogus") == [("error", 404)], "GET bogus -> 404")
+check(route("do_GET", "/api/intake/kc-s24/command") == [("error", 404)], "GET command -> 404")
+check(route("do_POST", "/api/intake/kc-s24/state") == [("error", 404)], "POST state -> 404")
+check(route("do_GET", "/api/intake/kc-s24/state/extra") == [("error", 404)], "extra segment -> 404")
+
+print(f"Ran {RAN}, failed {FAILED}")
+sys.exit(1 if FAILED else 0)
