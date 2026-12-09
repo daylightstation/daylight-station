@@ -17,9 +17,8 @@ WORKDIR /usr/src/app
 # format rather than guess) if `gs` disappears from the image.
 RUN apk add --no-cache openssh-client git curl ffmpeg tzdata yq android-tools su-exec fluidsynth soundfont-timgm exiftool ghostscript
 
-# Set System Timezone
-ARG TZ=America/Los_Angeles
-ENV TZ=${TZ}
+# No TZ is baked in: the entrypoint takes it from the environment (TZ) or,
+# when that is unset, from system.yml's timezone. Neither set means UTC.
 
 # Layer 2: Build tools for native modules (canvas, etc.)
 RUN apk add --no-cache cairo-dev jpeg-dev pango-dev giflib-dev g++ build-base

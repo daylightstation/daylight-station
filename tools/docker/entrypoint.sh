@@ -5,9 +5,11 @@
 export DAYLIGHT_BASE_PATH="${PWD}"
 export DAYLIGHT_ENV="docker"
 
-# Set Timezone from system.yml if not overriden by env
+# Set the time zone from system.yml unless TZ is already set in the environment
 SYSTEM_YML="/usr/src/app/data/system/config/system.yml"
-if [ -f "$SYSTEM_YML" ]; then
+if [ -n "$TZ" ]; then
+    echo "Timezone configured from the environment: $TZ"
+elif [ -f "$SYSTEM_YML" ]; then
     FILE_TZ=$(yq '.timezone' "$SYSTEM_YML")
     if [ ! -z "$FILE_TZ" ] && [ "$FILE_TZ" != "null" ]; then
         export TZ="$FILE_TZ"
