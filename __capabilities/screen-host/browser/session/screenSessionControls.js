@@ -21,6 +21,13 @@
 //   addAutoContinueBatch(items)       append one batch as ONE queue operation → Promise<{ok}>
 //   powerOff(reason)                  turn this screen off (its /device/:id/off) → Promise<{ok}>;
 //                                     absent on a screen that cannot, which then never offers `off`
+//   resolveNextEpisodes({ current, exclude }) → Promise<items[]> the episodes after one in its show
+//
+// Next is never a dead end for a TV episode: when the queue's last item is an
+// episode, the episodes after it in its show are added (a batch, the next one
+// when the last of them starts), so Next and the natural end both play the
+// next episode, rolling into the next season. Not on Repeat (the queue loops)
+// or Shuffle (the order is not the show's). Stop and Stop after this stay a stop.
 import getLogger from '../../../../frontend/src/lib/logging/Logger.js';
 import {
   createDefaultSessionControls, isEndOfQueueMode, validateSessionActionParams, BASE_END_OF_QUEUE_MODES,
@@ -46,11 +53,14 @@ const ACTIVE_STATES = new Set(['playing', 'paused', 'buffering', 'loading', 'sta
 const VIDEO_FORMATS = new Set(['video', 'dash_video', 'hls_video']);
 
 const iso = (ms) => new Date(ms).toISOString();
+/** The `addedBy` of episodes added after a show's last queued episode. */
+export const NEXT_EPISODE_ADDED_BY = 'next-episode';
 
 /** An item is an episode when the catalog says so, or it carries show/season placement. */
 export function isEpisode(item) {
   if (!item) return false;
   if (item.type === 'episode' || item.metadata?.type === 'episode' || item.itemType === 'episode') return true;
+  if (typeof item.showId === 'string' && item.showId) return true;
   return VIDEO_FORMATS.has(item.format ?? item.mediaType) && !!item.grandparentTitle && !!item.parentTitle
     && Number.isFinite(item.itemIndex);
 }
@@ -141,6 +151,7 @@ export function createScreenSessionControls({
   let sleep = null;   // internal: { mode, minutes?, atEnd?, setAt, endsAt?, setPosition, fading, timers }
   let countdown = null; // internal: { next, current, seconds, endsAt, actions, timer, ticker }
   let refillFor = null;
+  let showExtendedFor = null;
   let disposed = false;
   let hadPlayback = false;
   // Auto-continue since the last human input: what was added (never re-added,
@@ -452,6 +463,7 @@ export function createScreenSessionControls({
         && (finished.queueItemId ? entry.queueItemId === finished.queueItemId : entry.contentId === finished.contentId);
       if (!same) clearCountdown('current-item-changed')?.actions?.release?.();
     }
+    extendShow(snap, entry);
     if (state.endOfQueue !== 'similar') return;
     const order = snap?.queue?.executionOrder;
     const isLast = Array.isArray(order) ? order.length <= 1 : snap?.queue?.currentIndex === (snap?.queue?.items?.length ?? 0) - 1;
@@ -460,6 +472,46 @@ export function createScreenSessionControls({
     refillFor = entry.queueItemId;
     logger().info('auto-continue.refill', { ownerId, contentId: entry.contentId });
     addContinuation(entry, { advanceAfter: false });
+  }
+
+  // --- Next episode ------------------------------------------------------
+  const isLastInQueue = (snap) => {
+    const order = snap?.queue?.executionOrder;
+    return Array.isArray(order) ? order.length <= 1 : snap?.queue?.currentIndex === (snap?.queue?.items?.length ?? 0) - 1;
+  };
+
+  /** The queue would end on a TV episode: add the episodes after it in its show. */
+  async function extendShow(snap, entry) {
+    if (!entry?.showId || !isEpisode(entry) || !isLastInQueue(snap)) return;
+    if (typeof ports.resolveNextEpisodes !== 'function') return;
+    if (state.endOfQueue === 'repeat' || snap?.config?.repeat === 'all' || snap?.config?.shuffle === true) return;
+    const key = entry.queueItemId ?? entry.contentId;
+    if (showExtendedFor === key) return;
+    showExtendedFor = key;
+    const startedGeneration = generation;
+    const queued = (snap?.queue?.items ?? []).map((it) => it.contentId).filter(Boolean);
+    let items = [];
+    try {
+      items = await ports.resolveNextEpisodes({ current: entry, exclude: queued }) ?? [];
+    } catch (err) {
+      logger().warn('next-episode.resolve-failed', { ownerId, contentId: entry.contentId, error: String(err?.message ?? err) });
+      items = [];
+    }
+    if (disposed || generation !== startedGeneration) return;
+    const latest = currentEntry(snapshot());
+    if ((latest?.queueItemId ?? latest?.contentId) !== key) return;
+    if (!items.length) {
+      logger().info('next-episode.none', { ownerId, contentId: entry.contentId, showId: entry.showId });
+      return;
+    }
+    const result = await ports.addAutoContinueBatch?.(items.map((it) => ({ ...it, addedBy: NEXT_EPISODE_ADDED_BY })));
+    if (result?.ok === false) {
+      logger().warn('next-episode.add-failed', { ownerId, code: result.code ?? null });
+      return;
+    }
+    logger().info('next-episode.added', {
+      ownerId, after: entry.contentId, showId: entry.showId, count: items.length, contentIds: items.map((it) => it.contentId),
+    });
   }
 
   // --- Notes / Put it back ----------------------------------------------
