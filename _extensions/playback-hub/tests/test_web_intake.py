@@ -50,11 +50,16 @@ class Harness:
         self.commands.append((entry["id"], command))
         return self.accept
 
+    def read_state(self, entry):
+        self.state_reads += 1
+        return STATE
+
     def __enter__(self):
+        self.state_reads = 0
         self._saved = (web._load_config_doc, web.intake.read_state,
                        web.intake.is_connected, web.intake.send_command)
         web._load_config_doc = lambda: DOC
-        web.intake.read_state = lambda entry: STATE
+        web.intake.read_state = self.read_state
         web.intake.is_connected = lambda entry: self.connected
         web.intake.send_command = self.send_command
         return self
@@ -76,8 +81,12 @@ with Harness(connected=False) as t:
     check(isinstance(srcs, list) and len(srcs) == 1, f"one source {data}")
     s = srcs[0]
     check(s["id"] == "kc-s24" and s["name"] == "KC's S24", f"id and name {s}")
-    check(s["state"] == STATE, "state from read_state")
+    check(s["state"] is None and t.state_reads == 0, "disconnected -> state None, read_state not called")
     check(s["connected"] is False, "connected from is_connected")
+with Harness(connected=True) as t:
+    t.h._intake_list()
+    s = t.last()[0]["sources"][0]
+    check(s["state"] == STATE and t.state_reads == 1, "connected -> state from read_state")
     check(isinstance(s["sampled_at"], int) and s["sampled_at"] > 1_600_000_000_000, f"sampled_at ms {s}")
     check(set(s) == {"id", "name", "connected", "state", "sampled_at"}, f"view keys {set(s)}")
 
@@ -150,12 +159,14 @@ class Wfile:
         self.data += b
 
 
-def run_stream(iid, chunks, fail_after=None):
+def run_stream(iid, chunks, fail_after=None, popen_error=None):
     spawned, killed, headers, codes = [], [], [], []
     proc = FakeProc(chunks)
 
     def popen(argv, **kw):
         spawned.append((argv, kw))
+        if popen_error:
+            raise popen_error
         return proc
 
     saved = (web._popen, web.os.killpg)
@@ -195,6 +206,15 @@ check(r["proc"].waited, "process reaped after disconnect")
 r = run_stream("nope", [b"x"])
 check(r["spawned"] == [] and r["killed"] == [], "unknown id -> no process")
 check(r["answers"] == [({"ok": False, "error": "unknown intake source"}, 404)], f"stream unknown 404 {r['answers']}")
+
+r = run_stream("kc-s24", [])
+check(r["codes"] == [] and r["headers"] == [], f"empty pipeline: no headers sent {r['codes']}")
+check(r["answers"] == [({"ok": False, "error": "no audio from intake"}, 503)], f"empty pipeline -> 503 {r['answers']}")
+check(r["killed"] == [(4242, signal.SIGKILL)] and r["proc"].waited, f"empty pipeline: group killed {r['killed']}")
+
+r = run_stream("kc-s24", [b"x"], popen_error=OSError("no sh"))
+check(r["answers"] == [({"ok": False, "error": "stream failed to start"}, 500)], f"spawn fails -> 500 {r['answers']}")
+check(r["killed"] == [] and r["codes"] == [], "spawn fails -> nothing to kill, no headers")
 
 # --- features -----------------------------------------------------------------
 check("intake" in web.HUB_FEATURES, "intake advertised in HUB_FEATURES")

@@ -1708,9 +1708,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return intake.read_entries(_load_config_doc())
 
     def _intake_view(self, entry):
+        connected = intake.is_connected(entry)
         return {"id": entry["id"], "name": entry["name"],
-                "connected": intake.is_connected(entry),
-                "state": intake.read_state(entry),
+                "connected": connected,
+                "state": intake.read_state(entry) if connected else None,
                 "sampled_at": int(time.time() * 1000)}
 
     def _intake_list(self):
@@ -1745,19 +1746,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
         entry = intake.find_entry(self._intake_entries(), iid)
         if not entry:
             return self._json({"ok": False, "error": "unknown intake source"}, 404)
-        proc = _popen(intake.stream_argv(entry), stdout=subprocess.PIPE,
-                      stderr=subprocess.DEVNULL, start_new_session=True,
-                      env={**os.environ, **intake.PW_ENV})
         try:
+            proc = _popen(intake.stream_argv(entry), stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, start_new_session=True,
+                          env={**os.environ, **intake.PW_ENV})
+        except OSError:
+            return self._json({"ok": False, "error": "stream failed to start"}, 500)
+        try:
+            # First chunk before the headers: a pipeline that exits at once
+            # (no sink, no encoder) answers 503 instead of an empty 200.
+            chunk = proc.stdout.read1(4096)
+            if not chunk:
+                return self._json({"ok": False, "error": "no audio from intake"}, 503)
             self.send_response(200)
             self.send_header("Content-Type", "audio/mpeg")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            while True:
-                chunk = proc.stdout.read1(4096)
-                if not chunk:
-                    break
+            while chunk:
                 self.wfile.write(chunk)
+                chunk = proc.stdout.read1(4096)
         except (BrokenPipeError, ConnectionResetError):
             pass
         finally:
