@@ -76,7 +76,7 @@ DAYLIGHT_CHANNEL=beta
 DAYLIGHT_PORT=3111
 ```
 
-`DAYLIGHT_CHANNEL=beta` is required for now. The Compose file defaults to the `stable` image tag, which does not exist until the first stable release. The `beta` tag is published nightly from `main` (see [Releasing](releasing.md#versions-and-channels)). In Option B, put these values in the existing stack's `.env`, or write the image tag and port into the service block directly.
+`DAYLIGHT_CHANNEL=beta` is required for now. The Compose file defaults to the `stable` image tag, which does not exist until the first stable release. The `beta` tag is published nightly from `main` (see [Releasing](releasing.md#versions-and-channels)), but the image may not be public yet. If `docker compose pull` in step 5 is denied, build the image from a checkout instead, as described under [Troubleshooting](#pull-denied). In Option B, put these values in the existing stack's `.env`, or write the image tag and port into the service block directly.
 
 **Join the services' Docker network.** Daylight reaches services by container name, which only works on a shared network. Add a `compose.override.yaml` as described in the integration checklist, [Before you start: one Docker network](install-integrations.md#before-you-start-one-docker-network). In Option B, add the network to the service block instead.
 
@@ -86,9 +86,11 @@ By default Daylight is reachable on the LAN at `http://<host>:3111`. Keep it tha
 
 > **Security: do not put Daylight on the internet behind a plain reverse proxy.**
 >
-> The server treats every request from a private network address (10.x, 172.16–31.x, 192.168.x) as a system administrator, with no sign-in. On the LAN that means any device that can reach the port has full admin access. Behind a reverse proxy (Nginx Proxy Manager, Traefik, Caddy, Cloudflare Tunnel), every request arrives from the proxy's private address, so **anyone who can reach the proxy gets admin access to the house**.
+> The server treats every request from a private or loopback address (10.x, 172.16–31.x, 192.168.x, 127.x, `::1`) as a system administrator, with no sign-in. On the LAN that means any device that can reach the port has full admin access. Behind a reverse proxy (Nginx Proxy Manager, Traefik, Caddy, Cloudflare Tunnel), every request arrives from the proxy's private address, so **anyone who can reach the proxy gets admin access to the house**.
 >
-> If the human wants access from outside the LAN, put an authentication layer in front that stops unauthenticated requests before they reach Daylight: a VPN such as Tailscale or WireGuard, Cloudflare Access, Authelia, or Authentik. Tell the human this before setting anything up, and let them choose.
+> Docker-published ports bypass host firewalls such as ufw, and a connection that goes through Docker's userland proxy (IPv6, or a hairpin connection) arrives from the bridge gateway, a 172.x address, so it is trusted too. Do not assume the port is private: **confirm** it cannot be reached from the internet over IPv4 or IPv6. On a host with a public address, publish the port on the LAN address only (`"<lan-ip>:3111:3111"` in the Compose file).
+>
+> If the human wants access from outside the LAN, put an authentication layer in front that stops unauthenticated requests before they reach Daylight: a VPN such as Tailscale or WireGuard, Cloudflare Access, Authelia, or Authentik. Anyone who passes that layer is a full system administrator, so its allow-list must hold only the household's admins. Tell the human this before setting anything up, and let them choose.
 
 ## 4. Add the starter configuration
 
@@ -114,6 +116,8 @@ The container's entrypoint changes the owner of everything under `data/` and `me
 docker compose pull
 docker compose up -d
 ```
+
+If the pull is denied or the manifest is unknown, the image is not public yet: [build it from a checkout](#pull-denied), then run only `docker compose up -d`.
 
 The first boot can take up to 6 minutes. The image's health check allows a 360-second start period, and the container reports `starting` until the server answers. Wait for `healthy`:
 
@@ -199,7 +203,7 @@ Any browser on the LAN can show a Daylight screen; a wall tablet in a kiosk brow
 - **Logs.** `docker logs daylight-station --tail 100` (or `docker compose logs daylight-station`). A configuration problem prints `Config validation failed:` followed by each error and the files that were checked.
 - **Every route answers 500 "Application not configured".** `data/system/config/system.yml` is missing. Redo step 4.
 - **The container exits at boot.** Usually `household.yml` names a user with no `data/users/<username>/profile.yml`, or `head` is not one of `users`. The log says which.
-- **`docker compose pull` fails with "denied" or "manifest unknown".** The image is not available to pull: the package may still be private, no nightly may have run yet, the channel may be `stable` (no stable release yet), or the host is ARM. Build the image from a checkout under the same name, then run `docker compose up -d` without pulling:
+- <a id="pull-denied"></a>**`docker compose pull` fails with "denied" or "manifest unknown".** The image is not available to pull: the package may still be private, no nightly may have run yet, the channel may be `stable` (no stable release yet), or the host is ARM. Build the image from a checkout under the same name, then run `docker compose up -d` without pulling:
 
   ```bash
   git clone https://github.com/daylightstation/daylight-station.git
