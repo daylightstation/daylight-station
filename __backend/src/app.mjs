@@ -835,7 +835,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   }
 
   // Typed-decision model (IDecisionGateway, TypeSafe Jev). Config-driven when
-  // integrations.yml declares `decision`; otherwise system/auth/jev.yml.
+  // integrations.yml declares `decision`; otherwise the system `jev` credential.
   let decisionGateway = householdAdapters?.has?.('decision') ? householdAdapters.get('decision') : null;
   const jevApiKey = configService.getSystemAuth?.('jev', 'api_key');
   if (!decisionGateway && jevApiKey) {
@@ -910,7 +910,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   // what it reports over HTTP reaches the bus as if sent on one (device-state for the
   // fleet and the picker, device-ack for the dispatch). Only devices whose
   // content_control.provider is phone-inbox are served.
-  const householdAuthReader = new YamlHouseholdAuthReader({ resolvePath: (rel) => dataService.household.resolvePath(rel) });
+  const householdAuthReader = new YamlHouseholdAuthReader({ configService });
   getPhoneInboxService({ logger: rootLogger.child?.({ module: 'phone-inbox' }) ?? rootLogger }).connect({
     serves: (deviceId) => configService.getDeviceConfig?.(deviceId)?.content_control?.provider === 'phone-inbox',
     publish: (message) => eventBus.publishAsClient?.(`phone-inbox:${message.deviceId}`, message),
@@ -3899,7 +3899,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   // Messaging domain (provides telegramAdapter for chatbots)
   // System bot config (bot_id, webhook_path per platform) from system/config/bots.yml
   const systemBots = configService.getSystemConfig('bots') || {};
-  // Webhook secret_token lives with the bot token in system/auth/telegram.yml;
+  // Webhook secret_token lives with the bot token in the system `telegram` credential;
   // bots.yml may still carry one (older layout).
   const telegramSecretFor = (bot) => {
     const auth = configService.getSystemAuth('telegram', bot);
@@ -3938,7 +3938,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     );
   }
 
-  // Load system-level bots from config (system/bots.yml + system/auth/telegram.yml)
+  // Load system-level bots from config (system/bots.yml + the system `telegram` credential)
   // This creates bot adapters that can be looked up by household messaging platform
   try {
     const botsLoaded = loadSystemBots({
@@ -4938,7 +4938,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   // in these services; the sub-routers are thin HTTP shells.
   const adminApiLogger = rootLogger.child({ module: 'admin-api' });
   // D5: the admin services decide WHICH config file; this store does the I/O.
-  const adminConfigStore = new YamlAdminConfigStore({ dataRoot: configService.getDataDir(),assertWritable:agendaOwnership.assertFileWritable });
+  const adminConfigStore = new YamlAdminConfigStore({ dataRoot: configService.getDataDir(), configService, assertWritable:agendaOwnership.assertFileWritable });
   const householdAdminService = new HouseholdAdminService({
     configStore: adminConfigStore,
     logger: adminApiLogger.child?.({ submodule: 'household' }) || adminApiLogger

@@ -9,8 +9,8 @@
 # the copy that runs no matter who pushes.
 #
 # No secrets live in this file. All three pattern sources are read at runtime:
-#   1. The FKB password, from $DAYLIGHT_BASE_PATH/data/household/auth/fullykiosk.yml
-#      (plus its URL-encoded form, since docs embed it in curl URLs).
+#   1. The FKB password, from the secrets provider (`secrets.cli.mjs get household
+#      fullykiosk password`, or $SECRET_GUARD_FKB_PASSWORD_CMD) (plus its URL-encoded form, since docs embed it in curl URLs).
 #   2. Extra ERE patterns, one per line (# comments allowed), from the gitignored
 #      .claude/secret-patterns.local.txt
 #   3. Setup identifiers (same format) from $DAYLIGHT_BASE_PATH/.claude/instance-patterns.txt
@@ -86,12 +86,14 @@ deny() {
 
 # ------------------------------------------------------- 1) FKB password ----
 BASE=$(grep -E '^DAYLIGHT_BASE_PATH=' "$(local_file .env)" 2>/dev/null | cut -d= -f2- | tr -d '"')
-AUTH="${SECRET_GUARD_AUTH_FILE:-$BASE/data/household/auth/fullykiosk.yml}"
-if [ -f "$AUTH" ]; then
-  PW=$(grep -E '^password:' "$AUTH" | sed 's/^password:[[:space:]]*//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')
+# Asked of the secrets provider, never read from a file: the credential may be
+# encrypted or live in Infisical. An unavailable provider means no password to scan for.
+FKB_PW_CMD="${SECRET_GUARD_FKB_PASSWORD_CMD:-node tools/cli/secrets.cli.mjs get household fullykiosk password}"
+PW=$(DAYLIGHT_BASE_PATH="$BASE" sh -c "$FKB_PW_CMD" 2>/dev/null | head -n 1)
+if [ -n "$BASE" ]; then
   if [ -n "$PW" ]; then
     if printf '%s' "$SCAN" | grep -qF -- "$PW"; then
-      deny "the commits being pushed contain the FKB password (source: data/household/auth/fullykiosk.yml). Tracked docs must keep the placeholder."
+      deny "the commits being pushed contain the FKB password (source: the household fullykiosk credential). Tracked docs must keep the placeholder."
     fi
     if command -v jq >/dev/null 2>&1; then
       PW_URI=$(jq -rn --arg v "$PW" '$v|@uri' 2>/dev/null)

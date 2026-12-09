@@ -14,7 +14,7 @@ export function createFeedServices(config) {
 
   const freshRSSAdapter = new FreshRSSFeedAdapter({
     freshrssHost,
-    dataService,
+    configService,
     logger,
   });
 

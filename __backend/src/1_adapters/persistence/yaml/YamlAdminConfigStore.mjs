@@ -11,6 +11,7 @@ import {
   writeFileAtomic,
 } from '#system/utils/FileIO.mjs';
 
+const SYSTEM_AUTH_PROBES = ['api_key', 'token', 'key', 'secret', 'password'];
 const DUMP_OPTS = { indent: 2, lineWidth: -1, noRefs: true, sortKeys: false };
 const ADMIN_ID_TO_APP = {
   fitness: 'fitness', finance: 'finance', gratitude: 'gratitude', shopping: 'harvest',
@@ -43,12 +44,14 @@ const hasRevisionPrecondition = content => Object.hasOwn(content || {}, 'expecte
 /** Filesystem/YAML implementation of the semantic admin config boundary. */
 export class YamlAdminConfigStore extends IAdminConfigStore {
   #dataRoot;
+  #configService;
 
-  constructor({ dataRoot,assertWritable=()=>{} }) {
+  constructor({ dataRoot, configService = null, assertWritable=()=>{} }) {
     super();
     if (!dataRoot) throw new Error('YamlAdminConfigStore requires dataRoot');
     this.#dataRoot = path.resolve(dataRoot);
     this.assertWritable=assertWritable;
+    this.#configService = configService;
   }
 
   #resolve(configPath) {
@@ -214,12 +217,14 @@ export class YamlAdminConfigStore extends IAdminConfigStore {
 
   readIntegrations() { return this.#readYaml('household/integrations.yml', {}); }
   readServices() { return this.#readYaml('system/config/services.yml', {}); }
+  // Whether a credential is held, asked of the secrets provider (never the files).
+  // System auth is keyed by field, so a provider counts when it holds a usual one.
   getProviderAuthLocations(provider) {
-    const household = this.#resolve(`household/auth/${provider}.yml`);
-    const system = this.#resolve(`system/auth/${provider}.yml`);
+    const config = this.#configService;
+    if (!config) return { household: false, system: false };
     return {
-      household: Boolean(household && fileExists(household)),
-      system: Boolean(system && fileExists(system)),
+      household: config.getHouseholdAuth(provider) != null,
+      system: SYSTEM_AUTH_PROBES.some(key => config.getSystemAuth(provider, key) != null),
     };
   }
 

@@ -34,7 +34,7 @@ import { existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { initConfigService, configService } from '#system/config/index.mjs';
 import { hydrateProcessEnvFromConfigs } from '#system/logging/config.mjs';
-import { DataService } from '#adapters/persistence/files/DataService.mjs';
+import { createSecretsProvider } from '#adapters/secrets/createSecretsProvider.mjs';
 import { FreshRSSFeedAdapter } from "../server/adapters/FreshRSSFeedAdapter.mjs";
 
 // ============================================================================
@@ -57,9 +57,8 @@ const dataDir = path.join(baseDir, 'data');
 const configDir = path.join(dataDir, 'system', 'config');
 
 hydrateProcessEnvFromConfigs(configDir);
-await initConfigService(dataDir);
+await initConfigService(dataDir, { secretsProviderFactory: createSecretsProvider });
 
-const dataService = new DataService({ configService });
 
 // ============================================================================
 // Parse CLI args
@@ -115,7 +114,7 @@ if (!freshrssHost) {
 
 const adapter = new FreshRSSFeedAdapter({
   freshrssHost,
-  dataService,
+  configService,
 });
 
 // ============================================================================
@@ -123,7 +122,7 @@ const adapter = new FreshRSSFeedAdapter({
 // ============================================================================
 
 async function greaderSubscribe(feedUrl, title, folder, username) {
-  const auth = dataService.user.read('auth/freshrss', username);
+  const auth = configService.getUserAuth('freshrss', username);
   if (!auth?.key) throw new Error('FreshRSS API key not configured');
 
   const body = new URLSearchParams();

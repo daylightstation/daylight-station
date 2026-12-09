@@ -215,10 +215,10 @@ export async function createDonow({
   const actionHandler = new DoNowActionHandler({ approvals, logger });
   // The approvals token is a SECRET, not app config: it is the only
   // authentication on `POST /approvals/:id/{approve,deny}`, so it lives in
-  // `household/auth/donow.yml` alongside every other service credential
+  // the household `donow` credential alongside every other service credential
   // rather than in `config/donow.yml`. Note `getHouseholdAuth` takes
   // (service, householdId) — the reverse of `getHouseholdAppConfig` — and
-  // returns null when the file is absent.
+  // returns null when none is set.
   const approvalsAuth = configService.getHouseholdAuth?.('donow', householdId) || {};
   if (!approvalsAuth.approvalsToken) {
     // Pre-existing posture, unchanged: a falsy expectedToken means the
