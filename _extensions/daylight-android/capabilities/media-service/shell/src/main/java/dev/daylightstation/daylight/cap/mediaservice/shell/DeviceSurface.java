@@ -6,11 +6,12 @@ import java.util.List;
 
 /**
  * Now playing as the device surface (ops spec 2026-12-07, phone device surface): one target at a
- * time, named in the header with what it is doing, a Switch chip, and under the transport the
+ * time, named in the header with what it is doing, a Switch chip, and under the deck the
  * device's own controls. The rules are here, apart from the views, so they can be tested.
  *
- * <p>A speaker and a screen use the same layout. The only difference is the controls row: a
- * screen has the D-pad; a speaker's volume is the phone's hardware keys, so it has no row.
+ * <p>Under the names and the status line, top to bottom: the control zone (the player face,
+ * or for a screen the D-pad face in the same box), the device rail (power on the left,
+ * volume on the right) and, for a screen, the Player / D-pad switch, always the last row.
  */
 final class DeviceSurface {
     private DeviceSurface() { }
@@ -27,22 +28,98 @@ final class DeviceSurface {
         return padOffered && !speaker ? Kind.SCREEN : Kind.SPEAKER;
     }
 
+    /** Where a target's Vol + / Vol − go: nowhere, home's hardware step (a screen), or its session (a speaker). */
+    enum VolumePath { NONE, HOME_STEP, SESSION }
+
     /**
-     * The device controls row under the transport. {@code row}: the row is drawn at all; {@code pad}: it has
-     * the D-pad button (the pad opens inline under it); {@code volumeKeys}: the hardware volume keys set the
-     * target's volume (nothing drawn for it).
+     * The device's own controls. {@code pad}: the control zone has a D-pad face and the switch is drawn
+     * under the rail; {@code power}: the rail's power button (home toggles it); {@code volume}: the rail's
+     * Vol − / Vol +, sent by {@code volumePath}; {@code volumeKeys}: the hardware volume keys set the target's
+     * volume (nothing drawn for them). {@code rail}: the rail is drawn at all.
      */
     static final class Controls {
-        final boolean row, pad, volumeKeys;
-        Controls(boolean row, boolean pad, boolean volumeKeys) { this.row = row; this.pad = pad; this.volumeKeys = volumeKeys; }
+        final boolean pad, power, volume, volumeKeys, rail;
+        final VolumePath volumePath;
+        Controls(boolean pad, boolean power, VolumePath volumePath, boolean volumeKeys) {
+            this.pad = pad;
+            this.power = power;
+            this.volumePath = volumePath;
+            this.volume = volumePath != VolumePath.NONE;
+            this.volumeKeys = volumeKeys;
+            this.rail = power || volume;
+        }
     }
 
-    static Controls controls(Kind kind) {
+    /**
+     * What a target offers. {@code power} is home's screen list's ("device", "screen", or empty for none);
+     * {@code homeVolume}: that list says its hardware level steps. A screen: the D-pad, and the rail's
+     * buttons only where home said so. A speaker: no D-pad and no power; its volume is the playback hub's,
+     * always there, through its session (the same path as the volume keys). This phone: none of it.
+     */
+    static Controls controls(Kind kind, String power, boolean homeVolume) {
         switch (kind) {
-            case SCREEN: return new Controls(true, true, true);
-            case SPEAKER: return new Controls(false, false, true);
-            default: return new Controls(false, false, false);
+            case SCREEN: return new Controls(true, powerKnown(power), homeVolume ? VolumePath.HOME_STEP : VolumePath.NONE, true);
+            case SPEAKER: return new Controls(false, false, VolumePath.SESSION, true);
+            default: return new Controls(false, false, VolumePath.NONE, false);
         }
+    }
+
+    /** The power kinds home names; anything else is no power button. */
+    static boolean powerKnown(String power) {
+        return "device".equals(power) || "screen".equals(power);
+    }
+
+    /**
+     * Which faces the control zone holds, as View visibilities {player, pad}. With a D-pad the face that is
+     * not up is INVISIBLE, never GONE: it keeps its share of the zone's height, so the zone is as tall as the
+     * taller face whichever is up and nothing under it (the rail, the switch) moves. Without one the pad is
+     * GONE and the zone is the player face.
+     */
+    static int[] faces(boolean hasPad, boolean padUp) {
+        final int visible = 0, invisible = 4, gone = 8;   // View.VISIBLE, INVISIBLE, GONE
+        if (!hasPad) return new int[] { visible, gone };
+        return padUp ? new int[] { invisible, visible } : new int[] { visible, invisible };
+    }
+
+    /**
+     * The face the zone turns to by itself, or null to leave it. A screen that becomes off or idle with
+     * nothing loaded (the bare deck) opens the D-pad: there is nothing for the player to press. When
+     * something loads, a pad the zone opened by itself goes back to the player; a pad the person chose
+     * stays. Only on a change of bareness, so a person's own switch is never overruled while it lasts.
+     */
+    static Boolean autoFace(Kind kind, boolean wasBare, boolean bare, boolean padUp, boolean padAuto) {
+        if (kind != Kind.SCREEN || wasBare == bare) return null;
+        if (bare) return padUp ? null : Boolean.TRUE;
+        return padUp && padAuto ? Boolean.FALSE : null;
+    }
+
+    /** What the status line says while a power press is out. */
+    static String powerAsking(String name) {
+        return "Switching " + name + "…";
+    }
+
+    /**
+     * What the status line says when home answered the power button: the state it turned it to, that it is
+     * still switching (no answer in time: a TV's power can take a minute to confirm), that a call holds it,
+     * or home's own words for the failure.
+     */
+    static String powerLine(String name, boolean accepted, Boolean on, String code, String error) {
+        if ("no_answer".equals(code)) return name + " is still switching";
+        if ("DEVICE_BUSY".equals(code)) return name + " is in a call";
+        if (!accepted) {
+            String why = error == null ? "" : error.trim();
+            return why.isEmpty() ? "Couldn't switch " + name : "Couldn't switch " + name + ": " + why;
+        }
+        if (on == null) return name + " switched";
+        return name + (on ? " is on" : " is off");
+    }
+
+    /** What the status line says after Vol + / Vol −: the level it landed on, or why it did not. */
+    static String volumeLine(String name, boolean accepted, int level, String error) {
+        if (accepted && level >= 0) return "Volume " + level + " on " + name;
+        if (accepted) return "Volume changed on " + name;
+        String why = error == null ? "" : error.trim();
+        return why.isEmpty() ? "Couldn't change the volume on " + name : "Couldn't change the volume on " + name + ": " + why;
     }
 
     /**

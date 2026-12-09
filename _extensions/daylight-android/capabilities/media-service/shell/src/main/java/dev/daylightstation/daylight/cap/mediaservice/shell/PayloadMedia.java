@@ -335,6 +335,38 @@ final class PayloadMedia {
         }
     }
 
+    /**
+     * The rail's power button on a screen: home toggles it ({@code power}: the screen list's "device" or
+     * "screen"). {ok, status, accepted, on?, code?, error?}.
+     */
+    String screenPower(String device, String power, long waitMs) throws Exception {
+        return railCall(new JSONObject().put("op", "screen-power").put("device", device).put("power", power), "power", waitMs);
+    }
+
+    /** The rail's Vol + / Vol − on a screen whose hardware level home steps. {ok, status, accepted, level?, error?}. */
+    String screenVolume(String device, boolean up, long waitMs) throws Exception {
+        return railCall(new JSONObject().put("op", "screen-volume").put("device", device).put("step", up ? "up" : "down"),
+                up ? "volume-up" : "volume-down", waitMs);
+    }
+
+    /** A rail press, recorded as the one record of remote control is (remote.command), with what became of it. */
+    private String railCall(JSONObject request, String control, long waitMs) throws Exception {
+        long at = android.os.SystemClock.elapsedRealtime();
+        String device = request.optString("device");
+        try {
+            String answer = port.call(request.toString(), waitMs);
+            JSONObject r = new JSONObject(answer);
+            UiTelemetry.note(OBSERVE, "remote.command", "device", device, "command", request.optString("op"), "control", control,
+                    "status", r.optInt("status", 0), "accepted", r.optBoolean("accepted", false),
+                    "code", r.optString("code", null), "ms", android.os.SystemClock.elapsedRealtime() - at);
+            return answer;
+        } catch (Exception failed) {
+            UiTelemetry.note(OBSERVE, "remote.command.failed", "device", device, "command", request.optString("op"), "control", control,
+                    "error", failed.getClass().getSimpleName(), "ms", android.os.SystemClock.elapsedRealtime() - at);
+            throw failed;
+        }
+    }
+
     /** One track's loudness curve and quality: {ok, levels:{samples, quality}} or {ok, none:true}. */
     String trackLevels(String contentId, int samples, long waitMs) throws Exception {
         return port.call(new JSONObject().put("op", "track-levels").put("id", contentId).put("samples", samples).toString(), waitMs);

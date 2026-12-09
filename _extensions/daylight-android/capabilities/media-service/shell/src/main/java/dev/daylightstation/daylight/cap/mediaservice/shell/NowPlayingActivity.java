@@ -77,15 +77,16 @@ import java.util.concurrent.Executors;
  *
  * Layout, after Plexamp (ops:docs/superpowers/specs/2026-11-26-phone-player-parity-design.md):
  * the device header (close, the target with what it is doing, search on it, Switch); the stage, which holds
- * the cover (swipe it to skip), the lyrics or the queue in its place; the track's
- * loudness as the seek bar, with elapsed and remaining (tap: total) beside it; artist,
- * title, album and year, centred; the audio quality; one transport row (previous, a large
- * play in a disc of the cover's color, next; long items put back and forward 10 s at its
- * edges); one row of icons: queue, lyrics, shuffle, more, repeat; and, for a screen, the
- * device controls row with the D-pad, which opens under it (DeviceSurface). The page
- * takes its colors from the cover (CoverColor, DaylightTheme.withAccent) over a soft,
- * blurred copy of it. A screen's volume is the hardware keys. The status line shows only
- * when something is not right, or a sleep timer is set.
+ * the cover (swipe it to skip), the lyrics or the queue in its place and takes whatever height is left;
+ * artist, title, album and year, centred; the audio quality; the status line; then the control zone:
+ * the player face (the track's loudness as the seek bar, with elapsed and remaining (tap: total) beside
+ * it; one transport row (previous, a large play in a disc of the cover's color, next; long items put
+ * back and forward 10 s at its edges); one row of icons: queue, lyrics, shuffle, more, repeat) or, for
+ * a screen, the D-pad face in the same box. Under it, for a screen or speaker, the device rail (power,
+ * Vol − / Vol +) and, for a screen, the Player / D-pad switch, always the last row (DeviceSurface).
+ * The page takes its colors from the cover (CoverColor, DaylightTheme.withAccent) over a soft, blurred
+ * copy of it. A remote target's volume is also the hardware keys. The status line shows only when
+ * something is not right, a press was answered, or a sleep timer is set.
  *
  * Not exported. Opened by this app only: the setup screen, a "player:" one-tap action
  * (through the payload's media/now-playing link) and both media notifications.
@@ -94,7 +95,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private static final String TAG = "Daylight-Media";
     static final String EXTRA_TARGET = "target";
     static final String LOCAL = "local";
-    /** Open with the D-pad open under the transport (a screen target only): the phone home's remote rows. */
+    /** Open on the D-pad face of the control zone (a screen target only): the phone home's remote rows. */
     static final String EXTRA_PAD = "pad";
     private static final String PREFS = "daylight.nowplaying";
     private static final int WAVE_SAMPLES = TrackDetail.WAVE_SAMPLES;
@@ -103,7 +104,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     private static final class Screen {
         final String id, name, type;
-        Screen(String id, String name, String type) { this.id = id; this.name = name; this.type = type; }
+        /** Home's screen list on it: its power kind ("device", "screen", "" none), its hardware volume steps; null: not said. */
+        final String power;
+        final Boolean volume;
+        Screen(String id, String name, String type, String power, Boolean volume) {
+            this.id = id; this.name = name; this.type = type; this.power = power; this.volume = volume;
+        }
     }
 
     /** The registry's device type as an icon: a picker row says what kind of thing it plays on. */
@@ -334,9 +340,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The device header (DeviceSurface): search on the target, and Switch (the target picker). */
     private ImageButton searchButton;
     private TextView reachLabel;
-    /** Under the deck (or the queue's strip): the device controls row and the D-pad that opens under it. */
+    /** Under the deck (or the queue's strip): the device rail and, for a screen, the Player / D-pad switch, the last row. */
     private LinearLayout deviceBox, controlsRow;
-    /** The switch under the deck on a screen: Player (the transport) or D-pad (the pad in its place). */
+    /** The device rail: power on the left, Vol − and Vol + on the right, each only where the target has it. */
+    private LinearLayout railRow;
+    private ImageButton powerButton, volumeDownButton, volumeUpButton;
+    /** The switch on a screen: Player (the player face) or D-pad (the pad face); the zone's page indicator. */
     private LinearLayout padSwitch;
     private TextView playerSide, padSide;
     private TextView leftEdgeNumber, rightEdgeNumber, clearButton;
@@ -344,8 +353,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private TextView speedButton;
     private FrameLayout leftEdgeBox, rightEdgeBox, stageBox;
     private LinearLayout player, pad;
-    /** Under the stage: the seek bar, names, transport and icon row (gone while the queue is open). */
+    /** Under the stage: the names, the status line and the control zone (gone while the queue is open). */
     private LinearLayout deck;
+    /**
+     * The control zone, last in the deck: the player face (seek row, transport, icon row) and, for a screen, the
+     * D-pad face in the same box. The face that is not up is INVISIBLE, so the zone keeps the taller face's height
+     * and the rail and switch under it never move (DeviceSurface.faces).
+     */
+    private FrameLayout controlZone;
+    private LinearLayout playerFace, seekRow;
     /**
      * The supporting pane of a wide window (EXPANDED and up, the cover stage): the deck, or the
      * queue's strip, beside the stage instead of under it (NowPlayingPanes). Empty otherwise.
@@ -359,13 +375,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private ImageView stripCover;
     private TextView stripTitle, stripBy;
     private ImageButton stripPlay, stripNext, stripQueue;
-    private TextView padStatus;
     private boolean padShown;
-    /** D-pad presses: one at a time, in order, apart from the player's reads and commands. */
+    /** The pad was opened by the zone itself (a bare deck, DeviceSurface.autoFace), not by the person. */
+    private boolean padAuto;
+    /** The last render's bare deck, for DeviceSurface.autoFace (a change of bareness only). */
+    private boolean wasBare;
+    /** D-pad and rail presses: one at a time, in order, apart from the player's reads and commands. */
     private ExecutorService padIo;
-    private final Runnable clearPadStatus = this::render;
-    /** Until when the pad's line shows a press's answer; after it, the screen's own status. */
-    private long padLineUntil;
+    /** The power button: home may take a minute to confirm a TV is on, and the pad must not wait behind it. */
+    private ExecutorService powerIo;
     /** A press still waiting this long is not sent: a late OK on a menu is worse than none (R5). */
     private static final long PAD_STALE_MS = 2000;
     private static final long PAD_REPEAT_FIRST_MS = 400, PAD_REPEAT_MS = 150;
@@ -385,6 +403,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         io = executor("Daylight-nowplaying");
         anchorIo = executor("Daylight-nowplaying-anchor");
         padIo = executor("Daylight-nowplaying-pad");
+        powerIo = executor("Daylight-nowplaying-power");
         artIo = executor("Daylight-nowplaying-art");
         // The waveform, chapters, lyrics and a text item's text are asked at the same time, never in a row.
         detailIo = Executors.newFixedThreadPool(4, r -> {
@@ -676,7 +695,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         main.removeCallbacks(sharePoll);
         main.removeCallbacks(hideOverlay);
         if (guardOff != null) { guardOff.run(); guardOff = null; }
-        for (ExecutorService e : new ExecutorService[] { io, artIo, padIo, detailIo, startIo }) if (e != null) e.shutdownNow();
+        for (ExecutorService e : new ExecutorService[] { io, artIo, padIo, powerIo, detailIo, startIo }) if (e != null) e.shutdownNow();
         // An anchor on its way still reaches the payload (it keeps it if home is away): not interrupted.
         if (anchorIo != null) anchorIo.shutdown();
         if (textStage != null) textStage.release();
@@ -686,7 +705,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** Back leaves the lyrics or the queue for the cover before it leaves the screen. */
     @Override public void onBackPressed() {
         if (VideoLayout.backExitsFullscreen(layoutMode)) { toggleFullscreen(); return; }
-        if (padShown) { showPad(false); return; }
+        // The D-pad is a face of the control zone, not a panel over it: Back leaves the screen as from the player.
         // Back only goes to the cover: it is not remembered as the person's choice of stage.
         if (stage != Stage.ART) { setStage(Stage.ART); return; }
         note("player.dismiss", "how", "back");
@@ -738,7 +757,85 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (layoutMode.overlaysControls() && overlayShown) armAutoHide(true);
         boolean mine = false;
         try { mine = dismissTouch(e); } catch (RuntimeException never) { /* the gesture never breaks the screen */ }
+        // Sideways on the control zone's background flips its face (ZoneSwipe); never while the close drag has it.
+        if (!mine) try { mine = zoneTouch(e); } catch (RuntimeException never) { /* nor does this one */ }
         return mine || super.dispatchTouchEvent(e);
+    }
+
+    // ── swipe sideways on the control zone ───────────────────────────────────
+
+    private ZoneSwipe zoneRule;
+    private float zoneX, zoneY;
+    private boolean zoneArmed, zoneSwiping;
+
+    /**
+     * A sideways swipe on the zone's own background flips between the player and the D-pad (ZoneSwipe has the
+     * rules), an accelerator for the switch. Seen here, beside the swipe down to close: that one lets go of any
+     * drag that goes sideways, and this one of any that goes down, so they never both take a drag.
+     */
+    private boolean zoneTouch(MotionEvent e) {
+        if (controlZone == null || root == null) return false;
+        if (zoneRule == null) {
+            zoneRule = new ZoneSwipe(getResources().getDisplayMetrics().density,
+                    android.view.ViewConfiguration.get(this).getScaledTouchSlop());
+        }
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            zoneX = e.getRawX();
+            zoneY = e.getRawY();
+            zoneSwiping = false;
+            zoneArmed = zoneMayStart((int) zoneX, (int) zoneY);
+            return false;
+        }
+        if (!zoneArmed) return false;
+        if (dismissDragging) { zoneArmed = false; return false; }
+        float dx = e.getRawX() - zoneX, dy = e.getRawY() - zoneY;
+        switch (action) {
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (!zoneSwiping) zoneArmed = false;
+                return zoneSwiping;
+            case MotionEvent.ACTION_MOVE:
+                if (!zoneSwiping) {
+                    ZoneSwipe.Move m = zoneRule.decide(dx, dy);
+                    if (m == ZoneSwipe.Move.NOT_MINE) { zoneArmed = false; return false; }
+                    if (m == ZoneSwipe.Move.UNDECIDED) return false;
+                    zoneSwiping = true;
+                    // Whatever had the touch lets go of it.
+                    MotionEvent cancel = MotionEvent.obtain(e);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL: {
+                zoneArmed = false;
+                if (!zoneSwiping) return false;
+                zoneSwiping = false;
+                Boolean to = action == MotionEvent.ACTION_UP ? zoneRule.flipTo(dx, dy, padShown) : null;
+                if (to != null) {
+                    tick(controlZone);
+                    note("device.pad-swipe", "to", to ? "pad" : "player");
+                    showPad(to);
+                }
+                return true;
+            }
+            default:
+                return zoneSwiping;
+        }
+    }
+
+    /** Whether a touch here may become a sideways flip: on the zone of a target with a D-pad, off every key and control. */
+    private boolean zoneMayStart(int x, int y) {
+        boolean twoFaces = remote() && deck.isShown() && zoneControls().pad;
+        if (!twoFaces) return false;
+        List<View> under = viewsAt(root, x, y, new ArrayList<>());
+        boolean onZone = under.contains(controlZone), onControl = false;
+        for (View v : under) {
+            if (v == controlZone || v == playerFace || v == pad) continue;
+            if (v.isClickable() || v.isLongClickable() || v.getTag(R.id.daylight_np_own_drag) != null) onControl = true;
+        }
+        return ZoneSwipe.mayStart(true, onZone, onControl, dismissDragging);
     }
 
     private boolean dismissTouch(MotionEvent e) {
@@ -949,6 +1046,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         remoteLocked = "";
         earlyExtras = null;
         shownArtwork = null;
+        // A pad the zone opened for the last target (a bare deck) does not carry over; one the person chose does.
+        // The zone opens it again for this target if it is bare.
+        if (padShown && padAuto) showPad(false);
+        padAuto = false;
+        wasBare = false;
         clock.reset();
         pickedSnapshot = snapshot;
         // From the first frame, what that target is playing (the picker's answer, the mini player's entry).
@@ -971,7 +1073,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 JSONArray items = reply.optJSONArray("items");
                 for (int i = 0; items != null && i < items.length(); i++) {
                     JSONObject s = items.getJSONObject(i);
-                    found.add(new Screen(s.getString("id"), s.optString("name", s.getString("id")), s.optString("type", "")));
+                    // wakeable is there whenever home's screen list was read for it: then power and volume are said too.
+                    boolean said = s.has("wakeable");
+                    found.add(new Screen(s.getString("id"), s.optString("name", s.getString("id")), s.optString("type", ""),
+                            said ? s.optString("power", "") : null, said ? s.optBoolean("volume", false) : null));
                 }
                 if (!reply.optBoolean("ok", false)) problem = "Screens unavailable";
             } catch (Exception unavailable) {
@@ -982,7 +1087,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 screens.clear();
                 screens.addAll(found);
                 SharedPreferences.Editor e = prefs().edit();
-                for (Screen sc : found) e.putString("type:" + sc.id, sc.type);
+                for (Screen sc : found) {
+                    e.putString("type:" + sc.id, sc.type);
+                    // What the rail offers, kept so it is drawn at once on the next open; left as it was when home's list did not answer.
+                    if (sc.power != null) e.putString("power:" + sc.id, DeviceSurface.powerKnown(sc.power) ? sc.power : "");
+                    if (sc.volume != null) e.putBoolean("volume:" + sc.id, sc.volume);
+                }
                 e.apply();
                 screensProblem = p;
                 if (!LOCAL.equals(target)) {
@@ -1754,7 +1864,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         deck.setLayoutParams(dlp);
         player.setLayoutParams(plp);
         topBar.setLayoutParams(tlp);
-        View seekRow = deck.getChildAt(0);
         ((LinearLayout.LayoutParams) seekRow.getLayoutParams()).topMargin = over ? dp(Space.XS) : dp(Space.L);
         ((LinearLayout.LayoutParams) transport.getLayoutParams()).topMargin = over ? 0 : dp(Space.L);
         ((LinearLayout.LayoutParams) bottom.getLayoutParams()).topMargin = over ? 0 : dp(Space.M);
@@ -2782,13 +2891,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             wave.setSamples(null);
             wave.setMarks(null, -1, 0);
             detailFor = "";   // the old item's detail loads again if it turns out to stay
-            // A start from the idle panel (a screen's shelf, search): that panel hid the title, the seek row and the
-            // transport; the start shows them again, with the ring, unless the D-pad is up in their place.
+            // A start from the idle panel (this phone's or a speaker's: that panel hid the title, the seek row and the
+            // transport); the start shows them again, with the ring. A screen's player face never hid them.
             title.setVisibility(View.VISIBLE);
-            int startRows = padShown ? View.GONE : View.VISIBLE;
-            deck.getChildAt(0).setVisibility(startRows);   // the seek row
-            transport.setVisibility(startRows);
-            bottom.setVisibility(startRows);
+            showPlayerRows(true);
             renderArtwork(begun.art.isEmpty() ? null : Uri.parse(begun.art), true);
             renderTargets();
             tickPosition();
@@ -2852,11 +2958,17 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // A failure or a volume change still speaks on a bare deck; the idle state itself is the title's.
         boolean quietStatus = bareDeck && failedStart == null && volumeLine.isEmpty();
         if (quietStatus) status.setVisibility(View.GONE);
-        // The player's rows and the D-pad are never on screen together: the pad takes their place.
-        int deckRows = bareDeck || padShown ? View.GONE : View.VISIBLE;
-        deck.getChildAt(0).setVisibility(deckRows);   // the seek row
-        transport.setVisibility(deckRows);
-        bottom.setVisibility(deckRows);
+        // A screen's zone keeps its height with nothing loaded: the D-pad opens in it (DeviceSurface.autoFace), and
+        // a pad it opened by itself goes back to the player when something loads. This phone and a speaker have no
+        // pad: their empty seek row, transport and icon row (nothing to press) give their height to the panel.
+        DeviceSurface.Kind zoneKind = deviceKind();
+        Boolean autoPad = DeviceSurface.autoFace(zoneKind, wasBare, bareDeck, padShown, padAuto);
+        wasBare = bareDeck;
+        if (autoPad != null) {
+            showPad(autoPad, true);
+            padAuto = autoPad;
+        }
+        showPlayerRows(!bareDeck || zoneKind == DeviceSurface.Kind.SCREEN);
 
         boolean playing = active(c);
         drawPlayPause(playing, PlayCue.between(remote() ? remoteStatus : "", false, bufferingToPlay(c)));
@@ -2923,9 +3035,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (reopenText && c != null && !hasItem) reopenText = false;
         if (stage == Stage.TEXT && !textItem && !awaitingItem) setStage(Stage.ART);
         if (!hasItem && stage != Stage.ART && !awaitingItem) setStage(Stage.ART);
-
-        // On the pad, the screen's own state (off, not on, can't reach home) when no press is being answered.
-        if (padShown && SystemClock.elapsedRealtime() >= padLineUntil) padStatus.setText(quietStatus ? "" : line);
 
         loadDetail(hasItem ? c.getCurrentMediaItem() : null);
         // After loadDetail: the stage holds this item's state (a new item's header never shows the last text's title).
@@ -3985,6 +4094,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         QueueChrome chrome = QueueChrome.of(s == Stage.QUEUE, s == Stage.TEXT, twoPane);
         deck.setVisibility(chrome.deck ? View.VISIBLE : View.GONE);
         strip.setVisibility(chrome.strip ? View.VISIBLE : View.GONE);
+        // The D-pad face is in the deck: a stage that takes the deck away puts it back to the player.
+        if (!chrome.deck && padShown) showPad(false);
         if (s == Stage.QUEUE) {
             fillQueue();
             scrollQueueToCurrent();
@@ -4623,8 +4734,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /**
-     * The device header and the controls row (DeviceSurface): the target's kind, name and what it is doing; search
-     * and Switch; under the transport the D-pad button for a screen (a speaker's volume is the hardware keys).
+     * The device header and the device's own controls (DeviceSurface): the target's kind, name and what it is doing;
+     * search and Switch; under the deck the rail and, for a screen, the Player / D-pad switch.
      */
     private void renderTargets() {
         targetIcon.setImageResource(targetIcon(target));
@@ -4671,27 +4782,42 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         }
     }
 
-    /** The controls row under the transport, and the pad under it while open: a screen only. */
-    private void renderDevice(DeviceSurface.Kind kind) {
-        DeviceSurface.Controls controls = DeviceSurface.controls(kind);
-        boolean chrome = !layoutMode.hidesAllChrome() && !layoutMode.overlaysControls();
-        if (!controls.pad && padShown) showPad(false);
-        deviceBox.setVisibility(controls.row && chrome ? View.VISIBLE : View.GONE);
-        // With the pad open the deck keeps the transport and the title; the album and quality lines give their
-        // height to the stage, so the stage keeps a usable box on a phone held upright.
-        if (padShown) {
-            albumLine.setVisibility(View.GONE);
-            qualityLine.setVisibility(View.GONE);
-            padCompacted = true;
-        } else if (padCompacted && starting == null) {
-            // The album line comes back with the names on this render; the quality line is drawn only on a detail answer.
-            padCompacted = false;
-            showQuality();
-        }
+    /** What the target offers (DeviceSurface.controls): its kind, and what home's screen list said of it. */
+    private DeviceSurface.Controls zoneControls() {
+        return DeviceSurface.controls(deviceKind(), powerOf(target), homeVolume(target));
     }
 
-    /** The pad hid the album and quality lines (renderDevice); the quality line is put back when it closes. */
-    private boolean padCompacted;
+    /** The screen list's power kind for a player ("device", "screen"; "" when none or not said), kept across opens. */
+    private String powerOf(String id) { return prefs().getString("power:" + id, ""); }
+
+    /** The screen list says home steps this player's hardware volume. */
+    private boolean homeVolume(String id) { return prefs().getBoolean("volume:" + id, false); }
+
+    /**
+     * The device's own controls under the deck: the rail (power, Vol − / Vol +) for a screen or speaker, the
+     * switch for a screen, and which faces the control zone holds. Nothing here changes with the face that is up.
+     */
+    private void renderDevice(DeviceSurface.Kind kind) {
+        DeviceSurface.Controls controls = DeviceSurface.controls(kind, powerOf(target), homeVolume(target));
+        boolean chrome = !layoutMode.hidesAllChrome() && !layoutMode.overlaysControls();
+        if (!controls.pad && padShown) showPad(false);
+        deviceBox.setVisibility((controls.pad || controls.rail) && chrome ? View.VISIBLE : View.GONE);
+        railRow.setVisibility(controls.rail ? View.VISIBLE : View.GONE);
+        controlsRow.setVisibility(controls.pad ? View.VISIBLE : View.GONE);
+        // An absent button keeps its place (INVISIBLE), so power stays left and volume right.
+        powerButton.setVisibility(controls.power ? View.VISIBLE : View.INVISIBLE);
+        int volume = controls.volume ? View.VISIBLE : View.INVISIBLE;
+        volumeDownButton.setVisibility(volume);
+        volumeUpButton.setVisibility(volume);
+        // A speaker's volume is its session's: pressable once its player offers it, as the volume keys are.
+        boolean volumeLive = controls.volumePath != DeviceSurface.VolumePath.SESSION || can(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS);
+        if (volumeDownButton.isEnabled() != volumeLive) { enable(volumeDownButton, volumeLive); enable(volumeUpButton, volumeLive); }
+        String name = targetName;
+        powerButton.setContentDescription("Power, " + name);
+        volumeDownButton.setContentDescription("Volume down, " + name);
+        volumeUpButton.setContentDescription("Volume up, " + name);
+        syncFaces(false);
+    }
 
     /** The header's search: on a screen or speaker it is scoped to it (a result tapped there plays on it). */
     private void openSearch() {
@@ -5088,58 +5214,121 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      */
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
         boolean up = keyCode == KeyEvent.KEYCODE_VOLUME_UP, down = keyCode == KeyEvent.KEYCODE_VOLUME_DOWN;
-        if ((up || down) && remote() && can(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS)) {
-            // The level is worked out from the one before and set outright, so what the line
-            // says, the player's placeholder and what the screen is asked for are one number.
-            int level = Math.max(0, Math.min(100, controller.getDeviceVolume() + (up ? 1 : -1) * ScreenCommands.VOLUME_STEP));
-            controller.setDeviceVolume(level, 0);
-            volumeLine = "Volume " + level + " on " + targetName;
-            main.removeCallbacks(clearVolumeLine);
-            main.postDelayed(clearVolumeLine, 1500);
-            render();
-            return true;
-        }
+        if ((up || down) && stepSessionVolume(up)) return true;
         return super.onKeyDown(keyCode, event);
+    }
+
+    /**
+     * One volume step through the target's session (the volume keys, and a speaker's rail buttons): false when
+     * the target is this phone or its player does not offer volume.
+     */
+    private boolean stepSessionVolume(boolean up) {
+        if (!remote() || !can(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS)) return false;
+        // The level is worked out from the one before and set outright, so what the line
+        // says, the player's placeholder and what the screen is asked for are one number.
+        int level = Math.max(0, Math.min(100, controller.getDeviceVolume() + (up ? 1 : -1) * ScreenCommands.VOLUME_STEP));
+        controller.setDeviceVolume(level, 0);
+        volumeLine = "Volume " + level + " on " + targetName;
+        main.removeCallbacks(clearVolumeLine);
+        main.postDelayed(clearVolumeLine, 1500);
+        render();
+        return true;
     }
 
     // ── the D-pad: the phone as a TV remote for a screen-framework screen ─────
 
     /**
-     * Switches between the player and the D-pad (DeviceSurface): never both on screen. The pad takes the place of
-     * the seek row, the transport and the row under it; the title and the status line stay, so it is clear what is
-     * playing. The Player / D-pad switch under the deck shows which side is up.
+     * The person's switch between the player and the D-pad (the switch, a swipe on the zone, a remote row's
+     * EXTRA_PAD): the face that is up. A pad the person chose is never put away by the zone itself.
      */
     private void showPad(boolean on) {
-        boolean want = on && remote() && DeviceSurface.controls(deviceKind()).pad;
+        padAuto = false;
+        showPad(on, false);
+    }
+
+    /**
+     * Switches the control zone between the player face and the D-pad face (DeviceSurface): one box, the two
+     * faces crossfading in it, so nothing outside the zone moves. {@code auto}: the zone did it (a bare deck).
+     */
+    private void showPad(boolean on, boolean auto) {
+        boolean want = on && remote() && zoneControls().pad;
+        // The queue and the text stage take the deck away: the pad comes up over the cover.
+        if (want && (stage == Stage.QUEUE || stage == Stage.TEXT)) setStage(Stage.ART);
         boolean was = padShown;
         padShown = want;
-        pad.animate().cancel();
-        if (want && !was) {
-            pad.setVisibility(View.VISIBLE);
-            pad.setAlpha(0f);
-            pad.setTranslationY(dp(24));
-            pad.animate().alpha(1f).translationY(0f).setDuration(180).start();
-        } else if (!want) {
-            pad.setAlpha(1f);
-            pad.setTranslationY(0f);
-            pad.setVisibility(View.GONE);
-        }
-        // The switch stays: it says which side is up and goes back to the other.
+        syncFaces(was != padShown);
+        // The switch says which side is up.
         paintPadSwitch();
         if (was != padShown) {
-            note("device.pad", "open", padShown);
-            Log.i(TAG, "now playing pad " + (padShown ? "shown" : "hidden") + " for " + target);
+            note("device.pad", "open", padShown, "auto", auto);
+            Log.i(TAG, "now playing pad " + (padShown ? "shown" : "hidden") + (auto ? " by the zone" : "") + " for " + target);
             render();
         }
     }
 
+    /** One crossfade between the faces, the same both ways. */
+    private static final long FACE_MS = 120;
+    /** The visibility each face was last sent to (-1: not yet), so a render never restarts a running fade. */
+    private int playerWant = -1, padWant = -1;
+
     /**
-     * The device's own controls, under the deck: the controls row (a screen's D-pad button) and the pad itself,
-     * closed until asked for. Built once; renderDevice shows it for a target that has controls.
+     * The zone's faces as DeviceSurface.faces says: the one not up is INVISIBLE (a screen) or the pad GONE
+     * (no D-pad, or the controls laid over a picture). {@code animate}: crossfade, else set at once.
+     */
+    private void syncFaces(boolean animate) {
+        if (controlZone == null) return;
+        boolean chrome = !layoutMode.hidesAllChrome() && !layoutMode.overlaysControls();
+        boolean hasPad = remote() && chrome && zoneControls().pad;
+        int[] vis = DeviceSurface.faces(hasPad, hasPad && padShown);
+        playerWant = fade(playerFace, playerWant, vis[0], animate);
+        padWant = fade(pad, padWant, vis[1], animate);
+    }
+
+    private int fade(View face, int was, int want, boolean animate) {
+        if (was == want) return want;
+        face.animate().cancel();
+        if (want == View.VISIBLE) {
+            face.setVisibility(View.VISIBLE);
+            if (animate) face.animate().alpha(1f).setDuration(FACE_MS).start();
+            else face.setAlpha(1f);
+        } else if (animate && was == View.VISIBLE) {
+            face.animate().alpha(0f).setDuration(FACE_MS).withEndAction(() -> {
+                if ((face == pad ? padWant : playerWant) == want) face.setVisibility(want);
+            }).start();
+        } else {
+            face.setAlpha(0f);
+            face.setVisibility(want);
+        }
+        return want;
+    }
+
+    /** The player face's rows: shown, or GONE (a bare deck on this phone or a speaker, which have no pad). */
+    private void showPlayerRows(boolean on) {
+        int v = on ? View.VISIBLE : View.GONE;
+        for (View row : new View[] { seekRow, transport, bottom }) if (row.getVisibility() != v) row.setVisibility(v);
+    }
+
+    /**
+     * Under the deck: the device rail (power on the left, Vol − / Vol + on the right, the same whichever face is
+     * up) and, last, the Player / D-pad switch. Built once; renderDevice shows what the target has.
      */
     private LinearLayout buildDeviceBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        railRow = new LinearLayout(this);
+        railRow.setGravity(Gravity.CENTER_VERTICAL);
+        powerButton = railButton(R.drawable.daylight_np_power, "Power", "device.power", this::powerTapped);
+        volumeDownButton = railButton(R.drawable.daylight_np_volume_down, "Volume down", "device.volume-down", v -> volumeTapped(v, false));
+        volumeUpButton = railButton(R.drawable.daylight_np_volume_up, "Volume up", "device.volume-up", v -> volumeTapped(v, true));
+        railRow.addView(powerButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        railRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        railRow.addView(volumeDownButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(dp(48), dp(48));
+        upLp.setMarginStart(dp(Space.S));
+        railRow.addView(volumeUpButton, upLp);
+        LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(-1, -2);
+        railLp.topMargin = dp(Space.S);
+        box.addView(railRow, railLp);
         controlsRow = new LinearLayout(this);
         controlsRow.setGravity(Gravity.CENTER);
         padSwitch = new LinearLayout(this);
@@ -5153,12 +5342,93 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
         rowLp.topMargin = dp(Space.S);
         box.addView(controlsRow, rowLp);
-        pad = buildPad();
-        pad.setTag(R.id.daylight_np_own_drag, Boolean.TRUE);
-        pad.setVisibility(View.GONE);
-        box.addView(pad, new LinearLayout.LayoutParams(-1, -2));
         box.setVisibility(View.GONE);
         return box;
+    }
+
+    /** A rail button: works with or without a controller (the rail, like the pad, may be the only way to reach it). */
+    private ImageButton railButton(int icon, String description, String tag, View.OnClickListener action) {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(icon);
+        b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.setPadding(dp(12), dp(12), dp(12), dp(12));
+        b.setBackground(null);
+        b.setContentDescription(description);
+        b.setOnClickListener(action);
+        UiTelemetry.tag(b, tag);
+        return b;
+    }
+
+    /** Power: home turns the target on when off and off when on, from its real state (screen-power). Never guessed here. */
+    private void powerTapped(View v) {
+        final String how = powerOf(target);
+        if (!remote() || !DeviceSurface.powerKnown(how)) return;
+        tick(v);
+        final String device = target, name = targetName;
+        note("device.power", "how", how);
+        sayBriefly(DeviceSurface.powerAsking(name), POWER_WAIT_MS);
+        powerIo.execute(() -> {
+            JSONObject reply;
+            try {
+                reply = new JSONObject(media.screenPower(device, how, 4000));
+            } catch (Exception unreachable) {
+                reply = null;
+            }
+            final JSONObject answered = reply;
+            Log.i(TAG, "remote power " + device + " (" + how + ") -> " + (answered == null ? "unreachable"
+                    : (answered.optInt("status", 0) + " " + answered.optString("code", "")).trim()));
+            main.post(() -> {
+                if (!device.equals(target)) return;
+                String line = answered == null ? "Can't reach home"
+                        : !answered.optBoolean("ok", false) ? "Couldn't switch " + name
+                        : DeviceSurface.powerLine(name, answered.optBoolean("accepted", false),
+                                answered.has("on") ? answered.optBoolean("on") : null,
+                                answered.optString("code", ""), answered.optString("error", ""));
+                sayBriefly(line, 4000);
+            });
+        });
+    }
+
+    /** The power line waits this long for home at most; home's answer replaces it. */
+    private static final long POWER_WAIT_MS = 90_000;
+
+    /**
+     * Vol − / Vol +: a screen's hardware level through home (screen-volume, one step from what it reports), a
+     * speaker's through its session, exactly as the volume keys do (stepSessionVolume).
+     */
+    private void volumeTapped(View v, boolean up) {
+        DeviceSurface.Controls controls = zoneControls();
+        if (controls.volumePath == DeviceSurface.VolumePath.SESSION) {
+            if (stepSessionVolume(up)) tick(v);
+            return;
+        }
+        if (controls.volumePath != DeviceSurface.VolumePath.HOME_STEP || !remote()) return;
+        tick(v);
+        final String device = target, name = targetName;
+        note("device.volume", "up", up);
+        padIo.execute(() -> {
+            JSONObject reply;
+            try {
+                reply = new JSONObject(media.screenVolume(device, up, 4000));
+            } catch (Exception unreachable) {
+                reply = null;
+            }
+            final JSONObject answered = reply;
+            main.post(() -> {
+                if (!device.equals(target)) return;
+                if (answered == null) { sayBriefly("Can't reach home", 4000); return; }
+                boolean ok = answered.optBoolean("ok", false) && answered.optBoolean("accepted", false);
+                sayBriefly(DeviceSurface.volumeLine(name, ok, answered.optInt("level", -1), answered.optString("error", "")), ok ? 1500 : 4000);
+            });
+        });
+    }
+
+    /** A line on the status line for a while (a press's answer); a newer one replaces it. */
+    private void sayBriefly(String line, long ms) {
+        final String said = line;
+        volumeLine = said;
+        render();
+        main.postDelayed(() -> { if (said.equals(volumeLine)) { volumeLine = ""; render(); } }, ms);
     }
 
     /**
@@ -5199,11 +5469,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         });
     }
 
+    /** A press's answer, on the status line (the one line that says what the target did). */
     private void padLine(String line) {
-        padLineUntil = SystemClock.elapsedRealtime() + 4000;
-        padStatus.setText(line);
-        main.removeCallbacks(clearPadStatus);
-        main.postDelayed(clearPadStatus, 4000);
+        sayBriefly(line, 4000);
     }
 
     /**
@@ -5268,8 +5536,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /**
-     * The pad, compact enough to sit under the transport: the arrows round OK, centred, Back in the corner under
-     * Left (a TV remote's place for it), and the line that answers a press under them. Every key is one the screen's input route takes (ScreenRemote).
+     * The pad, the control zone's other face: the arrows round OK, centred, Back beside the ring on the left (a TV
+     * remote's place for it). A press's answer is said on the status line. Every key is one the screen's input
+     * route takes (ScreenRemote).
      */
     private LinearLayout buildPad() {
         LinearLayout box = new LinearLayout(this);
@@ -5295,7 +5564,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         int ok = ring * 40 / 100;
         wheel.addView(okKey(), new android.widget.FrameLayout.LayoutParams(ok, ok, Gravity.CENTER));
 
-        // Back outside the ring on the left, where a remote keeps it; on the right, the key that puts the pad away.
+        // Back outside the ring on the left, where a remote keeps it; the same width kept empty on the right, so
+        // the ring is centred. The switch under the rail is the way back to the player.
         LinearLayout keys = new LinearLayout(this);
         keys.setGravity(Gravity.CENTER_VERTICAL);
         int side = dp(52);
@@ -5304,33 +5574,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         LinearLayout.LayoutParams wheelLp = new LinearLayout.LayoutParams(ring, ring);
         wheelLp.setMargins(dp(Space.L), 0, dp(Space.L), 0);
         keys.addView(wheel, wheelLp);
-        keys.addView(hidePadKey(), new LinearLayout.LayoutParams(side, side));
+        keys.addView(new View(this), new LinearLayout.LayoutParams(side, side));
         box.addView(keys, new LinearLayout.LayoutParams(-2, -2));
-
-        padStatus = new TextView(this);
-        padStatus.setGravity(Gravity.CENTER_HORIZONTAL);
-        padStatus.setMaxLines(1);
-        padStatus.setEllipsize(TextUtils.TruncateAt.END);
-        padStatus.setPadding(0, dp(Space.XS), 0, 0);
-        box.addView(padStatus, new LinearLayout.LayoutParams(-1, -2));
         return box;
     }
 
     /** The ring behind the arrows, and the arrows on it (drawn flat on the ring, not as keys of their own). */
     private View padRing;
     private final List<View> ringKeys = new ArrayList<>();
-
-    /** Puts the pad away; the D-pad chip comes back in its row. */
-    private View hidePadKey() {
-        ImageButton b = new ImageButton(this);
-        b.setImageResource(R.drawable.daylight_np_expand);
-        b.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        b.setPadding(dp(16), dp(16), dp(16), dp(16));
-        b.setContentDescription("Hide the D-pad");
-        padSurfaces.add(b);
-        b.setOnClickListener(v -> { tick(v); showPad(false); });
-        return b;
-    }
 
     /** A direction: pressed on touch-down, repeated while held (R6), like a gamepad's D-pad. */
     @android.annotation.SuppressLint("ClickableViewAccessibility")
@@ -5644,8 +5895,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         stageBox.addView(startBox, intoMargin());
         player.addView(stageBox, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        // Under the stage, the player's deck (seek bar, names, transport, the icon row). The
-        // queue takes the whole stage: the deck gives way to a one-row strip (QueueChrome).
+        // Under the stage, the player's deck: the names and the status line, then the control zone (the seek
+        // bar, transport and icon row, or a screen's D-pad in the same box). The queue takes the whole stage:
+        // the deck gives way to a one-row strip (QueueChrome).
         deck = new LinearLayout(this);
         deck.setOrientation(LinearLayout.VERTICAL);
         player.addView(deck, new LinearLayout.LayoutParams(-1, -2));
@@ -5658,8 +5910,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         deck.setElevation(dp(2));
         player.setClipChildren(false);
         player.setClipToPadding(false);
+        // The control zone: the player face and, for a screen, the D-pad face over it (DeviceSurface.faces).
+        controlZone = new FrameLayout(this);
+        controlZone.setClipChildren(false);
+        playerFace = new LinearLayout(this);
+        playerFace.setOrientation(LinearLayout.VERTICAL);
+        playerFace.setClipChildren(false);
         // The seek bar is the track's loudness, with the times at its ends.
-        LinearLayout seekRow = new LinearLayout(this);
+        seekRow = new LinearLayout(this);
         // The times sit level with the bars, below the scale's band when there is one.
         seekRow.setGravity(Gravity.BOTTOM);
         elapsed = new TextView(this);
@@ -5709,7 +5967,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         seekRow.addView(remaining);
         LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(-1, -2);
         seekLp.topMargin = dp(Space.L);
-        deck.addView(seekRow, seekLp);
+        playerFace.addView(seekRow, seekLp);
         // Under a chapter-scoped bar, one segment per chapter (ChapterRail); a tap goes there.
         rail = new ChapterRailView(this);
         rail.setTag(R.id.daylight_np_own_drag, Boolean.TRUE);
@@ -5720,7 +5978,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(-1, dp(24));
         railLp.leftMargin = dp(44);
         railLp.rightMargin = dp(44);
-        deck.addView(rail, railLp);
+        playerFace.addView(rail, railLp);
 
         // Artist, title, album (year): centred, as a record sleeve reads.
         artistLine = centred();
@@ -5779,7 +6037,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         transport.addView(rightEdgeBox, new LinearLayout.LayoutParams(0, dp(52), 1));
         LinearLayout.LayoutParams transportLp = new LinearLayout.LayoutParams(-1, -2);
         transportLp.topMargin = dp(Space.L);
-        deck.addView(transport, transportLp);
+        playerFace.addView(transport, transportLp);
 
         // One row of icons: queue, lyrics, shuffle, more, repeat, output.
         bottom = new LinearLayout(this);
@@ -5809,7 +6067,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         }
         LinearLayout.LayoutParams bottomLp = new LinearLayout.LayoutParams(-1, -2);
         bottomLp.topMargin = dp(Space.M);
-        deck.addView(bottom, bottomLp);
+        playerFace.addView(bottom, bottomLp);
+        controlZone.addView(playerFace, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        pad = buildPad();
+        pad.setTag(R.id.daylight_np_own_drag, Boolean.TRUE);
+        pad.setVisibility(View.GONE);
+        controlZone.addView(pad, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        deck.addView(controlZone, new LinearLayout.LayoutParams(-1, -2));
 
         strip = buildStrip();
         strip.setVisibility(View.GONE);
@@ -6152,7 +6416,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             t.style(okKey, Type.TITLE, t.onPrimary, true);
             okKey.setBackground(t.pressable(DaylightTheme.round(t.primary, dp(48))));
         }
-        if (padStatus != null) t.style(padStatus, Type.LABEL, t.primary, false);
+        // The rail: plain icons on the page, like the icon row's.
+        for (ImageButton b : new ImageButton[] { powerButton, volumeDownButton, volumeUpButton }) {
+            if (b == null) continue;
+            b.setImageTintList(ColorStateList.valueOf(t.ink));
+            b.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(24))));
+        }
         if (stage == Stage.QUEUE) fillQueue();
         // Every state retints its icons from the new theme, the first frame and Starting too.
         if (title != null) render();
