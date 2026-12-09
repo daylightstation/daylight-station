@@ -5,10 +5,10 @@ import { VaultSecretsProvider } from './VaultSecretsProvider.mjs';
 import { InfisicalClient, isAllowedInfisicalDomain } from './InfisicalClient.mjs';
 import { InfisicalOverlaySecretsProvider } from './InfisicalOverlaySecretsProvider.mjs';
 
-function createFileProvider(dataDir, systemConfig) {
+function createFileProvider(dataDir, systemConfig, options = {}) {
   const providerType = systemConfig.secrets?.provider ?? 'yaml';
   switch (providerType) {
-    case 'yaml': return new YamlSecretsProvider(dataDir);
+    case 'yaml': return new YamlSecretsProvider(dataDir, { logger: options.logger });
     case 'encrypted': return new EncryptedYamlSecretsProvider(dataDir);
     case 'vault': return new VaultSecretsProvider(systemConfig.secrets?.vault);
     default:
@@ -62,7 +62,7 @@ export function resolveInfisicalSettings(env = {}, infisicalConfig = {}) {
  * @param {Function} [options.setTimer]
  */
 export function createSecretsProvider(dataDir, systemConfig, options = {}) {
-  const base = createFileProvider(dataDir, systemConfig);
+  const base = createFileProvider(dataDir, systemConfig, options);
   const { env, logger } = options;
   if (!env) return base;
 

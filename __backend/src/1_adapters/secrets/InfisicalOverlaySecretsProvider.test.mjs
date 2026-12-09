@@ -137,12 +137,13 @@ describe('createSecretsProvider with Infisical', () => {
     expect(notConfigured[0].data.missing).toContain('INFISICAL_CLIENT_SECRET');
   });
 
-  it('no env option at all (CLI path): returns the file provider and logs nothing', async () => {
+  it('no env option at all (CLI path): returns the file provider and logs no infisical events', async () => {
     const { logger, calls } = makeLogger();
     const provider = createSecretsProvider(dataDir, SYSTEM_CONFIG, { logger });
     await provider.initialize();
     expect(provider.getHouseholdAuth('default', 'daylight-android').shield.token).toBe(YAML_TOKEN);
-    expect(calls).toHaveLength(0);
+    expect(calls.filter((c) => c.event.startsWith('secrets.infisical'))).toHaveLength(0);
+    expect(calls.map((c) => c.event)).toEqual(['secrets.plaintext']);
   });
 
   it('success: Infisical overrides the YAML and logs names and keys only', async () => {

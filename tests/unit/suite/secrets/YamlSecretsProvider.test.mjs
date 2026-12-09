@@ -212,3 +212,23 @@ describe('YamlSecretsProvider', () => {
     });
   });
 });
+
+describe('YamlSecretsProvider plain-text warning', () => {
+  test('logs secrets.plaintext once with relative paths and no values', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'secrets-warn-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'household/auth'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'household/auth/plex.yml'), 'token: SUPERSECRETVALUE\n');
+      const logger = { warn: vi.fn(), info: vi.fn(), error: vi.fn() };
+      const p = new YamlSecretsProvider(dir, { logger });
+      await p.initialize();
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      const [event, data] = logger.warn.mock.calls[0];
+      expect(event).toBe('secrets.plaintext');
+      expect(data).toEqual({ count: 1, files: ['household/auth/plex.yml'] });
+      expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('SUPERSECRETVALUE');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
