@@ -186,6 +186,13 @@ export function withinActivityWindow(events, window) {
     const itemEnd = Number.isFinite(data.end) ? data.end
       : (Number.isFinite(itemStart) && Number.isFinite(data.durationSeconds) ? itemStart + data.durationSeconds * 1000 : itemStart);
     if (!Number.isFinite(itemStart)) { out.push(event); continue; }
+    // A span that is missing or runs backwards (some recorded media events end
+    // before they start) says nothing about how long it played: such an item
+    // belongs to the activity when it started inside it.
+    if (!(itemEnd > itemStart)) {
+      if (itemStart >= startMs && itemStart <= endMs) out.push(event);
+      continue;
+    }
     const overlap = Math.min(itemEnd, endMs) - Math.max(itemStart, startMs);
     const span = Math.max(0, itemEnd - itemStart);
     if (overlap <= 0 || (overlap < MIN_WINDOW_OVERLAP_MS && overlap < span / 2)) continue;

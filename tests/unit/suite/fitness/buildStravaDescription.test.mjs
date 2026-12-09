@@ -1035,6 +1035,17 @@ describe('buildActivityDescription with the activity window', () => {
     expect(result.description).not.toContain('much later');
   });
 
+  it('keeps an item whose recorded span runs backwards when it started inside the activity', () => {
+    // 2026-12-01: "Max Built — Chest 1" was recorded 14:21:51 -> 14:21:36.
+    const broken = createSession({ events: [
+      media('Chest 1', 'Max Built', '14:45:00', '14:44:45'),
+      media('Later', 'Danny Go', '15:10:00', '15:09:00'),
+    ] });
+    const result = buildStravaDescription(broken, {}, null, { window });
+    expect(result.description).toContain('Chest 1');
+    expect(result.description).not.toContain('Later');
+  });
+
   it('describes the whole session when no window is known (unchanged behaviour)', () => {
     const result = buildStravaDescription(session, {}, null);
     expect(result.name).toBe('Danny Go—Lava, Robots, Twist + more!');
