@@ -59,14 +59,29 @@ Resolves a container ID to an ordered list of `PlayableItem`s.
 
 **Query:** `shuffle` (bool), `limit` (int), `skip` (int), `start` (content id).
 
-`start=<contentId>` begins the queue at that item: in order, the order is kept
-and `startIndex` points at it (the same field an ordered work, a book, answers
-with); with `shuffle`, it is placed first and the rest follow shuffled
-(`startIndex` 0). A book is never reordered; only its start moves. An id not in
-the queue is ignored (log `queue.start.unknown`). Known limit: a station-sequence
-playlist (pinned head, station IDs between songs; `__docs/reference/player/surround/sequences.md`)
-is ordered before `start` is applied, so a shuffled `start` goes first, ahead
-of the pinned head, rather than after it.
+`start=<contentId>` begins the queue at that item (`QueueService.resolveQueue`
+`start`, so the queue route and the transcode prewarm answer the same queue):
+
+- in order, a show, season or list comes back in its **own** order (a show's
+  seasons and episodes, never the watched/unwatched order) with `startIndex`
+  at the item, so what follows it is what comes after it in the container and
+  Previous reaches what came before. A watched episode is found like any other:
+  a show's queue lists every episode;
+- with `shuffle`, the item is first and the rest follow shuffled (`startIndex` 0);
+- a book (an ordered work) is never reordered; only its start moves.
+
+The start item keeps its saved place (`resumePosition`). An id not in the queue
+is ignored (log `queue.start.unknown`). A station-sequence playlist (pinned
+head, station IDs between songs; `__docs/reference/player/surround/sequences.md`)
+is ordered before `start` is applied: in order `startIndex` points at the item,
+shuffled the item goes first, ahead of the pinned head.
+
+A TV episode item carries its show and season: `showId` and `seasonId`
+(content ids qualified with the episode's source, `plex:59493`, `plex:59494`),
+`showTitle` and `seasonTitle`, beside the raw `parentId` / `parentTitle` /
+`grandparentTitle`. The `/play` answer for an episode carries the same four
+fields (`shared/contracts/media/episodeContext.mjs`). A song's album and artist
+are never a show.
 
 **Response (200):**
 ```json
@@ -415,6 +430,7 @@ Dispatches content to a remote surface.
 | `shader` | string | Apply shader. |
 | `volume` | int 0–10002 | Initial volume. |
 | `shuffle` | `1` | Enable shuffle. |
+| `startItem` | contentId | With `queue` (or a container `play`): begin the screen's queue at this item, the rest of the container after it in its own order (a show: the later episodes, rolling into the next season); the item resumes at its saved place. With `shuffle=1` the item is first and the rest follow shuffled. The screen passes it to `/api/v1/queue` as `start` (warm command and cold page URL alike) and the transcode prewarm prepares that item. Example: `load?queue=plex:59493&startItem=plex:266151`. |
 | `repeat` | `1` | Enable repeat. |
 | `open` | path | Route the target to a specific app surface before dispatching. |
 | `dispatchId` | UUID | **(amended)** Correlates WS `wake-progress` events. |
@@ -3230,6 +3246,26 @@ decision O2, revised) and plays on:
 Policy: `shared/contracts/media/continuation.mjs`; resolver:
 `screen-framework/session/continuationResolver.js`.
 
+**Next is never a dead end for a TV episode.** When a screen's queue would
+end on a TV episode (its current item is the last one queued and carries a
+`showId`), the screen adds the episodes after it in its show
+(`/api/v1/queue/<showId>?start=<episode>`, the show's own order), five at a
+time, marked `addedBy: "next-episode"`, and the next five when the last of
+them starts. So Next and the natural end both play the next episode, a season
+finale rolls into the next season's first, and the countdown below runs
+between them. Not on Repeat (`endOfQueue: repeat` or `repeat: all`) or with
+Shuffle on; Stop, Stop after this one and the sleep timer still stop. A cast's
+`off` turns the screen off only when the show has no more episodes. Logs:
+`next-episode.added` (`after`, `showId`, `count`), `next-episode.none`,
+`next-episode.resolve-failed`, `next-episode.add-failed`. Resolver:
+`__capabilities/screen-host/browser/session/nextEpisodeResolver.js`.
+
+**View season / View show.** Paused on a screen, a TV episode's pause overlay
+names its show (▲) and season (▼); Up opens the show and Down the season in
+the screen's browse menu (`menu:open` with its content id, as `?list=` does).
+Offered only where a screen handles `menu:open`, so a Player in the Media app
+keeps its arrows (`__capabilities/playback/browser/player/lib/episodePlace.js`).
+
 **Next episode and stop after this one (RQ-STEER-20).** At the natural end of
 an episode whose next queue item is also an episode, the screen shows a
 10-second countdown (`controls.countdown`), cancellable from the screen (its
@@ -3540,10 +3576,29 @@ Shape returned by `GET /api/v1/play/:source/*`. Authoritative definition:
   "format": "video" | "dash_video" | "audio" | "singalong" | "readalong" | "readable_paged" | "readable_flow" | "app" | "image" | "composite",
   "title": "<string>",
   "duration": <seconds, optional>,
-  "thumbnail": "<url, optional>"
+  "thumbnail": "<url, optional>",
+  "showId": "<source>:<showKey>, TV episode only",
+  "seasonId": "<source>:<seasonKey>, TV episode only",
+  "showTitle": "<string>, TV episode only",
+  "seasonTitle": "<string>, TV episode only"
   /* format-specific fields */
 }
 ```
+
+A TV episode names its place in its show: `showId` and `seasonId` are content
+ids qualified with the episode's own source, so any client can open or queue
+them; `showTitle` and `seasonTitle` beside them. A screen's session snapshot
+carries them on `currentItem` (from the `/play` answer, else the queue item),
+so `GET /api/v1/device/:id/session` answers, for an episode of Bluey:
+
+```json
+"currentItem": { "contentId": "plex:266151", "format": "dash_video", "title": "Hospital",
+  "showId": "plex:59493", "seasonId": "plex:59494", "showTitle": "Bluey (2018)", "seasonTitle": "Season 1" }
+```
+
+Absent for anything that is not an episode (a film, a song: an album and an
+artist are a parent and grandparent too, never a show). The validator refuses
+an id without its source (`shared/contracts/media/episodeContext.mjs`).
 
 ### 9.2 `SessionSnapshot`
 Central portable type.

@@ -867,7 +867,11 @@ tiles left out, which opens that section as a wrapping grid (the
    household is partway through is here, not under Favourites. The first card
    is larger; each says how much is left and on which screen, a series' next
    episode, or, when screens hold different spots, both ("12 m on Kid's
-   tablet · 1 h 20 m on Living Room TV").
+   tablet · 1 h 20 m on Living Room TV"). Playing a TV episode from here (its
+   ▶, a chosen spot, Start over) plays it in its show: the episode first, from
+   that spot, then the show's later episodes in order, rolling into the next
+   season, here or on a screen (`useContentDispatch`, `showId`). Any item
+   verb's Play of an episode the household list holds does the same.
 3. *(Occasions, job 3: not built yet. Their section goes here, between Carry
    on and Something for now: `SECTION_ORDER` in `HomeView.jsx`.)*
 4. **Something for now** (job 5): today's picks from the household's own

@@ -336,7 +336,8 @@ export function useContentDispatch() {
   const dispatchLeafVerb = useCallback((verb, id, item, opts = {}) => {
     const kind = ({ upNext: 'playFirst', playOn: 'playNow', addOn: 'add' })[verb] ?? verb;
     if (!['playNow', 'add', 'playNext', 'playFirst', 'shuffle'].includes(kind)) return undefined;
-    // A TV episode played from Carry on or History (`opts.showId`, useItemVerbs):
+    // A TV episode played from Carry on, or any item verb's Play of an episode
+    // the household list holds (`opts.showId`, useItemVerbs):
     // its show begun at it, the episode first (from its spot, or from `startAt`)
     // and the later episodes after it, as one queue, here or on a screen.
     if (kind === 'playNow' && typeof opts.showId === 'string' && opts.showId && !opts.collectionItems) {
