@@ -6,6 +6,7 @@ import { IntakeRouteTable } from "../../../__app_modules/media/media/server/appl
 import { IntakeSessionRegistry } from "../../../__app_modules/media/media/server/application/intake/IntakeSessionRegistry.mjs";
 import { IntakeContainer } from "../../../__app_modules/media/media/server/application/intake/IntakeContainer.mjs";
 import { routeFor } from "../../../__app_modules/media/media/server/application/intake/intakeRouting.mjs";
+import { stopIfShowing } from "../../../__app_modules/media/media/server/application/intake/usecases/stopIfShowing.mjs";
 import { isIntakeScreenLoader } from "../../../__app_modules/media/media/server/application/intake/ports/IIntakeScreenLoader.mjs";
 import { FakeAudioIntakeGateway } from "../../../__app_modules/media/media/server/application/intake/test/FakeAudioIntakeGateway.mjs";
 import { ValidationError, EntityNotFoundError } from '#domains/core/errors/index.mjs';
@@ -129,6 +130,87 @@ describe('RouteNewIntakeSession', () => {
   it('ignores events without a source id', async () => {
     expect(await route.handle({ type: 'intake.session.started', data: {} })).toBeNull();
     expect(await route.handle(null)).toBeNull();
+  });
+});
+
+describe('auto-route overtaken by a hand Move/Stop while the screen wakes', () => {
+  let screens, routes, registry, logger, route, releases;
+  const release = () => releases.shift()?.();
+  beforeEach(() => {
+    releases = [];
+    screens = makeScreens();
+    // The default screen's load hangs until release() (a TV waking).
+    const realLoad = screens.load.getMockImplementation();
+    screens.load.mockImplementation((screen, contentId) => (screen === 'office-tv'
+      ? new Promise((resolve) => { releases.push(() => resolve(realLoad(screen, contentId))); })
+      : realLoad(screen, contentId)));
+    routes = new IntakeRouteTable();
+    registry = { get: () => ({}) };
+    logger = makeLogger();
+    route = new RouteNewIntakeSession({ screens, routes, getConfig: () => CONFIG, logger });
+  });
+
+  it('Move during the load: the move wins, the default screen is stopped again', async () => {
+    const routing = route.handle(ev('started'));
+    const move = new MoveIntakeSession({ registry, screens, routes, getConfig: () => CONFIG, logger });
+    expect(await move.execute('kc-s24', 'living-room')).toEqual({ ok: true, screen: 'living-room', previous: null });
+    release();
+    expect(await routing).toBe('superseded');
+    expect(routes.screenOf('kc-s24')).toBe('living-room');
+    expect(screens.stop).toHaveBeenCalledWith('office-tv');
+    expect(screens.stop).not.toHaveBeenCalledWith('living-room');
+    expect(logger.info).toHaveBeenCalledWith('intake.route.superseded', expect.objectContaining({ sourceId: 'kc-s24', screen: 'office-tv', current: 'living-room' }));
+  });
+
+  it('Move to the default screen during the load: nothing is stopped', async () => {
+    const routing = route.handle(ev('started'));
+    const move = new MoveIntakeSession({ registry, screens, routes, getConfig: () => CONFIG, logger });
+    const moving = move.execute('kc-s24', 'office-tv');
+    release();
+    release();
+    await moving;
+    expect(await routing).toBe('superseded');
+    expect(routes.screenOf('kc-s24')).toBe('office-tv');
+    expect(screens.stop).not.toHaveBeenCalled();
+  });
+
+  it('Stop during the load: the phone does not reappear on the default screen', async () => {
+    const routing = route.handle(ev('started'));
+    const send = { execute: vi.fn(async () => ({ ok: true })) };
+    const stop = new StopIntakeSession({ registry, screens, routes, sendIntakeCommand: send, getConfig: () => CONFIG, logger });
+    expect(await stop.execute('kc-s24')).toEqual({ ok: true, paused: true, screen: null });
+    release();
+    expect(await routing).toBe('superseded');
+    expect(routes.screenOf('kc-s24')).toBeNull();
+    expect(screens.stop).toHaveBeenCalledWith('office-tv');
+  });
+
+  it('without a hand move the landed load is recorded', async () => {
+    const routing = route.handle(ev('started'));
+    release();
+    expect(await routing).toBe('loaded');
+    expect(routes.screenOf('kc-s24')).toBe('office-tv');
+  });
+});
+
+describe('stopIfShowing', () => {
+  const logger = makeLogger();
+  it('an unknown-state screen is stopped only when this process routed there', async () => {
+    const screens = makeScreens();
+    expect(await stopIfShowing(screens, 'office-tv', 'intake:kc-s24', logger, 'kc-s24')).toBe(false);
+    expect(screens.stop).not.toHaveBeenCalled();
+    expect(await stopIfShowing(screens, 'office-tv', 'intake:kc-s24', logger, 'kc-s24', { routed: true })).toBe(true);
+    expect(screens.stop).toHaveBeenCalledWith('office-tv');
+  });
+  it('a screen showing this phone is stopped even if never routed', async () => {
+    const screens = makeScreens();
+    screens.setShowing('office-tv', 'intake:kc-s24');
+    expect(await stopIfShowing(screens, 'office-tv', 'intake:kc-s24', logger, 'kc-s24')).toBe(true);
+  });
+  it('a screen showing other content is left alone even if routed', async () => {
+    const screens = makeScreens();
+    screens.setShowing('office-tv', 'plex:1');
+    expect(await stopIfShowing(screens, 'office-tv', 'intake:kc-s24', logger, 'kc-s24', { routed: true })).toBe(false);
   });
 });
 

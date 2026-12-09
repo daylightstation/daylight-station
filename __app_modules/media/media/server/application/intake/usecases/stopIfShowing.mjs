@@ -1,15 +1,20 @@
 /**
- * Stop a screen's player unless it is known to be showing something other
- * than `contentId` (the household put something else on since). An unknown
- * state (no snapshot) is stopped: the phone's audio must not keep playing
- * in a room nobody routed it to. Never throws.
+ * Stop a screen's player when it may be showing `contentId`:
+ *   - it reports `contentId` → stopped;
+ *   - it reports other content (the household put something else on since)
+ *     → left alone;
+ *   - its state is unknown (no snapshot) → stopped only when `routed` (this
+ *     process loaded the phone there), so the phone's audio does not keep
+ *     playing in that room; a screen never routed to is left alone.
+ * Never throws.
  *
+ * @param {{ routed?: boolean }} [options]
  * @returns {Promise<boolean>} true when a stop was sent and landed
  */
-export async function stopIfShowing(screens, screen, contentId, logger, sourceId) {
+export async function stopIfShowing(screens, screen, contentId, logger, sourceId, { routed = false } = {}) {
   let showing = null;
   try { showing = screens.showing(screen) ?? null; } catch { showing = null; }
-  if (showing && showing !== contentId) {
+  if (showing ? showing !== contentId : !routed) {
     logger.info?.('intake.screen.left_alone', { sourceId, screen, showing });
     return false;
   }

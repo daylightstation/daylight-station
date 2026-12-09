@@ -64,7 +64,10 @@ export class MoveIntakeSession {
     if (!this.#registry.get(sourceId)) throw new EntityNotFoundError('IntakeSession', sourceId);
 
     const contentId = `intake:${sourceId}`;
-    const { screen: previous } = locateScreen({
+    // A hand move overtakes an auto-route still loading (RouteNewIntakeSession).
+    this.#routes.settle(sourceId);
+    this.#routes.bump(sourceId, target);
+    const { screen: previous, known } = locateScreen({
       routes: this.#routes, screens: this.#screens, getConfig: this.#getConfig, sourceId, routeFor,
     });
     let result;
@@ -83,7 +86,7 @@ export class MoveIntakeSession {
     this.#routes.setScreen(sourceId, target);
     let stoppedPrevious = false;
     if (previous && previous !== target) {
-      stoppedPrevious = await stopIfShowing(this.#screens, previous, contentId, this.#logger, sourceId);
+      stoppedPrevious = await stopIfShowing(this.#screens, previous, contentId, this.#logger, sourceId, { routed: known });
     }
     this.#logger.info?.('intake.move', { sourceId, screen: target, previous, stoppedPrevious, ok: true });
     return { ok: true, screen: target, previous };

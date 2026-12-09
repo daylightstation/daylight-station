@@ -57,6 +57,10 @@ export class StopIntakeSession {
   async execute(sourceId) {
     if (!this.#registry.get(sourceId)) throw new EntityNotFoundError('IntakeSession', sourceId);
 
+    // A hand stop overtakes an auto-route still loading (RouteNewIntakeSession).
+    this.#routes.settle(sourceId);
+    this.#routes.bump(sourceId);
+
     let paused = false;
     try {
       await this.#sendIntakeCommand.execute(sourceId, 'pause');
@@ -65,13 +69,13 @@ export class StopIntakeSession {
       this.#logger.warn?.('intake.stop.pause_failed', { sourceId, error: err?.message });
     }
 
-    const { screen } = locateScreen({
+    const { screen, known } = locateScreen({
       routes: this.#routes, screens: this.#screens, getConfig: this.#getConfig, sourceId, routeFor,
     });
     this.#routes.settle(sourceId);
     let stoppedScreen = false;
     if (screen) {
-      stoppedScreen = await stopIfShowing(this.#screens, screen, `intake:${sourceId}`, this.#logger, sourceId);
+      stoppedScreen = await stopIfShowing(this.#screens, screen, `intake:${sourceId}`, this.#logger, sourceId, { routed: known });
       this.#routes.setScreen(sourceId, null);
     }
     this.#logger.info?.('intake.stop', { sourceId, screen, paused, stoppedScreen });

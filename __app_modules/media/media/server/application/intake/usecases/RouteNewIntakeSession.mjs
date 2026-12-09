@@ -17,6 +17,10 @@
  *   - Policy (`getConfig()` → media/intake.yml, see intakeRouting.mjs): no
  *     file, no entry, `auto_route: false`, or an unknown screen → skipped.
  *
+ * Overtaken: a hand Move/Stop (or the session's end) while the load is in
+ * flight wins. The landed load is not recorded, and the default screen is
+ * stopped again unless the move went to it (`intake.route.superseded`).
+ *
  * Never throws: a failed load logs `intake.route.failed` (warn).
  *
  * Logs: intake.route.loaded { sourceId, screen }
@@ -25,6 +29,7 @@
  */
 
 import { routeFor } from '../intakeRouting.mjs';
+import { stopIfShowing } from './stopIfShowing.mjs';
 
 export class RouteNewIntakeSession {
   #screens;
@@ -54,7 +59,7 @@ export class RouteNewIntakeSession {
 
   /**
    * @param {{ type: string, data: object }} event an `intake:session` event
-   * @returns {Promise<'loaded'|'skipped'|'failed'|null>} what was done (null: nothing)
+   * @returns {Promise<'loaded'|'skipped'|'failed'|'superseded'|null>} what was done (null: nothing)
    */
   async handle(event) {
     try {
@@ -97,15 +102,29 @@ export class RouteNewIntakeSession {
       return 'skipped';
     }
 
+    const contentId = `intake:${sourceId}`;
+    const generation = this.#routes.generationOf(sourceId);
     let result;
     try {
-      result = await this.#screens.load(screen, `intake:${sourceId}`);
+      result = await this.#screens.load(screen, contentId);
     } catch (err) {
       result = { ok: false, error: err?.message };
     }
     if (result?.ok !== true) {
       this.#logger.warn?.('intake.route.failed', { sourceId, screen, error: result?.error ?? 'load failed' });
       return 'failed';
+    }
+    if (this.#routes.generationOf(sourceId) !== generation) {
+      // A hand Move/Stop (or the session's end) came while the screen woke:
+      // it wins. Take the phone back off the default screen unless the move
+      // went there.
+      const current = this.#routes.screenOf(sourceId);
+      let stopped = false;
+      if (current !== screen && this.#routes.targetOf(sourceId) !== screen) {
+        stopped = await stopIfShowing(this.#screens, screen, contentId, this.#logger, sourceId, { routed: true });
+      }
+      this.#logger.info?.('intake.route.superseded', { sourceId, screen, current, stopped });
+      return 'superseded';
     }
     this.#routes.setScreen(sourceId, screen);
     this.#logger.info?.('intake.route.loaded', { sourceId, screen });
