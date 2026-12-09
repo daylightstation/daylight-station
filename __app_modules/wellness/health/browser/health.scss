@@ -637,7 +637,7 @@ $health-aside-gap: 1.5rem;
     min-height: 44px; font-weight: 700;
   }
   &__denied { text-align: center; text-shadow: 0 1px 6px black; } /* data-color: legibility shade */
-  &__done { --button-bg: var(--ds-success); --button-hover: var(--ds-success); --button-color: white; font-weight: 700; } /* data-color: on accent */
+  &__done { --button-bg: var(--ds-success); --button-hover: var(--ds-success); --button-color: var(--ds-surface); font-weight: 700; } /* data-color: on accent */
   &__outline { --button-bd: 1px solid white; --button-bg: transparent; --button-color: white; } /* data-color: on camera */
 }
 
