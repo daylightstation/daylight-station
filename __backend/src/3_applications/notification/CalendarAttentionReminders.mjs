@@ -1,5 +1,6 @@
 import { NotificationAttention } from '#domains/notification/value-objects/NotificationAttention.mjs';
 import { NotificationView } from '#domains/notification/value-objects/NotificationView.mjs';
+import { NotificationCar } from '#domains/notification/value-objects/NotificationCar.mjs';
 import { formatClockTime } from '#domains/notification/push/pushText.mjs';
 
 const DEFAULT_LEAD_MINUTES = 5;
@@ -127,8 +128,19 @@ export class CalendarAttentionReminders {
       presentation: { tag: clip(`cal:${event.id}`, 120), importance: 'high', channel: 'Calendar' },
       attention: rule.attention,
       ...(view ? { view } : {}),
+      car: this.#car(title, time, location),
       metadata: { username: rule.user, deliveryRequired: 'push', source: 'calendar' },
     };
+  }
+
+  /** Read aloud in the car: a reminder is about where to be. Held when its text cannot be spoken. */
+  #car(title, time, location) {
+    const spoken = `${title} ${time ? `starts at ${time}` : 'starts soon'}${location ? `, at ${location}` : ''}.`;
+    try {
+      return NotificationCar.from({ mode: 'speak', spoken }).toWire();
+    } catch {
+      return { mode: 'hold', spoken: null };
+    }
   }
 
   /** The full-screen view: title, time and place, and a countdown to the start. Null when the text breaks a push rule. */

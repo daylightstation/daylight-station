@@ -5037,6 +5037,31 @@ under `defaults:` in `devices/phone.yml` (for example `push.budget.wakeupsPerHou
 `push.budget.sampleMin: 5`), send a burst of pushes with the screen off in each of two
 periods, and send nothing for one period to see it turn off.
 
+### In the car
+
+While the phone projects to Android Auto (`CarProjection`: Android Auto's
+provider `androidx.car.app.connection`, column `CarConnectionState` 2, and its
+`CAR_CONNECTION_UPDATED` broadcast), the push link's pushes go through
+`CarRouter` by their `car.mode` (push standard, **In the car**):
+
+- `speak`: posted to one MessagingStyle conversation from "Daylight"
+  (`AndroidCarMessenger`, channel `daylight-car`, tag `car:daylight`), updated in
+  place with the drive's last six lines. Android Auto reads it aloud. It has
+  **Reply** (RemoteInput, semantic reply, no UI) and **Mark as read** (clears the
+  conversation). A message that cannot be posted shows on the phone instead.
+- `hold`: not shown, acked as `held`. Kept in `car-held.json` in the payload
+  state (newest 30), and one card ("N updates while you drove", the newest five
+  titles) is posted when projection ends.
+- `never`, and every push off the car: the phone renderer as always.
+
+A reply goes from the shell's `CarReplyReceiver` (not exported; only the
+conversation's own PendingIntents) to the payload port `push-car` (`CarPort`),
+which shows it in the conversation at once and has `CarReplyPresser` sign a
+`notification:press` with the device key (no person asked) and post it as action
+`CAR_REPLY`. A reply that does not reach home adds a line saying why, read
+aloud. Android 9 and later; `automotive_app_desc.xml` declares
+`<uses name="notification"/>`.
+
 ### Local notices
 
 | What | Channel | Posted by |

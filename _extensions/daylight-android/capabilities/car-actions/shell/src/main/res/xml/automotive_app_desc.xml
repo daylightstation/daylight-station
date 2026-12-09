@@ -6,5 +6,6 @@
      templated screens (the car list). -->
 <automotiveApp>
     <uses name="media" />
+    <uses name="notification" />
     <uses name="template" />
 </automotiveApp>

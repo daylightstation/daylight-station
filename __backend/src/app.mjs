@@ -5253,7 +5253,10 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
       devicesConfig,
       mediaLogsDir: join(configService.getMediaDir(), 'logs'),
       logger: rootLogger.child({ module: 'concierge' }),
+      sendNotification: (intent) => notificationStack.notificationService.send(intent),
+      recallCarMessage: (id) => notificationStack.carMessageText(id),
     });
+    if (conciergeServices.carReplyHandler) notificationStack.notificationActions.register(conciergeServices.carReplyHandler);
 
     const bearerAuth = satelliteBearerAuth({
       satelliteRegistry: conciergeServices.satelliteRegistry,

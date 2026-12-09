@@ -21,9 +21,12 @@ export class YamlSatelliteRegistry {
     this.#all = [];
 
     for (const entry of entries) {
+      // An in-process satellite (the car) is reached only from inside the backend:
+      // it has no token, so no HTTP caller can ever act as it.
+      const inProcess = entry.in_process === true;
       const tokenRef = entry.token_ref ?? '';
-      const token = this.#resolveTokenRef(tokenRef);
-      if (!token) {
+      const token = inProcess ? null : this.#resolveTokenRef(tokenRef);
+      if (!token && !inProcess) {
         this.#logger.warn?.('concierge.satellite.missing_token', { id: entry.id, token_ref: tokenRef });
         continue;
       }
@@ -40,7 +43,7 @@ export class YamlSatelliteRegistry {
           scopes_denied: entry.scopes_denied ?? [],
           media_policy: entry.media_policy ?? null,
         });
-        this.#byToken.set(token, satellite);
+        if (token) this.#byToken.set(token, satellite);
         this.#all.push(satellite);
       } catch (err) {
         this.#logger.warn?.('concierge.satellite.invalid', { id: entry.id, error: err.message });
@@ -62,6 +65,12 @@ export class YamlSatelliteRegistry {
   async findByToken(token) {
     if (!token) return null;
     return this.#byToken.get(token) ?? null;
+  }
+
+  /** A satellite by id, token or not (the in-process ones are found only this way). */
+  async findById(id) {
+    if (!id) return null;
+    return this.#all.find((satellite) => satellite.id === id) ?? null;
   }
 
   async list() {

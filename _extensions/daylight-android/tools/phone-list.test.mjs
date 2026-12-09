@@ -78,6 +78,7 @@ test('the push link adds five closed components (with the approval screens) and 
     'activity dev.daylightstation.daylight.cap.pushreceiver.shell.ApprovalActivity exported=false permission=null',
     'activity dev.daylightstation.daylight.cap.pushreceiver.shell.AttentionActivity exported=false permission=null',
     'activity dev.daylightstation.daylight.cap.pushreceiver.shell.TermsActivity exported=false permission=null',
+    'receiver dev.daylightstation.daylight.cap.pushreceiver.shell.CarReplyReceiver exported=false permission=null',
     'receiver dev.daylightstation.daylight.cap.pushreceiver.shell.PushBootReceiver exported=false permission=null',
     'service dev.daylightstation.daylight.cap.pushreceiver.shell.PushLinkService exported=false permission=null',
   ]);
@@ -150,6 +151,7 @@ test('the widget chooser is exported and Freematics setup is private', () => {
   const own = Object.entries(EXPECTED_COMPONENTS).filter(([key]) => key.includes('.cap.widgets.'));
   assert.deepEqual(own.map(([key, row]) => `${key} exported=${row.exported} permission=${row.permission}`).sort(), [
     'activity dev.daylightstation.daylight.cap.widgets.shell.ButtonWidgetConfigActivity exported=true permission=null',
+    'activity dev.daylightstation.daylight.cap.widgets.shell.FleetMemberActivity exported=false permission=null',
     'activity dev.daylightstation.daylight.cap.widgets.shell.FreematicsActivity exported=false permission=null',
     'activity dev.daylightstation.daylight.cap.widgets.shell.PhoneHomeActivity exported=true permission=null',
     'receiver dev.daylightstation.daylight.cap.widgets.shell.ButtonWidgetProvider exported=false permission=null',

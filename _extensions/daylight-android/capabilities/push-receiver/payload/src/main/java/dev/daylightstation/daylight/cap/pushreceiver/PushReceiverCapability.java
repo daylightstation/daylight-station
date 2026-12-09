@@ -83,6 +83,11 @@ public final class PushReceiverCapability implements Capability {
     private PayloadPort.Handler batteryHandler;
     private UidHealthSource health;
     private BatteryWatch.Clock clock;
+    // Android Auto: the Daylight conversation, and whether the phone is projecting (null off a car-capable phone).
+    private AndroidCarMessenger carMessenger;
+    private CarProjection carProjection;
+    private final PayloadPort carPort = PayloadPort.named(CarPort.NAME);
+    private PayloadPort.Handler carHandler;
     private volatile BatteryWatch battery;
 
     public PushReceiverCapability() { }
@@ -123,6 +128,11 @@ public final class PushReceiverCapability implements Capability {
                 r.ensureChannels();
                 device = d;
                 renderer = r;
+                if (android.os.Build.VERSION.SDK_INT >= 28) {
+                    carMessenger = new AndroidCarMessenger(c, line -> core.shell().note(NOTE, line));
+                    carProjection = new CarProjection(c, java.util.concurrent.Executors.newSingleThreadExecutor(),
+                            line -> core.shell().note(NOTE, line));
+                }
                 transport = new WebSocketTransport();
                 health = new AndroidUidHealth(c);
                 clock = new BatteryWatch.Clock() {
@@ -146,7 +156,19 @@ public final class PushReceiverCapability implements Capability {
         localAttention = new LocalAttention(renderer);
         core.services().provide(AttentionNotices.class, localAttention);
         HelloProver prover = new HelloProver(() -> core.services().find(IdentityConfirmation.class), ProofStatement::signedAtNow);
-        link = new PushLink(transport, scheduler, this::busUrl, this::hello, b.meter(renderer),
+        // While projecting to Android Auto a push is spoken, held until the drive ends, or shown as always.
+        PushRenderer pushes = renderer;
+        if (carMessenger != null && carProjection != null) {
+            CarRouter car = new CarRouter(renderer, carMessenger, carProjection::projecting,
+                    new File(PayloadState.dir(core.shell().payloadDir()), CarRouter.STATE_FILE), line -> core.shell().note(NOTE, line));
+            carProjection.start(() -> { if (!carProjection.projecting()) car.projectionEnded(); });
+            CarPort cars = new CarPort(new CarReplyPresser(() -> core.services().find(IdentityConfirmation.class),
+                    approvalPoster(), this::fleetId, ProofStatement::signedAtNow, line -> core.shell().note(NOTE, line)), carMessenger);
+            carHandler = cars::handle;
+            carPort.attach(carHandler);
+            pushes = car;
+        }
+        link = new PushLink(transport, scheduler, this::busUrl, this::hello, b.meter(pushes),
                 line -> core.shell().note(NOTE, line), Math::random, prover);
         link.whenOpened(b::connected);
         ApprovalPresser presser = new ApprovalPresser(() -> core.services().find(IdentityConfirmation.class),
@@ -162,6 +184,10 @@ public final class PushReceiverCapability implements Capability {
     }
 
     @Override public void stop() {
+        PayloadPort.Handler ch = carHandler;
+        carHandler = null;
+        if (ch != null) carPort.detach(ch);
+        if (carProjection != null) carProjection.stop();
         PayloadPort.Handler h = approvalHandler;
         approvalHandler = null;
         if (h != null) approvalPort.detach(h);

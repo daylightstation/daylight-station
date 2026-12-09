@@ -44,6 +44,13 @@
             android:name="dev.daylightstation.daylight.cap.pushreceiver.shell.PushLinkService"
             android:exported="false" />
 
+        <!-- Not exported: only this app's own PendingIntents on the Daylight car conversation
+             (Reply, Mark as read) reach it. Hands the driver's words to the payload to sign
+             and send. -->
+        <receiver
+            android:name="dev.daylightstation.daylight.cap.pushreceiver.shell.CarReplyReceiver"
+            android:exported="false" />
+
         <!-- Not exported: the system sends these, and a broadcast from the system reaches a
              receiver that is not exported. Starts the link again after a reboot or an update,
              when the payload last left it on. -->

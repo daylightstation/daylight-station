@@ -37,6 +37,16 @@ describe('NotificationService default recipient for house alerts', () => {
     expect(seen[0].presentation.tag).toBe('tv-wake');
     expect(seen[0].id).toBe('id-1');
   });
+  it('keeps what the push does in the car when it re-addresses it', async () => {
+    const seen = [];
+    const svc = new NotificationService({
+      adapters: [{ channel: 'push', send: async i => { seen.push(i); return { delivered: true }; } }],
+      makeId: () => 'id-1', resolveDefaultRecipient: () => 'head',
+    });
+    await svc.send({ title: 'Leak', body: 'Water under the sink', category: 'household_alert', urgency: 'critical',
+      car: { mode: 'speak', spoken: 'Water was found under the kitchen sink.' }, metadata: { deliveryRequired: 'push' } });
+    expect(seen[0].car.toWire()).toEqual({ mode: 'speak', spoken: 'Water was found under the kitchen sink.' });
+  });
 });
 
 describe('NotificationService pending list', () => {

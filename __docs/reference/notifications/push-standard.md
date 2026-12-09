@@ -397,6 +397,42 @@ kiosk-shutdown cue sends it too. The HA script branches on it:
 
 The siren tone always branches on `result`, independent of the push.
 
+## In the car
+
+A push says what it does while the phone projects to Android Auto, in `car`
+(`NotificationCar`, on the intent and on the wire):
+
+| `car.mode` | While driving | Use for |
+|---|---|---|
+| `speak` | Read aloud as a message from "Daylight", answerable by voice | Something the driver should hear now: a calendar start, a door left open |
+| `hold` (the default) | Not shown; kept on the phone and summed up in one card ("3 updates while you drove") when projection ends | Everything else |
+| `never` | Shown on the phone as always, never in the car | Rare: a push that must reach the phone screen at once |
+
+`speak` needs `car.spoken`: 1-240 characters, written to be heard (no links,
+symbols or emoji; the same text checks as any push). Without valid spoken text
+the push is held. A producer that sets nothing gets `hold`, so a new producer
+never talks in the car by accident. Calendar reminders speak "Dentist starts at
+6:05 PM, at Main Street Dental." and hold when that text does not pass.
+
+**Answering.** Each spoken push carries `car.reply {nonceId, nonce, expiresAt}`
+per phone: a `notification:press` challenge issued for that phone and that push,
+good for 15 minutes. The driver's spoken reply is a notification press with
+action `CAR_REPLY`, signed with the phone's device key over that nonce (subject
+the push id, decision `{decision: "CAR_REPLY", message: <reply>}`), posted to
+`POST /api/v1/notifications/actions`. `AnswerCarReply` (household concierge)
+runs the household agent as the satellite `car` with the reply and the message
+it answers, conversation `car:<deviceId>`, and sends the answer back as the next
+spoken push, which brings the next nonce. A missing `car` satellite or an agent
+failure is spoken as a short apology. The reply text is never logged; its
+length is.
+
+The `car` satellite is an entry in `household/agents/concierge.yml` with
+`in_process: true` (no token, reached only from the backend) and its own scopes.
+Without it, a reply is answered with "The car is not set up to talk to home yet."
+
+Log events: `car.reply.received`, `car.reply.answered`, `car.reply.no-satellite`,
+`car.reply.agent-failed`.
+
 ## Android channel caveat
 
 The companion app creates a channel the first time it sees the channel name, and
