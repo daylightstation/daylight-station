@@ -87,6 +87,7 @@ test('shield: Back steps back through the TV menus and Home reloads, as under Fu
   assert.equal(keys.Home, 'reload');
 });
 
-test('piano: until its cutover it ships under the old bridge identity the supervisor queries', () => {
-  assert.equal(load('piano').file.defaults['logstore.app'], 'piano-bridge');
+test('piano: logs under the old bridge identity until its cutover and as daylight-piano after it', () => {
+  const { cutover, defaults } = load('piano').file;
+  assert.equal(defaults['logstore.app'], cutover === 'done' ? 'daylight-piano' : 'piano-bridge');
 });

@@ -282,14 +282,17 @@ exist); chorus 0–3 Chorus 1–4, 4 FB Chorus, 5 Flanger.
 
 The APK heartbeat already carries the verdict, once a minute.
 
+> The tablet's lines carry `context.app: daylight-piano` since the 2026-12-08 cutover
+> (the Daylight app replaced piano-bridge). Rows before that are under `piano-bridge`.
+
 ```bash
 # When did OUT last work?
 curl -s https://logs.{env.domain}/select/logsql/query \
-  -d 'query=context.app:piano-bridge AND "data.linkVerdict":VERIFIED AND _time:7d | sort by (_time desc) | limit 1'
+  -d 'query=context.app:daylight-piano AND "data.linkVerdict":VERIFIED AND _time:7d | sort by (_time desc) | limit 1'
 
 # Chronic or new?
 curl -s https://logs.{env.domain}/select/logsql/query \
-  -d 'query=context.app:piano-bridge AND _time:7d | stats by ("data.linkVerdict") count() as n'
+  -d 'query=context.app:daylight-piano AND _time:7d | stats by ("data.linkVerdict") count() as n'
 ```
 
 Fields: `data.linkVerdict` (`VERIFIED`/`ZOMBIE`/`DOWN`), `data.outVerified`,
@@ -530,9 +533,9 @@ Since payload p34 the bridge samples the link every 10 s (bridge README, "Wi-Fi 
 telemetry"). Line up the stall window against it:
 
 ```bash
-curl -s {env.log_store_url}/select/logsql/query -d 'query=context.app:piano-bridge
+curl -s {env.log_store_url}/select/logsql/query -d 'query=context.app:daylight-piano
   AND _msg:="bridge.wifi" AND _time:1h | sort by (_time desc) | limit 400'
-curl -s {env.log_store_url}/select/logsql/query -d 'query=context.app:piano-bridge
+curl -s {env.log_store_url}/select/logsql/query -d 'query=context.app:daylight-piano
   AND _msg:="bridge.wifi.roam" AND _time:24h'
 ```
 

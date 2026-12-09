@@ -185,10 +185,13 @@ Samsung thermal engine caps GPU freq (and, per the 250 ms/frame math, memory ban
 every WebView frame costs 5-10x → main-thread frame delivery floors at 2-5 fps while
 compositor-only animation stays smooth. All software levers downstream of that are noise.
 
+> The tablet's lines carry `context.app: daylight-piano` since the 2026-12-08 cutover
+> (the Daylight app replaced piano-bridge). Rows before that are under `piano-bridge`.
+
 **Standing instrumentation (payloads p13-p15):** every bridge heartbeat now carries
 `pageRafFps`, `thermalStatus`, `powerSaveMode`, `hotZone`/`hotZoneC` (hottest thermal zone,
 normalized), `gpuMhz`, `gpuBusyPct`. The correlation that took hours to dig out is now one
-LogsQL query: `context.app:piano-bridge AND _msg:bridge.heartbeat | fields _time, data.pageRafFps, data.hotZoneC, data.gpuMhz`.
+LogsQL query: `context.app:daylight-piano AND _msg:bridge.heartbeat | fields _time, data.pageRafFps, data.hotZoneC, data.gpuMhz`.
 
 **Remedies (mostly physical — flag to the operator):** improve the tablet's WiFi situation
 (AP placement/band; the link is chronically poor), give the tablet airflow (it runs
