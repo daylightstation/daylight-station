@@ -21,8 +21,6 @@
  */
 
 import { Router } from 'express';
-import { pipeline } from 'node:stream';
-
 import { asyncHandler } from '#system/http/middleware/index.mjs';
 
 const ID_PATTERN = /^[a-z0-9-]+$/;
@@ -114,13 +112,27 @@ export function createIntakeRouter({ operations, logger = console } = {}) {
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
-    pipeline(stream, res, (err) => {
+    // Piped by hand: `4_api` may not import node:stream (audit
+    // api-no-node-infrastructure). Every exit runs `finish` once; the
+    // upstream always has an 'error' listener, so a hub reset mid-stream
+    // ends this response instead of crashing the process.
+    let ended = false;
+    const finish = (reason) => {
+      if (ended) return;
+      ended = true;
       abort();
-      logger.debug?.('intake.stream.ended', {
-        sourceId,
-        reason: err ? (err.message || err.code || String(err)) : 'upstream-ended',
-      });
+      stream.unpipe?.(res);
+      if (!stream.destroyed) stream.destroy();
+      logger.debug?.('intake.stream.ended', { sourceId, reason });
+    };
+    stream.on('error', (err) => {
+      finish(err?.message || err?.code || String(err));
+      if (!res.destroyed) res.destroy();
     });
+    res.on('error', (err) => finish(err?.message || 'response-error'));
+    // A clean upstream end reaches here too, once pipe() has ended `res`.
+    res.on('close', () => finish(res.writableFinished ? 'upstream-ended' : 'client-closed'));
+    stream.pipe(res);
   }));
 
   // Error handler (must be mounted last).
