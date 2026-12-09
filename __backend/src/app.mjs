@@ -4950,6 +4950,13 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
       httpClient: axios,
       logger: adminApiLogger.child?.({ submodule: 'daylight-android-transport' }) || adminApiLogger,
     }),
+    // A session is for a household member; the roster is read fresh on each start.
+    readHouseholdMembers: () => {
+      const users = adminConfigStore.readHousehold()?.users;
+      return Array.isArray(users)
+        ? users.map(user => (typeof user === 'string' ? user : user?.username ?? user?.id)).filter(Boolean)
+        : [];
+    },
     logger: adminApiLogger.child?.({ submodule: 'device-remote' }) || adminApiLogger,
   });
 

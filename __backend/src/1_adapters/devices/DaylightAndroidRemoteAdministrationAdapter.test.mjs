@@ -301,6 +301,100 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
     });
   });
 
+  describe('session', () => {
+    const deviceSession = {
+      rev: 1765300000000,
+      for: 'kid-a',
+      experience: { kind: 'game', ref: 'pokemon-red', title: 'Pokémon Red' },
+      durationMs: 1_800_000,
+      remainingMs: 1_200_000,
+      startedAt: '2026-12-09T18:00:00.000Z',
+      reason: 'Math done',
+    };
+
+    it('readSession reads GET /session and passes the session through', async () => {
+      const { adapter, calls } = build({ 'GET /session': json({ active: true, session: deviceSession }) });
+
+      await expect(adapter.readSession('tablet')).resolves.toEqual({ active: true, session: deviceSession });
+      expect(calls[0]).toMatchObject({ method: 'GET', route: '/session' });
+      expect(calls[0].config.headers['X-Daylight-Token']).toBe(TOKEN);
+    });
+
+    it('readSession reports a locked device with no session', async () => {
+      const { adapter } = build({ 'GET /session': json({ active: false }) });
+      await expect(adapter.readSession('tablet')).resolves.toEqual({ active: false, session: null });
+    });
+
+    it('readSession fills what the device leaves out with null or empty', async () => {
+      const { adapter } = build({ 'GET /session': json({ active: true, session: { rev: 5, for: 'kid-a', experience: { kind: 'video' } } }) });
+      await expect(adapter.readSession('tablet')).resolves.toEqual({
+        active: true,
+        session: {
+          rev: 5, for: 'kid-a', experience: { kind: 'video', ref: '', title: '' },
+          durationMs: null, remainingMs: null, startedAt: null, reason: '',
+        },
+      });
+    });
+
+    it('readSession rejects an answer without an active flag', async () => {
+      const { adapter } = build({ 'GET /session': json({ session: deviceSession }) });
+      await expect(adapter.readSession('tablet')).rejects.toMatchObject({ code: 'DAYLIGHT_ANDROID_INVALID_RESPONSE' });
+    });
+
+    it('startSession posts the contract body to /session and returns the device session', async () => {
+      const { adapter, calls } = build({ 'POST /session': json({ session: deviceSession }) });
+      const start = {
+        rev: 1765300000000,
+        for: 'kid-a',
+        experience: { kind: 'game', ref: 'pokemon-red', title: 'Pokémon Red' },
+        durationMs: 1_800_000,
+        reason: 'Math done',
+      };
+
+      await expect(adapter.startSession('tablet', start)).resolves.toEqual(deviceSession);
+      expect(calls[0]).toMatchObject({ method: 'POST', route: '/session' });
+      expect(calls[0].body).toEqual(start);
+    });
+
+    it('startSession answers null when the device does not echo the session', async () => {
+      const { adapter } = build({ 'POST /session': json({}) });
+      await expect(adapter.startSession('tablet', {
+        rev: 1, for: 'kid-a', experience: { kind: 'video', ref: 'plex:1', title: 'Film' }, durationMs: 60_000, reason: '',
+      })).resolves.toBeNull();
+    });
+
+    it('endSession posts the rev to /session/end', async () => {
+      const { adapter, calls } = build();
+      await expect(adapter.endSession('tablet', { rev: 42 })).resolves.toEqual({ ended: true });
+      expect(calls[0]).toMatchObject({ method: 'POST', route: '/session/end' });
+      expect(calls[0].body).toEqual({ rev: 42 });
+    });
+
+    it.each([
+      ['readSession', [], 'GET /session'],
+      ['startSession', [{ rev: 1, for: 'kid-a', experience: { kind: 'game', ref: 'g', title: 'G' }, durationMs: 60_000, reason: '' }], 'POST /session'],
+      ['endSession', [{ rev: 1 }], 'POST /session/end'],
+    ])('%s on a build without the session player is unsupported, with a reason', async (method, args, route) => {
+      const { adapter } = build({ [route]: { status: 404, data: { ok: false, error: 'unknown_route', message: route } } });
+      const error = await adapter[method]('tablet', ...args).catch(e => e);
+      expect(error.code).toBe('DAYLIGHT_ANDROID_UNSUPPORTED');
+      expect(error.reason).toBe('no session player on this build');
+    });
+
+    it('a refused start stays a rejected command', async () => {
+      const { adapter } = build({ 'POST /session': { status: 400, data: { ok: false, error: 'stale_rev' } } });
+      await expect(adapter.startSession('tablet', {
+        rev: 1, for: 'kid-a', experience: { kind: 'game', ref: 'g', title: 'G' }, durationMs: 60_000, reason: '',
+      })).rejects.toMatchObject({ code: 'DAYLIGHT_ANDROID_COMMAND_REJECTED' });
+    });
+
+    it('resolves the device before any session request', async () => {
+      const { adapter, calls } = build();
+      await expect(adapter.readSession('web-panel')).rejects.toMatchObject({ code: 'NOT_DAYLIGHT_ANDROID' });
+      expect(calls).toHaveLength(0);
+    });
+  });
+
   describe('captureScreenshot', () => {
     it('returns the PNG the device sent', async () => {
       const { adapter, calls } = build({ 'GET /debug/screenshot': { status: 200, data: PNG, headers: { 'content-type': 'image/png' } } });
