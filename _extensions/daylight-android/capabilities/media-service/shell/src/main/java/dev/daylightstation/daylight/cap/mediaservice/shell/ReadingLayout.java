@@ -49,17 +49,23 @@ final class ReadingLayout {
         return Math.max(0, newTop - offsetFromViewTop);
     }
 
-    enum Move { NONE, GLIDE, JUMP }
+    enum Move { NONE, GLIDE, JUMP, DRIFT }
+
+    /** How long a drift runs: a little longer than the 100 ms between reading updates, so one runs into the next. */
+    static final long DRIFT_MS = 140;
 
     /**
      * How the view moves to {@code targetY}: never while held; a glide (or a jump when not
-     * animating) when the mark moved to another block; small steps within a tall block;
-     * otherwise it stays (paused, or a size change has just kept the block where it was).
+     * animating) when the mark moved to another block; within a tall block a drift (a short
+     * linear glide each update, so reading scrolls evenly instead of in 100 ms steps), or a
+     * jump when not animating; otherwise it stays (paused, or a size change has just kept the
+     * block where it was).
      */
     static Move move(boolean following, boolean markChanged, boolean animate, boolean tall, int scrollY, int targetY) {
         if (!following || targetY == scrollY) return Move.NONE;
         if (markChanged) return animate ? Move.GLIDE : Move.JUMP;
-        return tall ? Move.JUMP : Move.NONE;
+        if (!tall) return Move.NONE;
+        return animate ? Move.DRIFT : Move.JUMP;
     }
 
     /**

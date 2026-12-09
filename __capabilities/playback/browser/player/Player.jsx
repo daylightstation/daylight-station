@@ -55,7 +55,7 @@ import { REVIEW_ACTIVE } from "../player-support/reviewParams.js";
 import { DaylightAPI } from '../../../../frontend/src/lib/api.mjs';
 import { seekToLiveEdge } from "../media/liveEdge.js";
 import { problemClearedByPlaying } from './lib/lastProblem.js';
-import { queueStartIndex } from './lib/queueStart.js';
+import { queueStartIndex, queueRequestQuery } from './lib/queueStart.js';
 import { getActionBus } from "../../../../frontend/src/lib/input/ActionBus.js";
 import {
   hasNativePlaybackRenderer,
@@ -127,10 +127,10 @@ const isShuffleParam = (v) => v === true || v === 1 || v === '1' || v === 'true'
  * pick of the container, and a surround-segments pick is a bare clip: no
  * `segment` window and no `surround` (2026-12-02, a whole concert with no frame).
  */
-async function resolveQueueCommand(contentId, { clearRest, containerAware = false, shuffle = false, quality, signal }) {
+async function resolveQueueCommand(contentId, { clearRest, containerAware = false, shuffle = false, startItem = null, quality, signal }) {
   if (clearRest || containerAware) {
     try {
-      const queue = await DaylightAPI(`api/v1/queue/${contentId}${shuffle ? '?shuffle=true' : ''}`, {}, 'GET', { signal });
+      const queue = await DaylightAPI(`api/v1/queue/${contentId}${queueRequestQuery({ shuffle, startItem })}`, {}, 'GET', { signal });
       if (signal.aborted) return null;
       if (Array.isArray(queue?.items) && queue.items.length > (clearRest ? 0 : 1)) {
         const items = queue.items.map(item => item.format === 'audio' || item.mediaType === 'audio'
@@ -3153,6 +3153,7 @@ const Player = forwardRef(function Player(props, ref) {
       clearRest: op === 'play-now' && payload.clearRest,
       containerAware: op === 'play-now' && payload.clearRest === undefined,
       shuffle: isShuffleParam(payload.shuffle),
+      startItem: payload.startItem ?? null,
       quality,
       signal,
     }))

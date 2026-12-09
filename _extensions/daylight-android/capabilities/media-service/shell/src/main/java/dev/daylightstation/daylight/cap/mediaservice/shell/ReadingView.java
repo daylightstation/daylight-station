@@ -1,5 +1,6 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -15,6 +16,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewParent;
+import android.view.animation.LinearInterpolator;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -489,8 +491,27 @@ final class ReadingView extends ScrollView {
         }
         target = Math.min(target, maxScroll());
         ReadingLayout.Move move = ReadingLayout.move(following(), changed, animate, tall, getScrollY(), target);
+        if (move == ReadingLayout.Move.NONE) return;
+        if (move == ReadingLayout.Move.DRIFT) { driftTo(target); return; }
+        stopDrift();
         if (move == ReadingLayout.Move.GLIDE) smoothScrollTo(0, target);
-        else if (move == ReadingLayout.Move.JUMP) scrollTo(0, target);
+        else scrollTo(0, target);
+    }
+
+    /** The running drift through a tall block, if any. */
+    private ValueAnimator drift;
+
+    /** Glides linearly from where the view is to {@code target}; the next update takes over from wherever it got to. */
+    private void driftTo(int target) {
+        stopDrift();
+        drift = ValueAnimator.ofInt(getScrollY(), target).setDuration(ReadingLayout.DRIFT_MS);
+        drift.setInterpolator(new LinearInterpolator());
+        drift.addUpdateListener(a -> scrollTo(0, (int) a.getAnimatedValue()));
+        drift.start();
+    }
+
+    private void stopDrift() {
+        if (drift != null) { drift.cancel(); drift = null; }
     }
 
     /** How far into the marked block the reading is: a hymn by its lines (equal shares), else by time. */
@@ -526,6 +547,7 @@ final class ReadingView extends ScrollView {
         lastY = e.getY();
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                stopDrift();   // a finger holds the text where it is
                 downY = e.getY();
                 hand.down(now);
                 break;
@@ -612,6 +634,7 @@ final class ReadingView extends ScrollView {
     }
 
     @Override protected void onDetachedFromWindow() {
+        stopDrift();
         removeCallbacks(idle);
         super.onDetachedFromWindow();
     }

@@ -46,8 +46,9 @@ public class ReadingLayoutTest {
         assertEquals(ReadingLayout.Move.JUMP, ReadingLayout.move(true, true, false, false, 0, 500));
         // the same short block: stays put (paused, or a size change kept it where it was)
         assertEquals(ReadingLayout.Move.NONE, ReadingLayout.move(true, false, true, false, 0, 500));
-        // the same tall block: steps within it
-        assertEquals(ReadingLayout.Move.JUMP, ReadingLayout.move(true, false, true, true, 480, 500));
+        // the same tall block: drifts through it evenly (a jump when not animating)
+        assertEquals(ReadingLayout.Move.DRIFT, ReadingLayout.move(true, false, true, true, 480, 500));
+        assertEquals(ReadingLayout.Move.JUMP, ReadingLayout.move(true, false, false, true, 480, 500));
         assertEquals(ReadingLayout.Move.NONE, ReadingLayout.move(true, true, true, true, 500, 500));
     }
 

@@ -51,7 +51,7 @@ final class MiniPlayerRail {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService art = Executors.newSingleThreadExecutor();
     private ObjectAnimator run;
-    private String artUrl = "", dismissed = "";
+    private String artUrl = null, dismissed = "";
     private int accent = CoverColor.NONE;
     private long pressedAt = -1;
     private boolean flipped, up, listening, longFired;
@@ -127,7 +127,9 @@ final class MiniPlayerRail {
         dismissed = "";
         pressedAt = -1;
         flipped = false;
-        artUrl = "";
+        // No url yet: the next draw always sets the cover, so an item with no art never keeps
+        // the picture this row showed for its previous player (a talk wearing a game's cover).
+        artUrl = null;
         draw();
     }
 

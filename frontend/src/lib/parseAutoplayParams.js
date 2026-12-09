@@ -33,6 +33,8 @@ const CONFIG_KEYS = [
   // What the screen does when a cast's queue plays through (stop|repeat|similar|off);
   // rides on the queue op to the screen session controls (applyCastEnd).
   'endOfQueue',
+  // The item a list starts at (a hand-off from the phone): /api/v1/queue's `start`.
+  'startItem',
   ...PLAYBACK_QUALITY_KEYS, 'maxVideoResolution',
   // The share a load came from (shareJob / sharePlaylist): metadata beside the video's own id.
   ...SHARE_PARAMS,

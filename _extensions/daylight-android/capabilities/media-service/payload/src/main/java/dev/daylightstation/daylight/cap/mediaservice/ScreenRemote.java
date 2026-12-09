@@ -401,6 +401,12 @@ final class ScreenRemote {
                 .append("&dispatchId=").append(java.net.URLEncoder.encode(commandId, "UTF-8"))
                 .append("&deferredRetry=0");
         if (request.optBoolean("shuffle", false)) q.append("&shuffle=1");
+        // A list handed off mid-way: the item to start it at (the screen asks /queue with start=).
+        String startItem = request.optString("startItem", "");
+        if (!queue.isEmpty() && !startItem.isEmpty()) {
+            if (!CONTENT.matcher(startItem).matches()) throw new IllegalArgumentException("startItem");
+            q.append("&startItem=").append(java.net.URLEncoder.encode(startItem, "UTF-8"));
+        }
         Http.Reply r;
         try {
             r = http.get(url.apply("/api/v1/device/" + checked(device) + "/load?" + q));

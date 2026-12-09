@@ -16,3 +16,18 @@ export function queueStartIndex(response, length) {
 }
 
 export default queueStartIndex;
+
+/**
+ * The query of a /api/v1/queue request for a screen load: `shuffle`, and
+ * `startItem` (the item a hand-off was on) as the route's `start`, so the list
+ * starts at that item, in order, instead of at its own first item.
+ * @param {{shuffle?: boolean, startItem?: string|null}} opts
+ * @returns {string} '' or '?…'
+ */
+export function queueRequestQuery({ shuffle = false, startItem = null } = {}) {
+  const q = new URLSearchParams();
+  if (shuffle) q.set('shuffle', 'true');
+  if (typeof startItem === 'string' && startItem.trim()) q.set('start', startItem.trim());
+  const s = q.toString();
+  return s ? `?${s}` : '';
+}

@@ -37,7 +37,14 @@ final class ScreenCommands {
      * gets the video: spec 7.7); any other id, a text container too, goes as it is.
      */
     static JSONObject load(String device, String how, String contentId, boolean shuffle) {
-        JSONObject o = with(base(device, "load"), "queue".equals(how) ? "queue" : "play", TextIds.leafCanonical(contentId));
+        return load(device, how, contentId, shuffle, null);
+    }
+
+    /** A list ("queue") started at {@code startItem}, the item playing at a hand-off; ignored for one item. */
+    static JSONObject load(String device, String how, String contentId, boolean shuffle, String startItem) {
+        boolean list = "queue".equals(how);
+        JSONObject o = with(base(device, "load"), list ? "queue" : "play", TextIds.leafCanonical(contentId));
+        if (list && startItem != null && !startItem.isEmpty()) o = with(o, "startItem", TextIds.leafCanonical(startItem));
         return shuffle ? with(o, "shuffle", true) : o;
     }
 
