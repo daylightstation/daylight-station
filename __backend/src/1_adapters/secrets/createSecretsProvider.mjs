@@ -4,6 +4,7 @@ import { EncryptedYamlSecretsProvider } from './EncryptedYamlSecretsProvider.mjs
 import { VaultSecretsProvider } from './VaultSecretsProvider.mjs';
 import { InfisicalClient, isAllowedInfisicalDomain } from './InfisicalClient.mjs';
 import { InfisicalOverlaySecretsProvider } from './InfisicalOverlaySecretsProvider.mjs';
+import { InfisicalSecretsProvider } from './InfisicalSecretsProvider.mjs';
 import { readSecretFile } from './secretFiles.mjs';
 
 function createFileProvider(dataDir, systemConfig, options = {}) {
@@ -81,6 +82,9 @@ export function resolveInfisicalSettings(env = {}, infisicalConfig = {}, { dataD
  * @param {Function} [options.setTimer]
  */
 export function createSecretsProvider(dataDir, systemConfig, options = {}) {
+  if ((systemConfig.secrets?.provider ?? 'yaml') === 'infisical') {
+    return createInfisicalProvider(dataDir, systemConfig, options);
+  }
   const base = createFileProvider(dataDir, systemConfig, options);
   const { env, logger } = options;
   if (!env) return base;
@@ -90,7 +94,7 @@ export function createSecretsProvider(dataDir, systemConfig, options = {}) {
   if (resolved.invalid?.length) {
     // Never send credentials over plain HTTP (loopback excepted).
     logger?.error?.('secrets.infisical.config_invalid', {
-      invalid: resolved.invalid, reason: 'INFISICAL_DOMAIN must be https (http only for localhost)', source: 'yaml',
+      invalid: resolved.invalid, reason: invalidReason(resolved.invalid), source: 'yaml',
     });
     return base;
   }
@@ -123,6 +127,54 @@ export function createSecretsProvider(dataDir, systemConfig, options = {}) {
     retryDelayMs: options.retryDelayMs,
     setTimer: options.setTimer,
     refreshIntervalMs: options.refreshIntervalMs,
+    now: options.now,
+  });
+}
+
+function invalidReason(invalid) {
+  return invalid.includes('INFISICAL_DOMAIN')
+    ? 'INFISICAL_DOMAIN must be https (http only for localhost)'
+    : 'INFISICAL_CLIENT_SECRET_FILE must be a readable, non-empty file outside the data folder';
+}
+
+/**
+ * `secrets.provider: infisical` — every scope from one Infisical project.
+ * The owner asked for Infisical, so incomplete settings fail the boot loudly
+ * instead of quietly serving YAML. `secrets.infisical.fallback: yaml` keeps
+ * the YAML tree as a per-name fallback during migration only.
+ */
+function createInfisicalProvider(dataDir, systemConfig, options) {
+  const env = options.env ?? process.env;
+  const infisicalConfig = systemConfig.secrets?.infisical ?? {};
+  const resolved = resolveInfisicalSettings(env, infisicalConfig, { dataDir });
+  if (!resolved.configured) {
+    const names = [...resolved.missing, ...resolved.invalid];
+    throw new ConfigurationError(`secrets.provider is infisical but these settings are missing or invalid: ${names.join(', ')}`, {
+      code: 'INFISICAL_NOT_CONFIGURED', key: 'secrets.provider', value: 'infisical',
+    });
+  }
+  const fallbackType = infisicalConfig.fallback ?? null;
+  if (fallbackType && fallbackType !== 'yaml') {
+    throw new ConfigurationError(`Unknown secrets.infisical.fallback: ${fallbackType}`, {
+      code: 'UNKNOWN_SECRETS_FALLBACK', key: 'secrets.infisical.fallback', value: fallbackType,
+    });
+  }
+  const fallback = fallbackType === 'yaml' ? new YamlSecretsProvider(dataDir, { logger: options.logger }) : null;
+  const client = options.client ?? new InfisicalClient({ ...resolved.settings, fetch: options.fetch });
+  options.logger?.info?.('secrets.infisical.configured', {
+    domain: resolved.settings.domain,
+    environment: resolved.settings.environment,
+    provider: 'infisical',
+    fallback: fallbackType,
+  });
+  return new InfisicalSecretsProvider({
+    client,
+    logger: options.logger,
+    fallback,
+    defaultHouseholdId: systemConfig.defaultHouseholdId ?? 'default',
+    bootTimeoutMs: options.bootTimeoutMs,
+    retryDelayMs: options.retryDelayMs,
+    setTimer: options.setTimer,
     now: options.now,
   });
 }

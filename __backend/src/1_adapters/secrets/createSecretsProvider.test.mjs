@@ -46,3 +46,56 @@ describe('resolveInfisicalSettings — client secret from a file', () => {
     expect(r.settings.clientSecret).toBe('s');
   });
 });
+
+import { createSecretsProvider } from './createSecretsProvider.mjs';
+import { InfisicalSecretsProvider } from './InfisicalSecretsProvider.mjs';
+import { YamlSecretsProvider } from './YamlSecretsProvider.mjs';
+
+describe('createSecretsProvider — provider: infisical', () => {
+  const env = { ...BASE_ENV, INFISICAL_CLIENT_SECRET: 'cs' };
+  const fakeClient = { addSensitiveSource() {}, listFolders: async () => [], listSecrets: async () => [] };
+
+  it('builds the Infisical provider', () => {
+    const p = createSecretsProvider('/tmp/data', { secrets: { provider: 'infisical' } }, { env, client: fakeClient });
+    expect(p).toBeInstanceOf(InfisicalSecretsProvider);
+  });
+
+  it('reads process.env when the caller passes no env (command-line tools)', () => {
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try {
+      const p = createSecretsProvider('/tmp/data', { secrets: { provider: 'infisical' } }, { client: fakeClient });
+      expect(p).toBeInstanceOf(InfisicalSecretsProvider);
+    } finally {
+      for (const k of Object.keys(env)) if (!(k in saved)) delete process.env[k];
+    }
+  });
+
+  it('fallback: yaml wires a YAML provider underneath', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-fb-'));
+    try {
+      fs.mkdirSync(path.join(tmp, 'household/auth'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'household/auth/plex.yml'), 'token: from-yaml\n');
+      const p = createSecretsProvider(tmp, { secrets: { provider: 'infisical', infisical: { fallback: 'yaml' } } }, { env, client: fakeClient });
+      await p.initialize();
+      expect(p.getHouseholdAuth('default', 'plex')).toEqual({ token: 'from-yaml' });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('missing settings throw with the variable names only', () => {
+    let err;
+    try {
+      createSecretsProvider('/tmp/data', { secrets: { provider: 'infisical' } }, { env: { INFISICAL_DOMAIN: 'https://x.test', INFISICAL_CLIENT_SECRET: 'hush-value' } });
+    } catch (e) { err = e; }
+    expect(err?.code).toBe('INFISICAL_NOT_CONFIGURED');
+    expect(err.message).toContain('INFISICAL_CLIENT_ID');
+    expect(err.message).toContain('INFISICAL_PROJECT_ID');
+    expect(err.message).not.toContain('hush-value');
+  });
+
+  it('provider: yaml is still the default', () => {
+    expect(createSecretsProvider('/tmp/data', {}, {})).toBeInstanceOf(YamlSecretsProvider);
+  });
+});
