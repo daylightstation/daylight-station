@@ -17,7 +17,9 @@ export class GratitudeProgramLauncher {
       const records=await this.#records(userId);const current=records.find(r=>r.day===(day??this.studyDay()));
       const state=current?.state??deriveGratitudeState([]);const done=state.phase==='completed';
       const cooldown=records.some(r=>r.state.phase==='cooldown');
-      return {error:false,enrolled:true,doneToday:done,terminal:false,score:null,subject:enrollment.subject??'scripture',schedule:enrollment.schedule??null,
+      // Under way today: a break, or an answer waiting on its verdict. The pre-reader card moves past it rather than reopening the same screen.
+      const waiting=!done&&['cooldown','pending','assessing'].includes(state.phase);
+      return {error:false,enrolled:true,doneToday:done,waiting,terminal:false,score:null,subject:enrollment.subject??'scripture',schedule:enrollment.schedule??null,
         progressLabel:done?'Done':cooldown?'Try again after a break':['pending','assessing'].includes(state.phase)?'Answer saved — waiting':'Not started',
         obligationProgress:{completed:done?1:0,total:1},servedWork:done?[{unitId:GRATITUDE_UNIT_ID,title:enrollment.title??'Gratitude'}]:[]};
     }catch(error){this.#logger.warn?.('school.gratitude.status-unavailable',{userId,error:error.message});return {error:true,enrolled:null,doneToday:false,terminal:false,score:null,progressLabel:'Gratitude unavailable',obligationProgress:null,servedWork:[]};}

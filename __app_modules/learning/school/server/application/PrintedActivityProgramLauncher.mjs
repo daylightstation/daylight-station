@@ -202,6 +202,22 @@ export class PrintedActivityProgramLauncher {
     return picks;
   }
 
+  /**
+   * Whether the learner holds a printed, not yet scanned sheet in this corpus
+   * (an open issuance). The pre-reader card sequence moves past a sheet that
+   * is already in hand. Never throws: an unreadable log answers false, so the
+   * tap offers the sheet again rather than skipping work.
+   */
+  async hasOpenSheet({ userId, corpusId }) {
+    try {
+      const rows = await this.#store.listForLearner(userId) ?? [];
+      return rows.some((r) => r?.corpusId === corpusId && r.completedAt == null && r.voidedAt == null);
+    } catch (err) {
+      this.#log('warn', 'school.printed-activity.open-sheet-unreadable', { userId, corpusId, error: errText(err) });
+      return false;
+    }
+  }
+
   async status({ userId, programInstance = null, day = null }) {
     const studyDay = day ?? this.studyDay();
     let enrollment;
