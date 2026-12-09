@@ -3,9 +3,8 @@
  *
  * The shared adapter's own default model applies to every app that names none.
  * An app that configures a model gets it here, filled into each chat call whose
- * caller did not choose one. Reasoning-model families (gpt-5 onward, o-series)
- * also get `reasoningEffort: 'none'` unless the caller set an effort, so the
- * small completion budgets conversational callers use go to the reply itself.
+ * caller did not choose one. The reasoning effort for reasoning-model families
+ * (gpt-5 onward, o-series) is the adapter's: 'none' unless the caller set one.
  */
 const CHAT_METHODS = Object.freeze({ chat: 1, chatWithImage: 2, chatStructured: 1 });
 const REASONING_MODEL = /^(gpt-5|o[134])/;
@@ -18,10 +17,7 @@ export function withCallDefaults(gateway, { model } = {}) {
   if (!gateway || typeof model !== 'string' || !model.trim()) return gateway;
   const fill = (options) => {
     const base = options && typeof options === 'object' ? options : {};
-    if (base.model) return base;
-    const filled = { ...base, model };
-    if (isReasoningModel(model) && base.reasoningEffort === undefined) filled.reasoningEffort = 'none';
-    return filled;
+    return base.model ? base : { ...base, model };
   };
   return new Proxy(gateway, {
     get(target, prop, receiver) {

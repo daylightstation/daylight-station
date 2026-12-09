@@ -183,9 +183,10 @@ Adjacent layers that depend on this domain:
 
 Set `ai.model` in `system/config/journalist.yml` to choose the model for
 replies, debriefs and prompts. Without it the shared adapter's default applies.
-The setting fills only calls that name no model; reasoning-model families run
-with reasoning off so the small reply budgets reach the text
-(`__backend/src/1_adapters/ai/callDefaults.mjs`).
+The setting fills only calls that name no model
+(`__backend/src/1_adapters/ai/callDefaults.mjs`). Reasoning-model families run
+with reasoning off unless the caller sets an effort, so the small reply budgets
+reach the text; that default is the OpenAI adapter's and covers every app.
 
 ## Optional knowledge follow-ups
 

@@ -124,7 +124,7 @@ describe('OpenAIAdapter.scoped', () => {
     expect(() => { view.model = 'gpt-3'; }).toThrow(/read-only/);
     expect(() => { delete view.model; }).toThrow(/read-only/);
     expect(() => Object.defineProperty(view, 'x', { value: 1 })).toThrow(/read-only/);
-    expect(adapter.model).toBe('gpt-4.1');
+    expect(adapter.model).toBe('gpt-5.6-terra');
   });
 
   it('does not mutate the options object a caller passes', async () => {
