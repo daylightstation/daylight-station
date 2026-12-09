@@ -26,7 +26,7 @@ it('the writer gets a reporter on the gated repository',async()=>{
  const result=createShutdownIncidentReporting({datastore:w.datastore,shutdownConfig:{writer:{writer_env:'incident-test'}},supervisionEnabled:false,gateOptions:{environment:'incident-test'},logger:w.logger,notifyIncident:async()=>({accepted:true})});
  expect(result.status).toBe('active');
  expect(result.reporter).not.toBeNull();
- await result.reporter.observe({health:[{deviceId:'portal',capability:'portal-keys',commandRevision:1,acknowledged:true,blocked:true,lastContactAt:1000}],nowMs:1000,desiredBlocked:true});
+ await result.reporter.observe({health:[{deviceId:'portal',capability:'input-lock',commandRevision:1,acknowledged:true,blocked:true,lastContactAt:1000}],nowMs:1000,desiredBlocked:true});
  expect(w.logs).toEqual([]);
  await result.repository.close();
 });

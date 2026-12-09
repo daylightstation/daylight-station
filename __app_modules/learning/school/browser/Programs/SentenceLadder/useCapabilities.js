@@ -32,8 +32,8 @@ import { useHardwareKeyboard } from "../../../../../../frontend/src/hooks/useHar
  * not, so the panel the in-page Hangul IME was written for was the one panel
  * that could never reach it. Dictation and Interpretation were withheld on
  * every session it ran (verified in the log store: `textInput: []`,
- * `microphone: true`, every run, while `pkctl input` listed the keyboard as
- * connected), and the child was told to continue on another device.
+ * `microphone: true`, every run, while the device's own input list showed the
+ * keyboard as connected), and the child was told to continue on another device.
  *
  * `lib/hardwareKeyboard.js` now answers it, from a mouse OR the fleet registry
  * OR an actual keypress. The floor survives because none of those three ever

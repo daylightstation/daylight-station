@@ -259,7 +259,7 @@ public class PresenceReporter {
         }).start();
     }
 
-    /** For GET /status, so pkctl can see presence without the backend. */
+    /** For GET /status, so a device CLI can see presence without the backend. */
     public String toJson() {
         return "{\"lastResult\":\"" + Json.escape(lastResult) + "\","
                 + "\"endpoint\":\"" + Json.escape(config.gateEndpoint()) + "\","

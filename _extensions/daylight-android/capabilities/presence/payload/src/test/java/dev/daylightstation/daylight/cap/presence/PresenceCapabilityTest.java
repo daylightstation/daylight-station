@@ -163,7 +163,7 @@ public class PresenceCapabilityTest {
         }
     }
 
-    // ── presence.enabled: installed beside portal-keys, which reports presence ─
+    // ── presence.enabled: the reporter is a live switch ─
 
     @Test public void withTheSwitchOffNoReporterRunsUntilItIsTurnedOn() throws Exception {
         java.io.File dir = tmp.newFolder();

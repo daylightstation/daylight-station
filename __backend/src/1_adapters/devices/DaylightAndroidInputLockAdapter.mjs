@@ -34,6 +34,6 @@ export class DaylightAndroidInputLockAdapter {
         !Number.isSafeInteger(state.revision) || state.revision < 0) {
       return {capabilities:[], error:'CAPABILITY_UNAVAILABLE'};
     }
-    return {capabilities:['portal-keys'], locked:state.inputLocked, commandRevision:state.revision};
+    return {capabilities:['input-lock'], locked:state.inputLocked, commandRevision:state.revision};
   }
 }

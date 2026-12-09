@@ -19,7 +19,7 @@ public final class PresenceCapability implements Capability {
     private PresenceConfig config;
     private volatile PresenceReporter reporter;
     private volatile Context context;
-    /** presence.enabled: whether this app reports presence. Off while portal-keys still does. */
+    /** presence.enabled: whether this app reports presence. A live switch. */
     private LiveSwitch presenceSwitch;
 
     @Override public String name() { return "presence"; }

@@ -19,7 +19,7 @@ final class DeviceFacts {
 
     /**
      * The display's own power state. PowerManager.isInteractive() is not used: on the
-     * Portal it stayed true on a dark panel (measured, portal-keys README "Display-state fix").
+     * Portal it stayed true on a dark panel (measured).
      */
     static boolean screenOn(Context c) {
         DisplayManager dm = (DisplayManager) c.getSystemService(Context.DISPLAY_SERVICE);

@@ -4,7 +4,7 @@ import request from 'supertest';
 import {createAdminHouseholdRouter} from '../../../../__backend/src/4_api/v1/routers/admin/household.mjs';
 import {permissionGate} from '../../../../__backend/src/4_api/middleware/permissionGate.mjs';
 function fixture({householdId='home',authenticated=true}={}){
- const read=vi.fn(async()=>({mode:'legacy',locked:true,enforcement:{incidentReportingError:'INCIDENT_REPORTING_UNAVAILABLE',consumers:[{deviceId:'portal',capability:'portal-keys',acknowledged:false}],incidents:[]}}));
+ const read=vi.fn(async()=>({mode:'legacy',locked:true,enforcement:{incidentReportingError:'INCIDENT_REPORTING_UNAVAILABLE',consumers:[{deviceId:'portal',capability:'input-lock',acknowledged:false}],incidents:[]}}));
  const app=express();app.use((req,res,next)=>{req.householdId=householdId;req.roles=authenticated?['owner']:[];req.user=authenticated?{id:'parent'}:null;next();});
  app.use('/api/v1',permissionGate({roles:{owner:{apps:['admin']}},appRoutes:{admin:['admin/*']}}));
  app.use('/api/v1/admin/household',createAdminHouseholdRouter({householdAdminService:{},shutdownDiagnostics:{householdId:'home',read}}));return {app,read};

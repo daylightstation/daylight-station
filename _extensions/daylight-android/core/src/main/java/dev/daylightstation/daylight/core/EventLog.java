@@ -5,7 +5,7 @@ import java.util.Deque;
 import java.util.Iterator;
 
 /**
- * Small in-memory ring buffer of recent events, served by `pkctl log`.
+ * Small in-memory ring buffer of recent events, served on the control API's GET /log.
  *
  * Why this exists rather than just reading logcat: this service fails SILENTLY when
  * the accessibility grant is dropped — the buttons simply stop working. Being able to

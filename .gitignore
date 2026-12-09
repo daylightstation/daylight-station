@@ -168,13 +168,6 @@ dev.log*
 
 # PII-scrub tooling (contains the real->alias map; local only, never commit)
 .pii-scrub/
-# Portal Keys Android build outputs — same treatment as audio-bridge above.
-# (Superseded three reactive per-subdirectory rules that only covered whichever
-# intermediates happened to churn; the whole build tree is generated.)
-/_extensions/portal-keys/app/app/build
-/_extensions/portal-keys/app/.gradle
-/_extensions/portal-keys/app/local.properties
-
 # ESP-IDF fetched dependencies (~165 MB). The component manager refetches these
 # from dependencies.lock, which IS tracked and pins exact versions + hashes, so
 # a fresh clone reproduces the same tree with `idf.py reconfigure`.

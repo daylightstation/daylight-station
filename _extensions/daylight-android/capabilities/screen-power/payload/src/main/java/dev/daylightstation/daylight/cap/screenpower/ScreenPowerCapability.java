@@ -213,8 +213,7 @@ public final class ScreenPowerCapability implements Capability, ScreenControl, S
         readWakeSettings();
         running = true;
         core.notes().subscribe(onNote);
-        // With the display off the Portal drops off the network (Measured, portal-keys README
-        // "Display off => no network"). These two locks are what keep the control API reachable,
+        // With the display off the Portal drops off the network (measured on the Portal). These two locks are what keep the control API reachable,
         // so a remote screen-off can always be followed by a remote screen-on. Held for as
         // long as the payload runs, which is why they carry no timeout.
         try {

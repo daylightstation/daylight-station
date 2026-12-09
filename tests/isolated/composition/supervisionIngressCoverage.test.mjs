@@ -42,9 +42,9 @@ it('real arcade eligibility route cannot take its missing-probe fail-open fallba
 });
 
 it('activation requires each configured consumer capability, not just matching device names',()=>{
- const devices=[{id:'portal',requiredCapabilities:['browser','portal-keys']},{id:'garage',requiredCapabilities:['browser','native']}];
- expect(validateConsumerManifest({devices,consumers:[{deviceId:'portal',capabilities:['browser']}]})).toMatchObject({activationAllowed:false,missing:expect.arrayContaining([{deviceId:'portal',capability:'portal-keys'},{deviceId:'garage',capability:'browser'},{deviceId:'garage',capability:'native'}])});
- expect(validateConsumerManifest({devices,consumers:[{deviceId:'portal',capabilities:['browser','portal-keys']},{deviceId:'garage',capabilities:['browser','native']}]})).toMatchObject({activationAllowed:true,missing:[]});
+ const devices=[{id:'portal',requiredCapabilities:['browser','input-lock']},{id:'garage',requiredCapabilities:['browser','native']}];
+ expect(validateConsumerManifest({devices,consumers:[{deviceId:'portal',capabilities:['browser']}]})).toMatchObject({activationAllowed:false,missing:expect.arrayContaining([{deviceId:'portal',capability:'input-lock'},{deviceId:'garage',capability:'browser'},{deviceId:'garage',capability:'native'}])});
+ expect(validateConsumerManifest({devices,consumers:[{deviceId:'portal',capabilities:['browser','input-lock']},{deviceId:'garage',capabilities:['browser','native']}]})).toMatchObject({activationAllowed:true,missing:[]});
 });
 it.each([['get','/banks'],['post','/print/render']])('approval-required school %s %s denies without a consumed occurrence',async(method,path)=>{
  const h=await supervisionFixture();await h.service.publishMode({required:true,observedAt:100000,expiresAt:160000});

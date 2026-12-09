@@ -51,7 +51,7 @@ final class OwnerPolicy {
             if (homeClass != null) dpm.addPersistentPreferredHome(ownPackage, homeClass);
             dpm.setLockTaskPackages(lockTaskPackages.toArray(new String[0]));
             if (dpm.sdk() >= 28) dpm.setLockTaskFeatures(LOCK_TASK_FEATURE_NONE);
-            // Without this an overlay window cannot be created (Measured on the Portal, portal-keys README).
+            // Without this an overlay window cannot be created (measured on the Portal).
             dpm.clearUserRestriction(DISALLOW_CREATE_WINDOWS);
             dpm.setKeyguardDisabled(true);
             boolean statusBar = dpm.setStatusBarDisabled(true);

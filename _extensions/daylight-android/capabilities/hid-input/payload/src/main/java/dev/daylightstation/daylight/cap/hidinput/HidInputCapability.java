@@ -25,8 +25,8 @@ public final class HidInputCapability implements Capability {
     private volatile BluetoothController bluetooth;
     private volatile BtDiag btDiag;
     /**
-     * hid.enabled: whether this app claims the USB keyboard. Off while portal-keys is
-     * still installed and holds the same device; turned on at the Portal's cutover.
+     * hid.enabled: whether this app claims the USB keyboard. A live switch: a change
+     * takes effect without a restart.
      */
     private LiveSwitch usbSwitch;
 

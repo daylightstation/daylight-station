@@ -693,7 +693,7 @@ public final class LockdownCapability implements Capability, LockdownControl {
         }
     }
 
-    /** The grant is the fragile part (portal-keys README): put our service back when it is found unbound. */
+    /** The grant is the fragile part: put our service back when it is found unbound. */
     private void selfEnableAccessibility() {
         Context c = context;
         if (c == null || a11y.bound() || !bool("lockdown.selfEnableAccessibility")) return;

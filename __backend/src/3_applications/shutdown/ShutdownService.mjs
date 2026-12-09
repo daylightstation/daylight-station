@@ -42,7 +42,7 @@ export class ShutdownService {
     if(this.#supervision)return this.#supervision.status(target);
     const {state,invalid}=await this.#repo.read(),incidents=await this.#incidents();
     return {locked:invalid || (!!state && state.isActive(now) && (target===null || state.includes(target))),lockedUntil:state?.lockedUntil??null,invalid,
-      enforcement:{incidentReporting:this.#incidentReporting,incidentReportingError:this.#incidentReportingError,consumers:[structuredClone(this.#health??{deviceId:this.#portalDeviceId,capability:'portal-keys',acknowledged:false,error:'ACKNOWLEDGEMENT_UNAVAILABLE'})],incidents}};
+      enforcement:{incidentReporting:this.#incidentReporting,incidentReportingError:this.#incidentReportingError,consumers:[structuredClone(this.#health??{deviceId:this.#portalDeviceId,capability:'input-lock',acknowledged:false,error:'ACKNOWLEDGEMENT_UNAVAILABLE'})],incidents}};
   }
   async diagnostics(now=this.#clock.now()){
     if(this.#supervision)return this.#supervision.diagnostics();
@@ -64,7 +64,7 @@ export class ShutdownService {
     const commandRevision=state?Date.parse(state.lockedAt):0;
     const previous=this.#health;
     this.#portalSignature=signature;
-    if(!previous || previous.commandRevision!==commandRevision || previous.desiredBlocked!==desired.locked)this.#health={deviceId:this.#portalDeviceId,capability:'portal-keys',commandRevision,desiredBlocked:desired.locked,requestedAt:now,blocked:false,acknowledged:false,lastContactAt:null,error:null};
+    if(!previous || previous.commandRevision!==commandRevision || previous.desiredBlocked!==desired.locked)this.#health={deviceId:this.#portalDeviceId,capability:'input-lock',commandRevision,desiredBlocked:desired.locked,requestedAt:now,blocked:false,acknowledged:false,lastContactAt:null,error:null};
     void this.#observe(now);
     if(this.#portalJob?.signature===signature)return this.#portalJob.promise;
     const job={signature,promise:null};
@@ -72,16 +72,15 @@ export class ShutdownService {
       const priorError=this.#health?.error??null;
       const health={...this.#health,acknowledged:false,error:null};
       try {
-        if(!this.#portal)throw Object.assign(Error('Portal key suppression is unavailable'),{code:'CAPABILITY_UNAVAILABLE'});
+        if(!this.#portal)throw Object.assign(Error('Portal input lock is unavailable'),{code:'CAPABILITY_UNAVAILABLE'});
         const result=await this.#portal.setLockdown(desired);
-        if(result?.ok!==true || result?.blocked!==desired.locked)throw Object.assign(Error('Portal key suppression is unavailable'),{code:result?.code??'CAPABILITY_UNAVAILABLE'});
+        if(result?.ok!==true || result?.blocked!==desired.locked)throw Object.assign(Error('Portal input lock is unavailable'),{code:result?.code??'CAPABILITY_UNAVAILABLE'});
         health.acknowledged=true;health.blocked=result.blocked;
       } catch(error){
         health.error=error.code??'CONSUMER_UNREACHABLE';
-        // The reconciler retries every few seconds and an unconfigured Portal
-        // fails every time (shutdown/config.yml omits portal_keys on purpose):
-        // ~17k identical warns a day from 2026-11-15. Warn when the failure
-        // starts or changes; status() keeps reporting it on every read.
+        // The reconciler retries every few seconds, so an unreachable or
+        // unconfigured Portal fails every time. Warn when the failure starts or
+        // changes; status() keeps reporting it on every read.
         if(health.error!==priorError)this.#logger.warn?.('shutdown.portal_sync_failed',{error:health.error});
       }
       const completedAt=this.#clock.now();
