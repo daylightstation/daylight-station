@@ -153,3 +153,67 @@ describe('EncryptedYamlSecretsProvider', () => {
     expect(() => p.setUserAuth('alice', 'strava', {})).toThrow(/not initialized/);
   });
 });
+
+describe('a file that no longer parses fails the boot (I5, M8)', () => {
+  const boot = () => new EncryptedYamlSecretsProvider(dataDir, { keyConfig: { source: 'env', var: 'K' }, env: { K: KEY_B64 } }).initialize();
+  const rawWrite = (rel, text) => {
+    const full = path.join(dataDir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, text);
+  };
+
+  it('truncated_yaml_is_malformed_naming_the_file_only', async () => {
+    rawWrite('household/auth/plex.yml', `token: "${LEAK}\n  - [unclosed`);
+    const err = await boot().catch((e) => e);
+    expect(err).toMatchObject({ name: 'EncryptedSecretsError', code: 'malformed', file: 'household/auth/plex.yml' });
+    expect(err.message).not.toContain(LEAK);
+  });
+
+  it('zero_byte_file_is_malformed', async () => {
+    rawWrite('users/alice/auth/strava.yml', '');
+    await expect(boot()).rejects.toMatchObject({ code: 'malformed', file: 'users/alice/auth/strava.yml' });
+  });
+
+  it('a_file_that_is_not_a_mapping_is_malformed', async () => {
+    rawWrite('household/auth/plex.yml', '- a\n- b\n');
+    await expect(boot()).rejects.toMatchObject({ code: 'malformed', file: 'household/auth/plex.yml' });
+    rawWrite('household/auth/plex.yml', 'just a string\n');
+    await expect(boot()).rejects.toMatchObject({ code: 'malformed' });
+  });
+
+  it('an_unreadable_file_fails_the_boot', async () => {
+    if (process.getuid?.() === 0) return; // root reads anything
+    encryptedFile('household/auth/plex.yml', { token: 't' });
+    fs.chmodSync(path.join(dataDir, 'household/auth/plex.yml'), 0o000);
+    await expect(boot()).rejects.toMatchObject({ code: 'unreadable', file: 'household/auth/plex.yml' });
+  });
+
+  it('an_unknown_encryption_version_is_refused', async () => {
+    const rel = 'household/auth/plex.yml';
+    write(rel, { _encryption: { version: 2, key_id: keyId(KEY) }, token: encryptValue('t', KEY, `${rel}#token`) });
+    await expect(boot()).rejects.toMatchObject({ code: 'unsupported_version', file: rel });
+  });
+});
+
+describe('file modes (M4)', () => {
+  const make = async () => {
+    const p = new EncryptedYamlSecretsProvider(dataDir, { keyConfig: { source: 'env', var: 'K' }, env: { K: KEY_B64 } });
+    await p.initialize();
+    return p;
+  };
+  const mode = (rel) => fs.statSync(path.join(dataDir, rel)).mode & 0o777;
+
+  it('a write keeps a 0600 file at 0600', async () => {
+    encryptedFile('users/alice/auth/strava.yml', { refresh: 'r' });
+    fs.chmodSync(path.join(dataDir, 'users/alice/auth/strava.yml'), 0o600);
+    const p = await make();
+    p.setUserAuth('alice', 'strava', { refresh: 'r2' });
+    expect(mode('users/alice/auth/strava.yml')).toBe(0o600);
+  });
+
+  it('a new file is created 0600', async () => {
+    const p = await make();
+    p.setUserAuth('bob', 'strava', { refresh: 'r' });
+    expect(mode('users/bob/auth/strava.yml')).toBe(0o600);
+  });
+});

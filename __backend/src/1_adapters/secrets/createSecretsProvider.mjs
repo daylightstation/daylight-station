@@ -161,6 +161,16 @@ function createInfisicalProvider(dataDir, systemConfig, options) {
       code: 'INFISICAL_NOT_CONFIGURED', key: 'secrets.provider', value: 'infisical',
     });
   }
+  const overlayNames = Object.keys(infisicalConfig.householdAuth ?? {});
+  if (overlayNames.length > 0) {
+    // The overlay mapping only works with a file provider; with provider:
+    // infisical it would be ignored and those names would read as missing.
+    throw new ConfigurationError(
+      `secrets.provider is infisical but secrets.infisical.householdAuth still maps: ${overlayNames.join(', ')}. `
+      + 'migrate them, then remove householdAuth (secrets.cli.mjs migrate-infisical --from-overlay)', {
+        code: 'INFISICAL_OVERLAY_CONFLICT', key: 'secrets.infisical.householdAuth', value: overlayNames,
+      });
+  }
   const fallbackType = infisicalConfig.fallback ?? null;
   if (fallbackType && fallbackType !== 'yaml') {
     throw new ConfigurationError(`Unknown secrets.infisical.fallback: ${fallbackType}`, {
@@ -180,7 +190,7 @@ function createInfisicalProvider(dataDir, systemConfig, options) {
     logger: options.logger,
     fallback,
     defaultHouseholdId: systemConfig.defaultHouseholdId ?? 'default',
-    bootTimeoutMs: options.bootTimeoutMs,
+    bootTimeoutMs: options.bootTimeoutMs ?? infisicalConfig.bootTimeoutMs,
     retryDelayMs: options.retryDelayMs,
     setTimer: options.setTimer,
     now: options.now,

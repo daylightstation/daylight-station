@@ -99,6 +99,11 @@ export class SecretsHandler {
       : 'file';
   }
 
+  /** The provider's health ({state, lastCause, ...}), or null when it reports none (file providers). */
+  status() {
+    return typeof this.#provider.status === 'function' ? this.#provider.status() : null;
+  }
+
   // ─── Lifecycle ──────────────────────────────────────
 
   /**

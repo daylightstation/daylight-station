@@ -185,6 +185,11 @@ export class ConfigService {
     return (await this.#secretsHandler.flush(opts)) ?? { pending: 0 };
   }
 
+  /** The secrets provider's health ({state, lastCause, ...}), or null when it reports none. */
+  getSecretsStatus() {
+    return this.#secretsHandler?.status?.() ?? null;
+  }
+
   #requireSecrets(method) {
     if (!this.#secretsHandler) throw new Error(`${method}: ConfigService has no secrets handler`);
     return this.#secretsHandler;

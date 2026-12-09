@@ -10,14 +10,21 @@
  *   household payroll               -> merged into each user payroll (fields the user lacks), then dropped
  *   libby, login, sessions          -> never migrated (discontinued / app state)
  *
+ * Create-only by default: a name Infisical already holds with a different
+ * value (a token refreshed there since) is reported `skip:differs` and left
+ * alone; `overwrite` writes it (`update`). `only` limits the plan to one
+ * folder/service.
+ *
  * Rows carry folder, name and action only; values travel separately and are
  * never printed.
  */
 
 import crypto from 'crypto';
 import { encodeName, encodeValue, folderFor } from '#adapters/secrets/secretNames.mjs';
+import { parseSecretValue } from '#adapters/secrets/InfisicalOverlaySecretsProvider.mjs';
+import { APP_STATE_SERVICES } from '#adapters/secrets/authTree.mjs';
 
-const NEVER = new Set(['libby', 'login', 'sessions']);
+const NEVER = new Set(['libby', ...APP_STATE_SERVICES]);
 const GOOGLE_MOVES = { GOOGLE_API_KEY: 'api_key', GOOGLE_BOOKS_API_KEY: 'books_api_key', GOOGLE_CSE_ID: 'cse_id' };
 const DROP_HOUSEHOLD = new Set(['foursquare', 'memos', 'payroll', 'google']);
 const DROP_USER = new Set(['buxfer']);
@@ -25,11 +32,62 @@ const DROP_USER = new Set(['buxfer']);
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 /**
+ * `--only <folder-or-scope>/<service>`: `household/plex`, `user_alice/strava`,
+ * `system/openai`, `system/OPENAI_API_KEY` (a flat key).
+ * @returns {{folder: string, service: string}}
+ */
+export function parseOnly(spec) {
+  const text = String(spec ?? '');
+  const at = text.lastIndexOf('/');
+  const folder = text.slice(0, at).replace(/^\/+/, '');
+  const service = text.slice(at + 1);
+  if (at <= 0 || !folder || !service) {
+    throw new Error(`--only takes <folder-or-scope>/<service> (e.g. household/plex, user_alice/strava), got "${text}"`);
+  }
+  return { folder: `/${folder}`, service };
+}
+
+function matchesOnly(only, folder, name) {
+  if (!only) return true;
+  return folder === only.folder && (name === only.service || name.startsWith(`${only.service}__`));
+}
+
+/**
+ * The household auth an old `secrets.infisical.householdAuth` overlay read,
+ * fetched from its SOURCE project, as a tree planMigration takes: each
+ * mapping key becomes a household service, its parsed mapping the fields.
+ * Errors name the mapping and the reason, never a value.
+ *
+ * @param {{getSecretValue: Function}} client - for the source project
+ * @param {Object<string, {path?: string, secret: string, format?: string}>} mappings
+ * @param {string} [householdId='default']
+ * @returns {Promise<{tree: object, errors: string[]}>}
+ */
+export async function readOverlayTree(client, mappings = {}, householdId = 'default') {
+  const services = {};
+  const errors = [];
+  for (const [name, spec] of Object.entries(mappings)) {
+    try {
+      if (!spec?.secret) throw new Error('mapping has no secret name');
+      const raw = await client.getSecretValue({ path: spec.path ?? '/', name: spec.secret });
+      services[name] = parseSecretValue(raw, spec.format ?? 'yaml');
+    } catch (err) {
+      const reason = err?.name === 'SecretFormatError' || err?.name === 'InfisicalError' || err?.message === 'mapping has no secret name'
+        ? err.message
+        : (err?.name === 'YAMLException' ? 'yaml parse error' : (err?.name ?? 'Error'));
+      errors.push(`${name}: ${reason}`);
+    }
+  }
+  return { tree: { households: { [householdId]: services } }, errors };
+}
+
+/**
  * @param {{secrets: object, system: object, households: object, users: object}} tree - plain values (loadAuthTree)
  * @param {Record<string, Record<string, string>>} existing - folder -> { name: raw value } now in Infisical
+ * @param {{overwrite?: boolean, only?: {folder: string, service: string}|null}} [opts]
  * @returns {{rows: Array<{folder: string, name: string, action: string}>, values: Map<string, string>, errors: string[]}}
  */
-export function planMigration(tree, existing = {}) {
+export function planMigration(tree, existing = {}, { overwrite = false, only = null } = {}) {
   const wanted = new Map(); // `${folder} ${name}` -> { folder, name, raw, action? }
   const errors = [];
   const put = (folder, service, fields) => {
@@ -81,12 +139,15 @@ export function planMigration(tree, existing = {}) {
   const values = new Map();
   const rows = [];
   for (const [key, w] of wanted) {
+    if (!matchesOnly(only, w.folder, w.name)) continue;
     const have = existing[w.folder]?.[w.name];
-    const action = have === undefined ? 'create' : (hash(have) === hash(w.raw) ? 'same' : 'update');
+    const differs = overwrite ? 'update' : 'skip:differs';
+    const action = have === undefined ? 'create' : (hash(have) === hash(w.raw) ? 'same' : differs);
     rows.push({ folder: w.folder, name: w.name, action });
     values.set(key, w.raw);
   }
   for (const c of conflicts) {
+    if (!matchesOnly(only, c.folder, c.name)) continue;
     const key = `${c.folder} ${c.name}`;
     const row = rows.find((r) => `${r.folder} ${r.name}` === key);
     if (row) row.action = 'skip:conflict';

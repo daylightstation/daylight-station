@@ -873,6 +873,9 @@ those paths. `secrets.provider` in `system/config/system.yml` selects it:
 | `infisical` | A self-hosted Infisical project; nothing on disk | You run Infisical |
 | `yaml` | Plain text | Development only. At boot it logs `secrets.plaintext {count, files}` |
 
+`encrypted` needs this release or later: every reader now goes through the
+provider, so nothing reads the auth files directly.
+
 No provider protects against someone who controls the running host: the app
 must hold its secrets in memory. What they protect is every copy made outside
 the running app.
@@ -900,10 +903,16 @@ The key is 32 bytes, base64 or hex (`node tools/cli/secrets.cli.mjs keygen`).
 A key file inside the data folder is refused at boot. Each file carries
 `_encryption: {version, key_id}`; a different key fails the boot naming the file
 (`key_mismatch`), and a value copied to another field or file, or altered, fails
-with `auth_failed`. A plain value in an encrypted install is served and logged
-`secrets.plaintext_value {file, field}`. Convert an install with
+with `auth_failed`. So does a file that exists but cannot be read (`unreadable`),
+is empty, does not parse or is not a mapping (`malformed`), or names a version
+other than 1 (`unsupported_version`). A plain value in an encrypted install is
+served and logged `secrets.plaintext_value {file, field}`. Files are written
+0600; an existing file keeps its mode. Convert an install with
 `secrets.cli.mjs encrypt` (dry run) then `encrypt --apply`; it lists `_backups`
-folders that still hold plain text and leaves deleting them to you.
+folders that still hold plain text and leaves deleting them to you. App state
+(`login`, `sessions`) is never encrypted; `status` counts it separately.
+`secrets.cli.mjs decrypt [--apply]` undoes it, and refuses (writing nothing)
+unless the configured key is the one every file names.
 
 **Infisical.**
 
@@ -914,7 +923,13 @@ secrets:
     projectId: {project-id}      # or INFISICAL_PROJECT_ID
     environment: prod
     fallback: yaml               # migration only: a name missing from Infisical is read from YAML
+    bootTimeoutMs: 15000         # how long boot waits for the first load (default 15000)
 ```
+
+`secrets.infisical.householdAuth` (the overlay for file providers, below) is
+refused with `provider: infisical` (`INFISICAL_OVERLAY_CONFLICT`, naming the
+keys): migrate those names with `migrate-infisical --from-overlay`, then remove
+the mapping.
 
 Project layout, one folder level: `/system`, `/household` (`/household_{id}` for
 another household), `/user_{username}`. Each file becomes `{service}__{field}`
@@ -932,19 +947,36 @@ that refresh at runtime. Give command-line tools a separate read-only identity.
 Missing settings fail the boot (`INFISICAL_NOT_CONFIGURED`).
 
 Behaviour: every folder is loaded at boot and reloaded every 5 minutes; a failed
-reload keeps the values in effect. Unreachable at boot → the app starts after 5 s
-with `status().state = unavailable`, retries every 60 s, and serves the fallback
-(if set) or nothing. Writes (a refreshed OAuth token) are in memory at once and
-written field by field in the background, one at a time per service, retried with
-backoff until they land; SIGTERM waits up to 10 s for them. Nothing is cached to
-disk. Logs: `secrets.read.first {scope, service, source}` (once per name — the
-evidence for what is still read), `secrets.fallback.read`, `secrets.write.retry`,
+reload keeps the values in effect. Unreachable at boot → the app starts after
+`bootTimeoutMs` with `status().state = unavailable`, retries after 5 s, doubling
+to every 60 s, and serves the fallback (if set) or nothing. Each name read as
+missing meanwhile is logged once (`secrets.read.miss_while_unavailable {scope,
+service}`), and recovery logs `secrets.infisical.recovered {missedReads}`: a
+component that read its credential once at startup holds nothing until it is
+restarted. Writes (a refreshed OAuth token) are in memory at once and written
+field by field in the background, one at a time per service, retried with
+backoff until they land. A write Infisical refuses for good (a 4xx other than
+401/408/429, e.g. an identity not allowed to write that name) is dropped and
+logged `secrets.write.rejected {scope, service, status}` at error and counted in
+`status().rejectedWrites`; a missing `/user_{name}` folder is created once and
+the write retried. SIGTERM waits up to 5 s for writes. A command-line tool that
+saves a token checks `flushSecrets()`'s `{pending}` and exits non-zero if the
+write did not land. Harvesters read user tokens with `getUserAuthFresh`, which
+re-lists that user's folder (at most every 30 s), so a token refreshed by a CLI
+is seen without a restart. Nothing is cached to disk. Logs:
+`secrets.read.first {scope, service, source}` (once per name — the evidence for
+what is still read), `secrets.fallback.read`, `secrets.write.retry`,
 `secrets.infisical.load_failed`. Never a value.
 
 Moving an install: `secrets.cli.mjs migrate-infisical` (dry run: folder, name,
-create/update/same/skip per secret; never values) then `--apply` with an identity
-that can write. Run with `fallback: yaml` for a while, watch
-`secrets.fallback.read`, then remove the fallback and the YAML.
+create/same/skip per secret; never values) then `--apply` with an identity that
+can write. It only creates: a name Infisical already holds with another value (a
+token refreshed there since) is reported `skip:differs` and left alone unless
+`--overwrite` is given. `--only <folder>/<service>` (`household/plex`,
+`user_{name}/strava`) limits it to one service. `--from-overlay
+--source-project {id}` moves what an old `householdAuth` overlay read, from the
+project it read it, into `/household`. Run with `fallback: yaml` for a while,
+watch `secrets.fallback.read`, then remove the fallback and the YAML.
 
 **Command line.** Tools read credentials through the provider
 (`openSecrets({ dataDir })` in `#composition/secrets/openSecrets.mjs`), never the

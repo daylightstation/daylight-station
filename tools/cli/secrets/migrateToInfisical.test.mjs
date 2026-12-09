@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planMigration, applyMigration } from './migrateToInfisical.mjs';
+import { planMigration, applyMigration, parseOnly, readOverlayTree } from './migrateToInfisical.mjs';
 
 const TREE = {
   secrets: { OPENAI_API_KEY: 'flat' },
@@ -66,7 +66,7 @@ describe('planMigration', () => {
   });
 
   it('compares against what Infisical already holds', () => {
-    const { rows } = planMigration(TREE, { '/household': { plex__token: 'p' }, '/system': { openai__api_key: 'old' } });
+    const { rows } = planMigration(TREE, { '/household': { plex__token: 'p' }, '/system': { openai__api_key: 'old' } }, { overwrite: true });
     const by = rowsBy(rows);
     expect(by['/household plex__token']).toBe('same');
     expect(by['/system openai__api_key']).toBe('update');
@@ -83,10 +83,77 @@ describe('applyMigration', () => {
   it('writes create and update rows only', async () => {
     const writes = [];
     const client = { upsertSecret: async (a) => writes.push(`${a.path} ${a.name}`) };
-    const { rows, values } = planMigration(TREE, { '/household': { plex__token: 'p' } });
+    const { rows, values } = planMigration(TREE, { '/household': { plex__token: 'p' }, '/system': { openai__api_key: 'old' } }, { overwrite: true });
     await applyMigration(client, rows, values);
     expect(writes).toContain('/system openai__api_key');
     expect(writes).not.toContain('/household plex__token');
     expect(writes.length).toBe(rows.filter((r) => r.action === 'create' || r.action === 'update').length);
+  });
+});
+
+describe('re-running the migration (I3)', () => {
+  const existing = { '/household': { plex__token: 'refreshed-in-infisical' }, '/system': { openai__api_key: 'sk' } };
+
+  it('create_only_by_default: a value that differs is reported, not written', async () => {
+    const { rows, values } = planMigration(TREE, existing);
+    const by = rowsBy(rows);
+    expect(by['/household plex__token']).toBe('skip:differs');
+    const writes = [];
+    await applyMigration({ upsertSecret: async (a) => writes.push(`${a.path} ${a.name}`) }, rows, values);
+    expect(writes).not.toContain('/household plex__token');
+    expect(writes).toContain('/user_alice strava__refresh');
+  });
+
+  it('--overwrite writes the differing values', () => {
+    const by = rowsBy(planMigration(TREE, existing, { overwrite: true }).rows);
+    expect(by['/household plex__token']).toBe('update');
+  });
+
+  it('--only limits the plan to one folder/service', () => {
+    const plex = planMigration(TREE, {}, { only: parseOnly('household/plex') }).rows;
+    expect(plex.map((r) => `${r.folder} ${r.name}`)).toEqual(['/household plex__token']);
+    const strava = planMigration(TREE, {}, { only: parseOnly('user_alice/strava') }).rows;
+    expect(strava.map((r) => `${r.folder} ${r.name}`)).toEqual(['/user_alice strava__refresh']);
+    const flat = planMigration(TREE, {}, { only: parseOnly('system/OPENAI_API_KEY') }).rows;
+    expect(flat.map((r) => r.name)).toEqual(['OPENAI_API_KEY']);
+  });
+
+  it('parseOnly rejects a spec without folder and service', () => {
+    expect(() => parseOnly('plex')).toThrow(/--only/);
+    expect(() => parseOnly('household/')).toThrow(/--only/);
+  });
+});
+
+describe('--from-overlay (I6)', () => {
+  const OVERLAY_SECRET = 'overlay-secret-value-777';
+  const mappings = {
+    'daylight-android': { path: '/home/daylight-android', secret: 'DAYLIGHT_ANDROID_PRIVATE', format: 'yaml' },
+    phone: { path: '/home', secret: 'PHONE', format: 'json' },
+    broken: { path: '/home', secret: 'BROKEN' },
+  };
+  const client = {
+    getSecretValue: async ({ path, name }) => {
+      if (name === 'DAYLIGHT_ANDROID_PRIVATE' && path === '/home/daylight-android') return `token: ${OVERLAY_SECRET}\nsigning: { key: k }\n`;
+      if (name === 'PHONE') return JSON.stringify({ token: 'p' });
+      if (name === 'BROKEN') return `- not\n- a mapping ${OVERLAY_SECRET}`;
+      throw new Error('missing');
+    },
+  };
+
+  it('reads each mapping from the source project and plans it as household rows', async () => {
+    const { tree, errors } = await readOverlayTree(client, mappings);
+    expect(errors).toEqual(['broken: secret is not a mapping']);
+    const { rows, values } = planMigration(tree, { '/household': { phone__token: 'already' } });
+    const by = rowsBy(rows);
+    expect(by['/household daylight-android__token']).toBe('create');
+    expect(by['/household daylight-android__signing']).toBe('create');
+    expect(by['/household phone__token']).toBe('skip:differs');
+    expect(values.get('/household daylight-android__signing')).toBe('json:{"key":"k"}');
+    expect(JSON.stringify({ rows, errors })).not.toContain(OVERLAY_SECRET);
+  });
+
+  it('another household id lands in its own folder', async () => {
+    const { tree } = await readOverlayTree(client, { phone: mappings.phone }, 'cabin');
+    expect(planMigration(tree, {}).rows.map((r) => r.folder)).toEqual(['/household_cabin']);
   });
 });

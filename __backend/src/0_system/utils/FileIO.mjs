@@ -803,9 +803,10 @@ export function saveYamlToPath(filePath, content, options = {}) {
  * observe either the old complete document or the new complete document.
  * @param {Object} options
  * @param {boolean} options.preserveMode Preserve an existing target's POSIX mode bits.
+ * @param {number} [options.newFileMode] Mode for a target that does not exist yet (e.g. 0o600).
  */
 export function saveYamlToPathAtomic(filePath, content, options = {}) {
-  const { durable = false, preserveMode = false, ...yamlOptions } = options;
+  const { durable = false, preserveMode = false, newFileMode, ...yamlOptions } = options;
   const dir = path.dirname(filePath);
   ensureDir(dir);
   const stagingPath = atomicStagingPath(filePath);
@@ -817,6 +818,9 @@ export function saveYamlToPathAtomic(filePath, content, options = {}) {
       } catch (err) {
         if (err.code !== 'ENOENT') throw err;
       }
+    }
+    if (existingMode === undefined && newFileMode !== undefined && !fs.existsSync(filePath)) {
+      existingMode = newFileMode;
     }
 
     const yamlContent = yaml.dump(content, { lineWidth: -1, ...yamlOptions });

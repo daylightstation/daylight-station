@@ -2,7 +2,8 @@
 
 import path from 'path';
 import { ISecretsProvider } from '#system/secrets/ISecretsProvider.mjs';
-import { fileExists, loadYamlFromPath, saveYamlToPathAtomic } from '#system/utils/FileIO.mjs';
+import yaml from 'js-yaml';
+import { fileExists, readTextFromPath, saveYamlToPathAtomic } from '#system/utils/FileIO.mjs';
 import { loadAuthTree, authFilePath } from './authTree.mjs';
 import { decryptValue, encryptDocument, isEncrypted, keyId, ENCRYPTION_META } from './encryptedValues.mjs';
 import { resolveKey } from './keySources.mjs';
@@ -11,7 +12,9 @@ import { resolveKey } from './keySources.mjs';
  * The same files and paths as the YAML provider (authTree.mjs), with every
  * value encrypted (encryptedValues.mjs). Each file carries
  * `_encryption: { version: 1, key_id }` so a wrong key fails the boot naming
- * the file, instead of yielding garbage or a silent "missing".
+ * the file, instead of yielding garbage or a silent "missing". So does a file
+ * that exists but cannot be read, is empty, does not parse or is not a
+ * mapping. Files are written 0600 (an existing file keeps its mode).
  *
  * The key comes from `keyConfig` (keySources.mjs) and is resolved in
  * initialize(); it is held in memory only.
@@ -28,6 +31,7 @@ export class EncryptedSecretsError extends Error {
 }
 
 const META = ENCRYPTION_META;
+const SUPPORTED_VERSION = 1;
 const REFRESH_INTERVAL_MS = 30_000;
 
 export class EncryptedYamlSecretsProvider extends ISecretsProvider {
@@ -77,14 +81,26 @@ export class EncryptedYamlSecretsProvider extends ISecretsProvider {
   #readFile(rel) {
     const full = path.join(this.#dataDir, rel);
     if (!fileExists(full)) return null;
+    let text;
+    try {
+      text = readTextFromPath(full);
+    } catch {
+      throw new EncryptedSecretsError(`${rel} could not be read`, { code: 'unreadable', file: rel });
+    }
     let doc;
     try {
-      doc = loadYamlFromPath(full);
+      doc = yaml.load(text);
     } catch {
+      // js-yaml messages quote the offending line: name the file only.
       throw new EncryptedSecretsError(`${rel} is not valid YAML`, { code: 'malformed', file: rel });
     }
-    if (!doc || typeof doc !== 'object') return null;
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+      throw new EncryptedSecretsError(`${rel} is empty or not a mapping`, { code: 'malformed', file: rel });
+    }
     const meta = doc[META];
+    if (meta && meta.version !== SUPPORTED_VERSION) {
+      throw new EncryptedSecretsError(`${rel} has unsupported _encryption.version`, { code: 'unsupported_version', file: rel });
+    }
     if (meta && meta.key_id !== keyId(this.#key)) {
       throw new EncryptedSecretsError(`${rel} was encrypted with a different key`, { code: 'key_mismatch', file: rel });
     }
@@ -108,7 +124,7 @@ export class EncryptedYamlSecretsProvider extends ISecretsProvider {
   #writeFile(rel, fields) {
     if (!this.#key) throw new Error('EncryptedYamlSecretsProvider not initialized');
     const doc = encryptDocument(rel, fields, this.#key);
-    saveYamlToPathAtomic(path.join(this.#dataDir, rel), doc, { lineWidth: -1 });
+    saveYamlToPathAtomic(path.join(this.#dataDir, rel), doc, { lineWidth: -1, preserveMode: true, newFileMode: 0o600 });
   }
 
   // ─── Reads ──────────────────────────────────────────

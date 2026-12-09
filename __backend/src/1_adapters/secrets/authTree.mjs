@@ -18,6 +18,12 @@ import { fileExists, getStats, listEntries } from '#system/utils/FileIO.mjs';
 
 const SECRETS_FILE = 'system/secrets.yml';
 
+/**
+ * Service names that are app state, not credentials (login hashes, session
+ * lists): never encrypted, never migrated to Infisical.
+ */
+export const APP_STATE_SERVICES = Object.freeze(new Set(['login', 'sessions']));
+
 function listDirs(dataDir, dir) {
   const full = path.join(dataDir, dir);
   if (!fileExists(full)) return [];
@@ -39,7 +45,8 @@ function listYamlFiles(dataDir, dir) {
     .map((f) => path.posix.join(dir, f));
 }
 
-function serviceOf(relativePath) {
+/** The service a file holds: its name without `.yml`. */
+export function serviceOf(relativePath) {
   return path.basename(relativePath).replace(/\.ya?ml$/, '');
 }
 

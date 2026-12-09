@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { resolveInfisicalSettings } from './createSecretsProvider.mjs';
+import { resolveInfisicalSettings, createSecretsProvider } from './createSecretsProvider.mjs';
 
 const BASE_ENV = {
   INFISICAL_DOMAIN: 'https://secrets.example.test',
@@ -111,5 +111,31 @@ describe('createSecretsProvider — provider: encrypted', () => {
   it('without a key source it is a config error', () => {
     expect(() => createSecretsProvider('/tmp/data', { secrets: { provider: 'encrypted' } }, {}))
       .toThrow(expect.objectContaining({ code: 'ENCRYPTED_KEY_NOT_CONFIGURED' }));
+  });
+});
+
+describe('provider: infisical refuses a leftover overlay mapping (I6)', () => {
+  it('throws INFISICAL_OVERLAY_CONFLICT naming the keys', () => {
+    const env = { INFISICAL_DOMAIN: 'https://secrets.example.test', INFISICAL_CLIENT_ID: 'id', INFISICAL_CLIENT_SECRET: 'sec', INFISICAL_PROJECT_ID: 'p' };
+    const cfg = { secrets: { provider: 'infisical', infisical: { householdAuth: { 'daylight-android': { path: '/x', secret: 'Y' }, phone: { secret: 'P' } } } } };
+    let err;
+    try { createSecretsProvider('/nonexistent', cfg, { env, client: {} }); } catch (e) { err = e; }
+    expect(err?.code ?? err?.context?.code).toBe('INFISICAL_OVERLAY_CONFLICT');
+    expect(err.message).toContain('daylight-android');
+    expect(err.message).toContain('phone');
+    expect(err.message).toMatch(/migrate them, then remove householdAuth/);
+  });
+});
+
+describe('provider: infisical boot timeout from system config (I8)', () => {
+  it('secrets.infisical.bootTimeoutMs bounds the boot', async () => {
+    const env = { INFISICAL_DOMAIN: 'https://secrets.example.test', INFISICAL_CLIENT_ID: 'id', INFISICAL_CLIENT_SECRET: 'sec', INFISICAL_PROJECT_ID: 'p' };
+    const client = { listFolders: () => new Promise(() => {}), addSensitiveSource: () => {} };
+    const cfg = { secrets: { provider: 'infisical', infisical: { bootTimeoutMs: 30 } } };
+    const provider = createSecretsProvider('/nonexistent', cfg, { env, client, setTimer: () => null });
+    const started = Date.now();
+    await provider.initialize();
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(provider.status().lastCause).toBe('timeout');
   });
 });
