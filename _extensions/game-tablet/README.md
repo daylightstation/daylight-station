@@ -1,7 +1,7 @@
 # game-tablet
 
 Scripts for the debloated SM-T590 game tablet (RetroArch + the DaylightStation phone app).
-The runbook is `__docs/runbooks/android/game-tablet.md`.
+The runbook is `__docs/runbooks/android/tablet.md`.
 
 - `debloat/sm-t590-remove.txt`: reviewed package remove list, `## batch N` sections.
 - `debloat/debloat.sh`: removes or restores one batch for user 0, reversibly
