@@ -322,6 +322,15 @@ button, or home's screen power (`POST /screen {on:true}`, which the phone's devi
 the admin console use). The hardware volume keys do nothing on the home; volume from home or
 the phone still works.
 
+### USB key (build 40)
+
+Build 40 adds the shell half of a USB key (`usb-key`): plugging in a security key or a flash
+drive reaches the app, and `GET /usb-key` shows it. Nothing is unlocked by a key yet; that
+comes as a payload swap. Pair a new key once with owner policy released, because Android's
+"open with" dialog is System UI and lock task is expected to keep it out (not yet checked on
+the tablet): `tablet owner release`, plug the key in, tick
+"Always" for Daylight, `tablet owner resume`.
+
 ### Photo panels (build 39)
 
 The locked home shows four photo panels under the clock, one per child, from the household's

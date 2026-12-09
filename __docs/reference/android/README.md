@@ -321,6 +321,7 @@ and is disconnected; the others are not affected.
 | `webview-host` | `GET /kiosk/status`, `POST /kiosk/load`, `POST /kiosk/load-start`, `POST /kiosk/reload`, `POST /kiosk/foreground`, `POST /kiosk/renderer/reset`, `POST /kiosk/restart`, `POST /kiosk/overlay` |
 | `device-owner` | `GET /device-owner`, `POST /device-owner/release`, `POST /device-owner/resume`, `GET /device-owner/wifi`, `POST /device-owner/wifi` |
 | `native-home` | `GET /home`, `POST /home/confirm`, `GET /session`, `POST /session`, `POST /session/end` |
+| `usb-key` | `GET /usb-key` |
 | `lockdown` | `GET /lockdown`, `POST /lockdown/lock`, `POST /lockdown/unlock`, `POST /lockdown/input` |
 | `screen-power` | `POST /screen`, `POST /screen/brightness`, `POST /device/reboot` |
 | `volume` | `GET /volume`, `POST /volume` |
@@ -621,6 +622,7 @@ build of that device and names the placeholder, never a value.
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
 | `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, the owner hold with the release and resume of every capability's owner policy, the fallback Wi-Fi network. Changes nothing until the app is made owner | none |
 | `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels` |
+| `usb-key` | tablet | A USB key: Android's USB dispatch starts the shell's `UsbKeyActivity` for a Yubico security key or a USB flash drive, which hands the device's facts to the payload (port `usb-key`). It records and logs attaches and removals; what a key may do arrives as a payload swap | none |
 | `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
 | `volume` | all | A stream's volume as a percentage | none |
@@ -810,6 +812,24 @@ minute (`state/sessions.json`): a reboot neither extends a session nor loses it.
 | GET | `/session` | `{active, session?:{rev, for, experience:{kind, ref, title}, durationMs, remainingMs, startedAt, reason}}` |
 | POST | `/session` | `{rev, for, experience:{kind, ref, title?}, durationMs, reason?}` → `{session}`. `400 bad_request` (a kind other than `game` or `video`, a ref of the wrong form, a duration of 0 or over 12 h); `409 stale_revision`; `409 game_not_on_device`; `501 unsupported` when the build has no games or no player; `502 launch_failed` (the session is ended again) |
 | POST | `/session/end` | `{rev}` → `{ended}`: ends the running session when `rev` is at least its own. A build without sessions answers `404 unknown_route` |
+
+### `usb-key`
+
+The shell half is the USB dispatch: `UsbKeyActivity` (exported, translucent, touches pass
+through, out of Recents, `lockTaskMode if_whitelisted`) is started by Android when a device
+matching `res/xml/daylight_usb_key.xml` is plugged in: a Yubico key (vendor 0x1050) or a
+device with a mass-storage interface (class 8). A game controller matches neither. It reads
+the device's ids, classes and names (no serial, no data) and whether the app may talk to it,
+hands `{op:"attached", device}` to the payload on port `usb-key`, and closes. Being started
+this way gives the app access to that device until it is removed. Android asks once which
+app handles a new device. That dialog belongs to System UI, which lock task is expected to
+keep out (not yet checked on the tablet), so pair a new key with owner policy released
+(`POST /device-owner/release`), ticking "Always".
+
+The payload half hears removals itself (`USB_DEVICE_DETACHED`), keeps the last 20 events,
+notes them in the shell log (`USBKEY`), publishes the event `usb-key`, and answers
+`GET /usb-key` with `{connected, recent}`: the matching devices plugged in now, and the
+events. It unlocks nothing yet.
 
 ### The shell's crash-loop guard
 
