@@ -71,6 +71,7 @@ Lockdown
   lockdown owner release           undo every owner policy; stays released until resume
   lockdown owner resume            act as device owner again
   lockdown owner transfer <package/receiver>   hand device ownership to that admin
+  lockdown owner uninstall <package>           remove an app (device owner; never this app)
 
 Diagnostics
   shot [file]                      screenshot to a PNG file; prints the path
@@ -193,7 +194,7 @@ function parseSettings(sub, rest) {
 }
 
 function parseLockdown(sub, rest, now) {
-  const text = 'usage: lockdown [status | lock | unlock [minutes] | input lock|release … | home on|off | owner release|resume|transfer …]';
+  const text = 'usage: lockdown [status | lock | unlock [minutes] | input lock|release … | home on|off | owner release|resume|transfer|uninstall …]';
   if (!sub || sub === 'status') return get('/lockdown');
   if (sub === 'lock' && rest.length === 0) return post('/lockdown/lock');
   if (sub === 'unlock') return parseUnlock(rest);
@@ -203,9 +204,12 @@ function parseLockdown(sub, rest, now) {
     return post('/lockdown/home', { enabled: rest[0] === 'on' });
   }
   if (sub === 'owner') {
-    const ownerUsage = 'usage: lockdown owner release | lockdown owner resume | lockdown owner transfer <package/receiver>';
+    const ownerUsage = 'usage: lockdown owner release | lockdown owner resume | lockdown owner transfer <package/receiver> | lockdown owner uninstall <package>';
     const [action, ...more] = rest;
     if ((action === 'release' || action === 'resume') && more.length === 0) return post(`/lockdown/owner/${action}`);
+    if (action === 'uninstall' && more.length === 1 && /^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/.test(more[0])) {
+      return post('/lockdown/owner/uninstall', { package: more[0] });
+    }
     // The device checks the target against lockdown.ownerTransferTarget; this only checks its shape.
     if (action === 'transfer' && more.length === 1 && /^[A-Za-z][\w.]*\/[\w.$]+$/.test(more[0])) {
       return post('/lockdown/owner/transfer', { to: more[0] });

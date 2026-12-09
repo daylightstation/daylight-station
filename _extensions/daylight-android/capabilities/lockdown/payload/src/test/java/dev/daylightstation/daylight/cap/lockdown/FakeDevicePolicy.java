@@ -98,6 +98,26 @@ class FakeDevicePolicy implements DevicePolicy {
 
     @Override public boolean isApplicationHidden(String packageName) { return hidden.contains(packageName); }
 
+    final Set<String> installed = new TreeSet<>();
+    final Set<String> uninstallBlocked = new TreeSet<>();
+    /** What the installer answers for an uninstall; null removes the package. */
+    String uninstallAnswer;
+
+    @Override public void setUninstallBlocked(String packageName, boolean blocked) {
+        mutating("setUninstallBlocked " + packageName + " " + blocked);
+        if (blocked) uninstallBlocked.add(packageName); else uninstallBlocked.remove(packageName);
+    }
+
+    @Override public boolean isInstalled(String packageName) { return installed.contains(packageName); }
+
+    @Override public String uninstall(String packageName) {
+        mutating("uninstall " + packageName);
+        if (uninstallBlocked.contains(packageName)) return "status 1: DELETE_FAILED_DEVICE_POLICY_MANAGER";
+        if (restrictions.contains("no_control_apps")) return "status 1: DELETE_FAILED_USER_RESTRICTED";
+        if (uninstallAnswer == null) installed.remove(packageName);
+        return uninstallAnswer;
+    }
+
     @Override public void transferOwnership(String packageName, String className) {
         mutating("transferOwnership " + packageName + "/" + className);
         if (transferFails != null) throw transferFails;

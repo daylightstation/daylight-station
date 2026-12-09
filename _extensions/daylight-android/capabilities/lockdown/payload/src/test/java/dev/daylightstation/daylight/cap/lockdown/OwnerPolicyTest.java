@@ -105,4 +105,32 @@ public class OwnerPolicyTest {
         catch (UnsupportedException e) { assertTrue(e.getMessage().contains("API 28")); }
         assertNull(old.transferredTo);
     }
+
+    @Test public void uninstallLiftsABlockLeftByAPreviousOwnerAndTheRestriction() {
+        FakeDevicePolicy device = new FakeDevicePolicy();
+        device.installed.add("de.ozerov.fully");
+        device.uninstallBlocked.add("de.ozerov.fully");
+        device.restrictions.add("no_control_apps");
+        assertNull(new OwnerPolicy(device, OWN).uninstall("de.ozerov.fully"));
+        assertFalse(device.installed.contains("de.ozerov.fully"));
+    }
+
+    @Test public void uninstallRefusesThisAppAndWorksOnlyAsOwner() {
+        FakeDevicePolicy device = new FakeDevicePolicy();
+        device.installed.add(OWN);
+        device.installed.add("com.example.junk");
+        OwnerPolicy policy = new OwnerPolicy(device, OWN);
+        assertEquals("this app does not uninstall itself", policy.uninstall(OWN));
+        assertEquals("not installed", policy.uninstall("com.example.absent"));
+        device.owner = false;
+        assertEquals("device owner required", policy.uninstall("com.example.junk"));
+        assertTrue(device.installed.contains("com.example.junk"));
+    }
+
+    @Test public void uninstallReportsWhatTheInstallerSaid() {
+        FakeDevicePolicy device = new FakeDevicePolicy();
+        device.installed.add("com.example.junk");
+        device.uninstallAnswer = "status 1: DELETE_FAILED_INTERNAL_ERROR";
+        assertEquals("status 1: DELETE_FAILED_INTERNAL_ERROR", new OwnerPolicy(device, OWN).uninstall("com.example.junk"));
+    }
 }

@@ -309,6 +309,24 @@ public final class LockdownCapability implements Capability, LockdownControl {
             note("owner hold cleared by request; mode=" + mode());
             return Router.Response.json(200, Replies.ok().put("mode", mode()).put("locked", locked()));
         });
+        // Remove an app from the device: the old kiosk browser and helpers after a cutover.
+        // Device owner only, never this app. The owner policy is re-applied afterwards.
+        router.route("POST", "/lockdown/owner/uninstall", req -> {
+            JSONObject body = Requests.body(req);
+            if (!(body.opt("package") instanceof String) || !((String) body.opt("package")).matches("[A-Za-z][\\w]*(\\.[A-Za-z][\\w]*)+")) {
+                throw new IllegalArgumentException("body needs 'package': a package name");
+            }
+            String pkg = (String) body.opt("package");
+            OwnerPolicy o = owner;
+            if (o == null) return Router.Response.error(409, "not_ready", "message", "lockdown is not started");
+            if (!o.isOwner()) return Router.Response.error(409, "not_device_owner", "message", "this app is not device owner");
+            String failed = o.uninstall(pkg);
+            refreshFacts();
+            applyLocked(locked());
+            note("uninstall " + pkg + (failed == null ? ": removed" : " FAILED: " + failed));
+            if (failed != null) return Router.Response.json(409, Replies.err("uninstall_failed").put("package", pkg).put("message", failed));
+            return Router.Response.json(200, Replies.ok().put("package", pkg).put("uninstalled", true));
+        });
         // Hand device ownership to another admin. Only to the one this device names in
         // lockdown.ownerTransferTarget; with that setting empty every transfer is refused.
         router.route("POST", "/lockdown/owner/transfer", req -> {

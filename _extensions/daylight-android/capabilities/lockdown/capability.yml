@@ -10,3 +10,6 @@ permissions:
   - android.permission.SYSTEM_ALERT_WINDOW
   # At target 30 other packages are invisible to getActivityInfo and resolveActivity without it.
   - android.permission.QUERY_ALL_PACKAGES
+  # POST /lockdown/owner/uninstall: from API 28 PackageInstaller.uninstall needs it; as
+  # device owner the removal then needs no confirmation.
+  - android.permission.REQUEST_DELETE_PACKAGES
