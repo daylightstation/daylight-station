@@ -5,11 +5,17 @@
  * A device is a media screen when it can be sent content: it has
  * `content_control`, a `fleet` lane, a `plex` client identity, or a playback
  * device type. Cameras, scanners, relays, printers and MIDI gear are not.
- * `wakeable` = it has `device_control` (power), so a routine can turn it on.
+ * `wakeable` = something at home can turn its screen on before content loads:
+ * `device_control` (a TV's power), or a `content_control` whose adapter wakes
+ * the screen in prepareForContent (the Daylight app, for a tablet that is its
+ * own display). A sleeping wakeable screen can still be sent content.
  *
  * devices.yml stays read-only here: names and rooms changed in the app are
  * overrides in the registry (YamlScreenRegistryDatastore).
  */
+// content_control providers whose adapter turns the screen on before loading.
+const WAKING_CONTENT_PROVIDERS = new Set(['daylight-android']);
+
 const PLAYBACK_TYPES = new Set(['shield-tv', 'linux-pc', 'android-tablet', 'speaker', 'smart-tv', 'chromecast', 'kiosk']);
 
 export class ConfigMediaScreenCatalog {
@@ -38,7 +44,7 @@ export class ConfigMediaScreenCatalog {
         name: typeof device.name === 'string' && device.name.trim() ? device.name.trim() : key,
         room: typeof device.location === 'string' && device.location.trim() ? device.location.trim() : null,
         type: device.type ?? null,
-        wakeable: Boolean(device.device_control),
+        wakeable: Boolean(device.device_control) || WAKING_CONTENT_PROVIDERS.has(device.content_control?.provider),
       });
     }
     return out;

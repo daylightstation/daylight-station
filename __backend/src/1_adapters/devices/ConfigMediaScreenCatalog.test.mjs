@@ -10,6 +10,7 @@ const devices = {
     doorbell: { name: 'Doorbell Camera', type: 'ip-camera' },
     piano: { name: 'Piano', type: 'midi-keyboard' },
     portal: { type: 'android-tablet', content_control: {} },
+    'piano-tablet': { name: 'Piano Tablet', type: 'android-tablet', content_control: { provider: 'daylight-android' } },
   },
 };
 
@@ -21,6 +22,8 @@ describe('ConfigMediaScreenCatalog', () => {
       { id: 'fleet:garage-tv', screenId: 'garage-tv', name: 'Garage TV', room: 'Garage', type: 'linux-pc', wakeable: false },
       { id: 'fleet:speaker-red', screenId: 'speaker-red', name: 'Red Headset', room: "Kids' Rooms", type: 'speaker', wakeable: false },
       { id: 'fleet:portal', screenId: 'portal', name: 'portal', room: null, type: 'android-tablet', wakeable: false },
+      // Its own display: the Daylight app wakes the screen before content loads.
+      { id: 'fleet:piano-tablet', screenId: 'piano-tablet', name: 'Piano Tablet', room: null, type: 'android-tablet', wakeable: true },
     ]);
   });
   it('an unreadable device config is an empty list', () => {
