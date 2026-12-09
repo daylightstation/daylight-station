@@ -54,6 +54,10 @@ public final class RoleBluetoothPort implements BluetoothController.Port {
     private String delegatedPairAddress;
     private long delegatedPairUntil;
     private String lastError;
+    /** The current pairing request asked for its prompt to be confirmed without a person. */
+    private boolean confirmForUser;
+    private long confirmUntil;
+    private static final long CONFIRM_POLL_MS = 300L;
 
     public RoleBluetoothPort(Context context, CoreContext core) {
         this.core = core;
@@ -241,7 +245,14 @@ public final class RoleBluetoothPort implements BluetoothController.Port {
         return true;
     }
 
+    @Override public synchronized boolean pair(String address, boolean confirm) {
+        boolean accepted = pair(address);
+        confirmForUser = accepted && confirm;
+        return accepted;
+    }
+
     @Override public synchronized boolean pair(String address) {
+        confirmForUser = false;
         if (!ready()) return false;
         expirePairing();
         if (requestedPairAddress != null && !requestedPairAddress.equals(address))
@@ -422,6 +433,13 @@ public final class RoleBluetoothPort implements BluetoothController.Port {
                             // the user, not accessibility or this app, presses Android's Pair button.
                             delegatedPairAddress = requestedPairAddress;
                             delegatedPairUntil = requestedPairUntil;
+                            if (confirmForUser) {
+                                // Asked for by the piano doctor's re-pair: press the dialog's Pair
+                                // button once it is on screen, for this device only.
+                                confirmUntil = Math.min(requestedPairUntil, System.currentTimeMillis() + 15_000L);
+                                handler.removeCallbacks(confirmPrompt);
+                                handler.postDelayed(confirmPrompt, CONFIRM_POLL_MS);
+                            }
                         } else if (isOrderedBroadcast()) abortBroadcast();
                     } else if (BluetoothDevice.ACTION_BOND_STATE_CHANGED.equals(action) && device != null) {
                         remember(device, null);
@@ -441,6 +459,23 @@ public final class RoleBluetoothPort implements BluetoothController.Port {
         }
     };
 
+    /** Polls for this device's pairing dialog and presses Pair once it matches. */
+    private final Runnable confirmPrompt = new Runnable() {
+        @Override public void run() {
+            synchronized (RoleBluetoothPort.this) {
+                if (closed || !confirmForUser || requestedPairAddress == null || pairing == null
+                        || System.currentTimeMillis() > confirmUntil) return;
+                String name = pairing.isNull("name") ? null : pairing.optString("name", null);
+                if (PairingDialogMatcher.confirm(core.accessibility().service(), name, requestedPairAddress)) {
+                    confirmForUser = false;
+                    Diag.log("PianoBridge-Bluetooth", "pairing prompt confirmed for " + requestedPairAddress);
+                    return;
+                }
+                handler.postDelayed(this, CONFIRM_POLL_MS);
+            }
+        }
+    };
+
     private final Runnable pairingTimeout = () -> { synchronized (RoleBluetoothPort.this) { expirePairing(); } };
 
     private void expirePairing() {
@@ -455,6 +490,8 @@ public final class RoleBluetoothPort implements BluetoothController.Port {
 
     private void clearPairing() {
         handler.removeCallbacks(pairingTimeout);
+        handler.removeCallbacks(confirmPrompt);
+        confirmForUser = false;
         requestedPairAddress = null;
         requestedPairUntil = 0;
         pairing = null;

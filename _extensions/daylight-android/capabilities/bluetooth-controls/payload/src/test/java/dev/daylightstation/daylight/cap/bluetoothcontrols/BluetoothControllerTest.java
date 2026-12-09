@@ -24,6 +24,7 @@ public class BluetoothControllerTest {
         public boolean scan(int ms) { action="scan"; duration=ms; return accepted; }
         public boolean stopScan() { action="stop"; return accepted; }
         public boolean pair(String mac) { action="pair"; address=mac; return accepted; }
+        public boolean pair(String mac, boolean confirm) { action=confirm ? "pair+confirm" : "pair"; address=mac; return accepted; }
         public boolean unpair(String mac) { action="unpair"; address=mac; return accepted; }
         public boolean connect(String mac, String role) { action="connect"; address=mac; profile=role; return accepted; }
         public boolean disconnect(String mac, String role) { action="disconnect"; address=mac; profile=role; return accepted; }
@@ -38,6 +39,18 @@ public class BluetoothControllerTest {
         JSONObject device = ctl.snapshot().getJSONArray("devices").getJSONObject(0);
         assertEquals("none", device.getString("bond"));
         assertFalse(device.getBoolean("connected"));
+    }
+
+    @Test public void aPairMayAskForItsPromptToBeConfirmedAndOnlyWithABoolean() throws Exception {
+        FakePort port = new FakePort();
+        BluetoothController ctl = new BluetoothController(port, () -> 1000L);
+        assertTrue(ctl.command("pair", new JSONObject().put("address", MAC).put("confirm", true)).getBoolean("ok"));
+        assertEquals("pair+confirm", port.action);
+        port.action = null;
+        assertEquals("invalid_request", ctl.command("pair", new JSONObject().put("address", MAC).put("confirm", "yes")).getString("code"));
+        assertNull("a malformed confirm never reaches Android", port.action);
+        ctl.command("pair", new JSONObject().put("address", MAC));
+        assertEquals("pair", port.action);
     }
 
     @Test public void normalizesMacButRejectsMalformedAddressesBeforeAndroid() throws Exception {

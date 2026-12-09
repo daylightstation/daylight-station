@@ -3,11 +3,21 @@ import { usePianoSpeakerHelp } from './usePianoSpeakerHelp.js';
 
 /** The sole player-facing connection message and repair action. */
 export function PianoLinkBanner() {
-  const { health, repair, repairConnection } = usePianoConnection();
+  const { health, repair, repairConnection, doctor } = usePianoConnection();
   // The backend's silent speaker ladder gave up: only then is there anything to say.
   const speaker = usePianoSpeakerHelp();
   if (repair.state === 'success') {
     return <div className="piano-linkbanner piano-linkbanner--ok" role="status"><span className="piano-linkbanner__icon" aria-hidden>✓</span><span className="piano-linkbanner__text">{repair.message}</span></div>;
+  }
+  // The doctor found a layer only a person can fix (the piano's power, the MIDI box).
+  // Keys can be dead while the link reads healthy, so this outranks the page's own view.
+  if (doctor?.advice) {
+    return (
+      <div className="piano-linkbanner piano-linkbanner--down" role="alert">
+        <span className="piano-linkbanner__icon" aria-hidden>!</span>
+        <span className="piano-linkbanner__text">{doctor.advice}</span>
+      </div>
+    );
   }
   const initialConnection = health.state === 'connecting' && !health.everReady && repair.state === 'idle';
   if (health.state === 'ready' || initialConnection) {

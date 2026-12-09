@@ -1,55 +1,60 @@
 // @vitest-environment daylight-dom
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { runPianoRepair } from './pianoConnection.js';
-import { resetPianoBridge } from './pianoBridgeClient.js';
+import { doctorSummary, markMaintenance, resetPianoBridge } from './pianoBridgeClient.js';
 
-describe('resetPianoBridge', () => {
-  it('completes normal Repair over the trusted bridge with legacy HTTP unavailable', async () => {
-    const fetchImpl = vi.fn(() => { throw new Error('legacy stopped'); });
-    const repairResult = vi.fn()
-      .mockReturnValueOnce({ pending: true })
-      .mockReturnValueOnce({ fixed: true, recoveredAt: 'L1', linkVerdict: 'VERIFIED' })
-      .mockReturnValueOnce({ fixed: false, reason: 'write_port_closed', verdict: 'Port remained closed' });
-    window.daylight = { piano: { startRepair: () => true, repairResult } };
+function doctorPiano(answers) {
+  const doctor = vi.fn();
+  answers.forEach((answer) => doctor.mockReturnValueOnce(answer));
+  doctor.mockReturnValue(answers[answers.length - 1]);
+  return { doctor, fixDoctor: vi.fn(() => true), maintenance: vi.fn(() => true) };
+}
+
+describe('the piano doctor from the page', () => {
+  afterEach(() => { delete window.daylight; });
+
+  it('asks the doctor to fix and waits for a new answer', async () => {
+    window.daylight = { piano: doctorPiano([
+      { verdict: 'ble-zombie', fixing: false, lastFix: { seq: 3, fixed: false } },
+      { verdict: 'ble-zombie', fixing: true, lastFix: { seq: 3, fixed: false } },
+      { verdict: 'ok', fixing: false, lastFix: { seq: 4, fixed: true, rung: 'L2', verdict: 'ble-zombie' } },
+    ]) };
+    await expect(resetPianoBridge({ pollMs: 1 })).resolves.toMatchObject({ ok: true, reason: 'fixed', recoveredAt: 'L2' });
+    expect(window.daylight.piano.fixDoctor).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes on what a person must do when the piano is off its USB port', async () => {
+    window.daylight = { piano: doctorPiano([
+      { verdict: 'piano-off-usb', fixing: false, lastFix: null },
+      { verdict: 'piano-off-usb', fixing: false, lastFix: { seq: 1, fixed: false, reason: 'needs-a-person', advice: 'Turn the piano off and on again.' } },
+    ]) };
     let generation = 0;
-    const reassertSound = vi.fn();
-    const deps = {
-      bridgeAvailable: true, resetBridge: () => resetPianoBridge({ fetchImpl }),
+    const result = await runPianoRepair({
+      bridgeAvailable: true, resetBridge: () => resetPianoBridge({ pollMs: 1 }),
       reacquireMidi: () => { generation++; return { ok: true }; },
-      getSnapshot: () => ({ generation, health: 'ready' }), reassertSound, reassertLevel: vi.fn(),
-    };
-    try {
-      await expect(runPianoRepair(deps)).resolves.toMatchObject({
-        ok: true, phase: 'complete', bridgeResult: { recoveredAt: 'L1', verdict: 'VERIFIED' },
-      });
-      await expect(runPianoRepair(deps)).resolves.toMatchObject({
-        ok: false, phase: 'bridge-reset', reason: 'write_port_closed', bridgeResult: { verdict: 'Port remained closed' },
-      });
-      expect(reassertSound).toHaveBeenCalledTimes(1);
-      expect(fetchImpl).not.toHaveBeenCalled();
-    } finally { delete window.daylight; }
+      getSnapshot: () => ({ generation, health: 'ready' }), reassertSound: vi.fn(), reassertLevel: vi.fn(),
+    });
+    expect(result).toMatchObject({ ok: false, phase: 'bridge-reset', reason: 'needs-a-person',
+      bridgeResult: { verdict: 'Turn the piano off and on again.' } });
   });
 
-  it('accepts only an HTTP-successful verified reset', async () => {
-    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ fixed: true, verdict: 'echo' }) }));
-    await expect(resetPianoBridge({ fetchImpl })).resolves.toMatchObject({ ok: true, reason: 'fixed', verdict: 'echo' });
-    expect(fetchImpl).toHaveBeenCalledWith('http://localhost:8770/reset', expect.objectContaining({ method: 'POST' }));
+  it('is unavailable off the tablet and busy while a fix is queued', async () => {
+    await expect(resetPianoBridge()).resolves.toMatchObject({ ok: false, reason: 'unavailable' });
+    expect(doctorSummary()).toBeNull();
+    expect(markMaintenance('opened')).toBe(false);
+    window.daylight = { piano: { ...doctorPiano([{ verdict: 'ok', fixing: true }]), fixDoctor: () => false } };
+    await expect(resetPianoBridge()).resolves.toMatchObject({ ok: false, reason: 'busy' });
   });
 
-  it.each([
-    [{ ok: false, status: 503, json: async () => ({}) }, 'http-error'],
-    [{ ok: true, status: 200, json: async () => ({ fixed: false }) }, 'not-fixed'],
-    [{ ok: true, status: 200, json: async () => { throw new Error('bad json'); } }, 'invalid-response'],
-  ])('returns structured failures', async (response, reason) => {
-    await expect(resetPianoBridge({ fetchImpl: async () => response })).resolves.toMatchObject({ ok: false, reason });
+  it('times out when no answer comes', async () => {
+    window.daylight = { piano: doctorPiano([{ verdict: 'ble-down', fixing: true, lastFix: null }]) };
+    await expect(resetPianoBridge({ timeoutMs: 20, pollMs: 5 })).resolves.toMatchObject({ ok: false, reason: 'timeout' });
   });
 
-  it('aborts at the configured timeout', async () => {
-    vi.useFakeTimers();
-    const fetchImpl = vi.fn((_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))));
-    const result = resetPianoBridge({ fetchImpl, timeoutMs: 50 });
-    await vi.advanceTimersByTimeAsync(50);
-    await expect(result).resolves.toMatchObject({ ok: false, reason: 'timeout' });
-    vi.useRealTimers();
+  it('marks maintenance events through the page bridge', () => {
+    window.daylight = { piano: doctorPiano([{ verdict: 'ok' }]) };
+    expect(markMaintenance('action', { action: 'repair', state: 'working' })).toBe(true);
+    expect(window.daylight.piano.maintenance).toHaveBeenCalledWith('action', { action: 'repair', state: 'working' });
+    expect(doctorSummary()).toMatchObject({ verdict: 'ok' });
   });
 });

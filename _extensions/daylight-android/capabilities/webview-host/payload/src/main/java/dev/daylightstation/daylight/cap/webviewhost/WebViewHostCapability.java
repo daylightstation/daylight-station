@@ -110,6 +110,7 @@ public final class WebViewHostCapability implements Capability {
         if ("portal".equals(core.deviceId())) core.services().provide(dev.daylightstation.daylight.core.spi.PortalKeyboard.class,
                 session::keyboardTarget);
         core.services().provide(KioskSurface.class, session);
+        if ("piano".equals(core.deviceId())) core.services().provide(dev.daylightstation.daylight.core.spi.PianoPageWitness.class, session.pianoWitness);
         core.services().provide(dev.daylightstation.daylight.core.spi.PageOpener.class, session);
 
         Router router = core.router();

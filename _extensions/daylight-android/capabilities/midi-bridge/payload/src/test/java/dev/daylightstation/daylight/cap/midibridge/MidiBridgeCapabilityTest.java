@@ -41,7 +41,9 @@ public class MidiBridgeCapabilityTest {
         assertEquals("missing hex", TestCore.post(core, "/midi/send").getString("error"));
         JSONObject odd = TestCore.call(core, "GET", "/midi/send", Collections.singletonMap("hex", "F0 4"), null);
         assertTrue(odd.getString("error").contains("odd number of hex digits"));
-        assertEquals(405, TestCore.get(core, "/reset").getInt("_status"));
+        assertEquals(404, TestCore.post(core, "/reset").getInt("_status"));
+        assertEquals("not_ready", TestCore.get(core, "/doctor").getString("error"));
+        assertEquals("not_ready", TestCore.post(core, "/doctor/check").getString("error"));
     }
 
     @Test public void theHeartbeatSaysTheLinkIsDownWhenThereIsNone() throws Exception {
@@ -58,7 +60,7 @@ public class MidiBridgeCapabilityTest {
                 "POST /connect", "POST /forget", "POST /scan",        // pbctl
                 "GET /midi/tap",                                       // bridgeMidiTap.js
                 "GET /midi/send", "POST /midi/send",                   // bridgeMidiOut.js, pbctl
-                "POST /reset",                                         // pianoBridgeClient.js
+                "GET /doctor", "POST /doctor/check", "POST /doctor/fix", // the piano doctor
                 "GET /loopback", "POST /loopback",                     // pbctl, backend health probe
                 "POST /tone",                                          // pbctl
         }) {
@@ -99,20 +101,6 @@ public class MidiBridgeCapabilityTest {
         assertFalse(beat.has("_errors"));
     }
 
-    @Test public void theLoopbackProbeRunsBeforeEachHeartbeat() throws Exception {
-        CoreRuntime core = TestCore.create(tmp.newFolder());
-        MidiBridgeCapability midi = new MidiBridgeCapability();
-        midi.register(core);
-        MidiLink link = MidiLink.forTest(new MidiConfig(core.settings()), core.notes(), core.socket());
-        midi.useLinkForTest(link);
-        assertEquals(0, link.getLoopback().snapshot().getInt("probes"));
-        core.status().runBeforeHeartbeat();
-        JSONObject after = link.getLoopback().snapshot();
-        assertEquals(1, after.getInt("probes"));
-        // The write port is closed here, so the probe is refused and counted as a miss.
-        assertEquals(1, after.getInt("consecutiveMisses"));
-    }
-
     @Test public void statusCarriesTheFieldsTheBackendHealthProbeReads() throws Exception {
         CoreRuntime core = registered();
         JSONObject status = core.status().collect(StatusBoard.Surface.STATUS, new JSONObject());
@@ -144,7 +132,8 @@ public class MidiBridgeCapabilityTest {
             assertTrue(ctx.receivers.isEmpty());
             midi.stop();
             assertEquals("and has none again after stop", before.toString(), TestCore.post(core, "/loopback").toString());
-            assertEquals(0, dev.daylightstation.daylight.core.testing.FakeContext.liveThreads("PianoBridge-AutoReset"));
+            assertEquals("the doctor's thread ended with the link", 0,
+                    dev.daylightstation.daylight.core.testing.FakeContext.liveThreads("PianoBridge-doctor"));
             midi.stop();
         } finally {
             TestCore.releaseMainThread();

@@ -604,9 +604,10 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         }
     }
 
-    private PianoPage pianoPage;
+    private volatile PianoPage pianoPage;
     private volatile boolean midiStopped;
-    private final PianoRepair pianoRepair = new PianoRepair();
+    /** When the piano page last took from the bridge: a status poll or a frame read. 0 when never. */
+    private volatile long pianoTakenAt;
 
     private synchronized void detachPiano() {
         if (pianoPage != null) core.notes().unsubscribe(pianoPage);
@@ -628,20 +629,56 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         }
         if (pianoPage == null || !token.equals(pianoPage.token)) return "";
         switch (method) {
-            case "pianoRead": return pianoPage.drain();
+            case "pianoRead": pianoTakenAt = System.currentTimeMillis(); return pianoPage.drain();
             case "pianoUnsubscribe": detachPiano(); return "true";
             case "pianoStatus":
+                pianoTakenAt = System.currentTimeMillis();
                 JSONObject status = core.status().collect(dev.daylightstation.daylight.core.StatusBoard.Surface.FRAME, new JSONObject());
                 JSONObject result = new JSONObject().put("type", "status");
                 for (String key : new String[]{"speakerOk", "outVerified", "midiInOpen", "midiWriteOpen"})
                     if (status.opt(key) instanceof Boolean) result.put(key, status.getBoolean(key));
                 return result.toString();
-            case "pianoRepair": return String.valueOf(pianoRepair.start(token, out, bridgeExec));
-            case "pianoRepairResult": return pianoRepair.result(token);
+            case "pianoDoctor": case "pianoDoctorCheck": case "pianoDoctorFix": case "pianoMaintenance":
+                return doctorCall(method, arg);
             case "pianoSend": return String.valueOf(PianoPage.send(out, arg));
             default: return "";
         }
     }
+
+    /** The page's view of the piano doctor. The doctor runs in midi-bridge, on its own thread. */
+    private String doctorCall(String method, String arg) throws Exception {
+        dev.daylightstation.daylight.core.spi.PianoDoctorAccess doctor = core.services().find(dev.daylightstation.daylight.core.spi.PianoDoctorAccess.class);
+        if (doctor == null) return "";
+        switch (method) {
+            case "pianoDoctor": { JSONObject summary = doctor.summary(); return summary == null ? "" : summary.toString(); }
+            case "pianoDoctorCheck": return String.valueOf(doctor.requestCheck("page"));
+            case "pianoDoctorFix": return String.valueOf(doctor.requestFix("page"));
+            default: {
+                if (arg.length() > 2048) return "";
+                JSONObject request = new JSONObject(arg);
+                doctor.maintenance(request.getString("event"), request.optJSONObject("detail"));
+                return "true";
+            }
+        }
+    }
+
+    /** The piano doctor's last layer: is the piano page listening? */
+    final dev.daylightstation.daylight.core.spi.PianoPageWitness pianoWitness = new dev.daylightstation.daylight.core.spi.PianoPageWitness() {
+        @Override public State state() {
+            boolean visible = "piano".equals(core.deviceId()) && visibleKioskPage() && BridgeDispatcher.pianoPath(mainUrl);
+            long at = pianoTakenAt;
+            return new State(visible, pianoPage != null, at == 0 ? -1 : System.currentTimeMillis() - at);
+        }
+        @Override public boolean resubscribe() {
+            // The page's next status poll finds no subscription and makes a new one.
+            detachPiano();
+            return true;
+        }
+        @Override public boolean reload() {
+            try { loadAccepted(reloadUrl()); return true; }
+            catch (Exception e) { return false; }
+        }
+    };
 
     private String shim() {
         return BridgeScript.shim(sessionKey, core.payloadVersion(), core.deviceId(), WebViewHostCapability.pinMediaOffered(core));
@@ -1216,7 +1253,7 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
     /** Called from the capability's stop(), on any thread. Does not wait for the main thread. */
     void shutdown() {
         detachPortal();
-        synchronized (this) { midiStopped = true; detachPiano(); pianoRepair.stop(); }
+        synchronized (this) { midiStopped = true; detachPiano(); }
         bridgeExec.shutdown();
         ui.post(() -> {
             overlayText = "";

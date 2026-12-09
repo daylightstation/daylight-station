@@ -11,7 +11,7 @@ vi.mock('./PianoMidiContext.jsx', () => ({ usePianoMidi: () => midi }));
 vi.mock('./usePianoSound.js', () => ({ usePianoSound: () => ({ resync: vi.fn() }) }));
 vi.mock('./usePianoMix.js', () => ({ usePianoMix: () => ({ reassertPianoLevel: vi.fn() }) }));
 vi.mock('./PianoConfig.jsx', () => ({ usePianoKioskConfig: () => ({ pianoId: 'default' }) }));
-vi.mock('./pianoBridgeClient.js', () => ({ resetPianoBridge }));
+vi.mock('./pianoBridgeClient.js', () => ({ resetPianoBridge, doctorSummary: () => null }));
 
 import { PianoConnectionProvider } from './PianoConnectionContext.jsx';
 import { usePianoConnection } from './usePianoConnection.js';

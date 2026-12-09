@@ -7,12 +7,21 @@ import dev.daylightstation.daylight.core.CoreContext;
 import dev.daylightstation.daylight.core.Diag;
 import dev.daylightstation.daylight.core.Replies;
 import dev.daylightstation.daylight.core.Router;
+import dev.daylightstation.daylight.core.LogEvents;
+import dev.daylightstation.daylight.core.SettingsRegistry;
 import dev.daylightstation.daylight.core.StatusBoard;
+import dev.daylightstation.daylight.core.spi.PianoDoctorAccess;
 import dev.daylightstation.daylight.core.spi.BluetoothRole;
 
 import org.json.JSONArray;
 import dev.daylightstation.daylight.core.spi.PianoKioskTools;
 import org.json.JSONObject;
+
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MidiBridgeCapability implements Capability {
     private static final String TAG = "PianoBridge-WS";
@@ -21,6 +30,15 @@ public final class MidiBridgeCapability implements Capability {
     private MidiConfig config;
     private volatile MidiLink link;
     private volatile boolean applying;
+    private volatile PianoDoctor doctor;
+    private volatile DoctorEnv doctorEnv;
+    private volatile ScheduledExecutorService doctorThread;
+    /** A page request waiting for the doctor thread, so a second press does not queue a second fix. */
+    private final AtomicBoolean doctorBusy = new AtomicBoolean();
+    static final long CHECK_WAIT_MS = 30_000L;
+    static final long FIX_WAIT_MS = 5 * 60_000L;
+    /** Bluetooth gets this long to connect after a start before the first check. */
+    static final long FIRST_CHECK_MS = 20_000L;
 
     @Override public String name() { return "midi-bridge"; }
 
@@ -34,6 +52,10 @@ public final class MidiBridgeCapability implements Capability {
             return current != null && config.bluetoothMidiEnabled() ? current.midiInTapSnapshot() : null;
         });
         MidiConfig.declare(core.settings());
+        // The piano's MIDI router, for the doctor's first two layers. Empty skips them.
+        core.settings().declare("doctor.jamcorderUrl", SettingsRegistry.Type.STRING, "");
+        // Off: the doctor still checks and logs, and fixes only when a person asks.
+        core.settings().declare("doctor.autoFix", SettingsRegistry.Type.BOOLEAN, true);
         config = new MidiConfig(core.settings());
         core.settings().onChange(key -> {
             MidiLink l = link;
@@ -49,10 +71,6 @@ public final class MidiBridgeCapability implements Capability {
             @Override public boolean send(byte[] bytes, long delay) {
                 MidiLink l = link;
                 return l != null && config.bluetoothMidiEnabled() && l.scheduleMidi(bytes, delay);
-            }
-            @Override public JSONObject repair() {
-                MidiLink l = link;
-                return l != null && config.bluetoothMidiEnabled() ? l.forceResetLink() : null;
             }
         });
         Router r = core.router();
@@ -80,12 +98,24 @@ public final class MidiBridgeCapability implements Capability {
         Router.Handler send = this::midiSend;
         r.route("GET", "/midi/send", send);
         r.route("POST", "/midi/send", send);
-        r.route("POST", "/reset", req -> {
-            // Escalating reset of the BLE link, proven by the instrument's echo at each step.
-            MidiLink l = link;
-            if (l == null) return Replies.json(Replies.err("not_ready"));
-            Diag.log(TAG, "/reset from " + req.remote);
-            return Replies.json(l.forceResetLink());
+        r.route("GET", "/doctor", req -> {
+            PianoDoctor d = doctor;
+            return Replies.json(d == null ? Replies.err("not_ready") : d.snapshot());
+        });
+        r.route("POST", "/doctor/check", req -> {
+            PianoDoctor d = doctor;
+            if (d == null) return Replies.json(Replies.err("not_ready"));
+            Diag.log(TAG, "/doctor/check from " + req.remote);
+            onDoctor(() -> d.check("route"), CHECK_WAIT_MS);
+            return Replies.json(d.snapshot());
+        });
+        r.route("POST", "/doctor/fix", req -> {
+            PianoDoctor d = doctor;
+            if (d == null) return Replies.json(Replies.err("not_ready"));
+            String from = Replies.strParam(req, "from", null);
+            if (from != null && !FixLadder.RUNGS.contains(from)) return Router.Response.json(400, Replies.err("from must be L1, L2 or L3"));
+            Diag.log(TAG, "/doctor/fix from " + req.remote + (from == null ? "" : " from=" + from));
+            return Replies.json(onDoctor(() -> d.fix(from, "route"), FIX_WAIT_MS));
         });
         r.route("GET", "/loopback", req -> {
             Loopback lb = loopback();
@@ -170,8 +200,20 @@ public final class MidiBridgeCapability implements Capability {
             o.put("midiIn", l != null ? l.midiInStatus() : JSONObject.NULL);
             o.put("ble", b != null ? b.status() : JSONObject.NULL);
         });
-        // Probe right before each heartbeat so the beat carries a fresh delivery verdict.
-        board.beforeHeartbeat(() -> { Loopback lb = loopback(); if (lb != null) lb.probeAndWait(); });
+        board.add(StatusBoard.Surface.HEARTBEAT, "doctor", o -> {
+            PianoDoctor d = doctor;
+            DoctorCheck c = d == null ? null : d.latest();
+            o.put("doctorVerdict", c == null ? JSONObject.NULL : c.verdict);
+        });
+        core.services().provide(PianoDoctorAccess.class, new PianoDoctorAccess() {
+            @Override public JSONObject summary() { PianoDoctor d = doctor; return d == null ? null : d.summary(); }
+            @Override public boolean requestCheck(String source) { return request(d -> d.check(source)); }
+            @Override public boolean requestFix(String source) { return request(d -> d.fix(null, source)); }
+            @Override public void maintenance(String event, JSONObject detail) {
+                PianoDoctor d = doctor;
+                if (d != null) d.maintenance(event, detail);
+            }
+        });
     }
 
     /** GET|POST /midi/send?hex=F0 41 … F7[&repeat=3][&inMs=120]. hex may also be the POST body. */
@@ -251,12 +293,71 @@ public final class MidiBridgeCapability implements Capability {
         MidiLink l = new MidiLink(ctx, config, core.notes(), core.socket());
         l.start();
         link = l;
+        DoctorEnv env = new DoctorEnv(ctx, core, config, () -> link);
+        PianoDoctor d = new PianoDoctor(env, LogEvents::emit);
+        ScheduledExecutorService t = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread th = new Thread(r, "PianoBridge-doctor");
+            th.setDaemon(true);
+            return th;
+        });
+        doctorEnv = env;
+        doctor = d;
+        doctorThread = t;
+        t.execute(d::started);
+        scheduleTick(t, d, FIRST_CHECK_MS);
+    }
+
+    /** The background loop: one tick, then the next when the tick says. Idle while the MIDI switch is off. */
+    private void scheduleTick(ScheduledExecutorService t, PianoDoctor d, long delayMs) {
+        try {
+            t.schedule(() -> {
+                long next = PianoDoctor.INTERVAL_MS;
+                try { if (config.bluetoothMidiEnabled() && link != null) next = d.tick(); }
+                catch (Throwable e) { Diag.log(TAG, "doctor tick failed: " + e); }
+                if (doctor == d) scheduleTick(t, d, next);
+            }, delayMs, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException stopped) { }
+    }
+
+    /** Run on the doctor thread and wait for the answer. */
+    private <T> T onDoctor(java.util.concurrent.Callable<T> job, long waitMs) throws Exception {
+        ScheduledExecutorService t = doctorThread;
+        if (t == null) throw new IllegalStateException("not_ready");
+        return t.submit(job).get(waitMs, TimeUnit.MILLISECONDS);
+    }
+
+    /** A page request: queued on the doctor thread unless one is already waiting there. */
+    private boolean request(java.util.function.Consumer<PianoDoctor> job) {
+        PianoDoctor d = doctor;
+        ScheduledExecutorService t = doctorThread;
+        if (d == null || t == null || !config.bluetoothMidiEnabled() || !doctorBusy.compareAndSet(false, true)) return false;
+        try {
+            t.execute(() -> {
+                try { job.accept(d); }
+                catch (Throwable e) { Diag.log(TAG, "doctor request failed: " + e); }
+                finally { doctorBusy.set(false); }
+            });
+            return true;
+        } catch (RejectedExecutionException stopped) {
+            doctorBusy.set(false);
+            return false;
+        }
     }
 
     /** Test seam: a link with no Android behind it. */
     void useLinkForTest(MidiLink l) { link = l; }
 
     @Override public void stop() {
+        DoctorEnv env = doctorEnv;
+        ScheduledExecutorService t = doctorThread;
+        doctor = null;
+        doctorEnv = null;
+        doctorThread = null;
+        if (env != null) env.stop();
+        if (t != null) {
+            t.shutdownNow();
+            try { t.awaitTermination(2, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
         MidiLink l = link;
         link = null;
         if (l != null) l.stop();

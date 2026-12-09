@@ -107,4 +107,61 @@ ADB. Fourteen clean days and the tablet is done; phase 8 waits for all three dev
 
 ### Lesson transport check during the approved piano sitting
 
-With the legacy bridge stopped, open a lesson on the trusted piano page. Play and release real keys and the sustain pedal. Confirm the lesson grades each note once. Play scheduled score notes, change instrument voice and apply a SysEx effect. Listen at the speaker and check the instrument echo verdict separately from accepted writes. Reconnect the instrument with a key previously held, then hold a new key manually. Confirm the old highlight clears and the new highlight lasts until release. Repeat after recreating the renderer. With the legacy bridge still stopped, use Repair in the lesson UI and record the reported recovery rung or failure verdict. Record results in the private sitting log.
+With the legacy bridge stopped, open a lesson on the trusted piano page. Play and release real keys and the sustain pedal. Confirm the lesson grades each note once. Play scheduled score notes, change instrument voice and apply a SysEx effect. Listen at the speaker and check the instrument echo verdict separately from accepted writes. Reconnect the instrument with a key previously held, then hold a new key manually. Confirm the old highlight clears and the new highlight lasts until release. Repeat after recreating the renderer. With the legacy bridge still stopped, use Repair in the lesson UI and record the doctor's verdict and the rung that fixed it (`dd get /doctor`, `lastFix`). Record results in the private sitting log.
+
+## The piano doctor
+
+The Daylight app checks each layer between the piano and the page every minute and
+fixes only the one that failed (`midi-bridge`, README "The piano doctor"). The page's
+Repair and Reconnect ask it for a fix; `POST /reset` is gone.
+
+**Setting.** The router's address is `doctor.jamcorderUrl` (for example
+`http://{jamcorder-address}`), set in the household device file, or there as a
+`{piano_jamcorder_url}` placeholder resolved from the private file. The router takes its address over DHCP and it drifts:
+reserve it on the router's DHCP server. With the setting empty the doctor skips the
+router and the piano's USB layer and can tell only Bluetooth and page faults apart.
+After the address changes: update the placeholder and rebuild, or
+`dd settings set doctor.jamcorderUrl http://<address>` until the next build.
+
+**Reading it.**
+
+| Do | Answers |
+|---|---|
+| `dd get /doctor` | latest check, open incident, fix in progress, last fix |
+| `dd post /doctor/check` | check now |
+| `dd post /doctor/fix` | fix the failed layer and wait (minutes for a re-pair) |
+| `dd post /doctor/fix from=L3` | the re-pair on purpose; only with someone at the piano |
+| `dd settings set doctor.autoFix false` | keep checking and logging, fix only on request |
+
+**The weekly view** (log store, last 7 days): incidents by verdict, what closed
+each, and the median time to close.
+
+```
+_time:7d _msg:"piano.doctor.incident.closed"
+  | stats by ("data.verdict", "data.resolvedBy") count() as incidents, quantile(0.5, "data.durationMs") as medianMs
+  | sort by (incidents desc)
+```
+
+`resolvedBy` is the rung that fixed it (`L1`, `L2`, `L3`, `page-resubscribe`,
+`page-reload`), `manual: piano power` when the piano came back on USB with no fix of
+the app's, or `self`. To see one incident end to end, filter on its id:
+`_time:7d "data.incidentId":"<id>"`. A `piano-off-usb` incident that opened soon
+after a `jamcorder restart` line (`data.jamcorderUptimeS` small at
+`piano.doctor.incident.opened`) is the router dropping the piano; one with a long
+router uptime is usually the piano switched off.
+
+**Device checks that need a person** (each logs an incident; read it back with the
+query above):
+
+1. Healthy baseline: `dd get /doctor` shows `verdict: ok`.
+2. Power the piano off: within a minute `piano-off-usb`, the banner says to turn the
+   piano off and on, and no `piano.doctor.fix.attempt` line appears. Power it on:
+   the incident closes as `manual: piano power`.
+3. `dd post /bluetooth/power '{"enabled":false}'`: `ble-down`, then an automatic fix
+   after two checks that closes at L1 or L2.
+4. Force the page's subscription closed (reload the page with `dd eval` stopping its
+   poll, or let the doctor's `page-resubscribe` run): `page-deaf`, closed by a page rung.
+5. L3 once on purpose, with someone at the piano: set `bluetooth.systemPairingDialog
+   true` (the lockdown allowlist must permit the Settings pairing dialog), then
+   `dd post /doctor/fix from=L3`. Expect the pairing dialog to be pressed by the app
+   and the incident, if one was open, to close at L3.

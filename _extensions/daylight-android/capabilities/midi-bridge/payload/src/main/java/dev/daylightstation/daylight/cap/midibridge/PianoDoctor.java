@@ -1,0 +1,456 @@
+package dev.daylightstation.daylight.cap.midibridge;
+
+import dev.daylightstation.daylight.core.spi.PianoPageWitness;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.security.SecureRandom;
+import java.util.Locale;
+
+/**
+ * The piano doctor: finds which layer between the piano and the page has failed,
+ * applies the fix for that layer only, and logs each incident from the first failed
+ * check to the one that passes again.
+ *
+ * Why per layer: the old reset judged every step by the echo probe alone. When the
+ * piano had dropped off the router's USB port the probe died at the router, the
+ * reset concluded Bluetooth was broken, and it bounced the one layer that worked.
+ * Here a piano off USB is a verdict of its own, and nothing automatic touches it.
+ *
+ * Not thread-safe by design: the capability runs every check and fix on one thread.
+ * {@link #summary}, {@link #snapshot} and {@link #maintenance} may be called from any
+ * thread; they only read what the doctor thread publishes.
+ */
+final class PianoDoctor {
+    /** Everything the doctor reads or does on the device. The JVM tests supply a fake. */
+    interface Env {
+        long now();
+        /** Time since the tablet booted. */
+        long uptimeMs();
+        /** The router's base URL, or "" when none is set. */
+        String jamcorderUrl();
+        Jamcorder.State jamcorder(String url);
+        boolean bleConnected();
+        int bleReconnects();
+        long bleUptimeS();
+        /** MIDI bytes received since the link started, counting up. */
+        long bytesIn();
+        /** One echo probe: ok, timeout or not-sent. */
+        String echo();
+        /** The piano page, or null when the kiosk has none. */
+        PianoPageWitness.State page();
+        Integer wifiRssi();
+        String thermal();
+        /** Is the tablet bonded to the router? Null when unknown. */
+        Boolean targetBonded();
+        /** Apply one Bluetooth rung: L1, L2 or L3. */
+        void applyRung(String rung) throws Exception;
+        boolean resubscribePage();
+        boolean reloadPage();
+        void sleep(long ms) throws InterruptedException;
+        boolean stopped();
+        boolean autoFix();
+    }
+
+    interface Sink { void emit(String msg, String level, JSONObject data); }
+
+    static final long INTERVAL_MS = 60_000L;
+    /** While the piano or the router is away, how often the router is asked whether it is back. */
+    static final long FAST_MS = 5_000L;
+    /** Fast polling lasts this long into an incident; a piano switched off for the night then waits for the minute. */
+    static final long FAST_WINDOW_MS = 30 * 60_000L;
+    /** An unchanged verdict is logged at most this often. A change is logged at once. */
+    static final long LOG_EVERY_MS = 10 * 60_000L;
+    /** A tablet that has been up less than this when the doctor starts was just rebooted. */
+    static final long REBOOT_WINDOW_MS = 10 * 60_000L;
+    /** Automatic fixes in one incident: the first at once, then after these waits, the last repeating. */
+    static final long[] AUTO_BACKOFF_MS = { 10 * 60_000L, 30 * 60_000L, 60 * 60_000L, 2 * 60 * 60_000L, 4 * 60 * 60_000L };
+    /** Checks in a row with the same failing verdict before an automatic fix: a blip is not an incident to fix. */
+    static final int AUTO_AFTER_CHECKS = 2;
+    static final long PAGE_RESUBSCRIBE_SETTLE_MS = 5_000L;
+    static final long PAGE_RELOAD_SETTLE_MS = 20_000L;
+
+    static final String RUNG_PAGE_RESUBSCRIBE = "page-resubscribe";
+    static final String RUNG_PAGE_RELOAD = "page-reload";
+
+    /** One stretch of checks that do not pass. */
+    static final class Incident {
+        final String id;
+        final String verdict;
+        final long openedAt;
+        volatile String lastVerdict;
+        volatile int fixAttempts;
+        volatile int autoFixes;
+        volatile long nextAutoFixAt;
+        volatile int presses;
+        volatile String manual;
+
+        Incident(String id, String verdict, long openedAt) {
+            this.id = id;
+            this.verdict = verdict;
+            this.lastVerdict = verdict;
+            this.openedAt = openedAt;
+        }
+    }
+
+    private final Env env;
+    private final Sink sink;
+    private final SecureRandom random = new SecureRandom();
+
+    private volatile DoctorCheck latest;
+    private volatile Incident incident;
+    /** The rung being applied, "check" before the first one, or null when no fix runs. */
+    private volatile String fixing;
+    private volatile JSONObject lastFix;
+
+    private String lastLoggedVerdict;
+    private long lastLoggedAt;
+    private long lastBytesIn = -1;
+    private Boolean lastPianoOnUsb;
+    private long pianoOffSince;
+    private long lastJamcorderUptimeS = -1;
+    private Boolean lastBonded;
+    private String runVerdict;
+    private int runLength;
+    private long lastFullAt;
+
+    PianoDoctor(Env env, Sink sink) {
+        this.env = env;
+        this.sink = sink;
+    }
+
+    /** Once, when the doctor starts: a tablet that just booted is a thing a person or the OS did. */
+    void started() {
+        long up = env.uptimeMs();
+        try {
+            if (up >= 0 && up < REBOOT_WINDOW_MS) manual("tablet reboot", data().put("tabletUptimeMs", up));
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    // ── checks ──────────────────────────────────────────────────────────────
+
+    /** Read every layer, settle the verdict, and keep the incident and the log in step. */
+    DoctorCheck check(String source) {
+        DoctorCheck c = new DoctorCheck();
+        c.atMs = env.now();
+        c.source = source;
+        String url = env.jamcorderUrl();
+        if (url != null && !url.isEmpty()) {
+            Jamcorder.State s = env.jamcorder(url);
+            c.jamcorderUp = s.reachable;
+            if (s.reachable) {
+                c.pianoOnUsb = s.pianoOnUsb;
+                c.jamcorderSeesTablet = s.bleClients > 0;
+                c.jamcorderUptimeS = s.uptimeS;
+            }
+        }
+        c.bleConnected = env.bleConnected();
+        c.bleReconnects = env.bleReconnects();
+        c.bleUptimeS = env.bleUptimeS();
+        // Read before the probe, so the probe's own echo is not counted as traffic.
+        long bytes = env.bytesIn();
+        c.bytesInSinceLast = lastBytesIn < 0 || bytes < lastBytesIn ? 0 : bytes - lastBytesIn;
+        lastBytesIn = bytes;
+        c.echo = env.echo();
+        PianoPageWitness.State page = env.page();
+        if (page != null && page.visible) {
+            c.pageVisible = true;
+            c.pageSubscribed = page.subscribed;
+            c.pageLastFrameAgoMs = page.lastTakenAgoMs;
+        }
+        c.wifiRssi = env.wifiRssi();
+        c.thermal = env.thermal();
+        c.verdict = DoctorCheck.verdictOf(c);
+        lastFullAt = c.atMs;
+        try { observe(c); } catch (JSONException e) { throw new IllegalStateException(e); }
+        latest = c;
+        return c;
+    }
+
+    /** Things the doctor saw happen and did not cause, then the incident, then the log line. */
+    private void observe(DoctorCheck c) throws JSONException {
+        Boolean wasOnUsb = lastPianoOnUsb;
+        if (lastJamcorderUptimeS >= 0 && c.jamcorderUptimeS >= 0 && c.jamcorderUptimeS < lastJamcorderUptimeS)
+            manual("jamcorder restart", data().put("jamcorderUptimeS", c.jamcorderUptimeS));
+        if (Boolean.FALSE.equals(lastPianoOnUsb) && Boolean.TRUE.equals(c.pianoOnUsb)) {
+            Incident open = incident;
+            if (open != null) open.manual = "piano power";
+            manual("piano on usb again", data().put("awayMs", c.atMs - pianoOffSince));
+        }
+        if (Boolean.FALSE.equals(c.pianoOnUsb) && !Boolean.FALSE.equals(lastPianoOnUsb)) pianoOffSince = c.atMs;
+        Boolean bonded = env.targetBonded();
+        if (!"L3".equals(fixing) && lastBonded != null && bonded != null && !bonded.equals(lastBonded))
+            manual("pairing changed", data().put("bonded", bonded));
+        if (c.jamcorderUptimeS >= 0) lastJamcorderUptimeS = c.jamcorderUptimeS;
+        if (c.pianoOnUsb != null) lastPianoOnUsb = c.pianoOnUsb;
+        if (bonded != null) lastBonded = bonded;
+
+        if (c.verdict.equals(runVerdict)) runLength++;
+        else { runVerdict = c.verdict; runLength = 1; }
+
+        boolean ok = DoctorCheck.OK.equals(c.verdict);
+        if (!ok && incident == null) open(c, wasOnUsb);
+        Incident current = incident;
+        if (current != null && !ok) current.lastVerdict = c.verdict;
+        boolean changed = !c.verdict.equals(lastLoggedVerdict);
+        if (changed || !"timer".equals(c.source) || c.atMs - lastLoggedAt >= LOG_EVERY_MS) {
+            lastLoggedVerdict = c.verdict;
+            lastLoggedAt = c.atMs;
+            emit("piano.doctor.check", ok ? "info" : "warn", checkData(c));
+        }
+        if (ok && current != null) close(c, current);
+    }
+
+    private void open(DoctorCheck c, Boolean wasOnUsb) throws JSONException {
+        Incident i = new Incident(newId(), c.verdict, c.atMs);
+        incident = i;
+        JSONObject d = data()
+                .put("verdict", c.verdict)
+                .put("previousVerdict", lastLoggedVerdict == null ? JSONObject.NULL : lastLoggedVerdict)
+                .put("jamcorderUptimeS", c.jamcorderUptimeS)
+                .put("bleUptimeS", c.bleUptimeS)
+                .put("bleReconnects", c.bleReconnects)
+                .put("tabletUptimeMs", env.uptimeMs());
+        if (wasOnUsb != null && Boolean.FALSE.equals(c.pianoOnUsb)) d.put("pianoOnUsbBefore", wasOnUsb);
+        emit("piano.doctor.incident.opened", "warn", d);
+    }
+
+    private void close(DoctorCheck c, Incident i) throws JSONException {
+        String by = fixing != null && !"check".equals(fixing) ? fixing
+                : i.manual != null ? "manual: " + i.manual : "self";
+        incident = null;
+        emit("piano.doctor.incident.closed", "info", data()
+                .put("incidentId", i.id)
+                .put("verdict", i.verdict)
+                .put("lastVerdict", i.lastVerdict)
+                .put("resolvedBy", by)
+                .put("durationMs", c.atMs - i.openedAt)
+                .put("fixAttempts", i.fixAttempts)
+                .put("presses", i.presses));
+    }
+
+    // ── the background loop ────────────────────────────────────────────────
+
+    /** One background step. Answers how long to wait before the next. */
+    long tick() {
+        DoctorCheck last = latest;
+        Incident open = incident;
+        long now = env.now();
+        boolean away = last != null && open != null && awayVerdict(last.verdict);
+        if (away && now - open.openedAt < FAST_WINDOW_MS && now - lastFullAt < INTERVAL_MS) {
+            // Between full checks, ask only the router whether the piano or the router is back.
+            Jamcorder.State s = env.jamcorder(env.jamcorderUrl());
+            boolean still = DoctorCheck.JAMCORDER_UNREACHABLE.equals(last.verdict) ? !s.reachable
+                    : s.reachable && !s.pianoOnUsb;
+            if (still) return FAST_MS;
+        }
+        DoctorCheck c = check("timer");
+        maybeAutoFix(c);
+        Incident after = incident;
+        return after != null && awayVerdict(c.verdict) && env.now() - after.openedAt < FAST_WINDOW_MS ? FAST_MS : INTERVAL_MS;
+    }
+
+    private static boolean awayVerdict(String v) {
+        return DoctorCheck.PIANO_OFF_USB.equals(v) || DoctorCheck.JAMCORDER_UNREACHABLE.equals(v);
+    }
+
+    private void maybeAutoFix(DoctorCheck c) {
+        Incident i = incident;
+        if (i == null || !env.autoFix() || !DoctorCheck.fixable(c.verdict) || runLength < AUTO_AFTER_CHECKS) return;
+        // A missing echo with no word from the router may be a piano that is switched off:
+        // Bluetooth is not reset for it. (Android saying the link is down is another matter.)
+        if (DoctorCheck.BLE_ZOMBIE.equals(c.verdict) && !Boolean.TRUE.equals(c.pianoOnUsb)) return;
+        if (env.now() < i.nextAutoFixAt) return;
+        i.autoFixes++;
+        i.nextAutoFixAt = env.now() + AUTO_BACKOFF_MS[Math.min(i.autoFixes - 1, AUTO_BACKOFF_MS.length - 1)];
+        fix(null, "auto");
+    }
+
+    // ── fixes ──────────────────────────────────────────────────────────────
+
+    /**
+     * Check, then apply the fix for the layer that failed. A piano off USB or a router
+     * that is away gets advice and nothing else. {@code from} runs the Bluetooth ladder
+     * from that rung, even on a passing check (for a person testing a rung); it is still
+     * refused while the piano or the router is away.
+     */
+    JSONObject fix(String from, String source) {
+        if (from != null && !FixLadder.RUNGS.contains(from)) throw new IllegalArgumentException("from must be L1, L2 or L3");
+        fixing = "check";
+        try {
+            DoctorCheck before = check(source);
+            Incident i = incident;
+            final String incidentId = i == null ? null : i.id;
+            JSONObject r = new JSONObject().put("ok", true).put("verdict", before.verdict)
+                    .put("incidentId", incidentId == null ? JSONObject.NULL : incidentId);
+            String advice = DoctorCheck.advice(before.verdict);
+            if (advice != null) {
+                r.put("fixed", false).put("reason", "needs-a-person").put("advice", advice);
+                emit("piano.doctor.fix.result", "warn", data(incidentId).put("rung", JSONObject.NULL)
+                        .put("before", before.verdict).put("fixed", false).put("reason", "needs-a-person").put("source", source));
+                return remember(r);
+            }
+            if (from == null && DoctorCheck.OK.equals(before.verdict)) return remember(r.put("fixed", true).put("reason", "nothing-to-fix"));
+            final DoctorCheck[] after = { before };
+            if (from == null && DoctorCheck.PAGE_DEAF.equals(before.verdict)) {
+                String fixedBy = null;
+                for (String rung : new String[] { RUNG_PAGE_RESUBSCRIBE, RUNG_PAGE_RELOAD }) {
+                    attempt(incidentId, rung, after[0].verdict, source);
+                    long t0 = env.now();
+                    fixing = rung;
+                    boolean done = RUNG_PAGE_RESUBSCRIBE.equals(rung) ? env.resubscribePage() : env.reloadPage();
+                    try { env.sleep(RUNG_PAGE_RESUBSCRIBE.equals(rung) ? PAGE_RESUBSCRIBE_SETTLE_MS : PAGE_RELOAD_SETTLE_MS); }
+                    catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                    after[0] = check("fix");
+                    boolean fixed = !DoctorCheck.PAGE_DEAF.equals(after[0].verdict);
+                    result(incidentId, rung, fixed, env.now() - t0, done ? null : "not applied", after[0].verdict, source);
+                    if (fixed) { fixedBy = rung; break; }
+                    if (env.stopped()) break;
+                }
+                return remember(r.put("fixed", fixedBy != null).put("rung", fixedBy == null ? JSONObject.NULL : fixedBy)
+                        .put("after", after[0].verdict));
+            }
+            FixLadder.Result ladder = FixLadder.run(from, new FixLadder.Rungs() {
+                @Override public void apply(String rung) throws Exception { fixing = rung; env.applyRung(rung); }
+                @Override public boolean verify() {
+                    after[0] = check("fix");
+                    return DoctorCheck.OK.equals(after[0].verdict) || DoctorCheck.PAGE_DEAF.equals(after[0].verdict);
+                }
+                @Override public boolean stopped() { return env.stopped(); }
+            }, new FixLadder.Listener() {
+                String beforeRung = before.verdict;
+                @Override public void attempt(String rung) { PianoDoctor.this.attempt(incidentId, rung, beforeRung, source); }
+                @Override public void result(String rung, boolean fixed, long ms, String error) {
+                    PianoDoctor.this.result(incidentId, rung, fixed, ms, error, after[0].verdict, source);
+                    beforeRung = after[0].verdict;
+                }
+            }, env::now);
+            return remember(r.put("fixed", ladder.fixed).put("rung", ladder.rung == null ? JSONObject.NULL : ladder.rung)
+                    .put("attempts", ladder.attempts).put("after", after[0].verdict));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        } finally {
+            fixing = null;
+        }
+    }
+
+    private void attempt(String incidentId, String rung, String before, String source) {
+        Incident i = incident;
+        if (i != null) i.fixAttempts++;
+        try {
+            emit("piano.doctor.fix.attempt", "info", data(incidentId).put("rung", rung).put("before", before).put("source", source));
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    private void result(String incidentId, String rung, boolean fixed, long ms, String error, String after, String source) {
+        try {
+            JSONObject d = data(incidentId).put("rung", rung).put("fixed", fixed).put("ms", ms).put("after", after).put("source", source);
+            if (error != null) d.put("error", error);
+            emit("piano.doctor.fix.result", fixed ? "info" : "warn", d);
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    private int fixSeq;
+
+    private JSONObject remember(JSONObject r) throws JSONException {
+        r.put("seq", ++fixSeq);
+        lastFix = r;
+        return r;
+    }
+
+    // ── what others read ────────────────────────────────────────────────────
+
+    /** GET /doctor: the latest check, the open incident and the fix in progress. */
+    JSONObject snapshot() {
+        try {
+            JSONObject o = new JSONObject().put("ok", true);
+            DoctorCheck c = latest;
+            if (c == null) o.put("check", JSONObject.NULL);
+            else o.put("check", c.toJson().put("agoMs", env.now() - c.atMs));
+            Incident i = incident;
+            o.put("incident", i == null ? JSONObject.NULL : new JSONObject().put("id", i.id).put("verdict", i.verdict)
+                    .put("lastVerdict", i.lastVerdict).put("openedAgoMs", env.now() - i.openedAt)
+                    .put("fixAttempts", i.fixAttempts).put("presses", i.presses)
+                    .put("manual", i.manual == null ? JSONObject.NULL : i.manual));
+            o.put("fixing", fixing == null ? JSONObject.NULL : fixing);
+            JSONObject f = lastFix;
+            o.put("lastFix", f == null ? JSONObject.NULL : new JSONObject(f.toString()));
+            o.put("advice", c == null || DoctorCheck.advice(c.verdict) == null ? JSONObject.NULL : DoctorCheck.advice(c.verdict));
+            return o;
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    /** What the page may know: the verdict, what to tell a person, and whether a fix runs. */
+    JSONObject summary() {
+        try {
+            DoctorCheck c = latest;
+            Incident i = incident;
+            JSONObject o = new JSONObject()
+                    .put("verdict", c == null ? JSONObject.NULL : c.verdict)
+                    .put("checkedAgoMs", c == null ? JSONObject.NULL : env.now() - c.atMs)
+                    .put("incidentId", i == null ? JSONObject.NULL : i.id)
+                    .put("advice", c == null || DoctorCheck.advice(c.verdict) == null ? JSONObject.NULL : DoctorCheck.advice(c.verdict))
+                    .put("fixing", fixing != null);
+            JSONObject f = lastFix;
+            if (f != null) {
+                JSONObject last = new JSONObject().put("fixed", f.optBoolean("fixed")).put("seq", f.optInt("seq"));
+                for (String key : new String[] { "verdict", "rung", "reason", "advice", "after" })
+                    if (f.opt(key) instanceof String) last.put(key, f.getString(key));
+                o.put("lastFix", last);
+            }
+            return o;
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    /** The maintenance panel opened, closed or pressed something. Logged with the incident it was used in. */
+    void maintenance(String event, JSONObject detail) {
+        if (!"opened".equals(event) && !"closed".equals(event) && !"action".equals(event))
+            throw new IllegalArgumentException("event must be opened, closed or action");
+        Incident i = incident;
+        DoctorCheck c = latest;
+        if ("action".equals(event) && i != null) i.presses++;
+        JSONObject d = data(i == null ? null : i.id);
+        try {
+            d.put("verdict", c == null ? JSONObject.NULL : c.verdict);
+            if (detail != null) for (String key : new String[] { "action", "state", "tool" }) {
+                Object v = detail.opt(key);
+                if (v instanceof String && ((String) v).length() <= 64) d.put(key, v);
+            }
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+        emit("piano.maintenance." + event, "info", d);
+    }
+
+    DoctorCheck latest() { return latest; }
+    Incident incident() { return incident; }
+
+    // ── helpers ────────────────────────────────────────────────────────────
+
+    private void manual(String observed, JSONObject d) {
+        try { d.put("observed", observed); } catch (JSONException e) { throw new IllegalStateException(e); }
+        emit("piano.doctor.manual", "info", d);
+    }
+
+    private JSONObject checkData(DoctorCheck c) {
+        try { return c.toJson().put("incidentId", incident == null ? JSONObject.NULL : incident.id); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    private JSONObject data() {
+        Incident i = incident;
+        return data(i == null ? null : i.id);
+    }
+
+    private static JSONObject data(String incidentId) {
+        try { return new JSONObject().put("incidentId", incidentId == null ? JSONObject.NULL : incidentId); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    private void emit(String msg, String level, JSONObject d) {
+        try { sink.emit(msg, level, d); } catch (RuntimeException ignored) { }
+    }
+
+    private String newId() {
+        return String.format(Locale.US, "%08x", random.nextInt());
+    }
+}
