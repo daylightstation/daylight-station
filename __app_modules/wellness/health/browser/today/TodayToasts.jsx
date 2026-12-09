@@ -189,13 +189,15 @@ function MealUndoToast({ mealUndo, today, onMoveCapture, onUndoMeal, onDismissMe
  * The Today view's post-action feedback, floating under the header instead of
  * stacked above the meals (where each arrival pushed the whole day down). The
  * view still owns every piece of state; this only decides how it is shown.
+ * While the quick scanner is open (`scannerOpen`) its own card reports each scan,
+ * so the capture cards and the move Undo wait, kept, until it closes.
  */
 export function TodayToasts({
   captureNotice, captureRetry, retryBusy, onRetryCapture, onDismissCapture,
   orphanRetry, onRetryOrphan, onDismissOrphan,
   moves, mealUndo, onUndoMeal, onDismissMealUndo, undoDelete, onUndoDelete, onDismissUndoDelete, undoBusy,
   strandedPortion, today, onMoveCapture, onSupersedeMealUndo, dayOffers = [], onMoveOffer, onDismissOffer,
-  dayNotice = null, onDismissDayNotice, unresolvedMoves = [], menuMoveSettled = 0, handedBackMove = null, pageRef,
+  dayNotice = null, onDismissDayNotice, unresolvedMoves = [], menuMoveSettled = 0, handedBackMove = null, pageRef, scannerOpen = false,
 }) {
   useToastFocusRecovery();
   useMenuMoveFocus(menuMoveSettled);
@@ -242,15 +244,15 @@ export function TodayToasts({
     {dayNotice ? <Toast message={dayNotice} autoCloseMs={infoAutoClose(dayNotice)} onAutoClose={onDismissDayNotice}>
       <Actions><Button size="compact-xs" variant="subtle" onClick={onDismissDayNotice}>Dismiss</Button></Actions>
     </Toast> : null}
-    {kind === 'move' ? <Toast message={moves.undo.failure || moves.undo.label}>
+    {kind === 'move' && !scannerOpen ? <Toast message={moves.undo.failure || moves.undo.label}>
       <Actions>
         <Button {...NEXT_ACTION} size="compact-xs" aria-label="Undo move" onClick={moves.undo.run}>Undo</Button>
         <Button size="compact-xs" variant="subtle" onClick={moves.undo.dismiss}>Dismiss</Button>
       </Actions>
     </Toast> : null}
-    {kind === 'meal' ? <MealUndoToast key={mealUndo.token} mealUndo={mealUndo} today={today} onMoveCapture={onMoveCapture}
+    {kind === 'meal' && !scannerOpen ? <MealUndoToast key={mealUndo.token} mealUndo={mealUndo} today={today} onMoveCapture={onMoveCapture}
       onUndoMeal={onUndoMeal} onDismissMealUndo={onDismissMealUndo} undoBusy={undoBusy} named={named} /> : null}
-    {dayOffers.map(shown => <MealUndoToast key={shown.offer.ids.join(',') || shown.offer.logId} mealUndo={shown} today={today} named={named}
+    {(scannerOpen ? [] : dayOffers).map(shown => <MealUndoToast key={shown.offer.ids.join(',') || shown.offer.logId} mealUndo={shown} today={today} named={named}
       onMoveCapture={iso => onMoveOffer(shown, iso)} onDismissMealUndo={() => onDismissOffer(shown)} undoBusy={false} />)}
     {kind === 'delete' ? <Toast message={`${undoDelete.label} deleted.`}>
       <Actions>

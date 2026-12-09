@@ -27,8 +27,11 @@ import './ds.scss';
  * (a menu); the sheet still closes by its button and scrim.
  * `closeClassName` adds a class to the Close button. Without a DismissStackProvider
  * above it the sheet still closes on Escape through its own hotkey.
+ * `hideTitle` keeps the title for screen readers only and opens on it rather than
+ * on the Close button, so nothing shows a focus ring until the person moves focus.
+ * `headerContent` sits in the header row between the title and the Close button.
  */
-export function Sheet({ open, onClose, title, children, placement = 'center', scrollRef, returnFocusRef, getFallbackFocusTarget, returnFocus = true, layer = 'default', closeClassName, closeOnEscape = true }) {
+export function Sheet({ open, onClose, title, children, placement = 'center', scrollRef, returnFocusRef, getFallbackFocusTarget, returnFocus = true, layer = 'default', closeClassName, closeOnEscape = true, hideTitle = false, headerContent = null }) {
   const overlaysActive = useViewOverlaysActive();
   const visible = open && overlaysActive;
   const sheetRef = useKeyboardViewport(visible);
@@ -54,7 +57,10 @@ export function Sheet({ open, onClose, title, children, placement = 'center', sc
       <div className="ds-sheet__scrim" onClick={onClose} />
       <div className="ds-sheet__panel" ref={setPanelRef} tabIndex={-1} onKeyDown={handleKeys}>
         <header className="ds-sheet__header">
-          <h3 className="ds-sheet__title">{title}</h3>
+          {hideTitle
+            ? <h3 className="ds-sheet__title ds-sheet__title--hidden" tabIndex={-1} data-autofocus>{title}</h3>
+            : <h3 className="ds-sheet__title">{title}</h3>}
+          {headerContent ? <div className="ds-sheet__header-content">{headerContent}</div> : null}
           <ActionIcon ref={closeRef} className={closeClassName ? `ds-touch-target ${closeClassName}` : 'ds-touch-target'} onClick={onClose} aria-label="Close">
             <UiIcon name="close" />
           </ActionIcon>

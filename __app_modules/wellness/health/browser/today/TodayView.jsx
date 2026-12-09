@@ -513,48 +513,60 @@ export function TodayView({ active = true, sidebarTarget, followUpTarget = null,
     if (undo.offer) logger.info('capture.offer', { logId: undo.offer.logId ?? null, count: undo.offer.ids.length, date: undo.offer.date, undo: Boolean(undo.token) });
     setCaptureToasts(state => announceCapture(state, undo));
   };
-  // For every add outside the capture flow. True when the toast now reports it.
-  const offerAddedFood = (result, targetDate, options) => {
-    if (result?.committed !== true) return false;
+  // The same, returning what the toast now shows (null when it shows nothing).
+  const showAddedFood = (result, targetDate, options) => {
+    if (result?.committed !== true) return null;
     const undo = captureUndo(result, targetDate, options);
-    if (!undo.offer) return false;
+    if (!undo.offer) return null;
     showAdded(undo);
-    return true;
+    return undo;
   };
-  // A capture's Undo stops working once its rows change, so a toast retires only
-  // after a real move. Anything else leaves it for another try. Food filed on
-  // another day is read from that day and moved from there.
-  const moveOffered = async (shown, iso) => {
-    const offer = shown?.offer;
-    if (!offer) return;
-    const today = todayISO();
-    const say = message => { setCaptureRetry(null); setCaptureNotice(message); };
+  // For every add outside the capture flow. True when the toast now reports it.
+  const offerAddedFood = (result, targetDate, options) => Boolean(showAddedFood(result, targetDate, options));
+  const sayCapture = message => { setCaptureRetry(null); setCaptureNotice(message); };
+  // What a capture added, read from the day it is on now: the viewed day, or that
+  // day loaded for the move. Null when that day can't be read; no entries when
+  // nothing can move. Either way the reason has been said.
+  const offeredEntries = async (offer, event) => {
     const elsewhere = offer.date !== date;
-    const landedDay = dayLabel(offer.date, today);
+    const landedDay = dayLabel(offer.date, todayISO());
     let items = movedDay.items;
     if (elsewhere) {
       try {
         const landed = await DaylightAPI(healthDayPath(offer.date));
         items = landed?.items || landed?.data || [];
       } catch (err) {
-        logger.warn('capture.move-day.load_failed', { date: offer.date, error: err?.message });
-        say(`Couldn't load ${landedDay}. Try again.`);
-        return;
+        logger.warn(`${event}.load_failed`, { date: offer.date, error: err?.message });
+        sayCapture(`Couldn't load ${landedDay}. Try again.`);
+        return null;
       }
     }
     const { entries, blocked } = captureEntries(items, offer);
-    logger.info('capture.move-day', { logId: offer.logId, count: entries.length, blocked: blocked.length, from: offer.date, to: iso });
     if (!entries.length) {
       const loading = !elsewhere && (day.loading || day.revalidating);
-      say(blocked.length ? `${stayedInDish(blocked)}.` : loading ? 'Those foods are still loading. Try again in a moment.'
+      sayCapture(blocked.length ? `${stayedInDish(blocked)}.` : loading ? 'Those foods are still loading. Try again in a moment.'
         : `Those foods are no longer on ${elsewhere ? landedDay : 'this day'}.`);
-      return;
     }
+    return { items, elsewhere, entries, blocked };
+  };
+  // A capture's Undo stops working once its rows change, so a toast retires only
+  // after a real move. Anything else leaves it for another try. Food filed on
+  // another day is read from that day and moved from there. Resolves to a MoveResult.
+  const moveOffered = async (shown, iso) => {
+    const offer = shown?.offer;
+    if (!offer) return MoveResult.NOT_MOVED;
+    const today = todayISO();
+    const found = await offeredEntries(offer, 'capture.move-day');
+    if (!found) return MoveResult.NOT_MOVED;
+    const { items, elsewhere, entries, blocked } = found;
+    logger.info('capture.move-day', { logId: offer.logId, count: entries.length, blocked: blocked.length, from: offer.date, to: iso });
+    if (!entries.length) return MoveResult.NOT_MOVED;
     // A finished move retires the toast by itself (afterCompletedMove).
     const report = outcome => {
       logger.info('capture.move-day.result', { logId: offer.logId, outcome, to: iso });
-      if (outcome === MoveResult.MOVED && blocked.length) say(`${stayedInDish(blocked)}, so ${blocked.length === 1 ? 'it' : 'they'} stayed.`);
-      else if (outcome === MoveResult.UNCHANGED) say(`Those foods are already on ${dayLabel(iso, today)}.`);
+      if (outcome === MoveResult.MOVED && blocked.length) sayCapture(`${stayedInDish(blocked)}, so ${blocked.length === 1 ? 'it' : 'they'} stayed.`);
+      else if (outcome === MoveResult.UNCHANGED) sayCapture(`Those foods are already on ${dayLabel(iso, today)}.`);
+      return outcome;
     };
     const onRetryable = retry => {
       const retryMove = retry && Object.assign(async () => {
@@ -564,7 +576,27 @@ export function TodayView({ active = true, sidebarTarget, followUpTarget = null,
       const moveFailure = retry ? unconfirmedMoveText(offer.what, dayLabel(iso, today)) : null;
       setCaptureToasts(state => updateOffer(state, offer, shown => ({ ...shown, retryMove, moveFailure })));
     };
-    report(await moves.moveFromDay(entries, iso, elsewhere ? items : null, { onRetryable }));
+    return report(await moves.moveFromDay(entries, iso, elsewhere ? items : null, { onRetryable }));
+  };
+  // The quick scanner's own card moves what it logged: to another day through the
+  // capture toast's move, or to another meal through the meal move. Keyed by the
+  // scan's operation ID; the offer follows the food when it changes day.
+  const scannedCaptures = useRef(new Map());
+  const moveScanned = async (operationId, { date: iso, meal }) => {
+    const shown = scannedCaptures.current.get(operationId);
+    if (!shown?.offer) return MoveResult.NOT_MOVED;
+    if (iso) {
+      const outcome = await moveOffered(shown, iso);
+      if (outcome === MoveResult.MOVED) scannedCaptures.current.set(operationId, { ...shown, offer: { ...shown.offer, date: iso } });
+      return outcome;
+    }
+    const found = await offeredEntries(shown.offer, 'capture.move-meal');
+    if (!found?.entries.length) return MoveResult.NOT_MOVED;
+    const { entries, blocked } = found;
+    logger.info('capture.move-meal', { logId: shown.offer.logId, count: entries.length, blocked: blocked.length, to: meal });
+    const outcome = await moves.moveMeal(entries, meal, entries[0].mealTime ?? null);
+    if (outcome === MoveResult.MOVED && blocked.length) sayCapture(`${stayedInDish(blocked)}, so ${blocked.length === 1 ? 'it' : 'they'} stayed.`);
+    return outcome;
   };
 
   // A reply from the day input, for the day it was asked on (`asked`), which may
@@ -692,9 +724,13 @@ export function TodayView({ active = true, sidebarTarget, followUpTarget = null,
   const onTextCapture = (text,bucket,context) => handleVoiceOrPhotoCapture('text',text,bucket,context);
   const onPhotoCapture = (dataUrl, bucket) => handleVoiceOrPhotoCapture('image', dataUrl, bucket);
 
+  // The quick scanner reports each scan on its own card, so the page's capture
+  // cards wait underneath until it closes.
+  const quickScanOpen = active && captureMode === 'barcode' && barcodeShortcut.current;
   const closeBarcode = () => {
     setCaptureMode(null);
     barcodeShortcut.current = false;
+    scannedCaptures.current.clear();
     if (searchParams.get('capture') === 'barcode') {
       setSearchParams(previous => { const next = new URLSearchParams(previous); next.delete('capture'); return next; }, { replace: true });
     }
@@ -832,6 +868,7 @@ export function TodayView({ active = true, sidebarTarget, followUpTarget = null,
         strandedPortion={strandedPortion ? portionControl : null} today={todayISO()} onMoveCapture={iso => moveOffered(mealUndo, iso)}
         dayOffers={captureToasts.offers} onMoveOffer={moveOffered}
         dayNotice={dayNotice} onDismissDayNotice={() => setDayNotice(null)} menuMoveSettled={menuMoveSettled} handedBackMove={handedBackMove}
+        scannerOpen={quickScanOpen}
         onDismissOffer={shown => setCaptureToasts(state => ({ ...state, offers: state.offers.filter(item => item.offer !== shown.offer) }))} />
       <ConfirmDialog open={Boolean(active && pendingDelete?.date === date)} title={pendingDelete ? `Delete ${entryLabel(pendingDelete.row)}?` : ''}
         body={pendingDelete ? deleteConfirmBody(pendingDelete.row) : ''}
@@ -887,15 +924,16 @@ export function TodayView({ active = true, sidebarTarget, followUpTarget = null,
           }, { replace: true });
         }} />
       <BarcodeCapture open={active && captureMode === 'barcode'} quickScan={barcodeShortcut.current} bucket={barcodeTargetBucket || currentMealBucketId()}
-        meals={BUCKETS.map(meal => ({ value: meal.id, label: meal.label }))}
-        undoBusy={undoBusy} onUndo={undoMealChange}
+        meals={BUCKETS.map(meal => ({ value: meal.id, label: meal.label }))} date={barcodeDate} today={todayISO()}
+        undoBusy={undoBusy} onUndo={undoMealChange} onMove={moveScanned}
         onClose={() => {
           if (barcodeShortcut.current) window.dispatchEvent(new Event('daylight:barcode-shortcut-done'));
           closeBarcode();
         }} onStatus={barcodeShortcut.current ? undefined : showHealthCaptureStatus}
         onDecode={(upc, _bucket, signal) => nutrition.lookupBarcode(upc, signal)}
         onConfirm={prepared => nutrition.commitBarcode({ ...prepared, date: barcodeDate }, result => {
-          offerAddedFood(result, barcodeDate, { added: true });
+          const shown = showAddedFood(result, barcodeDate, { added: true });
+          if (shown && prepared.operationId) scannedCaptures.current.set(prepared.operationId, shown);
         })}
         onUnknown={(upc, bucket) => { closeBarcode(); setBarcodeTargetBucket(bucket); setUnknownUpc(upc); }}
         onDone={() => {

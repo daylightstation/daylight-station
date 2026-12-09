@@ -170,6 +170,12 @@ html[data-browser-app-viewport] {
   }
   &__header { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--ds-space-sm); }
   &__title { margin: 0; font-size: var(--ds-type-heading); color: var(--ds-text-high); }
+  // hideTitle: named for screen readers, not drawn. The sheet opens on it.
+  &__title--hidden {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; outline: none;
+  }
+  &__header-content { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--ds-space-sm); margin-inline-end: var(--ds-space-sm); }
 
   // placement="side": on tablet-up, a full-height panel on the right edge that
   // slides in, so a drill-in sits beside the page it came from. Mobile keeps

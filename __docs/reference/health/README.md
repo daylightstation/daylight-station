@@ -680,7 +680,9 @@ Every add made from this page that puts new food on a day gets a toast saying wh
 landed ("Added 3 foods to Today, Lunch"), with **Move to Yesterday** (**Move to Today**
 when it landed on an earlier day) and **Other day…**. That covers voice, photo, a typed
 sentence, the day input, a barcode, a food created for an unknown barcode, a picked
-suggestion, a saved meal (template) and a Needs Review confirmation.
+suggestion, a saved meal (template) and a Needs Review confirmation. A barcode logged in
+quick scan is shown on the scanner's own card first; its toast appears once the scanner
+closes (see **Quick scan** below).
 
 - **No toast:** food that was not added from this page: the coach's `log_food`, Telegram
   captures and entries the kitchen scale composes. A Telegram or scale capture waiting in
@@ -1218,12 +1220,37 @@ digits away (closest, then most used), each as a loggable `{ upc, product }`.
 
 **Quick scan** (the phone's Meal barcode shortcut, `QuickScanSession.jsx`) is scan after
 scan with no step in between. The camera stays on (`continuous`; a code still in view is
-not reported twice). Each beep becomes a toast: "Got it…", then "Logged Granola · 170 kcal
-· Lunch" with Undo. An unknown code with a suggestion logs the closest saved food and says
-"(closest match)"; Undo covers a wrong guess. An unknown code with no suggestion says
-"Not found" and offers Add details, never requiring it. The only controls are the meal
-picker and Done (or Back). Typing a number appears only when the camera is refused. The
-in-app scanner keeps its review step.
+not reported twice). The screen:
+
+- **One top row** of dark pills: the meal picker ("Lunch ▾") on the left; Light, Lens and
+  Close on the right. The "Scan barcode" title is for screen readers only (`Sheet
+  hideTitle`); the sheet opens on that hidden title, so Close shows no focus ring until
+  the person moves focus with the keyboard.
+- **The scan box** is drawn with corner brackets; the green scan line stays inside them.
+- **One hint** in a pill under the box, "Tap barcode to focus · swipe for another lens"
+  (just "Tap barcode to focus" with one lens), fades out five seconds after the camera
+  goes live (`ScannerAssist hint="intro"`).
+- **One card per scan**, the scanner's own: "Got it…", then the food's name over
+  "170 kcal · Today, Lunch" (the day and meal it went to). Undo is its only button, and
+  the card closes by itself after six seconds (it waits while its menu is open or a
+  request is running). Tapping "Today, Lunch" opens the day choices of the
+  [capture toast](#capture-toast) (recent days and a date picker) plus the other meals. A
+  day uses the capture toast's move; a meal uses the meal move (`POST
+  /nutrition/foods-move` either way). A finished move updates the card to the new place
+  and drops Undo, since the log's Undo no longer applies to moved rows; a move that did
+  not happen leaves the card as it was and says so.
+- **Done** is a full-width green pill, the only filled color on the screen. The scanner
+  uses green (`--ds-success`) for actions and active states (a lit Light, focus rings) and
+  white for text; the health app's blue accent is not used there.
+
+While quick scan is open the Today page's capture toast, its day offers and a move's Undo
+toast are kept but not shown, so only the scanner's card reports a scan; they appear as
+usual once the scanner closes. Other toasts (an error, a notice) still show.
+
+An unknown code with a suggestion logs the closest saved food and says "(closest match)";
+Undo covers a wrong guess. An unknown code with no suggestion says "Not found" and offers
+Add details, never requiring it. Typing a number appears only when the camera is refused.
+The in-app scanner keeps its review step.
 
 ### Deterministic paths — skip the funnel entirely
 

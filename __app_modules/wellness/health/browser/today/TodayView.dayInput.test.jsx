@@ -378,7 +378,8 @@ describe('TodayView barcode review', () => {
     try {
       await open({ session: true, path: '/health?capture=barcode' });
       await act(async () => { camera.current.onDecode(upc); });
-      expect(await screen.findByText(/^Logged /)).toBeTruthy();
+      const sheet = within(screen.getByRole('dialog', { name: 'Scan barcode' }));
+      expect(await sheet.findByText('Granola')).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Log item' })).toBeNull();
       // The scanner stays open for the next item; Done is what hands control back.
       expect(finish).not.toHaveBeenCalled();
@@ -387,6 +388,43 @@ describe('TodayView barcode review', () => {
     } finally {
       window.removeEventListener('daylight:barcode-shortcut-done', finish);
     }
+  });
+  it('keeps the page capture card out of the way while the quick scanner is open, and shows it after', async () => {
+    await open({ session: true, path: '/health?capture=barcode' });
+    await act(async () => { camera.current.onDecode(upc); });
+    const sheet = within(screen.getByRole('dialog', { name: 'Scan barcode' }));
+    expect(await sheet.findByRole('button', { name: 'Undo logged item' })).toBeTruthy();
+    // The scanner's own card is the only one: the page's waits underneath.
+    expect(screen.queryByText(/^Added Granola/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Move to Yesterday', hidden: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Other day…', hidden: true })).toBeNull();
+    fireEvent.click(sheet.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Scan barcode' })).toBeNull());
+    // Scanner closed: the Today page's card is back as it always was.
+    expect(await toasts().findByText(/^Added Granola to Today/)).toBeTruthy();
+    expect(toasts().getByRole('button', { name: 'Move to Yesterday' })).toBeTruthy();
+    expect(toasts().getByRole('button', { name: 'Other day…' })).toBeTruthy();
+  });
+  it('the quick scanner card moves the food to another day with the capture move', async () => {
+    commitBarcode = async ({ bucket }) => {
+      const granola = food('granola', { name: 'Granola', mealTime: bucket });
+      items = [food('Eggs'), granola];
+      return { committed: true, undoToken: 'meal-scan', entryIds: ['granola'], items: [granola] };
+    };
+    foodsMove = async () => ({ committed: true, undoToken: 'move-scan', items: [], affectedIds: ['granola'] });
+    await open({ session: true, path: '/health?capture=barcode' });
+    await act(async () => { camera.current.onDecode(upc); });
+    const sheet = within(screen.getByRole('dialog', { name: 'Scan barcode' }));
+    fireEvent.click(await sheet.findByRole('button', { name: /^Granola is in Today, .*Change the day or meal$/ }));
+    fireEvent.click(await sheet.findByRole('menuitem', { name: 'Yesterday' }));
+    await waitFor(() => expect(calls('api/v1/health/nutrition/foods-move')).toHaveLength(1));
+    expect(calls('api/v1/health/nutrition/foods-move')[0][1]).toMatchObject({ toDate: addDaysISO(today, -1), selectedIds: ['granola'] });
+    expect(await sheet.findByText(/Yesterday, /)).toBeTruthy();
+    expect(sheet.queryByRole('button', { name: 'Undo logged item' })).toBeNull();
+    // The move's own Undo waits with the page's cards until the scanner closes.
+    expect(screen.queryByRole('button', { name: 'Undo move', hidden: true })).toBeNull();
+    fireEvent.click(sheet.getByRole('button', { name: 'Done' }));
+    expect(await toasts().findByRole('button', { name: 'Undo move' })).toBeTruthy();
   });
   it('offers manual food details for an unknown UPC without writing', async () => {
     lookupBarcode = async () => ({ upc, product: null });

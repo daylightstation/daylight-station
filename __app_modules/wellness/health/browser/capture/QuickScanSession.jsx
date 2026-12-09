@@ -1,27 +1,65 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Group, NativeSelect, TextInput, Text } from '@mantine/core';
+import { Button, Group, Menu, NativeSelect, TextInput, Text, UnstyledButton } from '@mantine/core';
 import { Sheet } from '@/lib/ui';
 import { createAppLogger } from "../../../../../frontend/src/lib/ui/createAppLogger.js";
 import { useBarcodeScanner } from "../../../../../frontend/src/lib/camera/useBarcodeScanner.js";
-import { ScannerAssist } from "../../../../../frontend/src/lib/camera/ScannerAssist.jsx";
+import { ScannerAssist, ScannerControls } from "../../../../../frontend/src/lib/camera/ScannerAssist.jsx";
+import { MoveDayItems, MENU_CLASSES } from "../today/MoveDayControl.jsx";
+import { dayLabel } from "../today/moveDays.js";
+import { localTodayISO } from "../today/mealBuckets.js";
 
 const logger = createAppLogger('health').child('quick-scan');
 
 const BLANK_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-const TOAST_MS = { logged: 6000, unknown: 9000, failed: 9000, undone: 2500 };
+export const TOAST_MS = { logged: 6000, unknown: 9000, failed: 9000, undone: 2500 };
 const MAX_TOASTS = 3;
+
+/**
+ * Where a logged food is, and the way to put it somewhere else: the day and the
+ * meal it went to, which opens the same day choices as the Today page's capture
+ * card plus the meals. Without `onMove` it is only a label.
+ */
+function PlaceControl({ toast, today, meals, place, onMove, onOpenChange }) {
+  const [open, setOpen] = useState(false);
+  const change = value => { setOpen(value); onOpenChange(value); };
+  if (!onMove) return <span>{place}</span>;
+  const pick = target => { change(false); onMove(target); };
+  return <Menu opened={open} onChange={change} position="top-start" withinPortal={false} zIndex={400}
+    disabled={toast.busy} classNames={MENU_CLASSES} closeOnEscape>
+    <Menu.Target>
+      <UnstyledButton className="health-quickscan__place" disabled={toast.busy}
+        aria-label={`${toast.name} is in ${place}. Change the day or meal`}>
+        {toast.busy ? 'Moving…' : place}
+      </UnstyledButton>
+    </Menu.Target>
+    <Menu.Dropdown>
+      <Menu.Label>Day</Menu.Label>
+      <MoveDayItems date={toast.date} today={today} onPick={date => pick({ date })} />
+      {meals?.length > 1 && <>
+        <Menu.Divider />
+        <Menu.Label>Meal</Menu.Label>
+        {meals.filter(meal => meal.value !== toast.meal).map(meal => (
+          <Menu.Item key={meal.value} onClick={() => pick({ meal: meal.value })}>{meal.label}</Menu.Item>
+        ))}
+      </>}
+    </Menu.Dropdown>
+  </Menu>;
+}
 
 /**
  * Scan after scan, from the home-screen shortcut.
  *
  * The camera never stops and nothing asks for a tap between items. Each beep
- * becomes a toast: the code is looked up and logged at once ("Logged Granola",
- * with Undo while the toast shows). A code that is unknown but a few digits from
- * a food the owner has scanned before (a camera misread) logs that food, saying
- * so. A code nobody knows says so and the camera keeps going; entering its
- * details is offered, never required. The only way out is Done, or Back.
+ * becomes a card: the code is looked up and logged at once. A logged card names
+ * the food and where it went ("170 kcal · Today, Lunch"), offers Undo, and closes
+ * itself after six seconds. Tapping the day and meal moves the food to another
+ * day or meal (`onMove(operationId, { date } | { meal })`, which resolves to a
+ * MoveResult value). A code that is unknown but a few digits from a food the
+ * owner has scanned before (a camera misread) logs that food, saying so. A code
+ * nobody knows says so and the camera keeps going; entering its details is
+ * offered, never required. The only way out is Done, or Back.
  */
-export function QuickScanSession({ onClose, onDecode, onConfirm, onDone, onUnknown, onUndo, bucket, meals }) {
+export function QuickScanSession({ onClose, onDecode, onConfirm, onDone, onUnknown, onUndo, onMove, bucket, meals, date, today }) {
   const videoRef = useRef(null);
   const live = useRef(true);
   const controllers = useRef(new Set());
@@ -32,7 +70,10 @@ export function QuickScanSession({ onClose, onDecode, onConfirm, onDone, onUnkno
   const [paused, setPaused] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [manualUpc, setManualUpc] = useState('');
+  const [placeMenu, setPlaceMenu] = useState(null);
   targetRef.current = target;
+  const currentDay = today || localTodayISO();
+  const logDate = date || currentDay;
   const mealLabel = id => meals?.find(meal => meal.value === id)?.label;
 
   const scanner = useBarcodeScanner({
@@ -69,16 +110,19 @@ export function QuickScanSession({ onClose, onDecode, onConfirm, onDone, onUnkno
     };
   }, []);
 
-  const update = (id, patch) => {
-    if (!live.current) return;
-    setToasts(list => list.map(toast => (toast.id === id ? { ...toast, ...patch } : toast)));
-    const ms = TOAST_MS[patch.state];
-    if (!ms) return;
+  // A card retires on its own; one busy with a request, or with its menu open, waits.
+  const arm = (id, ms) => {
     clearTimeout(timers.current.get(id));
     timers.current.set(id, setTimeout(() => {
       timers.current.delete(id);
       if (live.current) setToasts(list => list.filter(toast => toast.id !== id || toast.busy));
     }, ms));
+  };
+  const update = (id, patch) => {
+    if (!live.current) return;
+    setToasts(list => list.map(toast => (toast.id === id ? { ...toast, ...patch } : toast)));
+    const ms = TOAST_MS[patch.state];
+    if (ms) arm(id, ms);
   };
 
   const beep = () => {
@@ -108,7 +152,7 @@ export function QuickScanSession({ onClose, onDecode, onConfirm, onDone, onUnkno
       const operationId = crypto.randomUUID();
       const confirmed = await onConfirm({ operationId, upc: item.upc, product: item.product, bucket: meal });
       logger.info('scan.logged', { upc, loggedUpc: item.upc, guessed, meal });
-      update(id, { state: 'logged', name: item.product.name, kcal: item.product.calories, meal,
+      update(id, { state: 'logged', name: item.product.name, kcal: item.product.calories, meal, date: logDate,
         guessed, undoToken: confirmed?.undoToken, operationId });
     } catch (err) {
       if (!live.current || controller.signal.aborted) return;
@@ -128,6 +172,32 @@ export function QuickScanSession({ onClose, onDecode, onConfirm, onDone, onUnkno
     else update(toast.id, { busy: false });
   };
 
+  // A move changes the food's rows, so the log's Undo no longer applies to it.
+  const move = async (toast, change) => {
+    if (!onMove || toast.busy) return;
+    update(toast.id, { busy: true, note: null });
+    let outcome;
+    try {
+      outcome = await onMove(toast.operationId, change);
+    } catch (err) {
+      logger.warn('scan.move.failed', { upc: toast.upc, error: err?.message });
+      outcome = 'not-moved';
+    }
+    logger.info('scan.move', { upc: toast.upc, ...change, outcome });
+    if (outcome === 'moved') {
+      update(toast.id, { busy: false, state: 'logged', undoToken: null, ...change });
+    } else {
+      update(toast.id, { busy: false, state: 'logged',
+        note: outcome === 'unknown' ? 'Not sure it moved. Check after Done.' : outcome === 'unchanged' ? null : 'Could not move it.' });
+    }
+  };
+
+  const placeOpen = (toast, open) => {
+    setPlaceMenu(open ? toast.id : null);
+    if (open) clearTimeout(timers.current.get(toast.id));
+    else arm(toast.id, TOAST_MS.logged);
+  };
+
   const submitManual = event => {
     event.preventDefault();
     const upc = manualUpc.trim();
@@ -140,17 +210,28 @@ export function QuickScanSession({ onClose, onDecode, onConfirm, onDone, onUnkno
   const line = toast => ({
     reading: 'Got it…',
     logging: `Logging ${toast.name}…`,
-    logged: [toast.guessed ? `Logged ${toast.name} (closest match)` : `Logged ${toast.name}`,
-      toast.kcal != null ? `${toast.kcal} kcal` : null, mealLabel(toast.meal)].filter(Boolean).join(' · '),
     unknown: `Not found: ${toast.upc}`,
     failed: toast.message || 'Could not log that one. Scan it again.',
     undone: `Removed ${toast.name}`,
   }[toast.state]);
+  const place = toast => [dayLabel(toast.date, currentDay), mealLabel(toast.meal)].filter(Boolean).join(', ');
+
+  const topBar = (
+    <div className="health-quickscan__bar">
+      {meals?.length > 0 && (
+        <NativeSelect aria-label="Meal" data={meals} value={target} onChange={event => setTarget(event.target.value)}
+          classNames={{ root: 'health-quickscan__meal', input: 'health-quickscan__meal-input', section: 'health-quickscan__meal-chevron' }} />
+      )}
+      <span className="health-quickscan__bar-end">
+        <ScannerControls scanner={scanner} chipClassName="health-quickscan__pill" />
+      </span>
+    </div>
+  );
 
   return (
-    <Sheet open onClose={onClose} title="Scan barcode" placement="fullscreen">
-      <div style={{ position: 'absolute', inset: 0, overflow: 'hidden',
-        background: '#12211b' /* data-color: camera stage */ }}>
+    <Sheet open onClose={onClose} title="Scan barcode" hideTitle headerContent={topBar} placement="fullscreen"
+      closeClassName="health-quickscan__pill health-quickscan__close" closeOnEscape={placeMenu == null}>
+      <div className="health-quickscan">
         {/* The WebView paints a stretched play glyph on a <video> until its first frame: the poster
             is blank and the element stays hidden until the stream is live. */}
         <video ref={videoRef} muted playsInline autoPlay poster={BLANK_POSTER}
@@ -158,52 +239,54 @@ export function QuickScanSession({ onClose, onDecode, onConfirm, onDone, onUnkno
             display: 'block', objectFit: 'cover', objectPosition: 'center',
             opacity: cameraState === 'live' ? 1 : 0, transition: 'opacity 120ms' }} />
         {!denied && <>
-          <div aria-hidden="true" style={{ position: 'absolute', left: '8%', right: '8%', top: '50%',
-            transform: 'translateY(-50%)', height: 'min(22vw, 22dvh)', border: '2px solid white',
-            borderRadius: 10, boxShadow: '0 0 0 100vmax #0006', // data-color: scan guide
-            pointerEvents: 'none' }} />
-          <div aria-hidden="true" style={{ position: 'absolute', top: '50%', left: '8%', right: '8%',
-            height: 2, background: '#6deab0', // data-color: scan line
-            pointerEvents: 'none' }} />
-          <ScannerAssist scanner={scanner} />
+          <div aria-hidden="true" className="health-quickscan__box">
+            <span className="health-quickscan__corner health-quickscan__corner--tl" />
+            <span className="health-quickscan__corner health-quickscan__corner--tr" />
+            <span className="health-quickscan__corner health-quickscan__corner--bl" />
+            <span className="health-quickscan__corner health-quickscan__corner--br" />
+            <span className="health-quickscan__line" />
+          </div>
+          <ScannerAssist scanner={scanner} controls={false} hint="intro" hintClassName="health-quickscan__hint" />
         </>}
       </div>
-      {meals?.length > 0 && (
-        <div style={{ position: 'absolute', top: '3.5rem', left: '1rem', zIndex: 1 }}>
-          <NativeSelect size="xs" aria-label="Meal" data={meals} value={target} onChange={event => setTarget(event.target.value)} />
-        </div>
-      )}
-      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 'max(1rem, env(safe-area-inset-bottom))',
-        display: 'grid', gap: '0.5rem', justifyItems: 'center', padding: '0 1rem', color: 'white' }}>
-        {toasts.map(toast => (
-          <div key={toast.id} role="status" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem',
-            background: toast.state === 'logged' ? '#1d6b4bee' : '#000c', // data-color: scrim card
-            borderRadius: 999,
-            padding: '0.5rem 0.5rem 0.5rem 1rem', maxWidth: '100%', minHeight: 44 }}>
-            <Text size="sm" fw={600} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{line(toast)}</Text>
-            {toast.state === 'logged' && toast.undoToken && (
-              <Button size="compact-sm" variant="white" color="dark" loading={toast.busy}
+      <div className="health-quickscan__bottom">
+        {toasts.map(toast => (toast.state === 'logged' ? (
+          <div key={toast.id} role="status" className="health-quickscan__card health-quickscan__card--logged">
+            <div className="health-quickscan__card-text">
+              <span className="health-quickscan__card-name">{toast.guessed ? `${toast.name} (closest match)` : toast.name}</span>
+              <span className="health-quickscan__card-detail">
+                {toast.kcal != null ? `${toast.kcal} kcal · ` : null}
+                <PlaceControl toast={toast} today={currentDay} meals={meals} place={place(toast)}
+                  onMove={onMove && toast.operationId ? change => move(toast, change) : null}
+                  onOpenChange={open => placeOpen(toast, open)} />
+              </span>
+              {toast.note || toast.message ? <span className="health-quickscan__card-note">{toast.note || toast.message}</span> : null}
+            </div>
+            {toast.undoToken && (
+              <Button className="health-quickscan__undo" variant="subtle" size="compact-md" loading={toast.busy}
                 aria-label="Undo logged item" onClick={() => undo(toast)}>Undo</Button>
             )}
+          </div>
+        ) : (
+          <div key={toast.id} role="status" className="health-quickscan__card">
+            <Text size="sm" fw={600} className="health-quickscan__card-line">{line(toast)}</Text>
             {toast.state === 'unknown' && onUnknown && (
-              <Button size="compact-sm" variant="white" color="dark"
+              <Button className="health-quickscan__undo" variant="subtle" size="compact-md"
                 onClick={() => onUnknown(toast.upc, target)}>Add details</Button>
             )}
           </div>
-        ))}
-        {!toasts.length && (
-          <Text size="sm" style={{ textShadow: '0 1px 6px black' }}>
-            {denied ? 'Camera is off. Allow it in Settings, or type the number.' : 'Point at a barcode. Keep scanning; each one logs itself.'}
-          </Text>
+        )))}
+        {denied && !toasts.length && (
+          <Text size="sm" className="health-quickscan__denied">Camera is off. Allow it in Settings, or type the number.</Text>
         )}
         {denied && (
           <Group component="form" gap="xs" wrap="nowrap" onSubmit={submitManual}>
             <TextInput size="md" inputMode="numeric" placeholder="UPC number" value={manualUpc}
               onChange={event => setManualUpc(event.target.value)} aria-label="Manual UPC entry" />
-            <Button type="submit" size="md" disabled={!manualUpc.trim()}>Look up</Button>
+            <Button type="submit" size="md" variant="outline" className="health-quickscan__outline" disabled={!manualUpc.trim()}>Look up</Button>
           </Group>
         )}
-        <Button size="md" onClick={onDone}>Done</Button>
+        <Button size="md" fullWidth radius="xl" className="health-quickscan__done" onClick={onDone}>Done</Button>
       </div>
     </Sheet>
   );

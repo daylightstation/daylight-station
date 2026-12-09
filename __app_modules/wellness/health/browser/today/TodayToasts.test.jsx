@@ -99,6 +99,29 @@ describe('TodayToasts', () => {
     expect(screen.queryByRole('button', { name: 'Other day…' })).toBeNull();
   });
 
+  it('while the quick scanner is open the capture cards and move Undo wait, then return unchanged', async () => {
+    const props = {
+      moves: { ...noMoves, undo: null }, today: '2026-11-18', onMoveCapture: vi.fn(), onDismissMealUndo: () => {},
+      mealUndo: { token: 'meal-1', label: 'Added Granola to Today, Lunch', offer: { logId: 'log', ids: ['g'], date: '2026-11-18' } },
+      dayOffers: [{ token: null, label: 'Added Eggs to Today, Breakfast', offer: { logId: 'log-2', ids: ['e'], date: '2026-11-18' } }],
+      onMoveOffer: vi.fn(), onDismissOffer: vi.fn(), captureNotice: "Couldn't load Yesterday. Try again.", onDismissCapture: () => {},
+    };
+    const view = render(<MantineProvider><TodayToasts {...props} scannerOpen /></MantineProvider>);
+    expect(screen.queryByText('Added Granola to Today, Lunch')).toBeNull();
+    expect(screen.queryByText('Added Eggs to Today, Breakfast')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Move to Yesterday/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Other day…/ })).toBeNull();
+    // Only the capture cards wait: a notice still shows.
+    expect(screen.getByText("Couldn't load Yesterday. Try again.")).toBeTruthy();
+    view.rerender(<MantineProvider><TodayToasts {...props} moves={{ ...noMoves, undo: { label: 'Moved Granola', run: () => {}, dismiss: () => {} } }} scannerOpen /></MantineProvider>);
+    expect(screen.queryByRole('button', { name: 'Undo move' })).toBeNull();
+    view.rerender(<MantineProvider><TodayToasts {...props} /></MantineProvider>);
+    expect(await screen.findByText('Added Granola to Today, Lunch')).toBeTruthy();
+    expect(screen.getByText('Added Eggs to Today, Breakfast')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo meal change' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Move .*to Yesterday/ })).toHaveLength(2);
+  });
+
   it('holds every capture action while its move runs, and frees them if the food stays', async () => {
     let finish;
     const onMoveCapture = vi.fn(() => new Promise(resolve => { finish = resolve; }));

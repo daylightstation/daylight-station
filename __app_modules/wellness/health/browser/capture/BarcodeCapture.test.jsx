@@ -1,17 +1,17 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { DismissStackProvider } from '@/lib/ui/dismiss/DismissStackProvider.jsx';
 
-const scanner = vi.hoisted(() => ({ args: null, cameraState: 'live', stop: vi.fn() }));
+const scanner = vi.hoisted(() => ({ args: null, cameraState: 'live', stop: vi.fn(), lenses: undefined }));
 vi.mock("../../../../../frontend/src/lib/camera/useBarcodeScanner.js", () => ({
-  useBarcodeScanner: (args) => { scanner.args = args; return { cameraState: scanner.cameraState, stop: scanner.stop }; },
+  useBarcodeScanner: (args) => { scanner.args = args; return { cameraState: scanner.cameraState, stop: scanner.stop, lenses: scanner.lenses, lensIndex: 0, nextLens: () => {} }; },
 }));
 import { BarcodeCapture } from "./BarcodeCapture.jsx";
 
 const wrap = (ui) => render(<MantineProvider><DismissStackProvider>{ui}</DismissStackProvider></MantineProvider>);
 
-beforeEach(() => { scanner.args = null; scanner.cameraState = 'live'; scanner.stop.mockReset(); });
+beforeEach(() => { scanner.args = null; scanner.cameraState = 'live'; scanner.lenses = undefined; scanner.stop.mockReset(); });
 
 describe('BarcodeCapture over the shared scanner', () => {
   it('runs the camera only while open', () => {
@@ -116,7 +116,9 @@ describe('BarcodeCapture over the shared scanner', () => {
         onDecode={known} onConfirm={onConfirm} onUndo={onUndo} />);
       await act(async () => { scanner.args.onDecode('012345678905'); });
       await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
-      expect(await screen.findByText('Logged Granola · 170 kcal · Breakfast')).toBeTruthy();
+      expect(await screen.findByText('Granola')).toBeTruthy();
+      expect(screen.getByText('Today, Breakfast')).toBeTruthy();
+      expect(screen.getByRole('status').textContent).toContain('170 kcal · Today, Breakfast');
       expect(scanner.args.active).toBe(true);
       expect(scanner.stop).not.toHaveBeenCalled();
       // No Next, Log item or Scan again: the next code just logs.
@@ -138,7 +140,7 @@ describe('BarcodeCapture over the shared scanner', () => {
         onDecode={async upc => ({ upc, product: null, suggestions: [pudding] })} onConfirm={onConfirm} onUndo={vi.fn()} />);
       await act(async () => { scanner.args.onDecode('749505002729'); });
       await waitFor(() => expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ upc: '749826002729', bucket: 'lunch' })));
-      expect(await screen.findByText(/Logged Banana Pudding \(closest match\)/)).toBeTruthy();
+      expect(await screen.findByText('Banana Pudding (closest match)')).toBeTruthy();
     });
 
     it('reports an unknown code in a toast and keeps scanning; details are optional', async () => {
@@ -167,6 +169,124 @@ describe('BarcodeCapture over the shared scanner', () => {
       const before = scanner.args.restartKey;
       fireEvent(document, new Event('visibilitychange'));
       expect(scanner.args.restartKey).toBeGreaterThan(before);
+    });
+
+    describe('the redesigned screen', () => {
+      const today = '2026-11-18';
+      afterEach(() => { vi.useRealTimers(); });
+      // Decode and log one code with fake timers running, flushing its promises.
+      const logOne = async (props = {}) => {
+        const onConfirm = vi.fn(async () => ({ undoToken: 'u1' }));
+        wrap(<BarcodeCapture open quickScan bucket="lunch" meals={meals} date={today} today={today} onClose={vi.fn()} onDone={vi.fn()}
+          onDecode={known} onConfirm={onConfirm} onUndo={vi.fn(async () => true)} {...props} />);
+        await act(async () => { scanner.args.onDecode('012345678905'); await vi.advanceTimersByTimeAsync(0); });
+        return { onConfirm };
+      };
+
+      const openPlace = async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Change the day or meal/ }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+      };
+
+      it('names the screen for screen readers only, and opens without focusing Close', async () => {
+        vi.useFakeTimers();
+        wrap(<BarcodeCapture open quickScan bucket="lunch" meals={meals} onClose={vi.fn()} onDecode={vi.fn()} />);
+        await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+        const dialog = screen.getByRole('dialog', { name: 'Scan barcode' });
+        const heading = dialog.querySelector('.ds-sheet__title');
+        expect(heading.classList.contains('ds-sheet__title--hidden')).toBe(true);
+        expect(document.activeElement).toBe(heading);
+        expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Close' }));
+        // One top row: the meal on the left; Close sits in the same header.
+        const header = dialog.querySelector('.ds-sheet__header');
+        expect(header.contains(screen.getByRole('combobox', { name: 'Meal' }))).toBe(true);
+        expect(header.contains(screen.getByRole('button', { name: 'Close' }))).toBe(true);
+      });
+
+      it('shows one hint line under the box and fades it out after five seconds', async () => {
+        vi.useFakeTimers();
+        scanner.lenses = [{ deviceId: 'a' }, { deviceId: 'b' }];
+        wrap(<BarcodeCapture open quickScan bucket="lunch" meals={meals} onClose={vi.fn()} onDecode={vi.fn()} />);
+        const hint = screen.getByText('Tap barcode to focus · swipe for another lens');
+        expect(hint.classList.contains('health-quickscan__hint')).toBe(true);
+        await act(async () => { await vi.advanceTimersByTimeAsync(4900); });
+        expect(hint.hasAttribute('data-fading')).toBe(false);
+        await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+        expect(hint.hasAttribute('data-fading')).toBe(true);
+        await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+        expect(screen.queryByText(/Tap barcode to focus/)).toBeNull();
+      });
+
+      it('the logged card has the food, its place, and Undo as its only button', async () => {
+        vi.useFakeTimers();
+        await logOne({ onMove: vi.fn() });
+        const card = screen.getByRole('status');
+        expect(card.textContent).toContain('Granola');
+        expect(card.textContent).toContain('170 kcal · Today, Lunch');
+        const buttons = within(card).getAllByRole('button');
+        expect(buttons.map(button => button.textContent)).toEqual(['Today, Lunch', 'Undo']);
+        expect(within(card).getByRole('button', { name: 'Granola is in Today, Lunch. Change the day or meal' })).toBeTruthy();
+        for (const name of [/Dismiss/, /Move to/, /Other day/]) expect(screen.queryByRole('button', { name })).toBeNull();
+      });
+
+      it('closes the logged card by itself after six seconds', async () => {
+        vi.useFakeTimers();
+        await logOne();
+        expect(screen.getByText('Granola')).toBeTruthy();
+        await act(async () => { await vi.advanceTimersByTimeAsync(5900); });
+        expect(screen.getByText('Granola')).toBeTruthy();
+        await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+        expect(screen.queryByText('Granola')).toBeNull();
+      });
+
+      it('tapping the day and meal moves the food to another day through onMove', async () => {
+        vi.useFakeTimers();
+        const onMove = vi.fn(async () => 'moved');
+        const { onConfirm } = await logOne({ onMove });
+        const { operationId } = onConfirm.mock.calls[0][0];
+        fireEvent.click(screen.getByRole('button', { name: /Change the day or meal/ }));
+        // The card waits while its menu is open.
+        await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Yesterday' }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(onMove).toHaveBeenCalledWith(operationId, { date: '2026-11-17' });
+        // Moved: it says where the food is now, and the log's Undo no longer applies.
+        expect(screen.getByRole('status').textContent).toContain('Yesterday, Lunch');
+        expect(screen.queryByRole('button', { name: 'Undo logged item' })).toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+        expect(screen.queryByText('Granola')).toBeNull();
+      });
+
+      it('tapping the day and meal moves the food to another meal', async () => {
+        vi.useFakeTimers();
+        const onMove = vi.fn(async () => 'moved');
+        const { onConfirm } = await logOne({ onMove });
+        await openPlace();
+        expect(screen.queryByRole('menuitem', { name: 'Lunch' })).toBeNull();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Breakfast' }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(onMove).toHaveBeenCalledWith(onConfirm.mock.calls[0][0].operationId, { meal: 'breakfast' });
+        expect(screen.getByRole('status').textContent).toContain('Today, Breakfast');
+      });
+
+      it('a move that did not happen keeps the card as it was, with its Undo', async () => {
+        vi.useFakeTimers();
+        await logOne({ onMove: vi.fn(async () => 'not-moved') });
+        await openPlace();
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Yesterday' }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+        expect(screen.getByRole('status').textContent).toContain('Today, Lunch');
+        expect(screen.getByText('Could not move it.')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Undo logged item' })).toBeTruthy();
+      });
+
+      it('Done is a full-width pill; the screen has no other filled button', () => {
+        wrap(<BarcodeCapture open quickScan bucket="lunch" meals={meals} onClose={vi.fn()} onDecode={vi.fn()} />);
+        const done = screen.getByRole('button', { name: 'Done' });
+        expect(done.classList.contains('health-quickscan__done')).toBe(true);
+        expect(done.getAttribute('data-block')).toBe('true');
+        expect(document.querySelectorAll('.health-quickscan__done')).toHaveLength(1);
+      });
     });
   });
 });
