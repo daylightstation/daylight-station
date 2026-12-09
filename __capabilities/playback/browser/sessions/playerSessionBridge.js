@@ -1,3 +1,4 @@
+import { isRemoteTimeline } from '../player/lib/remoteTimeline.js';
 import { readContentPosition } from '../player/lib/recovery/contentTimeline.js';
 // frontend/src/screen-framework/publishers/playerSessionBridge.js
 //
@@ -109,6 +110,11 @@ export function normalizePlayableItem(meta, hint = null) {
 
   const duration = Number(src?.duration ?? fallback?.duration);
   if (!live && Number.isFinite(duration) && duration > 0) item.duration = duration;
+
+  // A remote-timeline item (a phone on the playback hub) has a real position
+  // and length, kept by the phone: steer it like a track, but never persist or
+  // restart it from a position (see player/lib/remoteTimeline.js).
+  if (isRemoteTimeline(src) || isRemoteTimeline(fallback)) item.remoteTimeline = true;
 
   return item;
 }

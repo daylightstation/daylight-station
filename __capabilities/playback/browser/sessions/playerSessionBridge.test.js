@@ -75,6 +75,13 @@ describe('normalizePlayableItem', () => {
     expect(normalizePlayableItem({ contentId: 'plex:1', duration: 60 })).toEqual({ contentId: 'plex:1', format: 'video', duration: 60 });
   });
 
+  it('a remote-timeline item (a phone on the hub) is flagged, keeps its duration, and is not live', () => {
+    const item = normalizePlayableItem({ id: 'intake:phone-1', format: 'audio', title: 'Test Book', duration: 3600,
+      metadata: { timeline: 'remote', intakeId: 'phone-1' } });
+    expect(item).toEqual({ contentId: 'intake:phone-1', format: 'audio', title: 'Test Book', duration: 3600, remoteTimeline: true });
+    expect(validatePlayableItem(item).valid).toBe(true);
+  });
+
   it('maps mediaType to a known format and keeps valid formats', () => {
     expect(normalizePlayableItem({ id: 'x', mediaType: 'audio' }).format).toBe('audio');
     expect(normalizePlayableItem({ id: 'x', format: 'readalong' }).format).toBe('readalong');

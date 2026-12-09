@@ -98,6 +98,11 @@ describe('B3 — a stopped, moved or already-offered session is never resurrecte
     expect(restorableSnapshot(stopped)).toBeNull();
   });
 
+  it('does not persist a phone intake item: the phone holds its position, a restore would replay nothing', () => {
+    const intake = { contentId: 'intake:phone-1', queueItemId: 'q1', format: 'audio', title: 'Test Book', duration: 3600, remoteTimeline: true };
+    expect(restorableSnapshot({ ...playing, currentItem: intake, queue: { ...playing.queue, items: [intake] } })).toBeNull();
+  });
+
   it('Stop (or Move here, which stops this screen) clears the record, so a reload restores nothing', async () => {
     const source = makeSource(idle);
     const first = mount(source);

@@ -35,6 +35,9 @@ export function restorableSnapshot(snapshot) {
   if (!snapshot?.currentItem || !RESTORABLE_STATES.has(snapshot.state)) return null;
   if (!Array.isArray(snapshot.queue?.items) || snapshot.queue.items.length === 0) return null;
   if (snapshot.currentItem.isLive === true) return null;
+  // A remote-timeline item (a phone on the playback hub): the phone holds the
+  // position, and a restored stream would relay whatever it plays by then.
+  if (snapshot.currentItem.remoteTimeline === true) return null;
   const { controls: _controls, ...rest } = snapshot;
   const meta = { ...rest.meta };
   delete meta.playbackOwner;
