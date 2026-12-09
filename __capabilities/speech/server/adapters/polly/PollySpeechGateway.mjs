@@ -38,7 +38,8 @@ export class PollySpeechGateway extends ISpeechSynthesisGateway {
     this.#now = now;
   }
 
-  get sourceId() { return `polly:${this.#engine}`; }
+  /** Engine and default voice: a change to either must not answer with old clips. */
+  get sourceId() { return `polly:${this.#engine}:${this.#defaultVoice}`; }
 
   async synthesize(line, profile) {
     const url = `https://polly.${this.#region}.amazonaws.com/v1/speech`;

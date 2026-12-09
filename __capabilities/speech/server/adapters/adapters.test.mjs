@@ -41,7 +41,7 @@ describe('PollySpeechGateway', () => {
     expect(JSON.parse(opts.body)).toEqual({ Engine: 'neural', OutputFormat: 'mp3', Text: 'Hi', TextType: 'text', VoiceId: 'Kevin' });
     expect(opts.headers.Authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/20261209\/us-west-2\/polly\/aws4_request/);
     expect(out).toEqual({ audio: Buffer.from([1, 2, 3]), contentType: 'audio/mpeg' });
-    expect(g.sourceId).toBe('polly:neural');
+    expect(g.sourceId).toBe('polly:neural:Ivy');
   });
 
   it('a provider error propagates; missing credentials refuse construction', async () => {
@@ -61,7 +61,7 @@ describe('OpenAISpeechGateway', () => {
       model: 'gpt-4o-mini-tts', voice: 'shimmer', instructions: 'Warm and slow.', responseFormat: 'mp3', usageTags: { app: 'speech' },
     });
     expect(out.contentType).toBe('audio/mpeg');
-    expect(g.sourceId).toBe('openai:gpt-4o-mini-tts');
+    expect(g.sourceId).toBe('openai:gpt-4o-mini-tts:nova');
     await g.synthesize(SpokenLine.from('Hello'), new VoiceProfile());
     expect(client.generateSpeechBuffer.mock.calls[1][1]).toMatchObject({ voice: 'nova' });
     expect(client.generateSpeechBuffer.mock.calls[1][1]).not.toHaveProperty('instructions');

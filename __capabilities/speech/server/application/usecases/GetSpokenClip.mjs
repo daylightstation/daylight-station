@@ -11,6 +11,13 @@
  *
  * A gateway failure is `SpeechUnavailableError`, answered quickly so the
  * screen can show its words without a voice.
+ *
+ * SPEND IS BOUNDED. Kept clips are free; only NEW lines cost. At most
+ * `maxNewClipsPerHour` new lines are made in any rolling hour (a screen in a
+ * loop, or a page asking for every line it can think of, stops there), and
+ * after a provider failure no new line is attempted for `failureBackoffMs`,
+ * so an outage is not hammered by every screen. Both answer
+ * `SpeechUnavailableError` at once; kept clips are still served.
  */
 import { SpokenLine } from '../../domain/SpokenLine.mjs';
 import { SpokenClip } from '../../domain/SpokenClip.mjs';
@@ -19,7 +26,10 @@ import { SpeechUnavailableError } from '../../domain/errors.mjs';
 const errText = (err) => (err && err.message) ? err.message : String(err);
 
 export class GetSpokenClip {
-  #gateway; #repository; #profile; #logger; #now;
+  #gateway; #repository; #profile; #logger; #now; #maxNewPerHour; #backoffMs;
+  /** epoch ms of each new line made in the last hour */
+  #made = [];
+  #blockedUntil = 0;
   /** line text -> Promise<SpokenClip> while a synthesis is running */
   #inFlight = new Map();
 
@@ -29,9 +39,14 @@ export class GetSpokenClip {
    * @param {import('../ports/ISpokenClipRepository.mjs').ISpokenClipRepository} deps.repository
    * @param {import('../../domain/VoiceProfile.mjs').VoiceProfile} deps.profile the household voice
    * @param {object} [deps.logger]
-   * @param {() => number} [deps.now] epoch ms, for timings
+   * @param {() => number} [deps.now] epoch ms
+   * @param {number} [deps.maxNewClipsPerHour] new lines made per rolling hour (default 120)
+   * @param {number} [deps.failureBackoffMs] no new line after a provider failure for this long (default 30s)
    */
-  constructor({ gateway, repository, profile, logger = console, now = () => Date.now() } = {}) {
+  constructor({
+    gateway, repository, profile, logger = console, now = () => Date.now(),
+    maxNewClipsPerHour = 120, failureBackoffMs = 30_000,
+  } = {}) {
     if (!gateway || typeof gateway.synthesize !== 'function') throw new Error('GetSpokenClip requires a gateway');
     if (!repository || typeof repository.find !== 'function' || typeof repository.save !== 'function') throw new Error('GetSpokenClip requires a repository');
     if (!profile) throw new Error('GetSpokenClip requires a voice profile');
@@ -40,6 +55,8 @@ export class GetSpokenClip {
     this.#profile = profile;
     this.#logger = logger;
     this.#now = now;
+    this.#maxNewPerHour = maxNewClipsPerHour;
+    this.#backoffMs = failureBackoffMs;
   }
 
   /**
@@ -77,11 +94,24 @@ export class GetSpokenClip {
   }
 
   async #make(sourceId, line, started) {
+    const now = this.#now();
+    if (now < this.#blockedUntil) {
+      this.#log('debug', 'speech.clip.backing-off', { chars: line.length, retryInMs: this.#blockedUntil - now });
+      throw new SpeechUnavailableError('The voice is unavailable right now');
+    }
+    this.#made = this.#made.filter((at) => now - at < 3_600_000);
+    if (this.#made.length >= this.#maxNewPerHour) {
+      this.#log('warn', 'speech.clip.over-budget', { chars: line.length, madeLastHour: this.#made.length, limit: this.#maxNewPerHour });
+      throw new SpeechUnavailableError('Too many new lines this hour');
+    }
+    this.#made.push(now);
+
     let produced;
     try {
       produced = await this.#gateway.synthesize(line, this.#profile);
     } catch (err) {
-      this.#log('warn', 'speech.clip.failed', { chars: line.length, source: sourceId, error: errText(err), ms: this.#now() - started });
+      this.#blockedUntil = this.#now() + this.#backoffMs;
+      this.#log('warn', 'speech.clip.failed', { chars: line.length, source: sourceId, error: errText(err), ms: this.#now() - started, backoffMs: this.#backoffMs });
       throw new SpeechUnavailableError('The voice is unavailable right now', { cause: err });
     }
     const clip = new SpokenClip({ audio: produced.audio, contentType: produced.contentType, fromCache: false });

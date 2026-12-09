@@ -37,14 +37,14 @@ export function ScanCeremony({ tone, title, detail, at, code = null, nextStep = 
   useEffect(() => {
     // Fire once per distinct ceremony (`at` is the scan's own timestamp), not
     // on every re-render this component happens to take.
-    if (playedAtRef.current === at) return undefined;
+    if (playedAtRef.current === at) return;
     playedAtRef.current = at;
     playScanCeremonyTone(tone);
     // A ceremony meant for a child who cannot read (`say`) is also spoken,
-    // just after its tone so the two do not talk over each other.
-    if (!say) return undefined;
-    const timer = setTimeout(() => speak(say), SAY_AFTER_TONE_MS);
-    return () => clearTimeout(timer);
+    // just after its tone so the two do not talk over each other. The delay
+    // lives in the speech helper, so `hush()` (a mic about to open) cancels a
+    // line still waiting, and a re-render cannot drop it.
+    if (say) speak(say, { delayMs: SAY_AFTER_TONE_MS });
   }, [tone, at, say]);
 
   const notice = (

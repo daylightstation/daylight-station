@@ -50,4 +50,25 @@ describe('speak', () => {
     await done;
     expect(unbind).toHaveBeenCalled();
   });
+
+  it('a delayed line can be cancelled before it starts', async () => {
+    vi.useFakeTimers();
+    try {
+      const done = speak('Later', { AudioCtor: FakeAudio, synth: null, delayMs: 600 });
+      stopSpeaking();
+      vi.advanceTimersByTime(1000);
+      expect(FakeAudio.made).toHaveLength(0);
+      expect(await done).toBe('stopped');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a clip that has not started in time is abandoned', async () => {
+    vi.useFakeTimers();
+    try {
+      const done = speak('Slow', { AudioCtor: FakeAudio, synth: null, startTimeoutMs: 8000 });
+      vi.advanceTimersByTime(8001);
+      expect(FakeAudio.made[0].paused).toBe(true);
+      expect(await done).toBe('silent');
+    } finally { vi.useRealTimers(); }
+  });
 });

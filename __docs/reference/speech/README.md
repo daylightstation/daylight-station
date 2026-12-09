@@ -8,7 +8,7 @@ it as an mp3.
 
 ## Using it
 
-- **Browser:** `speak(text)` from `__capabilities/speech/browser/speak.js`
+- **Browser:** `speak(text, {delayMs})` from `__capabilities/speech/browser/public.js`
   plays the clip and falls back to the device's own voice when the server
   has none. A newer line stops the older one. `stopSpeaking()` stops it (call
   it before opening a microphone). School's `speak()` / `hush()`
@@ -17,6 +17,18 @@ it as an mp3.
 - **HTTP:** `GET /api/v1/speech/clip?text=…` → `audio/mpeg`, cached as
   immutable. `X-Speech-Cache: hit|miss`. 400 for an empty or over-long line
   (300 characters), 503 when no voice is configured or the provider fails.
+
+## Limits
+
+- **Spend:** kept clips are free; at most 120 *new* lines are made in any
+  rolling hour (`speech.clip.over-budget`), and after a provider failure no
+  new line is tried for 30 s (`speech.clip.backing-off`). Both answer 503 at
+  once; kept clips keep playing.
+- **Lateness:** the browser abandons a clip that has not started playing
+  within 8 s (a voice arriving after its banner cleared is worse than none).
+- **Microphones:** `stopSpeaking()` also cancels a line still waiting to start
+  (a ceremony speaks 600 ms after its tone), so a mic opened in that window
+  never records the voice.
 
 ## Configuration
 

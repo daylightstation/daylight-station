@@ -14,6 +14,8 @@
 import getLogger from '../../../frontend/src/lib/logging/Logger.js';
 
 export const SPEECH_CLIP_PATH = '/api/v1/speech/clip';
+/** A new line can take a few seconds to make; past this it would talk over whatever came next. */
+export const START_TIMEOUT_MS = 8000;
 
 let current = null;
 let logger = null;
@@ -54,9 +56,14 @@ function deviceVoice(text, synth) {
  * @param {SpeechSynthesis|null} [options.synth] test seam
  * @param {(el: HTMLAudioElement) => (() => void)|void} [options.bindElement] lets a caller apply its own volume
  * @param {string} [options.source] who asked, for the log
+ * @param {number} [options.delayMs] start this long from now; `stopSpeaking()` cancels a line still waiting
+ * @param {number} [options.startTimeoutMs] a clip not playing by then is abandoned (a late voice is worse than none)
  * @returns {Promise<'played'|'device'|'silent'|'stopped'>}
  */
-export function speak(text, { AudioCtor = globalThis.Audio, synth = globalThis.speechSynthesis ?? null, bindElement = null, source = null } = {}) {
+export function speak(text, {
+  AudioCtor = globalThis.Audio, synth = globalThis.speechSynthesis ?? null, bindElement = null, source = null,
+  delayMs = 0, startTimeoutMs = START_TIMEOUT_MS,
+} = {}) {
   const line = typeof text === 'string' ? text.trim() : '';
   if (!line) return Promise.resolve('silent');
   stopSpeaking();
@@ -65,6 +72,8 @@ export function speak(text, { AudioCtor = globalThis.Audio, synth = globalThis.s
     let settled = false;
     let unbind = null;
     let el = null;
+    let waitTimer = null;
+    let startTimer = null;
     const handle = {
       stop: () => {
         try { el?.pause(); } catch { /* already gone */ }
@@ -74,6 +83,8 @@ export function speak(text, { AudioCtor = globalThis.Audio, synth = globalThis.s
     const finish = (outcome) => {
       if (settled) return;
       settled = true;
+      clearTimeout(waitTimer);
+      clearTimeout(startTimer);
       try { unbind?.(); } catch { /* ignore */ }
       if (current === handle) current = null;
       if (outcome !== 'stopped') log().info('speech.spoken', { outcome, chars: line.length, source });
@@ -87,17 +98,27 @@ export function speak(text, { AudioCtor = globalThis.Audio, synth = globalThis.s
     };
     current = handle;
 
-    if (typeof AudioCtor !== 'function') { fallback('no-audio'); return; }
-    try {
-      el = new AudioCtor(clipUrl(line));
-      unbind = bindElement?.(el) ?? null;
-      el.addEventListener('ended', () => finish('played'));
-      el.addEventListener('error', () => fallback('clip-error'));
-      const started = el.play();
-      if (started && typeof started.catch === 'function') started.catch(() => fallback('play-refused'));
-    } catch {
-      fallback('clip-error');
-    }
+    const start = () => {
+      if (settled) return;
+      if (typeof AudioCtor !== 'function') { fallback('no-audio'); return; }
+      try {
+        el = new AudioCtor(clipUrl(line));
+        unbind = bindElement?.(el) ?? null;
+        el.addEventListener('playing', () => clearTimeout(startTimer));
+        el.addEventListener('ended', () => finish('played'));
+        el.addEventListener('error', () => fallback('clip-error'));
+        startTimer = setTimeout(() => {
+          try { el.pause(); } catch { /* ignore */ }
+          fallback('clip-slow');
+        }, startTimeoutMs);
+        const started = el.play();
+        if (started && typeof started.catch === 'function') started.catch(() => fallback('play-refused'));
+      } catch {
+        fallback('clip-error');
+      }
+    };
+    if (delayMs > 0) waitTimer = setTimeout(start, delayMs);
+    else start();
   });
 }
 

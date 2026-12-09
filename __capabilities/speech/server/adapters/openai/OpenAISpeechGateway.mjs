@@ -28,7 +28,8 @@ export class OpenAISpeechGateway extends ISpeechSynthesisGateway {
     this.#defaultVoice = defaultVoice;
   }
 
-  get sourceId() { return `openai:${this.#model}`; }
+  /** Model and default voice: a change to either must not answer with old clips. */
+  get sourceId() { return `openai:${this.#model}:${this.#defaultVoice}`; }
 
   async synthesize(line, profile) {
     const audio = await this.#client.generateSpeechBuffer(line.text, {

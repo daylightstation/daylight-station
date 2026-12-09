@@ -22,9 +22,7 @@ describe('ScanCeremony', () => {
     try {
       const { rerender } = render(<ScanCeremony tone="success" title="All done today!" at={1} say="All done today!" onDismiss={vi.fn()} />);
       expect(playTone).toHaveBeenCalledTimes(1);
-      expect(speakLine).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(600);
-      expect(speakLine).toHaveBeenCalledWith('All done today!');
+      expect(speakLine).toHaveBeenCalledWith('All done today!', { delayMs: 600 });
       rerender(<ScanCeremony tone="success" title="All done today!" at={1} say="All done today!" onDismiss={vi.fn()} />);
       vi.advanceTimersByTime(600);
       expect(speakLine).toHaveBeenCalledTimes(1);
