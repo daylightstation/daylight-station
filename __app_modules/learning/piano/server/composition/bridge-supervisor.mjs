@@ -25,6 +25,15 @@
  *     healthy_reset_ms: 600000
  *     give_up_backoff_ms: 3600000
  *
+ *   link_recovery:                         # top-level: a one-way MIDI link repairs itself
+ *     enabled: true
+ *     adapter_device: midi-recorder          # hardware/devices.yml key of the MIDI adapter;
+ *                                            # its manufacturer picks how it resets
+ *     plug_entity: switch....                # instrument plug; defaults to speaker_recovery's
+ *     max_adapter_resets_per_hour: 2
+ *     max_power_cycles_per_hour: 2
+ *     max_busy_wait_ms: 1800000              # how long a disruptive rung waits for an idle piano
+ *
  * @module 5_composition/modules/pianoBridgeSupervisor
  */
 
@@ -34,6 +43,8 @@ import { NodeApplicationScheduler } from '#adapters/scheduling/NodeApplicationSc
 import { composePianoBridgePush } from "../domain/bridge/pianoBridgePush.mjs";
 import { PianoBridgeSpeakerActionsAdapter } from "../adapters/bridge/PianoBridgeSpeakerActionsAdapter.mjs";
 import { createHaPlugCycle } from "../adapters/bridge/haPlugCycle.mjs";
+import { PianoBridgeLinkActionsAdapter } from "../adapters/bridge/PianoBridgeLinkActionsAdapter.mjs";
+import { createMidiAdapterControl } from "../adapters/bridge/midiAdapterControl.mjs";
 import { createScreenHold } from "../adapters/bridge/screenHold.mjs";
 import { createSpeakerReadinessCheck } from "../adapters/bridge/speakerReadiness.mjs";
 import { createLogStoreQuery, logStoreBaseFromSinkUrl } from "#adapters/logging/logStoreQuery.mjs";
@@ -70,6 +81,8 @@ export function createPianoBridgeSupervisor({
   probeFactory = (options) => new PianoBridgeHealthProbeAdapter(options),
   scheduler = new NodeApplicationScheduler(),
   restartFactory = (options) => new PianoBridgeLifelineRestartAdapter(options),
+  linkActionsFactory = (options) => new PianoBridgeLinkActionsAdapter(options),
+  adapterControlFactory = (device) => createMidiAdapterControl(device),
   wakeHoldSync = undefined,
 } = {}) {
   if (instance) {
@@ -151,6 +164,35 @@ export function createPianoBridgeSupervisor({
     };
   }
 
+  const linkCfg = piano.link_recovery;
+  let link = null;
+  if (linkCfg?.enabled) {
+    const linkPlugEntity = linkCfg.plug_entity || speakerCfg?.plug_entity || null;
+    const linkPlugCycle = linkPlugEntity === plugEntity && speaker?.plugCycle ? speaker.plugCycle
+      : linkPlugEntity && haGateway?.callService ? createHaPlugCycle({ haGateway, entityId: linkPlugEntity }) : null;
+    const holdScreen = speaker?.holdScreen ?? (deviceService?.get && getScreenOverrideService
+      ? createScreenHold({ deviceService, overrides: getScreenOverrideService(), deviceId })
+      : null);
+    const adapterKey = linkCfg.adapter_device || 'midi-recorder';
+    const adapter = adapterControlFactory(configService?.getDeviceConfig?.(adapterKey) ?? null);
+    link = {
+      actions: linkActionsFactory({ bridgeUrl: httpBase, headers }),
+      adapter,
+      plugCycle: linkPlugCycle,
+      holdScreen,
+      policy: {
+        maxAdapterResetsPerHour: linkCfg.max_adapter_resets_per_hour,
+        maxPowerCyclesPerHour: linkCfg.max_power_cycles_per_hour,
+        maxBusyWaitMs: linkCfg.max_busy_wait_ms,
+        healthyResetMs: linkCfg.healthy_reset_ms,
+        giveUpBackoffMs: linkCfg.give_up_backoff_ms,
+      },
+    };
+    logger.info?.('piano.link.recovery-configured', {
+      deviceId, adapterDevice: adapterKey, adapter: adapter.describe(), plugEntity: linkPlugEntity,
+    });
+  }
+
   // The note-wake hold is re-synced after boot and after a failed relay.
   const holdSync = wakeHoldSync !== undefined ? wakeHoldSync
     : getPianoWakeHoldSync({ endpoint, deviceId, getScreenOverrideService, logger });
@@ -172,6 +214,7 @@ export function createPianoBridgeSupervisor({
     alertAfterMs: cfg.alert_after_ms,
     oneWayAlertAfterMs: cfg.one_way_alert_after_ms,
     speaker,
+    link,
     logModule: PIANO_BRIDGE_SUPERVISOR_LOG_MODULE,
     afterReachable,
   });
@@ -179,7 +222,7 @@ export function createPianoBridgeSupervisor({
   instance = service;
   logger.info?.('piano-bridge.supervisor.created', {
     deviceId, provider: endpoint.provider, bridgeUrl: httpBase, notifyService, powerEntity, speakerRecovery: !!speaker, plugEntity, screenHold: !!speaker?.holdScreen,
-    readiness: !!speaker?.checkReady, weeklySummary: !!speaker?.queryLogs, wakeHoldSync: !!holdSync,
+    linkRecovery: !!link, readiness: !!speaker?.checkReady, weeklySummary: !!speaker?.queryLogs, wakeHoldSync: !!holdSync,
   });
   return { pianoBridgeSupervisor: service };
 }

@@ -21,11 +21,12 @@ const clean = (value) => (typeof value === 'string' && value.trim() ? value.trim
  * @param {string} [event.location] - configured room name, e.g. 'Yellow Room'
  * @param {string} [event.since] - ISO time the problem started
  * @param {number} [event.downMs] - for `recovered`: how long it lasted
+ * @param {string} [event.reason] - for `one-way`: why the automatic repairs stopped
  * @param {string} [event.timezone]
  * @returns {{title:string, message:string, data:Object}|null}
  */
 export function composePianoBridgePush({
-  kind, deviceId, location = null, since = null, downMs = null, timezone = null,
+  kind, deviceId, location = null, since = null, downMs = null, timezone = null, reason = null,
 } = {}) {
   const room = clean(location);
   const where = room ? ` (${room})` : '';
@@ -50,7 +51,11 @@ export function composePianoBridgePush({
       message: [
         at ? `Keys still reach the screen, but the piano has not answered since ${at}.`
           : 'Keys still reach the screen, but the piano is not answering.',
-        'The bridge is still trying to repair the link.',
+        reason === 'instrument-unpowered'
+          ? 'Its power plug did not come back on: turn the plug on in Home Assistant.'
+          : reason
+            ? 'The automatic repairs did not bring it back. Turn the piano off and on, or restart the MIDI box.'
+            : 'The bridge is still trying to repair the link.',
       ].join(' '),
       data: alarm,
     };
