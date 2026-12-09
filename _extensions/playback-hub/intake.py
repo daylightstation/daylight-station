@@ -11,14 +11,15 @@ devices.yml, one entry per phone:
         mac: DC:69:E2:E5:AB:E8
         controller: hci8    # a controller no headset slot uses
 """
+import json
 import os
 import re
-import shlex
 import subprocess
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 MAC_RE = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
 CTRL_RE = re.compile(r"^hci[0-9]{1,2}$")
+SINK_RE = re.compile(r"^[a-z0-9.-]+$")
 
 PLAYER_METHODS = {
     "play": "Play", "pause": "Pause", "stop": "Stop",
@@ -27,8 +28,10 @@ PLAYER_METHODS = {
 
 
 def read_entries(doc):
-    """Valid intake entries from a devices.yml document, normalized."""
+    """Valid intake entries from a devices.yml document, normalized.
+    A repeated id keeps the first entry and drops the later ones."""
     out = []
+    seen = set()
     for raw in (doc or {}).get("intake") or []:
         if not isinstance(raw, dict):
             continue
@@ -37,6 +40,9 @@ def read_entries(doc):
         ctrl = str(raw.get("controller") or "")
         if not (ID_RE.match(iid) and MAC_RE.match(mac) and CTRL_RE.match(ctrl)):
             continue
+        if iid in seen:
+            continue
+        seen.add(iid)
         out.append({
             "id": iid,
             "name": str(raw.get("name") or iid),
@@ -56,32 +62,46 @@ def player_method(command):
     return PLAYER_METHODS.get(command)
 
 
-_STR = re.compile(r'"((?:[^"\\]|\\.)*)"\s+s\s+"((?:[^"\\]|\\.)*)"')
-_UINT = re.compile(r'"([A-Za-z]+)"\s+u\s+([0-9]+)')
-
-
-def parse_player(text):
-    """Parse `busctl get-property ... MediaPlayer1 Status Position Track`."""
-    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
-    if len(lines) < 3 or not lines[0].startswith("s ") or not lines[1].startswith("u "):
+def _variant(props, key):
+    """The value of a `busctl --json` variant, or None. Empty strings -> None."""
+    v = props.get(key) if isinstance(props, dict) else None
+    if not isinstance(v, dict):
         return None
-    status = lines[0][2:].strip().strip('"')
+    data = v.get("data")
+    return None if data == "" else data
+
+
+def parse_player_json(text):
+    """Parse `busctl --json=short call <player> ...Properties GetAll s
+    org.bluez.MediaPlayer1`. Missing fields are None; bad JSON -> None."""
     try:
-        position = int(lines[1][2:].strip())
-    except ValueError:
+        doc = json.loads(text or "")
+        props = doc["data"][0]
+    except (ValueError, KeyError, IndexError, TypeError):
         return None
-    strs = dict(_STR.findall(lines[2]))
-    uints = {k: int(v) for k, v in _UINT.findall(lines[2])}
+    if not isinstance(props, dict):
+        return None
+    track = _variant(props, "Track")
+    if not isinstance(track, dict):
+        track = {}
+    position = _variant(props, "Position")
+    duration = _variant(track, "Duration")
     return {
-        "status": status,
-        "position_ms": position,
+        "status": _variant(props, "Status"),
+        "position_ms": position if isinstance(position, int) else None,
         "track": {
-            "title": strs.get("Title") or None,
-            "artist": strs.get("Artist") or None,
-            "album": strs.get("Album") or None,
-            "duration_ms": uints.get("Duration"),
+            "title": _variant(track, "Title"),
+            "artist": _variant(track, "Artist"),
+            "album": _variant(track, "Album"),
+            "duration_ms": duration if isinstance(duration, int) else None,
         },
     }
+
+
+def parse_object_path(text):
+    """`o "/org/bluez/..."` (busctl get-property) -> the path, else None."""
+    m = re.match(r'^o\s+"(/[^"]*)"\s*$', (text or "").strip())
+    return m.group(1) if m else None
 
 
 PW_ENV = {"XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR") or "/run/user/1000"}
@@ -96,10 +116,20 @@ def _run(argv, timeout=5):
         return (1, "")
 
 
+def player_path(entry, run=_run):
+    """The phone's current AVRCP player object (it can change; not always player0)."""
+    rc, out = run(["busctl", "get-property", "org.bluez", entry["device_path"],
+                   "org.bluez.MediaControl1", "Player"])
+    return parse_object_path(out) if rc == 0 else None
+
+
 def read_state(entry, run=_run):
-    rc, out = run(["busctl", "get-property", "org.bluez", entry["device_path"] + "/player0",
-                   "org.bluez.MediaPlayer1", "Status", "Position", "Track"])
-    return parse_player(out) if rc == 0 else None
+    path = player_path(entry, run=run)
+    if not path:
+        return None
+    rc, out = run(["busctl", "--json=short", "call", "org.bluez", path,
+                   "org.freedesktop.DBus.Properties", "GetAll", "s", "org.bluez.MediaPlayer1"])
+    return parse_player_json(out) if rc == 0 else None
 
 
 def is_connected(entry, run=_run):
@@ -112,8 +142,10 @@ def send_command(entry, command, run=_run):
     method = player_method(command)
     if not method:
         return False
-    rc, _ = run(["busctl", "call", "org.bluez", entry["device_path"] + "/player0",
-                 "org.bluez.MediaPlayer1", method])
+    path = player_path(entry, run=run)
+    if not path:
+        return False
+    rc, _ = run(["busctl", "call", "org.bluez", path, "org.bluez.MediaPlayer1", method])
     return rc == 0
 
 
@@ -127,9 +159,10 @@ def ensure_trusted(entry, run=_run):
 
 
 def ensure_sink(entry, run=_run, spawn=subprocess.Popen):
-    """A loopback sink per phone, never the default; its output goes nowhere."""
+    """A loopback sink per phone, never the default; its output goes nowhere.
+    If PipeWire cannot be listed, do nothing rather than spawn duplicates."""
     rc, out = run(["pw-link", "-i"])
-    if rc == 0 and (entry["sink"] + ":playback_FL") in out:
+    if rc != 0 or (entry["sink"] + ":playback_FL") in out:
         return False
     spawn(["pw-loopback", "-m", "[FL FR]",
            "--capture-props=media.class=Audio/Sink node.name=%s node.description=Daylight-Intake-%s audio.position=[FL,FR]"
@@ -141,37 +174,58 @@ def ensure_sink(entry, run=_run, spawn=subprocess.Popen):
 
 def link_once(entry, run=_run):
     """Link the phone's stream node into its sink. The node exists only while
-    the phone streams and stays suspended (the phone gives up) until linked."""
+    the phone streams and stays suspended (the phone gives up) until linked.
+    Returns the node when a link was made, else None."""
     node_prefix = "bluez_input." + entry["mac"].replace(":", "_") + "."
     rc, outs = run(["pw-link", "-o"])
     if rc != 0:
         return None
-    node = next((l.split(":")[0] for l in outs.splitlines() if l.startswith(node_prefix)), None)
+    ports = set(l.strip() for l in outs.splitlines())
+    node = next((p[:-len(":output_FL")] for p in sorted(ports)
+                 if p.startswith(node_prefix) and p.endswith(":output_FL")
+                 and p[:-len(":output_FL")] + ":output_FR" in ports), None)
     if not node:
         return None
     _, links = run(["pw-link", "-l"])
-    if _is_linked(links, node, entry["sink"]):
-        return None
-    for ch in ("FL", "FR"):
+    missing = _missing_channels(links, node, entry["sink"])
+    for ch in missing:
         run(["pw-link", "%s:output_%s" % (node, ch), "%s:playback_%s" % (entry["sink"], ch)])
-    return node
+    return node if missing else None
 
 
-def _is_linked(listing, node, sink):
-    lines = listing.splitlines()
+def _port_linked(listing, out_port, in_port):
+    """True when `pw-link -l` shows out_port |-> in_port."""
+    lines = (listing or "").splitlines()
     for i, line in enumerate(lines):
-        if line.strip() == node + ":output_FL":
-            j = i + 1
-            while j < len(lines) and lines[j].startswith(" "):
-                if (sink + ":playback_FL") in lines[j]:
-                    return True
-                j += 1
+        if line.strip() != out_port or line[:1].isspace():
+            continue
+        j = i + 1
+        while j < len(lines) and lines[j][:1].isspace():
+            target = lines[j].strip()
+            if target.startswith("|->") and target[3:].strip() == in_port:
+                return True
+            j += 1
     return False
 
 
+def _missing_channels(listing, node, sink):
+    return [ch for ch in ("FL", "FR")
+            if not _port_linked(listing, "%s:output_%s" % (node, ch), "%s:playback_%s" % (sink, ch))]
+
+
+def _is_linked(listing, node, sink):
+    """Both channels linked into the sink."""
+    return not _missing_channels(listing, node, sink)
+
+
 def stream_argv(entry, bitrate_k=128):
-    """Live MP3 of the phone's sink on stdout. Low latency: no read-ahead."""
-    sink = shlex.quote(entry["sink"])
+    """Live MP3 of the phone's sink on stdout. Low latency: no read-ahead.
+
+    The sink name is interpolated into `sh -c` and into the single-quoted -P
+    block unquoted. That is safe only because ID_RE ([a-z0-9-]) restricts the
+    id it is built from; the assert keeps that guarantee explicit."""
+    sink = entry["sink"]
+    assert SINK_RE.match(sink), "unsafe sink name"
     return ["sh", "-c",
             "pw-record --target %s -P '{ stream.capture.sink=true node.name=%s-tap }' "
             "--format s16 --rate 48000 --channels 2 - "

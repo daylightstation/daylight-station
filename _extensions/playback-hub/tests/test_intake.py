@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""intake.py pure helpers: config, D-Bus paths, AVRCP parsing, commands.
+"""intake.py: config, D-Bus paths, AVRCP parsing, commands, and the runtime
+behind a fake runner.
 
 Run: python3 tests/test_intake.py
 """
+import json
 import sys
 from pathlib import Path
 
@@ -31,18 +33,48 @@ check(intake.read_entries({}) == [], "no intake section -> empty")
 check(intake.find_entry(entries, "kc-s24") is e, "find by id")
 check(intake.find_entry(entries, "nope") is None, "unknown id -> None")
 
-# --- AVRCP parsing (busctl get-property output) ---
-out = ('s "playing"\n'
-       'u 607585\n'
-       'a{sv} 7 "Title" s "Endurance" "TrackNumber" u 1 "NumberOfTracks" u 1 '
-       '"Duration" u 37267805 "Album" s "Endurance" "Artist" s "Alfred Lansing" "Genre" s ""\n')
-st = intake.parse_player(out)
+dups = intake.read_entries({"intake": [
+    {"id": "kc-s24", "mac": "DC:69:E2:E5:AB:E8", "controller": "hci8"},
+    {"id": "kc-s24", "mac": "11:22:33:44:55:66", "controller": "hci9"},
+]})
+check(len(dups) == 1 and dups[0]["mac"] == "DC:69:E2:E5:AB:E8", "duplicate id: first kept, later dropped")
+
+# --- AVRCP parsing (busctl --json=short GetAll output, captured on the hub) ---
+out = ('{"type":"a{sv}","data":[{"Name":{"type":"s","data":"Media Player"},'
+       '"Type":{"type":"s","data":"Audio"},"Subtype":{"type":"s","data":"Audio Book"},'
+       '"Position":{"type":"u","data":1253232},"Status":{"type":"s","data":"playing"},'
+       '"Track":{"type":"a{sv}","data":{"Title":{"type":"s","data":"Endurance"},'
+       '"TrackNumber":{"type":"u","data":1},"NumberOfTracks":{"type":"u","data":1},'
+       '"Duration":{"type":"u","data":37267805},"Album":{"type":"s","data":"Endurance"},'
+       '"Artist":{"type":"s","data":"Alfred Lansing"},"Genre":{"type":"s","data":""}}},'
+       '"Device":{"type":"o","data":"/org/bluez/hci8/dev_DC_69_E2_E5_AB_E8"}}]}\n')
+st = intake.parse_player_json(out)
 check(st["status"] == "playing", "status")
-check(st["position_ms"] == 607585, "position")
+check(st["position_ms"] == 1253232, "position")
 check(st["track"] == {"title": "Endurance", "artist": "Alfred Lansing",
                        "album": "Endurance", "duration_ms": 37267805}, "track")
-check(intake.parse_player("") is None, "empty output -> None")
-check(intake.parse_player('s "paused"\nu 5\na{sv} 0\n')["track"]["title"] is None, "no track fields")
+
+def getall(props):
+    return json.dumps({"type": "a{sv}", "data": [props]})
+
+quoted = intake.parse_player_json(
+    '{"type":"a{sv}","data":[{"Status":{"type":"s","data":"paused"},'
+    '"Track":{"type":"a{sv}","data":{"Title":{"type":"s","data":"Beyonc\\u00e9 \\"Live\\""}}}}]}')
+check(quoted["track"]["title"] == 'Beyoncé "Live"', "quote and non-ASCII title decoded")
+
+only_title = intake.parse_player_json(getall({
+    "Status": {"type": "s", "data": "playing"}, "Position": {"type": "u", "data": 5},
+    "Track": {"type": "a{sv}", "data": {"Title": {"type": "s", "data": "Solo"}}}}))
+check(only_title["track"] == {"title": "Solo", "artist": None, "album": None, "duration_ms": None},
+      "track with only Title: other fields None")
+no_pos = intake.parse_player_json(getall({"Status": {"type": "s", "data": "stopped"}}))
+check(no_pos["position_ms"] is None and no_pos["status"] == "stopped", "Position absent -> position_ms None")
+check(intake.parse_player_json(getall({}))["status"] is None, "Status absent -> None")
+check(intake.parse_player_json(getall({"Track": {"type": "a{sv}", "data": {
+    "Title": {"type": "s", "data": ""}}}}))["track"]["title"] is None, "empty string -> None")
+check(intake.parse_player_json('{"type":"a{sv}","data":[{') is None, "malformed JSON -> None")
+check(intake.parse_player_json("") is None, "empty output -> None")
+check(intake.parse_player_json('{"type":"a{sv}","data":[]}') is None, "no data -> None")
 
 # --- commands ---
 check(intake.player_method("play") == "Play", "play")
@@ -60,21 +92,44 @@ def fake(responses):
         return (0, "")
     return run
 
+PLAYER = e["device_path"] + "/player3"
+HAS_PLAYER = {"MediaControl1 Player": (0, 'o "%s"\n' % PLAYER)}
+
+# player_path
 calls.clear()
-run = fake({"MediaPlayer1 Status": (0, out)})
-check(intake.read_state(e, run=run)["track"]["title"] == "Endurance", "read_state parses busctl")
-check(calls[0][:3] == ["busctl", "get-property", "org.bluez"], "read_state uses busctl")
-check(calls[0][3] == e["device_path"] + "/player0", "player path")
+check(intake.player_path(e, run=fake(HAS_PLAYER)) == PLAYER, "player_path parses o \"...\"")
+check(calls[0] == ["busctl", "get-property", "org.bluez", e["device_path"],
+                   "org.bluez.MediaControl1", "Player"], "player_path reads MediaControl1.Player")
+check(intake.player_path(e, run=fake({"MediaControl1 Player": (1, "")})) is None, "player_path rc!=0 -> None")
+check(intake.player_path(e, run=fake({"MediaControl1 Player": (0, "")})) is None, "player_path empty -> None")
+
+# read_state
+calls.clear()
+run = fake({**HAS_PLAYER, "GetAll": (0, out)})
+check(intake.read_state(e, run=run)["track"]["title"] == "Endurance", "read_state parses GetAll JSON")
+check(calls[1] == ["busctl", "--json=short", "call", "org.bluez", PLAYER,
+                   "org.freedesktop.DBus.Properties", "GetAll", "s", "org.bluez.MediaPlayer1"],
+      "read_state calls GetAll on the current player")
 
 calls.clear()
-run = fake({"MediaPlayer1 Status": (1, "")})
-check(intake.read_state(e, run=run) is None, "no player -> None")
+check(intake.read_state(e, run=fake({"MediaControl1 Player": (1, "")})) is None, "no player -> None")
+check(len(calls) == 1, "no player -> no GetAll call")
+check(intake.read_state(e, run=fake({**HAS_PLAYER, "GetAll": (1, "")})) is None, "GetAll fails -> None")
 
+# send_command
 calls.clear()
-check(intake.send_command(e, "pause", run=fake({})) is True, "send ok")
-check(calls[0][-1] == "Pause" and calls[0][1] == "call", "busctl call Pause")
-check(intake.send_command(e, "bogus", run=fake({})) is False, "bogus refused without a call")
+check(intake.send_command(e, "pause", run=fake(HAS_PLAYER)) is True, "send ok")
+check(calls[-1] == ["busctl", "call", "org.bluez", PLAYER, "org.bluez.MediaPlayer1", "Pause"],
+      "busctl call Pause on the current player")
+calls.clear()
+check(intake.send_command(e, "bogus", run=fake(HAS_PLAYER)) is False and calls == [],
+      "bogus refused without a call")
+calls.clear()
+check(intake.send_command(e, "play", run=fake({"MediaControl1 Player": (1, "")})) is False,
+      "no player -> send False")
+check(not any(c[1] == "call" for c in calls), "no player -> no method call")
 
+# ensure_trusted
 calls.clear()
 intake.ensure_trusted(e, run=fake({"Trusted": (0, "b false\n")}))
 check(any(c[1] == "set-property" and c[-1] == "true" for c in calls), "sets Trusted when false")
@@ -82,21 +137,64 @@ calls.clear()
 intake.ensure_trusted(e, run=fake({"Trusted": (0, "b true\n")}))
 check(not any(c[1] == "set-property" for c in calls), "no write when already trusted")
 
-calls.clear()
-links = ("bluez_input.DC_69_E2_E5_AB_E8.2:output_FL\n"
-         "bluez_input.DC_69_E2_E5_AB_E8.2:output_FR\n")
-linked = intake.link_once(e, run=fake({"pw-link -o": (0, links), "pw-link -l": (0, "")}))
-check(linked == "bluez_input.DC_69_E2_E5_AB_E8.2", "link_once finds the phone node")
-check(["pw-link", "bluez_input.DC_69_E2_E5_AB_E8.2:output_FL", "daylight-intake.kc-s24:playback_FL"] in calls, "links FL")
-calls.clear()
-already = "bluez_input.DC_69_E2_E5_AB_E8.2:output_FL\n  |-> daylight-intake.kc-s24:playback_FL\n"
-check(intake.link_once(e, run=fake({"pw-link -o": (0, links), "pw-link -l": (0, already)})) is None, "already linked -> no-op")
+# link_once
+NODE = "bluez_input.DC_69_E2_E5_AB_E8.2"
+FL = ["pw-link", NODE + ":output_FL", "daylight-intake.kc-s24:playback_FL"]
+FR = ["pw-link", NODE + ":output_FR", "daylight-intake.kc-s24:playback_FR"]
+outputs = ("alsa_input.usb-mic:capture_FL\n"
+           "bluez_input.DC_69_E2_E5_AB_E8.1:output_MONO\n"      # HFP node, same MAC: ignored
+           + NODE + ":output_FL\n" + NODE + ":output_FR\n"
+           "daylight-intake.kc-s24-out:output_FL\n")
+other = ("bluez_input.11_22_33_44_55_66.4:output_FL\n"
+         "  |-> daylight-intake.other:playback_FL\n"
+         "daylight-intake.other:playback_FL\n"
+         "  |<- bluez_input.11_22_33_44_55_66.4:output_FL\n")
 
-argv = intake.stream_argv(e)
-check(argv[0] == "sh" and "pw-record" in argv[2] and "daylight-intake.kc-s24" in argv[2], "stream reads the sink")
-check("-f mp3" in argv[2] and "pipe:1" in argv[2], "stream encodes mp3 to stdout")
+calls.clear()
+linked = intake.link_once(e, run=fake({"pw-link -o": (0, outputs), "pw-link -l": (0, other)}))
+check(linked == NODE, "link_once finds the phone's stereo node")
+check(FL in calls and FR in calls, "links FL and FR")
+check(not any("output_MONO" in " ".join(c) for c in calls), "HFP mono node ignored")
 
-# --- ensure_sink: one loopback per phone, spawned only when missing ---
+calls.clear()
+check(intake.link_once(e, run=fake({"pw-link -o": (0, "bluez_input.DC_69_E2_E5_AB_E8.1:output_MONO\n"),
+                                    "pw-link -l": (0, "")})) is None, "only an HFP node -> None")
+check(not any(len(c) == 3 and c[0] == "pw-link" for c in calls), "only an HFP node -> no links")
+
+calls.clear()
+check(intake.link_once(e, run=fake({"pw-link -o": (0, NODE + ":output_FL\n"), "pw-link -l": (0, "")})) is None,
+      "FL without FR -> None")
+
+# only our sink's input side shows the link (FL), plus the phone linked elsewhere
+fl_only = (NODE + ":output_FL\n"
+           "  |-> daylight-intake.kc-s24:playback_FL\n"
+           "daylight-intake.kc-s24:playback_FL\n"
+           "  |<- " + NODE + ":output_FL\n" + other)
+calls.clear()
+check(intake.link_once(e, run=fake({"pw-link -o": (0, outputs), "pw-link -l": (0, fl_only)})) == NODE,
+      "FL linked, FR not -> links")
+check(FR in calls and FL not in calls, "links only the missing FR")
+
+# phone FL goes to a DIFFERENT sink: still link to ours
+elsewhere = (NODE + ":output_FL\n"
+             "  |-> daylight-intake.other:playback_FL\n"
+             "daylight-intake.kc-s24:playback_FL\n"
+             "  |<- bluez_input.11_22_33_44_55_66.4:output_FL\n")
+calls.clear()
+check(intake.link_once(e, run=fake({"pw-link -o": (0, outputs), "pw-link -l": (0, elsewhere)})) == NODE,
+      "phone linked to another sink -> links ours")
+check(FL in calls and FR in calls, "links both channels to ours")
+
+both = (NODE + ":output_FL\n  |-> daylight-intake.kc-s24:playback_FL\n"
+        + NODE + ":output_FR\n  |-> daylight-intake.kc-s24:playback_FR\n"
+        "daylight-intake.kc-s24:playback_FL\n  |<- " + NODE + ":output_FL\n"
+        "daylight-intake.kc-s24:playback_FR\n  |<- " + NODE + ":output_FR\n" + other)
+calls.clear()
+check(intake.link_once(e, run=fake({"pw-link -o": (0, outputs), "pw-link -l": (0, both)})) is None,
+      "both linked -> no-op")
+check(FL not in calls and FR not in calls, "both linked -> no pw-link calls")
+
+# ensure_sink
 spawned = []
 def fake_spawn(argv, **kw):
     spawned.append(list(argv))
@@ -109,6 +207,19 @@ present = "daylight-intake.kc-s24:playback_FL\ndaylight-intake.kc-s24:playback_F
 check(intake.ensure_sink(e, run=fake({"pw-link -i": (0, present)}), spawn=fake_spawn) is False,
       "sink present -> False")
 check(spawned == [], "sink present -> nothing spawned")
+check(intake.ensure_sink(e, run=fake({"pw-link -i": (1, "")}), spawn=fake_spawn) is False,
+      "pw-link -i fails -> False")
+check(spawned == [], "pw-link -i fails -> nothing spawned")
+
+# stream_argv
+argv = intake.stream_argv(e)
+check(argv[0] == "sh" and "pw-record" in argv[2] and "daylight-intake.kc-s24" in argv[2], "stream reads the sink")
+check("-f mp3" in argv[2] and "pipe:1" in argv[2], "stream encodes mp3 to stdout")
+try:
+    intake.stream_argv({**e, "sink": "x'; rm -rf /"})
+    check(False, "unsafe sink name rejected")
+except AssertionError:
+    check(True, "unsafe sink name rejected")
 
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)
