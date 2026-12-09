@@ -75,7 +75,7 @@ describe('Device.clearContent', () => {
 });
 
 describe('Device.getStatus', () => {
-  it('delegates to contentControl.getStatus (the FKB screenOn verify read)', async () => {
+  it('delegates to contentControl.getStatus (the screenOn verify read)', async () => {
     const getStatus = vi.fn(async () => ({ ready: true, screenOn: true, currentUrl: 'x' }));
     const device = makeDevice({ contentControl: { load: vi.fn(), getStatus } });
 

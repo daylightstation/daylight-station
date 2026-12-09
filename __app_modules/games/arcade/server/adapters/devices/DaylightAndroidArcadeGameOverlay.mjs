@@ -7,9 +7,7 @@ const GRAVITIES = Object.freeze(['top', 'bottom']);
  * kiosk app, through the app's web overlay (`POST /kiosk/overlay`).
  *
  * The web overlay is a transparent, non-interactive page the app draws above
- * the kiosk and above other apps, and it stays until cleared: the same thing
- * Fully's `webOverlayUrl` setting is, so this class keeps the same two rules
- * as FullyKioskArcadeGameOverlay.
+ * the kiosk and above other apps, and it stays until cleared. Two rules follow.
  *
  * First, the page is checked to resolve BEFORE arming. An unreachable page
  * would paint an error over the television, so a failed check is a refusal to

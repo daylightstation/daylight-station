@@ -8,12 +8,9 @@ function build({ auth = { 'piano-tablet': { host: 'kiosk.test', token: TOKEN } }
   const configService = { getHouseholdAuth: vi.fn(() => auth) };
   const made = name => vi.fn((config, deps) => ({ made: name, config, deps }));
   const factories = {
-    fullyKiosk: made('fullyKiosk'),
-    fullyKioskVolume: made('fullyKioskVolume'),
     daylightAndroid: made('daylightAndroid'),
     daylightAndroidVolume: made('daylightAndroidVolume'),
     adb: made('adb'),
-    resilient: made('resilient'),
   };
   const factory = new ConfigDeviceBlueprintFactory({
     httpClient,
@@ -50,8 +47,6 @@ describe('ConfigDeviceBlueprintFactory daylight-android provider', () => {
     expect(deps.httpClient).toBe(httpClient);
     expect(deps.adbAdapter).toBeNull();
     expect(blueprint.capabilities.contentControl.made).toBe('daylightAndroid');
-    expect(factories.fullyKiosk).not.toHaveBeenCalled();
-    expect(factories.resilient).not.toHaveBeenCalled();
     expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(TOKEN);
   });
 
@@ -88,16 +83,15 @@ describe('ConfigDeviceBlueprintFactory daylight-android provider', () => {
     expect(factories.daylightAndroid.mock.calls[0][0].token).toBe('');
   });
 
-  it('hands an ADB fallback to the adapter for the camera probe, without the resilient wrapper', async () => {
+  it('hands an ADB fallback to the adapter for the camera probe', async () => {
     const { factory, factories } = build();
 
     const blueprint = await factory.createBlueprint('piano-tablet', {
-      content_control: { ...content, fallback: { provider: 'adb', host: 'kiosk.test', port: 5555, launch_activity: 'x/.Y' } },
+      content_control: { ...content, fallback: { provider: 'adb', host: 'kiosk.test', port: 5555 } },
     });
 
     expect(factories.adb).toHaveBeenCalledWith({ host: 'kiosk.test', port: 5555 }, expect.any(Object));
     expect(factories.daylightAndroid.mock.calls[0][1].adbAdapter.made).toBe('adb');
-    expect(factories.resilient).not.toHaveBeenCalled();
     expect(blueprint.capabilities.contentControl.made).toBe('daylightAndroid');
   });
 
@@ -123,46 +117,36 @@ describe('ConfigDeviceBlueprintFactory daylight-android provider', () => {
     });
     expect(blueprint.capabilities.volumeControl.made).toBe('daylightAndroidVolume');
     expect(blueprint.descriptor.volumeCap).toBe(60);
-    expect(factories.fullyKioskVolume).not.toHaveBeenCalled();
   });
 
   it('refuses a daylight-android volume block on a device whose content control is another provider', async () => {
     const { factory, factories, logger } = build();
 
     const blueprint = await factory.createBlueprint('piano-tablet', {
-      content_control: { provider: 'fully-kiosk', host: 'fully.test', port: 2323, password: 'pw' },
+      content_control: { provider: 'websocket', topic: 'panel' },
       volume: { provider: 'daylight-android' },
     });
 
     expect(blueprint.capabilities.volumeControl).toBeNull();
     expect(factories.daylightAndroidVolume).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledWith('deviceFactory.volumeWithoutDaylightAndroidContent', {
-      contentProvider: 'fully-kiosk',
+      contentProvider: 'websocket',
     });
   });
 
-  it('leaves the fully-kiosk path as it was', async () => {
-    const { factory, factories } = build({ auth: { password: 'fkb-pw' } });
+  it('builds nothing for a content or volume provider it does not know', async () => {
+    const { factory, factories, logger } = build();
 
     const blueprint = await factory.createBlueprint('panel', {
-      content_control: { provider: 'fully-kiosk', host: 'fully.test', port: 2323, auth_ref: 'fullykiosk', companion_apps: ['a.b'] },
-      volume: { provider: 'fully-kiosk' },
+      content_control: { provider: 'retired-provider', host: 'panel.test', port: 2323 },
+      volume: { provider: 'retired-provider' },
     });
 
-    expect(factories.fullyKiosk.mock.calls[0][0]).toEqual({
-      host: 'fully.test',
-      port: 2323,
-      password: 'fkb-pw',
-      daylightHost: 'https://daylight.test',
-      launchActivity: null,
-      companionApps: ['a.b'],
-      cameraCheckPaths: undefined,
-    });
-    expect(factories.fullyKioskVolume.mock.calls[0][0]).toEqual({
-      host: 'fully.test', port: 2323, password: 'fkb-pw', stream: undefined,
-    });
-    expect(blueprint.capabilities.contentControl.made).toBe('fullyKiosk');
+    expect(blueprint.capabilities.contentControl).toBeNull();
+    expect(blueprint.capabilities.volumeControl).toBeNull();
     expect(factories.daylightAndroid).not.toHaveBeenCalled();
     expect(factories.daylightAndroidVolume).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith('deviceFactory.unsupportedContentProvider', { provider: 'retired-provider' });
+    expect(logger.warn).toHaveBeenCalledWith('deviceFactory.unsupportedVolumeProvider', { provider: 'retired-provider' });
   });
 });

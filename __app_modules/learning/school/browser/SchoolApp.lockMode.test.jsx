@@ -15,7 +15,7 @@ vi.mock("../../../../frontend/src/hooks/useShutdownLock.js", () => ({
   useShutdownLock: () => ({ locked: false }),
   ShutdownBlackout: () => null,
 }));
-vi.mock("../../../../frontend/src/lib/fkb.js", () => ({ screenOff: vi.fn(() => true) }));
+vi.mock("../../../../frontend/src/lib/kioskBridge.js", () => ({ screenOff: vi.fn(() => true) }));
 import { schoolApi } from "./schoolApi.js";
 import { useSchoolLockMode } from "./SchoolApp.jsx";
 

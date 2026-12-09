@@ -50,7 +50,7 @@ describe('controller pairing with one device of each kind', () => {
     const log = logger();
     const service = createArcadeBluetoothService({
       devicesConfig: { devices: {
-        'livingroom-tv': { content_control: { provider: 'fully-kiosk', host: 'fully.test' }, bluetooth_bridge: { url: bridge.url } },
+        'livingroom-tv': { bluetooth_bridge: { url: bridge.url } },
         'den-tv': daylightDevice(),
       } },
       configService, httpClient: control.httpClient, logger: log,

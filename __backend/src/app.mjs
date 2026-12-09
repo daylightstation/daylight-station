@@ -246,9 +246,7 @@ import { ListConfigCodec } from "../../__capabilities/content-catalog/server/ada
 
 import { AdminImageFileStore } from '#adapters/admin/AdminImageFileStore.mjs';
 import { FetchAdminImageSource } from '#adapters/admin/FetchAdminImageSource.mjs';
-import { FullyKioskRemoteAdministrationAdapter } from '#adapters/devices/FullyKioskRemoteAdministrationAdapter.mjs';
 import { DaylightAndroidRemoteAdministrationAdapter } from '#adapters/devices/DaylightAndroidRemoteAdministrationAdapter.mjs';
-import { ProviderRoutedRemoteAdministrationGateway } from '#adapters/devices/ProviderRoutedRemoteAdministrationGateway.mjs';
 import { CameraEvents, LessonPositionReporter } from "#apps/events/RealtimePublications.mjs";
 
 import { createCameraRouter } from "../../__app_modules/household/camera/server/api/camera.mjs";
@@ -2790,19 +2788,11 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   supervisionIdentity=adminIntervention;
 
   // Home automation domain
-  const kioskConfig = configService.getAppConfig('kiosk') || {};
   const taskerConfig = configService.getAppConfig('tasker') || {};
   const remoteExecConfig = configService.getAppConfig('remote_exec') || {};
   const homeAutomationAdapters = createHomeAutomationAdapters({
     // Config-driven HA adapter (use .has() to avoid NoOp)
     haGateway: householdAdapters?.has?.('home_automation') ? householdAdapters.get('home_automation') : null,
-    kiosk: {
-      provider: kioskConfig.provider,
-      host: kioskConfig.host || '',
-      port: kioskConfig.port || 5000,
-      password: kioskConfig.password || '',
-      daylightHost: kioskConfig.daylightHost || `http://localhost:${process.env.PORT || 3111}`
-    },
     tasker: {
       host: taskerConfig.host || '',
       port: taskerConfig.port || 1821
@@ -3023,8 +3013,8 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     logger: rootLogger.child({ module: 'piano-screen-authority' }),
   });
 
-  // MIDI-note → tablet-screen wake. An always-on WS client of the piano-bridge
-  // APK's note fan-out: playing the piano pokes FKB screenOn even when the WebView
+  // MIDI-note → tablet-screen wake. An always-on WS client of the tablet app's
+  // piano note stream: playing the piano wakes the screen even when the WebView
   // is dark (so its own Web-MIDI/touch wake can't fire). Debounced; disabled by
   // default (config `piano.midi_wake.enabled`). Complements the power-edge wake in
   // PianoScreenAuthorityService — no two-writer conflict (that service force-OFFs
@@ -3581,8 +3571,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   };
   const shutdownConfig = readShutdownConfig();
   const portal = createPortalInputLock({
-    configService, householdId, deviceId:shutdownConfig.portal_keys?.device_id ?? 'portal',
-    portalKeys:shutdownConfig.portal_keys, httpClient:axios,
+    configService, householdId, deviceId:'portal', httpClient:axios,
     logger: rootLogger.child({ module: 'shutdown-portal' }),
   });
   const getShutdownPolicy = () => {
@@ -3613,7 +3602,7 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   const shutdownIncidentRepository=shutdownIncidents.repository;
   const shutdownIncidentReporter=shutdownIncidents.reporter;
   const shutdownService = new ShutdownService({
-    incidentReporter:shutdownIncidentReporter,incidentReporting:shutdownIncidents.status,portalDeviceId:shutdownConfig.portal_keys?.device_id??'portal',
+    incidentReporter:shutdownIncidentReporter,incidentReporting:shutdownIncidents.status,portalDeviceId:'portal',
     supervision:parentalSupervision.enabled?{
       activate:async({readerId,tagUid})=>parentalSupervision.service.stop({actor:{id:`nfc:${readerId??'configured-reader'}`,roles:['guardian'],authenticatedBy:'configured-nfc-trigger'},scopeId:parentalSupervision.configuration.scope_id??'child-public',source:'nfc',idempotencyKey:supervisionCommandId()}),
       status:async target=>{const deviceId=parentalSupervision.configuration.legacy_targets?.[target]??target.split(':').at(-1);const state=await parentalSupervision.service.status({deviceId});return {locked:state.active,lockedUntil:null,persistent:true,epoch:state.epoch};},
@@ -4941,38 +4930,25 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
     logger: adminApiLogger.child?.({ submodule: 'household' }) || adminApiLogger
   });
   const deviceRemoteAdministrationService = new DeviceRemoteAdministrationService({
-    // A fleet can hold both kiosk providers at once. Devices on the Android
-    // kiosk app go to its adapter; every other device id goes to the Fully
-    // adapter, which answers exactly as it did when it was the only gateway.
-    gateway: new ProviderRoutedRemoteAdministrationGateway({
+    // Every kiosk runs the DaylightStation Android app; its adapter refuses a
+    // device on any other provider as NOT_DAYLIGHT_ANDROID.
+    gateway: new DaylightAndroidRemoteAdministrationAdapter({
       readDevices: () => adminConfigStore.readDevices(),
-      gateways: {
-        'daylight-android': new DaylightAndroidRemoteAdministrationAdapter({
-          readDevices: () => adminConfigStore.readDevices(),
-          resolveAuth: authRef => configService.getHouseholdAuth(authRef),
-          httpClient: axios,
-          logger: adminApiLogger.child?.({ submodule: 'daylight-android-transport' }) || adminApiLogger,
-        }),
-      },
-      fallback: new FullyKioskRemoteAdministrationAdapter({
-        readDevices: () => adminConfigStore.readDevices(),
-        resolveAuth: authRef => configService.getHouseholdAuth(authRef),
-        httpClient: axios,
-        logger: adminApiLogger.child?.({ submodule: 'fully-kiosk-transport' }) || adminApiLogger,
-      }),
+      resolveAuth: authRef => configService.getHouseholdAuth(authRef),
+      httpClient: axios,
+      logger: adminApiLogger.child?.({ submodule: 'daylight-android-transport' }) || adminApiLogger,
     }),
     logger: adminApiLogger.child?.({ submodule: 'device-remote' }) || adminApiLogger,
   });
 
-  // Off-tablet watcher for the piano-bridge APK: relaunches it through FKB when its
-  // control plane goes dark and pushes when that does not work. The tablet cannot
+  // Off-tablet watcher for the tablet app's piano bridge: restarts the app through
+  // its lifeline port when the control API goes dark and pushes when that does not work. The tablet cannot
   // be trusted to restart its own bridge (2026-09-30: dead two days, unnoticed).
   // Prod container only, so a dev backend on the same data tree neither
   // relaunches the app nor pages anyone a second time.
   if (isDocker && enableScheduler) {
     createPianoBridgeSupervisor({
       configService,
-      remoteAdmin: deviceRemoteAdministrationService,
       haGateway: homeAutomationAdapters.haGateway,
       sendPush: createPushSender({
         notificationService: notificationStack.notificationService,

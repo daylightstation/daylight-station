@@ -2,8 +2,8 @@
 //
 // TouchChrome — on-screen controls for touch-only screens (e.g. the Portal panel).
 //
-// Touch screens have no remote and no keyboard, and FullyKiosk kioskMode suppresses
-// Android's Back button, so without this a user who opens content has no way out.
+// Touch screens have no remote and no keyboard, and the kiosk app keeps Android's
+// Back button to itself, so without this a user who opens content has no way out.
 //
 // This component is deliberately presentational: it holds no media state and never
 // calls dismissOverlay() directly. Every button emits an existing ActionBus action so

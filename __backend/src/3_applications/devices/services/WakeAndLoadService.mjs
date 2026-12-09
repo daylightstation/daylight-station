@@ -500,7 +500,7 @@ export class WakeAndLoadService {
       : prepResult.cameraAvailable !== false;
 
     // --- Step 4b: Re-verify TV power ---
-    // The prepare phase can take 20-30s (ADB reconnect, companion apps, FKB
+    // The prepare phase can take 20-30s (ADB camera probe, kiosk
     // foreground verification). TVs with CEC auto-sleep or energy-saver may
     // power off during this window because no active content is displayed.
     // Re-check and power on again if needed before loading content.
@@ -768,7 +768,7 @@ export class WakeAndLoadService {
         try {
           // Resolve contentId from the query using the same priority order as
           // WebSocketContentAdapter. If nothing resolves, skip WS-first and let
-          // the FKB URL fallback handle it.
+          // the URL fallback handle it.
           const resolved = resolveContentId(contentQuery);
           if (!resolved) {
             throw new Error('ws-first.no-contentId');
@@ -831,9 +831,9 @@ export class WakeAndLoadService {
       wsSkipReason = 'no-event-bus';
     }
 
-    // --- FKB loadURL (primary or fallback) ---
+    // --- Kiosk URL load (primary or fallback) ---
     if (!wsDelivered) {
-      // verifyAsync: don't block on FKB currentUrl polling. The playback
+      // verifyAsync: don't block on the kiosk's currentUrl read. The playback
       // receiver outcome state is the authoritative "user is seeing media"
       // signal — strictly more useful than currentUrl. The verify
       // poll runs in the background and just logs the outcome.
@@ -883,10 +883,10 @@ export class WakeAndLoadService {
             }
           }
         }
-        const isFkbFallback = !!wsSkipReason;
+        const isUrlFallback = !!wsSkipReason;
         result.steps.load = {
           ...loadResult,
-          ...(isFkbFallback ? { method: 'fkb-fallback', wsSkipped: wsSkipReason } : {}),
+          ...(isUrlFallback ? { method: 'url-fallback', wsSkipped: wsSkipReason } : {}),
           ...(wsSkipReason === 'ws-error' ? { wsError: wsErrorMessage ?? 'ack-timeout' } : {}),
         };
         this.#emitProgress(deviceId, dispatchId, 'load', 'done');
@@ -906,7 +906,7 @@ export class WakeAndLoadService {
         // WebSocket-only screen has no page it could load first): a fallback
         // broadcast would reach no one and then report ok. A press that
         // reached nothing is not delivered (PR-10, RELY.6a). A zero subscriber
-        // count ALONE is not this: a cold FKB screen has none until its page
+        // count ALONE is not this: a cold kiosk screen has none until its page
         // loads, which is exactly what the fallback below does.
         this.#emitProgress(deviceId, dispatchId, 'load', 'failed', { error: 'Screen not connected' });
         this.#logger.warn?.('wake-and-load.load.no-receiver', {
@@ -937,7 +937,7 @@ export class WakeAndLoadService {
         if (baseLoadResult.ok) {
           this.#logger.info?.('wake-and-load.load.baseUrlLoaded', { deviceId, dispatchId });
         } else if (this.#screenGateway?.screenSubscriberCount(deviceId) === 0) {
-          // The base page could not be loaded either (e.g. FKB unreachable) and
+          // The base page could not be loaded either (e.g. the kiosk unreachable) and
           // still nothing is subscribed: a fallback broadcast would reach no
           // one and then report ok. Not delivered (PR-10, re-verify 2).
           this.#emitProgress(deviceId, dispatchId, 'load', 'failed', { error: 'Screen not connected' });

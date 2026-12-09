@@ -151,7 +151,7 @@ export class GamepadAdapter {
         index: gp.index, id: gp.id, buttons: gp.buttons.length, axes: gp.axes.length, mapping: gp.mapping,
       });
       // A (re)connect makes our last-known button state untrustworthy: on the
-      // RetroArch→FKB handoff `gamepadconnected` re-fires (often with no
+      // RetroArch→kiosk app handoff `gamepadconnected` re-fires (often with no
       // intervening disconnect) while the Bluetooth link re-establishes and
       // button state flickers. Force a re-seed so that flicker is absorbed as
       // the new baseline instead of edge-detecting into a phantom press.

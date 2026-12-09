@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import getLogger from "../../../../../frontend/src/lib/logging/Logger.js";
 import { DaylightMediaPath } from "../../../../../frontend/src/lib/api.mjs";
-import { isFKBAvailable, launchIntent, scheduleDismissAfterLaunch } from "../../../../../frontend/src/lib/fkb.js";
+import { isKioskBridgeAvailable, launchIntent, scheduleDismissAfterLaunch } from "../../../../../frontend/src/lib/kioskBridge.js";
 import { Button } from '@/lib/ui/Button.jsx';
 import { useHotkey } from '@/lib/hooks/useHotkey.js';
 import { ANY_WINDOW_KEY } from './remoteKeys.js';
@@ -67,8 +67,8 @@ const LaunchCard = ({ launch, title, thumbnail, metadata, onClose }) => {
 
         logger.debug('launch.schedule.ok', { contentId: launch.contentId, source });
 
-        // If FKB is available, try to launch via intent (no ADB needed)
-        if (isFKBAvailable()) {
+        // If the kiosk bridge is available, try to launch via intent (no ADB needed)
+        if (isKioskBridgeAvailable()) {
           return fetch(`/api/v1/launch/intent/${launch.contentId}${deviceId ? `?device=${encodeURIComponent(deviceId)}` : ''}`)
             // A gate refusal (403 PLAY_TIME_NEEDED / NOT_ELIGIBLE) is an answer,
             // not a missing intent: never fall through to a second launch path.

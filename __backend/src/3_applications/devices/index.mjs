@@ -7,7 +7,7 @@
  * Capabilities:
  * - device_control: Hardware power, state (via Home Assistant)
  * - os_control: OS-level commands, volume (via SSH)
- * - content_control: Display content loading (via Fully Kiosk, WebSocket)
+ * - content_control: Display content loading (via the Android kiosk app, WebSocket, phone inbox)
  *
  * @module applications/devices
  */

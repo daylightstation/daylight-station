@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import * as sass from 'sass';
 import Keypad, { REJECT_WORD } from "./Keypad.jsx";
 
-vi.mock("../../../../../frontend/src/lib/fkb.js", () => ({ screenOff: vi.fn() }));
+vi.mock("../../../../../frontend/src/lib/kioskBridge.js", () => ({ screenOff: vi.fn() }));
 vi.mock("../schoolLog.js", () => ({
   schoolLog: { selfService: vi.fn(), selfServiceDebug: vi.fn(), selfServiceError: vi.fn() },
 }));

@@ -767,7 +767,7 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
     showOverlay(Component, {}, { mode: 'fullscreen' });
   }, [showOverlay]);
 
-  // Ad-hoc ArtMode scene: a display:content art:<preset> id (from a FKB URL param
+  // Ad-hoc ArtMode scene: a display:content art:<preset> id (from a URL param
   // or a WS display command) fetches the preset props and shows ArtMode fullscreen.
   // Works on any screen, independent of the screensaver config.
   const handleDisplayContent = useCallback((payload) => {

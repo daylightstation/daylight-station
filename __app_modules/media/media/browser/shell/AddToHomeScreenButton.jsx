@@ -9,7 +9,7 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Button, Menu } from '@mantine/core';
 import { IconHomePlus } from '@tabler/icons-react';
-import { canPinMedia, pinMedia } from "../../../../../frontend/src/lib/fkb.js";
+import { canPinMedia, pinMedia } from "../../../../../frontend/src/lib/kioskBridge.js";
 import { DispatchContext } from "../cast/DispatchProvider.jsx";
 import { mediaLog } from "../logging/mediaLog.js";
 import { pinLabel, pinOutcomeMessage } from "./homeScreenPin.js";

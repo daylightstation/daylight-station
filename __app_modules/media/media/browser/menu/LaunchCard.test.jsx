@@ -2,8 +2,8 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, act, waitFor } from '@testing-library/react';
 
 const fkb = vi.hoisted(() => ({ available: true, launched: [] }));
-vi.mock('../../../../../frontend/src/lib/fkb.js', () => ({
-  isFKBAvailable: () => fkb.available,
+vi.mock('../../../../../frontend/src/lib/kioskBridge.js', () => ({
+  isKioskBridgeAvailable: () => fkb.available,
   launchIntent: (...a) => { fkb.launched.push(a); return true; },
   scheduleDismissAfterLaunch: () => {},
 }));

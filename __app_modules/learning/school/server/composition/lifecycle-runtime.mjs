@@ -120,8 +120,8 @@ try {
       // around this rather than waking a TV itself.
       //
       // NOT `wakeAndLoadService`. That service ends in a content load, and on
-      // the living-room Shield a content load is an unconditional FKB
-      // `loadURL` — a page load, which drops the very WebSocket the lesson is
+      // the living-room Shield a content load is an unconditional kiosk
+      // URL load — a page load, which drops the very WebSocket the lesson is
       // about to be announced on. `wakeScreenForBroadcast` is the reading
       // path's seam and is shared with it verbatim, one room, one way to wake
       // a screen that a mounted widget is about to be told something on.

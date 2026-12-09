@@ -16,8 +16,7 @@
  * A failure also carries `deviceCode`: the device's fixed word for it
  * (`no_kiosk_activity`, `not_in_foreground`, `not_installed`, ...).
  *
- * Results use the shape the Fully client returns, `{ ok: true, data }` or
- * `{ ok: false, code, error }`, so callers of either client read them alike.
+ * Results are `{ ok: true, data }` or `{ ok: false, code, error }`.
  *
  * | Condition                          | code               |
  * |------------------------------------|--------------------|

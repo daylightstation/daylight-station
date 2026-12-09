@@ -16,7 +16,7 @@ final class LaunchRequest {
     private static final Pattern PACKAGE = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+");
     private static final Pattern CLASS = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*");
     private static final Pattern ACTION = Pattern.compile("[A-Za-z][A-Za-z0-9_.]*");
-    /** As in frontend/src/lib/fkb.js: an extra key is ours, never user input. */
+    /** As in frontend/src/lib/kioskBridge.js: an extra key is ours, never user input. */
     private static final Pattern EXTRA_KEY = Pattern.compile("[A-Za-z_][A-Za-z0-9_.]*");
 
     final String pkg;

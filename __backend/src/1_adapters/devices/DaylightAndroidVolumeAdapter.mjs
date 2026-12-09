@@ -2,10 +2,9 @@
  * DaylightAndroidVolumeAdapter - hardware audio level for a kiosk panel, via
  * the DaylightStation Android kiosk app (`/volume`).
  *
- * The app owns the stream level on the panel, as Fully did, so the level is
- * set through it. `level` is a percentage the app maps onto the stream's index
- * range, rounding down, which matches Fully: a stored level keeps its meaning
- * when a panel moves from one provider to the other.
+ * The app owns the stream level on the panel, so the level is set through it.
+ * `level` is a percentage the app maps onto the stream's index range,
+ * rounding down.
  *
  * Stream ids are Android's `AudioManager.STREAM_*` constants; 3 is STREAM_MUSIC.
  *

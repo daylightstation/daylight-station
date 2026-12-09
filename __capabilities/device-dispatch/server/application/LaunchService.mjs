@@ -134,7 +134,7 @@ export class LaunchService {
 
   /**
    * Resolve launch intent params for a content ID without executing.
-   * Used by FKB clients to launch via fully.startIntent() instead of ADB.
+   * Used by kiosk clients to launch an app directly instead of through ADB.
    *
    * @param {string} contentId - Compound content ID
    * @param {Object} [accessContext]

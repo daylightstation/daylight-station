@@ -181,13 +181,13 @@ describe('devices', () => {
   });
 
   it('adds a device and keeps the rest of devices.yml, including its top-level settings', () => {
-    const created = service.createDevice({ id: 'portal', type: 'android-tablet', content_control: { provider: 'fully-kiosk' } });
-    expect(created).toEqual({ id: 'portal', type: 'android-tablet', content_control: { provider: 'fully-kiosk' } });
+    const created = service.createDevice({ id: 'portal', type: 'android-tablet', content_control: { provider: 'daylight-android' } });
+    expect(created).toEqual({ id: 'portal', type: 'android-tablet', content_control: { provider: 'daylight-android' } });
     const saved = readYaml('household/hardware/devices.yml');
     expect(saved.daylightHost).toBe('http://daylight.test');
     expect(Object.keys(saved.devices)).toEqual(['office-tv', 'garage-display', 'portal']);
     // The id is the map key, not a field inside the device.
-    expect(saved.devices.portal).toEqual({ type: 'android-tablet', content_control: { provider: 'fully-kiosk' } });
+    expect(saved.devices.portal).toEqual({ type: 'android-tablet', content_control: { provider: 'daylight-android' } });
   });
 
   it.each([

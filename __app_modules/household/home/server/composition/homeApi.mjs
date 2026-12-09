@@ -71,7 +71,6 @@ export function createHomeAutomationApiRouter(config) {
     : null;
   const homeAutomationService = new LegacyHomeAutomationService({
     tvGateway: adapters.tvAdapter,
-    kioskGateway: adapters.kioskAdapter,
     taskerGateway: adapters.taskerAdapter,
     remoteExecGateway: adapters.remoteExecAdapter,
     homeStateService,

@@ -389,8 +389,8 @@ export function createDeviceRouter({ fleetService, presenceService, sessionServi
   });
 
   // The kiosk just opened another Android app itself (e.g. the menu's Settings
-  // pairing screen). Fully lets the rest of that app's package through while it
-  // is in front, so the backend watches the foreground until the kiosk is back
+  // pairing screen). The kiosk lets the rest of that app's package through while
+  // it is in front, so the backend watches the foreground until the kiosk is back
   // and pulls it home if the trip wanders. Only packages with a policy are
   // guarded; for anything else this answers `guarded: false` and does nothing.
   router.post('/:deviceId/excursion', (req, res) => {

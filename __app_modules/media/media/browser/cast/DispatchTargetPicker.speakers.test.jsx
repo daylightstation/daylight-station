@@ -106,7 +106,7 @@ const src = (item) => ({ play: item.contentId, title: item.title, itemAction: { 
 describe('DispatchTargetPicker — Speakers and headphones', () => {
   beforeEach(() => {
     fleetDevices = [
-      { id: 'livingroom-tv', name: 'Living Room TV', type: 'shield-tv', content_control: { type: 'fully' } },
+      { id: 'livingroom-tv', name: 'Living Room TV', type: 'shield-tv', content_control: { provider: 'daylight-android' } },
       { id: 'office-tv', name: 'Office Screen', type: 'linux-pc', content_control: { type: 'websocket' } },
       { id: 'speaker-grey', name: 'Bedroom Bulb Speaker', type: 'speaker', fleet: true },
       { id: 'speaker-red', name: 'Red Headset', type: 'speaker', fleet: true },

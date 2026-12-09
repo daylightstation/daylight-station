@@ -124,7 +124,7 @@
 // The card is the 3D stage: `perspective` here, the surface turns inside it.
 // Two sides back to back, each carrying the border/background (a hidden
 // backface takes its paint with it). Only `transform` animates — never filter,
-// shadow or layout (the Portal is an FKB Chrome WebView); `will-change` is set
+// shadow or layout (the Portal is an Android WebView); `will-change` is set
 // only while a turn is in flight. The turned-away side is `visibility: hidden`
 // too, so the back of a Korean front is never seen or read: visibility is
 // transitioned on the same duration, and a transition between visible and

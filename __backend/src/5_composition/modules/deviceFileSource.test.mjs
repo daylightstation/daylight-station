@@ -66,7 +66,7 @@ describe('createDeviceFileSource', () => {
     expect(createDeviceFileSource({ deviceId: 'tv', device: { file_server: { provider: 'xplore' } }, httpClient, logger })).toBeNull();
     expect(createDeviceFileSource({
       deviceId: 'tv',
-      device: { content_control: { provider: 'fully-kiosk', host: 'h' }, file_server: { provider: 'daylight-android' } },
+      device: { content_control: { provider: 'websocket', host: 'h' }, file_server: { provider: 'daylight-android' } },
       httpClient, logger,
     })).toBeNull();
     expect(logger.warn).toHaveBeenCalledWith('deviceFileSource.unsupportedProvider', { deviceId: 'tv', provider: 'ftp' });

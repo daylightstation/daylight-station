@@ -37,7 +37,7 @@ const fleetDevices = [
     location: 'Playroom',
     icon: '📱',
     fleet: true,
-    content_control: { provider: 'fully-kiosk' },
+    content_control: { provider: 'daylight-android' },
   },
   {
     id: 'livingroom-tv',
@@ -46,7 +46,7 @@ const fleetDevices = [
     location: 'Living Room',
     icon: '📺',
     fleet: true,
-    content_control: { provider: 'fully-kiosk' },
+    content_control: { provider: 'daylight-android' },
   },
 ];
 

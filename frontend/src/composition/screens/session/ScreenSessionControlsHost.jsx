@@ -385,7 +385,7 @@ export function ScreenSessionSurfaces({ controls }) {
 }
 
 /**
- * TV input is D-pad, OK and an unreliable Back (FKB swallows Esc). A
+ * TV input is D-pad, OK and an unreliable Back (Esc may never arrive). A
  * non-modal prompt button owns OK only while it is on screen: OK activates it,
  * arrows and everything else still reach the player. It carries focus styling
  * so a keyboard user can see it too.

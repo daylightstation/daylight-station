@@ -2,8 +2,8 @@
 //
 // The backend's last canonical snapshot (DeviceLivenessService) lives only in
 // server memory — a household power cut takes the server down with the
-// screen — so each screen persists its own session in browser storage (FKB /
-// kiosk WebViews keep localStorage across a reboot) and re-adopts it PAUSED
+// screen — so each screen persists its own session in browser storage (the
+// kiosk app's WebView keeps localStorage across a reboot) and re-adopts it PAUSED
 // on cold start.
 //
 // Only a session somebody is still in is kept: playing, paused, buffering,

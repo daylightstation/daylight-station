@@ -90,7 +90,7 @@ describe('LaunchService', () => {
       expect(order).toEqual(['prepare', 'launch']);
     });
 
-    it('runs before an FKB intent is handed back', async () => {
+    it('runs before a kiosk intent is handed back', async () => {
       const prepareLaunch = vi.fn().mockResolvedValue(undefined);
       await withPrepare(prepareLaunch).resolveIntent('retroarch:n64/mario-kart-64');
       expect(prepareLaunch).toHaveBeenCalledTimes(1);

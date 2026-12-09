@@ -2,20 +2,16 @@
  * DaylightAndroidContentAdapter - Content control via the DaylightStation
  * Android kiosk app.
  *
- * Implements IContentControl against the app's control API. It exposes the
- * same public surface as FullyKioskContentAdapter and the same result fields,
- * so a device moves between the two by changing `content_control.provider`.
- *
- * Where it differs from the Fully adapter, it is because the app can answer
- * questions Fully cannot:
+ * Implements IContentControl against the app's control API. The app answers
+ * for itself, which keeps this adapter simple:
  *   - `POST /kiosk/load` answers after the page's main frame has finished, so
  *     a plain load needs no verification. A caller that cannot wait passes
  *     `verifyAsync`: the load is sent with `wait:false`, returns on the
  *     acknowledgement, and the outcome is read from `lastLoad` afterwards.
  *   - `POST /kiosk/foreground` answers after the app has checked it is in
  *     front, so there is no foreground polling loop.
- *   - The helpers Fully needed as companion apps live inside the app, so there
- *     are no companions to relaunch and no ADB force-restart.
+ *   - The helpers (mic bridge and the like) live inside the app, so there are
+ *     no companion apps to relaunch and no ADB force-restart.
  *
  * Contract: ops:docs/superpowers/specs/2026-11-16-daylight-android-control-api.md
  *
@@ -146,7 +142,7 @@ export class DaylightAndroidContentAdapter extends IContentControl {
       }
 
       // The route answers after the app has verified it is in front, so one
-      // request replaces the Fully adapter's foreground-and-poll loop.
+      // request is enough; there is no foreground-and-poll loop.
       const foreground = await this.#post('/kiosk/foreground');
       // 409 with one of these words is not a refusal: the kiosk window is not
       // up. The prepare goes on, because the load that follows is queued by
@@ -479,21 +475,19 @@ export class DaylightAndroidContentAdapter extends IContentControl {
   /**
    * Heal the mic bridge on demand. The bridge is part of the kiosk app, so
    * healing is a restart of the bridge when another process holds the mic, or
-   * whenever `force` is set. Returns `companions: []` because callers of the
-   * Fully adapter read that field; this app has no companion apps.
+   * whenever `force` is set.
    *
    * @param {Object} [opts]
    * @param {boolean} [opts.force=false] - Restart even when the mic is free.
-   * @returns {Promise<{ok: boolean, companions: Array, micRestarted?: boolean, reason?: string, error?: string}>}
+   * @returns {Promise<{ok: boolean, micRestarted?: boolean, reason?: string, error?: string}>}
    */
   async healAudioBridge({ force = false } = {}) {
     const mic = await this.#ensureMic({ event: 'daylightandroid.healAudioBridge', force });
     if (!mic.supported) {
-      return { ok: mic.error === undefined, companions: [], reason: mic.error ? 'capabilities-unreadable' : 'no-mic-bridge', ...(mic.error ? { error: mic.error } : {}) };
+      return { ok: mic.error === undefined, reason: mic.error ? 'capabilities-unreadable' : 'no-mic-bridge', ...(mic.error ? { error: mic.error } : {}) };
     }
     return {
       ok: mic.error === undefined,
-      companions: [],
       micRestarted: mic.restarted,
       ...(mic.error ? { error: mic.error } : {}),
     };
@@ -689,7 +683,7 @@ export class DaylightAndroidContentAdapter extends IContentControl {
   }
 
   /**
-   * Count video device nodes over ADB, as the Fully adapter does.
+   * Count video device nodes over ADB.
    * @private
    * @returns {Promise<boolean>}
    */

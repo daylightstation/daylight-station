@@ -3,12 +3,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import Keypad from "./Keypad.jsx";
 
 const screenOff = vi.hoisted(() => vi.fn());
-const DaylightAPI = vi.hoisted(() => vi.fn());
 const selfService = vi.hoisted(() => vi.fn());
 const selfServiceError = vi.hoisted(() => vi.fn());
 
-vi.mock("../../../../../frontend/src/lib/fkb.js", () => ({ screenOff }));
-vi.mock("../../../../../frontend/src/lib/api.mjs", () => ({ DaylightAPI }));
+vi.mock("../../../../../frontend/src/lib/kioskBridge.js", () => ({ screenOff }));
 vi.mock("../schoolLog.js", () => ({
   schoolLog: { selfService, selfServiceError },
 }));
@@ -21,7 +19,6 @@ describe('School self-service keypad screen off', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     screenOff.mockReset().mockReturnValue(true);
-    DaylightAPI.mockReset().mockResolvedValue({ ok: true });
     selfService.mockClear();
     selfServiceError.mockClear();
   });
@@ -50,8 +47,7 @@ describe('School self-service keypad screen off', () => {
     expect(screenOff).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Tap again to turn off screen' })); });
     expect(screenOff).toHaveBeenCalledTimes(1);
-    expect(DaylightAPI).not.toHaveBeenCalled();
-    expect(selfService).toHaveBeenCalledWith('screen-off.succeeded', { source: 'manual', lever: 'fkb' });
+    expect(selfService).toHaveBeenCalledWith('screen-off.succeeded', { source: 'manual', lever: 'bridge' });
   });
 
   it('keeps automatic sleep disabled by default', () => {
@@ -68,7 +64,7 @@ describe('School self-service keypad screen off', () => {
     expect(screenOff).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(screenOff).toHaveBeenCalledTimes(1);
-    expect(selfService).toHaveBeenCalledWith('screen-off.succeeded', { source: 'idle', lever: 'fkb' });
+    expect(selfService).toHaveBeenCalledWith('screen-off.succeeded', { source: 'idle', lever: 'bridge' });
   });
 
   it('suppresses automatic sleep while busy or a ceremony is visible', () => {
@@ -81,46 +77,12 @@ describe('School self-service keypad screen off', () => {
     expect(screenOff).not.toHaveBeenCalled();
   });
 
-  it('falls back to the registered screen REST control when the FKB bridge is unavailable', async () => {
+  it('surfaces a failure instead of claiming the display turned off when the bridge is unavailable', async () => {
     screenOff.mockReturnValue(false);
-    renderKeypad({ screenId: 'portal' });
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off screen' }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Tap again to turn off screen' })); });
-    expect(DaylightAPI).toHaveBeenCalledWith('api/v1/device/portal/screen/off');
-    expect(screen.queryByText(/couldn't turn off/)).not.toBeInTheDocument();
-    expect(selfService).toHaveBeenCalledWith('screen-off.succeeded', {
-      source: 'manual', lever: 'api', deviceId: 'portal',
-    });
-  });
-
-  it('uses the same REST fallback for configured idle sleep', async () => {
-    screenOff.mockReturnValue(false);
-    renderKeypad({ screenId: 'portal', screenOffTimeoutSeconds: 10 });
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-    expect(DaylightAPI).toHaveBeenCalledWith('api/v1/device/portal/screen/off');
-    expect(selfService).toHaveBeenCalledWith('screen-off.succeeded', {
-      source: 'idle', lever: 'api', deviceId: 'portal',
-    });
-  });
-
-  it('surfaces a REST failure instead of claiming the display turned off', async () => {
-    screenOff.mockReturnValue(false);
-    DaylightAPI.mockResolvedValue({ ok: false, error: 'screenOff failed' });
-    renderKeypad({ screenId: 'portal' });
+    renderKeypad();
     fireEvent.click(screen.getByRole('button', { name: 'Turn off screen' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Tap again to turn off screen' })); });
     expect(screen.getByText(/The screen couldn't turn off/)).toBeInTheDocument();
-    expect(selfServiceError).toHaveBeenCalledWith('screen-off.failed', {
-      source: 'manual', reason: 'api_rejected', deviceId: 'portal', error: 'screenOff failed',
-    });
-  });
-
-  it('does not send a device command from standalone browser School', async () => {
-    screenOff.mockReturnValue(false);
-    renderKeypad({ screenId: 'browser' });
-    fireEvent.click(screen.getByRole('button', { name: 'Turn off screen' }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Tap again to turn off screen' })); });
-    expect(DaylightAPI).not.toHaveBeenCalled();
     expect(selfServiceError).toHaveBeenCalledWith('screen-off.failed', {
       source: 'manual', reason: 'no_screen_control',
     });

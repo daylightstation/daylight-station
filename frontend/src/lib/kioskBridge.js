@@ -1,17 +1,13 @@
-// frontend/src/lib/fkb.js
-// Standalone kiosk-bridge integration: the page's one door to the kiosk app
-// that hosts it. Two bridges are supported and the page does not choose:
-//   - `window.daylight`, injected by the DaylightStation Android kiosk app;
-//   - `window.fully`, injected by Fully Kiosk Browser (FKB).
-// When both are present, `daylight` wins. The exports keep their FKB-era names
-// and signatures so no importer changes when a device moves between the two.
-// No React dependency. No-ops when neither bridge is present.
+// frontend/src/lib/kioskBridge.js
+// The page's one door to the DaylightStation Android app that hosts it, through
+// the `window.daylight` bridge the app injects. No React dependency. Every
+// export is a no-op that answers false when the bridge is not present.
 
 import getLogger from './logging/Logger.js';
 
 let _logger;
 function logger() {
-  if (!_logger) _logger = getLogger().child({ component: 'fkb' });
+  if (!_logger) _logger = getLogger().child({ component: 'kiosk-bridge' });
   return _logger;
 }
 
@@ -47,45 +43,16 @@ function encodeIntentPart(part) {
 }
 
 /**
- * The FKB kiosk-control interface, or null when this page does not have one.
- *
- * WHAT IS ACTUALLY ON THE PAGE, probed on the school Portal (Facebook Portal,
- * Android 9, FKB 1.60.1 PLUS, `enableFullyJavascriptInterface` = true):
- *   - no `window.fully` at all — the alias FKB normally injects never lands;
- *   - a `window.FullyKiosk` that is NOT the control object. It carries exactly
- *     five methods: getBase64FromBlobData, getFullyVersion, getFullyVersionCode,
- *     grab, print. A blob/print helper. No turnScreenOff. No bind.
- *
- * So on that device there is no control interface, and `screenOff()` genuinely
- * cannot work from the page — a fact this module must REPORT rather than paper
- * over. Matching on a name alone claimed otherwise, and cost eighty minutes of
- * Portal outage: `isFKBAvailable()` went true, `bindBackButton()` (which runs
- * at app STARTUP) called `.bind()` on an object that has none, the throw
- * happened before any error listener the page installs, and React never
- * mounted. A black panel and a silent log.
- *
- * Hence two questions, asked separately, and a candidate that must prove
- * itself: `bridge()` answers "is a control interface actually here", and
- * `bridgeMethod(name)` answers the only question a caller has — "can I call
- * this?". Every call site goes through the second one.
- */
-// What qualifies an object as Fully's control interface. `restartApp` and
-// `reboot` are deliberately not on it: they are called on whichever object
-// this list selects, and an object carrying only those does not qualify.
-const CONTROL_METHODS = ['turnScreenOff', 'turnScreenOn', 'startApplication', 'startIntent', 'bind'];
-
-/**
- * The `window.daylight` members this module calls. As with Fully, a name on
- * `window` is not a capability: the object must carry at least one of these.
+ * The `window.daylight` members this module calls. A name on `window` is not a
+ * capability: the object must carry at least one of these. The phone build's
+ * bridge carries none of them (it only has the pin members, read directly by
+ * `daylightMember`).
  */
 const DAYLIGHT_METHODS = ['launch', 'screen', 'setBackMode', 'restartApp', 'reboot'];
-const DAYLIGHT_ADAPTER = Symbol('daylight-bridge-adapter');
 
 /**
- * `window.daylight` behind Fully's method names, or null when it is not there.
- *
- * The exports below were written against Fully's bridge. Giving the daylight
- * bridge the same method names keeps each of them a single code path:
+ * `window.daylight` behind the method names the exports below call, or null
+ * when it is not there:
  *
  *   startApplication(pkg, activity?) -> daylight.launch('{"package","activity"}')
  *   startIntent(uri)                 -> daylight.launch('{"intent"}')
@@ -94,12 +61,9 @@ const DAYLIGHT_ADAPTER = Symbol('daylight-bridge-adapter');
  *   bind('onBackButton', fn)         -> daylight.setBackMode('page') + 'daylight:back'
  *   restartApp() / reboot()          -> daylight.restartApp() / daylight.reboot()
  *
- * Two differences from Fully are kept, because they are improvements the
- * daylight bridge makes possible:
- *   - its calls answer `false` when the app did not accept the request, and
- *     that `false` is passed back (Fully's calls answer nothing);
- *   - the second argument of startApplication is the activity class. Fully
- *     reads that argument as an intent action.
+ * The bridge's calls answer `false` when the app did not accept the request,
+ * and that `false` is passed back. The second argument of startApplication is
+ * the activity class.
  *
  * A method whose underlying daylight member is missing is left off, so
  * `bridgeMethod(name)` answers null and the caller logs `...unavailable`.
@@ -121,14 +85,14 @@ function daylightAdapter() {
     try {
       return raw[name](...args);
     } catch (error) {
-      logger().warn('fkb.bridge.failed', {
-        bridge: 'daylight', method: name, error: error?.message ?? String(error),
+      logger().warn('kiosk-bridge.call.failed', {
+        method: name, error: error?.message ?? String(error),
       });
       return false;
     }
   };
 
-  const adapter = { [DAYLIGHT_ADAPTER]: true };
+  const adapter = {};
   if (has.launch) {
     adapter.startApplication = (pkg, activity) => call(
       'launch',
@@ -141,7 +105,7 @@ function daylightAdapter() {
     adapter.turnScreenOn = () => call('screen', true);
   }
   // Not wrapped in `call`: restartApp()/reboot() below contain a throw
-  // themselves and hand it to the caller's onError, as they do for Fully.
+  // themselves and hand it to the caller's onError.
   if (has.restartApp) adapter.restartApp = () => raw.restartApp();
   if (has.reboot) adapter.reboot = () => raw.reboot();
   // Returns false when the event cannot be bound on this bridge.
@@ -164,17 +128,7 @@ function daylightAdapter() {
 
 function bridge() {
   if (typeof globalThis === 'undefined') return null;
-  const daylight = daylightAdapter();
-  if (daylight) return daylight;
-  for (const candidate of [globalThis.fully, globalThis.FullyKiosk]) {
-    if (!candidate) continue;
-    try {
-      if (CONTROL_METHODS.some((name) => typeof candidate[name] === 'function')) return candidate;
-    } catch {
-      // A bridge object may throw on property access; it simply does not qualify.
-    }
-  }
-  return null;
+  return daylightAdapter();
 }
 
 /**
@@ -194,107 +148,84 @@ function bridgeMethod(name) {
   }
 }
 
-/**
- * Which bridge is active: 'daylight', 'fully', or null when there is none.
- */
-function bridgeKind() {
-  const target = bridge();
-  if (!target) return null;
-  return target[DAYLIGHT_ADAPTER] ? 'daylight' : 'fully';
-}
-
-/**
- * The two bridge fields a log line carries. `bridge` is 'present' or 'absent',
- * the values it has always had, so existing log-store queries keep matching.
- * `bridgeKind` says which bridge it is.
- */
+/** The bridge field a log line carries: 'present' or 'absent'. */
 function bridgeFields() {
-  const kind = bridgeKind();
-  return { bridge: kind ? 'present' : 'absent', bridgeKind: kind };
+  return { bridge: bridge() ? 'present' : 'absent' };
 }
 
 /**
- * True when a real kiosk-control interface is present — see `bridge()`.
+ * True when the kiosk app's bridge is present — see `bridge()`.
  *
  * Still not a promise about any PARTICULAR method: a bridge can carry
- * `turnScreenOff` and no `bind`. A caller that needs one asks by name.
+ * `screen` and no `setBackMode`. A caller that needs one asks by name.
  */
-export function isFKBAvailable() {
+export function isKioskBridgeAvailable() {
   return bridge() !== null;
 }
 
 /**
- * Launch an Android app via FKB's startApplication API.
- * Fire-and-forget — FKB provides no success/failure callback.
+ * Launch an Android app by package; Android resolves the default launcher activity.
  *
  * @param {string} packageName - Android package name (e.g., 'org.lds.stream')
- * @param {string} [activityName] - Activity class name (e.g., '.TvMainActivity')
- * @returns {boolean} true if FKB was available and launch was attempted
+ * @returns {boolean} true if the bridge took the launch
  */
 export function launchApp(packageName) {
   const startApplication = bridgeMethod('startApplication');
   if (!startApplication) {
-    logger().warn('fkb.launch.unavailable', { packageName, ...bridgeFields() });
+    logger().warn('kiosk-bridge.launch.unavailable', { packageName, ...bridgeFields() });
     return false;
   }
-  logger().info('fkb.launch.attempt', { packageName });
-  // Always use 1-arg form — FKB's 3-arg form (package, action, activity)
-  // doesn't work reliably. Android resolves the default launcher activity.
+  logger().info('kiosk-bridge.launch.attempt', { packageName });
   if (startApplication(packageName) === false) {
-    logger().warn('fkb.launch.rejected', { packageName, ...bridgeFields() });
+    logger().warn('kiosk-bridge.launch.rejected', { packageName, ...bridgeFields() });
     return false;
   }
   return true;
 }
 
 /**
- * Launch a specific Android activity via FKB's two-arg startApplication API
- * (package + fully-qualified activity class). Unlike launchApp's 1-arg launcher
- * form, this targets an exact activity — e.g. the Bluetooth settings screen:
+ * Launch a specific Android activity (package + fully-qualified activity class).
+ * Unlike launchApp, this targets an exact activity — e.g. the Bluetooth settings screen:
  *   startApplication('com.android.settings', 'com.android.settings.Settings$BluetoothSettingsActivity')
- * Fire-and-forget; no-op when FKB isn't present.
+ * No-op when the bridge isn't present.
  *
  * @param {string} packageName - Android package name
  * @param {string} [activityName] - fully-qualified activity class (optional)
- * @returns {boolean} true if FKB was available and the launch was attempted
+ * @returns {boolean} true if the bridge took the launch
  */
 export function startApplication(packageName, activityName) {
   const startApp = bridgeMethod('startApplication');
   if (!startApp) {
-    logger().warn('fkb.startApplication.unavailable', {
+    logger().warn('kiosk-bridge.startApplication.unavailable', {
       packageName, activityName, ...bridgeFields(),
     });
     return false;
   }
-  logger().info('fkb.startApplication.attempt', { packageName, activityName });
+  logger().info('kiosk-bridge.startApplication.attempt', { packageName, activityName });
   const accepted = activityName ? startApp(packageName, activityName) : startApp(packageName);
   if (accepted === false) {
-    logger().warn('fkb.startApplication.rejected', { packageName, activityName, ...bridgeFields() });
+    logger().warn('kiosk-bridge.startApplication.rejected', { packageName, activityName, ...bridgeFields() });
     return false;
   }
   return true;
 }
 
 /**
- * Open an Android target (settings screen / app) via FKB, from a config object.
+ * Open an Android target (settings screen / app) from a config object.
  * Prefers an intent ACTION (reliable across OEMs — e.g.
  * 'android.settings.BLUETOOTH_SETTINGS'), launched as an intent: URI through
  * the bridge's `startIntent`. Falls back to component launch only if no action
  * is given.
  *
- * NOTE: bridge().startApplication(pkg, x) treats x as an intent ACTION, not an
- * activity class — so a component must go through startIntent, not the 2-arg
- * startApplication form (which silently no-ops for a class string).
- *
  * @param {{action?: string, package?: string, activity?: string}} target
- * @returns {boolean} true if a launch was attempted; false if FKB is absent or
+ * @returns {boolean} true if a launch was attempted; false if the bridge is absent or
  *   a target field could not be percent-encoded
  */
 export function launchAndroidTarget(target = {}) {
   const { action, package: pkg, activity } = target;
   const startIntent = bridgeMethod('startIntent');
   if (!startIntent) {
-    logger().warn('fkb.launchTarget.unavailable', {
+    logger().warn('kiosk-bridge.launchTarget.unavailable', {
       action, pkg, activity, ...bridgeFields(),
     });
     return false;
@@ -303,7 +234,7 @@ export function launchAndroidTarget(target = {}) {
   if (action) {
     const encodedAction = encodeIntentPart(action);
     if (encodedAction === null) {
-      logger().warn('fkb.launchTarget.unencodable', { action });
+      logger().warn('kiosk-bridge.launchTarget.unencodable', { action });
       return false;
     }
     uri = `intent:#Intent;action=${encodedAction};end`;
@@ -314,46 +245,46 @@ export function launchAndroidTarget(target = {}) {
     const encodedPkg = encodeIntentPart(pkg);
     const encodedActivity = encodeIntentPart(activity);
     if (encodedPkg === null || encodedActivity === null) {
-      logger().warn('fkb.launchTarget.unencodable', { pkg, activity });
+      logger().warn('kiosk-bridge.launchTarget.unencodable', { pkg, activity });
       return false;
     }
     uri = `intent:#Intent;component=${encodedPkg}/${encodedActivity};end`;
   } else if (pkg) {
-    logger().info('fkb.launchTarget.app', { pkg });
+    logger().info('kiosk-bridge.launchTarget.app', { pkg });
     const startApp = bridgeMethod('startApplication');
     if (!startApp) {
-      logger().warn('fkb.launchTarget.unavailable', { pkg, method: 'startApplication', bridgeKind: bridgeKind() });
+      logger().warn('kiosk-bridge.launchTarget.unavailable', { pkg, method: 'startApplication' });
       return false;
     }
     if (startApp(pkg) === false) {
-      logger().warn('fkb.launchTarget.rejected', { pkg, ...bridgeFields() });
+      logger().warn('kiosk-bridge.launchTarget.rejected', { pkg, ...bridgeFields() });
       return false;
     }
     return true;
   } else {
-    logger().warn('fkb.launchTarget.empty', { target });
+    logger().warn('kiosk-bridge.launchTarget.empty', { target });
     return false;
   }
-  logger().info('fkb.launchTarget.intent', { action, pkg, activity, uri });
+  logger().info('kiosk-bridge.launchTarget.intent', { action, pkg, activity, uri });
   if (startIntent(uri) === false) {
-    logger().warn('fkb.launchTarget.rejected', { action, pkg, activity, ...bridgeFields() });
+    logger().warn('kiosk-bridge.launchTarget.rejected', { action, pkg, activity, ...bridgeFields() });
     return false;
   }
   return true;
 }
 
 /**
- * Launch an Android intent with extras via FKB's startIntent API.
+ * Launch an Android intent with extras through the bridge's startIntent.
  * Uses Android intent URI format: intent:#Intent;component=pkg/act;S.key=val;end
  *
- * This replaces ADB-based launching for apps that need intent extras
- * (e.g., RetroArch with ROM/LIBRETRO/CONFIGFILE params).
+ * Used for apps that need intent extras (e.g., RetroArch with
+ * ROM/LIBRETRO/CONFIGFILE params).
  *
  * @param {string} packageName - Android package name
  * @param {string} activityName - Full activity class name
  * @param {Object} extras - Key-value pairs for intent string extras
- * @returns {boolean} true if FKB was available and intent was sent; false if
- *   FKB is absent or the component/an extra could not be percent-encoded
+ * @returns {boolean} true if the bridge took the intent; false if the bridge
+ *   is absent or the component/an extra could not be percent-encoded
  */
 // Intent URI fields are `;`-delimited and `=`-separated, so an extra KEY carrying
 // either character would terminate its field and inject intent structure. Keys
@@ -404,7 +335,7 @@ export function buildIntentUri(packageName, activityName, extras = {}) {
 export function launchIntent(packageName, activityName, extras = {}) {
   const startIntent = bridgeMethod('startIntent');
   if (!startIntent) {
-    logger().warn('fkb.intent.unavailable', { packageName, ...bridgeFields() });
+    logger().warn('kiosk-bridge.intent.unavailable', { packageName, ...bridgeFields() });
     return false;
   }
 
@@ -412,65 +343,65 @@ export function launchIntent(packageName, activityName, extras = {}) {
   try {
     uri = buildIntentUri(packageName, activityName, extras);
   } catch (err) {
-    logger().warn('fkb.intent.invalid', { packageName, activityName, error: err.message });
+    logger().warn('kiosk-bridge.intent.invalid', { packageName, activityName, error: err.message });
     return false;
   }
 
-  logger().info('fkb.intent.attempt', { packageName, activityName, extraKeys: Object.keys(extras), uri });
+  logger().info('kiosk-bridge.intent.attempt', { packageName, activityName, extraKeys: Object.keys(extras), uri });
   if (startIntent(uri) === false) {
-    logger().warn('fkb.intent.rejected', { packageName, activityName, ...bridgeFields() });
+    logger().warn('kiosk-bridge.intent.rejected', { packageName, activityName, ...bridgeFields() });
     return false;
   }
   return true;
 }
 
 /**
- * Turn the tablet screen OFF via FKB's JS bridge (`turnScreenOff`).
+ * Turn the tablet screen OFF through the bridge (`daylight.screen(false)`).
  * Instant, dependency-free (no network, no deviceId) — the robust burn-in kill
- * switch. No-op (returns false) when FKB isn't present. Never throws.
+ * switch. No-op (returns false) when the bridge isn't present. Never throws.
  *
- * @returns {boolean} true if the FKB bridge handled the request
+ * @returns {boolean} true if the bridge handled the request
  */
 export function screenOff() {
   const turnScreenOff = bridgeMethod('turnScreenOff');
   if (!turnScreenOff) {
-    logger().warn('fkb.screenOff.unavailable', { ...bridgeFields() });
+    logger().warn('kiosk-bridge.screenOff.unavailable', { ...bridgeFields() });
     return false;
   }
-  logger().info('fkb.screenOff', {});
+  logger().info('kiosk-bridge.screenOff', {});
   try {
     if (turnScreenOff() === false) {
-      logger().warn('fkb.screenOff.rejected', { ...bridgeFields() });
+      logger().warn('kiosk-bridge.screenOff.rejected', { ...bridgeFields() });
       return false;
     }
     return true;
   } catch (error) {
-    logger().warn('fkb.screenOff.failed', { error: error?.message ?? String(error) });
+    logger().warn('kiosk-bridge.screenOff.failed', { error: error?.message ?? String(error) });
     return false;
   }
 }
 
 /**
- * Turn the tablet screen ON via FKB's JS bridge (`turnScreenOn`).
- * No-op (returns false) when FKB isn't present. Never throws.
+ * Turn the tablet screen ON through the bridge (`daylight.screen(true)`).
+ * No-op (returns false) when the bridge isn't present. Never throws.
  *
- * @returns {boolean} true if the FKB bridge handled the request
+ * @returns {boolean} true if the bridge handled the request
  */
 export function screenOn() {
   const turnScreenOn = bridgeMethod('turnScreenOn');
   if (!turnScreenOn) {
-    logger().warn('fkb.screenOn.unavailable', { ...bridgeFields() });
+    logger().warn('kiosk-bridge.screenOn.unavailable', { ...bridgeFields() });
     return false;
   }
-  logger().info('fkb.screenOn', {});
+  logger().info('kiosk-bridge.screenOn', {});
   try {
     if (turnScreenOn() === false) {
-      logger().warn('fkb.screenOn.rejected', { ...bridgeFields() });
+      logger().warn('kiosk-bridge.screenOn.rejected', { ...bridgeFields() });
       return false;
     }
     return true;
   } catch (error) {
-    logger().warn('fkb.screenOn.failed', { error: error?.message ?? String(error) });
+    logger().warn('kiosk-bridge.screenOn.failed', { error: error?.message ?? String(error) });
     return false;
   }
 }
@@ -478,23 +409,23 @@ export function screenOn() {
 /**
  * One no-argument bridge call that answers a boolean and never throws.
  * `call` is the method name on the bridge and the middle of the log events:
- * `fkb.<call>`, `fkb.<call>.unavailable`, `.rejected`, `.failed`.
+ * `kiosk-bridge.<call>`, `kiosk-bridge.<call>.unavailable`, `.rejected`, `.failed`.
  */
 function simpleBridgeCall(call, { onError } = {}) {
   const method = bridgeMethod(call);
   if (!method) {
-    logger().warn(`fkb.${call}.unavailable`, { ...bridgeFields() });
+    logger().warn(`kiosk-bridge.${call}.unavailable`, { ...bridgeFields() });
     return false;
   }
-  logger().info(`fkb.${call}`, { ...bridgeFields() });
+  logger().info(`kiosk-bridge.${call}`, { ...bridgeFields() });
   try {
     if (method() === false) {
-      logger().warn(`fkb.${call}.rejected`, { ...bridgeFields() });
+      logger().warn(`kiosk-bridge.${call}.rejected`, { ...bridgeFields() });
       return false;
     }
     return true;
   } catch (error) {
-    logger().warn(`fkb.${call}.failed`, { ...bridgeFields(), error: error?.message ?? String(error) });
+    logger().warn(`kiosk-bridge.${call}.failed`, { ...bridgeFields(), error: error?.message ?? String(error) });
     try { onError?.(error); } catch { /* a caller's handler must not make this throw */ }
     return false;
   }
@@ -512,9 +443,8 @@ export function canRestartApp() {
 }
 
 /**
- * Restart the kiosk app, which respawns the WebView's renderer process. A page
- * reload does not do that. `fully.restartApp()` on Fully,
- * `daylight.restartApp()` on the Android kiosk app. Never throws.
+ * Restart the kiosk app (`daylight.restartApp()`), which respawns the WebView's
+ * renderer process. A page reload does not do that. Never throws.
  *
  * @param {{onError?: (error: Error) => void}} [options] - called with the
  *   error when the bridge call throws, for a caller that reports it itself
@@ -525,9 +455,8 @@ export function restartApp(options) {
 }
 
 /**
- * Reboot the device. `fully.reboot()` on Fully (needs device admin there),
- * `daylight.reboot()` on the Android kiosk app, which answers false when the
- * device cannot do it (it needs device owner). Never throws.
+ * Reboot the device (`daylight.reboot()`), which answers false when the device
+ * cannot do it (it needs device owner). Never throws.
  *
  * @param {{onError?: (error: Error) => void}} [options] - called with the
  *   error when the bridge call throws, for a caller that reports it itself
@@ -542,7 +471,7 @@ export function reboot(options) {
  *
  * The phone app's bridge carries the pin members and none of the kiosk members
  * `daylightAdapter()` qualifies on, so the pin calls cannot go through
- * `bridge()`. Fully never has them.
+ * `bridge()`.
  */
 function daylightMember(name) {
   try {
@@ -581,7 +510,7 @@ function normalizePinAnswer(answer) {
  * True when this page can ask the phone app to pin media to the home screen:
  * the phone build's bridge is here, this document holds its token, it is the
  * top frame on an allowed origin, and the launcher can pin. False everywhere
- * else (kiosks, Fully, ordinary browsers, frames) and when the call throws.
+ * else (kiosks, ordinary browsers, frames) and when the call throws.
  * Not rate limited; does not log.
  *
  * @returns {boolean}
@@ -624,14 +553,14 @@ export function pinMedia({ contentId, label } = {}) {
       result = { accepted: false, reason: 'failed' };
     }
   }
-  logger().info('fkb.pinMedia.result', result.accepted
+  logger().info('kiosk-bridge.pinMedia.result', result.accepted
     ? { accepted: true, reason: null }
     : { accepted: false, reason: result.reason });
   return result;
 }
 
 /**
- * Schedule dismiss after an FKB app launch.
+ * Schedule dismiss after an app launch.
  * Auto-dismisses after a delay + registers onResume as backup.
  * Call this AFTER the launch succeeds.
  *
@@ -643,14 +572,14 @@ export function scheduleDismissAfterLaunch(onDismiss, delayMs = 1500) {
   onResume(() => onDismiss?.());
 }
 
-// Singleton pattern: each call overwrites previous callback
-// to avoid stale handler accumulation (FKB has no unbind API).
+// Singleton pattern: each call overwrites the previous callback, so handlers
+// do not accumulate (the bridge has no unbind).
 let _onResumeCallback = null;
 let _bound = false;
 
 /**
- * Register a callback for FKB's onResume event (fires when FKB
- * returns to foreground after another app exits).
+ * Register a callback for the kiosk app's resume (the `daylight:resume` event,
+ * fired when the app returns to the foreground after another app exits).
  *
  * Uses singleton pattern — only one callback active at a time.
  * Each call replaces the previous callback.
@@ -660,25 +589,17 @@ let _bound = false;
 export function onResume(callback) {
   _onResumeCallback = callback;
   if (_bound) return;
-  // `bind` lives on FKB's JS ALIAS ONLY. A device carrying just the native
-  // `FullyKiosk` object has every direct method and none of the event wiring,
-  // and this runs at app startup — calling it blind is what blanked the
-  // Portal.
-  // On the daylight bridge the same `bind` listens for the `daylight:resume`
-  // CustomEvent instead, whose detail ({ awayMs, from }) goes into the log.
+  // `bind` listens for the `daylight:resume` CustomEvent, whose detail
+  // ({ awayMs, from }) goes into the log.
   const bind = bridgeMethod('bind');
-  if (!bind) {
-    if (isFKBAvailable()) logger().warn('fkb.bind.unavailable', { event: 'onResume', bridgeKind: bridgeKind() });
-    return;
-  }
-  const onDaylight = bridgeKind() === 'daylight';
+  if (!bind) return;
   const bound = bind('onResume', (detail) => {
-    if (onDaylight && detail) logger().info('fkb.resume', detail);
-    else logger().info('fkb.resume');
+    if (detail) logger().info('kiosk-bridge.resume', detail);
+    else logger().info('kiosk-bridge.resume');
     if (_onResumeCallback) _onResumeCallback();
   });
   if (bound === false) {
-    logger().warn('fkb.bind.unavailable', { event: 'onResume', bridgeKind: bridgeKind() });
+    logger().warn('kiosk-bridge.bind.unavailable', { event: 'onResume' });
     return;
   }
   _bound = true;
@@ -686,9 +607,8 @@ export function onResume(callback) {
 
 /**
  * Bind the kiosk's hardware back button to trigger a browser history back.
- * Without this, FKB intercepts the back button and opens its own sidebar
- * instead of passing it to the WebView, and the Android kiosk app keeps the
- * button to itself (back mode 'reload' or 'ignore').
+ * Without this, the Android kiosk app keeps the button to itself (back mode
+ * 'reload' or 'ignore').
  *
  * Uses history.back() so the popstate trap in MenuNavigationContext handles
  * navigation — including pop guards (e.g. recording-in-progress confirmation).
@@ -700,29 +620,25 @@ export function onResume(callback) {
 let _backBound = false;
 export function bindBackButton() {
   if (_backBound) return;
-  // See `onResume` — event binding is alias-only, and this is a startup call.
-  // On the daylight bridge `bind` switches the app to back mode 'page' and
-  // listens for the `daylight:back` CustomEvent.
+  // `bind` switches the app to back mode 'page' and listens for the
+  // `daylight:back` CustomEvent.
   const bind = bridgeMethod('bind');
-  if (!bind) {
-    if (isFKBAvailable()) logger().warn('fkb.bind.unavailable', { event: 'onBackButton', bridgeKind: bridgeKind() });
-    return;
-  }
+  if (!bind) return;
   const bound = bind('onBackButton', () => {
-    logger().info('fkb.backButton');
+    logger().info('kiosk-bridge.backButton');
     window.history.back();
   });
   if (bound === false) {
-    logger().warn('fkb.bind.unavailable', { event: 'onBackButton', bridgeKind: bridgeKind() });
+    logger().warn('kiosk-bridge.bind.unavailable', { event: 'onBackButton' });
     return;
   }
   _backBound = true;
 }
 
 /**
- * Global key capture logger for Shield TV remote button audit.
+ * Global key capture logger for the Shield TV remote button audit.
  * Logs every keydown event (sampled) to identify which remote buttons
- * FKB passes through to the WebView vs swallows.
+ * the kiosk app passes through to the WebView vs swallows.
  * Call once at app startup.
  */
 let _keyCaptureEnabled = false;
@@ -732,7 +648,7 @@ export function enableGlobalKeyCapture() {
   const log = logger();
   window.addEventListener('keydown', (e) => {
     const printable = typeof e.key === 'string' && e.key.length === 1;
-    log.sampled('fkb.keyCapture', {
+    log.sampled('kiosk-bridge.keyCapture', {
       // Never persist typed characters (or their identifying KeyA/Digit1 code).
       key: printable ? '[printable]' : e.key,
       code: printable ? '[printable]' : e.code,

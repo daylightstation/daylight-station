@@ -489,7 +489,7 @@ export function buildChecks(deviceFile, opts = {}) {
       return fail(`running ${m.running}, heldByOther ${m.heldByOther}, lastError ${m.lastError} ${short(m.lastErrorDetail || '')}`);
     }
     const evidence = `running, streaming ${m.streaming}, clients ${m.clients}`;
-    return capture ? manual(`${evidence}. ${afterReboot ? 'Without touching the Shield after reboot, start' : 'Start'} a Home Line call or approved recording. Verify the consumer receives PCM audio frames and have a person confirm audible speech. See the Shield cutover runbook for consumer-side evidence.`) : pass(evidence);
+    return capture ? manual(`${evidence}. ${afterReboot ? 'Without touching the Shield after reboot, start' : 'Start'} a Home Line call or approved recording. Verify the consumer receives PCM audio frames and have a person confirm audible speech.`) : pass(evidence);
   };
   const mic = has('mic-bridge');
   add('mic.status', 'GET /mic/status answers; when enabled the mic service reports healthy', ({ api }) => micCheck(api), mic);
@@ -615,7 +615,7 @@ export function buildChecks(deviceFile, opts = {}) {
     if (!kiosk) return pass(result.evidence);
     const k = await api.control('GET', '/kiosk/status');
     return ok(k) && k.json.ready ? pass(`${result.evidence}; page ready`) : fail(`${result.evidence}; page not ready: ${why(k)}`);
-  }, debug, optIn((o) => o.reboot, 'pass --reboot (stage 8 of the cutover runbook first)'));
+  }, debug, optIn((o) => o.reboot, 'pass --reboot (reboots the device)'));
 
   add('reboot.mic-capture', 'manual proof that the consumer receives audible microphone audio after a verified reboot', ({ api, opts: o, state }) => {
     if (!o.reboot) return skip('pass --reboot and select --only reboot to verify the reboot first');

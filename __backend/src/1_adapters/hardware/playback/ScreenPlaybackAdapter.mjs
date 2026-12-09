@@ -19,7 +19,7 @@
  *   1. **Wake.** Delegated whole to an injected `wakeScreen({target, location})`
  *      seam — power the display on and bring the kiosk forward, and NOTHING
  *      else. This adapter contains no device-control logic of its own: no HA
- *      call, no ADB, no FKB. Composition builds that seam from
+ *      call, no ADB, no kiosk REST. Composition builds that seam from
  *      `deviceService.get(id).powerOn()` + `prepareForContent()`, the SAME
  *      closure the reading path already uses on this same Shield.
  *   2. **Tell the room.** A `{ type: 'lesson.open', sessionId, learnerId }`
@@ -46,8 +46,8 @@
  * step is a CONTENT LOAD (`device.loadContent(screenPath, contentQuery)`).
  * With the empty query a lesson dispatch wants, `hasContentQuery` is false, so
  * WS-first delivery is skipped (`wsSkipReason: 'no-content'`) and it always
- * falls through to `FullyKioskContentAdapter.load`, which issues an
- * UNCONDITIONAL FKB `loadURL`. That is a page load on every dispatch, warm TV
+ * falls through to the content adapter's `load`, which issues an
+ * UNCONDITIONAL kiosk page load. That is a page load on every dispatch, warm TV
  * included — and a page load drops the screen's WebSocket, which is the very
  * socket `lesson.open` has to arrive on. The room would be reloading at the
  * exact moment it was told, every single time.
@@ -64,7 +64,7 @@
  * With no page load there is no socket to lose, so the room is normally
  * already listening and this returns on its first look. It is kept as a short
  * belt-and-braces check for the case the wake genuinely cannot fix: a cold
- * boot where FKB is still starting and the SPA has not mounted at all. Budget
+ * boot where the kiosk app is still starting and the SPA has not mounted at all. Budget
  * is small (5s) precisely because it is no longer load-bearing — a child
  * standing in front of a black TV has concluded it is broken long before a
  * long timeout would expire.

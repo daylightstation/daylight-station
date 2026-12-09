@@ -1,32 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DeviceRemoteAdministrationService } from '#apps/admin/DeviceRemoteAdministrationService.mjs';
 
-const EDITABLE_SETTING_KEYS = [
-  'startURL',
-  'screenBrightness',
-  'screensaverBrightness',
-  'screensaverWallpaperURL',
-  'keepScreenOn',
-  'preventSleepWhileScreenOff',
-  'setWifiWakelock',
-  'reloadOnWifiOn',
-  'reloadOnInternet',
-  'waitInternetOnReload',
-  'restartOnCrash',
-  'reloadOnScreenOn',
-  'reloadOnScreensaverStop',
-  'skipReloadIfStartUrlShowing',
-  'autoplayAudio',
-  'autoplayVideos',
-  'enableFullscreenVideos',
-  'enableZoom',
-  'reloadPageFailure',
-  'reloadOnIdle',
-  'reloadEachSeconds',
-  'timeToRestartUnresponsiveWebview',
-  'screensaverTimeout',
-];
-
 const ACTIONS = [
   'screen-on',
   'screen-off',
@@ -37,8 +11,6 @@ const ACTIONS = [
   'reset-webview',
   'foreground',
   'restart-app',
-  'screensaver-start',
-  'screensaver-stop',
   'kiosk-lock',
   'kiosk-unlock',
   'maintenance-enable',
@@ -54,13 +26,11 @@ function buildGateway(overrides = {}) {
   return {
     readStatus: vi.fn(async () => ({ device: { id: 'tablet' }, summary: {}, details: {} })),
     captureScreenshot: vi.fn(async () => ({ buffer: Buffer.from('png'), contentType: 'image/png' })),
-    readSettings: vi.fn(async () => ({
-      startURL: 'https://example.test/',
-      keepScreenOn: true,
-      authPassword: 'never-return-this',
-      wifiKey: 'also-secret',
-      keyboardShowSuggestions: true,
-    })),
+    readTypedSettings: vi.fn(async () => [
+      { key: 'webview.loadTimeoutSec', type: 'integer', value: 20 },
+      { key: 'webview.immersive', type: 'boolean', value: true },
+      { key: 'webview.homeLabel', type: 'string', value: 'Home' },
+    ]),
     executeAction: vi.fn(async () => ({ status: 'OK' })),
     writeSetting: vi.fn(async () => ({ status: 'OK' })),
     ...overrides,
@@ -97,47 +67,29 @@ describe('DeviceRemoteAdministrationService', () => {
     expect(gateway.captureScreenshot).toHaveBeenCalledWith('tablet');
   });
 
-  it('masks every sensitive key pattern and exposes only the curated settings as editable', async () => {
-    const raw = Object.fromEntries(EDITABLE_SETTING_KEYS.map(key => {
-      if (/^(keep|prevent|setWifi|reloadOnWifi|reloadOnInternet|waitInternet|restartOnCrash|reloadOnScreen|reloadOnScreensaver|skipReload|autoplay|enable)/.test(key)) {
-        return [key, true];
-      }
-      if (key.includes('URL')) return [key, 'https://example.test/'];
-      return [key, 30];
-    }));
-    Object.assign(raw, {
-      authPassword: 'hidden',
-      apiSecret: 'hidden',
-      accessToken: 'hidden',
-      deviceCredential: 'hidden',
-      wifiKey: 'hidden',
-      sebConfigKey: 'hidden',
-      sebExamKey: 'hidden',
-      volumeLicenseKey: 'hidden',
-      keyboardShowSuggestions: true,
-    });
+  it('masks every credential-like key, whatever its type', async () => {
     const service = new DeviceRemoteAdministrationService({
-      gateway: buildGateway({ readSettings: vi.fn(async () => raw) }),
+      gateway: buildGateway({
+        readTypedSettings: vi.fn(async () => [
+          { key: 'auth.password', type: 'string', value: 'hidden' },
+          { key: 'api.secret', type: 'string', value: 'hidden' },
+          { key: 'pairing.accessToken', type: 'string', value: 'hidden' },
+          { key: 'device.credential', type: 'string', value: 'hidden' },
+          { key: 'webview.immersive', type: 'boolean', value: true },
+        ]),
+      }),
     });
 
     const result = await service.getSettings('tablet');
-    const editable = result.settings.filter(setting => setting.editable).map(setting => setting.key);
-    expect(editable.sort()).toEqual([...EDITABLE_SETTING_KEYS].sort());
-    for (const key of [
-      'authPassword', 'apiSecret', 'accessToken', 'deviceCredential',
-      'wifiKey', 'sebConfigKey', 'sebExamKey', 'volumeLicenseKey',
-    ]) {
+    for (const key of ['auth.password', 'api.secret', 'pairing.accessToken', 'device.credential']) {
       expect(result.settings.find(setting => setting.key === key)).toMatchObject({
         value: null,
         sensitive: true,
         editable: false,
       });
     }
-    expect(result.settings.find(setting => setting.key === 'keyboardShowSuggestions')).toMatchObject({
-      value: true,
-      type: 'boolean',
-      editable: false,
-      sensitive: false,
+    expect(result.settings.find(setting => setting.key === 'webview.immersive')).toMatchObject({
+      value: true, type: 'boolean', editable: true, sensitive: false,
     });
     expect(result.settings.map(setting => setting.key)).toEqual(
       [...result.settings.map(setting => setting.key)].sort((left, right) => left.localeCompare(right)),
@@ -154,8 +106,6 @@ describe('DeviceRemoteAdministrationService', () => {
     ['reset-webview', {}, {}],
     ['foreground', {}, {}],
     ['restart-app', {}, {}],
-    ['screensaver-start', {}, {}],
-    ['screensaver-stop', {}, {}],
     ['kiosk-lock', {}, {}],
     ['kiosk-unlock', {}, {}],
     ['maintenance-enable', {}, {}],
@@ -209,16 +159,20 @@ describe('DeviceRemoteAdministrationService', () => {
   });
 
   it.each([
-    ['keepScreenOn', false, false],
-    ['screenBrightness', '255', 255],
-    ['screenBrightness', '', ''],
-    ['screensaverBrightness', null, ''],
-    ['reloadPageFailure', '30', 30],
-    ['screensaverTimeout', 86_400, 86_400],
-    ['startURL', 'https://example.test/path', 'https://example.test/path'],
-    ['screensaverWallpaperURL', 'fully://color#000000', 'fully://color#000000'],
-    ['screensaverWallpaperURL', '', ''],
-  ])('normalizes curated setting %s', async (key, input, expected) => {
+    ['screensaver-start', {}],
+    ['screensaver-stop', {}],
+  ])('refuses %s, which the kiosk app has no equivalent for', async (action, input) => {
+    const gateway = buildGateway();
+    const service = new DeviceRemoteAdministrationService({ gateway });
+    await expectInvalid(service.performAction('tablet', action, input), 'action');
+    expect(gateway.executeAction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['webview.loadTimeoutSec', '30', 30],
+    ['webview.immersive', false, false],
+    ['webview.homeLabel', '  Kitchen  ', 'Kitchen'],
+  ])('normalizes typed setting %s', async (key, input, expected) => {
     const gateway = buildGateway();
     const service = new DeviceRemoteAdministrationService({ gateway });
 
@@ -230,24 +184,16 @@ describe('DeviceRemoteAdministrationService', () => {
   });
 
   it.each([
-    ['keepScreenOn', 'true'],
-    ['screenBrightness', 256],
-    ['screenBrightness', -1],
-    ['screenBrightness', 0.5],
-    ['reloadOnIdle', -1],
-    ['reloadOnIdle', 86_401],
-    ['startURL', 'fully://launcher'],
-    ['screensaverWallpaperURL', 'javascript:alert(1)'],
-    ['wifiKey', 'replacement-secret'],
-    ['authPassword', 'replacement-secret'],
-    ['keyboardShowSuggestions', false],
-    ['injectJsCode', 'alert(1)'],
-  ])('rejects non-curated or invalid setting input %#', async (key, value) => {
+    ['webview.immersive', 'true', 'value'],
+    ['webview.loadTimeoutSec', 0.5, 'value'],
+    ['auth.password', 'replacement-secret', 'key'],
+    ['keepScreenOn', false, 'key'],
+    ['injectJsCode', 'alert(1)', 'key'],
+  ])('rejects an unlisted or invalid setting input %#', async (key, value, field) => {
     const gateway = buildGateway();
     const service = new DeviceRemoteAdministrationService({ gateway });
 
-    await expectInvalid(service.updateSetting('tablet', key, value), key === 'keepScreenOn'
-      || EDITABLE_SETTING_KEYS.includes(key) ? 'value' : 'key');
+    await expectInvalid(service.updateSetting('tablet', key, value), field);
     expect(gateway.writeSetting).not.toHaveBeenCalled();
   });
 
@@ -257,18 +203,18 @@ describe('DeviceRemoteAdministrationService', () => {
     const service = new DeviceRemoteAdministrationService({ gateway, logger });
 
     await service.performAction('tablet', 'speak', { text: 'private words', locale: 'en-US' });
-    await service.updateSetting('tablet', 'startURL', 'https://private.example/path');
+    await service.updateSetting('tablet', 'webview.homeLabel', 'https://private.example/path');
     const logs = JSON.stringify(logger.info.mock.calls);
 
     expect(logs).toContain('tablet');
     expect(logs).toContain('speak');
-    expect(logs).toContain('startURL');
+    expect(logs).toContain('webview.homeLabel');
     expect(logs).not.toContain('private words');
     expect(logs).not.toContain('private.example');
   });
 
   it('logs stable failure metadata and rethrows gateway errors', async () => {
-    const error = Object.assign(new Error('private upstream detail'), { code: 'FKB_TIMEOUT' });
+    const error = Object.assign(new Error('private upstream detail'), { code: 'DAYLIGHT_ANDROID_TIMEOUT' });
     const gateway = buildGateway({
       executeAction: vi.fn(async () => { throw error; }),
       writeSetting: vi.fn(async () => { throw error; }),
@@ -277,7 +223,7 @@ describe('DeviceRemoteAdministrationService', () => {
     const service = new DeviceRemoteAdministrationService({ gateway, logger });
 
     await expect(service.performAction('tablet', 'screen-on')).rejects.toBe(error);
-    await expect(service.updateSetting('tablet', 'keepScreenOn', true)).rejects.toBe(error);
+    await expect(service.updateSetting('tablet', 'webview.immersive', true)).rejects.toBe(error);
     expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('private upstream detail');
     expect(logger.warn).toHaveBeenCalledTimes(2);
   });

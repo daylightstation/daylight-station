@@ -47,23 +47,23 @@ describe('WakeAndLoadService with no receiver', () => {
   });
 
   it('keeps the existing WebSocket fallback for a URL failure while a receiver is subscribed', async () => {
-    const { svc, broadcast } = setup({ subscribers: 1, loadResult: { ok: false, error: 'FKB unreachable' } });
+    const { svc, broadcast } = setup({ subscribers: 1, loadResult: { ok: false, error: 'kiosk unreachable' } });
     const result = await svc.execute('tv', { play: 'plex:1' }, { dispatchId: 'd-2', deferredRetry: false });
     expect(queueBroadcasts(broadcast).length).toBeGreaterThan(0);
     expect(result.ok).toBe(true);
   });
 
-  it('re-verify 2: FKB unreachable for both the URL and the base page, still nobody subscribed: Screen not connected, no void broadcast', async () => {
+  it('re-verify 2: kiosk unreachable for both the URL and the base page, still nobody subscribed: Screen not connected, no void broadcast', async () => {
     const loads = vi.fn()
-      .mockResolvedValueOnce({ ok: false, error: 'FKB unreachable' })
-      .mockResolvedValueOnce({ ok: false, error: 'FKB unreachable' });
+      .mockResolvedValueOnce({ ok: false, error: 'kiosk unreachable' })
+      .mockResolvedValueOnce({ ok: false, error: 'kiosk unreachable' });
     const { svc, broadcast } = setup({ subscribers: 0, loads });
     const result = await svc.execute('tv', { play: 'plex:1' }, { dispatchId: 'd-3', deferredRetry: false });
     expect(result).toMatchObject({ ok: false, failedStep: 'load', error: 'Screen not connected' });
     expect(queueBroadcasts(broadcast)).toEqual([]);
   });
 
-  it('re-verify 2: cold FKB whose base page loads keeps the WebSocket fallback', async () => {
+  it('re-verify 2: cold kiosk whose base page loads keeps the WebSocket fallback', async () => {
     const loads = vi.fn()
       .mockResolvedValueOnce({ ok: false, error: 'url failed' })
       .mockResolvedValueOnce({ ok: true });
@@ -85,7 +85,7 @@ describe('WakeAndLoadService with no receiver', () => {
 
   it('fails with the receiver\'s own reason when it rejects the WS fallback', async () => {
     const waitForMessage = vi.fn().mockResolvedValue({ ok: false, code: 'UNSUPPORTED', error: 'The garage screen plays one item at a time' });
-    const { svc } = setup({ subscribers: 1, loadResult: { ok: false, error: 'FKB unreachable' }, waitForMessage });
+    const { svc } = setup({ subscribers: 1, loadResult: { ok: false, error: 'kiosk unreachable' }, waitForMessage });
     const result = await svc.execute('tv', { play: 'plex:1' }, { dispatchId: 'd-6', deferredRetry: false });
     expect(result).toMatchObject({ ok: false, failedStep: 'load', error: 'The garage screen plays one item at a time' });
   });

@@ -5,7 +5,7 @@ import { ScreenAutoplay } from './ScreenRenderer.jsx';
 const hooks=vi.hoisted(()=>({push:vi.fn()}));
 vi.mock("../../../../__capabilities/screen-host/browser/menu-navigation.mjs",()=>({useMenuNavigationContext:()=>({push:hooks.push})}));
 vi.mock('./widgets/builtins.js',()=>({registerBuiltinWidgets:()=>{}}));
-vi.mock('../../lib/fkb.js',async importOriginal=>({...await importOriginal(),bindBackButton:()=>{},enableGlobalKeyCapture:()=>{}}));
+vi.mock('../../lib/kioskBridge.js',async importOriginal=>({...await importOriginal(),bindBackButton:()=>{},enableGlobalKeyCapture:()=>{}}));
 beforeEach(async()=>{vi.spyOn(await import('../../lib/api.mjs'),'DaylightAPI').mockResolvedValue({alias:null});});
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();hooks.push.mockClear();});
 it('preserves the FHE entry and pushes its menu only once in StrictMode',async()=>{

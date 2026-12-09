@@ -1,12 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createExcursionProbes } from './deviceApi.mjs';
-import { AndroidForegroundProbe } from '#adapters/devices/AndroidForegroundProbe.mjs';
 import { DaylightAndroidForegroundProbe } from '#adapters/devices/DaylightAndroidForegroundProbe.mjs';
 
 const TOKEN = 'tok-super-secret';
 const devices = {
-  shield: { content_control: { provider: 'fully-kiosk', host: 'fully.test', fallback: { provider: 'adb', host: 'fully.test', port: 5555 } } },
-  'shield-no-adb': { content_control: { provider: 'fully-kiosk', host: 'fully.test' } },
+  'adb-only': { content_control: { provider: 'websocket', fallback: { provider: 'adb', host: 'panel.test', port: 5555 } } },
   tablet: { content_control: { provider: 'daylight-android', host: 'kiosk.test', port: 8780, auth_ref: 'daylight-android' } },
   'tablet-no-host': { content_control: { provider: 'daylight-android', auth_ref: 'daylight-android' } },
   pc: { content_control: { provider: 'websocket' } },
@@ -21,17 +19,13 @@ function build({ httpClient } = {}) {
     getHouseholdAuth: vi.fn(() => ({ tablet: { token: TOKEN } })),
   };
   const probeFor = createExcursionProbes({
-    configService, httpClient: http, kioskPackage: 'de.ozerov.fully', logger: { debug() {}, info() {}, warn() {} },
+    configService, httpClient: http, kioskPackage: 'daylight-android', logger: { debug() {}, info() {}, warn() {} },
   });
   return { probeFor, configService, http };
 }
 
 describe('excursion probes by provider', () => {
-  it('gives a fully-kiosk device with ADB the ADB probe, as before', () => {
-    expect(build().probeFor('shield')).toBeInstanceOf(AndroidForegroundProbe);
-  });
-
-  it.each(['shield-no-adb', 'pc', 'missing', 'tablet-no-host'])('gives %s no probe', (id) => {
+  it.each(['adb-only', 'pc', 'missing', 'tablet-no-host'])('gives %s no probe', (id) => {
     expect(build().probeFor(id)).toBeNull();
   });
 
@@ -40,7 +34,7 @@ describe('excursion probes by provider', () => {
     const probe = probeFor('tablet');
 
     expect(probe).toBeInstanceOf(DaylightAndroidForegroundProbe);
-    await expect(probe.foreground()).resolves.toEqual({ package: 'de.ozerov.fully', activity: '' });
+    await expect(probe.foreground()).resolves.toEqual({ package: 'daylight-android', activity: '' });
     const [url, config] = http.get.mock.calls[0];
     expect(url).toBe('http://kiosk.test:8780/lockdown');
     expect(config.headers['X-Daylight-Token']).toBe(TOKEN);

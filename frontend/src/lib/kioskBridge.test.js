@@ -1,21 +1,31 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { launchIntent, launchAndroidTarget } from './fkb.js';
+import { launchIntent, launchAndroidTarget } from './kioskBridge.js';
 
 const PKG = 'com.retroarch.aarch64';
 const ACT = 'com.retroarch.browser.retroactivity.RetroActivityFuture';
 const HEAD = `intent:#Intent;component=${PKG}/${ACT};`;
 
-/** Install a mock FKB bridge and return its spies. */
+/**
+ * Install a fake `window.daylight` and return spies that read back what the
+ * module sent: `startIntent` gets each intent URI, `startApplication` each bare
+ * package, both decoded from the JSON `daylight.launch` receives.
+ */
 function mockBridge() {
   const startIntent = vi.fn();
   const startApplication = vi.fn();
-  global.fully = { startIntent, startApplication };
-  return { startIntent, startApplication };
+  const launch = vi.fn((json) => {
+    const request = JSON.parse(json);
+    if (request.intent) startIntent(request.intent);
+    else startApplication(...(request.activity ? [request.package, request.activity] : [request.package]));
+    return true;
+  });
+  global.daylight = { launch };
+  return { startIntent, startApplication, launch };
 }
 
-describe('fkb launchIntent', () => {
+describe('kioskBridge launchIntent', () => {
   afterEach(() => {
-    delete global.fully;
+    delete global.daylight;
     vi.restoreAllMocks();
   });
 
@@ -144,13 +154,13 @@ describe('fkb launchIntent', () => {
   });
 
   it('returns false without throwing when the bridge is absent', () => {
-    expect(typeof global.fully).toBe('undefined');
+    expect(typeof global.daylight).toBe('undefined');
     expect(() => launchIntent(PKG, ACT, { ROM: '/a.gb' })).not.toThrow();
     expect(launchIntent(PKG, ACT, { ROM: '/a.gb' })).toBe(false);
   });
 
-  it('returns false when fully lacks startIntent', () => {
-    global.fully = {};
+  it('returns false when the bridge lacks launch', () => {
+    global.daylight = { screen: vi.fn() };
     expect(launchIntent(PKG, ACT, { ROM: '/a.gb' })).toBe(false);
   });
 
@@ -161,9 +171,9 @@ describe('fkb launchIntent', () => {
   });
 });
 
-describe('fkb launchAndroidTarget', () => {
+describe('kioskBridge launchAndroidTarget', () => {
   afterEach(() => {
-    delete global.fully;
+    delete global.daylight;
     vi.restoreAllMocks();
   });
 
@@ -218,7 +228,7 @@ describe('fkb launchAndroidTarget', () => {
   it('returns false for an empty target and when the bridge is absent', () => {
     mockBridge();
     expect(launchAndroidTarget({})).toBe(false);
-    delete global.fully;
+    delete global.daylight;
     expect(launchAndroidTarget({ action: 'x' })).toBe(false);
   });
 });

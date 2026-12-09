@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DaylightAndroidArcadeGameOverlay } from './DaylightAndroidArcadeGameOverlay.mjs';
-import { DeviceRoutedArcadeGameOverlay } from './DeviceRoutedArcadeGameOverlay.mjs';
 import { DaylightAndroidArcadeKioskClient } from './DaylightAndroidArcadeKioskClient.mjs';
 
 let posts;
@@ -116,29 +115,5 @@ describe('DaylightAndroidArcadeGameOverlay - teardown', () => {
   it('reports failure when the device rejects the clear', async () => {
     answer = () => ({ ok: false, code: 'UNREACHABLE', error: 'connect ECONNREFUSED' });
     expect(await overlay().disarm('tv')).toBe(false);
-  });
-});
-
-describe('DeviceRoutedArcadeGameOverlay', () => {
-  const fake = () => ({ arm: vi.fn(async () => true), disarm: vi.fn(async () => true) });
-
-  it('sends each device to the overlay registered for it', async () => {
-    const fully = fake();
-    const daylight = fake();
-    const routed = new DeviceRoutedArcadeGameOverlay({ overlayByDevice: new Map([['den-tv', fully], ['tv', daylight]]) });
-
-    expect(await routed.arm('tv', 'https://x/film.html')).toBe(true);
-    expect(await routed.disarm('den-tv')).toBe(true);
-
-    expect(daylight.arm).toHaveBeenCalledWith('tv', 'https://x/film.html');
-    expect(fully.disarm).toHaveBeenCalledWith('den-tv');
-    expect(fully.arm).not.toHaveBeenCalled();
-    expect(daylight.disarm).not.toHaveBeenCalled();
-  });
-
-  it('does nothing for a device with no overlay', async () => {
-    const routed = new DeviceRoutedArcadeGameOverlay({ overlayByDevice: new Map() });
-    expect(await routed.arm('art-panel', 'https://x/film.html')).toBe(false);
-    expect(await routed.disarm('art-panel')).toBe(false);
   });
 });

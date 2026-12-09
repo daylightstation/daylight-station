@@ -2,7 +2,6 @@
 export class LegacyHomeAutomationService {
   constructor({
     tvGateway = null,
-    kioskGateway = null,
     taskerGateway = null,
     remoteExecGateway = null,
     homeStateService = null,
@@ -16,7 +15,7 @@ export class LegacyHomeAutomationService {
     logger = console,
   } = {}) {
     Object.assign(this, {
-      tvGateway, kioskGateway, taskerGateway, remoteExecGateway, homeStateService,
+      tvGateway, taskerGateway, remoteExecGateway, homeStateService,
       gallerySource, artSource, buildPhotoTitle, formatPhotoDate, orderPeopleByFace,
       random, clock, logger,
     });
@@ -104,7 +103,6 @@ export class LegacyHomeAutomationService {
       ok: true,
       adapters: {
         tv: { configured: !!this.tvGateway, locations: this.tvGateway?.getLocations?.() || [], metrics: this.tvGateway?.getMetrics?.() },
-        kiosk: { configured: this.kioskGateway?.isConfigured?.() || false, metrics: this.kioskGateway?.getMetrics?.() },
         tasker: { configured: this.taskerGateway?.isConfigured?.() || false, metrics: this.taskerGateway?.getMetrics?.() },
         remoteExec: { configured: this.remoteExecGateway?.isConfigured?.() || false, metrics: this.remoteExecGateway?.getMetrics?.() },
       },

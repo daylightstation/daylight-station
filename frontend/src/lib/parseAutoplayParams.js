@@ -82,7 +82,7 @@ const ACTION_MAPPINGS = {
     return { play: { contentId: toContentId(value), ...config } };
   },
   random: (value, config) => ({ play: { contentId: toContentId(value), random: true, ...config } }),
-  // Queue-op form used by WakeAndLoadService's FKB-URL fallback for NFC
+  // Queue-op form used by WakeAndLoadService's URL-load fallback for NFC
   // triggers (?play-next=plex:123&op=play-next). Emitted as media:queue-op —
   // ScreenActionHandler routes it to the active Player or mounts a fresh one.
   'play-next': (value, config) => ({ queueOp: { op: 'play-next', contentId: toContentId(value), ...config } }),
@@ -168,7 +168,7 @@ export function parseAutoplayParams(searchString, supportedActions) {
     };
   }
 
-  // Aimed Add reaches cold/FKB receivers as ?queue=<id>&op=add. Plain
+  // Aimed Add reaches cold (URL-loaded) receivers as ?queue=<id>&op=add. Plain
   // ?queue remains the legacy autoplay route, but this explicit operation must
   // reach the same owner-routed queue-op handler as its warm WS equivalent.
   if (supportedActions.includes('queue') && queryEntries.queue && queryEntries.op === 'add') {

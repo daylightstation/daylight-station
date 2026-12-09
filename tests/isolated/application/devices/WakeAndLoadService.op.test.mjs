@@ -199,13 +199,13 @@ describe('WakeAndLoadService — WS-first liveness gate', () => {
     });
   });
 
-  it('skips WS-first when liveness reports stale, falls back to FKB URL', async () => {
+  it('skips WS-first when liveness reports stale, falls back to the kiosk URL', async () => {
     livenessService.isFresh.mockReturnValue(false);
     const result = await svc.execute('tv', { queue: 'plex:1' });
 
     expect(eventBus.waitForMessage).toHaveBeenCalledTimes(1); // URL receiver applied-ack
     expect(device.loadContent).toHaveBeenCalled();
-    expect(result.steps.load.method).toBe('fkb-fallback');
+    expect(result.steps.load.method).toBe('url-fallback');
     expect(result.steps.load.wsSkipped).toBe('handler-stale');
   });
 
@@ -223,7 +223,7 @@ describe('WakeAndLoadService — WS-first liveness gate', () => {
     const result = await svc.execute('tv', { queue: 'plex:1' });
 
     expect(eventBus.waitForMessage).toHaveBeenCalledTimes(1); // URL receiver applied-ack
-    expect(result.steps.load.method).toBe('fkb-fallback');
+    expect(result.steps.load.method).toBe('url-fallback');
     expect(result.steps.load.wsSkipped).toBe('no-subscribers');
   });
 

@@ -233,10 +233,10 @@ export class Device {
   /**
    * Turn the device's display on or off via the content-control adapter.
    *
-   * Display-only (FKB screenOn/screenOff) — distinct from powerOn/powerOff,
+   * Display-only (the kiosk's screenOn/screenOff) — distinct from powerOn/powerOff,
    * which drive device_control display power (e.g. HA TV scripts). Used by the
-   * piano-kiosk screensaver where the tablet IS the display and FKB controls
-   * its backlight. Optional capability — returns an error result when the
+   * piano-kiosk screensaver where the tablet IS the display and the kiosk app
+   * controls its backlight. Optional capability — returns an error result when the
    * content control does not implement screen control.
    *
    * @param {boolean} on - true = screenOn, false = screenOff
@@ -255,12 +255,11 @@ export class Device {
   }
 
   /**
-   * Read the device's real content-control status (for FKB: the live
-   * `getDeviceInfo` → `{ ready, screenOn, currentUrl, ... }`).
+   * Read the device's real content-control status
+   * (`{ ready, screenOn, currentUrl, ... }`).
    *
-   * This is the VERIFY read that defeats FKB's 200/login silent-success: after a
-   * screenOn/screenOff command, callers re-read the ACTUAL screen state rather
-   * than trusting the command ack. Used by PianoScreenAuthorityService.
+   * This is the VERIFY read: after a screenOn/screenOff command, callers
+   * re-read the ACTUAL screen state rather than trusting the command ack. Used by PianoScreenAuthorityService.
    *
    * Returns a `{ ready:false }` stub when no content control (or no getStatus)
    * is configured, so callers can treat "unknown" as not-ready without a throw.
@@ -348,13 +347,13 @@ export class Device {
   /**
    * Prepare device for content loading
    * @param {Object} [options] - Forwarded to the underlying IContentControl impl.
-   *   See FullyKioskContentAdapter.prepareForContent for supported keys (e.g.
+   *   See DaylightAndroidContentAdapter.prepareForContent for supported keys (e.g.
    *   `skipCameraCheck`).
    * @returns {Promise<Object>}
    */
   async prepareForContent(options = {}) {
     this.#logger.debug?.('device.prepareForContent.start', { id: this.#id, hasContentControl: !!this.#contentControl });
-    // For Fully Kiosk: screenOn + toForeground
+    // For the kiosk app: screenOn + foreground
     if (this.#contentControl?.prepareForContent) {
       const result = await this.#contentControl.prepareForContent(options);
       this.#logger.debug?.('device.prepareForContent.done', { id: this.#id, result });
@@ -370,7 +369,7 @@ export class Device {
    * @param {Object} [query] - Query parameters
    * @param {Object} [options] - Adapter-level options forwarded to
    *   contentControl.load (e.g. `{ verifyAsync: true }` for fire-and-forget
-   *   FKB URL verification on the wake-and-load path).
+   *   URL verification on the wake-and-load path).
    * @returns {Promise<Object>}
    */
   async loadContent(path, query = {}, options = {}) {

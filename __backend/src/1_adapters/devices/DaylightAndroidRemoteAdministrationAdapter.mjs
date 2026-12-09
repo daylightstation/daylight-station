@@ -13,9 +13,8 @@ const BYTES_PER_MB = 1024 * 1024;
 
 /**
  * Admin action name → [route, params → body, request options].
- * The names are the ones the Admin console sends for either provider. The
- * screensaver actions are absent on purpose: this app has no screensaver (the
- * piano page owns its own), so they are refused as INVALID_ACTION.
+ * The names are the ones the Admin console sends. An unknown name is refused
+ * as INVALID_ACTION.
  */
 const ACTION_ROUTES = Object.freeze({
   'screen-on': ['/screen', () => ({ on: true })],
@@ -38,9 +37,6 @@ const ACTION_ROUTES = Object.freeze({
   'launch-app': ['/launch', ({ package: packageName }) => ({ package: packageName })],
   reboot: ['/device/reboot'],
 });
-
-/** Admin actions this app has no equivalent for; the console hides them. */
-const UNSUPPORTED_ACTIONS = Object.freeze(['screensaver-start', 'screensaver-stop']);
 
 /**
  * The app's setting types are exactly STRING, BOOLEAN and INTEGER. They are
@@ -129,8 +125,6 @@ export class DaylightAndroidRemoteAdministrationAdapter extends IDeviceRemoteAdm
       device: target.device,
       summary: normalizeSummary(details),
       details,
-      companionApps: [],
-      unsupportedActions: [...UNSUPPORTED_ACTIONS],
     };
   }
 
@@ -143,14 +137,6 @@ export class DaylightAndroidRemoteAdministrationAdapter extends IDeviceRemoteAdm
       fail('Device did not return a PNG screenshot', 'INVALID_RESPONSE');
     }
     return { buffer, contentType: 'image/png', capturedAt: new Date().toISOString() };
-  }
-
-  /**
-   * @returns {Promise<Object>} key → current value, the shape the Fully
-   *   adapter returns, built from the app's list of setting descriptors.
-   */
-  async readSettings(deviceId) {
-    return Object.fromEntries((await this.#settings(deviceId)).map(setting => [setting.key, setting.value]));
   }
 
   /**
@@ -291,7 +277,7 @@ function first(source, ...keys) {
 const megabytes = value => (typeof value === 'number' && Number.isFinite(value) ? value * BYTES_PER_MB : null);
 
 /**
- * The summary keys are the ones the Admin console reads for a Fully device.
+ * The summary keys are the ones the Admin console reads.
  * A field this app does not report is null. Memory is reported in megabytes
  * and converted, since the console formats those two fields as bytes.
  */
@@ -323,7 +309,6 @@ function normalizeSummary(data) {
     kioskLocked: first(data, 'locked'),
     kioskMode: null,
     maintenanceMode: null,
-    screensaver: null,
     foregroundPackage: first(data, 'foreground'),
   };
 }

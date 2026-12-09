@@ -1,4 +1,3 @@
-import { FullyKioskRestClient } from '#adapters/devices/FullyKioskRestClient.mjs';
 import { DaylightAndroidRestClient } from '#adapters/devices/DaylightAndroidRestClient.mjs';
 import { DaylightAndroidArcadeKioskClient } from '../adapters/devices/DaylightAndroidArcadeKioskClient.mjs';
 
@@ -25,30 +24,19 @@ export function createDaylightAndroidRestClient({ deviceId, control = {}, config
 }
 
 /**
- * The kiosk client for one arcade device, chosen by `content_control.provider`.
+ * The kiosk client for one arcade device: the Android kiosk app's client, with
+ * the per-device token from the household auth file (`{ <deviceId>: { token } }`).
  *
- * `daylight-android` gets the Android kiosk app's client, with the per-device
- * token from the household auth file (`{ <deviceId>: { token } }`). Everything
- * else gets Fully's REST client, built exactly as the arcade built it before
- * a second provider existed.
- *
- * @returns {{command: Function}|null} null when a daylight-android device has
- *   no address to call
+ * @returns {{command: Function}|null} null when the device is not on the
+ *   Android kiosk app or has no address to call
  */
 export function createArcadeKioskClient({ deviceId, control = {}, configService, httpClient, logger = console }) {
-  if (control.provider === DAYLIGHT_ANDROID_PROVIDER) {
-    const restClient = createDaylightAndroidRestClient({ deviceId, control, configService, httpClient, logger });
-    if (!restClient) {
-      logger.warn?.('arcade.kiosk.unconfigured', { deviceId, provider: control.provider });
-      return null;
-    }
-    return new DaylightAndroidArcadeKioskClient({ restClient });
+  const restClient = control.provider === DAYLIGHT_ANDROID_PROVIDER
+    ? createDaylightAndroidRestClient({ deviceId, control, configService, httpClient, logger })
+    : null;
+  if (!restClient) {
+    logger.warn?.('arcade.kiosk.unconfigured', { deviceId, provider: control.provider ?? null });
+    return null;
   }
-
-  const password = control.password
-    || (control.auth_ref ? configService?.getHouseholdAuth?.(control.auth_ref)?.password : null);
-  return new FullyKioskRestClient(
-    { host: control.host, port: control.port, password: password || '' },
-    { httpClient, logger },
-  );
+  return new DaylightAndroidArcadeKioskClient({ restClient });
 }

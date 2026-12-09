@@ -484,7 +484,7 @@ describe('DispatchTargetPicker — several screens (PLACE.4a)', () => {
 describe('DispatchTargetPicker — only the screens that can take it, the usual one first', () => {
   beforeEach(() => {
     fleetDevices = [
-      { id: 'livingroom-tv', name: 'Living Room TV', type: 'shield-tv', content_control: { type: 'fully' } },
+      { id: 'livingroom-tv', name: 'Living Room TV', type: 'shield-tv', content_control: { provider: 'daylight-android' } },
       { id: 'speaker-red', name: 'Red Headset', type: 'speaker', fleet: true },
       { id: 'garage-tv', name: 'Garage Gym TV', type: 'linux-pc', fleet: true },
       { id: 'office-tv', name: 'Office Screen', type: 'linux-pc', content_control: { type: 'websocket' } },

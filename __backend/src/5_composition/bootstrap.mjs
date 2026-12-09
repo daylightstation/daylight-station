@@ -192,8 +192,6 @@ import { DeviceFactory } from '#apps/devices/services/DeviceFactory.mjs';
 
 import { ConfigDeviceBlueprintFactory } from '#composition/modules/ConfigDeviceBlueprintFactory.mjs';
 import { HomeAssistantDeviceAdapter } from '#adapters/devices/HomeAssistantDeviceAdapter.mjs';
-import { FullyKioskContentAdapter } from '#adapters/devices/FullyKioskContentAdapter.mjs';
-import { FullyKioskVolumeAdapter } from '#adapters/devices/FullyKioskVolumeAdapter.mjs';
 import { DaylightAndroidContentAdapter } from '#adapters/devices/DaylightAndroidContentAdapter.mjs';
 import { DaylightAndroidVolumeAdapter } from '#adapters/devices/DaylightAndroidVolumeAdapter.mjs';
 import { WebSocketContentAdapter } from '#adapters/devices/WebSocketContentAdapter.mjs';
@@ -201,7 +199,6 @@ import { PhoneInboxContentAdapter } from '#adapters/devices/PhoneInboxContentAda
 import { getPhoneInboxService } from '#composition/modules/phoneInbox.mjs';
 import { SshOsAdapter } from '#adapters/devices/SshOsAdapter.mjs';
 import { AdbAdapter } from '#adapters/devices/AdbAdapter.mjs';
-import { ResilientContentAdapter } from '#adapters/devices/ResilientContentAdapter.mjs';
 import { ScreenAddressResolver } from '#adapters/devices/ScreenAddressResolver.mjs';
 
 // Camera imports
@@ -934,12 +931,7 @@ export function createProxyService(config) {
  * Create home automation adapters
  * @param {Object} config
  * @param {Object} [config.haGateway] - Home Assistant adapter (from composition root)
- * @param {Object} [config.kiosk] - Kiosk config
- * @param {string} [config.kiosk.host] - Kiosk device host
- * @param {number} [config.kiosk.port] - Kiosk port
- * @param {string} [config.kiosk.password] - Kiosk password
- * @param {string} [config.kiosk.daylightHost] - Daylight host for kiosk
- * @param {Object} [config.httpClient] - System HttpClient for the kiosk and tasker adapters
+ * @param {Object} [config.httpClient] - System HttpClient for the tasker adapter
  * @param {Object} [config.tasker] - Tasker config
  * @param {string} [config.tasker.host] - Tasker device host
  * @param {number} [config.tasker.port] - Tasker port
@@ -1016,7 +1008,7 @@ export function createCameraServices(config) { return owned_createCameraServices
  * @param {Object} config
  * @param {Object} config.devicesConfig - Device configurations keyed by device ID
  * @param {Object} config.haGateway - Home Assistant gateway (for device_control)
- * @param {Object} [config.httpClient] - HTTP client for Fully Kiosk API
+ * @param {Object} [config.httpClient] - HTTP client for the Android kiosk app API
  * @param {Object} [config.wsBus] - WebSocket broadcast service
  * @param {Object} [config.remoteExec] - Remote execution service (for SSH)
  * @param {string} [config.daylightHost] - Base URL for content loading
@@ -1050,11 +1042,8 @@ export async function createDeviceServices(config) {
       deviceControl: (adapterConfig, deps) => new HomeAssistantDeviceAdapter(adapterConfig, deps),
       sshOs: (adapterConfig, deps) => new SshOsAdapter(adapterConfig, deps),
       adb: (adapterConfig, deps) => new AdbAdapter(adapterConfig, deps),
-      fullyKiosk: (adapterConfig, deps) => new FullyKioskContentAdapter(adapterConfig, deps),
-      fullyKioskVolume: (adapterConfig, deps) => new FullyKioskVolumeAdapter(adapterConfig, deps),
       daylightAndroid: (adapterConfig, deps) => new DaylightAndroidContentAdapter(adapterConfig, deps),
       daylightAndroidVolume: (adapterConfig, deps) => new DaylightAndroidVolumeAdapter(adapterConfig, deps),
-      resilient: (adapterConfig, deps) => new ResilientContentAdapter(adapterConfig, deps),
       websocket: (adapterConfig, deps) => new WebSocketContentAdapter(adapterConfig, deps),
       phoneInbox: (adapterConfig, deps) => new PhoneInboxContentAdapter(adapterConfig, { ...deps, inbox: getPhoneInboxService({ logger }) }),
     },

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildIntentUri } from './fkb.js';
+import { buildIntentUri } from './kioskBridge.js';
 
 const PKG = 'com.retroarch.aarch64';
 const ACT = 'com.retroarch.browser.retroactivity.RetroActivityFuture';

@@ -17,8 +17,6 @@ import { DeviceContentDispatchService } from '#apps/devices/services/DeviceConte
 import { DeviceRecoveryService } from '#apps/devices/services/DeviceRecoveryService.mjs';
 import { DevicePlaybackPrepareService } from '#apps/devices/services/DevicePlaybackPrepareService.mjs';
 import { AndroidExcursionGuard } from '#apps/devices/services/AndroidExcursionGuard.mjs';
-import { AdbAdapter } from '#adapters/devices/AdbAdapter.mjs';
-import { AndroidForegroundProbe } from '#adapters/devices/AndroidForegroundProbe.mjs';
 import { DaylightAndroidForegroundProbe } from '#adapters/devices/DaylightAndroidForegroundProbe.mjs';
 import { DaylightAndroidRestClient } from '#adapters/devices/DaylightAndroidRestClient.mjs';
 import { NodeApplicationScheduler } from '#adapters/scheduling/NodeApplicationScheduler.mjs';
@@ -34,16 +32,17 @@ const EXCURSION_POLICIES = Object.freeze({
   'com.android.tv.settings': { allow: ['.accessories.'], maxMs: 10 * 60_000 },
 });
 
-/** The package AndroidExcursionGuard recognises as "the kiosk is in front". */
-const EXCURSION_KIOSK_PACKAGE = 'de.ozerov.fully';
+/**
+ * The name AndroidExcursionGuard recognises as "the kiosk is in front". The
+ * app reports `kioskInForeground` itself and each device has its own package,
+ * so the probe answers with this name instead of the package.
+ */
+const EXCURSION_KIOSK_PACKAGE = 'daylight-android';
 
 /**
- * A foreground probe per kiosk device, built on first use.
- *
- * A Fully Kiosk device is probed over ADB, so it needs an `adb` fallback. A
- * device on the Android kiosk app is asked through its control API and needs
- * none; it reports the kiosk itself, so the probe answers with the guard's
- * kiosk package whatever the app's own package is.
+ * A foreground probe per kiosk device, built on first use. A device on the
+ * Android kiosk app is asked through its control API; any other device has
+ * no probe and is not guarded.
  */
 export function createExcursionProbes({ configService, httpClient = null, kioskPackage = EXCURSION_KIOSK_PACKAGE, logger }) {
   const probes = new Map();
@@ -64,10 +63,7 @@ export function createExcursionProbes({ configService, httpClient = null, kioskP
         logger,
       });
     }
-    const fallback = control?.provider === 'fully-kiosk' ? control.fallback : null;
-    return fallback?.provider === 'adb' && fallback.host
-      ? new AndroidForegroundProbe({ adbAdapter: new AdbAdapter({ host: fallback.host, port: fallback.port }, { logger }), logger })
-      : null;
+    return null;
   };
   return (deviceId) => {
     if (!probes.has(deviceId)) probes.set(deviceId, build(deviceId));

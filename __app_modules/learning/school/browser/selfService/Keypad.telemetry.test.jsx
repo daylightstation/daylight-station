@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import Keypad from "./Keypad.jsx";
 
-vi.mock("../../../../../frontend/src/lib/fkb.js", () => ({ screenOff: vi.fn() }));
+vi.mock("../../../../../frontend/src/lib/kioskBridge.js", () => ({ screenOff: vi.fn() }));
 vi.mock("../schoolLog.js", () => ({
   schoolLog: { selfService: vi.fn(), selfServiceDebug: vi.fn(), selfServiceError: vi.fn() },
 }));

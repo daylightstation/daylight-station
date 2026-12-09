@@ -2,7 +2,7 @@
  * Audio Probe Strategies
  *
  * Multiple strategies for capturing audio level from a MediaStream.
- * The NVIDIA Shield TV (Fully Kiosk Browser / Android WebView) returns
+ * The NVIDIA Shield TV (Android WebView) returns
  * zero from RTCPeerConnection loopback stats. This module provides
  * three alternative approaches, tried in order until one detects audio.
  *

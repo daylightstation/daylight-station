@@ -10,7 +10,7 @@ import Keypad, { REJECT_WORD } from "./Keypad.jsx";
 import { useSelfService } from "./useSelfService.js";
 import { schoolLog } from "../schoolLog.js";
 
-vi.mock("../../../../../frontend/src/lib/fkb.js", () => ({ screenOff: vi.fn() }));
+vi.mock("../../../../../frontend/src/lib/kioskBridge.js", () => ({ screenOff: vi.fn() }));
 vi.mock("../schoolLog.js", () => ({
   schoolLog: { selfService: vi.fn(), selfServiceDebug: vi.fn(), selfServiceError: vi.fn() },
 }));

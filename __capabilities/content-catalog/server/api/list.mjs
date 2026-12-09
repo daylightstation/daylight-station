@@ -108,7 +108,7 @@ export function toListItem(item, { capabilities } = {}) {
     list: item.actions?.list ?? computedList
   };
 
-  // Android items are client-side only (FKB app launch) — pass through directly
+  // Android items are client-side only (kiosk app launch) — pass through directly
   if (item.android) base.android = item.android;
 
   // Action properties from Item (check item.actions for open, display, launch)
@@ -123,7 +123,7 @@ export function toListItem(item, { capabilities } = {}) {
     base.launch = { contentId: item.id };
   }
 
-  // Include intent data on launch items so FKB clients can launch directly without ADB
+  // Include intent data on launch items so kiosk clients can launch directly without ADB
   if (base.launch && item.launchIntent) {
     base.launch.intent = item.launchIntent;
   }

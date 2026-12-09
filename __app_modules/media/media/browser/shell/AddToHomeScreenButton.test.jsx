@@ -5,7 +5,7 @@ import { MantineProvider } from '@mantine/core';
 import { DispatchContext } from "../cast/DispatchProvider.jsx";
 
 const bridge = { canPinMedia: vi.fn(() => false), pinMedia: vi.fn(() => ({ accepted: true })) };
-vi.mock("../../../../../frontend/src/lib/fkb.js", () => ({
+vi.mock("../../../../../frontend/src/lib/kioskBridge.js", () => ({
   canPinMedia: (...args) => bridge.canPinMedia(...args),
   pinMedia: (...args) => bridge.pinMedia(...args),
 }));

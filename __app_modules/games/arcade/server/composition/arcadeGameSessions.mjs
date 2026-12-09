@@ -24,9 +24,7 @@ import { parseBezel, choosePlacement } from "../domain/value-objects/OverlayPlac
 import { resolveOverlayConfig } from "../domain/value-objects/OverlaySessionFields.mjs";
 import { FleetArcadeGameSessionAnnouncer } from "../adapters/eventbus/FleetArcadeGameSessionAnnouncer.mjs";
 import { CompositeArcadeGameSessionAnnouncer } from "../adapters/eventbus/CompositeArcadeGameSessionAnnouncer.mjs";
-import { FullyKioskArcadeGameOverlay } from "../adapters/devices/FullyKioskArcadeGameOverlay.mjs";
 import { DaylightAndroidArcadeGameOverlay } from "../adapters/devices/DaylightAndroidArcadeGameOverlay.mjs";
-import { DeviceRoutedArcadeGameOverlay } from "../adapters/devices/DeviceRoutedArcadeGameOverlay.mjs";
 import { OverlayArcadeGameSessionAnnouncer } from "../application/runtime/OverlayArcadeGameSessionAnnouncer.mjs";
 import { KioskArcadeGameTerminator } from "../adapters/devices/KioskArcadeGameTerminator.mjs";
 import { KioskArcadeGameSpeaker } from "../adapters/devices/KioskArcadeGameSpeaker.mjs";
@@ -168,7 +166,7 @@ export function createArcadeGameSessionTracking(config) {
   // source and the overlay driver.
   const kioskByDevice = new Map();
   for (const [deviceId, device] of polledDevices) {
-    // Fully's REST client, or the Android kiosk app's, by the device's provider.
+    // The Android kiosk app's client; null for a device on any other provider.
     const client = createArcadeKioskClient({
       deviceId, control: device.content_control || {}, configService, httpClient, logger,
     });
@@ -183,21 +181,15 @@ export function createArcadeGameSessionTracking(config) {
   // get a client here, so no code path can put a film on a screen that did not
   // ask for one.
   //
-  // The film is a web page the kiosk renders over other apps: Fully's web
-  // overlay setting, or the Android kiosk app's web overlay route. Each device
-  // gets the driver for its own kiosk client.
+  // The film is a web page the Android kiosk app renders over other apps,
+  // through its web overlay route.
   const overlayDevices = polledDevices.filter(([, d]) => d?.arcade_session_overlay === true).map(([id]) => id);
-  const overlayClients = (wanted) => new Map(overlayDevices
-    .filter((id) => (kioskByDevice.get(id)?.provider === 'daylight-android') === wanted)
-    .map((id) => [id, kioskByDevice.get(id)]));
-  const fullyOverlay = new FullyKioskArcadeGameOverlay({ clientsByDevice: overlayClients(false), httpClient, logger });
-  const daylightOverlay = new DaylightAndroidArcadeGameOverlay({ clientsByDevice: overlayClients(true), httpClient, logger });
   const overlayAnnouncer = (overlayDevices.length && daylightHost)
     ? new OverlayArcadeGameSessionAnnouncer({
-      overlay: new DeviceRoutedArcadeGameOverlay({
-        overlayByDevice: new Map(overlayDevices.map((id) => [
-          id, kioskByDevice.get(id)?.provider === 'daylight-android' ? daylightOverlay : fullyOverlay,
-        ])),
+      overlay: new DaylightAndroidArcadeGameOverlay({
+        clientsByDevice: new Map(overlayDevices.map((id) => [id, kioskByDevice.get(id)])),
+        httpClient,
+        logger,
       }),
       buildUrl: (deviceId) => `${daylightHost}${overlayPath}?device=${encodeURIComponent(deviceId)}`,
       logger,

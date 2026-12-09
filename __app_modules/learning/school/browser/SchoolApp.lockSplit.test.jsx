@@ -107,7 +107,7 @@ vi.mock("../../../../frontend/src/hooks/useShutdownLock.js", () => ({
   useShutdownLock: () => ({ locked: false }),
   ShutdownBlackout: () => null,
 }));
-vi.mock("../../../../frontend/src/lib/fkb.js", () => ({ screenOff: vi.fn(() => true) }));
+vi.mock("../../../../frontend/src/lib/kioskBridge.js", () => ({ screenOff: vi.fn(() => true) }));
 
 const side = () => document.querySelector('.school-lock-split').getAttribute('data-side');
 const slots = () => [...document.querySelectorAll('.school-selfservice__slot')].map((el) => el.textContent);

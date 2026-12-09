@@ -484,7 +484,7 @@ export function makeReadingSessionHandler({
     // IT IS NOT A VERDICT, AND AN EARLIER VERSION OF THIS LINE PRETENDED IT
     // WAS. A `broadcastLikelyMissed` boolean derived from a 1.5s threshold was
     // wrong on its face: `prepareForContent` spends ~13.5s on the HEALTHY path
-    // (FKB foreground verification alone took 11.97s in the incident), so a TV
+    // (kiosk foreground verification alone took 11.97s in the incident), so a TV
     // that was already on, already subscribed, and received the broadcast
     // perfectly would still have been flagged and warned about. A field that
     // fires on every ordinary tap teaches you to ignore it.

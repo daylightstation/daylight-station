@@ -3,7 +3,7 @@ import { ConfigMediaScreenCatalog } from './ConfigMediaScreenCatalog.mjs';
 
 const devices = {
   devices: {
-    'livingroom-tv': { name: 'Living Room TV', location: 'Living Room', type: 'shield-tv', content_control: { provider: 'fully-kiosk' }, device_control: { provider: 'ha' } },
+    'livingroom-tv': { name: 'Living Room TV', location: 'Living Room', type: 'shield-tv', content_control: { provider: 'daylight-android' }, device_control: { provider: 'ha' } },
     'garage-tv': { name: 'Garage TV', location: 'Garage', type: 'linux-pc', fleet: {} },
     'kitchen-relay': { name: 'Kitchen Relay', type: 'kitchen-relay' },
     'speaker-red': { name: 'Red Headset', location: "Kids' Rooms", type: 'speaker' },

@@ -73,7 +73,7 @@ export class RetroArchArcadeGameObservationSource extends IArcadeGameObservation
     if (foreground === null) {
       // REST is the reboot-stable primary, not a single point of failure. ADB's
       // focused activity is an independent presence signal and keeps the meter
-      // alive through a Fully Kiosk API outage.
+      // alive through a kiosk API outage.
       const focused = await this.#focusedApp();
       if (!focused.available) {
         this.#cpu.delete(deviceId);

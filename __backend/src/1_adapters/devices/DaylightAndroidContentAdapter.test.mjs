@@ -952,7 +952,7 @@ describe('DaylightAndroidContentAdapter', () => {
   describe('healAudioBridge', () => {
     it('reports no mic bridge on a device without the capability', async () => {
       const { adapter, rest } = makeAdapter({ 'GET /capabilities': ok({ capabilities: ['webview-host'] }) });
-      await expect(adapter.healAudioBridge()).resolves.toEqual({ ok: true, companions: [], reason: 'no-mic-bridge' });
+      await expect(adapter.healAudioBridge()).resolves.toEqual({ ok: true, reason: 'no-mic-bridge' });
       expect(routes(rest)).toEqual(['GET /capabilities']);
     });
 
