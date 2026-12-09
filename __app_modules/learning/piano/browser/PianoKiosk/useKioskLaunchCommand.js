@@ -194,7 +194,7 @@ export function useKioskLaunchCommand({
     if (!launched) {
       // Kiosk bridge absent (a laptop tab) or the URI was rejected.
       logger().error('launch-failed', { contentId, target });
-      publishResult({ contentId, ...attemptEcho(msg), ok: false, error: 'fkb_unavailable' });
+      publishResult({ contentId, ...attemptEcho(msg), ok: false, error: 'kiosk_bridge_unavailable' });
       return;
     }
 

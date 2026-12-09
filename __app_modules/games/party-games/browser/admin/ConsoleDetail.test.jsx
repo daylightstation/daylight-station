@@ -77,8 +77,8 @@ describe('ConsoleDetail launch controls', () => {
       const second = h.send.mock.calls[1][0].attemptId;
       expect(second).not.toBe(first);
 
-      act(() => h.resultHandlers[0]({ deviceId: 'yellow-room-tablet', contentId: ALLOWED, ok: false, error: 'fkb_unavailable', attemptId: first }));
-      expect(screen.queryByText(/not running the kiosk browser/)).toBeNull();
+      act(() => h.resultHandlers[0]({ deviceId: 'yellow-room-tablet', contentId: ALLOWED, ok: false, error: 'kiosk_bridge_unavailable', attemptId: first }));
+      expect(screen.queryByText(/kiosk app on the device is not answering/)).toBeNull();
 
       act(() => h.resultHandlers[0]({ deviceId: 'yellow-room-tablet', contentId: ALLOWED, ok: true, attemptId: second }));
       expect(await screen.findByText('Launched.')).toBeInTheDocument();
@@ -107,8 +107,8 @@ describe('ConsoleDetail launch controls', () => {
     wrap(<ConsoleDetail />);
     fireEvent.click(await screen.findByRole('button', { name: 'Launch' }));
 
-    h.resultHandlers[0]({ deviceId: 'yellow-room-tablet', contentId: ALLOWED, ok: false, error: 'fkb_unavailable' });
-    expect(await screen.findByText(/not running the kiosk browser/)).toBeInTheDocument();
+    h.resultHandlers[0]({ deviceId: 'yellow-room-tablet', contentId: ALLOWED, ok: false, error: 'kiosk_bridge_unavailable' });
+    expect(await screen.findByText(/kiosk app on the device is not answering/)).toBeInTheDocument();
   });
 
   it('surfaces a success result', async () => {

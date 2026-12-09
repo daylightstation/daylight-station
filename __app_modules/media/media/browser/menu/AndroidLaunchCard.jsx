@@ -44,7 +44,7 @@ const AndroidLaunchCard = ({ android, title, image, onClose }) => {
     }
 
     if (!isKioskBridgeAvailable()) {
-      logger.info('android-launch.fkb-unavailable', { package: android.package });
+      logger.info('android-launch.bridge-unavailable', { package: android.package });
       setStatus('unavailable');
       return;
     }

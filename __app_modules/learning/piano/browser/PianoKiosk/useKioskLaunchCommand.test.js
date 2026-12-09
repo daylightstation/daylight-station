@@ -195,7 +195,7 @@ describe('useKioskLaunchCommand', () => {
     await deliver({ deviceId: 'yellow-room-tablet', contentId: CONTENT });
 
     await waitFor(() => expect(h.send).toHaveBeenCalledWith(
-      expect.objectContaining({ ok: false, error: 'fkb_unavailable' })
+      expect.objectContaining({ ok: false, error: 'kiosk_bridge_unavailable' })
     ));
   });
 
