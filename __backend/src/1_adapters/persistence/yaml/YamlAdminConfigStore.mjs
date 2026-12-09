@@ -11,7 +11,6 @@ import {
   writeFileAtomic,
 } from '#system/utils/FileIO.mjs';
 
-const SYSTEM_AUTH_PROBES = ['api_key', 'token', 'key', 'secret', 'password'];
 const DUMP_OPTS = { indent: 2, lineWidth: -1, noRefs: true, sortKeys: false };
 const ADMIN_ID_TO_APP = {
   fitness: 'fitness', finance: 'finance', gratitude: 'gratitude', shopping: 'harvest',
@@ -218,13 +217,12 @@ export class YamlAdminConfigStore extends IAdminConfigStore {
   readIntegrations() { return this.#readYaml('household/integrations.yml', {}); }
   readServices() { return this.#readYaml('system/config/services.yml', {}); }
   // Whether a credential is held, asked of the secrets provider (never the files).
-  // System auth is keyed by field, so a provider counts when it holds a usual one.
   getProviderAuthLocations(provider) {
     const config = this.#configService;
     if (!config) return { household: false, system: false };
     return {
       household: config.getHouseholdAuth(provider) != null,
-      system: SYSTEM_AUTH_PROBES.some(key => config.getSystemAuth(provider, key) != null),
+      system: Object.keys(config.getSystemAuthService(provider) ?? {}).length > 0,
     };
   }
 

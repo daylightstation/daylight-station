@@ -334,7 +334,8 @@ describe('phone-inbox token check over the Infisical overlay', () => {
     expect(check('phone', YAML_PHONE)).toBe(true);
     expect(check('phone', NEW_PHONE)).toBe(true);
     expect(readFresh).toHaveBeenCalledWith('daylight-android');
-    expect(config.refreshHouseholdAuth('daylight-android')).toBeNull();
+    // the file provider answers a refresh itself (it re-reads that one file)
+    expect(typeof (await config.refreshHouseholdAuth('daylight-android'))?.refreshed).toBe('boolean');
   });
 
   it('refresh is single-flight and at most once per 30 s per name', async () => {

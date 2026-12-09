@@ -314,8 +314,6 @@ export async function getConciergeConfig() {
  * Lookup order (mirrors tools/cli/buxfer.cli.mjs):
  *   1. BUXFER_EMAIL + BUXFER_PASSWORD env vars
  *   2. the household `buxfer` credential, via the secrets provider
- *
- * The dockerExec param is overridable for testing.
  */
 
 

@@ -24,6 +24,9 @@
 
 set -u
 
+# Where this hook lives, resolved before any cd: the secrets CLI is looked up beside it.
+HOOK_ROOT=$(cd "$(dirname "$(readlink -f "$0")")/../../.." 2>/dev/null && pwd)
+
 repo_root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$repo_root" || exit 0
 
@@ -86,11 +89,21 @@ deny() {
 
 # ------------------------------------------------------- 1) FKB password ----
 BASE=$(grep -E '^DAYLIGHT_BASE_PATH=' "$(local_file .env)" 2>/dev/null | cut -d= -f2- | tr -d '"')
-# Asked of the secrets provider, never read from a file: the credential may be
-# encrypted or live in Infisical. An unavailable provider means no password to scan for.
-FKB_PW_CMD="${SECRET_GUARD_FKB_PASSWORD_CMD:-node tools/cli/secrets.cli.mjs get household fullykiosk password}"
-PW=$(DAYLIGHT_BASE_PATH="$BASE" sh -c "$FKB_PW_CMD" 2>/dev/null | head -n 1)
-if [ -n "$BASE" ]; then
+# Asked of the secrets provider first (the credential may be encrypted or live in
+# Infisical). A checkout or build without the `get` command falls back to reading
+# the plain file; if neither yields a password the scan is skipped, loudly.
+if [ -n "${SECRET_GUARD_FKB_PASSWORD_CMD:-}" ]; then
+  PW=$(sh -c "$SECRET_GUARD_FKB_PASSWORD_CMD" 2>/dev/null | head -n 1)
+else
+  PW=$(DAYLIGHT_BASE_PATH="$BASE" node "$HOOK_ROOT/tools/cli/secrets.cli.mjs" get household fullykiosk password 2>/dev/null | head -n 1)
+  if [ -z "$PW" ] && [ -n "$BASE" ] && [ -f "$BASE/data/household/auth/fullykiosk.yml" ]; then
+    PW=$(grep -E '^password:' "$BASE/data/household/auth/fullykiosk.yml" | sed 's/^password:[[:space:]]*//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')
+  fi
+  if [ -z "$PW" ] && [ -n "$BASE" ]; then
+    echo "secret-guard: FKB password lookup failed; FKB scan skipped" >&2
+  fi
+fi
+if :; then
   if [ -n "$PW" ]; then
     if printf '%s' "$SCAN" | grep -qF -- "$PW"; then
       deny "the commits being pushed contain the FKB password (source: the household fullykiosk credential). Tracked docs must keep the placeholder."

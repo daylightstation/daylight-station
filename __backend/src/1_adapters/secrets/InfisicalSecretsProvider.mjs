@@ -264,6 +264,12 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
     return this.#read('system', platform, this.#data.system[platform]?.[key], () => this.#fallback.getSystemAuth(platform, key));
   }
 
+  getSystemAuthService(platform) {
+    const own = this.#data.system[platform];
+    if (own && typeof own === 'object' && Object.keys(own).length > 0) return clone(own);
+    return this.#fallback?.getSystemAuthService?.(platform) ?? null;
+  }
+
   getUserAuth(username, service) {
     return this.#read('user', service, this.#data.users[username]?.[service], () => this.#fallback.getUserAuth(username, service));
   }

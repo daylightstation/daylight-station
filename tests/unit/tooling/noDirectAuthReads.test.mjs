@@ -12,7 +12,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 //   - a path built from segments:     path.join(dir, 'household', 'auth', 'plex')
 // auth/login is login STATE (moved to account/login by the migration), kept readable for
 // one release as a fallback in the account repositories; it is not a credential file.
-const AUTH_READ = /auth\/(?!login\b)[a-z0-9_.-]+\.yml|\/auth\/\$\{|\bread\(\s*['"`]auth\/(?!login\b)|,\s*['"`]auth['"`]\s*,(?!\s*['"`]status)/;
+const AUTH_READ = /auth\/(?!login\b)[a-z0-9_.-]+\.yml|auth\/\$\{|\bread\(\s*['"`]auth\/(?!login\b)|,\s*['"`]auth['"`]\s*(?:,(?!\s*['"`]status)|\))/;
 
 const EXCLUDED = [
   /^__backend\/src\/1_adapters\/secrets\//,
@@ -24,6 +24,13 @@ const EXCLUDED = [
   // (stat-based reload, token-line persist). Moving it onto the provider needs its own
   // change; remove this entry when it lands.
   /^__capabilities\/content-catalog\/server\/composition\/libby\.mjs$/,
+  // The secret-scan hooks look the FKB password up through the provider first and fall
+  // back to the plain file on a checkout/build that predates the provider CLI; the
+  // fallback names the file on purpose.
+  /^tools\/scripts\/git-hooks\/pre-push$/,
+  /^\.claude\/hooks\/secret-guard\.sh$/,
+  // Validates the auth/ file tree by design (it walks the directories).
+  /^tools\/cli\/auth-validator\.cli\.mjs$/,
   /^__docs\//,
   /\.md$/,
   /^\.superpowers\//,

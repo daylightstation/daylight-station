@@ -1,3 +1,13 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+
+// DAYLIGHT_BASE_PATH from the repo-root .env, the way the media CLIs find it.
+function readRepoDotEnv(key) {
+  const file = fileURLToPath(new URL('../../../../.env', import.meta.url));
+  try { return existsSync(file) ? dotenv.parse(readFileSync(file))[key] || undefined : undefined; } catch { return undefined; }
+}
+
 /**
  * Buxfer credentials without the app server or the bootstrap chain: env first,
  * else the household `buxfer` credential from the secrets provider of the data dir.
@@ -6,7 +16,8 @@ export async function readBuxferCredsDirect({ env = process.env, openSecretsFn =
   if (env.BUXFER_EMAIL && env.BUXFER_PASSWORD) {
     return { email: env.BUXFER_EMAIL, password: env.BUXFER_PASSWORD };
   }
-  const dataDir = env.DAYLIGHT_DATA_PATH || (env.DAYLIGHT_BASE_PATH ? `${env.DAYLIGHT_BASE_PATH}/data` : null);
+  const base = env.DAYLIGHT_BASE_PATH || (env === process.env ? readRepoDotEnv('DAYLIGHT_BASE_PATH') : undefined);
+  const dataDir = env.DAYLIGHT_DATA_PATH || (base ? `${base}/data` : null);
   if (!dataDir) {
     throw new Error('Buxfer credentials missing: set BUXFER_EMAIL+BUXFER_PASSWORD or DAYLIGHT_BASE_PATH.');
   }

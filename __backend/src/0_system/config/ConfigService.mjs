@@ -619,6 +619,17 @@ export class ConfigService {
   }
 
   /**
+   * The whole system credential for a platform (copy of its field map), or null.
+   * @param {string} platform
+   * @returns {object|null}
+   */
+  getSystemAuthService(platform) {
+    if (this.#secretsHandler) return this.#secretsHandler.getSystemAuthService(platform);
+    const map = this.#config.systemAuth?.[platform];
+    return map ? { ...map } : null;
+  }
+
+  /**
    * Get the first messaging platform configured for a household app
    * @param {string|null} householdId - Household ID, defaults to default household
    * @param {string} appName - App name (nutribot, journalist, etc.)

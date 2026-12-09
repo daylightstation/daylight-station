@@ -28,6 +28,7 @@ export class EncryptedSecretsError extends Error {
 }
 
 const META = ENCRYPTION_META;
+const REFRESH_INTERVAL_MS = 30_000;
 
 export class EncryptedYamlSecretsProvider extends ISecretsProvider {
   #dataDir;
@@ -40,6 +41,8 @@ export class EncryptedYamlSecretsProvider extends ISecretsProvider {
   #system = {};
   #households = {};
   #users = {};
+  #now;
+  #lastRefresh = new Map();
 
   /**
    * @param {string} dataDir
@@ -49,7 +52,7 @@ export class EncryptedYamlSecretsProvider extends ISecretsProvider {
    * @param {object} [opts.env=process.env]
    * @param {Function} [opts.execFile] - for the command key source (tests)
    */
-  constructor(dataDir, { keyConfig, logger = null, env = process.env, execFile } = {}) {
+  constructor(dataDir, { keyConfig, logger = null, env = process.env, execFile, now = Date.now } = {}) {
     super();
     if (!dataDir) throw new Error('EncryptedYamlSecretsProvider requires dataDir');
     if (!keyConfig) throw new Error('EncryptedYamlSecretsProvider requires secrets.encrypted.key');
@@ -58,6 +61,7 @@ export class EncryptedYamlSecretsProvider extends ISecretsProvider {
     this.#logger = logger;
     this.#env = env;
     this.#execFile = execFile;
+    this.#now = now;
   }
 
   async initialize() {
@@ -111,6 +115,31 @@ export class EncryptedYamlSecretsProvider extends ISecretsProvider {
 
   getSecret(key) { return this.#secrets[key] ?? null; }
   getSystemAuth(platform, key) { return this.#system[platform]?.[key] ?? null; }
+  getSystemAuthService(platform) {
+    const map = this.#system[platform];
+    return map && typeof map === 'object' ? { ...map } : null;
+  }
+
+  /**
+   * Re-read and decrypt one household file now (a token rotated on disk).
+   * Synchronous, so the next getHouseholdAuth sees it; at most once per 30 s per file.
+   * @returns {Promise<{refreshed: boolean, reason?: string}>}
+   */
+  refreshHouseholdAuth(householdId, service) {
+    const rel = authFilePath('household', { householdId, service });
+    const at = this.#now();
+    const last = this.#lastRefresh.get(rel);
+    if (last !== undefined && at - last < REFRESH_INTERVAL_MS) {
+      return Promise.resolve({ refreshed: false, reason: 'rate_limited' });
+    }
+    this.#lastRefresh.set(rel, at);
+    let value;
+    try { value = this.#readFile(rel); } catch { return Promise.resolve({ refreshed: false, reason: 'unreadable' }); }
+    if (!value) return Promise.resolve({ refreshed: false, reason: 'unreadable' });
+    (this.#households[householdId] ??= {})[service] = value;
+    return Promise.resolve({ refreshed: true });
+  }
+
   getUserAuth(username, service) { return this.#users[username]?.[service] ?? null; }
   getHouseholdAuth(householdId, service) { return this.#households[householdId]?.[service] ?? null; }
 

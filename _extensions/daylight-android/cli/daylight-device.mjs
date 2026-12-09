@@ -5,7 +5,7 @@
 //   daylight-device help
 //
 // Host and token come from a private file (never the repo):
-//   $DAYLIGHT_ANDROID_TOKENS (a file that tools/private-from-infisical.sh writes)
+//   $DAYLIGHT_ANDROID_TOKENS (a file), else the household daylight-android credential via the secrets provider
 // Ports come from the device file (tools/devices-dir.mjs says where those live).
 //
 // A device whose control.bind is none (the phone) has no control API: every command for
@@ -17,6 +17,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { fleetFromProvider } from './providerFleet.mjs';
 import { devicesDir } from '../tools/devices-dir.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -432,11 +433,9 @@ export function buildRequest(device, ports, parsed) {
   return { url: `http://${device.host}:${port}${parsed.path}`, method: parsed.method, headers, body };
 }
 
+/** The tokens file named by the environment, or null: the fleet then comes from the secrets provider. */
 function tokensPath() {
-  if (process.env.DAYLIGHT_ANDROID_TOKENS) return process.env.DAYLIGHT_ANDROID_TOKENS;
-  // The tokens live in the secrets provider. Run this CLI through
-  // tools/private-from-infisical.sh, which sets DAYLIGHT_ANDROID_TOKENS.
-  throw new Error('no tokens file: run through tools/private-from-infisical.sh (it reads the device file from Infisical), or set DAYLIGHT_ANDROID_TOKENS');
+  return process.env.DAYLIGHT_ANDROID_TOKENS || null;
 }
 
 /** Removes the token from anything about to be printed: a device, a proxy or an error could echo it. */
@@ -568,8 +567,9 @@ export async function main(argv) {
   if (unreachable) throw new Error(unreachable);
   let fleet;
   try {
-    fleet = parse(readFileSync(tokensPath(), 'utf8'));
+    fleet = tokensPath() ? parse(readFileSync(tokensPath(), 'utf8')) : await fleetFromProvider();
   } catch (e) {
+    if (!tokensPath()) throw e;
     // A YAML error quotes the lines around the fault, which can hold a token: pass on the line only.
     if (e?.code === 'ENOENT' || !e?.linePos) throw new Error(e?.code === 'ENOENT' ? 'the tokens file does not exist' : 'tokens file could not be read');
     throw new Error(`tokens file is not valid YAML (line ${e.linePos[0].line})`);

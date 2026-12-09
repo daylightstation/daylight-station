@@ -111,11 +111,28 @@ const MAP_PATH = () => path.join(filterMediaDir(), 'plex-vidangel-map.yml');
 // synchronous loaders below can read from it. Null when it cannot be opened.
 let secrets = null;
 let secretsDir = null;
+let secretsFailure = null; // name/code of why it could not be opened, never a value
 async function ensureSecrets() {
-  let dir;
-  try { dir = resolveDataDir(); } catch { return; }
+  // Look for the data dir without resolveDataDir(), which exits when there is none:
+  // a run on env-supplied tokens needs no data dir at all.
+  const base = process.env.DAYLIGHT_BASE_PATH || readDotEnv('DAYLIGHT_BASE_PATH');
+  const dir = process.env.DAYLIGHT_DATA_DIR || (base ? path.join(base, 'data') : null);
+  if (!dir) return;
   if (secrets && secretsDir === dir) return;
-  try { secrets = await openSecrets({ dataDir: dir }); secretsDir = dir; } catch { secrets = null; }
+  try {
+    secrets = await openSecrets({ dataDir: dir });
+    secretsDir = dir;
+    secretsFailure = null;
+  } catch (err) {
+    secrets = null;
+    secretsFailure = err?.code || err?.name || 'error';
+  }
+}
+
+/** Say why a credential is absent: the provider failing is not the same as nothing stored. */
+function missingCredential(what, hint) {
+  if (secretsFailure) console.error(`Error: secrets provider unavailable: ${secretsFailure}. Cannot read the ${what}.`);
+  else console.error(`Error: no ${what}. ${hint}`);
 }
 
 function loadVidAngelAuth() {
@@ -124,8 +141,7 @@ function loadVidAngelAuth() {
   if (token) return { token, profile: profile || '' };
   const cfg = secrets?.getHouseholdAuth('vidangel');
   if (!cfg?.token) {
-    console.error('Error: no VidAngel token. Set VIDANGEL_TOKEN or store the household `vidangel`');
-    console.error('  credential ({ token, profile }) in the secrets provider.');
+    missingCredential('VidAngel token', 'Set VIDANGEL_TOKEN or store the household `vidangel` credential ({ token, profile }) in the secrets provider.');
     process.exit(1);
   }
   return { token: cfg.token, profile: String(cfg.profile ?? '') };
@@ -156,6 +172,7 @@ function findPlexConfig() {
     host = (env && plexHosts[env]) || plexHosts[hostname()] || (inDocker ? plexHosts.docker : undefined);
   }
   if (!token || !host) {
+    if (!token && secretsFailure) console.error(`Error: secrets provider unavailable: ${secretsFailure}. Cannot read the Plex token.`);
     console.error('Error: could not resolve Plex token/host. Set PLEX_TOKEN and PLEX_HOST.');
     if (!host) {
       console.error(`Tried DAYLIGHT_ENV=${env}, hostname=${hostname()}, docker (only inside a container).`);

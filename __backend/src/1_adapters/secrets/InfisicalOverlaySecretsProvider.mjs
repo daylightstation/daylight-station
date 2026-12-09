@@ -250,6 +250,7 @@ export class InfisicalOverlaySecretsProvider extends ISecretsProvider {
 
   getSecret(key) { return this.#inner.getSecret(key); }
   getSystemAuth(platform, key) { return this.#inner.getSystemAuth(platform, key); }
+  getSystemAuthService(platform) { return this.#inner.getSystemAuthService?.(platform) ?? null; }
   getUserAuth(username, service) { return this.#inner.getUserAuth(username, service); }
 
   // ─── Writes (unchanged: they go to the file provider) ──

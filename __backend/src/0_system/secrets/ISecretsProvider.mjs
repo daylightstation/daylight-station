@@ -32,6 +32,14 @@ export class ISecretsProvider {
   getSystemAuth(platform, key) { throw new Error('Not implemented'); }
 
   /**
+   * The whole system auth map for one platform (copy), or null when there is none.
+   * Providers that cannot enumerate keep this default.
+   * @param {string} platform
+   * @returns {object|null}
+   */
+  getSystemAuthService(platform) { return null; }
+
+  /**
    * Set system-level auth
    * @param {string} platform - Platform name
    * @param {string} key - Auth key

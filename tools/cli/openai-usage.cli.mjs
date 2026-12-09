@@ -276,7 +276,9 @@ function dataDir() {
 // The system `openai` credential, read through the secrets provider once per run
 // (runCli loads it before any command) so the key helpers below stay synchronous.
 let systemAuth = {};
+let authFailure = null; // name/code of a provider boot failure, never a value
 async function loadSystemAuth() {
+  authFailure = null;
   const secrets = await openSecrets({ dataDir: dataDir() });
   systemAuth = {
     api_key: secrets.getSystemAuth('openai', 'api_key'),
@@ -298,6 +300,7 @@ function adminKey(flags) {
 
 function appKey() {
   const key = authFile().api_key || process.env.OPENAI_API_KEY;
+  if (!key && authFailure) throw new Error(`secrets provider unavailable: ${authFailure}`);
   if (!key) throw new Error('No app key in the system `openai` credential (api_key) or $OPENAI_API_KEY');
   return String(key).trim();
 }
@@ -398,7 +401,7 @@ function labelFns(list, allowed, names) {
 
 export async function runCli(argv, out = console.log) {
   const { command, flags } = parseArgs(argv);
-  if (command && command !== 'help') await loadSystemAuth().catch(() => {});
+  if (command && command !== 'help') await loadSystemAuth().catch((e) => { authFailure = e?.code || e?.name || 'error'; });
   const since = flags.since || defaultSince();
   const until = flags.until || null;
   const emit = (rows, columns, footer) => {

@@ -5,6 +5,8 @@ import { ISecretsProvider } from '#system/secrets/ISecretsProvider.mjs';
 import { fileExists, loadYamlFromPath, saveYamlToPath } from '#system/utils/FileIO.mjs';
 import { loadAuthTree, authFilePath } from './authTree.mjs';
 
+const REFRESH_INTERVAL_MS = 30_000;
+
 /**
  * Plain-text YAML secrets provider (layout: see authTree.mjs).
  *
@@ -19,19 +21,22 @@ export class YamlSecretsProvider extends ISecretsProvider {
   #systemAuth = {};
   #userAuth = {};
   #householdAuth = {};
+  #now;
+  #lastRefresh = new Map();
 
   /**
    * @param {string} dataDir - Path to data directory
    * @param {object} [opts]
    * @param {object} [opts.logger]
    */
-  constructor(dataDir, { logger = null } = {}) {
+  constructor(dataDir, { logger = null, now = Date.now } = {}) {
     super();
     if (!dataDir) {
       throw new Error('YamlSecretsProvider requires dataDir');
     }
     this.#dataDir = dataDir;
     this.#logger = logger;
+    this.#now = now;
   }
 
   async initialize() {
@@ -76,6 +81,30 @@ export class YamlSecretsProvider extends ISecretsProvider {
 
   getSystemAuth(platform, key) {
     return this.#systemAuth[platform]?.[key] ?? null;
+  }
+
+  getSystemAuthService(platform) {
+    const map = this.#systemAuth[platform];
+    return map && typeof map === 'object' ? { ...map } : null;
+  }
+
+  /**
+   * Re-read one household file now (a token rotated on disk). Synchronous, so the
+   * next getHouseholdAuth sees it; at most once per 30 s per file.
+   * @returns {Promise<{refreshed: boolean, reason?: string}>}
+   */
+  refreshHouseholdAuth(householdId, service) {
+    const rel = authFilePath('household', { householdId, service });
+    const at = this.#now();
+    const last = this.#lastRefresh.get(rel);
+    if (last !== undefined && at - last < REFRESH_INTERVAL_MS) {
+      return Promise.resolve({ refreshed: false, reason: 'rate_limited' });
+    }
+    this.#lastRefresh.set(rel, at);
+    const value = this.#loadYaml(rel);
+    if (!value) return Promise.resolve({ refreshed: false, reason: 'unreadable' });
+    (this.#householdAuth[householdId] ??= {})[service] = value;
+    return Promise.resolve({ refreshed: true });
   }
 
   getUserAuth(username, service) {

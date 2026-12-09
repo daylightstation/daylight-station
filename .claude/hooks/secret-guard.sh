@@ -131,11 +131,22 @@ deny() {
 # --- 1) FKB password (read at runtime; never printed) ---
 BASE_PATH=$(grep -E '^DAYLIGHT_BASE_PATH=' "$REPO_ROOT/.env" 2>/dev/null | cut -d= -f2- | tr -d '"')
 [ -n "$BASE_PATH" ] || BASE_PATH=$(grep -E '^DAYLIGHT_BASE_PATH=' "${CLAUDE_PROJECT_DIR:-$REPO_ROOT}/.env" 2>/dev/null | cut -d= -f2- | tr -d '"')
-# Asked of the secrets provider, never read from a file: the credential may be
-# encrypted or live in Infisical. An unavailable provider means no password to scan for.
-FKB_PW_CMD="${SECRET_GUARD_FKB_PASSWORD_CMD:-node tools/cli/secrets.cli.mjs get household fullykiosk password}"
-PW=$(cd "$REPO_ROOT" && DAYLIGHT_BASE_PATH="$BASE_PATH" sh -c "$FKB_PW_CMD" 2>/dev/null | head -n 1)
-if [ -n "$BASE_PATH" ]; then
+# Asked of the secrets provider first (the credential may be encrypted or live in
+# Infisical). A checkout or build without the `get` command falls back to reading
+# the plain file; if neither yields a password the scan is skipped, loudly.
+HOOK_ROOT=$(cd "$(dirname "$(readlink -f "$0")")/../.." 2>/dev/null && pwd)
+if [ -n "${SECRET_GUARD_FKB_PASSWORD_CMD:-}" ]; then
+  PW=$(sh -c "$SECRET_GUARD_FKB_PASSWORD_CMD" 2>/dev/null | head -n 1)
+else
+  PW=$(DAYLIGHT_BASE_PATH="$BASE_PATH" node "$HOOK_ROOT/tools/cli/secrets.cli.mjs" get household fullykiosk password 2>/dev/null | head -n 1)
+  if [ -z "$PW" ] && [ -n "$BASE_PATH" ] && [ -f "$BASE_PATH/data/household/auth/fullykiosk.yml" ]; then
+    PW=$(grep -E '^password:' "$BASE_PATH/data/household/auth/fullykiosk.yml" | sed 's/^password:[[:space:]]*//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')
+  fi
+  if [ -z "$PW" ] && [ -n "$BASE_PATH" ]; then
+    echo "secret-guard: FKB password lookup failed; FKB scan skipped" >&2
+  fi
+fi
+if :; then
   if [ -n "$PW" ]; then
     PW_URI=$(jq -rn --arg v "$PW" '$v|@uri')
     WHERE=$(grep -nF -- "$PW" "$CONTENT" | head -3 | labels)

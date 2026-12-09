@@ -129,6 +129,22 @@ describe('autopush hook', { timeout: 20000 }, () => {
     expect(readFileSync(log(), 'utf8')).toContain('pre-push');
   });
 
+  it('blocks a push that carries the FKB password from the lookup command', () => {
+    optIn();
+    const before = remoteMain();
+    const prev = ENV.SECRET_GUARD_FKB_PASSWORD_CMD;
+    ENV.SECRET_GUARD_FKB_PASSWORD_CMD = 'echo synthetic-fkb-canary';
+    try {
+      const r = commit(work, 'b.txt', 'curl with synthetic-fkb-canary in it');
+      expect(r.stderr).toContain('AUTO-PUSH FAILED');
+      expect(r.stderr).toContain('FKB password');
+      expect(r.stderr).not.toContain('synthetic-fkb-canary');
+      expect(remoteMain()).toBe(before);
+    } finally {
+      ENV.SECRET_GUARD_FKB_PASSWORD_CMD = prev;
+    }
+  });
+
   it('stays blocked after a commit that deletes the flagged file', () => {
     // pre-push scans every added line in origin/main..main, so a scrub commit
     // on top does not clear it; the fix advice says to amend or rebase.

@@ -43,6 +43,12 @@ export class SecretsHandler {
     return this.#provider.getSystemAuth(platform, key);
   }
 
+  getSystemAuthService(platform) {
+    return typeof this.#provider.getSystemAuthService === 'function'
+      ? this.#provider.getSystemAuthService(platform)
+      : null;
+  }
+
   setSystemAuth(platform, key, value) {
     return this.#provider.setSystemAuth(platform, key, value);
   }
