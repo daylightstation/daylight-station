@@ -99,3 +99,17 @@ describe('createSecretsProvider — provider: infisical', () => {
     expect(createSecretsProvider('/tmp/data', {}, {})).toBeInstanceOf(YamlSecretsProvider);
   });
 });
+
+import { EncryptedYamlSecretsProvider } from './EncryptedYamlSecretsProvider.mjs';
+
+describe('createSecretsProvider — provider: encrypted', () => {
+  it('builds the encrypted provider with the configured key source', () => {
+    const p = createSecretsProvider('/tmp/data', { secrets: { provider: 'encrypted', encrypted: { key: { source: 'env', var: 'K' } } } }, { env: {} });
+    expect(p).toBeInstanceOf(EncryptedYamlSecretsProvider);
+  });
+
+  it('without a key source it is a config error', () => {
+    expect(() => createSecretsProvider('/tmp/data', { secrets: { provider: 'encrypted' } }, {}))
+      .toThrow(expect.objectContaining({ code: 'ENCRYPTED_KEY_NOT_CONFIGURED' }));
+  });
+});

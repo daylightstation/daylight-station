@@ -11,7 +11,15 @@ function createFileProvider(dataDir, systemConfig, options = {}) {
   const providerType = systemConfig.secrets?.provider ?? 'yaml';
   switch (providerType) {
     case 'yaml': return new YamlSecretsProvider(dataDir, { logger: options.logger });
-    case 'encrypted': return new EncryptedYamlSecretsProvider(dataDir);
+    case 'encrypted': {
+      const keyConfig = systemConfig.secrets?.encrypted?.key;
+      if (!keyConfig) {
+        throw new ConfigurationError('secrets.provider is encrypted but secrets.encrypted.key is not set', {
+          code: 'ENCRYPTED_KEY_NOT_CONFIGURED', key: 'secrets.encrypted.key',
+        });
+      }
+      return new EncryptedYamlSecretsProvider(dataDir, { keyConfig, logger: options.logger, env: options.env ?? process.env });
+    }
     case 'vault': return new VaultSecretsProvider(systemConfig.secrets?.vault);
     default:
       throw new ConfigurationError(`Unknown secrets provider: ${providerType}`, {
