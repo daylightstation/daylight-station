@@ -32,7 +32,7 @@
  *     plug_entity: switch....                # instrument plug; defaults to speaker_recovery's
  *     max_adapter_resets_per_hour: 2
  *     max_power_cycles_per_hour: 2
- *     max_busy_wait_ms: 1800000              # how long a disruptive rung waits for an idle piano
+ *     max_busy_wait_ms: (unset)              # cap on waiting for an idle piano; unset = wait
  *
  * @module 5_composition/modules/pianoBridgeSupervisor
  */
@@ -42,7 +42,8 @@ import { PianoBridgeHealthProbeAdapter } from "../adapters/bridge/PianoBridgeHea
 import { NodeApplicationScheduler } from '#adapters/scheduling/NodeApplicationScheduler.mjs';
 import { composePianoBridgePush } from "../domain/bridge/pianoBridgePush.mjs";
 import { PianoBridgeSpeakerActionsAdapter } from "../adapters/bridge/PianoBridgeSpeakerActionsAdapter.mjs";
-import { createHaPlugCycle } from "../adapters/bridge/haPlugCycle.mjs";
+import { createHaPlugCycle, resumePlugCycles } from "../adapters/bridge/haPlugCycle.mjs";
+import { createPlugCycleJournal } from "../adapters/bridge/plugCycleJournal.mjs";
 import { PianoBridgeLinkActionsAdapter } from "../adapters/bridge/PianoBridgeLinkActionsAdapter.mjs";
 import { createMidiAdapterControl } from "../adapters/bridge/midiAdapterControl.mjs";
 import { createScreenHold } from "../adapters/bridge/screenHold.mjs";
@@ -83,6 +84,7 @@ export function createPianoBridgeSupervisor({
   restartFactory = (options) => new PianoBridgeLifelineRestartAdapter(options),
   linkActionsFactory = (options) => new PianoBridgeLinkActionsAdapter(options),
   adapterControlFactory = (device) => createMidiAdapterControl(device),
+  plugJournal = undefined,
   wakeHoldSync = undefined,
 } = {}) {
   if (instance) {
@@ -132,13 +134,27 @@ export function createPianoBridgeSupervisor({
   const logStoreBase = sink?.enabled ? logStoreBaseFromSinkUrl(sink.url) : null;
   const queryLogs = logStoreBase ? createLogStoreQuery({ baseUrl: logStoreBase }) : null;
 
+  // A plug cycle cut short by a restart (a deploy) is finished at boot.
+  let journal = plugJournal;
+  if (journal === undefined) {
+    try {
+      journal = createPlugCycleJournal({ file: configService.getRuntimeCachePath('piano/plug-cycle.json', householdId), logger });
+    } catch (err) {
+      journal = null;
+      logger.warn?.('piano.plug-journal.unavailable', { error: String(err?.message ?? err) });
+    }
+  }
+  if (journal && haGateway?.callService) {
+    resumePlugCycles({ haGateway, journal, logger }).catch((err) => logger.error?.('piano.plug.resume-failed', { error: String(err?.message ?? err) }));
+  }
+
   const speakerCfg = piano.speaker_recovery;
   let speaker = null;
   let plugEntity = null;
   if (speakerCfg?.enabled) {
     plugEntity = speakerCfg.plug_entity || null;
     const plugCycle = plugEntity && haGateway?.callService
-      ? createHaPlugCycle({ haGateway, entityId: plugEntity })
+      ? createHaPlugCycle({ haGateway, entityId: plugEntity, journal })
       : null;
     if (!plugCycle) logger.warn?.('piano.speaker.no-plug', { plugEntity, hasHa: !!haGateway?.callService });
     const holdScreen = deviceService?.get && getScreenOverrideService
@@ -169,7 +185,7 @@ export function createPianoBridgeSupervisor({
   if (linkCfg?.enabled) {
     const linkPlugEntity = linkCfg.plug_entity || speakerCfg?.plug_entity || null;
     const linkPlugCycle = linkPlugEntity === plugEntity && speaker?.plugCycle ? speaker.plugCycle
-      : linkPlugEntity && haGateway?.callService ? createHaPlugCycle({ haGateway, entityId: linkPlugEntity }) : null;
+      : linkPlugEntity && haGateway?.callService ? createHaPlugCycle({ haGateway, entityId: linkPlugEntity, journal }) : null;
     const holdScreen = speaker?.holdScreen ?? (deviceService?.get && getScreenOverrideService
       ? createScreenHold({ deviceService, overrides: getScreenOverrideService(), deviceId })
       : null);

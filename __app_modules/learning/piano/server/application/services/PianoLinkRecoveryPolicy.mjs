@@ -18,7 +18,9 @@
  *                      the instrument on the adapter's USB port; skipped without a plug
  *
  * Each rung is judged by a fresh echo of a probe note. Rungs 2 and 3 are disruptive
- * and wait for an idle instrument; a rung that has to wait is not skipped.
+ * and wait for an idle instrument for as long as it takes: with OUT dead the piano
+ * still sounds from its own keys, so a lesson in progress loses less than a reboot
+ * and a power cut under the child's hands (2026-12-09).
  *
  * @module learning/piano/server/application/services/PianoLinkRecoveryPolicy
  */
@@ -37,8 +39,8 @@ export const LINK_POLICY_DEFAULTS = Object.freeze({
   giveUpBackoffMs: 60 * 60_000,
   maxAdapterResetsPerHour: 2,
   maxPowerCyclesPerHour: 2,
-  /** How long a disruptive rung may wait for an idle instrument before it runs anyway. */
-  maxBusyWaitMs: 30 * 60_000,
+  /** How long a disruptive rung may wait for an idle instrument before it runs anyway. Never, by default. */
+  maxBusyWaitMs: Infinity,
   adapterResetAvailable: false,
   powerCycleAvailable: false,
 });

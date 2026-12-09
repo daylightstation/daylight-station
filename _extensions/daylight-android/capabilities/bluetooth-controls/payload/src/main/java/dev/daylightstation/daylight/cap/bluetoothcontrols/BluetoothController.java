@@ -24,6 +24,11 @@ public final class BluetoothController {
         /** The adapter's power switch. A port whose policy has no `power` action never sees this call. */
         default boolean setEnabled(boolean enabled) throws Exception { return false; }
         default Policy policy() { return Policy.ROLES; }
+        /**
+         * The only addresses this tablet may pair or connect to, upper-case. Empty means
+         * no list: any device may. Unpair and disconnect are never limited by it.
+         */
+        default java.util.Set<String> allowedAddresses() { return java.util.Collections.emptySet(); }
         boolean reply(String address, boolean accept, String pin) throws Exception;
     }
 
@@ -107,6 +112,11 @@ public final class BluetoothController {
                     String address = ((String) rawAddress).toUpperCase(Locale.US);
                     if (port.policy().manageableOnly && !manageable(address))
                         return error("unsupported_device", "Select a discovered game controller");
+                    boolean adds = "pair".equals(action) || "connect".equals(action)
+                            || ("pairing".equals(action) && body.optBoolean("accept"));
+                    java.util.Set<String> allowed = port.allowedAddresses();
+                    if (adds && !allowed.isEmpty() && !allowed.contains(address))
+                        return error("not_allowed", "This tablet only connects to its approved devices");
                     if ("pair".equals(action)) {
                         if (body.has("confirm") && !(body.opt("confirm") instanceof Boolean)) return invalid("confirm must be a boolean");
                         accepted = body.optBoolean("confirm") ? port.pair(address, true) : port.pair(address);

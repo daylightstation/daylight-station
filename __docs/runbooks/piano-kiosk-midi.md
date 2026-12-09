@@ -586,10 +586,33 @@ fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or clo
 - **Why rung 3 follows rung 2.** After a Jamcorder reboot the piano stayed silent on
   USB (`usb.in` 0) until the piano itself was power-cycled.
 - **Disruptive rungs wait for an idle piano.** Rungs 2 and 3 wait while keys are
-  arriving (the doctor's `bytesInSinceLast`) or a Studio take is playing. They wait at
-  most 30 minutes, then run anyway. An unreadable activity counts as busy.
+  arriving (the doctor's `bytesInSinceLast`) or a Studio take is playing, for as long as
+  that lasts. With OUT dead the piano still sounds from its own keys; a reboot and a power
+  cut under a child in a lesson cost more (2026-12-09). `max_busy_wait_ms` sets a cap if
+  one is ever wanted. An unreadable activity counts as busy.
 - **The tablet doctor goes first.** While `/doctor` reports `fixing`, the supervisor does
   nothing: two radio bounces at once fight.
+- **The doctor no longer re-pairs by itself** (shell 45). Automatic fixes and the page's
+  Reconnect stop at L2. L3 (forget the Jamcorder and pair again) runs only from
+  `POST /doctor/fix?from=…`. Unattended, Android's pairing consent is never answered on
+  the kiosk, so every automatic L3 left the Jamcorder unpaired (five times on 2026-12-09).
+- **Only approved devices** (shell 46). `bluetooth.allowedMacs` in the device file lists the
+  instrument link and the speaker. The panel refuses to pair, connect or accept a pairing
+  with anything else (`not_allowed`); unpair and disconnect stay open. Empty allows any.
+  Added after someone at the panel pointed the MIDI link at a gamepad. To add a device,
+  change the setting over the control API (`POST /settings`) and in the device file.
+- **Verified live** 2026-12-09 22:12Z, after one of the Jamcorder's own timed reboots:
+  `one-way`, rung 1 `linkCycle`, then `recovered` 26 s later, with nobody involved.
+- **One ladder at a time.** The speaker ladder (§7b) and this one share the tablet's
+  radio and the piano plug. When either runs a radio or plug action, the other neither
+  acts nor judges until that action's check window ends. In the first live outage
+  (2026-12-09 21:17Z) rung 1 restored the echo in 60 s. Twelve seconds later a speaker
+  radio cycle broke it again.
+- **A plug cycle survives a restart.** The cycle is written to
+  `piano/plug-cycle.json` in the runtime cache before power goes off, and cleared once
+  it is back on. At boot the supervisor turns back on any plug left in that file
+  (`piano.plug.resumed`). On 2026-12-09 a deploy landed inside the 10 s off window and
+  left the piano unpowered.
 - **Limits.** At most 2 adapter resets and 2 power cycles per rolling hour. Our own power
   cycle reads as "piano off" and does not end the episode. A piano switched off by a
   person does end it, quietly. After a give-up the ladder starts again an hour later.
@@ -608,7 +631,7 @@ link_recovery:
   # plug_entity: switch.<piano plug> # defaults to speaker_recovery.plug_entity
   max_adapter_resets_per_hour: 2
   max_power_cycles_per_hour: 2
-  max_busy_wait_ms: 1800000
+  # max_busy_wait_ms: unset = disruptive rungs never run while someone plays
 ```
 
 **Reading it:**

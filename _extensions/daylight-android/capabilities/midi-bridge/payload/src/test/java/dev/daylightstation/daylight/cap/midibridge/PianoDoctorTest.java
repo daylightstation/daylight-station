@@ -140,13 +140,13 @@ public class PianoDoctorTest {
         assertTrue("one failing check is not enough", env.rungs.isEmpty());
         env.now += 60_000;
         doctor.tick();
-        assertEquals(3, env.rungs.size());   // L1, L2, L3: nothing heals
+        assertEquals(java.util.Arrays.asList("L1", "L2"), env.rungs);   // nothing heals; no unattended re-pair
         env.now += 60_000;
         doctor.tick();
-        assertEquals("the next automatic fix waits", 3, env.rungs.size());
+        assertEquals("the next automatic fix waits", 2, env.rungs.size());
         env.now += PianoDoctor.AUTO_BACKOFF_MS[0];
         doctor.tick();
-        assertEquals(6, env.rungs.size());
+        assertEquals(4, env.rungs.size());
     }
 
     @Test public void noEchoWithNoRouterToAskIsNotFixedAutomatically() {
@@ -226,5 +226,14 @@ public class PianoDoctorTest {
         assertEquals("Turn the piano off and on again.", s.getString("advice"));
         assertFalse(s.getBoolean("fixing"));
         assertFalse(s.has("check"));
+    }
+
+    @Test public void onlyAPersonOnTheRouteReachesTheRePair() throws Exception {
+        env.linked = false;
+        doctor.fix(null, "page");
+        assertEquals(java.util.Arrays.asList("L1", "L2"), env.rungs);
+        env.rungs.clear();
+        doctor.fix(null, "route");
+        assertEquals(java.util.Arrays.asList("L1", "L2", "L3"), env.rungs);
     }
 }

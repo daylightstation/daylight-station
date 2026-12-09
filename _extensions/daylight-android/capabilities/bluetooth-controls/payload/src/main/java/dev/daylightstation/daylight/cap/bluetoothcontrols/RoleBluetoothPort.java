@@ -66,6 +66,10 @@ public final class RoleBluetoothPort implements BluetoothController.Port {
         controller = new BluetoothController(this, System::currentTimeMillis);
     }
 
+    @Override public java.util.Set<String> allowedAddresses() {
+        return BluetoothControlsCapability.parseAllowed((String) core.settings().get("bluetooth.allowedMacs"));
+    }
+
     /** The link another capability offers under this profile ("audio", "midi"), or null. */
     private BluetoothRole role(String profile) {
         for (BluetoothRole r : core.services().all(BluetoothRole.class)) if (profile.equals(r.profile())) return r;
