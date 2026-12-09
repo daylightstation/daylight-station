@@ -271,6 +271,27 @@ A private slot, or a public slot whose cast never played, ends its session on a 
 
 **Logs.** Each step is `cast.reconnect step=page|power_cycle|repair result=ok|fail|skipped took_sec=<n>` (a skip carries `why=done_once|light_off|not_our_light|no_bond`); a hold is `cast.hold`, a run cut short `cast.reconnect_stopped`, the bond steps `cast.unbonded`, `cast.light_on_for_repair`, `cast.repaired result=ok|fail`, `cast.unpaired`, a resume inside a cast `resume.mid_cast`, the end `cast.ended reason=no_connect|light_off|no_reconnect`. Tests: `tests/test_cast_reconnect.sh`, `tests/test_slot_link.py` (hold).
 
+### Pairing mode and auto re-pair
+
+A speaker the hub powers (`ha_entity_id`, the switch it hangs on) can carry how it enters pairing mode, and whether the hub re-pairs it on its own:
+
+```yaml
+auto_repair: true                                # re-pair when its pairing drops
+pair_mode: { cycles: 1, off_sec: 4, on_sec: 2, boot_sec: 15 }
+```
+
+`pair_mode` is the speaker's recipe, run through its switch once its bond is removed: `cycles` off/on power cycles (1-10), each off held `off_sec`, on for `on_sec` between cycles (not after the last), then `boot_sec` before the scan for it. Missing keys take one cycle, `CAST_POWER_OFF_SEC` (4) and `CAST_BOOT_SEC` (15). The cast ladder's re-pair (step 3 above) uses the same recipe. A battery speaker or headset has no switch and gets neither key (`validate_config.py` refuses them without `ha_entity_id`).
+
+With `auto_repair: true` the link keeper asks the hub to re-pair the speaker (`playback-hub.sh repair <slot> [adapter] [why]`) when its bond is gone (`why=unpaired`, whether or not anything wants to play), or when something wants it and it has been away for 3 minutes (`why=outage`, `REPAIR_AFTER_SEC`). It asks once an hour per slot. The hub decides:
+
+- **Powered only.** The light must read on. A light that reads off means the speaker is off, not that its pairing dropped: nothing is cycled (`why=unpowered`). A re-pair does turn the light off and on, so a bulb in a room light flickers while it runs.
+- **Not over a cast.** An armed slot is left to its cast's ladder (`why=cast_owns`).
+- **Once an hour, one at a time** (`AUTO_REPAIR_GAP_SEC`, `slots/<N>/.last_auto_repair`, `flock` on `.auto_repair.lock`).
+- **The adapter** is the one the keeper names, else the speaker's bond, else `adapter:` in its config, else the one it last paired on (`slots/<N>/.last_adapter`).
+- It removes the bond, runs the recipe, and pairs, trusts and connects on that adapter with the keeper held off. A failed pair keeps `.cast_unbonded` and raises the same one `cast_unpaired` alert as a cast's re-pair.
+
+**Logs.** `bt.auto_repair_asked why=` (keeper), `bt.auto_repair result=start|ok|fail|skipped why=` (hub), `bt.pair_mode cycles= off_sec= on_sec=`. Tests: `tests/test_auto_repair.sh`, `tests/test_slot_link.py` (`AutoRepair`).
+
 ### Wind-down sessions
 
 An optional device profile plays its primary `queue` in order once, then stops
