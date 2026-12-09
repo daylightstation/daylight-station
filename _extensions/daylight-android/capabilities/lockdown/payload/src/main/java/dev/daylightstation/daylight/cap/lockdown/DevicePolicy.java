@@ -7,15 +7,13 @@ package dev.daylightstation.daylight.cap.lockdown;
  * this app is not the owner); the callers catch.
  */
 interface DevicePolicy {
+    /** The three facts are device-owner's (DeviceAdminAccess); lockNow and reboot are only there. */
     boolean adminActive();
     boolean isOwner();
     /** False on a device that can never have a device admin or a device owner (the Shield). */
     boolean adminFeature();
     boolean lockTaskActive();
     int sdk();
-
-    void lockNow();
-    void reboot();
 
     /** A persistent preferred HOME activity: this component answers Home, with no chooser. */
     void addPersistentPreferredHome(String packageName, String className);

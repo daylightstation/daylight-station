@@ -124,6 +124,7 @@ async function fakeDevice({ id = 'portal', capabilities, faults = {}, settings =
       case 'POST /launch':
         if (body.package === 'com.example.absent') return json(res, 200, { ok: false, error: 'not_installed' });
         s.front = body.package; return json(res, 200, { ok: true, launched: true, component: `${body.package}/.Main` });
+      case 'GET /device-owner': return json(res, 200, { ok: true, adminFeature: true, adminActive: false, deviceOwner: false });
       case 'GET /lockdown': return json(res, 200, { ok: true, enabled: false, locked: false, mode: 'app', deviceOwner: false, homeIsKiosk: false, recallsSinceBoot: 0, foreground: s.front });
       case 'GET /debug/screenshot': res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(Buffer.from('89504e470d0a1a0a0000', 'hex'));
       case 'POST /debug/eval': return json(res, 200, { ok: true, result: 42 });

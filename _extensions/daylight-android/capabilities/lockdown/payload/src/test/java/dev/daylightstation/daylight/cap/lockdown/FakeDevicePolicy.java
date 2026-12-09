@@ -46,8 +46,6 @@ class FakeDevicePolicy implements DevicePolicy {
     @Override public boolean adminFeature() { return adminFeature; }
     @Override public boolean lockTaskActive() { return lockTask; }
     @Override public int sdk() { return sdk; }
-    @Override public void lockNow() { calls.add("lockNow"); }
-    @Override public void reboot() { calls.add("reboot"); }
 
     @Override public void addPersistentPreferredHome(String packageName, String className) {
         mutating("addPersistentPreferredHome " + packageName + "/" + className);

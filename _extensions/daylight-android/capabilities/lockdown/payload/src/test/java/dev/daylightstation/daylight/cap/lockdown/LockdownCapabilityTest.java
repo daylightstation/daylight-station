@@ -173,7 +173,7 @@ public class LockdownCapabilityTest {
             assertTrue("missing " + route, core.router().routes().contains(route));
         }
         assertNotNull(core.services().find(LockdownControl.class));
-        assertNotNull(core.services().find(DeviceAdminAccess.class));
+        assertNull("DeviceAdminAccess is device-owner's", core.services().find(DeviceAdminAccess.class));
         assertNotNull(core.services().find(InputLock.class));
         assertNotNull(core.services().find(PackageGate.class));
     }
@@ -238,23 +238,6 @@ public class LockdownCapabilityTest {
         assertEquals(1, call("GET", "/lockdown", null).getJSONArray("exemptions").length());
         control.revoke("com.example.installer");
         assertEquals(0, call("GET", "/lockdown", null).getJSONArray("exemptions").length());
-    }
-
-    @Test public void rebootWithoutDeviceOwnerIsUnsupported() {
-        try {
-            core.services().find(DeviceAdminAccess.class).reboot();
-            fail("expected UnsupportedException");
-        } catch (dev.daylightstation.daylight.core.UnsupportedException e) {
-            assertEquals("device owner required", e.getMessage());
-        }
-        assertFalse(core.services().find(DeviceAdminAccess.class).adminActive());
-        assertFalse(core.services().find(DeviceAdminAccess.class).isOwner());
-        try {
-            core.services().find(DeviceAdminAccess.class).lockNow();
-            fail("expected UnsupportedException");
-        } catch (dev.daylightstation.daylight.core.UnsupportedException e) {
-            assertEquals("device admin required", e.getMessage());
-        }
     }
 
     @Test public void statusIsServedFromMemoryWithEveryContractField() throws Exception {

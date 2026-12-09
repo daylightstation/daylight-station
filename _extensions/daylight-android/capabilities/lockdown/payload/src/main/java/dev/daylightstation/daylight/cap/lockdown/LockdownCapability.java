@@ -121,21 +121,6 @@ public final class LockdownCapability implements Capability, LockdownControl {
         try { c.sendBroadcast(new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)); } catch (Exception ignored) { }
     };
 
-    private final DeviceAdminAccess admin = new DeviceAdminAccess() {
-        @Override public boolean adminActive() { OwnerPolicy o = owner; return o != null && o.adminActive(); }
-        @Override public boolean isOwner() { OwnerPolicy o = owner; return o != null && o.isOwner(); }
-        @Override public void lockNow() {
-            OwnerPolicy o = owner;
-            if (o == null) throw new UnsupportedException("device admin required");
-            o.lockNow();
-        }
-        @Override public void reboot() {
-            OwnerPolicy o = owner;
-            if (o == null) throw new UnsupportedException("device owner required");
-            o.reboot();
-        }
-    };
-
     private final InputLock inputLockService = new InputLock() {
         @Override public boolean active() { return inputLock.active(System.currentTimeMillis()); }
         @Override public long revision() { return inputLock.revision(); }
@@ -237,7 +222,6 @@ public final class LockdownCapability implements Capability, LockdownControl {
         });
 
         core.services().provide(LockdownControl.class, this);
-        core.services().provide(DeviceAdminAccess.class, admin);
         core.services().provide(InputLock.class, inputLockService);
         core.services().provide(PackageGate.class, gate);
 
@@ -414,7 +398,8 @@ public final class LockdownCapability implements Capability, LockdownControl {
         ownPackage = ctx.getPackageName();
         trail = new ForegroundTrail(ownPackage);
         DevicePolicy policy = devicePolicyForTest;
-        owner = new OwnerPolicy(policy != null ? policy : new AndroidDevicePolicy(ctx), ownPackage);
+        // The admin and owner facts are device-owner's, which this capability requires.
+        owner = new OwnerPolicy(policy != null ? policy : new AndroidDevicePolicy(ctx, core.services().find(DeviceAdminAccess.class)), ownPackage);
         shield = new StatusBarShield(ctx);
         if (homeAlias == null) homeAlias = new HomeAlias.Android(ctx);
         File stateDir = new File(core.shell().payloadDir(), "state");

@@ -218,8 +218,62 @@ downloading the cores.
 
 ## Daylight app
 
-`_extensions/daylight-android/devices/gametab.yml` is the phone's build without the car
+The device file `gametab.yml` (in the household Android folder,
+`$DAYLIGHT_BASE_PATH/data/household/android/`) is the phone's build without the car
 capabilities and without camera or location actions: a personal device, `control.bind: none`,
 no lockdown. Build and install as in `__docs/reference/android/phone.md`. The backend
 accepts its Play on, Keep and quick inputs only once `gametab` is listed in the household
 devices file, with `content_control.provider: phone-inbox` like the phone.
+
+### Device owner
+
+The build lists `device-owner` (from versionCode 34), so the app can be made device
+owner of the tablet without becoming a kiosk. The capability is described in
+`__docs/reference/android/README.md`, "`device-owner`".
+
+**What it does today: nothing visible.** Nothing locks. There is no lock task, no home
+app change, no hidden package, no user restriction and no disabled status bar: the only
+code that applies owner policy is `lockdown`, and this build does not list it. Being owner
+makes a later lock-down possible (lock task, hiding apps, blocking uninstall, a forced
+home) without a factory reset. It also means:
+
+- Android keeps the app's owner service bound, which starts the app's background service
+  (the one the push link already runs in).
+- Settings shows the device as managed, and the app cannot be uninstalled or have its
+  admin turned off from Settings until ownership is released.
+- An update must keep the same signing key, as every update already does.
+- The household page's `daylight.reboot()` (page bridge, trusted origin only) reboots the
+  tablet once it is owner; before, it answered `false`. Nothing else here reboots it.
+
+**Set.** The tablet must have no account (it has none) and one user. The package is
+`dev.daylightstation.daylight.gametab`:
+
+```bash
+adb -s <serial> shell dpm set-device-owner \
+  dev.daylightstation.daylight.gametab/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver
+# Success: "Success: Device owner set to package ..." and "Active admin set to component ...".
+```
+
+The receiver's class name says `lockdown` on purpose: it is the name the kiosks were
+provisioned with, and it is never renamed. `dpm` refuses with "there are already some
+accounts on the device" or "several users" when the tablet is not in that state.
+
+**Check.**
+
+```bash
+adb -s <serial> shell dumpsys device_policy | grep -A3 "Device Owner"
+```
+
+**Release.** The tablet has no control API, so the way out is adb. The receiver is
+guarded by `android.permission.DUMP`, which only adb's shell user and the system hold:
+
+```bash
+adb -s <serial> shell am broadcast -a dev.daylightstation.daylight.action.RELEASE_DEVICE_OWNER \
+  -n dev.daylightstation.daylight.gametab/dev.daylightstation.daylight.cap.deviceowner.shell.ReleaseOwnerReceiver
+# Broadcast completed: result=-1, data="released: ..."   (1: not device owner, 2: failed)
+adb -s <serial> logcat -d -s Daylight-Owner
+```
+
+After a release the app is neither owner nor an active admin; set it again with the
+command above. `dpm remove-active-admin` does not work for this (Android allows it only
+for test-only apps).

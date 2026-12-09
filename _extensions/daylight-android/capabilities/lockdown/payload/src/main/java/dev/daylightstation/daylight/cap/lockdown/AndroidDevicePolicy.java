@@ -6,25 +6,31 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
 import android.os.Build;
 
+import dev.daylightstation.daylight.api.DeviceOwner;
 import dev.daylightstation.daylight.core.UnsupportedException;
+import dev.daylightstation.daylight.core.spi.DeviceAdminAccess;
 
-/** DevicePolicy over DevicePolicyManager. Reads tolerate a device with no device-policy service. */
+/**
+ * DevicePolicy over DevicePolicyManager. Reads tolerate a device with no device-policy
+ * service. The admin, owner and feature facts are device-owner's (DeviceAdminAccess),
+ * which this capability requires; the admin component is device-owner's receiver.
+ */
 final class AndroidDevicePolicy implements DevicePolicy {
-    static final String ADMIN_CLASS = "dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver";
-
     private final Context context;
     private final DevicePolicyManager dpm;
     private final ActivityManager activities;
     private final ComponentName admin;
+    private final DeviceAdminAccess owner;
 
-    AndroidDevicePolicy(Context context) {
+    /** @param owner device-owner's DeviceAdminAccess; null reads as "not admin, not owner". */
+    AndroidDevicePolicy(Context context, DeviceAdminAccess owner) {
         this.context = context;
+        this.owner = owner;
         dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
         activities = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
-        admin = new ComponentName(context.getPackageName(), ADMIN_CLASS);
+        admin = new ComponentName(context.getPackageName(), DeviceOwner.ADMIN_RECEIVER);
     }
 
     private DevicePolicyManager required() {
@@ -32,22 +38,11 @@ final class AndroidDevicePolicy implements DevicePolicy {
         return dpm;
     }
 
-    @Override public boolean adminActive() {
-        try { return dpm != null && dpm.isAdminActive(admin); } catch (Exception e) { return false; }
-    }
+    @Override public boolean adminActive() { return owner != null && owner.adminActive(); }
 
-    @Override public boolean isOwner() {
-        try { return dpm != null && dpm.isDeviceOwnerApp(context.getPackageName()); } catch (Exception e) { return false; }
-    }
+    @Override public boolean isOwner() { return owner != null && owner.isOwner(); }
 
-    @Override public boolean adminFeature() {
-        try {
-            PackageManager pm = context.getPackageManager();
-            return pm != null && pm.hasSystemFeature(PackageManager.FEATURE_DEVICE_ADMIN);
-        } catch (Exception e) {
-            return false;
-        }
-    }
+    @Override public boolean adminFeature() { return owner != null && owner.adminFeature(); }
 
     @Override public boolean lockTaskActive() {
         try { return activities != null && activities.getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_LOCKED; }
@@ -55,10 +50,6 @@ final class AndroidDevicePolicy implements DevicePolicy {
     }
 
     @Override public int sdk() { return Build.VERSION.SDK_INT; }
-
-    @Override public void lockNow() { required().lockNow(); }
-
-    @Override public void reboot() { required().reboot(admin); }
 
     @Override public void addPersistentPreferredHome(String packageName, String className) {
         IntentFilter filter = new IntentFilter(Intent.ACTION_MAIN);

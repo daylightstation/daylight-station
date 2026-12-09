@@ -149,19 +149,18 @@ public class ShellService extends Service implements ShellServer.Host {
 
     @Override public PayloadLoader loaderOrNull() { return loader; }
 
-    /** By name: the admin receiver is declared by the lockdown capability's shell half, which this module cannot see. */
-    private static final String ADMIN_CLASS = "dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver";
-
     /**
      * The device-owner calls behind the lifeline's POST /owner/release. Null on a device
-     * with no device-policy service. A build without the lockdown capability has no
-     * admin receiver; isOwner() is then false and nothing else is called.
+     * with no device-policy service. The admin receiver is named, not referenced: the
+     * device-owner capability's shell half declares it, and this module cannot see it. A
+     * build without that capability has no admin receiver; isOwner() is then false and
+     * nothing else is called.
      */
     @Override public OwnerRelease.Device ownerDevice() {
         final android.app.admin.DevicePolicyManager dpm =
                 (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
         if (dpm == null) return null;
-        final android.content.ComponentName admin = new android.content.ComponentName(getPackageName(), ADMIN_CLASS);
+        final android.content.ComponentName admin = new android.content.ComponentName(getPackageName(), dev.daylightstation.daylight.api.DeviceOwner.ADMIN_RECEIVER);
         return new OwnerRelease.Device() {
             @Override public boolean isOwner() {
                 try { return dpm.isDeviceOwnerApp(getPackageName()); } catch (Exception e) { return false; }

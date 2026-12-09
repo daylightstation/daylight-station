@@ -67,6 +67,7 @@ export const CAPABILITY_ROUTES = {
   'debug-tools': ['GET /debug/fps', 'GET /debug/html', 'GET /debug/info', 'GET /debug/logcat', 'GET /debug/screenshot',
     'POST /debug/eval', 'POST /debug/exec', 'POST /sound', 'POST /speak'],
   accessibility: [],
+  'device-owner': ['GET /device-owner'],
   lockdown: ['GET /lockdown', 'POST /lockdown/home', 'POST /lockdown/input', 'POST /lockdown/lock',
     'POST /lockdown/owner/release', 'POST /lockdown/owner/resume', 'POST /lockdown/owner/transfer',
     'POST /lockdown/owner/uninstall', 'POST /lockdown/unlock'],
@@ -404,6 +405,12 @@ export function buildChecks(deviceFile, opts = {}) {
     const l = r.json;
     return pass(`enabled ${l.enabled}, locked ${l.locked}, mode ${l.mode}, owner ${l.deviceOwner}, home ${l.homeIsKiosk}, recalls ${l.recallsSinceBoot}${l.allowedAppsError ? `, allowedAppsError ${short(l.allowedAppsError)}` : ''}`);
   }, has('lockdown'));
+  add('device-owner.status', 'GET /device-owner reports the admin and owner facts', async ({ api }) => {
+    const r = await api.control('GET', '/device-owner');
+    if (!ok(r) || typeof r.json.deviceOwner !== 'boolean') return fail(`/device-owner ${why(r)}`);
+    const d = r.json;
+    return pass(`adminFeature ${d.adminFeature}, adminActive ${d.adminActive}, owner ${d.deviceOwner}`);
+  }, has('device-owner'));
 
   // ── debug ──
   const debug = has('debug-tools');

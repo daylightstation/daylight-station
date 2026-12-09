@@ -27,9 +27,9 @@ The kiosk builds:
 
 | Device | Capabilities |
 |---|---|
-| `piano` | `webview-host`, `debug-tools`, `accessibility`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `synth`, `midi-bridge`, `bluetooth-controls` (roles), `audio-guard` |
-| `portal` | `webview-host`, `debug-tools`, `accessibility`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `volume-keys`, `hid-input`, `presence` |
-| `shield` | `webview-host`, `debug-tools`, `accessibility`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `bluetooth-controls` (gamepad), `mic-bridge`, `lease-gate` |
+| `piano` | `webview-host`, `debug-tools`, `accessibility`, `device-owner`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `synth`, `midi-bridge`, `bluetooth-controls` (roles), `audio-guard` |
+| `portal` | `webview-host`, `debug-tools`, `accessibility`, `device-owner`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `volume-keys`, `hid-input`, `presence` |
+| `shield` | `webview-host`, `debug-tools`, `accessibility`, `device-owner`, `lockdown`, `screen-power`, `volume`, `app-launcher`, `bluetooth-controls` (gamepad), `mic-bridge`, `lease-gate` |
 
 Each kiosk is the home app with lockdown on and required (`lockdown.enabled` and
 `lockdown.required` in its device file), and its coexistence switches are on,
@@ -316,6 +316,7 @@ and is disconnected; the others are not affected.
 | core | `GET /status`, `GET /capabilities`, `GET /settings`, `POST /settings`, `DELETE /settings`, `GET /payload`, `POST /payload`, `POST /payload/rollback`, `POST /update`, `GET /update`, `GET /beat`, `POST /beat`, `GET /wifi`, `GET /log`, `GET /crashlog`, `GET /diagnostics`, `POST /accessibility/enable` |
 | `debug-tools` | `GET /debug/info`, `GET /debug/screenshot`, `POST /debug/eval`, `GET /debug/html`, `GET /debug/fps`, `POST /debug/exec`, `GET /debug/logcat`, `POST /speak`, `POST /sound` |
 | `webview-host` | `GET /kiosk/status`, `POST /kiosk/load`, `POST /kiosk/load-start`, `POST /kiosk/reload`, `POST /kiosk/foreground`, `POST /kiosk/renderer/reset`, `POST /kiosk/restart`, `POST /kiosk/overlay` |
+| `device-owner` | `GET /device-owner` |
 | `lockdown` | `GET /lockdown`, `POST /lockdown/lock`, `POST /lockdown/unlock`, `POST /lockdown/input` |
 | `screen-power` | `POST /screen`, `POST /screen/brightness`, `POST /device/reboot` |
 | `volume` | `GET /volume`, `POST /volume` |
@@ -356,7 +357,8 @@ missing provider is a normal state.
 | `ActionList` | `one-tap-actions` | `widgets`: the actions and their keyed links, in process only |
 | `PackageGate` | `lockdown` | `lease-gate`: a closed package is kept from the front, and hidden as well where this app is device owner |
 | `KioskSurface` | `webview-host` | `lockdown`, `screen-power`, `app-launcher` and `debug-tools`: the kiosk window, its page, evaluate and capture |
-| `LockdownControl`, `DeviceAdminAccess` | `lockdown` | `webview-host` (what is in front, recall, reboot support), `screen-power` (screen off, reboot), `app-launcher` (a launched app may stay in front) |
+| `LockdownControl` | `lockdown` | `webview-host` (what is in front, recall), `app-launcher` (a launched app may stay in front) |
+| `DeviceAdminAccess` | `device-owner` | `lockdown` (the admin and owner facts its owner mode reads), `webview-host` (reboot support), `screen-power` (screen off, reboot) |
 | `ScreenControl` | `screen-power` | `webview-host` for `daylight.screen()`; without it the bridge call answers `false` |
 | `VolumeControl` | `volume` | `webview-host` for `daylight.volume()`; without it the answer is `{}` |
 | `AppLaunch` | `app-launcher` | `webview-host` for `daylight.launch()`; without it the answer is `false` |
@@ -610,7 +612,8 @@ build of that device and names the placeholder, never a value.
 | `debug-tools` | all | Remote diagnostics: screenshot, run a script in the page, the page's HTML, frame rate, a shell command (off by default), the device log, speech, a sound | `debug.*` |
 | `webview-host` | all | The kiosk: a fullscreen WebView, the `window.daylight` page bridge, page-load recovery, the overlay layers | `webview.*`, `recovery.*` |
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
-| `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, device admin, owner mode where this app is device owner | `lockdown.*` |
+| `device-owner` | piano, portal, shield, gametab | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, `GET /device-owner`. Changes nothing until the app is made owner | none |
+| `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
 | `volume` | all | A stream's volume as a percentage | none |
 | `app-launcher` | all | Starts an allowed app from the kiosk | `launcher.allowed`, `launcher.confirmMs` |
@@ -645,6 +648,50 @@ one notice whose tap opens its Settings screen.
 What each ported capability adds to a device that lists it. HTTP routes need the
 token like every other route; WebSocket messages are JSON text frames on the
 control port, keyed by `type`.
+
+### `device-owner`
+
+Device ownership on its own, so a device can be made owner without becoming a kiosk
+(the game tablet). `lockdown` requires it and keeps only the kiosk's behaviour.
+
+The shell half declares three components:
+
+| Component | Guard | What it is |
+|---|---|---|
+| `dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver` | `BIND_DEVICE_ADMIN` (the system only) | The device-admin receiver, with `res/xml/daylight_device_admin.xml` (`force-lock`, `support-transfer-ownership`). The device-owner component. Its class name is the one it had under `lockdown`, kept byte for byte: Android stores the owner as package/class, and the Portal has been owner with this name since 2026-12-08 |
+| `dev.daylightstation.daylight.cap.deviceowner.shell.DaylightOwnerService` | `BIND_DEVICE_ADMIN` | The `DEVICE_ADMIN_SERVICE` Android keeps bound for an owner app; it starts the shell service |
+| `dev.daylightstation.daylight.cap.deviceowner.shell.ReleaseOwnerReceiver` | `android.permission.DUMP` (adb's shell user and the system only) | Gives ownership up with `clearDeviceOwnerApp`, from adb, with the payload broken or no control API at all |
+
+The payload provides `DeviceAdminAccess` (admin active, device owner, the
+`device_admin` feature, `lockNow`, `reboot`) and one route:
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/device-owner` | `{adminFeature, adminActive, deviceOwner, adminComponent, setCommand, releaseCommand}`. Reads the device-policy service on each call |
+
+A build with no control API (`control.bind: none`, the game tablet) has no route;
+read the state over adb instead.
+
+```bash
+# Make the app device owner. Needs no account on the device and one user.
+adb shell dpm set-device-owner <package>/dev.daylightstation.daylight.cap.lockdown.shell.DaylightAdminReceiver
+# Is it owner? "Device Owner:" names the package and the component.
+adb shell dumpsys device_policy | grep -A3 "Device Owner"
+# Give ownership up. result=-1 released, 1 not device owner, 2 failed; data says why.
+adb shell am broadcast -a dev.daylightstation.daylight.action.RELEASE_DEVICE_OWNER \
+  -n <package>/dev.daylightstation.daylight.cap.deviceowner.shell.ReleaseOwnerReceiver
+```
+
+The release is logged under the logcat tag `Daylight-Owner`. Clearing ownership also
+removes the app as an active admin, and Android drops what the owner set through
+its own policies (user restrictions, lock-task packages, the persistent preferred
+home). Packages a kiosk owner hid stay hidden: on a kiosk, `POST
+/lockdown/owner/release` first, which undoes every policy `lockdown` set, then the
+adb release. `dpm remove-active-admin` cannot remove a device owner of an app that
+is not `testOnly`; the release receiver is the way out.
+
+Listing `device-owner` applies nothing. Being owner applies nothing either: the only
+code that sets owner policy is `lockdown`'s owner mode.
 
 ### The kiosk capabilities
 

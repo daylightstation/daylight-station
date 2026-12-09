@@ -14,7 +14,8 @@ const DEVICES = devicesDirIfPresent();
 const test = DEVICES ? nodeTest : (name) => nodeTest(name, { skip: 'no household device files' }, () => {});
 const load = (id) => ({ text: readFileSync(join(DEVICES, `${id}.yml`), 'utf8'), file: parse(readFileSync(join(DEVICES, `${id}.yml`), 'utf8')) });
 
-const KIOSK = ['webview-host', 'debug-tools', 'accessibility', 'lockdown', 'screen-power', 'volume', 'app-launcher'];
+// device-owner: lockdown requires it (the admin receiver, DeviceAdminAccess, the adb release).
+const KIOSK = ['webview-host', 'debug-tools', 'accessibility', 'device-owner', 'lockdown', 'screen-power', 'volume', 'app-launcher'];
 const ROADMAP = {
   // Phase 4: kiosk set plus volume keys, the USB keyboard and presence.
   portal: [...KIOSK, 'volume-keys', 'hid-input', 'presence'],

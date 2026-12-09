@@ -1,4 +1,4 @@
-package dev.daylightstation.daylight.cap.lockdown.shell;
+package dev.daylightstation.daylight.cap.deviceowner.shell;
 
 import android.content.Intent;
 

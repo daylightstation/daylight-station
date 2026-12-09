@@ -227,7 +227,9 @@ another app, and the vector TV banner on the Shield's home row.
 
 ## `lockdown`
 
-Needs `webview-host` and `accessibility`. **Nothing in this section has run on a
+Needs `webview-host`, `accessibility` and `device-owner`, which declares the
+device-admin receiver and provides the admin and owner facts (`README.md`,
+"`device-owner`"). **Nothing in this section has run on a
 device.** It keeps the kiosk in front. Once a second a watcher reads the windows on
 screen through the accessibility service and decides whether to bring the kiosk
 back. The decision, in order:
@@ -412,6 +414,9 @@ missing; and every write is forced to disk before it replaces the file.
   owner with its policy released and held.
 - When ownership is transferred **to** this app, its admin receiver sets the owner
   hold and logs the event. Nothing is applied until `POST /lockdown/owner/resume`.
+- None of these gives ownership up: after each the app is still device owner. To
+  stop being owner, release the policy here first, then use the `device-owner`
+  capability's adb release (`clearDeviceOwnerApp`; `README.md`, "`device-owner`").
 
 `transferOwnership` has not run on the Portal's firmware in either direction.
 
@@ -508,8 +513,11 @@ adb shell appops set <package> SYSTEM_ALERT_WINDOW allow
 adb shell cmd package set-home-activity <package>/dev.daylightstation.daylight.cap.lockdown.shell.KioskHome
 ```
 
-This app has been device owner on the Portal since its cutover (2026-12-08). No
-command here sets it; `POST /lockdown/owner/transfer` hands it on.
+The receiver is the `device-owner` capability's; its class name has not changed
+since it was lockdown's. This app has been device owner on the Portal since its
+cutover (2026-12-08). No command here sets it; `POST /lockdown/owner/transfer`
+hands it on. Giving ownership up altogether (`clearDeviceOwnerApp`) is the
+`device-owner` capability's adb release, after `POST /lockdown/owner/release`.
 
 ## `screen-power`
 

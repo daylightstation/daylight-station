@@ -30,16 +30,6 @@ final class OwnerPolicy {
     boolean adminFeature() { return dpm.adminFeature(); }
     boolean lockTaskActive() { return dpm.lockTaskActive(); }
 
-    void lockNow() {
-        if (!adminActive()) throw new UnsupportedException("device admin required");
-        dpm.lockNow();
-    }
-
-    void reboot() {
-        if (!isOwner()) throw new UnsupportedException("device owner required");
-        dpm.reboot();
-    }
-
     /**
      * Apply the owner-mode policy. Returns null on success, else the error text.
      * homeClass is the class of this app's HOME component, or null when the HOME alias
