@@ -13,6 +13,9 @@ import {
 
 const logger = () => getLogger().child({ component: 'useRemoteTimeline' });
 export const REMOTE_TICK_MS = 1000;
+// After a command, read the session back: the phone's answer replaces the
+// optimistic one even when no push arrives (a command the hub never applied).
+export const REMOTE_RECONCILE_MS = 2000;
 const TOPIC = 'intake:session';
 
 /**
@@ -39,22 +42,23 @@ export function useRemoteTimeline(media) {
     setState(initialRemoteState(media, Date.now()));
   }, [sourceId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The play response may be older than the screen's mount (a queued item):
-  // read the session once. 404 means the phone is idle.
-  useEffect(() => {
-    if (!sourceId) return undefined;
-    let cancelled = false;
-    DaylightAPI(`api/v1/intake/${encodeURIComponent(sourceId)}`)
+  // Read the session and fold it in. 404 means the phone is idle: keep what
+  // is shown. The mount read covers a play response older than the mount (a
+  // queued item); a post-command read reconciles the optimistic state.
+  const aliveRef = useRef(true);
+  useEffect(() => () => { aliveRef.current = false; }, []);
+  const readSession = useCallback((why) => {
+    if (!sourceId) return Promise.resolve(null);
+    return DaylightAPI(`api/v1/intake/${encodeURIComponent(sourceId)}`)
       .then((body) => {
-        if (cancelled || !body?.session) return;
+        if (!aliveRef.current || seededForRef.current !== sourceId || !body?.session) return;
         setState((prev) => applyRemoteSnapshot(prev, body.session, Date.now()));
       })
       .catch((error) => {
-        if (cancelled) return;
-        logger().debug('remote-timeline.initial-read-failed', { sourceId, message: error?.message || null });
+        logger().debug('remote-timeline.read-failed', { sourceId, why, message: error?.message || null });
       });
-    return () => { cancelled = true; };
   }, [sourceId]);
+  useEffect(() => { readSession('mount'); }, [readSession]);
 
   const onMessage = useCallback((message) => {
     if (message?.topic !== TOPIC) return;
@@ -70,16 +74,26 @@ export function useRemoteTimeline(media) {
     return () => clearInterval(id);
   }, [state.transport, state.anchorAt]);
 
+  const reconcileTimerRef = useRef(null);
+  useEffect(() => () => { clearTimeout(reconcileTimerRef.current); }, []);
   const send = useCallback((command) => {
     if (!sourceId || !command) return null;
     setState((prev) => applyRemoteCommand(prev, command, Date.now()));
     setNow(Date.now());
+    const startedAt = Date.now();
+    logger().info('remote-timeline.command', { sourceId, command });
+    clearTimeout(reconcileTimerRef.current);
+    reconcileTimerRef.current = setTimeout(() => { readSession('reconcile'); }, REMOTE_RECONCILE_MS);
     return DaylightAPI(`api/v1/intake/${encodeURIComponent(sourceId)}/command`, { command }, 'POST')
+      .then((body) => {
+        logger().info('remote-timeline.command-acked', { sourceId, command, ms: Date.now() - startedAt });
+        return body;
+      })
       .catch((error) => {
-        logger().warn('remote-timeline.command-failed', { sourceId, command, message: error?.message || null });
+        logger().warn('remote-timeline.command-failed', { sourceId, command, ms: Date.now() - startedAt, message: error?.message || null });
         return null;
       });
-  }, [sourceId]);
+  }, [sourceId, readSession]);
 
   const readSeconds = useCallback(() => projectPositionMs(stateRef.current, Date.now()) / 1000, []);
 

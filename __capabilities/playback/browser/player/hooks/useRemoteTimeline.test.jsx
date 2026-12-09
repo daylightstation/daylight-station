@@ -15,7 +15,7 @@ vi.mock('../../../../../frontend/src/hooks/useWebSocket.js', async () => {
 });
 vi.mock('../../../../../frontend/src/lib/api.mjs', () => api);
 
-import { useRemoteTimeline } from './useRemoteTimeline.js';
+import { REMOTE_RECONCILE_MS, useRemoteTimeline } from './useRemoteTimeline.js';
 
 const push = (type, data) => act(() => { for (const fn of socket.listeners) fn({ topic: 'intake:session', type, data }); });
 
@@ -82,6 +82,19 @@ describe('useRemoteTimeline', () => {
     expect(api.DaylightAPI).toHaveBeenCalledWith('api/v1/intake/phone-1/command', { command: 'play' }, 'POST');
     await act(async () => { await result.current.send('next'); });
     expect(result.current.seconds).toBe(615);
+  });
+
+  it('re-reads the session after a command, so a command the phone never got does not stick', async () => {
+    const { result } = renderHook(() => useRemoteTimeline({ ...intake, metadata: { ...intake.metadata, playbackState: 'playing' } }));
+    api.DaylightAPI.mockImplementation((path) => (path.endsWith('/command')
+      ? Promise.resolve({ ok: true })
+      : Promise.resolve({ ok: true, session: { sourceId: 'phone-1', transport: 'playing', positionMs: 610000, track: {} } })));
+    await act(async () => { await result.current.send('pause'); });
+    expect(result.current.isPaused).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(REMOTE_RECONCILE_MS); });
+    expect(result.current.isPaused).toBe(false);
+    const reads = api.DaylightAPI.mock.calls.filter(([p]) => p === 'api/v1/intake/phone-1');
+    expect(reads.length).toBeGreaterThanOrEqual(2);
   });
 
   it('reads the live session once on mount', async () => {
