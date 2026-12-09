@@ -2303,6 +2303,46 @@ A level is kept in memory for a minute and served from there, except the **kept 
 out of reach the last answer is served, however old; a level never loaded fails
 (an empty shelf would read as an empty library).
 
+**When home does not answer a car's list.** The installed service (`LibraryCallback`,
+`CarFallback`, `CarBrowseStore`) never gives Android Auto an empty list or leaves it
+waiting:
+
+- **On disk.** Home's answer to the root and to the first page of each of its tabs is
+  saved in `car-browse.json` (no-backup files), with titles, subtitles and the https
+  artwork addresses. Bounded: the root and at most 7 tabs, 60 entries a level, text
+  clipped to 160 characters, addresses over 512 left out, and a file over 256 KB is
+  neither written nor read. A level is written only when it changed (written beside
+  the file and renamed over it). Never saved: the "Starting up…" entry, a retry row,
+  the kept tab, and the payload's own offline answer (what is on this phone, led by
+  the kept header). A broken file is deleted and the next good answer writes a new one.
+- **Cold start.** A car that binds before the payload is up gets the saved root and tabs
+  at once instead of "Starting up…", and every list given that way is told to refresh
+  (`childrenChanged`) when the payload attaches. With nothing saved it is as before.
+- **Home failed or is slow.** In order: the page this process showed last (memory), the
+  saved first page, else one browsable row **Can't reach home** ("Offline · tap to try
+  again" or "Home isn't answering · tap to try again", the cause from the payload's
+  `reason` and Android's validated network, `FailureWords`). A saved list leads with the
+  same row ("… · showing the last saved list"); the root's tabs never do, as a row would
+  take a tab. Opening the row (id `retry:<level>`) asks home for that level again. 401 /
+  403 gives **Home refused this phone** instead of an old list. A later page with nothing
+  known, and failures that home's absence does not explain (`bad_request`,
+  `not_configured`, `not_found`, an unreadable answer), are a library error as before.
+- **Deadline.** A list home has not answered in 6 s (`CAR_DEADLINE_MS`) is given the same
+  fallback. When home's answer arrives after that, it is kept (memory and disk) and the
+  car is told to ask the list again.
+- **No error state with a resolution button.** Media3 1.1.1 bridges only an
+  expired-authentication library error (`RESULT_ERROR_SESSION_AUTHENTICATION_EXPIRED`
+  with a resolution intent in the params) into the legacy playback state, with the fixed
+  words "Authentication required"; there is no such state for an unreachable home, so
+  the list carries the message.
+- **Telemetry** (`UiTelemetry`, screen `Car`, ids and counts only, never a title):
+  `car.browse.fallback` {parent, page, source `memory|disk|notice|error`, cause, code,
+  trigger `failed|deadline`, entries}, `car.browse.late` {parent, ms} and
+  `car.browse.starting` {parent, page, saved}.
+
+Unproven in a car or the Desktop Head Unit: how a head unit draws the row and a saved
+tab, and whether it re-asks a list on `childrenChanged` after the deadline answered.
+
 **Lists update when a keep lands.** Media3 1.1.1's `MediaLibrarySession.Callback.onSubscribe`
 refuses every subscription by default, so a `notifyChildrenChanged` reached no browser. The
 library callback now accepts a subscription to any named parent (`KeptChanges.subscribable`)

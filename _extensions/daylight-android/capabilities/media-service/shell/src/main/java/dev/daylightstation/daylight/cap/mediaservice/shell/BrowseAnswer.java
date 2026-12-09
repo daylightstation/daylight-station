@@ -21,7 +21,13 @@ final class BrowseAnswer {
 
     /** The payload refused, or what came back is not an answer. */
     static final class Failed extends Exception {
-        Failed(String why) { super(why); }
+        /** Why home did not answer, as the payload said it (timeout, home-error, unreachable, refused…), or "". */
+        final String reason;
+        Failed(String why) { this(why, ""); }
+        Failed(String why, String reason) {
+            super(why);
+            this.reason = reason == null ? "" : reason;
+        }
     }
 
     static final class Entry {
@@ -52,7 +58,7 @@ final class BrowseAnswer {
         } catch (Exception notAnAnswer) {
             throw new Failed("not an answer");
         }
-        if (!o.optBoolean("ok", false)) throw new Failed(o.optString("error", "refused"));
+        if (!o.optBoolean("ok", false)) throw new Failed(o.optString("error", "refused"), o.optString("reason", ""));
         return o;
     }
 

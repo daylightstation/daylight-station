@@ -836,7 +836,9 @@ public class DaylightMediaService extends MediaLibraryService {
         callback = new LibraryCallback(media, io, getPackageName(), new AndroidPackageFacts(getPackageManager()),
                 () -> SurfaceCache.get(this, ControllerPins.KEY), DaylightMediaService::stopPlayback)
                 .withDrivingRadio(radio, this::cancelRadioHandoff)
-                .withStepBacks(stepBacks);
+                .withStepBacks(stepBacks)
+                // The car's last good root and tabs, so a car finds the library with home away.
+                .withBrowseStore(new CarBrowseStore(new java.io.File(getNoBackupFilesDir(), CarBrowseStore.FILE)), this);
         callback.sleep.setFadeSink(v -> { fadeVolume = v; applyVolume(); });
         // onCustomCommand is on the main thread: the wish is applied before anything after it (a prepare) runs.
         callback.pictureWanted = on -> { pictureWanted = on; applyVideoTrack("wish"); };
