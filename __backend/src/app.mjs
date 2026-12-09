@@ -1,5 +1,6 @@
 import { createSavedWaypointsReader } from '../../__capabilities/lifelog/server/composition.mjs';
 import { createLocationModule } from '../../__capabilities/location/server/public.mjs';
+import { createSpeechModule } from '../../__capabilities/speech/server/public.mjs';
 import { createDeviceTrustModule } from '../../__capabilities/device-trust/server/public.mjs';
 import { createApprovalsModule } from '../../__capabilities/approvals/server/public.mjs';
 import { JoplinAdapter } from '#adapters/joplin/JoplinAdapter.mjs';
@@ -121,7 +122,7 @@ import { registerClientIngress } from '#composition/modules/clientIngress.mjs';
 import { loadLoggingConfig, resolveLoggerLevel } from "./0_system/logging/config.mjs";
 
 // Bootstrap functions
-import { initializeIntegrations, loadHouseholdIntegrations, loadSystemBots, getMessagingAdapter, createContentRegistry, createMediaProgressMemory, createFeedServices, createFinanceServices, createEntropyServices, createHomeAutomationAdapters, createPlaybackHubServices, createIntakeServices, createIntakeScreens, createDeviceServices, createWakeAndLoadService, createDispatchIdempotencyService, createTranscodePrewarmService, createHardwareAdapters, createProxyService, createMessagingServices, createJournalistServices, createHomebotServices, createLifelogServices, createEventBus, createDeviceLivenessService, broadcastEvent, createHarvesterServices, createNewsReporterServices, createAgentsServices, createConciergeServices, createCostServices, createMediaServices } from "#composition/bootstrap.mjs";
+import { initializeIntegrations, loadHouseholdIntegrations, loadSystemBots, getMessagingAdapter, createContentRegistry, createMediaProgressMemory, createFeedServices, createFinanceServices, createEntropyServices, createHomeAutomationAdapters, createPlaybackHubServices, createIntakeServices, createIntakeScreens, createDeviceServices, createWakeAndLoadService, createDispatchIdempotencyService, createTranscodePrewarmService, createHardwareAdapters, createTTSAdapterInstance, createProxyService, createMessagingServices, createJournalistServices, createHomebotServices, createLifelogServices, createEventBus, createDeviceLivenessService, broadcastEvent, createHarvesterServices, createNewsReporterServices, createAgentsServices, createConciergeServices, createCostServices, createMediaServices } from "#composition/bootstrap.mjs";
 
 import { bootstrapLifeplan } from "../../__app_modules/personal/life/server/composition.mjs";
 import { createPushSender, createNotifyServiceRecipientResolver, bootstrapNotifications } from '#composition/modules/notifications.mjs';
@@ -2373,6 +2374,22 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     aiUsageLedger,
     logger: hardwareLogger
   });
+
+  // Speech capability (__docs/reference/speech/README.md): the household voice
+  // as cached clips, for screens with no voice of their own (the Portal).
+  const speechModule = createSpeechModule({
+    config: configService.getHouseholdAppConfig(householdId, 'speech'),
+    // Its own client: `hardwareAdapters.ttsAdapter` is only built when an
+    // httpClient is passed, which it is not, so it is always null here.
+    openaiSpeechClient: ttsApiKey
+      ? createTTSAdapterInstance({ apiKey: ttsApiKey, httpClient: new HttpClient({ logger: rootLogger.child({ module: 'speech-openai' }) }), aiUsageLedger, logger: rootLogger.child({ module: 'speech-openai' }) })
+      : null,
+    httpClient: new HttpClient({ logger: rootLogger.child({ module: 'speech-http' }) }),
+    secret: (name) => configService.getSecret(name) || null,
+    clipRoot: mediaBasePath ? `${mediaBasePath}/speech/clips` : null,
+    logger: rootLogger.child({ module: 'speech' }),
+  });
+  v1Routers.speech = speechModule.router;
 
   // Attach the printer registry so routers can resolve printers by location
   hardwareAdapters.printerRegistry = printerRegistry;

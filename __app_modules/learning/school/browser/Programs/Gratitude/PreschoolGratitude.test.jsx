@@ -12,13 +12,23 @@ vi.mock('../SentenceLadder/rungs/VoiceBand.jsx', () => ({ default: () => null })
 vi.mock('./gratitudeApi.js', () => ({ createGratitudeApi: () => api }));
 const log = vi.hoisted(() => ({}));
 vi.mock('./gratitudeLog.js', () => ({ gratitudeLog: new Proxy(log, { get: (target, name) => (target[name] ??= vi.fn()) }) }));
-const spoken = [];
+const spoken = vi.hoisted(() => []);
+const hushSpy = vi.hoisted(() => ({ fn: null }));
+// The household voice: every line said is preceded by stopping the last one.
+vi.mock('../shared/useProgramKeys.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    speak: (text) => { spoken.push('<cancel>', text); },
+    hush: (...args) => { spoken.push('<cancel>'); hushSpy.fn?.(...args); },
+  };
+});
 beforeEach(() => {
   spoken.length = 0;
   Object.values(api).forEach(fn => fn.mockReset());
   Object.values(log).forEach(fn => fn.mockClear());
   recorder.phase = 'idle'; recorder.verdict = null; recorder.unavailable = false; recorder.start.mockClear();
-  window.speechSynthesis = { cancel: vi.fn(() => spoken.push('<cancel>')), speak: u => spoken.push(u.text) };
+  hushSpy.fn = vi.fn();
   recorder.start.mockImplementation(() => { spoken.push('<record>'); });
   globalThis.SpeechSynthesisUtterance = function Utterance(text) { this.text = text; };
 });
@@ -168,9 +178,9 @@ it('stops talking before it listens, so it never records its own voice', async (
   expect(spoken.slice(-2)).toEqual(['<cancel>', 'What about Mom?']);
   fireEvent.click(screen.getByRole('button', { name: 'Tell me' }));
   expect(spoken.slice(-2)).toEqual(['<cancel>', '<record>']);
-  window.speechSynthesis.cancel.mockClear();
+  hushSpy.fn.mockClear();
   view.unmount();
-  expect(window.speechSynthesis.cancel).toHaveBeenCalled();
+  expect(hushSpy.fn).toHaveBeenCalled();
 });
 
 const answer = async () => {

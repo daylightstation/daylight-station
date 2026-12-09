@@ -165,6 +165,7 @@ export function createApiRouter(config) {
     '/approvals': 'approvals',  // Parent approvals raised by a kiosk, decided on a phone. See __docs/reference/state-gates/approvals.md
     '/device-trust': 'deviceTrust',  // Device trust: device keys, attestation, proofs. See __docs/reference/device-trust/README.md
     '/location': 'location',  // Location capability: phone ingest, places, timeline. See __docs/reference/integrations/location.md
+    '/speech': 'speech',  // Speech capability: the household voice as cached clips. See __docs/reference/speech/README.md
     '/entitlements': 'entitlements',
     '/automotive': 'automotive',  // Vehicle record system — see _extensions/obd-relay
     '/feedback': 'feedback',
