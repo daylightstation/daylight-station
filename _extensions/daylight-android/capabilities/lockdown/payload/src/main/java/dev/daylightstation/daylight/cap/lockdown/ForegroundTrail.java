@@ -17,9 +17,9 @@ import java.util.Set;
  *
  * Why it exists: on 2026-10-14 a child got from the kiosk to the Play Store and
  * nothing recorded how. The page only logged that it went hidden, and logcat had
- * rolled over within minutes. The first version of this class sat beside Fully and
- * learned what was in front from Fully's REST API through a password that had gone
- * stale. This class is pure (no Android, no network) so the rules are tested
+ * rolled over within minutes. (At the time the kiosk was Fully Kiosk Browser, and the
+ * first version of this class learned what was in front from Fully's REST API through
+ * a password that had gone stale.) This class is pure (no Android, no network) so the rules are tested
  * offline; the lockdown watcher feeds it from the accessibility
  * service and ships what it returns to the log store.
  *

@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  *  1. The log store (VictoriaLogs jsonline insert). Indexed and queryable, which is
  *     the point: ABSENCE becomes a one-line LogsQL question —
- *       {@code context.app:piano-bridge AND _msg:bridge.heartbeat AND _time:5m}
+ *       {@code context.app:daylight-piano AND _msg:bridge.heartbeat AND _time:5m}
  *     returning zero rows is the alarm. The backend never has to remember anything.
  *  2. The DaylightStation backend's device-presence endpoint, so the existing
  *     {@code lastSeenAt} / offline machinery sees this device like any other.
@@ -235,12 +235,10 @@ public final class Heartbeat {
     /**
      * The log-store line: the beat body nested under data.*, plus the context.* /
      * level / _msg envelope the rest of DaylightStation's events use, so the same
-     * LogsQL filters work ({@code context.app:piano-bridge}, {@code data.ble:CONNECTED}).
+     * LogsQL filters work ({@code context.app:daylight-piano}, {@code data.ble:CONNECTED}).
      */
     static String toLogStoreLine(JSONObject body) {
-        // A blind guard is a warning, so `level:warn` finds it without knowing the field.
-        String level = body.optBoolean("fkbAuthOk", true) ? "info" : "warn";
-        return toLogStoreLine("bridge.heartbeat", level, body.optString("deviceId", "piano-tablet"), body);
+        return toLogStoreLine("bridge.heartbeat", "info", body.optString("deviceId", "piano-tablet"), body);
     }
 
     /** Any bridge event in the same envelope (see {@link LogEvents}). */

@@ -4,7 +4,10 @@ package dev.daylightstation.daylight.cap.volume;
 final class VolumeMath {
     private VolumeMath() { }
 
-    /** Rounds down, as Fully does, so levels stored for Fully keep their meaning. */
+    /**
+     * Rounds down. The backend's contract is a percentage, and the household's stored
+     * levels were set against round-down; rounding another way would move each of them.
+     */
     static int indexFor(int level, int maxIndex) {
         if (maxIndex <= 0) return 0;
         int clamped = Math.max(0, Math.min(100, level));

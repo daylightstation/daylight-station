@@ -75,7 +75,7 @@ public final class WebViewHostCapability implements Capability {
                 SettingsRegistry.oneOf(HomePress.MODES));
         core.settings().declare("webview.interceptKeys", Type.STRING, "");
         // Keys the kiosk acts on itself, as "Name=action" pairs: "MediaRewind=start" loads the
-        // start URL on Rewind, as Fully's key mapping to loadStartUrl does. Empty (every
+        // start URL on Rewind (the Shield's remote). Empty (every
         // device's default): no key does anything here. Read at each press.
         core.settings().declare("webview.keyActions", Type.STRING, "", KeyRouter::keyActionsProblem);
         core.settings().declare("webview.loadTimeoutSec", Type.INTEGER, 20, SettingsRegistry.range(1, 600));

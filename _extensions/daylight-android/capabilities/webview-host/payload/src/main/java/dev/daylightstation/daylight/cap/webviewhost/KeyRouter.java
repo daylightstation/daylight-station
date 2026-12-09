@@ -19,7 +19,7 @@ final class KeyRouter {
      */
     enum Kind { PASS, CONSUME, PAGE_KEY, BACK_EVENT, RELOAD, HISTORY, HISTORY_STAY, KEY_ACTION }
 
-    /** What a key in webview.keyActions may do. start: load the start URL, as Fully's loadStartUrl. */
+    /** What a key in webview.keyActions may do. start: load the start URL. */
     static final String[] KEY_ACTIONS = { "start" };
 
     static final class Decision {

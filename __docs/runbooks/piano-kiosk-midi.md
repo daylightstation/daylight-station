@@ -529,9 +529,9 @@ Two blind spots:
   on purpose, because their scans load the link being diagnosed. The old APK fell
   back to Fully Kiosk's BSSID; the Daylight app has no such fallback, so when Android
   redacts the BSSID `data.bssid` is null, roams cannot be seen and a missing
-  `bridge.wifi.roam` row proves nothing. `data.bssidSource` says where a BSSID came
-  from. `data.band` and `data.freqMhz` still change
-  on a roam between bands.
+  `bridge.wifi.roam` row proves nothing. `data.bssidSource` is `wifimanager` when a
+  BSSID was read and null when it was redacted. `data.band` and `data.freqMhz` still
+  change on a roam between bands.
 - **Do not lean on `navigator.connection` in the WebView.** Its `downlink`/`rtt` are
   coarse and capped, so they cannot show a collapse like this one. Use `rxKbps` here.
 

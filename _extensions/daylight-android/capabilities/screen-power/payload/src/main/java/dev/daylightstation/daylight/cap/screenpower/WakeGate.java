@@ -20,8 +20,7 @@ final class WakeGate {
     /**
      * The same, also refusing every wake before {@code suppressUntilSec} (epoch seconds;
      * 0 = none). That deadline is the backend's manual screen-off hold, relayed as the
-     * setting {@code power.wakeSuppressUntilSec}: the piano-bridge APK's
-     * {@code fkbWakeSuppressUntilEpochMs}. A suppressed note claims no cooldown.
+     * setting {@code power.wakeSuppressUntilSec}. A suppressed note claims no cooldown.
      */
     boolean allow(long nowMs, int minuteOfDay, long cooldownMs, String start, String end, long suppressUntilSec) {
         if (suppressed(nowMs, suppressUntilSec)) return false;
