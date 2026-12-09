@@ -366,17 +366,16 @@ function DeviceDraft({ deviceId, sessionKey, initialDevice }) {
         onRevert={handleRevert}
         headerExtra={(
           <Group gap="xs">
-            {/* Both kiosk providers are administered through the same console
-                and the same backend route; the backend picks the gateway from
-                the device's provider. */}
-            {['fully-kiosk', 'daylight-android'].includes(device.content_control?.provider) && (
+            {/* Devices on the DaylightStation Android kiosk app are administered
+                through the device console. */}
+            {device.content_control?.provider === 'daylight-android' && (
               <Button
                 variant="light"
                 size="sm"
                 leftSection={<IconDeviceDesktopCog size={14} />}
-                onClick={() => guardedNavigate(`/admin/household/devices/${deviceId}/fully-kiosk`)}
+                onClick={() => guardedNavigate(`/admin/household/devices/${deviceId}/console`)}
               >
-                {device.content_control.provider === 'fully-kiosk' ? 'Fully Kiosk Console' : 'Kiosk Console'}
+                Kiosk Console
               </Button>
             )}
             <Button

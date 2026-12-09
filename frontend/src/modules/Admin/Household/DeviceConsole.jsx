@@ -44,32 +44,14 @@ import {
 import { ConfirmModal } from '@/lib/ui/ConfirmModal.jsx';
 import { useKeyedSubmission } from '@/lib/ui/useKeyedSubmission.js';
 import { notifyFailure, notifySuccess } from '../shared/feedback.js';
-import fullyKioskAdminApi from './fullyKioskAdminApi.js';
+import deviceConsoleApi from './deviceConsoleApi.js';
 import { useSettledNumber } from './useSettledNumber.js';
 import { createSerializer } from '@shared-contracts/intent/serialize.mjs';
 import getLogger from '../../../lib/logging/Logger.js';
-import './FullyKioskConsole.scss';
-
-// One console serves both kiosk providers. A device on the DaylightStation
-// Android kiosk app reports `provider: 'daylight-android'` in its status and
-// gets neutral wording; anything else is a Fully Kiosk device, worded as before.
-const DAYLIGHT_ANDROID = 'daylight-android';
-
-function wordingFor(provider) {
-  return provider === DAYLIGHT_ANDROID
-    ? {
-      product: 'Kiosk',
-      restartApp: ['Restart the kiosk app?', 'The kiosk app will briefly leave and restart the current page.', 'Restart app'],
-      reboot: 'Reboot is sent through the kiosk app. The device may drop the request while it restarts.',
-    }
-    : {
-      product: 'Fully Kiosk',
-      restartApp: ['Restart Fully Kiosk?', 'Fully Kiosk will briefly leave and restart the current page.', 'Restart app'],
-      reboot: 'Reboot is sent through Fully Kiosk. The device may drop the request while it restarts.',
-    };
-}
+import './DeviceConsole.scss';
 
 const CONFIRMATIONS = Object.freeze({
+  'restart-app': ['Restart the kiosk app?', 'The kiosk app will briefly leave and restart the current page.', 'Restart app'],
   'reset-webview': ['Reset WebView?', 'The current page renderer will be recreated.', 'Reset WebView'],
   'kiosk-unlock': ['Unlock kiosk mode?', 'This allows someone at the device to leave the kiosk experience.', 'Unlock kiosk'],
   'maintenance-enable': ['Enable maintenance mode?', 'This exposes device maintenance controls at the kiosk.', 'Enable maintenance'],
@@ -113,19 +95,9 @@ function formatTemperature(value) {
   return `${celsius.toFixed(celsius % 1 ? 1 : 0)}°C`;
 }
 
-/**
- * Fully's numeric settings are brightness levels and durations in seconds, so
- * its inputs are bounded. The Android kiosk app's settings are typed by the
- * device, which checks the value itself; they get no ceiling here.
- */
-function numberBounds(setting, provider) {
-  if (provider === DAYLIGHT_ANDROID) return {};
-  return { min: 0, max: setting.key.toLowerCase().includes('brightness') ? 255 : 86400 };
-}
-
 function SummaryCard({ label, value, detail }) {
   return (
-    <Paper p="sm" withBorder className="fkb-console__summary-card">
+    <Paper p="sm" withBorder className="device-console__summary-card">
       <Text size="xs" c="dimmed" tt="uppercase" fw={600}>{label}</Text>
       <Text size="sm" fw={600} lineClamp={2}>{reported(value)}</Text>
       {detail && <Text size="xs" c="dimmed" lineClamp={2}>{detail}</Text>}
@@ -161,12 +133,12 @@ function ActionButton({ action, label, run, loadingActions, ...props }) {
   );
 }
 
-function FullyKioskConsole() {
+function DeviceConsole() {
   const { deviceId } = useParams();
-  return <DeviceConsole key={deviceId} deviceId={deviceId} />;
+  return <DeviceConsoleBody key={deviceId} deviceId={deviceId} />;
 }
 
-function DeviceConsole({ deviceId }) {
+function DeviceConsoleBody({ deviceId }) {
   const navigate = useNavigate();
   const [status, setStatus] = useState(null);
   const [statusLoading, setStatusLoading] = useState(true);
@@ -191,7 +163,7 @@ function DeviceConsole({ deviceId }) {
   const volumeWords = useCallback(() => `${deviceLabel}'s volume didn't change`, [deviceLabel]);
   // One command at a time per device (newest-wins, `serialize.mjs`): brightness and volume share
   // it, each with its own waiting slot.
-  const deviceSender = useMemo(() => createSerializer({ logger: getLogger().child({ component: 'fully-kiosk-console', deviceId }) }), [deviceId]);
+  const deviceSender = useMemo(() => createSerializer({ logger: getLogger().child({ component: 'device-console', deviceId }) }), [deviceId]);
   const brightness = useSettledNumber({ field: 'brightness', tolerance: 2, wordsFor: brightnessWords, serializer: deviceSender });
   const volume = useSettledNumber({ field: 'volume', tolerance: 2, wordsFor: volumeWords, serializer: deviceSender });
   const { read: readBrightness } = brightness;
@@ -206,7 +178,7 @@ function DeviceConsole({ deviceId }) {
   const readStatus = useCallback(async (isCurrent, signal) => {
     const startedAt = Date.now();
     try {
-      const result = await fullyKioskAdminApi.status(deviceId, { signal });
+      const result = await deviceConsoleApi.status(deviceId, { signal });
       if (!isCurrent()) return;
       setStatus(result);
       setStatusError('');
@@ -228,7 +200,7 @@ function DeviceConsole({ deviceId }) {
   const readSettings = useCallback(async (isCurrent, signal) => {
     setSettingsLoading(true);
     try {
-      const result = await fullyKioskAdminApi.settings(deviceId, { signal });
+      const result = await deviceConsoleApi.settings(deviceId, { signal });
       if (!isCurrent()) return;
       setSettings(result.settings || []);
       setSettingsError('');
@@ -245,7 +217,7 @@ function DeviceConsole({ deviceId }) {
     setScreenshotLoading(true);
     setScreenshotError('');
     try {
-      const result = await fullyKioskAdminApi.screenshot(deviceId, { signal });
+      const result = await deviceConsoleApi.screenshot(deviceId, { signal });
       if (!isCurrent()) return;
       const nextUrl = URL.createObjectURL(result.blob);
       if (screenshotObjectUrlRef.current) URL.revokeObjectURL(screenshotObjectUrlRef.current);
@@ -283,7 +255,7 @@ function DeviceConsole({ deviceId }) {
     setLoadingActions(current => ({ ...current, [action]: true }));
     setActionError('');
     try {
-      await fullyKioskAdminApi.action(deviceId, action, params);
+      await deviceConsoleApi.action(deviceId, action, params);
       notifySuccess({ title: 'Command sent', message: humanize(action) });
       await refreshStatus({ quiet: true });
     } catch (error) {
@@ -306,7 +278,7 @@ function DeviceConsole({ deviceId }) {
     setActionError('');
     let outcome = null;
     try {
-      outcome = await field.apply(level => fullyKioskAdminApi.action(deviceId, action, { level }));
+      outcome = await field.apply(level => deviceConsoleApi.action(deviceId, action, { level }));
       if (outcome === 'sent') {
         notifySuccess({ title: 'Command sent', message: humanize(action) });
         await refreshStatus({ quiet: true });
@@ -326,22 +298,20 @@ function DeviceConsole({ deviceId }) {
     }
   }, [deviceId, refreshStatus]);
 
-  const wording = useMemo(() => wordingFor(status?.provider), [status?.provider]);
-
   const runAction = useCallback((action, params = {}) => {
-    const confirmation = action === 'restart-app' ? wording.restartApp : CONFIRMATIONS[action];
+    const confirmation = CONFIRMATIONS[action];
     if (confirmation) {
       setPendingConfirmation({ action, params, confirmation });
       return;
     }
     executeAction(action, params);
-  }, [executeAction, wording]);
+  }, [executeAction]);
 
   const saveSetting = useCallback(async (setting) => {
     const submittedValue = draftSettings[setting.key];
     return submitSetting(setting.key, async () => {
       try {
-        await fullyKioskAdminApi.updateSetting(deviceId, setting.key, submittedValue);
+        await deviceConsoleApi.updateSetting(deviceId, setting.key, submittedValue);
         notifySuccess({ title: 'Setting applied', message: humanize(setting.key) });
         const [freshSettings] = await Promise.all([refreshSettings(), refreshStatus({ quiet: true })]);
         const savedSetting = freshSettings?.settings?.find(current => current.key === setting.key);
@@ -381,11 +351,11 @@ function DeviceConsole({ deviceId }) {
       : { label: 'Connecting', color: 'yellow' };
 
   return (
-    <Stack gap="md" className="fkb-console">
+    <Stack gap="md" className="device-console">
       <Anchor
         size="sm"
         onClick={() => navigate(`/admin/household/devices/${deviceId}`)}
-        className="fkb-console__back"
+        className="device-console__back"
       >
         <IconArrowBack size={14} /> Back to device
       </Anchor>
@@ -396,7 +366,7 @@ function DeviceConsole({ deviceId }) {
             <Text className="ds-page-title">{device.name || device.id}</Text>
             <Badge color={connection.color}>{connection.label}</Badge>
           </Group>
-          <Text size="sm" c="dimmed">{wording.product} · {device.address || 'Address unavailable'}</Text>
+          <Text size="sm" c="dimmed">Kiosk · {device.address || 'Address unavailable'}</Text>
         </Box>
         <Button
           variant="light"
@@ -441,7 +411,7 @@ function DeviceConsole({ deviceId }) {
                       </Button>
                     </Group>
                   </Group>
-                  <Box className="fkb-console__screenshot-frame">
+                  <Box className="device-console__screenshot-frame">
                     {screenshotUrl ? (
                       <img src={screenshotUrl} alt={`Current screen on ${device.name || device.id}`} />
                     ) : screenshotLoading ? (
@@ -492,14 +462,14 @@ function DeviceConsole({ deviceId }) {
                   </SimpleGrid>
                   <Divider />
                   <Text size="xs" c="dimmed">Current page</Text>
-                  <Code block className="fkb-console__current-url">{reported(summary.currentUrl)}</Code>
+                  <Code block className="device-console__current-url">{reported(summary.currentUrl)}</Code>
                 </Stack>
               </Paper>
             </Grid.Col>
           </Grid>
 
           <SimpleGrid cols={{ base: 2, md: 4 }} spacing="sm">
-            <SummaryCard label="Device" value={[summary.manufacturer, summary.model].filter(Boolean).join(' ') || summary.deviceName} detail={`Android ${reported(summary.androidVersion)} · FKB ${reported(summary.appVersion)}`} />
+            <SummaryCard label="Device" value={[summary.manufacturer, summary.model].filter(Boolean).join(' ') || summary.deviceName} detail={`Android ${reported(summary.androidVersion)} · app ${reported(summary.appVersion)}`} />
             <SummaryCard label="Display" value={binaryState(summary.screenOn, 'Screen on', 'Screen off')} detail={`${reported(summary.resolution)} · brightness ${reported(summary.brightness)} · orientation ${reported(summary.orientation)}`} />
             <SummaryCard label="Power" value={summary.batteryLevel != null ? `${summary.batteryLevel}%` : null} detail={`${binaryState(summary.plugged, 'Plugged in', 'On battery')} · ${formatTemperature(summary.batteryTemperature)}`} />
             <SummaryCard label="Network" value={summary.ssid} detail={`${reported(summary.ipAddress)} · signal ${reported(summary.wifiSignal)}`} />
@@ -572,7 +542,7 @@ function DeviceConsole({ deviceId }) {
             </ControlPanel>
 
             <ControlPanel title="Device" icon={<IconReload size={18} />}>
-              <Text size="sm" c="dimmed">{wording.reboot}</Text>
+              <Text size="sm" c="dimmed">Reboot is sent through the kiosk app. The device may drop the request while it restarts.</Text>
               <Group>
                 <ActionButton action="reboot" label="Reboot device" run={runAction} loadingActions={loadingActions} color="red" />
               </Group>
@@ -590,7 +560,7 @@ function DeviceConsole({ deviceId }) {
                       <Table.Thead><Table.Tr><Table.Th>Field</Table.Th><Table.Th>Value</Table.Th></Table.Tr></Table.Thead>
                       <Table.Tbody>
                         {details.map(([key, value]) => (
-                          <Table.Tr key={key}><Table.Td><Code>{key}</Code></Table.Td><Table.Td className="fkb-console__value">{reported(value)}</Table.Td></Table.Tr>
+                          <Table.Tr key={key}><Table.Td><Code>{key}</Code></Table.Td><Table.Td className="device-console__value">{reported(value)}</Table.Td></Table.Tr>
                         ))}
                       </Table.Tbody>
                     </Table>
@@ -600,7 +570,7 @@ function DeviceConsole({ deviceId }) {
             </Accordion.Item>
 
             <Accordion.Item value="settings">
-              <Accordion.Control icon={<IconSettings size={18} />}>{wording.product} settings ({filteredSettings.length})</Accordion.Control>
+              <Accordion.Control icon={<IconSettings size={18} />}>Kiosk settings ({filteredSettings.length})</Accordion.Control>
               <Accordion.Panel>
                 <Stack gap="sm">
                   {settingsError && <Alert color="red">{settingsError}</Alert>}
@@ -617,11 +587,11 @@ function DeviceConsole({ deviceId }) {
                             return (
                               <Table.Tr key={setting.key}>
                                 <Table.Td><Code>{setting.key}</Code></Table.Td>
-                                <Table.Td className="fkb-console__setting-value">
+                                <Table.Td className="device-console__setting-value">
                                   {setting.sensitive ? <Text c="dimmed">••••••</Text> : setting.editable && setting.type === 'boolean' ? (
                                     <Switch aria-label={setting.key} checked={Boolean(draft)} onChange={event => setDraftSettings(current => ({ ...current, [setting.key]: event.currentTarget.checked }))} />
                                   ) : setting.editable && setting.type === 'number' ? (
-                                    <NumberInput aria-label={setting.key} value={draft ?? ''} {...numberBounds(setting, status?.provider)} onChange={value => setDraftSettings(current => ({ ...current, [setting.key]: value }))} />
+                                    <NumberInput aria-label={setting.key} value={draft ?? ''} onChange={value => setDraftSettings(current => ({ ...current, [setting.key]: value }))} />
                                   ) : setting.editable ? (
                                     <TextInput aria-label={setting.key} value={draft ?? ''} onChange={event => setDraftSettings(current => ({ ...current, [setting.key]: event.currentTarget.value }))} />
                                   ) : (
@@ -667,4 +637,4 @@ function DeviceConsole({ deviceId }) {
   );
 }
 
-export default FullyKioskConsole;
+export default DeviceConsole;

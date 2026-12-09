@@ -7,7 +7,7 @@ function build(error) {
   const service = { getStatus: vi.fn(async () => { throw error; }) };
   const app = express();
   app.use(express.json());
-  app.use('/devices/:deviceId/fully-kiosk', createAdminDeviceRemoteRouter({
+  app.use('/devices/:deviceId/console', createAdminDeviceRemoteRouter({
     service,
     logger: { warn: vi.fn(), error: vi.fn() },
   }));
@@ -29,14 +29,13 @@ describe('admin device remote router: daylight-android gateway errors', () => {
   ])('maps %s to HTTP %i with a message of its own', async (code, status) => {
     const error = Object.assign(new Error('private upstream details'), { code });
     const response = await request(build(error))
-      .get('/devices/tablet/fully-kiosk/status')
+      .get('/devices/tablet/console/status')
       .expect(status);
 
     expect(response.body).toMatchObject({ ok: false, code });
     if (status >= 500) {
       expect(response.body.error).not.toContain('private upstream details');
       expect(response.body.error).not.toBe('Internal server error');
-      expect(response.body.error).not.toMatch(/Fully/);
     }
   });
 
@@ -44,7 +43,7 @@ describe('admin device remote router: daylight-android gateway errors', () => {
     const error = Object.assign(new Error('private upstream details'), {
       code: 'DAYLIGHT_ANDROID_UNSUPPORTED', reason: 'device owner required',
     });
-    const response = await request(build(error)).get('/devices/tablet/fully-kiosk/status').expect(501);
+    const response = await request(build(error)).get('/devices/tablet/console/status').expect(501);
     expect(response.body.error).toBe('This device cannot perform that action: device owner required.');
     expect(response.body.error).not.toContain('private upstream details');
   });
@@ -55,19 +54,19 @@ describe('admin device remote router: daylight-android gateway errors', () => {
     ['a non-string reason', { nested: true }],
   ])('ignores %s', async (_label, reason) => {
     const error = Object.assign(new Error('private upstream details'), { code: 'DAYLIGHT_ANDROID_UNSUPPORTED', reason });
-    const response = await request(build(error)).get('/devices/tablet/fully-kiosk/status').expect(501);
+    const response = await request(build(error)).get('/devices/tablet/console/status').expect(501);
     expect(response.body.error).toBe('This device cannot perform that action.');
   });
 
   it('does not add a reason to any other code', async () => {
-    const error = Object.assign(new Error('x'), { code: 'FKB_UNREACHABLE', reason: 'device owner required' });
-    const response = await request(build(error)).get('/devices/tablet/fully-kiosk/status').expect(502);
-    expect(response.body.error).toBe('The Fully Kiosk device is unreachable.');
+    const error = Object.assign(new Error('x'), { code: 'DAYLIGHT_ANDROID_UNREACHABLE', reason: 'device owner required' });
+    const response = await request(build(error)).get('/devices/tablet/console/status').expect(502);
+    expect(response.body.error).toBe('The kiosk app is unreachable.');
   });
 
   it('answers 409 for a conflict and shows the operator the plain-word message', async () => {
     const error = Object.assign(new Error('The kiosk cannot do that right now: the kiosk window is not open'), { code: 'DAYLIGHT_ANDROID_CONFLICT' });
-    const response = await request(build(error)).get('/devices/tablet/fully-kiosk/status').expect(409);
+    const response = await request(build(error)).get('/devices/tablet/console/status').expect(409);
     expect(response.body).toEqual({
       ok: false, code: 'DAYLIGHT_ANDROID_CONFLICT', error: 'The kiosk cannot do that right now: the kiosk window is not open',
     });
@@ -76,7 +75,7 @@ describe('admin device remote router: daylight-android gateway errors', () => {
   it('gives the two device-side failures messages of their own', async () => {
     const messages = [];
     for (const code of ['DAYLIGHT_ANDROID_DEPENDENCY_FAILED', 'DAYLIGHT_ANDROID_DEVICE_TIMEOUT', 'DAYLIGHT_ANDROID_UNREACHABLE', 'DAYLIGHT_ANDROID_TIMEOUT']) {
-      const response = await request(build(Object.assign(new Error('x'), { code }))).get('/devices/tablet/fully-kiosk/status');
+      const response = await request(build(Object.assign(new Error('x'), { code }))).get('/devices/tablet/console/status');
       messages.push(response.body.error);
     }
     expect(new Set(messages).size).toBe(4);

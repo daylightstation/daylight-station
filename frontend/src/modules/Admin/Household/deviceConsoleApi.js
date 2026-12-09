@@ -1,6 +1,6 @@
 import { DaylightAPI, daylightApiResponse } from '../../../lib/api.mjs';
 
-const base = deviceId => `/api/v1/admin/household/devices/${encodeURIComponent(deviceId)}/fully-kiosk`;
+const base = deviceId => `/api/v1/admin/household/devices/${encodeURIComponent(deviceId)}/console`;
 
 async function jsonRequest(request) {
   try {
@@ -24,7 +24,7 @@ async function jsonRequest(request) {
   }
 }
 
-export const fullyKioskAdminApi = {
+export const deviceConsoleApi = {
   status: (deviceId, { signal } = {}) => jsonRequest(DaylightAPI(`${base(deviceId)}/status`, {}, 'GET', { signal })),
   settings: (deviceId, { signal } = {}) => jsonRequest(DaylightAPI(`${base(deviceId)}/settings`, {}, 'GET', { signal })),
   action: (deviceId, action, params = {}) => jsonRequest(DaylightAPI(
@@ -56,4 +56,4 @@ export const fullyKioskAdminApi = {
   },
 };
 
-export default fullyKioskAdminApi;
+export default deviceConsoleApi;

@@ -38,20 +38,20 @@ function build(overrides = {}, { authorize = false } = {}) {
       logger,
     }));
     app.use(
-      '/api/v1/admin/household/devices/:deviceId/fully-kiosk',
+      '/api/v1/admin/household/devices/:deviceId/console',
       createAdminDeviceRemoteRouter({ service, logger }),
     );
   } else {
-    app.use('/devices/:deviceId/fully-kiosk', createAdminDeviceRemoteRouter({ service, logger }));
+    app.use('/devices/:deviceId/console', createAdminDeviceRemoteRouter({ service, logger }));
   }
   return { app, service, logger };
 }
 
-describe('Admin Fully Kiosk router', () => {
+describe('Admin device console router', () => {
   it('returns status for the merged device parameter', async () => {
     const { app, service } = build();
     const response = await request(app)
-      .get('/devices/tablet/fully-kiosk/status')
+      .get('/devices/tablet/console/status')
       .expect(200);
 
     expect(response.body).toEqual({ ok: true, device: { id: 'tablet' } });
@@ -61,7 +61,7 @@ describe('Admin Fully Kiosk router', () => {
   it('serves uncached PNG data with capture and download metadata', async () => {
     const { app, service } = build();
     const response = await request(app)
-      .get('/devices/tablet/fully-kiosk/screenshot')
+      .get('/devices/tablet/console/screenshot')
       .buffer(true)
       .parse((res, callback) => {
         const chunks = [];
@@ -83,7 +83,7 @@ describe('Admin Fully Kiosk router', () => {
       getSettings: vi.fn(async () => ({ ok: true, settings: [{ key: 'keepScreenOn' }] })),
     });
     const response = await request(app)
-      .get('/devices/tablet/fully-kiosk/settings')
+      .get('/devices/tablet/console/settings')
       .expect(200);
 
     expect(response.body.settings).toEqual([{ key: 'keepScreenOn' }]);
@@ -93,7 +93,7 @@ describe('Admin Fully Kiosk router', () => {
   it('forwards semantic action input on a registered-device route', async () => {
     const { app, service } = build();
     const response = await request(app)
-      .post('/devices/tablet/fully-kiosk/actions/load-url')
+      .post('/devices/tablet/console/actions/load-url')
       .send({ url: 'https://example.test/' })
       .expect(200);
 
@@ -104,7 +104,7 @@ describe('Admin Fully Kiosk router', () => {
   it('forwards a setting key and its value', async () => {
     const { app, service } = build();
     await request(app)
-      .put('/devices/tablet/fully-kiosk/settings/keepScreenOn')
+      .put('/devices/tablet/console/settings/keepScreenOn')
       .send({ value: false, ignored: 'value' })
       .expect(200);
 
@@ -116,18 +116,11 @@ describe('Admin Fully Kiosk router', () => {
     ['INVALID_REMOTE_DEVICE_INPUT', 400],
     ['INVALID_ACTION', 400],
     ['DEVICE_NOT_FOUND', 404],
-    ['NOT_FULLY_KIOSK', 422],
-    ['FKB_CONFIGURATION_ERROR', 503],
-    ['FKB_TIMEOUT', 504],
-    ['FKB_UNREACHABLE', 502],
-    ['FKB_AUTH_REJECTED', 502],
-    ['FKB_COMMAND_REJECTED', 502],
-    ['FKB_INVALID_RESPONSE', 502],
   ])('maps %s to HTTP %i', async (code, status) => {
     const error = Object.assign(new Error('private upstream details'), { code });
     const { app } = build({ getStatus: vi.fn(async () => { throw error; }) });
     const response = await request(app)
-      .get('/devices/tablet/fully-kiosk/status')
+      .get('/devices/tablet/console/status')
       .expect(status);
 
     expect(response.body).toMatchObject({ ok: false, code });
@@ -141,7 +134,7 @@ describe('Admin Fully Kiosk router', () => {
     });
     const validApp = build({ performAction: vi.fn(async () => { throw validation; }) }).app;
     const validationResponse = await request(validApp)
-      .post('/devices/tablet/fully-kiosk/actions/set-brightness')
+      .post('/devices/tablet/console/actions/set-brightness')
       .send({ level: 999 })
       .expect(400);
     expect(validationResponse.body.error).toBe('level must be an integer from 0 to 255');
@@ -149,7 +142,7 @@ describe('Admin Fully Kiosk router', () => {
     const internal = new Error('database password and stack details');
     const brokenApp = build({ getStatus: vi.fn(async () => { throw internal; }) }).app;
     const internalResponse = await request(brokenApp)
-      .get('/devices/tablet/fully-kiosk/status')
+      .get('/devices/tablet/console/status')
       .expect(500);
     expect(internalResponse.body).toEqual({ ok: false, error: 'Internal server error', code: 'INTERNAL' });
   });
@@ -158,14 +151,14 @@ describe('Admin Fully Kiosk router', () => {
     const { app, service } = build({}, { authorize: true });
 
     await request(app)
-      .get('/api/v1/admin/household/devices/tablet/fully-kiosk/status')
+      .get('/api/v1/admin/household/devices/tablet/console/status')
       .expect(401, { error: 'Authentication required' });
     await request(app)
-      .get('/api/v1/admin/household/devices/tablet/fully-kiosk/status')
+      .get('/api/v1/admin/household/devices/tablet/console/status')
       .set('x-test-role', 'parent')
       .expect(403, { error: 'Insufficient permissions' });
     await request(app)
-      .get('/api/v1/admin/household/devices/tablet/fully-kiosk/status')
+      .get('/api/v1/admin/household/devices/tablet/console/status')
       .set('x-test-role', 'admin')
       .expect(200);
 

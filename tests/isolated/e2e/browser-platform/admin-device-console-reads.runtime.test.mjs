@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 850 } });
 
-const routePath = '/admin/household/devices/fixture/fully-kiosk';
+const routePath = '/admin/household/devices/fixture/console';
 const api = `/api/v1${routePath}`;
 const status = name => ({ device: { id: 'fixture', name }, summary: { screenOn: true } });
 

@@ -1,4 +1,4 @@
-.fkb-console {
+.device-console {
   &__back {
     cursor: pointer;
     display: inline-flex;
@@ -47,7 +47,7 @@
 }
 
 @media (max-width: 48em) {
-  .fkb-console {
+  .device-console {
     &__screenshot-frame {
       min-height: 220px;
     }

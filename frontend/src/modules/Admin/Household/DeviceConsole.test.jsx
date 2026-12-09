@@ -19,15 +19,16 @@ const api = vi.hoisted(() => ({
   screenshot: vi.fn(),
 }));
 
-vi.mock('./fullyKioskAdminApi.js', () => ({ default: api }));
+vi.mock('./deviceConsoleApi.js', () => ({ default: api }));
 vi.mock('../shared/feedback.js', () => ({ notifySuccess: vi.fn(), notifyFailure: vi.fn() }));
 
-import FullyKioskConsole from './FullyKioskConsole.jsx';
+import DeviceConsole from './DeviceConsole.jsx';
 
 const NativeURL = URL;
 const statusFixture = {
   ok: true,
-  device: { id: 'tablet', name: 'Kitchen tablet', address: '10.20.30.50:2323' },
+  provider: 'daylight-android',
+  device: { id: 'tablet', name: 'Kitchen tablet', address: '10.20.30.50:8780' },
   summary: {
     manufacturer: 'Acme',
     model: 'WallTab',
@@ -80,10 +81,10 @@ function screenshotResult(label = 'png') {
 function renderConsole(otherDeviceLink = false) {
   return render(
     <MantineProvider>
-      <MemoryRouter initialEntries={['/admin/household/devices/tablet/fully-kiosk']}>
-        {otherDeviceLink && <Link to="/admin/household/devices/office/fully-kiosk">Office console</Link>}
+      <MemoryRouter initialEntries={['/admin/household/devices/tablet/console']}>
+        {otherDeviceLink && <Link to="/admin/household/devices/office/console">Office console</Link>}
         <Routes>
-          <Route path="/admin/household/devices/:deviceId/fully-kiosk" element={<FullyKioskConsole />} />
+          <Route path="/admin/household/devices/:deviceId/console" element={<DeviceConsole />} />
         </Routes>
       </MemoryRouter>
     </MantineProvider>,
@@ -96,7 +97,7 @@ async function ready() {
 }
 
 async function openSettings() {
-  fireEvent.click(screen.getByText(/Fully Kiosk settings/));
+  fireEvent.click(screen.getByText(/^Kiosk settings \(/));
   return screen.findByPlaceholderText('Search settings');
 }
 
@@ -121,7 +122,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('FullyKioskConsole', () => {
+describe('DeviceConsole', () => {
   it('Apply 40 then a stale 70 read keeps 40 until a 40 read', async () => {
     renderConsole();
     await ready();
@@ -296,7 +297,7 @@ describe('FullyKioskConsole', () => {
 
   it.each([
     ['Reset WebView', 'Reset WebView?', 'Reset WebView', 'reset-webview'],
-    ['Restart app', 'Restart Fully Kiosk?', 'Restart app', 'restart-app'],
+    ['Restart app', 'Restart the kiosk app?', 'Restart app', 'restart-app'],
     ['Unlock kiosk', 'Unlock kiosk mode?', 'Unlock kiosk', 'kiosk-unlock'],
     ['Maintenance on', 'Enable maintenance mode?', 'Enable maintenance', 'maintenance-enable'],
     ['Reboot device', 'Reboot device?', 'Reboot', 'reboot'],

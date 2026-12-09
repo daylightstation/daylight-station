@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  act,
   cleanup,
   fireEvent,
   render,
@@ -19,10 +18,10 @@ const api = vi.hoisted(() => ({
   screenshot: vi.fn(),
 }));
 
-vi.mock('./fullyKioskAdminApi.js', () => ({ default: api }));
+vi.mock('./deviceConsoleApi.js', () => ({ default: api }));
 vi.mock('../shared/feedback.js', () => ({ notifySuccess: vi.fn(), notifyFailure: vi.fn() }));
 
-import FullyKioskConsole from './FullyKioskConsole.jsx';
+import DeviceConsole from './DeviceConsole.jsx';
 
 const NativeURL = URL;
 const daylightStatus = {
@@ -33,15 +32,6 @@ const daylightStatus = {
   details: { ready: true },
   companionApps: [],
   capabilities: { actions: ['screen-on', 'screen-off', 'restart-app', 'reboot', 'refresh'] },
-};
-const fullyStatus = {
-  ok: true,
-  provider: 'fully-kiosk',
-  device: { id: 'tablet', name: 'Kitchen tablet', address: 'fully.test:2323' },
-  summary: { model: 'WallTab', screenOn: true },
-  details: {},
-  companionApps: [],
-  capabilities: { actions: ['screen-on', 'screensaver-start', 'screensaver-stop', 'restart-app'] },
 };
 const daylightSettings = {
   ok: true,
@@ -55,9 +45,9 @@ const daylightSettings = {
 function renderConsole() {
   return render(
     <MantineProvider>
-      <MemoryRouter initialEntries={['/admin/household/devices/tablet/fully-kiosk']}>
+      <MemoryRouter initialEntries={['/admin/household/devices/tablet/console']}>
         <Routes>
-          <Route path="/admin/household/devices/:deviceId/fully-kiosk" element={<FullyKioskConsole />} />
+          <Route path="/admin/household/devices/:deviceId/console" element={<DeviceConsole />} />
         </Routes>
       </MemoryRouter>
     </MantineProvider>,
@@ -110,7 +100,7 @@ describe('kiosk console for a device on the Android kiosk app', () => {
     expect(screen.queryByText(/Fully/)).toBeNull();
   });
 
-  it('edits the settings the device lists, with no Fully-specific number ceiling', async () => {
+  it('edits the settings the device lists, with no number ceiling', async () => {
     renderConsole();
     await screen.findByText('Kiosk · kiosk.test:8780');
     fireEvent.click(screen.getByText(/^Kiosk settings \(/));
@@ -126,16 +116,5 @@ describe('kiosk console for a device on the Android kiosk app', () => {
     fireEvent.blur(within(numberRow).getByRole('textbox'));
     fireEvent.click(within(numberRow).getByRole('button', { name: 'Save webview.loadTimeoutSec' }));
     await waitFor(() => expect(api.updateSetting).toHaveBeenCalledWith('tablet', 'webview.loadTimeoutSec', 100000));
-  });
-});
-
-describe('kiosk console for a Fully device that reports its provider', () => {
-  it('keeps the Fully wording and the screensaver controls', async () => {
-    api.status.mockResolvedValue(fullyStatus);
-    renderConsole();
-    expect(await screen.findByText('Fully Kiosk · fully.test:2323')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Screensaver' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Start screensaver' })).toBeTruthy();
-    expect(screen.getByText(/^Fully Kiosk settings \(/)).toBeTruthy();
   });
 });
