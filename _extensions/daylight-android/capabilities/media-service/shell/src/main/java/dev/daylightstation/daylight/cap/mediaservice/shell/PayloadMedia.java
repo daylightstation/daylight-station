@@ -257,6 +257,14 @@ final class PayloadMedia {
         return port.call(r.toString(), waitMs);
     }
 
+    /**
+     * Loads a phone playing to home (audio intake) on a screen, clearing the one it was on:
+     * {ok, status, accepted, code?}. A 404 is home without the route yet (or the phone gone).
+     */
+    String intakeMove(String source, String screen, long waitMs) throws Exception {
+        return port.call(new JSONObject().put("op", "intake-move").put("source", source).put("screen", screen).toString(), waitMs);
+    }
+
     /** What one screen is doing now: {ok, status, snapshot?, lastSeenAt?}. */
     String screenSession(String device, long waitMs) throws Exception {
         long at = android.os.SystemClock.elapsedRealtime();

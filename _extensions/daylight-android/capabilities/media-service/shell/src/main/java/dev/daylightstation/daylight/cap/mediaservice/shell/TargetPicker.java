@@ -108,12 +108,18 @@ final class TargetPicker {
      */
     static Shown show(Activity a, DaylightTheme base, List<Target> targets, String current, String note,
                       PayloadMedia media, Handler main, Picked picked) {
+        return show(a, base, "Play on", targets, current, note, media, main, picked);
+    }
+
+    /** As above, headed {@code heading} (the Devices tab's Move to… for a phone playing to home). */
+    static Shown show(Activity a, DaylightTheme base, String heading, List<Target> targets, String current, String note,
+                      PayloadMedia media, Handler main, Picked picked) {
         float density = a.getResources().getDisplayMetrics().density;
         java.util.function.IntUnaryOperator dp = v -> Math.round(v * density);
         dev.daylightstation.daylight.shellkit.BottomSheet sheet = new dev.daylightstation.daylight.shellkit.BottomSheet(a);
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        TextView title = base.text(a, "Play on", Type.TITLE, base.ink, true);
+        TextView title = base.text(a, heading, Type.TITLE, base.ink, true);
         if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);   // API 28+; minSdk is 26
         title.setPaddingRelative(dp.applyAsInt(20), 0, dp.applyAsInt(20), dp.applyAsInt(8));
         col.addView(title);

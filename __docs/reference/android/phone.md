@@ -1851,6 +1851,20 @@ and the screen remote.
     (Now playing's target picker) and **Open anyway**; Unknown, a wake attempt and then the pad.
     Turning on is the payload's `screen-wake` (`GET /api/v1/device/<id>/on`, home's power
     control; refused on a read-only emulator like any screen command).
+  - **Phones playing to home.** A phone streaming over Bluetooth to the playback hub (it sees
+    the hub as a speaker; backend `GET /api/v1/intake`) gets a tile at the top of Speakers, in
+    the same grid: the phone's picture, its name, and a line like a player's (the title in the
+    accent while playing, "Title · paused", "Stopped"), then where it shows ("· on Office").
+    Only the phones home lists appear; with none, nothing is added. The payload's `intake` op
+    reads the list and, when the list does not carry it, each phone's `screen`
+    (`GET /api/v1/intake/<id>`); the last answer is kept in prefs (`daylight.home` `intake`), and
+    it is asked when Speakers opens and every 20 s while it is shown. A tap opens a sheet:
+    **Play** / **Pause** (`intake-command`, `POST …/<id>/command`), **Move to…** (Now playing's
+    picker headed "Move <phone> to", screens only, the one it shows on checked; a pick is
+    `intake-move`, `POST …/<id>/move {screen}`, which loads `intake:<id>` there and clears the
+    old screen, and Now playing then follows that screen), and **Stop** (`intake-stop`,
+    `POST …/<id>/stop`: pauses the phone and clears its screen). A 404 or 503 from move or stop says
+    home cannot do that yet. All three are refused on a read-only emulator like a screen command.
   - **A player's shelf.** On a screen's start panel (Now playing, nothing loaded) and above
     Recent searches when search plays on a player: what is pinned to it, then what was played
     on it, four across and at most two rows (`DeviceShelf`, `ShelfTiles`). Home keeps both, so

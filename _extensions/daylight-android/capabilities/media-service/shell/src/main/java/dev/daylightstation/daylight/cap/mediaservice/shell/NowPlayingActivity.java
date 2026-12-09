@@ -418,6 +418,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // Opened as a screen's remote (the phone home's Devices tab): the pad, at once.
         if (saved == null && getIntent() != null && getIntent().getBooleanExtra(EXTRA_PAD, false) && padHere()) showPad(true);
         if (saved == null) openPickerAsked(getIntent());
+        if (saved == null) openIntakeMoveAsked(getIntent());
         render();
         openStageAsked(getIntent());
         Log.i(TAG, "now playing opened, target " + target + (frame != null ? ", first frame from " + frame.why : ""));
@@ -487,6 +488,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (intent != null && intent.getBooleanExtra(EXTRA_PAD, false) && padHere()) showPad(true);
         openStageAsked(intent);
         openPickerAsked(intent);
+        openIntakeMoveAsked(intent);
         if (queueStage != null) queueStage.onResume();
     }
 
@@ -495,6 +497,61 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (intent == null || !intent.getBooleanExtra(dev.daylightstation.daylight.shellkit.MiniPlayer.EXTRA_PICKER, false)) return;
         intent.removeExtra(dev.daylightstation.daylight.shellkit.MiniPlayer.EXTRA_PICKER);
         main.post(this::openTargets);
+    }
+
+    /**
+     * The Devices tab's Move to… for a phone playing to home (audio intake): the picker, screens only (not this
+     * phone, not a hub speaker: the hub is where the phone already plays), the one it shows on checked. A pick
+     * asks home to load it there (the payload's intake-move, which clears the screen it was on); done, Now playing
+     * follows it to that screen.
+     */
+    private void openIntakeMoveAsked(Intent intent) {
+        String source = intent == null ? null : intent.getStringExtra(dev.daylightstation.daylight.shellkit.MiniPlayer.EXTRA_INTAKE_MOVE);
+        if (source == null || source.isEmpty()) return;
+        String name = intent.getStringExtra(dev.daylightstation.daylight.shellkit.MiniPlayer.EXTRA_INTAKE_NAME);
+        String on = intent.getStringExtra(EXTRA_TARGET);
+        intent.removeExtra(dev.daylightstation.daylight.shellkit.MiniPlayer.EXTRA_INTAKE_MOVE);
+        intent.removeExtra(dev.daylightstation.daylight.shellkit.MiniPlayer.EXTRA_INTAKE_NAME);
+        main.post(() -> moveIntake(source, name == null || name.isEmpty() ? "the phone" : name, on == null ? "" : on));
+    }
+
+    private void moveIntake(String source, String sourceName, String on) {
+        if (screens.isEmpty() || !screensProblem.isEmpty()) loadScreens();
+        List<TargetPicker.Target> all = new ArrayList<>();
+        for (Screen s : screens) all.add(new TargetPicker.Target(s.id, s.name, s.type));
+        if (screens.isEmpty()) all.addAll(cachedScreens(getSharedPreferences("daylight.home", MODE_PRIVATE).getString("screens", "")));
+        List<TargetPicker.Target> targets = new ArrayList<>();
+        for (TargetPicker.Target tg : all) if (!speakerTarget(tg.type, tg.id)) targets.add(tg);
+        note("intake.move.open", "source", source);
+        TargetPicker.show(this, base, "Move " + sourceName + " to", targets, on, screens.isEmpty() ? "" : screensProblem, media, main,
+                (id, label, snapshot) -> {
+                    if (id.equals(on)) return;
+                    note("intake.move", "source", source, "to", id);
+                    io.execute(() -> {
+                        JSONObject reply;
+                        try { reply = new JSONObject(media.intakeMove(source, id, 4000)); }
+                        catch (Exception unreachable) { reply = null; }
+                        JSONObject r = reply;
+                        main.post(() -> intakeMoved(source, id, label, snapshot, r));
+                    });
+                });
+    }
+
+    private void intakeMoved(String source, String id, String label, String snapshot, JSONObject reply) {
+        boolean done = reply != null && reply.optBoolean("accepted", false);
+        int status = reply == null ? -1 : reply.optInt("status", 0);
+        note("intake.move.answer", "source", source, "to", id, "status", status, "accepted", done);
+        if (isFinishing()) return;
+        if (done) {
+            switchTo(id, label, snapshot);
+            snack("Moved to " + label);
+        } else if (status == 404 || status == 503) {
+            snack("Home can't move a phone to a screen yet");
+        } else if (reply == null || !reply.optBoolean("ok", false)) {
+            snack("Couldn't reach home");
+        } else {
+            snack("Couldn't move it to " + label);
+        }
     }
 
     /** A book page's Chapters: Now playing opens on its chapter list. */

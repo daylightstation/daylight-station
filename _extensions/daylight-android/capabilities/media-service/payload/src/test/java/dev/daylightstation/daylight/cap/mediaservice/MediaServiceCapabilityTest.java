@@ -456,6 +456,27 @@ public class MediaServiceCapabilityTest {
         assertTrue(sent.get(4), sent.get(4).endsWith("/session/queue/clear"));
     }
 
+    /** The intake ops reach IntakeRemote; a refused command or id is a 400, not a send. */
+    @Test public void theIntakeOpsAnswerThroughThePort() throws Exception {
+        List<String> sent = new ArrayList<>();
+        cap.intake = new IntakeRemote(new dev.daylightstation.daylight.core.backend.Http() {
+            @Override public Reply get(String url) {
+                sent.add("GET " + url);
+                return new Reply(200, "{\"ok\":true,\"sessions\":[{\"sourceId\":\"kc-s24\",\"sourceName\":\"Phone\",\"screen\":null}]}");
+            }
+            @Override public Reply postJson(String url, String json) { sent.add("POST " + url); return new Reply(404, ""); }
+            @Override public Reply postFile(String url, String type, java.io.File f, Map<String, String> h) { throw new AssertionError(); }
+        }, path -> "https://kiosk.example" + path);
+        assertEquals("Phone", cap.call(new JSONObject().put("op", "intake")).body.getJSONArray("sessions").getJSONObject(0).getString("name"));
+        assertEquals(404, cap.call(new JSONObject().put("op", "intake-move").put("source", "kc-s24").put("screen", "office-tv")).body.getInt("status"));
+        assertEquals(404, cap.call(new JSONObject().put("op", "intake-stop").put("source", "kc-s24")).body.getInt("status"));
+        assertEquals(200, cap.call(new JSONObject().put("op", "intake-command").put("source", "kc-s24").put("command", "play")).status);
+        assertEquals(400, cap.call(new JSONObject().put("op", "intake-command").put("source", "kc-s24").put("command", "rm")).status);
+        assertEquals(400, cap.call(new JSONObject().put("op", "intake-move").put("source", "kc-s24").put("screen", "../x")).status);
+        assertEquals(4, sent.size());
+        assertTrue(sent.get(1), sent.get(1).endsWith("/api/v1/intake/kc-s24/move"));
+    }
+
     /** A player's shelf: its pins and its grouped plays, from home; a pin goes to home scoped to the player. */
     @Test public void aPlayersShelfAndPinsAreHomes() throws Exception {
         List<String> sent = new ArrayList<>();
