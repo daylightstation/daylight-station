@@ -4,6 +4,8 @@ For decades, we’ve brought new devices into our homes and used software to han
 
 Daylight Station is a self-hosted operating system for your household and lifestyle. It connects the hardware and services you use and lets you set the rules for how they work together. A device can report what happened, a household rule can decide what’s available next, and the result can reach whatever fits the task: a TV, a speaker, a printer, a phone, or something else entirely. Use Daylight Station to build yourself an intentional life.
 
+To run it, point your AI coding agent at the [installation guide](__docs/runbooks/installation.md). It adds Daylight Station to an existing Docker setup alongside Plex, Audiobookshelf, Immich or Home Assistant, and you can follow the same steps by hand.
+
 **[Media](__docs/guides/media.md) · [Wellness](__docs/guides/wellness.md) · [Learning](__docs/guides/learning.md) · [Personal life](__docs/guides/personal.md) · [Household](__docs/guides/household.md) · [Finance](__docs/guides/money.md) · [Play](__docs/guides/games.md) · [News and reading](__docs/guides/morning-paper.md)**
 
 ## For your home · Program the living-room TV
@@ -98,6 +100,8 @@ Think of the whole installation as one computer. Daylight Station runs on top of
     </td>
   </tr>
 </table>
+
+A phone, tablet or computer is enough to start. Nutrition logging, the Life app, finance and media all work from the app; the scale, scanner, printer, bike and piano extend it beyond tapping on a phone. Compared with separate apps, you stop switching between them, and input can come from the things around you.
 
 ## Screens, devices, and paper
 
@@ -206,6 +210,8 @@ Bring music, film, reading, coding, and communication history into your day log.
 
 Use a Home Assistant doorbell trigger to show a Reolink camera feed on the TV, assign a bike with a Zigbee button, or manage a wall tablet. Daylight Station connects to Reolink cameras directly. [Reolink camera setup](__docs/reference/camera-feed.md) · [Doorbell setup](__docs/runbooks/media-show-briefly-doorbell.md) · [Kiosk controls](__docs/reference/integrations/fully-kiosk-admin-console.md)
 
+Home Assistant runs devices. Daylight Station runs the apps people use, such as media, fitness, school, kitchen logging and the morning paper, along with the household's rules across them, and it uses Home Assistant for the device layer.
+
 ### Location history
 
 <p>
@@ -227,7 +233,7 @@ Other connectors include legacy Foursquare check-ins, Open-Meteo forecasts, and 
 
 ## Batteries Not Included
 
-Daylight Station is a build-it-yourself project for developers and IoT tinkerers. You supply the hardware, run the server with Docker Compose, and describe your rooms and services in YAML. If you build a relay, the repository includes wiring notes and firmware you can flash.
+Daylight Station is a build-it-yourself project for developers and IoT tinkerers. You supply the hardware, run the server with Docker Compose, and describe your rooms and services in YAML. You configure it in the admin pages at `/admin`, starting from [example files](__docs/configuration/starter/README.md) in the repository, and the YAML stays readable and editable by hand. The admin pages are still being finished, so some settings, such as service credentials, still go in files today. If you build a relay, the repository includes wiring notes and firmware you can flash.
 
 **Core · Run it.** Start with an always-on computer or NAS that can run Docker Compose, persistent storage for configuration and history, and a home network. Open the server from a browser on a phone or laptop you already own. [Installation guide](__docs/runbooks/installation.md)
 
@@ -260,13 +266,13 @@ Set up the libraries and accounts your routines will use, then connect them in D
 
 Create `data` and `media` directories in your checkout. Before starting, configure `data/system/config/system.yml`, your household in `data/household/household.yml`, and the admin’s `profile.yml` in their user directory under `data/users/`. [System configuration](__docs/reference/core/configuration.md#system-configuration) · [Household and user profiles](__docs/reference/core/configuration.md#household-configuration)
 
-Releases publish the server image to `ghcr.io/daylightstation/daylight-station`, on a `stable` and a `beta` channel. Put the [Compose file](tools/docker/compose.yaml) in the directory that holds `data` and `media`, then start it:
+The server image is published to `ghcr.io/daylightstation/daylight-station` for `linux/amd64`. The `beta` channel is built nightly from `main`, and `stable` starts with the first stable release. Until then, put `DAYLIGHT_CHANNEL=beta` in a `.env` file beside the Compose file. Put the [Compose file](tools/docker/compose.yaml) in the directory that holds `data` and `media`, then start it:
 
 ```sh
 docker compose up -d
 ```
 
-No release has been published yet. Until the first one, build the image from your checkout under the same name, then run the same command: `docker build -f tools/docker/Dockerfile -t ghcr.io/daylightstation/daylight-station:stable .` Open `/admin` on your server at port `3111` and pick a [starting point](#find-your-starting-point) to connect your first service. [Installation guide](__docs/runbooks/installation.md) · [Releases and channels](__docs/runbooks/releasing.md)
+On other architectures, build the image from a checkout under the same name first: `docker build -f tools/docker/Dockerfile -t ghcr.io/daylightstation/daylight-station:beta .` The [installation guide](__docs/runbooks/installation.md) has the full procedure. Open `/admin` on your server at port `3111` and pick a [starting point](#find-your-starting-point) to connect your first service. [Installation guide](__docs/runbooks/installation.md) · [Releases and channels](__docs/runbooks/releasing.md)
 
 ## Architecture and builds
 
