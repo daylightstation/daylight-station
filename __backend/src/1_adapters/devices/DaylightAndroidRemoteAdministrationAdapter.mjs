@@ -82,6 +82,7 @@ const DROPS_CONNECTION = Object.freeze({
  * running the DaylightStation Android kiosk app.
  *
  * Contract: ops:docs/superpowers/specs/2026-11-16-daylight-android-control-api.md
+ * Session routes: __docs/reference/integrations/device-console.md#device-contract
  */
 export class DaylightAndroidRemoteAdministrationAdapter extends IDeviceRemoteAdministrationGateway {
   #readDevices;
