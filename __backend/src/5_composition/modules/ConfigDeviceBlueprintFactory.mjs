@@ -1,4 +1,5 @@
 import { IDeviceBlueprintFactory } from '#apps/devices/ports/IDeviceBlueprintFactory.mjs';
+import { resolveDaylightAndroidToken } from './daylightAndroidAuth.mjs';
 
 /**
  * Composition-owned device graph builder. It translates deployment topology,
@@ -205,20 +206,11 @@ export class ConfigDeviceBlueprintFactory extends IDeviceBlueprintFactory {
     }, { httpClient: this.#httpClient, logger: this.#logger }) ?? null;
   }
 
-  /**
-   * The Android kiosk app's token for one device. The household auth file
-   * named by `auth_ref` holds an entry per device id:
-   * `{ <deviceId>: { host, token } }`. That file is the only source.
-   */
+  /** The Android kiosk app's token for one device; see resolveDaylightAndroidToken. */
   #daylightAndroidToken(deviceId, config, block = 'content_control') {
-    // The token lives in the auth file only. devices.yml is ordinary config
-    // (edited from the Admin console, shown in editors); a token written
-    // there is ignored, and the warning names the device, never the value.
-    if (config.token) this.#logger.warn?.('deviceFactory.inlineTokenIgnored', { deviceId, block });
-    if (!config.auth_ref || !this.#configService) return '';
-    const token = this.#configService.getHouseholdAuth?.(config.auth_ref)?.[deviceId]?.token;
-    if (!token) this.#logger.warn?.('deviceFactory.noAuthToken', { auth_ref: config.auth_ref, deviceId });
-    return token || '';
+    return resolveDaylightAndroidToken({
+      configService: this.#configService, deviceId, config, block, logger: this.#logger,
+    });
   }
 
   #createDaylightAndroidVolumeControl(deviceId, source) {

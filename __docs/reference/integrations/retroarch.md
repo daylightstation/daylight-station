@@ -25,7 +25,10 @@ adb shell am start -n com.retroarch.aarch64/...RetroActivityFuture
 | Port | `IDeviceLauncher` | Interface for device-specific launch execution |
 | Port | `ISyncSource` | Interface for syncing content catalogs |
 | Adapter | `RetroArchAdapter` | `IContentSource` — browse consoles/games, search |
-| Adapter | `RetroArchSyncAdapter` | `ISyncSource` — pull playlists from X-plore |
+| Port | `IDeviceFileSource` | Read-only `list(path)` / `read(path)` of files on a device |
+| Adapter | `RetroArchSyncAdapter` | `ISyncSource` — read playlists, saves and thumbnails through `IDeviceFileSource` |
+| Adapter | `XploreFileSource`, `DaylightAndroidFileSource` | `IDeviceFileSource` providers, picked by `file_server.provider` |
+| Adapter | `DeviceFileThumbnailSource` | Thumbnail proxy source over `IDeviceFileSource` |
 | Adapter | `AdbLauncher` | `IDeviceLauncher` — execute ADB am start |
 | Application | `LaunchService` | Orchestrates content resolution + device launch |
 | Application | `SyncService` | Orchestrates catalog sync for registered sources |
@@ -40,11 +43,10 @@ adb shell am start -n com.retroarch.aarch64/...RetroActivityFuture
 This file is loaded by the config system's `loadHouseholdApps` function and made available as `configService.getHouseholdAppConfig(null, 'retroarch')`.
 
 ```yaml
-source:
-  host: <device-ip>        # X-plore WiFi File Manager host
-  port: 1111              # X-plore HTTP port
+source:                   # paths on the device; who serves them is devices.yml `file_server`
   playlists_path: /storage/emulated/0/RetroArch/playlists
   thumbnails_path: /storage/emulated/0/RetroArch/thumbnails
+  saves_path: /storage/emulated/0/RetroArch/saves   # optional; this is the default
   games_path: /storage/emulated/0/Games
 
 launch:
@@ -67,6 +69,56 @@ thumbnails:
   base_path: data/household/shared/retroarch/thumbnails
 ```
 
+## File server
+
+The sync and the thumbnail proxy (`GET /api/v1/proxy/retroarch/thumbnail/*`)
+read RetroArch's files from the device's own storage. The device that holds
+them has a `file_server` block in `household/hardware/devices.yml`, and its
+`provider` decides who serves the files. Neither consumer knows which one
+answers: both depend on the `IDeviceFileSource` port
+(`#apps/devices/ports/IDeviceFileSource.mjs`), built from that block by
+`__backend/src/5_composition/modules/deviceFileSource.mjs`. The first device
+with a `file_server` block is used.
+
+| `provider` | Served by | Needs |
+|---|---|---|
+| `daylight-android` | the DaylightStation Android app's control API (`GET /files/list`, `GET /files/read`) | the device's `content_control` on `daylight-android`, or `host` / `port` / `auth_ref` in `file_server` |
+| `xplore` | the X-plore file manager's WiFi server (`?cmd=list`, `?cmd=file`) | `host`, `port` |
+
+On the Android app, `file_server` takes the control address, port and
+`auth_ref` from `content_control`, so the block is one line:
+
+```yaml
+devices:
+  {device-id}:
+    content_control:
+      provider: daylight-android
+      host: {device-address}
+      port: {control-port}
+      auth_ref: daylight-android   # token from the household auth file, entry {device-id}
+    file_server:
+      provider: daylight-android
+```
+
+`host`, `port` and `auth_ref` may also be set in `file_server` itself; each
+overrides the `content_control` value. The token is the `{device-id}` entry of
+household auth `auth_ref` (`getHouseholdAuth('daylight-android')`, loaded from
+Infisical; see `__docs/reference/core/configuration.md`), the same source as
+every other daylight-android capability, and it is sent only as the
+`X-Daylight-Token` header. A `token:` written in devices.yml is ignored with a
+warning. The app answers `403 outside_roots` for a path outside the
+directories it shares, `404 not_found` and `413 too_large`; the RetroArch
+playlists, saves and thumbnails directories have to be inside its roots.
+
+X-plore:
+
+```yaml
+    file_server:
+      provider: xplore
+      host: {device-address}
+      port: {xplore-port}
+```
+
 ## Content ID Scheme
 
 - **Console:** `retroarch:{consoleId}` (e.g., `retroarch:n64`)
@@ -74,13 +126,18 @@ thumbnails:
 
 ## Sync Process
 
-The sync pulls game catalogs from X-plore's WiFi File Manager HTTP API:
+The sync reads RetroArch's files through the device file server (see
+[File server](#file-server)):
 
 1. `POST /api/v1/sync/retroarch` triggers `RetroArchSyncAdapter.sync()`
-2. Adapter fetches `.lpl` playlist files from X-plore at `source.host:source.port`
+2. Adapter lists `source.playlists_path` and reads each `.lpl` playlist
 3. Playlists are parsed — each entry maps to a console via its `core_path`
-4. Results are written to `data/household/shared/retroarch/catalog.yml`
-5. Existing overrides (custom titles, hidden flags) are preserved
+4. Save files in `source.saves_path` give each game's `lastPlayed` (newest save
+   per ROM name; non-fatal if the directory cannot be listed)
+5. Each game's box art under `source.thumbnails_path` is read for its aspect
+   ratio (`thumbRatio`; non-fatal per game)
+6. Results are written to `data/household/shared/retroarch/catalog.yml`
+7. Existing overrides (custom titles, hidden flags) are preserved
 
 ## Launch Flow
 
@@ -107,7 +164,7 @@ The Games menu entry in `data/household/config/lists/menus/tvapp.yml`:
 
 ## Troubleshooting
 
-**Games menu shows empty:** Sync hasn't run yet. Trigger with `POST /api/v1/sync/retroarch`. Requires X-plore running on the Android device.
+**Games menu shows empty:** Sync hasn't run yet. Trigger with `POST /api/v1/sync/retroarch`. Requires the device's file server to answer (the Daylight Android app, or X-plore for `provider: xplore`). A device without a `file_server` block, or one whose provider is unknown or lacks an address, registers no RetroArch sync and no thumbnail proxy; the backend logs `deviceFileSource.*` at startup.
 
 **Launch fails with "device not found":** Check ADB connectivity to the target device. Verify `devices.yml` has the device configured with ADB host/port.
 

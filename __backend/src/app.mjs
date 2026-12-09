@@ -112,6 +112,7 @@ import { createLogger } from "./0_system/logging/logger.mjs";
 import { formatLocalTimestamp as formatLocalTimestampWithOffset } from '#system/logging/localTimestamp.mjs';
 import { DEFAULT_TIMEZONE } from '#domains/core/utils/timezone.mjs';
 import { getPhoneInboxService, createDeviceTokenCheck, createHouseholdTokenLookup } from '#composition/modules/phoneInbox.mjs';
+import { findDeviceFileSource } from '#composition/modules/deviceFileSource.mjs';
 import { YamlPhoneInboxStore } from '#adapters/persistence/yaml/YamlPhoneInboxStore.mjs';
 import { YamlHouseholdAuthReader } from '#adapters/persistence/yaml/YamlHouseholdAuthReader.mjs';
 import { ingestFrontendLogs } from '#adapters/logging/FrontendLogIngestion.mjs';
@@ -1243,11 +1244,16 @@ export async function createApp({ server, logger, configPaths, configExists, ena
 
   const progressSyncSources = progressSyncService ? new Set(['abs']) : null;
 
-  // Build RetroArch thumbnail proxy config from device file_server + games source config
+  // Files RetroArch keeps on the device (playlists, saves, thumbnails), read
+  // through whichever provider the device's `file_server` block names.
   const retroarchAppConfig = configService.getHouseholdAppConfig(null, 'games');
-  const raFileServer = Object.values(configService.getHouseholdDevices()?.devices || {}).find(d => d.file_server)?.file_server;
-  const retroarchProxy = (raFileServer && retroarchAppConfig?.source?.thumbnails_path)
-    ? { baseUrl: `http://${raFileServer.host}:${raFileServer.port}`, thumbnailsPath: retroarchAppConfig.source.thumbnails_path }
+  const deviceFileSource = findDeviceFileSource({
+    configService,
+    httpClient: axios,
+    logger: rootLogger.child({ module: 'device-files' }),
+  });
+  const retroarchProxy = (deviceFileSource && retroarchAppConfig?.source?.thumbnails_path)
+    ? { fileSource: deviceFileSource, thumbnailsPath: retroarchAppConfig.source.thumbnails_path }
     : null;
 
   // Household economy — per-user wallets, earn/deposit, metered spend sessions.
@@ -5184,20 +5190,14 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
 
   // Register RetroArch sync source if config exists
   const retroarchConfig = configService.getHouseholdAppConfig(null, 'games');
-  const deviceConfigs = configService.getHouseholdDevices()?.devices || {};
-  const fileServer = Object.values(deviceConfigs).find(d => d.file_server)?.file_server;
-  const xploreBaseUrl = fileServer ? `http://${fileServer.host}:${fileServer.port}` : null;
-  if (retroarchConfig?.consoles && xploreBaseUrl) {
+  if (retroarchConfig?.consoles && deviceFileSource) {
     const { RetroArchSyncAdapter } = await import("../../__capabilities/content-catalog/server/adapters/providers/retroarch/RetroArchSyncAdapter.mjs");
     const retroarchSyncAdapter = new RetroArchSyncAdapter({
-      xploreBaseUrl,
+      fileSource: deviceFileSource,
       sourceConfig: retroarchConfig.source || {},
       consoleConfig: retroarchConfig.consoles,
-      thumbnailBasePath: configService.getHouseholdPath('gaming/retroarch/thumbnails'),
-      httpClient: axios,
       readCatalog: () => dataService.household.read('gaming/retroarch/catalog'),
       writeCatalog: (data) => dataService.household.write('gaming/retroarch/catalog', data),
-      downloadThumbnail: async () => {},
       logger: rootLogger.child({ module: 'retroarch-sync' })
     });
     syncService.registerSyncSource('retroarch', retroarchSyncAdapter);
