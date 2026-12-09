@@ -26,6 +26,14 @@ capabilities:                                   # directory names under capabili
   - volume
   - app-launcher
   # An instrument tablet adds: synth (before midi-bridge), midi-bridge, bluetooth-controls, audio-guard
+# What each button does, read at build time (see "The keys: block" in the Android README).
+# Optional; a file with it may not also set webview.backButton, homeButton, interceptKeys
+# or keyActions in defaults.
+keys:
+  Back: reload            # page | reload | ignore | history | history-stay
+  Home: reload            # reload | page | ignore
+  MediaRewind: start      # any other button: pass | page | start
+
 defaults:                                       # setting key: string, boolean or integer
   # A value that must stay out of the build inputs is a {placeholder}, resolved at build
   # time from `placeholders:` in the private tokens file.

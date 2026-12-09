@@ -78,7 +78,13 @@ test('shield: lockdown and the launcher allow what Fully whitelists today', () =
 });
 
 test('shield: Rewind loads the start page, as Fully maps keycode 89 to loadStartUrl', () => {
-  assert.equal(load('shield').file.defaults['webview.keyActions'], 'MediaRewind=start');
+  assert.equal(load('shield').file.keys.MediaRewind, 'start');
+});
+
+test('shield: Back steps back through the TV menus and Home reloads, as under Fully', () => {
+  const { keys } = load('shield').file;
+  assert.equal(keys.Back, 'history-stay');
+  assert.equal(keys.Home, 'reload');
 });
 
 test('piano: until its cutover it ships under the old bridge identity the supervisor queries', () => {

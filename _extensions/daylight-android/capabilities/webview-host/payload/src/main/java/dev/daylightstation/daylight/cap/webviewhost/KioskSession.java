@@ -303,6 +303,10 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
                     else if (web != null && web.canGoBack()) web.goBack();
                     else if (activity != null) activity.finish();
                     return true;
+                case HISTORY_STAY:
+                    // A kiosk: Back steps back through the page history and stops at its start.
+                    if (web != null && web.canGoBack()) web.goBack();
+                    return true;
                 case RELOAD:
                     if (web != null) {
                         String target = reloadTarget();

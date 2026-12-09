@@ -415,6 +415,30 @@ A setting's value comes from three layers. The highest one present wins:
 `GET /settings` shows the effective `value`, the `default` (layer 2 or 3) and
 whether an override is in effect.
 
+### The `keys:` block
+
+A kiosk's device file may say what each remote or keyboard button does in one
+`keys:` block, one line per button, instead of the four key settings. The build
+reads it (`buildSrc/.../KeyMapSource.java`) and turns it into the device defaults
+for `webview.backButton`, `webview.homeButton`, `webview.interceptKeys` and
+`webview.keyActions`. A file with the block may not also set any of the four in
+`defaults:`, and the block needs `webview-host`.
+
+```yaml
+keys:
+  Back: history-stay      # page | reload | ignore | history | history-stay
+  Home: reload            # reload | page | ignore
+  MediaRewind: start      # any other button: pass | page | start
+  MediaPlayPause: pass
+```
+
+For any button other than Back and Home, `pass` lets the page have it as an
+ordinary key press (an unlisted button does the same), `page` keeps it from the
+system and sends it to the page as `daylight:key`, and `start` loads the start
+page. A button is one `KeyRouter` names (`VolumeUp`, `Menu`, `MediaRewind`...) or
+`Key` and an Android key code. D-pad and Select always go to the page. A runtime
+override of one of the four settings still wins until it is removed.
+
 Some settings also carry a rule: a fixed set of values (`allowed` in
 `GET /settings`) or a number range (`min` and `max`). A value outside the rule is
 refused with `400 invalid_setting` when it is set, and a device file whose default
@@ -423,7 +447,7 @@ breaks a rule fails the build's tests. Settings with a rule today:
 | Key | Rule |
 |-----|------|
 | `bluetooth.mode` | `roles` or `gamepad` |
-| `webview.backButton` | `page`, `reload`, `ignore` or `history` |
+| `webview.backButton` | `page`, `reload`, `ignore`, `history` or `history-stay` |
 | `webview.homeButton` | `reload`, `page` or `ignore` |
 | `webview.keyActions` | comma-separated `Name=action`; a key name from `daylight:key` or `Key<code>` (a code with a name is that key: `Key89` is `MediaRewind`), not `Back`; the action `start`. One action per key per 2 s |
 | `webview.loadTimeoutSec` | 1 to 600 |

@@ -69,6 +69,39 @@ public class DeviceCatalogTest {
         assertTrue(Catalogs.load(root).devices().isEmpty());
     }
 
+    private File rootWithKiosk() throws Exception {
+        File root = root();
+        write(new File(root, "capabilities/webview-host/capability.yml"),
+              "entry: dev.daylightstation.daylight.cap.webviewhost.WebViewHostCapability\n");
+        write(new File(root, "capabilities/webview-host/payload/build.gradle"), "");
+        return root;
+    }
+
+    @Test public void theKeysBlockBecomesTheKioskKeySettings() throws Exception {
+        File root = rootWithKiosk();
+        write(new File(root, "devices/portal.yml"), PORTAL.replace("[debug-tools]", "[debug-tools, webview-host]")
+                + "keys:\n  Back: history-stay\n  Home: reload\n  MediaRewind: start\n");
+        DeviceSpec d = Catalogs.load(root).device("portal");
+        assertEquals("history-stay", d.defaults.get("webview.backButton"));
+        assertEquals("reload", d.defaults.get("webview.homeButton"));
+        assertEquals("MediaRewind=start", d.defaults.get("webview.keyActions"));
+        assertEquals("", d.defaults.get("webview.interceptKeys"));
+        assertEquals(false, d.defaults.get("debug.execEnabled"));
+    }
+
+    @Test public void aButtonIsSaidInOnePlaceOnly() throws Exception {
+        File root = rootWithKiosk();
+        write(new File(root, "devices/portal.yml"), PORTAL.replace("[debug-tools]", "[debug-tools, webview-host]")
+                + "  webview.keyActions: \"MediaRewind=start\"\nkeys:\n  Back: reload\n");
+        assertTrue(message(() -> Catalogs.load(root)).contains("'webview.keyActions' is set by keys:"));
+    }
+
+    @Test public void theKeysBlockNeedsTheKiosk() throws Exception {
+        File root = rootWithKiosk();
+        write(new File(root, "devices/portal.yml"), PORTAL + "keys:\n  Back: reload\n");
+        assertTrue(message(() -> Catalogs.load(root)).contains("keys needs the 'webview-host' capability"));
+    }
+
     @Test public void rejectsAnUnknownCapability() throws Exception {
         File root = root();
         write(new File(root, "devices/portal.yml"), PORTAL.replace("[debug-tools]", "[debug-tools, synth]"));

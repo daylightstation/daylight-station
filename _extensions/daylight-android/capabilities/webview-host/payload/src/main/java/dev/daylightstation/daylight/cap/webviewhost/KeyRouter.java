@@ -17,7 +17,7 @@ final class KeyRouter {
      * RELOAD reloads the page in front (Back in reload mode). KEY_ACTION is a key named in
      * webview.keyActions, on its first press; the action is in Decision.action.
      */
-    enum Kind { PASS, CONSUME, PAGE_KEY, BACK_EVENT, RELOAD, HISTORY, KEY_ACTION }
+    enum Kind { PASS, CONSUME, PAGE_KEY, BACK_EVENT, RELOAD, HISTORY, HISTORY_STAY, KEY_ACTION }
 
     /** What a key in webview.keyActions may do. start: load the start URL, as Fully's loadStartUrl. */
     static final String[] KEY_ACTIONS = { "start" };
@@ -110,8 +110,10 @@ final class KeyRouter {
     /**
      * "history" is for a device that is not a kiosk (the phone): Back steps back through
      * the page history and, at its start, puts the app behind the previous one.
+     * "history-stay" is the kiosk's form of it (the TV's menus are page history): Back steps
+     * back through the history and, at its start, does nothing, so the kiosk never closes.
      */
-    static final String[] BACK_MODES = { "page", "reload", "ignore", "history" };
+    static final String[] BACK_MODES = { "page", "reload", "ignore", "history", "history-stay" };
 
     static boolean validBackMode(String mode) {
         return java.util.Arrays.asList(BACK_MODES).contains(mode);
@@ -131,6 +133,7 @@ final class KeyRouter {
         if (keyCode == BACK) {
             if ("ignore".equals(backMode) || down) return new Decision(Kind.CONSUME, "Back", down ? "down" : "up");
             if ("history".equals(backMode)) return new Decision(Kind.HISTORY, "Back", "up");
+            if ("history-stay".equals(backMode)) return new Decision(Kind.HISTORY_STAY, "Back", "up");
             return new Decision("reload".equals(backMode) ? Kind.RELOAD : Kind.BACK_EVENT, "Back", "up");
         }
         String name = name(keyCode);

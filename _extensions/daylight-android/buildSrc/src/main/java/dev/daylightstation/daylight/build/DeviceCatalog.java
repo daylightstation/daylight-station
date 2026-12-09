@@ -371,6 +371,18 @@ public final class DeviceCatalog {
             }
         }
 
+        // What each button does (keys:), turned into the kiosk's key settings. Only one place may say it.
+        Map<String, Object> keyMap = KeyMapSource.parse(doc.get("keys"), where);
+        if (!keyMap.isEmpty()) {
+            if (!capabilities.contains("webview-host")) throw new CatalogException(where + ": keys needs the 'webview-host' capability");
+            for (String setting : KeyMapSource.SETTINGS) {
+                if (defaults.containsKey(setting)) {
+                    throw new CatalogException(where + ": '" + setting + "' is set by keys:, so it cannot also be in defaults");
+                }
+            }
+            defaults.putAll(keyMap);
+        }
+
         // Emulator cores packed into the APK (the shell's GameLaunchActivity hands RetroArch
         // their path in this app's library folder). Only with the games capability.
         List<String> gameCores = Collections.emptyList();
