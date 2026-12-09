@@ -5,12 +5,9 @@ import { getLogger } from '../../../../../frontend/src/lib/logging/Logger.js';
 import { getProgressPercent } from '../lib/helpers.js';
 import { seekCommandFor } from '../lib/remoteTimeline.js';
 import { useRemoteTimeline } from './useRemoteTimeline.js';
+import { createLiveStreamKeeper } from '../lib/liveStreamKeeper.js';
 
 const log = () => getLogger().child({ component: 'useRemoteMediaController' });
-
-// Backoff for reloading the live stream after it errors or ends (hub dropped).
-export const STREAM_RETRY_BASE_MS = 1000;
-export const STREAM_RETRY_MAX_MS = 30000;
 
 let _remoteTokenSeq = 0;
 const IDLE_STALL = Object.freeze({ status: 'idle', strategy: null, attempts: 0 });
@@ -28,8 +25,9 @@ const IDLE_STALL = Object.freeze({ status: 'idle', strategy: null, attempts: 0 }
  *
  * The local <audio> only carries the live stream. It is played on mount and
  * kept playing; it is never paused, seeked or timed here, and none of the
- * start-time, resume, stall or remount machinery runs for it. If the stream
- * errors or ends it is reloaded with backoff — not a Player-level recovery.
+ * start-time, resume, stall or remount machinery runs for it. Autoplay
+ * refusals, stray pauses and stream drops are liveStreamKeeper's (retries,
+ * a pause-fight cap, reload with backoff) — never a Player-level recovery.
  * No play/log write is made: the item is not resumable.
  */
 export function useRemoteMediaController({
@@ -56,58 +54,25 @@ export function useRemoteMediaController({
   const getMediaEl = useCallback(() => containerRef.current, []);
 
   // --- the live stream: play it, keep it playing, reload it if it dies ---
-  const retryRef = useRef({ attempt: 0, timer: null, disposed: false });
-  const keepPlaying = useCallback((reason) => {
-    const el = getMediaEl();
-    // A detached element (the renderer unmounting) must stay silent.
-    if (!el || !el.paused || el.isConnected === false || retryRef.current.disposed) return;
-    try {
-      const p = el.play?.();
-      if (p && typeof p.catch === 'function') {
-        p.catch((error) => log().debug('remote-stream.play-refused', { reason, name: error?.name || null }));
-      }
-    } catch { /* the next event retries */ }
-  }, [getMediaEl]);
-
+  // All of that is liveStreamKeeper's: autoplay refusal retries, the pause
+  // fight cap, hidden pages, stream reloads, and silence once detached.
+  const keeperRef = useRef(null);
   useEffect(() => {
     const el = getMediaEl();
     if (!el) return undefined;
-    const retry = retryRef.current;
-    retry.disposed = false;
-    const scheduleReload = (reason) => {
-      if (retry.timer) return;
-      const delay = Math.min(STREAM_RETRY_MAX_MS, STREAM_RETRY_BASE_MS * (2 ** retry.attempt));
-      retry.attempt += 1;
-      log().info('remote-stream.reload-scheduled', { reason, attempt: retry.attempt, delayMs: delay, mediaKey: meta?.assetId || meta?.id || null });
-      retry.timer = setTimeout(() => {
-        retry.timer = null;
-        try { el.load?.(); } catch { /* retried on the next error */ }
-        keepPlaying('reload');
-      }, delay);
-    };
-    const onPlaying = () => { retry.attempt = 0; };
-    const onError = () => scheduleReload('error');
-    const onEnded = () => scheduleReload('ended');
-    // Nothing here pauses the stream; a pause that arrives anyway (a browser
-    // policy, a stray caller) is undone, since pausing is the phone's job.
-    const onPause = () => keepPlaying('pause');
-    const onCanPlay = () => keepPlaying('canplay');
-    el.addEventListener('playing', onPlaying);
-    el.addEventListener('error', onError);
-    el.addEventListener('ended', onEnded);
-    el.addEventListener('pause', onPause);
-    el.addEventListener('canplay', onCanPlay);
-    keepPlaying('mount');
+    const keeper = createLiveStreamKeeper({
+      el,
+      log: log(),
+      context: { mediaKey: meta?.assetId || meta?.id || null },
+    });
+    keeperRef.current = keeper;
     return () => {
-      el.removeEventListener('playing', onPlaying);
-      el.removeEventListener('error', onError);
-      el.removeEventListener('ended', onEnded);
-      el.removeEventListener('pause', onPause);
-      el.removeEventListener('canplay', onCanPlay);
-      retry.disposed = true;
-      if (retry.timer) { clearTimeout(retry.timer); retry.timer = null; }
+      keeper.dispose();
+      if (keeperRef.current === keeper) keeperRef.current = null;
     };
-  }, [getMediaEl, keepPlaying, meta?.assetId, meta?.id, meta?.mediaUrl]);
+  }, [getMediaEl, meta?.assetId, meta?.id, meta?.mediaUrl]);
+  // A transport command lifts any stand-down and tries the stream again.
+  const keepPlaying = useCallback((reason) => keeperRef.current?.resume(reason), []);
 
   // Same volume as any other audio on this screen: item/owner volume x master.
   useEffect(() => {
@@ -125,15 +90,17 @@ export function useRemoteMediaController({
     const step = (deltaSeconds) => {
       const command = seekCommandFor(deltaSeconds);
       if (!command) return readSeconds();
+      keepPlaying(`command-${command}`);
       send(command);
       return readSeconds();
     };
     return {
       remoteTimeline: true,
       play: () => { keepPlaying('command-play'); return send('play'); },
-      pause: () => send('pause'),
+      pause: () => { keepPlaying('command-pause'); return send('pause'); },
       toggle: () => {
         if (now().isPaused) { keepPlaying('command-play'); return send('play'); }
+        keepPlaying('command-pause');
         return send('pause');
       },
       stop: () => send('pause'),

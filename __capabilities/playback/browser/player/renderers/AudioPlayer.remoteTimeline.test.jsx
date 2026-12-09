@@ -173,6 +173,27 @@ describe('a phone audio intake item in the shared AudioPlayer', () => {
     expect(advance).not.toHaveBeenCalled();
   });
 
+  it('retries a refused autoplay and plays once the browser allows it', async () => {
+    playSpy.mockReset();
+    playSpy.mockRejectedValueOnce(Object.assign(new Error('not allowed'), { name: 'NotAllowedError' }))
+      .mockResolvedValue();
+    mount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(playSpy).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(playSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('a transport command retries the stream too', async () => {
+    playSpy.mockReset();
+    playSpy.mockRejectedValueOnce(Object.assign(new Error('not allowed'), { name: 'NotAllowedError' }))
+      .mockResolvedValue();
+    const { controllerRef } = mount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    act(() => { controllerRef.current.play(); });
+    expect(playSpy).toHaveBeenCalledTimes(2);
+  });
+
   it('writes no play/log', () => {
     const { node } = mount();
     push('intake.session.progressed', { sourceId: 'phone-1', transport: 'playing', positionMs: 620000, track: {} });
