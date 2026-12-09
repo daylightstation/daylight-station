@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Target 30 hides other packages from getActivityInfo and resolveActivity without this. Inert below API 30. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+    <!-- POST /lockdown/owner/uninstall (PackageInstaller.uninstall from API 28). -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <!-- The HOME intent filter is not here. The device manifest adds it to the kiosk
          Activity (declared by webview-host's shell half) in a build that lists lockdown.

@@ -27,6 +27,7 @@ piano:   # piano-bridge
     - android.permission.BLUETOOTH_SCAN
     - android.permission.BLUETOOTH_CONNECT
   added:
+    android.permission.REQUEST_DELETE_PACKAGES: lockdown removes the old kiosk browser and helpers after a cutover (POST /lockdown/owner/uninstall, device owner, no prompt)
     android.permission.RECORD_AUDIO: page microphone for the kiosk WebView (webview-host), granted over ADB or inert
     android.permission.CAMERA: page camera for the kiosk WebView (webview-host), granted over ADB or inert
     android.permission.WRITE_SETTINGS: system brightness (screen-power), granted over ADB with appops or inert
@@ -47,6 +48,7 @@ portal:  # portal-keys
     - android.permission.ACCESS_WIFI_STATE
     - android.permission.ACCESS_NETWORK_STATE
   added:
+    android.permission.REQUEST_DELETE_PACKAGES: lockdown removes the old kiosk browser and helpers after a cutover (POST /lockdown/owner/uninstall, device owner, no prompt)
     android.permission.POST_NOTIFICATIONS: base set of every device since phase 1
     android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: core battery exemption, shared by all devices
     android.permission.RECORD_AUDIO: page microphone for the kiosk WebView (webview-host), granted over ADB or inert
@@ -70,6 +72,7 @@ shield:  # audio-bridge and supervision-guard together
     - android.permission.BLUETOOTH_CONNECT
     - android.permission.WAKE_LOCK
   added:
+    android.permission.REQUEST_DELETE_PACKAGES: lockdown removes the old kiosk browser and helpers after a cutover (POST /lockdown/owner/uninstall, device owner, no prompt)
     android.permission.POST_NOTIFICATIONS: base set of every device since phase 1
     android.permission.REQUEST_INSTALL_PACKAGES: core self-update, shared by all devices
     android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS: core battery exemption, shared by all devices

@@ -34,4 +34,12 @@ interface DevicePolicy {
 
     /** DevicePolicyManager.transferOwnership (API 28) to the admin component packageName/className. */
     void transferOwnership(String packageName, String className);
+
+    void setUninstallBlocked(String packageName, boolean blocked);
+    boolean isInstalled(String packageName);
+    /**
+     * Uninstall a package for this user, with no prompt (a device owner may). Waits for
+     * the system's answer. Returns null when it was removed, else the system's message.
+     */
+    String uninstall(String packageName);
 }

@@ -131,6 +131,28 @@ final class OwnerPolicy {
         dpm.transferOwnership(packageName, className);
     }
 
+    /**
+     * Remove an app from the device: clear the uninstall block an owner may have set on it
+     * (one set by a previous owner passes to this app with the ownership), lift the
+     * app-control restriction for the call, then uninstall with no prompt. The caller
+     * re-applies the owner policy afterwards. Returns null when the package is gone.
+     */
+    String uninstall(String packageName) {
+        if (packageName.equals(ownPackage)) return "this app does not uninstall itself";
+        if (!isOwner()) return "device owner required";
+        if (!dpm.isInstalled(packageName)) return "not installed";
+        try {
+            dpm.setUninstallBlocked(packageName, false);
+            dpm.clearUserRestriction("no_control_apps");
+            dpm.clearUserRestriction("no_uninstall_apps");
+        } catch (Exception e) {
+            return "could not lift the uninstall block: " + e.getMessage();
+        }
+        String failed = dpm.uninstall(packageName);
+        if (failed != null) return failed;
+        return dpm.isInstalled(packageName) ? "the installer answered success but the package is still installed" : null;
+    }
+
     /** Hide or show one package. Device owner only; false when it could not be done. */
     boolean setHidden(String packageName, boolean hidden) {
         if (!isOwner()) return false;

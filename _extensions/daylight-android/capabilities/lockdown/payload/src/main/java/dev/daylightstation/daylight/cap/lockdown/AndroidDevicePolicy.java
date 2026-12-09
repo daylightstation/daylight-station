@@ -95,4 +95,49 @@ final class AndroidDevicePolicy implements DevicePolicy {
         if (Build.VERSION.SDK_INT < 28) throw new UnsupportedException("transferOwnership needs Android 9 (API 28)");
         required().transferOwnership(admin, new ComponentName(packageName, className), null);
     }
+
+    @Override public void setUninstallBlocked(String packageName, boolean blocked) {
+        required().setUninstallBlocked(admin, packageName, blocked);
+    }
+
+    @Override public boolean isInstalled(String packageName) {
+        try { context.getPackageManager().getPackageInfo(packageName, 0); return true; }
+        catch (android.content.pm.PackageManager.NameNotFoundException e) { return false; }
+    }
+
+    @Override public String uninstall(String packageName) {
+        String action = context.getPackageName() + ".UNINSTALL_RESULT." + System.nanoTime();
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        String[] result = { "no answer from the package installer within 30 s" };
+        android.content.BroadcastReceiver receiver = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context c, android.content.Intent i) {
+                int status = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
+                String message = i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE);
+                if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                    result[0] = "the system asked for a person to confirm: this app is not allowed to uninstall without a prompt";
+                } else {
+                    result[0] = status == android.content.pm.PackageInstaller.STATUS_SUCCESS ? null
+                            : "status " + status + (message == null ? "" : ": " + message);
+                }
+                done.countDown();
+            }
+        };
+        android.content.IntentFilter filter = new android.content.IntentFilter(action);
+        // RECEIVER_NOT_EXPORTED (API 33); the flags argument exists from API 26.
+        context.registerReceiver(receiver, filter, Build.VERSION.SDK_INT >= 33 ? 4 : 0);
+        try {
+            // FLAG_MUTABLE from API 31: the installer adds its status to the intent.
+            int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? 0x02000000 : 0);
+            android.content.Intent intent = new android.content.Intent(action).setPackage(context.getPackageName());
+            android.app.PendingIntent pending = android.app.PendingIntent.getBroadcast(context, 0, intent, flags);
+            context.getPackageManager().getPackageInstaller().uninstall(packageName, pending.getIntentSender());
+            if (!done.await(30, java.util.concurrent.TimeUnit.SECONDS)) return result[0];
+            return result[0];
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "interrupted";
+        } finally {
+            try { context.unregisterReceiver(receiver); } catch (Exception ignored) { }
+        }
+    }
 }
