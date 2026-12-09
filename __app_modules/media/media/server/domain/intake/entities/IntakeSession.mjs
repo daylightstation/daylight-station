@@ -43,14 +43,36 @@ function hasTitle(observation) {
   return typeof title === 'string' && title.trim().length > 0;
 }
 
+/** AVRCP reports 0xFFFFFFFF (and some phones more) for "not supported". */
+const AVRCP_UNKNOWN = 0xFFFFFFFF;
+
+/**
+ * Reported duration → ms or null. 0 and >= 0xFFFFFFFF mean unknown; a
+ * fractional value is rounded. Anything else odd is left for IntakeTrack
+ * to reject.
+ */
+function toDurationMs(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'number' || !Number.isFinite(value)) return value;
+  if (value === 0 || value >= AVRCP_UNKNOWN) return null;
+  return Math.round(value);
+}
+
+/** Reported position → ms; null and >= 0xFFFFFFFF mean 0. */
+function toPositionMs(value) {
+  if (value === null || value === undefined) return 0;
+  if (typeof value === 'number' && value >= AVRCP_UNKNOWN) return 0;
+  return value;
+}
+
 /** Observation → constructor parts (caller has checked hasTitle). */
 function partsFrom(observation) {
   const { title, artist = null, album = null, durationMs = null } = observation.track;
   return {
     transport: toTransport(observation.status),
-    track: new IntakeTrack({ title, artist, album, durationMs }),
+    track: new IntakeTrack({ title, artist, album, durationMs: toDurationMs(durationMs) }),
     position: new IntakePosition({
-      ms: observation.positionMs ?? 0,
+      ms: toPositionMs(observation.positionMs),
       sampledAt: observation.sampledAt
     })
   };
@@ -61,6 +83,10 @@ function partsFrom(observation) {
  */
 export class IntakeSession {
   static TRANSPORTS = TRANSPORTS;
+  /** While playing, an observation within this of the projection is poll noise. */
+  static UNCHANGED_TOLERANCE_MS = 1500;
+  /** While playing, an observation further than this from the projection is a seek. */
+  static SEEK_THRESHOLD_MS = 3000;
 
   /** @type {string} */ #sourceId;
   /** @type {string} */ #sourceName;
@@ -131,18 +157,38 @@ export class IntakeSession {
 
   /**
    * Fold a new observation into the session.
+   *
+   * The hub stamps a new sampledAt on every poll, so position is judged
+   * against what this session already predicts:
+   *   - transport or track differs → 'changed'
+   *   - not playing: same ms → 'unchanged'; other ms → 'changed' (seek)
+   *   - playing: distance from projectedPositionMs(observation.sampledAt)
+   *       <= UNCHANGED_TOLERANCE_MS → 'unchanged' (keeps the old anchor so
+   *       the projection stays continuous)
+   *       >  SEEK_THRESHOLD_MS      → 'changed' (seek)
+   *       otherwise                 → 'progressed' (re-anchored on the observation)
+   * 'unchanged' returns this same instance.
+   *
+   * Throws ValidationError on a malformed observation (e.g. no sampledAt).
    * @param {object|null} observation
    * @returns {{ kind: 'unchanged'|'progressed'|'changed'|'ended', session: IntakeSession|null }}
    */
   observe(observation) {
     if (!hasTitle(observation)) return { kind: 'ended', session: null };
     const next = partsFrom(observation);
-    const sameTransport = next.transport === this.#transport;
-    const sameTrack = next.track.equals(this.#track);
-    const samePosition = next.position.equals(this.#position);
-    if (sameTransport && sameTrack && samePosition) return { kind: 'unchanged', session: this };
-    const session = new IntakeSession({ sourceId: this.#sourceId, sourceName: this.#sourceName, ...next });
-    return { kind: sameTransport && sameTrack ? 'progressed' : 'changed', session };
+    const replace = (kind) => ({
+      kind,
+      session: new IntakeSession({ sourceId: this.#sourceId, sourceName: this.#sourceName, ...next })
+    });
+    if (next.transport !== this.#transport || !next.track.equals(this.#track)) return replace('changed');
+    if (this.#transport !== 'playing') {
+      return next.position.ms === this.#position.ms
+        ? { kind: 'unchanged', session: this }
+        : replace('changed');
+    }
+    const drift = Math.abs(next.position.ms - this.projectedPositionMs(next.position.sampledAt));
+    if (drift <= IntakeSession.UNCHANGED_TOLERANCE_MS) return { kind: 'unchanged', session: this };
+    return replace(drift > IntakeSession.SEEK_THRESHOLD_MS ? 'changed' : 'progressed');
   }
 
   /**
@@ -168,7 +214,6 @@ export class IntakeSession {
       transport: this.#transport,
       track: this.#track.toSnapshot(),
       positionMs: Math.round(this.projectedPositionMs(now)),
-      durationMs: this.#track.durationMs,
       sampledAt: this.#position.sampledAt
     });
   }

@@ -93,9 +93,37 @@ describe('IntakeSession.fromObservation', () => {
   it('treats a null position as 0', () => {
     expect(from(obs({ positionMs: null })).position.ms).toBe(0);
   });
+
+  it('treats position >= 0xFFFFFFFF (AVRCP "not supported") as 0', () => {
+    expect(from(obs({ positionMs: 0xFFFFFFFF })).position.ms).toBe(0);
+  });
+
+  it.each([0, 0xFFFFFFFF, 0xFFFFFFFF + 1])('treats durationMs %p as unknown (null)', (durationMs) => {
+    expect(from(obs({ track: { title: 'Song', durationMs } })).track.durationMs).toBeNull();
+  });
+
+  it('rounds a non-integer durationMs instead of throwing', () => {
+    expect(from(obs({ track: { title: 'Song', durationMs: 215000.6 } })).track.durationMs).toBe(215001);
+  });
+
+  it('accepts a title-only observation', () => {
+    const s = from({
+      status: 'playing', positionMs: null, sampledAt: T0,
+      track: { title: 'Song', artist: null, album: null, durationMs: null }
+    });
+    expect(s).toBeInstanceOf(IntakeSession);
+    expect(s.track.toSnapshot()).toEqual({ title: 'Song', artist: null, album: null, durationMs: null });
+    expect(s.position.ms).toBe(0);
+    expect(s.projectedPositionMs(T0 + 1000)).toBe(1000);
+  });
 });
 
 describe('IntakeSession.observe', () => {
+  it('exports its tolerances', () => {
+    expect(IntakeSession.UNCHANGED_TOLERANCE_MS).toBe(1500);
+    expect(IntakeSession.SEEK_THRESHOLD_MS).toBe(3000);
+  });
+
   it('ends on a null observation', () => {
     expect(build().observe(null)).toEqual({ kind: 'ended', session: null });
   });
@@ -111,17 +139,47 @@ describe('IntakeSession.observe', () => {
     expect(result.session).toBe(s);
   });
 
-  it('reports progress when only the position differs', () => {
-    const s = build();
-    const moved = s.observe(obs({ positionMs: 15000 }));
-    expect(moved.kind).toBe('progressed');
-    expect(moved.session).not.toBe(s);
-    expect(moved.session.position.ms).toBe(15000);
-    expect(Object.isFrozen(moved.session)).toBe(true);
+  it('paused, re-polled with a new sampledAt and the same ms: unchanged, same instance', () => {
+    const s = build({ transport: 'paused' });
+    const result = s.observe(obs({ status: 'paused', sampledAt: T0 + 5000 }));
+    expect(result.kind).toBe('unchanged');
+    expect(result.session).toBe(s);
+  });
 
-    const resampled = s.observe(obs({ sampledAt: T0 + 5000 }));
-    expect(resampled.kind).toBe('progressed');
-    expect(resampled.session.position.sampledAt).toBe(T0 + 5000);
+  it('paused, position moved: changed (a seek while paused)', () => {
+    const s = build({ transport: 'paused' });
+    const result = s.observe(obs({ status: 'paused', positionMs: 40000, sampledAt: T0 + 5000 }));
+    expect(result.kind).toBe('changed');
+    expect(result.session.position.ms).toBe(40000);
+  });
+
+  it('playing, position consistent with extrapolation: unchanged, keeps the old anchor', () => {
+    const s = build();
+    const result = s.observe(obs({ positionMs: 15000 + 1200, sampledAt: T0 + 5000 }));
+    expect(result.kind).toBe('unchanged');
+    expect(result.session).toBe(s);
+    expect(result.session.position.sampledAt).toBe(T0);
+  });
+
+  it('playing, 2 s of drift: progressed, re-anchored on the observed position', () => {
+    const s = build();
+    const result = s.observe(obs({ positionMs: 17000, sampledAt: T0 + 5000 }));
+    expect(result.kind).toBe('progressed');
+    expect(result.session).not.toBe(s);
+    expect(result.session.position.ms).toBe(17000);
+    expect(result.session.position.sampledAt).toBe(T0 + 5000);
+    expect(Object.isFrozen(result.session)).toBe(true);
+  });
+
+  it('playing, skipped back 15 s: changed', () => {
+    const result = build({ position: position(60000) }).observe(obs({ positionMs: 50000, sampledAt: T0 + 5000 }));
+    expect(result.kind).toBe('changed');
+    expect(result.session.position.ms).toBe(50000);
+  });
+
+  it('playing, skipped forward 30 s: changed', () => {
+    const result = build().observe(obs({ positionMs: 45000, sampledAt: T0 + 5000 }));
+    expect(result.kind).toBe('changed');
   });
 
   it('reports a change when the transport differs', () => {
@@ -148,6 +206,10 @@ describe('IntakeSession.observe', () => {
     expect(s.transport).toBe('playing');
     expect(s.position.ms).toBe(10000);
   });
+
+  it('throws on a malformed observation (missing sampledAt); the poller catches per observation', () => {
+    expect(() => build().observe(obs({ sampledAt: undefined }))).toThrow(ValidationError);
+  });
 });
 
 describe('IntakeSession projection and snapshot', () => {
@@ -173,10 +235,10 @@ describe('IntakeSession projection and snapshot', () => {
       transport: 'playing',
       track: { title: 'Song', artist: 'Artist', album: 'Album', durationMs: 200000 },
       positionMs: 1501,
-      durationMs: 200000,
       sampledAt: T0
     });
     expect(Number.isInteger(snap.positionMs)).toBe(true);
+    expect('durationMs' in snap).toBe(false);
     expect(Object.isFrozen(snap)).toBe(true);
     expect(Object.isFrozen(snap.track)).toBe(true);
   });
