@@ -9,3 +9,8 @@ devices/*auth*
 !tools/*.sh
 # The permission ledger read by tools/verify-build.mjs --legacy.
 !tools/legacy-permissions.yml
+# Gradle build output, anchored: buildSrc has a Java package named "build".
+/build/
+/*/build/
+/capabilities/*/build/
+/capabilities/*/payload/build/

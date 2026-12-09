@@ -8,4 +8,6 @@ public interface NoteListener {
     default void noteOff(int note, long epochMs) { }
     default void controlChange(int controller, int value) { }
     default void controlChange(int controller, int value, int channel) { controlChange(controller, value); }
+    /** With the event's epoch ms, the same clock as a note's. -1 when unknown. */
+    default void controlChange(int controller, int value, int channel, long epochMs) { controlChange(controller, value, channel); }
 }
