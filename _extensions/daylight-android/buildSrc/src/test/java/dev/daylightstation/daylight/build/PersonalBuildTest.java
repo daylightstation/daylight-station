@@ -52,7 +52,7 @@ public class PersonalBuildTest {
         write(new File(root, "devices/wall.yml"), "id: wall\npackage: com.example.wall\nandroid: { minSdk: 26, targetSdk: 33 }\n"
                 + "control: { port: 8780, lifelinePort: 8781 }\nshell: { versionCode: 1, versionName: \"0.1\" }\n"
                 + "capabilities: [webview-host, notifications]\n");
-        return DeviceCatalog.load(root);
+        return Catalogs.load(root);
     }
 
     @Test public void appliesToADeviceWithNoControlApiOnly() throws Exception {
@@ -85,7 +85,7 @@ public class PersonalBuildTest {
         for (String bad : new String[] { "permissions:\n  - { kioskOnly: true }\n", "permissions:\n  - 7\n", "exported:\n  - 7\n", "exported: yes\n" }) {
             File root = tmp.newFolder();
             write(new File(root, "capabilities/x/capability.yml"), bad);
-            try { DeviceCatalog.load(root); fail("accepted " + bad); } catch (CatalogException expected) { }
+            try { Catalogs.load(root); fail("accepted " + bad); } catch (CatalogException expected) { }
         }
     }
 

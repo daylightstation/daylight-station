@@ -1,7 +1,11 @@
 # DaylightStation Android
 
 One Android codebase builds a separate app for each household device from a device
-file (`_extensions/daylight-android/devices/<id>.yml`). This page describes how a
+file, `<id>.yml`. Device files describe one household, so they are kept with its data,
+in `$DAYLIGHT_BASE_PATH/data/household/android/` (or `$DAYLIGHT_ANDROID_DEVICES`), not in
+the repo; the repo holds the template, `_extensions/daylight-android/devices/_example.yml`.
+The build, `tools/verify-build.mjs` and the device CLI read that folder
+(`tools/devices-dir.mjs`). In these pages `devices/<id>.yml` means that file. This page describes how a
 built app behaves and how to operate it. The kiosk capabilities that replace Fully
 Kiosk Browser have their own page, `__docs/reference/android/kiosk.md`. The native
 screens' tokens and components (window classes, navigation rail, grids, shelves, sheets)

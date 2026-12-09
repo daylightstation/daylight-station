@@ -63,7 +63,7 @@ public final class DeviceManifestSource {
         }
         StringBuilder s = new StringBuilder();
         s.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n");
-        s.append("<!-- Generated from devices/").append(d.id).append(".yml. Do not edit. -->\n");
+        s.append("<!-- Generated from the device file ").append(d.id).append(".yml. Do not edit. -->\n");
         s.append("<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n");
         s.append("    xmlns:tools=\"http://schemas.android.com/tools\">\n");
         if (isKiosk(d)) {
@@ -96,7 +96,8 @@ public final class DeviceManifestSource {
                 // and it joins networks outside the house: no plain-http request leaves it.
                 s.append("    <application android:icon=\"@mipmap/ic_daylight_launcher\" android:roundIcon=\"@mipmap/ic_daylight_launcher\" android:usesCleartextTraffic=\"false\" tools:replace=\"android:usesCleartextTraffic\">\n");
             } else {
-                s.append("    <application>\n");
+                // Every build shows the household mark (installer, Settings, the app list).
+                s.append("    <application android:icon=\"@mipmap/ic_daylight_launcher\" android:roundIcon=\"@mipmap/ic_daylight_launcher\">\n");
             }
             if (!d.foregroundServiceTypes.isEmpty()) {
                 s.append("        <service android:name=\"dev.daylightstation.daylight.shell.ShellService\"\n");

@@ -19,7 +19,7 @@ android {
         def device = catalog.device(variant.flavorName)
         def outDir = new File(buildDir, "generated/daylight/${variant.name}")
         def gen = tasks.create("generate${variant.name.capitalize()}DeviceConfig") {
-            inputs.file rootProject.file("devices/${device.id}.yml")
+            inputs.file new File(rootProject.ext.devicesDir, "${device.id}.yml")
             inputs.property('payloadVersion', rootProject.ext.payloadVersion)
             outputs.dir outDir
             // Placeholder values live outside the project, so Gradle cannot track them.

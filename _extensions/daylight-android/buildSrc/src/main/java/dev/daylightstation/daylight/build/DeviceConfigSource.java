@@ -41,7 +41,7 @@ public final class DeviceConfigSource {
     private static String render(DeviceSpec device, List<String> entries, String payloadVersion, Map<String, Object> defaults,
                                  List<SpecialPermissionSpec> special) {
         StringBuilder s = new StringBuilder();
-        s.append("// Generated from devices/").append(device.id).append(".yml. Do not edit.\n");
+        s.append("// Generated from the device file ").append(device.id).append(".yml. Do not edit.\n");
         s.append("package dev.daylightstation.daylight.generated;\n\n");
         s.append("public final class DeviceConfig {\n");
         s.append("    private DeviceConfig() { }\n");

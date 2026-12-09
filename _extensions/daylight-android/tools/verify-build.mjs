@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { devicesDir } from './devices-dir.mjs';
 import {
   bakedPayloadFailure, buildTypeLine, componentAttributeFailures, componentFailures, declaredComponents, expectedPermission, generatedComponents,
   homeAliasFailures, kioskBasePermissions, newestVersion,
@@ -37,7 +38,7 @@ const BASE_PERMISSIONS = [
   'android.permission.ACCESS_NETWORK_STATE',                 // core wifi link telemetry
 ];
 
-const device = parse(readFileSync(join(root, 'devices', `${id}.yml`), 'utf8'));
+const device = parse(readFileSync(join(devicesDir(), `${id}.yml`), 'utf8'));
 const capabilities = Object.fromEntries(
   readdirSync(join(root, 'capabilities'))
     .filter((name) => existsSync(join(root, 'capabilities', name, 'capability.yml')))

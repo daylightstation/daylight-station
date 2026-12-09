@@ -1080,8 +1080,20 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         if (activity == null) return;
         if (keepScreenOn) activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        activity.getWindow().getDecorView().setSystemUiVisibility(immersive ? IMMERSIVE : View.SYSTEM_UI_FLAG_VISIBLE);
+        boolean full = immersive || Boolean.TRUE.equals(core.settings().get("webview.immersive"));
+        activity.getWindow().getDecorView().setSystemUiVisibility(full ? IMMERSIVE : View.SYSTEM_UI_FLAG_VISIBLE);
+        activity.setRequestedOrientation(orientation(String.valueOf(core.settings().get("webview.orientation"))));
     }
+
+    /** webview.orientation as the Activity's requested orientation. */
+    static int orientation(String setting) {
+        if ("landscape".equals(setting)) return android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        if ("portrait".equals(setting)) return android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT;
+        return android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+    }
+
+    /** webview.immersive or webview.orientation changed. */
+    void applyWindowSettings() { ui.post(this::applyWindowFlags); }
 
     // ── the page bridge ───────────────────────────────────────────────────────
 

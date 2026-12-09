@@ -41,7 +41,7 @@ public class DeviceManifestSourceTest {
     @Test public void serviceTypesAndTheLauncherHandoffShareOneApplicationElement() {
         String xml = DeviceManifestSource.render(device(Collections.emptyList(), Arrays.asList("microphone"),
                 Arrays.asList("webview-host")));
-        assertEquals(1, count(xml, "<application>"));
+        assertEquals(1, count(xml, "<application android:icon="));
         assertTrue(xml.contains("android:foregroundServiceType=\"microphone\""));
         assertTrue(xml.contains("MainActivity"));
     }
@@ -57,7 +57,7 @@ public class DeviceManifestSourceTest {
     @Test public void aDeviceWithNeitherGetsAnEmptyManifest() {
         String xml = DeviceManifestSource.render(device(Collections.emptyList(), Collections.emptyList()));
         assertFalse(xml.contains("uses-permission"));
-        assertFalse(xml.contains("<application>"));
+        assertFalse(xml.contains("<application"));
     }
 
     // ── permissions only a kiosk needs ────────────────────────────────────────
@@ -102,7 +102,7 @@ public class DeviceManifestSourceTest {
     @Test public void aBuildWithLockdownCarriesTheHomeFilterOnADisabledAliasOnly() {
         String xml = DeviceManifestSource.render(device(Collections.emptyList(), Collections.emptyList(),
                 Arrays.asList("webview-host", "accessibility", "lockdown")));
-        assertEquals(1, count(xml, "<application>"));
+        assertEquals(1, count(xml, "<application android:icon="));
         assertEquals("the HOME category appears once", 1, count(xml, "android.intent.category.HOME"));
         assertEquals(1, count(xml, ALIAS));
         int at = xml.indexOf(ALIAS);

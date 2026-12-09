@@ -1,6 +1,6 @@
 # DaylightStation Android on the phone
 
-`devices/phone.yml` builds the owner's own phone app from the same codebase as the
+The phone's device file, `phone.yml` in the household's Android folder (see [the README](README.md)), builds the owner's own phone app from the same codebase as the
 kiosks. This page covers what is different on the phone and the capabilities that
 exist only for it. The phone has no control API and no lifeline. Building, the
 routes (which the phone registers and serves to nobody), settings and the fleet CLI are in

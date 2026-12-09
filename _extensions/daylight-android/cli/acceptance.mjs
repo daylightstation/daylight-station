@@ -21,6 +21,7 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
+import { devicesDir } from '../tools/devices-dir.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -900,7 +901,7 @@ function tokensPath() {
 }
 
 /** The device file, refused for a device with no control API. */
-export function loadDeviceFile(name, dir = join(HERE, '..', 'devices')) {
+export function loadDeviceFile(name, dir = devicesDir()) {
   const path = join(dir, `${name}.yml`);
   if (!/^[a-z][a-z0-9]*$/.test(name) || !existsSync(path)) throw new Error(`unknown device '${name}'`);
   const file = parse(readFileSync(path, 'utf8'));
