@@ -112,6 +112,8 @@ export const HOUSEHOLD_APP_CONFIGS = Object.freeze({
   // revoke it by editing/removing that one record.
   shutdown:         'shutdown/config',
   sheets:           'sheets/config',
+  // The household voice (__docs/reference/speech/README.md).
+  speech:           'speech/config',
   vehicles:         'automotive/vehicles',
   // Immich tags whose assets the weekly review never shows (`hiddenTags`).
   'weekly-review':  'weekly-review/config',
