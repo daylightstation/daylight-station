@@ -14,15 +14,21 @@ import {createIntakeRouter} from '../api/intake.mjs';
  * returns the container (for shutdown) with the /api/v1/intake router.
  * Returns null when no hub is configured.
  *
+ * Push needs no wiring here: the observer starts the gateway's watch()
+ * itself (HttpAudioIntakeGateway follows /api/intake/events) and keeps
+ * polling as the fallback.
+ *
  * @param {Object} config
  * @param {Object} config.configService
  * @param {Object} config.eventBus - WebSocketEventBus
  * @param {Object} [config.contentRegistry] - ContentSourceRegistry
  * @param {Object} [config.logger]
+ * @param {{ intervalMs?: number, resyncIntervalMs?: number, maxBackoffMs?: number }} [config.observerOptions]
+ *   Observer cadence overrides (tests); production uses the defaults.
  * @returns {Promise<{ container: IntakeContainer, router: import('express').Router } | null>}
  */
 export async function createIntakeServices(config) {
-  const { configService, eventBus, contentRegistry, logger = console } = config;
+  const { configService, eventBus, contentRegistry, logger = console, observerOptions } = config;
 
   const services = configService.getAllServices?.() ?? {};
   const hubServiceCfg = services.playback_hub;
@@ -68,6 +74,7 @@ export async function createIntakeServices(config) {
     scheduler: new NodeApplicationScheduler(),
     logger,
     clock: () => Date.now(),
+    ...(observerOptions ? { observerOptions } : {}),
   });
 
   if (contentRegistry && typeof contentRegistry.register === 'function') {

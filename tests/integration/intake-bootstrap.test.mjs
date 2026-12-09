@@ -14,6 +14,8 @@
  *   4. the stream route proxies the hub's audio
  *   5. no hub config → null, logged `intake.disabled`
  *   6. no content registry → still boots, logs the skipped registration
+ *   7. push: a hub serving /api/intake/events gets a pushed change published
+ *      at once, with poll intervals far too long to explain it
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -144,6 +146,81 @@ describe('createIntakeServices (bootstrap)', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('audio/mpeg');
     expect(res.body.toString()).toBe('ID3audio');
+  });
+});
+
+describe('createIntakeServices (push from /api/intake/events)', () => {
+  let hub;
+  let services;
+  let eventBus;
+  let sources;
+  let listCalls;
+  let sseClients;
+  let logger;
+
+  beforeAll(async () => {
+    sources = [];
+    listCalls = 0;
+    sseClients = [];
+    hub = await new Promise((resolve) => {
+      const server = http.createServer((req, res) => {
+        if (req.method === 'GET' && req.url === '/api/intake') {
+          listCalls += 1;
+          res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify({ sources }));
+          return;
+        }
+        if (req.method === 'GET' && req.url === '/api/intake/events') {
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          res.write('event: hello\ndata: {"sources":["kc-s24"]}\n\n');
+          sseClients.push(res);
+          return;
+        }
+        res.statusCode = 404;
+        res.end('{}');
+      });
+      server.listen(0, '127.0.0.1', () => resolve(server));
+    });
+    eventBus = makeEventBus();
+    logger = makeLogger();
+    services = await createIntakeServices({
+      configService: makeConfigService({
+        playback_hub: { docker: `http://127.0.0.1:${hub.address().port}` },
+      }),
+      eventBus,
+      contentRegistry: makeRegistry(),
+      logger,
+      // Polls this slow cannot explain a publish within the test.
+      observerOptions: { intervalMs: 60000, resyncIntervalMs: 60000 },
+    });
+  });
+
+  afterAll(async () => {
+    await services?.container.stop();
+    hub.closeAllConnections?.();
+    await new Promise((resolve) => hub.close(resolve));
+  });
+
+  it('a pushed intake event publishes without waiting for a poll', async () => {
+    await waitFor(() => listCalls === 1 && sseClients.length === 1);
+    await waitFor(() => logger.info.mock.calls.some(([event]) => event === 'intake.push.connected'));
+    expect(eventBus.broadcasts).toHaveLength(0);
+
+    sources = [SOURCE];
+    sseClients[0].write(`event: intake\ndata: ${JSON.stringify(SOURCE)}\n\n`);
+
+    await waitFor(() => eventBus.broadcasts.some((b) => b.topic === 'intake:session'));
+    const started = eventBus.broadcasts.find((b) => b.topic === 'intake:session');
+    expect(started.payload.type).toBe('intake.session.started');
+    expect(started.payload.data.sourceId).toBe('kc-s24');
+    expect(listCalls).toBe(2);
+  });
+
+  it('stop() closes the push connection', async () => {
+    const res = sseClients[0];
+    const closed = new Promise((resolve) => res.once('close', resolve));
+    await services.container.stop();
+    await closed;
   });
 });
 
