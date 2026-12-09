@@ -96,7 +96,7 @@ function RemoteTimelineAudioPlayer(props) {
     artist: track?.artist || media.artist,
     album: track?.album || media.album,
   }), [media, track?.title, track?.artist, track?.album]);
-  return <AudioPlayerSurface {...props} media={shown} playbackRate={1} controller={controller} autoPlay />;
+  return <AudioPlayerSurface {...props} media={shown} playbackRate={1} controller={controller} autoPlay remoteTimeline />;
 }
 
 function AudioPlayerSurface({
@@ -110,7 +110,8 @@ function AudioPlayerSurface({
   ignoreKeys,
   resilienceBridge,
   controller,
-  autoPlay
+  autoPlay,
+  remoteTimeline = false
 }) {
   const { mediaUrl, title, artist, albumArtist, album, image, thumbnail, type } = media || {};
   const effectiveImage = image || thumbnail || null;
@@ -160,7 +161,13 @@ function AudioPlayerSurface({
 
   const percent = duration ? ((seconds / duration) * 100).toFixed(1) : 0;
   const header = !!effectiveArtist && !!effectiveAlbum ? `${effectiveArtist} - ${effectiveAlbum}` : effectiveArtist ? effectiveArtist : effectiveAlbum ? effectiveAlbum : title || 'Audio Track';
-  const shaderState = percent < 0.1 || seconds > duration - 2 ? 'on' : 'off';
+  // A remote timeline (a phone on the hub) keeps the curtain off: its start
+  // and end are the phone's, and an unknown length must not read as "the end".
+  const shaderState = remoteTimeline ? 'off' : (percent < 0.1 || seconds > duration - 2 ? 'on' : 'off');
+  const knownDuration = Number.isFinite(duration) && duration > 0;
+  const timing = remoteTimeline && !knownDuration
+    ? formatTime(seconds)
+    : `${formatTime(seconds)} / ${formatTime(duration)}`;
   const footer = `${title}${effectiveAlbumArtist && effectiveAlbumArtist !== effectiveArtist ? ` (${effectiveAlbumArtist})` : ''}`;
 
   // Image upscale blur for album art
@@ -351,7 +358,7 @@ function AudioPlayerSurface({
         </div>
         <div className="audio-info">
           <p className="audio-header">{header}</p>
-          <p className="audio-timing">{formatTime(seconds)} / {formatTime(duration)}</p>
+          <p className="audio-timing">{timing}</p>
           <p className="audio-footer">{footer}</p>
         </div>
       </div>

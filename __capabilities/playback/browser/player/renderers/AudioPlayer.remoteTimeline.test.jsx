@@ -78,6 +78,20 @@ describe('a phone audio intake item in the shared AudioPlayer', () => {
     expect(container.querySelector('.shader').className).toContain('off');
   });
 
+  it('keeps the curtain off at the very start and at the end of the book', () => {
+    const start = mount({ metadata: { ...intake.metadata, positionMs: 0 } });
+    expect(start.container.querySelector('.shader').className).toContain('off');
+    cleanup();
+    const end = mount({ metadata: { ...intake.metadata, positionMs: 3599500 } });
+    expect(end.container.querySelector('.shader').className).toContain('off');
+  });
+
+  it.each([['0', 0], ['null', null]])('with durationMs %s shows only the position and keeps the curtain off', (_name, durationMs) => {
+    const { container } = mount({ duration: undefined, metadata: { ...intake.metadata, durationMs } });
+    expect(container.querySelector('.audio-timing').textContent).toBe('10:00');
+    expect(container.querySelector('.shader').className).toContain('off');
+  });
+
   it('shows a cover when the item carries one', () => {
     const { container } = mount({ image: '/api/v1/intake/phone-1/cover' });
     expect(container.querySelector('img.cover').getAttribute('src')).toBe('/api/v1/intake/phone-1/cover');
