@@ -14,6 +14,8 @@ public class BluetoothControllerTest {
         int duration;
         boolean accepted = true, enabled = true;
         JSONObject pairing;
+        java.util.Set<String> allowed = java.util.Collections.emptySet();
+        @Override public java.util.Set<String> allowedAddresses() { return allowed; }
         public JSONObject snapshot() throws Exception {
             return new JSONObject().put("ok", true)
                 .put("adapter", new JSONObject().put("enabled", enabled))
@@ -30,6 +32,27 @@ public class BluetoothControllerTest {
         public boolean disconnect(String mac, String role) { action="disconnect"; address=mac; profile=role; return accepted; }
         public boolean setEnabled(boolean value) { action="power"; enabled=value; return accepted; }
         public boolean reply(String mac, boolean accept, String code) { action="reply"; address=mac; pin=code; return accepted; }
+    }
+
+    @Test public void anApprovedListRefusesEveryOtherPairOrConnectButNotRemovals() throws Exception {
+        FakePort port = new FakePort();
+        port.allowed = new java.util.HashSet<>(java.util.Arrays.asList("10:65:36:36:62:66"));
+        BluetoothController ctl = new BluetoothController(port, () -> 1000L);
+        String other = "E4:17:D8:55:0B:7E";
+        for (String action : new String[]{"pair", "connect"}) {
+            JSONObject r = ctl.command(action, new JSONObject().put("address", other.toLowerCase()).put("profile", "midi"));
+            assertEquals("not_allowed", r.getString("code"));
+        }
+        assertNull(port.action);
+        assertTrue(ctl.command("unpair", new JSONObject().put("address", other)).getBoolean("ok"));
+        assertTrue(ctl.command("disconnect", new JSONObject().put("address", other).put("profile", "midi")).getBoolean("ok"));
+        assertTrue(ctl.command("connect", new JSONObject().put("address", "10:65:36:36:62:66").put("profile", "midi")).getBoolean("ok"));
+    }
+
+    @Test public void theListParsesCommasCaseAndBlanks() {
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList("AA:BB:CC:DD:EE:FF", "11:22:33:44:55:66")),
+                BluetoothControlsCapability.parseAllowed(" aa:bb:cc:dd:ee:ff, ,11:22:33:44:55:66 "));
+        assertTrue(BluetoothControlsCapability.parseAllowed("").isEmpty());
     }
 
     @Test public void acceptedPairingDoesNotInventBondedOrConnectedState() throws Exception {

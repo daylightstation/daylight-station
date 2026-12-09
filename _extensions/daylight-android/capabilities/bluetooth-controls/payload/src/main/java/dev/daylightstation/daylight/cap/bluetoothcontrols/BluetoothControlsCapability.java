@@ -37,6 +37,9 @@ public final class BluetoothControlsCapability implements Capability {
                 SettingsRegistry.oneOf(MODE_ROLES, MODE_GAMEPAD));
         // Opt in only after the kiosk permits the exact Bluetooth pairing dialog component.
         core.settings().declare("bluetooth.systemPairingDialog", SettingsRegistry.Type.BOOLEAN, false);
+        // Comma-separated addresses: the only devices the panel may pair or connect to.
+        // Empty allows any. The device file names the instrument link and the speaker.
+        core.settings().declare("bluetooth.allowedMacs", SettingsRegistry.Type.STRING, "");
 
         core.router().route("GET", "/bluetooth", req -> respond(request("GET", "", null), false));
         for (final String action : ACTIONS) {
@@ -119,5 +122,16 @@ public final class BluetoothControlsCapability implements Capability {
         roles = null;
         gamepad = false;
         if (closer != null) { try { closer.run(); } catch (Throwable ignored) { } closer = null; }
+    }
+
+    /** "aa:bb:…, CC:DD:…" to an upper-case set; blanks dropped. */
+    static java.util.Set<String> parseAllowed(String raw) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (raw == null) return out;
+        for (String part : raw.split(",")) {
+            String m = part.trim().toUpperCase(java.util.Locale.US);
+            if (!m.isEmpty()) out.add(m);
+        }
+        return out;
     }
 }
