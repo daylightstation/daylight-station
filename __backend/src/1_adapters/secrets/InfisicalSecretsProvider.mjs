@@ -21,6 +21,10 @@ export const DEFAULT_BOOT_TIMEOUT_MS = 5000;
 export const DEFAULT_RETRY_DELAY_MS = 60_000;
 export const DEFAULT_RELOAD_INTERVAL_MS = 300_000;
 export const DEFAULT_REFRESH_INTERVAL_MS = 30_000;
+export const DEFAULT_FLUSH_TIMEOUT_MS = 10_000;
+const RETRY_FIRST_MS = 5_000;
+const RETRY_CAP_MS = 300_000;
+const FLAT = '#flat:';
 
 function leafStrings(value, out = []) {
   if (typeof value === 'string') out.push(value);
@@ -65,6 +69,12 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
   #ignoredLogged = new Set();
   #lastFolderRefresh = new Map();
   #inflightFolder = new Map();
+  #flushTimeoutMs;
+  /** key -> fields last written to (or read from) Infisical */
+  #persisted = new Map();
+  /** key -> { folder, service, latest, pending, running, waitingRetry, attempt } */
+  #jobs = new Map();
+  #idleWaiters = [];
 
   /**
    * @param {object} opts
@@ -83,7 +93,7 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
     client, logger = null, fallback = null, defaultHouseholdId = 'default',
     bootTimeoutMs = DEFAULT_BOOT_TIMEOUT_MS, retryDelayMs = DEFAULT_RETRY_DELAY_MS,
     reloadIntervalMs = DEFAULT_RELOAD_INTERVAL_MS, refreshIntervalMs = DEFAULT_REFRESH_INTERVAL_MS,
-    setTimer, now = () => Date.now(),
+    setTimer, now = () => Date.now(), flushTimeoutMs = DEFAULT_FLUSH_TIMEOUT_MS,
   } = {}) {
     super();
     if (!client) throw new Error('InfisicalSecretsProvider requires a client');
@@ -101,6 +111,7 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
       return t;
     });
     this.#now = now;
+    this.#flushTimeoutMs = flushTimeoutMs;
     this.#client.addSensitiveSource?.(() => leafStrings(this.#data));
   }
 
@@ -172,8 +183,19 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
         continue;
       }
       const entries = await this.#client.listSecrets({ path: `/${folder}`, signal });
-      this.#place(next, where, this.#decodeFolder(folder, entries));
+      const decoded = this.#decodeFolder(folder, entries);
+      this.#place(next, where, decoded);
+      for (const [service, fields] of Object.entries(decoded.services)) {
+        const key = this.#key(`/${folder}`, service);
+        if (!this.#jobs.has(key)) this.#persisted.set(key, clone(fields));
+      }
+      for (const [flatKey, value] of Object.entries(decoded.flat)) {
+        const key = this.#key(`/${folder}`, FLAT + flatKey);
+        if (!this.#jobs.has(key)) this.#persisted.set(key, value);
+      }
     }
+    // A write not yet in Infisical stays in effect over what was just read.
+    for (const job of this.#jobs.values()) job.apply(next, job.latest);
     this.#data = next;
   }
 
@@ -281,6 +303,124 @@ export class InfisicalSecretsProvider extends ISecretsProvider {
     })().finally(() => this.#inflightFolder.delete(folder));
     this.#inflightFolder.set(folder, run);
     return run;
+  }
+
+  // ─── Writes ─────────────────────────────────────────
+  // Memory first (the next read sees it), then persisted in the background:
+  // one write at a time per (folder, service), newest value wins, failures
+  // retried with backoff until they land. flush() waits for the queue.
+
+  setSecret(key, value) {
+    const apply = (data, v) => { if (v === null || v === undefined) delete data.secrets[key]; else data.secrets[key] = clone(v); };
+    this.#write('/system', FLAT + key, value, apply);
+  }
+
+  setSystemAuth(platform, key, value) {
+    const fields = { ...(this.#data.system[platform] ?? {}), [key]: value };
+    const apply = (data, v) => { data.system[platform] = clone(v); };
+    this.#write('/system', platform, fields, apply);
+  }
+
+  setUserAuth(username, service, value) {
+    const apply = (data, v) => { (data.users[username] ??= {})[service] = clone(v); };
+    this.#write(folderFor('user', { username }), service, value, apply);
+  }
+
+  setHouseholdAuth(householdId, service, value) {
+    const apply = (data, v) => { (data.households[householdId] ??= {})[service] = clone(v); };
+    this.#write(folderFor('household', { householdId }), service, value, apply);
+  }
+
+  async flush() {
+    if (this.#jobs.size === 0) return;
+    let timer;
+    const idle = new Promise((resolve) => this.#idleWaiters.push(resolve));
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), this.#flushTimeoutMs);
+      timer.unref?.();
+    });
+    const result = await Promise.race([idle, timeout]);
+    clearTimeout(timer);
+    if (result === 'timeout') this.#logger?.warn?.('secrets.write.flush_timeout', { pending: this.#jobs.size });
+  }
+
+  #key(folder, service) {
+    return `${folder}|${service}`;
+  }
+
+  #write(folder, service, value, apply) {
+    apply(this.#data, value);
+    const key = this.#key(folder, service);
+    let job = this.#jobs.get(key);
+    if (!job) {
+      job = { folder, service, apply, latest: undefined, pending: undefined, running: false, waitingRetry: false, attempt: 0 };
+      this.#jobs.set(key, job);
+    }
+    job.latest = clone(value);
+    job.pending = { value: clone(value) };
+    if (!job.running && !job.waitingRetry) this.#run(key);
+  }
+
+  async #run(key) {
+    const job = this.#jobs.get(key);
+    if (!job?.pending) return;
+    const { value } = job.pending;
+    job.pending = undefined;
+    job.running = true;
+    try {
+      await this.#persist(key, job, value);
+      job.attempt = 0;
+    } catch (err) {
+      if (!job.pending) job.pending = { value };
+      job.running = false;
+      job.attempt += 1;
+      job.waitingRetry = true;
+      const delay = Math.min(RETRY_FIRST_MS * 2 ** (job.attempt - 1), RETRY_CAP_MS);
+      const [scope, service] = this.#describeKey(job);
+      this.#logger?.warn?.('secrets.write.retry', { scope, service, attempt: job.attempt, cause: describeCause(err) });
+      this.#setTimer(() => {
+        job.waitingRetry = false;
+        return this.#run(key);
+      }, delay);
+      return;
+    }
+    job.running = false;
+    if (job.pending) return this.#run(key);
+    this.#jobs.delete(key);
+    if (this.#jobs.size === 0) for (const resolve of this.#idleWaiters.splice(0)) resolve();
+  }
+
+  #describeKey(job) {
+    if (job.service.startsWith(FLAT)) return ['secrets', job.service.slice(FLAT.length)];
+    const where = parseFolder(job.folder.slice(1));
+    return [where?.scope ?? 'unknown', job.service];
+  }
+
+  async #persist(key, job, value) {
+    const { folder, service } = job;
+    if (service.startsWith(FLAT)) {
+      const name = service.slice(FLAT.length);
+      if (value === null || value === undefined) await this.#client.deleteSecret({ path: folder, name });
+      else await this.#client.upsertSecret({ path: folder, name, value: encodeValue(value) });
+      this.#persisted.set(key, value);
+      return;
+    }
+    const before = this.#persisted.get(key) ?? {};
+    const after = value && typeof value === 'object' ? value : {};
+    const done = { ...before };
+    for (const [field, v] of Object.entries(after)) {
+      if (Object.hasOwn(before, field) && encodeValue(before[field]) === encodeValue(v)) continue;
+      await this.#client.upsertSecret({ path: folder, name: encodeName(service, field), value: encodeValue(v) });
+      done[field] = clone(v);
+      this.#persisted.set(key, { ...done });
+    }
+    for (const field of Object.keys(before)) {
+      if (Object.hasOwn(after, field)) continue;
+      await this.#client.deleteSecret({ path: folder, name: encodeName(service, field) });
+      delete done[field];
+      this.#persisted.set(key, { ...done });
+    }
+    this.#persisted.set(key, clone(after));
   }
 }
 
