@@ -259,6 +259,23 @@ describe('ActivityReconciliationService — Pass 1: title/description correction
     });
   });
 
+  test('reconciles a session stamped one hourly run ago (cooldown shorter than the schedule)', async () => {
+    // 2026-12-09: stamped 18 s into the 01:23 run, then skipped at 02:23
+    // because exactly one hour had not yet passed.
+    const stamped = new Date(Date.now() - 59 * 60 * 1000 - 42 * 1000).toISOString();
+    loadYamlSafe.mockReturnValue(makeSession({ activityId: 19004447486, last_reconciled_at: stamped }));
+    stravaClient.getActivity.mockResolvedValue({ id: 19004447486, name: FRESH_NAME, description: '' });
+    await service.reconcile();
+    expect(stravaClient.getActivity).toHaveBeenCalled();
+  });
+
+  test('still skips a session reconciled minutes ago', async () => {
+    const stamped = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    loadYamlSafe.mockReturnValue(makeSession({ activityId: 19004447486, last_reconciled_at: stamped }));
+    await service.reconcile();
+    expect(stravaClient.getActivity).not.toHaveBeenCalled();
+  });
+
   test('self-heals a stale em-dash title even though a description already exists', async () => {
     // Legacy state: no provenance recorded; Strava still has the pre-correction
     // (pre-split) em-dash title and multi-show description.
