@@ -28,7 +28,7 @@ const ROADMAP = {
 const SWITCHES = {
   portal: ['hid.enabled', 'volumeKeys.enabled', 'presence.enabled'],
   piano: ['midi.enabled', 'speaker.enabled'],
-  // webview.launchOnBoot: during coexistence it would put the kiosk over Fully at each boot.
+  // webview.launchOnBoot: before cutover it would put the kiosk over the old kiosk app at each boot.
   shield: ['mic.enabled', 'lease.enabled', 'webview.launchOnBoot'],
 };
 // Switches that need no further decision once the device is cut over. The Shield's lease
@@ -41,7 +41,7 @@ for (const [id, want] of Object.entries(ROADMAP)) {
   });
 
   // `cutover:` in the device file says where the device is: `before` (installed beside
-  // Fully, nothing armed) or `done` (the runbook's make-it-permanent step). The test
+  // an old kiosk app, nothing armed) or `done` (the runbook's make-it-permanent step). The test
   // follows the marker, so making a device permanent is one edit, not a broken test.
   test(`${id}: lockdown and the coexistence switches match the device's cutover marker`, () => {
     const { cutover, defaults } = load(id).file;
@@ -68,20 +68,20 @@ test('shield: the page may launch the emulator the media menu starts today', () 
   assert.match(load('shield').file.defaults['launcher.allowed'], /(^|,)com\.retroarch\.aarch64(,|$)/);
 });
 
-test('shield: lockdown and the launcher allow what Fully whitelists today', () => {
+test('shield: lockdown and the launcher allow the same apps', () => {
   const { defaults } = load('shield').file;
-  const fully = ['com.retroarch.aarch64', 'org.lds.stream', 'us.zoom.videomeetings',
+  const allowed = ['com.retroarch.aarch64', 'org.lds.stream', 'us.zoom.videomeetings',
     'com.alldigital.android.livingscriptures', 'org.byutv.android'];
   for (const key of ['lockdown.allowedApps', 'launcher.allowed']) {
-    assert.deepEqual(defaults[key].split(',').sort(), [...fully].sort(), key);
+    assert.deepEqual(defaults[key].split(',').sort(), [...allowed].sort(), key);
   }
 });
 
-test('shield: Rewind loads the start page, as Fully maps keycode 89 to loadStartUrl', () => {
+test('shield: Rewind (keycode 89) loads the start page', () => {
   assert.equal(load('shield').file.keys.MediaRewind, 'start');
 });
 
-test('shield: Back steps back through the TV menus and Home reloads, as under Fully', () => {
+test('shield: Back steps back through the TV menus and Home reloads', () => {
   const { keys } = load('shield').file;
   assert.equal(keys.Back, 'history-stay');
   assert.equal(keys.Home, 'reload');

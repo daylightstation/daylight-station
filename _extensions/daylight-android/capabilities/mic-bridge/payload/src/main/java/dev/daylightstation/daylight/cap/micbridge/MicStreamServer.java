@@ -240,7 +240,7 @@ final class MicStreamServer {
             int minBufSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT);
             int bufferSize = Math.max(minBufSize, FRAME_SIZE * 4);
 
-            // Retry loop: AudioRecord init may fail if FKB services are still releasing MIC
+            // Retry loop: AudioRecord init may fail while another app is still releasing the MIC
             for (int attempt = 0; attempt <= INIT_MAX_RETRIES; attempt++) {
                 if (attempt > 0) {
                     int delayMs = INIT_RETRY_DELAYS_MS[Math.min(attempt - 1, INIT_RETRY_DELAYS_MS.length - 1)];

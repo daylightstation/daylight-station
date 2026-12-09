@@ -84,7 +84,7 @@ public class VolumeCapabilityTest {
         assertEquals(200, r.getInt("_status"));
         assertTrue(r.getBoolean("ok"));
         assertEquals("the music stream when none is named", 3, r.getInt("stream"));
-        assertEquals("7.5 rounds down, as Fully does", 7, r.getInt("index"));
+        assertEquals("7.5 rounds down, so stored levels keep their meaning", 7, r.getInt("index"));
         assertEquals(15, r.getInt("maxIndex"));
         assertEquals(7, (int) streams.index.get(3));
 

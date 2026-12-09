@@ -7,7 +7,7 @@ import org.junit.Test;
 public class VolumeMathTest {
     @Test public void aPercentageMapsOntoTheIndexRangeRoundingDown() {
         assertEquals(0, VolumeMath.indexFor(0, 15));
-        assertEquals(7, VolumeMath.indexFor(50, 15));      // 7.5 rounds down, as Fully does
+        assertEquals(7, VolumeMath.indexFor(50, 15));      // 7.5 rounds down: stored levels keep their meaning
         assertEquals(14, VolumeMath.indexFor(99, 15));
         assertEquals(15, VolumeMath.indexFor(100, 15));
         assertEquals(0, VolumeMath.indexFor(6, 15));       // 0.9 rounds down to silence

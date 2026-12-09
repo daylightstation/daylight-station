@@ -360,8 +360,8 @@ function parseKiosk(command, args, { now, readFile }) {
       return get(`/debug/fps?ms=${ms}`, { ...extra, timeoutMs: ms + 20000 });
     }
     case 'jank': {
-      // What `fkb jank` did, without reloading the page: wake the screen (no frame runs
-      // with the display off), then sample the live page for a second.
+      // Wake the screen (no frame runs with the display off), then sample the live page's
+      // frame rate for a second, without reloading it.
       if (args.length > 1) throw new Error('usage: jank [minFps]');
       const minFps = args.length ? integer(args[0], 'usage: jank [minFps]', 0) : 20;
       return get('/debug/fps?ms=1000', { minFps, jank: true, timeoutMs: 21000, pre: post('/screen', { on: true }) });

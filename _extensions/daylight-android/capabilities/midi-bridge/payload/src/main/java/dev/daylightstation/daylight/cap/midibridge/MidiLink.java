@@ -61,8 +61,8 @@ public class MidiLink {
     // Why it exists: until now the APK could only READ. That left the browser as the
     // sole writer, which (a) made it a second claimant on the one BLE radio, the
     // contention behind the 2026-08-22 one-way outage, and (b) capped what could ever
-    // be sent — the FKB WebView is permanently denied Web MIDI SysEx
-    // (NotAllowedError, re-verified on Chrome 151), so reverb/chorus could not be
+    // be sent — the kiosk WebView is denied Web MIDI SysEx (NotAllowedError, verified
+    // on Chrome 151 under the kiosk app of the time), so reverb/chorus could not be
     // expressed from the browser at all, no matter how healthy the link.
     private MidiInputPort openMidiInPort;
     private volatile boolean midiWriteOpen = false;

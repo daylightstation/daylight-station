@@ -670,7 +670,7 @@ export function buildChecks(deviceFile, opts = {}) {
     'Tap through the page: buttons respond. Seven quick taps top-left: the PIN prompt (only with lockdown.exitPin set).',
   ), kiosk && id !== 'shield');
   add('keys.remote', 'remote keys reach the page', async () => manual(
-    'D-pad, select, back, play/pause on the menu: each moves or acts as it does under Fully (compare with the fkb.keyCapture audit).',
+    'D-pad, select, back, play/pause on the menu: the D-pad moves the focus, select opens, Back steps back, play/pause toggles playback.',
   ), id === 'shield');
   add('mic.call', 'a Home Line call from a phone, five minutes both ways', async () => manual(
     "Call the TV from a phone. Look for: audio and video both ways; 'dd get /mic/status' streaming true, clients 1.",

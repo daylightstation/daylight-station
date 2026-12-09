@@ -34,7 +34,7 @@ public class WebViewHostCapabilityTest {
     @Test public void declaresEverySettingWithItsFallback() {
         assertEquals("", core.settings().get("webview.startUrl"));
         assertEquals("", core.settings().get("webview.bridgeOrigins"));
-        assertEquals("the script Fully injects today reloads on Back", "reload", core.settings().get("webview.backButton"));
+        assertEquals("Back reloads the page unless the device file says otherwise", "reload", core.settings().get("webview.backButton"));
         assertEquals("a Home press changes nothing unless the device file says so", "ignore",
                 core.settings().get("webview.homeButton"));
         assertEquals("", core.settings().get("webview.interceptKeys"));
