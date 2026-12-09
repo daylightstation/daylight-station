@@ -106,7 +106,7 @@ final class SpeakerStart {
     /** The list a widget starts: "c:plex:1" → "plex:1"; null for anything that is not a list. */
     static String listId(String mediaId) {
         String[] load = Starting.screenLoad(mediaId);
-        return load != null && "queue".equals(load[0]) ? load[1] : null;
+        return load != null && "queue".equals(load[0]) && load[2].isEmpty() ? load[1] : null;
     }
 
     /**

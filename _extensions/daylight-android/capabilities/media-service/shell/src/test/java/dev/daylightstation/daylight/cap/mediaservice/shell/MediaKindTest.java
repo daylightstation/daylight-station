@@ -148,11 +148,11 @@ public class MediaKindTest {
         }
     }
 
-    @Test public void aShowOrSeasonPlaysItsQueueInOrder() {
+    @Test public void aShowOrSeasonPlaysItsQueueInOrderAndShufflesOnlyOnAScreen() {
         for (String k : new String[] { "show", "season" }) {
             MediaKind.ActionSet s = MediaKind.actions(k, false);
             assertEquals(k, Action.PLAY, s.primary);
-            assertEquals(k, Collections.singletonList(Action.PLAY_ON), s.secondary);
+            assertEquals(k, Arrays.asList(Action.PLAY_ON, Action.SHUFFLE_ON), s.secondary);
             assertFalse(k, s.has(Action.SHUFFLE) || s.has(Action.SHUFFLE_ARTIST) || s.has(Action.KEEP));
             assertTrue(k, s.overflow.isEmpty());
         }

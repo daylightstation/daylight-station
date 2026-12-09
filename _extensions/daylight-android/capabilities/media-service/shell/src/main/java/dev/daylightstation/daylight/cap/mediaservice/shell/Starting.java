@@ -313,18 +313,22 @@ final class Starting {
     }
 
     /**
-     * What a screen is asked to load for a media id: {"queue", content id} for a list
-     * ("c:"), {"play", content id} for an item ("p:id" or "p:id|parent"), or null for
-     * anything else.
+     * What a screen is asked to load for a media id: {how, content id, start item}. A list ("c:<list>") is
+     * {"queue", list, ""}; an item inside its list ("p:<item>|<list>": an episode on its season's page, a track
+     * on its album's, a show tile's last episode) is that list's queue started at the item, {"queue", list,
+     * item}, so the screen has Next and goes on through the list; an item alone ("p:<item>") is
+     * {"play", item, ""}. Null for anything else.
      */
     static String[] screenLoad(String mediaId) {
         if (mediaId == null || mediaId.length() < 3 || mediaId.charAt(1) != ':') return null;
         String rest = mediaId.substring(2);
-        if (mediaId.startsWith("c:")) return rest.isEmpty() ? null : new String[] { "queue", rest };
+        if (mediaId.startsWith("c:")) return rest.isEmpty() ? null : new String[] { "queue", rest, "" };
         if (!mediaId.startsWith("p:")) return null;
         int bar = rest.indexOf('|');
         String id = bar < 0 ? rest : rest.substring(0, bar);
-        return id.isEmpty() ? null : new String[] { "play", id };
+        String list = bar < 0 ? "" : rest.substring(bar + 1);
+        if (id.isEmpty()) return null;
+        return list.isEmpty() ? new String[] { "play", id, "" } : new String[] { "queue", list, id };
     }
 
     /** Puts the starting item on a Now playing intent (a title or an id; the rest may be empty). */

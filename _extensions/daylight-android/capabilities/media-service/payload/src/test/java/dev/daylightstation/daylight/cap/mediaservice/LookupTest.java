@@ -120,6 +120,22 @@ public class LookupTest {
         assertEquals(0, Lookup.parents(new JSONObject(), KINDS).length());
     }
 
+    /** A screen start of an episode queues its show: the show and season come from the episode's info. */
+    @Test public void anEpisodesParentsAreItsShowAndSeason() throws Exception {
+        JSONObject info = new JSONObject().put("contentId", "plex:266154").put("type", "episode").put("metadata", new JSONObject()
+                .put("type", "episode").put("parentId", "59494").put("grandparentId", "59493")
+                .put("parentTitle", "Season 1").put("grandparentTitle", "Bluey (2018)"));
+        JSONObject p = Lookup.parents(info, KINDS);
+        assertEquals("c:plex:59493", p.getJSONObject("show").getString("id"));
+        assertEquals("show", p.getJSONObject("show").getString("kind"));
+        assertEquals("Bluey (2018)", p.getJSONObject("show").getString("title"));
+        assertEquals("c:plex:59494", p.getJSONObject("season").getString("id"));
+        assertEquals("season", p.getJSONObject("season").getString("kind"));
+        assertFalse("an episode has no album", p.has("album"));
+        assertFalse("a film has no show", Lookup.parents(new JSONObject().put("contentId", "plex:1").put("type", "movie")
+                .put("metadata", new JSONObject().put("type", "movie")), KINDS).has("show"));
+    }
+
     @Test public void progressComesFromTheRecentList() throws Exception {
         JSONObject recent = new JSONObject().put("items", new JSONArray()
                 .put(new JSONObject().put("contentId", "plex:1").put("playhead", 600).put("duration", 3600))
