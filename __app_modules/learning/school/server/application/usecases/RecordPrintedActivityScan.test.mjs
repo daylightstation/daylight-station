@@ -95,16 +95,16 @@ describe('RecordPrintedActivityScan', () => {
     const { uc, store, receipts, logger } = build();
     const out = await uc.execute({ ...KEY, device: 'kitchen-scanner' });
     expect(out).toMatchObject({
-      status: 'recorded', ok: true, message: "Learner A's maze counted", printed: true,
+      status: 'recorded', ok: true, message: "Learner A's maze counted", printed: false,
       learnerId: 'learner_a', issuanceId: 'iss-1',
     });
     expect(store.calls.complete).toEqual([{
       learnerId: 'learner_a', issuanceId: 'iss-1', at: '2026-11-14T18:00:00.000Z',
       studyDay: '2026-11-14', device: 'kitchen-scanner',
     }]);
-    expect(receipts.docs).toHaveLength(1);
-    expect(docText(receipts.docs[0])).toContain("Learner A's maze counted");
-    expect(docText(receipts.docs[0])).toContain('Maze 12');
+    // The panel says it counted; a sheet that counts prints no slip (2026-12-09).
+    expect(receipts.docs).toHaveLength(0);
+    expect(logged(logger.info, 'school.printed-activity.slip')).toHaveLength(0);
     expect(logged(logger.info, 'school.printed-activity.scanned')[0][1]).toEqual({
       learnerId: 'learner_a', corpusId: 'mazes', platform: 'beeloo', externalId: 'page-123',
       studyDay: '2026-11-14', device: 'kitchen-scanner',
@@ -209,6 +209,16 @@ describe('RecordPrintedActivityScan', () => {
     });
     expect(logged(logger.error, 'school.printed-activity.scan-failed')[0][1]).toMatchObject({ error: 'boom' });
     expect(receipts.docs).toHaveLength(1);
+  });
+
+  it('a slip that does print is logged with its child and why', async () => {
+    const store = fakeStore([issuance()]);
+    store.complete = async () => ({ status: 'voided', issuance: null });
+    const { uc, logger } = build({ store });
+    await uc.execute(KEY);
+    expect(logged(logger.info, 'school.printed-activity.slip')[0][1]).toMatchObject({
+      learnerId: 'learner_a', reason: 'not-counted-voided', headline: 'Not counted', printed: true,
+    });
   });
 
   it('a printer that throws or does not print costs the slip, not the credit', async () => {

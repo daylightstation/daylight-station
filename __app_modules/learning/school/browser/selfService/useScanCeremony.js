@@ -442,8 +442,8 @@ function buildCeremony(payload) {
       };
     case 'printed-activity-complete':
       // A grown-up scanned the QR on a printed sheet (a maze, a coloring page)
-      // and it counted. The scanner's slip prints in the same moment, but a
-      // child who cannot read the slip sees it here: the same success banner
+      // and it counted. No slip prints for a sheet that counts (2026-12-09),
+      // so this is the only confirmation: the same success banner
       // and rising pair as a graded sheet. Named by the sheet, never a count.
       return {
         tone: 'success',

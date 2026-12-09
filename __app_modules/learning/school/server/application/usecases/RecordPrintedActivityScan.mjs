@@ -24,9 +24,19 @@
  * whoever holds it now.
  *
  * NEVER THROWS. The answer becomes the scanner's Outcome (`status`, `ok`,
- * `message`), and every path but invalid input and a repeat scan tries to
- * print a slip saying what happened. A printer that is missing or refuses
+ * `message`), and every path that did NOT count the sheet (bar invalid input and a
+ * repeat scan) tries to print a slip saying why. A printer that is missing or refuses
  * costs the slip, never the credit.
+ *
+ * A SCAN THAT COUNTS PRINTS NOTHING (2026-12-09). The panel already shows
+ * the sheet counted (board refresh + ceremony) the moment it lands, so a
+ * "<name>'s coloring counted" slip only repeated it, in the generic notice
+ * layout, to children who mostly cannot read it. Paper is now for problems:
+ * a sheet that did not count still gets a slip saying why.
+ *
+ * EVERY SLIP IS LOGGED WITH ITS CHILD (`school.printed-activity.slip`):
+ * the printer's own events name no learner, so without this a slip could not
+ * be traced to who received it.
  *
  * A REPEAT SCAN PRINTS NOTHING (2026-11-21). It changes nothing, so a slip
  * saying "already counted" told nobody anything they could act on — and the
@@ -86,7 +96,7 @@ export class RecordPrintedActivityScan {
       return await this.#record({ platform, externalId, device });
     } catch (err) {
       this.#log('error', 'school.printed-activity.scan-failed', { platform, externalId, device, error: errText(err) });
-      const printed = await this.#slip(`scan-failed-${externalId}`, FAILED_MESSAGE, []);
+      const printed = await this.#slip(`scan-failed-${externalId}`, FAILED_MESSAGE, [], { reason: 'scan-failed' });
       return { status: 'failed', ok: false, message: FAILED_MESSAGE, printed };
     }
   }
@@ -108,7 +118,7 @@ export class RecordPrintedActivityScan {
       this.#log('info', 'school.printed-activity.scan-unmatched', { platform, externalId, device });
       const headline = 'Not a School sheet';
       const printed = await this.#slip(`unmatched-${externalId}`, headline,
-        ["This page wasn't printed by School, so it doesn't count."]);
+        ["This page wasn't printed by School, so it doesn't count."], { reason: 'unmatched' });
       return { status: 'not-issued', ok: false, message: headline, printed };
     }
 
@@ -154,9 +164,8 @@ export class RecordPrintedActivityScan {
     }
 
     const headline = `${this.#name(open.learnerId)}'s ${kindLabel(issuance.kind ?? open.kind)} counted`;
-    const printed = await this.#slip(`scanned-${open.issuanceId}`, headline, [issuance.title ?? open.title]);
     return {
-      status: 'recorded', ok: true, message: headline, printed,
+      status: 'recorded', ok: true, message: headline, printed: false,
       learnerId: open.learnerId, issuanceId: open.issuanceId,
     };
   }
@@ -175,7 +184,9 @@ export class RecordPrintedActivityScan {
 
   async #notCounted(issuance, status, line) {
     const headline = 'Not counted';
-    const printed = await this.#slip(`not-counted-${issuance.issuanceId ?? 'sheet'}`, headline, [line]);
+    const printed = await this.#slip(`not-counted-${issuance.issuanceId ?? 'sheet'}`, headline, [line], {
+      reason: `not-counted-${status}`, learnerId: issuance.learnerId ?? null,
+    });
     return {
       status, ok: false, message: headline, printed,
       learnerId: issuance.learnerId, issuanceId: issuance.issuanceId,
@@ -212,12 +223,17 @@ export class RecordPrintedActivityScan {
   }
 
   /** @returns {Promise<boolean>} whether paper came out; a printer fault never escapes */
-  async #slip(id, headline, lines) {
+  async #slip(id, headline, lines, { reason, learnerId = null } = {}) {
     try {
-      const printed = await this.#receipts.print(noticeDocument({ id, headline, lines }));
-      return Boolean(printed?.printed);
+      const answer = await this.#receipts.print(noticeDocument({ id, headline, lines }));
+      const printed = Boolean(answer?.printed);
+      this.#log('info', 'school.printed-activity.slip', {
+        learnerId, reason, id, jobName: `school-receipt-${id}`, headline, printed,
+        printerReason: answer?.reason ?? null,
+      });
+      return printed;
     } catch (err) {
-      this.#log('warn', 'school.printed-activity.slip-failed', { id, error: errText(err) });
+      this.#log('warn', 'school.printed-activity.slip-failed', { learnerId, reason, id, error: errText(err) });
       return false;
     }
   }

@@ -754,7 +754,13 @@ the `worksheet` scan namespace (see
 [Barcode scanning](../barcode-scanning/README.md)). School's handler
 (`RecordPrintedActivityScan`) finds the open issuance for that page, completes
 it on the **study day of the scan** (4am→4am household day; an open sheet never
-expires), and prints a slip. Any scan on the household scanner counts, the
+expires), and tells the panel (`printed-activity-complete`: board refresh and
+the "Sheet done!" banner). A sheet that counts prints **no** slip (since
+2026-12-09; the panel already says so, and most children who color cannot read
+a slip). A scan that does not count (not a School sheet, cancelled, record
+missing, store failure) still prints a "Not counted" slip saying why, and every
+slip logs `school.printed-activity.slip` with the learner and the reason. A
+repeat scan prints nothing. Any scan on the household scanner counts, the
 same trust posture as the agenda's bulk-print ticket: the grown-up holding the
 paper is the authorization.
 
