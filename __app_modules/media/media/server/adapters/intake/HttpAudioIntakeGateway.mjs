@@ -9,6 +9,11 @@
  *                                  400 bad command, 404 unknown, 502 phone refused
  *   GET  /api/intake/<id>/stream.mp3
  *                                  200 audio/mpeg, endless; 503 no audio; 404 unknown
+ *   GET  /api/intake/events        200 text/event-stream, endless:
+ *                                    event: hello   data {sources:[id]}
+ *                                    event: intake  data Source (one changed source)
+ *                                    `: ping` comment every 15 s when idle
+ *                                  404 on a hub older than push
  *
  *   Source: {id, name, connected, state:{status, position_ms,
  *            track:{title, artist, album, duration_ms}}|null, sampled_at}
@@ -24,6 +29,16 @@
  * JSON calls go through the injected HttpClient. openStream uses an injected
  * fetch (default the global): HttpClient reads every body to its end, and the
  * stream body never ends.
+ *
+ * watch() (push) reads /api/intake/events through the same injected fetch and
+ * parses the SSE incrementally. `hello` reports 'connected' and resets the
+ * reconnect backoff; `intake` calls onChange(view.id); a malformed event is
+ * logged at debug and skipped. Any failure (connect error, non-200, stream
+ * end or error, or nothing at all, not even a ping, for watchIdleTimeoutMs)
+ * reports 'disconnected' (once per transition; a channel that never connected
+ * reports it on the first failure) and reconnects after a backoff that
+ * doubles from watchBackoff.initialMs to watchBackoff.maxMs. Callback errors
+ * are caught and logged; nothing escapes as an unhandled rejection.
  */
 
 import { Readable } from 'node:stream';
@@ -35,6 +50,12 @@ const ID_PATTERN = /^[a-z0-9-]+$/;
 
 /** How long openStream waits for the hub's response headers. */
 export const STREAM_CONNECT_TIMEOUT_MS = 5000;
+
+/** Push reconnect backoff: doubles from initialMs, capped at maxMs. */
+export const WATCH_BACKOFF = Object.freeze({ initialMs: 1000, maxMs: 30000 });
+
+/** The hub pings every 15 s; silence this long means the link is dead. */
+export const WATCH_IDLE_TIMEOUT_MS = 45000;
 
 const str = (value) => (typeof value === 'string' ? value : null);
 const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
@@ -51,6 +72,8 @@ export class HttpAudioIntakeGateway extends IAudioIntakeGateway {
   /** @type {Function} */ #fetch;
   /** @type {() => number} */ #clock;
   /** @type {object} */ #logger;
+  /** @type {{ initialMs: number, maxMs: number }} */ #watchBackoff;
+  /** @type {number} */ #watchIdleTimeoutMs;
 
   /**
    * @param {{
@@ -60,12 +83,15 @@ export class HttpAudioIntakeGateway extends IAudioIntakeGateway {
    *   requestTimeoutSec?: number,
    *   streamConnectTimeoutMs?: number,
    *   clock?: () => number,
+   *   watchBackoff?: { initialMs?: number, maxMs?: number },
+   *   watchIdleTimeoutMs?: number,
    *   logger?: object
    * }} deps
    */
   constructor({
     baseUrl, httpClient, fetchImpl = globalThis.fetch, requestTimeoutSec = 2,
-    streamConnectTimeoutMs = STREAM_CONNECT_TIMEOUT_MS, clock = () => Date.now(), logger,
+    streamConnectTimeoutMs = STREAM_CONNECT_TIMEOUT_MS, clock = () => Date.now(),
+    watchBackoff = WATCH_BACKOFF, watchIdleTimeoutMs = WATCH_IDLE_TIMEOUT_MS, logger,
   } = {}) {
     super();
     if (typeof baseUrl !== 'string' || baseUrl.length === 0) {
@@ -85,6 +111,134 @@ export class HttpAudioIntakeGateway extends IAudioIntakeGateway {
     this.#httpClient = httpClient || new HttpClient({ logger: this.#logger });
     this.#fetch = fetchImpl;
     this.#clock = clock;
+    this.#watchBackoff = { ...WATCH_BACKOFF, ...watchBackoff };
+    this.#watchIdleTimeoutMs = watchIdleTimeoutMs;
+  }
+
+  get supportsWatch() {
+    return true;
+  }
+
+  /**
+   * Push channel over GET /api/intake/events (see the file header).
+   * @param {(sourceId: string) => void} onChange
+   * @param {{ onStatus?: (status: 'connected'|'disconnected') => void }} [options]
+   * @returns {() => void} stop: aborts the request, cancels any reconnect,
+   *   and no callback fires afterwards
+   */
+  watch(onChange, { onStatus } = {}) {
+    const path = '/api/intake/events';
+    const url = `${this.#baseUrl}${path}`;
+    const logger = this.#logger;
+    const { initialMs, maxMs } = this.#watchBackoff;
+    const idleMs = this.#watchIdleTimeoutMs;
+
+    let stopped = false;
+    /** @type {'connected'|'disconnected'|null} */
+    let status = null;
+    let backoffMs = initialMs;
+    let attempt = 0;
+    /** @type {AbortController|null} */ let controller = null;
+    let retryTimer = null;
+    let idleTimer = null;
+
+    const call = (fn, arg, event) => {
+      if (stopped || typeof fn !== 'function') return;
+      try {
+        fn(arg);
+      } catch (err) {
+        logger.warn?.('intake.watch.callback_failed', { event, error: err?.message });
+      }
+    };
+    const setStatus = (next) => {
+      if (stopped || status === next) return;
+      status = next;
+      call(onStatus, next, 'status');
+    };
+
+    const onEvent = ({ event, data }) => {
+      if (stopped) return;
+      if (event === 'hello') {
+        backoffMs = initialMs;
+        setStatus('connected');
+        return;
+      }
+      if (event !== 'intake') return;
+      const view = parseJson(data);
+      if (!view || typeof view !== 'object' || typeof view.id !== 'string') {
+        logger.debug?.('intake.watch.bad_event', { event, data: data.slice(0, 200) });
+        return;
+      }
+      call(onChange, view.id, 'change');
+    };
+
+    const connect = async () => {
+      retryTimer = null;
+      if (stopped) return;
+      attempt += 1;
+      const ctl = new AbortController();
+      controller = ctl;
+      let idle = false;
+      const armIdle = () => {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => { idle = true; ctl.abort(); }, idleMs);
+      };
+      let reason = 'ended';
+      try {
+        armIdle();
+        const response = await this.#fetch(url, {
+          method: 'GET', headers: { Accept: 'text/event-stream' }, signal: ctl.signal,
+        });
+        if (response.status !== 200 || !response.body) {
+          reason = `http ${response.status}`;
+          await response.body?.cancel?.().catch(() => {});
+        } else {
+          const parser = createSseParser(onEvent);
+          const decoder = new TextDecoder();
+          const reader = response.body.getReader();
+          try {
+            while (!stopped) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              armIdle();
+              parser.push(decoder.decode(value, { stream: true }));
+            }
+          } finally {
+            reader.cancel().catch(() => {});
+          }
+        }
+      } catch (err) {
+        reason = idle ? `idle ${idleMs}ms` : (err?.message || 'error');
+      } finally {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+        if (controller === ctl) controller = null;
+      }
+      if (stopped) return;
+      const delayMs = backoffMs;
+      backoffMs = Math.min(maxMs, backoffMs * 2);
+      logger.debug?.('intake.watch.lost', { path, reason, attempt, nextAttemptMs: delayMs });
+      setStatus('disconnected');
+      if (stopped) return; // a status callback may have stopped the watch
+      retryTimer = setTimeout(start, delayMs);
+    };
+    const start = () => {
+      connect().catch((err) => {
+        logger.warn?.('intake.watch.loop_error', { error: err?.message });
+      });
+    };
+
+    start();
+    return () => {
+      if (stopped) return;
+      stopped = true;
+      clearTimeout(retryTimer);
+      clearTimeout(idleTimer);
+      retryTimer = null;
+      idleTimer = null;
+      controller?.abort();
+      controller = null;
+    };
   }
 
   async listSources() {
@@ -244,6 +398,56 @@ export class HttpAudioIntakeGateway extends IAudioIntakeGateway {
     }
     return { status: response.status, body: parsed ?? null };
   }
+}
+
+/**
+ * Incremental Server-Sent Events parser (the subset the hub uses): `event:`
+ * and `data:` fields, `:` comments, multi-line data, LF / CRLF / CR line
+ * ends, and text split anywhere between push() calls. A blank line
+ * dispatches the block when it carried data; the event name defaults to
+ * `message`.
+ * @param {(event: { event: string, data: string }) => void} onEvent
+ * @returns {{ push: (text: string) => void }}
+ */
+export function createSseParser(onEvent) {
+  let buffer = '';
+  let eventName = '';
+  let dataLines = [];
+  let skipLf = false;
+
+  const line = (text) => {
+    if (text === '') {
+      if (dataLines.length > 0) onEvent({ event: eventName || 'message', data: dataLines.join('\n') });
+      eventName = '';
+      dataLines = [];
+      return;
+    }
+    if (text.startsWith(':')) return;
+    const colon = text.indexOf(':');
+    const field = colon === -1 ? text : text.slice(0, colon);
+    let value = colon === -1 ? '' : text.slice(colon + 1);
+    if (value.startsWith(' ')) value = value.slice(1);
+    if (field === 'event') eventName = value;
+    else if (field === 'data') dataLines.push(value);
+  };
+
+  return {
+    push(text) {
+      if (!text) return;
+      buffer += text;
+      // A CR that ended the previous push may be the first half of a CRLF.
+      if (skipLf && buffer.startsWith('\n')) buffer = buffer.slice(1);
+      skipLf = false;
+      for (;;) {
+        const match = /\r\n|\r|\n/.exec(buffer);
+        if (!match) return;
+        const text = buffer.slice(0, match.index);
+        buffer = buffer.slice(match.index + match[0].length);
+        if (match[0] === '\r' && buffer.length === 0) skipLf = true;
+        line(text);
+      }
+    },
+  };
 }
 
 function isValidId(id) {
