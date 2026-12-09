@@ -87,6 +87,8 @@ export class DataServiceAuthAccountRepository extends IAuthAccountRepository {
     if (!this.#dataService.system.read('config/auth')) this.#dataService.system.write('config/auth', configuration);
   }
 
+  saveAuthenticationConfiguration(configuration) { this.#dataService.system.write('config/auth', configuration); }
+
   getAuthenticationConfiguration() { return this.#dataService.system.read('config/auth'); }
 }
 

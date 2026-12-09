@@ -8,6 +8,7 @@ export class IAuthAccountRepository {
   findInvite(_token) { throw new Error('IAuthAccountRepository.findInvite must be implemented'); }
   acceptInvite(_username, _acceptance) { throw new Error('IAuthAccountRepository.acceptInvite must be implemented'); }
   ensureAuthenticationConfiguration(_configuration) { throw new Error('IAuthAccountRepository.ensureAuthenticationConfiguration must be implemented'); }
+  saveAuthenticationConfiguration(_configuration) { throw new Error('IAuthAccountRepository.saveAuthenticationConfiguration must be implemented'); }
   getAuthenticationConfiguration() { throw new Error('IAuthAccountRepository.getAuthenticationConfiguration must be implemented'); }
 }
 
@@ -22,5 +23,6 @@ export function isAuthAccountRepository(value) {
     && typeof value.findInvite === 'function'
     && typeof value.acceptInvite === 'function'
     && typeof value.ensureAuthenticationConfiguration === 'function'
+    && typeof value.saveAuthenticationConfiguration === 'function'
     && typeof value.getAuthenticationConfiguration === 'function';
 }

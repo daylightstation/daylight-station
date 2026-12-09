@@ -123,10 +123,60 @@ describe('AuthService', () => {
       expect(written.jwt.secret.length).toBeGreaterThanOrEqual(32);
     });
 
-    it('leaves an existing config/auth untouched', () => {
-      mockDataService.system.read.mockReturnValue({ roles: {}, jwt: { secret: 'existing-secret' } });
+    it('leaves a complete config/auth untouched', () => {
+      const complete = {
+        roles: { sysadmin: { apps: ['*'] } },
+        household_roles: { default: [] },
+        app_routes: { admin: ['admin/*'] },
+        jwt: { issuer: 'daylight-station', expiry: '10y', algorithm: 'HS256', secret: 'existing-secret' },
+      };
+      mockDataService.system.read.mockReturnValue(complete);
       service.ensureAuthenticationConfiguration();
       expect(mockDataService.system.write).not.toHaveBeenCalled();
+    });
+
+    it('repairs an empty config/auth with the default role map and a new signing secret', () => {
+      mockDataService.system.read.mockReturnValue({});
+      service.ensureAuthenticationConfiguration();
+      expect(mockDataService.system.write).toHaveBeenCalledTimes(1);
+      const [path, written] = mockDataService.system.write.mock.calls[0];
+      expect(path).toBe('config/auth');
+      expect(written.roles.sysadmin.apps).toEqual(['*']);
+      expect(written.app_routes.admin).toContain('admin/*');
+      expect(written.household_roles).toEqual(expect.any(Object));
+      expect(written.jwt.secret.length).toBeGreaterThanOrEqual(32);
+      expect(written.jwt.algorithm).toBe('HS256');
+    });
+
+    it('adds the missing pieces to a partial config/auth and keeps the authored ones', () => {
+      const authored = { roles: { sysadmin: { apps: ['*'] }, custom: { apps: ['x'] } } };
+      const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+      service = new AuthService({
+        accounts: new DataServiceAuthAccountRepository({ dataService: mockDataService, configService: mockConfigService }),
+        authentication: new NodeAuthenticationPrimitives(),
+        logger,
+      });
+      mockDataService.system.read.mockReturnValue(authored);
+      service.ensureAuthenticationConfiguration();
+      expect(mockDataService.system.write).toHaveBeenCalledTimes(1);
+      const [, written] = mockDataService.system.write.mock.calls[0];
+      expect(written.roles).toEqual(authored.roles);
+      expect(written.app_routes.admin).toContain('admin/*');
+      expect(written.household_roles).toEqual(expect.any(Object));
+      expect(written.jwt.secret.length).toBeGreaterThanOrEqual(32);
+      expect(logger.info).toHaveBeenCalledWith('auth.configuration.repaired', {
+        added: ['household_roles', 'app_routes', 'jwt'],
+      });
+    });
+
+    it('generates a signing secret when jwt is present but its secret is empty', () => {
+      mockDataService.system.read.mockReturnValue({
+        roles: {}, household_roles: {}, app_routes: {}, jwt: { issuer: 'custom-issuer', secret: '' },
+      });
+      service.ensureAuthenticationConfiguration();
+      const [, written] = mockDataService.system.write.mock.calls[0];
+      expect(written.jwt.issuer).toBe('custom-issuer');
+      expect(written.jwt.secret.length).toBeGreaterThanOrEqual(32);
     });
   });
 
@@ -148,6 +198,20 @@ describe('AuthService', () => {
     });
   });
 
+  describe('setup on a store with a partial config/auth', () => {
+    it('writes a complete configuration with a signing secret', async () => {
+      const partial = { roles: { sysadmin: { apps: ['*'] }, custom: { apps: ['x'] } } };
+      mockDataService.system.read.mockImplementation((path) => (path === 'config/auth' ? partial : null));
+      await service.setup({ username: 'admin', password: 'test-password', householdName: 'Test' });
+      const authWrites = mockDataService.system.write.mock.calls.filter(([path]) => path === 'config/auth');
+      expect(authWrites).toHaveLength(1);
+      const [, written] = authWrites[0];
+      expect(written.roles).toEqual(partial.roles);
+      expect(written.app_routes.admin).toContain('admin/*');
+      expect(written.jwt.secret.length).toBeGreaterThanOrEqual(32);
+    });
+  });
+
   describe('claim on a store that already has config/auth', () => {
     it('keeps the signing secret the server booted with', async () => {
       const existing = { roles: {}, jwt: { secret: 'boot-secret' } };
@@ -159,7 +223,7 @@ describe('AuthService', () => {
       const result = await service.claim('user_1', 'pw');
       expect(result).toHaveProperty('username', 'user_1');
       const authWrites = mockDataService.system.write.mock.calls.filter(([path]) => path === 'config/auth');
-      for (const [, written] of authWrites) expect(written.jwt.secret).toBe('boot-secret');
+      expect(authWrites).toHaveLength(0);
     });
   });
 

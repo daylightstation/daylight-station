@@ -31,8 +31,11 @@ export class AuthService {
       // Keep the configuration the server booted with: its JWT secret signs
       // the session this setup issues, so replacing it would invalidate that
       // session at the next restart.
-      authenticationConfiguration: this.#accounts.getAuthenticationConfiguration()
-        || this.#createAuthenticationConfiguration(),
+      // A partial configuration is completed first, so the router can always
+      // sign with jwt.secret.
+      authenticationConfiguration: this.#completeAuthenticationConfiguration(
+        this.#accounts.getAuthenticationConfiguration(),
+      ).configuration,
     });
 
     this.#logger.info('auth.setup.complete', { username, householdId });
@@ -112,17 +115,47 @@ export class AuthService {
    * Boot step: a fresh install has no authentication configuration until setup
    * or claim runs. Without one, no route is mapped to an app (so the permission
    * gate treats the admin API as public) and the JWT secret is empty. Write the
-   * default role map with a new signing secret; an existing configuration is
-   * left as it is.
+   * default role map with a new signing secret. An existing configuration that
+   * lacks a piece (roles, household_roles, app_routes, or a non-empty
+   * jwt.secret) gets the default for that piece; what is present is kept.
    */
   ensureAuthenticationConfiguration() {
-    if (this.#accounts.getAuthenticationConfiguration()) return;
-    this.#accounts.ensureAuthenticationConfiguration(this.#createAuthenticationConfiguration());
-    this.#logger.info('auth.configuration.created', { reason: 'missing' });
+    const existing = this.#accounts.getAuthenticationConfiguration();
+    if (!existing) {
+      this.#accounts.ensureAuthenticationConfiguration(this.#createAuthenticationConfiguration());
+      this.#logger.info('auth.configuration.created', { reason: 'missing' });
+      return;
+    }
+    const { configuration, added } = this.#completeAuthenticationConfiguration(existing);
+    if (added.length === 0) return;
+    this.#accounts.saveAuthenticationConfiguration(configuration);
+    this.#logger.info('auth.configuration.repaired', { added });
   }
 
   getAuthConfig() {
     return this.#accounts.getAuthenticationConfiguration();
+  }
+
+  /** Fill the pieces a configuration lacks from the defaults; report which. */
+  #completeAuthenticationConfiguration(existing) {
+    if (!existing || typeof existing !== 'object') {
+      return { configuration: this.#createAuthenticationConfiguration(), added: ['roles', 'household_roles', 'app_routes', 'jwt'] };
+    }
+    const defaults = createDefaultAuthenticationConfiguration('');
+    const configuration = { ...existing };
+    const added = [];
+    for (const key of ['roles', 'household_roles', 'app_routes']) {
+      if (configuration[key] == null) {
+        configuration[key] = defaults[key];
+        added.push(key);
+      }
+    }
+    const jwt = configuration.jwt && typeof configuration.jwt === 'object' ? configuration.jwt : null;
+    if (!jwt?.secret) {
+      configuration.jwt = { ...defaults.jwt, ...(jwt || {}), secret: this.#authentication.createJwtSecret() };
+      added.push('jwt');
+    }
+    return { configuration, added };
   }
 
   #createAuthenticationConfiguration() {
