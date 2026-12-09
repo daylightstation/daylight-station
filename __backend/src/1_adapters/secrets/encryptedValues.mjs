@@ -67,3 +67,18 @@ export function decryptValue(str, key, aad) {
     throw new EncryptedValueError('encrypted value is malformed', 'malformed');
   }
 }
+
+export const ENCRYPTION_META = '_encryption';
+
+/**
+ * A whole auth file, encrypted: `_encryption: {version, key_id}` + one
+ * ENC[...] per top-level field, each bound to `${relativePath}#${field}`.
+ */
+export function encryptDocument(relativePath, fields, key) {
+  const doc = { [ENCRYPTION_META]: { version: 1, key_id: keyId(key) } };
+  for (const [field, value] of Object.entries(fields ?? {})) {
+    if (field === ENCRYPTION_META) continue;
+    doc[field] = encryptValue(value, key, `${relativePath}#${field}`);
+  }
+  return doc;
+}

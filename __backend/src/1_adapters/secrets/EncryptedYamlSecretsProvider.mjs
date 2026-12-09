@@ -4,7 +4,7 @@ import path from 'path';
 import { ISecretsProvider } from '#system/secrets/ISecretsProvider.mjs';
 import { fileExists, loadYamlFromPath, saveYamlToPathAtomic } from '#system/utils/FileIO.mjs';
 import { loadAuthTree, authFilePath } from './authTree.mjs';
-import { decryptValue, encryptValue, isEncrypted, keyId } from './encryptedValues.mjs';
+import { decryptValue, encryptDocument, isEncrypted, keyId, ENCRYPTION_META } from './encryptedValues.mjs';
 import { resolveKey } from './keySources.mjs';
 
 /**
@@ -27,7 +27,7 @@ export class EncryptedSecretsError extends Error {
   }
 }
 
-const META = '_encryption';
+const META = ENCRYPTION_META;
 
 export class EncryptedYamlSecretsProvider extends ISecretsProvider {
   #dataDir;
@@ -103,10 +103,7 @@ export class EncryptedYamlSecretsProvider extends ISecretsProvider {
 
   #writeFile(rel, fields) {
     if (!this.#key) throw new Error('EncryptedYamlSecretsProvider not initialized');
-    const doc = { [META]: { version: 1, key_id: keyId(this.#key) } };
-    for (const [field, value] of Object.entries(fields ?? {})) {
-      doc[field] = encryptValue(value, this.#key, `${rel}#${field}`);
-    }
+    const doc = encryptDocument(rel, fields, this.#key);
     saveYamlToPathAtomic(path.join(this.#dataDir, rel), doc, { lineWidth: -1 });
   }
 
