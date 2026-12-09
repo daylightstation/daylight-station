@@ -39,7 +39,7 @@ export class IntakeContainer {
    *   scheduler: { wait: (ms:number)=>Promise<void> },
    *   logger?: object,
    *   clock?: () => number,
-   *   observerOptions?: { intervalMs?: number, maxBackoffMs?: number }
+   *   observerOptions?: { intervalMs?: number, resyncIntervalMs?: number, maxBackoffMs?: number }
    * }} deps
    */
   constructor({ gateway, eventPublisher, scheduler, logger, clock = () => Date.now(), observerOptions = {} } = {}) {

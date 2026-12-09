@@ -307,4 +307,150 @@ describe('IntakeObserver', () => {
     expect(failed.data).toMatchObject({ type: 'intake.session.started', sourceId: 'pixel' });
     expect(logger.events('warn')).not.toContain('intake.observe.failed');
   });
+
+  describe('push (gateway.watch)', () => {
+    let pushGateway;
+    let pushObserver;
+
+    beforeEach(() => {
+      pushGateway = new FakeAudioIntakeGateway({ watchable: true });
+      pushGateway.setSources([]);
+      pushObserver = new IntakeObserver({
+        gateway: pushGateway, registry, scheduler, logger,
+        eventPublisher: { publish: (e) => published.push(e) },
+        clock: () => now,
+        resyncIntervalMs: 10000,
+      });
+    });
+
+    const stopIt = async (o) => {
+      const stopping = o.stop();
+      scheduler.releaseAll();
+      await stopping;
+    };
+
+    it('a gateway without watch keeps polling only (watch never called)', async () => {
+      gateway.setSources([]);
+      observer.start();
+      await settle();
+      expect(scheduler.waits).toEqual([1000]);
+      await stopIt(observer);
+    });
+
+    it('start() watches; a pushed change triggers a tick and publishes', async () => {
+      pushObserver.start();
+      await settle();
+      expect(pushGateway.watchCalls).toBe(1);
+      expect(pushGateway.listCalls).toBe(1);
+      pushGateway.setSources([source()]);
+      pushGateway.emitChange('pixel');
+      await settle();
+      expect(pushGateway.listCalls).toBe(2);
+      expect(published.map((e) => e.type)).toEqual(['intake.session.started']);
+      await stopIt(pushObserver);
+    });
+
+    it('a burst of pushed changes runs at most one in-flight plus one chained tick', async () => {
+      const releases = [];
+      pushObserver.start();
+      await settle();                         // loop tick done, waiting
+      pushGateway.listHook = () => new Promise((r) => releases.push(r));
+      for (let i = 0; i < 5; i += 1) pushGateway.emitChange('pixel');
+      await settle();
+      expect(pushGateway.listCalls).toBe(2);  // one in flight
+      releases.shift()();
+      await settle();
+      expect(pushGateway.listCalls).toBe(3);  // one chained follow-up
+      releases.shift()();
+      await settle();
+      expect(pushGateway.listCalls).toBe(3);
+      pushGateway.listHook = null;
+      await stopIt(pushObserver);
+    });
+
+    it('while push is connected the loop waits resyncIntervalMs; on disconnect it wakes and returns to intervalMs', async () => {
+      pushObserver.start();
+      await settle();
+      expect(scheduler.waits).toEqual([1000]);
+      pushGateway.emitStatus('connected');
+      scheduler.release();
+      await settle();
+      expect(scheduler.waits).toEqual([1000, 10000]);
+      expect(pushGateway.listCalls).toBe(2);
+
+      pushGateway.emitStatus('disconnected'); // wakes the 10 s wait at once
+      await settle();
+      expect(pushGateway.listCalls).toBe(3);
+      expect(scheduler.waits.at(-1)).toBe(1000);
+      expect(logger.events('info').filter((e) => e.startsWith('intake.push.'))).toEqual([
+        'intake.push.connected', 'intake.push.disconnected',
+      ]);
+      await stopIt(pushObserver);
+    });
+
+    it('logs each transition once', async () => {
+      pushObserver.start();
+      await settle();
+      pushGateway.emitStatus('disconnected');  // never connected: no log, no wake
+      pushGateway.emitStatus('connected');
+      pushGateway.emitStatus('connected');
+      pushGateway.emitStatus('disconnected');
+      pushGateway.emitStatus('disconnected');
+      await settle();
+      expect(logger.events('info').filter((e) => e.startsWith('intake.push.'))).toEqual([
+        'intake.push.connected', 'intake.push.disconnected',
+      ]);
+      await stopIt(pushObserver);
+    });
+
+    it('a resync-length wait does not hold stop() up', async () => {
+      pushObserver.start();
+      await settle();
+      pushGateway.emitStatus('connected');
+      scheduler.release();
+      await settle();                         // parked in the 10 s wait
+      await pushObserver.stop();              // resolves without a release
+      expect(pushGateway.watchStops).toBe(1);
+    });
+
+    it('stop() stops the watch; an old generation watch cannot drive the new one', async () => {
+      pushObserver.start();
+      await settle();
+      const [first] = pushGateway.watchers;
+      await stopIt(pushObserver);
+      expect(pushGateway.watchStops).toBe(1);
+      pushObserver.start();
+      await settle();
+      expect(pushGateway.watchCalls).toBe(2);
+      const calls = pushGateway.listCalls;
+      first.onChange('pixel');                // stale callback from generation 1
+      first.onStatus('connected');
+      await settle();
+      expect(pushGateway.listCalls).toBe(calls);
+      expect(logger.events('info')).not.toContain('intake.push.connected');
+      await stopIt(pushObserver);
+    });
+
+    it('stop() resets push status: a restart polls at intervalMs until connected again', async () => {
+      pushObserver.start();
+      await settle();
+      pushGateway.emitStatus('connected');
+      await stopIt(pushObserver);
+      scheduler.waits.length = 0;
+      pushObserver.start();
+      await settle();
+      expect(scheduler.waits).toEqual([1000]);
+      await stopIt(pushObserver);
+    });
+
+    it('a watch() that throws is logged and polling carries on', async () => {
+      pushGateway.watch = () => { throw new Error('no push'); };
+      pushObserver.start();
+      await settle();
+      expect(logger.events('warn')).toContain('intake.push.unavailable');
+      expect(pushGateway.listCalls).toBe(1);
+      expect(scheduler.waits).toEqual([1000]);
+      await stopIt(pushObserver);
+    });
+  });
 });

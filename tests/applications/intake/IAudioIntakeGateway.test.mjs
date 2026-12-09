@@ -11,6 +11,30 @@ describe('IAudioIntakeGateway', () => {
     await expect(port.openStream('x', {})).rejects.toThrow(/openStream must be implemented/);
   });
 
+  it('watch is optional: supportsWatch is false and watch throws on the base', () => {
+    const port = new IAudioIntakeGateway();
+    expect(port.supportsWatch).toBe(false);
+    expect(() => port.watch(() => {})).toThrow(/watch must be implemented/);
+    expect(new FakeAudioIntakeGateway().supportsWatch).toBe(false);
+    expect(new FakeAudioIntakeGateway({ watchable: true }).supportsWatch).toBe(true);
+  });
+
+  it('the watchable fake drives callbacks until stopped', () => {
+    const fake = new FakeAudioIntakeGateway({ watchable: true });
+    const changes = [];
+    const statuses = [];
+    const stop = fake.watch((id) => changes.push(id), { onStatus: (s) => statuses.push(s) });
+    fake.emitStatus('connected');
+    fake.emitChange('pixel');
+    stop();
+    stop();
+    fake.emitChange('pixel');
+    expect(changes).toEqual(['pixel']);
+    expect(statuses).toEqual(['connected']);
+    expect(fake.watchCalls).toBe(1);
+    expect(fake.watchStops).toBe(1);
+  });
+
   it('duck check accepts implementers and rejects others', () => {
     expect(isAudioIntakeGateway(new FakeAudioIntakeGateway())).toBe(true);
     expect(isAudioIntakeGateway({ listSources() {} })).toBe(false);

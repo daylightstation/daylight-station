@@ -22,6 +22,17 @@
  * openStream(id, { signal }): Promise<{ stream, contentType:string }>
  *   The phone's audio. `stream` is a Node Readable; aborting `signal` ends it.
  *
+ * supportsWatch: boolean  (getter; false on the base class)
+ *   True when the implementation offers watch(). The observer reads it before
+ *   calling watch(); isAudioIntakeGateway() does not require it.
+ *
+ * watch(onChange, { onStatus }): () => void   OPTIONAL (see supportsWatch)
+ *   Push channel. Calls onChange(sourceId) whenever the satellite reports a
+ *   change to that source, and onStatus('connected'|'disconnected') as the
+ *   push channel comes and goes (once per transition). The implementation
+ *   reconnects on its own. Returns a function that stops watching; after it
+ *   is called no callback fires again. Never throws out of a callback path.
+ *
  * Observation: { status, positionMs, track:{title,artist,album,durationMs}, sampledAt }
  *   sampledAt is epoch ms in the BACKEND's clock; the adapter stamps it.
  */
@@ -31,6 +42,21 @@
  * implementations early in tests and adapters.
  */
 export class IAudioIntakeGateway {
+  /** @returns {boolean} true when watch() is implemented */
+  get supportsWatch() {
+    return false;
+  }
+
+  /**
+   * Optional push capability; check supportsWatch first.
+   * @param {(sourceId: string) => void} onChange
+   * @param {{ onStatus?: (status: 'connected'|'disconnected') => void }} [options]
+   * @returns {() => void} stop watching
+   */
+  watch(onChange, options) {
+    throw new Error('IAudioIntakeGateway.watch must be implemented');
+  }
+
   /** @returns {Promise<Array<{ id: string, name: string, connected: boolean, observation: object|null }>>} */
   async listSources() {
     throw new Error('IAudioIntakeGateway.listSources must be implemented');

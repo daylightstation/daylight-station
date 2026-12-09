@@ -22,6 +22,12 @@ export class FakeAudioIntakeGateway extends IAudioIntakeGateway {
   #error = null;
   #sendError = null;
   #stream = { stream: null, contentType: 'audio/mpeg' };
+  #watchable;
+  /** @type {Array<{ onChange: Function, onStatus?: Function, stopped: boolean }>} */
+  #watchers = [];
+
+  watchCalls = 0;
+  watchStops = 0;
 
   listCalls = 0;
   /** @type {Array<{ id: string, command: string }>} */
@@ -30,6 +36,43 @@ export class FakeAudioIntakeGateway extends IAudioIntakeGateway {
   streamCalls = [];
   /** @type {(() => Promise<void>)|null} */
   listHook = null;
+
+  /** @param {{ watchable?: boolean }} [options] */
+  constructor({ watchable = false } = {}) {
+    super();
+    this.#watchable = watchable;
+  }
+
+  get supportsWatch() {
+    return this.#watchable;
+  }
+
+  watch(onChange, { onStatus } = {}) {
+    if (!this.#watchable) return super.watch(onChange, { onStatus });
+    this.watchCalls += 1;
+    const watcher = { onChange, onStatus, stopped: false };
+    this.#watchers.push(watcher);
+    return () => {
+      if (watcher.stopped) return;
+      watcher.stopped = true;
+      this.watchStops += 1;
+    };
+  }
+
+  /** Push a change for `id` to every live watcher. */
+  emitChange(id) {
+    for (const w of this.#watchers) if (!w.stopped) w.onChange(id);
+  }
+
+  /** Push a channel status to every live watcher. */
+  emitStatus(status) {
+    for (const w of this.#watchers) if (!w.stopped) w.onStatus?.(status);
+  }
+
+  /** Every watcher ever registered, stopped or not (for generation tests). */
+  get watchers() {
+    return this.#watchers;
+  }
 
   /** @param {Array<{ id: string, name: string, connected: boolean, observation: object|null }>} list */
   setSources(list) {

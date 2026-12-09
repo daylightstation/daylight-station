@@ -42,6 +42,21 @@
  * generation exits when it wakes, so stop() then start() never leaves two
  * loops polling.
  *
+ * Push (optional): when the gateway's `supportsWatch` is true, start() also
+ * calls gateway.watch(). Each pushed change runs refresh() (so a burst costs
+ * at most one tick in flight plus one chained), and while the push channel
+ * reports 'connected' the loop only resyncs every `resyncIntervalMs`
+ * (default 10000) instead of every `intervalMs`. On 'disconnected' the
+ * current wait is woken at once and the cadence returns to `intervalMs`.
+ * Transitions log `intake.push.connected` / `intake.push.disconnected`
+ * (info, once each). stop() stops the watch; callbacks from an older
+ * generation's watch are ignored. A watch() that throws logs
+ * `intake.push.unavailable` and polling carries on.
+ *
+ * Waking a wait uses no timer: each wait races the scheduler's wait against
+ * a plain promise that disconnect and stop() resolve. stop() therefore
+ * returns without sitting out a long resync wait.
+ *
  * refresh(): false without polling while stopped. While a tick is in flight
  * it chains one follow-up tick (shared by every refresh made meanwhile), so
  * the answer reflects the state after the caller's command.
@@ -58,6 +73,7 @@ export class IntakeObserver {
   /** @type {{ wait: (ms:number)=>Promise<void> }} */ #scheduler;
   /** @type {() => number} */ #clock;
   /** @type {number} */ #intervalMs;
+  /** @type {number} */ #resyncIntervalMs;
   /** @type {number} */ #maxBackoffMs;
   /** @type {number} */ #endAfterFailures;
   /** @type {object} */ #logger;
@@ -68,6 +84,12 @@ export class IntakeObserver {
   /** @type {Promise<boolean>|null} */ #ticking = null;
   /** @type {Promise<boolean>|null} */ #followUp = null;
   #consecutiveFailures = 0;
+  /** True while the gateway's push channel says 'connected'. */
+  #pushConnected = false;
+  /** @type {(() => void)|null} stops the current generation's watch */
+  #stopWatch = null;
+  /** @type {(() => void)|null} resolves the wait the loop is parked in */
+  #wake = null;
   /** Sources whose last observation was malformed (warn once per streak). */
   #invalid = new Set();
 
@@ -79,6 +101,7 @@ export class IntakeObserver {
    *   scheduler: { wait: (ms:number)=>Promise<void> },
    *   clock?: () => number,
    *   intervalMs?: number,
+   *   resyncIntervalMs?: number,
    *   maxBackoffMs?: number,
    *   endAfterFailures?: number,
    *   logger?: object
@@ -91,6 +114,7 @@ export class IntakeObserver {
     scheduler,
     clock = () => Date.now(),
     intervalMs = 1000,
+    resyncIntervalMs = 10000,
     maxBackoffMs = 15000,
     endAfterFailures = 3,
     logger,
@@ -109,6 +133,7 @@ export class IntakeObserver {
     this.#scheduler = scheduler;
     this.#clock = clock;
     this.#intervalMs = intervalMs;
+    this.#resyncIntervalMs = resyncIntervalMs;
     this.#maxBackoffMs = maxBackoffMs;
     this.#endAfterFailures = endAfterFailures;
     this.#logger = logger || console;
@@ -119,12 +144,16 @@ export class IntakeObserver {
     if (this.#running) return;
     this.#running = true;
     const generation = ++this.#generation;
+    this.#unwatch();
+    this.#watch(generation);
     this.#loopPromise = this.#run(generation);
   }
 
-  /** Stop the loop. Awaits the in-flight iteration. */
+  /** Stop the loop and the watch. Awaits the in-flight iteration. */
   async stop() {
     this.#running = false;
+    this.#unwatch();
+    this.#wakeLoop();
     const loop = this.#loopPromise;
     if (loop) {
       await loop;
@@ -161,6 +190,62 @@ export class IntakeObserver {
       });
     }
     return this.#followUp;
+  }
+
+  /** Subscribe to the gateway's push channel, when it has one. */
+  #watch(generation) {
+    if (this.#gateway.supportsWatch !== true) return;
+    const current = () => this.#running && generation === this.#generation;
+    try {
+      this.#stopWatch = this.#gateway.watch(
+        () => {
+          if (!current()) return;
+          this.refresh().catch((err) => {
+            this.#logger.warn?.('intake.push.refresh_failed', { error: err?.message });
+          });
+        },
+        { onStatus: (status) => { if (current()) this.#onPushStatus(status); } },
+      );
+    } catch (err) {
+      this.#stopWatch = null;
+      this.#logger.warn?.('intake.push.unavailable', { error: err?.message });
+    }
+  }
+
+  #unwatch() {
+    const stop = this.#stopWatch;
+    this.#stopWatch = null;
+    this.#pushConnected = false;
+    if (!stop) return;
+    try {
+      stop();
+    } catch (err) {
+      this.#logger.warn?.('intake.push.stop_failed', { error: err?.message });
+    }
+  }
+
+  #onPushStatus(status) {
+    if (status === 'connected' && !this.#pushConnected) {
+      this.#pushConnected = true;
+      this.#logger.info?.('intake.push.connected', { resyncIntervalMs: this.#resyncIntervalMs });
+    } else if (status === 'disconnected' && this.#pushConnected) {
+      this.#pushConnected = false;
+      this.#logger.info?.('intake.push.disconnected', { intervalMs: this.#intervalMs });
+      this.#wakeLoop();
+    }
+  }
+
+  /** End the wait the loop is parked in, if any. */
+  #wakeLoop() {
+    const wake = this.#wake;
+    this.#wake = null;
+    wake?.();
+  }
+
+  /** The scheduler's wait, cut short by #wakeLoop(). Rejects as the scheduler does. */
+  #sleep(ms) {
+    const woken = new Promise((resolve) => { this.#wake = resolve; });
+    return Promise.race([this.#scheduler.wait(ms), woken]);
   }
 
   async #observe() {
@@ -256,7 +341,7 @@ export class IntakeObserver {
   /** @returns {number} ms until the next tick, before subtracting elapsed */
   #delay() {
     return this.#consecutiveFailures === 0
-      ? this.#intervalMs
+      ? (this.#pushConnected ? this.#resyncIntervalMs : this.#intervalMs)
       : Math.min(this.#maxBackoffMs, this.#intervalMs * 2 ** Math.min(this.#consecutiveFailures, 4));
   }
 
@@ -270,13 +355,13 @@ export class IntakeObserver {
           await this.tick();
           if (!current()) break;
           const elapsed = this.#clock() - startedAt;
-          await this.#scheduler.wait(Math.max(0, this.#delay() - elapsed));
+          await this.#sleep(Math.max(0, this.#delay() - elapsed));
         } catch (err) {
           const backoffMs = Math.min(this.#maxBackoffMs, this.#intervalMs * 2);
           this.#logger.warn?.('intake.observe.loop_error', { error: err?.message, nextTickMs: backoffMs });
           if (!current()) break;
           try {
-            await this.#scheduler.wait(backoffMs);
+            await this.#sleep(backoffMs);
           } catch (waitErr) {
             // No working timer: stop instead of spinning. start() can restart.
             this.#logger.error?.('intake.observe.loop_stopped', { error: waitErr?.message });
@@ -285,7 +370,10 @@ export class IntakeObserver {
         }
       }
     } finally {
-      if (generation === this.#generation) this.#running = false;
+      if (generation === this.#generation) {
+        this.#running = false;
+        this.#unwatch();
+      }
     }
   }
 }
