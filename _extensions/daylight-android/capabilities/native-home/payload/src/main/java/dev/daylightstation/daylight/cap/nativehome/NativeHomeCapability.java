@@ -97,7 +97,17 @@ public final class NativeHomeCapability implements Capability {
         void bringHomeToFront();
         /** Pause whatever this app plays (the native player at a video session's end). */
         void pauseMedia();
+        /** Whether the network in use is Wi-Fi (or Ethernet). */
+        default boolean onWifi() { return true; }
+        /** How long ago this process started, in ms (a new install or a boot starts one). */
+        default long processAgeMs() { return Long.MAX_VALUE; }
     }
+
+    /** A lock first applied this soon after the process started brings the home forward. */
+    static final long FRESH_PROCESS_MS = 120_000;
+    /** Once per payload instance: the lock has been put in front after a process start. */
+    private boolean broughtAfterStart;
+    private volatile boolean lastWifi = true;
 
     private CoreContext core;
     private volatile HomePolicy policy;
@@ -118,7 +128,8 @@ public final class NativeHomeCapability implements Capability {
     private volatile PhotoCache cache;
     private Http http;
     private PhotoCache.Fetch fetch;
-    private PhotoCache.Check check = f -> f.length() > 0;
+    private PhotoCache.Shrink shrink = PhotoCache.COPY;
+    private java.util.function.IntSupplier panelPx = () -> 400;
     private Backend backend;
     /** Per query: the last refresh's outcome and when it was tried. */
     private final java.util.Map<String, String> panelErrors = new java.util.concurrent.ConcurrentHashMap<>();
@@ -145,7 +156,7 @@ public final class NativeHomeCapability implements Capability {
     void useDevicePolicyForTest(DevicePolicy d) { devicePolicy = d; }
     void useDeviceForTest(Device d) { device = d; }
     void useHostForTest(HomeHost h) { host = h; }
-    void usePanelsForTest(Http h, PhotoCache.Fetch f, PhotoCache.Check c) { http = h; fetch = f; check = c; }
+    void usePanelsForTest(Http h, PhotoCache.Fetch f, PhotoCache.Shrink s) { http = h; fetch = f; shrink = s; }
 
     @Override public String name() { return "native-home"; }
 
@@ -192,13 +203,12 @@ public final class NativeHomeCapability implements Capability {
         if (devicePolicy != null) owner = new OwnerPolicy(devicePolicy, ownPackage);
         if (http == null) http = new BackendHttp(backend::deviceHeader);
         if (fetch == null) fetch = new PhotoCache.Over(backend::deviceHeader);
-        if (ctx instanceof Context) check = f -> {
-            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
-            return o.outWidth > 0 && o.outHeight > 0;
-        };
-        cache = new PhotoCache(new File(stateDir, "home-panels"), http, fetch, check);
+        if (ctx instanceof Context) {
+            final Context c = (Context) ctx;
+            shrink = SquareJpeg::make;
+            panelPx = () -> HomeScreen.panelPx(c);
+        }
+        cache = new PhotoCache(new File(stateDir, "home-panels"), http, fetch, shrink, panelPx);
         usePanels();
         if (device == null) device = JVM;
         synchronized (this) { book = SessionBook.fromJson(read(new File(stateDir, "sessions.json")), device.elapsed()); }
@@ -337,7 +347,27 @@ public final class NativeHomeCapability implements Capability {
         lockError = failed;
         HomeHost h = host;
         if (h != null && h.resumed() && !h.lockTaskActive()) h.setLockTask(true);
+        frontAfterStart(h, game);
         pendConfirmation();
+    }
+
+    /**
+     * A new process (an update replaced the app, or the device booted) finds the lock on and
+     * whatever was in front still there, often Samsung's launcher with the bars showing: lock
+     * task only starts when the home Activity resumes. So the first lock of a fresh process
+     * starts the home itself, unless a game session's RetroArch may be in front or the home
+     * is already resumed. A payload swap inside a running process is not fresh, so a cast in
+     * front is left alone.
+     */
+    private void frontAfterStart(HomeHost h, boolean game) {
+        if (broughtAfterStart) return;
+        broughtAfterStart = true;
+        long age = device.processAgeMs();
+        if (age > FRESH_PROCESS_MS || game) return;
+        if (h != null && h.resumed()) return;
+        note("lock applied " + (age / 1000) + " s after the process started: home brought to the front");
+        telemetry("home.front_after_start", "processAgeMs", age);
+        device.bringHomeToFront();
     }
 
     /** Undo the lock (not HOME). Null when all of it was done. */
@@ -407,6 +437,13 @@ public final class NativeHomeCapability implements Capability {
         List<String> q = panelQueries;
         try { c.keepOnly(q); } catch (RuntimeException ignored) { }
         if (q.isEmpty() || !backend.configured()) return;
+        // Previews are about 740 KB each: fetched on Wi-Fi only (a wait, not a failure).
+        boolean wifi = device.onWifi();
+        if (wifi != lastWifi) {
+            lastWifi = wifi;
+            if (!wifi) note("panels wait for Wi-Fi");
+        }
+        if (!wifi) return;
         long now = device.now();
         for (String query : q) {
             if (!c.due(query, now)) continue;
@@ -732,6 +769,21 @@ public final class NativeHomeCapability implements Capability {
             } catch (RuntimeException refused) {
                 android.util.Log.w("Daylight-Home", "home not brought to the front: " + refused);
             }
+        }
+
+        @Override public boolean onWifi() {
+            try {
+                android.net.ConnectivityManager cm = (android.net.ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+                android.net.NetworkCapabilities nc = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+                return nc != null && (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                        || nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET));
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
+
+        @Override public long processAgeMs() {
+            return android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime();
         }
 
         @Override public void pauseMedia() {

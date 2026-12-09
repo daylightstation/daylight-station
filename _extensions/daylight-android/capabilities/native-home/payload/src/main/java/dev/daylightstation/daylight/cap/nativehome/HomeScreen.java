@@ -139,6 +139,20 @@ final class HomeScreen implements HomeController {
         }
     }
 
+    /**
+     * A panel's side in pixels: a third of what the screen's shorter edge leaves after the
+     * margins. The whole display is measured, so it is the same in either orientation and the
+     * photo cache can make its squares at this size.
+     */
+    static int panelPx(android.content.Context c) {
+        android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+        android.view.WindowManager wm = (android.view.WindowManager) c.getSystemService(android.content.Context.WINDOW_SERVICE);
+        if (wm != null) wm.getDefaultDisplay().getRealMetrics(m);
+        else m = c.getResources().getDisplayMetrics();
+        int shorter = Math.min(m.widthPixels, m.heightPixels);
+        return Math.max(1, (shorter - 2 * Space.px(c, Space.XL) - Space.px(c, Space.L)) / 3);
+    }
+
     /** home.keyEdge changed. */
     void keyEdgeChanged() { placedRotation = -1; place(); }
 
@@ -217,12 +231,10 @@ final class HomeScreen implements HomeController {
         under.topMargin = Space.px(a, Space.L);
         column.addView(off, under);
 
-        // The panels sit in the screen's four corners, each as large as two fit side by side
-        // along the shorter edge, so the clock keeps the middle in either orientation.
-        android.util.DisplayMetrics m = a.getResources().getDisplayMetrics();
-        int shorter = Math.min(m.widthPixels, m.heightPixels);
-        int margin = Space.px(a, Space.XL), gap = Space.px(a, Space.L);
-        panelPx = (shorter - 2 * margin - gap) / 2;
+        // The panels sit in the screen's four corners, each a third of the shorter edge, so the
+        // clock keeps the middle in either orientation.
+        int margin = Space.px(a, Space.XL);
+        panelPx = panelPx(a);
         FrameLayout frame = new FrameLayout(a);
         frame.setBackgroundColor(theme.background);
         frame.addView(column, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));

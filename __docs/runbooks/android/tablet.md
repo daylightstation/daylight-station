@@ -349,6 +349,11 @@ never reached the backend, and the panels stayed empty. `am force-stop` does not
 app: Android refuses to force-stop a device owner ("Ignoring request to force stop protected
 package").
 
+Build 41 makes the panels a third of the short edge and sharp: each photo is Immich's
+preview cut to the panel's exact square on the tablet (about 30 KB each, refreshed daily, on
+Wi-Fi only). After installing 40, Samsung's launcher stayed in front, unlocked, until Home
+was pressed; from 41 a new process with the lock on brings the home forward itself.
+
 The padlock sits on the edge with the USB-C port (`home.keyEdge`, `bottom` by default, as the
 device's edge held in portrait). Check it against the tablet once and set `home.keyEdge` if
 the port is on another edge.

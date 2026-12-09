@@ -58,6 +58,7 @@ public class PhotoCacheTest {
     private FakeHttp http;
     private FakeFetch fetch;
     private PhotoCache cache;
+    private int px = 400;
     private static final String Q = "https://home.example/api/v1/queue/query:a-photos?limit=40";
 
     @Before public void setUp() throws Exception {
@@ -66,7 +67,7 @@ public class PhotoCacheTest {
         core.settings().set(Backend.BASE_URL, "https://home.example");
         http = new FakeHttp();
         fetch = new FakeFetch();
-        cache = new PhotoCache(tmp.newFolder("panels"), http, fetch, f -> f.length() > 0);
+        cache = new PhotoCache(tmp.newFolder("panels"), http, fetch, PhotoCache.COPY, () -> px);
     }
 
     @Test public void aBatchIsTheQuerysThumbnailsMadeAbsoluteAgainstTheBackend() throws Exception {
@@ -75,8 +76,12 @@ public class PhotoCacheTest {
                 "/api/v1/proxy/immich/assets/2/thumbnail")));
         assertTrue(cache.due("a-photos", 1000));
         assertEquals(2, cache.refresh(backend, "a-photos", 1000));
-        assertEquals("another origin is never fetched", 3, fetch.fetched.size());
-        assertTrue(fetch.fetched.get(0).startsWith("https://home.example/api/v1/proxy/immich/"));
+        assertEquals("the preview first; the missing one falls back to its thumbnail; another origin never",
+                java.util.Arrays.asList(
+                        "https://home.example/api/v1/proxy/immich/assets/1/thumbnail?size=preview",
+                        "https://home.example/api/v1/proxy/immich/assets/missing/thumbnail?size=preview",
+                        "https://home.example/api/v1/proxy/immich/assets/missing/thumbnail",
+                        "https://home.example/api/v1/proxy/immich/assets/2/thumbnail?size=preview"), fetch.fetched);
         assertEquals(2, cache.photos("a-photos").size());
         assertEquals(1000, cache.fetchedAt("a-photos"));
         assertFalse(cache.due("a-photos", 1000 + PhotoCache.REFRESH_MS - 1));
@@ -110,5 +115,36 @@ public class PhotoCacheTest {
         assertEquals(480_000, PhotoCache.retryAfterMs(4));
         assertEquals(600_000, PhotoCache.retryAfterMs(5));
         assertEquals(600_000, PhotoCache.retryAfterMs(50));
+    }
+
+    @Test public void aBatchIsMadeAgainWhenThePanelSizeChangesAndKeepsNoDownload() throws Exception {
+        http.answers.put(Q, new Http.Reply(200, answer("/api/v1/proxy/immich/assets/1/thumbnail")));
+        cache.refresh(backend, "a-photos", 1000);
+        assertEquals(400, cache.madeForPx("a-photos"));
+        assertFalse(cache.due("a-photos", 2000));
+        px = 360;
+        assertTrue(cache.due("a-photos", 2000));
+        java.io.File[] left = new java.io.File(cache.photos("a-photos").get(0)).getParentFile().listFiles((d, n) -> n.endsWith(".tmp"));
+        assertEquals(0, left.length);
+    }
+
+    @Test public void aPreviewThatDoesNotDecodeFallsBackToTheThumbnail() throws Exception {
+        http.answers.put(Q, new Http.Reply(200, answer("/api/v1/proxy/immich/assets/1/thumbnail")));
+        PhotoCache picky = new PhotoCache(tmp.newFolder("picky"), http, fetch,
+                (in, out, size) -> !read(in).contains("preview") && PhotoCache.COPY.to(in, out, size),
+                () -> px);
+        assertEquals(1, picky.refresh(backend, "a-photos", 1000));
+        assertEquals(2, fetch.fetched.size());
+    }
+
+    @Test public void theDecodeSampleKeepsTheShortSideAtLeastThePanel() {
+        assertEquals(2, SquareJpeg.sampleSize(2160, 1440, 400));
+        assertEquals(1, SquareJpeg.sampleSize(375, 250, 400));
+        assertEquals(1, SquareJpeg.sampleSize(1440, 799, 400));
+        assertEquals(4, SquareJpeg.sampleSize(1920, 1600, 400));
+    }
+
+    private static String read(java.io.File f) {
+        try { return new String(java.nio.file.Files.readAllBytes(f.toPath())); } catch (IOException e) { return ""; }
     }
 }

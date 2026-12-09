@@ -20,8 +20,13 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * The photo panels' light cache: for each saved query, up to MAX_PHOTOS thumbnails on disk
+ * The photo panels' light cache: for each saved query, up to MAX_PHOTOS photos on disk
  * (files/.../home-panels/<query>/), taken from GET /api/v1/queue/query:<query>?limit=40.
+ * Each is Immich's preview ({@code <thumbnail>?size=preview}, about 1440 px on the short
+ * side), downloaded one at a time, centre-cropped and scaled to exactly the panel's square
+ * and kept as a JPEG of that size (about 30 KB); the download is deleted at once. When the
+ * preview cannot be had, the plain thumbnail (250 px high) is used the same way. A batch
+ * records the panel size it was made for and is made again when that changes.
  * The slideshow runs from here, so it goes on with the backend out of reach. A refresh
  * fills a new folder and swaps it in only when at least one photo came, so a failed
  * refresh leaves the last batch. A thumbnail is a backend path (the Immich proxy) made
@@ -29,8 +34,10 @@ import java.util.List;
  */
 final class PhotoCache {
     static final int MAX_PHOTOS = 40;
-    static final long MAX_BYTES = 1_500_000L;
-    static final long REFRESH_MS = 4L * 60 * 60 * 1000;
+    /** A preview is about 740 KB; a thumbnail about 30 KB. */
+    static final long MAX_BYTES = 4_000_000L;
+    /** A refresh downloads about 30 MB for 4 x 40 previews: once a day. */
+    static final long REFRESH_MS = 24L * 60 * 60 * 1000;
     /** After a failed refresh: 1 minute, doubling to at most 10. */
     static final long RETRY_MIN_MS = 60_000L;
     static final long RETRY_MAX_MS = 10L * 60 * 1000;
@@ -45,8 +52,22 @@ final class PhotoCache {
     /** Downloads one file. Returns the HTTP status; the file is written only on 200. */
     interface Fetch { int to(String url, File dest, long limit) throws IOException; }
 
-    /** Whether a downloaded file is an image that decodes (BitmapFactory bounds on Android). */
-    interface Check { boolean isImage(File f); }
+    /**
+     * Makes {@code out}: the downloaded image centre-cropped and scaled to a {@code px} square,
+     * a JPEG. False when the download is not an image that decodes.
+     */
+    interface Shrink { boolean to(File downloaded, File out, int px); }
+
+    /** For the JVM tests: the download as it is, when it is not empty. */
+    static final Shrink COPY = (in, out, px) -> {
+        try {
+            if (in.length() == 0) return false;
+            Files.copy(in.toPath(), out.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    };
 
     static final java.util.Map<String, String> NO_CACHE = java.util.Collections.unmodifiableMap(new java.util.HashMap<String, String>() {{
         put("Cache-Control", "no-cache");
@@ -56,13 +77,20 @@ final class PhotoCache {
     private final File root;
     private final Http http;
     private final Fetch fetch;
-    private final Check check;
+    private final Shrink shrink;
+    private final java.util.function.IntSupplier panelPx;
 
-    PhotoCache(File root, Http http, Fetch fetch, Check check) {
+    PhotoCache(File root, Http http, Fetch fetch, Shrink shrink, java.util.function.IntSupplier panelPx) {
         this.root = root;
         this.http = http;
         this.fetch = fetch;
-        this.check = check;
+        this.shrink = shrink;
+        this.panelPx = panelPx;
+    }
+
+    /** The thumbnail URL asking for Immich's preview size. */
+    static String preview(String thumbnail) {
+        return thumbnail + (thumbnail.contains("?") ? "&" : "?") + "size=preview";
     }
 
     private File dir(String query) { return new File(root, query); }
@@ -77,20 +105,25 @@ final class PhotoCache {
         return out;
     }
 
-    /** When the query's batch was last fetched (ms), or 0. */
-    long fetchedAt(String query) {
+    private JSONObject fetched(String query) {
         try {
             File f = new File(dir(query), "fetched.json");
-            if (!f.isFile()) return 0;
-            return new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)).optLong("atMs", 0);
+            if (!f.isFile()) return new JSONObject();
+            return new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
         } catch (Exception e) {
-            return 0;
+            return new JSONObject();
         }
     }
 
-    /** Whether a refresh is due: no batch, or the batch is older than REFRESH_MS. */
+    /** When the query's batch was last fetched (ms), or 0. */
+    long fetchedAt(String query) { return fetched(query).optLong("atMs", 0); }
+
+    /** The panel size (px) the batch was made for, or 0. */
+    int madeForPx(String query) { return fetched(query).optInt("px", 0); }
+
+    /** Whether a refresh is due: no batch, a batch older than REFRESH_MS, or one made for another panel size. */
     boolean due(String query, long nowMs) {
-        return photos(query).isEmpty() || nowMs - fetchedAt(query) >= REFRESH_MS;
+        return photos(query).isEmpty() || nowMs - fetchedAt(query) >= REFRESH_MS || madeForPx(query) != panelPx.getAsInt();
     }
 
     /**
@@ -115,20 +148,26 @@ final class PhotoCache {
         File fresh = new File(root, query + ".new");
         deleteTree(fresh);
         if (!fresh.mkdirs()) throw new IOException("no folder for the batch");
+        int px = panelPx.getAsInt();
         int kept = 0;
         IOException lastFailure = null;
+        File download = new File(fresh, "download.tmp");
         for (int i = 0; i < items.length() && kept < MAX_PHOTOS; i++) {
             JSONObject item = items.optJSONObject(i);
             String url = item == null ? null : backend.absolute(item.optString("thumbnail", ""));
             if (url == null) continue;
             File dest = new File(fresh, String.format(java.util.Locale.ROOT, "%02d.img", kept));
-            try {
-                int status = fetch.to(url, dest, MAX_BYTES);
-                if (status == 200 && check.isImage(dest)) kept++;
-                else Files.deleteIfExists(dest.toPath());
-            } catch (IOException e) {
-                lastFailure = e;
-                Files.deleteIfExists(dest.toPath());
+            for (String u : new String[] { preview(url), url }) {
+                try {
+                    int status = fetch.to(u, download, MAX_BYTES);
+                    if (status == 200 && shrink.to(download, dest, px)) { kept++; break; }
+                    Files.deleteIfExists(dest.toPath());
+                } catch (IOException e) {
+                    lastFailure = e;
+                    Files.deleteIfExists(dest.toPath());
+                } finally {
+                    Files.deleteIfExists(download.toPath());
+                }
             }
         }
         if (kept == 0) {
@@ -137,7 +176,7 @@ final class PhotoCache {
             throw new IOException(items.length() == 0 ? "the query has no photos" : "no photo could be fetched");
         }
         Files.write(new File(fresh, "fetched.json").toPath(),
-                atJson(nowMs).toString().getBytes(StandardCharsets.UTF_8));
+                atJson(nowMs, px).toString().getBytes(StandardCharsets.UTF_8));
         File old = new File(root, query + ".old");
         deleteTree(old);
         File current = dir(query);
@@ -197,7 +236,9 @@ final class PhotoCache {
         }
     }
 
-    private static JSONObject atJson(long ms) {
-        try { return new JSONObject().put("atMs", ms); } catch (Exception e) { throw new IllegalStateException(e); }
+    private static JSONObject atJson(long ms, int px) {
+        try { return new JSONObject().put("atMs", ms).put("px", px); }
+        catch (org.json.JSONException e) { throw new IllegalStateException(e); }
     }
+
 }

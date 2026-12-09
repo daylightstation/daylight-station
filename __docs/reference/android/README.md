@@ -757,15 +757,21 @@ front at night (a session's end) leaves a dark screen dark. The volume keys work
 in a cast's window and in a session's game or player, and remote volume (`POST /volume`)
 never passes through a key.
 
-**Photo panels** (`home.panels`, empty by default). Large rounded panels in the screen's
-four corners, one per saved query, view only; the clock, the date and Screen off keep the
+**Photo panels** (`home.panels`, empty by default). Rounded panels in the screen's four
+corners, each a third of what the shorter edge leaves after the margins, one per saved query,
+view only; the clock, the date and Screen off keep the
 middle. The setting names the household's saved queries in order (`a-photos,b-photos,...`,
 at most 4, letters, digits and `-`); the app holds no name of its own. Each panel shows the
 photos of `GET /api/v1/queue/query:<name>?limit=40`, whose `items[].thumbnail` (an Immich
 proxy path) is made absolute against the backend's origin; a thumbnail on any other origin
-is skipped. The thumbnails are cached on disk, up to 40 per query
-(`state/home-panels/<name>/`), refreshed every 4 hours, and the slideshow runs from the
-cache, so it goes on offline. An empty cache is fetched 5 s after the payload starts. A
+is skipped. For each, the app downloads Immich's preview (`<thumbnail>?size=preview`, a JPEG
+about 1440 px on the short side, about 740 KB), one at a time and on Wi-Fi or Ethernet only,
+decodes it with an `inSampleSize` near the panel's size, centre-crops it and keeps a JPEG of
+exactly the panel's square (quality 85, about 30 KB); the download is deleted at once. When
+the preview cannot be had or does not decode, the plain thumbnail (250 px high) is used the
+same way. Up to 40 per query are cached (`state/home-panels/<name>/`, with the panel size in
+`fetched.json`), refreshed every 24 hours or when the panel size changes, and the slideshow
+runs from the cache, so it goes on offline. An empty cache is fetched 5 s after the payload starts. A
 failed refresh keeps the last batch and is tried again after 1 minute, then 2, 4, 8 and
 every 10 minutes after that, without end; every failure is logged with its count and the
 next try, and sent as the telemetry event `home.panel.failed` (a success after failures as
@@ -775,6 +781,13 @@ it back. One panel changes every 15 s, in turn, so with four panels each changes
 minute; the change is a 1.5 s crossfade, with no pan or zoom. Photos are decoded at panel
 size as RGB_565, off the main thread, and nothing runs while the home is paused. `GET /home`
 lists each panel's `{query, photos, fetchedAtMs, error, failures}`.
+
+**After an update or a boot.** A new process that finds `home.lock` on applies the lock and,
+within 2 minutes of the process starting, starts the home Activity itself unless it is
+already in front or a game session's RetroArch may be: lock task begins only when the home
+resumes, and without this the launcher stayed in front with the bars showing until someone
+pressed Home. A payload swap inside a running process does not do it, so a cast in front is
+left alone. Logged as `home.front_after_start`.
 
 **Burn-in.** Everything on the home but the padlock moves together round a circle of 14 dp,
 one step a minute (8 steps), so no panel edge or digit stays on the same pixels.

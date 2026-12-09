@@ -126,6 +126,8 @@ public class NativeHomeCapabilityTest {
     private static final class FakeDevice implements NativeHomeCapability.Device {
         long elapsed = 1_000, now = 1_800_000_000_000L;
         int homeBrought, paused;
+        long processAge = Long.MAX_VALUE;
+        @Override public long processAgeMs() { return processAge; }
         @Override public long elapsed() { return elapsed; }
         @Override public long now() { return now; }
         @Override public void bringHomeToFront() { homeBrought++; }
@@ -152,8 +154,8 @@ public class NativeHomeCapabilityTest {
     private void locked() throws Exception {
         dpm = new dev.daylightstation.daylight.core.testing.FakeDevicePolicy();
         dpm.installed.add("com.retroarch.ra32");
-        clock = new FakeDevice();
-        host = new FakeHost();
+        if (clock == null) clock = new FakeDevice();
+        if (host == null) host = new FakeHost();
         core.services().provide(dev.daylightstation.daylight.core.spi.ActionList.class, new dev.daylightstation.daylight.core.spi.ActionList() {
             @Override public org.json.JSONArray actions() { return new org.json.JSONArray(); }
             @Override public String gameActionId(String gameId) { return "pokemon-red".equals(gameId) ? "g-gb-pokemon-red" : null; }
@@ -348,7 +350,7 @@ public class NativeHomeCapabilityTest {
         PhotoCacheTest.FakeHttp http = new PhotoCacheTest.FakeHttp();
         http.answers.put("https://home.example/api/v1/queue/query:a-photos?limit=40",
                 new dev.daylightstation.daylight.core.backend.Http.Reply(200, PhotoCacheTest.answer("/api/v1/proxy/immich/assets/1/thumbnail")));
-        cap.usePanelsForTest(http, new PhotoCacheTest.FakeFetch(), f -> true);
+        cap.usePanelsForTest(http, new PhotoCacheTest.FakeFetch(), PhotoCache.COPY);
         core.settings().set(dev.daylightstation.daylight.core.backend.Backend.BASE_URL, "https://home.example");
         core.settings().set(NativeHomeCapability.PANELS, "a-photos,b-photos");
         cap.start();
@@ -370,7 +372,7 @@ public class NativeHomeCapabilityTest {
         PhotoCacheTest.FakeHttp http = new PhotoCacheTest.FakeHttp();
         http.down = true;   // home restarting: every request fails
         FakeDevice clock = new FakeDevice();
-        cap.usePanelsForTest(http, new PhotoCacheTest.FakeFetch(), f -> true);
+        cap.usePanelsForTest(http, new PhotoCacheTest.FakeFetch(), PhotoCache.COPY);
         cap.useDeviceForTest(clock);
         core.settings().set(dev.daylightstation.daylight.core.backend.Backend.BASE_URL, "https://home.example");
         core.settings().set(NativeHomeCapability.PANELS, "a-photos");
@@ -393,5 +395,32 @@ public class NativeHomeCapabilityTest {
         assertEquals(1, p.getInt("photos"));
         assertEquals(0, p.getInt("failures"));
         assertTrue(p.isNull("error"));
+    }
+
+    @Test public void aFreshProcessWithTheLockOnBringsTheHomeForwardOnce() throws Exception {
+        clock = new FakeDevice();
+        host = new FakeHost();
+        clock.processAge = 3_000;      // an update just replaced the app
+        host.resumed = false;          // the launcher is in front
+        locked();
+        assertEquals(1, clock.homeBrought);
+        cap.apply();
+        assertEquals("once per process start", 1, clock.homeBrought);
+    }
+
+    @Test public void anOldProcessOrAResumedHomeIsLeftAlone() throws Exception {
+        clock = new FakeDevice();
+        host = new FakeHost();
+        host.resumed = false;          // a cast in front during a payload swap
+        locked();
+        assertEquals(0, clock.homeBrought);
+    }
+
+    @Test public void aFreshProcessWhoseHomeIsAlreadyInFrontStartsNothing() throws Exception {
+        clock = new FakeDevice();
+        host = new FakeHost();
+        clock.processAge = 3_000;
+        locked();
+        assertEquals(0, clock.homeBrought);
     }
 }
