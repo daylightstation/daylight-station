@@ -41,6 +41,10 @@ import java.util.TreeSet;
  *
  * <b>HOME.</b> As device owner with no owner hold it enables the HOME alias and makes it
  * the persistent preferred HOME. It never hides or disables another launcher or Settings.
+ * It is also the lock screen: whenever it claims HOME it disables the keyguard
+ * (setKeyguardDisabled), and nothing here enables it again, not a release and not
+ * commit-confirm, so a wake lands on the home with no swipe or PIN screen. The screen's
+ * Screen off control turns the display off (lockNow).
  *
  * <b>The lock</b> (home.lock): lock task rooted in the home, with this app the only
  * lock-task package; the status bar and the keyguard disabled; the user restrictions
@@ -58,8 +62,8 @@ import java.util.TreeSet;
  * comes to the front, RetroArch leaves the list and is hidden again.
  *
  * It is an {@link OwnerPolicyHolder}: a release clears the HOME preference, disables the
- * alias, leaves lock task, gives the status bar, keyguard and restrictions back and shows
- * RetroArch; a resume applies them again.
+ * alias, leaves lock task, gives the status bar and restrictions back and shows RetroArch,
+ * and leaves the keyguard disabled; a resume applies them again.
  */
 public final class NativeHomeCapability implements Capability {
     static final String CLAIM = "home.claim";
@@ -100,7 +104,7 @@ public final class NativeHomeCapability implements Capability {
     /** The lock's policy is applied (lock task allowed, status bar and keyguard off, restrictions). */
     private volatile boolean lockApplied;
     private volatile String lockError;
-    private final HomeScreen screen = new HomeScreen(this::statusLine);
+    private final HomeScreen screen = new HomeScreen(this::statusLine, this::screenOff);
     private volatile HomeHost host;
     private SessionBook book = new SessionBook();
     private long lastPersistAt;
@@ -206,6 +210,7 @@ public final class NativeHomeCapability implements Capability {
             } else {
                 String failed = p.setAlias(true);
                 if (failed == null) failed = p.preferHome();
+                if (failed == null) failed = keyguardOff();
                 boolean was = claimed;
                 claimed = failed == null;
                 if (!java.util.Objects.equals(failed, error) || was != claimed) {
@@ -216,6 +221,33 @@ public final class NativeHomeCapability implements Capability {
         }
         if (bool(LOCK) && mayAct) applyLock();
         else if (lockApplied && mayAct) unlock("home.lock is off");
+    }
+
+    /** The home is the lock screen: Android's keyguard stays disabled. Null when done. */
+    private String keyguardOff() {
+        DevicePolicy d = devicePolicy;
+        if (d == null) return null;
+        try {
+            d.setKeyguardDisabled(true);
+            return null;
+        } catch (RuntimeException e) {
+            return "keyguard not disabled: " + e.getClass().getSimpleName();
+        }
+    }
+
+    /** The screen's Screen off control: the display off, as device owner. A wake comes back to the home. */
+    void screenOff() {
+        DeviceAdminAccess a = core.services().find(DeviceAdminAccess.class);
+        if (a == null || !a.isOwner()) {
+            note("screen off refused: this app is not device owner");
+            return;
+        }
+        try {
+            a.lockNow();
+            note("screen off (the home's control)");
+        } catch (RuntimeException e) {
+            note("screen off failed: " + e.getClass().getSimpleName());
+        }
     }
 
     /** The lock-task list and RetroArch's visibility follow the running session. */
@@ -245,7 +277,7 @@ public final class NativeHomeCapability implements Capability {
         HomeHost h = host;
         if (h != null) h.setLockTask(false);
         if (o == null) return null;
-        String failed = o.isOwner() ? o.release(RESTRICTIONS, RETROARCH) : null;
+        String failed = o.isOwner() ? o.release(RESTRICTIONS, RETROARCH, true) : null;
         lockApplied = false;
         lockError = null;
         note("lock released (" + why + ")" + (failed == null ? "" : ": " + failed));

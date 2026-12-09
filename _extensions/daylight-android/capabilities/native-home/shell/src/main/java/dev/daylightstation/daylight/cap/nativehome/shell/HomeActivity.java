@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -20,11 +21,20 @@ import dev.daylightstation.daylight.api.ShellComponents;
 import dev.daylightstation.daylight.shellkit.DaylightTheme;
 import dev.daylightstation.daylight.shellkit.ShellStart;
 import dev.daylightstation.daylight.shellkit.Space;
+import dev.daylightstation.daylight.shellkit.UiTelemetry;
 
 /**
  * The native home. An Activity must be declared in the installed APK, so this class lives
  * in the shell; what it shows belongs to a payload-side HomeController (native-home).
  * Until one attaches, and whenever one fails, it shows its own screen: the time and one line.
+ *
+ * It is the device's lock screen (the payload keeps Android's keyguard disabled), and it
+ * shows over the keyguard should one be up, so a wake lands here. It does not turn the
+ * screen on by itself: a wake is the power button or home's screen-power call, and a home
+ * brought to the front at night (a session's end) leaves a dark screen dark. The hardware
+ * volume keys do nothing while it is in front: no change and no panel. A cast's window and
+ * a session's game or player are other Activities, where the keys work as usual, and
+ * remote volume (the control API's /volume) never passes through a key.
  *
  * Rule for editing this file: forward, do not decide. A change here needs a shell install;
  * a change in the controller is a payload swap.
@@ -54,6 +64,8 @@ public class HomeActivity extends Activity implements HomeHost {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setShowWhenLocked(true);
+        UiTelemetry.install(this);
         root = new FrameLayout(this);
         setContentView(root);
         showFallback("Starting up");
@@ -156,6 +168,17 @@ public class HomeActivity extends Activity implements HomeHost {
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) immersive();
+    }
+
+    /** The locked home: the volume keys are taken here, before the system can change a volume or show its panel. */
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (isVolumeKey(event.getKeyCode())) return true;
+        return super.dispatchKeyEvent(event);
+    }
+
+    static boolean isVolumeKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+                || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE;
     }
 
     /** Home has nowhere to go back to. */

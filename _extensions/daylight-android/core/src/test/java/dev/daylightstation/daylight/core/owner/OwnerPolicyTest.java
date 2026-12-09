@@ -49,6 +49,16 @@ public class OwnerPolicyTest {
         assertEquals(before, device.state());
     }
 
+    @Test public void aReleaseForTheNativeHomeLeavesTheKeyguardDisabled() {
+        FakeDevicePolicy device = new FakeDevicePolicy();
+        OwnerPolicy policy = new OwnerPolicy(device, OWN);
+        assertNull(policy.apply(LOCK_TASK, null, Collections.singletonList("no_safe_boot"), Collections.<String>emptyList()));
+        assertNull(policy.release(Collections.singletonList("no_safe_boot"), Collections.<String>emptyList(), true));
+        assertTrue(device.keyguardDisabled);
+        assertFalse(device.statusBarDisabled);
+        assertTrue(device.restrictions.isEmpty());
+    }
+
     @Test public void relaxIsForAnUnlockWindowAndKeepsTheRest() {
         FakeDevicePolicy device = new FakeDevicePolicy();
         OwnerPolicy policy = new OwnerPolicy(device, OWN);

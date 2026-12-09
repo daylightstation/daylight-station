@@ -15,7 +15,7 @@ import java.nio.file.Files;
  * {@link #HEALTHY_AFTER_MS} of the process being up, the count is cleared: that run was
  * healthy. At {@link #LIMIT} starts with no healthy run between them, the shell runs the
  * same release as the lifeline's POST /owner/release (the persistent HOME, the HOME alias,
- * lock task, the status bar and the keyguard), sets the owner hold so no payload applies
+ * lock task, the status bar and, except on the native home, the keyguard), sets the owner hold so no payload applies
  * the policy again, and starts counting from zero. The payload's own crash counting (3
  * starts in 10 minutes on one payload rolls it back) runs first; this is for a death the
  * rollback did not end.

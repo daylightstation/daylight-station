@@ -312,6 +312,16 @@ After a release the app is neither owner nor an active admin; set it again with 
 command above. `dpm remove-active-admin` does not work for this (Android allows it only
 for test-only apps).
 
+### The lock screen (build 38)
+
+The native home is the tablet's lock screen. As owner it keeps Android's keyguard disabled
+whenever it is HOME, and no release brings it back, so a sleep and wake goes straight to the
+home. (`locksettings set-disabled true`, run once on 2026-12-09, does the same from the
+system side; keep it.) The home's corner icon turns the screen off. To turn it on: the power
+button, or home's screen power (`POST /screen {on:true}`, which the phone's device rail and
+the admin console use). The hardware volume keys do nothing on the home; volume from home or
+the phone still works.
+
 ### The lock and sessions (build 38)
 
 The first start of the lock waits for home: `POST /home/confirm` within 10 minutes

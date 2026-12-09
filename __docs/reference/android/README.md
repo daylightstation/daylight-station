@@ -721,7 +721,9 @@ code that sets owner policy is `lockdown`'s owner mode and `native-home`'s HOME 
 The tablet's HOME is a native Activity, with no WebView. The shell half declares
 `dev.daylightstation.daylight.cap.nativehome.shell.HomeActivity` (not exported,
 `singleTask`, not resizable, no picture-in-picture, not in Recents, `lockTaskMode
-if_whitelisted`, immersive, keeps the screen on, Back does nothing). It shows the time and
+if_whitelisted`, immersive, keeps the screen on, shows over the keyguard should one be up,
+Back does nothing, and the hardware volume keys do nothing while it is in front: no change
+and no volume panel). It shows the time and
 one line until the payload attaches its screen, and again whenever the payload's screen
 throws (it retries with the kiosk window's back-off). It publishes itself as the shell
 component `home-activity` (`HomeHost`); the payload attaches a `HomeController`.
@@ -741,11 +743,23 @@ installed. It never hides or disables another launcher or Settings. Releasing ow
 policy clears the preference and disables the alias, which hands HOME back to the
 device's own launcher.
 
+**The lock screen.** The home replaces Android's lock screen. Whenever it claims HOME it
+disables the keyguard (`setKeyguardDisabled`), whether or not the lock is on, and nothing
+enables it again: not `POST /device-owner/release`, not the lifeline's `POST /owner/release`
+or the crash-loop guard (on a build with the native home), not commit-confirm. A wake (the
+power button, or home's `POST /screen {on:true}`) lands on the home with no swipe or PIN
+screen. A small **Screen off** icon in the top corner (`home.screen_off` in UiTelemetry)
+turns the display off (`lockNow`, as device owner). Screen on is the power button or home's
+screen-power call; the home does not turn the screen on by itself, so a home brought to the
+front at night (a session's end) leaves a dark screen dark. The volume keys work as usual
+in a cast's window and in a session's game or player, and remote volume (`POST /volume`)
+never passes through a key.
+
 **The lock** (`home.lock`, off by default, on for the tablet), applied as device owner
 with no owner hold: lock task rooted in the home (`HomeHost.setLockTask`), with this app the
 only lock-task package; the status bar and the keyguard disabled; the user restrictions
 `no_safe_boot` and `no_add_user`; RetroArch (`com.retroarch.ra32`, `com.retroarch.aarch64`)
-hidden while no game session runs. Nothing else: it never sets `no_debugging_features`,
+hidden while no game session runs. Nothing else: it never sets `no_debugging_features` (or `no_adjust_volume`, which would mute the device and remote volume),
 never restricts installs from unknown sources, and never hides the device's launcher or
 Settings. A release (`POST /device-owner/release`, the crash-loop guard, commit-confirm)
 undoes all of it and shows RetroArch again; `POST /device-owner/resume` applies it again.

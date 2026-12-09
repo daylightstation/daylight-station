@@ -10,7 +10,7 @@ import java.util.List;
 
 public class OwnerReleaseTest {
     private static final class FakeDevice implements OwnerRelease.Device {
-        boolean owner = true, holdStored = true;
+        boolean owner = true, holdStored = true, nativeHome;
         String failAt;
         final List<String> calls = new ArrayList<>();
         private void call(String name) throws Exception {
@@ -24,6 +24,17 @@ public class OwnerReleaseTest {
         @Override public void enableStatusBar() throws Exception { call("statusBar"); }
         @Override public void enableKeyguard() throws Exception { call("keyguard"); }
         @Override public void stopLockTask() throws Exception { call("stopLockTask"); }
+        @Override public boolean hasNativeHome() { return nativeHome; }
+        @Override public void disableHomeAlias() throws Exception { call("alias"); }
+    }
+
+    @Test public void onTheNativeHomeTheKeyguardStaysDisabled() throws Exception {
+        FakeDevice d = new FakeDevice();
+        d.nativeHome = true;
+        ShellServer.Reply r = OwnerRelease.run(d);
+        assertEquals(200, r.status);
+        assertEquals(java.util.Arrays.asList("hold", "home", "alias", "lockTaskPackages", "statusBar", "stopLockTask"), d.calls);
+        assertTrue(r.body.contains("keyguard left disabled"));
     }
 
     @Test public void theShellClearsTheHomePreferenceAndLockTaskByItself() throws Exception {

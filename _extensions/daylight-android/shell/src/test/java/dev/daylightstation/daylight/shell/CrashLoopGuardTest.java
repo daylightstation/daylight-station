@@ -62,7 +62,8 @@ public class CrashLoopGuardTest {
         ShellServer.Reply r = OwnerRelease.run(device, "crash loop: 5 starts");
         assertEquals(200, r.status);
         assertEquals(java.util.Arrays.asList("hold crash loop: 5 starts", "home", "alias", "lockTaskPackages", "statusBar",
-                "keyguard", "stopLockTask"), calls);
+                "stopLockTask"), calls);
+        assertTrue("the native home is the lock screen: the keyguard stays disabled", r.body.contains("keyguard left disabled"));
     }
 
     @Test public void theFirstStartOfANewInstallIsTheFirstInARow() throws Exception {

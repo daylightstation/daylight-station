@@ -96,12 +96,21 @@ public final class OwnerPolicy {
 
     /** As above, clearing the user restrictions named. */
     public String release(List<String> restrictions, List<String> hidePackages) {
+        return release(restrictions, hidePackages, false);
+    }
+
+    /**
+     * As above. {@code keyguardStaysOff}: leave the keyguard disabled, for a device whose
+     * home replaces Android's lock screen (the native home), where a release must not bring
+     * back a swipe or PIN screen.
+     */
+    public String release(List<String> restrictions, List<String> hidePackages, boolean keyguardStaysOff) {
         if (!isOwner()) return "not device owner";
         StringBuilder failed = new StringBuilder();
         step(failed, "clear the home preference", () -> dpm.clearPersistentPreferredActivities(ownPackage));
         step(failed, "clear the lock-task packages", () -> dpm.setLockTaskPackages(new String[0]));
         if (dpm.sdk() >= 28) step(failed, "reset the lock-task features", () -> dpm.setLockTaskFeatures(LOCK_TASK_FEATURES_DEFAULT));
-        step(failed, "enable the keyguard", () -> dpm.setKeyguardDisabled(false));
+        if (!keyguardStaysOff) step(failed, "enable the keyguard", () -> dpm.setKeyguardDisabled(false));
         step(failed, "enable the status bar", () -> dpm.setStatusBarDisabled(false));
         for (final String r : restrictions) step(failed, "clear " + r, () -> dpm.clearUserRestriction(r));
         for (final String p : hidePackages) step(failed, "show " + p, () -> dpm.setApplicationHidden(p, false));

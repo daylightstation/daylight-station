@@ -25,6 +25,7 @@ public class NativeHomeCapabilityTest {
     private final FakePolicy policy = new FakePolicy();
     private boolean owner = true;
     private String hold;
+    private int screenOffs;
 
     private static final class FakePolicy implements HomePolicy {
         String alias = "disabled";
@@ -43,7 +44,7 @@ public class NativeHomeCapabilityTest {
             @Override public boolean adminActive() { return owner; }
             @Override public boolean isOwner() { return owner; }
             @Override public boolean adminFeature() { return true; }
-            @Override public void lockNow() { }
+            @Override public void lockNow() { screenOffs++; }
             @Override public void reboot() { }
         });
         core.services().provide(OwnerPolicyControl.class, new OwnerPolicyControl() {
@@ -195,7 +196,12 @@ public class NativeHomeCapabilityTest {
         locked();
         assertNull(core.services().find(OwnerPolicyControl.class).releaseAll("released by request"));
         assertFalse(host.lockTask);
-        assertEquals("the device is as it was", untouched, dpm.state());
+        // As it was, but for the keyguard: the native home is the lock screen, and a release
+        // never brings back Android's.
+        assertTrue(dpm.keyguardDisabled);
+        dpm.keyguardDisabled = false;
+        assertEquals("the device is otherwise as it was", untouched, dpm.state());
+        dpm.keyguardDisabled = true;
         assertTrue(dpm.restrictions.isEmpty());
         assertFalse(dpm.hidden.contains("com.retroarch.ra32"));
         hold = null;
@@ -313,5 +319,28 @@ public class NativeHomeCapabilityTest {
         assertEquals("game_not_on_device", r.getString("error"));
         assertFalse(TestCore.get(core, "/session").getBoolean("active"));
         assertEquals(400, post("/session", "{\"rev\":1}").getInt("_status"));
+    }
+
+    @Test public void theHomeIsTheLockScreenWithoutTheLockAndAfterCommitConfirm() throws Exception {
+        locked();
+        core.settings().set(NativeHomeCapability.LOCK, false);
+        cap.apply();
+        assertFalse("the lock is off", dpm.statusBarDisabled);
+        assertTrue("the keyguard stays disabled while the home is HOME", dpm.keyguardDisabled);
+        core.settings().set(NativeHomeCapability.LOCK, true);
+        cap.apply();
+        clock.advance(601_000);
+        cap.tick();
+        assertTrue(hold, hold.startsWith("commit-confirm"));
+        assertTrue("commit-confirm brings back no swipe or PIN screen", dpm.keyguardDisabled);
+    }
+
+    @Test public void screenOffTurnsTheDisplayOffAsOwnerOnly() throws Exception {
+        cap.start();
+        cap.screenOff();
+        assertEquals(1, screenOffs);
+        owner = false;
+        cap.screenOff();
+        assertEquals(1, screenOffs);
     }
 }

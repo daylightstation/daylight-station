@@ -1,8 +1,12 @@
 package dev.daylightstation.daylight.cap.nativehome;
 
 import android.app.Activity;
+import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextClock;
 import android.widget.TextView;
@@ -11,20 +15,26 @@ import dev.daylightstation.daylight.api.HomeController;
 import dev.daylightstation.daylight.api.HomeHost;
 import dev.daylightstation.daylight.shellkit.DaylightTheme;
 import dev.daylightstation.daylight.shellkit.Space;
+import dev.daylightstation.daylight.shellkit.UiTelemetry;
 
 /**
  * The locked home: the time, the date and one status line, centred, in the design
- * system's tokens. Nothing on it can be tapped: a locked tablet offers nothing until a
- * parent starts a session or casts to it.
+ * system's tokens. The one thing on it that can be tapped is Screen off, a small icon in
+ * the top corner: a locked tablet offers nothing else until a parent starts a session or
+ * casts to it. Screen on is the power button or home's screen-power call.
  */
 final class HomeScreen implements HomeController {
     interface Status { String line(); }
 
     private final Status status;
+    private final Runnable screenOff;
     /** Main thread only. */
     private TextView line;
 
-    HomeScreen(Status status) { this.status = status; }
+    HomeScreen(Status status, Runnable screenOff) {
+        this.status = status;
+        this.screenOff = screenOff;
+    }
 
     @Override public Object createView(HomeHost host) {
         Activity a = (Activity) host.activity();
@@ -54,8 +64,25 @@ final class HomeScreen implements HomeController {
         line.setGravity(Gravity.CENTER);
         line.setPadding(0, Space.px(a, Space.XL), 0, 0);
         column.addView(line);
+        FrameLayout frame = new FrameLayout(a);
+        frame.setBackgroundColor(theme.background);
+        frame.addView(column, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        ImageButton off = new ImageButton(a);
+        off.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_power);
+        off.setImageTintList(ColorStateList.valueOf(theme.inkMuted));
+        off.setBackground(theme.pressable(DaylightTheme.round(0x00000000, Space.px(a, Space.XL))));
+        off.setScaleType(ImageView.ScaleType.CENTER);
+        off.setContentDescription("Screen off");
+        off.setTooltipText("Screen off");
+        UiTelemetry.tag(off, "home.screen_off");
+        off.setOnClickListener(v -> screenOff.run());
+        int size = Space.px(a, 48);
+        FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.END);
+        corner.setMargins(0, Space.px(a, Space.L), Space.px(a, Space.L), 0);
+        frame.addView(off, corner);
         refresh();
-        return column;
+        return frame;
     }
 
     /** Main thread. */
