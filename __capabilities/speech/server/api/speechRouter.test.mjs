@@ -20,7 +20,7 @@ describe('speech module + router', () => {
     const root = mkdtempSync(join(tmpdir(), 'speech-api-'));
     try {
       const c = client();
-      const m = createSpeechModule({ config: { provider: 'openai', voice: 'nova', style: 'Warm.' }, openaiSpeechClient: c, clipRoot: root, logger: silent });
+      const m = createSpeechModule({ config: { provider: 'openai', voice: 'nova', style: 'Warm.' }, openaiSpeechClient: c, clipRoot: root, spendPath: join(root, 'spend'), logger: silent });
       expect(m.enabled).toBe(true);
       const first = await request(app(m)).get('/speech/clip?text=All%20done%20today!');
       expect(first.status).toBe(200);
@@ -38,10 +38,10 @@ describe('speech module + router', () => {
   it('400 for a line that cannot be spoken; 503 when the provider fails', async () => {
     const root = mkdtempSync(join(tmpdir(), 'speech-api-'));
     try {
-      const ok = createSpeechModule({ config: { provider: 'openai' }, openaiSpeechClient: client(), clipRoot: root, logger: silent });
+      const ok = createSpeechModule({ config: { provider: 'openai' }, openaiSpeechClient: client(), clipRoot: root, spendPath: join(root, 'spend'), logger: silent });
       expect((await request(app(ok)).get('/speech/clip?text=')).status).toBe(400);
       expect((await request(app(ok)).get(`/speech/clip?text=${'a'.repeat(301)}`)).status).toBe(400);
-      const down = createSpeechModule({ config: { provider: 'openai' }, openaiSpeechClient: client(async () => { throw new Error('down'); }), clipRoot: root, logger: silent });
+      const down = createSpeechModule({ config: { provider: 'openai' }, openaiSpeechClient: client(async () => { throw new Error('down'); }), clipRoot: root, spendPath: join(root, 'spend'), logger: silent });
       const res = await request(app(down)).get('/speech/clip?text=Hi');
       expect(res.status).toBe(503);
       expect(res.headers['cache-control']).toBe('no-store');
@@ -56,9 +56,9 @@ describe('speech module + router', () => {
     for (const m of [
       createSpeechModule({ config: null, logger: log }),
       createSpeechModule({ config: { enabled: false }, logger: log }),
-      createSpeechModule({ config: { provider: 'openai' }, openaiSpeechClient: { isConfigured: () => false }, clipRoot: '/tmp/x', logger: log }),
-      createSpeechModule({ config: { provider: 'polly' }, httpClient: { downloadBuffer() {} }, secret: () => null, clipRoot: '/tmp/x', logger: log }),
-      createSpeechModule({ config: { provider: 'nope' }, clipRoot: '/tmp/x', logger: log }),
+      createSpeechModule({ config: { provider: 'openai' }, openaiSpeechClient: { isConfigured: () => false }, clipRoot: '/tmp/x', spendPath: '/tmp/x/spend', logger: log }),
+      createSpeechModule({ config: { provider: 'polly' }, httpClient: { downloadBuffer() {} }, secret: () => null, clipRoot: '/tmp/x', spendPath: '/tmp/x/spend', logger: log }),
+      createSpeechModule({ config: { provider: 'nope' }, clipRoot: '/tmp/x', spendPath: '/tmp/x/spend', logger: log }),
     ]) {
       expect(m.enabled).toBe(false);
       expect((await request(app(m)).get('/speech/clip?text=Hi')).status).toBe(503);
@@ -70,8 +70,21 @@ describe('speech module + router', () => {
     const secrets = { AWS_POLLY_ACCESS_KEY_ID: 'AKID', AWS_POLLY_SECRET_ACCESS_KEY: 'sk' };
     const m = createSpeechModule({
       config: { provider: 'polly', voice: 'Ivy', polly: { region: 'us-east-1' } },
-      httpClient: { downloadBuffer: async () => Buffer.from([1]) }, secret: (k) => secrets[k] ?? null, clipRoot: '/tmp/x', logger: silent,
+      httpClient: { downloadBuffer: async () => Buffer.from([1]) }, secret: (k) => secrets[k] ?? null, clipRoot: '/tmp/x', spendPath: '/tmp/x/spend', logger: silent,
     });
     expect(m).toMatchObject({ enabled: true, provider: 'polly' });
+  });
+
+  it('applies the configured budget per account and refuses without a spend ledger', () => {
+    const info = vi.fn();
+    const m = createSpeechModule({
+      config: { provider: 'openai', budgets: { openai: { daily_usd: 0.2, monthly_usd: 2 } } },
+      openaiSpeechClient: client(), clipRoot: '/tmp/x', spendPath: '/tmp/x/spend', logger: { ...silent, info },
+    });
+    expect(info.mock.calls.find(([e]) => e === 'speech.enabled')[1]).toMatchObject({ dailyUsd: 0.2, monthlyUsd: 2 });
+    const warn = vi.fn();
+    expect(createSpeechModule({ config: { provider: 'openai' }, openaiSpeechClient: client(), clipRoot: '/tmp/x', logger: { ...silent, warn } }).enabled).toBe(false);
+    expect(warn.mock.calls[0][1]).toEqual({ reason: 'no-spend-ledger' });
+    expect(m.enabled).toBe(true);
   });
 });

@@ -1,26 +1,38 @@
 import { describe, it, expect, vi } from 'vitest';
 import { GetSpokenClip } from './GetSpokenClip.mjs';
 import { VoiceProfile } from '../../domain/VoiceProfile.mjs';
+import { SpeechBudget } from '../../domain/SpeechBudget.mjs';
 import { InvalidSpokenLineError, SpeechUnavailableError } from '../../domain/errors.mjs';
 
 const AUDIO = new Uint8Array([9, 9, 9]);
 
-function harness({ kept = null, synth, save, find, now, maxNewClipsPerHour, failureBackoffMs } = {}) {
+function memoryLedger(start = { dayUsd: 0, monthUsd: 0 }) {
+  const spent = { ...start };
+  return {
+    spent: vi.fn(async () => ({ ...spent })),
+    record: vi.fn(async (_a, { usd }) => { spent.dayUsd += usd; spent.monthUsd += usd; }),
+  };
+}
+
+function harness({ kept = null, synth, save, find, now, maxNewClipsPerHour, failureBackoffMs, ledger = memoryLedger(), budget, cost = 0.001 } = {}) {
   const store = new Map(kept ? [[kept.text, kept.clip]] : []);
   const gateway = {
     sourceId: 'src-a',
+    account: 'acct-a',
+    estimateCostUsd: () => cost,
     synthesize: vi.fn(synth ?? (async () => ({ audio: AUDIO, contentType: 'audio/mpeg' }))),
   };
   const repository = {
     find: vi.fn(find ?? (async (_s, line) => store.get(line.text) ?? null)),
     save: vi.fn(save ?? (async (_s, line, _p, clip) => { store.set(line.text, clip); })),
   };
-  const logger = { info: vi.fn(), warn: vi.fn(), debug: vi.fn() };
+  const logger = { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() };
   const uc = new GetSpokenClip({
     gateway, repository, profile: new VoiceProfile({ voice: 'v', style: 's' }), logger,
     ...(now ? { now } : {}), ...(maxNewClipsPerHour ? { maxNewClipsPerHour } : {}), ...(failureBackoffMs ? { failureBackoffMs } : {}),
+    spendLedger: ledger, ...(budget ? { budget } : {}), periodOf: () => ({ day: '2026-12-09', month: '2026-12' }),
   });
-  return { uc, gateway, repository, logger };
+  return { uc, gateway, repository, logger, ledger };
 }
 const events = (fn, name) => fn.mock.calls.filter(([e]) => e === name).map(([, d]) => d);
 
@@ -104,5 +116,51 @@ describe('GetSpokenClip', () => {
     expect(gateway.synthesize).toHaveBeenCalledTimes(1);
     t = 30_001;
     expect((await uc.execute({ text: 'b' })).fromCache).toBe(false);
+  });
+
+  it('records what each new line cost; kept lines cost nothing', async () => {
+    const { uc, ledger } = harness({ cost: 0.002 });
+    await uc.execute({ text: 'Hello' });
+    await uc.execute({ text: 'Hello' });
+    expect(ledger.record).toHaveBeenCalledTimes(1);
+    expect(ledger.record).toHaveBeenCalledWith('acct-a', { day: '2026-12-09', month: '2026-12', usd: 0.002, chars: 5 });
+  });
+
+  it('refuses a new line that would cross the daily or monthly budget, before spending', async () => {
+    const budget = new SpeechBudget({ dailyUsd: 0.01, monthlyUsd: 1 });
+    const day = harness({ budget, ledger: memoryLedger({ dayUsd: 0.0095, monthUsd: 0.5 }), cost: 0.001 });
+    await expect(day.uc.execute({ text: 'Hello' })).rejects.toBeInstanceOf(SpeechUnavailableError);
+    expect(day.gateway.synthesize).not.toHaveBeenCalled();
+    expect(events(day.logger.warn, 'speech.budget.exhausted')[0]).toMatchObject({ account: 'acct-a', period: 'day', dailyUsd: 0.01 });
+    const month = harness({ budget, ledger: memoryLedger({ dayUsd: 0, monthUsd: 0.9995 }), cost: 0.001 });
+    await expect(month.uc.execute({ text: 'Hello' })).rejects.toBeInstanceOf(SpeechUnavailableError);
+    expect(events(month.logger.warn, 'speech.budget.exhausted')[0]).toMatchObject({ period: 'month' });
+  });
+
+  it('a zero budget makes nothing new; kept clips still play', async () => {
+    const { uc, gateway } = harness({ budget: new SpeechBudget({ dailyUsd: 0, monthlyUsd: 0 }), kept: { text: 'Hi', clip: { audio: AUDIO, contentType: 'audio/mpeg' } } });
+    expect((await uc.execute({ text: 'Hi' })).fromCache).toBe(true);
+    await expect(uc.execute({ text: 'New' })).rejects.toBeInstanceOf(SpeechUnavailableError);
+    expect(gateway.synthesize).not.toHaveBeenCalled();
+  });
+
+  it('warns once when spend crosses 80% of a limit', async () => {
+    const { uc, logger } = harness({ budget: new SpeechBudget({ dailyUsd: 0.01, monthlyUsd: 100 }), ledger: memoryLedger({ dayUsd: 0.0075, monthUsd: 0 }), cost: 0.001 });
+    await uc.execute({ text: 'one' });
+    await uc.execute({ text: 'two' });
+    expect(events(logger.warn, 'speech.budget.nearly-spent')).toEqual([expect.objectContaining({ account: 'acct-a', period: 'day', limitUsd: 0.01 })]);
+  });
+
+  it('an unreadable ledger refuses new lines (an unknown spend may already be over)', async () => {
+    const ledger = { spent: async () => { throw new Error('corrupt'); }, record: vi.fn() };
+    const { uc, gateway, logger } = harness({ ledger });
+    await expect(uc.execute({ text: 'Hello' })).rejects.toBeInstanceOf(SpeechUnavailableError);
+    expect(gateway.synthesize).not.toHaveBeenCalled();
+    expect(events(logger.error, 'speech.budget.unreadable')).toHaveLength(1);
+  });
+
+  it('will not run without a spend ledger', () => {
+    expect(() => new GetSpokenClip({ gateway: { synthesize() {} }, repository: { find() {}, save() {} }, profile: new VoiceProfile(), periodOf: () => ({}) }))
+      .toThrow(/budget/);
   });
 });

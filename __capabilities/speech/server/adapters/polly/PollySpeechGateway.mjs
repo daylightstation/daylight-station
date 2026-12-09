@@ -11,6 +11,10 @@ import { signRequest } from './sigv4.mjs';
 
 export const POLLY_SPEECH_DEFAULTS = Object.freeze({ region: 'us-west-2', engine: 'neural', voice: 'Ivy' });
 
+/** USD per 1M characters by engine (AWS list prices); unknown → the dearest. */
+const POLLY_USD_PER_MILLION_CHARS = Object.freeze({ standard: 4, neural: 16, generative: 30, 'long-form': 100 });
+const POLLY_DEAREST = 100;
+
 export class PollySpeechGateway extends ISpeechSynthesisGateway {
   #http; #credentials; #region; #engine; #defaultVoice; #now;
 
@@ -40,6 +44,13 @@ export class PollySpeechGateway extends ISpeechSynthesisGateway {
 
   /** Engine and default voice: a change to either must not answer with old clips. */
   get sourceId() { return `polly:${this.#engine}:${this.#defaultVoice}`; }
+
+  get account() { return 'polly'; }
+
+  estimateCostUsd(line) {
+    const rate = POLLY_USD_PER_MILLION_CHARS[this.#engine] ?? POLLY_DEAREST;
+    return (line.length / 1_000_000) * rate;
+  }
 
   async synthesize(line, profile) {
     const url = `https://polly.${this.#region}.amazonaws.com/v1/speech`;

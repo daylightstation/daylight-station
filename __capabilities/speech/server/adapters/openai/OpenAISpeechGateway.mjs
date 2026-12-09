@@ -11,6 +11,15 @@ import { ISpeechSynthesisGateway } from '../../application/ports/ISpeechSynthesi
 
 export const OPENAI_SPEECH_DEFAULTS = Object.freeze({ model: 'gpt-4o-mini-tts', voice: 'nova' });
 
+/**
+ * USD per 1M input characters. gpt-4o-mini-tts bills per audio minute
+ * (~$0.015); at ~1,000 spoken characters a minute that is ~$15 per 1M. An
+ * unknown model is priced at the dearest rate, so a budget is never
+ * under-counted.
+ */
+const OPENAI_USD_PER_MILLION_CHARS = Object.freeze({ 'gpt-4o-mini-tts': 15, 'tts-1': 15, 'tts-1-hd': 30 });
+const OPENAI_DEAREST = 30;
+
 export class OpenAISpeechGateway extends ISpeechSynthesisGateway {
   #client; #model; #defaultVoice;
 
@@ -30,6 +39,13 @@ export class OpenAISpeechGateway extends ISpeechSynthesisGateway {
 
   /** Model and default voice: a change to either must not answer with old clips. */
   get sourceId() { return `openai:${this.#model}:${this.#defaultVoice}`; }
+
+  get account() { return 'openai'; }
+
+  estimateCostUsd(line) {
+    const rate = OPENAI_USD_PER_MILLION_CHARS[this.#model] ?? OPENAI_DEAREST;
+    return (line.length / 1_000_000) * rate;
+  }
 
   async synthesize(line, profile) {
     const audio = await this.#client.generateSpeechBuffer(line.text, {

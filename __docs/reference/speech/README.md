@@ -20,6 +20,17 @@ it as an mp3.
 
 ## Limits
 
+- **Money (hard stop):** each provider account has a dollar budget per day
+  and per month (`budgets:` in config; default $0.50/day and $5/month per
+  account). Before a new line is made its estimated cost (the provider's
+  published per-character rate, the dearest rate when the model or engine is
+  unknown) is checked against that account's spend this household day and
+  month; a line that would cross either limit is refused
+  (`speech.budget.exhausted`, 503) and kept clips keep playing. Crossing 80%
+  logs `speech.budget.nearly-spent` once. Spend is kept in
+  `data/household/speech/spend.yml`, so a restart never resets it; if that
+  file cannot be read, no new line is made (`speech.budget.unreadable`).
+  A budget of 0 means "kept clips only".
 - **Spend:** kept clips are free; at most 120 *new* lines are made in any
   rolling hour (`speech.clip.over-budget`), and after a provider failure no
   new line is tried for 30 s (`speech.clip.backing-off`). Both answer 503 at
@@ -41,6 +52,9 @@ voice: nova               # the provider's own voice name
 style: Speak warmly and slowly, for a young child.   # OpenAI only
 openai: { model: gpt-4o-mini-tts }                   # optional
 polly: { region: us-west-2, engine: neural }         # optional
+budgets:                  # USD, per provider account; defaults 0.50 / 5
+  openai: { daily_usd: 0.50, monthly_usd: 5 }
+  polly:  { daily_usd: 0.50, monthly_usd: 5 }
 ```
 
 Absent or `enabled: false`: the route answers 503 and screens use their own
@@ -60,6 +74,11 @@ Credentials are the secrets `AWS_POLLY_ACCESS_KEY_ID` and
 off (`speech.disabled reason=polly-not-configured`). Requests are signed with
 SigV4 in the adapter; the AWS SDK is not used. Good voices for a young
 listener: `Ivy` (child, en-US), `Kevin` (child, en-US), `Joanna`.
+
+Also set a provider-side backstop: an AWS Budget on the Polly service with an
+alert (and, if wanted, a budget action that attaches a deny policy to this
+user). For OpenAI, a project budget/usage limit on the key's project. The
+app's budget is the first stop; these catch anything outside it.
 
 Give it an IAM user of its own with exactly this policy and nothing else:
 
@@ -90,9 +109,10 @@ voice, style, text). Safe to delete; they are remade on demand.
 | Layer | Holds |
 |---|---|
 | `domain/` | `SpokenLine` (normalized, ≤300 chars), `VoiceProfile` (opaque voice/style), `SpokenClip` |
-| `application/` | ports `ISpeechSynthesisGateway`, `ISpokenClipRepository`; use case `GetSpokenClip` (cache, one synthesis per line in flight, save failure still answers) |
+| `domain/` (cont.) | `SpeechBudget` (daily/monthly USD limits, 80% warning) |
+| `application/` | ports `ISpeechSynthesisGateway` (`account`, `estimateCostUsd`), `ISpokenClipRepository`, `ISpeechSpendLedger`; use case `GetSpokenClip` (cache, one synthesis per line in flight, budget before spend, save failure still answers) |
 | `api/` | `speechRouter` |
-| `adapters/` | `openai/OpenAISpeechGateway`, `polly/PollySpeechGateway` + `sigv4`, `FileSpokenClipRepository` |
+| `adapters/` | `openai/OpenAISpeechGateway`, `polly/PollySpeechGateway` + `sigv4` (each with its published rate), `FileSpokenClipRepository`, `YamlSpeechSpendLedger` |
 
 `vendorNeutral.test.mjs` fails if a provider, transport or storage detail
 reaches `domain/`, `application/` or `api/`.
@@ -101,5 +121,5 @@ reaches `domain/`, `application/` or `api/`.
 
 `speech.enabled` / `speech.disabled` (boot), `speech.clip.served`
 (`chars`, `fromCache`, `bytes`, `ms`), `speech.clip.failed`,
-`speech.clip.save-failed`, `speech.clip.store-unreadable`; browser
+`speech.clip.save-failed`, `speech.clip.store-unreadable`, `speech.budget.exhausted`, `speech.budget.nearly-spent`, `speech.budget.unreadable`, `speech.budget.record-failed`; browser
 `speech.spoken` (`outcome: played|device|silent`) and `speech.unavailable`.

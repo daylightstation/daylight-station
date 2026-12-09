@@ -6,6 +6,7 @@ import { signRequest } from './polly/sigv4.mjs';
 import { PollySpeechGateway } from './polly/PollySpeechGateway.mjs';
 import { OpenAISpeechGateway } from './openai/OpenAISpeechGateway.mjs';
 import { FileSpokenClipRepository } from './FileSpokenClipRepository.mjs';
+import { YamlSpeechSpendLedger } from './YamlSpeechSpendLedger.mjs';
 import { SpokenLine } from '../domain/SpokenLine.mjs';
 import { VoiceProfile } from '../domain/VoiceProfile.mjs';
 
@@ -91,5 +92,45 @@ describe('FileSpokenClipRepository', () => {
 
   it('needs an absolute root', () => {
     expect(() => new FileSpokenClipRepository({ root: 'rel' })).toThrow();
+  });
+});
+
+describe('provider accounts and rates', () => {
+  it('names its bill and prices a line from the published rate (dearest when unknown)', () => {
+    const line = SpokenLine.from('a'.repeat(100));
+    const openai = new OpenAISpeechGateway({ client: { generateSpeechBuffer() {} } });
+    expect(openai.account).toBe('openai');
+    expect(openai.estimateCostUsd(line)).toBeCloseTo(100 * 15 / 1e6, 12);
+    expect(new OpenAISpeechGateway({ client: { generateSpeechBuffer() {} }, model: 'future-tts' }).estimateCostUsd(line)).toBeCloseTo(100 * 30 / 1e6, 12);
+    const polly = new PollySpeechGateway({ httpClient: { downloadBuffer() {} }, credentials: EXAMPLE });
+    expect(polly.account).toBe('polly');
+    expect(polly.estimateCostUsd(line)).toBeCloseTo(100 * 16 / 1e6, 12);
+    expect(new PollySpeechGateway({ httpClient: { downloadBuffer() {} }, credentials: EXAMPLE, engine: 'x' }).estimateCostUsd(line)).toBeCloseTo(100 * 100 / 1e6, 12);
+  });
+});
+
+describe('YamlSpeechSpendLedger', () => {
+  it('sums by account, day and month, survives a new instance, and keeps 13 months', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'speech-spend-'));
+    try {
+      const basePath = join(root, 'speech', 'spend');
+      const ledger = new YamlSpeechSpendLedger({ basePath });
+      expect(await ledger.spent('openai', { day: '2026-12-09', month: '2026-12' })).toEqual({ dayUsd: 0, monthUsd: 0 });
+      await Promise.all([
+        ledger.record('openai', { day: '2026-12-08', month: '2026-12', usd: 0.25, chars: 10 }),
+        ledger.record('openai', { day: '2026-12-09', month: '2026-12', usd: 0.5, chars: 10 }),
+        ledger.record('polly', { day: '2026-12-09', month: '2026-12', usd: 1, chars: 10 }),
+      ]);
+      const again = new YamlSpeechSpendLedger({ basePath });
+      expect(await again.spent('openai', { day: '2026-12-09', month: '2026-12' })).toEqual({ dayUsd: 0.5, monthUsd: 0.75 });
+      expect(await again.spent('polly', { day: '2026-12-09', month: '2026-12' })).toEqual({ dayUsd: 1, monthUsd: 1 });
+      for (let m = 1; m <= 14; m += 1) {
+        const month = `2027-${String(m).padStart(2, '0')}`.replace('2027-13', '2028-01').replace('2027-14', '2028-02');
+        await again.record('openai', { day: `${month}-01`, month, usd: 0.01 });
+      }
+      expect(await again.spent('openai', { day: '2026-12-09', month: '2026-12' })).toEqual({ dayUsd: 0, monthUsd: 0 });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

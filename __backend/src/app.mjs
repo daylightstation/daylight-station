@@ -2387,6 +2387,8 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     httpClient: new HttpClient({ logger: rootLogger.child({ module: 'speech-http' }) }),
     secret: (name) => configService.getSecret(name) || null,
     clipRoot: mediaBasePath ? `${mediaBasePath}/speech/clips` : null,
+    spendPath: configService.getHouseholdPath('speech/spend'),
+    timezone: configService.getTimezone?.() || null,
     logger: rootLogger.child({ module: 'speech' }),
   });
   v1Routers.speech = speechModule.router;
