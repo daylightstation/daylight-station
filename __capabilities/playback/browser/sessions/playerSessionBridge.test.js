@@ -8,6 +8,7 @@ import { createPlayerSessionRegistry } from './playerSessionRegistry.js';
 import { createPlayerSessionBridge, normalizePlayableItem } from './playerSessionBridge.js';
 import { createRegistrySessionSource } from './registrySessionSource.js';
 import { createSessionSource } from './SessionSource.js';
+import { _publishMasterState, _resetForTests as resetMaster } from '../../../../frontend/src/lib/volume/ScreenVolumeContext.js';
 import { validatePlayableItem } from '../../../../shared/contracts/media/shapes.mjs';
 
 it('publishes the active quality policy including an explicit false', () => {
@@ -450,6 +451,8 @@ describe('createPlayerSessionBridge', () => {
   });
 
   it('publishes a detached full legacy capture with owner revisions and current Player config', () => {
+    // The published volume is the screen master (0.73 here), not the player's own level (0.4).
+    resetMaster(); _publishMasterState(0.73, 0.73, false);
     const queueSnapshot = {
       items: [
         { queueItemId: 'a-1', contentId: 'plex:a', format: 'video', priority: 'queue' },
@@ -464,7 +467,7 @@ describe('createPlayerSessionBridge', () => {
       ownerInstanceId: 'legacy-player-owner-1', playbackRevision: 4, queueRevision: 7,
     };
     const handle = {
-      ...makeHandle({ queueSnapshot, meta: { contentId: 'plex:a', format: 'video' }, volume: 0.73, rate: 1.25 }),
+      ...makeHandle({ queueSnapshot, meta: { contentId: 'plex:a', format: 'video' }, volume: 0.4, rate: 1.25 }),
       getPlayerInstanceId: () => 'legacy-player-owner-1',
       getPlaybackIdentity: () => issuedIdentity,
       getShader: () => 'night',
