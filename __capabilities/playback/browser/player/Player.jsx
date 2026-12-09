@@ -1,4 +1,5 @@
 import { deliveryObservationSummary } from './lib/recovery/deliveryObservation.js';
+import { isRemoteTimeline } from './lib/remoteTimeline.js';
 import { heldQueueStart } from './lib/heldQueueStart.js';
 import { createRecoveryIdentity, recoverySessionKey, sameRecoveryTarget } from './lib/recovery/recoveryIdentity.js';
 import { getRecoveryLedger } from './lib/recoveryLedger.js';
@@ -2041,6 +2042,11 @@ const Player = forwardRef(function Player(props, ref) {
   // Self-contained formats (titlecard, etc.) have no media element —
   // suppress the resilience overlay which would never exit startup.
   const isSelfContainedFormat = effectiveMeta?.format === 'titlecard';
+  // A remote-timeline item (a phone on the playback hub) plays an endless live
+  // stream whose clock means nothing; its renderer keeps that stream alive and
+  // the phone owns the position. Startup deadlines, stall jolts and remounts
+  // would only loop "Recovering…" on it (see remoteTimeline.js).
+  const isRemoteTimelineItem = isRemoteTimeline(effectiveMeta);
 
   const { overlayProps, cancelDeadline, requestRecovery } = useMediaResilience({
     getMediaEl: transportAdapter.getMediaEl,
@@ -2076,7 +2082,7 @@ const Player = forwardRef(function Player(props, ref) {
     // Self-contained formats (titlecard) have no media element — disable resilience monitoring
     held: heldForCurrentVisit,
     requestHeld,
-    disabled: isSelfContainedFormat
+    disabled: isSelfContainedFormat || isRemoteTimelineItem
   });
 
   // Cancel stale resilience deadline when media guid changes.
@@ -2540,11 +2546,16 @@ const Player = forwardRef(function Player(props, ref) {
     cancelPendingRendererOperation('stop');
     ownerStoppedRef.current = true;
     stoppedSeekRef.current = null;
+    // A controller that owns Stop (a remote timeline: pause the phone, keep
+    // its live stream) does it itself; otherwise Stop is native.
+    if (withTransport((api) => (typeof api.stop === 'function' ? (api.stop(), true) : false), () => false)) {
+      return { ok: true };
+    }
     const el = _getMediaElFallback();
     try { el?.pause?.(); } catch { /* best-effort native Stop */ }
     try { if (el) el.currentTime = 0; } catch { /* non-seekable source */ }
     return { ok: true };
-  }, [cancelPendingRendererOperation, issueOwnerRevision, acceptRecoveryIntent, retireQueueLookups]);
+  }, [cancelPendingRendererOperation, issueOwnerRevision, acceptRecoveryIntent, retireQueueLookups, withTransport]);
 
   const playOwner = useCallback(() => {
     const restarting = ownerStoppedRef.current;
@@ -2633,6 +2644,14 @@ const Player = forwardRef(function Player(props, ref) {
 
   const seekOwnerRelative = useCallback((delta) => {
     if (!Number.isFinite(delta)) return false;
+    // A controller with its own relative seek (a remote timeline, whose element
+    // clock is a live stream's) takes the delta as given.
+    const relative = withTransport((api) => (typeof api.seekRelative === 'function' ? api : null), () => null);
+    if (relative) {
+      acceptRecoveryIntent('seek');
+      relative.seekRelative(delta);
+      return true;
+    }
     const el = _getMediaElFallback();
     const current = Number.isFinite(el?.currentTime)
       ? el.currentTime
@@ -2642,7 +2661,7 @@ const Player = forwardRef(function Player(props, ref) {
       : withTransport((api) => api.getDuration?.(), () => null);
     const target = Math.max(0, Number(current || 0) + delta);
     return seekOwner(Number.isFinite(duration) && duration > 0 ? Math.min(target, duration) : target);
-  }, [seekOwner, withTransport]);
+  }, [seekOwner, withTransport, acceptRecoveryIntent]);
 
   const adoptSessionSnapshot = useCallback((incoming, options = {}) => {
     if (options.reason === 'recovery-quality' && !sameRecoveryTarget(options.target, recoveryIdentity.getTarget())) {

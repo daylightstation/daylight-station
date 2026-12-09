@@ -1,0 +1,64 @@
+import React from 'react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// A phone audio intake item (metadata.timeline === 'remote'): the Player must
+// not run its recovery machinery on the endless live stream, and its Stop and
+// relative seek go to the renderer's remote controller.
+const state = vi.hoisted(() => ({ args: null, frame: null }));
+vi.mock('./components/SinglePlayer.jsx', () => ({ SinglePlayer: props => { state.frame = props; return <div />; } }));
+vi.mock('./hooks/useMediaResilience.js', async original => ({ ...(await original()), useMediaResilience: args => {
+  state.args = args;
+  return { overlayProps: {}, cancelDeadline: () => {}, requestRecovery: () => {} };
+} }));
+vi.mock('../../../../frontend/src/lib/api.mjs', () => ({ DaylightAPI: vi.fn().mockRejectedValue(new Error('offline')) }));
+import Player from './Player.jsx';
+import { getPlayerQueueOpRegistry } from './lib/queueOpRegistry.js';
+
+const intake = {
+  contentId: 'intake:phone-1', format: 'audio', mediaType: 'audio', isLive: true, resumable: false, title: 'Test Book',
+  metadata: { timeline: 'remote', intakeId: 'phone-1', positionMs: 600000, durationMs: 3600000, playbackState: 'paused' },
+};
+const track = { contentId: 'plex:9001', format: 'audio', mediaType: 'audio', duration: 200, title: 'Test Song' };
+
+beforeEach(() => { state.args = null; state.frame = null; });
+afterEach(() => { cleanup(); });
+
+function remoteController() {
+  return {
+    remoteTimeline: true,
+    play: vi.fn(), pause: vi.fn(), toggle: vi.fn(), stop: vi.fn(), seek: vi.fn(), seekRelative: vi.fn(),
+    getCurrentTime: () => 600, getDuration: () => 3600, getMediaEl: () => null,
+  };
+}
+
+describe('Player: a remote-timeline item', () => {
+  it('turns off the resilience machinery for it', async () => {
+    render(<Player play={intake} clear={() => {}} />);
+    await waitFor(() => expect(state.frame?.contentId).toBe(intake.contentId));
+    expect(state.args.disabled).toBe(true);
+  });
+
+  it('keeps it on for a Plex track', async () => {
+    render(<Player play={track} clear={() => {}} />);
+    await waitFor(() => expect(state.frame?.contentId).toBe(track.contentId));
+    expect(state.args.disabled).toBe(false);
+  });
+
+  it('Stop and a relative seek go to the remote controller', async () => {
+    const ref = React.createRef();
+    render(<Player ref={ref} play={intake} clear={() => {}} />);
+    await waitFor(() => expect(state.frame?.contentId).toBe(intake.contentId));
+    const controller = remoteController();
+    act(() => { state.frame.onController(controller); });
+    act(() => { getPlayerQueueOpRegistry().dispatch({ op: 'seek-rel', value: 30, commandId: 's1' }); });
+    expect(controller.seekRelative).toHaveBeenCalledWith(30);
+    expect(controller.seek).not.toHaveBeenCalled();
+    act(() => { ref.current.stop(); });
+    expect(controller.stop).toHaveBeenCalledTimes(1);
+    act(() => { ref.current.toggle(); });
+    expect(controller.toggle).toHaveBeenCalledTimes(1);
+    expect(ref.current.getCurrentTime()).toBe(600);
+    expect(ref.current.getDuration()).toBe(3600);
+  });
+});
