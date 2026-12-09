@@ -1,7 +1,7 @@
 /**
  * IDeviceControl Port - Hardware power and state control
  *
- * Abstraction for device power control (on/off) and optional volume. A toggle
+ * Abstraction for device power control (on/off). Volume is IVolumeControl. A toggle
  * is decided by DeviceFleetControlService from getState, not by the adapter.
  * Implemented by HomeAssistantDeviceAdapter.
  *
@@ -66,8 +66,6 @@ export function createNoOpDeviceControl() {
     powerOn: async () => ({ ok: false, error: 'Device control not configured' }),
     powerOff: async () => ({ ok: false, error: 'Device control not configured' }),
     getState: async () => ({ state: 'unknown', displays: {} }),
-    setVolume: null,
-    hasVolumeControl: () => false
   };
 }
 

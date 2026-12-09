@@ -130,7 +130,6 @@ export class ConfigDeviceBlueprintFactory extends IDeviceBlueprintFactory {
       displays[displayId] = {
         on_script: displayConfig.on_script,
         off_script: displayConfig.off_script,
-        volume_script: displayConfig.volume_script,
         state_sensor: displayConfig.state_sensor,
         ...(displayConfig.powerOnRetries != null && { powerOnRetries: displayConfig.powerOnRetries }),
       };
@@ -165,14 +164,32 @@ export class ConfigDeviceBlueprintFactory extends IDeviceBlueprintFactory {
    * Build the explicit volume capability from a `volume:` block. The Android
    * kiosk app reuses the panel's content_control address and per-device token
    * rather than asking for them twice, so the two blocks cannot drift apart.
+   * Home Assistant drives a TV's speaker through its media_player entity.
    */
   #createVolumeControl(deviceId, source) {
     const config = source.volume;
     if (config.provider === 'daylight-android') {
       return this.#createDaylightAndroidVolumeControl(deviceId, source);
     }
+    if (config.provider === 'homeassistant') {
+      return this.#createHomeAssistantVolumeControl(config);
+    }
     this.#logger.warn?.('deviceFactory.unsupportedVolumeProvider', { provider: config.provider });
     return null;
+  }
+
+  #createHomeAssistantVolumeControl(config) {
+    if (!this.#haGateway) {
+      this.#logger.warn?.('deviceFactory.noHaGateway');
+      return null;
+    }
+    if (typeof config.entity !== 'string' || !config.entity.startsWith('media_player.')) {
+      this.#logger.warn?.('deviceFactory.volumeWithoutMediaPlayer', { entity: config.entity ?? null });
+      return null;
+    }
+    return this.#factories.homeAssistantVolume?.({ entity: config.entity }, {
+      gateway: this.#haGateway, logger: this.#logger,
+    }) ?? null;
   }
 
   /** The Android kiosk app's token for one device; see resolveDaylightAndroidToken. */

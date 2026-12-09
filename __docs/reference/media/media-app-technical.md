@@ -552,13 +552,44 @@ handler is retained for backward compatibility and emits a
 `device.volume.deprecated` warn on every call that sets a level.
 
 `:level` may also be `+` or `-`: one step of the screen's **hardware** level,
-which the session route does not offer (the phone remote's Vol + / Vol −). The
-step starts from the level the device reports (`getVolume`), moves one hardware
-notch when the device reports its index and range (else 5), and is held under
-the everyday cap like any level. A device whose level cannot be read (a
-`volume_script`, an SSH mixer) answers `{ ok: false, error }` and nothing is
-set. Only a `volume:` block (`daylight-android`) reads its level today, so only
-those screens have `volume: true` in the screen list.
+which the session route does not offer (the phone remote's Vol + / Vol −). How
+it steps depends on the device's `volume:` block provider:
+
+- `daylight-android` (a kiosk panel): the step starts from the level the device
+  reports (`getVolume`), moves one hardware notch when the device reports its
+  index and range (else 5), and is held under the everyday cap like any level.
+- `homeassistant` (a TV's `media_player` entity): the step is HA's own
+  `media_player.volume_up` / `volume_down`, one of the TV's notches, without
+  reading the level first. Going up under a cap (or `boost_max`) reads the
+  entity's `volume_level` first and does not step at or past it; at the cap it
+  answers `{ ok: true, level, stepped: 0, capped: true }`.
+
+A TV whose entity is `unavailable`/`unknown` (an LG webOS TV while off) or
+`off`/`standby` answers `{ ok: false, reason: 'unavailable' | 'off', error }`;
+nothing is called and the TV is not powered on. A device whose level cannot be
+read and that has no step of its own (an SSH mixer) answers
+`{ ok: false, error }` and nothing is set. Only screens with a `volume:` block
+have `volume: true` in the screen list.
+
+##### The `volume:` block (devices.yml)
+
+| Key | Providers | Meaning |
+|---|---|---|
+| `provider` | all | `daylight-android` (the kiosk app's `/volume`) or `homeassistant` (a `media_player` entity) |
+| `stream` | `daylight-android` | Android `AudioManager.STREAM_*` (default 3, music); host and token come from `content_control` |
+| `entity` | `homeassistant` | The `media_player.*` entity. A level (0-100) is `media_player.volume_set` with `volume_level` = level/100; `+`/`-` is `volume_up`/`volume_down`; the read is the entity's `volume_level` × 100 |
+| `cap` | all | The everyday ceiling (0-100); a step or level never goes past it |
+| `boost_max` | all | The highest a time-boxed boost may reach; enforced in `Device` for every caller |
+
+```yaml
+livingroom-tv:
+  volume:
+    provider: homeassistant
+    entity: media_player.living_room_tv
+```
+
+There is no Home Assistant volume script under `device_control`: that block is
+power only.
 
 #### `GET /api/v1/device/:id/toggle`
 Power on when off, off when on, decided by the backend from the device's
@@ -1297,7 +1328,7 @@ a confirmed rename never breaks them.
   "name": "Den TV", "configuredName": "Living Room TV",
   "wasName": "Living Room TV", "renamedAt": "2026-10-03T08:00:00.000Z",
   "room": "Living Room", "type": "shield-tv", "configured": true, "wakeable": true,
-  "power": "device", "volume": false,
+  "power": "device", "volume": true,
   "source": "configured", "firstSeen": null, "lastSeen": "2026-10-03T05:00:00.000Z",
   "online": true, "retiredAt": null, "aliases": ["browser:c74f…"] }
 ```
@@ -1309,8 +1340,7 @@ power button toggles: `"device"` (`device_control`, `GET
 /api/v1/device/:id/toggle`), `"screen"` (the Daylight app's own display,
 `GET /api/v1/device/:id/screen/toggle`), or `null`. `volume`: home can step
 its hardware level (`GET /api/v1/device/:id/volume/+` and `/-`): a `volume:`
-block. A `volume_script` under `device_control` is not counted (it runs one
-fixed script and ignores the level). A speaker's volume is the playback hub's
+block (`daylight-android` or `homeassistant`). A speaker's volume is the playback hub's
 and is not in this list. `online`: from fleet liveness,
 null when unknown (browsers, or no heartbeat since the backend started).
 `aliases`: duplicates merged into it.

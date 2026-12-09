@@ -13,9 +13,9 @@
  * GET /device/<id>/toggle, a TV's power), 'screen' (the Daylight app turns
  * its own display on and off, GET /device/<id>/screen/toggle), or null.
  * `volume` = home can step the screen's hardware level (GET /device/<id>/volume/+
- * and /-): a `volume:` block, whose provider reads the level back. A
- * device_control `volume_script` does not count: it runs one fixed Home
- * Assistant script and ignores the level asked for, so it cannot step.
+ * and /-): a `volume:` block, whose provider either reads the level back and
+ * sets the next notch (daylight-android) or steps on its own (homeassistant,
+ * a TV's media_player).
  *
  * devices.yml stays read-only here: names and rooms changed in the app are
  * overrides in the registry (YamlScreenRegistryDatastore).

@@ -130,6 +130,16 @@ export class DeviceFleetControlService {
     // applies to a step as to any level. A device whose level cannot be read
     // cannot step.
     const step = level === '+' ? 1 : level === '-' ? -1 : 0;
+    // A volume control with its own step (a TV through Home Assistant) moves
+    // one of the TV's notches; the level need not be known, which it is not
+    // while the TV is off. The device keeps the ceiling on the way up.
+    if (step && device.stepsVolumeNatively) {
+      const { ceiling, source } = this.#volumeCeiling(deviceId, device);
+      this.#logger.info?.('device.router.volume.step', {
+        deviceId, direction: step, ceilingSource: source, ...(ceiling !== null && { ceiling }),
+      });
+      return { kind: 'ok', result: await device.stepVolume(step, { ceiling }) };
+    }
     if (step) {
       const reading = await device.getVolume();
       if (!reading?.ok || !Number.isFinite(Number(reading.level))) {

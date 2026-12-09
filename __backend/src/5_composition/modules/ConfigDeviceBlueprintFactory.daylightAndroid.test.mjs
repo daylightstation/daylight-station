@@ -150,3 +150,47 @@ describe('ConfigDeviceBlueprintFactory daylight-android provider', () => {
     expect(logger.warn).toHaveBeenCalledWith('deviceFactory.unsupportedVolumeProvider', { provider: 'retired-provider' });
   });
 });
+
+describe('ConfigDeviceBlueprintFactory homeassistant volume provider', () => {
+  const haBuild = ({ haGateway = { getState() {}, callService() {} } } = {}) => {
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const homeAssistantVolume = vi.fn((config, deps) => ({ made: 'homeAssistantVolume', config, deps }));
+    const factory = new ConfigDeviceBlueprintFactory({ haGateway, factories: { homeAssistantVolume }, logger });
+    return { factory, homeAssistantVolume, logger, haGateway };
+  };
+
+  it('builds the volume adapter for a media_player entity, with its cap', async () => {
+    const { factory, homeAssistantVolume, haGateway } = haBuild();
+
+    const blueprint = await factory.createBlueprint('livingroom-tv', {
+      volume: { provider: 'homeassistant', entity: 'media_player.living_room_tv', cap: 40 },
+    });
+
+    expect(homeAssistantVolume).toHaveBeenCalledTimes(1);
+    expect(homeAssistantVolume.mock.calls[0][0]).toEqual({ entity: 'media_player.living_room_tv' });
+    expect(homeAssistantVolume.mock.calls[0][1].gateway).toBe(haGateway);
+    expect(blueprint.capabilities.volumeControl.made).toBe('homeAssistantVolume');
+    expect(blueprint.descriptor.volumeCap).toBe(40);
+  });
+
+  it('builds nothing without a media_player entity or an HA gateway', async () => {
+    const missing = haBuild();
+    const a = await missing.factory.createBlueprint('tv', { volume: { provider: 'homeassistant', entity: 'script.tv_volume' } });
+    expect(a.capabilities.volumeControl).toBeNull();
+    expect(missing.logger.warn).toHaveBeenCalledWith('deviceFactory.volumeWithoutMediaPlayer', { entity: 'script.tv_volume' });
+
+    const noGateway = haBuild({ haGateway: null });
+    const b = await noGateway.factory.createBlueprint('tv', { volume: { provider: 'homeassistant', entity: 'media_player.tv' } });
+    expect(b.capabilities.volumeControl).toBeNull();
+    expect(noGateway.homeAssistantVolume).not.toHaveBeenCalled();
+  });
+
+  it('passes no volume script to device_control: it is power only', async () => {
+    const deviceControl = vi.fn((config) => ({ config }));
+    const factory = new ConfigDeviceBlueprintFactory({ haGateway: {}, factories: { deviceControl }, logger: { warn() {} } });
+    await factory.createBlueprint('tv', { device_control: { displays: { tv: {
+      provider: 'homeassistant', on_script: 'script.on', off_script: 'script.off', volume_script: 'script.vol',
+    } } } });
+    expect(deviceControl.mock.calls[0][0].displays.tv).not.toHaveProperty('volume_script');
+  });
+});

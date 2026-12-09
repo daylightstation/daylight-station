@@ -194,6 +194,7 @@ import { ConfigDeviceBlueprintFactory } from '#composition/modules/ConfigDeviceB
 import { HomeAssistantDeviceAdapter } from '#adapters/devices/HomeAssistantDeviceAdapter.mjs';
 import { DaylightAndroidContentAdapter } from '#adapters/devices/DaylightAndroidContentAdapter.mjs';
 import { DaylightAndroidVolumeAdapter } from '#adapters/devices/DaylightAndroidVolumeAdapter.mjs';
+import { HomeAssistantVolumeAdapter } from '#adapters/devices/HomeAssistantVolumeAdapter.mjs';
 import { WebSocketContentAdapter } from '#adapters/devices/WebSocketContentAdapter.mjs';
 import { PhoneInboxContentAdapter } from '#adapters/devices/PhoneInboxContentAdapter.mjs';
 import { getPhoneInboxService } from '#composition/modules/phoneInbox.mjs';
@@ -1044,6 +1045,7 @@ export async function createDeviceServices(config) {
       adb: (adapterConfig, deps) => new AdbAdapter(adapterConfig, deps),
       daylightAndroid: (adapterConfig, deps) => new DaylightAndroidContentAdapter(adapterConfig, deps),
       daylightAndroidVolume: (adapterConfig, deps) => new DaylightAndroidVolumeAdapter(adapterConfig, deps),
+      homeAssistantVolume: (adapterConfig, deps) => new HomeAssistantVolumeAdapter(adapterConfig, deps),
       websocket: (adapterConfig, deps) => new WebSocketContentAdapter(adapterConfig, deps),
       phoneInbox: (adapterConfig, deps) => new PhoneInboxContentAdapter(adapterConfig, { ...deps, inbox: getPhoneInboxService({ logger }) }),
     },
