@@ -2537,6 +2537,13 @@ const Player = forwardRef(function Player(props, ref) {
     || exposedMediaRef.current
     || null;
 
+  // The registered controller's own state when it is a remote timeline (its
+  // element clock is a live stream's), else null.
+  const readRemoteTimelineState = () => withTransport(
+    (api) => (api.remoteTimeline === true ? api.getPlaybackState?.() ?? null : null),
+    () => null,
+  );
+
   const stopOwner = useCallback(() => {
     // Stop retains the queue, so an independently requested Add can still append.
     retireQueueLookups(PLAYBACK_START_QUEUE_OPS);
@@ -2893,7 +2900,11 @@ const Player = forwardRef(function Player(props, ref) {
       });
     },
     // Original content time is opt-in; legacy transport getCurrentTime stays native.
-    getContentTime: () => readContentPosition(_getMediaElFallback()?.currentTime, nowPlayingRef.current?.item?.contentTimeline),
+    getContentTime: () => {
+      const remote = readRemoteTimelineState();
+      if (remote && Number.isFinite(remote.currentTime)) return remote.currentTime;
+      return readContentPosition(_getMediaElFallback()?.currentTime, nowPlayingRef.current?.item?.contentTimeline);
+    },
     getCurrentTime: () => {
       const t = withTransport((api) => api.getCurrentTime?.());
       if (Number.isFinite(t)) return t;
@@ -3007,6 +3018,10 @@ const Player = forwardRef(function Player(props, ref) {
       if (ownerStoppedRef.current) return queueSnapshot.items.length > 0 ? 'ready' : 'idle';
       if (playQueue.length === 0 && queueSnapshot.items.length > 0) return 'ready';
       if (queueSnapshot.items.length === 0 && playQueue.length === 0) return 'idle';
+      // A remote timeline's live stream always plays; the phone says whether
+      // the item is playing or paused.
+      const remote = readRemoteTimelineState();
+      if (remote) return remote.isPaused ? 'paused' : 'playing';
       return null;
     },
     adoptSessionSnapshot,

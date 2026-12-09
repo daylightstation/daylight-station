@@ -29,6 +29,7 @@ function remoteController() {
     remoteTimeline: true,
     play: vi.fn(), pause: vi.fn(), toggle: vi.fn(), stop: vi.fn(), seek: vi.fn(), seekRelative: vi.fn(),
     getCurrentTime: () => 600, getDuration: () => 3600, getMediaEl: () => null,
+    getPlaybackState: () => ({ isPaused: true, paused: true, isEnded: false, currentTime: 600, duration: 3600 }),
   };
 }
 
@@ -60,5 +61,14 @@ describe('Player: a remote-timeline item', () => {
     expect(controller.toggle).toHaveBeenCalledTimes(1);
     expect(ref.current.getCurrentTime()).toBe(600);
     expect(ref.current.getDuration()).toBe(3600);
+  });
+
+  it('reports the phone position and pause state to session bridges, not the stream element', async () => {
+    const ref = React.createRef();
+    render(<Player ref={ref} play={intake} clear={() => {}} />);
+    await waitFor(() => expect(state.frame?.contentId).toBe(intake.contentId));
+    act(() => { state.frame.onController(remoteController()); });
+    expect(ref.current.getContentTime()).toBe(600);
+    expect(ref.current.getOwnerState()).toBe('paused');
   });
 });
