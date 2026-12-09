@@ -7,57 +7,32 @@ import { getLogger } from '../../../../../frontend/src/lib/logging/Logger.js';
 import { useImageUpscaleBlur } from '../hooks/useImageUpscaleBlur.js';
 import { useShaderDiagnostics } from '../hooks/useShaderDiagnostics.js';
 import { audioPlayLogType } from '../lib/playLogItem.js';
+import { isRemoteTimeline } from '../lib/remoteTimeline.js';
+import { useRemoteMediaController } from '../hooks/useRemoteMediaController.js';
 
 const logger = getLogger().child({ component: 'AudioPlayer' });
 
 /**
- * Audio player component for playing audio tracks
+ * Audio player component for playing audio tracks.
+ *
+ * One look for every audio item. A remote-timeline item (a phone streaming to
+ * the playback hub, `metadata.timeline === 'remote'`) renders the same surface
+ * as a Plex track or audiobook, but its controller is useRemoteMediaController:
+ * position, duration and transport come from the phone, never from the live
+ * stream element. Distinct component types, so a queue moving between the two
+ * remounts the renderer instead of swapping hooks.
  */
-export function AudioPlayer({ 
-  media, 
-  advance, 
-  manualAdvance = advance,
-  clear, 
-  shader, 
-  setShader, 
-  volume, 
-  playbackRate, 
-  cycleThroughClasses, 
-  classes,
-  playbackKeys,
-  queuePosition, 
-  fetchVideoInfo, 
-  ignoreKeys, 
-  onProgress, 
-  onMediaRef, 
-  onController,
-  resilienceBridge
-}) {
-  const { mediaUrl, title, artist, albumArtist, album, image, thumbnail, type } = media || {};
-  const effectiveImage = image || thumbnail || null;
-  
-  // Fallback for artist/album from metadata if not directly available
-  // (Plex track metadata uses canonical hierarchy: grandparentTitle=artist, parentTitle=album)
-  const effectiveArtist = artist || media?.metadata?.artist || media?.grandparentTitle || media?.metadata?.grandparentTitle || null;
-  const effectiveAlbum = album || media?.metadata?.album || media?.parentTitle || media?.metadata?.parentTitle || null;
-  const effectiveAlbumArtist = albumArtist || media?.metadata?.albumArtist || null;
-  
-  const baseMediaKey = useMemo(
-    () => `${mediaUrl || ''}:${media?.assetId || media?.key || media?.id || ''}`,
-    [mediaUrl, media?.assetId, media?.key, media?.id]
-  );
-  const {
-    seconds,
-    duration,
-    isPaused,
-    isStalled,
-    containerRef,
-    handleProgressClick,
-    getMediaEl,
-    getContainerEl,
-    beginMountedPlaybackOperation,
-    cancelMountedPlaybackOperation
-  } = useCommonMediaController({
+export function AudioPlayer(props) {
+  return isRemoteTimeline(props.media)
+    ? <RemoteTimelineAudioPlayer {...props} />
+    : <LocalAudioPlayer {...props} />;
+}
+
+function LocalAudioPlayer(props) {
+  const { media, advance, manualAdvance = advance, clear, shader, setShader, volume, playbackRate,
+    cycleThroughClasses, classes, playbackKeys, queuePosition, ignoreKeys, onProgress, onMediaRef,
+    onController, resilienceBridge } = props;
+  const controller = useCommonMediaController({
     start: media.seconds,
     playbackRate: playbackRate || media.playbackRate || 1,
     onEnd: advance,
@@ -88,6 +63,80 @@ export function AudioPlayer({
     // intent. See shouldArmAutoplay.
     remountDiagnostics: resilienceBridge?.remountDiagnostics ?? null
   });
+  return (
+    <AudioPlayerSurface
+      {...props}
+      controller={controller}
+      autoPlay={resilienceBridge?.remountDiagnostics?.remountClass !== 'owner-operation'}
+    />
+  );
+}
+
+function RemoteTimelineAudioPlayer(props) {
+  const { media, advance, manualAdvance = advance, clear, volume, cycleThroughClasses,
+    playbackKeys, queuePosition, ignoreKeys, onProgress, onMediaRef, onController } = props;
+  const controller = useRemoteMediaController({
+    meta: media,
+    volume,
+    onClear: clear,
+    onManualEnd: manualAdvance,
+    cycleThroughClasses,
+    playbackKeys,
+    queuePosition,
+    ignoreKeys,
+    onProgress,
+    onMediaRef,
+    onController,
+  });
+  // The phone names the track; a changed session renames it on screen.
+  const { track } = controller;
+  const shown = useMemo(() => ({
+    ...media,
+    title: track?.title || media.title,
+    artist: track?.artist || media.artist,
+    album: track?.album || media.album,
+  }), [media, track?.title, track?.artist, track?.album]);
+  return <AudioPlayerSurface {...props} media={shown} playbackRate={1} controller={controller} autoPlay />;
+}
+
+function AudioPlayerSurface({
+  media,
+  shader,
+  volume,
+  playbackRate,
+  classes,
+  queuePosition,
+  fetchVideoInfo,
+  ignoreKeys,
+  resilienceBridge,
+  controller,
+  autoPlay
+}) {
+  const { mediaUrl, title, artist, albumArtist, album, image, thumbnail, type } = media || {};
+  const effectiveImage = image || thumbnail || null;
+
+  // Fallback for artist/album from metadata if not directly available
+  // (Plex track metadata uses canonical hierarchy: grandparentTitle=artist, parentTitle=album)
+  const effectiveArtist = artist || media?.metadata?.artist || media?.grandparentTitle || media?.metadata?.grandparentTitle || null;
+  const effectiveAlbum = album || media?.metadata?.album || media?.parentTitle || media?.metadata?.parentTitle || null;
+  const effectiveAlbumArtist = albumArtist || media?.metadata?.albumArtist || null;
+
+  const baseMediaKey = useMemo(
+    () => `${mediaUrl || ''}:${media?.assetId || media?.key || media?.id || ''}`,
+    [mediaUrl, media?.assetId, media?.key, media?.id]
+  );
+  const {
+    seconds,
+    duration,
+    isPaused,
+    isStalled,
+    containerRef,
+    handleProgressClick,
+    getMediaEl,
+    getContainerEl,
+    beginMountedPlaybackOperation,
+    cancelMountedPlaybackOperation
+  } = controller;
 
   // Register accessors with resilience bridge
   useEffect(() => {
@@ -309,7 +358,7 @@ export function AudioPlayer({
       <audio
         ref={containerRef}
         src={mediaUrl}
-        autoPlay={resilienceBridge?.remountDiagnostics?.remountClass !== 'owner-operation'}
+        autoPlay={autoPlay}
         style={{ display: 'none' }}
       />
     </div>
