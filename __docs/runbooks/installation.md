@@ -1,526 +1,216 @@
-# Daylight Station Installation Guide
+# Installing Daylight Station
 
-This guide covers prerequisites, installation, and configuration. Read the "Is This For You?" section first.
+This guide installs the Daylight Station server with Docker Compose. It is written so that a person or an AI coding agent can follow it step by step. If you are a person, you can hand it to your agent: "install Daylight Station by following `__docs/runbooks/installation.md`".
 
----
+It assumes the machine already runs Docker, and usually already runs some of the services Daylight connects to: Plex, Audiobookshelf, Immich, Home Assistant.
 
-## Is This For You?
+Two companion pages hold the detail; this guide links to them at the right step:
 
-**Don't bother if you don't have:**
+- [Starter configuration](../configuration/starter/README.md): the three data files a new install needs.
+- [Integration checklist](install-integrations.md): connecting each existing service.
 
-- **A server or NAS running 24/7** — Daylight Station needs to be always-on to collect data and serve kiosks. A Raspberry Pi 4, old laptop, NAS, or proper home server works. Your desktop that sleeps at night does not.
+## For agents: what to ask, what to decide
 
-- **Docker experience** — If you've never used Docker, start there first. This isn't the project to learn on.
+Ask the human (and wait for the answer):
 
-- **At least 2-3 services you already use** — Daylight Station synthesizes data from other sources. If you don't already have Plex, Home Assistant, Strava, Todoist, or similar, there's nothing to synthesize.
+- Where the install should live: a new folder, or a service block added to their existing Compose stack.
+- Each `# ASK:` value in the starter files: time zone, household name, admin username, admin display name.
+- The admin password. Let them type it, or take it into a shell variable; never write it to a file or leave it in shell history.
+- Which of their services to connect, and the credential (token or API key) for each.
+- Before exposing Daylight beyond the LAN: how they want it protected (see [step 3](#3-decide-how-it-is-reached)).
 
-- **Comfort with YAML configuration** — No GUI setup wizard (yet). You'll be editing config files.
+Decide yourself, and report what you chose:
 
-- **Time to invest** — Initial setup takes 1-4 hours depending on how many integrations you want. This isn't a "docker run and done" project.
+- The host port (3111 unless taken).
+- Which Docker network to join, from `docker network ls` and `docker inspect`.
+- Each service's URL, from its container name and container port.
 
-**This is probably for you if:**
+Stop and ask rather than guess if a command fails in a way this guide does not cover.
 
-- You already self-host several services and want them to work together
-- You're frustrated with checking multiple apps throughout the day
-- You have (or want) dedicated displays in your home
-- You're comfortable in a terminal
-- You value privacy over convenience
+## Requirements
 
----
+| | |
+|---|---|
+| Host | A machine that stays on: home server, NAS, mini PC. Daylight runs schedules and serves room displays, so a desktop that sleeps is a poor fit. |
+| CPU | The published image is `linux/amd64` only. On ARM (Raspberry Pi, ARM NAS), build the image from a checkout (see [Troubleshooting](#troubleshooting)); this has not been tested. |
+| Memory | 2 GB free to run. Building the image yourself needs more: the frontend build alone is given a 4 GB heap. |
+| Docker | Docker Engine with the Compose v2 plugin (`docker compose`, not `docker-compose`). |
+| Disk | About 1 GB plus your data. |
 
-## Prerequisites
-
-### Required
-
-| Requirement | Minimum | Recommended |
-|-------------|---------|-------------|
-| **Docker** | 20.10+ | Latest |
-| **Docker Compose** | v2.0+ | Latest |
-| **RAM** | 2 GB available | 4 GB |
-| **Storage** | 1 GB + your data | SSD recommended |
-| **Network** | Accessible from kiosks | Static IP or DNS |
-
-### Required Services (At Least One)
-
-You need *something* to pull data from. Pick your starting point:
-
-| Service | What It Provides | Difficulty |
-|---------|------------------|------------|
-| **Plex** | Media library, watch history | Easy |
-| **Home Assistant** | Device control, sensors, presence | Medium |
-| **Google Calendar** | Events, schedule | Easy (OAuth) |
-| **Strava** | Workouts, fitness history | Easy (OAuth) |
-| **Todoist** | Tasks | Easy (API key) |
-
-### Optional Services
-
-Add these as you go:
-
-| Service | What It Provides | Notes |
-|---------|------------------|-------|
-| Withings | Weight, body metrics | OAuth required |
-| Buxfer | Finance tracking | Email/password auth |
-| Immich | Photo library | Self-hosted |
-| FreshRSS | RSS feeds | Self-hosted |
-| Audiobookshelf | Audiobook progress | Self-hosted |
-| LastFM | Music listening history | API key |
-| Gmail | Email summaries | OAuth required |
-
-### Optional Hardware
-
-| Hardware | What It Enables | Notes |
-|----------|-----------------|-------|
-| **Thermal printer** | Morning receipts | ESC/POS network printer (~$50-100) |
-| **ANT+ USB dongle** | Heart rate during workouts | ~$30 |
-| **Wall-mounted display** | Room kiosks | Old tablet or mini PC + monitor |
-| **MQTT broker** | Sensor integration | Mosquitto on same server |
-
----
-
-## Installation
-
-### Step 1: Create Project Directory
+## 0. Check the preconditions
 
 ```bash
-mkdir ~/daylight
-cd ~/daylight
+docker compose version          # must print v2.x or later
+docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}'
+docker network ls
 ```
 
-### Step 2: Create Directory Structure
+From that output, note:
+
+- whether any container already publishes port 3111 (if so, pick another host port in step 2);
+- which media and home services are running (`plex`, `audiobookshelf`, `immich_server`, `homeassistant`, or similar names) and which network they share;
+- whether the human keeps their services in one Compose project (look for a `compose.yaml` or `docker-compose.yml` they point you to).
+
+## 1. Get the Compose file
+
+**Option A: a folder of its own** (simplest).
 
 ```bash
+mkdir -p ~/daylight && cd ~/daylight
 mkdir -p data media
-```
-
-### Step 3: Download the Compose file
-
-Run this from the directory containing your `data` and `media` directories:
-
-```bash
 curl -fLO https://raw.githubusercontent.com/daylightstation/daylight-station/main/tools/docker/compose.yaml
 ```
 
-### Step 4: Configure your installation
+After the first stable release, the same file is attached to every release as `https://github.com/daylightstation/daylight-station/releases/latest/download/compose.yaml`.
 
-Set up `data/system/config/system.yml`, `data/household/household.yml`, and the admin’s `profile.yml` under their directory in `data/users/`. Set up credentials for the integrations you intend to use. The Compose file mounts `./data` and `./media` and publishes port 3111. [Configuration reference](../reference/core/configuration.md)
+**Option B: add it to an existing stack.** Copy the `daylight-station` service block from [`tools/docker/compose.yaml`](../../tools/docker/compose.yaml) into their Compose file. The volume paths `./data` and `./media` are relative to that Compose file, so either create `data/` and `media/` beside it or change the paths to a folder of your choice. Keep `container_name: daylight-station`; the commands in this guide use it.
 
-### Step 5: Start and verify
+The rest of this guide calls the folder holding the Compose file the *project folder*.
+
+## 2. Set the channel and port
+
+Create `.env` in the project folder:
 
 ```bash
+DAYLIGHT_CHANNEL=beta
+DAYLIGHT_PORT=3111
+```
+
+`DAYLIGHT_CHANNEL=beta` is required for now. The Compose file defaults to the `stable` image tag, which does not exist until the first stable release. The `beta` tag is published nightly from `main` (see [Releasing](releasing.md#versions-and-channels)). In Option B, put these values in the existing stack's `.env`, or write the image tag and port into the service block directly.
+
+**Join the services' Docker network.** Daylight reaches services by container name, which only works on a shared network. Add a `compose.override.yaml` as described in the integration checklist, [Before you start: one Docker network](install-integrations.md#before-you-start-one-docker-network). In Option B, add the network to the service block instead.
+
+## 3. Decide how it is reached
+
+By default Daylight is reachable on the LAN at `http://<host>:3111`. Keep it that way unless the human asks otherwise.
+
+> **Security: do not put Daylight on the internet behind a plain reverse proxy.**
+>
+> The server treats every request from a private network address (10.x, 172.16–31.x, 192.168.x) as a system administrator, with no sign-in. On the LAN that means any device that can reach the port has full admin access. Behind a reverse proxy (Nginx Proxy Manager, Traefik, Caddy, Cloudflare Tunnel), every request arrives from the proxy's private address, so **anyone who can reach the proxy gets admin access to the house**.
+>
+> If the human wants access from outside the LAN, put an authentication layer in front that stops unauthenticated requests before they reach Daylight: a VPN such as Tailscale or WireGuard, Cloudflare Access, Authelia, or Authentik. Tell the human this before setting anything up, and let them choose.
+
+## 4. Add the starter configuration
+
+Follow [Starter configuration, step 1](../configuration/starter/README.md#1-copy-the-files): copy the starter `data/` files into the project folder's `data/`, rename `data/users/admin` if the admin username is not `admin`, and answer each `# ASK:` comment.
+
+The values to ask for:
+
+| File | Ask |
+|---|---|
+| `data/system/config/system.yml` | The household's time zone (an IANA name such as `America/Chicago`). |
+| `data/household/household.yml` | The household's name; the admin username (lowercase, no spaces). |
+| `data/users/<username>/profile.yml` | The same admin username; the name Daylight shows for the admin. |
+
+Do not create `data/system/config/auth.yml`; the server writes it on first boot.
+
+Use the starter files as they are rather than writing YAML from scratch. The admin pages at `/admin` are where configuration is meant to happen; they are still being finished, so credentials and some settings are still edited as files.
+
+The container's entrypoint changes the owner of everything under `data/` and `media/` to the container's `node` user (uid 1000) at each start. If you edit files on the host afterwards and get "permission denied", use `sudo` or edit through `docker exec`.
+
+## 5. Start and wait for it to be healthy
+
+```bash
+docker compose pull
 docker compose up -d
-docker compose logs daylight-station
 ```
 
-Open `http://localhost:3111/admin` on the Docker host, or use the host’s address from another device on your network.
-
----
-
-## Configuration
-
-### File Structure
-
-```
-~/daylight/
-├── compose.yaml
-├── config/
-│   ├── secrets.yml        # API keys and credentials (NEVER commit)
-│   └── system.yml         # System settings
-├── data/
-│   ├── households/        # Per-household config
-│   │   └── default/
-│   │       ├── apps/      # Per-app config
-│   │       └── users/     # Per-user profiles
-│   └── cache/             # Temporary data
-└── media/                 # Media files (optional)
-```
-
-### secrets.yml
-
-This file contains all API keys and credentials. **Never commit this file.**
-
-#### Minimum Viable Configuration
-
-Start with just what you need:
-
-```yaml
-# === REQUIRED FOR BASIC OPERATION ===
-
-# Pick ONE AI provider (for Nutribot/Journalist)
-OPENAI_API_KEY: sk-your-key-here
-# OR
-# ANTHROPIC_API_KEY: sk-ant-your-key-here
-
-# === ADD BASED ON WHAT YOU USE ===
-
-# If you use Plex:
-PLEX_TOKEN: your-plex-token
-
-# If you use Home Assistant:
-HOME_ASSISTANT_TOKEN: your-long-lived-access-token
-
-# If you use Google Calendar:
-GOOGLE_CLIENT_ID: your-client-id.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET: your-client-secret
-GOOGLE_REFRESH_TOKEN: your-refresh-token
-
-# If you use Strava:
-STRAVA_CLIENT_ID: your-client-id
-STRAVA_CLIENT_SECRET: your-client-secret
-
-# If you use Todoist:
-TODOIST_KEY: your-api-key
-
-# If you want Telegram bots:
-TELEGRAM_NUTRIBOT_TOKEN: your-bot-token
-TELEGRAM_JOURNALIST_BOT_TOKEN: your-bot-token
-TELEGRAM_HOMEBOT_TOKEN: your-bot-token
-
-# If you use Withings:
-WITHINGS_CLIENT: your-client-id
-WITHINGS_SECRET: your-client-secret
-
-# If you use Buxfer (finance):
-BUXFER_EMAIL: your-email
-BUXFER_PW: your-password
-
-# If you want weather:
-OPEN_WEATHER_API_KEY: your-api-key
-```
-
-### system.yml
-
-System-level configuration:
-
-```yaml
-version: "1.0"
-
-# Household (multi-tenant support)
-households:
-  default: default
-
-# Paths (usually don't need to change in Docker)
-paths:
-  data: /usr/src/app/data
-  media: /usr/src/app/media
-  cache: /usr/src/app/data/cache
-
-# Your location (for weather, sunrise/sunset)
-location:
-  lat: 47.6062        # Your latitude
-  lng: -122.3321      # Your longitude
-  timezone: America/Los_Angeles
-
-# Network (adjust if needed)
-network:
-  api_host: localhost
-  api_port: 3112
-  websocket_port: 3113
-
-# Hardware services (optional)
-services:
-  # Thermal printer (if you have one)
-  printer:
-    host: 192.0.2.50   # Printer IP
-    port: 9100
-
-  # MQTT broker (if you have one)
-  mqtt:
-    host: mosquitto   # Or IP address
-    port: 1883
-
-  # Home Assistant (if you use it)
-  home_assistant:
-    host: http://homeassistant.local
-    port: 8123
-
-  # TV control (if using Fully Kiosk)
-  tv:
-    host: 192.0.2.11
-    port_kiosk: 2323
-```
-
----
-
-## Getting API Keys
-
-### Plex Token
-
-1. Sign in to Plex web app
-2. Open any media item
-3. Click "Get Info" → "View XML"
-4. Look for `X-Plex-Token=` in the URL
-
-Or use: https://github.com/pkkid/python-plexapi/wiki/Plex-Token
-
-### Home Assistant Long-Lived Token
-
-1. Go to your HA instance
-2. Click your profile (bottom left)
-3. Scroll to "Long-Lived Access Tokens"
-4. Create token, copy immediately (shown once)
-
-### Google OAuth (Calendar, Gmail)
-
-1. Go to [Google Cloud Console](https://console.cloud.google.com)
-2. Create project → Enable Calendar API and/or Gmail API
-3. Create OAuth credentials (Web application type)
-4. Set redirect URI to `http://localhost:3111/auth/google/callback`
-5. Use a tool like [oauth2-cli](https://github.com/feross/oauth2-cli) to get refresh token
-
-### Strava OAuth
-
-1. Go to [Strava API Settings](https://www.strava.com/settings/api)
-2. Create application
-3. Use OAuth flow to get refresh token (similar to Google)
-
-### Todoist API Key
-
-1. Go to [Todoist Integrations](https://todoist.com/app/settings/integrations)
-2. Scroll to "API token"
-3. Copy token
-
-### Telegram Bot Tokens
-
-1. Message [@BotFather](https://t.me/botfather) on Telegram
-2. Send `/newbot`
-3. Follow prompts, save the token
-4. Repeat for each bot (Nutribot, Journalist, Homebot)
-
-### OpenAI API Key
-
-1. Go to [OpenAI API Keys](https://platform.openai.com/api-keys)
-2. Create new key
-3. Copy immediately (shown once)
-
-### OpenWeather API Key
-
-1. Go to [OpenWeatherMap](https://openweathermap.org/api)
-2. Sign up / sign in
-3. Go to API Keys section
-4. Copy your key
-
----
-
-## Verifying Installation
-
-### Check Container Status
+The first boot can take up to 6 minutes. The image's health check allows a 360-second start period, and the container reports `starting` until the server answers. Wait for `healthy`:
 
 ```bash
-docker ps | grep daylight
+for i in $(seq 1 45); do
+  s=$(docker inspect --format '{{.State.Health.Status}}' daylight-station)
+  echo "$s"; [ "$s" = healthy ] && break; sleep 10
+done
 ```
 
-Should show container running.
-
-### Check Logs
+Then check the API:
 
 ```bash
-docker logs daylight-station --tail 50
+curl -s http://localhost:3111/api/v1/ping
+# {"ok":true,"timestamp":...}
 ```
 
-Look for:
-- `Server started on port 3112` (backend)
-- `Frontend serving on port 3111`
-- No red error messages
+Use the host port from `.env` if it is not 3111. `GET /api/v1/status` gives more detail. `/api/v1/health` is the Health app, not a liveness check.
 
-### Test API
+If it is not healthy after 6 minutes, read the logs (see [Troubleshooting](#troubleshooting)).
+
+## 6. Claim the admin account
 
 ```bash
-curl http://localhost:3112/api/v1/health
+curl -s http://localhost:3111/api/v1/auth/setup-status
+# {"needsSetup":true}
 ```
 
-Should return `{"status":"ok"}` or similar.
+Set the admin's password with `POST /api/v1/auth/claim`, exactly as in [Starter configuration, step 3](../configuration/starter/README.md#3-set-the-administrators-password), which also lists the error answers. Claim works once; afterwards `setup-status` returns `{"needsSetup":false}`.
 
-### Access Frontend
+Ask the human to sign in at `http://<host>:3111/admin` with that username and password, and confirm it works.
 
-Open `http://localhost:3111` in browser.
+## 7. Connect their services
 
----
+For each service the human wants connected, follow its section of the [integration checklist](install-integrations.md): Plex, Audiobookshelf, Immich and Home Assistant are supported; Komga partly; Jellyfin is not. Each section shows where the URL and credential go and a `curl` that proves the credential works.
 
-## Kiosk Setup
-
-### Option 1: Fully Kiosk Browser (Android Tablet)
-
-1. Install [Fully Kiosk Browser](https://www.fully-kiosk.com/) on Android device
-2. Configure URL: `http://YOUR_SERVER:3111/office` (or `/fitness`, `/tv`)
-3. Enable kiosk mode
-4. Mount tablet on wall
-
-### Option 2: Mini PC / Raspberry Pi
-
-1. Install minimal Linux (Ubuntu Server, Raspberry Pi OS Lite)
-2. Install Chromium
-3. Configure auto-login and kiosk mode:
+The server reads these files only at boot. After adding or changing them, restart:
 
 ```bash
-# /etc/xdg/lxsession/LXDE-pi/autostart (Raspberry Pi)
-@chromium-browser --kiosk --noerrdialogs --disable-infobars http://YOUR_SERVER:3111/office
+docker compose restart daylight-station
 ```
 
-4. Connect to display
-5. Mount or place in room
+Then wait for `healthy` again as in step 5, and confirm with `curl -s http://localhost:3111/api/v1/admin/integrations`.
 
-### Room-Specific URLs
+## 8. Verify and report to the human
 
-| Room | URL | Purpose |
-|------|-----|---------|
-| Office | `/office` | Calendar, weather, entropy, finance |
-| Garage/Gym | `/fitness` | Workout videos, heart rate overlay |
-| Living Room | `/tv` | Media browser, photo interstitials |
-| Kitchen | `/home` | Family dashboard (coming soon) |
+Check:
 
----
+- [ ] `docker inspect --format '{{.State.Health.Status}}' daylight-station` prints `healthy`.
+- [ ] `curl -s http://localhost:3111/api/v1/ping` returns `{"ok":true,...}`.
+- [ ] `curl -s http://localhost:3111/api/v1/auth/setup-status` returns `{"needsSetup":false}`.
+- [ ] The human signed in at `/admin`.
+- [ ] For each connected service, its test `curl` passed and `/api/v1/admin/integrations` shows the right `url` and `"hasAuth": true`.
 
-## Thermal Printer Setup
+Then tell the human:
 
-### Requirements
-
-- ESC/POS compatible network thermal printer
-- Common models: Epson TM-T88, MUNBYN, similar receipt printers
-- Must support network connection (Ethernet or WiFi)
-
-### Configuration
-
-In `system.yml`:
-
-```yaml
-services:
-  printer:
-    host: 192.0.2.50   # Printer's IP address
-    port: 9100        # Standard ESC/POS port
-```
-
-### Test Print
-
-```bash
-curl -X POST http://localhost:3112/api/v1/printer/test
-```
-
-### Morning Receipt
-
-The morning receipt prints automatically if configured, or can be triggered manually.
-
----
-
-## Telegram Bots Setup
-
-### 1. Create Bots
-
-Create three bots via [@BotFather](https://t.me/botfather):
-- Nutribot (meal logging)
-- Journalist (AI journaling)
-- Homebot (home control)
-
-### 2. Add Tokens to secrets.yml
-
-```yaml
-TELEGRAM_NUTRIBOT_TOKEN: 123456789:ABC...
-TELEGRAM_JOURNALIST_BOT_TOKEN: 123456789:DEF...
-TELEGRAM_HOMEBOT_TOKEN: 123456789:GHI...
-```
-
-### 3. Set Webhooks
-
-After starting Daylight Station, the webhooks should auto-configure. If not:
-
-```bash
-# Replace with your bot token and your public URL
-curl "https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://YOUR_PUBLIC_URL/api/v1/nutribot/webhook"
-```
-
-### 4. Start Chatting
-
-Message your bot on Telegram. For Nutribot, try:
-- "Two eggs and toast for breakfast"
-- Send a photo of your meal
-- Send a voice memo describing what you ate
-
----
-
-## Troubleshooting
-
-### Container Won't Start
-
-```bash
-docker logs daylight-station
-```
-
-Common issues:
-- **Port already in use:** Set `DAYLIGHT_PORT` in a `.env` file beside `compose.yaml`
-- **Volume permissions:** `chmod -R 777 data/` (not ideal, but works)
-- **Missing secrets.yml:** Must exist even if empty
-
-### Can't Access Frontend
-
-1. Check container is running: `docker ps`
-2. Check port mapping: `docker port daylight-station`
-3. Check firewall: `sudo ufw allow 3111`
-4. Try localhost first: `http://localhost:3111`
-
-### API Errors
-
-Check which integrations are failing:
-
-```bash
-docker logs daylight-station 2>&1 | grep -i error
-```
-
-Common issues:
-- **Invalid API key:** Double-check secrets.yml
-- **OAuth expired:** Re-authenticate and get new refresh token
-- **Rate limited:** Wait and retry
-
-### Kiosk Not Connecting
-
-1. Ensure server IP is reachable from kiosk network
-2. Check firewall allows connections
-3. Try IP address instead of hostname
-4. Check browser console for errors
-
-### Thermal Printer Not Working
-
-1. Verify printer IP: `ping 192.0.2.50`
-2. Verify port: `nc -zv 192.0.2.50 9100`
-3. Check printer is ESC/POS compatible
-4. Try test print via API
-
----
+- the URL to open (`http://<host>:<port>/admin`), and from which devices it works;
+- the admin username (never repeat the password);
+- the image channel (`beta`) and how to update (below);
+- which services are connected, which they declined, and which failed and why;
+- how it is exposed, and the reverse-proxy warning from step 3 if they plan to reach it from outside;
+- anything left to do, such as services that need credentials they did not have at hand.
 
 ## Updating
 
-### Pull Latest Image
+Back up `data/` first; it holds all configuration and history.
 
 ```bash
-docker-compose pull
-docker-compose up -d
+cp -a data "data-backup-$(date +%Y%m%d)"
+docker compose pull
+docker compose up -d
 ```
 
-### Check for Breaking Changes
+Then wait for `healthy` as in step 5. When a stable release exists, the human can switch to it by setting `DAYLIGHT_CHANNEL=stable` in `.env`.
 
-Before updating, check the [changelog](https://github.com/daylightstation/daylight-station/releases) for breaking changes that might require config updates.
+## Room displays
 
-### Backup First
+Any browser on the LAN can show a Daylight screen; a wall tablet in a kiosk browser (Fully Kiosk Browser on Android) or a mini PC running Chromium or Firefox in kiosk mode both work. Point it at a room route such as `http://<host>:3111/office`, `/tv` or `/fitness`. This is optional and not part of the install.
 
-```bash
-cp -r data/ data-backup-$(date +%Y%m%d)/
-cp -r config/ config-backup-$(date +%Y%m%d)/
-```
+## Troubleshooting
 
----
+- **`starting` or `unhealthy` in the first 6 minutes.** Normal on first boot; keep waiting.
+- **Logs.** `docker logs daylight-station --tail 100` (or `docker compose logs daylight-station`). A configuration problem prints `Config validation failed:` followed by each error and the files that were checked.
+- **Every route answers 500 "Application not configured".** `data/system/config/system.yml` is missing. Redo step 4.
+- **The container exits at boot.** Usually `household.yml` names a user with no `data/users/<username>/profile.yml`, or `head` is not one of `users`. The log says which.
+- **`docker compose pull` fails with "denied" or "manifest unknown".** The image is not available to pull: the package may still be private, no nightly may have run yet, the channel may be `stable` (no stable release yet), or the host is ARM. Build the image from a checkout under the same name, then run `docker compose up -d` without pulling:
 
-## Getting Help
+  ```bash
+  git clone https://github.com/daylightstation/daylight-station.git
+  cd daylight-station
+  docker build -f tools/docker/Dockerfile -t ghcr.io/daylightstation/daylight-station:beta .
+  ```
 
-- **GitHub Issues:** [Report bugs or request features](https://github.com/daylightstation/daylight-station/issues)
-- **Documentation:** [Full docs](https://github.com/daylightstation/daylight-station/tree/main/__docs)
-- **Source Code:** [Explore the codebase](https://github.com/daylightstation/daylight-station)
+- **Port already in use.** Set another `DAYLIGHT_PORT` in `.env` and run `docker compose up -d` again.
+- **A service shows in the integration list but does not work.** See the checks in the [integration checklist](install-integrations.md#confirming-daylight-sees-a-service); `hasAuth` only means the credential file exists.
 
----
+## Help
 
-## Next Steps
-
-Once running:
-
-1. **Start simple** — Get one integration working (e.g., Plex or Calendar)
-2. **Add a kiosk** — Set up one room display
-3. **Add more integrations** — One at a time, verify each works
-4. **Set up bots** — Nutribot is the most useful day-to-day
-5. **Add hardware** — Thermal printer, then sensors if interested
+- Issues: <https://github.com/daylightstation/daylight-station/issues>
+- [Configuration reference](../reference/core/configuration.md)

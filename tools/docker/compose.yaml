@@ -9,10 +9,11 @@
 #   DAYLIGHT_CHANNEL=stable   stable (default) or beta
 #   DAYLIGHT_PORT=3111        port on the host
 #
-# No release has been published yet. Until the first one, build the image from
-# a checkout under the same name, then run the command above:
+# The beta channel is published nightly from main. The stable channel starts
+# with the first stable release; until then set DAYLIGHT_CHANNEL=beta in `.env`,
+# or build the image from a checkout under the same name:
 #
-#   docker build -f tools/docker/Dockerfile -t ghcr.io/daylightstation/daylight-station:stable .
+#   docker build -f tools/docker/Dockerfile -t ghcr.io/daylightstation/daylight-station:beta .
 
 name: daylight-station
 
