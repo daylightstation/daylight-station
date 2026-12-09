@@ -54,8 +54,8 @@ public final class MergedManifestCheck {
             out.add("the merged manifest is not readable XML: " + e.getMessage());
             return out;
         }
-        boolean wantsAlias = d.capabilities.contains(DeviceManifestSource.KIOSK_CAPABILITY)
-                && d.capabilities.contains(DeviceManifestSource.LOCKDOWN_CAPABILITY);
+        boolean wantsAlias = DeviceManifestSource.hasHomeAlias(d);
+        String homeTarget = DeviceManifestSource.homeTarget(d);
         int homeFilters = 0;
         NodeList categories = doc.getElementsByTagName("category");
         for (int i = 0; i < categories.getLength(); i++) {
@@ -76,28 +76,36 @@ public final class MergedManifestCheck {
             if (!"false".equals(alias.getAttributeNS(ANDROID, "enabled"))) {
                 out.add("the HOME alias " + name + " is not declared android:enabled=\"false\": installing would add a home candidate");
             }
-            if (!DeviceManifestSource.KIOSK_ACTIVITY.equals(alias.getAttributeNS(ANDROID, "targetActivity"))) {
-                out.add("the HOME alias does not target " + DeviceManifestSource.KIOSK_ACTIVITY);
+            if (!homeTarget.equals(alias.getAttributeNS(ANDROID, "targetActivity"))) {
+                out.add("the HOME alias does not target " + homeTarget);
             }
-            if (!declaredBefore(doc, DeviceManifestSource.KIOSK_ACTIVITY, alias)) {
+            if (!declaredBefore(doc, homeTarget, alias)) {
                 out.add("the HOME alias is declared before its target activity: the APK would not install");
             }
         }
         if (wantsAlias) {
-            Element kiosk = activity(doc, DeviceManifestSource.KIOSK_ACTIVITY);
-            if (kiosk == null) {
-                out.add("the kiosk activity is missing from the merged manifest");
-            } else {
+            // Whatever HOME opens, and the kiosk window wherever lockdown keeps it in front.
+            List<String> mustFill = new ArrayList<>();
+            mustFill.add(homeTarget);
+            if (d.capabilities.contains(DeviceManifestSource.LOCKDOWN_CAPABILITY) && !mustFill.contains(DeviceManifestSource.KIOSK_ACTIVITY)) {
+                mustFill.add(DeviceManifestSource.KIOSK_ACTIVITY);
+            }
+            for (String name : mustFill) {
+                Element a = activity(doc, name);
+                if (a == null) {
+                    out.add("the activity " + name + " is missing from the merged manifest");
+                    continue;
+                }
                 for (String attribute : new String[] { "resizeableActivity", "supportsPictureInPicture" }) {
-                    if (!"false".equals(kiosk.getAttributeNS(ANDROID, attribute))) {
-                        out.add("the kiosk activity must declare android:" + attribute + "=\"false\" in a build that lists lockdown: "
+                    if (!"false".equals(a.getAttributeNS(ANDROID, attribute))) {
+                        out.add("the activity " + name + " must declare android:" + attribute + "=\"false\" in a build with a HOME alias: "
                                 + "beside another app in split screen it would count as in front");
                     }
                 }
             }
         }
         if (wantsAlias && homeFilters != 1) out.add("expected exactly one HOME filter (on the disabled alias), found " + homeFilters);
-        if (!wantsAlias && homeFilters != 0) out.add("a build without lockdown must have no HOME filter, found " + homeFilters);
+        if (!wantsAlias && homeFilters != 0) out.add("a build without lockdown or native-home must have no HOME filter, found " + homeFilters);
         if (appRules) backupRules(doc, out);
         if (personal != null) personalRules(doc, personal, out);
         return out;

@@ -75,6 +75,8 @@ final class GameShelf {
         void play(String actionId) throws Exception;
         /** Whether the runner's config is written from home's setup (setting games.runnerConfig). */
         default boolean writesRunnerConfig() { return false; }
+        /** Whether the runner is held to its kiosk settings (setting games.kioskMode). */
+        default boolean kioskRunner() { return false; }
         /** This device's CPU types, most preferred first (Build.SUPPORTED_ABIS). */
         default List<String> abis() { return new ArrayList<>(); }
         /** The first of these packages that is installed; null for none. */
@@ -306,6 +308,7 @@ final class GameShelf {
             File root = new File(files, PRESENTATION_DIR);
             Map<String, String> settings = new LinkedHashMap<>();
             for (Map.Entry<String, String> e : s.settings.entrySet()) settings.put(e.getKey(), e.getValue().replace("{root}", root.getPath()));
+            if (host.kioskRunner()) settings.putAll(runner.kioskSettings());
             if (!s.presentationPath.isEmpty()) syncPresentation(s.presentationPath, root);
             String text = runner.renderConfig(settings);
             File cfg = new File(files, runner.configFile());
@@ -570,6 +573,12 @@ final class GameShelf {
         } catch (IOException unreadable) {
             return new byte[0];
         }
+    }
+
+    /** The action id of the downloaded game with this library id (any system), or null. */
+    String actionIdFor(String gameId) {
+        for (DownloadedGames.Entry e : store().all()) if (e.gameId.equals(gameId)) return e.id;
+        return null;
     }
 
     private DownloadedGames store() {

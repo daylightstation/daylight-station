@@ -1,4 +1,4 @@
-package dev.daylightstation.daylight.cap.lockdown;
+package dev.daylightstation.daylight.core.owner;
 
 /**
  * The device-policy calls owner mode makes, behind an interface so that what is applied
@@ -6,7 +6,7 @@ package dev.daylightstation.daylight.cap.lockdown;
  * {@link AndroidDevicePolicy}. Every mutating method may throw (SecurityException when
  * this app is not the owner); the callers catch.
  */
-interface DevicePolicy {
+public interface DevicePolicy {
     /** The three facts are device-owner's (DeviceAdminAccess); lockNow and reboot are only there. */
     boolean adminActive();
     boolean isOwner();

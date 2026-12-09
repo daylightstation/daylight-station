@@ -73,6 +73,10 @@ public final class WebViewHostCapability implements Capability {
         // and changes nothing on it, as before the setting existed.
         core.settings().declare("webview.homeButton", Type.STRING, HomePress.DEFAULT_MODE,
                 SettingsRegistry.oneOf(HomePress.MODES));
+        // Seconds with no touch, key, page load or sound before the kiosk window closes itself
+        // (IdleClose). 0, the default, never: a kiosk window is the device's front. The tablet
+        // sets it, where the window opens over the native home only for a cast.
+        core.settings().declare("webview.closeIdleSec", Type.INTEGER, 0, SettingsRegistry.range(0, 86_400));
         core.settings().declare("webview.interceptKeys", Type.STRING, "");
         // Keys the kiosk acts on itself, as "Name=action" pairs: "MediaRewind=start" loads the
         // start URL on Rewind (the Shield's remote). Empty (every

@@ -32,6 +32,8 @@ import fi.iki.elonen.NanoHTTPD;
  *   POST /restart          stop and restart the current payload in place
  *   POST /settings/reset   delete the payload's stored settings overrides, then start the payload
  *   POST /owner/release    where this app is device owner: clear the home preference and leave lock task
+ *   POST /update?url=&sha256=    install an APK of this app (sha256 required here), with the
+ *                          checks of the payload's POST /update: for a payload that cannot serve
  *
  * The last one is for a stored setting that stops the payload from starting. The
  * control port, where settings are normally changed, is then down, and every payload
@@ -62,7 +64,14 @@ public final class ShellServer extends NanoHTTPD {
         int versionCode();
         /** What device-owner calls the shell makes itself. Null where the device has no device-policy service. */
         OwnerRelease.Device ownerDevice();
+        /** Fetch, check and commit an APK of this app ({@link dev.daylightstation.daylight.api.ApkUpdate#run}). */
+        dev.daylightstation.daylight.api.ApkUpdate.Committed installApk(String url, String sha256) throws Exception;
+        /** The crash-loop guard's count and last trip, or null. */
+        JSONObject crashGuard();
     }
+
+    /** One lifeline install at a time: two would write the same staged file. */
+    private final java.util.concurrent.atomic.AtomicBoolean installing = new java.util.concurrent.atomic.AtomicBoolean();
 
     static final class Reply {
         final int status;
@@ -134,6 +143,8 @@ public final class ShellServer extends NanoHTTPD {
                     o.put("versionCode", host.versionCode());
                     o.put("device", BuildConfig.DEVICE_ID);
                     o.put("payload", loader == null ? JSONObject.NULL : loader.status());
+                    JSONObject guard = host.crashGuard();
+                    o.put("crashGuard", guard == null ? JSONObject.NULL : guard);
                     return json(200, o);
                 }
                 case "/payload":
@@ -151,6 +162,8 @@ public final class ShellServer extends NanoHTTPD {
                     if (device == null) return error(409, "not_device_owner: this device has no device-policy service");
                     return OwnerRelease.run(device);
                 }
+                case "/update":
+                    return install(url, sha);
                 case "/log": {
                     File f = ShellLog.file();
                     if (f == null || !f.isFile()) return new Reply(200, "text/plain", "(no shell.log)");
@@ -158,11 +171,42 @@ public final class ShellServer extends NanoHTTPD {
                     return new Reply(200, "text/plain", s.length() > LOG_TAIL_CHARS ? s.substring(s.length() - LOG_TAIL_CHARS) : s);
                 }
                 default:
-                    return error(404, "not_found: " + uri + " (shell routes: / /payload /payload/rollback /restart /settings/reset /owner/release /log)");
+                    return error(404, "not_found: " + uri + " (shell routes: / /payload /payload/rollback /restart /settings/reset /owner/release /update /log)");
             }
         } catch (Exception e) {
             Log.w(TAG, "shell route " + uri + " failed", e);
             return error(500, e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * POST /update on the lifeline. Answers once the install session is committed; the
+     * install itself replaces this process (and with it this server). 409 for an APK that
+     * was refused (hash, package, version) or an install already running, 502 when the
+     * download failed, 504 when it timed out, 500 for anything else.
+     */
+    private Reply install(String url, String sha) throws Exception {
+        if (!dev.daylightstation.daylight.api.ApkUpdate.wellFormedSha256(sha.trim())) return error(400, "sha256 must be 64 hex characters");
+        if (!installing.compareAndSet(false, true)) return error(409, "update_in_progress");
+        try {
+            ShellLog.note("UPDATE", "lifeline install from " + url);
+            dev.daylightstation.daylight.api.ApkUpdate.Committed c = host.installApk(url.trim(), sha.trim());
+            return json(200, new JSONObject().put("ok", true).put("action", "update")
+                    .put("state", c.silent ? "installing" : "awaiting_confirmation")
+                    .put("bytes", c.bytes).put("sha256Verified", true)
+                    .put("note", c.silent ? "device owner: the system installs it with no confirmation; the app restarts on the new version"
+                            : "tap Update on the device to confirm"));
+        } catch (dev.daylightstation.daylight.api.ApkUpdate.Refused refused) {
+            ShellLog.note("UPDATE", "lifeline install refused: " + refused.getMessage());
+            return error(409, refused.getMessage());
+        } catch (java.net.SocketTimeoutException timeout) {
+            ShellLog.note("UPDATE", "lifeline install timed out: " + timeout.getMessage());
+            return error(504, "SocketTimeoutException: " + timeout.getMessage());
+        } catch (java.io.IOException io) {
+            ShellLog.note("UPDATE", "lifeline install download failed: " + io);
+            return error(502, io.getClass().getSimpleName() + ": " + io.getMessage());
+        } finally {
+            installing.set(false);
         }
     }
 

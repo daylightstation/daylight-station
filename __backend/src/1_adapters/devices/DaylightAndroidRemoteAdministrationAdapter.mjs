@@ -36,6 +36,11 @@ const ACTION_ROUTES = Object.freeze({
   speak: ['/speak', ({ text, locale }) => ({ text, ...(locale ? { locale } : {}) })],
   'launch-app': ['/launch', ({ package: packageName }) => ({ package: packageName })],
   reboot: ['/device/reboot'],
+  // Owner policy (lock task, the persistent HOME, restrictions) of every capability that
+  // applies it. Release stays in force until resume; device ownership itself is never
+  // cleared over the network.
+  'owner-release': ['/device-owner/release'],
+  'owner-resume': ['/device-owner/resume'],
 });
 
 /**

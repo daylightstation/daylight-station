@@ -9,10 +9,11 @@ import android.util.Log;
 import dev.daylightstation.daylight.api.DeviceOwner;
 
 /**
- * Gives device ownership up when adb asks. It is the way out on a build that has no
- * control API (the game tablet, like the phone, starts no control server and no lifeline),
- * and it works with the payload broken, because it is in the shell. The manifest guards
- * it with DUMP, which only the shell user and the system hold:
+ * Gives device ownership up when adb asks. Clearing ownership is deliberately not on the
+ * network: the control API and the lifeline only release owner policy, which is reversible
+ * (POST /device-owner/release, the lifeline's POST /owner/release, the shell's crash-loop
+ * guard). This works with the payload broken, because it is in the shell. The manifest
+ * guards it with DUMP, which only the shell user and the system hold:
  *
  *   adb shell am broadcast -a dev.daylightstation.daylight.action.RELEASE_DEVICE_OWNER \
  *     -n <package>/dev.daylightstation.daylight.cap.deviceowner.shell.ReleaseOwnerReceiver

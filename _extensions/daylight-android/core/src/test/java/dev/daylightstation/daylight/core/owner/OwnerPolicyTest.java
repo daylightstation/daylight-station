@@ -1,8 +1,9 @@
-package dev.daylightstation.daylight.cap.lockdown;
+package dev.daylightstation.daylight.core.owner;
 
 import static org.junit.Assert.*;
 
 import dev.daylightstation.daylight.core.UnsupportedException;
+import dev.daylightstation.daylight.core.testing.FakeDevicePolicy;
 
 import org.junit.Test;
 
@@ -13,6 +14,8 @@ import java.util.Set;
 import java.util.TreeSet;
 
 public class OwnerPolicyTest {
+    /** The HOME alias (HomeHost.HOME_ALIAS). */
+    private static final class HomeAlias { static final String NAME = "dev.daylightstation.daylight.cap.lockdown.shell.KioskHome"; }
     private static final String OWN = "dev.daylightstation.daylight.portal";
     private static final List<String> HIDE = Arrays.asList("com.android.chrome", "com.android.systemui");
     private static final Set<String> LOCK_TASK = new TreeSet<>(Arrays.asList(OWN, "com.example.game"));
@@ -44,6 +47,16 @@ public class OwnerPolicyTest {
         policy.apply(Collections.singleton(OWN), HomeAlias.NAME, true, HIDE);
         assertNull(policy.release(HIDE));
         assertEquals(before, device.state());
+    }
+
+    @Test public void aReleaseForTheNativeHomeLeavesTheKeyguardDisabled() {
+        FakeDevicePolicy device = new FakeDevicePolicy();
+        OwnerPolicy policy = new OwnerPolicy(device, OWN);
+        assertNull(policy.apply(LOCK_TASK, null, Collections.singletonList("no_safe_boot"), Collections.<String>emptyList()));
+        assertNull(policy.release(Collections.singletonList("no_safe_boot"), Collections.<String>emptyList(), true));
+        assertTrue(device.keyguardDisabled);
+        assertFalse(device.statusBarDisabled);
+        assertTrue(device.restrictions.isEmpty());
     }
 
     @Test public void relaxIsForAnUnlockWindowAndKeepsTheRest() {

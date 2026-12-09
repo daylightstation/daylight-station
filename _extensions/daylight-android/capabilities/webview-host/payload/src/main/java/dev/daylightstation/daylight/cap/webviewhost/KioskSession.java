@@ -246,8 +246,43 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         }
     }
 
+    /** When something last happened in the window: a touch, a key, a page load. Main thread. */
+    private long lastActivityAt;
+    private final Runnable idleCheck = new Runnable() {
+        @Override public void run() {
+            if (!resumed || activity == null) return;
+            int idleSec = 0;
+            try { idleSec = (Integer) core.settings().get("webview.closeIdleSec"); } catch (RuntimeException ignored) { }
+            if (idleSec <= 0) return;
+            boolean sound = false;
+            try {
+                android.media.AudioManager am = (android.media.AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+                sound = am != null && am.isMusicActive();
+            } catch (RuntimeException ignored) { }
+            if (IdleClose.due(System.currentTimeMillis(), lastActivityAt, idleSec, sound)) {
+                closeWindow("idle " + idleSec + " s");
+                return;
+            }
+            ui.postDelayed(this, IdleClose.CHECK_MS);
+        }
+    };
+
+    private void touched() { lastActivityAt = System.currentTimeMillis(); }
+
+    /** Close the kiosk window; what is beneath it (the native home) is in front again. */
+    private void closeWindow(String why) {
+        Activity a = activity;
+        if (a == null) return;
+        note("window closed (" + why + ")");
+        ui.removeCallbacks(idleCheck);
+        a.finish();
+    }
+
     @Override public void onHostResumed() {
         resumed = true;
+        touched();
+        ui.removeCallbacks(idleCheck);
+        ui.postDelayed(idleCheck, IdleClose.CHECK_MS);
         openPendingLink(true);
         applyWindowFlags();
         long now = System.currentTimeMillis();
@@ -262,6 +297,7 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
 
     @Override public void onHostPaused() {
         resumed = false;
+        ui.removeCallbacks(idleCheck);
         clearPortalFrames();
         pausedAt = System.currentTimeMillis();
         String to = pausedAt - lastLaunchAt < 3000 ? lastLaunched : null;
@@ -284,6 +320,7 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
             if (!down) hideCustomView();
             return true;
         }
+        touched();
         KeyRouter.Decision d = KeyRouter.route(ev.getKeyCode(), down, ev.getRepeatCount(), backMode,
                 KeyRouter.parseIntercept(str("webview.interceptKeys")),
                 KeyRouter.parseKeyActionsOrEmpty(str("webview.keyActions")));
@@ -302,6 +339,9 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
                             || CallCapturePolicy.serviceRoot(shortcutLaunch, mainUrl))) finishPhoneShortcut();
                     else if (web != null && web.canGoBack()) web.goBack();
                     else if (activity != null) activity.finish();
+                    return true;
+                case CLOSE:
+                    closeWindow("Back");
                     return true;
                 case HISTORY_STAY:
                     // A kiosk: Back steps back through the page history and stops at its start.
@@ -845,6 +885,7 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
 
     private final class PageClient extends WebViewClient {
         @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            touched();
             if (view != web) return;
             documentCommitted = false;
             clearCallRequests();
@@ -1134,6 +1175,7 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         TouchRoot(Context c) { super(c); }
 
         @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) touched();
             TouchObserver o = touches;
             if (o != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 try { o.onTouchDown(ev.getX(), ev.getY(), getWidth(), getHeight()); } catch (Throwable ignored) { }

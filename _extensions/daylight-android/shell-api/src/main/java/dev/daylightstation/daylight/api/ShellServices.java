@@ -48,4 +48,11 @@ public interface ShellServices {
 
     /** One durable line in the shell log, which survives payload swaps. */
     void note(String kind, String message);
+
+    /**
+     * The shell's installer for an APK of this app (POST /update). The shell owns it
+     * because the lifeline installs with the same code when the payload cannot serve.
+     * Null for a shell older than this method: the payload then answers not_ready.
+     */
+    default ApkUpdate.Installer apkInstaller() { return null; }
 }

@@ -1,4 +1,6 @@
-package dev.daylightstation.daylight.cap.lockdown;
+package dev.daylightstation.daylight.core.testing;
+
+import dev.daylightstation.daylight.core.owner.DevicePolicy;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -11,26 +13,26 @@ import java.util.TreeSet;
  * record of every call. {@link #state()} is the whole of it as text, so "apply then
  * release leaves the device as it was" is one comparison.
  */
-class FakeDevicePolicy implements DevicePolicy {
-    boolean owner = true, admin = true, adminFeature = true, lockTask;
-    int sdk = 28;
+public class FakeDevicePolicy implements DevicePolicy {
+    public boolean owner = true, admin = true, adminFeature = true, lockTask;
+    public int sdk = 28;
     /** Makes transferOwnership throw, as the system does for a target it refuses. */
-    RuntimeException transferFails;
+    public RuntimeException transferFails;
 
-    final List<String> calls = new ArrayList<>();
-    final Set<String> preferredHome = new TreeSet<>();
-    final Set<String> lockTaskPackages = new TreeSet<>();
-    final Set<String> restrictions = new TreeSet<>();
-    final Set<String> hidden = new TreeSet<>();
+    public final List<String> calls = new ArrayList<>();
+    public final Set<String> preferredHome = new TreeSet<>();
+    public final Set<String> lockTaskPackages = new TreeSet<>();
+    public final Set<String> restrictions = new TreeSet<>();
+    public final Set<String> hidden = new TreeSet<>();
     /** A device no owner has touched: LOCK_TASK_FEATURE_GLOBAL_ACTIONS. */
-    int lockTaskFeatures = 16;
-    boolean keyguardDisabled, statusBarDisabled;
-    String transferredTo;
+    public int lockTaskFeatures = 16;
+    public boolean keyguardDisabled, statusBarDisabled;
+    public String transferredTo;
 
-    FakeDevicePolicy() { }
+    public FakeDevicePolicy() { }
 
     /** The whole policy state as text. */
-    String state() {
+    public String state() {
         return "home=" + preferredHome + " lockTask=" + lockTaskPackages + " features=" + lockTaskFeatures
                 + " keyguardDisabled=" + keyguardDisabled + " statusBarDisabled=" + statusBarDisabled
                 + " restrictions=" + restrictions + " hidden=" + hidden;
@@ -96,10 +98,10 @@ class FakeDevicePolicy implements DevicePolicy {
 
     @Override public boolean isApplicationHidden(String packageName) { return hidden.contains(packageName); }
 
-    final Set<String> installed = new TreeSet<>();
-    final Set<String> uninstallBlocked = new TreeSet<>();
+    public final Set<String> installed = new TreeSet<>();
+    public final Set<String> uninstallBlocked = new TreeSet<>();
     /** What the installer answers for an uninstall; null removes the package. */
-    String uninstallAnswer;
+    public String uninstallAnswer;
 
     @Override public void setUninstallBlocked(String packageName, boolean blocked) {
         mutating("setUninstallBlocked " + packageName + " " + blocked);

@@ -52,6 +52,8 @@ public final class OneTapActionsCapability implements Capability, ActionList {
     static final String WORKER = "Daylight-action";
     private static final String MEMO_FALLBACK = "actions.memoFallbackPath";
     static final String RUNNER_CONFIG = "games.runnerConfig";
+    /** The runner's config carries its kiosk settings (EmulatorRunner.kioskSettings): a locked tablet. */
+    static final String KIOSK_RUNNER = "games.kioskMode";
     private static final String SHORTCUTS = "actions.shortcuts";
     private static final String TILES = "actions.tiles";
     /** What "On my way" (location:share) answers, and all it does. */
@@ -110,6 +112,7 @@ public final class OneTapActionsCapability implements Capability, ActionList {
             @Override public void note(String message) { core.shell().note("ACTION", message); }
             @Override public void play(String actionId) throws Exception { run(actionId); }
             @Override public boolean writesRunnerConfig() { return Boolean.TRUE.equals(core.settings().get(RUNNER_CONFIG)); }
+            @Override public boolean kioskRunner() { return Boolean.TRUE.equals(core.settings().get(KIOSK_RUNNER)); }
             @Override public List<String> abis() {
                 SurfaceSink s = sink;
                 return s == null ? new ArrayList<String>() : s.abis();
@@ -134,6 +137,7 @@ public final class OneTapActionsCapability implements Capability, ActionList {
         // Whether the Games tab writes the emulator's config from home's handheld setup and games
         // start on it. Off where the emulator's own config is tuned by hand (the game tablet).
         core.settings().declare(RUNNER_CONFIG, SettingsRegistry.Type.BOOLEAN, false);
+        core.settings().declare(KIOSK_RUNNER, SettingsRegistry.Type.BOOLEAN, false);
         core.settings().declare(SHORTCUTS, SettingsRegistry.Type.STRING, "", value -> SurfacePlan.listProblem((String) value, SLOTS));
         core.settings().declare(TILES, SettingsRegistry.Type.STRING, "",
                 value -> SurfacePlan.listProblem((String) value, SurfacePlan.TILE_SLOTS));
@@ -274,6 +278,11 @@ public final class OneTapActionsCapability implements Capability, ActionList {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    @Override public String gameActionId(String gameId) {
+        GameShelf g = games;
+        return g == null || gameId == null ? null : g.actionIdFor(gameId);
     }
 
     @Override public String mediaContentId(String actionId) {

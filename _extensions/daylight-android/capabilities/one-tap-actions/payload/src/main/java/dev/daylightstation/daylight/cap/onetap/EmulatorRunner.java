@@ -29,4 +29,11 @@ interface EmulatorRunner {
 
     /** The config file's text for home's settings. Pure; a setting it cannot write is left out. */
     String renderConfig(Map<String, String> settings);
+
+    /**
+     * The settings that keep a child inside the game on a locked device (games.kioskMode):
+     * no menu, no settings, quitting ends the emulator. They win over home's. Empty for a
+     * runner that has none.
+     */
+    default Map<String, String> kioskSettings() { return java.util.Collections.emptyMap(); }
 }

@@ -72,7 +72,7 @@ public class UpdateRouteTest {
     }
 
     @Test public void theApkDownloadLimitIs256MiB() {
-        assertEquals(256L * 1024 * 1024, Downloads.MAX_UPDATE_BYTES);
+        assertEquals(256L * 1024 * 1024, dev.daylightstation.daylight.api.ApkUpdate.MAX_BYTES);
     }
 
     @Test public void aDownloadOverItsLimitIsAbandoned() throws Exception {
@@ -91,14 +91,14 @@ public class UpdateRouteTest {
             File dest = new File(tmp.newFolder(), "update.apk");
             for (String path : new String[] { "/declared", "/chunked" }) {
                 try {
-                    Downloads.to(base + path, dest, 100_000, "apk");
+                    dev.daylightstation.daylight.api.ApkUpdate.download(base + path, dest, 100_000, "apk");
                     fail("expected IOException for " + path);
                 } catch (IOException e) {
                     assertEquals(path, "apk is larger than 100000 bytes", e.getMessage());
                 }
                 assertTrue(path + ": nothing past the limit is written", dest.length() <= 100_000);
             }
-            assertEquals(300_000, Downloads.to(base + "/declared", dest, 300_000, "apk"));
+            assertEquals(300_000, dev.daylightstation.daylight.api.ApkUpdate.download(base + "/declared", dest, 300_000, "apk"));
             assertEquals(300_000, dest.length());
         } finally {
             server.stop();
@@ -112,11 +112,13 @@ public class UpdateRouteTest {
 
     /** The Android side of an update, as a recorder. */
     private static final class FakeDevice implements UpdateFlow.Device {
-        UpdateFlow.ApkInfo apk = new UpdateFlow.ApkInfo(OWN, 8);
+        dev.daylightstation.daylight.api.ApkUpdate.ApkInfo apk = new dev.daylightstation.daylight.api.ApkUpdate.ApkInfo(OWN, 8);
         long installed = 7;
         boolean autoConfirm = true;
+        boolean owner = false;
         final java.util.List<String> calls = new java.util.ArrayList<>();
-        @Override public UpdateFlow.ApkInfo inspect(File f) { calls.add("inspect"); return apk; }
+        @Override public boolean installsSilently() { return owner; }
+        @Override public dev.daylightstation.daylight.api.ApkUpdate.ApkInfo inspect(File f) { calls.add("inspect"); return apk; }
         @Override public String ownPackage() { return OWN; }
         @Override public long installedVersionCode() { return installed; }
         @Override public int commit(File f) { calls.add("commit exists=" + f.isFile()); return 31; }
@@ -124,7 +126,7 @@ public class UpdateRouteTest {
         @Override public void confirm(int sessionId) { calls.add("confirm " + sessionId); }
     }
 
-    private static final UpdateFlow.Fetcher APK_BYTES = (url, dest) -> {
+    private static final dev.daylightstation.daylight.api.ApkUpdate.Fetcher APK_BYTES = (url, dest) -> {
         java.nio.file.Files.write(dest.toPath(), "not really an apk".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         return dest.length();
     };
@@ -133,7 +135,7 @@ public class UpdateRouteTest {
         try {
             UpdateFlow.run("http://192.0.2.1/a.apk", sha, staged, APK_BYTES, device, () -> device.calls.add("verified"));
             return null;
-        } catch (UpdateFlow.Refused refused) {
+        } catch (dev.daylightstation.daylight.api.ApkUpdate.Refused refused) {
             return refused.getMessage();
         }
     }
@@ -141,7 +143,7 @@ public class UpdateRouteTest {
     @Test public void anApkOfAnotherPackageIsRefusedBeforeAnySessionAndTheStagedFileIsDeleted() throws Exception {
         File staged = new File(tmp.newFolder(), "update.apk");
         FakeDevice device = new FakeDevice();
-        device.apk = new UpdateFlow.ApkInfo("com.example.other", 99);
+        device.apk = new dev.daylightstation.daylight.api.ApkUpdate.ApkInfo("com.example.other", 99);
         String refusal = refusalOf(null, device, staged);
         assertTrue(refusal, refusal.startsWith("wrong_package"));
         assertEquals(java.util.Collections.singletonList("inspect"), device.calls);
@@ -151,14 +153,14 @@ public class UpdateRouteTest {
     @Test public void anOlderVersionOrAFileThatIsNotAnApkIsRefused() throws Exception {
         File staged = new File(tmp.newFolder(), "update.apk");
         FakeDevice older = new FakeDevice();
-        older.apk = new UpdateFlow.ApkInfo(OWN, 6);
+        older.apk = new dev.daylightstation.daylight.api.ApkUpdate.ApkInfo(OWN, 6);
         assertTrue(refusalOf(null, older, staged).startsWith("older_version"));
         assertFalse(staged.exists());
         FakeDevice junk = new FakeDevice();
         junk.apk = null;
         assertTrue(refusalOf(null, junk, staged).startsWith("not_an_apk"));
         FakeDevice same = new FakeDevice();
-        same.apk = new UpdateFlow.ApkInfo(OWN, 7);
+        same.apk = new dev.daylightstation.daylight.api.ApkUpdate.ApkInfo(OWN, 7);
         assertNull("the same version may be installed again", refusalOf(null, same, staged));
     }
 
@@ -175,7 +177,7 @@ public class UpdateRouteTest {
         File dir = tmp.newFolder();
         File probe = new File(dir, "probe");
         APK_BYTES.fetch("", probe);
-        String sha = UpdateFlow.sha256Of(probe);
+        String sha = dev.daylightstation.daylight.api.ApkUpdate.sha256Of(probe);
         FakeDevice device = new FakeDevice();
         File staged = new File(dir, "update.apk");
         UpdateFlow.Result r = UpdateFlow.run("http://192.0.2.1/a.apk", sha.toUpperCase(), staged, APK_BYTES, device,
@@ -195,22 +197,38 @@ public class UpdateRouteTest {
     }
 
     @Test public void theDecisionsOnTheirOwn() {
-        assertNull(UpdatePolicy.apkRefusal(OWN, 8, OWN, 7));
-        assertNull(UpdatePolicy.apkRefusal(OWN, 7, OWN, 7));
-        assertNotNull(UpdatePolicy.apkRefusal(OWN, 6, OWN, 7));
-        assertNotNull(UpdatePolicy.apkRefusal(OWN + ".other", 8, OWN, 7));
-        assertNotNull(UpdatePolicy.apkRefusal(null, 8, OWN, 7));
-        assertNull(UpdatePolicy.shaRefusal(null, "abc"));
-        assertNull(UpdatePolicy.shaRefusal("ABC", "abc"));
-        assertNotNull(UpdatePolicy.shaRefusal("abc", "abd"));
-        assertNotNull(UpdatePolicy.shaRefusal("abc", null));
         assertTrue(UpdatePolicy.mayAutoConfirm(true, true));
         assertFalse(UpdatePolicy.mayAutoConfirm(true, false));
         assertFalse(UpdatePolicy.mayAutoConfirm(false, true));
-        assertTrue(UpdatePolicy.wellFormedSha256(SHA_OF_APK));
-        assertFalse(UpdatePolicy.wellFormedSha256("abc123"));
         assertFalse(UpdatePolicy.confirmationExpired(1000, 1000 + 90_000));
         assertTrue(UpdatePolicy.confirmationExpired(1000, 1000 + 90_001));
+    }
+
+    @Test public void aDeviceOwnersInstallIsNeverConfirmedForTheUserAndReadsInstalling() throws Exception {
+        File dir = tmp.newFolder();
+        File probe = new File(dir, "probe");
+        APK_BYTES.fetch("", probe);
+        FakeDevice device = new FakeDevice();
+        device.owner = true;
+        UpdateFlow.Result r = UpdateFlow.run("http://192.0.2.1/a.apk", dev.daylightstation.daylight.api.ApkUpdate.sha256Of(probe),
+                new File(dir, "update.apk"), APK_BYTES, device, () -> device.calls.add("verified"));
+        assertTrue(r.silent);
+        assertFalse("there is no dialog to tap", r.confirming);
+        assertEquals(java.util.Arrays.asList("inspect", "verified", "commit exists=true"), device.calls);
+
+        CoreRuntime core = TestCore.create(tmp.newFolder());
+        core.prepare(new JSONObject("{}"));
+        final long[] now = { 1_000_000L };
+        core.useUpdateClockForTest(() -> now[0]);
+        core.useUpdateInstallerForTest((url, sha, verified) -> new UpdateFlow.Result(5, false, true));
+        JSONObject answer = TestCore.call(core, "POST", "/update", null, BODY);
+        assertEquals("installing", answer.getString("state"));
+        assertFalse(answer.getString("note"), answer.getString("note").contains("tap"));
+        assertEquals("installing", TestCore.get(core, "/update").getString("state"));
+        now[0] += UpdatePolicy.CONFIRM_WINDOW_MS + 1;
+        JSONObject stuck = TestCore.get(core, "/update");
+        assertEquals("a process still here after the window was not replaced", "failed", stuck.getString("state"));
+        assertTrue(stuck.getString("lastError"), stuck.getString("lastError").startsWith("not_installed"));
     }
 
     @Test public void theRouteTakesSha256FromTheBodyOrTheQueryAndRefusesAMalformedOne() throws Exception {
@@ -241,7 +259,7 @@ public class UpdateRouteTest {
     @Test public void aRefusalIsTheRoutesErrorAndLeavesTheStateFailed() throws Exception {
         CoreRuntime core = TestCore.create(tmp.newFolder());
         core.prepare(new JSONObject("{}"));
-        core.useUpdateInstallerForTest((url, sha, verified) -> { throw new UpdateFlow.Refused("wrong_package: the APK is a, this app is b"); });
+        core.useUpdateInstallerForTest((url, sha, verified) -> { throw new dev.daylightstation.daylight.api.ApkUpdate.Refused("wrong_package: the APK is a, this app is b"); });
         JSONObject refused = TestCore.call(core, "POST", "/update", null, BODY);
         assertFalse(refused.getBoolean("ok"));
         assertEquals("wrong_package: the APK is a, this app is b", refused.getString("error"));
@@ -331,7 +349,7 @@ public class UpdateRouteTest {
         CoreRuntime core = lockedDown(lockdown);
         core.useUpdateInstallerForTest((url, sha, verified) -> { throw new IOException("connection refused"); });
         assertEquals("failed", TestCore.call(core, "POST", "/update", null, BODY).getString("state"));
-        core.useUpdateInstallerForTest((url, sha, verified) -> { throw new UpdateFlow.Refused("sha256_mismatch: expected a, the download is b"); });
+        core.useUpdateInstallerForTest((url, sha, verified) -> { throw new dev.daylightstation.daylight.api.ApkUpdate.Refused("sha256_mismatch: expected a, the download is b"); });
         assertEquals("failed", TestCore.call(core, "POST", "/update", null, BODY).getString("state"));
         assertTrue("the installer was never allowed in front", lockdown.grants.isEmpty());
     }
@@ -364,7 +382,7 @@ public class UpdateRouteTest {
         refusalOf(SHA_OF_APK, mismatch, staged);
         assertFalse(mismatch.calls.contains("verified"));
         FakeDevice other = new FakeDevice();
-        other.apk = new UpdateFlow.ApkInfo("com.example.other", 99);
+        other.apk = new dev.daylightstation.daylight.api.ApkUpdate.ApkInfo("com.example.other", 99);
         refusalOf(null, other, staged);
         assertFalse(other.calls.contains("verified"));
         try {
@@ -393,7 +411,7 @@ public class UpdateRouteTest {
         assertEquals("no installer in this state", 409, notReady.getInt("_status"));
         assertEquals("not_ready", notReady.getString("error"));
 
-        core.useUpdateInstallerForTest((url, sha, verified) -> { throw new UpdateFlow.Refused("sha256_mismatch"); });
+        core.useUpdateInstallerForTest((url, sha, verified) -> { throw new dev.daylightstation.daylight.api.ApkUpdate.Refused("sha256_mismatch"); });
         JSONObject refused = TestCore.call(core, "POST", "/update", null, BODY);
         assertEquals("the APK was refused", 409, refused.getInt("_status"));
         assertEquals("failed", refused.getString("state"));

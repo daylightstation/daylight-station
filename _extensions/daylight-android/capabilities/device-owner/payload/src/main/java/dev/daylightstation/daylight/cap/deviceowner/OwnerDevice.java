@@ -11,4 +11,13 @@ interface OwnerDevice {
     boolean adminFeature();
     void lockNow();
     void reboot();
+
+    /**
+     * Add (or, for an SSID already there, update) one WPA2 network the device joins by
+     * itself when it is in range. Device owner only. Returns null when it was saved, else why not.
+     */
+    String saveWifi(String ssid, String psk);
+
+    /** The SSIDs of the saved networks this app can see, or null when the system does not say. */
+    java.util.List<String> savedWifi();
 }

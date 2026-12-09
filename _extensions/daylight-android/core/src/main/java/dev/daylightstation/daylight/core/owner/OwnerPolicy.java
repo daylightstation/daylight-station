@@ -1,4 +1,4 @@
-package dev.daylightstation.daylight.cap.lockdown;
+package dev.daylightstation.daylight.core.owner;
 
 import dev.daylightstation.daylight.core.UnsupportedException;
 
@@ -7,35 +7,43 @@ import java.util.Set;
 
 /**
  * Device-admin and device-owner policy (owner mode is from portal-keys' KioskPolicy,
- * pointed at this app's own HOME alias). Every method tolerates this app being neither
- * admin nor owner, and a device with no device-policy service at all.
+ * pointed at this app's own HOME alias). Shared by the capabilities that apply owner
+ * policy: lockdown (the kiosks) and native-home (the tablet). Every method tolerates this
+ * app being neither admin nor owner, and a device with no device-policy service at all.
  */
-final class OwnerPolicy {
+public final class OwnerPolicy {
     /** UserManager.DISALLOW_* values, copied so this class needs no Android. */
     static final String DISALLOW_CREATE_WINDOWS = "no_create_windows";
-    static final String[] RESTRICTIONS = { "no_safe_boot", "no_factory_reset", "no_add_user", "no_control_apps" };
+    /** The kiosks' four restrictions (lockdown.ownerRestrictions). */
+    public static final List<String> RESTRICTIONS = java.util.Collections.unmodifiableList(
+            java.util.Arrays.asList("no_safe_boot", "no_factory_reset", "no_add_user", "no_control_apps"));
     /** DevicePolicyManager.LOCK_TASK_FEATURE_NONE. */
     static final int LOCK_TASK_FEATURE_NONE = 0;
 
     private final DevicePolicy dpm;
     private final String ownPackage;
 
-    OwnerPolicy(DevicePolicy dpm, String ownPackage) {
+    public OwnerPolicy(DevicePolicy dpm, String ownPackage) {
         this.dpm = dpm;
         this.ownPackage = ownPackage;
     }
 
-    boolean adminActive() { return dpm.adminActive(); }
-    boolean isOwner() { return dpm.isOwner(); }
-    boolean adminFeature() { return dpm.adminFeature(); }
-    boolean lockTaskActive() { return dpm.lockTaskActive(); }
+    public boolean adminActive() { return dpm.adminActive(); }
+    public boolean isOwner() { return dpm.isOwner(); }
+    public boolean adminFeature() { return dpm.adminFeature(); }
+    public boolean lockTaskActive() { return dpm.lockTaskActive(); }
 
     /**
      * Apply the owner-mode policy. Returns null on success, else the error text.
      * homeClass is the class of this app's HOME component, or null when the HOME alias
      * is not enabled on the device: no home preference is set then.
      */
-    String apply(Set<String> lockTaskPackages, String homeClass, boolean restrictions, List<String> hidePackages) {
+    public String apply(Set<String> lockTaskPackages, String homeClass, boolean restrictions, List<String> hidePackages) {
+        return apply(lockTaskPackages, homeClass, restrictions ? RESTRICTIONS : java.util.Collections.<String>emptyList(), hidePackages);
+    }
+
+    /** As above, with the user restrictions named (UserManager.DISALLOW_* values). */
+    public String apply(Set<String> lockTaskPackages, String homeClass, List<String> restrictions, List<String> hidePackages) {
         if (!isOwner()) return "not device owner";
         try {
             if (homeClass != null) dpm.addPersistentPreferredHome(ownPackage, homeClass);
@@ -45,9 +53,7 @@ final class OwnerPolicy {
             dpm.clearUserRestriction(DISALLOW_CREATE_WINDOWS);
             dpm.setKeyguardDisabled(true);
             boolean statusBar = dpm.setStatusBarDisabled(true);
-            if (restrictions) {
-                for (String r : RESTRICTIONS) dpm.addUserRestriction(r);
-            }
+            for (String r : restrictions) dpm.addUserRestriction(r);
             for (String p : hidePackages) dpm.setApplicationHidden(p, true);
             return statusBar ? null : "status-bar policy rejected";
         } catch (Exception e) {
@@ -60,7 +66,7 @@ final class OwnerPolicy {
      * back, so the device can be worked on. Restrictions, hidden packages and the home
      * preference stay; the relock puts lock task and the status bar policy back.
      */
-    String relax() {
+    public String relax() {
         if (!isOwner()) return null;
         try {
             dpm.setLockTaskPackages(new String[0]);
@@ -72,7 +78,7 @@ final class OwnerPolicy {
     }
 
     /** DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS: what a device has before any owner sets features. */
-    static final int LOCK_TASK_FEATURES_DEFAULT = 16;
+    public static final int LOCK_TASK_FEATURES_DEFAULT = 16;
 
     /**
      * Undo everything apply() sets, so the device is as it was before this app held
@@ -84,15 +90,29 @@ final class OwnerPolicy {
      *
      * @param hidePackages the packages apply() hides on this device (lockdown.ownerHidePackages)
      */
-    String release(List<String> hidePackages) {
+    public String release(List<String> hidePackages) {
+        return release(RESTRICTIONS, hidePackages);
+    }
+
+    /** As above, clearing the user restrictions named. */
+    public String release(List<String> restrictions, List<String> hidePackages) {
+        return release(restrictions, hidePackages, false);
+    }
+
+    /**
+     * As above. {@code keyguardStaysOff}: leave the keyguard disabled, for a device whose
+     * home replaces Android's lock screen (the native home), where a release must not bring
+     * back a swipe or PIN screen.
+     */
+    public String release(List<String> restrictions, List<String> hidePackages, boolean keyguardStaysOff) {
         if (!isOwner()) return "not device owner";
         StringBuilder failed = new StringBuilder();
         step(failed, "clear the home preference", () -> dpm.clearPersistentPreferredActivities(ownPackage));
         step(failed, "clear the lock-task packages", () -> dpm.setLockTaskPackages(new String[0]));
         if (dpm.sdk() >= 28) step(failed, "reset the lock-task features", () -> dpm.setLockTaskFeatures(LOCK_TASK_FEATURES_DEFAULT));
-        step(failed, "enable the keyguard", () -> dpm.setKeyguardDisabled(false));
+        if (!keyguardStaysOff) step(failed, "enable the keyguard", () -> dpm.setKeyguardDisabled(false));
         step(failed, "enable the status bar", () -> dpm.setStatusBarDisabled(false));
-        for (final String r : RESTRICTIONS) step(failed, "clear " + r, () -> dpm.clearUserRestriction(r));
+        for (final String r : restrictions) step(failed, "clear " + r, () -> dpm.clearUserRestriction(r));
         for (final String p : hidePackages) step(failed, "show " + p, () -> dpm.setApplicationHidden(p, false));
         return failed.length() == 0 ? null : failed.toString();
     }
@@ -107,7 +127,7 @@ final class OwnerPolicy {
     }
 
     /** Why a transfer cannot even be tried on this device, or null. Asked before anything is released. */
-    String transferRefusal() {
+    public String transferRefusal() {
         return dpm.sdk() < 28 ? "transferOwnership needs Android 9 (API 28); this device is API " + dpm.sdk() : null;
     }
 
@@ -115,7 +135,7 @@ final class OwnerPolicy {
      * Hand device ownership to another admin component (DevicePolicyManager.transferOwnership,
      * API 28). Throws what the system throws; the caller reports it.
      */
-    void transferOwnership(String packageName, String className) {
+    public void transferOwnership(String packageName, String className) {
         if (!isOwner()) throw new UnsupportedException("device owner required");
         if (dpm.sdk() < 28) throw new UnsupportedException("transferOwnership needs Android 9 (API 28)");
         dpm.transferOwnership(packageName, className);
@@ -127,7 +147,7 @@ final class OwnerPolicy {
      * app-control restriction for the call, then uninstall with no prompt. The caller
      * re-applies the owner policy afterwards. Returns null when the package is gone.
      */
-    String uninstall(String packageName) {
+    public String uninstall(String packageName) {
         if (packageName.equals(ownPackage)) return "this app does not uninstall itself";
         if (!isOwner()) return "device owner required";
         if (!dpm.isInstalled(packageName)) return "not installed";
@@ -144,7 +164,7 @@ final class OwnerPolicy {
     }
 
     /** Hide or show one package. Device owner only; false when it could not be done. */
-    boolean setHidden(String packageName, boolean hidden) {
+    public boolean setHidden(String packageName, boolean hidden) {
         if (!isOwner()) return false;
         try {
             dpm.setApplicationHidden(packageName, hidden);

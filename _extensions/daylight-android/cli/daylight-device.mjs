@@ -37,6 +37,7 @@ Device and payload
   payload rollback                 back to the previous payload
   update [<apk-url> [sha256]]      install a new shell APK; with no URL, how the last one went
   lifeline [status|rollback|restart|reset-settings|owner-release|log]   the shell's own port, for when the payload is down
+  lifeline update <apk-url> <sha256>   install a shell APK through the shell, with the payload down
 
 Kiosk page
   kiosk                            page, screen, foreground, battery, memory, WiFi
@@ -62,6 +63,13 @@ Screen, sound, apps
   launch --intent <intent-uri>
   reboot                           reboot the device (device owner only)
 
+Device owner
+  owner [status]                   admin and owner facts, the owner hold, what applies owner policy
+  owner release                    undo every capability's owner policy; stays released until resume
+  owner resume                     clear the hold and apply owner policy again
+  owner wifi                       the saved Wi-Fi networks
+  owner wifi <ssid> --psk-file <path>   save a fallback network; the password is read from the file
+
 Lockdown
   lockdown [status]                locked, mode, what is in front, recalls
   lockdown lock                    (alias: lock)
@@ -69,8 +77,6 @@ Lockdown
   lockdown input lock [--revision n] [--for minutes]   stop the volume keys
   lockdown input release [--revision n]
   lockdown home on|off             make this app a home candidate, or stop it being one
-  lockdown owner release           undo every owner policy; stays released until resume
-  lockdown owner resume            act as device owner again
   lockdown owner transfer <package/receiver>   hand device ownership to that admin
   lockdown owner uninstall <package>           remove an app (device owner; never this app)
 
@@ -195,7 +201,7 @@ function parseSettings(sub, rest) {
 }
 
 function parseLockdown(sub, rest, now) {
-  const text = 'usage: lockdown [status | lock | unlock [minutes] | input lock|release … | home on|off | owner release|resume|transfer|uninstall …]';
+  const text = 'usage: lockdown [status | lock | unlock [minutes] | input lock|release … | home on|off | owner transfer|uninstall …]';
   if (!sub || sub === 'status') return get('/lockdown');
   if (sub === 'lock' && rest.length === 0) return post('/lockdown/lock');
   if (sub === 'unlock') return parseUnlock(rest);
@@ -205,9 +211,8 @@ function parseLockdown(sub, rest, now) {
     return post('/lockdown/home', { enabled: rest[0] === 'on' });
   }
   if (sub === 'owner') {
-    const ownerUsage = 'usage: lockdown owner release | lockdown owner resume | lockdown owner transfer <package/receiver> | lockdown owner uninstall <package>';
+    const ownerUsage = 'usage: lockdown owner transfer <package/receiver> | lockdown owner uninstall <package> (release and resume: owner release|resume)';
     const [action, ...more] = rest;
-    if ((action === 'release' || action === 'resume') && more.length === 0) return post(`/lockdown/owner/${action}`);
     if (action === 'uninstall' && more.length === 1 && /^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/.test(more[0])) {
       return post('/lockdown/owner/uninstall', { package: more[0] });
     }
@@ -268,6 +273,25 @@ function parseOverlay(args) {
     return post('/kiosk/overlay', body);
   }
   throw new Error(text);
+}
+
+const OWNER_USAGE = 'usage: owner [status | release | resume | wifi [<ssid> --psk-file <path>]]';
+
+/** device-owner's routes. A Wi-Fi password is read from a file, never taken on the command line. */
+function parseOwner(sub, rest, readFile) {
+  if (!sub || sub === 'status') {
+    if (rest.length) throw new Error(OWNER_USAGE);
+    return get('/device-owner');
+  }
+  if ((sub === 'release' || sub === 'resume') && rest.length === 0) return post(`/device-owner/${sub}`);
+  if (sub === 'wifi') {
+    if (rest.length === 0) return get('/device-owner/wifi');
+    const { rest: ssid, opts } = options(rest, ['psk-file'], [], { usage: OWNER_USAGE });
+    if (ssid.length !== 1 || !opts['psk-file']) throw new Error(OWNER_USAGE);
+    const psk = readFile(opts['psk-file']).replace(/\r?\n$/, '');
+    return post('/device-owner/wifi', { ssid: ssid[0], psk });
+  }
+  throw new Error(OWNER_USAGE);
 }
 
 function parsePayload(sub, rest) {
@@ -399,7 +423,14 @@ export function parseArgs(args, env = {}) {
   if (command === 'settings') return parseSettings(sub, rest);
   if (command === 'lockdown') return parseLockdown(sub, rest, now);
   if (command === 'payload') return parsePayload(sub, rest);
+  if (command === 'owner') return parseOwner(sub, rest, readFile);
   if (command === 'lifeline') {
+    if (sub === 'update') {
+      // The shell's own install, for a payload that is down. The lifeline reads query parameters.
+      if (rest.length !== 2) throw new Error('usage: lifeline update <apk-url> <sha256>');
+      const query = `url=${encodeURIComponent(rest[0])}&sha256=${sha256(rest[1])}`;
+      return { plane: 'lifeline', method: 'POST', path: `/update?${query}`, timeoutMs: 600000 };
+    }
     const route = LIFELINE[sub || 'status'];
     if (!route) throw new Error(`unknown lifeline command '${sub}'; known: ${Object.keys(LIFELINE).join(', ')}`);
     return { plane: 'lifeline', ...route };

@@ -96,6 +96,10 @@ public class PayloadLoaderTest {
             @Override public PayloadLoader loaderOrNull() { return loader; }
             @Override public int versionCode() { return 1; }
             @Override public OwnerRelease.Device ownerDevice() { return null; }
+            @Override public dev.daylightstation.daylight.api.ApkUpdate.Committed installApk(String url, String sha256) {
+                throw new IllegalStateException("not used");
+            }
+            @Override public org.json.JSONObject crashGuard() { return null; }
         }, 0, ShellServerTest.TOKEN);
         assertEquals(200, lifeline.handle("GET", "/payload", ShellServerTest.TOKEN, null, null).status);
         assertEquals(200, lifeline.handle("POST", "/restart", ShellServerTest.TOKEN, null, null).status);
