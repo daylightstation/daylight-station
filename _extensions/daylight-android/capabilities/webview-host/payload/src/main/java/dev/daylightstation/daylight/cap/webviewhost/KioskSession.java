@@ -656,7 +656,9 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         if (pianoPage == null || !token.equals(pianoPage.token)) return "";
         switch (method) {
             case "pianoRead": pianoTakenAt = System.currentTimeMillis(); return pianoPage.drain();
-            case "pianoUnsubscribe": detachPiano(); return "true";
+            // The page is still here (the shim unsubscribes before every re-subscribe), so what
+            // it plays keeps playing; navigation and teardown are what release it.
+            case "pianoUnsubscribe": detachPiano(false); return "true";
             case "pianoStatus":
                 pianoTakenAt = System.currentTimeMillis();
                 JSONObject status = core.status().collect(dev.daylightstation.daylight.core.StatusBoard.Surface.FRAME, new JSONObject());

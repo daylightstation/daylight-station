@@ -58,11 +58,26 @@ describe('useWebMidiBLE event time', () => {
     expect(snap.activeNotes.get(60)).toEqual({ velocity: 90, timestamp: NOW - 180 });
     expect(snap.noteHistory.at(-1).startTime).toBe(NOW - 180);
     expect(seen[0]).toMatchObject({ type: 'note_on', note: 60, time: NOW - 180 });
-    expect(sampledCalls('piano.input.bridge-lag')[0][1]).toEqual({ lagMs: 180 });
+    expect(sampledCalls('piano.input.bridge-lag')).toHaveLength(0);
     expect(sampledCalls('piano.input.untimed')).toHaveLength(0);
 
     act(() => { result.current.feedNote('note_off', 60, 0, NOW - 20); });
     expect(result.current.notes.getSnapshot().noteHistory.at(-1).endTime).toBe(NOW - 20);
+  });
+
+  it('reports bridge lag once a minute, over every note', async () => {
+    const { result } = await bridgeHook();
+    const minuteCalls = () => logSpy.info.mock.calls.filter(([n]) => n === 'piano.input.bridge-lag.minute');
+    const before = minuteCalls().length;
+    act(() => { result.current.feedNote('note_on', 70, 90, NOW - 40); });
+    act(() => { result.current.feedNote('note_on', 71, 90, NOW - 300); });
+    expect(minuteCalls()).toHaveLength(before);
+    Date.now.mockReturnValue(NOW + 61_000);
+    act(() => { result.current.feedNote('note_on', 72, 90, NOW + 61_000 - 10); });
+    const [, summary] = minuteCalls().at(-1);
+    // The window is module-wide, so earlier tests' notes may be in it too.
+    expect(summary.n).toBeGreaterThanOrEqual(2);
+    expect(summary).toMatchObject({ max: 300, over250: 1 });
   });
 
   it('an old payload without t behaves as before (receipt time) and logs untimed', async () => {

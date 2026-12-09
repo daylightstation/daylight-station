@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 
 import { pagePiano, setPageVerified } from './bridgeMidiOut.js';
+import { dispatchTransportFrame } from './pianoTransport.js';
 
 // Consecutive speakerOk:false heartbeats (each ~1s) required before flipping
 // speakerConnected to false. A single true instantly recovers — only the
@@ -61,6 +62,8 @@ export function usePianoBridgeNotes({ enabled = true, onNote } = {}) {
     let inputOpen;
     const onFrame = (msg) => {
       if (closed) return;
+      // The app's sequencer and recorder report on the same feed.
+      if (dispatchTransportFrame(msg)) return;
       if (msg.type === 'status') {
         const verified = typeof msg.outVerified === 'boolean' ? msg.outVerified : null;
         setPageVerified(verified);
@@ -72,7 +75,8 @@ export function usePianoBridgeNotes({ enabled = true, onNote } = {}) {
           setLink(inputOpen ? 'connected' : 'reconnecting');
         }
       } else if (msg.type === 'control.change') {
-        onNoteRef.current?.('control_change', msg.controller, msg.value, undefined, msg.ch);
+        // `t`: the controller's MIDI event time, so a pedal lines up with the notes it holds.
+        onNoteRef.current?.('control_change', msg.controller, msg.value, msg.t, msg.ch);
       } else if (msg.type === 'reset') {
         onNoteRef.current?.('reset');
       }

@@ -58,6 +58,44 @@ The app verifies OUT with the piano's own echo of a probe note (`outVerified` in
 status frame, `GET /loopback`). Off the tablet (no page bridge, a laptop with a MIDI
 keyboard) the page falls back to Web MIDI for both directions.
 
+### 2.1 Studio playback and recording run on the app's clock
+
+A recorded take plays and records in the app, not in the page. The page uses
+`window.daylight.piano.seq(method, arg)` (`pianoTransport.js`):
+
+| Method | Argument | What the app does |
+|--------|----------|-------------------|
+| `seq.load` | `{id, part, parts, rows}` | Takes a take in parts of up to 2,000 rows (`[t, status, d1, d2?]`, channel messages only); the last part replaces the loaded take |
+| `seq.play` | `{fromMs?, speed?}` | Plays from one anchor: each event is due at `anchor + (t - fromMs) / speed`, so errors never add up. Events due within 2 ms go in one write |
+| `seq.pause` / `seq.stop` | | Note-offs for what it holds, sustain/sostenuto/soft back to 0 and expression to 127 |
+| `seq.seek` | `{ms}` | Releases what it holds and restores pedal and expression at `ms`. Held notes are not re-sounded |
+| `seq.speed` | `{speed}` | 0.25 to 4, keeping the position |
+| `seq.status` | | The current `seq.state` |
+| `rec.start` / `rec.stop` / `rec.status` | | Records every channel message with Android's event time; `rec.stop` answers `{rows, startEpochMs, durationMs, untimed}` |
+
+The app reports on the page's note feed: `seq.state` (`state`, `posMs`, `anchorPosMs`,
+`anchorEpochMs`, `speed`, `playing`, and `reason` when the app changed state on its own) on
+every change and once a second while playing; `seq.ended` (`reason`: `end`, `stop`, `load`,
+`release`, `link`, plus a `summary` of lateness, writes and dropped echoes); `rec.state`.
+
+- **The page only draws.** `useStudioPlayback` follows the anchor
+  (`pos = anchorPosMs + (Date.now() - anchorEpochMs) × speed`) and writes the take's notes
+  into the note store at the times the app plays them. A slow frame draws late; the sound
+  does not move. Playback notes never reach the note tap, so nothing records or grades them.
+- **The page's lease.** Playback and recording belong to the page that started them. A
+  navigation, reload or renderer rebuild stops both. The shim unsubscribing before it
+  re-subscribes does not.
+- **A failed write** pauses playback with `reason: 'link'`. Resuming is the page's call.
+- **Echoes.** The piano repeats what it is sent. The app drops its echo of every note the
+  sequencer plays (the note-on within 1.2 s and its note-off) before the note bus and the
+  recorder see it, so recording during playback does not capture the playback. Notes the
+  page schedules with `piano.send` are only timed, not dropped.
+- **Take format.** A take saved with `v: 2` may hold `{t, type: 'cc', controller, value, ch}`
+  events (the pedal); v1 takes are notes only and play the same way.
+- **Without `piano.seq`** (outside the app, or an app build from before 2026-12-09) Studio
+  plays the visual only and Record says to record on the piano. The app build and the
+  frontend have to ship together.
+
 ---
 
 ## 3. Why the bridge exists (and what it's actually doing now)
@@ -234,6 +272,13 @@ state machine, and the echo probe to confirm delivery. On the tablet `useWebMidi
   (carries `state`), `midi.output+holdinput-bound`, `midi.out.voice/cc/…` (carry
   `conn`/`state`), `midi.statechange`, `bridge.open`/`bridge.closed`. Discriminate the kiosk
   from dev clients by UA (SM-T590), not the proxy IP.
+- **Is playback on time?** `dd status` → `timing`: `outLate` (how late the app fired the
+  page's scheduled notes, last minute), `echoRtt` (send to echo, the whole OUT and IN round
+  trip), `seq` and `recorder`. The heartbeat carries `timing` too. Every play logs
+  `piano.seq.summary` from the app (lateness percentiles, writes, coalesced events, echoes
+  dropped) and `piano.seq.display` from the page (frame gaps while drawing).
+- **Is input on time?** `piano.input.bridge-lag.minute` is every bridge note's delivery lag
+  (receipt minus event time), summarised per minute: `n`, `p50`, `p95`, `p99`, `max`, `over250`.
 - **Reload the kiosk** to pick up a new bundle: `dd load-start` (the start URL) or
   `dd reload`.
 - **Never blank `midi.targetMac`** with no `midi.targetName` set: the bridge then has
@@ -248,6 +293,8 @@ state machine, and the echo probe to confirm delivery. On the tablet `useWebMidi
 | Web MIDI hook (off-tablet fallback, `bridgeOwnsOut`, output health) | `__app_modules/learning/piano/browser/PianoKiosk/useWebMidiBLE.js` |
 | Page bridge note consumer (IN) and status frames | `__app_modules/learning/piano/browser/PianoKiosk/usePianoBridgeNotes.js` |
 | Page bridge sends (OUT) | `__app_modules/learning/piano/browser/PianoKiosk/bridgeMidiOut.js` |
+| Page side of the app's sequencer and recorder | `__app_modules/learning/piano/browser/PianoKiosk/pianoTransport.js` · `modes/Studio/useStudioPlayback.js` · `modes/Studio/useStudioRecorder.js` |
+| App sequencer, recorder, echo drop, timing stats | `_extensions/daylight-android/capabilities/midi-bridge/payload/src/main/java/dev/daylightstation/daylight/cap/midibridge/{Sequencer,BridgeRecorder,EchoLedger,TimingStats}.java` |
 | MIDI context: adaptive IN, auto-connect, `midiHealth` | `__app_modules/learning/piano/browser/PianoKiosk/PianoMidiContext.jsx` |
 | MIDI monitor byte decoder | `__app_modules/learning/piano/browser/PianoKiosk/midiDecode.js` |
 | Note store / history | `__app_modules/learning/piano/browser/PianoKiosk/noteStore.js` · `__app_modules/learning/piano/browser/noteHistory.js` |

@@ -8,6 +8,7 @@ import {
 import { createNoteStore } from './noteStore.js';
 import { resolveNoteTime, webMidiEventEpochMs } from './noteTime.js';
 import { bridgeSendMidi, bridgeSendMidiAt, bridgeOutUp } from './bridgeMidiOut.js';
+import { createLagWindow } from './lagWindow.js';
 
 const STORAGE_KEY = 'piano-kiosk-midi-input-id';
 
@@ -55,10 +56,14 @@ function logger() {
   return _logger;
 }
 
+// Every bridge note's delivery lag, reported as one summary per minute.
+const bridgeLag = createLagWindow();
+
 // Resolve the time a hardware note is stored under (event time when trusted,
 // else receipt) and report on it: an untimed/skewed note is a sampled warn, and
-// the bridge's delivery lag (receipt - event) is a sampled info so grading
-// drift can be read from the log store. Returns the epoch ms to store.
+// the bridge's delivery lag (receipt - event) goes into a per-minute summary
+// (piano.input.bridge-lag.minute) so grading drift can be read from the log
+// store. Returns the epoch ms to store.
 export function stampNote(eventTime, source) {
   const receipt = Date.now();
   const r = resolveNoteTime(eventTime, receipt);
@@ -69,7 +74,8 @@ export function stampNote(eventTime, source) {
       skewMs: typeof eventTime === 'number' && Number.isFinite(eventTime) ? receipt - eventTime : null,
     }, { maxPerMinute: 6, aggregate: true, level: 'warn' });
   } else if (source === 'bridge') {
-    logger().sampled('piano.input.bridge-lag', { lagMs: r.lagMs }, { maxPerMinute: 6, aggregate: true });
+    const minute = bridgeLag.record(r.lagMs, receipt);
+    if (minute) logger().info('piano.input.bridge-lag.minute', minute);
   }
   return r.time;
 }
