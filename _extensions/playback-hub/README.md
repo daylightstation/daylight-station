@@ -623,7 +623,10 @@ the system bus for BlueZ `PropertiesChanged` under each entry's device path:
 `MediaPlayer1` Status/Track/Position, `MediaTransport1` State, `Device1`
 Connected, `MediaControl1` Player/Connected. A burst of signals for one source
 (play/pause sends Position, Status, Position within ~50 ms) becomes one
-`intake` event 150 ms after the first. The backend holds
+`intake` event 150 ms after the first. Position-only updates, which a playing
+phone sends every few hundred ms, wait 1 s instead, so playback yields about
+one event a second; any other change cuts a pending Position wait to 150 ms.
+The backend holds
 `/api/intake/events` open to react at once and keeps polling `/api/intake`
 as a slow fallback. Without `python3-dbus` / `python3-gi` or a system bus,
 `web.py` logs `intake.events.unavailable <err>` once and serves the stream

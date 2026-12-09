@@ -38,26 +38,38 @@ def relevant(interface, changed_keys):
     return bool(wanted) and any(str(k) in wanted for k in changed_keys or ())
 
 
+def position_only(interface, changed_keys):
+    """True when the only relevant change is a player's Position."""
+    keys = {str(k) for k in changed_keys or ()} & RELEVANT.get(str(interface), set())
+    return str(interface) == "org.bluez.MediaPlayer1" and keys == {"Position"}
+
+
 class Broadcaster:
     """Thread-safe fan-out of source ids to subscriber queues.
 
-    notify() opens a debounce window per source (the first notify starts a
-    timer; later ones inside the window are absorbed) and the id is emitted
-    once when the window closes. A fixed window rather than a trailing one:
-    latency is bounded at debounce_s even if signals keep coming. Subscribers
-    read the current state when they handle the event, so the changes that
-    arrived during the window are included.
+    notify() opens a debounce window per source and the id is emitted once
+    when it closes. The window depends on what changed: Position-only
+    updates (the phone sends them every few hundred ms while playing) wait
+    `position_debounce_s`; anything else (Status, Track, State, Connected,
+    Player) waits `debounce_s`, and pulls in a pending Position window, so a
+    status change is never held back by one. A notify never pushes a pending
+    deadline later. Fixed windows, not trailing ones: latency is bounded
+    even if signals keep coming. Subscribers read the current state when
+    they handle the event, so changes inside the window are included.
 
     Queues are bounded; a full queue drops its oldest id so a slow client
     never blocks the D-Bus thread."""
 
-    def __init__(self, debounce_s=0.15, maxsize=64, timer=threading.Timer):
+    def __init__(self, debounce_s=0.15, position_debounce_s=1.0, maxsize=64,
+                 timer=threading.Timer, clock=time.monotonic):
         self.debounce_s = debounce_s
+        self.position_debounce_s = position_debounce_s
         self.maxsize = maxsize
         self._timer = timer
+        self._clock = clock
         self._lock = threading.Lock()
         self._subs = []
-        self._pending = {}  # source id -> open timer
+        self._pending = {}  # source id -> (timer, deadline, token)
 
     def subscribe(self):
         q = queue.Queue(maxsize=self.maxsize)
@@ -74,18 +86,27 @@ class Broadcaster:
         with self._lock:
             return len(self._subs)
 
-    def notify(self, source_id):
+    def notify(self, source_id, position_only=False):
+        window = self.position_debounce_s if position_only else self.debounce_s
         with self._lock:
-            if source_id in self._pending:
-                return
-            t = self._timer(self.debounce_s, self._emit, (source_id,))
+            deadline = self._clock() + window
+            pending = self._pending.get(source_id)
+            if pending is not None:
+                if deadline >= pending[1]:
+                    return  # the open window closes sooner; it covers this
+                pending[0].cancel()
+            token = object()  # tells this window from a cancelled one
+            t = self._timer(window, self._emit, (source_id, token))
             t.daemon = True
-            self._pending[source_id] = t
+            self._pending[source_id] = (t, deadline, token)
         t.start()
 
-    def _emit(self, source_id):
+    def _emit(self, source_id, token):
         with self._lock:
-            self._pending.pop(source_id, None)
+            pending = self._pending.get(source_id)
+            if pending is None or pending[2] is not token:
+                return  # a cancelled timer that fired anyway
+            del self._pending[source_id]
             subs = list(self._subs)
         for q in subs:
             _put_drop_oldest(q, source_id)
@@ -148,7 +169,7 @@ def start_dbus_watcher(get_entries, broadcaster, log=print, importer=_import_dbu
                 return
             sid = source_for_path(get_entries(), path)
             if sid:
-                broadcaster.notify(sid)
+                broadcaster.notify(sid, position_only=position_only(interface, keys))
         except Exception as err:
             log("intake.events.handler.failed %s" % err)
 

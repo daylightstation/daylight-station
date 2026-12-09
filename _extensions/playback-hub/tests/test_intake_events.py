@@ -64,11 +64,15 @@ class FakeTimer:
     def __init__(self, interval, fn, args=()):
         self.interval, self.fn, self.args = interval, fn, args
         self.started = False
+        self.cancelled = False
         self.daemon = False
         FakeTimer.made.append(self)
 
     def start(self):
         self.started = True
+
+    def cancel(self):
+        self.cancelled = True
 
     def fire(self):
         self.fn(*self.args)
@@ -137,6 +141,84 @@ try:
 except queue.Empty:
     extra = None
 check(extra is None, "real timer coalesced the burst")
+
+
+# --- what changed sets the window ---
+class Clock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+def live(timers):
+    return [t for t in timers if not t.cancelled]
+
+
+clk = Clock()
+FakeTimer.made = []
+b = ev.Broadcaster(debounce_s=0.15, position_debounce_s=1.0, timer=FakeTimer, clock=clk)
+q = b.subscribe()
+# Position-only updates every 0.3 s across 0.9 s -> one window, one event
+for i in range(4):
+    clk.t = 100.0 + 0.3 * i
+    b.notify("kc-s24", position_only=True)
+check(len(FakeTimer.made) == 1 and FakeTimer.made[0].interval == 1.0,
+      f"Position-only burst over 0.9 s -> one 1.0 s window {[t.interval for t in FakeTimer.made]}")
+check(drain(q) == [], "nothing before the Position window closes")
+FakeTimer.made[0].fire()
+check(drain(q) == ["kc-s24"], "Position burst -> one event")
+
+# Status during a pending Position window: emitted within 0.15 s
+FakeTimer.made = []
+clk.t = 200.0
+b.notify("kc-s24", position_only=True)
+clk.t = 200.2
+b.notify("kc-s24")  # Status
+pos_t = FakeTimer.made[0]
+check(pos_t.cancelled, "pending Position window cancelled")
+fast = live(FakeTimer.made)
+check(len(fast) == 1 and fast[0].interval == 0.15 and fast[0].started,
+      f"Status re-arms at 0.15 s {[(t.interval, t.cancelled) for t in FakeTimer.made]}")
+pos_t.fire()  # a cancelled timer that fires anyway (race) emits nothing
+check(drain(q) == [], "stale Position timer emits nothing")
+fast[0].fire()
+check(drain(q) == ["kc-s24"], "Status emitted from the short window")
+# more Position after that opens a fresh slow window
+clk.t = 200.4
+b.notify("kc-s24", position_only=True)
+check(FakeTimer.made[-1].interval == 1.0 and not FakeTimer.made[-1].cancelled, "fresh Position window")
+FakeTimer.made[-1].fire()
+drain(q)
+
+# Position inside a pending Status window does not stretch it
+FakeTimer.made = []
+clk.t = 300.0
+b.notify("kc-s24")
+clk.t = 300.05
+b.notify("kc-s24", position_only=True)
+check(len(FakeTimer.made) == 1 and not FakeTimer.made[0].cancelled and FakeTimer.made[0].interval == 0.15,
+      "Position during a Status window keeps the short window")
+# a Status during a Status window keeps the earlier deadline
+clk.t = 300.1
+b.notify("kc-s24")
+check(len(FakeTimer.made) == 1, "Status during Status window absorbed")
+FakeTimer.made[0].fire()
+check(drain(q) == ["kc-s24"], "one event")
+
+# two sources independent
+FakeTimer.made = []
+clk.t = 400.0
+b.notify("kc-s24", position_only=True)
+b.notify("other")
+check(len(FakeTimer.made) == 2 and not any(t.cancelled for t in FakeTimer.made),
+      "a Status on one source leaves the other's Position window alone")
+byint = {t.interval: t for t in FakeTimer.made}
+byint[0.15].fire()
+check(drain(q) == ["other"], "fast source emitted alone")
+byint[1.0].fire()
+check(drain(q) == ["kc-s24"], "slow source emitted on its own window")
 
 
 # --- start_dbus_watcher ---
@@ -229,9 +311,11 @@ class SyncThread:
 
 
 notified = []
+flags = []
 class SpyBroadcaster:
-    def notify(self, sid):
+    def notify(self, sid, position_only=False):
         notified.append(sid)
+        flags.append(position_only)
 
 
 # bus unavailable at start: logged once, no thread
@@ -277,6 +361,12 @@ handler("org.bluez.MediaPlayer1", {"Shuffle": "off"}, [], path=DEV + "/player0")
 handler("org.bluez.MediaPlayer1", {"Status": "paused"}, [], path="/org/bluez/hci8/dev_AA_BB_CC_DD_EE_FF/player0")
 handler("org.bluez.MediaPlayer1", {}, ["Track"], path=DEV + "/player0")
 check(notified == ["kc-s24", "kc-s24", "other", "kc-s24"], f"handler maps and filters {notified}")
+check(flags == [False, False, False, False], f"non-Position changes are not position_only {flags}")
+notified.clear(); flags.clear()
+handler("org.bluez.MediaPlayer1", {"Position": 1}, [], path=DEV + "/player0")
+handler("org.bluez.MediaPlayer1", {"Position": 2, "Shuffle": "off"}, [], path=DEV + "/player0")
+handler("org.bluez.MediaPlayer1", {"Position": 3, "Status": "playing"}, [], path=DEV + "/player0")
+check(flags == [True, True, False], f"position_only only when Position is the only relevant key {flags}")
 
 # a loop that returns without a disconnection is logged as exited
 bus3 = FakeBus("bus3")
