@@ -114,11 +114,19 @@ final class HomeScreen implements HomeController {
      */
     private LinearLayout openBar;
     private TextView openLine;
-    private View openPhone, switchUser, lockNow, endKid;
+    private View openPhone, switchUser, endKid, notYet;
+    /** Main thread only. End and lock was tapped once: the bar asks before it ends. */
+    private boolean confirming;
+    /** Main thread only. "Lock" by the padlock while it is open: the padlock is the Lock control. */
+    private TextView lockCaption;
+    private final KidSpace.Kid kid;
+    /** Main thread only. The child's space over the home while their space session runs. */
+    private KidSpace space;
 
     HomeScreen(Status status, Runnable screenOff, Panels panels, java.util.function.Supplier<String> keyEdge,
-               ParentMenu.Actions parentActions, Opened opened) {
+               ParentMenu.Actions parentActions, Opened opened, KidSpace.Kid kid) {
         this.opened = opened;
+        this.kid = kid;
         this.status = status;
         this.screenOff = screenOff;
         this.panels = panels;
@@ -167,7 +175,7 @@ final class HomeScreen implements HomeController {
         float r = Space.px(stage.getContext(), DRIFT_DP);
         for (int i = 0; i < stage.getChildCount(); i++) {
             View v = stage.getChildAt(i);
-            if (v == padlock || ParentMenu.OVERLAY_TAG.equals(v.getTag())) continue;
+            if (v == padlock || v == lockCaption || ParentMenu.OVERLAY_TAG.equals(v.getTag())) continue;
             if (animate) v.animate().translationX(d[0] * r).translationY(d[1] * r).setDuration(2000).start();
             else { v.setTranslationX(d[0] * r); v.setTranslationY(d[1] * r); }
         }
@@ -213,6 +221,12 @@ final class HomeScreen implements HomeController {
         int m = Space.px(a, Space.S);
         lp.setMargins(m, m, m, m);
         padlock.setLayoutParams(lp);
+        if (lockCaption != null) {
+            FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, gravity);
+            int off = padlockPx + m;
+            cp.setMargins(edge.equals("left") ? off : m, edge.equals("top") ? off : m, edge.equals("right") ? off : m, edge.equals("bottom") ? off : m);
+            lockCaption.setLayoutParams(cp);
+        }
         // The panels keep a band free along that edge.
         int band = padlockPx + 2 * m;
         for (View v : panelViews) {
@@ -280,9 +294,12 @@ final class HomeScreen implements HomeController {
         switchUser = pill(a, theme, "Switch user", false, "home.parent.switch", v -> {
             if (opened.forWhom() != null && parent != null) parent.openWho();
         });
-        lockNow = pill(a, theme, "Lock", false, "home.parent.lock", v -> opened.lock());
-        endKid = pill(a, theme, "End and lock", false, "home.kid.end", v -> confirmEndKid(a));
-        for (View b : new View[] { openPhone, switchUser, lockNow, endKid }) {
+        endKid = pill(a, theme, "End and lock", false, "home.kid.end", v -> {
+            if (confirming) { confirming = false; opened.endKid(); refresh(); }
+            else { confirming = true; refresh(); }
+        });
+        notYet = pill(a, theme, "Not yet", false, "home.kid.end_cancelled", v -> { confirming = false; refresh(); });
+        for (View b : new View[] { openPhone, switchUser, notYet, endKid }) {
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             bp.setMarginStart(Space.px(a, Space.S));
             bp.setMarginEnd(Space.px(a, Space.S));
@@ -307,9 +324,17 @@ final class HomeScreen implements HomeController {
         padlock = new Padlock(a, theme.inkMuted, theme.primary, theme.background);
         frame.addView(padlock, new FrameLayout.LayoutParams(padlockPx, padlockPx, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         padlock.setOpen(unlocked, true);
-        // A long press on the padlock asks for the parent code; a tap does nothing.
+        lockCaption = theme.text(a, "Lock", DaylightTheme.Type.LABEL, theme.primary, true);
+        lockCaption.setGravity(Gravity.CENTER);
+        lockCaption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        lockCaption.setOnClickListener(v -> padlock.performClick());
+        frame.addView(lockCaption, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        // Open for an adult, a tap on the padlock locks (it reads "Lock" then). Locked, or a
+        // child's session, a long press asks for the parent code.
+        padlock.setOnClickListener(v -> { if (opened.forWhom() != null) opened.lock(); });
         parent = new ParentMenu(a, frame, parentActions);
-        // Locked, or a child's session: the code. Open for an adult, the open bar has the controls.
+        space = new KidSpace(a, kid, parent);
+        frame.addView(space.root, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         padlock.setOnLongClickListener(v -> {
             if (opened.forWhom() == null && parent != null && !parent.isOpen()) parent.openPad();
             return true;
@@ -338,28 +363,25 @@ final class HomeScreen implements HomeController {
         return b;
     }
 
-    private void confirmEndKid(Activity a) {
-        String kid = opened.kid();
-        if (kid == null) return;
-        new android.app.AlertDialog.Builder(a)
-                .setMessage("End " + kid + "'s time and lock the tablet?")
-                .setPositiveButton("End and lock", (d, w) -> opened.endKid())
-                .setNegativeButton("Not yet", null)
-                .show();
-    }
-
     /** Main thread. */
     void refresh() {
         if (openBar != null) {
             String who = opened.forWhom();
             String kid = who == null ? opened.kid() : null;
-            openLine.setText(who != null ? "Open for " + who : kid != null ? kid + "'s time" : "");
+            if (kid == null) confirming = false;
+            openLine.setText(who != null ? "Open for " + who
+                    : kid != null ? (confirming ? "End " + kid + "'s time and lock the tablet?" : kid + "'s time") : "");
             openBar.setVisibility(who == null && kid == null ? View.GONE : View.VISIBLE);
             openPhone.setVisibility(who != null ? View.VISIBLE : View.GONE);
             switchUser.setVisibility(who != null ? View.VISIBLE : View.GONE);
-            lockNow.setVisibility(who != null ? View.VISIBLE : View.GONE);
+            lockCaption.setVisibility(who != null ? View.VISIBLE : View.GONE);
             endKid.setVisibility(kid != null ? View.VISIBLE : View.GONE);
+            notYet.setVisibility(kid != null && confirming ? View.VISIBLE : View.GONE);
+            ((TextView) endKid).setTextColor(confirming ? DaylightTheme.of(endKid.getContext()).onPrimary : DaylightTheme.of(endKid.getContext()).ink);
+            endKid.setBackground(DaylightTheme.of(endKid.getContext()).pressable(DaylightTheme.round(confirming ? DaylightTheme.of(endKid.getContext()).primary
+                    : DaylightTheme.of(endKid.getContext()).surfaceVariant, DaylightTheme.of(endKid.getContext()).radius(DaylightTheme.Radius.LARGE))));
         }
+        if (space != null) space.refresh();
         TextView v = line;
         if (v == null) return;
         String s = status.line();
@@ -486,6 +508,9 @@ final class HomeScreen implements HomeController {
         padlock = null;
         if (parent != null) parent.shutdown();
         parent = null;
+        if (space != null) space.shutdown();
+        space = null;
+        lockCaption = null;
         layers = new ImageView[0][];
     }
 

@@ -67,7 +67,7 @@ public class HomeActivity extends Activity implements HomeHost {
         setShowWhenLocked(true);
         UiTelemetry.install(this);
         // The home draws its own Lock control (the payload's open bar).
-        dev.daylightstation.daylight.shellkit.LockChip.skip(getClass().getName());
+        dev.daylightstation.daylight.shellkit.LockControl.ownSlot(getClass().getName());
         root = new FrameLayout(this);
         setContentView(root);
         showFallback("Starting up");

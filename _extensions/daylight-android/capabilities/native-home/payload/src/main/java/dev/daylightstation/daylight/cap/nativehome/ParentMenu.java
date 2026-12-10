@@ -11,7 +11,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.ImageView;
@@ -23,8 +22,6 @@ import dev.daylightstation.daylight.shellkit.DaylightTheme;
 import dev.daylightstation.daylight.shellkit.Space;
 import dev.daylightstation.daylight.shellkit.UiTelemetry;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 import java.util.List;
 
@@ -33,21 +30,18 @@ import java.util.List;
  * six-digit pad; a right code goes straight to "Who's there?", the whole household with
  * their faces:
  *
- *   a child   what (a game on this tablet, or a video when home answers) and how long
- *             (15, 30, 60 min), which starts their timed session; while a session runs,
- *             its time left, More time and End
+ *   a child   straight into their space (KidSpace), with its timer running
  *   an adult  no session and no timer: the tablet opens for them (the phone app's own
- *             screens), until they lock it or it goes idle (the capability's part)
+ *             screens), until they lock it or it sleeps too long (the capability's part)
  *
- * The pad is secret to telemetry (UiTelemetry.secret): no touch on it is recorded, so no
- * digit can reach the log. Each sheet reports itself as a screen (parent.pad, parent.who,
- * parent.what). It closes itself after IDLE_MS with no touch. Every slow step runs off the
- * main thread. Main thread only otherwise.
+ * The pad is also the code asked inside a child's space ({@link #openPad(Runnable)}).
+ * It is secret to telemetry (UiTelemetry.secret): no touch on it is recorded, so no digit
+ * can reach the log. Each sheet reports itself as a screen (parent.pad, parent.who). It
+ * closes itself after IDLE_MS with no touch. Every slow step runs off the main thread.
+ * Main thread only otherwise.
  */
 final class ParentMenu {
     static final long IDLE_MS = 60_000;
-    static final int[] MINUTES = { 15, 30, 60 };
-    static final int MORE_MINUTES = 15;
     static final String OVERLAY_TAG = "parent-menu";
     static final String COMPONENT = "home";
 
@@ -60,22 +54,10 @@ final class ParentMenu {
         List<Roster.Person> people();
         /** The calendar year now, for who is an adult. */
         int yearNow();
-        /** [{gameId, title, system, art?}] downloaded on this tablet. */
-        JSONArray games();
-        /** Whether home answers now. */
-        boolean online();
-        /** [{ref, title, thumbnail?}] for a search; throws when home does not answer. */
-        JSONArray searchVideos(String text) throws Exception;
-        /** Null when the session started, else why not. */
-        String startSession(String forId, String kind, String ref, String title, int minutes);
-        /** The running session ({for, experience{title}, remainingMs}), or null. */
-        JSONObject activeSession();
-        /** Null when it ended, else why not. */
-        String endSession();
-        /** Null when the running session got the minutes, else why not. */
-        String moreTime(int minutes);
         /** Open the tablet for an adult. Null when it opened, else why not. */
         String openFor(String adultId);
+        /** A child's space, its timer started. Null when it opened, else why not. */
+        String openSpace(String childId);
         /** A telemetry event of the parent flow ("home.parent.<name>"). Never a digit of the code. */
         void event(String name, Object... keyValues);
     }
@@ -93,8 +75,6 @@ final class ParentMenu {
     private final Runnable idle = this::close;
     private FrameLayout overlay;
     private LinearLayout sheet;
-    private Roster.Person who;
-    private int minutes = MINUTES[1];
     /** The sheet showing, as a telemetry screen name, and since when (elapsed ms). */
     private String screen;
     private long screenSince;
@@ -106,11 +86,42 @@ final class ParentMenu {
         this.actions = actions;
     }
 
-    boolean isOpen() { return overlay != null; }
+    /** The pad held in a card of a screen (the child's space), not over the home. */
+    private android.view.ViewGroup inline;
+    private Runnable inlineClosed;
+
+    boolean isOpen() { return overlay != null || inline != null; }
+
+    /** Main thread: the sheet is up, over the home or in its card. */
+    private boolean up() { return overlay != null || inline != null; }
+
+    /**
+     * The pad in {@code card}, a part of the screen that holds it: the screen keeps its own
+     * layout, the card shows the pad. {@code closed} runs when it closes, opened or not.
+     */
+    void openPadIn(android.view.ViewGroup card, Runnable onOpen, Runnable closed) {
+        close();
+        inline = card;
+        inlineClosed = closed;
+        openPad(onOpen);
+    }
 
     // ── the frame ────────────────────────────────────────────────────────────
 
     private void frame(String title, String screenName) {
+        if (inline != null) {
+            shown(screenName);
+            inline.removeAllViews();
+            sheet = new LinearLayout(a);
+            sheet.setOrientation(LinearLayout.VERTICAL);
+            int pad = Space.px(a, Space.L);
+            sheet.setPadding(pad, pad, pad, pad);
+            sheet.addView(head(title));
+            inline.addView(sheet, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            inline.setVisibility(View.VISIBLE);
+            touched();
+            return;
+        }
         if (overlay == null) {
             overlay = new FrameLayout(a) {
                 @Override public boolean onInterceptTouchEvent(MotionEvent e) {
@@ -133,7 +144,21 @@ final class ParentMenu {
         int pad = Space.px(a, Space.XL);
         sheet.setPadding(pad, pad, pad, pad);
         sheet.setBackground(DaylightTheme.round(theme.surface, theme.radius(DaylightTheme.Radius.MEDIUM)));
-        sheet.setElevation(Space.px(a, 6));
+        // The card is the scroll's own rounded shape, shadow and all: no square corner shows behind it.
+        scroll.setBackground(DaylightTheme.round(theme.surface, theme.radius(DaylightTheme.Radius.MEDIUM)));
+        scroll.setClipToOutline(true);
+        scroll.setElevation(Space.px(a, 6));
+        sheet.addView(head(title));
+        scroll.addView(sheet);
+        int shorter = Math.min(stage.getWidth(), stage.getHeight());
+        int width = Math.min(Space.px(a, 640), (int) (shorter * 0.92f));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        overlay.addView(scroll, lp);
+        touched();
+    }
+
+    /** The sheet's head: its title and Close. */
+    private LinearLayout head(String title) {
         LinearLayout head = new LinearLayout(a);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -146,13 +171,7 @@ final class ParentMenu {
         UiTelemetry.tag(x, "home.parent.close");
         x.setOnClickListener(v -> close());
         head.addView(x, new LinearLayout.LayoutParams(Space.px(a, 48), Space.px(a, 48)));
-        sheet.addView(head);
-        scroll.addView(sheet);
-        int shorter = Math.min(stage.getWidth(), stage.getHeight());
-        int width = Math.min(Space.px(a, 640), (int) (shorter * 0.92f));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        overlay.addView(scroll, lp);
-        touched();
+        return head;
     }
 
     /** The sheet now showing, as a screen: the one before it is hidden. */
@@ -180,7 +199,14 @@ final class ParentMenu {
         if (overlay != null) stage.removeView(overlay);
         overlay = null;
         sheet = null;
-        who = null;
+        if (inline != null) {
+            inline.removeAllViews();
+            inline.setVisibility(View.GONE);
+            Runnable c = inlineClosed;
+            inline = null;
+            inlineClosed = null;
+            if (c != null) ui.post(c);
+        }
         hidden();
         hideKeyboard();
     }
@@ -218,13 +244,17 @@ final class ParentMenu {
             Runnable then;
             try { then = job.call(); } catch (Exception e) { then = null; }
             final Runnable done = then;
-            if (done != null) ui.post(() -> { if (overlay != null) done.run(); });
+            if (done != null) ui.post(() -> { if (up()) done.run(); });
         });
     }
 
     // ── the pad ──────────────────────────────────────────────────────────────
 
-    void openPad() {
+    /** The pad, then Who's there. */
+    void openPad() { openPad(this::openWho); }
+
+    /** The pad; a right code runs {@code onOpen} (on the main thread, the sheet still up). */
+    void openPad(Runnable onOpen) {
         frame("Parent code", "parent.pad");
         line("The six digits from your phone", DaylightTheme.Type.BODY, theme.inkMuted);
         final CodePad pad = new CodePad(Totp.DIGITS);
@@ -251,7 +281,7 @@ final class ParentMenu {
         paint.run();
         final Runnable lockedLine = new Runnable() {
             @Override public void run() {
-                if (overlay == null) return;
+                if (!up()) return;
                 long left = actions.lockedOutUntil() - System.currentTimeMillis();
                 if (left > 0) {
                     message.setText("Too many wrong codes. Try again in " + ((left + 999) / 1000) + " s");
@@ -290,7 +320,7 @@ final class ParentMenu {
                         return () -> {
                             paint.run();
                             switch (r) {
-                                case "open": openWho(); break;
+                                case "open": onOpen.run(); break;
                                 case "locked": lockedLine.run(); break;
                                 case "not_set_up": message.setText("The parent code is not set up on this tablet"); break;
                                 default:
@@ -308,13 +338,6 @@ final class ParentMenu {
         kp.topMargin = Space.px(a, Space.S);
         sheet.addView(keys, kp);
     }
-
-    private String nameOf(String id) {
-        for (Roster.Person p : actions.people()) if (p.id.equals(id)) return p.shown();
-        return id;
-    }
-
-    // ── who's there ──────────────────────────────────────────────────────────
 
     void openWho() {
         frame("Who's there?", "parent.who");
@@ -351,7 +374,7 @@ final class ParentMenu {
             card.setOnClickListener(v -> {
                 actions.event("who_picked", "for", p.id, "adult", adult);
                 if (adult) openForAdult(p);
-                else openWhat(p);
+                else openSpaceFor(p);
             });
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
             lp.width = cardW;
@@ -362,6 +385,16 @@ final class ParentMenu {
         gp.gravity = Gravity.CENTER_HORIZONTAL;
         gp.topMargin = Space.px(a, Space.L);
         sheet.addView(grid, gp);
+    }
+
+    private void openSpaceFor(Roster.Person p) {
+        later(() -> {
+            String failed = actions.openSpace(p.id);
+            return () -> {
+                if (failed == null) close();
+                else line("Not opened: " + failed, DaylightTheme.Type.BODY, theme.danger);
+            };
+        });
     }
 
     private void openForAdult(Roster.Person p) {
@@ -394,168 +427,6 @@ final class ParentMenu {
         }
         v.setLayoutParams(new LinearLayout.LayoutParams(size, size));
         return v;
-    }
-
-    // ── a child: what and how long, or the session running ──────────────────
-
-    void openWhat(Roster.Person p) {
-        who = p;
-        frame("For " + p.shown(), "parent.what");
-        final TextView running = line("", DaylightTheme.Type.BODY, theme.ink);
-        running.setVisibility(View.GONE);
-        final LinearLayout sessionRows = new LinearLayout(a);
-        sessionRows.setOrientation(LinearLayout.VERTICAL);
-        sessionRows.setVisibility(View.GONE);
-        sheet.addView(sessionRows);
-        later(() -> {
-            JSONObject s = actions.activeSession();
-            return () -> {
-                if (s == null) return;
-                JSONObject x = s.optJSONObject("experience");
-                long min = (s.optLong("remainingMs") + 59_999) / 60_000;
-                running.setText("Now: " + nameOf(s.optString("for")) + ", "
-                        + (x == null ? "" : x.optString("title", x.optString("ref"))) + ", " + min + " min left");
-                running.setVisibility(View.VISIBLE);
-                sessionRows.setVisibility(View.VISIBLE);
-            };
-        });
-        LinearLayout keep = sheet;
-        sheet = sessionRows;
-        row("More time (+" + MORE_MINUTES + " min)", "home.parent.more_time", v -> later(() -> {
-            String failed = actions.moreTime(MORE_MINUTES);
-            return () -> { if (failed == null) openWhat(p); else running.setText("No more time: " + failed); };
-        }));
-        row("End the session", "home.parent.end", v -> later(() -> {
-            String failed = actions.endSession();
-            return () -> { if (failed == null) openWhat(p); else running.setText("Not ended: " + failed); };
-        }));
-        sheet = keep;
-
-        LinearLayout chips = new LinearLayout(a);
-        chips.setOrientation(LinearLayout.HORIZONTAL);
-        chips.setPadding(0, Space.px(a, Space.M), 0, 0);
-        final TextView[] chip = new TextView[MINUTES.length];
-        final Runnable paint = () -> {
-            for (int i = 0; i < chip.length; i++) {
-                boolean on = MINUTES[i] == minutes;
-                chip[i].setTextColor(on ? theme.onPrimary : theme.ink);
-                chip[i].setBackground(theme.pressable(DaylightTheme.round(on ? theme.primary : theme.surfaceVariant, theme.radius(DaylightTheme.Radius.LARGE))));
-            }
-        };
-        for (int i = 0; i < MINUTES.length; i++) {
-            final int m = MINUTES[i];
-            chip[i] = theme.text(a, m + " min", DaylightTheme.Type.LABEL, theme.ink, true);
-            chip[i].setGravity(Gravity.CENTER);
-            chip[i].setMinHeight(Space.px(a, 44));
-            int ph = Space.px(a, Space.L);
-            chip[i].setPadding(ph, 0, ph, 0);
-            UiTelemetry.tag(chip[i], "home.parent.minutes");
-            chip[i].setOnClickListener(v -> { minutes = m; paint.run(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = Space.px(a, Space.S);
-            chips.addView(chip[i], lp);
-        }
-        paint.run();
-        line("How long", DaylightTheme.Type.LABEL, theme.inkMuted).setPadding(0, Space.px(a, Space.L), 0, 0);
-        sheet.addView(chips);
-        final TextView status = theme.text(a, "", DaylightTheme.Type.BODY, theme.danger, false);
-        status.setPadding(0, Space.px(a, Space.S), 0, 0);
-        sheet.addView(status);
-
-        line("Games on this tablet", DaylightTheme.Type.LABEL, theme.inkMuted).setPadding(0, Space.px(a, Space.L), 0, 0);
-        JSONArray games = actions.games();
-        if (games.length() == 0) line("No game is downloaded on this tablet", DaylightTheme.Type.BODY, theme.inkMuted);
-        for (int i = 0; i < games.length(); i++) {
-            JSONObject g = games.optJSONObject(i);
-            if (g == null) continue;
-            String title = g.optString("title", g.optString("gameId"));
-            TextView r = row(title, "home.parent.game", v -> start(status, "game", g.optString("gameId"), title));
-            String art = g.optString("art", "");
-            if (!art.isEmpty()) {
-                Bitmap b = BitmapFactory.decodeFile(art);
-                if (b != null) {
-                    int s = Space.px(a, 40);
-                    android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(a.getResources(), Bitmap.createScaledBitmap(b, s, s * b.getHeight() / Math.max(1, b.getWidth()), true));
-                    r.setCompoundDrawablesRelativeWithIntrinsicBounds(d, null, null, null);
-                    r.setCompoundDrawablePadding(Space.px(a, Space.M));
-                }
-            }
-        }
-
-        line("Videos", DaylightTheme.Type.LABEL, theme.inkMuted).setPadding(0, Space.px(a, Space.L), 0, 0);
-        final TextView videoNote = line("Checking whether home answers...", DaylightTheme.Type.BODY, theme.inkMuted);
-        final LinearLayout search = new LinearLayout(a);
-        search.setOrientation(LinearLayout.HORIZONTAL);
-        search.setVisibility(View.GONE);
-        final EditText q = new EditText(a);
-        theme.style(q, DaylightTheme.Type.BODY, theme.ink, false);
-        q.setHint("Search for a video");
-        q.setSingleLine(true);
-        search.addView(q, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView go = theme.text(a, "Search", DaylightTheme.Type.LABEL, theme.onPrimary, true);
-        go.setGravity(Gravity.CENTER);
-        int ph = Space.px(a, Space.L);
-        go.setPadding(ph, 0, ph, 0);
-        go.setMinHeight(Space.px(a, 44));
-        go.setBackground(theme.pressable(DaylightTheme.round(theme.primary, theme.radius(DaylightTheme.Radius.LARGE))));
-        UiTelemetry.tag(go, "home.parent.video_search");
-        search.addView(go);
-        sheet.addView(search);
-        final LinearLayout results = new LinearLayout(a);
-        results.setOrientation(LinearLayout.VERTICAL);
-        sheet.addView(results);
-        go.setOnClickListener(v -> {
-            String text = q.getText().toString().trim();
-            if (text.isEmpty()) return;
-            hideKeyboard();
-            videoNote.setText("Searching...");
-            later(() -> {
-                JSONArray found;
-                try { found = actions.searchVideos(text); }
-                catch (Exception e) {
-                    actions.event("video_search", "failed", true);
-                    return () -> videoNote.setText("Home did not answer the search");
-                }
-                // The count, never what was typed.
-                actions.event("video_search", "results", found.length());
-                return () -> {
-                    results.removeAllViews();
-                    videoNote.setText(found.length() == 0 ? "Nothing found" : "");
-                    LinearLayout before = sheet;
-                    for (int i = 0; i < found.length(); i++) {
-                        JSONObject f = found.optJSONObject(i);
-                        if (f == null) continue;
-                        String title = f.optString("title", f.optString("ref"));
-                        sheet = results;
-                        row(title, "home.parent.video", x -> start(status, "video", f.optString("ref"), title));
-                        sheet = before;
-                    }
-                };
-            });
-        });
-        later(() -> {
-            boolean online = actions.online();
-            return () -> {
-                videoNote.setText(online ? "" : "Videos need home, and home does not answer now");
-                search.setVisibility(online ? View.VISIBLE : View.GONE);
-            };
-        });
-        row("Back", "home.parent.back", v -> openWho());
-    }
-
-    private void start(TextView status, String kind, String ref, String title) {
-        final Roster.Person p = who;
-        if (p == null) return;
-        final int m = minutes;
-        actions.event("item_picked", "for", p.id, "kind", kind, "ref", ref, "minutes", m);
-        status.setText("Starting...");
-        later(() -> {
-            String failed = actions.startSession(p.id, kind, ref, title, m);
-            return () -> {
-                if (failed == null) close();
-                else status.setText("Not started: " + failed);
-            };
-        });
     }
 
     private void hideKeyboard() {

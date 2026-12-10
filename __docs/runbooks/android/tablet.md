@@ -372,13 +372,22 @@ the placeholder and build again. `tablet get /home` shows `parentUnlock.configur
 lockout. "Who's there?" needs `GET /api/v1/household/roster` on the backend
 (added with build 42); until home has it, the sheet says the faces have not arrived.
 
-From build 44 the code goes straight to "Who's there?". A child's face starts their timed
-session (or shows the running one with More time and End). An adult's face opens the tablet
-with the phone app's screens until Lock (on the home, and a pill on every other screen), or
+From build 44 the code goes straight to "Who's there?". From build 46 a child's face opens
+their space with its timer running; the parent sets the time and hands over (see the
+Android reference for the shelves and the State Gates capabilities `tablet.music`,
+`tablet.stories` and `tablet.games.play`, and the approvals type `tablet.games`). An adult's
+face opens the tablet
+with the phone app's screens until Lock (the padlock on the home; on the other screens the
+last item of the navigation rail, the player's top bar, or a reserved rail or bar), or
 more than `home.parentSleepGraceSec` (90 s) asleep (build 45). Open, the home offers Switch
 user: a child's session with no code again. During a child's session, End and lock ends it. Wi-Fi and the running session are on the phone
 app's This device page (Devices, then the device icon). The tablet's device file lists
 `widgets` for those screens.
+
+The tablet's timing and shelves are settings in its device file, with these fallbacks:
+`home.screenOffSec` 120 (the device owner sets the system screen timeout from it),
+`home.parentSleepGraceSec` 90, `home.kidMinutes` 15, `home.kidStepMinutes` 5, and
+`home.kidMusic` / `home.kidStories` (content ids; empty hides the shelf's items).
 
 The padlock sits on the edge with the USB-C port (`home.keyEdge`, `bottom` by default, as the
 device's edge held in portrait). Check it against the tablet once and set `home.keyEdge` if

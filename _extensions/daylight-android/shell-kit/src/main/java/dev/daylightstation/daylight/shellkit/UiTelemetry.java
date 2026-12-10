@@ -296,7 +296,7 @@ public final class UiTelemetry {
             }
             @Override public void onActivityResumed(Activity a) {
                 front = a.getClass().getName();
-                try { LockChip.resumed(a); } catch (RuntimeException never) { /* the pill never breaks a screen */ }
+                try { LockControl.resumed(a); } catch (RuntimeException never) { /* the lock slot never breaks a screen */ }
                 for (java.util.function.Consumer<String> l : frontListeners) {
                     try { l.accept(front); } catch (RuntimeException never) { /* a listener never breaks a screen */ }
                 }

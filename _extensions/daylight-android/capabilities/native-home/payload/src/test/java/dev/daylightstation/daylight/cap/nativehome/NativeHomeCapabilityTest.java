@@ -462,22 +462,66 @@ public class NativeHomeCapabilityTest {
         assertEquals("locked", cap.parentForTest().tryCode(Totp.code(TEST_KEY, Totp.step(clock.now) + 1)));
     }
 
-    @Test public void aParentStartsASessionForAKidThatHomeSeesAsAnyOther() throws Exception {
+    @Test public void aParentOpensAChildsSpaceThatHomeSeesAsAnyOtherSession() throws Exception {
         locked();
-        assertNull(cap.parentForTest().startSession("kid-a", "game", "pokemon-red", "Pokemon Red", 30));
+        household();
+        assertNull(cap.parentForTest().openSpace("kid-a"));
         JSONObject s = TestCore.get(core, "/session");
         assertTrue(s.getBoolean("active"));
         JSONObject session = s.getJSONObject("session");
         assertEquals("kid-a", session.getString("for"));
+        assertEquals("space", session.getJSONObject("experience").getString("kind"));
         assertEquals("parent on device", session.getString("reason"));
-        assertEquals(30 * 60_000L, session.getLong("durationMs"));
+        assertEquals("home.kidMinutes, 15 by default", 15 * 60_000L, session.getLong("durationMs"));
         assertTrue("a device rev is from the wall clock", session.getLong("rev") >= clock.now);
+        assertTrue("nothing is launched: the space is the home", launched.isEmpty());
+        assertEquals("Kid A", cap.kidForTest().name());
+        assertTrue("the parent is present until the hand-over", cap.kidForTest().parentHere());
         // Home's next start, newer, still wins.
         JSONObject r = post("/session", game(session.getLong("rev") + 1, 60_000));
         assertEquals(200, r.getInt("_status"));
-        assertNull(cap.parentForTest().endSession());
+        assertNull("not a space any more", cap.kidForTest().id());
+        assertNotNull("never a space for an adult", cap.parentForTest().openSpace("parent-a"));
+        core.settings().set(NativeHomeCapability.KID_MINUTES, 25);
+        assertNull(cap.parentForTest().openSpace("kid-a"));
+        assertEquals(25 * 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
+    }
+
+    @Test public void theParentSetsTheTimeThenHandsOverAndOnlyTheCodeBringsThemBack() throws Exception {
+        locked();
+        household();
+        assertNull(cap.parentForTest().openSpace("kid-a"));
+        KidSpace.Kid kid = cap.kidForTest();
+        assertEquals(5, kid.stepMinutes());
+        assertNull(kid.adjust(5));
+        assertEquals(20 * 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
+        assertNull(kid.adjust(-60));
+        assertEquals("never under what is used plus a minute", 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
+        assertNull(kid.adjust(14));
+        kid.handOver();
+        assertFalse(kid.parentHere());
+        assertNotNull("the child cannot change the time", kid.adjust(5));
+        assertNotNull("nor play a game as if the parent were here", kid.playGame("pokemon-red", "Pokemon Red", "parent"));
+        assertTrue(events.toString(), events.stream().anyMatch(e -> e.startsWith("home.space.handed_over")));
+        kid.parentBack();
+        assertNull(kid.adjust(5));
+        assertEquals(20 * 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
+        // A game with the parent present: RetroArch joins the lock for the space's life.
+        assertNull(kid.playGame("pokemon-red", "Pokemon Red", "parent"));
+        assertEquals(java.util.Collections.singletonList("game g-gb-pokemon-red"), launched);
+        assertTrue(dpm.lockTaskPackages.contains("com.retroarch.ra32"));
+        assertNotNull("a game not on the tablet", kid.playGame("not-here", "Not here", "code"));
+        kid.endAndLock();
         assertFalse(TestCore.get(core, "/session").getBoolean("active"));
-        assertNotNull("a game not on the tablet is refused", cap.parentForTest().startSession("kid-a", "game", "not-here", "Not here", 15));
+        assertFalse("RetroArch leaves with the space", dpm.lockTaskPackages.contains("com.retroarch.ra32"));
+        assertNull(kid.id());
+    }
+
+    @Test public void theDeviceOwnerSetsTheScreenTimeoutFromTheSetting() throws Exception {
+        locked();
+        assertEquals("home.screenOffSec, 120 s by default", 120_000, dpm.screenOffTimeoutMs);
+        core.settings().set(NativeHomeCapability.SCREEN_OFF, 300);
+        assertEquals(300_000, dpm.screenOffTimeoutMs);
     }
 
     @Test public void aResumeWithAnotherAppInFrontBringsTheHomeForward() throws Exception {
@@ -596,9 +640,9 @@ public class NativeHomeCapabilityTest {
         household();
         cap.parentForTest().openFor("parent-a");
         assertTrue(cap.maySwitch());
-        assertNotNull("never a session for an adult", cap.parentForTest().startSession("parent-a", "game", "pokemon-red", "Pokemon Red", 30));
+        assertNotNull("never a space for an adult", cap.parentForTest().openSpace("parent-a"));
         assertEquals("parent-a", cap.openForId());
-        assertNull(cap.parentForTest().startSession("kid-a", "game", "pokemon-red", "Pokemon Red", 30));
+        assertNull(cap.parentForTest().openSpace("kid-a"));
         assertNull("the parent's state ends", cap.openForId());
         assertTrue(events.contains("home.parent.switched [from, parent-a, to, kid-a]"));
         assertEquals("kid-a", TestCore.get(core, "/session").getJSONObject("session").getString("for"));
@@ -634,7 +678,7 @@ public class NativeHomeCapabilityTest {
     @Test public void thisDevicesPortEndsAndExtendsTheSessionOnlyForAnAdult() throws Exception {
         locked();
         household();
-        assertNull(cap.parentForTest().startSession("kid-a", "game", "pokemon-red", "Pokemon Red", 30));
+        assertNull(cap.parentForTest().openSpace("kid-a"));
         JSONObject got = new JSONObject(cap.deviceRequest("{\"op\":\"get\"}"));
         assertFalse(got.getBoolean("open"));
         assertEquals("kid-a", got.getJSONObject("session").getString("for"));
@@ -645,7 +689,7 @@ public class NativeHomeCapabilityTest {
 
         cap.parentForTest().openFor("parent-a");
         assertTrue(new JSONObject(cap.deviceRequest("{\"op\":\"more\",\"minutes\":15}")).getBoolean("ok"));
-        assertEquals(45 * 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
+        assertEquals(30 * 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
         assertTrue(new JSONObject(cap.deviceRequest("{\"op\":\"end\"}")).getBoolean("ok"));
         assertFalse(TestCore.get(core, "/session").getBoolean("active"));
         for (String e : events) assertFalse("never a password", e.contains("\"y\""));

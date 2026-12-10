@@ -60,42 +60,78 @@ public final class AdaptiveNav {
     /** The rail's width in pixels (0 for a bar). */
     public int railWidthPx() { return rail ? dp(WindowClass.RAIL_DP) : 0; }
 
-    /** Draws {@code destinations} with {@code selectedKey} selected; a tap calls {@code chosen}. */
+    private List<Destination> shown;
+    private int shownKey;
+    private Consumer<Destination> shownChosen;
+    private final Runnable lockChanged = () -> { if (shown != null) show(shown, shownKey, shownChosen); };
+
+    /**
+     * Draws {@code destinations} with {@code selectedKey} selected; a tap calls {@code chosen}.
+     * While a locked tablet is open ({@link LockControl}) its Lock destination comes last, pinned
+     * to the bottom of a rail.
+     */
     public void show(List<Destination> destinations, int selectedKey, Consumer<Destination> chosen) {
+        shown = destinations;
+        shownKey = selectedKey;
+        shownChosen = chosen;
+        if (!listening) {
+            listening = true;
+            view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { LockControl.listen(lockChanged); }
+                @Override public void onViewDetachedFromWindow(View v) { LockControl.unlisten(lockChanged); }
+            });
+            if (view.isAttachedToWindow()) LockControl.listen(lockChanged);
+        }
         view.removeAllViews();
         int n = destinations.size();
         for (int i = 0; i < n; i++) {
             Destination d = destinations.get(i);
             boolean selected = d.key == selectedKey;
-            LinearLayout item = new LinearLayout(context);
-            item.setOrientation(LinearLayout.VERTICAL);
-            item.setGravity(Gravity.CENTER);
-            item.setPadding(0, dp(rail ? Space.XS : Space.M), 0, dp(rail ? Space.S : Space.L));
-            FrameLayout indicator = new FrameLayout(context);
-            if (selected) indicator.setBackground(DaylightTheme.round(t.surfaceVariant, dp(16)));
-            ImageView icon = new ImageView(context);
-            icon.setImageResource(d.icon);
-            icon.setImageTintList(ColorStateList.valueOf(selected ? t.ink : t.inkMuted));
-            indicator.addView(icon, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
-            item.addView(indicator, new LinearLayout.LayoutParams(dp(rail ? 56 : 64), dp(32)));
-            TextView name = t.text(context, d.name, DaylightTheme.Type.LABEL, selected ? t.ink : t.inkMuted, selected);
-            name.setGravity(Gravity.CENTER);
-            name.setMaxLines(1);
-            name.setPadding(0, dp(Space.XS), 0, 0);
-            item.addView(name);
-            item.setBackground(t.pressable(rail ? DaylightTheme.round(0x00000000, dp(16)) : null));
+            View item = item(context, t, d.name, d.icon, selected, rail);
             item.setContentDescription(spoken(d.name, i, n, selected));
             item.setSelected(selected);
             item.setOnClickListener(v -> chosen.accept(d));
             UiTelemetry.tag(item, telemetryPrefix + d.name.toLowerCase(Locale.ROOT));
-            if (rail) {
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(WindowClass.RAIL_DP - Space.S), LinearLayout.LayoutParams.WRAP_CONTENT);
-                lp.bottomMargin = dp(Space.XS);
-                view.addView(item, lp);
-            } else {
-                view.addView(item, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-            }
+            view.addView(item, params());
         }
+        LockControl.Mode lock = LockControl.current();
+        if (lock != null && context instanceof android.app.Activity) {
+            if (rail) view.addView(new View(context), new LinearLayout.LayoutParams(1, 0, 1f));
+            view.addView(LockControl.destination((android.app.Activity) context, t, rail, lock), params());
+        }
+    }
+
+    private boolean listening;
+
+    private LinearLayout.LayoutParams params() {
+        if (!rail) return new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(WindowClass.RAIL_DP - Space.S), LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(Space.XS);
+        return lp;
+    }
+
+    /** One destination: its icon (on the soft indicator when selected) over its name. */
+    static LinearLayout item(Context context, DaylightTheme t, String name, int icon, boolean selected, boolean rail) {
+        float density = context.getResources().getDisplayMetrics().density;
+        java.util.function.IntUnaryOperator dp = v -> Math.round(v * density);
+        LinearLayout item = new LinearLayout(context);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(0, dp.applyAsInt(rail ? Space.XS : Space.M), 0, dp.applyAsInt(rail ? Space.S : Space.L));
+        FrameLayout indicator = new FrameLayout(context);
+        if (selected) indicator.setBackground(DaylightTheme.round(t.surfaceVariant, dp.applyAsInt(16)));
+        ImageView iv = new ImageView(context);
+        iv.setImageResource(icon);
+        iv.setImageTintList(ColorStateList.valueOf(selected ? t.ink : t.inkMuted));
+        indicator.addView(iv, new FrameLayout.LayoutParams(dp.applyAsInt(24), dp.applyAsInt(24), Gravity.CENTER));
+        item.addView(indicator, new LinearLayout.LayoutParams(dp.applyAsInt(rail ? 56 : 64), dp.applyAsInt(32)));
+        TextView label = t.text(context, name, DaylightTheme.Type.LABEL, selected ? t.ink : t.inkMuted, selected);
+        label.setGravity(Gravity.CENTER);
+        label.setMaxLines(1);
+        label.setPadding(0, dp.applyAsInt(Space.XS), 0, 0);
+        item.addView(label);
+        item.setBackground(t.pressable(rail ? DaylightTheme.round(0x00000000, dp.applyAsInt(16)) : null));
+        return item;
     }
 
     /** What TalkBack says for a destination: "Play, tab 1 of 5, selected". {@code index} from 0. */

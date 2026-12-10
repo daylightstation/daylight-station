@@ -71,6 +71,11 @@ public final class AndroidDevicePolicy implements DevicePolicy {
 
     @Override public void setKeyguardDisabled(boolean disabled) { required().setKeyguardDisabled(admin, disabled); }
 
+    @Override public void setScreenOffTimeout(int ms) {
+        if (Build.VERSION.SDK_INT < 28) throw new UnsupportedException("setSystemSetting needs Android 9 (API 28)");
+        required().setSystemSetting(admin, android.provider.Settings.System.SCREEN_OFF_TIMEOUT, String.valueOf(ms));
+    }
+
     @Override public boolean setStatusBarDisabled(boolean disabled) { return required().setStatusBarDisabled(admin, disabled); }
 
     @Override public void addUserRestriction(String restriction) { required().addUserRestriction(admin, restriction); }

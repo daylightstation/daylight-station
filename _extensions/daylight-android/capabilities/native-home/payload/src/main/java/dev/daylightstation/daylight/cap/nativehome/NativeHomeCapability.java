@@ -140,6 +140,16 @@ public final class NativeHomeCapability implements Capability {
     static final String DEVICE_PORT = "home-device";
     /** Asleep longer than this while open for an adult, the tablet locks again. */
     static final String PARENT_SLEEP_GRACE = "home.parentSleepGraceSec";
+    /** The system's screen-off timeout the device owner sets, in seconds. */
+    static final String SCREEN_OFF = "home.screenOffSec";
+    /** A child's space: the time it opens with, and the step a parent adds or takes away (minutes). */
+    static final String KID_MINUTES = "home.kidMinutes";
+    static final String KID_STEP = "home.kidStepMinutes";
+    /** The content ids a child's Music and Stories shelves browse ("" for none). */
+    static final String KID_MUSIC = "home.kidMusic";
+    static final String KID_STORIES = "home.kidStories";
+    /** The household's approvals request type for game time on the tablet (state-gates/approvals.yml). */
+    static final String GAMES_APPROVAL_TYPE = "tablet.games";
 
     /** A person's page on the site: their school work and a chess game. */
     static final String PERSON_PAGE = "/tablet/kid/";
@@ -180,6 +190,7 @@ public final class NativeHomeCapability implements Capability {
     private final java.util.Map<String, Integer> panelFailures = new java.util.concurrent.ConcurrentHashMap<>();
     private java.util.concurrent.ScheduledExecutorService panelJobs;
     private final ParentActions parentActions = new ParentActions();
+    private final KidActions kidActions = new KidActions();
     /** The adult the tablet is open for (a user id), or null while it is locked to them. */
     private volatile String openFor;
     /** When the screen went off while open for an adult (elapsed ms, deep sleep included), or 0. */
@@ -221,7 +232,7 @@ public final class NativeHomeCapability implements Capability {
             return s == null ? null : shownName(s.forWhom);
         }
         @Override public void endKid() { endByKid(); }
-    });
+    }, kidActions);
     private volatile HomeHost host;
     private SessionBook book = new SessionBook();
     private long lastPersistAt;
@@ -233,6 +244,7 @@ public final class NativeHomeCapability implements Capability {
     void useDeviceForTest(Device d) { device = d; }
     void useHostForTest(HomeHost h) { host = h; }
     ParentMenu.Actions parentForTest() { return parentActions; }
+    KidSpace.Kid kidForTest() { return kidActions; }
     void usePanelsForTest(Http h, PhotoCache.Fetch f, PhotoCache.Shrink s) { http = h; fetch = f; shrink = s; }
 
     @Override public String name() { return "native-home"; }
@@ -248,6 +260,11 @@ public final class NativeHomeCapability implements Capability {
         s.declare(KEY_EDGE, Type.STRING, "bottom", Padlock::problem);
         s.declarePrivate(PARENT_TOTP, Totp::problem);
         s.declare(PARENT_SLEEP_GRACE, Type.INTEGER, 90, SettingsRegistry.range(0, 3600));
+        s.declare(SCREEN_OFF, Type.INTEGER, 120, SettingsRegistry.range(15, 86_400));
+        s.declare(KID_MINUTES, Type.INTEGER, 15, SettingsRegistry.range(1, 240));
+        s.declare(KID_STEP, Type.INTEGER, 5, SettingsRegistry.range(1, 60));
+        s.declare(KID_MUSIC, Type.STRING, "", NativeHomeCapability::contentIdProblem);
+        s.declare(KID_STORIES, Type.STRING, "", NativeHomeCapability::contentIdProblem);
         backend = Backend.from(core);
         s.onChange(key -> {
             if (STATUS_LINE.equals(key)) MainThread.post(screen::refresh);
@@ -257,7 +274,7 @@ public final class NativeHomeCapability implements Capability {
                 MainThread.post(screen::panelsChanged);
                 kickPanels();
             }
-            if ((CLAIM.equals(key) || LOCK.equals(key)) && running) apply();
+            if ((CLAIM.equals(key) || LOCK.equals(key) || SCREEN_OFF.equals(key)) && running) apply();
         });
         core.services().provide(OwnerPolicyHolder.class, holder);
         core.services().provide(FrontSurface.class, front);
@@ -386,8 +403,32 @@ public final class NativeHomeCapability implements Capability {
                 error = failed;
             }
         }
+        if (mayAct) screenTimeout();
         if (bool(LOCK) && mayAct) applyLock();
         else if (lockApplied && mayAct) unlock("home.lock is off");
+    }
+
+    /** The last screen-off timeout set (ms), so it is set once per change. */
+    private int screenOffSet = -1;
+
+    /** The device owner sets the system's screen-off timeout from home.screenOffSec. */
+    private void screenTimeout() {
+        DevicePolicy d = devicePolicy;
+        int ms = ((Integer) core.settings().get(SCREEN_OFF)) * 1000;
+        if (d == null || ms == screenOffSet) return;
+        try {
+            d.setScreenOffTimeout(ms);
+            screenOffSet = ms;
+            note("screen-off timeout set to " + (ms / 1000) + " s");
+            telemetry("home.screen_timeout.set", "sec", ms / 1000);
+        } catch (RuntimeException e) {
+            note("screen-off timeout not set: " + e.getClass().getSimpleName());
+        }
+    }
+
+    static String contentIdProblem(Object v) {
+        String id = String.valueOf(v);
+        return id.isEmpty() || id.matches("[a-z][a-z0-9_-]{0,31}:[^\\s]{1,160}") ? null : "a content id, <source>:<id>, or empty";
     }
 
     /** The home is the lock screen: Android's keyguard stays disabled. Null when done. */
@@ -677,8 +718,13 @@ public final class NativeHomeCapability implements Capability {
 
     private boolean gameRunning() {
         SessionBook.Session s = book.active();
-        return s != null && "game".equals(s.kind);
+        return s != null && ("game".equals(s.kind) || (SessionBook.SPACE.equals(s.kind) && spaceGame));
     }
+
+    /** A child's space: the parent still with them (before the hand-over, or after a right code there). */
+    private volatile boolean parentHere;
+    /** A game started inside the child's space: RetroArch joins the lock-task list until the space ends. */
+    private volatile boolean spaceGame;
 
     private Router.Response startSession(JSONObject body) throws Exception {
         // What the experience needs is checked before the session is taken.
@@ -712,8 +758,16 @@ public final class NativeHomeCapability implements Capability {
         }
         note("session " + s.rev + " started: " + s.kind + " " + s.ref + " for " + s.forWhom + ", " + (s.durationMs / 60_000) + " min");
         telemetry("home.session.started", "rev", s.rev, "kind", s.kind, "ref", s.ref, "for", s.forWhom, "durationMs", s.durationMs);
+        if (SessionBook.SPACE.equals(s.kind)) {
+            parentHere = true;
+            spaceGame = false;
+        }
         apply();
         lockModeChanged();
+        if (SessionBook.SPACE.equals(s.kind)) {
+            MainThread.post(screen::refresh);
+            return Router.Response.json(200, Replies.ok().put("session", s.toJson()));
+        }
         try {
             if (gameAction != null) core.services().find(ActionList.class).run(gameAction);
             else media.handle("play", Collections.singletonMap("id", s.ref));
@@ -744,9 +798,13 @@ public final class NativeHomeCapability implements Capability {
         if (s == null) return;
         note("session " + s.rev + " ended: " + why);
         telemetry("home.session.ended", "rev", s.rev, "kind", s.kind, "ref", s.ref, "why", why, "by", by, "usedMs", s.consumedMs);
+        boolean hadGame = spaceGame;
+        parentHere = false;
+        spaceGame = false;
         lockModeChanged();
         apply();
-        if ("video".equals(s.kind)) device.pauseMedia();
+        if ("video".equals(s.kind) || SessionBook.SPACE.equals(s.kind)) device.pauseMedia();
+        if (hadGame) telemetry("home.space.game_closed", "rev", s.rev);
         device.bringHomeToFront();
         MainThread.post(screen::refresh);
     }
@@ -891,6 +949,41 @@ public final class NativeHomeCapability implements Capability {
         }
     }
 
+    /** The running session ({for, experience{title}, remainingMs}), or null. */
+    private JSONObject activeSession() {
+        try {
+            JSONObject s = sessionStatus();
+            return s.optBoolean("active") ? s.optJSONObject("session") : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** A parent ends the running session from This device. Null when it ended, else why not. */
+    private String endByParent() {
+        SessionBook.Session s;
+        synchronized (this) { s = book.active(); }
+        if (s == null) return "no session is running";
+        SessionBook.Session ended = endBook(nextRev());
+        if (ended != null) finish(ended, "ended by a parent on the tablet", "parent");
+        telemetry("home.parent.session_ended", "rev", s.rev, "for", s.forWhom);
+        return null;
+    }
+
+    /** A parent adds minutes to the running session from This device. Null when done, else why not. */
+    private String moreTime(int minutes) {
+        SessionBook.Session s;
+        synchronized (this) {
+            s = book.adjust(minutes * 60_000L);
+            if (s != null) persistSessions();
+        }
+        if (s == null) return "no session is running";
+        note("session " + s.rev + ": " + minutes + " more minutes");
+        telemetry("home.parent.more_time", "rev", s.rev, "for", s.forWhom, "minutes", minutes);
+        MainThread.post(screen::refresh);
+        return null;
+    }
+
     /**
      * The This device page's port (the phone app's settings, open for an adult): the running
      * session ({"op":"get"}), more time and end, and Wi-Fi (scan and join). Anything but get
@@ -901,7 +994,7 @@ public final class NativeHomeCapability implements Capability {
         String op = in.optString("op", "get");
         String adult = openFor;
         if ("get".equals(op)) {
-            JSONObject s = parentActions.activeSession();
+            JSONObject s = activeSession();
             JSONObject out = Replies.ok().put("open", adult != null).put("wifi", core.services().find(dev.daylightstation.daylight.core.spi.OwnerWifi.class) != null);
             if (s != null) {
                 JSONObject x = s.optJSONObject("experience");
@@ -913,8 +1006,8 @@ public final class NativeHomeCapability implements Capability {
         if (adult == null) return new JSONObject().put("ok", false).put("message", "Locked: a parent opens this with the parent code").toString();
         String failed;
         switch (op) {
-            case "end": failed = parentActions.endSession(); break;
-            case "more": failed = parentActions.moreTime(Math.max(1, Math.min(120, in.optInt("minutes", ParentMenu.MORE_MINUTES)))); break;
+            case "end": failed = endByParent(); break;
+            case "more": failed = moreTime(Math.max(1, Math.min(120, in.optInt("minutes", (Integer) core.settings().get(KID_STEP))))); break;
             case "scan": {
                 dev.daylightstation.daylight.core.spi.OwnerWifi w = core.services().find(dev.daylightstation.daylight.core.spi.OwnerWifi.class);
                 org.json.JSONArray nets = new org.json.JSONArray();
@@ -1048,6 +1141,179 @@ public final class NativeHomeCapability implements Capability {
     }
 
     /** What the parent menu asks; called off the main thread. */
+    /** The child's space (KidSpace) on the running session of kind space. */
+    final class KidActions implements KidSpace.Kid {
+        private SessionBook.Session space() {
+            synchronized (NativeHomeCapability.this) {
+                SessionBook.Session a = book.active();
+                return a != null && SessionBook.SPACE.equals(a.kind) && openFor == null ? a : null;
+            }
+        }
+
+        @Override public String id() { SessionBook.Session a = space(); return a == null ? null : a.forWhom; }
+        @Override public String name() { SessionBook.Session a = space(); return a == null ? "" : shownName(a.forWhom); }
+        @Override public long remainingMs() { synchronized (NativeHomeCapability.this) { return book.remainingAt(device.elapsed()); } }
+        @Override public boolean parentHere() { return parentHere; }
+        @Override public int stepMinutes() { return (Integer) core.settings().get(KID_STEP); }
+
+        @Override public String adjust(int minutes) {
+            if (!parentHere) return "a parent changes the time";
+            SessionBook.Session s;
+            synchronized (NativeHomeCapability.this) {
+                if (space() == null) return "no space is open";
+                book.tick(device.elapsed());
+                s = book.adjust(minutes * 60_000L);
+                if (s != null) persistSessions();
+            }
+            if (s == null) return "no space is open";
+            telemetry("home.space.time_changed", "rev", s.rev, "for", s.forWhom, "minutes", minutes, "durationMs", s.durationMs);
+            return null;
+        }
+
+        @Override public void handOver() {
+            SessionBook.Session s = space();
+            if (s == null || !parentHere) return;
+            parentHere = false;
+            note("space " + s.rev + " handed over to " + s.forWhom);
+            telemetry("home.space.handed_over", "rev", s.rev, "for", s.forWhom, "remainingMs", remainingMs());
+        }
+
+        @Override public void parentBack() {
+            SessionBook.Session s = space();
+            if (s == null) return;
+            parentHere = true;
+            telemetry("home.space.parent_back", "rev", s.rev, "for", s.forWhom);
+        }
+
+        @Override public void endAndLock() { endByKid(); }
+
+        @Override public String shelf(String which) {
+            return String.valueOf(core.settings().get(KidSpace.MUSIC.equals(which) ? KID_MUSIC : KID_STORIES));
+        }
+
+        @Override public Allowance allowance(String capability) {
+            String kid = id();
+            if (kid == null || !backend.configured()) return new Allowance(Allowance.UNKNOWN, "");
+            try {
+                Http.Reply r = http.get(backend.url(Allowance.path(capability, kid)));
+                if (!r.ok()) return new Allowance(Allowance.UNKNOWN, "");
+                return Allowance.read(new JSONObject(r.body), capability, kid, device.now());
+            } catch (Exception e) {
+                return new Allowance(Allowance.UNKNOWN, "");
+            }
+        }
+
+        @Override public org.json.JSONArray list(String contentId) throws Exception {
+            String path = "/api/v1/list/" + contentId.substring(0, contentId.indexOf(':'));
+            String local = contentId.substring(contentId.indexOf(':') + 1);
+            for (String seg : local.split("/")) if (!seg.isEmpty()) path += "/" + java.net.URLEncoder.encode(seg, "UTF-8").replace("+", "%20");
+            Http.Reply r = http.get(backend.url(path + "?take=200"));
+            if (!r.ok()) throw new java.io.IOException("list answered HTTP " + r.status);
+            org.json.JSONArray items = new JSONObject(r.body).optJSONArray("items");
+            org.json.JSONArray out = new org.json.JSONArray();
+            for (int i = 0; items != null && i < items.length(); i++) {
+                JSONObject it = items.optJSONObject(i);
+                String id = it == null ? "" : it.optString("id");
+                if (!id.matches("[a-z][a-z0-9_-]{0,31}:[^\\s]{1,160}")) continue;
+                String kind = it.optString("itemType", "");
+                out.put(new JSONObject().put("id", id).put("title", it.optString("title", id))
+                        .put("thumbnail", it.optString("thumbnail", "")).put("container", !"leaf".equals(kind)));
+            }
+            return out;
+        }
+
+        @Override public android.graphics.Bitmap thumb(String url, int px) {
+            PhotoCache.Fetch f = fetch;
+            File dir = stateDir == null ? null : new File(stateDir, "kid-thumbs");
+            if (f == null || dir == null || !backend.configured()) return null;
+            try {
+                if (!dir.isDirectory() && !dir.mkdirs()) return null;
+                File file = new File(dir, Integer.toHexString(url.hashCode()) + ".img");
+                if (!file.isFile()) {
+                    File part = new File(dir, file.getName() + ".part");
+                    f.to(url.startsWith("http") ? url : backend.url(url), part, 4L * 1024 * 1024);
+                    if (!part.renameTo(file)) return null;
+                }
+                return HomeScreen.decode(file.getPath(), px);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
+        @Override public String play(String contentId, String title, String capability) {
+            SessionBook.Session s = space();
+            if (s == null) return "no space is open";
+            if (!allowance(capability).granted()) return "not allowed now";
+            LinkHandler media = null;
+            for (LinkHandler h : core.services().all(LinkHandler.class)) if ("media".equals(h.kind())) media = h;
+            if (media == null) return "this build has no player";
+            try {
+                media.handle("play", Collections.singletonMap("id", contentId));
+            } catch (Exception e) {
+                return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+            telemetry("home.space.played", "rev", s.rev, "for", s.forWhom, "shelf", capability, "ref", contentId);
+            return null;
+        }
+
+        @Override public org.json.JSONArray games() {
+            ActionList a = core.services().find(ActionList.class);
+            return a == null ? new org.json.JSONArray() : a.downloadedGames();
+        }
+
+        @Override public String playGame(String gameId, String title, String how) {
+            SessionBook.Session s = space();
+            if (s == null) return "no space is open";
+            // Who let it play: the parent present, the code typed here, or State Gates (the
+            // policy, or an approval it now carries). Checked again here, not trusted from the screen.
+            if ("parent".equals(how) && !parentHere) return "no parent is here";
+            if (("policy".equals(how) || "approved".equals(how)) && !allowance(Allowance.GAMES_PLAY).granted()) return "not allowed now";
+            ActionList actions = core.services().find(ActionList.class);
+            String action = actions == null ? null : actions.gameActionId(gameId);
+            if (action == null) return "the game is not on this tablet";
+            spaceGame = true;
+            apply();
+            try {
+                actions.run(action);
+            } catch (Exception e) {
+                spaceGame = false;
+                apply();
+                return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+            telemetry("home.space.game_started", "rev", s.rev, "for", s.forWhom, "game", gameId, "by", how);
+            return null;
+        }
+
+        @Override public String ask() throws Exception {
+            SessionBook.Session s = space();
+            if (s == null) throw new IllegalStateException("NO_SPACE");
+            JSONObject body = new JSONObject().put("type", GAMES_APPROVAL_TYPE).put("subjectId", s.forWhom).put("deviceId", core.deviceId());
+            Http.Reply r = http.postJson(backend.url("/api/v1/approvals/requests"), body.toString());
+            JSONObject answer = r.body.isEmpty() ? new JSONObject() : new JSONObject(r.body);
+            if (!r.ok()) {
+                String code = answer.optString("code", answer.optString("error", "HTTP " + r.status));
+                telemetry("home.space.ask_refused", "for", s.forWhom, "code", code);
+                throw new java.io.IOException(code);
+            }
+            String id = answer.optString("requestId");
+            if (id.isEmpty()) throw new java.io.IOException("no request id");
+            telemetry("home.space.asked", "rev", s.rev, "for", s.forWhom, "request", id);
+            return id;
+        }
+
+        @Override public JSONObject askStatus(String requestId) {
+            try {
+                Http.Reply r = http.get(backend.url("/api/v1/approvals/requests/" + java.net.URLEncoder.encode(requestId, "UTF-8")));
+                if (!r.ok()) return null;
+                return new JSONObject(r.body);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
+        @Override public void event(String name, Object... keyValues) { telemetry("home.space." + name, keyValues); }
+    }
+
     final class ParentActions implements ParentMenu.Actions {
         @Override public String tryCode(String code) {
             byte[] key = parentKey();
@@ -1090,44 +1356,19 @@ public final class NativeHomeCapability implements Capability {
             return r == null ? Collections.<Roster.Person>emptyList() : r.people();
         }
 
-        @Override public org.json.JSONArray games() {
-            ActionList a = core.services().find(ActionList.class);
-            return a == null ? new org.json.JSONArray() : a.downloadedGames();
-        }
-
-        @Override public boolean online() {
-            if (!backend.configured()) return false;
-            try { return http.get(backend.url("/api/v1/ping")).ok(); } catch (Exception e) { return false; }
-        }
-
-        @Override public org.json.JSONArray searchVideos(String text) throws Exception {
-            String q = java.net.URLEncoder.encode(text, "UTF-8");
-            Http.Reply r = http.get(backend.url("/api/v1/content/query/search?text=" + q + "&take=12"));
-            if (!r.ok()) throw new java.io.IOException("search answered HTTP " + r.status);
-            org.json.JSONArray items = new JSONObject(r.body).optJSONArray("items");
-            org.json.JSONArray out = new org.json.JSONArray();
-            if (items == null) return out;
-            for (int i = 0; i < items.length(); i++) {
-                JSONObject it = items.optJSONObject(i);
-                String id = it == null ? "" : it.optString("id");
-                // Menus are the household's own folders, not something to play.
-                if (!id.matches("[a-z][a-z0-9_-]{0,31}:[^\\s]{1,160}") || id.startsWith("menu:")) continue;
-                out.put(new JSONObject().put("ref", id).put("title", it.optString("title", id)));
-            }
-            return out;
-        }
-
-        @Override public String startSession(String forId, String kind, String ref, String title, int minutes) {
+        @Override public String openSpace(String childId) {
             try {
+                Roster.Person kid = person(childId);
+                if (kid == null) return "not in the household";
+                if (kid.adult(yearNow())) return kid.shown() + " is an adult: no space";
+                int minutes = (Integer) core.settings().get(KID_MINUTES);
                 long rev = nextRev();
-                JSONObject body = new JSONObject().put("rev", rev).put("for", forId)
-                        .put("experience", new JSONObject().put("kind", kind).put("ref", ref).put("title", title))
+                JSONObject body = new JSONObject().put("rev", rev).put("for", childId)
+                        .put("experience", new JSONObject().put("kind", SessionBook.SPACE).put("ref", childId).put("title", kid.shown() + "'s space"))
                         .put("durationMs", minutes * 60_000L).put("reason", PARENT_REASON);
                 // A parent open on the tablet hands it to the child: the parent's state ends
-                // before the session starts, so the child's screens never carry it.
+                // before the space starts, so the child's screens never carry it.
                 String from = openFor;
-                Roster.Person kid = person(forId);
-                if (from != null && kid != null && kid.adult(yearNow())) return kid.shown() + " is an adult: no session";
                 openFor = null;
                 Router.Response r = NativeHomeCapability.this.startSession(body);
                 if (r.status != 200) {
@@ -1138,50 +1379,15 @@ public final class NativeHomeCapability implements Capability {
                 }
                 if (from != null) {
                     sleptAt = 0;
-                    note("switched from " + from + " to " + forId);
-                    telemetry("home.parent.switched", "from", from, "to", forId);
-                    MainThread.post(() -> { screen.setUnlocked(!lockApplied); screen.refresh(); });
+                    note("switched from " + from + " to " + childId);
+                    telemetry("home.parent.switched", "from", from, "to", childId);
                 }
-                telemetry("home.parent.session_started", "rev", rev, "for", forId, "kind", kind, "ref", ref, "minutes", minutes);
+                MainThread.post(() -> { screen.setUnlocked(!lockApplied); screen.refresh(); });
+                telemetry("home.space.opened", "rev", rev, "for", childId, "minutes", minutes);
                 return null;
             } catch (Exception e) {
                 return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             }
-        }
-
-        @Override public JSONObject activeSession() {
-            try {
-                JSONObject s = sessionStatus();
-                return s.optBoolean("active") ? s.optJSONObject("session") : null;
-            } catch (Exception e) {
-                return null;
-            }
-        }
-
-        @Override public String endSession() {
-            try {
-                SessionBook.Session s;
-                synchronized (NativeHomeCapability.this) { s = book.active(); }
-                if (s == null) return "no session is running";
-                SessionBook.Session ended = endBook(nextRev());
-                if (ended != null) finish(ended, "ended by a parent on the tablet", "parent");
-                telemetry("home.parent.session_ended", "rev", s.rev, "for", s.forWhom);
-                return null;
-            } catch (Exception e) {
-                return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-            }
-        }
-
-        @Override public String moreTime(int minutes) {
-            SessionBook.Session s;
-            synchronized (NativeHomeCapability.this) {
-                s = book.extend(minutes * 60_000L);
-                if (s != null) persistSessions();
-            }
-            if (s == null) return "no session is running";
-            note("session " + s.rev + ": " + minutes + " more minutes");
-            telemetry("home.parent.more_time", "rev", s.rev, "for", s.forWhom, "minutes", minutes);
-            return null;
         }
 
         @Override public int yearNow() { return NativeHomeCapability.this.yearNow(); }
@@ -1323,8 +1529,8 @@ public final class NativeHomeCapability implements Capability {
         }
 
         @Override public void lockControl(String label, String confirm, Runnable tap) {
-            if (label == null) dev.daylightstation.daylight.shellkit.LockChip.hide();
-            else dev.daylightstation.daylight.shellkit.LockChip.show(new dev.daylightstation.daylight.shellkit.LockChip.Mode(label, confirm, tap));
+            if (label == null) dev.daylightstation.daylight.shellkit.LockControl.hide();
+            else dev.daylightstation.daylight.shellkit.LockControl.show(new dev.daylightstation.daylight.shellkit.LockControl.Mode(label, confirm, tap));
         }
 
         @Override public void watchFront(java.util.function.Consumer<String> listener) { dev.daylightstation.daylight.shellkit.UiTelemetry.onFront(listener); }
