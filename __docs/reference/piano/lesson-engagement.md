@@ -196,6 +196,33 @@ Scales are the match gate's drill machinery (`gateDrill.js` + `AskSession`): an
 `exercise` spec on the `scales` collection, ionian, up-then-down, one octave.
 A missed rep is played again; there is no failure state.
 
+### Long lessons: parts
+
+With `videos.split.over_minutes` set (12 in the household), a lesson longer than
+that is cut into `ceil(length / limit)` equal parts; a 17-minute lesson is two
+parts of 8.5 minutes. The rule is `portable/practice/lessonParts.mjs`, shared by
+the server and the kiosk.
+
+- **Each part but the last counts as a day's lesson.** It is credited once the
+  learner reaches the part's mark (start + `completion_threshold_percent` of the
+  part; 45% of a two-part lesson) and the sitting passes the good-faith judge.
+  The store appends `{index, of, creditedAt, score, source}` to the entry's
+  `parts`; `enrich` returns them as `userParts`. A part judged below the pass
+  score is not credited, and it deals no warm-up and does not advance the drill
+  rotation: the warm-up belongs to the whole lesson.
+- **The last part is the lesson's ordinary credit**, at the watch threshold, as
+  above.
+- **The kiosk** aims the sitting's good-faith state at the first uncounted part's
+  mark (`lessonSplit.js`), pauses at the part's end and shows *Part k of n
+  done!* (`PartBreak.jsx`) with **Stop for today** (posts with reason `part`) or
+  **Keep going**. The next sitting resumes from the saved playhead. No break is
+  shown when a sitting starts in a later part or for a part already counted.
+- **School** (`PianoCourseProgramLauncher`): a part credited on the study day
+  marks the day done, labelled `Done today — <lesson> (part k of n)`, with
+  `partOfLesson: {part, of}`. Like a completion it outranks a parent bypass.
+
+Without `split`, or for a lesson at or under the limit, nothing changes.
+
 ## The lesson index (formerly "the expectation record")
 
 `data/content/piano/lesson-expectations/<showKey>.json` (one file per show) plus
@@ -365,6 +392,7 @@ falls back to its default.
 | `piano.lesson-expectation.index-only / computed / run-summary` (the index job) | `"piano.lesson-expectation.run-summary" AND _time:7d` |
 | `piano.lesson-legit.judged / fallback` | `"piano.lesson-legit" AND _time:24h` |
 | `piano.lesson-practice.sitting-start / threshold / snapshot / loop-retracted` | `"piano.lesson-practice.snapshot" AND _time:2h` |
+| `piano.lesson-part.credited` (part, of, score, source) / `not-credited` (outcome) — server; `break-shown` / `stopped` / `continued` (part, of) — kiosk | `"piano.lesson-part" AND _time:7d` |
 | `piano.lesson-drill.offered / started / rep-passed / completed / left / unavailable` | `"piano.lesson-drill" AND _time:24h` |
 | `piano.engagement-gate.open` (reason idle/deadline, step, scales, rung, minimal, evidence) / `rung` (from, to, evidence, legitNotes, ratePerMin, intervalMs) / `interval` (rung, seconds) / `top-rung` (checkIns, minimal; once a sitting) / `keepalive-deadline` (rung, elapsedMs) / `ladder-hold` / `scale-roots` (roots, source, count, scaleIndex, rung) / `scale-passed` / `dismissed` (rung) | `"piano.engagement-gate" AND _time:24h` |
 | `piano.presence-ladder.top-rung` (userId, key, sittingId, minimalCheckIns, preschool) / `notify-sent` / `notify-skipped` (reason disabled / no-target) / `notify-failed` | `"piano.presence-ladder" AND _time:7d` |

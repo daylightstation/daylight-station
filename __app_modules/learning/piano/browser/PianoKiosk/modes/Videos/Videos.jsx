@@ -417,6 +417,7 @@ export function LecturePlayerRoute({ PlayerComponent = PianoVideoPlayer }) {
       engagementTimeoutSeconds={config.videos?.engagement_timeout_seconds ?? 90}
       presenceLadder={config.videos?.practice?.presence_ladder ?? null}
       completionThresholdPercent={config.videos?.completion_threshold_percent ?? 90}
+      splitOverMinutes={config.videos?.split?.over_minutes ?? null}
       engagementGateEnabled={policy.engagementGate}
       onAutoAdvance={checkpointPending || policy.autoAdvance ? handleAutoAdvance : null}
     />

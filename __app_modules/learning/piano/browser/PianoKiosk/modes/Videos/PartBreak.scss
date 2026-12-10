@@ -1,0 +1,28 @@
+// PartBreak — the end of a part of a long lesson. Solid surface over the paused
+// video, in the warm-up card's language (LessonDrill.scss).
+.part-break {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  padding: 1.5rem 2rem;
+  box-sizing: border-box;
+  background: var(--piano-bg, #16161b);
+  color: var(--piano-ink, #f1f1f4);
+  text-align: center;
+
+  &__title { margin: 0; font-size: 3rem; line-height: 1.12; font-weight: 800; color: var(--piano-accent, #5fe39a); }
+  &__body { margin: 0; font-size: 1.6rem; line-height: 1.35; max-width: 34ch; }
+  &__actions { display: flex; gap: 1rem; margin-top: 0.5rem; }
+  &__primary, &__secondary {
+    min-height: 4.5rem; padding: 0 2.75rem; border-radius: var(--r-pill, 999px);
+    font-size: 1.7rem; font-weight: 700; border: 0; cursor: pointer;
+    &:disabled { opacity: 0.6; cursor: default; }
+  }
+  &__primary { background: var(--piano-accent, #5fe39a); color: var(--piano-accent-ink, #07210f); }
+  &__secondary { background: var(--piano-surface-2, #2a2a33); color: var(--piano-ink, #f1f1f4); }
+}

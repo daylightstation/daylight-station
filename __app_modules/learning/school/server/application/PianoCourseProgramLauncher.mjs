@@ -324,6 +324,32 @@ export class PianoCourseProgramLauncher {
       };
     }
 
+    // PART OF A SPLIT LESSON. A lesson longer than piano's `videos.split.over_minutes`
+    // is cut into parts; each part but the last is a day's lesson on its own (the
+    // last is the lesson's ordinary credit, above). Evidence, like a completion: it
+    // outranks a bypass and the co-progress excuse.
+    const sameDay = (iso) => iso && isSameStudyDay(Date.parse(iso), nowMs, {
+      timezone: this.#timezone, boundaryHour: BOUNDARY_HOUR,
+    });
+    const partsToday = credit
+      .map((item) => ({ item, parts: (Array.isArray(item.userParts) ? item.userParts : []).filter((p) => sameDay(p.creditedAt)) }))
+      .filter((row) => row.parts.length);
+    if (partsToday.length) {
+      const { item, parts } = partsToday[partsToday.length - 1];
+      const last = parts.reduce((a, b) => (b.index > a.index ? b : a));
+      const label = `${item.title ?? 'a lesson'} (part ${last.index + 1} of ${last.of})`;
+      return {
+        ...common,
+        doneToday: true,
+        partOfLesson: { part: last.index + 1, of: last.of },
+        progressLabel: `Done today — ${label} · ${completed}/${total}`,
+        servedWork: partsToday.map((row) => {
+          const p = row.parts.reduce((a, b) => (b.index > a.index ? b : a));
+          return { unitId: row.item.unitId ?? row.item.id ?? null, title: `${row.item.title ?? 'a lesson'} (part ${p.index + 1} of ${p.of})` };
+        }),
+      };
+    }
+
     // A parent-recorded bypass for THIS learner/course/study-day — checked
     // only after a real completion is ruled out (evidence always outranks a
     // bypass), and before the co-progress excuse below. A read failure here

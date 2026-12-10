@@ -26,6 +26,8 @@ import useSyncedPlaybackRate from './useSyncedPlaybackRate.js';
 import { lectureContentId, resumeSecondsFor } from './lectureMeta.js';
 import useReloadGuard from '../../useReloadGuard.js';
 import EngagementGate from './EngagementGate.jsx';
+import PartBreak from './PartBreak.jsx';
+import { splitFor, goalPercent, partBreakDue } from './lessonSplit.js';
 import LessonDrill from './LessonDrill.jsx';
 import { DaylightAPI } from '../../../../../../../frontend/src/lib/api.mjs';
 import { ladderConfig } from '../../../../portable/practice/presenceLadder.mjs';
@@ -44,7 +46,7 @@ const EMPTY_NOTES = new Map();
 export const END_POST_DEADLINE_MS = 10000;
 
 /** Custom student video player for a single piano lecture, with MIDI play-along. */
-export default function PianoVideoPlayer({ lecture, source, course = null, onBack, isSequential = false, speedEnabled = false, engagementTimeoutSeconds = 90, engagementGateEnabled = true, onAutoAdvance = null, completionThresholdPercent = 90, presenceLadder = null }) {
+export default function PianoVideoPlayer({ lecture, source, course = null, onBack, isSequential = false, speedEnabled = false, engagementTimeoutSeconds = 90, engagementGateEnabled = true, onAutoAdvance = null, completionThresholdPercent = 90, presenceLadder = null, splitOverMinutes = null }) {
   const playerRef = useRef(null);
   const ctrl = usePlayerController(playerRef);
   const { el: mediaEl, timedOut } = useResolvedMediaEl(playerRef);
@@ -118,13 +120,25 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
   // household's drill_roots, else C/G/F — rotated by the ladder's scaleIndex.
   const checkIn = useMemo(() => checkInRoots({ title, drillRoots: expectation?.drillRoots }), [title, expectation]);
   const enforced = Boolean(expectation && currentUser && currentUser !== 'guest' && !lecture?.userWatched);
+  // A long lesson is split into parts (videos.split.over_minutes); each part but the
+  // last counts as a day's lesson. This sitting aims at the first part that has not
+  // counted yet, from where it started (lessonSplit.js).
+  const split = useMemo(() => splitFor(duration, splitOverMinutes), [duration, splitOverMinutes]);
+  const creditedParts = useMemo(() => (Array.isArray(lecture?.userParts) ? lecture.userParts.map((p) => p.index) : []), [lecture]);
+  const nowPercent = duration > 0 ? (currentTime / duration) * 100 : 0;
+  const sittingStartPctRef = useRef(null);
+  if (sittingStartPctRef.current == null && hasStarted && duration > 0) sittingStartPctRef.current = nowPercent;
+  const sittingStart = sittingStartPctRef.current ?? (duration > 0 ? ((resumeSeconds || 0) / duration) * 100 : 0);
+  const goal = goalPercent(split, sittingStart, completionThresholdPercent, creditedParts);
+  const goalRef = useRef(goal);
+  goalRef.current = goal;
   const practice = useLessonPractice({
     enabled: true,
     external: true, // fed by useHumanNotes' onNote below: one classifier per player
     isPlaying: isPlaying && hasStarted,
     enforced,
     preschool: !!expectation?.preschool,
-    thresholdPercent: completionThresholdPercent,
+    thresholdPercent: goal,
     getPercent: () => {
       const el = mediaElRef.current;
       return el && el.duration > 0 ? (el.currentTime / el.duration) * 100 : 0;
@@ -272,11 +286,37 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
     const pct = el && el.duration > 0 ? (el.currentTime / el.duration) * 100 : 0;
     // A second Back while the answer is still coming leaves at once.
     if (endingRef.current) { onBack(); return; }
-    if (enforcedRef.current && pct >= completionThresholdPercent) endLesson('close', onBack);
+    if (enforcedRef.current && pct >= goalRef.current) endLesson('close', onBack);
     else onBack();
-  }, [completionThresholdPercent, endLesson, onBack]);
+  }, [endLesson, onBack]);
   leaveRef.current = leave;
   endLessonRef.current = endLesson;
+
+  // The end of a part: pause, say it counts, and let the child stop or go on.
+  const [partBreak, setPartBreak] = useState(null);
+  const partShownRef = useRef([]);
+  useEffect(() => { partShownRef.current = []; sittingStartPctRef.current = null; setPartBreak(null); }, [contentId]);
+  useEffect(() => {
+    if (!enforced || partBreak || !isPlaying || split.count < 2) return;
+    const due = partBreakDue(split, nowPercent, {
+      sittingStartPercent: sittingStartPctRef.current, shown: partShownRef.current, creditedIndexes: creditedParts,
+    });
+    if (!due) return;
+    partShownRef.current = [...partShownRef.current, due.index];
+    try { mediaElRef.current?.pause?.(); } catch { /* torn down */ }
+    setPartBreak({ ...due, busy: false });
+    getLogger().child({ component: 'piano-video-player' }).info('piano.lesson-part.break-shown', { contentId, part: due.part, of: due.of });
+  }, [enforced, partBreak, isPlaying, split, nowPercent, creditedParts, contentId]);
+  const stopAtPart = useCallback(() => {
+    setPartBreak((b) => (b ? { ...b, busy: true } : b));
+    getLogger().child({ component: 'piano-video-player' }).info('piano.lesson-part.stopped', { contentId, part: partBreak?.part, of: partBreak?.of });
+    endLesson('part', onBack);
+  }, [endLesson, onBack, contentId, partBreak]);
+  const continuePastPart = useCallback(() => {
+    getLogger().child({ component: 'piano-video-player' }).info('piano.lesson-part.continued', { contentId, part: partBreak?.part, of: partBreak?.of });
+    setPartBreak(null);
+    try { mediaElRef.current?.play?.(); } catch { /* torn down */ }
+  }, [contentId, partBreak]);
   proceedRef.current = proceed;
 
   // Own memo, keyed on content plus `playContext` (so on the current user and
@@ -552,6 +592,7 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
         <div className="piano-video-player__stack" style={stackW ? { width: `${stackW}px` } : undefined}>
           <div className="piano-video-player__video" ref={videoWrapRef} onClick={gateOpen ? undefined : handleSurfaceTap} style={{ position: 'relative' }}>
             {playerEl}
+            {partBreak && <PartBreak part={partBreak.part} of={partBreak.of} busy={partBreak.busy} onStop={stopAtPart} onContinue={continuePastPart} />}
             {gateOpen && <EngagementGate open={gateOpen} step={gateStep} onDismiss={dismissGate} humanNotes={humanNotes} avoidPitches={loopPitches} roots={checkIn.roots} rotation={gateStep?.scaleIndex ?? 0} rootsSource={checkIn.source} />}
             {isFullscreen && fsOverlayOpen && !gateOpen && (
               <FullscreenTransportOverlay

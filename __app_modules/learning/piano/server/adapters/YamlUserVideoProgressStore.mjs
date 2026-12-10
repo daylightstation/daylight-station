@@ -1,6 +1,7 @@
 import { YamlUserAppRecordStore } from "#system/persistence/YamlUserAppRecordStore.mjs";
 import { creditDecision, policyFor, GOOD_FAITH_DEFAULTS } from "../../portable/practice/goodFaith.mjs";
 import { TOP_RUNG } from "../../portable/practice/presenceLadder.mjs";
+import { lessonParts, newlyCreditedParts } from "../../portable/practice/lessonParts.mjs";
 
 // peakRung / minimalCheckIns: the sitting's presence ladder (presenceLadder.mjs)
 // — the highest check-in rung reached and how many check-ins were answered with
@@ -173,7 +174,7 @@ export class YamlUserVideoProgressStore {
   }
 
   /** Judge credit for an entry at this post. */
-  #decide({ userId, existing, percent, threshold, nowEngaged, practice, plexId, practiceState }) {
+  #decide({ userId, existing, percent, threshold, nowEngaged, practice, plexId, practiceState, rotate = true }) {
     const videos = this.#videosConfig();
     const pcfg = videos.practice || {};
     const expectation = this.#expectationFor(plexId);
@@ -191,7 +192,7 @@ export class YamlUserVideoProgressStore {
       rotation: practiceState.rotation,
     };
     let decision = creditDecision(args, policy);
-    if (decision.outcome === 'drill-owed' && !prevOwed) {
+    if (rotate && decision.outcome === 'drill-owed' && !prevOwed) {
       // A newly offered drill deals the next keys; later posts keep them.
       practiceState.rotation += 1;
       decision = creditDecision({ ...args, rotation: practiceState.rotation }, policy);
@@ -278,6 +279,35 @@ export class YamlUserVideoProgressStore {
       }
     }
 
+    // A long lesson split into parts: each part but the last earns a day's credit
+    // on its own once watched to its mark, judged by the same good-faith rule as a
+    // whole lesson (lessonParts.mjs). A part never deals a warm-up: one below the
+    // pass score simply waits for the whole lesson's ordinary credit.
+    let parts = Array.isArray(existing.parts) ? existing.parts : null;
+    const splitOver = this.#videosConfig().split?.over_minutes ?? null;
+    const durationSec = Math.round(parseFloat(duration) || 0) || Number(existing.duration) || 0;
+    if (this.#expectations && !wasCompleted && splitOver) {
+      const split = lessonParts(durationSec, splitOver);
+      const furthest = Math.max(normalizedPercent, Number(existing.furthestPercent) || 0);
+      const fresh = newlyCreditedParts(split, furthest, threshold, (parts ?? []).map((p) => p.index));
+      if (fresh.length) {
+        const d = this.#decide({
+          userId, existing, percent: threshold, threshold, nowEngaged, practice: report, plexId, practiceState, rotate: false,
+        }).decision;
+        if (d.credited) {
+          const at = new Date().toISOString();
+          parts = [...(parts ?? []), ...fresh.map((index) => ({ index, of: split.count, creditedAt: at, score: d.score ?? null, source: d.source ?? null }))];
+          for (const index of fresh) {
+            this.#logger.info?.('piano.lesson-part.credited', {
+              userId, key, part: index + 1, of: split.count, percent: furthest, score: d.score ?? null, source: d.source ?? null,
+            });
+          }
+        } else if (d.outcome !== 'not-watched') {
+          this.#logger.info?.('piano.lesson-part.not-credited', { userId, key, parts: fresh.map((i) => i + 1), of: split.count, outcome: d.outcome, score: d.score ?? null });
+        }
+      }
+    }
+
     const entry = {
       ...existing,
       playhead: Math.round(parseFloat(seconds) || 0),
@@ -290,6 +320,7 @@ export class YamlUserVideoProgressStore {
     if (this.#expectations) entry.furthestPercent = Math.max(normalizedPercent, Number(existing.furthestPercent) || 0);
     if (report || existing.practice) entry.practice = practiceState;
     if (credit) entry.credit = credit;
+    if (parts) entry.parts = parts;
     // Drop any legacy counter field so entries converge on the boolean.
     delete entry.engagementCount;
 
@@ -372,6 +403,8 @@ export class YamlUserVideoProgressStore {
         userWatched,
         userEngaged: engaged,
         userCompletedAt: up.completedAt || null,
+        // Parts of a split lesson credited so far: [{index, of, creditedAt}].
+        userParts: Array.isArray(up.parts) ? up.parts.map((p) => ({ index: p.index, of: p.of, creditedAt: p.creditedAt })) : [],
         userLastPlayedAt: up.lastPlayed || null,
         userCredit: up.credit ? { outcome: up.credit.outcome, drill: up.credit.drill ?? null, preschool: !!up.credit.preschool } : null,
         ...(expectations.has(item) ? { expectation: expectations.get(item) } : {}),
