@@ -137,6 +137,27 @@ $disc: 5.5rem;
   &__complete &__roll-note[role='alert'] { color: var(--school-warn); }
 }
 
+// --- today's size (enrollment `stretch`) ------------------------------------
+.lang-daysize {
+  h2 { margin: 0; }
+  &__options {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+    gap: 0.5rem;
+    margin: 0; padding: 0; list-style: none;
+  }
+  &__option {
+    width: 100%; min-height: 4.5rem;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem;
+  }
+  &__count { font-size: 1.6rem; font-weight: 700; line-height: 1; }
+  &__bonus {
+    display: inline-flex; align-items: center; gap: 0.25rem;
+    font-size: 0.85rem; color: var(--school-muted);
+    svg { width: 1.1em; height: 1.1em; }
+  }
+}
+
 // --- the ladder -------------------------------------------------------------
 // Two rails and the rungs between them, drawn with borders rather than an
 // image so they take the School tokens. Each rung is a step: its name, then

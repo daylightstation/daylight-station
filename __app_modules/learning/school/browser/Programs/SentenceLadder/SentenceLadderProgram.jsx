@@ -13,6 +13,7 @@ import TypedRung from "./rungs/TypedRung.jsx";
 import RecordingRung from "./rungs/RecordingRung.jsx";
 import ReviewPanel from "./ReviewPanel.jsx";
 import PacingControl from "./PacingControl.jsx";
+import DaySizeChooser from "./DaySizeChooser.jsx";
 import DeviceSettings from "./DeviceSettings.jsx";
 import { languageName } from "./languageNames.js";
 import ReadingPips from "../../reading/ReadingPips.jsx";
@@ -214,6 +215,8 @@ export default function SentenceLadderProgram({
   const [readingNewDay, setReadingNewDay] = useState(false);
   const [pendingPace, setPendingPace] = useState(null);
   const pacingInFlight = useRef(false);
+  const [pendingSize, setPendingSize] = useState(null);
+  const [sizeNotice, setSizeNotice] = useState(null);
   const [rollIssue, setRollIssue] = useState(null);
   const rollInFlight = useRef(false);
   const [tab, setTab] = useState('study'); // study | review
@@ -623,6 +626,27 @@ export default function SentenceLadderProgram({
     }
   }, [userId, corpusId, studyGrant, load, day?.dailyLimit, languageApi]);
 
+  // Today's size, chosen once before the first step when the enrollment
+  // offers a stretch. The server owns every number; this only sends the pick.
+  const onChooseSize = useCallback(async (sentences) => {
+    if (pendingSize != null) return;
+    setPendingSize(sentences);
+    setSizeNotice(null);
+    try {
+      const { ok, status } = await languageApi.daySize(userId, corpusId, sentences, studyGrant)
+        .catch(() => ({ ok: false, status: 0 }));
+      if (ok) {
+        languageLog.pacing('day-size-chosen', { corpus: corpusId, sentences, minimum: day?.daySize?.minimum ?? null });
+        await load();
+        return;
+      }
+      languageLog.pacingWarn('day-size-failed', { corpus: corpusId, sentences, status });
+      setSizeNotice('Could not save that. Try again.');
+    } finally {
+      setPendingSize(null);
+    }
+  }, [pendingSize, userId, corpusId, studyGrant, load, day?.daySize?.minimum, languageApi]);
+
   // The shell's own keys, so the ladder can be climbed without touching the
   // glass: the up and down arrows walk the rungs (and the Review shelf below
   // them), and on the day-complete panel Space or Enter presses whichever
@@ -638,6 +662,7 @@ export default function SentenceLadderProgram({
   const allDone = summary.total > 0 && settled;
   const serverCompletedCourse = day?.courseComplete === true;
   const missingCreditRungs = settled && serverCompletedCourse ? [] : day?.missingCreditRungs ?? [];
+  const choosingSize = !preview && day?.daySize?.open === true && summary.done === 0;
   const blockedByDevice = settled && missingCreditRungs.length > 0;
   const sessionFinished = settled && !blockedByDevice;
   const exitHandler = onExit ?? onSignIn;
@@ -1006,13 +1031,17 @@ export default function SentenceLadderProgram({
           </section>
         )}
 
+        {tab === 'study' && choosingSize && (
+          <DaySizeChooser daySize={day.daySize} onChoose={onChooseSize} pending={pendingSize} notice={sizeNotice} />
+        )}
+
         {/* While the ladder is still filling up, a day is topped up with extra
             passes over its own new sentences. Say so: the same sentence
             arriving at three rungs in one sitting reads as a bug without it. */}
-        {tab === 'study' && !allDone && entry?.practice && (
+        {tab === 'study' && !choosingSize && !allDone && entry?.practice && (
           <p className="lang-program__practice" role="status">Extra practice — this one doesn’t move up yet</p>
         )}
-        {tab === 'study' && !allDone && entry && entry.rung === 'repetition' && (
+        {tab === 'study' && !choosingSize && !allDone && entry && entry.rung === 'repetition' && (
           <RepetitionRung
             key={`${entry.rung}-${entry.seq}`}
             entry={entry} nextEntry={nextEntry} audioUrl={audioUrl}
@@ -1029,7 +1058,7 @@ export default function SentenceLadderProgram({
             startOnArrival={playOnArrival?.rung === entry.rung && playOnArrival?.seq === entry.seq}
           />
         )}
-        {tab === 'study' && !allDone && entry && (entry.rung === 'dictation' || entry.rung === 'interpretation') && (
+        {tab === 'study' && !choosingSize && !allDone && entry && (entry.rung === 'dictation' || entry.rung === 'interpretation') && (
           <TypedRung
             key={`${entry.rung}-${entry.seq}`}
             entry={entry} nextEntry={nextEntry} audioUrl={audioUrl}
@@ -1052,7 +1081,7 @@ export default function SentenceLadderProgram({
               ? onTranscribe : null}
           />
         )}
-        {tab === 'study' && !allDone && entry && entry.rung === 'recording' && (
+        {tab === 'study' && !choosingSize && !allDone && entry && entry.rung === 'recording' && (
           <RecordingRung
             key={`${entry.rung}-${entry.seq}`}
             entry={entry} audioUrl={audioUrl}

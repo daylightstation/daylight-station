@@ -5,6 +5,18 @@ const canonicalProgramId = (programId) => (
   programId === 'language' ? 'sentence-ladder' : programId
 );
 
+/**
+ * The day's coins: the enrollment's `reward.amount` plus the stretch bonus the
+ * study service computed from the size the learner chose (`stretch` in the
+ * enrollment; see `domain/language/daySize.mjs`). No bonus leaves the
+ * enrollment's reward exactly as it was, including no reward at all.
+ */
+function rewardFor(policy, bonusCoins) {
+  const bonus = Number.isInteger(bonusCoins) && bonusCoins > 0 ? bonusCoins : 0;
+  if (!bonus) return policy?.reward ?? null;
+  return { ...(policy?.reward ?? {}), amount: (policy?.reward?.amount ?? 0) + bonus };
+}
+
 /** Settles a completed language study day into the School session ledger. */
 export class CloseLanguageDay {
   #assignments; #curriculum; #sessions; #close; #clock; #logger; #locks = new Map();
@@ -30,11 +42,11 @@ export class CloseLanguageDay {
 
   stop() { this.#unsubscribe?.(); this.#unsubscribe = null; }
 
-  async handle({ learnerId, corpusId, day, programId = 'language' } = {}) {
+  async handle({ learnerId, corpusId, day, programId = 'language', bonusCoins = 0 } = {}) {
     if (!learnerId || !corpusId || !Number.isInteger(day) || day < 1) return { status: 'ignored' };
     const sessionId = `ses_lang_${learnerId}_${corpusId}_d${day}`;
     const prior = this.#locks.get(sessionId) ?? Promise.resolve();
-    const run = prior.then(() => this.#settle({ learnerId, corpusId, day, programId, sessionId }));
+    const run = prior.then(() => this.#settle({ learnerId, corpusId, day, programId, sessionId, bonusCoins }));
     const guarded = run.catch(() => {});
     this.#locks.set(sessionId, guarded);
     try { return await run; } finally {
@@ -55,7 +67,7 @@ export class CloseLanguageDay {
    * and a completed language day has never opened a work session — while the
    * reward lookup sat right there, reading the enrollment correctly.
    */
-  async #settle({ learnerId, corpusId, day, programId, sessionId }) {
+  async #settle({ learnerId, corpusId, day, programId, sessionId, bonusCoins = 0 }) {
     const canonicalId = canonicalProgramId(programId);
     const assignment = await this.#assignments.get(learnerId);
     const policy = (assignment?.programs ?? []).find((entry) => (
@@ -88,7 +100,7 @@ export class CloseLanguageDay {
     }
     return this.#close.execute({
       sessionId, honorClose: true,
-      rewardOverride: policy?.reward ?? null,
+      rewardOverride: rewardFor(policy, bonusCoins),
     });
   }
 

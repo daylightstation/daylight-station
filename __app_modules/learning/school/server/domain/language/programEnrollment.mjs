@@ -1,5 +1,6 @@
 import { RUNG_IDS } from "./ladder.mjs";
 import { normalizeUnits } from "./units.mjs";
+import { stretchErrors, normalizeStretch, minimumSentences } from "./daySize.mjs";
 
 const ID_RE = /^[a-z0-9][a-z0-9_-]*$/i;
 
@@ -46,6 +47,13 @@ export function validateProgramEnrollment(raw, { corpus = null } = {}) {
       if (raw.reward.requiresSignoff !== undefined) errors.push('program rewards cannot require signoff');
     }
   }
+  // THE LEARNER'S CHOICE OF DAY SIZE. `lessonSize` stays the floor; stretch
+  // only ever offers more. See `daySize.mjs`.
+  if (raw.stretch !== undefined) {
+    const floor = Number.isInteger(raw.lessonSize) && Array.isArray(rungs) && rungs.length
+      ? minimumSentences(raw.lessonSize, rungs.length) : null;
+    errors.push(...stretchErrors(raw.stretch, { minimum: floor }));
+  }
   if (raw.scope !== undefined && !Array.isArray(raw.scope)) errors.push('scope must be an array');
   const bands = new Map((corpus?.bands ?? []).map((band) => [band.id, band]));
   const scope = [];
@@ -66,6 +74,7 @@ export function validateProgramEnrollment(raw, { corpus = null } = {}) {
     ...(raw.units !== undefined ? { units: normalizeUnits(raw.units) } : {}),
     ...(raw.dictationMode !== undefined ? { dictationMode: raw.dictationMode } : {}),
     ...(raw.reward ? { reward: { amount: raw.reward.amount } } : {}),
+    ...(raw.stretch !== undefined ? { stretch: normalizeStretch(raw.stretch) } : {}),
     ...(raw.scope !== undefined ? { scope } : {}),
   } };
 }

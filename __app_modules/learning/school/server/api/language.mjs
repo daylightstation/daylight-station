@@ -313,6 +313,16 @@ export function createLanguageRouter({
     }));
   }));
 
+  // The learner's choice of today's size (enrollment `stretch`), once, before
+  // the first step. 400 when it is not on offer, already made, or out of range.
+  router.post('/users/:userId/day-size', wrap((req, res) => {
+    const { corpus, sentences } = req.body || {};
+    if (!authorized(req, res, corpus)) return;
+    res.json(languageStudyService.chooseDaySize({
+      userId: req.params.userId, corpusId: corpus, sentences, runId: readRunId(req),
+    }));
+  }));
+
   router.post('/users/:userId/roll', wrap((req, res) => {
     const { corpus } = req.body || {};
     if (!authorized(req, res, corpus)) return;

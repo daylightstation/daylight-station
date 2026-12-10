@@ -66,4 +66,12 @@ describe('validateProgramEnrollment', () => {
       'scope entries must be known band ids or bounded integer ranges',
     ]));
   });
+
+  it('carries a stretch block through and rejects one below the floor', () => {
+    const base = { programId: 'sentence-ladder', corpusId: 'glossika-korean', lessonSize: 12 };
+    expect(validateProgramEnrollment({ ...base, stretch: { max: 10, coinsPerSentence: 1 } }, { corpus }).enrollment.stretch)
+      .toEqual({ max: 10, coinsPerSentence: 1 });
+    expect(validateProgramEnrollment({ ...base, stretch: { max: 2 } }, { corpus }).errors[0]).toMatch(/below the minimum day of 3/);
+    expect(validateProgramEnrollment(base, { corpus }).enrollment).not.toHaveProperty('stretch');
+  });
 });

@@ -391,6 +391,9 @@ units:                         # optional; NAME where the learner is
 scope: [volume-1, { range: [1, 300] }]   # optional; SELECT what is studied
 dictationMode: listen          # or copy
 reward: { amount: 2 }          # optional coins on day-complete; never needs signoff
+stretch:                       # optional; the learner picks a bigger day
+  max: 10                      #   most new sentences they may choose
+  coinsPerSentence: 1          #   bonus per sentence above the minimum
 ```
 
 | Key | Meaning |
@@ -401,6 +404,28 @@ reward: { amount: 2 }          # optional coins on day-complete; never needs sig
 | `scope` | band ids from the corpus, or bounded `range` pairs; the sentences admitted as new |
 | `dictationMode` | `listen` (default): audio-only dictation. `copy`: the target script is revealed one glyph ahead of the learner's matching prefix, for script-entry practice before they can transcribe by ear |
 | `reward` | a coin amount settled through the standard program outcome path |
+| `stretch` | the learner's choice of day size. `lessonSize ÷ rungs` stays the minimum; before the day's first step the learner picks a size from the minimum to `max`, and each sentence above the minimum adds `coinsPerSentence` to the day's reward. See below |
+
+### Stretch: the learner picks today's size
+
+With `stretch` set, a day that has no logged step and no choice yet opens on a
+picker ("How many new sentences today?") listing every size from the minimum
+to `max`, each with its bonus. The pick is stored per day in the learner's
+`progress.yml` as `day_sizes: { <day>: <sentences> }` and is final for that
+day: once chosen, or once any step is logged, the day keeps its size. A day
+with no choice runs at the minimum.
+
+The chosen size scales the whole day the way `dailyLimit` always has: five
+new sentences, and up to five reviews at each rung above. The stored
+`daily_limit` stays at the minimum, so a stretched day is never repaired as
+`daily-limit-drift`.
+
+On day-complete the published fact carries `sentences` and `bonusCoins`, and
+`CloseLanguageDay` pays `reward.amount + bonusCoins` (the bonus alone when
+the enrollment has no `reward`). The choice is logged as
+`school.language.day-size-chosen`. API: `POST /users/:userId/day-size`
+`{ corpus, sentences }`; `GET …/day` returns `daySize` (null without a
+stretch).
 
 **Units name; bands and scope select.** They are not the same knob. A unit
 belongs to the enrollment and changes what a card says; a band belongs to the

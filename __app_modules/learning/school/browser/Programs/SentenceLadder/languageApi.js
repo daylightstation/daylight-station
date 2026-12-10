@@ -88,6 +88,8 @@ export function createLanguageApi(options = {}) {
 
   pacing: (userId, corpus, dailyLimit, studyGrant) => req(`/users/${enc(userId)}/pacing`, { corpus, dailyLimit }, 'PUT', studyGrant),
 
+  daySize: (userId, corpus, sentences, studyGrant) => req(`/users/${enc(userId)}/day-size`, { corpus, sentences }, undefined, studyGrant),
+
   roll: (userId, corpus, capabilities, studyGrant) => {
     const params = capabilityQuery(capabilities);
     return req(`/users/${enc(userId)}/roll?${params}`, { corpus }, undefined, studyGrant);

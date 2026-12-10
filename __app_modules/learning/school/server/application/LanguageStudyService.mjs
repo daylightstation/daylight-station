@@ -17,6 +17,7 @@ import {
 import { resolveGate, capabilitiesUnder, allowsRung, gateMessage } from "../domain/accessGate.mjs";
 import { requirementFor } from "../domain/language/ladder.mjs";
 import { offsetMinutesFor } from "../domain/studyDay.mjs";
+import { minimumSentences, resolveDaySize, stretchBonus, daySizeOptions } from "../domain/language/daySize.mjs";
 import { GuestForbiddenError, GateClosedError } from "../domain/errors.mjs";
 import { ValidationError, EntityNotFoundError } from '#domains/core/errors/index.mjs';
 
@@ -170,7 +171,18 @@ export class SentenceLadderService {
       day: Number.isInteger(stored.day) && stored.day > 0 ? stored.day : 1,
       dailyLimit: this.#clampLimit(stored.daily_limit ?? stored.dailyLimit),
       lastActivity: stored.last_activity ?? stored.lastActivity ?? null,
+      daySizes: this.#readDaySizes(stored.day_sizes ?? stored.daySizes),
     };
+  }
+
+  /** `{ [day]: sentences }` the learner chose; anything malformed is dropped. */
+  #readDaySizes(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out = {};
+    for (const [day, n] of Object.entries(raw)) {
+      if (Number.isInteger(Number(day)) && Number(day) > 0 && Number.isInteger(n) && n > 0) out[Number(day)] = n;
+    }
+    return out;
   }
 
   #writeProgress(userId, corpusId, progress) {
@@ -179,7 +191,16 @@ export class SentenceLadderService {
       day: progress.day,
       daily_limit: progress.dailyLimit,
       last_activity: progress.lastActivity,
+      // Only the recent choices matter (a day's credit heals within its own
+      // study day), so older entries are pruned rather than kept forever.
+      ...this.#recentDaySizes(progress),
     });
+  }
+
+  #recentDaySizes(progress) {
+    const entries = Object.entries(progress.daySizes ?? {})
+      .filter(([day]) => Number(day) >= progress.day - 7);
+    return entries.length ? { day_sizes: Object.fromEntries(entries) } : {};
   }
 
   #clampLimit(value) {
@@ -216,8 +237,13 @@ export class SentenceLadderService {
   #queuePolicy(userId, corpus, progress) {
     const enrollment = this.#enrollment(userId, corpus);
     const chain = enrollment ? creditChain(enrollment.rungs, corpus.languages) : null;
+    // The enrollment's floor, and — when it offers a stretch — the size the
+    // learner chose for THIS day. A day with no choice runs at the floor.
+    const minimum = enrollment ? minimumSentences(enrollment.lessonSize, chain.length) : null;
+    const stretch = enrollment?.stretch ?? null;
+    const chosen = stretch ? (progress.daySizes?.[progress.day] ?? null) : null;
     const dailyLimit = enrollment
-      ? Math.max(1, Math.round(enrollment.lessonSize / chain.length))
+      ? resolveDaySize({ minimum, stretch, chosen })
       : progress.dailyLimit;
     const admission = enrollment?.scope?.flatMap((item) => {
       const range = typeof item === 'string'
@@ -225,7 +251,58 @@ export class SentenceLadderService {
         : item.range;
       return range ? Array.from({ length: range[1] - range[0] + 1 }, (_, i) => range[0] + i) : [];
     }) ?? null;
-    return { enrollment, chain, dailyLimit, admission };
+    return { enrollment, chain, dailyLimit, admission, minimum, stretch, chosen };
+  }
+
+  /**
+   * What the learner may choose before today's first step, or null when the
+   * enrollment offers no stretch. `open` is true only while the day is
+   * unchosen AND untouched: once a step is logged the day's size is whatever
+   * it ran at, so a choice can never resize work already in progress.
+   */
+  #daySizeChoice(policy, log, day) {
+    if (!policy.enrollment || !policy.stretch) return null;
+    const started = log.some((event) => Number(event?.day) === day);
+    return {
+      minimum: policy.minimum,
+      max: Math.max(policy.stretch.max, policy.minimum),
+      coinsPerSentence: policy.stretch.coinsPerSentence,
+      chosen: policy.chosen,
+      sentences: policy.dailyLimit,
+      bonusCoins: stretchBonus({ minimum: policy.minimum, stretch: policy.stretch, sentences: policy.dailyLimit }),
+      baseCoins: policy.enrollment.reward?.amount ?? 0,
+      open: policy.chosen == null && !started,
+      options: daySizeOptions({ minimum: policy.minimum, stretch: policy.stretch }),
+    };
+  }
+
+  /**
+   * The learner picks today's size, once, before the first step. Refused when
+   * the enrollment offers no stretch, when the day already has a size, when
+   * any step of it is logged, or when the number is outside [minimum, max].
+   */
+  chooseDaySize({ userId, corpusId, sentences, runId = null }) {
+    this.#requireUser(userId);
+    const corpus = this.#requireCorpus(corpusId);
+    const log = this.#ds.readAllEvents(userId, corpusId);
+    const { progress } = this.#openDay(userId, corpus, log, runId);
+    const policy = this.#queuePolicy(userId, corpus, progress);
+    const choice = this.#daySizeChoice(policy, log, progress.day);
+    if (!choice) throw new ValidationError('this enrollment does not offer a choice of day size');
+    if (!choice.open) throw new ValidationError(`day ${progress.day} already has its size`, { field: 'sentences' });
+    const n = Number(sentences);
+    if (!Number.isInteger(n) || n < choice.minimum || n > choice.max) {
+      throw new ValidationError(`sentences must be an integer from ${choice.minimum} to ${choice.max}`, { field: 'sentences' });
+    }
+    const next = { ...progress, daySizes: { ...progress.daySizes, [progress.day]: n } };
+    const written = this.#writeProgress(userId, corpusId, next);
+    if (written === null) throw new ValidationError('could not store the day size', { field: 'sentences' });
+    const bonusCoins = stretchBonus({ minimum: choice.minimum, stretch: policy.stretch, sentences: n });
+    this.#log('info', 'school.language.day-size-chosen', {
+      learnerId: userId, corpus: corpusId, day: progress.day,
+      sentences: n, minimum: choice.minimum, max: choice.max, bonusCoins,
+    }, runId);
+    return { day: progress.day, sentences: n, bonusCoins };
   }
 
   /**
@@ -281,9 +358,17 @@ export class SentenceLadderService {
     this.#log('info', 'school.language.day-complete', {
       learnerId: userId, corpus: corpus.id, day,
       programId: policy.enrollment.programId, queueSize, via,
+      sentences: policy.dailyLimit, ...(policy.stretch ? { chosen: policy.chosen } : {}),
     }, runId);
+    // A stretch enrollment says how big the day was and what bonus it earned;
+    // CloseLanguageDay adds that to the enrollment's reward.
+    const stretched = policy.stretch ? {
+      sentences: policy.dailyLimit,
+      bonusCoins: stretchBonus({ minimum: policy.minimum, stretch: policy.stretch, sentences: policy.dailyLimit }),
+    } : {};
     this.#realtime.languageDayCompleted({
       learnerId: userId, corpusId: corpus.id, day, programId: policy.enrollment.programId,
+      ...stretched,
     });
   }
 
@@ -317,7 +402,9 @@ export class SentenceLadderService {
       if (latest === null || studyDayIndex(latest, opts) !== today) return;
       const queue = this.#fullDayQueue(userId, corpus.id, corpus, log, { ...progress, day });
       if (queue.length > 0 && queue.every((entry) => entry.done)) {
-        this.#announceDayComplete(userId, corpus, day, policy, queue.length, 'heal', runId);
+        // Each day at its OWN size: a stretched day re-announces its own bonus.
+        const dayPolicy = this.#queuePolicy(userId, corpus, { ...progress, day });
+        this.#announceDayComplete(userId, corpus, day, dayPolicy, queue.length, 'heal', runId);
       }
     }
   }
@@ -411,6 +498,7 @@ export class SentenceLadderService {
       courseComplete,
       missingCreditRungs: missing,
       missingCreditNeeds: Object.fromEntries(needs.filter(([, need]) => need)),
+      daySize: this.#daySizeChoice(policy, log, progress.day),
       enrollment: policy.enrollment ? {
         lessonSize: policy.enrollment.lessonSize,
         rungs: policy.enrollment.rungs,
@@ -1022,10 +1110,14 @@ export class SentenceLadderService {
    * Compared by study day, not by millisecond, so ordinary writes never read
    * as drift and a healthy record is never rewritten.
    */
-  /** The pace an enrollment sets (`lessonSize ÷ rungs`), or null when unenrolled. */
+  /**
+   * The pace an enrollment sets (`lessonSize ÷ rungs`), or null when unenrolled.
+   * The FLOOR, not today's chosen size: a stretched day is a per-day choice
+   * kept in `day_sizes`, and must not read as drift in the stored pace.
+   */
   #enrolledLimit(userId, corpus, progress) {
     const policy = this.#queuePolicy(userId, corpus, progress);
-    return policy.enrollment ? policy.dailyLimit : null;
+    return policy.enrollment ? policy.minimum : null;
   }
 
   // `daily-limit-drift` — an enrolled learner's stored pace differs from the

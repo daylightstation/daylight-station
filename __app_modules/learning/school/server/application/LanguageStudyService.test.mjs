@@ -1361,3 +1361,72 @@ describe('summarize — the agenda counts sentences, not steps', () => {
     expect(course.next.detail).not.toMatch(/\d+ sentences today/);
   });
 });
+
+/**
+ * The learner's choice of day size (enrollment `stretch`). The floor is
+ * `lessonSize ÷ rungs`; the learner may pick more, once, before the first
+ * step, and the day-complete fact carries the bonus that choice earns.
+ */
+describe('day size — stretch', () => {
+  const stretchEnrollment = {
+    programId: 'sentence-ladder', corpusId: 'test-korean', lessonSize: 4,
+    rungs: ['repetition', 'dictation', 'recording', 'interpretation'],
+    stretch: { max: 3, coinsPerSentence: 2 },
+  };
+  const args = { userId: 'kckern', corpusId: 'test-korean' };
+  const newSentences = (day) => day.queue.filter((e) => e.rung === 'repetition' && !e.practice).length;
+
+  it('offers the choice before the first step and runs at the floor until one is made', () => {
+    const svc = makeService(new FakeDatastore(), AT, { readProgramEnrollment: () => stretchEnrollment });
+    const day = svc.getDay({ ...args, capabilities: EQUIPPED });
+    expect(day.daySize).toMatchObject({ open: true, minimum: 1, max: 3, chosen: null, coinsPerSentence: 2 });
+    expect(day.daySize.options).toEqual([
+      { sentences: 1, bonusCoins: 0 }, { sentences: 2, bonusCoins: 2 }, { sentences: 3, bonusCoins: 4 },
+    ]);
+    expect(newSentences(day)).toBe(1);
+  });
+
+  it('sizes the day to the choice, once, and keeps the stored pace at the floor', () => {
+    const ds = new FakeDatastore();
+    const svc = makeService(ds, AT, { readProgramEnrollment: () => stretchEnrollment });
+    svc.getDay({ ...args, capabilities: EQUIPPED });
+    expect(svc.chooseDaySize({ ...args, sentences: 3 })).toEqual({ day: 1, sentences: 3, bonusCoins: 4 });
+    const day = svc.getDay({ ...args, capabilities: EQUIPPED });
+    expect(newSentences(day)).toBe(3);
+    expect(day.daySize).toMatchObject({ open: false, chosen: 3, sentences: 3, bonusCoins: 4 });
+    expect(ds.readProgress('kckern', 'test-korean')).toMatchObject({ daily_limit: 1, day_sizes: { 1: 3 } });
+    expect(() => svc.chooseDaySize({ ...args, sentences: 2 })).toThrow(ValidationError);
+  });
+
+  it('refuses a size out of range, after the day has started, or without a stretch', () => {
+    const ds = new FakeDatastore();
+    const svc = makeService(ds, AT, { readProgramEnrollment: () => stretchEnrollment });
+    expect(() => svc.chooseDaySize({ ...args, sentences: 4 })).toThrow(/from 1 to 3/);
+    expect(() => svc.chooseDaySize({ ...args, sentences: 0 })).toThrow(ValidationError);
+    const { queue } = svc.getDay({ ...args, capabilities: EQUIPPED });
+    svc.logAttempt({ ...args, seq: queue[0].seq, rung: 'repetition', capabilities: EQUIPPED });
+    expect(svc.getDay({ ...args, capabilities: EQUIPPED }).daySize.open).toBe(false);
+    expect(() => svc.chooseDaySize({ ...args, sentences: 2 })).toThrow(/already has its size/);
+
+    const plain = makeService(new FakeDatastore(), AT, {
+      readProgramEnrollment: () => ({ ...stretchEnrollment, stretch: undefined }),
+    });
+    expect(plain.getDay({ ...args, capabilities: EQUIPPED }).daySize).toBeNull();
+    expect(() => plain.chooseDaySize({ ...args, sentences: 2 })).toThrow(/does not offer/);
+  });
+
+  it('announces the finished day with its size and bonus', () => {
+    const eventBus = { publish: vi.fn() };
+    const svc = makeService(new FakeDatastore(), AT, {
+      readProgramEnrollment: () => stretchEnrollment,
+      realtime: new EventBusSchoolRealtimeAdapter({ eventBus }),
+    });
+    svc.getDay({ ...args, capabilities: EQUIPPED });
+    svc.chooseDaySize({ ...args, sentences: 2 });
+    finishDay(svc);
+    expect(eventBus.publish).toHaveBeenCalledWith('school.language.day-complete', {
+      learnerId: 'kckern', corpusId: 'test-korean', day: 1, programId: 'sentence-ladder',
+      sentences: 2, bonusCoins: 2,
+    });
+  });
+});
