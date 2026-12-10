@@ -1,6 +1,8 @@
 import { studyDayForInstant } from "../../../../school/server/domain-study-day.mjs";
 
-const ELIGIBLE_GAMES = new Set(['chess', 'checkers', 'connect-four']);
+const ELIGIBLE_GAMES = new Set(['chess', 'checkers', 'connect-four', 'tiles-2048']);
+// A solo game has no opponent to finish it, so a few moves must not count as one.
+const MIN_MOVES = Object.freeze({ 'tiles-2048': 50 });
 const RESULTS = new Set(['win', 'loss', 'draw']);
 
 export const BOARD_GAME_DAY_SCHEMA = 'piano.board-game-day/v1';
@@ -32,8 +34,9 @@ export class PianoBoardGameDayService {
     return { studyDate, completedGames: Number(learner.completedGames) || 0 };
   }
 
-  record({ learnerId, gameId, gameSessionId, completed, result }) {
-    if (!learnerId || !ELIGIBLE_GAMES.has(gameId) || completed !== true || !RESULTS.has(result)) {
+  record({ learnerId, gameId, gameSessionId, completed, result, moveCount = 0 }) {
+    const tooShort = gameId in MIN_MOVES && !(moveCount >= MIN_MOVES[gameId]);
+    if (!learnerId || !ELIGIBLE_GAMES.has(gameId) || completed !== true || !RESULTS.has(result) || tooShort) {
       return { ...this.current(learnerId), counted: false, duplicate: false };
     }
     if (!gameSessionId) throw new Error('completed board game requires gameSessionId');

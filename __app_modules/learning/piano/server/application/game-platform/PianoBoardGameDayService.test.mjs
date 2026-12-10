@@ -40,3 +40,20 @@ test('uses the household four-AM study-day boundary', () => {
   });
   assert.equal(service.current('user_2').studyDate, '2026-08-27');
 });
+
+test('counts a finished 2048 game only from 50 moves up', () => {
+  const service = fixture();
+  const record = { learnerId: 'user_3', gameId: 'tiles-2048', completed: true, result: 'win' };
+  assert.equal(service.record({ ...record, gameSessionId: 'long', moveCount: 50 }).counted, true);
+  assert.equal(service.record({ ...record, gameSessionId: 'short', moveCount: 49 }).counted, false);
+  assert.equal(service.record({ ...record, gameSessionId: 'none' }).counted, false);
+  assert.equal(service.record({ ...record, gameSessionId: 'quit', moveCount: 80, completed: false }).counted, false);
+  assert.equal(service.current('user_3').completedGames, 1);
+});
+
+test('opponent board games need no move count', () => {
+  const service = fixture();
+  assert.equal(service.record({
+    learnerId: 'user_3', gameId: 'chess', gameSessionId: 'c1', completed: true, result: 'loss',
+  }).counted, true);
+});

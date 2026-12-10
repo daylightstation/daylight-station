@@ -38,6 +38,8 @@ export class PianoGamesContainer {
 
   async ladderAggregate(gameId, userId) {
     const game = this.game(gameId);
+    // A solo game has no opponents, so nothing below applies to it.
+    if (game.solo) throw Object.assign(new Error('unknown_game'), { code: 'unknown_game' });
     const progress = userId ? await this.#repository.readProgress(gameId, userId) : null;
     // Older repository adapters (and lightweight domain-test doubles) predate
     // authored roster configuration. Treat that capability as optional so the
@@ -60,6 +62,7 @@ export class PianoGamesContainer {
   }
 
   async ladder(gameId, userId) {
+    if (this.game(gameId).solo) return null;
     return (await this.ladderAggregate(gameId, userId)).ladder.snapshot();
   }
 
@@ -125,9 +128,13 @@ export class PianoGamesContainer {
   }
 
   async recordGame(gameId, userId, record) {
-    this.game(gameId);
+    const { solo } = this.game(gameId);
     const saved = await this.#repository.saveRecord(gameId, userId, record);
     if (!saved) return { saved: false, ladder: null };
+    if (solo) {
+      const boardGameDay = this.#countDay(gameId, userId, record, { moveCount: record.moves?.length ?? 0 });
+      return { saved: true, ladder: null, boardGameDay };
+    }
     const current = (await this.ladderAggregate(gameId, userId)).ladder;
     // The offline-fallback flag is decided before the ladder ever sees the
     // game: Connect Four/Checkers set ranked: false the moment Wi-Fi drops
@@ -137,13 +144,7 @@ export class PianoGamesContainer {
     // now (for callers, like a migrated Chess ladder, that want the game kept
     // in the series as a not-counted entry instead) — this caller just
     // doesn't need that history for an offline fallback.
-    const boardGameDay = this.#boardGameDayService?.record({
-      learnerId: userId,
-      gameId,
-      gameSessionId: record.game_id,
-      completed: record.completed,
-      result: record.result,
-    }) ?? null;
+    const boardGameDay = this.#countDay(gameId, userId, record);
     if (record.ranked === false) return { saved: true, ladder: current.snapshot(), boardGameDay };
     const ladder = current.record(record.result, record.level, { help: record.help });
     const written = await this.#repository.writeProgress(gameId, userId, {
@@ -162,6 +163,17 @@ export class PianoGamesContainer {
     return { saved: true, ladder: ladder.snapshot(), boardGameDay };
   }
 
+  #countDay(gameId, userId, record, extra = {}) {
+    return this.#boardGameDayService?.record({
+      learnerId: userId,
+      gameId,
+      gameSessionId: record.game_id,
+      completed: record.completed,
+      result: record.result,
+      ...extra,
+    }) ?? null;
+  }
+
   boardGameDay(userId) {
     if (!this.#boardGameDayService) return null;
     return this.#boardGameDayService.current(userId);
@@ -175,7 +187,7 @@ export class PianoGamesContainer {
   }
 
   dispose() {
-    for (const game of Object.values(this.#games)) game.opponentGateway.dispose?.();
+    for (const game of Object.values(this.#games)) game.opponentGateway?.dispose?.();
   }
 }
 

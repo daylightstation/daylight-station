@@ -162,3 +162,43 @@ test('promotion parity: a help-heavy fifth win is not counted, and does not prom
   assert.equal(containerResult.ladder.unlocked_through, 1, 'the container path must also refuse to promote on this record');
   assert.equal(containerResult.ladder.series.at(-1).counted, false);
 });
+
+// --- Solo games: no opponent, no ladder ---
+
+function soloContainer({ saved = true } = {}) {
+  const counted = [];
+  const container = new PianoGamesContainer({
+    // No readProgress/writeProgress: touching a ladder would throw.
+    repository: { saveRecord: async () => saved },
+    boardGameDayService: { record: (entry) => { counted.push(entry); return { completedGames: 1, counted: true }; } },
+    games: { 'tiles-2048': { solo: true } },
+  });
+  return { container, counted };
+}
+
+test('records a solo game with its move count and no ladder', async () => {
+  const { container, counted } = soloContainer();
+  const result = await container.recordGame('tiles-2048', 'kid', {
+    game_id: 's1', completed: true, result: 'win', moves: Array(60).fill('left'),
+  });
+  assert.deepEqual(result, { saved: true, ladder: null, boardGameDay: { completedGames: 1, counted: true } });
+  assert.deepEqual(counted, [{
+    learnerId: 'kid', gameId: 'tiles-2048', gameSessionId: 's1', completed: true, result: 'win', moveCount: 60,
+  }]);
+});
+
+test('a solo game that fails to save counts nothing', async () => {
+  const { container, counted } = soloContainer({ saved: false });
+  assert.deepEqual(await container.recordGame('tiles-2048', 'kid', {}), { saved: false, ladder: null });
+  assert.equal(counted.length, 0);
+});
+
+test('a solo game has no ladder and no opponent to move', async () => {
+  const { container } = soloContainer();
+  assert.equal(await container.ladder('tiles-2048', 'kid'), null);
+  await assert.rejects(container.chooseMove('tiles-2048', { userId: 'kid' }), { code: 'unknown_game' });
+});
+
+test('dispose tolerates a game with no opponent gateway', () => {
+  soloContainer().container.dispose();
+});

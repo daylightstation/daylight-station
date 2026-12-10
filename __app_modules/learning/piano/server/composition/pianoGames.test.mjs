@@ -152,3 +152,15 @@ test('chess answers move/config/ladder/games/history through the composed contai
   const archived = await module.container.archiveGame('chess', 'guest', { moves: ['e4'], completed: false });
   assert.equal(archived, true);
 });
+
+test('composition registers 2048 as a solo game', async () => {
+  const module = createPianoGamesModule({
+    dataService: fakeDataService(),
+    configService: { getHouseholdAppConfig: () => ({}) },
+    logger: null,
+  });
+  const result = await module.container.recordGame('tiles-2048', 'kid', { result: 'loss', completed: true, moves: [] });
+  assert.equal(result.saved, true);
+  assert.equal(result.ladder, null);
+  module.container.dispose();
+});

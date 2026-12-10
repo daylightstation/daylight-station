@@ -57,6 +57,8 @@ export function createPianoGamesModule({
           helpCeilings: { max_hints: 1, max_best_moves: 0, max_takebacks: 1, unrestricted_below_level: 0 },
         },
       },
+      // Played alone: records and day counting only, no opponent or ladder.
+      'tiles-2048': { solo: true },
   };
   const rivalries = new GameRivalryMemoryService({
     readMemory: (gameId, userId) => repository.readRivalry(gameId, userId),
