@@ -19,6 +19,7 @@ import dev.daylightstation.daylight.core.owner.AndroidDevicePolicy;
 import dev.daylightstation.daylight.core.owner.DevicePolicy;
 import dev.daylightstation.daylight.core.owner.OwnerPolicy;
 import dev.daylightstation.daylight.core.spi.ActionList;
+import dev.daylightstation.daylight.core.spi.PageOpener;
 import dev.daylightstation.daylight.core.spi.DeviceAdminAccess;
 import dev.daylightstation.daylight.core.spi.FrontSurface;
 import dev.daylightstation.daylight.core.spi.LinkHandler;
@@ -77,6 +78,15 @@ public final class NativeHomeCapability implements Capability {
     static final String LOCK = "home.lock";
     static final String CONFIRM_WINDOW = "home.confirmWindowSec";
     static final String PANELS = "home.panels";
+    /** The device's edge, held in its natural orientation, that has the USB-C port: the padlock sits there. */
+    static final String KEY_EDGE = "home.keyEdge";
+    /**
+     * The parent code's secret: base32 TOTP (SHA-1, 30 s, 6 digits), the one 1Password holds.
+     * Private: the device file names a {placeholder} from the private tokens file
+     * ({tablet_totp_secret}); it is never in the repo and never returned.
+     */
+    static final String PARENT_TOTP = "home.parentTotp";
+    static final String PARENT_REASON = "parent on device";
 
     /** The only user restrictions the tablet's lock sets. Never no_debugging_features. */
     static final List<String> RESTRICTIONS = Collections.unmodifiableList(Arrays.asList("no_safe_boot", "no_add_user"));
@@ -95,7 +105,46 @@ public final class NativeHomeCapability implements Capability {
         void bringHomeToFront();
         /** Pause whatever this app plays (the native player at a video session's end). */
         void pauseMedia();
+        /** Whether the network in use is Wi-Fi (or Ethernet). */
+        default boolean onWifi() { return true; }
+        /** How long ago this process started, in ms (a new install or a boot starts one). */
+        default long processAgeMs() { return Long.MAX_VALUE; }
+        /** Start this app's page window (webview-host's KioskActivity) in front. */
+        default void openPageWindow() { }
+        /** Start the phone app's own home (widgets' PhoneHomeActivity). False when this build has none. */
+        default boolean openPhoneHome() { return false; }
+        /** The elapsed-clock time of the last touch on any of this app's screens, or 0. */
+        default long lastTouchElapsed() { return 0; }
+        /** Be told the class name of each of this app's Activities as it comes to the front. */
+        default void watchFront(java.util.function.Consumer<String> listener) { }
+        default void unwatchFront(java.util.function.Consumer<String> listener) { }
     }
+
+    /**
+     * The phone app's screens: only an adult the parent code let in may have them in front of a
+     * locked tablet. Any of them coming to the front otherwise sends the tablet home.
+     */
+    static final java.util.Set<String> ADULT_ONLY = java.util.Collections.unmodifiableSet(new java.util.HashSet<>(java.util.Arrays.asList(
+            "dev.daylightstation.daylight.cap.widgets.shell.PhoneHomeActivity",
+            "dev.daylightstation.daylight.cap.widgets.shell.FleetMemberActivity",
+            "dev.daylightstation.daylight.cap.widgets.shell.FreematicsActivity",
+            "dev.daylightstation.daylight.cap.widgets.shell.ButtonWidgetConfigActivity",
+            "dev.daylightstation.daylight.cap.notifications.shell.PrivacyActivity",
+            "dev.daylightstation.daylight.cap.mediaservice.shell.BrowseActivity",
+            "dev.daylightstation.daylight.cap.mediaservice.shell.DownloadsActivity")));
+    static final String KIOSK_ACTIVITY = "dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity";
+    /** The port the phone app's This device page asks about the tablet: its session and Wi-Fi. */
+    static final String DEVICE_PORT = "home-device";
+    static final String PARENT_IDLE = "home.parentIdleSec";
+
+    /** A person's page on the site: their school work and a chess game. */
+    static final String PERSON_PAGE = "/tablet/kid/";
+
+    /** A lock first applied this soon after the process started brings the home forward. */
+    static final long FRESH_PROCESS_MS = 120_000;
+    /** Once per payload instance: the lock has been put in front after a process start. */
+    private boolean broughtAfterStart;
+    private volatile boolean lastWifi = true;
 
     private CoreContext core;
     private volatile HomePolicy policy;
@@ -112,16 +161,30 @@ public final class NativeHomeCapability implements Capability {
     private volatile boolean lockApplied;
     private volatile String lockError;
     private volatile List<String> panelQueries = Collections.emptyList();
+    /** Per panel: whose it is (a user id), or "" for a view-only panel. */
+    private volatile List<String> panelPeople = Collections.emptyList();
     private volatile PanelPlan.Order[] orders = new PanelPlan.Order[0];
     private volatile PhotoCache cache;
     private Http http;
     private PhotoCache.Fetch fetch;
-    private PhotoCache.Check check = f -> f.length() > 0;
+    private PhotoCache.Shrink shrink = PhotoCache.COPY;
+    private java.util.function.IntSupplier panelPx = () -> 400;
     private Backend backend;
     /** Per query: the last refresh's outcome and when it was tried. */
     private final java.util.Map<String, String> panelErrors = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, Long> panelTriedAt = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, Integer> panelFailures = new java.util.concurrent.ConcurrentHashMap<>();
     private java.util.concurrent.ScheduledExecutorService panelJobs;
+    private final ParentActions parentActions = new ParentActions();
+    /** The adult the tablet is open for (a user id), or null while it is locked to them. */
+    private volatile String openFor;
+    private volatile long openSince;
+    /** When a child's page was opened (elapsed ms), until the page window leaves the front; 0 otherwise. */
+    private volatile long kidPageSince;
+    private volatile String kidPageFor = "";
+    private final java.util.function.Consumer<String> onFront = this::frontChanged;
+    private final dev.daylightstation.daylight.api.PayloadPort devicePort = dev.daylightstation.daylight.api.PayloadPort.named(DEVICE_PORT);
+    private dev.daylightstation.daylight.api.PayloadPort.Handler devicePortHandler;
     private final HomeScreen screen = new HomeScreen(this::statusLine, this::screenOff, new HomeScreen.Panels() {
         @Override public int count() { return panelQueries.size(); }
         @Override public String next(int panel) {
@@ -131,6 +194,18 @@ public final class NativeHomeCapability implements Capability {
             if (c == null || panel < 0 || panel >= q.size() || panel >= o.length) return null;
             return o[panel].next(c.photos(q.get(panel)));
         }
+        @Override public boolean opens(int panel) {
+            List<String> p = panelPeople;
+            return panel >= 0 && panel < p.size() && !p.get(panel).isEmpty();
+        }
+        @Override public void open(int panel) {
+            List<String> p = panelPeople;
+            if (panel >= 0 && panel < p.size() && !p.get(panel).isEmpty()) openPersonPage(p.get(panel));
+        }
+    }, () -> String.valueOf(core.settings().get(NativeHomeCapability.KEY_EDGE)), parentActions, new HomeScreen.Opened() {
+        @Override public String forWhom() { String id = openFor; return id == null ? null : shownName(id); }
+        @Override public void lock() { relock("button"); }
+        @Override public void openPhone() { if (!device.openPhoneHome()) note("this build has no phone home to open"); }
     });
     private volatile HomeHost host;
     private SessionBook book = new SessionBook();
@@ -142,7 +217,8 @@ public final class NativeHomeCapability implements Capability {
     void useDevicePolicyForTest(DevicePolicy d) { devicePolicy = d; }
     void useDeviceForTest(Device d) { device = d; }
     void useHostForTest(HomeHost h) { host = h; }
-    void usePanelsForTest(Http h, PhotoCache.Fetch f, PhotoCache.Check c) { http = h; fetch = f; check = c; }
+    ParentMenu.Actions parentForTest() { return parentActions; }
+    void usePanelsForTest(Http h, PhotoCache.Fetch f, PhotoCache.Shrink s) { http = h; fetch = f; shrink = s; }
 
     @Override public String name() { return "native-home"; }
 
@@ -154,9 +230,13 @@ public final class NativeHomeCapability implements Capability {
         s.declare(LOCK, Type.BOOLEAN, false);
         s.declare(CONFIRM_WINDOW, Type.INTEGER, 600, SettingsRegistry.range(60, 3600));
         s.declare(PANELS, Type.STRING, "", PanelPlan::problem);
+        s.declare(KEY_EDGE, Type.STRING, "bottom", Padlock::problem);
+        s.declarePrivate(PARENT_TOTP, Totp::problem);
+        s.declare(PARENT_IDLE, Type.INTEGER, 300, SettingsRegistry.range(30, 3600));
         backend = Backend.from(core);
         s.onChange(key -> {
             if (STATUS_LINE.equals(key)) MainThread.post(screen::refresh);
+            if (KEY_EDGE.equals(key)) MainThread.post(screen::keyEdgeChanged);
             if (PANELS.equals(key) && running) {
                 usePanels();
                 MainThread.post(screen::panelsChanged);
@@ -187,17 +267,22 @@ public final class NativeHomeCapability implements Capability {
         if (devicePolicy != null) owner = new OwnerPolicy(devicePolicy, ownPackage);
         if (http == null) http = new BackendHttp(backend::deviceHeader);
         if (fetch == null) fetch = new PhotoCache.Over(backend::deviceHeader);
-        if (ctx instanceof Context) check = f -> {
-            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
-            return o.outWidth > 0 && o.outHeight > 0;
-        };
-        cache = new PhotoCache(new File(stateDir, "home-panels"), http, fetch, check);
+        if (ctx instanceof Context) {
+            final Context c = (Context) ctx;
+            shrink = SquareJpeg::make;
+            panelPx = () -> HomeScreen.panelPx(c);
+        }
+        cache = new PhotoCache(new File(stateDir, "home-panels"), http, fetch, shrink, panelPx);
+        roster = new Roster(new File(stateDir, "parent-roster"), http, fetch, shrink);
+        synchronized (gateLock) { gate = ParentGate.fromJson(parse(read(new File(stateDir, "parent-gate.json")))); }
         usePanels();
         if (device == null) device = JVM;
         synchronized (this) { book = SessionBook.fromJson(read(new File(stateDir, "sessions.json")), device.elapsed()); }
         running = true;
+        core.events().subscribe(onUsbKey);
+        device.watchFront(onFront);
+        devicePortHandler = this::deviceRequest;
+        devicePort.attach(devicePortHandler);
         // Hears the Activity that already exists (a payload swap leaves it up) and any later one.
         core.components().watch(HomeHost.COMPONENT, instance -> {
             if (!running) return;
@@ -215,7 +300,11 @@ public final class NativeHomeCapability implements Capability {
             t.setDaemon(true);
             return t;
         });
-        if (core.shell().context() != null) panelJobs.scheduleWithFixedDelay(this::refreshPanels, 5, 60, java.util.concurrent.TimeUnit.SECONDS);
+        // Every minute, from 5 s after start (an empty cache is fetched at once). Nothing it
+        // throws may end the schedule: a scheduled task that throws is never run again.
+        if (core.shell().context() != null) panelJobs.scheduleWithFixedDelay(() -> {
+            try { refreshPanels(); } catch (Throwable t) { note("panel refresh failed: " + t.getClass().getSimpleName()); }
+        }, 5, 60, java.util.concurrent.TimeUnit.SECONDS);
         if (core.shell().context() != null) {
             timer = new Timer("native-home", true);
             timer.schedule(new TimerTask() {
@@ -228,6 +317,11 @@ public final class NativeHomeCapability implements Capability {
 
     @Override public void stop() {
         running = false;
+        try { core.events().unsubscribe(onUsbKey); } catch (Throwable ignored) { }
+        try { device.unwatchFront(onFront); } catch (Throwable ignored) { }
+        dev.daylightstation.daylight.api.PayloadPort.Handler ph = devicePortHandler;
+        devicePortHandler = null;
+        if (ph != null) devicePort.detach(ph);
         Timer t = timer;
         timer = null;
         if (t != null) t.cancel();
@@ -300,6 +394,7 @@ public final class NativeHomeCapability implements Capability {
         try {
             a.lockNow();
             note("screen off (the home's control)");
+            telemetry("home.screen_off");
         } catch (RuntimeException e) {
             note("screen off failed: " + e.getClass().getSimpleName());
         }
@@ -318,12 +413,47 @@ public final class NativeHomeCapability implements Capability {
         }
         if (!lockApplied || !java.util.Objects.equals(failed, lockError)) {
             note(failed == null ? "lock applied" + (game ? " (game session: RetroArch allowed)" : "") : "lock not fully applied: " + failed);
+            telemetry("home.lock.applied", "game", game, "error", failed);
         }
         lockApplied = true;
+        // Open for an adult, the padlock stays open over the applied lock.
+        MainThread.post(() -> screen.setUnlocked(openFor != null));
         lockError = failed;
         HomeHost h = host;
         if (h != null && h.resumed() && !h.lockTaskActive()) h.setLockTask(true);
+        frontAfterStart(h, game);
         pendConfirmation();
+    }
+
+    /**
+     * A new process (an update replaced the app, or the device booted) finds the lock on and
+     * whatever was in front still there, often Samsung's launcher with the bars showing: lock
+     * task only starts when the home Activity resumes. So the first lock of a fresh process
+     * starts the home itself, unless a game session's RetroArch may be in front or the home
+     * is already resumed. A payload swap inside a running process is not fresh, so a cast in
+     * front is left alone.
+     */
+    private void frontAfterStart(HomeHost h, boolean game) {
+        if (broughtAfterStart) return;
+        broughtAfterStart = true;
+        long age = device.processAgeMs();
+        if (age > FRESH_PROCESS_MS) return;
+        if (bringForward(h, game, "lock applied " + (age / 1000) + " s after the process started")) {
+            telemetry("home.front_after_start", "processAgeMs", age);
+        }
+    }
+
+    /**
+     * Starts the home when the lock is on and something else is in front, so lock task
+     * resumes without a press of Home. Not while a game session's RetroArch may be in front,
+     * and not when the home is already resumed. True when it started the home.
+     */
+    private boolean bringForward(HomeHost h, boolean game, String why) {
+        if (game || !lockApplied) return false;
+        if (h != null && h.resumed()) return false;
+        note(why + ": home brought to the front");
+        device.bringHomeToFront();
+        return true;
     }
 
     /** Undo the lock (not HOME). Null when all of it was done. */
@@ -334,8 +464,10 @@ public final class NativeHomeCapability implements Capability {
         if (o == null) return null;
         String failed = o.isOwner() ? o.release(RESTRICTIONS, RETROARCH, true) : null;
         lockApplied = false;
+        MainThread.post(() -> screen.setUnlocked(true));
         lockError = null;
         note("lock released (" + why + ")" + (failed == null ? "" : ": " + failed));
+        telemetry("home.lock.released", "why", why, "error", failed);
         return failed;
     }
 
@@ -362,6 +494,8 @@ public final class NativeHomeCapability implements Capability {
 
         @Override public String resumeOwnerPolicy() {
             apply();
+            // Resumed with another app in front: lock task begins only when the home resumes.
+            if (bringForward(host, gameRunning(), "owner policy resumed")) telemetry("home.front_after_resume");
             return error != null ? error : lockError;
         }
     };
@@ -371,8 +505,15 @@ public final class NativeHomeCapability implements Capability {
     /** Read home.panels: the queries and a fresh order for each panel. */
     private synchronized void usePanels() {
         List<String> q;
-        try { q = PanelPlan.parse((String) core.settings().get(PANELS)); }
-        catch (IllegalArgumentException e) { q = Collections.emptyList(); }
+        List<String> people;
+        try {
+            q = PanelPlan.parse((String) core.settings().get(PANELS));
+            people = PanelPlan.people((String) core.settings().get(PANELS));
+        } catch (IllegalArgumentException e) {
+            q = Collections.emptyList();
+            people = Collections.emptyList();
+        }
+        panelPeople = Collections.unmodifiableList(new java.util.ArrayList<>(people));
         PanelPlan.Order[] o = new PanelPlan.Order[q.size()];
         for (int i = 0; i < o.length; i++) o[i] = new PanelPlan.Order(new java.util.Random());
         orders = o;
@@ -384,29 +525,67 @@ public final class NativeHomeCapability implements Capability {
         if (jobs != null && core.shell().context() != null) jobs.execute(this::refreshPanels);
     }
 
-    /** Fetch the batches that are due; a failed one is tried again after RETRY_MS. Off the main thread. */
+    /** Fetch the batches that are due; a failed one is tried again after 1, 2, 4... up to 10 minutes. Off the main thread. */
     void refreshPanels() {
+        refreshRoster();
         PhotoCache c = cache;
         if (c == null) return;
         List<String> q = panelQueries;
         try { c.keepOnly(q); } catch (RuntimeException ignored) { }
         if (q.isEmpty() || !backend.configured()) return;
+        // Previews are about 740 KB each: fetched on Wi-Fi only (a wait, not a failure).
+        boolean wifi = device.onWifi();
+        if (wifi != lastWifi) {
+            lastWifi = wifi;
+            if (!wifi) note("panels wait for Wi-Fi");
+        }
+        if (!wifi) return;
         long now = device.now();
         for (String query : q) {
             if (!c.due(query, now)) continue;
             Long tried = panelTriedAt.get(query);
-            if (tried != null && panelErrors.containsKey(query) && now - tried < PhotoCache.RETRY_MS) continue;
+            int failures = panelFailures.getOrDefault(query, 0);
+            if (tried != null && failures > 0 && now - tried < PhotoCache.retryAfterMs(failures)) continue;
             panelTriedAt.put(query, now);
             try {
-                int n = c.refresh(backend, query, now);
+                int n = c.refresh(backend, query, now, failures);
                 panelErrors.remove(query);
-                note("panel " + query + ": " + n + " photos cached");
+                panelFailures.remove(query);
+                note("panel " + query + ": " + n + " photos cached" + (failures > 0 ? " after " + failures + " failed tries" : ""));
+                telemetry("home.panel.refreshed", "query", query, "photos", n, "afterFailures", failures);
                 MainThread.post(screen::fillEmpty);
-            } catch (Exception e) {
+            } catch (Throwable e) {
+                int inARow = panelFailures.merge(query, 1, Integer::sum);
                 String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                if (!why.equals(panelErrors.put(query, why))) note("panel " + query + " not refreshed: " + why);
+                panelErrors.put(query, why);
+                long next = PhotoCache.retryAfterMs(inARow) / 1000;
+                note("panel " + query + " not refreshed (" + inARow + " in a row, next try in " + next + " s): " + why);
+                telemetry("home.panel.failed", "query", query, "error", why, "failures", inARow,
+                        "cached", c.photos(query).size(), "retryInSec", next);
             }
         }
+    }
+
+    /**
+     * A tap on a person's panel: their page (GET {@link #PERSON_PAGE}<id> on the site) in this
+     * app's page window over the home. Back or two idle minutes (webview.closeIdleSec) close it.
+     */
+    void openPersonPage(String person) {
+        PageOpener opener = core.services().find(PageOpener.class);
+        if (opener == null || !backend.configured()) {
+            note("no page for " + person + ": " + (opener == null ? "this build has no page window" : "the site's address is not set"));
+            return;
+        }
+        String url = backend.baseUrl() + PERSON_PAGE + person;
+        // "loading": the page window was up and loads it now; "pending": none was, so the
+        // URL waits for the window this starts, which loads it in place of its start page.
+        String window = "loading".equals(opener.open(url)) ? "already-open" : "started";
+        device.openPageWindow();
+        kidPageSince = device.elapsed();
+        kidPageFor = person;
+        note("page for " + person + " opened (window " + window + ")");
+        telemetry("home.person.page_opened", "for", person, "window", window);
+        telemetry("ui.screen.shown", "screen", "kid.page", "for", person);
     }
 
     private org.json.JSONArray panelStatus() throws Exception {
@@ -414,10 +593,14 @@ public final class NativeHomeCapability implements Capability {
         PhotoCache c = cache;
         for (String query : panelQueries) {
             String err = panelErrors.get(query);
+            int i = panelQueries.indexOf(query);
+            String person = i >= 0 && i < panelPeople.size() ? panelPeople.get(i) : "";
             out.put(new JSONObject().put("query", query)
+                    .put("person", person.isEmpty() ? JSONObject.NULL : person)
                     .put("photos", c == null ? 0 : c.photos(query).size())
                     .put("fetchedAtMs", c == null ? 0 : c.fetchedAt(query))
-                    .put("error", err == null ? JSONObject.NULL : err));
+                    .put("error", err == null ? JSONObject.NULL : err)
+                    .put("failures", panelFailures.getOrDefault(query, 0)));
         }
         return out;
     }
@@ -460,6 +643,7 @@ public final class NativeHomeCapability implements Capability {
         s.put("confirmed", LOCK_FINGERPRINT).put("confirmedAtMs", device.now());
         write(confirmFile(), s.toString());
         note("lock confirmed by home");
+        telemetry("home.lock.confirmed");
         return Replies.ok().put("confirmed", LOCK_FINGERPRINT);
     }
 
@@ -509,6 +693,7 @@ public final class NativeHomeCapability implements Capability {
             persistSessions();
         }
         note("session " + s.rev + " started: " + s.kind + " " + s.ref + " for " + s.forWhom + ", " + (s.durationMs / 60_000) + " min");
+        telemetry("home.session.started", "rev", s.rev, "kind", s.kind, "ref", s.ref, "for", s.forWhom, "durationMs", s.durationMs);
         apply();
         try {
             if (gameAction != null) core.services().find(ActionList.class).run(gameAction);
@@ -538,6 +723,7 @@ public final class NativeHomeCapability implements Capability {
     private void finish(SessionBook.Session s, String why) {
         if (s == null) return;
         note("session " + s.rev + " ended: " + why);
+        telemetry("home.session.ended", "rev", s.rev, "kind", s.kind, "ref", s.ref, "why", why, "usedMs", s.consumedMs);
         apply();
         if ("video".equals(s.kind)) device.pauseMedia();
         device.bringHomeToFront();
@@ -558,12 +744,116 @@ public final class NativeHomeCapability implements Capability {
             OwnerPolicyControl c = core.services().find(OwnerPolicyControl.class);
             String why = "commit-confirm: the lock was not confirmed within " + core.settings().get(CONFIRM_WINDOW) + " s";
             note(why);
+            telemetry("home.lock.unconfirmed", "windowSec", core.settings().get(CONFIRM_WINDOW));
             if (c != null) c.releaseAll(why);
         }
         if (lockApplied) {
             HomeHost h = host;
             if (h != null && h.resumed() && !h.lockTaskActive()) h.setLockTask(true);
         }
+        if (openFor != null) {
+            long lastActive = Math.max(openSince, device.lastTouchElapsed());
+            if (device.elapsed() - lastActive >= ((Integer) core.settings().get(PARENT_IDLE)) * 1000L) relock("idle");
+        }
+    }
+
+    // ── open for an adult ─────────────────────────────────────────────────────
+
+    /** The tablet opens for an adult the parent code let in: no session, no timer, until locked or idle. */
+    String openForAdult(String id) {
+        Roster.Person p = person(id);
+        if (p == null) return "not in the household";
+        if (!p.adult(yearNow())) return p.shown() + " is not an adult";
+        openFor = id;
+        openSince = device.elapsed();
+        note("open for " + id);
+        telemetry("home.parent.unlocked", "for", id);
+        MainThread.post(() -> { screen.setUnlocked(true); screen.refresh(); });
+        if (!device.openPhoneHome()) note("this build has no phone home: the tablet stays on its home, open");
+        return null;
+    }
+
+    /** Locked again: by the button, or after home.parentIdleSec with no touch. */
+    void relock(String reason) {
+        String was = openFor;
+        if (was == null) return;
+        openFor = null;
+        note("locked again (" + reason + ") after " + was);
+        telemetry("home.parent.relocked", "reason", reason, "for", was);
+        MainThread.post(() -> { screen.setUnlocked(!lockApplied); screen.refresh(); });
+        device.bringHomeToFront();
+    }
+
+    String openForId() { return openFor; }
+
+    int yearNow() { return java.time.Instant.ofEpochMilli(device.now()).atZone(java.time.ZoneId.systemDefault()).getYear(); }
+
+    private Roster.Person person(String id) {
+        for (Roster.Person p : parentActions.people()) if (p.id.equals(id)) return p;
+        return null;
+    }
+
+    private String shownName(String id) {
+        Roster.Person p = person(id);
+        return p == null ? id : p.shown();
+    }
+
+    /** An Activity came to the front: the phone app's screens only while open for an adult; a child's page ends. */
+    void frontChanged(String activity) {
+        if (activity == null) return;
+        long since = kidPageSince;
+        if (since > 0 && !KIOSK_ACTIVITY.equals(activity)) {
+            kidPageSince = 0;
+            telemetry("ui.screen.hidden", "screen", "kid.page", "for", kidPageFor, "visibleMs", device.elapsed() - since);
+        }
+        if (lockApplied && openFor == null && ADULT_ONLY.contains(activity)) {
+            String name = activity.substring(activity.lastIndexOf('.') + 1);
+            note(name + " came to the front of the locked tablet: home again");
+            telemetry("home.parent.guarded", "screen", name);
+            device.bringHomeToFront();
+        }
+    }
+
+    /**
+     * The This device page's port (the phone app's settings, open for an adult): the running
+     * session ({"op":"get"}), more time and end, and Wi-Fi (scan and join). Anything but get
+     * is refused unless the tablet is open for an adult. The password is never logged.
+     */
+    String deviceRequest(String request) throws Exception {
+        JSONObject in = request == null || request.isEmpty() ? new JSONObject() : new JSONObject(request);
+        String op = in.optString("op", "get");
+        String adult = openFor;
+        if ("get".equals(op)) {
+            JSONObject s = parentActions.activeSession();
+            JSONObject out = Replies.ok().put("open", adult != null).put("wifi", core.services().find(dev.daylightstation.daylight.core.spi.OwnerWifi.class) != null);
+            if (s != null) {
+                JSONObject x = s.optJSONObject("experience");
+                out.put("session", new JSONObject().put("for", s.optString("for")).put("name", shownName(s.optString("for")))
+                        .put("title", x == null ? "" : x.optString("title", x.optString("ref"))).put("remainingMs", s.optLong("remainingMs")));
+            }
+            return out.toString();
+        }
+        if (adult == null) return new JSONObject().put("ok", false).put("message", "Locked: a parent opens this with the parent code").toString();
+        String failed;
+        switch (op) {
+            case "end": failed = parentActions.endSession(); break;
+            case "more": failed = parentActions.moreTime(Math.max(1, Math.min(120, in.optInt("minutes", ParentMenu.MORE_MINUTES)))); break;
+            case "scan": {
+                dev.daylightstation.daylight.core.spi.OwnerWifi w = core.services().find(dev.daylightstation.daylight.core.spi.OwnerWifi.class);
+                org.json.JSONArray nets = new org.json.JSONArray();
+                if (w != null) for (String n : w.scan()) nets.put(n);
+                telemetry("home.parent.wifi_scan", "for", adult, "found", nets.length());
+                return Replies.ok().put("networks", nets).toString();
+            }
+            case "join": {
+                dev.daylightstation.daylight.core.spi.OwnerWifi w = core.services().find(dev.daylightstation.daylight.core.spi.OwnerWifi.class);
+                failed = w == null ? "this build cannot join Wi-Fi" : w.join(in.optString("ssid"), in.optString("password"));
+                telemetry("home.parent.wifi", "for", adult, "ok", failed == null);
+                break;
+            }
+            default: return new JSONObject().put("ok", false).put("message", "unknown op").toString();
+        }
+        return failed == null ? Replies.ok().toString() : new JSONObject().put("ok", false).put("message", failed).toString();
     }
 
     private void persistSessions() {
@@ -616,6 +906,7 @@ public final class NativeHomeCapability implements Capability {
                 .put("ownerHold", h == null ? JSONObject.NULL : h)
                 .put("error", error == null ? JSONObject.NULL : error)
                 .put("panels", panelStatus())
+                .put("parentUnlock", parentStatus())
                 .put("lock", new JSONObject()
                         .put("wanted", bool(LOCK))
                         .put("applied", lockApplied)
@@ -625,9 +916,239 @@ public final class NativeHomeCapability implements Capability {
                         .put("releasesAtMs", deadline == null ? JSONObject.NULL : deadline));
     }
 
+    // ── the parent code and menu ──────────────────────────────────────────────
+
+    private volatile Roster roster;
+    private final Object gateLock = new Object();
+    private ParentGate gate = new ParentGate();
+    private long rosterTriedAt;
+    private int rosterFailures;
+
+    private JSONObject parentStatus() throws Exception {
+        synchronized (gateLock) {
+            return new JSONObject().put("configured", parentKey() != null)
+                    .put("lockedOutUntil", gate.lockedOutUntilMs > device.now() ? gate.lockedOutUntilMs : 0)
+                    .put("failures", gate.failures);
+        }
+    }
+
+    /** The secret as bytes, or null when it is not set up or not base32. */
+    private byte[] parentKey() {
+        Object v = core.settings().get(PARENT_TOTP);
+        if (!(v instanceof String) || ((String) v).isEmpty()) return null;
+        try { return Totp.base32((String) v); } catch (IllegalArgumentException e) { return null; }
+    }
+
+    /**
+     * The roster for "Who's there?", once a day while home answers. A failure is tried again
+     * after 1, 2, 4, 8, then every 10 minutes, as the photo panels are.
+     */
+    private void refreshRoster() {
+        Roster r = roster;
+        if (r == null || !backend.configured()) return;
+        long now = device.now();
+        if (!r.due(now)) return;
+        if (rosterFailures > 0 && now - rosterTriedAt < PhotoCache.retryAfterMs(rosterFailures)) return;
+        rosterTriedAt = now;
+        try {
+            int n = r.refresh(backend, now);
+            note("parent roster: " + n + " people cached" + (rosterFailures > 0 ? " after " + rosterFailures + " failed tries" : ""));
+            rosterFailures = 0;
+        } catch (Throwable e) {
+            rosterFailures++;
+            String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            note("parent roster not refreshed (" + rosterFailures + " in a row, next try in "
+                    + PhotoCache.retryAfterMs(rosterFailures) / 1000 + " s): " + why);
+            telemetry("home.parent.roster_failed", "error", why, "failures", rosterFailures);
+        }
+    }
+
+    /** A revision newer than any session this tablet has seen, from the wall clock. */
+    private synchronized long nextRev() {
+        SessionBook.Session s = book.active();
+        long seen = Math.max(s == null ? Long.MIN_VALUE : s.rev, book.lastEndRev());
+        return Math.max(device.now(), seen + 1);
+    }
+
+    /** What the parent menu asks; called off the main thread. */
+    final class ParentActions implements ParentMenu.Actions {
+        @Override public String tryCode(String code) {
+            byte[] key = parentKey();
+            ParentGate.Result r;
+            int failures;
+            long until;
+            synchronized (gateLock) {
+                r = gate.attempt(key, code, device.now());
+                failures = gate.failures;
+                until = gate.lockedOutUntilMs;
+                try { write(new File(stateDir, "parent-gate.json"), gate.toJson().toString()); }
+                catch (Exception e) { note("parent gate not saved: " + e.getClass().getSimpleName()); }
+            }
+            switch (r) {
+                case OPEN:
+                    note("parent code accepted");
+                    telemetry("home.parent.unlock_ok");
+                    return "open";
+                case WRONG:
+                    // The count only: never the digits.
+                    telemetry("home.parent.unlock_failed", "failures", failures);
+                    if (until > device.now()) {
+                        note("parent code: " + failures + " wrong in a row, locked for " + ((until - device.now()) / 1000) + " s");
+                        telemetry("home.parent.lockout", "failures", failures, "lockedOutUntil", until);
+                    }
+                    return "wrong";
+                case LOCKED:
+                    return "locked";
+                default:
+                    return "not_set_up";
+            }
+        }
+
+        @Override public long lockedOutUntil() {
+            synchronized (gateLock) { return gate.lockedOutUntilMs; }
+        }
+
+        @Override public List<Roster.Person> people() {
+            Roster r = roster;
+            return r == null ? Collections.<Roster.Person>emptyList() : r.people();
+        }
+
+        @Override public org.json.JSONArray games() {
+            ActionList a = core.services().find(ActionList.class);
+            return a == null ? new org.json.JSONArray() : a.downloadedGames();
+        }
+
+        @Override public boolean online() {
+            if (!backend.configured()) return false;
+            try { return http.get(backend.url("/api/v1/ping")).ok(); } catch (Exception e) { return false; }
+        }
+
+        @Override public org.json.JSONArray searchVideos(String text) throws Exception {
+            String q = java.net.URLEncoder.encode(text, "UTF-8");
+            Http.Reply r = http.get(backend.url("/api/v1/content/query/search?text=" + q + "&take=12"));
+            if (!r.ok()) throw new java.io.IOException("search answered HTTP " + r.status);
+            org.json.JSONArray items = new JSONObject(r.body).optJSONArray("items");
+            org.json.JSONArray out = new org.json.JSONArray();
+            if (items == null) return out;
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject it = items.optJSONObject(i);
+                String id = it == null ? "" : it.optString("id");
+                // Menus are the household's own folders, not something to play.
+                if (!id.matches("[a-z][a-z0-9_-]{0,31}:[^\\s]{1,160}") || id.startsWith("menu:")) continue;
+                out.put(new JSONObject().put("ref", id).put("title", it.optString("title", id)));
+            }
+            return out;
+        }
+
+        @Override public String startSession(String forId, String kind, String ref, String title, int minutes) {
+            try {
+                long rev = nextRev();
+                JSONObject body = new JSONObject().put("rev", rev).put("for", forId)
+                        .put("experience", new JSONObject().put("kind", kind).put("ref", ref).put("title", title))
+                        .put("durationMs", minutes * 60_000L).put("reason", PARENT_REASON);
+                Router.Response r = NativeHomeCapability.this.startSession(body);
+                if (r.status != 200) {
+                    JSONObject e = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
+                    return e.optString("message", e.optString("error", "HTTP " + r.status));
+                }
+                telemetry("home.parent.session_started", "rev", rev, "for", forId, "kind", kind, "ref", ref, "minutes", minutes);
+                return null;
+            } catch (Exception e) {
+                return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+        }
+
+        @Override public JSONObject activeSession() {
+            try {
+                JSONObject s = sessionStatus();
+                return s.optBoolean("active") ? s.optJSONObject("session") : null;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
+        @Override public String endSession() {
+            try {
+                SessionBook.Session s;
+                synchronized (NativeHomeCapability.this) { s = book.active(); }
+                if (s == null) return "no session is running";
+                SessionBook.Session ended = endBook(nextRev());
+                if (ended != null) finish(ended, "ended by a parent on the tablet");
+                telemetry("home.parent.session_ended", "rev", s.rev, "for", s.forWhom);
+                return null;
+            } catch (Exception e) {
+                return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+        }
+
+        @Override public String moreTime(int minutes) {
+            SessionBook.Session s;
+            synchronized (NativeHomeCapability.this) {
+                s = book.extend(minutes * 60_000L);
+                if (s != null) persistSessions();
+            }
+            if (s == null) return "no session is running";
+            note("session " + s.rev + ": " + minutes + " more minutes");
+            telemetry("home.parent.more_time", "rev", s.rev, "for", s.forWhom, "minutes", minutes);
+            return null;
+        }
+
+        @Override public int yearNow() { return NativeHomeCapability.this.yearNow(); }
+
+        @Override public String openFor(String adultId) { return openForAdult(adultId); }
+
+        @Override public void event(String name, Object... keyValues) { telemetry("home.parent." + name, keyValues); }
+    }
+
+    private static JSONObject parse(String text) {
+        try { return text == null || text.isEmpty() ? null : new JSONObject(text); } catch (Exception e) { return null; }
+    }
+
     // ── helpers ───────────────────────────────────────────────────────────────
 
+    /**
+     * The usb-key capability's events drive the padlock. A key is checked by nothing yet (the
+     * unlock itself comes later), so every key that goes in glows, then is refused: the
+     * padlock shakes and stays shut, which is the truth about the lock.
+     */
+    private final dev.daylightstation.daylight.core.EventBus.Listener onUsbKey = (topic, detail) -> {
+        if (!"usb-key".equals(topic) || detail == null || !running) return;
+        String event = detail.optString("event");
+        if ("attached".equals(event)) {
+            org.json.JSONObject d = detail.optJSONObject("device");
+            String kind = d == null ? "other" : d.optString("kind", "other");
+            telemetry("home.key.seen", "kind", kind, "locked", lockApplied);
+            MainThread.post(screen::keySeen);
+            if (lockApplied) MainThread.postDelayed(screen::keyRefused, 1200);
+        } else if ("detached".equals(event)) {
+            MainThread.post(screen::keyGone);
+        }
+    };
+
     private void note(String message) { if (core.shell() != null) core.shell().note("HOME", message); }
+
+    /**
+     * An event for the household log store, through the app's offline telemetry queue
+     * (UiTelemetry, posted to /api/v1/client-log when home can be reached). Only on a
+     * device: the JVM tests have no shell-kit, and Telemetry is not loaded there.
+     */
+    private volatile java.util.function.BiConsumer<String, Object[]> telemetryForTest;
+
+    void useTelemetryForTest(java.util.function.BiConsumer<String, Object[]> t) { telemetryForTest = t; }
+
+    private void telemetry(String name, Object... keyValues) {
+        java.util.function.BiConsumer<String, Object[]> t = telemetryForTest;
+        if (t != null) t.accept(name, keyValues);
+        Object ctx = core.shell() == null ? null : core.shell().context();
+        if (!(ctx instanceof Context)) return;
+        try { Telemetry.note((Context) ctx, name, keyValues); } catch (Throwable ignored) { }
+    }
+
+    private static final class Telemetry {
+        static void note(Context c, String name, Object... keyValues) {
+            dev.daylightstation.daylight.shellkit.UiTelemetry.note(c, "home", name, keyValues);
+        }
+    }
 
     private static String read(File f) {
         try { return f.isFile() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : null; }
@@ -667,6 +1188,49 @@ public final class NativeHomeCapability implements Capability {
             } catch (RuntimeException refused) {
                 android.util.Log.w("Daylight-Home", "home not brought to the front: " + refused);
             }
+        }
+
+        @Override public boolean onWifi() {
+            try {
+                android.net.ConnectivityManager cm = (android.net.ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+                android.net.NetworkCapabilities nc = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+                return nc != null && (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                        || nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET));
+            } catch (RuntimeException e) {
+                return false;
+            }
+        }
+
+        @Override public boolean openPhoneHome() {
+            Intent phone = new Intent().setClassName(context, "dev.daylightstation.daylight.cap.widgets.shell.PhoneHomeActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            if (phone.resolveActivity(context.getPackageManager()) == null) return false;
+            try {
+                context.startActivity(phone);
+                return true;
+            } catch (RuntimeException refused) {
+                android.util.Log.w("Daylight-Home", "phone home not started: " + refused);
+                return false;
+            }
+        }
+
+        @Override public long lastTouchElapsed() { return dev.daylightstation.daylight.shellkit.UiTelemetry.lastTouchElapsed(); }
+
+        @Override public void watchFront(java.util.function.Consumer<String> listener) { dev.daylightstation.daylight.shellkit.UiTelemetry.onFront(listener); }
+
+        @Override public void unwatchFront(java.util.function.Consumer<String> listener) { dev.daylightstation.daylight.shellkit.UiTelemetry.offFront(listener); }
+
+        @Override public void openPageWindow() {
+            try {
+                context.startActivity(new Intent().setClassName(context, "dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            } catch (RuntimeException refused) {
+                android.util.Log.w("Daylight-Home", "page window not started: " + refused);
+            }
+        }
+
+        @Override public long processAgeMs() {
+            return android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime();
         }
 
         @Override public void pauseMedia() {

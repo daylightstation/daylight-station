@@ -25,12 +25,12 @@ import dev.daylightstation.daylight.shellkit.UiTelemetry;
 
 /**
  * The locked home: the time, the date and one status line, centred, in the design
- * system's tokens. The one thing on it that can be tapped is Screen off, a small icon in
- * the top corner: a locked tablet offers nothing else until a parent starts a session or
- * casts to it. Screen on is the power button or home's screen-power call.
+ * system's tokens. What can be tapped: Screen off, a small icon under the date; a panel
+ * that names its person, which opens that person's page; and a long press on the padlock
+ * for the parent code. Screen on is the power button or home's screen-power call.
  *
- * Below the date, a row of small rounded photo panels (home.panels), one per saved query,
- * view only. One panel changes every 15 s, in turn (PanelPlan), with a soft crossfade and
+ * In the screen's four corners, large rounded photo panels (home.panels), one per saved
+ * query; the clock, the date and Screen off keep the middle. One panel changes every 15 s, in turn (PanelPlan), with a soft crossfade and
  * no pan or zoom. Photos come from the disk cache (PhotoCache) and are decoded at panel
  * size, off the main thread, as RGB_565. Nothing runs while the home is paused (the
  * screen off, a cast or a session in front).
@@ -38,14 +38,27 @@ import dev.daylightstation.daylight.shellkit.UiTelemetry;
 final class HomeScreen implements HomeController {
     interface Status { String line(); }
 
+    /** The tablet open for an adult (the parent code, then their face). */
+    interface Opened {
+        /** Their name as shown, or null while the tablet is locked. A tap on the open padlock locks it. */
+        String forWhom();
+        /** Lock again now. */
+        void lock();
+        /** Back to the phone app's own screens. */
+        void openPhone();
+    }
+
     /** The photo panels' source: how many, and each panel's next photo (a file path, or null). */
     interface Panels {
         int count();
         String next(int panel);
+        /** Whether a tap on this panel opens someone's page. */
+        default boolean opens(int panel) { return false; }
+        /** A tap on the panel. */
+        default void open(int panel) { }
     }
 
     static final int FADE_MS = 1500;
-    static final int PANEL_MAX_DP = 180;
 
     private final Status status;
     private final Runnable screenOff;
@@ -56,8 +69,13 @@ final class HomeScreen implements HomeController {
         t.setDaemon(true);
         return t;
     });
-    /** Main thread only. The panel row and each panel's two layers (back, front). */
-    private LinearLayout row;
+    /** Main thread only. The panels and each panel's two layers (back, front). */
+    private FrameLayout stage;
+    private final java.util.List<View> panelViews = new java.util.ArrayList<>();
+    private int cornerMargin;
+    /** Where panel i sits: the four corners, in reading order. */
+    private static final int[] CORNERS = { Gravity.TOP | Gravity.START, Gravity.TOP | Gravity.END,
+            Gravity.BOTTOM | Gravity.START, Gravity.BOTTOM | Gravity.END };
     private ImageView[][] layers = new ImageView[0][];
     private int panelPx;
     private boolean running;
@@ -67,16 +85,134 @@ final class HomeScreen implements HomeController {
             int n = layers.length;
             if (n > 0) show(PanelPlan.turn(System.currentTimeMillis(), n), true);
             fillEmpty();
+            drift(true);
             ui.postDelayed(this, PanelPlan.untilNextTurn(System.currentTimeMillis()));
         }
     };
     /** Main thread only. */
     private TextView line;
 
-    HomeScreen(Status status, Runnable screenOff, Panels panels) {
+    /** Main thread only. The padlock at the USB-C port, and where the port is. */
+    private Padlock padlock;
+    private int padlockPx;
+    private int placedRotation = -1;
+    private final java.util.function.Supplier<String> keyEdge;
+    private boolean unlocked;
+
+    private final ParentMenu.Actions parentActions;
+    /** Main thread only. The parent pad and menu, over the home. */
+    private ParentMenu parent;
+
+    private final Opened opened;
+    /** Main thread only. "Open for <name>" with Open Daylight, while open for an adult; the open padlock locks. */
+    private LinearLayout openBar;
+    private TextView openLine;
+
+    HomeScreen(Status status, Runnable screenOff, Panels panels, java.util.function.Supplier<String> keyEdge,
+               ParentMenu.Actions parentActions, Opened opened) {
+        this.opened = opened;
         this.status = status;
         this.screenOff = screenOff;
         this.panels = panels;
+        this.keyEdge = keyEdge;
+        this.parentActions = parentActions;
+    }
+
+    // ── The padlock (posted to the main thread by the capability) ─────────────
+
+    /** A USB key went in: the padlock glows while it is checked. */
+    void keySeen() { if (padlock != null) padlock.keySeen(); }
+
+    /** The key does not open this tablet: the padlock shakes and stays shut. */
+    void keyRefused() { if (padlock != null) padlock.refused(); }
+
+    /** The key came out. */
+    void keyGone() { if (padlock != null) padlock.keyGone(); }
+
+    /** The lock's state: the shackle opens or drops shut. */
+    void setUnlocked(boolean open) {
+        boolean changed = open != unlocked;
+        unlocked = open;
+        if (padlock != null) {
+            if (open) padlock.keyGone();
+            padlock.setOpen(open, !changed);
+        }
+    }
+
+    /**
+     * Against burn-in: everything on the home but the padlock moves together round a small
+     * circle, one step every DRIFT_STEP_MS, so no edge (a panel's, the clock's digits) stays on
+     * the same pixels. The padlock keeps to the port; it is small and changes as keys come and go.
+     */
+    static final long DRIFT_STEP_MS = 60_000;
+    static final int DRIFT_STEPS = 8, DRIFT_DP = 14;
+
+    /** The offset, in units of the radius, for the step that holds {@code nowMs}. */
+    static float[] driftAt(long nowMs) {
+        double angle = 2 * Math.PI * Math.floorMod(Math.floorDiv(nowMs, DRIFT_STEP_MS), DRIFT_STEPS) / DRIFT_STEPS;
+        return new float[] { (float) Math.cos(angle), (float) Math.sin(angle) };
+    }
+
+    private void drift(boolean animate) {
+        if (stage == null) return;
+        float[] d = driftAt(System.currentTimeMillis());
+        float r = Space.px(stage.getContext(), DRIFT_DP);
+        for (int i = 0; i < stage.getChildCount(); i++) {
+            View v = stage.getChildAt(i);
+            if (v == padlock || ParentMenu.OVERLAY_TAG.equals(v.getTag())) continue;
+            if (animate) v.animate().translationX(d[0] * r).translationY(d[1] * r).setDuration(2000).start();
+            else { v.setTranslationX(d[0] * r); v.setTranslationY(d[1] * r); }
+        }
+    }
+
+    /**
+     * A panel's side in pixels: a third of what the screen's shorter edge leaves after the
+     * margins. The whole display is measured, so it is the same in either orientation and the
+     * photo cache can make its squares at this size.
+     */
+    static int panelPx(android.content.Context c) {
+        android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+        android.view.WindowManager wm = (android.view.WindowManager) c.getSystemService(android.content.Context.WINDOW_SERVICE);
+        if (wm != null) wm.getDefaultDisplay().getRealMetrics(m);
+        else m = c.getResources().getDisplayMetrics();
+        int shorter = Math.min(m.widthPixels, m.heightPixels);
+        return Math.max(1, (shorter - 2 * Space.px(c, Space.XL) - Space.px(c, Space.L)) / 3);
+    }
+
+    /** home.keyEdge changed. */
+    void keyEdgeChanged() { placedRotation = -1; place(); }
+
+    /**
+     * Puts the padlock on the screen edge that holds the USB-C port now (it follows the device
+     * round in portrait and landscape), centred on it, and keeps the panels clear of it.
+     */
+    private void place() {
+        if (stage == null || padlock == null) return;
+        Activity a = (Activity) stage.getContext();
+        int rotation = a.getWindowManager().getDefaultDisplay().getRotation();
+        if (rotation == placedRotation) return;
+        placedRotation = rotation;
+        String edge;
+        try { edge = Padlock.screenEdge(keyEdge.get(), rotation); } catch (RuntimeException bad) { edge = "bottom"; }
+        int gravity;
+        switch (edge) {
+            case "top": gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; break;
+            case "left": gravity = Gravity.LEFT | Gravity.CENTER_VERTICAL; break;
+            case "right": gravity = Gravity.RIGHT | Gravity.CENTER_VERTICAL; break;
+            default: gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(padlockPx, padlockPx, gravity);
+        int m = Space.px(a, Space.S);
+        lp.setMargins(m, m, m, m);
+        padlock.setLayoutParams(lp);
+        // The panels keep a band free along that edge.
+        int band = padlockPx + 2 * m;
+        for (View v : panelViews) {
+            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) v.getLayoutParams();
+            p.setMargins(cornerMargin + (edge.equals("left") ? band : 0), cornerMargin + (edge.equals("top") ? band : 0),
+                    cornerMargin + (edge.equals("right") ? band : 0), cornerMargin + (edge.equals("bottom") ? band : 0));
+            v.setLayoutParams(p);
+        }
     }
 
     @Override public Object createView(HomeHost host) {
@@ -85,7 +221,6 @@ final class HomeScreen implements HomeController {
         LinearLayout column = new LinearLayout(a);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setGravity(Gravity.CENTER);
-        column.setBackgroundColor(theme.background);
         column.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
 
         TextClock time = new TextClock(a);
@@ -108,19 +243,6 @@ final class HomeScreen implements HomeController {
         line.setPadding(0, Space.px(a, Space.XL), 0, 0);
         column.addView(line);
 
-        android.util.DisplayMetrics m = a.getResources().getDisplayMetrics();
-        int shorter = Math.min(m.widthPixels, m.heightPixels);
-        panelPx = Math.min(Space.px(a, PANEL_MAX_DP), (shorter - 2 * Space.px(a, Space.XXL) - 3 * Space.px(a, Space.L)) / 4);
-        row = new LinearLayout(a);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER);
-        row.setPadding(0, Space.px(a, Space.XXL), 0, 0);
-        column.addView(row);
-        buildPanels(a, theme);
-        FrameLayout frame = new FrameLayout(a);
-        frame.setBackgroundColor(theme.background);
-        frame.addView(column, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
         ImageButton off = new ImageButton(a);
         off.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_power);
         off.setImageTintList(ColorStateList.valueOf(theme.inkMuted));
@@ -131,15 +253,81 @@ final class HomeScreen implements HomeController {
         UiTelemetry.tag(off, "home.screen_off");
         off.setOnClickListener(v -> screenOff.run());
         int size = Space.px(a, 48);
-        FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.END);
-        corner.setMargins(0, Space.px(a, Space.L), Space.px(a, Space.L), 0);
-        frame.addView(off, corner);
+        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(size, size);
+        under.topMargin = Space.px(a, Space.L);
+        column.addView(off, under);
+
+        openBar = new LinearLayout(a);
+        openBar.setOrientation(LinearLayout.VERTICAL);
+        openBar.setGravity(Gravity.CENTER_HORIZONTAL);
+        openBar.setPadding(0, Space.px(a, Space.XL), 0, 0);
+        openLine = theme.text(a, "", DaylightTheme.Type.TITLE, theme.ink, true);
+        openLine.setGravity(Gravity.CENTER);
+        openBar.addView(openLine);
+        LinearLayout buttons = new LinearLayout(a);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setPadding(0, Space.px(a, Space.M), 0, 0);
+        // One way to lock: the open padlock under it (a tap).
+        buttons.addView(pill(a, theme, "Open Daylight", true, "home.parent.open_phone", v -> opened.openPhone()));
+        openBar.addView(buttons, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        openBar.setVisibility(View.GONE);
+        column.addView(openBar);
+
+        // The panels sit in the screen's four corners, each a third of the shorter edge, so the
+        // clock keeps the middle in either orientation.
+        int margin = Space.px(a, Space.XL);
+        panelPx = panelPx(a);
+        FrameLayout frame = new FrameLayout(a);
+        frame.setBackgroundColor(theme.background);
+        frame.addView(column, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        stage = frame;
+        cornerMargin = margin;
+        buildPanels(a, theme);
+
+        padlockPx = Space.px(a, 56);
+        padlock = new Padlock(a, theme.inkMuted, theme.primary, theme.background);
+        frame.addView(padlock, new FrameLayout.LayoutParams(padlockPx, padlockPx, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        padlock.setOpen(unlocked, true);
+        // A long press on the padlock asks for the parent code; a tap does nothing.
+        parent = new ParentMenu(a, frame, parentActions);
+        padlock.setOnLongClickListener(v -> {
+            if (opened.forWhom() != null) { opened.lock(); return true; }
+            if (parent != null && !parent.isOpen()) parent.openPad();
+            return true;
+        });
+        // Open for an adult, a tap on the open padlock locks it again.
+        padlock.setOnClickListener(v -> { if (opened.forWhom() != null) opened.lock(); });
+        UiTelemetry.tag(padlock, "home.parent.padlock");
+        placedRotation = -1;
+        place();
+        drift(false);
+        // The activity keeps itself across a turn of the device: place again when it turns.
+        frame.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) v.post(this::place);
+        });
         refresh();
         return frame;
     }
 
+    private static TextView pill(Activity a, DaylightTheme theme, String text, boolean primary, String tag, View.OnClickListener click) {
+        TextView b = theme.text(a, text, DaylightTheme.Type.LABEL, primary ? theme.onPrimary : theme.ink, true);
+        b.setGravity(Gravity.CENTER);
+        int ph = Space.px(a, Space.XL);
+        b.setPadding(ph, 0, ph, 0);
+        b.setMinHeight(Space.px(a, 48));
+        b.setBackground(theme.pressable(DaylightTheme.round(primary ? theme.primary : theme.surfaceVariant, theme.radius(DaylightTheme.Radius.LARGE))));
+        UiTelemetry.tag(b, tag);
+        b.setOnClickListener(click);
+        return b;
+    }
+
     /** Main thread. */
     void refresh() {
+        if (openBar != null) {
+            String who = opened.forWhom();
+            openLine.setText(who == null ? "" : "Open for " + who);
+            openBar.setVisibility(who == null ? View.GONE : View.VISIBLE);
+        }
         TextView v = line;
         if (v == null) return;
         String s = status.line();
@@ -147,19 +335,20 @@ final class HomeScreen implements HomeController {
         v.setVisibility(s == null || s.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    /** The panel list changed (home.panels): rebuild the row. Main thread. */
+    /** The panel list changed (home.panels): rebuild the panels. Main thread. */
     void panelsChanged() {
-        if (row == null) return;
-        Activity a = (Activity) row.getContext();
+        if (stage == null) return;
+        Activity a = (Activity) stage.getContext();
         buildPanels(a, DaylightTheme.of(a));
         if (running) fillAll();
     }
 
     private void buildPanels(Activity a, DaylightTheme theme) {
-        row.removeAllViews();
-        int n = Math.max(0, panels.count());
+        for (View v : panelViews) stage.removeView(v);
+        panelViews.clear();
+        int n = Math.min(CORNERS.length, Math.max(0, panels.count()));
         layers = new ImageView[n][];
-        final float radius = theme.radius(DaylightTheme.Radius.MEDIUM);
+        final float radius = theme.radius(DaylightTheme.Radius.LARGE);
         for (int i = 0; i < n; i++) {
             FrameLayout panel = new FrameLayout(a);
             panel.setBackground(DaylightTheme.round(theme.surfaceVariant, radius));
@@ -173,11 +362,18 @@ final class HomeScreen implements HomeController {
             panel.addView(back);
             panel.addView(front);
             layers[i] = new ImageView[] { back, front };
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(panelPx, panelPx);
-            if (i > 0) lp.leftMargin = Space.px(a, Space.L);
-            row.addView(panel, lp);
+            if (panels.opens(i)) {
+                final int which = i;
+                panel.setOnClickListener(v -> panels.open(which));
+                UiTelemetry.tag(panel, "home.panel.open");
+            }
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(panelPx, panelPx, CORNERS[i]);
+            lp.setMargins(cornerMargin, cornerMargin, cornerMargin, cornerMargin);
+            stage.addView(panel, 0, lp);
+            panelViews.add(panel);
         }
-        row.setVisibility(n == 0 ? View.GONE : View.VISIBLE);
+        placedRotation = -1;
+        place();
     }
 
     private static ImageView layer(Activity a) {
@@ -252,7 +448,12 @@ final class HomeScreen implements HomeController {
         running = false;
         ui.removeCallbacks(turn);
         line = null;
-        row = null;
+        stage = null;
+        panelViews.clear();
+        if (padlock != null) padlock.close();
+        padlock = null;
+        if (parent != null) parent.shutdown();
+        parent = null;
         layers = new ImageView[0][];
     }
 

@@ -104,6 +104,15 @@ final class SessionBook {
         return s;
     }
 
+    /** More time for the running session, at most 12 hours in all. Returns it, or null when none runs. */
+    synchronized Session extend(long addMs) {
+        Session s = active;
+        if (s == null || addMs <= 0) return null;
+        long total = Math.min(MAX_DURATION_MS, s.durationMs + addMs);
+        active = new Session(s.rev, s.forWhom, s.kind, s.ref, s.title, total, s.reason, s.startedAt, s.consumedMs);
+        return active;
+    }
+
     /** The running session's time ran out: it ends as if home had ended it at its own rev. */
     synchronized Session expire() {
         Session s = active;

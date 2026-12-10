@@ -321,6 +321,7 @@ and is disconnected; the others are not affected.
 | `webview-host` | `GET /kiosk/status`, `POST /kiosk/load`, `POST /kiosk/load-start`, `POST /kiosk/reload`, `POST /kiosk/foreground`, `POST /kiosk/renderer/reset`, `POST /kiosk/restart`, `POST /kiosk/overlay` |
 | `device-owner` | `GET /device-owner`, `POST /device-owner/release`, `POST /device-owner/resume`, `GET /device-owner/wifi`, `POST /device-owner/wifi` |
 | `native-home` | `GET /home`, `POST /home/confirm`, `GET /session`, `POST /session`, `POST /session/end` |
+| `usb-key` | `GET /usb-key` |
 | `lockdown` | `GET /lockdown`, `POST /lockdown/lock`, `POST /lockdown/unlock`, `POST /lockdown/input` |
 | `screen-power` | `POST /screen`, `POST /screen/brightness`, `POST /device/reboot` |
 | `volume` | `GET /volume`, `POST /volume` |
@@ -620,7 +621,8 @@ build of that device and names the placeholder, never a value.
 | `webview-host` | all | The kiosk: a fullscreen WebView, the `window.daylight` page bridge, page-load recovery, the overlay layers | `webview.*`, `recovery.*` |
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
 | `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, the owner hold with the release and resume of every capability's owner policy, the fallback Wi-Fi network. Changes nothing until the app is made owner | none |
-| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels` |
+| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels`, `home.keyEdge`, `home.parentTotp`, `home.parentIdleSec` |
+| `usb-key` | tablet | A USB key: Android's USB dispatch starts the shell's `UsbKeyActivity` for a Yubico security key or a USB flash drive, which hands the device's facts to the payload (port `usb-key`). It records and logs attaches and removals; what a key may do arrives as a payload swap | none |
 | `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
 | `volume` | all | A stream's volume as a percentage | none |
@@ -755,18 +757,123 @@ front at night (a session's end) leaves a dark screen dark. The volume keys work
 in a cast's window and in a session's game or player, and remote volume (`POST /volume`)
 never passes through a key.
 
-**Photo panels** (`home.panels`, empty by default). A row of small rounded panels under
-the date, one per saved query, view only. The setting names the household's saved queries
-in order (`a-photos,b-photos,...`, at most 6, letters, digits and `-`); the app holds no
-name of its own. Each panel shows the photos of `GET /api/v1/queue/query:<name>?limit=40`,
-whose `items[].thumbnail` (an Immich proxy path) is made absolute against the backend's
-origin; a thumbnail on any other origin is skipped. The thumbnails are cached on disk, up to
-40 per query (`state/home-panels/<name>/`), refreshed every 4 hours (a failed refresh is
-tried again after 10 minutes and keeps the last batch), and the slideshow runs from the
-cache, so it goes on offline. One panel changes every 15 s, in turn, so with four panels
-each changes once a minute; the change is a 1.5 s crossfade, with no pan or zoom. Photos are
-decoded at panel size as RGB_565, off the main thread, and nothing runs while the home is
-paused. `GET /home` lists each panel's `{query, photos, fetchedAtMs, error}`.
+**Photo panels** (`home.panels`, empty by default). Rounded panels in the screen's four
+corners, each a third of what the shorter edge leaves after the margins, one per saved query;
+the clock, the date and Screen off keep the middle. An entry may name whose panel it is,
+`<user id>=<query>` (`a=a-photos`): a tap on that panel opens that person's page, the site's
+`/tablet/kid/<user id>`, in the page window over the home (`PageOpener`, logged as
+`home.person.page_opened`). The page shows their school work for today (the dry-run agenda,
+`GET /api/v1/school/lifecycle/learners/<id>/agenda/preview?format=json`) and a chess game
+against the device by touch (the portable opponent, so the game itself needs no network;
+kept per player in the page's localStorage). Back or `webview.closeIdleSec` closes it. A
+panel without a person is view only. `GET /home` shows each panel's `person`. The setting names the household's saved queries in order (`a-photos,b-photos,...`,
+at most 4, letters, digits and `-`); the app holds no name of its own. Each panel shows the
+photos of `GET /api/v1/queue/query:<name>?limit=40`, whose `items[].thumbnail` (an Immich
+proxy path) is made absolute against the backend's origin; a thumbnail on any other origin
+is skipped. For each, the app downloads Immich's preview (`<thumbnail>?size=preview`, a JPEG
+about 1440 px on the short side, about 740 KB), one at a time and on Wi-Fi or Ethernet only,
+decodes it with an `inSampleSize` near the panel's size, centre-crops it and keeps a JPEG of
+exactly the panel's square (quality 85, about 30 KB); the download is deleted at once. When
+the preview cannot be had or does not decode, the plain thumbnail (250 px high) is used the
+same way. Up to 40 per query are cached (`state/home-panels/<name>/`, with the panel size in
+`fetched.json`), refreshed every 24 hours or when the panel size changes, and the slideshow
+runs from the cache, so it goes on offline. An empty cache is fetched 5 s after the payload starts. A
+failed refresh keeps the last batch and is tried again after 1 minute, then 2, 4, 8 and
+every 10 minutes after that, without end; every failure is logged with its count and the
+next try, and sent as the telemetry event `home.panel.failed` (a success after failures as
+`home.panel.refreshed`). Each request asks for `Cache-Control: no-cache`, and a retry adds
+`&retry=<n>`, so a proxy that kept an error answer (a 502 from a backend restart) cannot hand
+it back. One panel changes every 15 s, in turn, so with four panels each changes once a
+minute; the change is a 1.5 s crossfade, with no pan or zoom. Photos are decoded at panel
+size as RGB_565, off the main thread, and nothing runs while the home is paused. `GET /home`
+lists each panel's `{query, photos, fetchedAtMs, error, failures}`.
+
+**After an update or a boot.** A new process that finds `home.lock` on applies the lock and,
+within 2 minutes of the process starting, starts the home Activity itself unless it is
+already in front or a game session's RetroArch may be: lock task begins only when the home
+resumes, and without this the launcher stayed in front with the bars showing until someone
+pressed Home. A payload swap inside a running process does not do it, so a cast in front is
+left alone. Logged as `home.front_after_start`.
+
+**The parent code** (`home.parentTotp`, update 42). A long press on the padlock opens a
+six-digit pad for a TOTP code (RFC 6238: SHA-1, 30 s, 6 digits) from the parent's
+authenticator. A code one step either side of now counts; a code already used never does
+again. Three wrong codes in a row are free, then the pad refuses every code for 30 s, 1, 2, 4
+minutes and so on, at most an hour; the count, the lockout and the last used step are kept in
+`state/parent-gate.json`, so a restart changes nothing. It works offline. There is no fixed
+PIN. The secret is a private setting: the device file may only name a placeholder
+(`home.parentTotp: "{tablet_totp_secret}"`, resolved from the private tokens file at build
+time; the build refuses a literal value), and `GET /settings` shows only `(set)`. `GET /home`
+answers `parentUnlock: {configured, lockedOutUntil, failures}`, never the secret.
+
+A right code goes straight to **"Who's there?"** (update 44): the whole household, adults
+too, with each face, in the look and balance of the piano's ProfilePicker, from
+`GET /api/v1/household/roster` and `/api/v1/static/img/users/<id>?w=192`, cached in
+`state/parent-roster/` (refreshed daily, and at once when the stored form is older; a failure
+is retried after 1, 2, 4, 8, then every 10 minutes), so it works with Wi-Fi down. The sheet
+closes itself after 60 s with no touch. The code is always asked: no face is reached without
+it.
+
+- **A child** (anyone not an adult): what and how long. A duration (15, 30, 60 min) and a game
+  downloaded on the tablet (`ActionList.downloadedGames`, offline) or a video found with
+  home's search (online). This is the same session as `POST /session`: `for` is the child,
+  `reason` is "parent on device", and its `rev` comes from the wall clock, newer than any the
+  tablet has seen, so home's next start still wins. The admin Session panel reads it from the
+  tablet. While a session runs, the sheet shows it with **More time (+15 min)** and **End**.
+- **An adult**: no session and no timer. The tablet opens for them with the phone app's own
+  screens (`PhoneHomeActivity`, so the tablet build lists `widgets`); the home shows "Open for
+  <name>" with **Open Daylight**, and the padlock stands open. A tap on the open padlock locks
+  it again; so does `home.parentIdleSec` (default 300, 30 to 3600)
+  with no touch on any of the app's screens. Lock task stays on all the while: only this
+  app's screens, never Settings or the launcher. While the tablet is not open for an adult,
+  any of the phone app's screens that comes to the front (Play, Devices, This device,
+  Browse, Downloads, Freematics) sends the tablet home (`home.parent.guarded`).
+
+An adult is someone 18 or older this calendar year by the profile's `birthyear`, the rule
+school uses (`isAdult` in `people.mjs`); a profile with no birthyear is a child here.
+
+**This device, on the tablet.** The phone app's This device page (Devices, then the device
+icon) gains two things where the build has native-home, read through the payload port
+`home-device` and shown only while the tablet is open for an adult:
+- **Session**: who has the tablet, with what and how long left, with **More time (+15 min)**
+  and **End**. Or "No session is running".
+- **Wi-Fi**, in Connections: the networks in range (as device owner the app grants itself
+  location; with location off none are listed) or a typed name, and the password, saved
+  through device-owner (`OwnerWifi`). The password is never logged or kept.
+
+The port refuses everything but reading while the tablet is locked.
+
+Telemetry: `home.parent.unlock_ok`, `home.parent.unlock_failed` (`failures`, never the
+digits), `home.parent.lockout`, `home.parent.who_picked` (`for`, `adult`),
+`home.parent.video_search` (`results`, never what was typed), `home.parent.item_picked`
+(`for`, `kind`, `ref`, `minutes`), `home.parent.session_started`, `home.parent.session_ended`,
+`home.parent.more_time`, `home.parent.unlocked` (`for`), `home.parent.relocked` (`reason`:
+`button` or `idle`), `home.parent.guarded`, `home.parent.wifi_scan`, `home.parent.wifi`,
+`home.parent.roster_failed`. The pad is secret to telemetry (`UiTelemetry.secret`): no touch
+that starts on it is recorded, so no key, digit or Delete reaches the log; the Wi-Fi password
+form is marked the same way. The sheets report themselves as screens in
+`ui.screen.shown`/`hidden` (`screen`: `parent.pad`, `parent.who`, `parent.what`), as do the
+home (`home`), the phone screens (`phonehome`, `privacy`) and a child's page (`kid.page`,
+with `for`). `home.person.page_opened` carries `window`: `already-open` when the page window
+was up and loaded the page in place, `started` when it was not and the page waits for the
+window the tap starts.
+
+**After an owner-policy resume.** `POST /device-owner/resume` with another app in front
+starts the home too (logged as `home.front_after_resume`), with the same exceptions as after
+an update.
+
+**Burn-in.** Everything on the home but the padlock moves together round a circle of 14 dp,
+one step a minute (8 steps), so no panel edge or digit stays on the same pixels.
+
+**The padlock** (`home.keyEdge`: `bottom` by default, or `top`, `left`, `right`). A small
+padlock centred on the edge that holds the USB-C port, named as the device's edge in its
+natural (portrait) orientation; it follows the port when the device turns, and the panels
+keep clear of it. It is shut while the lock is applied and opens (the shackle lifts and
+swings) when the lock is released. A USB device plugged in (the `usb-key` event) makes it
+glow; under the lock it then shakes and stays shut, because no key opens the tablet yet.
+Telemetry: `home.key.seen` with the device kind. The lock and sessions send
+`home.lock.applied`, `.released`, `.confirmed`, `.unconfirmed`, `home.session.started`,
+`.ended` and `home.screen_off`.
 
 **The lock** (`home.lock`, off by default, on for the tablet), applied as device owner
 with no owner hold: lock task rooted in the home (`HomeHost.setLockTask`), with this app the
@@ -810,6 +917,24 @@ minute (`state/sessions.json`): a reboot neither extends a session nor loses it.
 | GET | `/session` | `{active, session?:{rev, for, experience:{kind, ref, title}, durationMs, remainingMs, startedAt, reason}}` |
 | POST | `/session` | `{rev, for, experience:{kind, ref, title?}, durationMs, reason?}` → `{session}`. `400 bad_request` (a kind other than `game` or `video`, a ref of the wrong form, a duration of 0 or over 12 h); `409 stale_revision`; `409 game_not_on_device`; `501 unsupported` when the build has no games or no player; `502 launch_failed` (the session is ended again) |
 | POST | `/session/end` | `{rev}` → `{ended}`: ends the running session when `rev` is at least its own. A build without sessions answers `404 unknown_route` |
+
+### `usb-key`
+
+The shell half is the USB dispatch: `UsbKeyActivity` (exported, translucent, touches pass
+through, out of Recents, `lockTaskMode if_whitelisted`) is started by Android when a device
+matching `res/xml/daylight_usb_key.xml` is plugged in: a Yubico key (vendor 0x1050) or a
+device with a mass-storage interface (class 8). A game controller matches neither. It reads
+the device's ids, classes and names (no serial, no data) and whether the app may talk to it,
+hands `{op:"attached", device}` to the payload on port `usb-key`, and closes. Being started
+this way gives the app access to that device until it is removed. Android asks once which
+app handles a new device. That dialog belongs to System UI, which lock task is expected to
+keep out (not yet checked on the tablet), so pair a new key with owner policy released
+(`POST /device-owner/release`), ticking "Always".
+
+The payload half hears removals itself (`USB_DEVICE_DETACHED`), keeps the last 20 events,
+notes them in the shell log (`USBKEY`), publishes the event `usb-key`, and answers
+`GET /usb-key` with `{connected, recent}`: the matching devices plugged in now, and the
+events. It unlocks nothing yet.
 
 ### The shell's crash-loop guard
 

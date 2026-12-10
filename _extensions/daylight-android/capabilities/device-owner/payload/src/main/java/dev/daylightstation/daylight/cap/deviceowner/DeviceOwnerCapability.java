@@ -88,6 +88,7 @@ public final class DeviceOwnerCapability implements Capability {
         this.core = core;
         core.services().provide(DeviceAdminAccess.class, admin);
         core.services().provide(OwnerPolicyControl.class, control);
+        core.services().provide(dev.daylightstation.daylight.core.spi.OwnerWifi.class, wifi);
         Router router = core.router();
         router.route("GET", "/device-owner", req -> Router.Response.json(200, status()));
         // Undo every owner policy and stop applying any until resume. Ownership itself stays.
@@ -137,6 +138,24 @@ public final class DeviceOwnerCapability implements Capability {
                     .put("note", saved == null ? "the system does not list saved networks to this app (Android 10 and later need location permission for it); a saved network is in the shell log" : ""));
         });
     }
+
+    /** Wi-Fi for another capability's screen (the native home's parent menu). */
+    private final dev.daylightstation.daylight.core.spi.OwnerWifi wifi = new dev.daylightstation.daylight.core.spi.OwnerWifi() {
+        @Override public List<String> scan() {
+            OwnerDevice d = device();
+            return d == null ? new java.util.ArrayList<>() : d.scanWifi();
+        }
+
+        @Override public String join(String ssid, String password) {
+            String bad = wifiRefusal(ssid, password);
+            if (bad != null) return bad.replace("body needs 'ssid'", "the network needs a name").replace("body needs 'psk' (the network's WPA2 password)", "the network needs its password").replace("'psk'", "the password").replace("'ssid'", "the name");
+            OwnerDevice d = device();
+            if (d == null || !d.isOwner()) return "this app is not device owner";
+            String failed = d.saveWifi(ssid, password);
+            core.shell().note("OWNER", "Wi-Fi '" + ssid + "' " + (failed == null ? "saved from the home" : "NOT saved from the home: " + failed));
+            return failed;
+        }
+    };
 
     @Override public void start() { }
 

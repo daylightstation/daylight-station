@@ -38,6 +38,8 @@ const FeedApp = React.lazy(loadFeedApp);
 // One web game, full screen, outside Fitness (phones, TVs, browsers).
 const loadGamePage = () => import("../../__app_modules/games/emulator/browser/standalone.mjs");
 const GamePage = React.lazy(loadGamePage);
+const loadTabletKidPage = () => import('./composition/tablet/KidPage.jsx');
+const TabletKidPage = React.lazy(loadTabletKidPage);
 const loadAdminApp = () => import('./Apps/AdminApp.jsx');
 const AdminApp = React.lazy(loadAdminApp);
 const loadCallApp = () => import("../../__app_modules/household/homeline/browser/kiosk.mjs");
@@ -248,6 +250,8 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         {["/screen/:screenId/*", "/screens/:screenId/*", "/screen", "/screens"].map(p => <Route key={p} path={p} element={<WebSocketProvider><ScreenRenderer /></WebSocketProvider>} />)}
         {/* Host companion talks to the singleton wsService directly (auto-connects on
             first subscription) — no WebSocketProvider needed. Commands go out via HTTP. */}
+        {/* A child's page on the tablet (a tap on their photo panel): school today and chess. */}
+        <Route path="/tablet/kid/:userId" element={<TabletKidPage />} />
         <Route path="/party-games/host/:sessionId" element={<PartyGamesHost />} />
         <Route path="/party-games/verify/:sessionId" element={<PartyGamesVerifier />} />
         <Route path="/setup" element={<SetupWizard onComplete={() => window.location.href = '/'} />} />
