@@ -1,15 +1,15 @@
 /**
  * The note map behind the office-screen game launcher.
  *
- * One combo opens the launcher; one white key picks a game. The nine keys are
- * middle C up to D5 — the span a hand finds without looking, and enough for
+ * One combo opens the launcher; one white key picks a game. The ten keys are
+ * middle C up to E5 — the span a hand finds without looking, and enough for
  * every released game in the registry.
  */
 
-/** The nine white keys, C4 through D5. */
-export const LAUNCHER_NOTES = Object.freeze([60, 62, 64, 65, 67, 69, 71, 72, 74]);
+/** The ten white keys, C4 through E5. */
+export const LAUNCHER_NOTES = Object.freeze([60, 62, 64, 65, 67, 69, 71, 72, 74, 76]);
 
-const NOTE_NAMES = Object.freeze(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'D5']);
+const NOTE_NAMES = Object.freeze(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5', 'D5', 'E5']);
 
 /**
  * Pair each released game with a launcher key, in registry order.
@@ -18,7 +18,7 @@ const NOTE_NAMES = Object.freeze(['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'
  * worse than a key that isn't there, because the player has no way to tell a
  * dead tile from a missed note.
  *
- * Games past the ninth are dropped and returned in `dropped` so the caller can
+ * Games past the tenth are dropped and returned in `dropped` so the caller can
  * log it. Silent truncation would read as "everything is here" when it isn't —
  * that list is the signal to widen LAUNCHER_NOTES.
  *

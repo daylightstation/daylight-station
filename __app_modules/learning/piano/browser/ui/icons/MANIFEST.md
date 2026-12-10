@@ -73,3 +73,4 @@ All SVGs use `fill="currentColor"` — set color via CSS `color:`.
 - **record** is a filled circle (`record`); pairs with **stop** (filled square).
 
 - **game-battle-stadium** is the one glyph NOT from the Solar set: the Battle Stadium pokeball (SVG Repo 420929), recolored to `currentColor` and sized `1em` to sit in the tile grid with the rest.
+- **game-2048** is authored here, not from Solar: four rounded tiles, two filled and two outlined, `1em` in `currentColor`.

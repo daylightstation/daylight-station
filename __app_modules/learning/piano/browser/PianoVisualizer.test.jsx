@@ -246,7 +246,7 @@ describe('PianoVisualizer game launcher', () => {
 
     expect(container.querySelector('.note-launcher--school-locked')).toBeNull();
     expect(container.querySelector('.note-launcher__notice').textContent).toContain('Kid One');
-    expect(container.querySelectorAll('.nl-key')).toHaveLength(9);
+    expect(container.querySelectorAll('.nl-key')).toHaveLength(10);
     expect([...container.querySelectorAll('.nl-key:not(.is-locked)')].map((key) => key.textContent)).toEqual([expect.stringContaining('Sheet Music')]);
     expect(launcherArgs.slots.map((slot) => [slot.gameId, slot.noteName])).toEqual([['sheet-music', 'D5']]);
     expect(launcherArgs.selectionPaused).toBe(false);
@@ -327,9 +327,11 @@ describe('PianoVisualizer game launcher', () => {
     launcherState = { ...launcherState, isOpen: true };
     const { container } = render(<PianoVisualizer />);
     const keys = container.querySelectorAll('.nl-key');
-    // Eight of the nine registered games are released (card-game is preview), plus Sheet Music on D5.
-    expect(keys).toHaveLength(9);
+    // Eight of the nine first games are released (card-game is preview), then
+    // Sheet Music on D5 and 2048 on E5.
+    expect(keys).toHaveLength(10);
     expect(keys[8].textContent).toContain('Sheet Music');
+    expect(keys[9].textContent).toContain('2048');
     expect(container.textContent).not.toContain('Battle Stadium');
   });
 

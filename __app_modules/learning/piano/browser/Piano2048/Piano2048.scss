@@ -1,0 +1,201 @@
+/**
+ * 2048. The board and its tiles are the game's own; everything around it is
+ * the cabinet (`--pg-*`). Every surface is opaque: the tablet pays for
+ * translucency on every frame.
+ */
+.piano-2048 {
+  --g2048-field: #1b1c26;
+  --g2048-board: #2c2d3a;
+  --g2048-cell: #3a3b4a;
+  --g2048-ink-dark: #1d1b16;
+  --g2048-ink-light: #fbf8f1;
+
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--g2048-field);
+  color: var(--pg-ivory);
+  position: relative;
+  overflow: hidden;
+
+  // ─── Score and best tile ──────────────────────────────────────
+  &__stats {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: center;
+    gap: 2.5rem;
+    padding: 0.35rem 0 0.25rem;
+  }
+
+  &__stat {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+
+  &__stat-value {
+    font-size: 1.4rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__stat-label {
+    font-size: var(--t-cap, 0.85rem);
+    font-weight: 700;
+    color: var(--pg-ivory-dim);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+
+  &__stat--score &__stat-value { color: var(--pg-brass); }
+  &__stat--best &__stat-value { color: var(--piano-warn); }
+
+  // ─── Play area: two tiles each side, the board between ────────
+  &__play-area {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    gap: 1rem;
+    align-items: stretch;
+    justify-content: center;
+    padding: 0 0.75rem 0.75rem;
+  }
+
+  &__tiles {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    flex: 0 1 auto;
+    width: clamp(7rem, 17cqw, 13rem);
+    min-width: 0;
+
+    .action-staff {
+      flex: 1 1 0;
+      min-height: 0;
+    }
+  }
+
+  &__board-area {
+    flex: 0 1 auto;
+    aspect-ratio: 1 / 1;
+    height: 100%;
+    max-width: 100%;
+    min-width: 0;
+    container-type: size;
+  }
+
+  &__board {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(4, 1fr);
+    gap: 3cqmin;
+    width: 100%;
+    height: 100%;
+    padding: 3cqmin;
+    box-sizing: border-box;
+    background: var(--g2048-board);
+    border-radius: 3cqmin;
+  }
+
+  &__cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 0;
+    border-radius: 2cqmin;
+    background: var(--g2048-cell);
+    color: var(--g2048-ink-dark);
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+
+    &--v1 { background: #eee4da; }
+    &--v2 { background: #ede0c8; }
+    &--v3 { background: #f2b179; color: var(--g2048-ink-light); }
+    &--v4 { background: #f59563; color: var(--g2048-ink-light); }
+    &--v5 { background: #f67c5f; color: var(--g2048-ink-light); }
+    &--v6 { background: #f65e3b; color: var(--g2048-ink-light); }
+    &--v7 { background: #edcf72; color: var(--g2048-ink-light); }
+    &--v8 { background: #edcc61; color: var(--g2048-ink-light); }
+    &--v9 { background: #edc850; color: var(--g2048-ink-light); }
+    &--v10 { background: #edc53f; color: var(--g2048-ink-light); }
+    &--v11 { background: #edc22e; color: var(--g2048-ink-light); }
+  }
+
+  &__value {
+    font-size: 10cqmin;
+
+    &--long { font-size: 7.5cqmin; }
+  }
+
+  // ─── Keyboard ─────────────────────────────────────────────────
+  &__keyboard {
+    flex-shrink: 0;
+    display: flex;
+    align-items: flex-start;
+    border-top: 1px solid var(--pg-hairline);
+  }
+}
+
+// ─── Result ─────────────────────────────────────────────────────
+.piano-2048-result {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+
+  &__card {
+    text-align: center;
+    background: var(--pg-shelf);
+    padding: 2rem 3rem;
+    border-radius: 1rem;
+    border: 2px solid var(--pg-hairline);
+
+    &--won { border-color: var(--piano-warn); }
+  }
+
+  &__title {
+    font-size: 2.6rem;
+    font-weight: 900;
+    margin: 0 0 1.25rem;
+    color: var(--pg-ivory);
+  }
+
+  &__card--won &__title { color: var(--piano-warn); }
+
+  &__stats {
+    display: flex;
+    gap: 2rem;
+    justify-content: center;
+  }
+
+  &__stat {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+  }
+
+  &__value {
+    font-size: 1.8rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__label {
+    font-size: var(--t-cap, 0.85rem);
+    font-weight: 600;
+    color: var(--pg-ivory-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  &__continue {
+    margin: 1.25rem 0 0;
+    color: var(--pg-ivory-dim);
+  }
+}

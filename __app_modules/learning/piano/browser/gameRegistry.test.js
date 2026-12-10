@@ -12,6 +12,21 @@ describe('piano game registry ordering', () => {
       status: 'released',
     });
   });
+
+  it('registers 2048 last, so no game already on the launcher changes key', () => {
+    const gameIds = getGameIds();
+
+    expect(gameIds.at(-1)).toBe('tiles-2048');
+    expect(gameIds[7]).toBe('connect-four');
+    expect(getGameEntry('tiles-2048')).toMatchObject({
+      label: '2048',
+      icon: 'game-2048',
+      status: 'released',
+      family: 'bound-action',
+      exerciseGate: true,
+      layout: 'replace',
+    });
+  });
 });
 
 describe('the edge-key hold', () => {
