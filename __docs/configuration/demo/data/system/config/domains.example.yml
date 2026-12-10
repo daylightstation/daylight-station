@@ -1,0 +1,6 @@
+# Which household answers each hostname. Without an entry the server falls
+# back to the default household and logs access.household.unresolved.
+# Rendered by the demo seeder: values in double braces come from its values file.
+domain_mapping:
+  "{{PUBLIC_HOST}}": default
+  "{{LAN_HOST}}": default
