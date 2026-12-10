@@ -1,0 +1,16 @@
+# The demo household: the March family from Little Women (1868, public domain).
+# Rendered by the demo seeder: values in double braces come from its values file.
+version: '1.0'
+household_id: default
+name: {{HOUSEHOLD_NAME}}
+head: marmee
+users:
+  - marmee
+  - father
+  - meg
+  - jo
+  - beth
+  - amy
+  - demi
+  - daisy
+  - aunt-march

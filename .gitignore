@@ -48,6 +48,9 @@ data/
 # The starter config for new installs mirrors the data/ layout on purpose.
 !__docs/configuration/starter/data/
 !__docs/configuration/starter/data/**/*.yml
+# So does the demo household (public-domain personas, *.example.yml templates).
+!__docs/configuration/demo/data/
+!__docs/configuration/demo/data/**/*.example.yml
 !**/screen-framework/data/
 !**/screen-framework/data/**
 !**/DataService.mjs
@@ -55,6 +58,7 @@ data/
 node_modules/*
 *.sh
 !tools/docker/entrypoint.sh
+!tools/config/render-examples.sh
 !tools/cli/scripts/*.sh
 !_extensions/document-processor/src/post-consume.sh
 !_extensions/playback-hub/*.sh

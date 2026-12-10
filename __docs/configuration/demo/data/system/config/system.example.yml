@@ -1,0 +1,9 @@
+# System settings for the demo household.
+# Rendered by the demo seeder: values in double braces come from its values file.
+version: '1.0'
+
+# IANA time zone name. The container also sets its TZ from this value.
+timezone: {{TIMEZONE}}
+
+households:
+  default: default
