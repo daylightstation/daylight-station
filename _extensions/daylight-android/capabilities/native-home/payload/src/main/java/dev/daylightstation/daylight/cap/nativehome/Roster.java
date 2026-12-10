@@ -19,24 +19,38 @@ import java.util.List;
  * works with Wi-Fi down: household.yml users in household order (GET /api/v1/household/roster,
  * the order every picker shows) and each face from /api/v1/static/img/users/<id>?w=192, cut
  * to a square.
- * state/parent-roster/roster.json holds {atMs, users:[{id, name, label}]}, beside <id>.img.
- * A failed refresh keeps what is there.
+ * state/parent-roster/roster.json holds {v, atMs, users:[{id, name, label, birthyear}]}, beside
+ * <id>.img. A failed refresh keeps what is there.
+ *
+ * An adult is someone 18 or older this year by their profile's birthyear, the rule school's
+ * grown-up checks use (people.mjs isAdult). No birthyear: not an adult.
  */
 final class Roster {
     static final long REFRESH_MS = 24L * 60 * 60 * 1000;
     static final int AVATAR_PX = 192;
     static final int MAX_PEOPLE = 24;
+    /** The stored form: 2 added birthyear. An older file is fetched again. */
+    static final int VERSION = 2;
+    static final int ADULT_AGE = 18;
 
     static final class Person {
         final String id, name, label;
         final File avatar;
+        /** 0 when the profile gives none. */
+        final int birthyear;
 
-        Person(String id, String name, String label, File avatar) {
+        Person(String id, String name, String label, File avatar) { this(id, name, label, avatar, 0); }
+
+        Person(String id, String name, String label, File avatar, int birthyear) {
             this.id = id;
             this.name = name;
             this.label = label;
             this.avatar = avatar;
+            this.birthyear = birthyear;
         }
+
+        /** 18 or older in this calendar year. */
+        boolean adult(int yearNow) { return birthyear > 0 && yearNow - birthyear >= ADULT_AGE; }
 
         /** As the piano's picker shows a person in a family roster: the relational label, else the name. */
         String shown() { return label.isEmpty() ? (name.isEmpty() ? id : name) : label; }
@@ -86,12 +100,15 @@ final class Roster {
             if (u == null) continue;
             String id = u.optString("id");
             File img = new File(dir, id + ".img");
-            out.add(new Person(id, u.optString("name"), u.optString("label"), img.isFile() ? img : null));
+            out.add(new Person(id, u.optString("name"), u.optString("label"), img.isFile() ? img : null, u.optInt("birthyear", 0)));
         }
         return out;
     }
 
-    boolean due(long nowMs) { return people().isEmpty() || nowMs - stored().optLong("atMs", 0) >= REFRESH_MS; }
+    boolean due(long nowMs) {
+        JSONObject s = stored();
+        return people().isEmpty() || s.optInt("v", 1) < VERSION || nowMs - s.optLong("atMs", 0) >= REFRESH_MS;
+    }
 
     /** Fetch the roster and the faces. Returns how many people; throws and keeps the last on failure. */
     int refresh(Backend backend, long nowMs) throws IOException {
@@ -110,7 +127,8 @@ final class Roster {
                 String id = u == null ? "" : u.optString("id");
                 if (!id.matches("[A-Za-z0-9_-]{1,64}")) continue;
                 kept.put(new JSONObject().put("id", id).put("name", text(u, "name"))
-                        .put("label", text(u, "group_label").isEmpty() ? text(u, "groupLabel") : text(u, "group_label")));
+                        .put("label", text(u, "group_label").isEmpty() ? text(u, "groupLabel") : text(u, "group_label"))
+                        .put("birthyear", u.optInt("birthyear", 0)));
                 File img = new File(dir, id + ".img");
                 try {
                     int status = fetch.to(backend.url("/api/v1/static/img/users/" + id + "?w=" + AVATAR_PX), download, 2_000_000L);
@@ -122,7 +140,7 @@ final class Roster {
                 }
             }
             Files.write(new File(dir, "roster.json").toPath(),
-                    new JSONObject().put("atMs", nowMs).put("users", kept).toString().getBytes(StandardCharsets.UTF_8));
+                    new JSONObject().put("v", VERSION).put("atMs", nowMs).put("users", kept).toString().getBytes(StandardCharsets.UTF_8));
         } catch (org.json.JSONException e) {
             throw new IOException("the roster could not be kept");
         }

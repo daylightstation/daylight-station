@@ -133,6 +133,12 @@ public class NativeHomeCapabilityTest {
         @Override public long now() { return now; }
         @Override public void bringHomeToFront() { homeBrought++; }
         @Override public void pauseMedia() { paused++; }
+        long lastTouch;
+        int phoneHomes;
+        java.util.function.Consumer<String> front;
+        @Override public boolean openPhoneHome() { phoneHomes++; return true; }
+        @Override public long lastTouchElapsed() { return lastTouch; }
+        @Override public void watchFront(java.util.function.Consumer<String> l) { front = l; }
         void advance(long ms) { elapsed += ms; now += ms; }
     }
 
@@ -490,5 +496,109 @@ public class NativeHomeCapabilityTest {
         org.json.JSONArray panels = TestCore.get(core, "/home").getJSONArray("panels");
         assertEquals("kid-a", panels.getJSONObject(0).getString("person"));
         assertTrue(panels.getJSONObject(1).isNull("person"));
+    }
+
+    // ── who's there: an adult opens the tablet, a child gets a session ──────
+
+    private final List<String> events = new ArrayList<>();
+
+    /** A household of a parent (born 1985) and a child (born 2017), as the roster keeps it. */
+    private void household() throws Exception {
+        java.io.File dir = new java.io.File(core.shell().payloadDir(), "state/parent-roster");
+        assertTrue(dir.isDirectory() || dir.mkdirs());
+        java.nio.file.Files.write(new java.io.File(dir, "roster.json").toPath(), new JSONObject().put("v", Roster.VERSION).put("atMs", 1L)
+                .put("users", new org.json.JSONArray()
+                        .put(new JSONObject().put("id", "parent-a").put("name", "Parent A").put("label", "").put("birthyear", 1985))
+                        .put(new JSONObject().put("id", "kid-a").put("name", "Kid A").put("label", "").put("birthyear", 2017)))
+                .toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        cap.useTelemetryForTest((name, kv) -> events.add(name + " " + java.util.Arrays.toString(kv)));
+    }
+
+    @Test public void theCodesDigitsNeverReachTelemetry() throws Exception {
+        locked();
+        household();
+        core.settings().set(NativeHomeCapability.PARENT_TOTP, TEST_SECRET);
+        String right = Totp.code(TEST_KEY, Totp.step(clock.now));
+        String wrong = right.equals("000000") ? "999999" : "000000";
+        CodePad pad = new CodePad(Totp.DIGITS);
+        String typed = null;
+        for (char c : wrong.toCharArray()) typed = pad.press(String.valueOf(c));
+        assertEquals("wrong", cap.parentForTest().tryCode(typed));
+        for (char c : right.toCharArray()) typed = pad.press(String.valueOf(c));
+        assertEquals("open", cap.parentForTest().tryCode(typed));
+        for (String e : events) {
+            assertFalse(e, e.contains(right));
+            assertFalse(e, e.contains(wrong));
+            assertFalse("an event name is a name, not a log line: " + e, e.substring(0, e.indexOf(' ')).isEmpty() || e.startsWith("home.parent.parent"));
+        }
+        assertTrue(events.toString(), events.contains("home.parent.unlock_failed [failures, 1]"));
+        assertTrue(events.toString(), events.contains("home.parent.unlock_ok []"));
+    }
+
+    @Test public void anAdultOpensTheTabletUntilTheyLockItOrItGoesIdle() throws Exception {
+        locked();
+        household();
+        assertNotNull("a child cannot be opened for", cap.parentForTest().openFor("kid-a"));
+        assertNotNull(cap.parentForTest().openFor("someone-else"));
+        assertNull(cap.parentForTest().openFor("parent-a"));
+        assertEquals("parent-a", cap.openForId());
+        assertEquals(1, clock.phoneHomes);
+        assertTrue(events.contains("home.parent.unlocked [for, parent-a]"));
+        assertTrue("the lock stays applied", host.lockTask);
+        assertFalse("no session for an adult", TestCore.get(core, "/session").getBoolean("active"));
+
+        // Touched now and then, it stays open; five minutes untouched, it locks.
+        clock.advance(200_000);
+        clock.lastTouch = clock.elapsed;
+        cap.tick();
+        assertEquals("parent-a", cap.openForId());
+        clock.advance(299_000);
+        cap.tick();
+        assertEquals("parent-a", cap.openForId());
+        int before = clock.homeBrought;
+        clock.advance(2_000);
+        cap.tick();
+        assertNull(cap.openForId());
+        assertTrue(events.contains("home.parent.relocked [reason, idle, for, parent-a]"));
+        assertEquals(before + 1, clock.homeBrought);
+
+        assertNull(cap.parentForTest().openFor("parent-a"));
+        cap.relock("button");
+        assertNull(cap.openForId());
+        assertTrue(events.contains("home.parent.relocked [reason, button, for, parent-a]"));
+    }
+
+    @Test public void thePhoneAppsScreensAreSentHomeUnlessTheTabletIsOpenForAnAdult() throws Exception {
+        locked();
+        household();
+        int before = clock.homeBrought;
+        clock.front.accept("dev.daylightstation.daylight.cap.widgets.shell.PhoneHomeActivity");
+        assertEquals(before + 1, clock.homeBrought);
+        clock.front.accept(NativeHomeCapability.KIOSK_ACTIVITY);
+        assertEquals("a child's page is allowed", before + 1, clock.homeBrought);
+        cap.parentForTest().openFor("parent-a");
+        before = clock.homeBrought;
+        clock.front.accept("dev.daylightstation.daylight.cap.notifications.shell.PrivacyActivity");
+        assertEquals(before, clock.homeBrought);
+    }
+
+    @Test public void thisDevicesPortEndsAndExtendsTheSessionOnlyForAnAdult() throws Exception {
+        locked();
+        household();
+        assertNull(cap.parentForTest().startSession("kid-a", "game", "pokemon-red", "Pokemon Red", 30));
+        JSONObject got = new JSONObject(cap.deviceRequest("{\"op\":\"get\"}"));
+        assertFalse(got.getBoolean("open"));
+        assertEquals("kid-a", got.getJSONObject("session").getString("for"));
+        assertEquals("Kid A", got.getJSONObject("session").getString("name"));
+        assertFalse("locked: refused", new JSONObject(cap.deviceRequest("{\"op\":\"more\",\"minutes\":15}")).getBoolean("ok"));
+        assertFalse(new JSONObject(cap.deviceRequest("{\"op\":\"end\"}")).getBoolean("ok"));
+        assertFalse(new JSONObject(cap.deviceRequest("{\"op\":\"join\",\"ssid\":\"x\",\"password\":\"y\"}")).getBoolean("ok"));
+
+        cap.parentForTest().openFor("parent-a");
+        assertTrue(new JSONObject(cap.deviceRequest("{\"op\":\"more\",\"minutes\":15}")).getBoolean("ok"));
+        assertEquals(45 * 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
+        assertTrue(new JSONObject(cap.deviceRequest("{\"op\":\"end\"}")).getBoolean("ok"));
+        assertFalse(TestCore.get(core, "/session").getBoolean("active"));
+        for (String e : events) assertFalse("never a password", e.contains("\"y\""));
     }
 }

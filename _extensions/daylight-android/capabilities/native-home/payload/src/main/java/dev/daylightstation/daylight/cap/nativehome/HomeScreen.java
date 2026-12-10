@@ -38,6 +38,16 @@ import dev.daylightstation.daylight.shellkit.UiTelemetry;
 final class HomeScreen implements HomeController {
     interface Status { String line(); }
 
+    /** The tablet open for an adult (the parent code, then their face). */
+    interface Opened {
+        /** Their name as shown, or null while the tablet is locked. A tap on the open padlock locks it. */
+        String forWhom();
+        /** Lock again now. */
+        void lock();
+        /** Back to the phone app's own screens. */
+        void openPhone();
+    }
+
     /** The photo panels' source: how many, and each panel's next photo (a file path, or null). */
     interface Panels {
         int count();
@@ -93,8 +103,14 @@ final class HomeScreen implements HomeController {
     /** Main thread only. The parent pad and menu, over the home. */
     private ParentMenu parent;
 
+    private final Opened opened;
+    /** Main thread only. "Open for <name>" with Open Daylight, while open for an adult; the open padlock locks. */
+    private LinearLayout openBar;
+    private TextView openLine;
+
     HomeScreen(Status status, Runnable screenOff, Panels panels, java.util.function.Supplier<String> keyEdge,
-               ParentMenu.Actions parentActions) {
+               ParentMenu.Actions parentActions, Opened opened) {
+        this.opened = opened;
         this.status = status;
         this.screenOff = screenOff;
         this.panels = panels;
@@ -241,6 +257,22 @@ final class HomeScreen implements HomeController {
         under.topMargin = Space.px(a, Space.L);
         column.addView(off, under);
 
+        openBar = new LinearLayout(a);
+        openBar.setOrientation(LinearLayout.VERTICAL);
+        openBar.setGravity(Gravity.CENTER_HORIZONTAL);
+        openBar.setPadding(0, Space.px(a, Space.XL), 0, 0);
+        openLine = theme.text(a, "", DaylightTheme.Type.TITLE, theme.ink, true);
+        openLine.setGravity(Gravity.CENTER);
+        openBar.addView(openLine);
+        LinearLayout buttons = new LinearLayout(a);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setPadding(0, Space.px(a, Space.M), 0, 0);
+        // One way to lock: the open padlock under it (a tap).
+        buttons.addView(pill(a, theme, "Open Daylight", true, "home.parent.open_phone", v -> opened.openPhone()));
+        openBar.addView(buttons, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        openBar.setVisibility(View.GONE);
+        column.addView(openBar);
+
         // The panels sit in the screen's four corners, each a third of the shorter edge, so the
         // clock keeps the middle in either orientation.
         int margin = Space.px(a, Space.XL);
@@ -259,9 +291,12 @@ final class HomeScreen implements HomeController {
         // A long press on the padlock asks for the parent code; a tap does nothing.
         parent = new ParentMenu(a, frame, parentActions);
         padlock.setOnLongClickListener(v -> {
+            if (opened.forWhom() != null) { opened.lock(); return true; }
             if (parent != null && !parent.isOpen()) parent.openPad();
             return true;
         });
+        // Open for an adult, a tap on the open padlock locks it again.
+        padlock.setOnClickListener(v -> { if (opened.forWhom() != null) opened.lock(); });
         UiTelemetry.tag(padlock, "home.parent.padlock");
         placedRotation = -1;
         place();
@@ -274,8 +309,25 @@ final class HomeScreen implements HomeController {
         return frame;
     }
 
+    private static TextView pill(Activity a, DaylightTheme theme, String text, boolean primary, String tag, View.OnClickListener click) {
+        TextView b = theme.text(a, text, DaylightTheme.Type.LABEL, primary ? theme.onPrimary : theme.ink, true);
+        b.setGravity(Gravity.CENTER);
+        int ph = Space.px(a, Space.XL);
+        b.setPadding(ph, 0, ph, 0);
+        b.setMinHeight(Space.px(a, 48));
+        b.setBackground(theme.pressable(DaylightTheme.round(primary ? theme.primary : theme.surfaceVariant, theme.radius(DaylightTheme.Radius.LARGE))));
+        UiTelemetry.tag(b, tag);
+        b.setOnClickListener(click);
+        return b;
+    }
+
     /** Main thread. */
     void refresh() {
+        if (openBar != null) {
+            String who = opened.forWhom();
+            openLine.setText(who == null ? "" : "Open for " + who);
+            openBar.setVisibility(who == null ? View.GONE : View.VISIBLE);
+        }
         TextView v = line;
         if (v == null) return;
         String s = status.line();

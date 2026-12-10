@@ -621,7 +621,7 @@ build of that device and names the placeholder, never a value.
 | `webview-host` | all | The kiosk: a fullscreen WebView, the `window.daylight` page bridge, page-load recovery, the overlay layers | `webview.*`, `recovery.*` |
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
 | `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, the owner hold with the release and resume of every capability's owner policy, the fallback Wi-Fi network. Changes nothing until the app is made owner | none |
-| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels`, `home.keyEdge`, `home.parentTotp` |
+| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels`, `home.keyEdge`, `home.parentTotp`, `home.parentIdleSec` |
 | `usb-key` | tablet | A USB key: Android's USB dispatch starts the shell's `UsbKeyActivity` for a Yubico security key or a USB flash drive, which hands the device's facts to the payload (port `usb-key`). It records and logs attaches and removals; what a key may do arrives as a payload swap | none |
 | `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
@@ -806,25 +806,57 @@ PIN. The secret is a private setting: the device file may only name a placeholde
 time; the build refuses a literal value), and `GET /settings` shows only `(set)`. `GET /home`
 answers `parentUnlock: {configured, lockedOutUntil, failures}`, never the secret.
 
-A right code opens the parent menu, which closes itself after 60 s with no touch:
-- **Start a session:** "Who's there?" shows the household roster with each face, in the
-  look and balance of the piano's ProfilePicker, from `GET /api/v1/household/roster` and
-  `/api/v1/static/img/users/<id>?w=192`, cached in `state/parent-roster/` (refreshed daily;
-  a failure is retried after 1, 2, 4, 8, then every 10 minutes), so it works with Wi-Fi down.
-  Then a duration (15, 30, 60 min) and a game downloaded on the tablet
-  (`ActionList.downloadedGames`, offline) or a video found with home's search (online). This
-  is the same session as `POST /session`: `for` is the person, `reason` is "parent on
-  device", and its `rev` comes from the wall clock, newer than any the tablet has seen, so
-  home's next start still wins. The admin Session panel reads it from the tablet.
-- **End the session**, when one runs.
-- **Join Wi-Fi:** the networks in range (as device owner the app grants itself location;
-  with location off none are listed) or a typed name, and the password, saved through
-  device-owner (`OwnerWifi`). The password is never logged or kept.
-- **Close.**
+A right code goes straight to **"Who's there?"** (update 44): the whole household, adults
+too, with each face, in the look and balance of the piano's ProfilePicker, from
+`GET /api/v1/household/roster` and `/api/v1/static/img/users/<id>?w=192`, cached in
+`state/parent-roster/` (refreshed daily, and at once when the stored form is older; a failure
+is retried after 1, 2, 4, 8, then every 10 minutes), so it works with Wi-Fi down. The sheet
+closes itself after 60 s with no touch. The code is always asked: no face is reached without
+it.
+
+- **A child** (anyone not an adult): what and how long. A duration (15, 30, 60 min) and a game
+  downloaded on the tablet (`ActionList.downloadedGames`, offline) or a video found with
+  home's search (online). This is the same session as `POST /session`: `for` is the child,
+  `reason` is "parent on device", and its `rev` comes from the wall clock, newer than any the
+  tablet has seen, so home's next start still wins. The admin Session panel reads it from the
+  tablet. While a session runs, the sheet shows it with **More time (+15 min)** and **End**.
+- **An adult**: no session and no timer. The tablet opens for them with the phone app's own
+  screens (`PhoneHomeActivity`, so the tablet build lists `widgets`); the home shows "Open for
+  <name>" with **Open Daylight**, and the padlock stands open. A tap on the open padlock locks
+  it again; so does `home.parentIdleSec` (default 300, 30 to 3600)
+  with no touch on any of the app's screens. Lock task stays on all the while: only this
+  app's screens, never Settings or the launcher. While the tablet is not open for an adult,
+  any of the phone app's screens that comes to the front (Play, Devices, This device,
+  Browse, Downloads, Freematics) sends the tablet home (`home.parent.guarded`).
+
+An adult is someone 18 or older this calendar year by the profile's `birthyear`, the rule
+school uses (`isAdult` in `people.mjs`); a profile with no birthyear is a child here.
+
+**This device, on the tablet.** The phone app's This device page (Devices, then the device
+icon) gains two things where the build has native-home, read through the payload port
+`home-device` and shown only while the tablet is open for an adult:
+- **Session**: who has the tablet, with what and how long left, with **More time (+15 min)**
+  and **End**. Or "No session is running".
+- **Wi-Fi**, in Connections: the networks in range (as device owner the app grants itself
+  location; with location off none are listed) or a typed name, and the password, saved
+  through device-owner (`OwnerWifi`). The password is never logged or kept.
+
+The port refuses everything but reading while the tablet is locked.
 
 Telemetry: `home.parent.unlock_ok`, `home.parent.unlock_failed` (`failures`, never the
-digits), `home.parent.lockout`, `home.parent.session_started`, `home.parent.session_ended`,
-`home.parent.wifi`, `home.parent.roster_failed`.
+digits), `home.parent.lockout`, `home.parent.who_picked` (`for`, `adult`),
+`home.parent.video_search` (`results`, never what was typed), `home.parent.item_picked`
+(`for`, `kind`, `ref`, `minutes`), `home.parent.session_started`, `home.parent.session_ended`,
+`home.parent.more_time`, `home.parent.unlocked` (`for`), `home.parent.relocked` (`reason`:
+`button` or `idle`), `home.parent.guarded`, `home.parent.wifi_scan`, `home.parent.wifi`,
+`home.parent.roster_failed`. The pad is secret to telemetry (`UiTelemetry.secret`): no touch
+that starts on it is recorded, so no key, digit or Delete reaches the log; the Wi-Fi password
+form is marked the same way. The sheets report themselves as screens in
+`ui.screen.shown`/`hidden` (`screen`: `parent.pad`, `parent.who`, `parent.what`), as do the
+home (`home`), the phone screens (`phonehome`, `privacy`) and a child's page (`kid.page`,
+with `for`). `home.person.page_opened` carries `window`: `already-open` when the page window
+was up and loaded the page in place, `started` when it was not and the page waits for the
+window the tap starts.
 
 **After an owner-policy resume.** `POST /device-owner/resume` with another app in front
 starts the home too (logged as `home.front_after_resume`), with the same exceptions as after

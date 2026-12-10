@@ -126,6 +126,7 @@ public final class PrivacyActivity extends Activity {
         active = true;
         load();
         loadBattery();
+        loadTablet();
         // Drawn again on each return: a category may have been switched in Settings meanwhile.
         renderCategories();
     }
@@ -208,6 +209,11 @@ public final class PrivacyActivity extends Activity {
 
     private static final String FREEMATICS = "dev.daylightstation.daylight.cap.widgets.shell.FreematicsActivity";
     private static final String BATTERY_PORT = "push-battery";
+    /** A locked tablet's own: its kid's session and its Wi-Fi, answered only while a parent has it open. */
+    private static final String DEVICE_PORT = "home-device";
+    private static final int R_WIFI = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_wifi;
+    private static final int R_TIMER = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_timer;
+    private static final int MORE_MINUTES = 15;
     private static final int R_SPEED = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_speed;
     private static final int R_BATTERY = dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_battery;
 
@@ -312,6 +318,145 @@ public final class PrivacyActivity extends Activity {
             dev.daylightstation.daylight.shellkit.UiTelemetry.tag(r, "device.notification-category");
             addRow(g, row);
         }
+    }
+
+    // ── a locked tablet, open for a parent: the session running and Wi-Fi ──
+
+    private LinearLayout sessionBox;
+    private View wifiRow;
+
+    /** The tablet's port, where the build has one (a locked tablet); elsewhere nothing shows. */
+    private void loadTablet() {
+        if (!PayloadPort.named(DEVICE_PORT).ready()) return;
+        worker.execute(() -> {
+            JSONObject got = tablet("{\"op\":\"get\"}");
+            main.post(() -> {
+                if (isFinishing() || isDestroyed() || got == null || !got.optBoolean("open")) return;
+                renderSession(got.optJSONObject("session"));
+                if (got.optBoolean("wifi") && wifiRow == null) addWifiRow();
+            });
+        });
+    }
+
+    private static JSONObject tablet(String request) {
+        try { return new JSONObject(PayloadPort.named(DEVICE_PORT).call(request, WAIT_MS)); }
+        catch (Exception e) { return null; }
+    }
+
+    /** One row: who has the tablet, with what and how long left, and More time and End. Or that none runs. */
+    private void renderSession(JSONObject s) {
+        if (sessionBox == null) sessionBox = group(deviceCards, "Session");
+        sessionBox.removeAllViews();
+        if (s == null) {
+            addRow(sessionBox, row(null, R_TIMER, "No session is running", "Start one from the padlock: the code, then a child's face", false, null, null));
+            return;
+        }
+        long min = (s.optLong("remainingMs") + 59_999) / 60_000;
+        LinearLayout r = row(null, R_TIMER, s.optString("name", s.optString("for")),
+                s.optString("title") + ", " + min + " min left", false, null, null);
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setPadding(dp(Space.M + 40 + Space.M), 0, dp(Space.M), dp(Space.M));
+        buttons.addView(pill("More time (+" + MORE_MINUTES + " min)", true, "device.session.more",
+                "{\"op\":\"more\",\"minutes\":" + MORE_MINUTES + "}"));
+        View gap = new View(this);
+        buttons.addView(gap, new LinearLayout.LayoutParams(dp(Space.S), 1));
+        buttons.addView(pill("End", false, "device.session.end", "{\"op\":\"end\"}"));
+        r.addView(buttons);
+        addRow(sessionBox, r);
+    }
+
+    private TextView pill(String words, boolean primary, String tag, String request) {
+        TextView b = t.text(this, words, Type.LABEL, primary ? t.onPrimary : t.ink, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(Space.L), 0, dp(Space.L), 0);
+        b.setMinHeight(dp(40));
+        b.setBackground(t.pressable(t.round(primary ? t.primary : t.surfaceVariant, Radius.LARGE)));
+        dev.daylightstation.daylight.shellkit.UiTelemetry.tag(b, tag);
+        b.setOnClickListener(v -> worker.execute(() -> {
+            JSONObject r = tablet(request);
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (r == null || !r.optBoolean("ok")) {
+                    android.widget.Toast.makeText(this, r == null ? "The tablet did not answer" : r.optString("message"), android.widget.Toast.LENGTH_LONG).show();
+                }
+                loadTablet();
+            });
+        }));
+        return b;
+    }
+
+    /** Join Wi-Fi, in Connections: the networks in range, then the password. */
+    private void addWifiRow() {
+        LinearLayout row = row(null, R_WIFI, "Wi-Fi", "Join a network", false, null, null);
+        View r = row.getChildAt(0);
+        android.widget.ImageView chevron = new android.widget.ImageView(this);
+        chevron.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_chevron);
+        chevron.setImageTintList(android.content.res.ColorStateList.valueOf(t.inkMuted));
+        chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ((LinearLayout) r).addView(chevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        r.setBackground(t.pressable(null));
+        r.setContentDescription("Wi-Fi. Join a network");
+        r.setOnClickListener(v -> pickNetwork());
+        dev.daylightstation.daylight.shellkit.UiTelemetry.tag(r, "device.wifi");
+        wifiRow = row;
+        addRow(connections(), row);
+    }
+
+    private void pickNetwork() {
+        android.widget.Toast.makeText(this, "Looking for networks...", android.widget.Toast.LENGTH_SHORT).show();
+        worker.execute(() -> {
+            JSONObject r = tablet("{\"op\":\"scan\"}");
+            org.json.JSONArray nets = r == null ? null : r.optJSONArray("networks");
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                java.util.List<String> names = new java.util.ArrayList<>();
+                if (nets != null) for (int i = 0; i < nets.length(); i++) names.add(nets.optString(i));
+                names.add("Another network...");
+                final int other = names.size() - 1;
+                new android.app.AlertDialog.Builder(this)
+                        .setTitle(names.size() == 1 ? "No network found: type its name" : "Join Wi-Fi")
+                        .setItems(names.toArray(new String[0]), (d, which) -> askPassword(which == other ? null : names.get(which)))
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            });
+        });
+    }
+
+    private void askPassword(String picked) {
+        LinearLayout form = column();
+        form.setPadding(dp(Space.XL), dp(Space.S), dp(Space.XL), 0);
+        android.widget.EditText ssid = new android.widget.EditText(this);
+        ssid.setHint("Network name");
+        ssid.setSingleLine(true);
+        if (picked == null) form.addView(ssid);
+        else ssid.setText(picked);
+        android.widget.EditText pw = new android.widget.EditText(this);
+        pw.setHint("Password");
+        pw.setSingleLine(true);
+        pw.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        // Nothing typed here is recorded: no touch on it reaches telemetry.
+        dev.daylightstation.daylight.shellkit.UiTelemetry.secret(form);
+        form.addView(pw);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(picked == null ? "Another network" : picked)
+                .setView(form)
+                .setPositiveButton("Join", (d, w) -> {
+                    String name = ssid.getText().toString().trim();
+                    if (name.isEmpty()) return;
+                    JSONObject req = new JSONObject();
+                    try { req.put("op", "join").put("ssid", name).put("password", pw.getText().toString()); }
+                    catch (Exception never) { return; }
+                    worker.execute(() -> {
+                        JSONObject r = tablet(req.toString());
+                        main.post(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            android.widget.Toast.makeText(this, r != null && r.optBoolean("ok") ? "Saved and joining " + name
+                                    : "Not joined: " + (r == null ? "the tablet did not answer" : r.optString("message")), android.widget.Toast.LENGTH_LONG).show();
+                        });
+                    });
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     /** The battery budget, where the build has a push link; a device without one shows no Battery group. */

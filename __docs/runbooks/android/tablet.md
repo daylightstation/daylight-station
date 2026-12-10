@@ -369,8 +369,15 @@ A long press on the padlock asks for the six-digit code from the parent's authen
 (base32), baked in as `home.parentTotp: "{tablet_totp_secret}"`; enrol it in 1Password from
 an `otpauth://totp/Daylight:tablet?secret=<secret>&issuer=Daylight` QR. To rotate it, change
 the placeholder and build again. `tablet get /home` shows `parentUnlock.configured` and any
-lockout. The menu's "Who's there?" needs `GET /api/v1/household/roster` on the backend
-(added with build 42); until home has it, the menu says the faces have not arrived.
+lockout. "Who's there?" needs `GET /api/v1/household/roster` on the backend
+(added with build 42); until home has it, the sheet says the faces have not arrived.
+
+From build 44 the code goes straight to "Who's there?". A child's face starts their timed
+session (or shows the running one with More time and End). An adult's face opens the tablet
+with the phone app's screens until a tap on the open padlock, or
+`home.parentIdleSec` (300 s) with no touch. Wi-Fi and the running session are on the phone
+app's This device page (Devices, then the device icon). The tablet's device file lists
+`widgets` for those screens.
 
 The padlock sits on the edge with the USB-C port (`home.keyEdge`, `bottom` by default, as the
 device's edge held in portrait). Check it against the tablet once and set `home.keyEdge` if

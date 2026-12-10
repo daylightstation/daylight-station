@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.Outline;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -30,22 +29,27 @@ import org.json.JSONObject;
 import java.util.List;
 
 /**
- * The parent menu over the locked home, behind the parent code. A long press on the padlock
- * opens the six-digit pad; a right code opens the menu:
+ * Behind the parent code, over the locked home. A long press on the padlock opens the
+ * six-digit pad; a right code goes straight to "Who's there?", the whole household with
+ * their faces:
  *
- *   Start a session   Who's there? (the household's faces) → what (a game on this tablet, or
- *                     a video when home answers) and how long (15, 30, 60 min)
- *   End the session   when one runs
- *   Join Wi-Fi        a scanned network, or one typed in, and its password
- *   Close
+ *   a child   what (a game on this tablet, or a video when home answers) and how long
+ *             (15, 30, 60 min), which starts their timed session; while a session runs,
+ *             its time left, More time and End
+ *   an adult  no session and no timer: the tablet opens for them (the phone app's own
+ *             screens), until they lock it or it goes idle (the capability's part)
  *
- * It closes itself after IDLE_MS with no touch. Every slow step (a search, a scan, joining)
- * runs off the main thread. Main thread only otherwise.
+ * The pad is secret to telemetry (UiTelemetry.secret): no touch on it is recorded, so no
+ * digit can reach the log. Each sheet reports itself as a screen (parent.pad, parent.who,
+ * parent.what). It closes itself after IDLE_MS with no touch. Every slow step runs off the
+ * main thread. Main thread only otherwise.
  */
 final class ParentMenu {
     static final long IDLE_MS = 60_000;
     static final int[] MINUTES = { 15, 30, 60 };
+    static final int MORE_MINUTES = 15;
     static final String OVERLAY_TAG = "parent-menu";
+    static final String COMPONENT = "home";
 
     /** What the menu asks of the capability. Every method may be called off the main thread. */
     interface Actions {
@@ -54,6 +58,8 @@ final class ParentMenu {
         /** Epoch ms the pad refuses codes until, or 0. */
         long lockedOutUntil();
         List<Roster.Person> people();
+        /** The calendar year now, for who is an adult. */
+        int yearNow();
         /** [{gameId, title, system, art?}] downloaded on this tablet. */
         JSONArray games();
         /** Whether home answers now. */
@@ -66,10 +72,12 @@ final class ParentMenu {
         JSONObject activeSession();
         /** Null when it ended, else why not. */
         String endSession();
-        /** Network names in range, strongest first; empty when the system will not list them. */
-        List<String> scanWifi();
-        /** Null when the network was saved and joined, else why not. Never echoes the password. */
-        String joinWifi(String ssid, String password);
+        /** Null when the running session got the minutes, else why not. */
+        String moreTime(int minutes);
+        /** Open the tablet for an adult. Null when it opened, else why not. */
+        String openFor(String adultId);
+        /** A telemetry event of the parent flow ("home.parent.<name>"). Never a digit of the code. */
+        void event(String name, Object... keyValues);
     }
 
     private final Activity a;
@@ -87,6 +95,9 @@ final class ParentMenu {
     private LinearLayout sheet;
     private Roster.Person who;
     private int minutes = MINUTES[1];
+    /** The sheet showing, as a telemetry screen name, and since when (elapsed ms). */
+    private String screen;
+    private long screenSince;
 
     ParentMenu(Activity a, FrameLayout stage, Actions actions) {
         this.a = a;
@@ -99,7 +110,7 @@ final class ParentMenu {
 
     // ── the frame ────────────────────────────────────────────────────────────
 
-    private void frame(String title) {
+    private void frame(String title, String screenName) {
         if (overlay == null) {
             overlay = new FrameLayout(a) {
                 @Override public boolean onInterceptTouchEvent(MotionEvent e) {
@@ -113,6 +124,7 @@ final class ParentMenu {
             overlay.setElevation(Space.px(a, 16));
             stage.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
+        shown(screenName);
         overlay.removeAllViews();
         ScrollView scroll = new ScrollView(a);
         scroll.setFillViewport(false);
@@ -143,6 +155,21 @@ final class ParentMenu {
         touched();
     }
 
+    /** The sheet now showing, as a screen: the one before it is hidden. */
+    private void shown(String name) {
+        if (name.equals(screen)) return;
+        hidden();
+        screen = name;
+        screenSince = android.os.SystemClock.elapsedRealtime();
+        UiTelemetry.screenShown(COMPONENT, name);
+    }
+
+    private void hidden() {
+        if (screen == null) return;
+        UiTelemetry.screenHidden(COMPONENT, screen, android.os.SystemClock.elapsedRealtime() - screenSince);
+        screen = null;
+    }
+
     private void touched() {
         ui.removeCallbacks(idle);
         ui.postDelayed(idle, IDLE_MS);
@@ -154,6 +181,7 @@ final class ParentMenu {
         overlay = null;
         sheet = null;
         who = null;
+        hidden();
         hideKeyboard();
     }
 
@@ -197,9 +225,9 @@ final class ParentMenu {
     // ── the pad ──────────────────────────────────────────────────────────────
 
     void openPad() {
-        frame("Parent code");
+        frame("Parent code", "parent.pad");
         line("The six digits from your phone", DaylightTheme.Type.BODY, theme.inkMuted);
-        final StringBuilder typed = new StringBuilder();
+        final CodePad pad = new CodePad(Totp.DIGITS);
         LinearLayout dots = new LinearLayout(a);
         dots.setGravity(Gravity.CENTER);
         dots.setPadding(0, Space.px(a, Space.XL), 0, Space.px(a, Space.S));
@@ -217,7 +245,7 @@ final class ParentMenu {
         sheet.addView(message);
         final Runnable paint = () -> {
             for (int i = 0; i < dot.length; i++) {
-                dot[i].setBackground(DaylightTheme.round(i < typed.length() ? theme.ink : theme.outline, Space.px(a, 8)));
+                dot[i].setBackground(DaylightTheme.round(i < pad.length() ? theme.ink : theme.outline, Space.px(a, 8)));
             }
         };
         paint.run();
@@ -236,12 +264,13 @@ final class ParentMenu {
         lockedLine.run();
 
         GridLayout keys = new GridLayout(a);
+        // No touch on the pad is recorded: a key's label is a digit of the code.
+        UiTelemetry.secret(keys);
         keys.setColumnCount(3);
         keys.setUseDefaultMargins(false);
-        String[] labels = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫" };
         int size = Space.px(a, 76), gap = Space.px(a, Space.S);
-        for (String k : labels) {
-            TextView key = theme.text(a, k, DaylightTheme.Type.HEADLINE, theme.ink, false);
+        for (String k : CodePad.KEYS) {
+            TextView key = theme.text(a, CodePad.DELETE.equals(k) ? "⌫" : k, DaylightTheme.Type.HEADLINE, theme.ink, false);
             key.setGravity(Gravity.CENTER);
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
             lp.width = size;
@@ -249,34 +278,27 @@ final class ParentMenu {
             lp.setMargins(gap, gap, gap, gap);
             if (!k.isEmpty()) {
                 key.setBackground(theme.pressable(DaylightTheme.round(theme.surfaceVariant, size / 2f)));
-                key.setContentDescription("⌫".equals(k) ? "Delete" : k);
+                key.setContentDescription(k);
+                // Should a touch ever be recorded, it names no digit.
+                UiTelemetry.tag(key, "home.parent.pad.key");
                 key.setOnClickListener(v -> {
-                    if ("⌫".equals(k)) {
-                        if (typed.length() > 0) typed.setLength(typed.length() - 1);
-                        paint.run();
-                        return;
-                    }
-                    if (typed.length() >= Totp.DIGITS) return;
-                    typed.append(k);
+                    final String code = pad.press(k);
                     paint.run();
-                    if (typed.length() == Totp.DIGITS) {
-                        final String code = typed.toString();
-                        typed.setLength(0);
-                        later(() -> {
-                            String r = actions.tryCode(code);
-                            return () -> {
-                                paint.run();
-                                switch (r) {
-                                    case "open": openMenu(); break;
-                                    case "locked": lockedLine.run(); break;
-                                    case "not_set_up": message.setText("The parent code is not set up on this tablet"); break;
-                                    default:
-                                        message.setText("That code did not work");
-                                        lockedLine.run();
-                                }
-                            };
-                        });
-                    }
+                    if (code == null) return;
+                    later(() -> {
+                        String r = actions.tryCode(code);
+                        return () -> {
+                            paint.run();
+                            switch (r) {
+                                case "open": openWho(); break;
+                                case "locked": lockedLine.run(); break;
+                                case "not_set_up": message.setText("The parent code is not set up on this tablet"); break;
+                                default:
+                                    message.setText("That code did not work");
+                                    lockedLine.run();
+                            }
+                        };
+                    });
                 });
             }
             keys.addView(key, lp);
@@ -287,35 +309,6 @@ final class ParentMenu {
         sheet.addView(keys, kp);
     }
 
-    // ── the menu ─────────────────────────────────────────────────────────────
-
-    void openMenu() {
-        frame("Parent");
-        final TextView now = line("", DaylightTheme.Type.BODY, theme.inkMuted);
-        row("Start a session", "home.parent.start", v -> openWho());
-        final TextView end = row("End the session", "home.parent.end", v -> later(() -> {
-            String failed = actions.endSession();
-            return () -> { if (failed == null) openMenu(); else now.setText("Not ended: " + failed); };
-        }));
-        end.setVisibility(View.GONE);
-        row("Join Wi-Fi", "home.parent.wifi", v -> openWifi());
-        row("Close", "home.parent.done", v -> close());
-        later(() -> {
-            JSONObject s = actions.activeSession();
-            return () -> {
-                if (s == null) {
-                    now.setText("No session is running");
-                    return;
-                }
-                JSONObject x = s.optJSONObject("experience");
-                long min = (s.optLong("remainingMs") + 59_999) / 60_000;
-                now.setText("Unlocked for " + nameOf(s.optString("for")) + ": "
-                        + (x == null ? "" : x.optString("title", x.optString("ref"))) + ", " + min + " min left");
-                end.setVisibility(View.VISIBLE);
-            };
-        });
-    }
-
     private String nameOf(String id) {
         for (Roster.Person p : actions.people()) if (p.id.equals(id)) return p.shown();
         return id;
@@ -324,14 +317,14 @@ final class ParentMenu {
     // ── who's there ──────────────────────────────────────────────────────────
 
     void openWho() {
-        frame("Who's there?");
+        frame("Who's there?", "parent.who");
         List<Roster.Person> people = actions.people();
         if (people.isEmpty()) {
             line("The household's faces have not reached this tablet yet. They come once home answers.",
                     DaylightTheme.Type.BODY, theme.inkMuted);
-            row("Back", "home.parent.back", v -> openMenu());
             return;
         }
+        final int year = actions.yearNow();
         GridLayout grid = new GridLayout(a);
         int cols = Roster.columnsFor(people.size());
         grid.setColumnCount(cols);
@@ -339,6 +332,7 @@ final class ParentMenu {
         int inner = sheetInnerWidth();
         int cardW = (inner - cols * 2 * gap) / cols;
         for (Roster.Person p : people) {
+            final boolean adult = p.adult(year);
             LinearLayout card = new LinearLayout(a);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -354,7 +348,11 @@ final class ParentMenu {
             card.addView(name);
             card.setContentDescription(p.shown());
             UiTelemetry.tag(card, "home.parent.who");
-            card.setOnClickListener(v -> openWhat(p));
+            card.setOnClickListener(v -> {
+                actions.event("who_picked", "for", p.id, "adult", adult);
+                if (adult) openForAdult(p);
+                else openWhat(p);
+            });
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
             lp.width = cardW;
             lp.setMargins(gap, gap, gap, gap);
@@ -364,7 +362,16 @@ final class ParentMenu {
         gp.gravity = Gravity.CENTER_HORIZONTAL;
         gp.topMargin = Space.px(a, Space.L);
         sheet.addView(grid, gp);
-        row("Back", "home.parent.back", v -> openMenu());
+    }
+
+    private void openForAdult(Roster.Person p) {
+        later(() -> {
+            String failed = actions.openFor(p.id);
+            return () -> {
+                if (failed == null) close();
+                else line("Not opened: " + failed, DaylightTheme.Type.BODY, theme.danger);
+            };
+        });
     }
 
     private int sheetInnerWidth() {
@@ -389,11 +396,41 @@ final class ParentMenu {
         return v;
     }
 
-    // ── what and how long ────────────────────────────────────────────────────
+    // ── a child: what and how long, or the session running ──────────────────
 
     void openWhat(Roster.Person p) {
         who = p;
-        frame("For " + p.shown());
+        frame("For " + p.shown(), "parent.what");
+        final TextView running = line("", DaylightTheme.Type.BODY, theme.ink);
+        running.setVisibility(View.GONE);
+        final LinearLayout sessionRows = new LinearLayout(a);
+        sessionRows.setOrientation(LinearLayout.VERTICAL);
+        sessionRows.setVisibility(View.GONE);
+        sheet.addView(sessionRows);
+        later(() -> {
+            JSONObject s = actions.activeSession();
+            return () -> {
+                if (s == null) return;
+                JSONObject x = s.optJSONObject("experience");
+                long min = (s.optLong("remainingMs") + 59_999) / 60_000;
+                running.setText("Now: " + nameOf(s.optString("for")) + ", "
+                        + (x == null ? "" : x.optString("title", x.optString("ref"))) + ", " + min + " min left");
+                running.setVisibility(View.VISIBLE);
+                sessionRows.setVisibility(View.VISIBLE);
+            };
+        });
+        LinearLayout keep = sheet;
+        sheet = sessionRows;
+        row("More time (+" + MORE_MINUTES + " min)", "home.parent.more_time", v -> later(() -> {
+            String failed = actions.moreTime(MORE_MINUTES);
+            return () -> { if (failed == null) openWhat(p); else running.setText("No more time: " + failed); };
+        }));
+        row("End the session", "home.parent.end", v -> later(() -> {
+            String failed = actions.endSession();
+            return () -> { if (failed == null) openWhat(p); else running.setText("Not ended: " + failed); };
+        }));
+        sheet = keep;
+
         LinearLayout chips = new LinearLayout(a);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         chips.setPadding(0, Space.px(a, Space.M), 0, 0);
@@ -419,6 +456,7 @@ final class ParentMenu {
             chips.addView(chip[i], lp);
         }
         paint.run();
+        line("How long", DaylightTheme.Type.LABEL, theme.inkMuted).setPadding(0, Space.px(a, Space.L), 0, 0);
         sheet.addView(chips);
         final TextView status = theme.text(a, "", DaylightTheme.Type.BODY, theme.danger, false);
         status.setPadding(0, Space.px(a, Space.S), 0, 0);
@@ -474,18 +512,23 @@ final class ParentMenu {
             later(() -> {
                 JSONArray found;
                 try { found = actions.searchVideos(text); }
-                catch (Exception e) { return () -> videoNote.setText("Home did not answer the search"); }
+                catch (Exception e) {
+                    actions.event("video_search", "failed", true);
+                    return () -> videoNote.setText("Home did not answer the search");
+                }
+                // The count, never what was typed.
+                actions.event("video_search", "results", found.length());
                 return () -> {
                     results.removeAllViews();
                     videoNote.setText(found.length() == 0 ? "Nothing found" : "");
-                    LinearLayout keep = sheet;
+                    LinearLayout before = sheet;
                     for (int i = 0; i < found.length(); i++) {
                         JSONObject f = found.optJSONObject(i);
                         if (f == null) continue;
                         String title = f.optString("title", f.optString("ref"));
                         sheet = results;
                         row(title, "home.parent.video", x -> start(status, "video", f.optString("ref"), title));
-                        sheet = keep;
+                        sheet = before;
                     }
                 };
             });
@@ -504,6 +547,7 @@ final class ParentMenu {
         final Roster.Person p = who;
         if (p == null) return;
         final int m = minutes;
+        actions.event("item_picked", "for", p.id, "kind", kind, "ref", ref, "minutes", m);
         status.setText("Starting...");
         later(() -> {
             String failed = actions.startSession(p.id, kind, ref, title, m);
@@ -512,68 +556,6 @@ final class ParentMenu {
                 else status.setText("Not started: " + failed);
             };
         });
-    }
-
-    // ── Wi-Fi ────────────────────────────────────────────────────────────────
-
-    void openWifi() {
-        frame("Join Wi-Fi");
-        final TextView note = line("Looking for networks...", DaylightTheme.Type.BODY, theme.inkMuted);
-        final LinearLayout list = new LinearLayout(a);
-        list.setOrientation(LinearLayout.VERTICAL);
-        sheet.addView(list);
-        row("Another network...", "home.parent.wifi_other", v -> openPassword(null));
-        row("Back", "home.parent.back", v -> openMenu());
-        later(() -> {
-            List<String> found = actions.scanWifi();
-            return () -> {
-                note.setText(found.isEmpty() ? "This tablet could not list the networks in range. Type the name instead." : "");
-                LinearLayout keep = sheet;
-                sheet = list;
-                for (String ssid : found) row(ssid, "home.parent.wifi_pick", v -> openPassword(ssid));
-                sheet = keep;
-            };
-        });
-    }
-
-    private void openPassword(String picked) {
-        frame(picked == null ? "Another network" : picked);
-        final EditText ssid = new EditText(a);
-        theme.style(ssid, DaylightTheme.Type.BODY, theme.ink, false);
-        ssid.setHint("Network name");
-        ssid.setSingleLine(true);
-        if (picked != null) ssid.setText(picked);
-        ssid.setVisibility(picked == null ? View.VISIBLE : View.GONE);
-        sheet.addView(ssid);
-        final EditText pw = new EditText(a);
-        theme.style(pw, DaylightTheme.Type.BODY, theme.ink, false);
-        pw.setHint("Password");
-        pw.setSingleLine(true);
-        pw.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        sheet.addView(pw);
-        final TextView status = theme.text(a, "", DaylightTheme.Type.BODY, theme.inkMuted, false);
-        status.setPadding(0, Space.px(a, Space.S), 0, 0);
-        sheet.addView(status);
-        android.text.TextWatcher touch = new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) { }
-            @Override public void onTextChanged(CharSequence s, int st, int b, int c) { touched(); }
-            @Override public void afterTextChanged(android.text.Editable e) { }
-        };
-        ssid.addTextChangedListener(touch);
-        pw.addTextChangedListener(touch);
-        row("Join", "home.parent.wifi_join", v -> {
-            String name = ssid.getText().toString().trim();
-            String password = pw.getText().toString();
-            if (name.isEmpty()) { status.setText("Type the network's name"); return; }
-            hideKeyboard();
-            status.setText("Joining " + name + "...");
-            later(() -> {
-                String failed = actions.joinWifi(name, password);
-                return () -> status.setText(failed == null ? "Saved and joining " + name : "Not joined: " + failed);
-            });
-        });
-        row("Back", "home.parent.back", v -> openWifi());
-        (picked == null ? ssid : pw).requestFocus();
     }
 
     private void hideKeyboard() {
