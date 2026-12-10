@@ -12,7 +12,7 @@
 import {
   validateCorpus, indexBySeq, buildDayQueue, summarizeQueue,
   shouldRollDay, studyDayIndex, chainFor, creditChain, rungById, resolveRole, accuracy,
-  validateProgramEnrollment, unitFor, RUNG_IDS, ROLES, effortVerdict,
+  validateProgramEnrollment, unitFor, RUNG_IDS, ROLES, effortVerdict, ANSWER_KIND,
 } from "../domain/language/index.mjs";
 import { resolveGate, capabilitiesUnder, allowsRung, gateMessage } from "../domain/accessGate.mjs";
 import { requirementFor } from "../domain/language/ladder.mjs";
@@ -597,7 +597,10 @@ export class SentenceLadderService {
     const expected = sentence && corpus.languages
       ? sentence.text?.[resolveRole(rungDef.response.role, corpus.languages)] ?? null
       : null;
-    const byCode = effortVerdict({ given, expected });
+    // The sentence itself (target role) or its meaning in the learner's own
+    // words (source role) — the coverage floor differs.
+    const kind = rungDef.response.role === ROLES.SOURCE ? ANSWER_KIND.MEANING : ANSWER_KIND.TRANSCRIPTION;
+    const byCode = effortVerdict({ given, expected, kind });
     if (byCode.refused) return { judged: null, verdict: byCode };
     const key = this.#screenKey(args);
     const now = this.#now();
@@ -609,7 +612,7 @@ export class SentenceLadderService {
       judged = await this.#judgeMeaning(args);
       this.#remember(key, judged, now);
     }
-    return { judged, verdict: effortVerdict({ given, expected, judgement: judged?.value ?? null }) };
+    return { judged, verdict: effortVerdict({ given, expected, kind, judgement: judged?.value ?? null }) };
   }
 
   #screenKey({ userId, corpusId, seq, rung, given }) {

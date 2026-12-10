@@ -112,6 +112,14 @@ describe('submitAttempt — filler is refused and not written', () => {
     expect(written()).toHaveLength(1);
   });
 
+  it('refuses a word or two of the sentence by coverage, without asking the judge', async () => {
+    const judge = vi.fn(async () => judgement('attempt', 0.9));
+    const { svc, written } = setup({ judge, rung: 'dictation' });
+    expect(await svc.submitAttempt({ ...ARGS, rung: 'dictation', given: '오늘' })).toEqual({ refused: true, reason: 'too-short' });
+    expect(judge).not.toHaveBeenCalled();
+    expect(written()).toHaveLength(0);
+  });
+
   it('the sentence stays due after a refusal', async () => {
     const { svc } = setup({ judge: vi.fn(async () => judgement('filler', 0.95)) });
     await svc.submitAttempt({ ...ARGS, rung: 'interpretation', given: 'sdfg' });
@@ -123,7 +131,7 @@ describe('submitAttempt — filler is refused and not written', () => {
 describe('screenAttempt — the check before the model answer is shown', () => {
   it('refuses filler and writes nothing', async () => {
     const { svc, written, logger } = setup({ judge: vi.fn(async () => judgement('filler', 0.9)) });
-    expect(await svc.screenAttempt({ ...ARGS, rung: 'interpretation', given: 'sdfg' })).toEqual({ refused: true, reason: 'filler' });
+    expect(await svc.screenAttempt({ ...ARGS, rung: 'interpretation', given: 'hfdskjasdf' })).toEqual({ refused: true, reason: 'filler' });
     expect(written()).toHaveLength(0);
     expect(logger.info.mock.calls.find(([e]) => e === 'school.language.refused')[1].stage).toBe('screen');
   });

@@ -50,13 +50,14 @@ const QUESTION = scoreQuestion(INSTRUCTIONS, [...MEANING_LEVELS]);
  * bottom level cannot answer this: "wrong" holds an honest mishearing and a
  * row of mashed keys alike. This one separates them, and it is the only
  * answer here that refuses anything (domain `effortVerdict`, owner ruling
- * 2026-12-09: typos are acceptable, ragequitting is not).
+ * 2026-12-09: typos are acceptable, ragequitting is not; one word out of
+ * five is lazy).
  */
 export const EFFORT_OPTIONS = Object.freeze({
-  attempt: 'A real try at the sentence, however wrong: misspelled, mistyped, misheard, a guess, or only part of it',
-  filler: 'Not a try: keyboard mashing, random letters, or a token keystroke or two typed only to move on',
+  attempt: 'A good-faith try at the whole sentence, however wrong: misspelled, mistyped, misheard, a guess, or in other words',
+  filler: 'Not a good-faith try: keyboard mashing, random letters, a token keystroke, or only a word or two of a longer sentence',
 });
-const EFFORT_QUESTION = choiceQuestion('Is `answer` a real try at `reference`, or filler typed to skip it?', { ...EFFORT_OPTIONS });
+const EFFORT_QUESTION = choiceQuestion('Is `answer` a good-faith try at all of `reference`, or filler typed to skip it?', { ...EFFORT_OPTIONS });
 
 /** Dictation: how right the typed sentence is, lowest first. */
 export const HEARD_LEVELS = Object.freeze([

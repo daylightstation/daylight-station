@@ -760,8 +760,8 @@ export default function TypedRung({
       kind: 'refused',
       title: 'That didn’t look like a try',
       detail: isDictation
-        ? 'Type the sentence you hear. Spelling mistakes are fine. Play it again if you need to.'
-        : `Type what it means. A wrong guess is fine. Stuck? Tap “${REVEAL_WORD}”.`,
+        ? 'Type the whole sentence you hear. Spelling mistakes are fine. Play it again if you need to.'
+        : `Type what the whole sentence means. A wrong guess is fine. Stuck? Tap “${REVEAL_WORD}”.`,
     });
     window.setTimeout(() => inputRef.current?.focus?.({ preventScroll: true }), 0);
   }, [entry.rung, entry.seq, isDictation]);
