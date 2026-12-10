@@ -51,8 +51,7 @@ import java.util.concurrent.Executors;
  * tags those controls, so titles stay out of the log.
  *
  * <p>A part of a screen marked {@link #secret} (a code pad, a password field) records
- * nothing at all: no tap, no swipe, no label, for a touch that starts anywhere in it. A
- * touch there still counts as activity ({@link #lastTouchElapsed}).
+ * nothing at all: no tap, no swipe, no label, for a touch that starts anywhere in it.
  *
  * <p>Each screen shown and hidden carries its name in {@code screen}: the one given with
  * {@link #nameScreen}, else the Activity's name without "Activity", in lower case. A screen
@@ -262,12 +261,8 @@ public final class UiTelemetry {
         note(component, "ui.screen.hidden", "screen", name, "visibleMs", visibleMs);
     }
 
-    private static volatile long lastTouch;
     private static volatile String front = "";
     private static final java.util.List<java.util.function.Consumer<String>> frontListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
-
-    /** The elapsed-clock time of the last touch on any of this app's screens (0: none yet). */
-    public static long lastTouchElapsed() { return lastTouch; }
 
     /** The full class name of this app's Activity in front, or "" when none is. */
     public static String frontActivity() { return front; }
@@ -301,6 +296,7 @@ public final class UiTelemetry {
             }
             @Override public void onActivityResumed(Activity a) {
                 front = a.getClass().getName();
+                try { LockChip.resumed(a); } catch (RuntimeException never) { /* the pill never breaks a screen */ }
                 for (java.util.function.Consumer<String> l : frontListeners) {
                     try { l.accept(front); } catch (RuntimeException never) { /* a listener never breaks a screen */ }
                 }
@@ -374,7 +370,6 @@ public final class UiTelemetry {
     }
 
     private void touch(Window w, String screen, TouchTrail trail, MotionEvent e) {
-        lastTouch = SystemClock.elapsedRealtime();
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
                 int x = (int) e.getRawX(), y = (int) e.getRawY();

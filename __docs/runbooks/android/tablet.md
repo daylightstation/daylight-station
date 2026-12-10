@@ -374,8 +374,9 @@ lockout. "Who's there?" needs `GET /api/v1/household/roster` on the backend
 
 From build 44 the code goes straight to "Who's there?". A child's face starts their timed
 session (or shows the running one with More time and End). An adult's face opens the tablet
-with the phone app's screens until a tap on the open padlock, or
-`home.parentIdleSec` (300 s) with no touch. Wi-Fi and the running session are on the phone
+with the phone app's screens until Lock (on the home, and a pill on every other screen), or
+more than `home.parentSleepGraceSec` (90 s) asleep (build 45). Open, the home offers Switch
+user: a child's session with no code again. During a child's session, End and lock ends it. Wi-Fi and the running session are on the phone
 app's This device page (Devices, then the device icon). The tablet's device file lists
 `widgets` for those screens.
 

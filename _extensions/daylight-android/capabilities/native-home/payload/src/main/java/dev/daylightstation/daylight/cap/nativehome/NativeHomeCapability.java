@@ -113,8 +113,11 @@ public final class NativeHomeCapability implements Capability {
         default void openPageWindow() { }
         /** Start the phone app's own home (widgets' PhoneHomeActivity). False when this build has none. */
         default boolean openPhoneHome() { return false; }
-        /** The elapsed-clock time of the last touch on any of this app's screens, or 0. */
-        default long lastTouchElapsed() { return 0; }
+        /** Be told when the screen turns off (false) and on (true). */
+        default void watchScreen(java.util.function.Consumer<Boolean> listener) { }
+        default void unwatchScreen(java.util.function.Consumer<Boolean> listener) { }
+        /** The Lock control on the app's other screens: what it says and does, or null for none. */
+        default void lockControl(String label, String confirm, Runnable tap) { }
         /** Be told the class name of each of this app's Activities as it comes to the front. */
         default void watchFront(java.util.function.Consumer<String> listener) { }
         default void unwatchFront(java.util.function.Consumer<String> listener) { }
@@ -135,7 +138,8 @@ public final class NativeHomeCapability implements Capability {
     static final String KIOSK_ACTIVITY = "dev.daylightstation.daylight.cap.webviewhost.shell.KioskActivity";
     /** The port the phone app's This device page asks about the tablet: its session and Wi-Fi. */
     static final String DEVICE_PORT = "home-device";
-    static final String PARENT_IDLE = "home.parentIdleSec";
+    /** Asleep longer than this while open for an adult, the tablet locks again. */
+    static final String PARENT_SLEEP_GRACE = "home.parentSleepGraceSec";
 
     /** A person's page on the site: their school work and a chess game. */
     static final String PERSON_PAGE = "/tablet/kid/";
@@ -178,7 +182,11 @@ public final class NativeHomeCapability implements Capability {
     private final ParentActions parentActions = new ParentActions();
     /** The adult the tablet is open for (a user id), or null while it is locked to them. */
     private volatile String openFor;
-    private volatile long openSince;
+    /** When the screen went off while open for an adult (elapsed ms, deep sleep included), or 0. */
+    private volatile long sleptAt;
+    /** The Lock control's last mode ("", "parent", "kid:<rev>"), so it is set once per change. */
+    private String lockMode = "";
+    private final java.util.function.Consumer<Boolean> onScreen = this::screenChanged;
     /** When a child's page was opened (elapsed ms), until the page window leaves the front; 0 otherwise. */
     private volatile long kidPageSince;
     private volatile String kidPageFor = "";
@@ -206,6 +214,13 @@ public final class NativeHomeCapability implements Capability {
         @Override public String forWhom() { String id = openFor; return id == null ? null : shownName(id); }
         @Override public void lock() { relock("button"); }
         @Override public void openPhone() { if (!device.openPhoneHome()) note("this build has no phone home to open"); }
+        @Override public String kid() {
+            if (openFor != null) return null;
+            SessionBook.Session s;
+            synchronized (NativeHomeCapability.this) { s = book.active(); }
+            return s == null ? null : shownName(s.forWhom);
+        }
+        @Override public void endKid() { endByKid(); }
     });
     private volatile HomeHost host;
     private SessionBook book = new SessionBook();
@@ -232,7 +247,7 @@ public final class NativeHomeCapability implements Capability {
         s.declare(PANELS, Type.STRING, "", PanelPlan::problem);
         s.declare(KEY_EDGE, Type.STRING, "bottom", Padlock::problem);
         s.declarePrivate(PARENT_TOTP, Totp::problem);
-        s.declare(PARENT_IDLE, Type.INTEGER, 300, SettingsRegistry.range(30, 3600));
+        s.declare(PARENT_SLEEP_GRACE, Type.INTEGER, 90, SettingsRegistry.range(0, 3600));
         backend = Backend.from(core);
         s.onChange(key -> {
             if (STATUS_LINE.equals(key)) MainThread.post(screen::refresh);
@@ -281,6 +296,7 @@ public final class NativeHomeCapability implements Capability {
         running = true;
         core.events().subscribe(onUsbKey);
         device.watchFront(onFront);
+        device.watchScreen(onScreen);
         devicePortHandler = this::deviceRequest;
         devicePort.attach(devicePortHandler);
         // Hears the Activity that already exists (a payload swap leaves it up) and any later one.
@@ -289,6 +305,7 @@ public final class NativeHomeCapability implements Capability {
             if (instance instanceof HomeHost) {
                 host = (HomeHost) instance;
                 host.attach(screen);
+                host.setKeepScreenOn(openFor == null);
                 apply();
             } else {
                 host = null;
@@ -319,6 +336,7 @@ public final class NativeHomeCapability implements Capability {
         running = false;
         try { core.events().unsubscribe(onUsbKey); } catch (Throwable ignored) { }
         try { device.unwatchFront(onFront); } catch (Throwable ignored) { }
+        try { device.unwatchScreen(onScreen); } catch (Throwable ignored) { }
         dev.daylightstation.daylight.api.PayloadPort.Handler ph = devicePortHandler;
         devicePortHandler = null;
         if (ph != null) devicePort.detach(ph);
@@ -695,11 +713,12 @@ public final class NativeHomeCapability implements Capability {
         note("session " + s.rev + " started: " + s.kind + " " + s.ref + " for " + s.forWhom + ", " + (s.durationMs / 60_000) + " min");
         telemetry("home.session.started", "rev", s.rev, "kind", s.kind, "ref", s.ref, "for", s.forWhom, "durationMs", s.durationMs);
         apply();
+        lockModeChanged();
         try {
             if (gameAction != null) core.services().find(ActionList.class).run(gameAction);
             else media.handle("play", Collections.singletonMap("id", s.ref));
         } catch (Exception e) {
-            finish(endBook(s.rev), "it did not start: " + e.getMessage());
+            finish(endBook(s.rev), "it did not start: " + e.getMessage(), "launch");
             return Router.Response.error(502, "launch_failed", "message", String.valueOf(e.getMessage()));
         }
         return Router.Response.json(200, Replies.ok().put("session", s.toJson()));
@@ -715,15 +734,17 @@ public final class NativeHomeCapability implements Capability {
         if (!(body.opt("rev") instanceof Number)) return Router.Response.error(400, "bad_request", "message", "'rev' must be a number");
         long rev = ((Number) body.opt("rev")).longValue();
         SessionBook.Session ended = endBook(rev);
-        if (ended != null) finish(ended, "ended by home (rev " + rev + ")");
+        if (ended != null) finish(ended, "ended by home (rev " + rev + ")", "home");
         return Router.Response.json(200, Replies.ok().put("ended", ended != null));
     }
 
     /** After a session: RetroArch off the list and hidden, the player paused, the home in front. */
-    private void finish(SessionBook.Session s, String why) {
+    /** {@code by}: who ended it (home, time, parent, kid, or launch when it never started). */
+    private void finish(SessionBook.Session s, String why, String by) {
         if (s == null) return;
         note("session " + s.rev + " ended: " + why);
-        telemetry("home.session.ended", "rev", s.rev, "kind", s.kind, "ref", s.ref, "why", why, "usedMs", s.consumedMs);
+        telemetry("home.session.ended", "rev", s.rev, "kind", s.kind, "ref", s.ref, "why", why, "by", by, "usedMs", s.consumedMs);
+        lockModeChanged();
         apply();
         if ("video".equals(s.kind)) device.pauseMedia();
         device.bringHomeToFront();
@@ -738,7 +759,7 @@ public final class NativeHomeCapability implements Capability {
             long now = device.elapsed();
             if (expired != null || now - lastPersistAt >= PERSIST_EVERY_MS) persistSessions();
         }
-        if (expired != null) finish(expired, "its time is used up");
+        if (expired != null) finish(expired, "its time is used up", "time");
         Long deadline = confirmDeadline();
         if (deadline != null && device.now() >= deadline && lockApplied) {
             OwnerPolicyControl c = core.services().find(OwnerPolicyControl.class);
@@ -751,10 +772,8 @@ public final class NativeHomeCapability implements Capability {
             HomeHost h = host;
             if (h != null && h.resumed() && !h.lockTaskActive()) h.setLockTask(true);
         }
-        if (openFor != null) {
-            long lastActive = Math.max(openSince, device.lastTouchElapsed());
-            if (device.elapsed() - lastActive >= ((Integer) core.settings().get(PARENT_IDLE)) * 1000L) relock("idle");
-        }
+        sleptTooLong();
+        lockModeChanged();
     }
 
     // ── open for an adult ─────────────────────────────────────────────────────
@@ -765,23 +784,81 @@ public final class NativeHomeCapability implements Capability {
         if (p == null) return "not in the household";
         if (!p.adult(yearNow())) return p.shown() + " is not an adult";
         openFor = id;
-        openSince = device.elapsed();
+        sleptAt = 0;
         note("open for " + id);
         telemetry("home.parent.unlocked", "for", id);
         MainThread.post(() -> { screen.setUnlocked(true); screen.refresh(); });
+        lockModeChanged();
         if (!device.openPhoneHome()) note("this build has no phone home: the tablet stays on its home, open");
         return null;
     }
 
-    /** Locked again: by the button, or after home.parentIdleSec with no touch. */
+    /** Locked again: by the Lock control ("button"), or asleep past the grace ("sleep"). */
     void relock(String reason) {
         String was = openFor;
         if (was == null) return;
         openFor = null;
+        sleptAt = 0;
         note("locked again (" + reason + ") after " + was);
         telemetry("home.parent.relocked", "reason", reason, "for", was);
         MainThread.post(() -> { screen.setUnlocked(!lockApplied); screen.refresh(); });
+        lockModeChanged();
         device.bringHomeToFront();
+    }
+
+    /** The screen went off or on. Off while open for an adult starts the grace; on checks it. */
+    void screenChanged(Boolean on) {
+        if (Boolean.TRUE.equals(on)) {
+            sleptTooLong();
+            sleptAt = 0;
+        } else if (openFor != null && sleptAt == 0) {
+            sleptAt = Math.max(1, device.elapsed());
+        }
+    }
+
+    /** On wake and on every tick: asleep past home.parentSleepGraceSec (the elapsed clock counts deep sleep) locks. */
+    private void sleptTooLong() {
+        long at = sleptAt;
+        if (openFor == null || at == 0) return;
+        if (device.elapsed() - at >= ((Integer) core.settings().get(PARENT_SLEEP_GRACE)) * 1000L) relock("sleep");
+    }
+
+    /**
+     * A parent switches to a child: Who's there, then what and how long, with no code again. The
+     * parent's open state ends as the child's session starts. Only while open for an adult.
+     */
+    boolean maySwitch() { return openFor != null; }
+
+    /** A child ends their own time from the Lock control: back to the locked home. They cannot add to it. */
+    void endByKid() {
+        if (openFor != null) return;
+        SessionBook.Session s;
+        synchronized (this) { s = book.active(); }
+        if (s == null) return;
+        SessionBook.Session ended = endBook(nextRev());
+        if (ended != null) finish(ended, "ended by the child", "kid");
+    }
+
+    /**
+     * The Lock control on the app's other screens and the home's keep-screen-on, set once per
+     * change: "Lock" while open for an adult (the screen may sleep), "End and lock" during a
+     * child's session, none otherwise.
+     */
+    void lockModeChanged() {
+        String who = openFor;
+        SessionBook.Session s;
+        synchronized (this) { s = book.active(); }
+        String next = who != null ? "parent" : s != null ? "kid:" + s.rev : "";
+        synchronized (this) {
+            if (next.equals(lockMode)) return;
+            lockMode = next;
+        }
+        HomeHost h = host;
+        if (h != null) h.setKeepScreenOn(who == null);
+        MainThread.post(screen::refresh);
+        if (who != null) device.lockControl("Lock", null, () -> relock("button"));
+        else if (s != null) device.lockControl("End and lock", "End " + shownName(s.forWhom) + "'s time and lock the tablet?", this::endByKid);
+        else device.lockControl(null, null, null);
     }
 
     String openForId() { return openFor; }
@@ -1046,10 +1123,24 @@ public final class NativeHomeCapability implements Capability {
                 JSONObject body = new JSONObject().put("rev", rev).put("for", forId)
                         .put("experience", new JSONObject().put("kind", kind).put("ref", ref).put("title", title))
                         .put("durationMs", minutes * 60_000L).put("reason", PARENT_REASON);
+                // A parent open on the tablet hands it to the child: the parent's state ends
+                // before the session starts, so the child's screens never carry it.
+                String from = openFor;
+                Roster.Person kid = person(forId);
+                if (from != null && kid != null && kid.adult(yearNow())) return kid.shown() + " is an adult: no session";
+                openFor = null;
                 Router.Response r = NativeHomeCapability.this.startSession(body);
                 if (r.status != 200) {
+                    openFor = from;
+                    lockModeChanged();
                     JSONObject e = new JSONObject(new String(r.body, StandardCharsets.UTF_8));
                     return e.optString("message", e.optString("error", "HTTP " + r.status));
+                }
+                if (from != null) {
+                    sleptAt = 0;
+                    note("switched from " + from + " to " + forId);
+                    telemetry("home.parent.switched", "from", from, "to", forId);
+                    MainThread.post(() -> { screen.setUnlocked(!lockApplied); screen.refresh(); });
                 }
                 telemetry("home.parent.session_started", "rev", rev, "for", forId, "kind", kind, "ref", ref, "minutes", minutes);
                 return null;
@@ -1073,7 +1164,7 @@ public final class NativeHomeCapability implements Capability {
                 synchronized (NativeHomeCapability.this) { s = book.active(); }
                 if (s == null) return "no session is running";
                 SessionBook.Session ended = endBook(nextRev());
-                if (ended != null) finish(ended, "ended by a parent on the tablet");
+                if (ended != null) finish(ended, "ended by a parent on the tablet", "parent");
                 telemetry("home.parent.session_ended", "rev", s.rev, "for", s.forWhom);
                 return null;
             } catch (Exception e) {
@@ -1214,7 +1305,27 @@ public final class NativeHomeCapability implements Capability {
             }
         }
 
-        @Override public long lastTouchElapsed() { return dev.daylightstation.daylight.shellkit.UiTelemetry.lastTouchElapsed(); }
+        private final java.util.Map<java.util.function.Consumer<Boolean>, android.content.BroadcastReceiver> screenReceivers = new java.util.concurrent.ConcurrentHashMap<>();
+
+        @Override public void watchScreen(java.util.function.Consumer<Boolean> listener) {
+            android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) { listener.accept(Intent.ACTION_SCREEN_ON.equals(i.getAction())); }
+            };
+            android.content.IntentFilter f = new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF);
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            context.registerReceiver(r, f);
+            screenReceivers.put(listener, r);
+        }
+
+        @Override public void unwatchScreen(java.util.function.Consumer<Boolean> listener) {
+            android.content.BroadcastReceiver r = screenReceivers.remove(listener);
+            if (r != null) try { context.unregisterReceiver(r); } catch (RuntimeException gone) { }
+        }
+
+        @Override public void lockControl(String label, String confirm, Runnable tap) {
+            if (label == null) dev.daylightstation.daylight.shellkit.LockChip.hide();
+            else dev.daylightstation.daylight.shellkit.LockChip.show(new dev.daylightstation.daylight.shellkit.LockChip.Mode(label, confirm, tap));
+        }
 
         @Override public void watchFront(java.util.function.Consumer<String> listener) { dev.daylightstation.daylight.shellkit.UiTelemetry.onFront(listener); }
 

@@ -621,7 +621,7 @@ build of that device and names the placeholder, never a value.
 | `webview-host` | all | The kiosk: a fullscreen WebView, the `window.daylight` page bridge, page-load recovery, the overlay layers | `webview.*`, `recovery.*` |
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
 | `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, the owner hold with the release and resume of every capability's owner policy, the fallback Wi-Fi network. Changes nothing until the app is made owner | none |
-| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels`, `home.keyEdge`, `home.parentTotp`, `home.parentIdleSec` |
+| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels`, `home.keyEdge`, `home.parentTotp`, `home.parentSleepGraceSec` |
 | `usb-key` | tablet | A USB key: Android's USB dispatch starts the shell's `UsbKeyActivity` for a Yubico security key or a USB flash drive, which hands the device's facts to the payload (port `usb-key`). It records and logs attaches and removals; what a key may do arrives as a payload swap | none |
 | `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
@@ -822,10 +822,20 @@ it.
   tablet. While a session runs, the sheet shows it with **More time (+15 min)** and **End**.
 - **An adult**: no session and no timer. The tablet opens for them with the phone app's own
   screens (`PhoneHomeActivity`, so the tablet build lists `widgets`); the home shows "Open for
-  <name>" with **Open Daylight**, and the padlock stands open. A tap on the open padlock locks
-  it again; so does `home.parentIdleSec` (default 300, 30 to 3600)
-  with no touch on any of the app's screens. Lock task stays on all the while: only this
-  app's screens, never Settings or the launcher. While the tablet is not open for an adult,
+  <name>" with **Open Daylight**, **Switch user** and **Lock**, and the padlock stands open.
+  Every other screen of the app carries a **Lock** pill at its bottom start (shell-kit
+  `LockChip`); Back only navigates. The screen may sleep on the system's timeout while open
+  (the home holds the screen on only while locked), and asleep longer than
+  `home.parentSleepGraceSec` (default 90, 0 to 3600) it locks again. The time is the elapsed
+  clock, which counts deep sleep, checked on wake and every 5 s. There is no idle timer. Lock
+  task stays on all the while: only this app's screens, never Settings or the launcher.
+- **Switch user** (open for an adult only): "Who's there?" with no code again, then a child's
+  what and how long; their session starts and the adult's open state ends with it
+  (`home.parent.switched`). A child can never switch: the padlock asks for the code.
+- **During a child's session** the home shows "<name>'s time" with **End and lock**, and every
+  other screen of the app an **End and lock** pill. Either asks once, then ends the session
+  (`home.session.ended by=kid`) and locks. A child cannot add time. RetroArch is another app,
+  so a game session shows no pill while the game is in front. While the tablet is not open for an adult,
   any of the phone app's screens that comes to the front (Play, Devices, This device,
   Browse, Downloads, Freematics) sends the tablet home (`home.parent.guarded`).
 
@@ -848,7 +858,8 @@ digits), `home.parent.lockout`, `home.parent.who_picked` (`for`, `adult`),
 `home.parent.video_search` (`results`, never what was typed), `home.parent.item_picked`
 (`for`, `kind`, `ref`, `minutes`), `home.parent.session_started`, `home.parent.session_ended`,
 `home.parent.more_time`, `home.parent.unlocked` (`for`), `home.parent.relocked` (`reason`:
-`button` or `idle`), `home.parent.guarded`, `home.parent.wifi_scan`, `home.parent.wifi`,
+`button` or `sleep`), `home.parent.switched` (`from`, `to`), `home.session.ended` (`by`:
+`home`, `time`, `parent`, `kid` or `launch`), `home.parent.guarded`, `home.parent.wifi_scan`, `home.parent.wifi`,
 `home.parent.roster_failed`. The pad is secret to telemetry (`UiTelemetry.secret`): no touch
 that starts on it is recorded, so no key, digit or Delete reaches the log; the Wi-Fi password
 form is marked the same way. The sheets report themselves as screens in

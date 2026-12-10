@@ -133,12 +133,15 @@ public class NativeHomeCapabilityTest {
         @Override public long now() { return now; }
         @Override public void bringHomeToFront() { homeBrought++; }
         @Override public void pauseMedia() { paused++; }
-        long lastTouch;
         int phoneHomes;
         java.util.function.Consumer<String> front;
+        java.util.function.Consumer<Boolean> screen;
+        String lockLabel;
+        Runnable lockTap;
         @Override public boolean openPhoneHome() { phoneHomes++; return true; }
-        @Override public long lastTouchElapsed() { return lastTouch; }
         @Override public void watchFront(java.util.function.Consumer<String> l) { front = l; }
+        @Override public void watchScreen(java.util.function.Consumer<Boolean> l) { screen = l; }
+        @Override public void lockControl(String label, String confirm, Runnable tap) { lockLabel = label; lockTap = tap; }
         void advance(long ms) { elapsed += ms; now += ms; }
     }
 
@@ -150,6 +153,8 @@ public class NativeHomeCapabilityTest {
         @Override public boolean resumed() { return resumed; }
         @Override public void setLockTask(boolean on) { lockTask = on; }
         @Override public boolean lockTaskActive() { return lockTask; }
+        boolean keepOn = true;
+        @Override public void setKeepScreenOn(boolean on) { keepOn = on; }
     }
 
     private dev.daylightstation.daylight.core.testing.FakeDevicePolicy dpm;
@@ -535,7 +540,7 @@ public class NativeHomeCapabilityTest {
         assertTrue(events.toString(), events.contains("home.parent.unlock_ok []"));
     }
 
-    @Test public void anAdultOpensTheTabletUntilTheyLockItOrItGoesIdle() throws Exception {
+    @Test public void anAdultOpensTheTabletUntilTheyLockIt() throws Exception {
         locked();
         household();
         assertNotNull("a child cannot be opened for", cap.parentForTest().openFor("kid-a"));
@@ -546,26 +551,70 @@ public class NativeHomeCapabilityTest {
         assertTrue(events.contains("home.parent.unlocked [for, parent-a]"));
         assertTrue("the lock stays applied", host.lockTask);
         assertFalse("no session for an adult", TestCore.get(core, "/session").getBoolean("active"));
-
-        // Touched now and then, it stays open; five minutes untouched, it locks.
-        clock.advance(200_000);
-        clock.lastTouch = clock.elapsed;
-        cap.tick();
-        assertEquals("parent-a", cap.openForId());
-        clock.advance(299_000);
+        assertEquals("the Lock control on every screen", "Lock", clock.lockLabel);
+        assertFalse("the screen may sleep", host.keepOn);
+        // No idle timer: an hour awake and untouched stays open.
+        clock.advance(3_600_000);
         cap.tick();
         assertEquals("parent-a", cap.openForId());
         int before = clock.homeBrought;
-        clock.advance(2_000);
-        cap.tick();
-        assertNull(cap.openForId());
-        assertTrue(events.contains("home.parent.relocked [reason, idle, for, parent-a]"));
-        assertEquals(before + 1, clock.homeBrought);
-
-        assertNull(cap.parentForTest().openFor("parent-a"));
-        cap.relock("button");
+        clock.lockTap.run();
         assertNull(cap.openForId());
         assertTrue(events.contains("home.parent.relocked [reason, button, for, parent-a]"));
+        assertEquals(before + 1, clock.homeBrought);
+        assertNull("no Lock control once locked", clock.lockLabel);
+        assertTrue(host.keepOn);
+    }
+
+    @Test public void asleepPastTheGraceLocksAndWokenWithinItStaysOpen() throws Exception {
+        locked();
+        household();
+        cap.parentForTest().openFor("parent-a");
+        // Asleep 80 s, woken: still open.
+        clock.screen.accept(false);
+        clock.advance(80_000);
+        cap.tick();
+        clock.screen.accept(true);
+        assertEquals("parent-a", cap.openForId());
+        // Asleep again: the grace starts over. Woken after 95 s with no tick in between
+        // (deep sleep): the wake itself locks.
+        clock.screen.accept(false);
+        clock.advance(95_000);
+        clock.screen.accept(true);
+        assertNull(cap.openForId());
+        assertTrue(events.contains("home.parent.relocked [reason, sleep, for, parent-a]"));
+        // And by the timer, while still asleep.
+        cap.parentForTest().openFor("parent-a");
+        clock.screen.accept(false);
+        clock.advance(91_000);
+        cap.tick();
+        assertNull(cap.openForId());
+    }
+
+    @Test public void aParentSwitchesToAChildWhoCannotSwitchAndCanEndButNotExtend() throws Exception {
+        locked();
+        household();
+        cap.parentForTest().openFor("parent-a");
+        assertTrue(cap.maySwitch());
+        assertNotNull("never a session for an adult", cap.parentForTest().startSession("parent-a", "game", "pokemon-red", "Pokemon Red", 30));
+        assertEquals("parent-a", cap.openForId());
+        assertNull(cap.parentForTest().startSession("kid-a", "game", "pokemon-red", "Pokemon Red", 30));
+        assertNull("the parent's state ends", cap.openForId());
+        assertTrue(events.contains("home.parent.switched [from, parent-a, to, kid-a]"));
+        assertEquals("kid-a", TestCore.get(core, "/session").getJSONObject("session").getString("for"));
+        // The child: no switch without the code, no more time, but an end.
+        assertFalse(cap.maySwitch());
+        assertFalse(new JSONObject(cap.deviceRequest("{\"op\":\"more\",\"minutes\":15}")).getBoolean("ok"));
+        assertEquals("End and lock", clock.lockLabel);
+        assertTrue("a child's session keeps the screen rule of the locked home", host.keepOn);
+        int before = clock.homeBrought;
+        clock.lockTap.run();
+        assertFalse(TestCore.get(core, "/session").getBoolean("active"));
+        assertEquals(before + 1, clock.homeBrought);
+        boolean byKid = false;
+        for (String e : events) byKid |= e.startsWith("home.session.ended") && e.contains("by, kid");
+        assertTrue(events.toString(), byKid);
+        assertNull(clock.lockLabel);
     }
 
     @Test public void thePhoneAppsScreensAreSentHomeUnlessTheTabletIsOpenForAnAdult() throws Exception {

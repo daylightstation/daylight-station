@@ -66,6 +66,8 @@ public class HomeActivity extends Activity implements HomeHost {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setShowWhenLocked(true);
         UiTelemetry.install(this);
+        // The home draws its own Lock control (the payload's open bar).
+        dev.daylightstation.daylight.shellkit.LockChip.skip(getClass().getName());
         root = new FrameLayout(this);
         setContentView(root);
         showFallback("Starting up");
@@ -88,6 +90,13 @@ public class HomeActivity extends Activity implements HomeHost {
                 // Not allowlisted, or not this task's to stop: the payload reads lockTaskActive().
                 Log.w(TAG, "lock task " + (on ? "start" : "stop") + " refused: " + e);
             }
+        });
+    }
+
+    @Override public void setKeepScreenOn(final boolean on) {
+        runOnUiThread(() -> {
+            if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         });
     }
 
