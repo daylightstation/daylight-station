@@ -6,6 +6,14 @@ const LOOPBACK_TIMEOUT_MS = 20_000;
 
 const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The settings that say which device the MIDI link uses and whether it runs. */
+const LINK_KEYS = Object.freeze(['midi.targetMac', 'midi.targetName', 'midi.enabled']);
+
+function sameValue(key, a, b) {
+  if (key === 'midi.targetMac') return String(a ?? '').trim().toUpperCase() === String(b ?? '').trim().toUpperCase();
+  return a === b;
+}
+
 /**
  * The tablet app's MIDI-link endpoints (its control API), used by the supervisor's
  * link recovery: cycle the tablet's Bluetooth radio and reconnect MIDI, probe the
@@ -65,6 +73,40 @@ export class PianoBridgeLinkActionsAdapter {
     } catch {
       return { busy: true, known: false, doctorFixing: false };
     }
+  }
+
+  /**
+   * Is the MIDI link pointed somewhere other than the device file says? The tablet's
+   * /settings reports each value with its default, the device file's value. Someone at
+   * the maintenance panel pointed MIDI at a gamepad, then at the speaker, and turned it
+   * off (2026-12-09): no radio or power rung can fix that.
+   * @returns {Promise<{known:boolean, drift:Array<{key:string, value:*, default:*}>}>}
+   */
+  async linkConfig() {
+    try {
+      const body = await this.#get('/settings');
+      const drift = [];
+      for (const s of Array.isArray(body?.settings) ? body.settings : []) {
+        if (!LINK_KEYS.includes(s?.key) || s.overridden !== true) continue;
+        const def = s.default;
+        // An empty default is no device-file value to go back to.
+        if (def === undefined || def === null || def === '') continue;
+        if (!sameValue(s.key, s.value, def)) drift.push({ key: s.key, value: s.value, default: def });
+      }
+      return { known: true, drift };
+    } catch {
+      return { known: false, drift: [] };
+    }
+  }
+
+  /** Put the drifted keys back to their device-file values, then reconnect MIDI. */
+  async restoreLinkConfig(drift) {
+    for (const d of drift) {
+      const r = await this.#post('/settings', { key: d.key, value: d.default });
+      if (!r.ok) return { ok: false, error: `${d.key}: ${r.error}` };
+    }
+    const connect = await this.#post('/connect');
+    return connect.ok ? { ok: true, error: null } : { ok: false, error: `connect: ${connect.error}` };
   }
 
   async #get(path) {

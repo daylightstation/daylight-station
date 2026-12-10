@@ -609,9 +609,14 @@ fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or clo
   the tablet starts now gets lockdown's timed exemption for
   `com.android.settings/.bluetooth.BluetoothPairingDialog`, revoked when the pairing ends.
   Verified 2026-12-10 00:28Z: speaker unpaired, re-paired locked in 4 s, kiosk back in 2.3 s.
-- **A ladder that gave up waits an hour.** If MIDI was pointed at the wrong device, no rung
-  helps and the ladder gives up; after fixing the target, run rung 1 by hand
-  (`/bluetooth/power` off, on, then `POST /connect`) rather than wait for the backoff.
+- **A wrong or switched-off target is put back first** (2026-12-10). While the link is
+  down, every tick reads the tablet's `/settings`: if `midi.targetMac`, `midi.targetName`
+  or `midi.enabled` differ from the device file's values, the supervisor writes those
+  back, reconnects, and judges the link 45 s later. If it is still dead the ladder runs
+  from rung 1. This runs even after a give-up, and restarts the ladder at once
+  (`piano.link.config-restored`, with the old and new values). An intentional change of
+  instrument goes in the device file; a change made only on the tablet is undone the
+  next time the link is down.
 - **Verified live** 2026-12-09 22:12Z, after one of the Jamcorder's own timed reboots:
   `one-way`, rung 1 `linkCycle`, then `recovered` 26 s later, with nobody involved.
 - **One ladder at a time.** The speaker ladder (§7b) and this one share the tablet's
@@ -626,7 +631,7 @@ fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or clo
   left the piano unpowered.
 - **Limits.** At most 2 adapter resets and 2 power cycles per rolling hour. Our own power
   cycle reads as "piano off" and does not end the episode. A piano switched off by a
-  person does end it, quietly. After a give-up the ladder starts again an hour later.
+  person does end it, quietly. After a give-up the ladder starts again 20 minutes later.
 - **Who is told.** Nobody, if a rung fixes it. When the ladder runs out, one `one-way`
   push says the automatic repairs did not bring it back. A recovery after that push
   sends the "back" card. Without `link_recovery`, the old rule holds: a push after

@@ -74,3 +74,49 @@ test('activity: keys since the last doctor check or a playing take is busy; unre
   }).a.activity();
   assert.equal(fixing.doctorFixing, true);
 });
+
+const SETTINGS = { body: { settings: [
+  { key: 'midi.targetMac', value: '64:49:a5:8b:9b:75', default: '10:65:36:36:62:66', overridden: true },
+  { key: 'midi.targetName', value: 'jam-7e6', default: 'jam-7e6', overridden: true },
+  { key: 'midi.enabled', value: false, default: true, overridden: true },
+  { key: 'midi.blocklistMacs', value: 'E4:17:D8:55:0B:7E', default: '10:2E:AB:D9:1F:99', overridden: true },
+  { key: 'speaker.mac', value: '11:22:33:44:55:66', default: '64:49:A5:8B:9B:75', overridden: true },
+] } };
+
+test('link config: reports only the MIDI target and switch that left the device file', async () => {
+  const { a } = fake({ 'GET /settings': SETTINGS });
+  const r = await a.linkConfig();
+  assert.equal(r.known, true);
+  assert.deepEqual(r.drift, [
+    { key: 'midi.targetMac', value: '64:49:a5:8b:9b:75', default: '10:65:36:36:62:66' },
+    { key: 'midi.enabled', value: false, default: true },
+  ]);
+});
+
+test('link config: a MAC differing only in case, an empty default or no override is not drift', async () => {
+  const { a } = fake({ 'GET /settings': { body: { settings: [
+    { key: 'midi.targetMac', value: '10:65:36:36:62:66', default: '10:65:36:36:62:66'.toLowerCase(), overridden: true },
+    { key: 'midi.targetName', value: 'x', default: '', overridden: true },
+    { key: 'midi.enabled', value: false, default: true, overridden: false },
+  ] } } });
+  assert.deepEqual((await a.linkConfig()).drift, []);
+});
+
+test('link config: an unreadable /settings is unknown, never drift', async () => {
+  const { a } = fake({ 'GET /settings': { status: 500 } });
+  assert.deepEqual(await a.linkConfig(), { known: false, drift: [] });
+});
+
+test('link config: restoring writes each default, then reconnects MIDI', async () => {
+  const { a, calls } = fake({ 'POST /settings': { body: { ok: true } }, 'POST /connect': { body: { ok: true } } });
+  const r = await a.restoreLinkConfig([
+    { key: 'midi.targetMac', value: 'x', default: '10:65:36:36:62:66' },
+    { key: 'midi.enabled', value: false, default: true },
+  ]);
+  assert.deepEqual(r, { ok: true, error: null });
+  assert.deepEqual(calls.map((c) => [c.key, c.body]), [
+    ['POST /settings', { key: 'midi.targetMac', value: '10:65:36:36:62:66' }],
+    ['POST /settings', { key: 'midi.enabled', value: true }],
+    ['POST /connect', undefined],
+  ]);
+});
