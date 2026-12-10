@@ -3247,7 +3247,7 @@ during an active run so the judge and falling highway cannot jump timelines.
 | `useMetronomeClick.js` / `click.js` | click scheduler hook (optional `anchorMs`/`leadMs`) / WebAudio blip |
 | `pedalEdge.js` | Perform pedal rising-edge |
 | `sheetMusicConfig.js` | `sheetmusic:` config resolver (modes, pedals, scoring, hand preference) |
-| `useScoreTransport.js` | rAF playback engine (+ `onFire` jitter) |
+| `useScoreTransport.js` | Playback engine: a 100 ms timer for the visual plane; Listen's notes play on the app's sequencer, or on a 400 ms lookahead outside the app (midi-architecture §2.2) |
 | `useScoreTelemetry.js` / `scoreTelemetry.js` | logs-only telemetry + session log / math |
 | `playParts.js` | Listen's active-hands performance timeline |
 | `../../MusicNotation/parseMusicXml.js` | parser + `extractSections` (rehearsal marks) |

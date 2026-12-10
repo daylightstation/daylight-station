@@ -602,6 +602,10 @@ export default function ScorePlayer({ score: scoreMeta }) {
   const silenceScheduled = useCallback(() => {
     silence();
     clearTimeout(flushTimerRef.current);
+    // On the app's clock nothing is queued ahead: pausing or stopping the app's
+    // sequencer already released its notes, and a late panic would only cut keys
+    // the player is holding.
+    if (transportRef.current?.clock === 'app') return;
     flushTimerRef.current = setTimeout(() => sendPanic?.(), (transportRef.current?.lookaheadMs ?? 400) + 60);
   }, [silence, sendPanic]);
   // No standalone clearTimeout-on-unmount here: the single unmount teardown below
@@ -618,7 +622,10 @@ export default function ScorePlayer({ score: scoreMeta }) {
   // already flushed (and so an already-empty run doesn't emit an empty stats line).
   const pendingPlaybackRef = useRef(false);
   const flushPlaybackNow = useCallback(() => {
-    if (mode === 'polish' || sendsAudio) { flushPlayback(mode); pendingPlaybackRef.current = false; }
+    if (mode === 'polish' || sendsAudio) {
+      flushPlayback(mode, { clock: transportRef.current?.clock ?? 'page' });
+      pendingPlaybackRef.current = false;
+    }
   }, [mode, sendsAudio, flushPlayback]);
 
   const transport = useScoreTransport({
@@ -629,6 +636,18 @@ export default function ScorePlayer({ score: scoreMeta }) {
     // Polish grades its last note when the run ends: keep it open for that note's
     // whole match window (useScoreEvaluator: timingToleranceMs × 5).
     tailMs: mode === 'polish' ? (smCfg.scoring?.timingToleranceMs ?? 80) * 5 : 0,
+    // Listen's notes play on the Daylight app's clock when the app offers it; the
+    // lookahead below (onSchedule) is the fallback outside the app.
+    appClock: sendsAudio,
+    // The app's own timing summary for a Listen run: how late each note left, measured
+    // where it was sent. Compare with schedLate in score.playback.stats (clock: 'page').
+    onAppEnded: ({ reason, summary }) => {
+      const late = summary?.late || {};
+      logger.info('score.playback.app', {
+        mode, reason, events: summary?.events ?? 0, writesFailed: summary?.writesFailed ?? 0,
+        echoesDropped: summary?.echoesDropped ?? 0, ...Object.fromEntries(Object.entries(late).map(([k, v]) => [`late_${k}`, v])),
+      });
+    },
     // AUDIO PLANE — runs up to lookaheadMs ahead; must touch NO React state
     // beyond the sounding ledger (used only for flush bookkeeping). Sends carry
     // the transport's wall timestamp so the MIDI service dispatches on time even

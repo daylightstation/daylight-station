@@ -1,6 +1,32 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
+import getLogger from '../../../../../../frontend/src/lib/logging/Logger.js';
+import { hasTransport, pianoSeq, loadTake, onTransportFrame } from '../pianoTransport.js';
 
 const isNote = (ev) => ev.type === 'note_on' || ev.type === 'note_off';
+
+/**
+ * Silence at the head of a take loaded into the app's sequencer. The sequencer starts
+ * a take the moment it is told to; a start planned on the audio clock (a count-in's
+ * last beat) is reached by starting that far INSIDE the pre-roll instead.
+ */
+export const SEQ_PREROLL_MS = 3000;
+/** A frame from the app moves the page's anchor only by less than this; more is a stale frame. */
+const MAX_ANCHOR_CORRECTION_MS = 250;
+
+let takeCounter = 0;
+const clamp7 = (v) => Math.max(0, Math.min(127, Math.round(Number(v) || 0)));
+
+/** The timeline's note events as sequencer rows [t, status, pitch, velocity], channel 1, after the pre-roll. */
+export function timelineToRows(timeline) {
+  const rows = [];
+  for (const e of timeline || []) {
+    if (!isNote(e)) continue;
+    const t = SEQ_PREROLL_MS + Math.max(0, Math.round(e.t));
+    if (e.type === 'note_on') rows.push([t, 0x90, clamp7(e.note), clamp7(e.velocity ?? 80)]);
+    else rows.push([t, 0x80, clamp7(e.note), 0]);
+  }
+  return rows;
+}
 
 /**
  * useScoreTransport — two-plane playback over a flat, time-sorted event list
@@ -24,6 +50,16 @@ const isNote = (ev) => ev.type === 'note_on' || ev.type === 'note_off';
  * be recalled — the CONSUMER must flush (silence now + panic after the
  * lookahead window; see ScorePlayer's silenceScheduled).
  *
+ * APP CLOCK (`appClock: true`, 2026-12-10): when the Daylight app offers its sequencer
+ * (pianoTransport), the note events are loaded into it once and play on the app's
+ * clock; onSchedule is not called and no lookahead window exists. The page's tick
+ * still drives the visual plane, anchored to the app's own anchor (seq.state frames).
+ * The lookahead path had 7.6% of notes handed over late in a week of score playback
+ * (score.playback.stats, to 2026-12-09): a page stall longer than the window moved
+ * notes. Without the app, or when it refuses, the lookahead path runs as before.
+ * `clock` says which one this run uses ('app' | 'page'); `onAppEnded({reason,
+ * summary})` receives the app's timing summary at the end of each app run.
+ *
  * Seeking from INSIDE onEvent is supported (the focus-loop wrap): the fire loop
  * detects the anchor change and continues from the new position. onDone fires
  * only after the transport has fully reset itself (timer cleared, playing
@@ -37,6 +73,8 @@ export function useScoreTransport({
   // late half of its window: a child a beat-fraction behind always lost the
   // final bar (2026-11-24). Listen keeps 0.
   tailMs = 0,
+  appClock = false,
+  onAppEnded,
 }) {
   const [playing, setPlaying] = useState(false);
   const timelineRef = useRef(timeline); timelineRef.current = timeline || [];
@@ -51,6 +89,12 @@ export function useScoreTransport({
   const fireIdxRef = useRef(0);  // next event to FIRE (visual, at due time)
   const schedIdxRef = useRef(0); // next event to consider for audio scheduling
   const lastPosRef = useRef(0);  // position at previous tick (tick-gap jitter)
+  const onAppEndedRef = useRef(onAppEnded); onAppEndedRef.current = onAppEnded;
+  // App clock: the loaded take's id while the app holds this timeline, else null.
+  const appTakeRef = useRef(null);
+  const [clock, setClock] = useState('page');
+  const loggerRef = useRef(null);
+  const logger = () => (loggerRef.current ??= getLogger().child({ component: 'piano-score-transport' }));
 
   const clearTimer = () => { if (intervalRef.current != null) { clearInterval(intervalRef.current); intervalRef.current = null; } };
 
@@ -61,7 +105,7 @@ export function useScoreTransport({
     lastPosRef.current = pos;
 
     // Audio plane: hand note events to the MIDI service ahead of time.
-    if (onScheduleRef.current) {
+    if (onScheduleRef.current && !appTakeRef.current) {
       const horizon = pos + lookaheadMs;
       while (schedIdxRef.current < tl.length && tl[schedIdxRef.current].t <= horizon) {
         const ev = tl[schedIdxRef.current];
@@ -91,6 +135,7 @@ export function useScoreTransport({
     if (fireIdxRef.current >= tl.length && posNow >= (tl[tl.length - 1]?.t ?? 0) + tailRef.current) {
       clearTimer();
       posRef.current = 0; fireIdxRef.current = 0; schedIdxRef.current = 0;
+      if (appTakeRef.current) pianoSeq('seq.stop');
       setPlaying(false);
       onDoneRef.current?.();
     }
@@ -105,6 +150,19 @@ export function useScoreTransport({
   const play = useCallback((options) => {
     if (!timelineRef.current.length) return;
     const at = Number.isFinite(options?.atPerfMs) ? options.atPerfMs : performance.now();
+    if (appTakeRef.current) {
+      // The app starts now, at the position the plan puts there: a start planned later
+      // begins that far inside the pre-roll, one a late timer reached (the count-in's go)
+      // that far into the music, so sound, cursor and grading share one anchor.
+      const ahead = at - performance.now();
+      const fromMs = Math.max(0, Math.round(posRef.current + SEQ_PREROLL_MS - ahead));
+      if (!pianoSeq('seq.play', { fromMs, speed: 1 })?.ok) {
+        logger().warn('piano.score-transport.play-refused', { id: appTakeRef.current });
+        appTakeRef.current = null;
+        setClock('page');
+        schedIdxRef.current = fireIdxRef.current;
+      }
+    }
     anchorRef.current = at - posRef.current;
     lastPosRef.current = posRef.current;
     clearTimer();
@@ -114,6 +172,7 @@ export function useScoreTransport({
   }, [tick, tickMs]);
 
   const pause = useCallback(() => {
+    if (appTakeRef.current) pianoSeq('seq.pause');
     clearTimer();
     posRef.current = performance.now() - anchorRef.current;
     schedIdxRef.current = fireIdxRef.current; // resume re-schedules from the cursor
@@ -130,9 +189,11 @@ export function useScoreTransport({
     schedIdxRef.current = fireIdxRef.current;
     anchorRef.current = performance.now() - pos;
     lastPosRef.current = pos; // the next tick's gapMs measures from here, not the pre-seek position
+    if (appTakeRef.current) pianoSeq('seq.seek', { ms: pos + SEQ_PREROLL_MS });
   }, []);
 
   const stop = useCallback(() => {
+    if (appTakeRef.current) pianoSeq('seq.stop');
     clearTimer();
     posRef.current = 0; fireIdxRef.current = 0; schedIdxRef.current = 0;
     setPlaying(false);
@@ -146,8 +207,58 @@ export function useScoreTransport({
   /** performance.now() instant of position 0 while playing, else null. */
   const getAnchorPerfMs = useCallback(() => (intervalRef.current != null ? anchorRef.current : null), []);
 
-  useEffect(() => () => clearTimer(), []);
-  return { playing, play, pause, seek, stop, getPosition, getAnchorPerfMs, lookaheadMs };
+  // App clock: load this timeline's notes into the app's sequencer. A timeline swapped
+  // while playing is loaded and played on from the same position.
+  const timelineForLoad = timeline || null;
+  useEffect(() => {
+    const rows = appClock && hasTransport() ? timelineToRows(timelineForLoad) : [];
+    if (!rows.length) {
+      if (appTakeRef.current) pianoSeq('seq.stop');
+      appTakeRef.current = null;
+      setClock('page');
+      return;
+    }
+    const id = `score:${++takeCounter}`;
+    const reply = loadTake(id, rows);
+    if (!reply?.ok || !reply.loaded) {
+      logger().warn('piano.score-transport.load-failed', { id, rows: rows.length, error: reply?.error ?? 'no reply' });
+      appTakeRef.current = null;
+      setClock('page');
+      return;
+    }
+    appTakeRef.current = id;
+    setClock('app');
+    if (intervalRef.current != null) {
+      const pos = Math.max(0, performance.now() - anchorRef.current);
+      if (!pianoSeq('seq.play', { fromMs: Math.round(pos + SEQ_PREROLL_MS), speed: 1 })?.ok) {
+        appTakeRef.current = null;
+        setClock('page');
+        schedIdxRef.current = fireIdxRef.current;
+      }
+    }
+  }, [appClock, timelineForLoad]);
+
+  // App clock: follow the app's anchor (small corrections only) and pass on its summary.
+  useEffect(() => onTransportFrame((msg) => {
+    const id = appTakeRef.current;
+    if (!id || msg.id !== id) return;
+    if (msg.type === 'seq.ended') {
+      onAppEndedRef.current?.({ reason: msg.reason, summary: msg.summary });
+      return;
+    }
+    if (msg.type !== 'seq.state' || !msg.playing || intervalRef.current == null) return;
+    if (!Number.isFinite(msg.anchorEpochMs) || !Number.isFinite(msg.anchorPosMs)) return;
+    const epochToPerf = Date.now() - performance.now();
+    const appAnchor = (msg.anchorEpochMs - epochToPerf) - (msg.anchorPosMs - SEQ_PREROLL_MS);
+    if (Math.abs(appAnchor - anchorRef.current) < MAX_ANCHOR_CORRECTION_MS) anchorRef.current = appAnchor;
+  }), []);
+
+  useEffect(() => () => {
+    clearTimer();
+    if (appTakeRef.current) pianoSeq('seq.stop');
+    appTakeRef.current = null;
+  }, []);
+  return { playing, play, pause, seek, stop, getPosition, getAnchorPerfMs, lookaheadMs, clock };
 }
 
 export default useScoreTransport;

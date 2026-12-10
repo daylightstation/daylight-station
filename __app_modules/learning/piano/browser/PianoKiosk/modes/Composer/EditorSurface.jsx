@@ -224,11 +224,21 @@ export function EditorSurface({ initialScore, songId = null, initialRevision = 1
       sendPanic?.();
     }
     clearTimeout(flushTimerRef.current);
+    // On the app's clock nothing is queued ahead: the app's sequencer released its
+    // notes when it paused or stopped.
+    if (transportRef.current?.clock === 'app') return;
     flushTimerRef.current = setTimeout(() => sendPanic?.(), (transportRef.current?.lookaheadMs ?? 400) + 60);
   }, [sendPanic]);
 
   const transport = useScoreTransport({
     timeline: playTimeline,
+    // Notes play on the Daylight app's clock when the app offers it; onSchedule
+    // below is the lookahead fallback outside the app.
+    appClock: true,
+    onAppEnded: ({ reason, summary }) => logger.info('composer.transport.app', {
+      reason, events: summary?.events ?? 0, writesFailed: summary?.writesFailed ?? 0,
+      lateP95Ms: summary?.late?.p95 ?? null, lateMaxMs: summary?.late?.max ?? null,
+    }),
     // AUDIO PLANE — runs up to lookaheadMs ahead of due time and must touch no
     // React state; the sends carry the transport's wall timestamp so the MIDI
     // service dispatches them in tempo even if this tick woke late.
