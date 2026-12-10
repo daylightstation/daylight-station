@@ -77,3 +77,23 @@ describe('columnsFor', () => {
     expect(cols('오늘', '오늘늘', '')).toEqual(['오:done', '늘:done']);
   });
 });
+
+describe('columnsFor — spaces and marks are not syllables (2026-12-09)', () => {
+  it('marks a space and punctuation when the model is on screen', () => {
+    const cols = columnsFor({ target: '네, 저는', committed: '', reveal: 'all' });
+    expect(cols.map((c) => c.kind ?? null)).toEqual([null, 'mark', 'space', null, null]);
+  });
+
+  it('marks settled and live columns too', () => {
+    const cols = columnsFor({ target: '네, 저', committed: '네,', reveal: 'model' });
+    expect(cols[1].kind).toBe('mark');
+    expect(cols[2].kind).toBe('space');
+  });
+
+  it('gives nothing away in listen mode: only what the learner typed is spaced', () => {
+    const ahead = columnsFor({ target: '네, 저는', committed: '네', reveal: 'none' });
+    expect(ahead.some((c) => 'kind' in c)).toBe(false);
+    const typed = columnsFor({ target: '네, 저는', committed: '네 ,', reveal: 'none' });
+    expect(typed.map((c) => c.kind ?? null)).toEqual([null, 'space', 'mark', null, null]);
+  });
+});

@@ -29,7 +29,7 @@ import PropTypes from 'prop-types';
  */
 export default function GlyphStrip({ columns, caret = true, groupWords = false }) {
   const renderColumn = (col, index) => (
-    <div key={index} className={`lang-strip__col is-${col.state}`}>
+    <div key={index} className={`lang-strip__col is-${col.state}${col.kind ? ` lang-strip__col--${col.kind}` : ''}`}>
       <span className="lang-strip__want" aria-hidden={col.state === 'blind'}>
         {col.state === 'blind' ? '' : col.want}
       </span>

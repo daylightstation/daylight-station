@@ -48,7 +48,10 @@ export function columnsFor({ target, committed, pending = '', reveal = 'model' }
     // `reveal: 'none'` with committed text in it. The state is kept, so `done`
     // and `wrong` still colour the learner's own row.
     if (i < at) {
-      return { want: reveal === 'none' ? '' : glyph, got: got[i], state: got[i] === glyph ? 'done' : 'wrong' };
+      const settled = { want: reveal === 'none' ? '' : glyph, got: got[i], state: got[i] === glyph ? 'done' : 'wrong' };
+      // In listen mode the learner's OWN keystroke decides: a space they typed
+      // is theirs to see as a space, and says nothing about the model.
+      return withKind(settled, reveal === 'none' ? got[i] : glyph);
     }
     // THE LIVE COLUMN IS NEVER BLIND — it belongs to the learner, not the model.
     // This branch used to sit BELOW the blind one, so in listen mode the column
@@ -61,12 +64,29 @@ export function columnsFor({ target, committed, pending = '', reveal = 'model' }
     // trick as the settled column above — blank the `want`, keep everything
     // that is the learner's.
     if (i === at) {
-      return { want: reveal === 'none' ? '' : glyph, got: ghost || null, state: 'current' };
+      const live = { want: reveal === 'none' ? '' : glyph, got: ghost || null, state: 'current' };
+      return reveal === 'none' ? live : withKind(live, glyph);
     }
     if (reveal === 'none') return { want: glyph, got: null, state: 'blind' };
-    if (reveal === 'all') return { want: glyph, got: null, state: 'next' };
-    return { want: glyph, got: null, state: i === at + 1 ? 'next' : 'hidden' };
+    if (reveal === 'all') return withKind({ want: glyph, got: null, state: 'next' }, glyph);
+    return withKind({ want: glyph, got: null, state: i === at + 1 ? 'next' : 'hidden' }, glyph);
   });
+}
+
+/**
+ * A SPACE OR A MARK IS NOT A SYLLABLE (2026-12-09: "too much space between
+ * the characters"). Drawn as a full syllable slot, a space was just one more
+ * evenly spaced blank and a sentence read as loose syllables with no words in
+ * it. `kind` lets the strip draw it narrow and without a writing line, so
+ * words show. Decided by the model only where the model is ON SCREEN; in
+ * listen mode by what the learner typed, so the blanks ahead stay uniform and
+ * the strip never gives away where the words break.
+ * Absent on an ordinary syllable, so the common shape is unchanged.
+ */
+function withKind(column, glyph) {
+  if (/\s/u.test(glyph)) return { ...column, kind: 'space' };
+  if (/[\p{P}\p{S}]/u.test(glyph)) return { ...column, kind: 'mark' };
+  return column;
 }
 
 export default columnsFor;
