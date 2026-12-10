@@ -42,6 +42,8 @@ export { ACCIDENTAL_WIDTH, ACCIDENTAL_HEIGHT } from "./staffGlyphs.jsx";
  * @param {'sharp'|'flat'} [accidental] - spelling for black keys; omit for the
  *   house lean (see spellAccidental). A caller that knows the board's key should
  *   state it, so every card spells the same way.
+ * @param {'treble'|'bass'} [clef] - draw on this clef; omit to take it from the
+ *   target notes.
  */
 /**
  * Width-to-height ratio a host box must have for the noteheads to sit on the
@@ -67,6 +69,7 @@ function pressedPitches(activeNotes) {
 
 export function SvgStaffRenderer({
   targetPitches = [], activeNotes = null, matched = false, accidental = undefined,
+  clef: clefProp = undefined,
 }) {
   const validPitches = targetPitches.filter((p) => p != null);
 
@@ -86,7 +89,7 @@ export function SvgStaffRenderer({
   // shape straddling middle C got its notes placed on two different clefs and
   // then drawn on the one the first note happened to want, so the others landed
   // an octave and a half from where they belong.
-  const clef = notePositions[0]?.clef ?? 'treble';
+  const clef = clefProp ?? notePositions[0]?.clef ?? 'treble';
   const placed = useMemo(
     () => notePositions.map(({ pitch }) => ({ pitch, ...getStaffPositionOnClef(pitch, clef, accidental) })),
     [notePositions, clef, accidental],

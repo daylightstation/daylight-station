@@ -204,4 +204,17 @@ describe('SvgStaffRenderer', () => {
     const acc = container.querySelector('.action-staff__accidental');
     expect(acc.getAttribute('class')).toContain('action-staff__accidental--matched');
   });
+
+  it('draws on the clef it is told to, and measures the note against it', () => {
+    const { container } = render(<SvgStaffRenderer targetPitches={[55]} clef="treble" />);
+    expect(container.querySelector('.action-staff__clef').getAttribute('data-clef')).toBe('treble');
+    // G3 is five diatonic steps below the treble bottom line (y 84, 7 per step).
+    expect(Number(container.querySelector('.action-staff__note').getAttribute('cy'))).toBe(119);
+  });
+
+  it('without a clef, still takes it from the note', () => {
+    const { container } = render(<SvgStaffRenderer targetPitches={[55]} />);
+    expect(container.querySelector('.action-staff__clef').getAttribute('data-clef')).toBe('bass');
+    expect(Number(container.querySelector('.action-staff__note').getAttribute('cy'))).toBe(35);
+  });
 });

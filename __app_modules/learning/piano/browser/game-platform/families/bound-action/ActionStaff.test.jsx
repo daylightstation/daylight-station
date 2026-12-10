@@ -17,5 +17,15 @@ describe('ActionStaff', () => {
     const { container } = render(<ActionStaff {...ACTION_CHROME[action]} targetPitches={[60]} />);
     expect(container.querySelector('.action-staff__icon').getAttribute('aria-label')).toBe(label);
   });
-});
 
+  it('passes an explicit clef through to the staff', () => {
+    const { container } = render(<ActionStaff targetPitches={[55]} clef="treble" />);
+    expect(container.querySelector('.action-staff__clef').getAttribute('data-clef')).toBe('treble');
+  });
+
+  it('shows a chord symbol in place of the staff', () => {
+    const { container } = render(<ActionStaff targetPitches={[60]} symbol="Cm/G" />);
+    expect(container.querySelector('.action-staff__chord').textContent).toBe('Cm/G');
+    expect(container.querySelector('.action-staff__staff-area')).toBeNull();
+  });
+});

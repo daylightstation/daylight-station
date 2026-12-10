@@ -15,9 +15,11 @@ import "../../../../../../../__capabilities/music-notation/browser/action-style.
  * @param {number[]} targetPitches - MIDI notes to display on staff
  * @param {boolean} matched - Whether the player is currently matching this staff
  * @param {boolean} fired - Brief pulse when action fires
+ * @param {'treble'|'bass'} [clef] - draw on this clef; omit to take it from the notes
+ * @param {string} [symbol] - chord symbol shown instead of the staff
  * @param {import('react').ReactNode} [children] - extra content inside the icon block
  */
-export function ActionStaff({ icon = null, label, targetPitches = [], matched = false, fired = false, disabled = false, activeNotes = null, children = null }) {
+export function ActionStaff({ icon = null, label, targetPitches = [], matched = false, fired = false, disabled = false, activeNotes = null, children = null, clef, symbol }) {
   const cls = [
     'action-staff',
     matched && 'action-staff--matched',
@@ -34,11 +36,16 @@ export function ActionStaff({ icon = null, label, targetPitches = [], matched = 
         </div>
       )}
 
-      <SvgStaffRenderer
-        targetPitches={targetPitches}
-        activeNotes={activeNotes}
-        matched={matched}
-      />
+      {symbol ? (
+        <div className="action-staff__chord">{symbol}</div>
+      ) : (
+        <SvgStaffRenderer
+          targetPitches={targetPitches}
+          activeNotes={activeNotes}
+          matched={matched}
+          clef={clef}
+        />
+      )}
     </div>
   );
 }
