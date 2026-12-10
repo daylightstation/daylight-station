@@ -192,3 +192,66 @@ describe('interpretation — the check panel leaves a focused control its own ke
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * NOT A TRY (owner ruling 2026-12-09: typos are acceptable, ragequitting is
+ * not). The answer is screened before Check shows the model; filler clears
+ * the field, says what would count, and never shows the answer.
+ */
+describe('interpretation — filler is refused before the answer is shown', () => {
+  const renderScreened = (onScreen) => render(
+    <HangulTypingProvider>
+      <TypedRung
+        entry={ENTRY}
+        audioUrl={(seq, lang) => `/audio/${seq}/${lang}`}
+        onComplete={onComplete}
+        onScreen={onScreen}
+        saving={false}
+        idleReplayMs={0}
+      />
+    </HangulTypingProvider>,
+  );
+
+  it('a refused screen keeps the answer hidden, clears the field and says what counts', async () => {
+    const onScreen = vi.fn(async () => ({ refused: 'filler' }));
+    renderScreened(onScreen);
+    await type('hfdskja');
+    await enter();
+    expect(onScreen).toHaveBeenCalledWith({ seq: 7, rung: 'interpretation', given: 'hfdskja', method: 'typed' });
+    expect(screen.queryByTestId('check-given')).toBeNull();
+    expect(screen.queryByText('It is cold today')).toBeNull();
+    expect(field().value).toBe('');
+    expect(screen.getByRole('alert')).toHaveTextContent('That didn’t look like a try');
+    expect(onComplete).not.toHaveBeenCalled();
+    // The note goes once they type again.
+    await type('it is c');
+    expect(screen.queryByText('That didn’t look like a try')).toBeNull();
+  });
+
+  it('a passed screen checks as before', async () => {
+    const onScreen = vi.fn(async () => ({ refused: null }));
+    renderScreened(onScreen);
+    await type('it is cold');
+    await enter();
+    expect(line('given')).toBe('it is cold');
+  });
+
+  it('a screen that fails lets the check through', async () => {
+    renderScreened(vi.fn(async () => { throw new Error('offline'); }));
+    await type('it is cold');
+    await enter();
+    expect(line('given')).toBe('it is cold');
+  });
+
+  it('a refusal at submit returns to a blank, unchecked field', async () => {
+    onComplete.mockResolvedValue({ ok: false, refused: 'filler' });
+    renderScreened(vi.fn(async () => ({ refused: null })));
+    await type('sdfg');
+    await enter();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Continue' })); });
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('check-given')).toBeNull();
+    expect(field().value).toBe('');
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
+  });
+});

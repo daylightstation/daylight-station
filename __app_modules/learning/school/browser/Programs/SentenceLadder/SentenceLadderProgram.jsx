@@ -66,6 +66,11 @@ const LADDER_MAX_PIPS = 15;
  * portrait, which is what a pre-reader actually recognises; the words are for
  * the adult and the screen reader.
  */
+/** The refusal reason on a 422 from `log` or `screen`, else null. */
+function refusedReason(result) {
+  return result?.status === 422 && result?.data?.refused === true ? (result.data.reason ?? 'filler') : null;
+}
+
 function learnerLabel(userId) {
   if (!userId) return null;
   return userId.split(/[-_.\s]+/).filter(Boolean)
@@ -495,6 +500,15 @@ export default function SentenceLadderProgram({
       } catch {
         result = { ok: false, status: 0 };
       }
+      /**
+       * NOT A TRY (owner ruling 2026-12-09). The server refused filler and
+       * wrote nothing. That is an answer, not a failed save: no retry notice,
+       * just the refusal handed back to the rung, which asks for a real try.
+       */
+      if (refusedReason(result)) {
+        languageLog.attempt('refused', { corpus: corpusId, seq, rung, reason: refusedReason(result) });
+        return { ok: false, refused: refusedReason(result) };
+      }
       if (!result.ok) {
         languageLog.attemptError('record-failed', { corpus: corpusId, seq, rung, status: result.status });
         setSaveFailure({ seq, rung, signIn: result.status === 403 });
@@ -509,6 +523,26 @@ export default function SentenceLadderProgram({
       setSaving(false);
     }
   }, [userId, corpusId, capabilities, studyGrant, load, preview, languageApi]);
+
+  /**
+   * The effort check before interpretation shows its model answer. Resolves
+   * `{refused: reason}` or `{refused: null}`; anything that goes wrong lets
+   * the check through — an unreachable judge must never stall a learner.
+   */
+  const onScreen = useCallback(async ({ seq, rung, given, method }) => {
+    if (preview) return { refused: null };
+    let result;
+    try {
+      result = await languageApi.screen(userId, {
+        corpus: corpusId, seq, rung, given, ...(method ? { method } : {}),
+      }, capabilities, studyGrant);
+    } catch {
+      return { refused: null };
+    }
+    const reason = refusedReason(result);
+    if (reason) languageLog.attempt('refused', { corpus: corpusId, seq, rung, reason, stage: 'screen' });
+    return { refused: reason };
+  }, [userId, corpusId, capabilities, studyGrant, preview, languageApi]);
 
   /**
    * A SPOKEN ANSWER to a typing rung. Audio up, a transcript back, and nothing
@@ -999,7 +1033,7 @@ export default function SentenceLadderProgram({
           <TypedRung
             key={`${entry.rung}-${entry.seq}`}
             entry={entry} nextEntry={nextEntry} audioUrl={audioUrl}
-            onComplete={onComplete} saving={saving} saveIssue={saveIssue}
+            onComplete={onComplete} onScreen={onScreen} saving={saving} saveIssue={saveIssue}
             showShortcuts={hasHardwareKeyboard}
             /* THE THREE FACTS THAT DECIDE WHETHER A MICROPHONE IS DRAWN, and
                all three live here rather than in the rung. A preview has no

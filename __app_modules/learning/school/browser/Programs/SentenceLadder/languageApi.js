@@ -76,6 +76,16 @@ export function createLanguageApi(options = {}) {
     return req(`/users/${enc(userId)}/log?${params}`, body, undefined, studyGrant);
   },
 
+  /**
+   * The effort check, writing nothing: 200 `{refused:false}` for a try, 422
+   * `{refused:true, reason}` for filler. Interpretation asks it at Check,
+   * before the model answer goes on screen.
+   */
+  screen: (userId, body, capabilities, studyGrant) => {
+    const params = capabilityQuery(capabilities);
+    return req(`/users/${enc(userId)}/screen?${params}`, body, undefined, studyGrant);
+  },
+
   pacing: (userId, corpus, dailyLimit, studyGrant) => req(`/users/${enc(userId)}/pacing`, { corpus, dailyLimit }, 'PUT', studyGrant),
 
   roll: (userId, corpus, capabilities, studyGrant) => {
