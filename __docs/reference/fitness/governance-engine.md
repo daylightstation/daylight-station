@@ -732,6 +732,22 @@ gate: an exempt-only roster never clears it; it remains locked with
 exempt child races with the group without turning their monitor into a solo
 playback key.
 
+#### Join grace
+
+`governance.join_grace_seconds` (default `0`, off). A rider first seen this
+session while the video is already open is a non-subject, like an exempt rider,
+until they reach the base requirement's zone, the time runs out or the video
+changes. They are not
+required or blamed, and their effort still counts toward challenges. Without it
+a mid-video join warns at once and pauses the video for everyone.
+
+- Once per session: a strap that drops and returns is not a new joiner.
+- Not before the video opens: the start gate applies to everyone present.
+- Only while an already-governed rider is present: if only joiners remain,
+  they are governed.
+
+Events: `governance.join_grace.started`, `…ended` (`zone_met`, `expired` or `media_changed`).
+
 #### Unattended policy
 
 **Supervisors** come from household profiles: anyone whose profile has
@@ -963,6 +979,7 @@ Located at `household/fitness/config.yml` under the configured data root:
 ```yaml
 governance:
   grace_period_seconds: 30
+  join_grace_seconds: 120     # a mid-video joiner's time to reach the zone; 0 = off
   challenge_hold_seconds: 0   # immediate zone credit; set 1 or 10 for an optional hold
   challenge_already_met_hold_seconds: 10   # hold asked of a challenge already met at its start
   challenge_hold_dip_grace_seconds: 3      # brief dips that hold survives

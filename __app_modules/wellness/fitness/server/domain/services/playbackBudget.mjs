@@ -15,8 +15,8 @@ export function normalizePlaybackBudgetPolicies(raw) {
     const days = policy.days == null ? null : policy.days;
     if (days !== null && (!Array.isArray(days) || days.length === 0 || days.some(day => !WEEKDAYS.includes(String(day).toLowerCase())))) throw new TypeError(`Playback budget days must be a non-empty list of ${WEEKDAYS.join('/')}`);
     const resetOn = policy.reset_on ?? RESETS;
-    if (!Array.isArray(resetOn) || RESETS.some(key => !resetOn.includes(key)) || resetOn.some(key => !RESETS.includes(key))) throw new TypeError('Playback budget resets must include local_day and supervisor_join');
-    return { id: policy.id, match: policy.match, when: policy.when, limitMs: Math.round(minutes * 60000), resetOn: [...RESETS], days: days && [...new Set(days.map(day => String(day).toLowerCase()))] };
+    if (!Array.isArray(resetOn) || !resetOn.includes('local_day') || resetOn.some(key => !RESETS.includes(key))) throw new TypeError('Playback budget resets must include local_day, optionally supervisor_join');
+    return { id: policy.id, match: policy.match, when: policy.when, limitMs: Math.round(minutes * 60000), resetOn: [...new Set(resetOn)], days: days && [...new Set(days.map(day => String(day).toLowerCase()))] };
   });
 }
 /** A policy with `days` applies only on those household-local weekdays; without it, every day. */
@@ -27,7 +27,7 @@ export function policyAppliesOn(policy, localDate) {
 }
 export function reconcileBudget(record, policy, { localDate, supervised }) {
   const dayChanged = record && record.localDate !== localDate;
-  const joined = record && supervised && !record.supervisorPresent;
+  const joined = record && supervised && !record.supervisorPresent && policy.resetOn.includes('supervisor_join');
   if (!record || dayChanged || joined) {
     return { policyId: policy.id, localDate, generation: (record?.generation ?? 0) + 1, spentMs: 0, reservations: {}, supervisorPresent: supervised };
   }
@@ -53,5 +53,5 @@ export function settleBudget(record, id, playedMs) {
 }
 export function assessPlaybackBudget({ policy, record, nowMs, localDate, nextResetAtMs, supervised }) {
   const updated = reconcileBudget(record, policy, { localDate, supervised });
-  return { record: updated, ...budgetView(updated, policy), eligible: !supervised, resetReason: !record ? 'initial' : record.localDate !== localDate ? 'local_day' : supervised && !record.supervisorPresent ? 'supervisor_join' : null };
+  return { record: updated, ...budgetView(updated, policy), eligible: !supervised, resetReason: !record ? 'initial' : record.localDate !== localDate ? 'local_day' : supervised && !record.supervisorPresent && policy.resetOn.includes('supervisor_join') ? 'supervisor_join' : null };
 }

@@ -10,6 +10,9 @@ const IDLE_POLL_MS = 60000;
 // 'unavailable', retried every 2s), so the screen explains itself instead of
 // sitting on "Checking playback allowance…" behind a request that never returns.
 export const OBSERVE_TIMEOUT_MS = 8000;
+// A roster change mid-playback (the supervisor's strap dropping) asks for a
+// grant while the video keeps playing; time played meanwhile is charged to it.
+const BRIDGE_MS = 5000;
 
 /** Native-media meter. Durable grants are the only source of unattended time. */
 export class PlaybackBudgetController {
@@ -19,15 +22,23 @@ export class PlaybackBudgetController {
     this.last = now(); this.playing = false; this.manualPause = false;
     this.pending = Promise.resolve(); this.busy = false; this.dirty = false;
     this.retry = null; this.view = null; this.disposed = false; this.holding = false;
-    this.nextPoll = 0; this.expectedPauses = 0;
+    this.nextPoll = 0; this.expectedPauses = 0; this.bridgeSeq = 0; this.bridgeUntil = null; this.bridged = 0; this.hardDirty = false;
   }
   // An admin fingerprint override (input.override) lifts the meter for the
   // current item, exactly like a supervisor joining.
   eligible() { return !!this.input.matching && !this.input.supervised && this.input.hasSubject !== false && !this.input.override; }
   valid() { return this.grants.length > 0 && this.grants.length === (this.requiredGrants ?? this.grants.length) && this.grants.every(g => this.used < g.ms && this.now() < g.deadline); }
+  // May playback continue? A grant in hand; one on its way after a roster
+  // change; or the day used up but the supervisor only just dropped
+  // (input.supervisorRecent), so a flickering strap cannot pause the video.
+  covered() {
+    if (this.valid()) return true;
+    if (this.bridgeUntil != null && this.now() < this.bridgeUntil) return true;
+    return !!this.input.supervisorRecent && !this.retry && !!this.view?.policies?.some(p => p.expired);
+  }
   state() {
     const eligible = this.eligible();
-    const valid = this.valid();
+    const valid = this.covered();
     const expired = this.view?.policies?.some(p => p.expired) && !valid;
     const status = !eligible ? (this.input.override ? 'overridden' : this.input.supervised ? 'supervised' : 'inactive')
       : valid ? 'ready' : this.retry ? 'unavailable' : expired ? 'exhausted' : 'checking';
@@ -41,7 +52,7 @@ export class PlaybackBudgetController {
       blocked: eligible && !valid && !heldElsewhere && (!this.manualPause || expired || !!this.retry),
       status: heldElsewhere ? 'held' : status,
       remainingMs: Math.min(...(this.view?.policies?.map(p => p.remainingMs) ?? [0]))
-        + (valid ? Math.max(0, Math.min(...this.grants.map(g => g.ms)) - this.used) : 0),
+        + (this.valid() ? Math.max(0, Math.min(...this.grants.map(g => g.ms)) - this.used) : 0),
       generation: this.view?.generation ?? 0,
     };
   }
@@ -63,6 +74,8 @@ export class PlaybackBudgetController {
     if (this.playing && this.eligible() && this.input.canPlay && this.grants.length) {
       const end = Math.min(now, ...this.grants.map(g => g.deadline));
       this.used = Math.min(Math.min(...this.grants.map(g => g.ms)), this.used + Math.max(0, end - this.last));
+    } else if (this.playing && this.eligible() && this.input.canPlay && this.bridgeUntil != null) {
+      this.bridged += Math.max(0, Math.min(now, this.bridgeUntil) - this.last);
     }
     this.last = now;
   }
@@ -78,14 +91,14 @@ export class PlaybackBudgetController {
     const listen = (name, handler) => { media.addEventListener(name, handler); return () => media.removeEventListener(name, handler); };
     const stops = [
       listen('play', () => {
-        if (!this.eligible()) return;
         this.manualPause = false;
-        if (!this.valid() || !this.input.canPlay) { this.resume = true; this.hold(); this.request(); }
+        if (!this.eligible()) return;
+        if (!this.covered() || !this.input.canPlay) { this.resume = true; this.hold(); this.request(); }
       }),
       listen('playing', () => {
         if (media.paused || media.seeking || media.readyState < 3) return;
         this.account();
-        if (this.eligible() && (!this.valid() || !this.input.canPlay)) { this.resume = true; this.hold(); this.request(); return; }
+        if (this.eligible() && (!this.covered() || !this.input.canPlay)) { this.resume = true; this.hold(); this.request(); return; }
         this.playing = true; this.last = this.now();
       }),
       ...['waiting', 'seeking', 'pause', 'ended', 'emptied'].map(event => listen(event, () => {
@@ -103,14 +116,30 @@ export class PlaybackBudgetController {
     const changed = this.input.contentId !== input.contentId || this.input.media !== input.media;
     const policyChanged = this.input.supervised !== input.supervised || this.input.hasSubject !== input.hasSubject || this.input.canPlay !== input.canPlay
       || !!this.input.override !== !!input.override
+      || !!this.input.supervisorRecent !== !!input.supervisorRecent
       || this.input.matching !== input.matching || JSON.stringify(this.input.participantIds) !== JSON.stringify(input.participantIds)
       || JSON.stringify(this.input.guestIds ?? []) !== JSON.stringify(input.guestIds ?? []);
     const mediaChanged = this.input.media !== input.media;
+    // Only who is on the roster changed: never pause for that alone.
+    const rosterOnly = policyChanged && !changed && !!this.input.canPlay && !!input.canPlay
+      && this.input.matching === input.matching && !!this.input.override === !!input.override
+      && input.media?.paused === false;
+    const supervisorLeft = !!this.input.supervised && !input.supervised;
     this.input = input;
     if (mediaChanged) this.bind(input.media);
     if (changed) { this.manualPause = false; this.resume = true; this.playing = false; }
-    if (this.eligible() && (!this.valid() || !input.canPlay)) this.hold();
-    if (changed || policyChanged) this.request();
+    if (rosterOnly && this.eligible() && !this.valid() && (supervisorLeft || this.input.hasSubject !== false) && this.bridgeUntil == null) {
+      this.bridgeUntil = this.now() + BRIDGE_MS;
+      this.bridgeSeq = this.sequence;
+    }
+    if (this.eligible() && (!this.covered() || !input.canPlay)) {
+      // Remember it was playing: after hold() request() can no longer tell.
+      if (input.media?.paused === false) this.resume = true;
+      this.hold();
+    }
+    if (rosterOnly && this.covered()) this.request(true, { renew: true });
+    else if (rosterOnly && !this.eligible()) this.request(true, { renew: true });
+    else if (changed || policyChanged) { this.bridgeUntil = null; this.request(); }
     this.emit();
   }
   remainingGrantMs() {
@@ -128,7 +157,7 @@ export class PlaybackBudgetController {
   }
   request(allowGrant = true, { renew = false } = {}) {
     if (this.disposed && allowGrant) return;
-    if (this.busy) { this.dirty = true; return; }
+    if (this.busy) { this.dirty = true; if (!renew) this.hardDirty = true; return; }
     this.busy = true;
     this.account();
     const wasPlaying = this.playing || this.input.media?.paused === false;
@@ -154,13 +183,15 @@ export class PlaybackBudgetController {
     ]).finally(() => clearTimeout(timer));
     this.pending = answer.then(view => {
       this.account();
-      const carried = renew ? Math.max(0, this.used - usedAtRequest) : 0;
+      const stale = this.bridgeUntil != null && body.sequence <= this.bridgeSeq;
+      const carried = renew ? Math.max(0, this.used - usedAtRequest) + (stale ? 0 : this.bridged) : 0;
+      if (!stale) { this.bridged = 0; this.bridgeUntil = null; }
       this.retry = null; this.view = view; this.requiredGrants = view.policies.length;
       this.grants = view.policies.filter(p => p.grant).map(p => ({ ...p.grant,
         deadline: started + Math.max(0, p.grant.expiresAt - view.serverNow),
       }));
       this.used = this.grants.length ? Math.min(carried, ...this.grants.map(g => g.ms)) : 0;
-      if (renew && !this.valid() && this.eligible()) {
+      if (renew && !this.covered() && this.eligible()) {
         if (this.input.media?.paused === false) this.resume = true;
         this.hold();
       }
@@ -169,6 +200,7 @@ export class PlaybackBudgetController {
       this.emit();
       this.queueResume(() => this.tryResume());
     }).catch(error => {
+      this.bridged = 0; this.bridgeUntil = null;
       if (renew) {
         // The current grant is untouched and still spendable; try again soon.
         this.nextPoll = this.now() + 2000;
@@ -181,12 +213,15 @@ export class PlaybackBudgetController {
       this.emit();
     }).finally(() => {
       this.busy = false;
-      if (this.dirty && !this.disposed && !this.retry) { this.dirty = false; this.request(); }
+      if (this.dirty && !this.disposed && !this.retry) {
+        const renewNext = !this.hardDirty && (!this.eligible() || this.covered()) && this.input.media?.paused === false;
+        this.dirty = false; this.hardDirty = false; this.request(true, { renew: renewNext });
+      }
     });
     return this.pending;
   }
   tryResume() {
-    if (!this.disposed && this.resume && !this.manualPause && this.input.canPlay && (!this.eligible() || this.valid())) {
+    if (!this.disposed && this.resume && !this.manualPause && this.input.canPlay && (!this.eligible() || this.covered())) {
       this.resume = false;
       this.input.media?.play?.()?.catch?.(() => {});
     }
@@ -194,12 +229,13 @@ export class PlaybackBudgetController {
   tick() {
     if (this.disposed) return;
     this.account();
-    if (this.eligible() && !this.valid()) {
+    if (this.eligible() && !this.covered()) {
       if (this.input.media?.paused === false) this.resume = true;
       this.hold();
     }
     if (!this.busy) {
       if (this.valid() && !this.retry && (this.remainingGrantMs() <= RENEW_LEAD_MS || this.now() >= this.nextPoll)) this.renew();
+      else if (this.eligible() && !this.valid() && this.covered()) { if (this.now() >= this.nextPoll) this.renew(); }
       else if ((this.grants.length && !this.valid()) || this.now() >= this.nextPoll) this.request();
     }
     this.emit();

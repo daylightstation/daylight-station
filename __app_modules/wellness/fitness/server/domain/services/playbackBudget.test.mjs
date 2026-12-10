@@ -61,4 +61,12 @@ describe('playback budget policy and durable grants', () => {
     expect(reserveBudget({...start(),spentMs:899999},config(),{id:'end',streamId:'b',nowMs:100000,nextResetAtMs:1e9}).grant.ms).toBe(1);
     expect(reserveBudget(start(),config(),{id:'day',streamId:'b',nowMs:100000,nextResetAtMs:100700}).grant.ms).toBe(700);
   });
+  it('is a daily allowance without supervisor_join: a returning supervisor refills nothing', () => {
+    const [daily] = normalizePlaybackBudgetPolicies([{ ...policy, reset_on: ['local_day'] }]);
+    const spent = { ...reconcileBudget(null, daily, facts), spentMs: 600000 };
+    const back = reconcileBudget(spent, daily, { ...facts, supervised: true });
+    expect(back).toMatchObject({ spentMs: 600000, generation: spent.generation, supervisorPresent: true });
+    expect(reconcileBudget(back, daily, { ...facts, localDate: '2026-10-19' }).spentMs).toBe(0);
+    expect(() => normalizePlaybackBudgetPolicies([{ ...policy, reset_on: ['supervisor_join'] }])).toThrow();
+  });
 });

@@ -7,7 +7,7 @@ import { PlaybackBudgetController } from './PlaybackBudgetController.js';
 
 const INACTIVE = { blocked: false, status: 'inactive', remainingMs: 0 };
 /** Provider-owned observer survives Player closing, so roster joins still reset. */
-export function usePlaybackBudget({ deviceId, policies, supervisorIds, exemptIds, participantRoster, currentMedia, governanceState, mediaRef, externalHold }) {
+export function usePlaybackBudget({ deviceId, policies, supervisorIds, exemptIds, participantRoster, currentMedia, governanceState, mediaRef, externalHold, supervisorHoldSeconds }) {
   const [state, setState] = useState(INACTIVE);
   const controller = useRef(null);
   const resumeTask = useRef(null);
@@ -19,7 +19,8 @@ export function usePlaybackBudget({ deviceId, policies, supervisorIds, exemptIds
   const enabled = policies != null && (!Array.isArray(policies) || policies.length > 0);
   const latest = useRef(null);
   const active = (participantRoster ?? []).filter(p => p.isActive !== false && p.id);
-  const participantIds = active.map(p => p.id);
+  // Sorted: a roster that only reorders is not a change worth a new grant.
+  const participantIds = active.map(p => p.id).sort();
   // Guest assignments are sent to the server too, so both sides apply the same
   // rule: a guest-picked supervisor does not supervise, a guest is never metered.
   const guestIds = active.filter(p => p.isGuest).map(p => p.id);
@@ -27,6 +28,20 @@ export function usePlaybackBudget({ deviceId, policies, supervisorIds, exemptIds
   // No governed child (only supervisors, guests or exempt riders): nothing to meter.
   const hasSubject = participantIds.some(id => isGovernedChildId(id, { supervisorIds, exemptIds, guestIds }));
   const contentId = currentMedia ? resolveContentId(currentMedia) : null;
+  // `supervisorRecent`: the supervisor dropped within the engine's own hold
+  // window. Metering starts at once; this only stops an already used-up day
+  // from pausing the video the moment a strap flickers.
+  const configuredHold = Number(supervisorHoldSeconds ?? 120);
+  const holdMs = (Number.isFinite(configuredHold) && configuredHold >= 0 ? configuredHold : 120) * 1000;
+  const supervisorSeenAt = useRef(null);
+  const withSupervisorRecency = input => {
+    if (!input.participantIds.length) supervisorSeenAt.current = null;
+    else if (input.supervised) supervisorSeenAt.current = performance.now();
+    const seen = supervisorSeenAt.current;
+    return { ...input, supervisorRecent: !input.supervised && seen != null && performance.now() - seen < holdMs };
+  };
+  const recencyRef = useRef(withSupervisorRecency);
+  recencyRef.current = withSupervisorRecency;
   latest.current = {
     participantIds, guestIds, supervised, hasSubject, contentId,
     override: Boolean(override && contentId != null && override.contentId === contentId),
@@ -52,7 +67,7 @@ export function usePlaybackBudget({ deviceId, policies, supervisorIds, exemptIds
     const update = () => {
       const handle = mediaRef.current;
       const media = handle?.getMediaElement?.() ?? (handle?.tagName ? handle : null);
-      meter.update({ ...latest.current, media });
+      meter.update({ ...recencyRef.current(latest.current), media });
       meter.tick();
     };
     update();

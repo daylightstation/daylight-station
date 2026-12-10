@@ -456,6 +456,12 @@ function GovernanceSection({ data, update }) {
           onChange={(val) => update('governance.warning_cooldown_seconds', val)}
         />
         <NumberInput
+          label="Join Grace (seconds)"
+          description="Time a rider joining a running video has to reach the zone"
+          value={governance.join_grace_seconds ?? ''}
+          onChange={(val) => update('governance.join_grace_seconds', val)}
+        />
+        <NumberInput
           label="Ring Time Unit (ms)"
           description="Root-level: ring_time_unit_ms (legacy: coin_time_unit_ms)"
           value={data.ring_time_unit_ms ?? data.coin_time_unit_ms ?? ''}

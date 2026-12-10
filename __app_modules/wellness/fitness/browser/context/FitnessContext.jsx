@@ -3106,6 +3106,7 @@ export const FitnessProvider = ({ children, fitnessConfiguration, fitnessPlayQue
     supervisorIds: governanceConfig?.superusers, exemptIds: governanceConfig?.exemptions, participantRoster,
     currentMedia, governanceState, mediaRef: videoPlayerRef,
     externalHold: Boolean(voiceMemoOverlayState?.open),
+    supervisorHoldSeconds: governanceConfig?.unattended_policy?.supervisor_hold_seconds,
   });
   const value = {
     playbackBudget,

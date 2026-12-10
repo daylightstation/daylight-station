@@ -1516,6 +1516,8 @@ export class GovernanceEngine {
     if (previousMediaId !== (media?.id ?? null)) this._playbackEvidence = null;
     const nextMediaId = media?.id ?? null;
     if (previousMediaId !== nextMediaId) {
+      // A join grace belongs to the video it was joined in.
+      [...(this._joinGrace?.keys() ?? [])].forEach((id) => this._endJoinGrace(id, 'media_changed'));
       this._unattendedPolicyState = {
         mediaId: nextMediaId,
         active: false,
@@ -2022,6 +2024,8 @@ export class GovernanceEngine {
    */
   resetSessionAlarms() {
     this._requirementLiveness = null;
+    // Session end: everyone in the next session is seen for the first time.
+    this._clearJoinGrace();
     // Session end: a supervisor seen in the last session is not present in the next.
     this._clearSupervisorHold();
   }
@@ -2183,6 +2187,7 @@ export class GovernanceEngine {
    */
   destroy() {
     this._clearSupervisorHold();
+    this._clearJoinGrace();
     this.reset();
     this._cleanupPlaybackSubscription();
   }
@@ -2653,6 +2658,7 @@ export class GovernanceEngine {
     // Classification must use this payload before any requirement or phase
     // decision, including paths that return before the final input capture.
     this._latestInputs.guestIds = Array.isArray(guestIds) ? [...guestIds] : [];
+    this._trackJoiners(activeParticipants);
     this._cancelGuestChallenge(activeParticipants);
 
     // Capture zone maps early so _getZoneRank()/_getZoneInfo() work during evaluation
@@ -2872,6 +2878,7 @@ export class GovernanceEngine {
       return;
     }
     activePolicy = this._applyUnattendedPolicy(activePolicy, activeParticipants, userZoneMap);
+    this._endMetJoinGrace(activePolicy, activeParticipants, userZoneMap, zoneRankMap);
 
     // 4. Update Challenge State Context
     if (this.challengeState.activePolicyId !== activePolicy.id) {
@@ -4104,6 +4111,72 @@ export class GovernanceEngine {
   }
 
   /**
+   * `governance.join_grace_seconds` (default 0 = off): a rider first seen this
+   * session while the video is already open is not governed until they reach
+   * the zone or the time runs out. Once per session, so a strap that drops and
+   * returns cannot earn it again.
+   */
+  _trackJoiners(activeParticipants = []) {
+    this._seenRiders = this._seenRiders || new Set();
+    this._joinGrace = this._joinGrace || new Map();
+    const seconds = Number(this.config?.join_grace_seconds);
+    const now = this._now();
+    for (const id of activeParticipants) {
+      if (this._seenRiders.has(id)) continue;
+      this._seenRiders.add(id);
+      if (!(seconds > 0) || !this.meta?.satisfiedOnce) continue;
+      // No pulse may arrive to end it: wake the engine at expiry.
+      const timer = setTimeout(() => this._triggerPulse(), seconds * 1000 + 50);
+      this._joinGrace.set(id, { until: now + seconds * 1000, timer });
+      getLogger().info('governance.join_grace.started', { userId: id, seconds, contentId: this.media?.id ?? null });
+    }
+    for (const [id, grace] of this._joinGrace) {
+      if (now >= grace.until) this._endJoinGrace(id, 'expired');
+    }
+    this._refreshJoining(activeParticipants);
+  }
+
+  _endMetJoinGrace(policy, activeParticipants, userZoneMap, zoneRankMap) {
+    if (!this._joinGrace?.size) return;
+    const requirements = policy?.requirements || policy?.baseRequirement || {};
+    const zones = Array.isArray(requirements)
+      ? requirements.filter((r) => r?.type === 'zone').map((r) => r.zone)
+      : Object.keys(requirements).filter((key) => key !== 'grace_period_seconds');
+    const needed = zones.map((zone) => zoneRankMap[normalizeZoneId(zone)]).filter(Number.isFinite);
+    if (!needed.length) return;
+    const floor = Math.max(...needed);
+    for (const id of [...this._joinGrace.keys()]) {
+      const rank = zoneRankMap[normalizeZoneId(userZoneMap[id])];
+      if (activeParticipants.includes(id) && rank >= floor) this._endJoinGrace(id, 'zone_met');
+    }
+    this._refreshJoining(activeParticipants);
+  }
+
+  /** Grace only holds while an already-governed rider carries the session. */
+  _refreshJoining(activeParticipants = []) {
+    this._joining = new Set();
+    const isSubject = this._buildSubjectFilter();
+    const waiting = activeParticipants.filter((id) => this._joinGrace?.has(id));
+    if (activeParticipants.some((id) => !this._joinGrace?.has(id) && isSubject(id))) {
+      this._joining = new Set(waiting);
+    }
+  }
+
+  _endJoinGrace(id, reason) {
+    clearTimeout(this._joinGrace.get(id)?.timer);
+    this._joinGrace.delete(id);
+    this._joining?.delete(id);
+    getLogger().info('governance.join_grace.ended', { userId: id, reason });
+  }
+
+  _clearJoinGrace() {
+    this._joinGrace?.forEach((grace) => clearTimeout(grace.timer));
+    this._joinGrace = new Map();
+    this._seenRiders = new Set();
+    this._joining = new Set();
+  }
+
+  /**
    * A "subject" is a participant who is governed: registered, NOT in
    * config.exemptions, and NOT a guest. Only subjects can be required
    * (denominator) or blamed (missingUsers). Guests/exempt are eligible for
@@ -4118,6 +4191,7 @@ export class GovernanceEngine {
     const exemptUsers = (this.config?.exemptions || []).map((u) => normalizeName(u));
     return (participantId) =>
       !guestIds.has(participantId) &&
+      !this._joining?.has(participantId) &&
       !exemptUsers.includes(normalizeName(participantId));
   }
 
@@ -4134,12 +4208,14 @@ export class GovernanceEngine {
     const subjects = [];
     const guests = [];
     const exempt = [];
+    const joining = [];
     for (const id of activeParticipants) {
       if (guestSet.has(id)) guests.push(id);
+      else if (this._joining?.has(id)) joining.push(id);
       else if (exemptUsers.includes(normalizeName(id))) exempt.push(id);
       else subjects.push(id);
     }
-    return { subjects, guests, exempt };
+    return joining.length ? { subjects, guests, exempt, joining } : { subjects, guests, exempt };
   }
 
   _normalizeRequiredCount(rule, totalCount, activeParticipants = []) {

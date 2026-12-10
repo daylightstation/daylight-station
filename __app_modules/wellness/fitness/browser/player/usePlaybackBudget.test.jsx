@@ -79,3 +79,16 @@ it('an engine lock holds the media on play; the bypassed state lets the unlocked
  expect(media.paused).toBe(false);
  h.unmount();
 });
+// 2026-12-09: the timer starts when the supervisor's strap drops (they are no
+// longer reported present); `supervisorRecent` only matters with the day used up.
+it('meters as soon as the supervisor drops, and keeps an exhausted screen open only for the hold',async()=>{
+ const mediaRef={current:null};const base={deviceId:'tv',policies:[{id:'cap'}],supervisorIds:['parent'],supervisorHoldSeconds:0.3,currentMedia:{contentId:'plex:1'},governanceState:{isGoverned:true,videoLocked:false},mediaRef,externalHold:false};
+ const h=renderHook(p=>usePlaybackBudget(p),{initialProps:{...base,participantRoster:[{id:'child',isActive:true},{id:'parent',isActive:true}]}});
+ await waitFor(()=>expect(h.result.current.status).toBe('supervised'));
+ h.rerender({...base,participantRoster:[{id:'child',isActive:true}]});
+ await waitFor(()=>expect(fixture.bodies.at(-1)).toMatchObject({participantIds:['child']}));
+ await act(()=>new Promise(r=>setTimeout(r,100)));
+ expect(h.result.current.blocked).toBe(false);
+ await waitFor(()=>expect(h.result.current).toMatchObject({status:'exhausted',blocked:true}),{timeout:2000});
+ h.unmount();
+});

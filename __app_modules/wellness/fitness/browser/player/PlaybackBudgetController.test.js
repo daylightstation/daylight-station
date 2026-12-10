@@ -1,17 +1,17 @@
 import { describe, it, expect, vi } from 'vitest';
 import { PlaybackBudgetController, OBSERVE_TIMEOUT_MS } from './PlaybackBudgetController.js';
 function harness() {
- let now=0;const calls=[];let fail=false;let balance=900000;
+ let now=0;const calls=[];let fail=false;let balance=900000;let daily=false;
  const media=new EventTarget();Object.assign(media,{paused:true,readyState:4,seeking:false,currentTime:0,playbackRate:1});
  media.pause=()=>{if(media.paused)return;media.paused=true;media.dispatchEvent(new Event('pause'));};
  media.play=async()=>{media.paused=false;media.dispatchEvent(new Event('play'));if(!media.paused)media.dispatchEvent(new Event('playing'));};
  let state;const controller=new PlaybackBudgetController({deviceId:'tv',streamId:'browser',now:()=>now,publish:s=>state=s,
  observe:async body=>{calls.push(body);if(fail)throw Error('offline');if(body.previousGrantId)balance+=5000-body.playedMs;
- if(body.participantIds.includes('parent'))balance=900000;
+ if(body.participantIds.includes('parent')&&!daily)balance=900000;
  const ms=body.requestGrant?Math.min(5000,balance):0;balance-=ms;
  return {generation:1,localDate:'2026-10-18',serverNow:now,nextResetAt:86400000,supervised:body.participantIds.includes('parent'),policies:[{id:'unattended',remainingMs:balance,expired:balance===0,grant:ms?{id:'g'+calls.length,ms,expiresAt:now+15000,localDate:'2026-10-18'}:null}]};}});
  const input={media,contentId:'video',matching:true,canPlay:true,participantIds:['child'],supervised:false};
- return {controller,media,calls,input,get state(){return state;},advance(ms){now+=ms;controller.tick();},offline(){fail=true;},async flush(){await controller.pending;},spent:()=>900000-balance};
+ return {controller,media,calls,input,get state(){return state;},advance(ms){now+=ms;controller.tick();},offline(){fail=true;},exhaust(){balance=0;daily=true;},dailyAllowance(){daily=true;},async flush(){await controller.pending;},spent:()=>900000-balance};
 }
 describe('native playback budget controller',()=>{
  it('acquires before play and spends wall time, not seek distance or playback rate',async()=>{
@@ -145,5 +145,54 @@ describe('budget under another hold, timeouts and the admin override', () => {
   status.forEach((s,i)=>{ if(i>0) expect(s[0]).toBe(s[2]!==status[i-1][2]?'info':'debug'); });
   // Each line is a change: never the same status twice in a row.
   status.slice(1).forEach((s,i)=>expect(s[1]!==status[i][1]||s[2]!==status[i][2]).toBe(true));
+ });
+ // 2026-12-09: each drop of the supervisor's watch paused the video.
+ it('starts the timer without pausing when the supervisor drops, and stops it without pausing when they return',async()=>{
+ const supervisedInput=h=>({...h.input,participantIds:['child','parent'],supervised:true});
+ const h=harness();h.dailyAllowance();h.controller.update(supervisedInput(h));await h.flush();await h.media.play();
+ let pauses=0;h.media.addEventListener('pause',()=>pauses++);
+ h.controller.update(h.input);expect(h.media.paused).toBe(false);expect(h.state.blocked).toBe(false);
+ h.advance(700);await h.flush();h.advance(1000);
+ h.controller.update(supervisedInput(h));await h.flush();
+ expect(pauses).toBe(0);expect(h.media.paused).toBe(false);expect(h.spent()).toBe(1700);
+ });
+ const withParent=h=>({...h.input,participantIds:['child','parent'],supervised:true});
+ it('an old manual pause does not keep the video stopped after a later supervisor drop',async()=>{
+ const h=harness();h.controller.update(h.input);await h.flush();await h.media.play();h.media.pause();await h.flush();
+ h.controller.update(withParent(h));await h.flush();await h.media.play();
+ h.controller.update(h.input);await h.flush();
+ expect(h.media.paused).toBe(false);
+ });
+ it('never reports an endless balance while playing without a grant',async()=>{
+ const h=harness();h.controller.update(withParent(h));await h.flush();await h.media.play();
+ h.controller.update(h.input);expect(Number.isFinite(h.state.remainingMs)).toBe(true);await h.flush();
+ });
+ it('does not pause when the supervisor drops while a request is already in flight',async()=>{
+ const h=harness();h.dailyAllowance();h.controller.update(withParent(h));await h.flush();await h.media.play();
+ let pauses=0;h.media.addEventListener('pause',()=>pauses++);
+ h.controller.update({...withParent(h),participantIds:['child','parent','second']});h.controller.update(h.input);
+ for(let i=0;i<4;i++)await h.flush();
+ expect(pauses).toBe(0);expect(h.media.paused).toBe(false);expect(h.state.blocked).toBe(false);
+ });
+ it('does not pause when another rider joins or drops during metered playback',async()=>{
+ const h=harness();h.controller.update(h.input);await h.flush();await h.media.play();
+ let pauses=0;h.media.addEventListener('pause',()=>pauses++);
+ h.advance(1000);h.controller.update({...h.input,participantIds:['child','second']});await h.flush();
+ expect(pauses).toBe(0);expect(h.media.paused).toBe(false);
+ });
+ it('pauses once the answer says the day is used up',async()=>{
+ const h=harness();h.exhaust();h.controller.update({...h.input,participantIds:['child','parent'],supervised:true});await h.flush();
+ await h.media.play();h.exhaust();h.controller.update(h.input);await h.flush();
+ expect(h.media.paused).toBe(true);expect(h.state).toMatchObject({blocked:true,status:'exhausted'});
+ });
+ it('with the day used up, a supervisor who just dropped does not pause the video until the hold ends',async()=>{
+ const supervisedInput=h=>({...h.input,participantIds:['child','parent'],supervised:true});
+ const h=harness();h.controller.update(supervisedInput(h));await h.flush();await h.media.play();
+ h.exhaust();h.controller.update({...h.input,supervisorRecent:true});await h.flush();
+ h.advance(6000);await h.flush();
+ expect(h.media.paused).toBe(false);expect(h.state.blocked).toBe(false);
+ h.controller.update({...h.input,supervisorRecent:false});await h.flush();
+ expect(h.media.paused).toBe(true);expect(h.state.blocked).toBe(true);
+ h.controller.update(supervisedInput(h));await h.flush();expect(h.media.paused).toBe(false);
  });
 });
