@@ -57,10 +57,10 @@ line as it is walked.
 3. **Views and links** (B, B2).
 4. **Tiles, shortcuts and widgets**, warm and then cold (C1 to C11), including a
    one-action button on a cold process (C7) and "On my way" (C10).
-5. **Quick inputs, online**: Journal and Meal by voice (F1, F2, F18), Journal note
-   and Meal note (F2.1, F2.2, F2.10), Meal photo (F3.1, F3.2).
+5. **Quick inputs, online**: Journal and Log Intake (Voice) (F1, F2, F18), Journal note
+   and Log Intake (Text) (F2.1, F2.2, F2.10), Log Intake (Photo) (F3.1, F3.2).
 6. **Quick inputs, offline**, airplane mode on and then off: F7 (Journal voice),
-   F18b (Meal voice), F2.8 (Journal note), F2.11 (Meal note), F3.3 (Meal photo).
+   F18b (Log Intake (Voice)), F2.8 (Journal note), F2.11 (Log Intake (Text)), F3.3 (Log Intake (Photo)).
    The rest of F, F2 and F3 after that, as time allows.
 7. **Notifications** (G).
 8. **Playback and pinning**: D, then D3 1 to 14 (pin a playlist from the Media
@@ -152,22 +152,22 @@ From the plan's list of what was unverified; each is answered only on the phone.
 
 ## C. One-tap surfaces, warm and cold
 
-1. Long-press the app icon: Journal, Meal, Meal photo, Journal note (a launcher
+1. Long-press the app icon: Journal, Log Intake (Voice), Log Intake (Photo), Journal note (a launcher
    shows about four; record how many this one shows). Each does its thing.
    Drag one to the home screen (a pinned shortcut), force-stop the app, and tap
    it: it works on the cold start and again a few minutes later, after the key
    has been replaced.
 2. Add the "Daylight 1" tile. It reads "Journal". Tap it unlocked, and from the
    lock screen (it asks for the unlock first). "Daylight 2" to "Daylight 4" read
-   "Meal", "Meal photo" and "Journal note".
-3. Add the "Daylight actions" widget. Four buttons (Journal, Meal, Meal photo,
-   Media), each works. There is no Feed button anywhere.
+   "Log Intake (Voice)", "Log Intake (Photo)" and "Journal note".
+3. Add the "Daylight actions" widget. Four buttons (Journal, Log Intake (Voice),
+   Log Intake (Photo), Media), each works. There is no Feed button anywhere.
 4. Cold: `adb shell am force-stop dev.daylightstation.daylight.phone`, then tap the widget's
    Media button. The page opens within the wait, or "Daylight is still starting"
    shows and the next tap works.
 
 5. Add a "Daylight button" widget (one cell). The chooser opens and lists Journal,
-   Meal, Meal photo, Journal note, Meal note, Media, Call, On my way. Pick Journal: the
+   Log Intake (Voice), Log Intake (Photo), Journal note, Log Intake (Text), Media, Call, On my way. Pick Journal: the
    button shows a microphone and "Journal", and a tap opens the recorder. Record
    whether the launcher offered the widget at one cell and what it looks like.
 6. Back out of the chooser without picking: no widget is placed.
