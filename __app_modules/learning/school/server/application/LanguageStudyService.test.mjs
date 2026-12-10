@@ -1415,6 +1415,15 @@ describe('day size — stretch', () => {
     expect(() => plain.chooseDaySize({ ...args, sentences: 2 })).toThrow(/does not offer/);
   });
 
+  it('tells the picker what a pick commits to when reviews are spaced', () => {
+    const svc = makeService(new FakeDatastore(), AT, {
+      readProgramEnrollment: () => ({ ...stretchEnrollment, catchUp: 2 }),
+    });
+    const day = svc.getDay({ ...args, capabilities: EQUIPPED });
+    expect(day.daySize).toMatchObject({ followUpDays: 3, reviewsWaiting: 0 });
+    expect(day.waiting).toEqual({});
+  });
+
   it('announces the finished day with its size and bonus', () => {
     const eventBus = { publish: vi.fn() };
     const svc = makeService(new FakeDatastore(), AT, {

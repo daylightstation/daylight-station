@@ -11,7 +11,7 @@ export {
   chainFor, nextRung, graduationEdges, creditChain,
 } from "./ladder.mjs";
 
-export { buildDayQueue, summarizeQueue } from "./dayQueue.mjs";
+export { buildDayQueue, buildDayPlan, summarizeQueue } from "./dayQueue.mjs";
 export { shouldRollDay, studyDayIndex } from "./rollover.mjs";
 export { normalize, editDistance, accuracy, isCloseEnough, CLOSE_ENOUGH } from "./transcription.mjs";
 export { validateCorpus, indexBySeq } from "./corpus.mjs";

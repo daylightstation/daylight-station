@@ -8,7 +8,7 @@
  * staying faithful to the evidence.
  */
 import { describe, it, expect } from 'vitest';
-import { buildDayQueue, summarizeQueue } from "./dayQueue.mjs";
+import { buildDayQueue, buildDayPlan, summarizeQueue } from "./dayQueue.mjs";
 
 const KOREAN = { source: 'EN', target: 'KR' };
 const FULLY_EQUIPPED = { microphone: true, textInput: ['EN', 'KR'] };
@@ -464,5 +464,55 @@ describe('warm-up fill', () => {
   it('leaves credited entries in their original shape', () => {
     const credited = build([], 1).filter((e) => !e.practice);
     for (const entry of credited) expect(entry).not.toHaveProperty('practice');
+  });
+});
+
+/**
+ * Spaced reviews (`catchUp`): every on-time review is served whatever the
+ * day's size, so a sentence climbs on consecutive study days; late ones drain
+ * `catchUp` per rung per day, oldest first.
+ */
+describe('spaced reviews (catchUp)', () => {
+  const at = (queue, rung) => credited(queue).filter((e) => e.rung === rung);
+  // Day 10: five cleared repetition yesterday (on time), four cleared it on
+  // days 7 and 8 and are still owed dictation (late).
+  const log = [
+    ...[1, 2].map((seq) => ev(seq, 'repetition', 7)),
+    ...[3, 4].map((seq) => ev(seq, 'repetition', 8)),
+    ...[10, 11, 12, 13, 14].map((seq) => ev(seq, 'repetition', 9)),
+  ];
+  const plan = (over = {}) => buildDayPlan({
+    log, day: 10, dailyLimit: 3, corpusSize: 100,
+    capabilities: FULLY_EQUIPPED, languages: KOREAN, catchUp: 2, ...over,
+  });
+
+  it('serves every on-time review even above the day size, then catchUp late, oldest first', () => {
+    const { queue, waiting } = plan();
+    expect(at(queue, 'dictation').map((e) => e.seq)).toEqual([10, 11, 12, 13, 14, 1, 2]);
+    expect(at(queue, 'dictation').filter((e) => e.late).map((e) => e.seq)).toEqual([1, 2]);
+    expect(waiting).toEqual({ dictation: 2 });
+  });
+
+  it('counts late ones finished today against the room, and keeps them shown', () => {
+    const { queue, waiting } = plan({ log: [...log, ev(1, 'dictation', 10)] });
+    const dictation = at(queue, 'dictation');
+    expect(dictation.filter((e) => e.late).map(({ seq, done }) => ({ seq, done })))
+      .toEqual([{ seq: 1, done: true }, { seq: 2, done: false }]);
+    expect(waiting).toEqual({ dictation: 2 });
+  });
+
+  it('drains the backlog over the following days', () => {
+    // Day 10 worked its whole dictation list; day 11 takes the last two late.
+    const day10 = [10, 11, 12, 13, 14, 1, 2].map((seq) => ev(seq, 'dictation', 10));
+    const { queue, waiting } = plan({ log: [...log, ...day10], day: 11 });
+    expect(at(queue, 'dictation').map((e) => e.seq)).toEqual([3, 4]);
+    expect(waiting).toEqual({});
+  });
+
+  it('keeps the capped behaviour when catchUp is not set', () => {
+    const queue = buildDayQueue({
+      log, day: 10, dailyLimit: 3, corpusSize: 100, capabilities: FULLY_EQUIPPED, languages: KOREAN,
+    });
+    expect(at(queue, 'dictation').map((e) => e.seq)).toEqual([1, 2, 3]);
   });
 });

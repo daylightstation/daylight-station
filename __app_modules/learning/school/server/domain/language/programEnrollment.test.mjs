@@ -74,4 +74,10 @@ describe('validateProgramEnrollment', () => {
     expect(validateProgramEnrollment({ ...base, stretch: { max: 2 } }, { corpus }).errors[0]).toMatch(/below the minimum day of 3/);
     expect(validateProgramEnrollment(base, { corpus }).enrollment).not.toHaveProperty('stretch');
   });
+
+  it('carries catchUp through and rejects a non-positive one', () => {
+    const base = { programId: 'sentence-ladder', corpusId: 'glossika-korean', lessonSize: 12 };
+    expect(validateProgramEnrollment({ ...base, catchUp: 2 }, { corpus }).enrollment.catchUp).toBe(2);
+    expect(validateProgramEnrollment({ ...base, catchUp: 0 }, { corpus }).errors).toContain('catchUp must be an integer >= 1');
+  });
 });
