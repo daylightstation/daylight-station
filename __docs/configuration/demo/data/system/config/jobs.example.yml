@@ -1,0 +1,4 @@
+# Scheduled jobs (harvesters, media fetches). The demo household runs none:
+# every job reaches an outside service. An empty list tells the scheduler
+# that is deliberate.
+[]

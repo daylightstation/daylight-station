@@ -22,6 +22,9 @@ export class YamlJobDatastore extends IJobDatastore {
   #dataService;
   #logger;
   #jobsCache = null;
+  // The scheduler polls every few seconds; a missing jobs file is reported
+  // once, and re-reported only after jobs have been found and lost again.
+  #missingReported = false;
 
   constructor({ dataService, logger = console }) {
     super();
@@ -52,13 +55,17 @@ export class YamlJobDatastore extends IJobDatastore {
         this.#logger.info?.('scheduler.jobStore.loaded', {
           count: jobsData.length
         });
+        this.#missingReported = false;
         this.#jobsCache = jobsData.map(j => Job.fromObject(j));
         return this.#jobsCache;
       }
 
-      this.#logger.warn?.('scheduler.jobStore.missing', {
-        message: 'No job definitions found'
-      });
+      if (!this.#missingReported) {
+        this.#missingReported = true;
+        this.#logger.warn?.('scheduler.jobStore.missing', {
+          message: 'No job definitions found'
+        });
+      }
       return [];
     } catch (error) {
       this.#logger.error?.('scheduler.jobStore.error', { error: error.message });
