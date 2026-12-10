@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import "./PianoLessonSittingsPanel.scss";
 import { pianoLearningApi } from "../learning.mjs";
-import { usePanelFetch, PanelFrame, useTeacherWrite } from "../../../school/browser/teacher-panel.mjs";
+import { usePanelFetch, PanelFrame, useTeacherWrite, SchoolButton, SchoolDialogFrame } from "../../../school/browser/teacher-panel.mjs";
 
 async function load(learnerId) {
   const [programs, assignment] = await Promise.all([
@@ -11,7 +12,7 @@ async function load(learnerId) {
   return { ok: true, status: 200, data: { programs: programs.data?.programs ?? [], assignment: assignment.data ?? {} } };
 }
 
-export default function PianoProgramsPanel({ learnerId }) {
+export default function PianoProgramsPanel({ learnerId, learnerName }) {
   const record = usePanelFetch(() => load(learnerId), {
     deps: [learnerId], panel: 'piano-programs', notFoundAs: 'unavailable',
     isEmpty: (data) => !(data?.programs ?? []).length,
@@ -21,45 +22,83 @@ export default function PianoProgramsPanel({ learnerId }) {
   const [draft, setDraft] = useState([]);
   const assignment = record.data?.assignment ?? { programs: [], updatedAt: null };
 
-  const edit = () => { setDraft(assignment.programs ?? []); setEditing(true); };
+  const trigger = useRef(null);
+  const baseline = useRef(null);
+  const edit = (event) => {
+    trigger.current = event.currentTarget;
+    baseline.current = assignment.updatedAt ?? null;
+    setDraft(assignment.programs ?? []);
+    setEditing(true);
+  };
   const toggle = (id) => setDraft((current) => current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]);
+  const move = (id, direction) => setDraft((current) => {
+    const index = current.indexOf(id);
+    const next = index + direction;
+    if (index < 0 || next < 0 || next >= current.length) return current;
+    const updated = [...current];
+    [updated[index], updated[next]] = [updated[next], updated[index]];
+    return updated;
+  });
+  const programs = record.data?.programs ?? [];
+  const programById = new Map(programs.map((program) => [program.id, program]));
+  const choices = [
+    ...draft.map((id) => programById.get(id) ?? { id, title: id }),
+    ...programs.filter((program) => !draft.includes(program.id)),
+  ];
   const save = () => run('save', ({ actorId, pin }) => pianoLearningApi.putAssignments(learnerId, {
-    programs: draft, assignedBy: actorId, pin, baseUpdatedAt: assignment.updatedAt ?? null,
+    programs: draft, assignedBy: actorId, pin, baseUpdatedAt: baseline.current,
   }), { onSuccess: () => { setEditing(false); record.retry(); } });
 
   return (
     <PanelFrame title="Piano programs" state={record.state} retry={record.retry}
       unavailableCopy="Piano learning is not installed on this station."
       emptyCopy="No piano programs are published yet.">
-      {record.state === 'ok' && !editing && (
-        <>
+      {record.state === 'ok' && (
+        <div aria-hidden={editing || undefined}>
           {(assignment.programs ?? []).length ? (
             <div className="teacher-assignments">
               <div className="teacher-assignments__group"><h3>Required, in order</h3><ol>{assignment.programs.map((id) => <li key={id}>{record.data.programs.find((program) => program.id === id)?.title ?? id}</li>)}</ol></div>
               {assignment.assignedBy && <p className="teacher-assignments__meta">Assigned by {assignment.assignedBy}</p>}
             </div>
           ) : <p className="teacher-panel__empty">No required piano program. The learner may still start optional programs.</p>}
-          <button type="button" className="teacher-assignments__edit" onClick={edit}>Edit piano programs</button>
-        </>
+          <SchoolButton variant="secondary" type="button" onClick={edit}>Edit piano programs</SchoolButton>
+        </div>
       )}
       {record.state === 'ok' && editing && (
-        <div className="teacher-assignments teacher-assignments--editing">
-          <div className="teacher-assignments__group">
-            <h3>Required programs</h3>
-            {record.data.programs.map((program) => (
-              <label key={program.id} className="teacher-assignments__pick">
-                <input type="checkbox" checked={draft.includes(program.id)} onChange={() => toggle(program.id)} />
-                <span><strong>{program.title}</strong><small>{program.steps.length} steps · {program.subtitle}</small></span>
-              </label>
-            ))}
-          </div>
-          <p className="teacher-assignments__meta">Checked programs appear as required work in this order.</p>
-          <div className="teacher-assignments__actions">
-            <button type="button" disabled={busy === 'save'} onClick={save}>Save</button>
-            <button type="button" onClick={() => setEditing(false)}>Cancel</button>
-          </div>
-          {errors.save && <p className="teacher-panel__error">{errors.save}</p>}
-        </div>
+        <SchoolDialogFrame title="Edit piano programs" description={learnerName} closeLabel="Cancel"
+          className="teacher-course-editor" closeDisabled={busy === 'save'} returnFocusRef={trigger}
+          onClose={() => setEditing(false)}
+          actions={<SchoolButton variant="primary" type="button" disabled={busy === 'save'} onClick={save}>Save</SchoolButton>}
+        >
+          <fieldset className="piano-program-picker">
+            <legend>Required programs</legend>
+            <p>Use the arrows to change the order of required programs.</p>
+            {choices.map((program) => {
+              const position = draft.indexOf(program.id);
+              const steps = program.steps?.length;
+              return (
+                <div key={program.id} className="piano-program-picker__row">
+                  <label className="teacher-assignments__pick">
+                    <input type="checkbox" checked={position >= 0} onChange={() => toggle(program.id)} />
+                    <span>
+                      <strong>{position >= 0 && `${position + 1}. `}{program.title}</strong>
+                      {steps != null && <small>{steps} {steps === 1 ? 'step' : 'steps'}{program.subtitle ? ` · ${program.subtitle}` : ''}</small>}
+                    </span>
+                  </label>
+                  {position >= 0 && draft.length > 1 && (
+                    <div className="piano-program-picker__order">
+                      <SchoolButton variant="secondary" density="compact" type="button" aria-label={`Move ${program.title} up`}
+                        disabled={position === 0} onClick={() => move(program.id, -1)}>↑</SchoolButton>
+                      <SchoolButton variant="secondary" density="compact" type="button" aria-label={`Move ${program.title} down`}
+                        disabled={position === draft.length - 1} onClick={() => move(program.id, 1)}>↓</SchoolButton>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </fieldset>
+          {errors.save && <p className="teacher-panel__error" role="alert">{errors.save}</p>}
+        </SchoolDialogFrame>
       )}
     </PanelFrame>
   );

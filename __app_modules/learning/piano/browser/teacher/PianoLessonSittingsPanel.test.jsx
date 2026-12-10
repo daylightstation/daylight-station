@@ -48,15 +48,15 @@ describe('PianoLessonSittingsPanel', () => {
   });
 
   it('the Ladder column: peak rung and minimal check-ins, warned past one scale', async () => {
-    expect(lessonSittingRow(row({ peakRung: 3, minimalCheckIns: 2 })).ladder).toEqual({ text: 'peak hands together · 2 minimal', warn: true });
+    expect(lessonSittingRow(row({ peakRung: 3, minimalCheckIns: 2 })).ladder).toEqual({ text: 'peak hands together · 2 check-ins with no playing', warn: true });
     expect(lessonSittingRow(row({ peakRung: 1, minimalCheckIns: 0 })).ladder).toEqual({ text: 'peak 1 scale', warn: false });
-    expect(lessonSittingRow(row({ peakRung: 4, minimalCheckIns: 5 })).ladder.text).toBe('peak 2 × hands together · 5 minimal');
+    expect(lessonSittingRow(row({ peakRung: 4, minimalCheckIns: 5 })).ladder.text).toBe('peak 2 × hands together · 5 check-ins with no playing');
     expect(lessonSittingRow(row({ checkIns: 0, peakRung: 0 })).ladder).toEqual({ text: '—', warn: false });
     expect(lessonSittingRow(row({ peakRung: undefined, minimalCheckIns: undefined })).ladder).toEqual({ text: 'peak note', warn: false });
     api.lessonSittings.mockResolvedValue({ ok: true, status: 200, data: { sittings: [row({ sittingId: 'w', peakRung: 3, minimalCheckIns: 2 }), row({ sittingId: 'n', peakRung: 1 })] } });
     render(<PianoLessonSittingsPanel learnerId="kid" />);
-    const warned = await screen.findByText('peak hands together · 2 minimal');
-    expect(screen.getByText('Ladder')).toBeTruthy();
+    const warned = await screen.findByText('peak hands together · 2 check-ins with no playing');
+    expect(screen.getAllByText('Ladder')).toHaveLength(2);
     expect(warned.className).toContain('piano-sittings__ladder--warn');
     expect(warned.getAttribute('title')).toBe('Climbed past one scale');
     expect(screen.getByText('peak 1 scale').className).not.toContain('piano-sittings__ladder--warn');

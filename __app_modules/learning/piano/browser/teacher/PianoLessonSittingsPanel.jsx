@@ -42,7 +42,7 @@ function ladderOf(row) {
   const r = Math.trunc(Number(row.peakRung));
   const peak = Number.isFinite(r) ? Math.max(0, Math.min(RUNG_LABEL.length - 1, r)) : 0;
   const minimal = Math.max(0, Math.trunc(Number(row.minimalCheckIns)) || 0);
-  return { text: `peak ${RUNG_LABEL[peak]}${minimal ? ` · ${minimal} minimal` : ''}`, warn: peak >= LADDER_WARN_RUNG };
+  return { text: `peak ${RUNG_LABEL[peak]}${minimal ? ` · ${minimal} check-ins with no playing` : ''}`, warn: peak >= LADDER_WARN_RUNG };
 }
 
 /** The teacher's view of each piano lesson sitting: the silent good-faith score, check-ins, the presence ladder, warm-up and outcome. */
@@ -73,22 +73,30 @@ export default function PianoLessonSittingsPanel({ learnerId }) {
       unavailableCopy="Piano lessons are not installed on this station."
       emptyCopy="No piano lessons in the last two weeks.">
       {record.state === 'ok' && (
-        <table className="piano-sittings">
-          <thead>
-            <tr><th>When</th><th>Lesson</th><th>Watched</th><th>Score</th><th>Check-ins</th><th>Ladder</th><th>Playing</th><th>Warm-up</th><th>Outcome</th></tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                <td>{r.when}</td><td>{r.lesson}</td><td>{r.watched}</td><td>{r.score}</td>
-                <td>{r.checkIns}</td>
-                <td className={r.ladder.warn ? 'piano-sittings__ladder piano-sittings__ladder--warn' : 'piano-sittings__ladder'}
-                  title={r.ladder.warn ? 'Climbed past one scale' : undefined}>{r.ladder.text}</td>
-                <td>{r.rate}</td><td>{r.drill}</td><td>{r.outcome}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="piano-sittings">
+          {rows.map((r) => (
+            <li key={r.id} className="piano-sittings__card">
+              <div className="piano-sittings__heading">
+                <div><h3>{r.lesson || 'Piano lesson'}</h3><p>{r.when}</p></div>
+                {r.outcome && <strong>{r.outcome}</strong>}
+              </div>
+              <dl className="piano-sittings__metrics">
+                <div><dt>Watched</dt><dd>{r.watched}</dd></div>
+                <div><dt>Score</dt><dd>{r.score}</dd></div>
+              </dl>
+              <details className="piano-sittings__details" open={r.ladder.warn || undefined}>
+                <summary>Practice details</summary>
+                <dl className="piano-sittings__metrics">
+                  <div><dt>Check-ins</dt><dd>{r.checkIns}</dd></div>
+                  <div><dt>Ladder</dt><dd className={r.ladder.warn ? 'piano-sittings__ladder--warn' : undefined}
+                    title={r.ladder.warn ? 'Climbed past one scale' : undefined}>{r.ladder.text}</dd></div>
+                  <div><dt>Notes played</dt><dd>{r.rate}</dd></div>
+                  <div><dt>Warm-up</dt><dd>{r.drill}</dd></div>
+                </dl>
+              </details>
+            </li>
+          ))}
+        </ul>
       )}
     </PanelFrame>
   );
