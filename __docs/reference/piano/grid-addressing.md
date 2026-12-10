@@ -439,152 +439,7 @@ an explicit hold, so a player who needs stability gets it regardless of what the
 | Dimension | Status | Lives in |
 |---|---|---|
 | Vocabulary staff/chords/names | **Resolved from config**, layered | `addressing/dimensions.js`, `resolveAddressing.js` |
-| Clef pair | **Implemented** — material per pair, and the axis split is DERIVED from the scheme rather than fixed at middle C | `materialFor`, `splitFor` |
-| Cardinality | 1 / 2 / 3–4 | constrained by vocabulary |
-| Pitch tier | 0–5 | 6 |
-| Ordering | sequential / shuffled | 2 |
-| Cadence | never / each_game / each_turn | 3 |
-| Per-axis independence | X and Y chosen separately | ×(the above, squared, for tier + ordering) |
-
-Ignoring per-axis independence: `staff (3 clef-relevant) × 6 tiers × 2 orderings × 3 cadences = 108`
-staff configurations, plus `6 tiers × 2 × 3 = 36` chord configurations, plus the `names` rung. Call it
-**~150 distinct addressing setups per game.**
-
-With independent axes (tier and ordering chosen per axis) that becomes roughly
-`6² × 2² × 3 = 432` per vocabulary — which is precisely why this needs to be a small set of *named
-rungs* rather than a settings screen with nine dropdowns. Nobody is going to hand-pick from 432.
-
----
-
-## 5. The configuration surface
-
-**Implemented.** `game-platform/addressing/` resolves it; `DataServicePianoGameRepository` deep-merges
-the layers that feed it.
-
-```yaml
-addressing:
-  # ── the fork ──────────────────────────────────────────────────────────
-  vocabulary: staff            # staff | chords | names
-
-  # ── staff only ────────────────────────────────────────────────────────
-  clefs: grand                 # grand | treble-only | bass-only | inverted
-
-  # ── per axis, because they genuinely differ ───────────────────────────
-  x:
-    tier: 2                    # 0-5, see §3.4
-    order: sequential          # sequential | reverse | shuffled
-  y:
-    tier: 2
-    order: sequential
-
-  # ── when the map moves ────────────────────────────────────────────────
-  shuffle: never               # never | each_game | each_turn
-
-  # ── chords only ───────────────────────────────────────────────────────
-  inversions: any              # any | root | named
-
-  # ── the escape hatch: an explicit scheme always wins ──────────────────
-  # Validated by validateChordScheme / validateStaffScheme; an invalid
-  # scheme is REJECTED and reported, never silently partially applied.
-  scheme: null
-
-  ladder:
-    unlocked_through: 4        # the highest rung this player has earned
-    pinned: null               # or a rung number, to hold a player still
-```
-
-### The layers
-
-```
-  house default  →  the game's YAML  →  the ladder rung  →  this player
-  ADDRESSING_DEFAULTS   config/{game}.yml    ADDRESSING_RUNGS   users/{id}/apps/{game}/config.yml
-```
-
-Every layer states **only what it changes**, and every dimension is independently overridable at
-every layer. That last clause is the whole requirement and it is enforced in two places:
-
-- **`resolveAddressing`** merges per key, and per axis within `x`/`y`. Setting `x.tier` keeps
-  `x.order`, both `y` keys, and every scalar dimension from the layers beneath.
-- **`DataServicePianoGameRepository.readConfig` / `writeConfig`** deep-merge rather than spread. This
-  was a real defect: a spread replaced a nested block wholesale, so a player overriding one addressing
-  dimension silently discarded the household's vocabulary, clefs, cadence and other axis.
-  (`mergeChessConfig` had the same defect for its `addressing` block, with the same fix.)
-
-**One dimension is exempt from the rung layer: `vocabulary`.** The ladder is a difficulty ladder,
-not a notation switch — a rung may move tiers, ordering, cadence, clefs and inversions, but when
-the game's YAML or the player has stated a vocabulary, the rung's is dropped (with a note). A board
-configured for chords climbs in chords: wider roots, shuffles, accidentals — never a different
-notation because the ladder file says rung 3. A rung's vocabulary applies only when no lower layer
-stated one.
-
-`pinned` is the "always keep it sequential, never shuffle, basic root notes" case: an explicit hold
-that beats the earned rung, so a player who needs stability gets it regardless of what they have
-unlocked.
-
-### What happens to a bad value
-
-Nothing is passed through unexamined, because a board built from a half-applied scheme has squares
-that no key can address — which from the player's chair is indistinguishable from a broken game.
-
-| Input | Result |
-|---|---|
-| `vocabulary: staves` | Dropped, falls through to the layer beneath, reason recorded in `notes` |
-| `x: { tier: 99 }` | Dropped with a reason |
-| `x: { tier: 0 }` on an 8-wide axis | **Raised** to the lowest tier whose pool fills the axis, with a reason — a five-note pool would leave three files unaddressable |
-| `inversions: named` on `vocabulary: staff` | Reported as `any` (a two-note address has no inversion), while the player's setting is preserved under `configured` so switching back to chords restores it |
-| An invalid explicit `scheme` | **Refused**, `source: 'rejected-explicit'`, errors returned, a built scheme handed back so the game still runs |
-
-## 6. The addressing ladder
-
-The knobs above compose into rungs. This is the deliverable the request is really after: a
-**second ladder, orthogonal to the opponent ladder**, so difficulty can rise on either axis alone.
-
-| Rung | Vocabulary | Material | Ordering | Cadence | Inversions | What it drills |
-|---|---|---|---|---|---|---|
-| 1 | `names` | tier 0 | sequential | never | — | Where the keys are |
-| 2 | `staff` treble-only | tier 1 | sequential | never | — | Reading one clef |
-| 3 | `staff` grand | tier 2 | sequential | never | — | Both clefs, hands split |
-| 4 | `staff` grand | tier 2 | **reverse** | never | — | The scale read downward — intervals intact |
-| 5 | `staff` grand | tier 2 | shuffled | each_game | — | Reading, not memorising |
-| 6 | `staff` grand | tier 3 | shuffled | each_game | — | Accidentals |
-| 7 | `staff` grand | tier 4 | shuffled | **each_turn** | — | Key signatures, live |
-| 8 | `chords` | tier 0 | sequential | never | any | Spelling a triad |
-| 9 | `chords` | tier 2 | sequential | never | any | The full vocabulary *(today's chess default)* |
-| 10 | `chords` | tier 2 | sequential | never | **root** | Knowing which note is the root |
-| 11 | `chords` | tier 2 | shuffled | each_game | root | Spelling, not memorising |
-| 12 | `chords` | tier 2 | shuffled | each_game | **named** | Slash chords |
-| 13 | `chords` | tier 4 | shuffled | each_turn | named | Everything at once |
-
-A rung is a partial config: it states only what it changes, so anything it leaves out falls through
-to the game's YAML and the house default. Every rung is asserted to build a valid scheme
-(`resolveAddressing.test.js`), so a rung that names an illegal vocabulary fails the suite rather than
-the player.
-
-Promotion should key off **addressing accuracy**, not game results — rejected addresses per move,
-time-to-first-correct-address, and how often the rim had to be read. Those are different signals from
-"did you win", and conflating them is what makes the current single ladder unable to serve both a
-strong reader who is a weak player and the reverse.
-
-Config then reads as a floor and a ceiling per user, exactly like the opponent ladder:
-
-```yaml
-addressing:
-  ladder:
-    unlocked_through: 4        # the highest rung this player has earned
-    pinned: null               # or a rung number, to hold a player still
-```
-
-`pinned` is the "always keep it sequential, never shuffle, basic root notes" case from the request:
-an explicit hold, so a player who needs stability gets it regardless of what they have earned.
-
----
-
-## 7. Where the code stands today
-
-| Dimension | Status | Lives in |
-|---|---|---|
-| Vocabulary staff/chords/names | **Resolved from config**, layered | `addressing/dimensions.js`, `resolveAddressing.js` |
-| Clef pair | Named and resolvable; the staff builder still emits `grand` material | `dimensions.js` `CLEF_PAIRS` |
+| Clef pair | **Implemented** — the staff builder emits material for all four pairs (`grand`, `treble-only`, `bass-only`, `inverted`), and the axis split is derived from the scheme rather than fixed at middle C. The managed layer (§12) still hands boards `grand` only | `materialFor`, `splitFor`, `dimensions.js` `CLEF_PAIRS` |
 | Cardinality | Per-game constant | each game |
 | Pitch tier | **Implemented**, 6 tiers per vocabulary, per axis | `STAFF_TIERS`, `CHORD_TIERS` |
 | Ordering (incl. `reverse`) | **Implemented**, per axis | `buildScheme.js` `axisValues` |
@@ -595,6 +450,7 @@ an explicit hold, so a player who needs stability gets it regardless of what the
 | Layered override | **Implemented** front and back; deep-merged at the repository | `resolveAddressing`, `DataServicePianoGameRepository` |
 | Addressing ladder | **Defined** (13 rungs, all asserted buildable) with its own promotion signal and a rung picker in settings | `ADDRESSING_RUNGS`, `addressingProgress.js`, `GameStepper` |
 | Games consuming it | **Wired** — all three build their schemes through the resolver | `useAddressing`, each game's configured overrides |
+| Action games (no board) | **Wired** for 2048 — a reading level, not a scheme: four prompts re-dealt after every move, level fixed for the game (§12) | `readingLevelFor`, `dealPrompts`, `usePromptBindings`, `ActionStaff` |
 
 ### How each game is wired
 
@@ -693,13 +549,102 @@ addressing:
 Nothing in this document is unimplemented, unwired, or unexercised. The rung control, the reading
 ladder, the re-deal notice and the settings sheet are the same on all three boards.
 
-## 12. Managed daily and in-game pressure
+## 12. Managed daily pressure and reading levels
 
-`gameAddressing` fixes each learner's vocabulary across Chess, Checkers, and Connect Four while
-letting its difficulty rise on two independent axes: completed board games in the current study
-day and completed human moves in the current game. Opponent strength remains unrelated. The
-managed layer wins over legacy per-game vocabulary settings, so a staff learner never crosses into
-chords merely because an old ladder rung did.
+`gameAddressing` is the one per-child block. It fixes what each learner reads, across the board
+games (Chess, Checkers, Connect Four) and the action games that deal reading prompts (2048 today),
+and lets the difficulty rise with **completed games in the current study day only**. Moves inside a
+game never raise it: the level is decided when a game starts and held for the whole game (see the
+2026-09-11 note in `managedAddressing.js`). Opponent strength remains unrelated. The managed layer
+wins over legacy per-game vocabulary settings, so a staff learner never crosses into chords merely
+because an old ladder rung did.
+
+A game counts toward the day when the server records it as finished with a result
+(`PianoBoardGameDayService`): Chess, Checkers, Connect Four, and 2048. A 2048 run counts only when it
+ended in a win or a loss **and** had at least 50 moves, because a solo game has no opponent to end
+it and leaving early must not count. Abandoned games count nothing.
+
+### The keys
+
+```yaml
+gameAddressing:
+  enabled: true                  # off: boards keep their own config; action games use the code floor
+  dailyEscalation: { enabled, steps: [{ completedGames, offset }] }   # as before
+  cadence: { order, shuffle }    # how board maps move; boards only
+  defaults:                      # household-wide reading settings
+    vocabulary: staff            # staff | chords
+    startStage: 0                # 0-5
+    maxTexture: triad            # single | dyad | triad (staff only; a ceiling)
+    clefs: grand                 # grand | treble-only | bass-only (action games only, see below)
+  games:
+    tiles-2048:                  # per game, any learner
+      stageOffset: -1            # signed; added to the stage
+      maxTexture: dyad
+  users:
+    <learnerId>:
+      vocabulary: staff
+      startStage: 2
+      maxTexture: dyad
+      clefs: treble-only
+      games:
+        tiles-2048: { stageOffset: 1 }
+```
+
+**Precedence, key by key** (`readingSettings.js`): the code floor (staff, stage 0, `grand`, no cap,
+offset 0), then `defaults`, then `games.<gameId>`, then `users.<id>`, then `users.<id>.games.<gameId>`.
+A later layer replaces only the keys it states; a value that cannot be read (an unknown vocabulary,
+`startStage: many`) is dropped, so the layer beneath applies. The stage is then
+`startStage + the day's climb + stageOffset`, held inside 0-5, and `maxTexture` caps it last (a
+`single` ceiling still lets the stage climb into single notes with sharps and flats). `maxTexture`
+caps staff stages only; chord stages carry no texture.
+
+**Who gets which layers:**
+
+| Player | Board games | Action games |
+|---|---|---|
+| `enabled` not `true` | today's per-game config, untouched | the code floor |
+| guest, or no `users` entry | today's per-game config, untouched | floor + `defaults` + `games.<id>`, no daily climb |
+| `users.<id>` with `enabled: false` | as no entry | as no entry |
+| `users.<id>` entry | managed: all five layers plus the daily climb | all five layers plus the daily climb |
+
+**`defaults` reaches the board games too.** For any learner who has a `users` entry,
+`gameAddressing.defaults` (and `games.chess`, `games.checkers`, `games.connect-four`) feeds Chess,
+Checkers and Connect Four as well as the action games. A `defaults.vocabulary`, `startStage` or
+`maxTexture` therefore changes what that learner reads on the boards, even if their own entry does
+not state it. A board is managed only when some layer states a vocabulary; with none stated, the
+board keeps its own config.
+
+### Stages
+
+One stage number, 0-5, means the same skill on boards and on action tiles.
+
+| Stage | Staff | Chords on a board (rung) | Chords on an action tile |
+|---|---|---|---|
+| 0 | single notes, naturals | 8 | first triads, any voicing |
+| 1 | single notes, sharps and flats | 9 | full vocabulary, any voicing |
+| 2 | dyads, naturals | 10 | root in the bass |
+| 3 | dyads, sharps and flats | 11 | root in the bass |
+| 4 | triads, naturals | 12 | named bass, e.g. `Cm/G` |
+| 5 | triads, sharps and flats | 13 | black roots, named bass |
+
+Board chord rungs differ partly by map order and cadence, which means nothing on a tile, so the
+tile stages 2 and 3 are the same ask.
+
+### Clefs: boards ignore a single clef
+
+`clefs` is honoured by **action games only**. A board needs two non-overlapping note sets, one per
+hand, so a board given `treble-only` or `bass-only` keeps `grand` and logs
+`piano.addressing.clefs-ignored`; its map and the checkers hand split are unchanged. (The staff
+builder can make single-clef material, §7, but that material shifts one axis by 14 semitones, which
+puts sharps into the naturals stage and runs off the staff. Single-clef sets made for boards are a
+later job.) `inverted` reads as `grand` on an action tile.
+
+On an action tile, `grand` deals left and down on the bass staff (left hand) and up and right on the
+treble staff; a single clef deals all four from that clef. `dealPrompts` keeps the four prompts
+distinct, never lets one prompt's notes sit inside another's, keeps dyads and triads within one
+hand, and does not give a slot the same prompt twice running.
+
+### Board staff shapes
 
 Staff pressure ends in dyad and triad address tokens. Each token is validated as one to three
 distinct MIDI notes within a perfect fifth, and the two board axes must occupy disjoint registers.
