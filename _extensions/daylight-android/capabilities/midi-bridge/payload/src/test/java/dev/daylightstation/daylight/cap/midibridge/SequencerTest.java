@@ -243,4 +243,106 @@ public class SequencerTest {
         seq.step(clock.nanos);
         assertEquals("90 3C 50", port.writes.get(0));
     }
+
+    // ── keep, open takes, queue, trim (2026-12-09) ─────────────────────────────
+
+    @Test public void pauseAndStopLeaveTheKeptPitchesSounding() throws Exception {
+        seq.load("tok", "demo", 0, 1, rows(new int[]{0, 0x90, 60, 80}, new int[]{0, 0x90, 64, 80}, new int[]{5000, 0x80, 60, 0}, new int[]{5000, 0x80, 64, 0}));
+        seq.play("tok", null, null);
+        runUntil(100);
+        port.writes.clear();
+        seq.pause("tok", new int[]{60});
+        assertEquals(List.of("80 40 00"), port.writes);   // 64 released, 60 left to the page
+        assertEquals(0, seq.heldCount());
+        seq.play("tok", null, null);
+        port.writes.clear();
+        seq.stop("tok", new int[]{60, 64});
+        assertTrue(port.writes.isEmpty());
+    }
+
+    @Test public void anOpenTakeWaitsAtItsEndAndQueuedRowsPlayOnTheSameAnchor() throws Exception {
+        JSONObject loaded = seq.load("tok", "bars", 0, 1, rows(new int[]{0, 0x90, 60, 80}, new int[]{400, 0x80, 60, 0}), true);
+        assertTrue(loaded.getBoolean("open"));
+        seq.play("tok", null, null);
+        runUntil(1000);
+        assertEquals(Sequencer.State.PLAYING, seq.state());        // past its last row, still playing
+        JSONObject q = seq.queue("tok", "bars", rows(new int[]{1500, 0x90, 62, 70}, new int[]{1900, 0x80, 62, 0}), false);
+        assertEquals(0, q.getInt("late"));
+        runUntil(3000);
+        assertEquals(List.of(0L, 400L, 1500L, 1900L), port.at);   // the queued bar landed on the original anchor
+        assertEquals(Sequencer.State.PLAYING, seq.state());
+    }
+
+    @Test public void queuedRowsAlreadyDueFireAtOnceAndAreCountedLate() throws Exception {
+        seq.load("tok", "bars", 0, 1, rows(new int[]{0, 0x90, 60, 80}), true);
+        seq.play("tok", null, null);
+        runUntil(1000);
+        JSONObject q = seq.queue("tok", "bars", rows(new int[]{800, 0x80, 60, 0}, new int[]{1200, 0x90, 62, 70}), false);
+        assertEquals(1, q.getInt("late"));
+        seq.step(clock.nanos);
+        assertEquals("80 3C 00", port.writes.get(port.writes.size() - 1));
+    }
+
+    @Test public void queueRefusesAnotherTakeAndBadRows() throws Exception {
+        seq.load("tok", "bars", 0, 1, rows(new int[]{0, 0x90, 60, 80}), true);
+        assertFalse(seq.queue("tok", "other", rows(new int[]{10, 0x90, 60, 80}), false).getBoolean("ok"));
+        assertFalse(seq.queue("tok", "bars", rows(new int[]{10, 0x10, 60, 80}), false).getBoolean("ok"));
+    }
+
+    @Test public void endingAnOpenTakeLetsItFinishAfterItsLastRow() throws Exception {
+        seq.load("tok", "bars", 0, 1, rows(new int[]{0, 0x90, 60, 80}), true);
+        seq.play("tok", null, null);
+        seq.queue("tok", "bars", rows(new int[]{300, 0x80, 60, 0}), true);
+        runUntil(1000);
+        assertEquals(Sequencer.State.ENDED, seq.state());
+        assertEquals("end", lastFrame("seq.ended").getString("reason"));
+    }
+
+    @Test public void trimDropsWhatHasNotFiredAndClosesWhatWouldHaveSounded() throws Exception {
+        seq.load("tok", "bars", 0, 1, rows(
+                new int[]{0, 0xB0, 64, 127},           // pedal down
+                new int[]{0, 0x90, 60, 80},
+                new int[]{900, 0x90, 64, 80},          // starts before the cut, its off is after
+                new int[]{1500, 0x80, 60, 0},
+                new int[]{1500, 0x80, 64, 0},
+                new int[]{1500, 0xB0, 64, 0},
+                new int[]{1600, 0x90, 67, 80}), true);
+        seq.play("tok", null, null);
+        runUntil(500);
+        JSONObject t = seq.trim("tok", 1000);
+        assertEquals(4, t.getInt("removed"));
+        assertEquals(3, t.getInt("closed"));                 // 60, 64 and the pedal
+        seq.queue("tok", "bars", rows(new int[]{1000, 0x90, 72, 90}), false);
+        port.writes.clear(); port.at.clear();
+        runUntil(2000);
+        assertEquals(List.of("90 40 50", "80 3C 00 80 40 00 B0 40 00 90 48 5A"), port.writes);
+        assertEquals(List.of(900L, 1000L), port.at);
+    }
+
+    @Test public void statusNamesTheFeaturesThePageMayUse() throws Exception {
+        JSONArray f = seq.status().getJSONArray("features");
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < f.length(); i++) names.add(f.getString(i));
+        assertEquals(List.of("keep", "open", "queue", "trim"), names);
+    }
+
+    @Test public void aClosedTakeStillEndsAndClampsAsBefore() throws Exception {
+        seq.load("tok", "take", 0, 1, rows(new int[]{0, 0x90, 60, 80}, new int[]{200, 0x80, 60, 0}));
+        seq.play("tok", null, null);
+        runUntil(1000);
+        assertEquals(Sequencer.State.ENDED, seq.state());
+        assertEquals(200, seq.status().getInt("posMs"));
+    }
+
+    @Test public void anEmptyOpenTakePlaysAndTakesItsRowsAsTheyAreQueued() throws Exception {
+        assertTrue(seq.load("tok", "live", 0, 1, new JSONArray(), true).getBoolean("ok"));
+        assertTrue(seq.play("tok", 0.0, null).getBoolean("ok"));
+        runUntil(200);
+        seq.queue("tok", "live", rows(new int[]{320, 0x99, 37, 100}, new int[]{380, 0x89, 37, 0}), false);
+        runUntil(1000);
+        assertEquals(List.of(320L, 380L), port.at);
+        assertEquals(Sequencer.State.PLAYING, seq.state());
+        seq.stop("tok");
+        assertEquals(Sequencer.State.IDLE, seq.state());
+    }
 }

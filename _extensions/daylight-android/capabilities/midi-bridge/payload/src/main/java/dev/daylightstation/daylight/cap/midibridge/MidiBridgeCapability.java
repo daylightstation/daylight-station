@@ -426,15 +426,20 @@ public final class MidiBridgeCapability implements Capability {
                     case "seq.load": {
                         JSONArray rows = a.optJSONArray("rows");
                         return seq.load(owner, a.optString("id", null), a.optInt("part", 0), a.optInt("parts", 1),
-                                rows == null ? new JSONArray() : rows);
+                                rows == null ? new JSONArray() : rows, a.optBoolean("open", false));
                     }
+                    case "seq.queue": {
+                        JSONArray rows = a.optJSONArray("rows");
+                        return seq.queue(owner, a.optString("id", null), rows == null ? new JSONArray() : rows, a.optBoolean("end", false));
+                    }
+                    case "seq.trim": return seq.trim(owner, a.getDouble("fromMs"));
                     case "seq.play":
                         return seq.play(owner, a.has("fromMs") ? a.getDouble("fromMs") : null,
                                 a.has("speed") ? a.getDouble("speed") : null);
-                    case "seq.pause": return seq.pause(owner);
+                    case "seq.pause": return seq.pause(owner, pitches(a.optJSONArray("keep")));
                     case "seq.seek": return seq.seek(owner, a.getDouble("ms"));
                     case "seq.speed": return seq.setSpeed(owner, a.getDouble("speed"));
-                    case "seq.stop": return seq.stop(owner);
+                    case "seq.stop": return seq.stop(owner, pitches(a.optJSONArray("keep")));
                     case "seq.status": return seq.status();
                     case "rec.start": return recorder.start(owner);
                     case "rec.stop": return recorder.stop(owner);
@@ -444,6 +449,14 @@ public final class MidiBridgeCapability implements Capability {
             } catch (Exception e) {
                 return Replies.err(method + ": " + e.getMessage());
             }
+        }
+
+        /** A JSON array of MIDI pitches, or null. Anything that is not 0..127 is ignored. */
+        private int[] pitches(JSONArray a) {
+            if (a == null) return null;
+            int[] out = new int[a.length()];
+            for (int i = 0; i < a.length(); i++) out[i] = a.optInt(i, -1);
+            return out;
         }
 
         @Override public void release(String owner) {

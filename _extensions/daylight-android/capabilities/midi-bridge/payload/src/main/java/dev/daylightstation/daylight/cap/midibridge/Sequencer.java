@@ -23,6 +23,13 @@ import java.util.List;
  * {@code due = anchorNanos + (t - anchorPosMs) / speed}. Events due within
  * {@link #COALESCE_NS} of each other are written in one send, so a chord leaves together.
  *
+ * Open takes (2026-12-09): a take loaded with {@code open} does not end at its last row;
+ * it keeps its anchor and waits for {@link #queue} to append more (the Producer queues a
+ * bar or more ahead, the exercise coach a phrase). {@link #trim} drops what has not
+ * fired from a time on, closing the notes it would have released, so a bar-boundary
+ * swap or a jump replaces the material without re-anchoring. {@code keep} on pause and
+ * stop leaves named pitches sounding for the page to release (a key a child holds).
+ *
  * Threading: one monitor. The playing thread holds it while it fires and waits on it in
  * between; commands take it briefly. {@link #step} is the whole firing logic and is what
  * the tests drive with a fake clock.
@@ -33,6 +40,10 @@ final class Sequencer {
     static final int MAX_ROWS = 200_000;
     static final int MAX_PARTS = 1_000;
     static final double MIN_SPEED = 0.25, MAX_SPEED = 4.0;
+    /** What this sequencer understands beyond load/play/pause/seek/speed/stop: the page feature-detects with seq.status. */
+    static final String[] FEATURES = { "keep", "open", "queue", "trim" };
+    /** An open take drops its fired rows once this many have gone, so a loop that runs for hours stays bounded. */
+    static final int COMPACT_AFTER = 20_000;
     /** Controllers that change how a held note sounds: restored on seek, reset on release. */
     static final int[] CHASED = { 64, 66, 67, 11 };
 
@@ -53,6 +64,9 @@ final class Sequencer {
     private String id;
     private int[][] rows = new int[0][];
     private long durationMs;
+    /** The take waits for more rows at its end instead of ending (seq.load open, until seq.queue end). */
+    private boolean open;
+    private boolean loadingOpen;
     // A load in progress, in parts.
     private String loadingId;
     private int loadingParts, partsSeen;
@@ -131,9 +145,14 @@ final class Sequencer {
 
     /** One part of a take. The take replaces the loaded one when its last part arrives. */
     synchronized JSONObject load(String caller, String takeId, int part, int parts, JSONArray data) throws org.json.JSONException {
+        return load(caller, takeId, part, parts, data, false);
+    }
+
+    /** As above; an {@code open} take keeps playing past its last row and waits for {@link #queue}. */
+    synchronized JSONObject load(String caller, String takeId, int part, int parts, JSONArray data, boolean openTake) throws org.json.JSONException {
         if (takeId == null || takeId.isEmpty()) return err("id required");
         if (parts < 1 || parts > MAX_PARTS || part < 0 || part >= parts) return err("bad part");
-        if (part == 0) { loadingId = takeId; loadingParts = parts; partsSeen = 0; loading = new ArrayList<>(); }
+        if (part == 0) { loadingId = takeId; loadingParts = parts; partsSeen = 0; loading = new ArrayList<>(); loadingOpen = openTake; }
         else if (!takeId.equals(loadingId) || parts != loadingParts || part != partsSeen) return err("part out of order");
         try {
             for (int i = 0; i < data.length(); i++) {
@@ -154,12 +173,97 @@ final class Sequencer {
         rows = all;
         durationMs = all.length == 0 ? 0 : all[all.length - 1][0];
         loading = null; loadingId = null;
+        open = loadingOpen;
         owner = caller;
         state = State.IDLE;
         next = 0;
         anchorPosMs = 0;
         emitState(null);
-        return o.put("loaded", true).put("events", rows.length).put("durationMs", durationMs);
+        return o.put("loaded", true).put("events", rows.length).put("durationMs", durationMs).put("open", open);
+    }
+
+    /**
+     * Appends rows to the loaded take while it plays, without re-anchoring. Rows due before
+     * the current position fire at once and are counted {@code late}. {@code end} closes an
+     * open take: it ends after its last row as a loaded take does.
+     */
+    synchronized JSONObject queue(String caller, String takeId, JSONArray data, boolean end) throws org.json.JSONException {
+        if (takeId == null || !takeId.equals(id)) return err("not the loaded take");
+        List<int[]> add = new ArrayList<>();
+        try {
+            for (int i = 0; i < data.length(); i++) {
+                int[] row = parseRow(data.getJSONArray(i));
+                if (row == null) return err("bad row " + i);
+                add.add(row);
+            }
+        } catch (Exception e) { return err("bad rows: " + e.getMessage()); }
+        compact();
+        if (rows.length + add.size() > MAX_ROWS) return err("take too long");
+        double pos = position(clock.nanos());
+        int late = 0;
+        for (int[] r : add) if (state == State.PLAYING && r[0] < pos) late++;
+        int tailLen = rows.length - next;
+        int[][] tail = new int[tailLen + add.size()][];
+        System.arraycopy(rows, next, tail, 0, tailLen);
+        for (int i = 0; i < add.size(); i++) tail[tailLen + i] = add.get(i);
+        Arrays.sort(tail, Comparator.comparingInt(r -> r[0]));   // stable: queued after what was there at the same tick
+        int[][] all = Arrays.copyOf(rows, next + tail.length);
+        System.arraycopy(tail, 0, all, next, tail.length);
+        rows = all;
+        if (rows.length > 0) durationMs = Math.max(durationMs, rows[rows.length - 1][0]);
+        if (end) open = false;
+        notifyAll();
+        return ok().put("queued", add.size()).put("late", late).put("events", rows.length)
+                .put("durationMs", durationMs).put("open", open);
+    }
+
+    /**
+     * Drops every row not yet fired at or after {@code fromMs}, and closes at {@code fromMs}
+     * what those rows would have closed: a note still sounding, a pedal still down. The
+     * anchor is kept; the page queues what plays from there.
+     */
+    synchronized JSONObject trim(String caller, double fromMs) throws org.json.JSONException {
+        if (rows.length == 0 && !open) return err("nothing loaded");
+        double pos = position(clock.nanos());
+        int cut = Math.max(0, (int) Math.ceil(Math.max(fromMs, 0)));
+        List<int[]> kept = new ArrayList<>(Arrays.asList(rows).subList(0, next));
+        int removed = 0;
+        for (int i = next; i < rows.length; i++) {
+            if (rows[i][0] < cut) kept.add(rows[i]); else removed++;
+        }
+        // What sounds at the cut: what is held now, as the remaining unfired rows change it.
+        boolean[][] on = new boolean[16][];
+        int[][] ctl = new int[16][];
+        for (int ch = 0; ch < 16; ch++) { on[ch] = held[ch].clone(); ctl[ch] = controller[ch].clone(); }
+        for (int i = next; i < kept.size(); i++) {
+            int[] r = kept.get(i);
+            int type = r[1] & 0xF0, ch = r[1] & 0x0F;
+            if (type == 0x90 && r[3] > 0) on[ch][r[2]] = true;
+            else if (type == 0x80 || type == 0x90) on[ch][r[2]] = false;
+            else if (type == 0xB0) ctl[ch][r[2]] = r[3];
+        }
+        int t = (int) Math.max(cut, Math.ceil(pos));
+        int closed = 0;
+        for (int ch = 0; ch < 16; ch++) {
+            for (int n = 0; n < 128; n++) if (on[ch][n]) { kept.add(new int[] { t, 0x80 | ch, n, 0 }); closed++; }
+            for (int c : CHASED) {
+                int v = ctl[ch][c];
+                if (v >= 0 && v != restingValue(c)) { kept.add(new int[] { t, 0xB0 | ch, c, restingValue(c) }); closed++; }
+            }
+        }
+        int[][] all = kept.toArray(new int[0][]);
+        Arrays.sort(all, next, all.length, Comparator.comparingInt(r -> r[0]));
+        rows = all;
+        durationMs = rows.length == 0 ? 0 : rows[rows.length - 1][0];
+        notifyAll();
+        return ok().put("removed", removed).put("closed", closed).put("events", rows.length).put("durationMs", durationMs);
+    }
+
+    /** An open take forgets rows long fired, so hours of looping stay bounded. Seeking before them finds nothing. */
+    private void compact() {
+        if (!open || next < COMPACT_AFTER) return;
+        rows = Arrays.copyOfRange(rows, next, rows.length);
+        next = 0;
     }
 
     private JSONObject abortLoad(String why) {
@@ -181,11 +285,11 @@ final class Sequencer {
     }
 
     synchronized JSONObject play(String caller, Double fromMs, Double newSpeed) throws org.json.JSONException {
-        if (rows.length == 0) return err("nothing loaded");
+        if (rows.length == 0 && !open) return err("nothing loaded");
         owner = caller;
         if (newSpeed != null) speed = clampSpeed(newSpeed);
         double pos = fromMs != null ? clampPos(fromMs)
-                : (state == State.ENDED || state == State.IDLE && anchorPosMs >= durationMs) ? 0 : position(clock.nanos());
+                : (state == State.ENDED || state == State.IDLE && !open && anchorPosMs >= durationMs) ? 0 : position(clock.nanos());
         if (state != State.PLAYING) {
             if (!session) openSession();
             release();
@@ -200,10 +304,13 @@ final class Sequencer {
         return ok().put("state", "playing");
     }
 
-    synchronized JSONObject pause(String caller) throws org.json.JSONException {
+    synchronized JSONObject pause(String caller) throws org.json.JSONException { return pause(caller, null); }
+
+    /** As above; pitches in {@code keep} are left sounding (the page releases them). */
+    synchronized JSONObject pause(String caller, int[] keep) throws org.json.JSONException {
         if (state != State.PLAYING) return ok().put("state", stateName());
         anchorPosMs = position(clock.nanos());
-        release();
+        release(keep);
         state = State.PAUSED;
         power.playing(false);
         emitState(null);
@@ -212,7 +319,7 @@ final class Sequencer {
 
     /** Re-anchors at {@code ms}: releases what is held and restores the controllers there. No resound. */
     synchronized JSONObject seek(String caller, double ms) throws org.json.JSONException {
-        if (rows.length == 0) return err("nothing loaded");
+        if (rows.length == 0 && !open) return err("nothing loaded");
         double pos = clampPos(ms);
         release();
         chase(pos);
@@ -239,9 +346,13 @@ final class Sequencer {
         return ok().put("speed", speed);
     }
 
-    synchronized JSONObject stop(String caller) throws org.json.JSONException {
-        if (state == State.PLAYING || state == State.PAUSED) finish("stop");
-        else release();
+    synchronized JSONObject stop(String caller) throws org.json.JSONException { return stop(caller, null); }
+
+    /** As above; pitches in {@code keep} are left sounding (the page releases them). */
+    synchronized JSONObject stop(String caller, int[] keep) throws org.json.JSONException {
+        if (state == State.PLAYING || state == State.PAUSED) finish("stop", keep);
+        else release(keep);
+        open = false;
         anchorPosMs = 0;
         next = 0;
         state = State.IDLE;
@@ -262,7 +373,9 @@ final class Sequencer {
         owner = null;
     }
 
-    synchronized JSONObject status() throws org.json.JSONException { return stateFrame(null).put("ok", true); }
+    synchronized JSONObject status() throws org.json.JSONException {
+        return stateFrame(null).put("ok", true).put("features", new JSONArray(Arrays.asList(FEATURES)));
+    }
 
     // ── the firing logic ──────────────────────────────────────────────────────
 
@@ -299,6 +412,10 @@ final class Sequencer {
                     return Long.MAX_VALUE;
                 }
             }
+        }
+        if (next >= rows.length && open) {
+            // An open take waits at its end for more rows; the clock keeps running.
+            return nextHeartbeatNanos;
         }
         if (next >= rows.length) {
             // The last event has gone out: the take is over.
@@ -351,7 +468,7 @@ final class Sequencer {
     private double position(long now) {
         if (state != State.PLAYING) return anchorPosMs;
         double p = anchorPosMs + (now - anchorNanos) / 1_000_000.0 * speed;
-        return Math.max(0, Math.min(durationMs, p));
+        return Math.max(0, open ? p : Math.min(durationMs, p));
     }
 
     /** The first event at or after {@code pos}. */
@@ -364,7 +481,7 @@ final class Sequencer {
         return lo;
     }
 
-    private double clampPos(double ms) { return Math.max(0, Math.min(durationMs, ms)); }
+    private double clampPos(double ms) { return Math.max(0, open ? ms : Math.min(durationMs, ms)); }
 
     private static double clampSpeed(double s) {
         if (Double.isNaN(s)) return 1.0;
@@ -372,11 +489,16 @@ final class Sequencer {
     }
 
     /** Note-offs for every note the sequencer holds and resets for its controllers, in one write. */
-    private void release() {
+    private void release() { release((int[]) null); }
+
+    /** As above, leaving the pitches in {@code keep} sounding: the page owns their release now. */
+    private void release(int[] keep) {
+        boolean[] spare = new boolean[128];
+        if (keep != null) for (int k : keep) if (k >= 0 && k < 128) spare[k] = true;
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         for (int ch = 0; ch < 16; ch++) {
             for (int n = 0; n < 128; n++) {
-                if (held[ch][n]) { buf.write(0x80 | ch); buf.write(n); buf.write(0); }
+                if (held[ch][n] && !spare[n]) { buf.write(0x80 | ch); buf.write(n); buf.write(0); }
             }
             for (int c : CHASED) {
                 int v = controller[ch][c];
@@ -431,8 +553,10 @@ final class Sequencer {
     }
 
     /** Ends the current play: releases, reports, and leaves the state to the caller. */
-    private void finish(String reason) {
-        release();
+    private void finish(String reason) { finish(reason, (int[]) null); }
+
+    private void finish(String reason, int[] keep) {
+        release(keep);
         power.playing(false);
         if (session) emitEnded(reason);
         session = false;
@@ -475,6 +599,7 @@ final class Sequencer {
                     .put("speed", speed)
                     .put("playing", playing)
                     .put("durationMs", durationMs)
+                    .put("open", open)
                     .put("events", rows.length);
             if (reason != null) o.put("reason", reason);
         } catch (Exception ignored) { }
