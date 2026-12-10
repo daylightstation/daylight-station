@@ -72,6 +72,9 @@ export function createJournalistRouter(journalistApi, options = {}) {
     const route = {
       kind,
       logger,
+      // A typed note may also come from a signed-in session (the Mac menu bar
+      // app); recordings stay bound to a fleet device.
+      allowSession: kind === 'text',
       naming: {
         logContext: { bot: 'journalist', kind },
         // The voice intake began as /memo; its answers still carry memoId too.

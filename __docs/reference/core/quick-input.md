@@ -33,6 +33,16 @@ X-Daylight-Recorded-At: <epoch ms>   (optional)
 | `X-Daylight-Recorded-At` | Optional. Epoch milliseconds when the input was captured. Believed when it is no more than 5 minutes ahead of the backend clock and no more than 30 days old; otherwise ignored, with `recordedAtIgnored` logged (`not_a_time`, `in_the_future`, `too_old`). |
 | `Origin` | Absent (a native client sends none), or its host equals the request's `Host`. |
 
+**A signed-in session instead of a device (Journalist `/text` only).** A route
+built with `allowSession` (today only `/api/v1/journalist/text`, used by the Mac
+menu bar app) also takes `Authorization: Bearer <session token>`. When that route
+sees any `Authorization` header it takes this path and never falls back to the
+device check: the header must be `Bearer`, and `tokenResolver` must have verified
+the token and found its `sid` in the live session list. Otherwise the answer is
+`401 authentication_required`. The input is written as the session's own user
+(`sub`); `user` and `X-Daylight-Device` are ignored. Tokens without a `sid` (CLI
+and agent bearers) are refused here.
+
 | Kind | Content-Type (case-insensitive, parameters ignored) | Size limit |
 |---|---|---|
 | voice | `audio/mp4`, `audio/m4a`, `audio/mpeg`, `audio/mp3`, `audio/ogg`, `audio/webm`, `audio/wav`, `audio/x-wav` | 26,214,400 bytes |
@@ -48,6 +58,7 @@ The request is answered when the bot has finished with the input. A long recordi
 | 200 | `{ok: true, inputId, duplicate: false, ...}` | Processed. A bot may add fields (the Journalist voice route adds `transcriptionLength`) |
 | 200 | `{ok: true, inputId, duplicate: true}` | The backend previously stored this input for this user and route |
 | 400 | `{ok: false, error: "user_required" \| "invalid_input_id" \| "empty_body" \| "unreadable_body", message}` | No `user`; id missing or malformed; no bytes, or text with nothing in it; a body that could not be read, or text that is not UTF-8 |
+| 401 | `{ok: false, error: "authentication_required", message}` | Only on a route built with `allowSession`: an `Authorization` header that is not a live signed-in session |
 | 403 | `{ok: false, error: "cross_origin", message}` | `Origin` present and not this app's own. Also the answer to every `OPTIONS` on these routes |
 | 403 | `{ok: false, error: "device_not_allowed", message}` | Device header missing, not a registered device, or not bound to `user` for this route's bot |
 | 404 | `{ok: false, error: "unknown_user", message}` | Bound device, but the user has no conversation with this bot |

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import express from 'express';
+import { once } from 'node:events';
 import { createClientLogRouter, MAX_EVENTS, MAX_BYTES } from './clientLog.mjs';
 import { createApiRouter } from './api.mjs';
 import { ingestFrontendLogs, __resetIngestRateLimiter } from '#adapters/logging/FrontendLogIngestion.mjs';
@@ -14,8 +15,9 @@ async function serve(router, fn) {
   app.use('/api/v1', createApiRouter({
     safeConfig: {}, routers: { clientLog: router }, plexProxyHandler: (_q, r) => r.status(501).end(), logger: quiet,
   }));
-  const server = app.listen(0);
+  const server = app.listen(0, '127.0.0.1');
   try {
+    await once(server, 'listening');
     const { port } = server.address();
     return await fn((body, headers = {}) => fetch(`http://127.0.0.1:${port}/api/v1/client-log`, {
       method: 'POST',
@@ -94,5 +96,23 @@ describe('client-log through the real ingestion', () => {
     expect(stored).toBeTruthy();
     expect(stored.context).toMatchObject({ source: 'android', app: 'phone', component: 'now-playing', device: 'fleet:phone' });
     expect(stored.data).toMatchObject({ control: 'np.lyrics', screen: 'now-playing' });
+  });
+
+  it('preserves the macOS source, session context and structured capture fields', async () => {
+    const router = createClientLogRouter({ ingest: ingestFrontendLogs, logger: quiet });
+    await serve(router, async (post) => {
+      const res = await post({ source: 'macos', events: [{
+        event: 'capture.accepted', level: 'info', ts: '2026-12-03T18:30:00.123Z',
+        data: { kind: 'meal', input_id: 'test-input' },
+        context: { app: 'daylight-desktop', component: 'capture', sessionLog: true },
+      }] });
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({ accepted: 1, dropped: 0 });
+    });
+    const stored = sent.find((event) => event.event === 'capture.accepted');
+    expect(stored.context).toMatchObject({
+      source: 'macos', app: 'daylight-desktop', component: 'capture', sessionLog: true,
+    });
+    expect(stored.data).toMatchObject({ kind: 'meal', input_id: 'test-input' });
   });
 });

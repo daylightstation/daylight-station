@@ -70,12 +70,28 @@ describe('config-backed semantic API seams', () => {
       getSourceEntropy: vi.fn(async (_username, source) => ({ source, status: 'fresh' })),
     };
     const app = mount('/entropy', createEntropyRouter({ entropyService, principalResolver, logger }));
-    expect((await request(app).get('/entropy')).body).toEqual({ items: [], summary: {} });
+    expect((await request(app).get('/entropy')).body).toEqual({ items: [], summary: {}, username: 'head' });
     const status = await request(app).get('/entropy/status');
     // /:source is registered before /status, so /status is served as a source lookup.
     // Items go through the public EntropyItem projection (id mirrors source).
     expect(status.body).toEqual({ id: 'status', source: 'status', status: 'fresh' });
     expect(entropyService.getSourceEntropy).toHaveBeenCalledWith('head', 'status');
+  });
+
+  it('reads entropy for the signed-in user when tokenResolver has set req.user', async () => {
+    const principalResolver = { resolve: vi.fn(() => 'head') };
+    const entropyService = {
+      getReport: vi.fn(async () => ({ items: [], summary: {} })),
+      getSourceEntropy: vi.fn(async (_username, source) => ({ source, status: 'fresh' })),
+    };
+    const app = express();
+    app.use((req, _res, next) => { req.user = { sub: 'member', sid: 's1', roles: [] }; next(); });
+    app.use('/entropy', createEntropyRouter({ entropyService, principalResolver, logger }));
+    expect((await request(app).get('/entropy')).body).toEqual({ items: [], summary: {}, username: 'member' });
+    expect(entropyService.getReport).toHaveBeenCalledWith('member');
+    await request(app).get('/entropy/weight');
+    expect(entropyService.getSourceEntropy).toHaveBeenCalledWith('member', 'weight');
+    expect(principalResolver.resolve).not.toHaveBeenCalled();
   });
 
   it('preserves harvest explicit-user precedence and success envelope', async () => {

@@ -19,6 +19,8 @@ import { JournalistContainer } from '../application/JournalistContainer.mjs';
 import { createJournalQuickInputs } from '../application/services/journalQuickInputs.mjs';
 import { YamlJournalEntryRepository } from '../adapters/persistence/YamlJournalEntryRepository.mjs';
 import { YamlMemoLedgerStore } from '../adapters/persistence/YamlMemoLedgerStore.mjs';
+import { tokenResolver } from '#api/middleware/tokenResolver.mjs';
+import { signToken } from '#system/auth/jwt.mjs';
 
 const CHAT = 'telegram:b1_c2';
 const TRANSCRIPT = 'Bought the tickets today.';
@@ -30,6 +32,13 @@ function capturingLogger() {
   const at = (level) => (event, data) => events.push({ level, event, data });
   return { events, debug: at('debug'), info: at('info'), warn: at('warn'), error: at('error') };
 }
+
+// The real bearer verification app.mjs mounts on /api/v1, with a fixture
+// secret and session list: the route sees exactly what production hands it.
+const JWT = { secret: 'fixture-secret', config: { issuer: 'daylight-station', expiry: '1h', algorithm: 'HS256' } };
+const LIVE_SESSIONS = new Set(['session-live']);
+const sessionToken = ({ sub = 'user_1', sid = 'session-live', secret = JWT.secret, issuer = JWT.config.issuer } = {}) =>
+  signToken({ sub, hid: 'default', roles: [], ...(sid ? { sid } : {}) }, secret, { issuer, expiresIn: '1h', algorithm: 'HS256' });
 
 function build({ failReplies = 0, files = new Map(), limits, logger = nullLogger, aiAvailable = true,
   devices = { phone: { quick_input: { journalist: ['user_1', 'stranger'] } } } } = {}) {
@@ -92,6 +101,10 @@ function build({ failReplies = 0, files = new Map(), limits, logger = nullLogger
     }
     next();
   });
+  app.use('/api/v1', tokenResolver({
+    jwtSecret: JWT.secret, jwtConfig: JWT.config,
+    sessionStore: { isActive: (id) => LIVE_SESSIONS.has(id), touch() {} },
+  }));
   app.use('/api/v1/journalist', createJournalistRouter(journalistApi, { logger, quickInput: quick.endpoints }));
 
   const entries = (prefix) => (files.get('user_1/lifelog/journalist/messages')?.messages || [])
@@ -296,4 +309,67 @@ test('an opted-in retry after a lost acknowledgment reads the original journal e
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
+});
+
+// ---- a signed-in session on /text (the Mac menu bar app) ----
+
+const sendAs = (app, route, authorization, { user = 'stranger', device = null, id = '1700000000000-5e55a0e1' } = {}) => request(app)
+  .post(`/api/v1/journalist/${route}`).query({ user })
+  .set(authorization === undefined ? {} : { Authorization: authorization })
+  .set(device ? { 'X-Daylight-Device': device } : {})
+  .set('X-Daylight-Input-Id', id)
+  .set('Content-Type', route === 'text' ? 'text/plain; charset=utf-8' : 'audio/ogg')
+  .send(route === 'text' ? NOTE : Buffer.from('opus bytes'));
+
+test('without an Authorization header /text keeps the device binding exactly as before', async () => {
+  const { app, entries } = build();
+  assert.equal((await sendAs(app, 'text', undefined, { user: 'user_1' })).body.error, 'device_not_allowed');
+  assert.equal((await sendAs(app, 'text', undefined, { user: 'user_1', device: 'fleet:tablet' })).body.error, 'device_not_allowed');
+  const ok = await sendAs(app, 'text', undefined, { user: 'user_1', device: 'fleet:phone' });
+  assert.equal(ok.status, 200);
+  assert.equal(entries('note:').length, 1);
+});
+
+test('a live signed-in session writes /text as its own user, without a device and whatever ?user= says', async () => {
+  const { app, entries } = build();
+  const first = await sendAs(app, 'text', `Bearer ${sessionToken()}`, { user: 'stranger' });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.duplicate, false);
+  assert.deepEqual(entries('note:').map((m) => m.content), [NOTE]);
+  const again = await sendAs(app, 'text', `Bearer ${sessionToken()}`);
+  assert.equal(again.body.duplicate, true);
+  // The session's own user, not ?user=: a session for someone with no
+  // conversation is refused as that someone.
+  assert.equal((await sendAs(app, 'text', `Bearer ${sessionToken({ sub: 'stranger' })}`, { user: 'user_1' })).status, 404);
+});
+
+test('an Authorization header that is not a live session is 401 and never falls back to the device', async () => {
+  const { app, entries } = build();
+  const refused = [
+    'Bearer not-a-jwt',
+    'Bearer ',
+    'Bearer',
+    `Bearer ${sessionToken({ secret: 'some-other-secret' })}`,
+    `Bearer ${sessionToken({ issuer: 'daylight-supervision' })}`,
+    `Bearer ${sessionToken({ sid: 'session-revoked' })}`,
+    `Bearer ${sessionToken({ sid: null })}`,
+    `bearer ${sessionToken()}`,
+    `Basic ${Buffer.from('user_1:pw').toString('base64')}`,
+    '',
+  ];
+  for (const authorization of refused) {
+    // A fleet device the user is bound to rides along: it must not rescue the request.
+    const res = await sendAs(app, 'text', authorization, { user: 'user_1', device: 'fleet:phone' });
+    assert.equal(res.status, 401, `Authorization: ${authorization.slice(0, 20)}`);
+    assert.equal(res.body.error, 'authentication_required');
+  }
+  assert.equal(entries('note:').length, 0);
+});
+
+test('a signed-in session does not open /voice: recordings stay bound to a fleet device', async () => {
+  const { app, telegram } = build();
+  const res = await sendAs(app, 'voice', `Bearer ${sessionToken()}`, { user: 'user_1' });
+  assert.equal(res.status, 403);
+  assert.equal(res.body.error, 'device_not_allowed');
+  assert.equal(telegram.transcribed.length, 0);
 });

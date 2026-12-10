@@ -28,7 +28,7 @@ export function createEntropyRouter(config) {
   /**
    * Get default username for requests
    */
-  const getDefaultUsername = () => principalResolver.resolve();
+  const getDefaultUsername = req => req.user?.sub ?? principalResolver.resolve();
 
   // ==========================================================================
   // Endpoints
@@ -46,7 +46,7 @@ export function createEntropyRouter(config) {
   router.get(
     '/',
     asyncHandler(async (req, res) => {
-      const username = getDefaultUsername();
+      const username = getDefaultUsername(req);
 
       logger.debug?.('entropy.report.request', { username });
 
@@ -58,7 +58,7 @@ export function createEntropyRouter(config) {
         summary: report.summary,
       });
 
-      res.json(presentEntropyReport(report));
+      res.json({ ...presentEntropyReport(report), username });
     })
   );
 
@@ -72,7 +72,7 @@ export function createEntropyRouter(config) {
     '/:source',
     asyncHandler(async (req, res) => {
       const { source } = req.params;
-      const username = getDefaultUsername();
+      const username = getDefaultUsername(req);
 
       logger.debug?.('entropy.source.request', { username, source });
 

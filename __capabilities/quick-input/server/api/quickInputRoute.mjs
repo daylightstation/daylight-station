@@ -64,6 +64,7 @@ const DEFAULT_MESSAGES = {
   user_required: 'The user query parameter is required',
   device_not_allowed: 'X-Daylight-Device must name a device that is allowed to send this input for this user',
   unknown_user: 'This user has no conversation with this bot',
+  authentication_required: 'Authorization must carry a live signed-in session',
   invalid_input_id: 'X-Daylight-Input-Id is required: 1 to 64 characters of A-Z a-z 0-9 _ -',
   too_large: 'The body is over the size limit',
   daily_limit: 'The daily quick-input allowance for this user is used up',
@@ -174,6 +175,8 @@ export function quickInputPreflight({ logger = console, naming = {} } = {}) {
  * @param {Object} [options.logger]
  * @param {number} [options.maxBytes] - Overrides the kind's limit
  * @param {QuickInputNaming} [options.naming]
+ * @param {boolean} [options.allowSession] - Also accept a signed-in session
+ *   (the Mac menu bar app) in place of a fleet device. See the gate below.
  * @returns {Function[]} Express middleware, in order
  */
 export function quickInputRoute(endpoint, options = {}) {
@@ -226,13 +229,30 @@ export function quickInputRoute(endpoint, options = {}) {
     if (isCrossOriginRequest(req)) return refuse(req, res, 403, 'cross_origin');
     if (!endpoint.available()) return refuse(req, res, 503, 'unavailable');
 
-    const username = typeof req.query.user === 'string' ? req.query.user.trim() : '';
+    // A signed-in session in place of a fleet device, on routes that opt in.
+    // Any Authorization header on such a route takes this path and never
+    // falls back to the device check: it must be `Bearer <token>`, and
+    // req.user must carry a `sid`. tokenResolver (app.mjs, mounted on /api/v1
+    // ahead of every router) reads a `Bearer` header in preference to the
+    // cookie and sets req.user only for a token that verifies and, when it
+    // names a session, a session that is still live. Requiring `sid` keeps out
+    // the sid-less CLI/agent tokens, which cannot be revoked. The writer is
+    // the session's own user; `?user=` is ignored.
+    const session = Boolean(options.allowSession) && req.get('Authorization') !== undefined;
+    if (session) {
+      const scheme = String(req.get('Authorization')).startsWith('Bearer ');
+      if (!scheme || !req.user?.sid || typeof req.user.sub !== 'string' || !req.user.sub) {
+        return refuse(req, res, 401, 'authentication_required');
+      }
+    }
+
+    const username = session ? req.user.sub : typeof req.query.user === 'string' ? req.query.user.trim() : '';
     if (!username) return refuse(req, res, 400, 'user_required');
     req.quickInput = { username };
 
     // Read from the header itself: a User-Agent is not a device identity.
-    const deviceId = String(req.get('X-Daylight-Device') || '').trim();
-    if (!deviceId || !endpoint.deviceAllowed(deviceId, username)) {
+    const deviceId = session ? 'session' : String(req.get('X-Daylight-Device') || '').trim();
+    if (!session && (!deviceId || !endpoint.deviceAllowed(deviceId, username))) {
       return refuse(req, res, 403, 'device_not_allowed');
     }
     req.quickInput.deviceId = deviceId;

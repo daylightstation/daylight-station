@@ -75,6 +75,15 @@ POST /api/v1/client-log
 Reading them: `context.source:android AND _msg:"ui.tap"`, or
 `context.source:android | stats by ("data.control") count()` for the most-pressed controls.
 
+**The Mac menu bar app** uses the same HTTP endpoint on its configured DaylightStation origin.
+It sends structured events as `source: "macos"` with `context.app: "daylight-desktop"`,
+`context.component` matching the macOS log category, and `sessionLog: true`. It sends
+`session-log.start` when configured, batches up to 50 events, and retries transient
+failures from a bounded in-memory queue. Local diagnostics still appear in macOS
+Unified Logging. Payloads omit capture content, credentials, account names and URL
+query strings. Filter the backend logs with `context.source:macos` or
+`context.app:daylight-desktop`.
+
 **The playback hub ships here too**, as `source: "playback-hub"` with
 `X-Daylight-Device: playback-hub`. Every hub event (`logev`, alerts, `web.py` remote
 commands) is spooled on the hub and sent by `telemetry_ship.py` every 5 s as
