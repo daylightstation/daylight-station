@@ -479,7 +479,7 @@ public class QuickInputCapabilityTest {
         assertEquals("each destination was asked once and each is held on its own", 2, uploads.size());
         String said = notices.get(notices.size() - 1);
         assertTrue(said, said.contains("The daily allowance for Journal is used up."));
-        assertTrue(said, said.contains("The daily allowance for Meal photo is used up."));
+        assertTrue(said, said.contains("The daily allowance for Log Intake (Photo) is used up."));
         // Only the journal's allowance comes back.
         JSONObject held = TestCore.get(core, "/input/queue").getJSONObject("holds");
         assertEquals(now + 3_600_000L, held.getLong("journal"));
@@ -529,7 +529,7 @@ public class QuickInputCapabilityTest {
         assertEquals("none", inputLink().handle("voice", to("meal")).getString("effect"));
         assertEquals("none", inputLink().handle("text", to("journal-note")).getString("effect"));
         assertEquals("none", inputLink().handle("photo", to("meal-photo")).getString("effect"));
-        assertEquals(java.util.Arrays.asList("voice meal Meal", "text journal-note Journal note", "photo meal-photo Meal photo"), opened);
+        assertEquals(java.util.Arrays.asList("voice meal Log Intake (Voice)", "text journal-note Journal note", "photo meal-photo Log Intake (Photo)"), opened);
     }
 
     @Test public void theMemoLinkIsAVoiceInputForTheJournal() throws Exception {
@@ -582,7 +582,7 @@ public class QuickInputCapabilityTest {
         screensBroken = true;
         JSONObject r = inputLink().handle("photo", to("meal-photo"));
         assertEquals("toast", r.getString("effect"));
-        assertEquals("Meal photo: not available in the installed app", r.getString("message"));
+        assertEquals("Log Intake (Photo): not available in the installed app", r.getString("message"));
     }
 
     @Test public void theQueueAndDiscardLinksAreTheSameUnderEitherName() throws Exception {

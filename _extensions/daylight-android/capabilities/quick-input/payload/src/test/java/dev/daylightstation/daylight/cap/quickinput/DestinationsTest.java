@@ -23,9 +23,9 @@ public class DestinationsTest {
         String[][] table = {
                 { "journal", "voice", "/api/v1/journalist/voice", "Journal" },
                 { "journal-note", "text", "/api/v1/journalist/text", "Journal note" },
-                { "meal", "voice", "/api/v1/nutribot/voice", "Meal" },
-                { "meal-note", "text", "/api/v1/nutribot/text", "Meal note" },
-                { "meal-photo", "photo", "/api/v1/nutribot/photo", "Meal photo" },
+                { "meal", "voice", "/api/v1/nutribot/voice", "Log Intake (Voice)" },
+                { "meal-note", "text", "/api/v1/nutribot/text", "Log Intake (Text)" },
+                { "meal-photo", "photo", "/api/v1/nutribot/photo", "Log Intake (Photo)" },
         };
         assertEquals(table.length, d.all().size());
         for (String[] row : table) {
@@ -51,7 +51,7 @@ public class DestinationsTest {
 
     @Test public void anEmptyLineIsAnUnusedSlot() {
         List<String> problems = new ArrayList<>();
-        Destinations d = of(problems, "", "   ", null, "meal|Meal|voice|/api/v1/nutribot/voice");
+        Destinations d = of(problems, "", "   ", null, "meal|Log Intake (Voice)|voice|/api/v1/nutribot/voice");
         assertTrue(problems.isEmpty());
         assertEquals(1, d.all().size());
         assertNull(Destinations.problem(""));

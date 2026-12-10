@@ -73,9 +73,9 @@ final class Destinations {
     static final String[] DEFAULTS = {
             "journal|Journal|voice|/api/v1/journalist/voice",
             "journal-note|Journal note|text|/api/v1/journalist/text",
-            "meal|Meal|voice|/api/v1/nutribot/voice",
-            "meal-note|Meal note|text|/api/v1/nutribot/text",
-            "meal-photo|Meal photo|photo|/api/v1/nutribot/photo",
+            "meal|Log Intake (Voice)|voice|/api/v1/nutribot/voice",
+            "meal-note|Log Intake (Text)|text|/api/v1/nutribot/text",
+            "meal-photo|Log Intake (Photo)|photo|/api/v1/nutribot/photo",
     };
     /** What memo:new and daylight://memo/new mean: a voice input to this destination. */
     static final String MEMO_DESTINATION = "journal";
