@@ -371,7 +371,7 @@ export default function GamePlayer({ host: hostProp, directLaunch = null, onMoun
     setView('identify');
     logger.info(`${ns}.owned-launch.verify`, { game: game.id, owner });
     const request = ++identityRequestRef.current;
-    identity.verify(`${title} — ${ownerCard?.name || owner}'s game`).then((verdict) => {
+    identity.verify(`${title} — ${ownerCard?.name || owner}'s game`, { expect: [owner] }).then((verdict) => {
       if (request !== identityRequestRef.current) return;
       setPendingGame(null);
       if (verdict?.matched && String(verdict.userId).toLowerCase() === String(owner).toLowerCase()) {
@@ -501,7 +501,7 @@ export default function GamePlayer({ host: hostProp, directLaunch = null, onMoun
     setPendingGame(game);
     setView('identify');
     const request = ++identityRequestRef.current;
-    identity.verify(`Continue as ${name}`).then(async (verdict) => {
+    identity.verify(`Continue as ${name}`, { expect: [userId] }).then(async (verdict) => {
       if (request !== identityRequestRef.current || launchRef.current?.key !== requestedKey) return;
       setPendingGame(null);
       setView('playing');

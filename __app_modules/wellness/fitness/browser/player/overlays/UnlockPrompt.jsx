@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useContext, useEffect, useMemo, useRef } from 'react';
 import PropTypes from 'prop-types';
 import getLogger from '@/lib/logging/Logger.js';
 import FingerprintIcon from "../../widgets/FingerprintManager/FingerprintIcon.jsx";
 import { DaylightImagePath } from '@/lib/api.mjs';
 import { isKioskEnv } from '@/lib/kioskEnv.js';
+import { IdentityContext } from "../../identity/IdentityProvider.jsx";
 import "./UnlockPrompt.scss";
 
 // "Access denied" avatar shown when a fingerprint isn't recognized — the Sonic
@@ -55,6 +56,7 @@ const FALLBACK_AVATAR = '/media/static/img/users/user';
  */
 export default function UnlockPrompt({ open, state, lockLabel, onCancel, timeoutMs = DEFAULT_TIMEOUT_MS, unlockedUser }) {
   const logger = useMemo(() => getLogger().child({ component: 'unlock-prompt' }), []);
+  const expected = useContext(IdentityContext)?.expectedPeople ?? [];
 
   // Keep the latest onCancel without re-arming the timeout / re-binding listeners.
   const onCancelRef = useRef(onCancel);
@@ -113,7 +115,10 @@ export default function UnlockPrompt({ open, state, lockLabel, onCancel, timeout
   // who it was (avatar + name) so it reads as "we know you, you're just not
   // allowed here" — distinct from an unrecognized finger.
   const isUnauthorized = state === 'unauthorized';
-  const showAvatar = isGranted || (isUnauthorized && !!unlockedUser);
+  const isConfirm = state === 'confirm';
+  const showAvatar = isGranted || ((isUnauthorized || isConfirm) && !!unlockedUser);
+  // Once someone has touched for a confirmation, only they matter.
+  const faces = isGranted || isConfirm ? [] : expected;
 
   return (
     <div className={`unlock-prompt unlock-prompt--${state}`} role="dialog" aria-modal="true" aria-label="Fingerprint unlock">
@@ -127,7 +132,7 @@ export default function UnlockPrompt({ open, state, lockLabel, onCancel, timeout
               alt=""
               onError={(e) => { e.currentTarget.src = FALLBACK_AVATAR; }}
             />
-            <span className="unlock-prompt__avatar-check" aria-hidden="true">{isGranted ? '✓' : '✕'}</span>
+            {isConfirm ? null : <span className="unlock-prompt__avatar-check" aria-hidden="true">{isGranted ? '✓' : '✕'}</span>}
           </div>
         ) : (
           <div className={`unlock-prompt__glyph unlock-prompt__glyph--${state}`} aria-hidden="true">
@@ -142,11 +147,22 @@ export default function UnlockPrompt({ open, state, lockLabel, onCancel, timeout
         )}
 
         <div className="unlock-prompt__title">{copy.title}</div>
-        {(isGranted || isUnauthorized) && unlockedUser?.name ? (
+        {(isGranted || isUnauthorized || isConfirm) && unlockedUser?.name ? (
           <div className="unlock-prompt__user-name">{unlockedUser.name}</div>
         ) : null}
         {waiting && lockLabel ? (
           <div className="unlock-prompt__lock-label">{lockLabel}</div>
+        ) : null}
+
+        {faces.length ? (
+          <ul className="unlock-prompt__expected">
+            {faces.map((person) => (
+              <li key={person.userId}>
+                <img src={person.avatarSrc || FALLBACK_AVATAR} alt="" onError={(e) => { e.currentTarget.src = FALLBACK_AVATAR; }} />
+                <span>{person.name}</span>
+              </li>
+            ))}
+          </ul>
         ) : null}
 
         <button

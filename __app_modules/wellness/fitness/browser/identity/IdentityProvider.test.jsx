@@ -27,7 +27,10 @@ vi.mock('@/services/WebSocketService.js', () => ({
   },
 }));
 vi.mock("../context/FitnessContext.jsx", () => {
-  const ctx = { fitnessConfiguration: {}, userCollections: { all: [{ id: 'kc', name: 'KC' }] } };
+  const ctx = {
+    fitnessConfiguration: { users: { admin: ['kc', 'other-admin'] }, locks: { dance_party: ['kc'] } },
+    userCollections: { all: [{ id: 'kc', name: 'KC' }] },
+  };
   return {
     __esModule: true,
     useFitness: () => ctx,
@@ -294,4 +297,21 @@ test('an admin’s first touch grants nothing and asks for a second', async () =
     await waitFor(() => expect(verdict).toEqual({ matched: true, userId: 'kc' }));
     act(() => { api.clearUnlock(); });
   }
+});
+
+test('says whose finger it is waiting for', () => {
+  let api; render(<IdentityProvider><Probe onReady={(x) => { api = x; }} /></IdentityProvider>);
+  const expected = () => api.expectedPeople.map((p) => p.userId);
+  act(() => { api.registerAdmin('emulator'); });
+  expect(expected()).toEqual(['kc', 'other-admin']);
+  expect(api.expectedPeople.map((p) => p.name)).toEqual(['KC', 'Other-admin']);
+  expect(api.expectedPeople[0].avatarSrc).toContain('users/kc');
+  act(() => { api.registerUnlock('dance_party'); });
+  expect(expected()).toEqual(['kc']);
+  act(() => { api.registerIdentify('Continue as Kid', { expect: ['kid'] }); });
+  expect(expected()).toEqual(['kid']);
+  act(() => { api.registerIdentify('Save my game'); });
+  expect(expected()).toEqual([]);
+  act(() => { api.clearUnlock(); });
+  expect(expected()).toEqual([]);
 });
