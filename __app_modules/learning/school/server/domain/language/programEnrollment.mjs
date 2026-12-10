@@ -54,6 +54,11 @@ export function validateProgramEnrollment(raw, { corpus = null } = {}) {
       ? minimumSentences(raw.lessonSize, rungs.length) : null;
     errors.push(...stretchErrors(raw.stretch, { minimum: floor }));
   }
+  // SPACED REVIEWS: on-time reviews always, plus this many late ones per rung
+  // per day. See `buildDayPlan` in dayQueue.mjs.
+  if (raw.catchUp !== undefined && (!Number.isInteger(raw.catchUp) || raw.catchUp < 1)) {
+    errors.push('catchUp must be an integer >= 1');
+  }
   if (raw.scope !== undefined && !Array.isArray(raw.scope)) errors.push('scope must be an array');
   const bands = new Map((corpus?.bands ?? []).map((band) => [band.id, band]));
   const scope = [];
@@ -75,6 +80,7 @@ export function validateProgramEnrollment(raw, { corpus = null } = {}) {
     ...(raw.dictationMode !== undefined ? { dictationMode: raw.dictationMode } : {}),
     ...(raw.reward ? { reward: { amount: raw.reward.amount } } : {}),
     ...(raw.stretch !== undefined ? { stretch: normalizeStretch(raw.stretch) } : {}),
+    ...(raw.catchUp !== undefined ? { catchUp: raw.catchUp } : {}),
     ...(raw.scope !== undefined ? { scope } : {}),
   } };
 }

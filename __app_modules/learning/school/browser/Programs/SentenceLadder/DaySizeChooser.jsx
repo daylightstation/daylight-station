@@ -20,6 +20,12 @@ export default function DaySizeChooser({ daySize, onChoose, pending = null, noti
           ? ` Each one more earns ${daySize.coinsPerSentence} extra ${daySize.coinsPerSentence === 1 ? 'coin' : 'coins'} when you finish the day.`
           : ''}
       </p>
+      {daySize.followUpDays > 0 && (
+        <p>Each new sentence comes back once a day for the next {daySize.followUpDays} days.</p>
+      )}
+      {daySize.reviewsWaiting > 0 && (
+        <p>{daySize.reviewsWaiting} late {daySize.reviewsWaiting === 1 ? 'review is' : 'reviews are'} waiting. A few come back each day until they are done.</p>
+      )}
       <ul className="lang-daysize__options" role="list">
         {options.map(({ sentences, bonusCoins }) => (
           <li key={sentences}>

@@ -10,7 +10,7 @@
  * weeks. Derived state cannot desynchronise from its own evidence.
  */
 import {
-  validateCorpus, indexBySeq, buildDayQueue, summarizeQueue,
+  validateCorpus, indexBySeq, buildDayQueue, buildDayPlan, summarizeQueue,
   shouldRollDay, studyDayIndex, chainFor, creditChain, rungById, resolveRole, accuracy,
   validateProgramEnrollment, unitFor, RUNG_IDS, ROLES, effortVerdict, ANSWER_KIND,
 } from "../domain/language/index.mjs";
@@ -251,7 +251,8 @@ export class SentenceLadderService {
         : item.range;
       return range ? Array.from({ length: range[1] - range[0] + 1 }, (_, i) => range[0] + i) : [];
     }) ?? null;
-    return { enrollment, chain, dailyLimit, admission, minimum, stretch, chosen };
+    const catchUp = enrollment?.catchUp ?? null;
+    return { enrollment, chain, dailyLimit, admission, minimum, stretch, chosen, catchUp };
   }
 
   /**
@@ -260,7 +261,7 @@ export class SentenceLadderService {
    * unchosen AND untouched: once a step is logged the day's size is whatever
    * it ran at, so a choice can never resize work already in progress.
    */
-  #daySizeChoice(policy, log, day) {
+  #daySizeChoice(policy, log, day, waiting = {}) {
     if (!policy.enrollment || !policy.stretch) return null;
     const started = log.some((event) => Number(event?.day) === day);
     return {
@@ -272,6 +273,10 @@ export class SentenceLadderService {
       bonusCoins: stretchBonus({ minimum: policy.minimum, stretch: policy.stretch, sentences: policy.dailyLimit }),
       baseCoins: policy.enrollment.reward?.amount ?? 0,
       open: policy.chosen == null && !started,
+      // What a pick commits to: with spaced reviews each new sentence comes
+      // back once on each of the next (rungs − 1) study days.
+      followUpDays: policy.catchUp ? policy.chain.length - 1 : null,
+      reviewsWaiting: Object.values(waiting).reduce((sum, n) => sum + n, 0),
       options: daySizeOptions({ minimum: policy.minimum, stretch: policy.stretch }),
     };
   }
@@ -334,7 +339,7 @@ export class SentenceLadderService {
       dailyLimit: policy.dailyLimit, corpusSize: corpus.size,
       capabilities: { microphone: true, textInput: Object.values(corpus.languages) },
       languages: corpus.languages, playable: corpus.playable,
-      admission: policy.admission, rungChain: policy.chain,
+      admission: policy.admission, rungChain: policy.chain, catchUp: policy.catchUp,
       voiceAnswer: this.#voiceAnswer,
     });
     if (queue.length > 0 && summarizeQueue(queue).done === queue.length) {
@@ -435,7 +440,7 @@ export class SentenceLadderService {
     const gate = this.#gate();
     const allowed = capabilitiesUnder(gate, capabilities);
 
-    const queue = buildDayQueue({
+    const { queue, waiting } = buildDayPlan({
       log,
       day: progress.day,
       dailyLimit: policy.dailyLimit,
@@ -444,7 +449,7 @@ export class SentenceLadderService {
       languages: corpus.languages,
       playable: corpus.playable,
       admission: policy.admission,
-      rungChain: policy.chain,
+      rungChain: policy.chain, catchUp: policy.catchUp,
       voiceAnswer: this.#voiceAnswer,
     });
 
@@ -498,7 +503,9 @@ export class SentenceLadderService {
       courseComplete,
       missingCreditRungs: missing,
       missingCreditNeeds: Object.fromEntries(needs.filter(([, need]) => need)),
-      daySize: this.#daySizeChoice(policy, log, progress.day),
+      daySize: this.#daySizeChoice(policy, log, progress.day, waiting),
+      // Late reviews held for a later day by `catchUp`, per rung.
+      waiting,
       enrollment: policy.enrollment ? {
         lessonSize: policy.enrollment.lessonSize,
         rungs: policy.enrollment.rungs,
@@ -972,7 +979,7 @@ export class SentenceLadderService {
       languages: corpus.languages,
       playable: corpus.playable,
       admission: policy.admission,
-      rungChain: policy.chain,
+      rungChain: policy.chain, catchUp: policy.catchUp,
       voiceAnswer: this.#voiceAnswer,
     });
     const due = queue.find((entry) => !entry.done && entry.seq === Number(seq) && entry.rung === rung) ?? null;
@@ -1317,7 +1324,7 @@ export class SentenceLadderService {
       languages: corpus.languages,
       playable: corpus.playable,
       admission: policy.admission,
-      rungChain: policy.chain,
+      rungChain: policy.chain, catchUp: policy.catchUp,
       voiceAnswer: this.#voiceAnswer,
     });
   }

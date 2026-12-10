@@ -2198,17 +2198,26 @@ describe('day size', () => {
   const withSize = (payload, size) => ({ ...payload, data: { ...payload.data, daySize: size } });
 
   it('asks before the first step, sends the pick, then shows the day', async () => {
-    dayMock
-      .mockResolvedValueOnce(withSize(dayPayload({ queue: [entry(1, 'repetition')] }), daySize()))
-      .mockResolvedValue(withSize(dayPayload({ queue: [entry(1, 'repetition')] }), daySize({ open: false, chosen: 5 })));
+    // Open until the pick is sent: the program may read the day more than once.
+    dayMock.mockImplementation(async () => withSize(dayPayload({ queue: [entry(1, 'repetition')] }),
+      daySizeMock.mock.calls.length ? daySize({ open: false, chosen: 5 }) : daySize()));
     daySizeMock.mockResolvedValue({ ok: true, status: 200, data: { day: 1, sentences: 5, bonusCoins: 2 } });
     render(<SentenceLadderProgram studyGrant="test-grant" userId="teacher_1" corpusId="glossika-korean" />);
 
     expect(await screen.findByText('How many new sentences today?')).toBeTruthy();
     expect(document.querySelector('.lang-rung')).toBeNull();
+    expect(screen.queryByText(/comes back once a day/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '5 sentences, 2 bonus coins' }));
     await waitFor(() => expect(daySizeMock).toHaveBeenCalledWith('teacher_1', 'glossika-korean', 5, 'test-grant'));
     await waitFor(() => expect(screen.queryByText('How many new sentences today?')).toBeNull());
+  });
+
+  it('says what a pick commits to and how many late reviews are waiting', async () => {
+    dayMock.mockResolvedValue(withSize(dayPayload({ queue: [entry(1, 'repetition')] }),
+      daySize({ followUpDays: 3, reviewsWaiting: 7 })));
+    render(<SentenceLadderProgram studyGrant="test-grant" userId="teacher_1" corpusId="glossika-korean" />);
+    expect(await screen.findByText('Each new sentence comes back once a day for the next 3 days.')).toBeTruthy();
+    expect(screen.getByText(/7 late reviews are waiting/)).toBeTruthy();
   });
 
   it('does not ask once the day has started', async () => {

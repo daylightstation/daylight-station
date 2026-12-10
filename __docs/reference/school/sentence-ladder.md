@@ -391,6 +391,7 @@ units:                         # optional; NAME where the learner is
 scope: [volume-1, { range: [1, 300] }]   # optional; SELECT what is studied
 dictationMode: listen          # or copy
 reward: { amount: 2 }          # optional coins on day-complete; never needs signoff
+catchUp: 2                     # optional; spaced reviews, see below
 stretch:                       # optional; the learner picks a bigger day
   max: 10                      #   most new sentences they may choose
   coinsPerSentence: 1          #   bonus per sentence above the minimum
@@ -405,6 +406,22 @@ stretch:                       # optional; the learner picks a bigger day
 | `dictationMode` | `listen` (default): audio-only dictation. `copy`: the target script is revealed one glyph ahead of the learner's matching prefix, for script-entry practice before they can transcribe by ear |
 | `reward` | a coin amount settled through the standard program outcome path |
 | `stretch` | the learner's choice of day size. `lessonSize ÷ rungs` stays the minimum; before the day's first step the learner picks a size from the minimum to `max`, and each sentence above the minimum adds `coinsPerSentence` to the day's reward. See below |
+
+### Spaced reviews: `catchUp`
+
+Without `catchUp`, every rung holds at most the day's size, oldest first, and
+anything over waits. When the size drops (five a day, then three) the excess
+never drains at a steady pace, and those sentences stop climbing on
+consecutive days.
+
+With `catchUp: N`, a review rung serves every ON-TIME sentence (one that
+cleared the rung below on the previous study day), however many, so a
+sentence's spacing is never stretched by a backlog. It then adds up to N LATE
+sentences, oldest first; late ones finished today count against N. The rest
+wait and drain at N per rung per day. `GET …/day` returns `waiting`
+(per rung) and the picker shows the total, plus how many days a new sentence
+comes back (`rungs − 1`). Because on-time reviews are uncapped, a big day
+comes back at the same size on each of the next three days.
 
 ### Stretch: the learner picks today's size
 

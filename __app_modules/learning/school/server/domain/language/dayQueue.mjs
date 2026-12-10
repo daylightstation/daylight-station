@@ -125,21 +125,48 @@ function clearedIndex(log) {
  *        A rung's prompt is audio, so a sentence without it cannot be drilled —
  *        but it may still appear in the log as genuine past study, so it is
  *        excluded from the QUEUE without being forgotten as HISTORY.
+ * @param {number|null} [args.catchUp] enrollment `catchUp`. When set, review
+ *        rungs are SPACED rather than capped: see "Spaced reviews" below.
+ *        Omitted, every rung holds at most `dailyLimit`, oldest first.
  * @returns {Array<{seq: number, rung: string, done: boolean}>}
  */
-export function buildDayQueue({
+export function buildDayQueue(args) {
+  return buildDayPlan(args).queue;
+}
+
+/**
+ * `buildDayQueue`, plus `waiting`: per review rung, the late sentences that
+ * are due but held for a later day by `catchUp`. Empty without `catchUp`.
+ *
+ * ## Spaced reviews (`catchUp`)
+ *
+ * The ladder's point is one rung per study day, on CONSECUTIVE days. A cap of
+ * `dailyLimit` per rung breaks that whenever the limit falls: a five-sentence
+ * day followed by a three-sentence day leaves two sentences waiting at every
+ * rung, and at a steady three a day they never catch up.
+ *
+ * With `catchUp`, each review rung takes:
+ *   1. every ON-TIME sentence — one that cleared the rung below on the
+ *      previous study day — however many there are, so a sentence's spacing
+ *      is never stretched by someone else's backlog; then
+ *   2. up to `catchUp` LATE sentences, oldest first. The rest wait, and drain
+ *      at that rate. Late ones finished today stay shown and use up the room.
+ */
+export function buildDayPlan({
   log = [], day, dailyLimit, corpusSize, capabilities = {}, languages, playable = null,
   admission = null,
   rungChain = null,
   voiceAnswer = false,
+  catchUp = null,
 }) {
+  const waiting = {};
   const canDrill = (seq) => playable === null || playable.has(seq);
   const { byRung: cleared, everSeen, practiced } = clearedIndex(log);
   const availableChain = chainFor(capabilities, languages, { voiceAnswer });
   const chain = Array.isArray(rungChain)
     ? rungChain.filter((rung) => availableChain.includes(rung))
     : availableChain;
-  if (chain.length === 0) return [];
+  if (chain.length === 0) return { queue: [], waiting };
 
   const entryRung = chain[0];
   const entryCleared = cleared.get(entryRung) ?? new Map();
@@ -222,14 +249,31 @@ export function buildDayQueue({
     finished.sort(oldestFirst);
     owed.sort(oldestFirst);
 
-    // Capped like the entry rung: four dictations finished under an old limit
-    // of five are still three steps on a three-a-day ladder.
-    const shownFinished = finished.slice(0, dailyLimit);
-    const rung = [
-      ...shownFinished.map(({ seq }) => ({ seq, rung: to, done: true })),
-      ...owed.slice(0, Math.max(0, dailyLimit - shownFinished.length))
-        .map(({ seq }) => ({ seq, rung: to, done: false })),
-    ];
+    let rung;
+    if (Number.isInteger(catchUp)) {
+      // SPACED: all on-time, then `catchUp` late (see buildDayPlan).
+      const onTime = (entry) => entry.clearedOn === day - 1;
+      const bySeq = (a, b) => a.seq - b.seq;
+      const lateDone = finished.filter((entry) => !onTime(entry));
+      const lateOwed = owed.filter((entry) => !onTime(entry));
+      const room = Math.max(0, catchUp - lateDone.length);
+      rung = [
+        ...finished.filter(onTime).sort(bySeq).map(({ seq }) => ({ seq, rung: to, done: true })),
+        ...owed.filter(onTime).sort(bySeq).map(({ seq }) => ({ seq, rung: to, done: false })),
+        ...lateDone.map(({ seq }) => ({ seq, rung: to, done: true, late: true })),
+        ...lateOwed.slice(0, room).map(({ seq }) => ({ seq, rung: to, done: false, late: true })),
+      ];
+      if (lateOwed.length > room) waiting[to] = lateOwed.length - room;
+    } else {
+      // Capped like the entry rung: four dictations finished under an old limit
+      // of five are still three steps on a three-a-day ladder.
+      const shownFinished = finished.slice(0, dailyLimit);
+      rung = [
+        ...shownFinished.map(({ seq }) => ({ seq, rung: to, done: true })),
+        ...owed.slice(0, Math.max(0, dailyLimit - shownFinished.length))
+          .map(({ seq }) => ({ seq, rung: to, done: false })),
+      ];
+    }
 
     // Short of the limit — the cold start, or a pipeline drained by a break —
     // today's own new set climbs this rung as practice. It turns itself off
@@ -248,7 +292,7 @@ export function buildDayQueue({
     queue.push(...rung);
   }
 
-  return queue;
+  return { queue, waiting };
 }
 
 /**
