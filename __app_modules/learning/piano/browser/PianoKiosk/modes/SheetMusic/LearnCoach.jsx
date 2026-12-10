@@ -490,7 +490,6 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
   const coinOf = (level) => (level === 'silver' && isJoin ? 'joined' : level);
   const pieceDone = celebrated === 'gold' ? piece.polishReady === true
     : celebrated === 'silver' && piece.pieceSilver === true && (isJoin ? segment.final === true : piece.total === 1);
-  const keyOnly = useKeyboardOnly();
   // The office screen has no score to return to, and the curtain just said "Next: Go for Gold": a played-through piece
   // carries on into the piece's Gold lap (2026-12-06; the tablet still returns to the score, where Gold is a tap away).
   const goldLap = celebrated === 'silver' && pieceDone && keyOnly

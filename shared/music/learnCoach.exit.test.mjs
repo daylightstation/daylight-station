@@ -104,7 +104,9 @@ describe('the fall budget', () => {
   });
 
   it('a first walk down the ladder (100, 85, 70, 50, bars) does not exit', () => {
-    const plan = createCoachPlan({ scoreId: 'files:e.mxl', fingerprint: 'e', segments: two, tempoMap: [{ onsetQuarter: 0, bpm: 120 }], certification: OLD_SILVER_POLICY });
+    // entryBpm raised so this 120 bpm piece still opens its rhythm step at score tempo (the whole ladder is walked).
+    const plan = createCoachPlan({ scoreId: 'files:e.mxl', fingerprint: 'e', segments: two, tempoMap: [{ onsetQuarter: 0, bpm: 120 }], certification: OLD_SILVER_POLICY,
+      goldLadder: { entryBpm: 120 } });
     let state; let task = rhythmOf(plan); const walked = [task.tempoPercent];
     for (let i = 0; i < 4; i += 1) {
       state = twice(state, plan, task, dirty);
