@@ -146,6 +146,7 @@ export default function PianoCheckers({ activeNotes = new Map(), currentUser = n
   const managed = useMemo(() => managedAddressingAt(addressingPolicy?.config, {
     learnerId: addressingPolicy?.learnerId,
     completedGames: addressingPolicy?.completedGames,
+    gameId: 'checkers',
   }), [addressingPolicy]);
   const { x: fileNotes, y: rankNotes, addressing } = useAddressing({
     config, axisSize: AXIS, seed, ply: moves.length, overrides, managed,

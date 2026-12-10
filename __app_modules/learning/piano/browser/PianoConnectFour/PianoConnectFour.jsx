@@ -141,6 +141,7 @@ export default function PianoConnectFour({ activeNotes = new Map(), currentUser 
   const managed = useMemo(() => managedAddressingAt(addressingPolicy?.config, {
     learnerId: addressingPolicy?.learnerId,
     completedGames: addressingPolicy?.completedGames,
+    gameId: 'connect-four',
   }), [addressingPolicy]);
   const { x: columnNotes, addressing } = useAddressing({
     config, axisSize: COLUMNS, seed, ply: moves.length, overrides, managed,

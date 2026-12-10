@@ -241,6 +241,7 @@ export function PianoChessGame({
   const managedAddressing = useMemo(() => managedAddressingAt(addressingPolicy?.config, {
     learnerId: addressingPolicy?.learnerId,
     completedGames: addressingPolicy?.completedGames,
+    gameId: 'chess',
   }), [addressingPolicy]);
   const loadedAddressing = useMemo(
     () => (chessConfig ? chessAddressingFor(chessConfig, scheme, gameSeed, managedAddressing) : null),
@@ -695,6 +696,7 @@ export function PianoChessGame({
       ? chessAddressingFor(chessConfigRef.current, scheme, nextSession.seed, managedAddressingAt(addressingPolicy?.config, {
         learnerId: addressingPolicy?.learnerId,
         completedGames: addressingPolicy?.completedGames,
+        gameId: 'chess',
       }))
       : null;
     const nativeInitial = createChessGameState({

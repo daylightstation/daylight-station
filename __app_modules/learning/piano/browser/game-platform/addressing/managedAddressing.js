@@ -1,4 +1,12 @@
+import getLogger from '../../../../../../frontend/src/lib/logging/Logger.js';
 import { rungAt } from './dimensions.js';
+import { readingSettings } from './readingSettings.js';
+
+let cachedLogger;
+const logger = () => {
+  if (!cachedLogger) cachedLogger = getLogger().child({ component: 'piano-addressing' });
+  return cachedLogger;
+};
 
 /**
  * Household-managed addressing pressure, independent of opponent and
@@ -41,7 +49,7 @@ import { rungAt } from './dimensions.js';
  * two hands, the left picking the rank and the right the file, and that does
  * not change as the reading gets harder.
  */
-const STAFF_PATH = Object.freeze([
+export const STAFF_PATH = Object.freeze([
   { tier: 2, texture: 'single' },
   { tier: 3, texture: 'single' },
   { tier: 2, texture: 'dyad' },
@@ -53,7 +61,7 @@ const STAFF_PATH = Object.freeze([
 /** The chord path still walks the rungs; its own ladder was never the problem. */
 const CHORD_PATH = Object.freeze([8, 9, 10, 11, 12, 13].map((rung) => ({ rung })));
 
-const PATHS = Object.freeze({ staff: STAFF_PATH, chords: CHORD_PATH });
+export const PATHS = Object.freeze({ staff: STAFF_PATH, chords: CHORD_PATH });
 
 const DEFAULT_DAILY_STEPS = Object.freeze([
   { completedGames: 0, offset: 0 }, { completedGames: 1, offset: 1 },
@@ -96,11 +104,23 @@ function ceilingStage(path, maxTexture) {
   ), 0);
 }
 
-function dailyOffset(config, completedGames) {
+export function dailyOffset(config, completedGames) {
   const steps = Array.isArray(config?.steps) ? config.steps : DEFAULT_DAILY_STEPS;
   return steps.reduce((offset, step) => (
     count(completedGames) >= count(step?.completedGames) ? count(step?.offset) : offset
   ), 0);
+}
+
+/**
+ * Where on a path a learner stands: start, plus the day's climb (managed
+ * learners only), plus the offset, held inside the path and under the ceiling.
+ */
+export function pathStage(path, settings, { dailyEscalation, managed, completedGames = 0 }) {
+  const ceiling = ceilingStage(path, settings.maxTexture);
+  const daily = !managed || dailyEscalation?.enabled === false
+    ? 0 : dailyOffset(dailyEscalation, completedGames);
+  const stage = Math.max(0, Math.min(ceiling, settings.startStage + daily + settings.stageOffset));
+  return { stage, ceiling, daily };
 }
 
 /** The configured cadence, or the house one, with each key independently stated. */
@@ -114,20 +134,23 @@ function cadenceFor(raw) {
  * @param {object} options
  * @param {string} options.learnerId
  * @param {number} options.completedGames games this learner has finished today
+ * @param {string} [options.gameId] which game's settings layers apply
  */
-export function managedAddressingAt(raw, { learnerId, completedGames = 0 } = {}) {
-  if (raw?.enabled !== true) return null;
-  const learner = raw.users?.[learnerId];
-  if (learner?.enabled === false) return null;
-  const vocabulary = learner?.vocabulary === 'staff' ? 'staff'
-    : learner?.vocabulary === 'chords' ? 'chords' : null;
-  if (!vocabulary) return null;
+export function managedAddressingAt(raw, { learnerId, completedGames = 0, gameId } = {}) {
+  const { settings, managed, vocabularyStated } = readingSettings(raw, learnerId, gameId);
+  // The floor's vocabulary is not a household decision: a board nobody
+  // configured keeps the game's own.
+  if (!managed || !vocabularyStated) return null;
+  const { vocabulary, clefs } = settings;
+  // A board is read with two hands, one per axis, so it cannot take one clef.
+  if (clefs === 'treble-only' || clefs === 'bass-only') {
+    logger().warn('piano.addressing.clefs-ignored', { learnerId, gameId, clefs });
+  }
 
   const path = PATHS[vocabulary];
-  const ceiling = ceilingStage(path, learner.maxTexture);
-  const start = Math.min(ceiling, count(learner.startStage));
-  const daily = raw.dailyEscalation?.enabled === false ? 0 : dailyOffset(raw.dailyEscalation, completedGames);
-  const stage = Math.min(ceiling, start + daily);
+  const { stage, ceiling, daily } = pathStage(path, settings, {
+    dailyEscalation: raw.dailyEscalation, managed, completedGames,
+  });
   const step = path[stage];
   const cadence = cadenceFor(raw);
 
