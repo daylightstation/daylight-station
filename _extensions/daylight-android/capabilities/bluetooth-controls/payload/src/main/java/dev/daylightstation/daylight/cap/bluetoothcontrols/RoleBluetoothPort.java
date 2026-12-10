@@ -21,6 +21,7 @@ import android.os.Looper;
 import dev.daylightstation.daylight.core.CoreContext;
 import dev.daylightstation.daylight.core.Diag;
 import dev.daylightstation.daylight.core.spi.BluetoothRole;
+import dev.daylightstation.daylight.core.spi.LockdownControl;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -34,6 +35,8 @@ import java.util.Map;
 /** Android Bluetooth boundary owned by one payload, including discovery and pairing receivers. */
 public final class RoleBluetoothPort implements BluetoothController.Port {
     private static final long PAIRING_WINDOW_MS = 60000L;
+    /** True while lockdown lets Android's pairing dialog through lock task for our pairing. */
+    private boolean dialogGranted;
     private final CoreContext core;
     private final Context ctx;
     private final BluetoothAdapter adapter;
@@ -66,7 +69,7 @@ public final class RoleBluetoothPort implements BluetoothController.Port {
         controller = new BluetoothController(this, System::currentTimeMillis);
     }
 
-    @Override public java.util.Set<String> allowedAddresses() {
+    @Override public java.util.Map<String, java.util.Set<String>> allowedDevices() {
         return BluetoothControlsCapability.parseAllowed((String) core.settings().get("bluetooth.allowedMacs"));
     }
 
@@ -282,6 +285,10 @@ public final class RoleBluetoothPort implements BluetoothController.Port {
         lastError = null;
         handler.removeCallbacks(pairingTimeout);
         handler.postDelayed(pairingTimeout, PAIRING_WINDOW_MS);
+        // A locked kiosk's lock task refuses to start Settings' pairing dialog, and hides
+        // the notification Android falls back to: the request sat unanswered until it was
+        // cancelled. Before the request goes out, let that one dialog through for this window.
+        if ("system-dialog".equals(confirmationMode())) grantPairingDialog();
         boolean accepted = device.createBond();
         if (!accepted) { clearPairing(); return fail("Bluetooth rejected the pairing request"); }
         Diag.log("PianoBridge-Bluetooth", "pairing requested for " + address);
@@ -492,7 +499,24 @@ public final class RoleBluetoothPort implements BluetoothController.Port {
         }
     }
 
+    private void grantPairingDialog() {
+        LockdownControl lockdown = core.services().find(LockdownControl.class);
+        if (lockdown == null) return;
+        try {
+            lockdown.allowFor(SystemPairingPolicy.LOCK_TASK_RULE, PAIRING_WINDOW_MS);
+            dialogGranted = true;
+        } catch (Throwable e) { Diag.log("PianoBridge-Bluetooth", "pairing dialog not allowed through lockdown"); }
+    }
+
+    private void revokePairingDialog() {
+        if (!dialogGranted) return;
+        dialogGranted = false;
+        LockdownControl lockdown = core.services().find(LockdownControl.class);
+        try { if (lockdown != null) lockdown.revoke(SystemPairingPolicy.LOCK_TASK_RULE); } catch (Throwable ignored) { }
+    }
+
     private void clearPairing() {
+        revokePairingDialog();
         handler.removeCallbacks(pairingTimeout);
         handler.removeCallbacks(confirmPrompt);
         confirmForUser = false;

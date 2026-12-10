@@ -6,6 +6,14 @@ import static org.junit.Assert.*;
 public class SystemPairingPolicyTest {
     private static final String MAC = "12:34:56:78:9A:BC";
 
+    @Test public void theLockTaskGrantIsSettingsPairingDialogOnly() {
+        dev.daylightstation.daylight.core.kiosk.AllowRules r =
+                dev.daylightstation.daylight.core.kiosk.AllowRules.parse(SystemPairingPolicy.LOCK_TASK_RULE);
+        assertEquals(java.util.Collections.singleton("com.android.settings"), r.exactPackages());
+        assertTrue(r.matches("com.android.settings", "com.android.settings.bluetooth.BluetoothPairingDialog"));
+        assertFalse(r.matches("com.android.settings", "com.android.settings.Settings"));
+    }
+
     @Test public void delegationRequiresBothExplicitOptInAndBoundHelper() {
         assertEquals("unsupported", SystemPairingPolicy.confirmationMode(false, false, false));
         assertEquals("unsupported", SystemPairingPolicy.confirmationMode(false, false, true));

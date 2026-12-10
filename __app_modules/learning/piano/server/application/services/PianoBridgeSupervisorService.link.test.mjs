@@ -12,9 +12,9 @@ const OK = { reachable: true, ble: 'CONNECTED', outVerified: true };
  * A supervisor with link recovery. `fixAt` names the action after which the echo
  * comes back (null = nothing fixes it).
  */
-function rig({ fixAt = null, canReset = true, plug = true, busy = false, power = 'on', echo = undefined, doctorFixing = false } = {}) {
+function rig({ fixAt = null, canReset = true, plug = true, busy = false, power = 'on', echo = undefined, doctorFixing = false, drift = [] } = {}) {
   let t = 1_790_000_000_000;
-  const state = { health: DEAD, power, busy, fixed: false, doctorFixing };
+  const state = { health: DEAD, power, busy, fixed: false, doctorFixing, drift, fixedByConfig: fixAt === 'configRestore' };
   const calls = [];
   const pushes = [];
   const logs = [];
@@ -39,6 +39,13 @@ function rig({ fixAt = null, canReset = true, plug = true, busy = false, power =
         linkCycle: async () => { done('linkCycle'); return { ok: true, error: null }; },
         probeEcho: async () => (echo !== undefined ? echo : { echoed: state.fixed, rttMs: state.fixed ? 30 : null, error: null }),
         activity: async () => ({ busy: state.busy, known: true, doctorFixing: state.doctorFixing }),
+        linkConfig: async () => ({ known: true, drift: state.drift }),
+        restoreLinkConfig: async (d) => {
+          calls.push(`restore:${d.map((x) => x.key).join(',')}`);
+          state.drift = [];
+          if (state.fixedByConfig) state.fixed = true;
+          return { ok: true, error: null };
+        },
       },
       adapter: {
         describe: () => ({ kind: canReset ? 'jamcorder' : 'widi', canReset }),
@@ -180,4 +187,39 @@ test('link + speaker: one ladder at a time; neither acts inside the other\'s che
       assert.ok(curT - prevT >= 45_000, `${cur} ran ${curT - prevT} ms after ${prev}`);
     }
   }
+});
+
+const WRONG_TARGET = [{ key: 'midi.targetMac', value: '64:49:A5:8B:9B:75', default: '10:65:36:36:62:66' }];
+
+test('link: a MIDI link pointed at the wrong device is put back before any rung', async () => {
+  const r = rig({ drift: WRONG_TARGET, fixAt: 'configRestore' });
+  await r.step(4);
+  assert.deepEqual(r.calls, ['restore:midi.targetMac']);
+  const restored = r.events('piano.link.config-restored');
+  assert.equal(restored.length, 1);
+  assert.deepEqual(restored[0].data.changes, [{ key: 'midi.targetMac', from: '64:49:A5:8B:9B:75', to: '10:65:36:36:62:66' }]);
+  assert.equal(r.events('piano.link.recovered').length, 1);
+  assert.equal(r.svc.linkState().state, 'ok');
+});
+
+test('link: after a give-up, a wrong target found later restarts the ladder at once and says it is back', async () => {
+  const r = rig();
+  await r.step(20);
+  assert.equal(r.events('piano.link.gave-up').length, 1);
+  assert.equal(r.pushes.length, 1);
+  // Someone at the panel switched MIDI off; it comes back as soon as it is restored.
+  r.state.drift = [{ key: 'midi.enabled', value: false, default: true }];
+  r.state.fixedByConfig = true;
+  await r.step(3);
+  assert.equal(r.events('piano.link.config-restored')[0].data.gaveUp, true);
+  assert.equal(r.events('piano.link.recovered').length, 1);
+  assert.equal(r.pushes.length, 2);
+  assert.equal(r.svc.linkState().state, 'ok');
+});
+
+test('link: a restored target that still does not echo goes on to rung 1', async () => {
+  const r = rig({ drift: WRONG_TARGET, fixAt: 'linkCycle' });
+  await r.step(8);
+  assert.deepEqual(r.calls, ['restore:midi.targetMac', 'linkCycle']);
+  assert.equal(r.events('piano.link.recovered')[0].data.rung, 1);
 });

@@ -25,10 +25,11 @@ public final class BluetoothController {
         default boolean setEnabled(boolean enabled) throws Exception { return false; }
         default Policy policy() { return Policy.ROLES; }
         /**
-         * The only addresses this tablet may pair or connect to, upper-case. Empty means
-         * no list: any device may. Unpair and disconnect are never limited by it.
+         * The only devices this tablet may pair or connect to: upper-case address to the
+         * roles ("midi", "audio") it may take, an empty set meaning any role. An empty map
+         * means no list: any device may. Unpair and disconnect are never limited by it.
          */
-        default java.util.Set<String> allowedAddresses() { return java.util.Collections.emptySet(); }
+        default java.util.Map<String, java.util.Set<String>> allowedDevices() { return java.util.Collections.emptyMap(); }
         boolean reply(String address, boolean accept, String pin) throws Exception;
     }
 
@@ -114,9 +115,16 @@ public final class BluetoothController {
                         return error("unsupported_device", "Select a discovered game controller");
                     boolean adds = "pair".equals(action) || "connect".equals(action)
                             || ("pairing".equals(action) && body.optBoolean("accept"));
-                    java.util.Set<String> allowed = port.allowedAddresses();
-                    if (adds && !allowed.isEmpty() && !allowed.contains(address))
-                        return error("not_allowed", "This tablet only connects to its approved devices");
+                    java.util.Map<String, java.util.Set<String>> allowed = port.allowedDevices();
+                    if (adds && !allowed.isEmpty()) {
+                        java.util.Set<String> roles = allowed.get(address);
+                        if (roles == null)
+                            return error("not_allowed", "This tablet only connects to its approved devices");
+                        // A connect names its role: the speaker may not become the MIDI link.
+                        String role = body.optString("profile", "");
+                        if ("connect".equals(action) && !roles.isEmpty() && !roles.contains(role))
+                            return error("not_allowed", "This device is approved for " + String.join(" and ", new java.util.TreeSet<>(roles)) + " only");
+                    }
                     if ("pair".equals(action)) {
                         if (body.has("confirm") && !(body.opt("confirm") instanceof Boolean)) return invalid("confirm must be a boolean");
                         accepted = body.optBoolean("confirm") ? port.pair(address, true) : port.pair(address);

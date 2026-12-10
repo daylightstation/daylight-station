@@ -37,8 +37,9 @@ public final class BluetoothControlsCapability implements Capability {
                 SettingsRegistry.oneOf(MODE_ROLES, MODE_GAMEPAD));
         // Opt in only after the kiosk permits the exact Bluetooth pairing dialog component.
         core.settings().declare("bluetooth.systemPairingDialog", SettingsRegistry.Type.BOOLEAN, false);
-        // Comma-separated addresses: the only devices the panel may pair or connect to.
-        // Empty allows any. The device file names the instrument link and the speaker.
+        // Comma-separated: the only devices the panel may pair or connect to. "midi=MAC" or
+        // "audio=MAC" binds a device to its role; a bare MAC may take any role. Empty allows any.
+        // The device file names the instrument link and the speaker.
         core.settings().declare("bluetooth.allowedMacs", SettingsRegistry.Type.STRING, "");
 
         core.router().route("GET", "/bluetooth", req -> respond(request("GET", "", null), false));
@@ -124,13 +125,22 @@ public final class BluetoothControlsCapability implements Capability {
         if (closer != null) { try { closer.run(); } catch (Throwable ignored) { } closer = null; }
     }
 
-    /** "aa:bb:…, CC:DD:…" to an upper-case set; blanks dropped. */
-    static java.util.Set<String> parseAllowed(String raw) {
-        java.util.Set<String> out = new java.util.HashSet<>();
+    /** "midi=aa:bb:…, CC:DD:…" to address → roles (empty = any role); blanks dropped. */
+    static java.util.Map<String, java.util.Set<String>> parseAllowed(String raw) {
+        java.util.Map<String, java.util.Set<String>> out = new java.util.HashMap<>();
         if (raw == null) return out;
         for (String part : raw.split(",")) {
-            String m = part.trim().toUpperCase(java.util.Locale.US);
-            if (!m.isEmpty()) out.add(m);
+            String entry = part.trim();
+            if (entry.isEmpty()) continue;
+            int eq = entry.indexOf('=');
+            String role = eq < 0 ? null : entry.substring(0, eq).trim().toLowerCase(java.util.Locale.US);
+            String mac = (eq < 0 ? entry : entry.substring(eq + 1)).trim().toUpperCase(java.util.Locale.US);
+            if (mac.isEmpty()) continue;
+            java.util.Set<String> roles = out.get(mac);
+            boolean anyAlready = roles != null && roles.isEmpty();
+            if (roles == null) { roles = new java.util.TreeSet<>(); out.put(mac, roles); }
+            if (role == null || role.isEmpty()) roles.clear();
+            else if (!anyAlready) roles.add(role);
         }
         return out;
     }
