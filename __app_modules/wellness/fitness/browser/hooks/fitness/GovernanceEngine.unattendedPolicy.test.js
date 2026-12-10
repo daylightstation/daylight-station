@@ -65,16 +65,35 @@ describe('GovernanceEngine — unattended child policy', () => {
     expect(h.engine.challengeState.nextChallengeAt).toBeNull();
   });
 
-  it('starts a fresh hot gate once the parent has been gone past the hold', () => {
+  // Owner ruling 2026-12-09: the video the parent was watching finishes under the
+  // normal rules (the playback budget meters it); kids-alone starts with the next.
+  it('does not engage on the video the parent leaves, only on the next one', () => {
     const h = harness();
     h.evaluate({ parent: 'active', child: 'active' });
     expect(h.engine.phase).toBe('unlocked');
 
     h.advance(120_000);
     h.evaluate({ child: 'active' });
+    expect(h.engine.phase).toBe('unlocked');
+    expect(h.engine.requirementSummary.requirements.some((r) => r.type === 'unattended_startup')).toBe(false);
 
+    h.engine.setMedia({ id: 'episode-2', type: 'episode', labels: ['cardio'] });
+    h.evaluate({ child: 'active' });
     expect(h.engine.phase).toBe('pending');
-    expect(h.engine.meta.satisfiedOnce).toBe(false);
+    expect(h.engine.requirementSummary.requirements).toEqual(expect.arrayContaining([
+      expect.objectContaining({ zone: 'hot', satisfied: false }),
+    ]));
+  });
+
+  it('engages when the parent leaves before the video ever opened', () => {
+    const h = harness();
+    h.evaluate({ parent: 'cool', child: 'active' });
+    expect(h.engine.phase).toBe('pending');
+    h.advance(120_000);
+    h.evaluate({ child: 'active' });
+    expect(h.engine.requirementSummary.requirements).toEqual(expect.arrayContaining([
+      expect.objectContaining({ zone: 'hot', satisfied: false }),
+    ]));
   });
 
   // 2026-11-28 garage: the parent's wrist HR dropped 12 times in 18 minutes
@@ -129,6 +148,7 @@ describe('GovernanceEngine — unattended child policy', () => {
   it('honours unattended_policy.supervisor_hold_seconds', () => {
     const h = harness({ unattended_policy: { ...CONFIG.unattended_policy, supervisor_hold_seconds: 0 } });
     h.evaluate({ parent: 'active', child: 'active' });
+    h.engine.setMedia({ id: 'episode-2', type: 'episode', labels: ['cardio'] });
     h.evaluate({ child: 'active' });
     expect(h.engine.phase).toBe('pending');
   });
@@ -482,6 +502,7 @@ describe('GovernanceEngine — challenges across the unattended switch', () => {
     h.evaluate({ parent: 'active', child: 'active' });
     inject(h);
     h.advance(120_000);
+    h.engine.setMedia({ id: 'episode-2', type: 'episode', labels: ['cardio'] });
     h.evaluate({ child: 'active' });
     expect(h.engine.phase).toBe('pending');
     expect(h.engine.challengeState.activeChallenge).toBeNull();

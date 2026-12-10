@@ -2024,6 +2024,7 @@ export class GovernanceEngine {
    */
   resetSessionAlarms() {
     this._requirementLiveness = null;
+    this._supervisedVideo = null;
     // Session end: everyone in the next session is seen for the first time.
     this._clearJoinGrace();
     // Session end: a supervisor seen in the last session is not present in the next.
@@ -3209,7 +3210,20 @@ export class GovernanceEngine {
       startupSatisfied: false,
     };
 
-    if (!shouldApply) {
+    // A video the supervisor was watching with them finishes under the normal
+    // rules when they leave; the kids-alone policy starts with the next one.
+    // Kept apart from _unattendedPolicyState: a mid-video reset() clears that.
+    const videoId = this.media?.id ?? null;
+    if (this._supervisedVideo && this._supervisedVideo.id !== videoId) this._supervisedVideo = null;
+    if (adminPresent && videoId && !this._supervisedVideo) this._supervisedVideo = { id: videoId, opened: false };
+    if (this._supervisedVideo && this.meta.satisfiedOnce) this._supervisedVideo.opened = true;
+    const deferred = shouldApply && Boolean(this._supervisedVideo?.opened);
+    if (deferred && !this._supervisedVideo.logged) {
+      this._supervisedVideo.logged = true;
+      getLogger().info('governance.unattended.deferred_to_next_video', { contentId: videoId });
+    }
+
+    if (!shouldApply || deferred) {
       if (state.active) {
         getLogger().info('governance.unattended.stood_down', {
           contentId: this.media?.id ?? null,

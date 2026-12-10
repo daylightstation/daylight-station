@@ -778,6 +778,12 @@ cannot be started from the guest picker. It is cleared at session end
 `…supervisor_hold_recovered` (back within it) and `…supervisor_hold_expired`
 (gone past it).
 
+**Leaving mid-video.** A video that opened while a supervisor was present
+finishes under the normal policy when they leave: no start gate and no
+kids-alone challenges, only the playback budget's timer. The unattended policy
+starts with the next video. A video that had not opened yet is gated at once.
+Event: `governance.unattended.deferred_to_next_video`.
+
 The decision tree, evaluated against the active roster:
 
 1. `unattended_policy` disabled, or a supervisor (not guest-assigned) on the
