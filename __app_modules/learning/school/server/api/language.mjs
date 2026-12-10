@@ -266,7 +266,7 @@ export function createLanguageRouter({
     if (!authorized(req, res, corpus)) return;
     // Async since the interpretation rung may carry a meaning score; the
     // service bounds that wait and never fails the record over it.
-    res.json(await languageStudyService.submitAttempt({
+    const result = await languageStudyService.submitAttempt({
       userId: req.params.userId, corpusId: corpus, seq, rung, given,
       // HOW the answer was produced — typed, or spoken and transcribed. Passed
       // straight through and validated by the service: an older client sends
@@ -281,7 +281,28 @@ export function createLanguageRouter({
       revealed: revealed === true,
       capabilities: readCapabilities(req.query),
       runId: readRunId(req),
-    }));
+    });
+    // NOT A TRY (owner ruling 2026-12-09): nothing was written, and the
+    // client must say so rather than call it a failed save. 422, not 400 —
+    // the request was well-formed; its content was not an answer.
+    if (result?.refused) { res.status(422).json(result); return; }
+    res.json(result);
+  }));
+
+  /**
+   * The effort check on its own, writing nothing. The interpretation rung
+   * calls it at Check, before the model answer goes on screen — a refusal at
+   * submit would come too late, with the answer already shown to copy.
+   */
+  router.post('/users/:userId/screen', wrap(async (req, res) => {
+    const { corpus, seq, rung, given = null, method = null } = req.body || {};
+    if (!authorized(req, res, corpus)) return;
+    const result = await languageStudyService.screenAttempt({
+      userId: req.params.userId, corpusId: corpus, seq, rung, given, method,
+      capabilities: readCapabilities(req.query),
+      runId: readRunId(req),
+    });
+    res.status(result.refused ? 422 : 200).json(result);
   }));
 
   router.put('/users/:userId/pacing', wrap((req, res) => {

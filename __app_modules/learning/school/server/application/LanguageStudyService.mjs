@@ -12,7 +12,7 @@
 import {
   validateCorpus, indexBySeq, buildDayQueue, summarizeQueue,
   shouldRollDay, studyDayIndex, chainFor, creditChain, rungById, resolveRole, accuracy,
-  validateProgramEnrollment, unitFor, RUNG_IDS, ROLES,
+  validateProgramEnrollment, unitFor, RUNG_IDS, ROLES, effortVerdict,
 } from "../domain/language/index.mjs";
 import { resolveGate, capabilitiesUnder, allowsRung, gateMessage } from "../domain/accessGate.mjs";
 import { requirementFor } from "../domain/language/ladder.mjs";
@@ -29,9 +29,14 @@ const IDLE_AFTER_DAYS = 14;
 /** How long an open waits before re-announcing a day it already announced. */
 const CREDIT_REANNOUNCE_MS = 10 * 60 * 1000;
 const TREND_BUCKETS = 12;
+/** A screened answer's judgement is reused by its submit for this long. */
+const SCREEN_TTL_MS = 10 * 60 * 1000;
+const SCREEN_CACHE_MAX = 200;
 
 export class SentenceLadderService {
   #ds; #logger; #now; #timezone; #boundaryHour; #readGate; #readProgramEnrollment; #realtime; #voiceAnswer; #meaningJudge;
+  /** Recent judgements by attempt, so a passed screen and its submit share one model call. */
+  #screened = new Map();
   #corpusCache = new Map();
   // Which suppression reasons have already been announced this process. At
   // most one line per reason: the guard below runs on every saved attempt, so
@@ -535,13 +540,23 @@ export class SentenceLadderService {
    * record, under its own deadline, so the score lands on the same
    * append-only row; a missing, failing or slow judge yields no field, never
    * an error. The meaning is logged only once the row is stored.
+   *
+   * NOT A TRY, NOT WRITTEN (owner ruling 2026-12-09). An answer the effort
+   * rule calls filler — mashed keys, loose jamo, a token keystroke — returns
+   * `{refused: true, reason}` and writes nothing, so the sentence stays due
+   * until the learner tries or asks to be shown it. A wrong answer is still a
+   * try and is recorded as before. See `domain/language/effort.mjs`.
    */
   async submitAttempt(args) {
     // Everything that can refuse without reading the log runs first, so a
     // request that was never going to be stored spends no model call. The due
     // check (a queue rebuild from the log) stays after the judge, as accepted.
     this.#precheckAttempt(args);
-    const judged = await this.#judgeMeaning(args);
+    const { judged, verdict } = await this.#screen(args);
+    if (verdict.refused) {
+      this.#logRefusal(args, verdict, judged);
+      return { refused: true, reason: verdict.reason };
+    }
     const event = this.#logAttempt(args, judged?.field === 'meaning' ? judged.value : null, judged?.field === 'heard' ? judged.value : null);
     if (judged) {
       this.#log('info', judged.field === 'heard' ? 'school.language.heard' : 'school.language.meaning', {
@@ -549,6 +564,75 @@ export class SentenceLadderService {
       }, args.runId ?? null);
     }
     return event;
+  }
+
+  /**
+   * The effort check alone, writing nothing — for the interpretation rung,
+   * which shows the model answer at Check, BEFORE the answer is submitted. A
+   * refusal decided only at submit would arrive after the answer was already
+   * on screen, and one mashed answer would buy the model to copy back in.
+   * The judgement is kept briefly, so the submit that follows a passed check
+   * reuses it instead of asking the model twice.
+   * @returns {Promise<{refused: false} | {refused: true, reason: string}>}
+   */
+  async screenAttempt(args) {
+    this.#precheckAttempt(args);
+    const { judged, verdict } = await this.#screen(args);
+    if (verdict.refused) this.#logRefusal(args, verdict, judged, 'screen');
+    return verdict.refused ? { refused: true, reason: verdict.reason } : { refused: false };
+  }
+
+  /** Judge (or reuse a recent judgement) and decide whether it was a try. */
+  async #screen(args) {
+    const { revealed = false, given = null } = args;
+    // A reveal is never refused: asking to be shown is the honest way out.
+    if (revealed === true || typeof given !== 'string' || given.trim() === '') {
+      return { judged: null, verdict: { refused: false } };
+    }
+    const rungDef = rungById(args.rung);
+    if (rungDef?.response?.modality !== 'text') return { judged: null, verdict: { refused: false } };
+    // The code rules first: a refusal they decide costs no model call.
+    const corpus = this.#loadCorpus(args.corpusId);
+    const sentence = corpus?.index.get(Number(args.seq));
+    const expected = sentence && corpus.languages
+      ? sentence.text?.[resolveRole(rungDef.response.role, corpus.languages)] ?? null
+      : null;
+    const byCode = effortVerdict({ given, expected });
+    if (byCode.refused) return { judged: null, verdict: byCode };
+    const key = this.#screenKey(args);
+    const now = this.#now();
+    const cached = this.#screened.get(key);
+    let judged;
+    if (cached && now - cached.at <= SCREEN_TTL_MS) {
+      judged = cached.judged;
+    } else {
+      judged = await this.#judgeMeaning(args);
+      this.#remember(key, judged, now);
+    }
+    return { judged, verdict: effortVerdict({ given, expected, judgement: judged?.value ?? null }) };
+  }
+
+  #screenKey({ userId, corpusId, seq, rung, given }) {
+    return JSON.stringify([userId, corpusId, Number(seq), rung, String(given).trim()]);
+  }
+
+  #remember(key, judged, now) {
+    this.#screened.delete(key);
+    this.#screened.set(key, { at: now, judged });
+    // Insertion-ordered: the oldest go first. A handful of learners never
+    // come near this; it only bounds a client that loops.
+    while (this.#screened.size > SCREEN_CACHE_MAX) {
+      this.#screened.delete(this.#screened.keys().next().value);
+    }
+  }
+
+  #logRefusal({ userId, corpusId, seq, rung, given, method = null, runId = null }, verdict, judged, stage = 'submit') {
+    // Lengths, never the words — the same rule as the voice transcript.
+    this.#log('info', 'school.language.refused', {
+      learnerId: userId, corpus: corpusId, seq: Number(seq), rung, stage, reason: verdict.reason,
+      chars: Array.from(String(given ?? '').trim()).length, method,
+      effortConfidence: judged?.value?.effortConfidence ?? null,
+    }, runId);
   }
 
   /**
@@ -615,6 +699,7 @@ export class SentenceLadderService {
       judge: result.judge ?? null,
       ...(result.judge === 'model' ? { model: result.model ?? null } : {}),
       ...(result.match ? { match: result.match } : {}),
+      ...(result.effort ? { effort: result.effort, effortConfidence: result.effortConfidence ?? null } : {}),
     };
     return {
       field: kind,

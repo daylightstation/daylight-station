@@ -207,6 +207,12 @@ function revealSubmit(submit) {
 
 export default function TypedRung({
   entry, audioUrl, nextEntry, onComplete, saving, saveIssue, showShortcuts = false,
+  /**
+   * The effort check before Check shows the model answer (interpretation):
+   * `({seq, rung, given, method}) => Promise<{refused: string|null}>`. Absent
+   * (a test, an older shell) means Check goes straight through.
+   */
+  onScreen = null,
   idleReplayMs = DEFAULT_IDLE_REPLAY_MS,
   /**
    * Turn a spoken take into text: `(blob) => Promise<{ok, transcript, empty}>`.
@@ -283,6 +289,8 @@ export default function TypedRung({
   const [revealed, setRevealed] = useState(false);
   const [speaking, setSpeaking] = useState('idle');
   const [speakNote, setSpeakNote] = useState(null);
+  // The effort check is in flight (interpretation's Check). See `refuse`.
+  const [screening, setScreening] = useState(false);
   const speechBusy = useRef(false);
   const inputRevision = useRef(0);
   const speechRevision = useRef(0);
@@ -732,10 +740,40 @@ export default function TypedRung({
     return () => window.clearTimeout(timer);
   }, [idleReplayMs, playing, submitted, saving, blocked, hushed, revealed, checked, speaking, value, play, entry.rung, entry.seq]);
 
+  /**
+   * NOT A TRY (owner ruling 2026-12-09: typos are acceptable, ragequitting is
+   * not). The server refused filler and wrote nothing, so the sentence is
+   * still this learner's to answer. The mashed keys go — they were never an
+   * answer to edit — and the note says what WOULD count, so a child who was
+   * trying and got caught knows what to do differently. The note goes with
+   * the next keystroke.
+   */
+  const refuse = useCallback((reason, stage) => {
+    languageLog.rung('refused', { rung: entry.rung, seq: entry.seq, reason, stage });
+    committedRef.current = false;
+    setSubmitted(false);
+    setChecked(null);
+    setValue('');
+    setTyped({ committed: '', pending: '' });
+    setSpokenFrom(null);
+    setSpeakNote({
+      kind: 'refused',
+      title: 'That didn’t look like a try',
+      detail: isDictation
+        ? 'Type the sentence you hear. Spelling mistakes are fine. Play it again if you need to.'
+        : `Type what it means. A wrong guess is fine. Stuck? Tap “${REVEAL_WORD}”.`,
+    });
+    window.setTimeout(() => inputRef.current?.focus?.({ preventScroll: true }), 0);
+  }, [entry.rung, entry.seq, isDictation]);
+
   const submit = useCallback((via = 'touch') => {
-    if (saving || copyIncomplete || committedRef.current || speechBusy.current) return;
+    if (saving || screening || copyIncomplete || committedRef.current || speechBusy.current) return;
     const save = async (attempt) => {
       const result = await onComplete(attempt);
+      if (result?.refused) {
+        if (alive.current) refuse(result.refused, 'submit');
+        return;
+      }
       if (result?.ok === false) {
         committedRef.current = false;
         setSubmitted(false);
@@ -764,13 +802,28 @@ export default function TypedRung({
     if (!isDictation && !checked) {
       if (!value.trim()) return;
       const inputMode = spokenFrom ? 'voice' : 'typed';
-      setChecked({ given: value, inputMode });
-      setPeeking(false);
-      setSpeakNote(null);
-      languageLog.interpretation('checked', {
-        seq: entry.seq, via, inputMode, chars: Array.from(value).length,
+      const given = value;
+      const showCheck = () => {
+        setChecked({ given, inputMode });
+        setPeeking(false);
+        setSpeakNote(null);
+        languageLog.interpretation('checked', {
+          seq: entry.seq, via, inputMode, chars: Array.from(given).length,
+        });
+        window.setTimeout(() => commitRef.current?.focus?.({ preventScroll: true }), 0);
+      };
+      // The answer is screened BEFORE the model goes on screen: refused only
+      // at submit, one mashed answer would buy the model to copy back in.
+      if (!onScreen) { showCheck(); return; }
+      setScreening(true);
+      void Promise.resolve(onScreen({
+        seq: entry.seq, rung: entry.rung, given, method: inputMode === 'voice' ? 'spoken' : 'typed',
+      })).catch(() => ({ refused: null })).then((verdict) => {
+        if (!alive.current) return;
+        setScreening(false);
+        if (verdict?.refused) refuse(verdict.refused, 'screen');
+        else showCheck();
       });
-      window.setTimeout(() => commitRef.current?.focus?.({ preventScroll: true }), 0);
       return;
     }
     const given = checked ? checked.given : value;
@@ -789,7 +842,7 @@ export default function TypedRung({
     void save({
       seq: entry.seq, rung: entry.rung, given, method,
     });
-  }, [value, saving, copyIncomplete, revealed, checked, isDictation, spokenFrom, stop, entry, onComplete]);
+  }, [value, saving, screening, copyIncomplete, revealed, checked, isDictation, spokenFrom, stop, entry, onComplete, onScreen, refuse]);
 
   useSchoolCommandListener((e) => {
     if (e.key === 'F8') {
@@ -989,6 +1042,8 @@ export default function TypedRung({
               // must not go on calling it spoken. An edit of a transcript is
               // still spoken — see `spokenFrom`.
               if (e.target.value.trim() === '') setSpokenFrom(null);
+              // A refusal note has said its piece once the learner types again.
+              if (speakNote?.kind === 'refused') setSpeakNote(null);
               // TYPE TO HIDE. The peek is over the moment the learner writes
               // anything — that is what stops it being copy mode with an extra
               // step, and it is why there is no timer and no cap.
@@ -1043,9 +1098,9 @@ export default function TypedRung({
             aria-disabled={saveIssue && saving ? true : undefined}
             aria-busy={saveIssue && saving ? true : undefined}
             onClick={() => submit('touch')}
-            disabled={(!revealed && !checked && !value.trim()) || copyIncomplete || (!saveIssue && saving) || speaking !== 'idle'}
+            disabled={(!revealed && !checked && !value.trim()) || copyIncomplete || (!saveIssue && saving) || screening || speaking !== 'idle'}
           >
-            {saving ? 'Saving…' : saveIssue ? 'Try saving again' : (revealed || checked) ? 'Continue' : 'Submit'}
+            {saving ? 'Saving…' : screening ? 'Checking…' : saveIssue ? 'Try saving again' : (revealed || checked) ? 'Continue' : 'Submit'}
           </SchoolButton>
         </div>
       </div>
