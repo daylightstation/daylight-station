@@ -27,10 +27,14 @@ export const EDITABLE_CONFIG_FILES = Object.freeze([
 ]);
 const EDITABLE_DIRECTORIES = ['system/config'];
 const MASKED_DIRECTORIES = ['system/auth', 'household/auth'];
+// The server's auth config lives in an editable directory but holds the
+// token-signing secret and the role map: never readable or writable here.
+const MASKED_FILES = ['system/config/auth.yml', 'system/config/auth.yaml'];
 const LISTED_DIRECTORIES = [...EDITABLE_DIRECTORIES, ...MASKED_DIRECTORIES];
 
 function isMasked(relativePath) {
-  return MASKED_DIRECTORIES.some(directory => relativePath === directory || relativePath.startsWith(`${directory}/`));
+  return MASKED_FILES.includes(relativePath)
+    || MASKED_DIRECTORIES.some(directory => relativePath === directory || relativePath.startsWith(`${directory}/`));
 }
 function isAllowed(relativePath) {
   return EDITABLE_DIRECTORIES.some(directory => relativePath === directory || relativePath.startsWith(`${directory}/`))

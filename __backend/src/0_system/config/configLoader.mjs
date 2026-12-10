@@ -246,6 +246,8 @@ function loadAllApps(dataDir) {
   const INFRASTRUCTURE_CONFIGS = new Set([
     'system', 'adapters', 'services', 'bots', 'logging',
     'archive', 'dev', 'jobs', 'media', 'testdata', 'secrets', 'shadow',
+    // Read by their own owners; auth holds the token-signing secret.
+    'auth', 'domains',
   ]);
 
   const configDir = path.join(dataDir, 'system', 'config');

@@ -56,6 +56,9 @@ beforeEach(() => {
   // Masked (auth) dirs
   write('system/auth/secret.yml', 'apiKey: SYS_SECRET\n');
   write('household/auth/plex.yml', authSecret);
+  // The server's own auth config sits in system/config/ (an editable dir) and
+  // holds the token-signing secret and the role map.
+  write('system/config/auth.yml', 'roles: {}\njwt:\n  secret: SIGNING_SECRET\n');
   // Within data root but NOT in an allowed dir
   write('other/notallowed.yml', 'nope: true\n');
 
@@ -130,6 +133,18 @@ describe('YamlConfigFileService — auth dir masking', () => {
     expect(caught).toBeDefined();
     expect(JSON.stringify(caught || {})).not.toContain('PLEX_SECRET_TOKEN');
     expect(caught?.raw).toBeUndefined();
+  });
+
+  it('masks system/config/auth.yml: no read of the signing secret, no write of roles', () => {
+    const listed = service.listFiles().files.find(f => f.path === 'system/config/auth.yml');
+    expect(listed?.masked).toBe(true);
+    let caught;
+    try { service.readFile('system/config/auth.yml'); } catch (err) { caught = err; }
+    expect(caught?.code).toBe('MASKED');
+    expect(JSON.stringify(caught || {})).not.toContain('SIGNING_SECRET');
+    const before = fs.readFileSync(path.join(dataRoot, 'system/config/auth.yml'), 'utf8');
+    expect(() => service.writeFile('system/config/auth.yml', { raw: 'roles: {sysadmin: {apps: ["*"]}}\n', expectedRevision: diskRevision('system/config/auth.yml') })).toThrow();
+    expect(fs.readFileSync(path.join(dataRoot, 'system/config/auth.yml'), 'utf8')).toBe(before);
   });
 
   it('blocks WRITING a masked auth file (leaves it unchanged)', () => {
