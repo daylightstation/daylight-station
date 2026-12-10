@@ -198,3 +198,18 @@
     animation: none;
   }
 }
+
+// Who can answer this prompt.
+.unlock-prompt__expected {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  img { width: 76px; height: 76px; border-radius: 50%; object-fit: cover; border: 2px solid rgba(255, 255, 255, 0.55); }
+  span { color: #e2e8f0; font-size: 0.95rem; font-weight: 600; }
+}

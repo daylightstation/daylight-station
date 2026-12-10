@@ -17,8 +17,15 @@
  *   3 instrumentPower  the instrument's smart plug off/on, which also re-enumerates
  *                      the instrument on the adapter's USB port; skipped without a plug
  *
+ * Before any rung, while the link is down, the supervisor checks the tablet points MIDI
+ * at the device the device file names (and has it on); if not, it puts that back and
+ * starts the ladder fresh. That is not a rung: it is never disruptive, and it runs even
+ * while the ladder has given up.
+ *
  * Each rung is judged by a fresh echo of a probe note. Rungs 2 and 3 are disruptive
- * and wait for an idle instrument; a rung that has to wait is not skipped.
+ * and wait for an idle instrument for as long as it takes: with OUT dead the piano
+ * still sounds from its own keys, so a lesson in progress loses less than a reboot
+ * and a power cut under the child's hands (2026-12-09).
  *
  * @module learning/piano/server/application/services/PianoLinkRecoveryPolicy
  */
@@ -34,11 +41,13 @@ export const LINK_LADDER = Object.freeze([
 export const LINK_POLICY_DEFAULTS = Object.freeze({
   debounceTicks: 2,
   healthyResetMs: 10 * 60_000,
-  giveUpBackoffMs: 60 * 60_000,
+  // A whole ladder that failed tries again after this. An hour left the piano
+  // without MIDI for most of an evening (2026-12-09).
+  giveUpBackoffMs: 20 * 60_000,
   maxAdapterResetsPerHour: 2,
   maxPowerCyclesPerHour: 2,
-  /** How long a disruptive rung may wait for an idle instrument before it runs anyway. */
-  maxBusyWaitMs: 30 * 60_000,
+  /** How long a disruptive rung may wait for an idle instrument before it runs anyway. Never, by default. */
+  maxBusyWaitMs: Infinity,
   adapterResetAvailable: false,
   powerCycleAvailable: false,
 });

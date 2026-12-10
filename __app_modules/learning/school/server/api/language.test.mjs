@@ -29,7 +29,7 @@ function appWith({
     listCourses: vi.fn(() => [{ id: 'korean' }]),
     previewDay: vi.fn(() => ({ schema: 'school.sentence-ladder-guest-preview/v1', day: 1, queue: [] })),
     getDay: vi.fn(() => ({ day: 1, queue: [] })),
-    submitAttempt: vi.fn((value) => value), setPacing: vi.fn(() => ({})),
+    submitAttempt: vi.fn((value) => value), screenAttempt: vi.fn(async () => ({ refused: false })), setPacing: vi.fn(() => ({})),
     rollDay: vi.fn(() => ({})), getHistory: vi.fn(() => ({ days: [] })),
     saveRecording: vi.fn(() => ({})),
   };
@@ -194,6 +194,35 @@ describe('Sentence Ladder study grant boundary', () => {
       .set('X-School-Study-Grant', 'signed')
       .send({ corpus: 'korean', seq: 7, rung: 'interpretation', given: 'it is cold', meaning: { score: 1 } });
     expect(service.submitAttempt.mock.calls.at(-1)[0]).not.toHaveProperty('meaning');
+  });
+
+  // NOT A TRY (owner ruling 2026-12-09): filler is refused with 422, never
+  // answered as a saved row — and the screen writes nothing either way.
+  it('answers a refused attempt with 422 and the reason', async () => {
+    const { app, service } = appWith();
+    service.submitAttempt.mockResolvedValue({ refused: true, reason: 'loose-jamo' });
+    const res = await request(app)
+      .post('/api/v1/school/sentence-ladder/users/learner3/log')
+      .set('X-School-Study-Grant', 'signed')
+      .send({ corpus: 'korean', seq: 7, rung: 'dictation', given: 'ㅁㄴㅇㄹ' });
+    expect(res.status).toBe(422);
+    expect(res.body).toEqual({ refused: true, reason: 'loose-jamo' });
+  });
+
+  it('screens an answer: 200 for a try, 422 for filler', async () => {
+    const { app, service } = appWith();
+    const post = () => request(app)
+      .post('/api/v1/school/sentence-ladder/users/learner3/screen')
+      .set('X-School-Study-Grant', 'signed')
+      .send({ corpus: 'korean', seq: 7, rung: 'interpretation', given: 'sdfg', method: 'typed' });
+    expect((await post()).status).toBe(200);
+    expect(service.screenAttempt).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 'learner3', corpusId: 'korean', seq: 7, rung: 'interpretation', given: 'sdfg', method: 'typed',
+    }));
+    service.screenAttempt.mockResolvedValue({ refused: true, reason: 'filler' });
+    const refused = await post();
+    expect(refused.status).toBe(422);
+    expect(refused.body).toEqual({ refused: true, reason: 'filler' });
   });
 
   // A REVEAL IS A DIFFERENT RECORD, so the flag has to survive the wire. An

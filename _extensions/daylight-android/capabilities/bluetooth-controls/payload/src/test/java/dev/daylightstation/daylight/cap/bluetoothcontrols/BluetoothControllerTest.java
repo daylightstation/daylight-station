@@ -14,6 +14,8 @@ public class BluetoothControllerTest {
         int duration;
         boolean accepted = true, enabled = true;
         JSONObject pairing;
+        java.util.Map<String, java.util.Set<String>> allowed = java.util.Collections.emptyMap();
+        @Override public java.util.Map<String, java.util.Set<String>> allowedDevices() { return allowed; }
         public JSONObject snapshot() throws Exception {
             return new JSONObject().put("ok", true)
                 .put("adapter", new JSONObject().put("enabled", enabled))
@@ -30,6 +32,46 @@ public class BluetoothControllerTest {
         public boolean disconnect(String mac, String role) { action="disconnect"; address=mac; profile=role; return accepted; }
         public boolean setEnabled(boolean value) { action="power"; enabled=value; return accepted; }
         public boolean reply(String mac, boolean accept, String code) { action="reply"; address=mac; pin=code; return accepted; }
+    }
+
+    @Test public void anApprovedListRefusesEveryOtherPairOrConnectButNotRemovals() throws Exception {
+        FakePort port = new FakePort();
+        port.allowed = BluetoothControlsCapability.parseAllowed("10:65:36:36:62:66");
+        BluetoothController ctl = new BluetoothController(port, () -> 1000L);
+        String other = "E4:17:D8:55:0B:7E";
+        for (String action : new String[]{"pair", "connect"}) {
+            JSONObject r = ctl.command(action, new JSONObject().put("address", other.toLowerCase()).put("profile", "midi"));
+            assertEquals("not_allowed", r.getString("code"));
+        }
+        assertNull(port.action);
+        assertTrue(ctl.command("unpair", new JSONObject().put("address", other)).getBoolean("ok"));
+        assertTrue(ctl.command("disconnect", new JSONObject().put("address", other).put("profile", "midi")).getBoolean("ok"));
+        assertTrue(ctl.command("connect", new JSONObject().put("address", "10:65:36:36:62:66").put("profile", "midi")).getBoolean("ok"));
+    }
+
+    @Test public void theListParsesRolesCommasCaseAndBlanks() {
+        java.util.Map<String, java.util.Set<String>> m =
+                BluetoothControlsCapability.parseAllowed(" midi=aa:bb:cc:dd:ee:ff, ,11:22:33:44:55:66, AUDIO=77:88:99:AA:BB:CC ");
+        assertEquals(java.util.Collections.singleton("midi"), m.get("AA:BB:CC:DD:EE:FF"));
+        assertTrue(m.get("11:22:33:44:55:66").isEmpty());
+        assertEquals(java.util.Collections.singleton("audio"), m.get("77:88:99:AA:BB:CC"));
+        assertEquals(3, m.size());
+        assertTrue(BluetoothControlsCapability.parseAllowed("").isEmpty());
+        // A bare entry is any role, whichever order it comes in.
+        assertTrue(BluetoothControlsCapability.parseAllowed("midi=AA:BB:CC:DD:EE:FF,AA:BB:CC:DD:EE:FF").get("AA:BB:CC:DD:EE:FF").isEmpty());
+        assertTrue(BluetoothControlsCapability.parseAllowed("AA:BB:CC:DD:EE:FF,midi=AA:BB:CC:DD:EE:FF").get("AA:BB:CC:DD:EE:FF").isEmpty());
+    }
+
+    @Test public void aDeviceApprovedForOneRoleCannotTakeTheOther() throws Exception {
+        FakePort port = new FakePort();
+        port.allowed = BluetoothControlsCapability.parseAllowed("midi=10:65:36:36:62:66,audio=64:49:A5:8B:9B:75");
+        BluetoothController ctl = new BluetoothController(port, () -> 1000L);
+        JSONObject r = ctl.command("connect", new JSONObject().put("address", "64:49:A5:8B:9B:75").put("profile", "midi"));
+        assertEquals("not_allowed", r.getString("code"));
+        assertNull(port.action);
+        assertTrue(ctl.command("pair", new JSONObject().put("address", "64:49:A5:8B:9B:75")).getBoolean("ok"));
+        assertTrue(ctl.command("connect", new JSONObject().put("address", "64:49:A5:8B:9B:75").put("profile", "audio")).getBoolean("ok"));
+        assertTrue(ctl.command("connect", new JSONObject().put("address", "10:65:36:36:62:66").put("profile", "midi")).getBoolean("ok"));
     }
 
     @Test public void acceptedPairingDoesNotInventBondedOrConnectedState() throws Exception {

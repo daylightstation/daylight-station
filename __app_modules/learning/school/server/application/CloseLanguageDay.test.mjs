@@ -156,4 +156,21 @@ describe('CloseLanguageDay', () => {
     expect(f.close.execute).not.toHaveBeenCalled();
     expect(f.sessions.appendEvent).not.toHaveBeenCalled();
   });
+
+  // Enrollment `stretch`: the study service sends the bonus the learner's
+  // chosen day size earned; it is added to the enrollment's own reward.
+  it('adds a stretch bonus to the enrollment reward', async () => {
+    const f = subject();
+    const bridge = new CloseLanguageDay({ ...f, closeSessionOutcome: f.close });
+    await bridge.handle({ learnerId: 'learner4', corpusId: 'glossika-korean', day: 4, bonusCoins: 3 });
+    expect(f.close.execute).toHaveBeenCalledWith(expect.objectContaining({ rewardOverride: { amount: 5 } }));
+  });
+
+  it('pays the bonus alone when the enrollment has no reward', async () => {
+    const f = subject();
+    f.assignments.get.mockResolvedValue({ programs: [{ programId: 'sentence-ladder', corpusId: 'glossika-korean' }] });
+    const bridge = new CloseLanguageDay({ ...f, closeSessionOutcome: f.close });
+    await bridge.handle({ learnerId: 'learner4', corpusId: 'glossika-korean', day: 4, bonusCoins: 2 });
+    expect(f.close.execute).toHaveBeenCalledWith(expect.objectContaining({ rewardOverride: { amount: 2 } }));
+  });
 });

@@ -202,6 +202,9 @@ let providerWebhookAdapters = {};
   }) : null;
   const identityRelay = createIdentityRelay({
     adminIntervention: parentalIntervention?.authority,
+    // An admin touch opens everything, so it takes two in a row.
+    // fitness.yml `unlock.admin_confirm: false` turns that off.
+    requireAdminConfirm: (loadFitnessConfig(householdId) || {}).unlock?.admin_confirm !== false,
     deviceId: dependencies.parentalSupervision?.garageDeviceId,
     identityChannel: new FitnessIdentityChannel({ eventBus,verifyScan:dependencies.parentalSupervision?.verifyScan }),
     userService,

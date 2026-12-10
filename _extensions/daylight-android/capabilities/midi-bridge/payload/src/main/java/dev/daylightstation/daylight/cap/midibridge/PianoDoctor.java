@@ -311,7 +311,11 @@ final class PianoDoctor {
                 return remember(r.put("fixed", fixedBy != null).put("rung", fixedBy == null ? JSONObject.NULL : fixedBy)
                         .put("after", after[0].verdict));
             }
-            FixLadder.Result ladder = FixLadder.run(from, new FixLadder.Rungs() {
+            // L3 forgets the router and pairs again. Unattended, the pairing prompt goes
+            // unanswered on this tablet and the router is left unpaired (five failures on
+            // 2026-12-09), so only a person who names a rung on the route reaches it.
+            String last = "route".equals(source) ? null : "L2";
+            FixLadder.Result ladder = FixLadder.run(from, last, new FixLadder.Rungs() {
                 @Override public void apply(String rung) throws Exception { fixing = rung; env.applyRung(rung); }
                 @Override public boolean verify() {
                     after[0] = check("fix");

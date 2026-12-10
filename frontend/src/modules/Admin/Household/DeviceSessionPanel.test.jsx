@@ -81,9 +81,10 @@ describe('DeviceSessionPanel', () => {
     expect(api.householdMembers).not.toHaveBeenCalled();
   });
 
-  it('shows Locked and offers only the family members, with their photos', async () => {
+  it('says no session is running and offers only the family members, with their photos', async () => {
     renderPanel();
-    expect(await screen.findByText('Locked', { selector: '[data-testid="device-session-summary"]' })).toBeTruthy();
+    expect(await screen.findByText('No session running', { selector: '[data-testid="device-session-summary"]' })).toBeTruthy();
+    expect(screen.queryByText(/Locked|Unlock/)).toBeNull();
     const picker = screen.getByRole('radiogroup', { name: 'Who is it for' });
     await within(picker).findByRole('radio', { name: 'Kid A' });
     expect(within(picker).getByRole('radio', { name: 'Kid B' })).toBeTruthy();
@@ -92,17 +93,17 @@ describe('DeviceSessionPanel', () => {
     expect(photos.some(src => src.endsWith('/static/img/users/kid-a'))).toBe(true);
   });
 
-  it('unlocks a game for the chosen kid with the contract payload', async () => {
+  it('starts a game session for the chosen kid with the contract payload', async () => {
     renderPanel();
     fireEvent.click(await screen.findByRole('radio', { name: 'Kid B' }));
-    const unlock = screen.getByRole('button', { name: 'Unlock' });
-    expect(unlock.disabled).toBe(true);
+    const start = screen.getByRole('button', { name: 'Start session' });
+    expect(start.disabled).toBe(true);
 
     fireEvent.click(screen.getByRole('textbox', { name: 'Game' }));
     fireEvent.click(await screen.findByRole('option', { name: 'Game Two' }));
     fireEvent.click(screen.getByText('15 min'));
     fireEvent.change(screen.getByRole('textbox', { name: 'Reason' }), { target: { value: 'Chores done' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
 
     await waitFor(() => expect(api.startSession).toHaveBeenCalledWith('tablet', {
       for: 'kid-b',
@@ -114,13 +115,13 @@ describe('DeviceSessionPanel', () => {
     await waitFor(() => expect(api.session).toHaveBeenCalledTimes(2));
   });
 
-  it('unlocks a video picked from the content search, with no reason when none is given', async () => {
+  it('starts a video session picked from the content search, with no reason when none is given', async () => {
     renderPanel();
     fireEvent.click(await screen.findByRole('radio', { name: 'Kid A' }));
     fireEvent.click(screen.getByText('Video'));
     fireEvent.click(await screen.findByRole('button', { name: 'Search for a video…' }));
     fireEvent.click(screen.getByText('1 h'));
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
 
     await waitFor(() => expect(api.startSession).toHaveBeenCalledWith('tablet', {
       for: 'kid-a',
@@ -129,14 +130,15 @@ describe('DeviceSessionPanel', () => {
     }));
   });
 
-  it('shows who it is unlocked for, what, and a live countdown', async () => {
+  it('shows who the session is for, what, and a live countdown', async () => {
     api.session.mockResolvedValue(ACTIVE);
     renderPanel();
     const summary = await screen.findByTestId('device-session-summary');
     await waitFor(() => expect(summary.textContent).toContain('Kid A'));
-    expect(summary.textContent).toMatch(/Unlocked for Kid A · Game One · 12:3\d left/);
+    expect(summary.textContent).toMatch(/^For Kid A · Game One · 12:3\d left/);
+    expect(screen.getByText('Running')).toBeTruthy();
     expect(screen.getByText('Math done')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Unlock' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start session' })).toBeNull();
 
     const before = summary.textContent;
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 1100)); });

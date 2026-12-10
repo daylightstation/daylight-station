@@ -357,3 +357,9 @@
 @media (prefers-reduced-motion: reduce) {
   .fp-enroll__card, .fp-enroll__glyph, .fp-enroll__check { animation: none; }
 }
+
+.fp-card__advice {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #ff8a8a;
+}

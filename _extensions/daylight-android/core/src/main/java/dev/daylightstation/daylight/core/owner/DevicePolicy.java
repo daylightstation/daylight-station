@@ -23,6 +23,8 @@ public interface DevicePolicy {
     void setLockTaskPackages(String[] packages);
     void setLockTaskFeatures(int features);
     void setKeyguardDisabled(boolean disabled);
+    /** The system's screen-off timeout, in ms (DevicePolicyManager.setSystemSetting, API 28). */
+    void setScreenOffTimeout(int ms);
     /** False when the system rejected it. */
     boolean setStatusBarDisabled(boolean disabled);
     void addUserRestriction(String restriction);

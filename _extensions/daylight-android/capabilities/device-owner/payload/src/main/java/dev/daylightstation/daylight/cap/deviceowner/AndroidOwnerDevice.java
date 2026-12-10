@@ -74,6 +74,33 @@ final class AndroidOwnerDevice implements OwnerDevice {
     }
 
     @SuppressWarnings({"deprecation", "MissingPermission"})
+    @Override public java.util.List<String> scanWifi() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try {
+            if (dpm != null && dpm.isDeviceOwnerApp(context.getPackageName())) {
+                dpm.setPermissionGrantState(admin, context.getPackageName(), android.Manifest.permission.ACCESS_FINE_LOCATION,
+                        DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED);
+            }
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) context.getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            if (wm == null) return out;
+            wm.startScan();
+            Thread.sleep(3000);
+            java.util.List<android.net.wifi.ScanResult> found = new java.util.ArrayList<>(wm.getScanResults());
+            found.sort((x, y) -> Integer.compare(y.level, x.level));
+            for (android.net.wifi.ScanResult r : found) {
+                String ssid = r.SSID == null ? "" : r.SSID.trim();
+                if (!ssid.isEmpty() && !out.contains(ssid)) out.add(ssid);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            // Not allowed or no Wi-Fi: the caller offers a typed name instead.
+        }
+        return out;
+    }
+
+    @SuppressWarnings({"deprecation", "MissingPermission"})
     @Override public java.util.List<String> savedWifi() {
         try {
             android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) context.getApplicationContext()

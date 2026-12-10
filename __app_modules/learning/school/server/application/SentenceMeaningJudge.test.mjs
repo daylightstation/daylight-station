@@ -34,7 +34,8 @@ describe('SentenceMeaningJudge', () => {
     const result = await judge.judge(ARGS);
     const [state, questions, options] = decisionGateway.evaluate.mock.calls[0];
     expect(state).toEqual({ reference: "The weather's nice today.", answer: 'today the weather is nice', language: 'EN' });
-    expect(Object.keys(questions)).toEqual(['meaning']);
+    expect(Object.keys(questions)).toEqual(['meaning', 'effort']);
+    expect(questions.effort.type).toBe('choice');
     expect(questions.meaning.type).toBe('score');
     expect(questions.meaning.levels).toEqual([...MEANING_LEVELS]);
     expect(questions.meaning.instructions).not.toContain('today the weather is nice');
@@ -51,7 +52,7 @@ describe('SentenceMeaningJudge', () => {
   it('an exact copy is level 4 without a call', async () => {
     const { judge, decisionGateway } = make(answerWith(0));
     expect(await judge.judge({ ...ARGS, given: "the weather's nice today", accuracy: 1 }))
-      .toEqual({ score: 1, level: 4, confidence: 1, judge: 'exact' });
+      .toEqual({ score: 1, level: 4, confidence: 1, judge: 'exact', effort: 'attempt', effortConfidence: 1 });
     expect(decisionGateway.evaluate).not.toHaveBeenCalled();
   });
 
@@ -59,7 +60,7 @@ describe('SentenceMeaningJudge', () => {
     const { judge, decisionGateway } = make(answerWith(4));
     for (const given of [',,,,,', '.', '🙃🙃🙃🙃🙃🙃']) {
       expect(await judge.judge({ ...ARGS, given, accuracy: 0 }))
-        .toEqual({ score: 0, level: 0, confidence: 1, judge: 'no-words' });
+        .toEqual({ score: 0, level: 0, confidence: 1, judge: 'no-words', effort: 'filler', effortConfidence: 1 });
     }
     expect(decisionGateway.evaluate).not.toHaveBeenCalled();
   });
@@ -118,7 +119,7 @@ describe('SentenceMeaningJudge — dictation (`heard`, owner 2026-11-03: correct
     expect(await judge.judge(HEARD)).toMatchObject({ score: 1, level: 4, judge: 'model', match: 'reordered' });
     const [state, questions] = decisionGateway.evaluate.mock.calls[0];
     expect(state).toEqual({ reference: '오늘 날씨가 좋아요.', answer: '날씨가 오늘 좋아요', language: 'KR' });
-    expect(Object.keys(questions)).toEqual(['heard', 'match']);
+    expect(Object.keys(questions)).toEqual(['heard', 'match', 'effort']);
     expect(questions.match.type).toBe('choice');
   });
 
@@ -139,6 +140,31 @@ describe('SentenceMeaningJudge — dictation (`heard`, owner 2026-11-03: correct
     const { judge, decisionGateway } = make(answerWith(3));
     const out = await judge.judge(ARGS);
     expect(out).not.toHaveProperty('match');
-    expect(Object.keys(decisionGateway.evaluate.mock.calls[0][1])).toEqual(['meaning']);
+    expect(Object.keys(decisionGateway.evaluate.mock.calls[0][1])).toEqual(['meaning', 'effort']);
+  });
+});
+
+describe('SentenceMeaningJudge — effort (owner 2026-12-09: typos are acceptable, ragequitting is not)', () => {
+  const withEffort = (effort) => async () => ({
+    model: 'jev-1.14.0',
+    answers: {
+      meaning: { type: 'score', score: 0, confidence: 0.9, probabilities: [] },
+      ...(effort === undefined ? {} : { effort }),
+    },
+  });
+
+  it('returns the effort choice and its confidence', async () => {
+    const { judge } = make(withEffort({ type: 'choice', choice: 'filler', confidence: 0.934, probabilities: {} }));
+    expect(await judge.judge({ ...ARGS, given: 'hfdskja', accuracy: 0 }))
+      .toMatchObject({ level: 0, effort: 'filler', effortConfidence: 0.934 });
+  });
+
+  it('an absent or unknown effort answer is left out, and the score stands', async () => {
+    for (const effort of [undefined, { type: 'choice', choice: 'maybe', confidence: 1 }, { type: 'score', score: 1 }]) {
+      const { judge } = make(withEffort(effort));
+      const out = await judge.judge({ ...ARGS, given: 'hfdskja', accuracy: 0 });
+      expect(out).not.toHaveProperty('effort');
+      expect(out.level).toBe(0);
+    }
   });
 });

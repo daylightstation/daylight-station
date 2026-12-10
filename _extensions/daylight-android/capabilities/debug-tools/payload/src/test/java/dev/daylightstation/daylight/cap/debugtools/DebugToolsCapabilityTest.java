@@ -9,6 +9,7 @@ import dev.daylightstation.daylight.core.CoreRuntime;
 import dev.daylightstation.daylight.core.Router;
 import dev.daylightstation.daylight.core.SettingsRegistry.Type;
 import dev.daylightstation.daylight.core.spi.KioskSurface;
+import dev.daylightstation.daylight.core.spi.WindowCapture;
 import dev.daylightstation.daylight.core.testing.FakeContext;
 import dev.daylightstation.daylight.core.testing.FakeShell;
 import dev.daylightstation.daylight.core.testing.TestCore;
@@ -40,6 +41,7 @@ public class DebugToolsCapabilityTest {
     /** The kiosk page, scripted: each evaluate() takes the next reply. */
     private static final class FakePage implements KioskSurface {
         boolean attached = true;
+        boolean front = true;
         final List<String> scripts = new ArrayList<>();
         /** What the page's scripts return, in order. null = the page never answers (a timeout). */
         final Deque<String> replies = new ArrayDeque<>();
@@ -47,7 +49,7 @@ public class DebugToolsCapabilityTest {
         RuntimeException captureFails;
 
         @Override public boolean attached() { return attached; }
-        @Override public boolean inForeground() { return true; }
+        @Override public boolean inForeground() { return front; }
         @Override public String currentUrl() { return "https://kiosk.example/"; }
         @Override public Intent kioskIntent() { return null; }
         @Override public boolean bringToFront() { return true; }
@@ -438,7 +440,50 @@ public class DebugToolsCapabilityTest {
         assertEquals("image/png", r.contentType);
         assertArrayEquals(PNG, r.body);
         assertTrue("what is on screen is never shipped to the log store", shipped.isEmpty());
-        assertTrue(everythingLogged().contains("debug.screenshot bytes=" + PNG.length));
+        assertTrue(everythingLogged().contains("debug.screenshot page bytes=" + PNG.length));
+    }
+
+    /** The tablet's native screens: what the person at the device sees, drawn by the screen's own window. */
+    private static final class FakeWindow implements WindowCapture {
+        String why;
+        byte[] png = WINDOW_PNG;
+        @Override public String notCapturable() { return why; }
+        @Override public byte[] capturePng() { return png; }
+    }
+
+    private static final byte[] WINDOW_PNG = { (byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 'w', 'i', 'n' };
+
+    private FakeWindow window() {
+        FakeWindow w = new FakeWindow();
+        core.services().provide(WindowCapture.class, w);
+        return w;
+    }
+
+    @Test public void aNativeScreenInFrontIsCapturedFromItsWindowWithNoKioskAtAll() throws Exception {
+        window();
+        Router.Response r = raw("GET", "/debug/screenshot", null);
+        assertEquals(200, r.status);
+        assertArrayEquals(WINDOW_PNG, r.body);
+        assertTrue(everythingLogged().contains("debug.screenshot window bytes=" + WINDOW_PNG.length));
+    }
+
+    @Test public void theKioskBehindTheHomeIsNotWhatIsShownTheHomeIs() throws Exception {
+        FakePage page = page();
+        page.front = false;                  // the web window is open, under the native home
+        window();
+        assertArrayEquals(WINDOW_PNG, raw("GET", "/debug/screenshot", null).body);
+        page.front = true;                   // a cast brought the web window in front
+        assertArrayEquals(PNG, raw("GET", "/debug/screenshot", null).body);
+    }
+
+    @Test public void aGameOrNothingOfOursInFrontIsSaidNotDrawn() throws Exception {
+        FakeWindow w = window();
+        w.why = WindowCapture.GAME_IN_FRONT;
+        JSONObject game = call("GET", "/debug/screenshot", null);
+        assertEquals(409, game.getInt("_status"));
+        assertEquals("game_in_front", game.getString("error"));
+        w.why = WindowCapture.NOT_IN_FRONT;
+        assertEquals("not_in_front", call("GET", "/debug/screenshot", null).getString("error"));
     }
 
     @Test public void aCaptureThatFailsOrIsNotAPngIsAnErrorNotAnImage() throws Exception {

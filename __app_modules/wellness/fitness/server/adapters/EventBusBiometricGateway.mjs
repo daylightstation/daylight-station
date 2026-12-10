@@ -4,15 +4,16 @@ const TOPICS = Object.freeze({
   unlockRequest: 'fitness.unlock.request', unlockResult: 'fitness.unlock.result',
   enrollRequest: 'fitness.enroll.request', enrollProgress: 'fitness.enroll.progress', enrollResult: 'fitness.enroll.result',
   deleteRequest: 'fitness.fingerprint.delete.request', deleteResult: 'fitness.fingerprint.delete.result',
+  qualityRequest: 'fitness.fingerprint.quality.request', qualityResult: 'fitness.fingerprint.quality.result',
 });
 
 export class EventBusBiometricGateway {
   #eventBus; #logger; #idFn; #setTimer; #clearTimer; #pending = new Map(); #timeouts;
   constructor({ eventBus, logger = console, idFn = randomUUID, setTimer = setTimeout, clearTimer = clearTimeout,
-    unlockTimeoutMs = 15000, enrollTimeoutMs = 60000, deleteTimeoutMs = 15000 }) {
+    unlockTimeoutMs = 40000, enrollTimeoutMs = 175000, deleteTimeoutMs = 15000, qualityTimeoutMs = 15000 }) {
     if (!eventBus?.broadcast || !eventBus?.onClientMessage) throw new Error('EventBusBiometricGateway requires eventBus');
     this.#eventBus = eventBus; this.#logger = logger; this.#idFn = idFn; this.#setTimer = setTimer; this.#clearTimer = clearTimer;
-    this.#timeouts = { unlockTimeoutMs, enrollTimeoutMs, deleteTimeoutMs };
+    this.#timeouts = { unlockTimeoutMs, enrollTimeoutMs, deleteTimeoutMs, qualityTimeoutMs };
     eventBus.onClientMessage((_clientId, message) => this.#handle(message));
   }
   #request(topic, payload, timeoutMs, timeoutResult, onProgress) {
@@ -39,6 +40,9 @@ export class EventBusBiometricGateway {
         : { success: false, error: message.error || 'enroll-failed', ...(message.matchedUuid ? { matchedUuid: message.matchedUuid } : {}) });
     } else if (message.topic === TOPICS.deleteResult) {
       this.#settle(requestId, message.success ? { success: true } : { success: false, error: message.error || 'delete-failed' });
+    } else if (message.topic === TOPICS.qualityResult) {
+      this.#settle(requestId, message.success ? { success: true, qualities: message.qualities || {} }
+        : { success: false, error: message.error || 'quality-failed' });
     }
   }
   requestUnlock(lockName, candidateUuids, { timeoutMs } = {}) {
@@ -50,6 +54,9 @@ export class EventBusBiometricGateway {
       { success: false, error: 'timeout' }, ({ stage, stagesTotal }) => {
         this.#eventBus.broadcast(TOPICS.enrollProgress, { clientToken, stage, stagesTotal });
       });
+  }
+  requestQuality() {
+    return this.#request(TOPICS.qualityRequest, {}, this.#timeouts.qualityTimeoutMs, { success: false, error: 'timeout' });
   }
   requestDelete({ uuid }) {
     return this.#request(TOPICS.deleteRequest, { uuid }, this.#timeouts.deleteTimeoutMs, { success: false, error: 'timeout' });

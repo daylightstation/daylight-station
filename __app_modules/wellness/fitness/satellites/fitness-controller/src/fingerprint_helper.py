@@ -14,6 +14,7 @@ Subcommands:
   enroll   --uuid <uuid> --finger <name> [--store DIR]   # 6 touches, writes .tpl
   identify --uuids a,b,c [--store DIR] [--timeout SEC]    # one touch, prints JSON
   list     [--store DIR]                                  # device + template info
+  quality  [--store DIR]                                  # score every stored template
 
 Output: a single JSON object on stdout. Progress/prompts go to stderr so stdout
 stays parseable. Non-zero exit on hard errors (no device, capture failure).
@@ -28,6 +29,10 @@ import sys
 import gi
 gi.require_version('FPrint', '2.0')
 from gi.repository import FPrint, GLib  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fingerprint_quality as quality  # noqa: E402
+import fingerprint_templates as templates  # noqa: E402
 
 DEFAULT_STORE = '/var/lib/daylight-unlock'
 
@@ -72,83 +77,108 @@ def _to_bytes(serialized):
     return bytes(serialized)
 
 
-def cmd_enroll(args):
-    finger = FINGER_MAP.get(args.finger)
-    if finger is None:
-        raise SystemExit(f'unknown finger "{args.finger}"; valid: {", ".join(sorted(FINGER_MAP))}')
-    os.makedirs(args.store, exist_ok=True)
+def scanner(dev, gallery, cancellable):
+    """Return capture(): one touch as an NBIS sample, or None if it was unreadable.
 
-    ctx, dev = open_device()  # noqa: F841 — keep ctx referenced (GC guard)
-    stages = dev.get_nr_enroll_stages()
-    log(f'Device ready: {dev.get_name()} — place the SAME finger {stages}x (lift between each).')
-
-    template = FPrint.Print.new(dev)
-    template.set_finger(finger)
-    template.set_username(args.uuid)  # bake the uuid in → identify match maps back to it
-
-    def progress(_device, completed, _print, _error, _data=None):
-        log(f'  capture {completed}/{stages} …')
-
-    enrolled = dev.enroll_sync(template, None, progress, None)
-    data = _to_bytes(enrolled.serialize())
-    path = os.path.join(args.store, args.uuid + '.tpl')
-    with open(path, 'wb') as fh:
-        fh.write(data)
-    dev.close_sync()
-
-    print(json.dumps({'enrolled': True, 'uuid': args.uuid, 'finger': args.finger,
-                      'path': path, 'bytes': len(data)}))
+    identify_sync is used only to capture. Its own verdict (the first template
+    over the threshold, not the best one) is ignored; we score the scan ourselves.
+    """
+    def capture():
+        try:
+            _match, scanned = dev.identify_sync(gallery, cancellable, None, None)
+        except GLib.Error as e:
+            if e.domain == 'fp-device-retry-quark' and not cancellable.is_cancelled():
+                return None
+            raise
+        if scanned is None:
+            return None
+        samples = templates.samples_of(_to_bytes(scanned.serialize()))
+        return samples[0] if samples else None
+    return capture
 
 
-def cmd_identify(args):
-    store = args.store
-    if args.uuids:
-        uuids = [u.strip() for u in args.uuids.split(',') if u.strip()]
-    else:
-        uuids = [os.path.splitext(os.path.basename(p))[0]
-                 for p in glob.glob(os.path.join(store, '*.tpl'))]
-    if not uuids:
-        print(json.dumps({'matched': False, 'reason': 'no-templates'}))
-        return 0
-    gallery = []
-    for u in uuids:
-        path = os.path.join(args.store, u + '.tpl')
-        if not os.path.exists(path):
-            continue
-        with open(path, 'rb') as fh:
-            gallery.append(FPrint.Print.deserialize(fh.read()))
-    if not gallery:
-        print(json.dumps({'matched': False, 'reason': 'no-templates'}))
-        return
+def arm(timeout):
+    """One Cancellable for both the capture timeout and preemption by SIGTERM.
 
-    ctx, dev = open_device()  # noqa: F841 — keep ctx referenced (GC guard)
-
-    # One Cancellable drives BOTH the optional capture timeout AND preemption.
-    # A foreground unlock preempts an in-flight emergency scan by SIGTERM-killing
-    # this process; we integrate the signal into GLib's main loop (the global
-    # default context, which identify_sync iterates — the same context the
-    # capture timeout below already relies on) so the cancel interrupts the
-    # blocking scan and the `finally` closes the device cleanly. Without this, a
-    # bare kill skips close_sync and the reader stays claimed, so the next scan
-    # fails to open.
+    The signals are integrated into GLib's default main context, which
+    identify_sync iterates, so a kill cancels the scan and the caller still
+    closes the device. A bare kill would leave the reader claimed.
+    """
     cancellable = Gio_new_cancellable()
-    timed_out = []  # set by the capture timer so an expiry reports 'timeout', not 'cancelled'
+    timed_out = []
 
     def on_timeout():
         timed_out.append(True)
         cancellable.cancel()
         return False
 
-    if args.timeout and args.timeout > 0:
-        GLib.timeout_add_seconds(int(args.timeout), on_timeout)
+    if timeout and timeout > 0:
+        GLib.timeout_add_seconds(int(timeout), on_timeout)
     for sig in (signal.SIGTERM, signal.SIGINT):
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig,
                              lambda *_: (cancellable.cancel(), False)[1])
+    return cancellable, timed_out
 
+
+def cmd_enroll(args):
+    finger = FINGER_MAP.get(args.finger)
+    if finger is None:
+        raise SystemExit(f'unknown finger "{args.finger}"; valid: {", ".join(sorted(FINGER_MAP))}')
+    os.makedirs(args.store, exist_ok=True)
+    score = templates.load_scorer()
+    store = templates.load_store(args.store)
+    others = [(uuid, samples) for uuid, _data, samples in store]
+
+    ctx, dev = open_device()  # noqa: F841 — keep ctx referenced (GC guard)
+    driver, device_id = dev.get_driver(), dev.get_device_id()
+    # identify needs a non-empty gallery; an empty store gets a placeholder.
+    gallery = [FPrint.Print.deserialize(data) for _u, data, _s in store] or [
+        FPrint.Print.deserialize(templates.build(driver, device_id, finger, 'placeholder', [([0], [0], [0])]))]
+    cancellable, timed_out = arm(args.timeout)
+    log(f'Device ready: {dev.get_name()} — place the SAME finger, lifting between touches.')
+    try:
+        try:
+            result = quality.enroll(scanner(dev, gallery, cancellable), others, score, log)
+        except GLib.Error as e:
+            if cancellable.is_cancelled():
+                result = {'reason': 'timeout' if timed_out else 'cancelled'}
+            else:
+                result = {'reason': 'enroll-failed', 'error': str(e)}
+    finally:
+        dev.close_sync()
+
+    if 'samples' not in result:
+        print(json.dumps({'enrolled': False, **result}))
+        return 0
+    samples = result['samples']
+    data = templates.build(driver, device_id, finger, args.uuid, samples)
+    FPrint.Print.deserialize(data)  # refuse to store what libfprint cannot read back
+    path = os.path.join(args.store, args.uuid + '.tpl')
+    with open(path, 'wb') as fh:
+        fh.write(data)
+
+    print(json.dumps({'enrolled': True, 'uuid': args.uuid, 'finger': args.finger,
+                      'quality': quality.template_quality(samples, score)}))
+    return 0
+
+
+def cmd_identify(args):
+    wanted = [u.strip() for u in args.uuids.split(',') if u.strip()] if args.uuids else None
+    # The WHOLE store is scored even when only some uuids may answer, so a touch
+    # that resembles someone else's print more is never credited to a candidate.
+    store = templates.load_store(args.store)
+    if not store or (wanted is not None and not any(u in wanted for u, _d, _s in store)):
+        print(json.dumps({'matched': False, 'reason': 'no-templates'}))
+        return 0
+    score = templates.load_scorer()
+    gallery = [FPrint.Print.deserialize(data) for _u, data, _s in store]
+
+    ctx, dev = open_device()  # noqa: F841 — keep ctx referenced (GC guard)
+    cancellable, timed_out = arm(args.timeout)
     log('Place a finger on the reader …')
     try:
         try:
-            matched, _scanned = dev.identify_sync(gallery, cancellable, None, None)
+            sample = scanner(dev, gallery, cancellable)()
         except GLib.Error as e:
             if cancellable.is_cancelled():
                 print(json.dumps({'matched': False, 'reason': 'timeout' if timed_out else 'cancelled'}))
@@ -158,11 +188,31 @@ def cmd_identify(args):
     finally:
         dev.close_sync()
 
-    if matched is None:
-        print(json.dumps({'matched': False, 'reason': 'no-match'}))
+    if sample is None:
+        # Too light or partial to read: nobody was refused, so say so apart from no-match.
+        print(json.dumps({'matched': False, 'reason': 'retry'}))
         return 0
-    # The uuid was stored as the print username at enroll time.
-    print(json.dumps({'matched': True, 'uuid': matched.get_username()}))
+    ranked = quality.rank(sample, [(u, s) for u, _d, s in store], score)
+    scores = [r for r in ranked[:6] if r['score'] >= 10]
+    best = ranked[0]
+    if best['score'] >= quality.MATCH_THRESHOLD and (wanted is None or best['uuid'] in wanted):
+        print(json.dumps({'matched': True, 'uuid': best['uuid'], 'scores': scores}))
+    else:
+        print(json.dumps({'matched': False, 'reason': 'no-match', 'scores': scores}))
+    return 0
+
+
+def cmd_quality(args):
+    score = templates.load_scorer()
+    store = templates.load_store(args.store)
+    out = {}
+    for uuid, _data, samples in store:
+        others = [(u, s) for u, _d, s in store if u != uuid]
+        out[uuid] = quality.template_quality(samples, score)
+        hit = quality.collision(samples, others, score)
+        if hit:
+            out[uuid]['collidesWith'] = hit['uuid']
+    print(json.dumps({'qualities': out}))
     return 0
 
 
@@ -196,12 +246,14 @@ def main():
     p_en = sub.add_parser('enroll')
     p_en.add_argument('--uuid', required=True)
     p_en.add_argument('--finger', required=True)
+    p_en.add_argument('--timeout', type=float, default=150.0)
 
     p_id = sub.add_parser('identify')
     p_id.add_argument('--uuids', required=False, default=None)
     p_id.add_argument('--timeout', type=float, default=10.0)
 
     sub.add_parser('list')
+    sub.add_parser('quality')
 
     args = parser.parse_args()
     try:
@@ -211,6 +263,8 @@ def main():
             cmd_identify(args)
         elif args.cmd == 'list':
             cmd_list(args)
+        elif args.cmd == 'quality':
+            cmd_quality(args)
     except Exception as exc:  # noqa: BLE001
         print(json.dumps({'error': str(exc)}))
         sys.exit(1)

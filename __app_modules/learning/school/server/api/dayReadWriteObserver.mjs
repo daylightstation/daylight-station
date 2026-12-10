@@ -38,6 +38,8 @@ const PROGRESS_PATH_RES = [
   /\/position$/,
   /^\/learning-probes\/interactions$/,
   /^\/mount-ack$/,
+  // The Sentence Ladder's effort check writes nothing (2026-12-09).
+  /^\/sentence-ladder\/users\/[^/]+\/screen$/,
 ];
 
 function learnerOf(path) {

@@ -7,7 +7,9 @@
  * understood the sentence. This judge asks a typed-decision model (the
  * IDecisionGateway port) where the answer sits on a five-level meaning rubric.
  *
- * RECORDED, NEVER GATING — like accuracy. Nothing reads it to decide credit.
+ * The SCORE is recorded, never gating — like accuracy. Nothing reads it to
+ * decide credit. The `effort` answer beside it is the one exception: see
+ * EFFORT_OPTIONS.
  * Never throws: no gateway, a failure, a malformed answer or the deadline all
  * return null, and the caller then writes exactly the row it wrote before.
  *
@@ -43,6 +45,20 @@ const INSTRUCTIONS = 'A child heard a sentence in the language they are learning
 
 const QUESTION = scoreQuestion(INSTRUCTIONS, [...MEANING_LEVELS]);
 
+/**
+ * WAS IT A TRY? Asked beside either rubric, in the same call. The rubric's
+ * bottom level cannot answer this: "wrong" holds an honest mishearing and a
+ * row of mashed keys alike. This one separates them, and it is the only
+ * answer here that refuses anything (domain `effortVerdict`, owner ruling
+ * 2026-12-09: typos are acceptable, ragequitting is not; one word out of
+ * five is lazy).
+ */
+export const EFFORT_OPTIONS = Object.freeze({
+  attempt: 'A good-faith try at the whole sentence, however wrong: misspelled, mistyped, misheard, a guess, or in other words',
+  filler: 'Not a good-faith try: keyboard mashing, random letters, a token keystroke, or only a word or two of a longer sentence',
+});
+const EFFORT_QUESTION = choiceQuestion('Is `answer` a good-faith try at all of `reference`, or filler typed to skip it?', { ...EFFORT_OPTIONS });
+
 /** Dictation: how right the typed sentence is, lowest first. */
 export const HEARD_LEVELS = Object.freeze([
   'Wrong: a different sentence, or not an answer at all',
@@ -68,7 +84,9 @@ const HEARD_INSTRUCTIONS = 'A child heard `reference` read aloud in `language`, 
 const HEARD_QUESTIONS = Object.freeze({
   heard: scoreQuestion(HEARD_INSTRUCTIONS, [...HEARD_LEVELS]),
   match: choiceQuestion('How does `answer` relate to the wording of `reference`?', { ...HEARD_MATCH_KINDS }),
+  effort: EFFORT_QUESTION,
 });
+const MEANING_QUESTIONS = Object.freeze({ meaning: QUESTION, effort: EFFORT_QUESTION });
 const TOP = MEANING_LEVELS.length - 1;
 const DEFAULT_TIMEOUT_MS = 1500;
 const round3 = (n) => Math.round(n * 1000) / 1000;
@@ -91,19 +109,19 @@ export class SentenceMeaningJudge {
    *   `kind` picks the rubric: `meaning` (interpretation, the default) or
    *   `heard` (dictation, which also answers `match`). `attempt` identifies the
    *   row being judged; it is only logged, never sent.
-   * @returns {Promise<null|{score:number, level:number, confidence:number|null, judge:string, model?:string|null, ms?:number, match?:string}>}
+   * @returns {Promise<null|{score:number, level:number, confidence:number|null, judge:string, model?:string|null, ms?:number, match?:string, effort?:string, effortConfidence?:number|null}>}
    */
   async judge({ given, expected, language = null, accuracy = null, kind = 'meaning', attempt = null }) {
     if (!this.#decision) return null;
     const heard = kind === 'heard';
-    if (accuracy === 1) return { score: 1, level: TOP, confidence: 1, judge: 'exact', ...(heard ? { match: 'identical' } : {}) };
-    if (!/\p{L}/u.test(String(given ?? ''))) return { score: 0, level: 0, confidence: 1, judge: 'no-words', ...(heard ? { match: 'different' } : {}) };
+    if (accuracy === 1) return { score: 1, level: TOP, confidence: 1, judge: 'exact', effort: 'attempt', effortConfidence: 1, ...(heard ? { match: 'identical' } : {}) };
+    if (!/\p{L}/u.test(String(given ?? ''))) return { score: 0, level: 0, confidence: 1, judge: 'no-words', effort: 'filler', effortConfidence: 1, ...(heard ? { match: 'different' } : {}) };
 
     const startedAt = Date.now();
     try {
       const call = this.#decision.evaluate(
         { reference: expected, answer: given, language },
-        heard ? HEARD_QUESTIONS : { meaning: QUESTION },
+        heard ? HEARD_QUESTIONS : MEANING_QUESTIONS,
         { timeout: this.#timeoutMs },
       );
       const result = await (this.#scheduler
@@ -117,6 +135,10 @@ export class SentenceMeaningJudge {
       const level = Math.min(TOP, Math.max(0, answer.score));
       const match = heard && typeof result.answers.match?.choice === 'string' && result.answers.match.choice in HEARD_MATCH_KINDS
         ? result.answers.match.choice : null;
+      // Missing or malformed is simply absent: the score stands without it,
+      // and an absent effort refuses nothing.
+      const effortAnswer = result.answers.effort;
+      const effort = effortAnswer?.type === 'choice' && effortAnswer.choice in EFFORT_OPTIONS ? effortAnswer.choice : null;
       return {
         score: round3(level / TOP),
         level: Math.round(level),
@@ -125,6 +147,10 @@ export class SentenceMeaningJudge {
         model: result.model ?? null,
         ms: Date.now() - startedAt,
         ...(match ? { match } : {}),
+        ...(effort ? {
+          effort,
+          effortConfidence: Number.isFinite(effortAnswer.confidence) ? round3(effortAnswer.confidence) : null,
+        } : {}),
       };
     } catch (error) {
       this.#logger.warn?.(heard ? 'school.language.heard-failed' : 'school.language.meaning-failed', {

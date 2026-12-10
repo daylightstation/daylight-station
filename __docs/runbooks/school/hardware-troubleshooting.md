@@ -102,6 +102,22 @@ A job that was sent, even unconfirmed, is never resent, so a fallback cannot dup
 quiz card. The result carries `printedOn`, `failedOver` and `tried`. Job building is
 printer-independent; each printer applies its own codepage and orientation.
 
+### Thermal printer self-healing
+
+A printer entry may name `power_switch: switch.<smart_plug>` (boot-cached). When that
+printer does not take a routed job because it is silent or its link is slow, the job
+still moves to the fallback at once, and the printer is power cycled in the background
+(off 10 s, on, then up to 90 s for a status reply). Paper out, an open cover and cutter
+errors are left for a person. A cycle waits for jobs already queued on that printer.
+Cycles are rationed: at least 10 minutes apart and at most two an hour. Power is restored
+even if the "off" call failed; if the app restarts mid-cycle, the next failed job cycles
+the plug again, which leaves it on.
+
+Log events (`module: hardware`): `printer.selfheal.power-cycle`, `recovered`,
+`still-down`, `gave-up`, `left-off` (the plug could not be turned back on), `error`.
+Repeated cycles or `gave-up` mean a restart is not the cure: check Wi-Fi signal,
+placement or cabling.
+
 ## 3. OMR bubble-sheet reader (Chatsworth OMR-1100)
 
 **Status: hardware not assembled in the field.** The protocol is fully

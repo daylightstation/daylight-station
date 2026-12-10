@@ -118,7 +118,7 @@ export function useScoreTelemetry({ id, tickMs = 100 }) {
     }
   }, [logger]);
 
-  const flushPlayback = useCallback((mode) => {
+  const flushPlayback = useCallback((mode, extra = {}) => {
     // A run that never fired and never scheduled has nothing to report. Mode
     // changes, Restart, view changes and unmount all call this unconditionally;
     // without the guard 22% of stats records were empty (audit M4).
@@ -127,7 +127,7 @@ export function useScoreTelemetry({ id, tickMs = 100 }) {
     const l = leads.current;
     const meanLeadMs = l.length ? Math.round(l.reduce((a, b) => a + b, 0) / l.length) : 0;
     logger.info('score.playback.stats', {
-      mode, events: d.count,
+      ...extra, mode, events: d.count,
       meanDriftMs: Math.round(d.meanDriftMs), p95DriftMs: Math.round(d.p95DriftMs), maxDriftMs: Math.round(d.maxDriftMs),
       stalls: stalls.current, maxFrameGapMs: Math.round(Math.max(0, ...gaps.current, 0)),
       scheduled: l.length, meanLeadMs,

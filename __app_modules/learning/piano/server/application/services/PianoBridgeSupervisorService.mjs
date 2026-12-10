@@ -34,6 +34,9 @@ import {
 } from './PianoSpeakerRecoveryPolicy.mjs';
 import { initialLinkEpisode, decideLink, linkPublicState } from './PianoLinkRecoveryPolicy.mjs';
 
+/** After restoring the link's settings, how long the reconnect gets before it is judged. */
+const CONFIG_RESTORE_CHECK_MS = 45_000;
+
 const DEFAULT_INTERVAL_MS = 30_000;
 const DEFAULT_DOWN_CONFIRM_CHECKS = 2;
 const DEFAULT_ALERT_AFTER_MS = 5 * 60_000;
@@ -333,6 +336,7 @@ export class PianoBridgeSupervisorService {
       const probe = await this.#link.actions.probeEcho();
       if (typeof probe.echoed === 'boolean') outVerified = probe.echoed;
     }
+    if (outVerified === false && await this.#restoreLinkConfig(now)) return;
     const pianoPower = outVerified === false ? await this.#pianoPower() : 'unknown';
     let busy = false;
     if (outVerified === false && pianoPower === 'on') {
@@ -352,6 +356,36 @@ export class PianoBridgeSupervisorService {
     });
     this.#linkEpisode = episode;
     await this.#onLinkAction(action, now, adapter);
+  }
+
+  /**
+   * The link may be down because it points at the wrong device or was switched off
+   * at the panel. Put the device file's values back and start the ladder over (a
+   * give-up backoff included): the rungs so far were judging the wrong link.
+   * @returns {Promise<boolean>} true when it changed something this tick
+   */
+  async #restoreLinkConfig(now) {
+    const actions = this.#link.actions;
+    if (typeof actions.linkConfig !== 'function') return false;
+    const { known, drift } = await actions.linkConfig();
+    if (!known || drift.length === 0) return false;
+    const deviceId = this.#deviceId;
+    const result = await actions.restoreLinkConfig(drift);
+    const changes = drift.map((d) => ({ key: d.key, from: d.value, to: d.default }));
+    if (!result.ok) {
+      this.#logger.error?.('piano.link.config-restore-failed', { deviceId, changes, error: result.error });
+      return false;
+    }
+    const ep = this.#linkEpisode;
+    this.#logger.warn?.('piano.link.config-restored', { deviceId, changes, gaveUp: ep.phase === 'needs-help' });
+    // Judge the restored link in 45 s; if it is still dead the ladder starts at rung 1.
+    // Who was told and the hourly caps carry over.
+    this.#linkEpisode = {
+      ...initialLinkEpisode(), phase: 'recovering', rung: 0,
+      droppedAt: ep.droppedAt ?? now, checkAt: now + CONFIG_RESTORE_CHECK_MS, lastAction: 'configRestore',
+      alerted: ep.alerted, adapterResets: ep.adapterResets, powerCycles: ep.powerCycles,
+    };
+    return true;
   }
 
   async #onLinkAction(action, now, adapter) {

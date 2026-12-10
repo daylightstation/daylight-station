@@ -322,6 +322,15 @@ button, or home's screen power (`POST /screen {on:true}`, which the phone's devi
 the admin console use). The hardware volume keys do nothing on the home; volume from home or
 the phone still works.
 
+### USB key (build 40)
+
+Build 40 adds the shell half of a USB key (`usb-key`): plugging in a security key or a flash
+drive reaches the app, and `GET /usb-key` shows it. Nothing is unlocked by a key yet; that
+comes as a payload swap. Pair a new key once with owner policy released, because Android's
+"open with" dialog is System UI and lock task is expected to keep it out (not yet checked on
+the tablet): `tablet owner release`, plug the key in, tick
+"Always" for Daylight, `tablet owner resume`.
+
 ### Photo panels (build 39)
 
 The locked home shows four photo panels under the clock, one per child, from the household's
@@ -330,6 +339,59 @@ order, is `home.panels` in `tablet.yml`; change it there (or for a test, `POST /
 with no rebuild. `GET /home` shows each panel's cached count and last error. The requests carry
 `X-Daylight-Device: fleet:tablet`; an error of HTTP 401 or 403 means the backend did not
 accept that device for `/api/v1/queue` or the Immich proxy.
+
+From build 40 the panels sit in the four corners, and a failed fetch is tried again after
+1, 2, 4, 8, then every 10 minutes for as long as it fails; each failure is in the log store
+as `home.panel.failed` (`query`, `error`, `failures`, `retryInSec`). Build 39 tried again only
+every 10 minutes and sent the same URL each time; on 2026-12-09 its first fetch met a 502
+during a backend restart and the retry at 10 minutes got an answer within about 12 ms that
+never reached the backend, and the panels stayed empty. `am force-stop` does nothing to this
+app: Android refuses to force-stop a device owner ("Ignoring request to force stop protected
+package").
+
+Build 41 makes the panels a third of the short edge and sharp: each photo is Immich's
+preview cut to the panel's exact square on the tablet (about 30 KB each, refreshed daily, on
+Wi-Fi only). After installing 40, Samsung's launcher stayed in front, unlocked, until Home
+was pressed; from 41 a new process with the lock on brings the home forward itself.
+
+### A child's page (build 43)
+
+A tap on a child's photo panel opens their page: today's school work and a chess game against
+the tablet. The panel names its child in `home.panels` as `<user id>=<query>`, for example
+`a=a-photos,b=b-photos`; a panel without `<user id>=` stays view only. The page is the site's
+`/tablet/kid/<user id>` (any browser shows it too, for a check). Back, or two idle minutes,
+returns to the locked home.
+
+### Parent code (build 42)
+
+A long press on the padlock asks for the six-digit code from the parent's authenticator
+(1Password). The secret is `placeholders.tablet_totp_secret` in the private tokens file
+(base32), baked in as `home.parentTotp: "{tablet_totp_secret}"`; enrol it in 1Password from
+an `otpauth://totp/Daylight:tablet?secret=<secret>&issuer=Daylight` QR. To rotate it, change
+the placeholder and build again. `tablet get /home` shows `parentUnlock.configured` and any
+lockout. "Who's there?" needs `GET /api/v1/household/roster` on the backend
+(added with build 42); until home has it, the sheet says the faces have not arrived.
+
+From build 44 the code goes straight to "Who's there?". From build 46 a child's face opens
+their space with its timer running; the parent sets the time and hands over (see the
+Android reference for the shelves and the State Gates capabilities `tablet.music`,
+`tablet.stories` and `tablet.games.play`, and the approvals type `tablet.games`). An adult's
+face opens the tablet
+with the phone app's screens until Lock (the padlock on the home; on the other screens the
+last item of the navigation rail, the player's top bar, or a reserved rail or bar), or
+more than `home.parentSleepGraceSec` (90 s) asleep (build 45). Open, the home offers Switch
+user: a child's session with no code again. During a child's session, End and lock ends it. Wi-Fi and the running session are on the phone
+app's This device page (Devices, then the device icon). The tablet's device file lists
+`widgets` for those screens.
+
+The tablet's timing and shelves are settings in its device file, with these fallbacks:
+`home.screenOffSec` 120 (the device owner sets the system screen timeout from it),
+`home.parentSleepGraceSec` 90, `home.kidMinutes` 15, `home.kidStepMinutes` 5, and
+`home.kidMusic` / `home.kidStories` (content ids; empty hides the shelf's items).
+
+The padlock sits on the edge with the USB-C port (`home.keyEdge`, `bottom` by default, as the
+device's edge held in portrait). Check it against the tablet once and set `home.keyEdge` if
+the port is on another edge.
 
 ### The lock and sessions (build 38)
 
@@ -355,6 +417,14 @@ Sessions come from home (`POST /session`, `POST /session/end`, `GET /session`; s
 README, "`native-home`"). A game session needs the game downloaded in the Games tab first:
 otherwise the start answers `409 game_not_on_device`. RetroArch runs with its kiosk keys
 (`games.kioskMode: true`): no menu, and quitting returns to the home.
+
+From build 47, `GET /home` also says `state` (`locked`, `open`, `session`), who it is
+`open` for, the running `session` (`for`, `name`, `title`, `remainingMs`, `parentHere`) and
+what is in `front` (the Daylight screen, or `notOurs`: `game_in_front` / `not_in_front`).
+The admin console's Lock tile reads these. `POST /home/lock` (the console's **Lock now**)
+closes a parent's open tablet as the padlock does and answers `{locked:true, was}`; there is
+no remote unlock. `GET /debug/screenshot` captures whichever Daylight screen is in front,
+and answers 409 `game_in_front` when RetroArch is.
 
 ### Grants (adb, once)
 

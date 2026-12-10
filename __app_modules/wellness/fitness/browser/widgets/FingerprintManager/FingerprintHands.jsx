@@ -27,7 +27,29 @@ const RIGHT_TIPS = {
 };
 const FINGER_ORDER = ['thumb', 'index', 'middle', 'ring', 'little'];
 
-function Hand({ side, enrolledSet, selected, interactive, onFingerTap }) {
+// A ring of one segment per stored scan; a segment lights when another scan of
+// the same print would recognise it.
+function Meter({ passed, total }) {
+  const gap = 8;
+  const span = 100 / total;
+  return (
+    <svg className="fp-meter" viewBox="0 0 36 36" aria-hidden="true">
+      {Array.from({ length: total }, (_, i) => (
+        <circle
+          key={i}
+          className={`fp-meter__seg${i < passed ? ' fp-meter__seg--on' : ''}`}
+          cx="18" cy="18" r="15.5" pathLength="100"
+          strokeDasharray={`${span - gap} ${100 - span + gap}`}
+          strokeDashoffset={25 - i * span}
+        />
+      ))}
+    </svg>
+  );
+}
+
+Meter.propTypes = { passed: PropTypes.number.isRequired, total: PropTypes.number.isRequired };
+
+function Hand({ side, enrolledSet, quality, selected, interactive, onFingerTap }) {
   const mirror = side === 'left';
   return (
     <div className={`fp-hand fp-hand--${side}`}>
@@ -46,14 +68,23 @@ function Hand({ side, enrolledSet, selected, interactive, onFingerTap }) {
         const left = mirror ? 100 - x : x;
         const isEnrolled = enrolledSet.has(finger);
         const isSelected = selected === finger;
+        const reading = isEnrolled ? quality[finger] : null;
+        const grade = reading && (reading.resembles ? 'weak' : reading.grade);
         const cls = [
           'fp-tip',
+          grade ? `fp-tip--${grade}` : null,
           isEnrolled ? 'fp-tip--enrolled' : 'fp-tip--empty',
           isSelected ? 'fp-tip--selected' : null,
         ].filter(Boolean).join(' ');
         const style = { left: `${left}%`, top: `${y}%` };
-        const label = `${fingerLabel(finger)} — ${isEnrolled ? 'enrolled' : 'not enrolled'}`;
-        const glyph = <span className="fp-tip__glyph"><FingerprintIcon size="100%" /></span>;
+        const detail = reading ? `, ${grade}: ${reading.passed} of ${reading.total} scans agree` : '';
+        const label = `${fingerLabel(finger)} — ${isEnrolled ? 'enrolled' : 'not enrolled'}${detail}`;
+        const glyph = (
+          <>
+            <span className="fp-tip__glyph"><FingerprintIcon size="100%" /></span>
+            {reading && <Meter passed={reading.passed} total={reading.total} />}
+          </>
+        );
 
         if (interactive) {
           return (
@@ -82,6 +113,7 @@ function Hand({ side, enrolledSet, selected, interactive, onFingerTap }) {
 Hand.propTypes = {
   side: PropTypes.oneOf(['left', 'right']).isRequired,
   enrolledSet: PropTypes.instanceOf(Set).isRequired,
+  quality: PropTypes.object.isRequired,
   selected: PropTypes.string,
   interactive: PropTypes.bool,
   onFingerTap: PropTypes.func,
@@ -96,6 +128,7 @@ Hand.propTypes = {
  */
 export default function FingerprintHands({
   enrolled = [],
+  quality = {},
   selected = null,
   interactive = false,
   onFingerTap,
@@ -105,14 +138,15 @@ export default function FingerprintHands({
   const enrolledSet = React.useMemo(() => new Set(enrolled), [enrolled]);
   return (
     <div className={`fp-hands fp-hands--${size} ${className}`.trim()} role={interactive ? 'group' : 'img'}>
-      <Hand side="left" enrolledSet={enrolledSet} selected={selected} interactive={interactive} onFingerTap={onFingerTap} />
-      <Hand side="right" enrolledSet={enrolledSet} selected={selected} interactive={interactive} onFingerTap={onFingerTap} />
+      <Hand side="left" quality={quality} enrolledSet={enrolledSet} selected={selected} interactive={interactive} onFingerTap={onFingerTap} />
+      <Hand side="right" quality={quality} enrolledSet={enrolledSet} selected={selected} interactive={interactive} onFingerTap={onFingerTap} />
     </div>
   );
 }
 
 FingerprintHands.propTypes = {
   enrolled: PropTypes.arrayOf(PropTypes.string),
+  quality: PropTypes.object,
   selected: PropTypes.string,
   interactive: PropTypes.bool,
   onFingerTap: PropTypes.func,

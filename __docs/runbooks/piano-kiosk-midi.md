@@ -586,10 +586,39 @@ fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or clo
 - **Why rung 3 follows rung 2.** After a Jamcorder reboot the piano stayed silent on
   USB (`usb.in` 0) until the piano itself was power-cycled.
 - **Disruptive rungs wait for an idle piano.** Rungs 2 and 3 wait while keys are
-  arriving (the doctor's `bytesInSinceLast`) or a Studio take is playing. They wait at
-  most 30 minutes, then run anyway. An unreadable activity counts as busy.
+  arriving (the doctor's `bytesInSinceLast`) or a Studio take is playing, for as long as
+  that lasts. With OUT dead the piano still sounds from its own keys; a reboot and a power
+  cut under a child in a lesson cost more (2026-12-09). `max_busy_wait_ms` sets a cap if
+  one is ever wanted. An unreadable activity counts as busy.
 - **The tablet doctor goes first.** While `/doctor` reports `fixing`, the supervisor does
   nothing: two radio bounces at once fight.
+- **The doctor no longer re-pairs by itself** (shell 45). Automatic fixes and the page's
+  Reconnect stop at L2. L3 (forget the Jamcorder and pair again) runs only from
+  `POST /doctor/fix?from=…`. Unattended, Android's pairing consent is never answered on
+  the kiosk, so every automatic L3 left the Jamcorder unpaired (five times on 2026-12-09).
+- **Only approved devices, each in its role** (shell 48). `bluetooth.allowedMacs` in the
+  device file is `midi=<Jamcorder>,audio=<speaker>`. The panel refuses to pair, connect or
+  accept a pairing with anything else, and refuses a connect in the other role
+  (`not_allowed`); unpair and disconnect stay open. A bare MAC may take any role; empty
+  allows any device. Added after people at the panel pointed the MIDI link at a gamepad,
+  then at the speaker. To add a device, change the setting over the control API
+  (`POST /settings`) and in the device file.
+- **Pairing works on the locked kiosk** (shell 47). Owner-mode lock task refused to start
+  Settings' pairing dialog and hid the notification fallback, so every pairing that needed
+  consent (the speaker, the doctor's Jamcorder re-pair) was cancelled unanswered. A pairing
+  the tablet starts now gets lockdown's timed exemption for
+  `com.android.settings/.bluetooth.BluetoothPairingDialog`, revoked when the pairing ends.
+  Verified 2026-12-10 00:28Z: speaker unpaired, re-paired locked in 4 s, kiosk back in 2.3 s.
+- **A wrong or switched-off target is put back first** (2026-12-10). While the link is
+  down, every tick reads the tablet's `/settings`: if `midi.targetMac`, `midi.targetName`
+  or `midi.enabled` differ from the device file's values, the supervisor writes those
+  back, reconnects, and judges the link 45 s later. If it is still dead the ladder runs
+  from rung 1. This runs even after a give-up, and restarts the ladder at once
+  (`piano.link.config-restored`, with the old and new values). An intentional change of
+  instrument goes in the device file; a change made only on the tablet is undone the
+  next time the link is down.
+- **Verified live** 2026-12-09 22:12Z, after one of the Jamcorder's own timed reboots:
+  `one-way`, rung 1 `linkCycle`, then `recovered` 26 s later, with nobody involved.
 - **One ladder at a time.** The speaker ladder (§7b) and this one share the tablet's
   radio and the piano plug. When either runs a radio or plug action, the other neither
   acts nor judges until that action's check window ends. In the first live outage
@@ -602,7 +631,7 @@ fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or clo
   left the piano unpowered.
 - **Limits.** At most 2 adapter resets and 2 power cycles per rolling hour. Our own power
   cycle reads as "piano off" and does not end the episode. A piano switched off by a
-  person does end it, quietly. After a give-up the ladder starts again an hour later.
+  person does end it, quietly. After a give-up the ladder starts again 20 minutes later.
 - **Who is told.** Nobody, if a rung fixes it. When the ladder runs out, one `one-way`
   push says the automatic repairs did not bring it back. A recovery after that push
   sends the "back" card. Without `link_recovery`, the old rule holds: a push after
@@ -618,7 +647,7 @@ link_recovery:
   # plug_entity: switch.<piano plug> # defaults to speaker_recovery.plug_entity
   max_adapter_resets_per_hour: 2
   max_power_cycles_per_hour: 2
-  max_busy_wait_ms: 1800000
+  # max_busy_wait_ms: unset = disruptive rungs never run while someone plays
 ```
 
 **Reading it:**

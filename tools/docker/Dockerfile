@@ -100,14 +100,22 @@ RUN chmod +x /usr/src/app/entrypoint.sh \
     && chown -R node:node /usr/src/app/__backend
 
 # Layer 10: Build metadata (at END - changes every build)
+# The build arguments win. Without them, a tree made by `git archive` carries its
+# commit in build-commit.txt (export-subst, see .gitattributes), and the time is
+# the moment this layer runs. Only a plain working-tree build stays "unknown".
 ARG BUILD_TIME
 ARG COMMIT_HASH
-RUN echo "Build Time: ${BUILD_TIME:-unknown}" > /build.txt \
-    && if [ -n "${COMMIT_HASH}" ]; then \
-         echo "Commit: https://github.com/daylightstation/daylight-station/commit/${COMMIT_HASH}" >> /build.txt; \
+COPY tools/docker/build-commit.txt /tmp/build-commit.txt
+RUN commit="${COMMIT_HASH}"; \
+    if [ -z "$commit" ]; then commit="$(tr -d '[:space:]' < /tmp/build-commit.txt)"; fi; \
+    case "$commit" in *Format*|"") commit="" ;; esac; \
+    echo "Build Time: ${BUILD_TIME:-$(date '+%Y-%m-%d %H:%M:%S %Z')}" > /build.txt \
+    && if [ -n "$commit" ]; then \
+         echo "Commit: https://github.com/daylightstation/daylight-station/commit/${commit}" >> /build.txt; \
        else \
          echo "Commit: unknown" >> /build.txt; \
-       fi
+       fi \
+    && rm -f /tmp/build-commit.txt
 
 ENV NODE_ENV=production
 EXPOSE 3111

@@ -280,6 +280,11 @@ public final class OneTapActionsCapability implements Capability, ActionList {
         }
     }
 
+    @Override public JSONArray downloadedGames() {
+        GameShelf g = games;
+        try { return g == null ? new JSONArray() : g.downloaded(); } catch (Exception e) { return new JSONArray(); }
+    }
+
     @Override public String gameActionId(String gameId) {
         GameShelf g = games;
         return g == null || gameId == null ? null : g.actionIdFor(gameId);

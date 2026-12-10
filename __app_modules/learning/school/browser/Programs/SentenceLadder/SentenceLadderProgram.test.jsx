@@ -72,6 +72,7 @@ const logMock = vi.fn();
 const transcribeMock = vi.fn();
 const rollMock = vi.fn();
 const pacingMock = vi.fn();
+const daySizeMock = vi.fn();
 const historyMock = vi.fn();
 const {
   programLogMock, programStepMock, rungLogMock, rungLandedMock, pacingLogMock, pacingWarnMock,
@@ -148,6 +149,7 @@ vi.mock("./languageApi.js", () => ({
     log: (...a) => logMock(...a),
     roll: (...a) => rollMock(...a),
     pacing: (...a) => pacingMock(...a),
+    daySize: (...a) => daySizeMock(...a),
     history: (...a) => historyMock(...a),
     recording: vi.fn(async () => ({ ok: true, status: 200, data: {} })),
     transcribe: (...a) => transcribeMock(...a),
@@ -2183,6 +2185,37 @@ describe('pacing', () => {
     fireEvent.click(await screen.findByText('5 / day'));
     fireEvent.click(screen.getByRole('menuitemradio', { name: '20' }));
     await waitFor(() => expect(pacingMock).toHaveBeenCalledWith('teacher_1', 'glossika-korean', 20, 'test-grant'));
+  });
+});
+
+// Enrollment `stretch`: before the first step the learner picks today's size.
+describe('day size', () => {
+  const daySize = (over = {}) => ({
+    open: true, minimum: 3, max: 5, chosen: null, coinsPerSentence: 1, sentences: 3, bonusCoins: 0, baseCoins: 0,
+    options: [{ sentences: 3, bonusCoins: 0 }, { sentences: 4, bonusCoins: 1 }, { sentences: 5, bonusCoins: 2 }],
+    ...over,
+  });
+  const withSize = (payload, size) => ({ ...payload, data: { ...payload.data, daySize: size } });
+
+  it('asks before the first step, sends the pick, then shows the day', async () => {
+    dayMock
+      .mockResolvedValueOnce(withSize(dayPayload({ queue: [entry(1, 'repetition')] }), daySize()))
+      .mockResolvedValue(withSize(dayPayload({ queue: [entry(1, 'repetition')] }), daySize({ open: false, chosen: 5 })));
+    daySizeMock.mockResolvedValue({ ok: true, status: 200, data: { day: 1, sentences: 5, bonusCoins: 2 } });
+    render(<SentenceLadderProgram studyGrant="test-grant" userId="teacher_1" corpusId="glossika-korean" />);
+
+    expect(await screen.findByText('How many new sentences today?')).toBeTruthy();
+    expect(document.querySelector('.lang-rung')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '5 sentences, 2 bonus coins' }));
+    await waitFor(() => expect(daySizeMock).toHaveBeenCalledWith('teacher_1', 'glossika-korean', 5, 'test-grant'));
+    await waitFor(() => expect(screen.queryByText('How many new sentences today?')).toBeNull());
+  });
+
+  it('does not ask once the day has started', async () => {
+    dayMock.mockResolvedValue(withSize(dayPayload({ queue: [entry(1, 'repetition', true), entry(2, 'repetition')] }), daySize()));
+    render(<SentenceLadderProgram studyGrant="test-grant" userId="teacher_1" corpusId="glossika-korean" />);
+    await screen.findByText(/1 of 2 steps complete/);
+    expect(screen.queryByText('How many new sentences today?')).toBeNull();
   });
 });
 

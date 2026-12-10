@@ -53,6 +53,7 @@ describe('dayReadWriteObserver', () => {
     for (const path of [
       '/card-ladder/sittings/hangul-keys.live.mx45zvtr2/items/r1%3Aq%3A1',
       '/flashcards/s1/heartbeat', '/flashcards/s1/review', '/flashcards/s1/preview',
+      '/sentence-ladder/users/kid1/screen',
       '/sessions/s1/answer', '/lesson/s1/position', '/learning-probes/interactions', '/mount-ack',
     ]) run(observe, { method: 'POST', path });
     expect(index.invalidate).not.toHaveBeenCalled();

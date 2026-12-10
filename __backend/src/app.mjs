@@ -208,6 +208,8 @@ import { ConfigApiYamlSource } from '#adapters/config/ConfigApiYamlSource.mjs';
 
 // Thermal printer registry (multi-printer support)
 import { ThermalPrinterAdapter, ThermalPrinterRegistry } from '#adapters/hardware/thermal-printer/index.mjs';
+import { HomeSwitchPrinterPower } from '#adapters/hardware/thermal-printer/HomeSwitchPrinterPower.mjs';
+import { PrinterSelfHealing } from '#apps/printer/PrinterSelfHealing.mjs';
 import { LaserPrinterAdapter } from '#adapters/hardware/laser-printer/index.mjs';
 
 // Command-handler liveness (Task 8: gates WS-first warm-switch in WakeAndLoadService)
@@ -394,6 +396,7 @@ import { createHarvestRouter } from "./4_api/v1/routers/harvest.mjs";
 // API versioning
 import { createApiRouter } from "./4_api/v1/routers/api.mjs";
 import { createFleetRouter } from "./4_api/v1/routers/fleet.mjs";
+import { createHouseholdRouter } from "./4_api/v1/routers/household.mjs";
 import { createFleetStatus } from '#composition/modules/fleetMembers.mjs';
 
 import { createFeedbackRouter } from "./4_api/v1/routers/feedback.mjs";
@@ -2307,7 +2310,17 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   const printersConfig = adaptersConfig.thermal_printers || {};
   const printerDefaults = adaptersConfig.thermal_printer_defaults || {};
 
-  const printerRegistry = new ThermalPrinterRegistry({ logger: hardwareLogger });
+  // A printer with `power_switch: switch.x` is power cycled when it stops taking jobs.
+  const printerSwitches = new Map();
+  const printerSelfHealing = new PrinterSelfHealing({
+    switches: printerSwitches,
+    printer: (name) => printerRegistry.get(name),
+    logger: hardwareLogger,
+  });
+  const printerRegistry = new ThermalPrinterRegistry({
+    logger: hardwareLogger,
+    onPrinterDown: (event) => printerSelfHealing.onPrinterDown(event),
+  });
   for (const [name, cfg] of Object.entries(printersConfig)) {
     if (!cfg?.host) {
       hardwareLogger.warn('thermalPrinter.skipNoHost', { name });
@@ -2329,6 +2342,12 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       isDefault: cfg.default === true,
       fallback: Array.isArray(cfg.fallback) ? cfg.fallback : (cfg.fallback ? [cfg.fallback] : []),
     });
+    if (cfg.power_switch) {
+      printerSwitches.set(name, new HomeSwitchPrinterPower({
+        gateway: () => (householdAdapters?.has?.('home_automation') ? householdAdapters.get('home_automation') : null),
+        entityId: cfg.power_switch,
+      }));
+    }
   }
 
   const registeredPrinters = printerRegistry.list();
@@ -4483,6 +4502,9 @@ const { readingSessions, readingSessionInterceptor } = await createSchoolReading
   // Fleet status: the household's own hardware and services that are not screens
   // or speakers, for the phone's Devices tab (Other): GET /api/v1/fleet/status and
   // each member's drill-down, GET /api/v1/fleet/:id (composition: fleetMembers).
+  // The household roster for any picker outside one app (the tablet's parent menu):
+  // GET /api/v1/household/roster.
+  v1Routers.household = createHouseholdRouter({ userService });
   v1Routers.fleet = createFleetRouter({ fleetStatus: createFleetStatus({
     eventBus, playbackHubContainer, dataService, configService, checkoutDirectory: __dirname, logger: rootLogger,
     haGateway: householdAdapters?.has?.('home_automation') ? householdAdapters.get('home_automation') : null,

@@ -345,6 +345,9 @@ function DeviceConsoleBody({ deviceId }) {
   const supports = action => !Array.isArray(status?.capabilities?.actions)
     || status.capabilities.actions.includes(action);
   const hasScreensaver = supports('screensaver-start') || supports('screensaver-stop');
+  // The web kiosk's page controls; a native-home device (the tablet) leaves them out.
+  const hasWebKiosk = supports('load-url');
+  const hasKioskLock = ['kiosk-lock', 'kiosk-unlock', 'maintenance-enable', 'maintenance-disable'].some(supports);
   const connection = statusError
     ? { label: 'Offline', color: 'red' }
     : status
@@ -457,16 +460,20 @@ function DeviceConsoleBody({ deviceId }) {
                     </Badge>
                   </Group>
                   <SimpleGrid cols={{ base: 2, sm: 3, lg: 2 }} spacing="xs">
-                    <ActionButton action="screen-on" label="Screen on" run={runAction} loadingActions={loadingActions} />
-                    <ActionButton action="screen-off" label="Screen off" run={runAction} loadingActions={loadingActions} />
-                    <ActionButton action="foreground" label="Foreground" run={runAction} loadingActions={loadingActions} />
-                    <ActionButton action="load-start-url" label="Start URL" run={runAction} loadingActions={loadingActions} />
-                    <ActionButton action="refresh" label="Refresh page" run={runAction} loadingActions={loadingActions} />
+                    {supports('screen-on') && <ActionButton action="screen-on" label="Screen on" run={runAction} loadingActions={loadingActions} />}
+                    {supports('screen-off') && <ActionButton action="screen-off" label="Screen off" run={runAction} loadingActions={loadingActions} />}
+                    {supports('foreground') && <ActionButton action="foreground" label="Foreground" run={runAction} loadingActions={loadingActions} />}
+                    {supports('load-start-url') && <ActionButton action="load-start-url" label="Start URL" run={runAction} loadingActions={loadingActions} />}
+                    {supports('refresh') && <ActionButton action="refresh" label="Refresh page" run={runAction} loadingActions={loadingActions} />}
                     {supports('screensaver-start') && <ActionButton action="screensaver-start" label="Screensaver" run={runAction} loadingActions={loadingActions} />}
                   </SimpleGrid>
-                  <Divider />
-                  <Text size="xs" c="dimmed">Current page</Text>
-                  <Code block className="device-console__current-url">{reported(summary.currentUrl)}</Code>
+                  {hasWebKiosk && (
+                    <>
+                      <Divider />
+                      <Text size="xs" c="dimmed">Current page</Text>
+                      <Code block className="device-console__current-url">{reported(summary.currentUrl)}</Code>
+                    </>
+                  )}
                 </Stack>
               </Paper>
             </Grid.Col>
@@ -476,38 +483,60 @@ function DeviceConsoleBody({ deviceId }) {
             <SummaryCard label="Device" value={[summary.manufacturer, summary.model].filter(Boolean).join(' ') || summary.deviceName} detail={`Android ${reported(summary.androidVersion)} · app ${reported(summary.appVersion)}`} />
             <SummaryCard label="Display" value={binaryState(summary.screenOn, 'Screen on', 'Screen off')} detail={`${reported(summary.resolution)} · brightness ${reported(summary.brightness)} · orientation ${reported(summary.orientation)}`} />
             <SummaryCard label="Power" value={summary.batteryLevel != null ? `${summary.batteryLevel}%` : null} detail={`${binaryState(summary.plugged, 'Plugged in', 'On battery')} · ${formatTemperature(summary.batteryTemperature)}`} />
-            <SummaryCard label="Network" value={summary.ssid} detail={`${reported(summary.ipAddress)} · signal ${reported(summary.wifiSignal)}`} />
+            <SummaryCard label="Network" value={summary.ssid || (summary.ipAddress ? 'Connected' : null)} detail={`${reported(summary.ipAddress)} · signal ${reported(summary.wifiSignal)}`} />
             <SummaryCard label="Memory" value={summary.ramFree != null ? `${formatBytes(summary.ramFree)} free` : null} detail={summary.ramTotal != null ? `${formatBytes(summary.ramTotal)} total` : 'Not reported'} />
             <SummaryCard label="Storage" value={summary.storageFree != null ? `${formatBytes(summary.storageFree)} free` : null} detail={summary.storageTotal != null ? `${formatBytes(summary.storageTotal)} total` : 'Not reported'} />
-            <SummaryCard label="Kiosk" value={binaryState(summary.kioskLocked, 'Locked', 'Unlocked')} detail={`Mode ${reported(summary.kioskMode)} · maintenance ${reported(summary.maintenanceMode)}`} />
+            {summary.lockState ? (
+              <SummaryCard label="Lock" value={summary.lockState} detail={summary.lockDetail || undefined} />
+            ) : (
+              <SummaryCard label="Kiosk" value={binaryState(summary.kioskLocked, 'Locked', 'Unlocked')} detail={`Mode ${reported(summary.kioskMode)} · maintenance ${reported(summary.maintenanceMode)}`} />
+            )}
             <SummaryCard label="Foreground" value={summary.foregroundPackage} detail={hasScreensaver ? binaryState(summary.screensaver, 'Screensaver active', 'Screensaver inactive') : undefined} />
           </SimpleGrid>
 
           <SimpleGrid cols={{ base: 1, xl: 2 }} spacing="md">
-            <ControlPanel title="Display & navigation" icon={<IconBulb size={18} />}>
-              <Group align="flex-end" wrap="nowrap">
-                <NumberInput label="Brightness" min={0} max={255} value={brightness.value} onChange={brightness.edit} description={brightness.words || (brightness.pending ? `Waiting for ${deviceLabel}…` : undefined)} flex={1} />
-                <Button onClick={() => applyNumber(brightness, 'set-brightness')} loading={Boolean(loadingActions['set-brightness'])}>Apply</Button>
-              </Group>
-              <Group align="flex-end" wrap="nowrap">
-                <TextInput label="Load URL" value={targetUrl} onChange={event => setTargetUrl(event.currentTarget.value)} flex={1} />
-                <Button onClick={() => runAction('load-url', { url: targetUrl })} loading={Boolean(loadingActions['load-url'])}>Load</Button>
-              </Group>
+            <ControlPanel title={hasWebKiosk ? 'Display & navigation' : 'Display'} icon={<IconBulb size={18} />}>
+              {supports('set-brightness') && (
+                <Group align="flex-end" wrap="nowrap">
+                  <NumberInput label="Brightness" min={0} max={255} value={brightness.value} onChange={brightness.edit} description={brightness.words || (brightness.pending ? `Waiting for ${deviceLabel}…` : undefined)} flex={1} />
+                  <Button onClick={() => applyNumber(brightness, 'set-brightness')} loading={Boolean(loadingActions['set-brightness'])}>Apply</Button>
+                </Group>
+              )}
+              {supports('load-url') && (
+                <Group align="flex-end" wrap="nowrap">
+                  <TextInput label="Load URL" value={targetUrl} onChange={event => setTargetUrl(event.currentTarget.value)} flex={1} />
+                  <Button onClick={() => runAction('load-url', { url: targetUrl })} loading={Boolean(loadingActions['load-url'])}>Load</Button>
+                </Group>
+              )}
               <Group gap="xs">
                 {supports('screensaver-start') && <ActionButton action="screensaver-start" label="Start screensaver" run={runAction} loadingActions={loadingActions} />}
                 {supports('screensaver-stop') && <ActionButton action="screensaver-stop" label="Stop screensaver" run={runAction} loadingActions={loadingActions} />}
-                <ActionButton action="reset-webview" label="Reset WebView" run={runAction} loadingActions={loadingActions} color="orange" />
-                <ActionButton action="restart-app" label="Restart app" run={runAction} loadingActions={loadingActions} color="orange" />
+                {supports('reset-webview') && <ActionButton action="reset-webview" label="Reset WebView" run={runAction} loadingActions={loadingActions} color="orange" />}
+                {supports('restart-app') && <ActionButton action="restart-app" label="Restart app" run={runAction} loadingActions={loadingActions} color="orange" />}
               </Group>
             </ControlPanel>
 
-            <ControlPanel title="Kiosk & applications" icon={<IconDeviceDesktopCog size={18} />}>
-              <Group gap="xs">
-                <ActionButton action="kiosk-lock" label="Lock kiosk" run={runAction} loadingActions={loadingActions} />
-                <ActionButton action="kiosk-unlock" label="Unlock kiosk" run={runAction} loadingActions={loadingActions} color="orange" />
-                <ActionButton action="maintenance-enable" label="Maintenance on" run={runAction} loadingActions={loadingActions} color="orange" />
-                <ActionButton action="maintenance-disable" label="Maintenance off" run={runAction} loadingActions={loadingActions} />
-              </Group>
+            {(hasKioskLock || supports('launch-app') || supports('home-lock')) && (
+            <ControlPanel title={hasKioskLock ? 'Kiosk & applications' : supports('launch-app') ? 'Lock & applications' : 'Lock'} icon={<IconDeviceDesktopCog size={18} />}>
+              {supports('home-lock') && (
+                <Stack gap={4}>
+                  <Text size="sm" c="dimmed">
+                    Lock now closes a parent&apos;s open tablet, as the padlock does. Only the parent code on the tablet opens it; a child&apos;s session is ended from the Session panel.
+                  </Text>
+                  <Group gap="xs">
+                    <ActionButton action="home-lock" label="Lock now" run={runAction} loadingActions={loadingActions} />
+                  </Group>
+                </Stack>
+              )}
+              {hasKioskLock && (
+                <Group gap="xs">
+                  {supports('kiosk-lock') && <ActionButton action="kiosk-lock" label="Lock kiosk" run={runAction} loadingActions={loadingActions} />}
+                  {supports('kiosk-unlock') && <ActionButton action="kiosk-unlock" label="Unlock kiosk" run={runAction} loadingActions={loadingActions} color="orange" />}
+                  {supports('maintenance-enable') && <ActionButton action="maintenance-enable" label="Maintenance on" run={runAction} loadingActions={loadingActions} color="orange" />}
+                  {supports('maintenance-disable') && <ActionButton action="maintenance-disable" label="Maintenance off" run={runAction} loadingActions={loadingActions} />}
+                </Group>
+              )}
+              {supports('launch-app') && (<>
               <Group align="flex-end" wrap="nowrap">
                 <TextInput
                   label="Android package"
@@ -527,30 +556,40 @@ function DeviceConsoleBody({ deviceId }) {
                   ))}
                 </Group>
               )}
+              </>)}
             </ControlPanel>
+            )}
 
             <ControlPanel title="Audio & messaging" icon={<IconVolume size={18} />}>
+              {supports('set-volume') && (
               <Group align="flex-end" wrap="nowrap">
                 <NumberInput label="Music volume" min={0} max={100} value={volume.value} onChange={volume.edit} placeholder="unknown" description={volume.words || (volume.pending ? `Waiting for ${deviceLabel}…` : volume.value === '' ? 'unknown' : undefined)} flex={1} />
                 <Button disabled={volume.value === ''} onClick={() => applyNumber(volume, 'set-volume')} loading={Boolean(loadingActions['set-volume'])}>Set</Button>
               </Group>
+              )}
+              {supports('speak') && (<>
               <Textarea label="Speak" value={speech} onChange={event => setSpeech(event.currentTarget.value)} maxLength={500} autosize minRows={2} />
               <Group align="flex-end" wrap="nowrap">
                 <TextInput label="Locale (optional)" placeholder="en-US" value={speechLocale} onChange={event => setSpeechLocale(event.currentTarget.value)} flex={1} />
                 <Button leftSection={<IconVolume size={15} />} onClick={() => runAction('speak', { text: speech, locale: speechLocale })} loading={Boolean(loadingActions.speak)}>Speak</Button>
               </Group>
-              <Group align="flex-end" wrap="nowrap">
-                <Textarea label="Overlay message" description="Save an empty message to clear it" value={overlay} onChange={event => setOverlay(event.currentTarget.value)} maxLength={500} autosize minRows={2} flex={1} />
-                <Button leftSection={<IconMessage size={15} />} onClick={() => runAction('overlay-message', { text: overlay })} loading={Boolean(loadingActions['overlay-message'])}>Apply</Button>
-              </Group>
+              </>)}
+              {supports('overlay-message') && (
+                <Group align="flex-end" wrap="nowrap">
+                  <Textarea label="Overlay message" description="Save an empty message to clear it" value={overlay} onChange={event => setOverlay(event.currentTarget.value)} maxLength={500} autosize minRows={2} flex={1} />
+                  <Button leftSection={<IconMessage size={15} />} onClick={() => runAction('overlay-message', { text: overlay })} loading={Boolean(loadingActions['overlay-message'])}>Apply</Button>
+                </Group>
+              )}
             </ControlPanel>
 
-            <ControlPanel title="Device" icon={<IconReload size={18} />}>
-              <Text size="sm" c="dimmed">Reboot is sent through the kiosk app. The device may drop the request while it restarts.</Text>
-              <Group>
-                <ActionButton action="reboot" label="Reboot device" run={runAction} loadingActions={loadingActions} color="red" />
-              </Group>
-            </ControlPanel>
+            {supports('reboot') && (
+              <ControlPanel title="Device" icon={<IconReload size={18} />}>
+                <Text size="sm" c="dimmed">Reboot is sent through the Daylight app. The device may drop the request while it restarts.</Text>
+                <Group>
+                  <ActionButton action="reboot" label="Reboot device" run={runAction} loadingActions={loadingActions} color="red" />
+                </Group>
+              </ControlPanel>
+            )}
           </SimpleGrid>
 
           <Accordion variant="separated" multiple defaultValue={[]}>

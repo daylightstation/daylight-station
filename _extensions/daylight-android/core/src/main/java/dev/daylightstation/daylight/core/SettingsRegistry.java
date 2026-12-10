@@ -79,6 +79,7 @@ public final class SettingsRegistry {
     private final File overridesFile;
     private final JSONObject overrides;
     private final java.util.Set<String> secrets = new java.util.HashSet<>();
+    private final java.util.Set<String> privateDefaults = new java.util.HashSet<>();
     private final java.util.List<Listener> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     /** Keys whose stored override was already reported as unusable, so each is logged once. */
     private final java.util.Set<String> reportedStale = new java.util.HashSet<>();
@@ -145,6 +146,18 @@ public final class SettingsRegistry {
         secrets.add(key);
     }
 
+    /**
+     * A secret whose compiled default may only come from the private file: the device file
+     * names a {placeholder} (the build refuses a literal for this key, see
+     * PrivateDefaults in buildSrc), so the value is in the device's build and never in the
+     * repo. Shown like any secret: only whether one is set.
+     */
+    public synchronized void declarePrivate(String key, Rule rule) {
+        declare(key, Type.STRING, "", rule);
+        secrets.add(key);
+        privateDefaults.add(key);
+    }
+
     public void onChange(Listener listener) { listeners.add(listener); }
 
     private void changed(String key) {
@@ -157,7 +170,9 @@ public final class SettingsRegistry {
         for (Iterator<String> it = defaults.keys(); it.hasNext(); ) {
             String key = it.next();
             // Defaults are compiled from a device file in a public repo.
-            if (secrets.contains(key)) throw new InvalidSettingException("setting '" + key + "' is a secret and cannot have a compiled default");
+            if (secrets.contains(key) && !privateDefaults.contains(key)) {
+                throw new InvalidSettingException("setting '" + key + "' is a secret and cannot have a compiled default");
+            }
             Entry e = entry(key);
             e.def = checked(key, e.type, e.rule, defaults.opt(key));
         }

@@ -67,4 +67,11 @@ public class FixLadderTest {
         FakeLink link = new FakeLink(null);
         FixLadder.run("L9", link, link, () -> 0L);
     }
+
+    @Test public void stopsAtTheLastRungItWasGiven() {
+        FakeLink link = new FakeLink("L3");
+        FixLadder.Result r = FixLadder.run(null, "L2", link, link, () -> 0L);
+        assertFalse(r.fixed);
+        assertEquals(java.util.Arrays.asList("L1", "L2"), link.applied);
+    }
 }

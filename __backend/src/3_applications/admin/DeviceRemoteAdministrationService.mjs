@@ -59,6 +59,7 @@ const ACTIONS = Object.freeze({
   reboot: noParams,
   'owner-release': noParams,
   'owner-resume': noParams,
+  'home-lock': noParams,
 });
 
 /**
@@ -183,12 +184,17 @@ export class DeviceRemoteAdministrationService {
     this.#clock = clock;
   }
 
+  /**
+   * The device's status and the actions the console offers for it: every action this service
+   * knows, narrowed to the ones the gateway says the device can carry out when it says.
+   */
   async getStatus(deviceId) {
-    const result = (await this.#gateway.readStatus(deviceId)) ?? {};
+    const { actions: deviceActions, ...result } = (await this.#gateway.readStatus(deviceId)) ?? {};
+    const known = Object.keys(ACTIONS);
     return {
       ok: true,
       ...result,
-      capabilities: { actions: Object.keys(ACTIONS) },
+      capabilities: { actions: Array.isArray(deviceActions) ? known.filter(action => deviceActions.includes(action)) : known },
       fetchedAt: new Date().toISOString(),
     };
   }

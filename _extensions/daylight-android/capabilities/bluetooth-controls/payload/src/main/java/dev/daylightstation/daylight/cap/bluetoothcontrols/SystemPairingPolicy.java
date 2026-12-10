@@ -7,6 +7,14 @@ import java.util.regex.Pattern;
 final class SystemPairingPolicy {
     private SystemPairingPolicy() { }
 
+    /**
+     * The one activity a pairing we started may bring in front of a locked kiosk. Lock task
+     * is per package, so the package joins its list for the pairing window; the kiosk
+     * watcher still recalls anything else in Settings (and a dialog that does not match
+     * the device being paired).
+     */
+    static final String LOCK_TASK_RULE = "com.android.settings/.bluetooth.BluetoothPairingDialog";
+
     static String confirmationMode(boolean privileged, boolean enabled, boolean accessibilityBound) {
         return privileged ? "native" : enabled && accessibilityBound ? "system-dialog" : "unsupported";
     }

@@ -14,6 +14,9 @@ export function initManageService({ biometricGateway } = {}) {
     requestEnroll({ finger, username, clientToken }) {
       return biometricGateway.requestEnroll({ finger, username, clientToken });
     },
+    requestQuality() {
+      return biometricGateway.requestQuality();
+    },
     requestDelete({ uuid }) {
       return biometricGateway.requestDelete({ uuid });
     },

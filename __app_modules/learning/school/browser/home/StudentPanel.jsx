@@ -10,6 +10,7 @@ import { useLearnerFeedback } from "./useLearnerFeedback.js";
 import { labelize } from "../teacher/labelize.js";
 import { useLearnerStanding } from "./useLearnerStanding.js";
 import { derivePanelModel, deriveLatestScore } from "./studentPanelModel.js";
+import TodaySections from "./TodaySections.jsx";
 
 /**
  * The student panel — the top of the home's meta rail. This is where the old
@@ -209,27 +210,7 @@ export default function StudentPanel({ onOpen, bankTitles }) {
       {/* Today's plan (debt W7a) — the dry-run agenda, so the kid sees their
           own day, not just the single "up next" pick above. No sections or
           a failed fetch -> omit quietly, never an error card on the rail. */}
-      {todaySections && todaySections.length > 0 && (
-        <div className="school-rail__today">
-          <h4 className="school-rail__today-title">Today</h4>
-          <ul className="school-rail__today-list">
-            {todaySections.map((section) => (
-              <li key={section.subject} className="school-rail__today-item">
-                <span className="school-rail__today-subject">{labelize(section.subject)}</span>
-                <span className="school-rail__today-next">
-                  {section.servedToday
-                    ? 'done today'
-                    : section.suppressed
-                      ? 'focus work scheduled today'
-                    : (section.next?.title ?? section.next?.label
-                        ?? (section.next?.unitId ? labelize(section.next.unitId) : undefined)
-                        ?? section.lockedRemedy ?? section.timingNotice ?? 'nothing offered')}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <TodaySections sections={todaySections} />
 
       {/* Kid-visible standing (adequacy SHOULD 9): "Fractions: 87%" per
           course with a graded session, this period. No current period or

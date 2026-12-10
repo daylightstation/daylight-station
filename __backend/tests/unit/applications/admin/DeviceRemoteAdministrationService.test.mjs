@@ -22,6 +22,7 @@ const ACTIONS = [
   'reboot',
   'owner-release',
   'owner-resume',
+  'home-lock',
 ];
 
 function buildGateway(overrides = {}) {
@@ -58,6 +59,26 @@ describe('DeviceRemoteAdministrationService', () => {
     expect(result.capabilities.actions).not.toContain('inject-js');
     expect(result.fetchedAt).toEqual(expect.any(String));
     expect(gateway.readStatus).toHaveBeenCalledWith('tablet');
+  });
+
+  it('offers only the actions the device says it can carry out, and never one it does not know', async () => {
+    const gateway = buildGateway({
+      readStatus: vi.fn(async () => ({
+        device: { id: 'tablet' }, summary: {}, details: {},
+        actions: ['screen-on', 'home-lock', 'reboot', 'inject-js'],
+      })),
+    });
+    const result = await new DeviceRemoteAdministrationService({ gateway }).getStatus('tablet');
+    expect(result.capabilities.actions).toEqual(['screen-on', 'reboot', 'home-lock']);
+    expect(result).not.toHaveProperty('actions');
+  });
+
+  it('home-lock takes no parameters', async () => {
+    const gateway = buildGateway();
+    const service = new DeviceRemoteAdministrationService({ gateway });
+    await service.performAction('tablet', 'home-lock', {});
+    expect(gateway.executeAction).toHaveBeenCalledWith('tablet', 'home-lock', {});
+    await expectInvalid(service.performAction('tablet', 'home-lock', { unlock: true }), 'unlock');
   });
 
   it('passes screenshot capture through without altering binary data', async () => {

@@ -96,6 +96,44 @@ every change and once a second while playing; `seq.ended` (`reason`: `end`, `sto
   plays the visual only and Record says to record on the piano. The app build and the
   frontend have to ship together.
 
+### 2.2 Score and Composer playback use the same sequencer
+
+Sheet music Listen and Composer playback run through `score/useScoreTransport.js`. With
+`appClock: true` and the app's sequencer present, the transport loads the timeline's notes
+as one take (`score:<n>`, channel 1) and plays it on the app's clock. The page keeps only
+the visual plane: the cursor, the lit noteheads and grading still fire from its 100 ms
+timer, anchored to the app's own anchor from `seq.state`. A frame that would move that
+anchor by 250 ms or more is taken as stale and ignored.
+
+- **Pre-roll.** Every take starts with 3 s of silence (`SEQ_PREROLL_MS`). A start planned
+  on the audio clock is reached by starting that far inside the pre-roll, since the
+  sequencer starts the moment it is told to. The count-in's go usually arrives a little
+  after its planned beat; the app then starts that far into the music, so sound, cursor
+  and grading keep one anchor (the notes in that gap are skipped, not played late). Seeks
+  and resumes are sent in musical time plus the pre-roll.
+- **Loops and swaps.** The focus-loop wrap is a seek. A new timeline while playing (tempo or
+  part changes) is loaded and played on from the same position.
+- **Stops.** Pause and stop release what the app holds, so the page's delayed second panic
+  is skipped on the app clock: it could only cut keys a person is holding.
+- **Fallback.** Outside the app, or when the app refuses the load or the play, the
+  transport schedules on the page as before (400 ms lookahead with wall timestamps).
+  `transport.clock` says which ran.
+- **Telemetry.** `score.playback.stats` carries `clock` (`app` or `page`). An app run adds
+  `score.playback.app` (Composer: `composer.transport.app`) with the app's own lateness
+  (`late_p50`, `late_p95`, `late_max`), writes and dropped echoes.
+- **Not on the app clock yet.** Exercise demonstrations stay on the lookahead: a key that
+  ends the coach's Listen releases only the demonstration's notes and never a pitch the
+  child holds, and `seq.stop` releases every note the sequencer holds. The Producer stays
+  on its frame loop: it swaps material at bar boundaries and loops while playing, and a
+  load stops the sequencer. Both need an app change:
+  - demonstrations: `seq.stop` / `seq.pause` taking `{keep: [pitches]}`, whose held notes
+    are left for the page to release (it sends their note-offs when the child's key comes up);
+  - the Producer: a queue on one anchor, `seq.queue {id, atMs, rows}` that appends rows
+    to the playing take without re-anchoring (each bar handed over one or more bars ahead),
+    and `seq.trim {fromMs}` that drops queued rows from a point (a bar-boundary swap or a
+    jump). Loops are the page queuing the next pass. Its in-page synth tier plays through
+    Web Audio and stays on the page either way.
+
 ---
 
 ## 3. Why the bridge exists (and what it's actually doing now)

@@ -53,3 +53,33 @@ describe('EnrollModal', () => {
     expect(screen.getByRole('button', { name: /start/i })).toBeInTheDocument();
   });
 });
+
+describe('EnrollModal quality gate', () => {
+  const start = (onEnroll) => {
+    render(<EnrollModal username="test-user" clientToken="tok-1" onEnroll={onEnroll} onDone={() => {}} onCancel={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /start/i }));
+  };
+
+  it('says when a touch did not count, and when the test touches begin', async () => {
+    start(vi.fn(() => new Promise(() => {})));
+    await act(async () => { progressCb({ clientToken: 'tok-1', stage: 3, stagesTotal: 7 }); });
+    await act(async () => { progressCb({ clientToken: 'tok-1', stage: 3, stagesTotal: 7 }); });
+    expect(screen.getByText(/didn’t match the others/i)).toBeInTheDocument();
+    await act(async () => { progressCb({ clientToken: 'tok-1', stage: 5, stagesTotal: 7 }); });
+    expect(screen.getByText(/test touch/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['low-quality', /scans didn’t agree/i],
+    ['unconfirmed', /test touches didn’t match/i],
+  ])('explains a %s refusal', async (reason, text) => {
+    start(vi.fn().mockResolvedValue({ success: false, error: `HTTP 422 {"error":"enroll-failed","reason":"${reason}"}` }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+});
+
+it('explains a quality refusal that arrives as an ordinary reply body', async () => {
+  render(<EnrollModal username="test-user" clientToken="tok-1" onEnroll={vi.fn().mockResolvedValue({ success: false, error: 'enroll-failed', reason: 'low-quality' })} onDone={() => {}} onCancel={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: /start/i }));
+  expect(await screen.findByText(/scans didn’t agree/i)).toBeInTheDocument();
+});

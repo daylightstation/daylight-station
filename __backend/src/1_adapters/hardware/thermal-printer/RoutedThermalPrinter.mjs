@@ -28,19 +28,28 @@ export class RoutedThermalPrinter {
   #downForMs;
   #clock;
   #logger;
+  #onDown;
   #downUntil = new Map();
 
   /**
    * @param {{ name: string, chain: Array<{ name: string, adapter: object }>,
-   *   downForMs?: number, clock?: () => number, logger?: object }} options
+   *   downForMs?: number, clock?: () => number, logger?: object,
+   *   onDown?: (event: { printer: string, faults: string[]|null }) => void }} options
    */
-  constructor({ name, chain, downForMs = DEFAULT_DOWN_FOR_MS, clock = () => Date.now(), logger = console }) {
+  constructor({ name, chain, downForMs = DEFAULT_DOWN_FOR_MS, clock = () => Date.now(), logger = console, onDown = null }) {
     if (!Array.isArray(chain) || chain.length === 0) throw new Error('RoutedThermalPrinter needs at least one printer');
     this.#name = name;
     this.#chain = chain;
     this.#downForMs = downForMs;
     this.#clock = clock;
     this.#logger = logger;
+    this.#onDown = onDown;
+  }
+
+  /** Tell the listener; it must never delay or break the job moving on. */
+  #reportDown(event) {
+    const failed = (error) => this.#logger.error?.('thermalPrinter.route.listener-failed', { route: this.#name, error: error.message });
+    try { this.#onDown?.(event)?.catch?.(failed); } catch (error) { failed(error); }
   }
 
   get #primary() { return this.#chain[0].adapter; }
@@ -77,6 +86,7 @@ export class RoutedThermalPrinter {
       this.#logger.warn?.('thermalPrinter.route.down', {
         route: this.#name, printer: link.name, verification: outcome?.verification ?? null, faults: outcome?.faults ?? null,
       });
+      this.#reportDown({ printer: link.name, faults: outcome?.faults ?? null });
     }
     return { ...(last ?? { dispatched: false, verified: false, verification: 'unreadable', faults: null }), printedOn: null, failedOver: false, tried };
   }

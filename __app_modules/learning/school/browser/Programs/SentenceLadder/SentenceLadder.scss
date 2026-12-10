@@ -137,6 +137,27 @@ $disc: 5.5rem;
   &__complete &__roll-note[role='alert'] { color: var(--school-warn); }
 }
 
+// --- today's size (enrollment `stretch`) ------------------------------------
+.lang-daysize {
+  h2 { margin: 0; }
+  &__options {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+    gap: 0.5rem;
+    margin: 0; padding: 0; list-style: none;
+  }
+  &__option {
+    width: 100%; min-height: 4.5rem;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem;
+  }
+  &__count { font-size: 1.6rem; font-weight: 700; line-height: 1; }
+  &__bonus {
+    display: inline-flex; align-items: center; gap: 0.25rem;
+    font-size: 0.85rem; color: var(--school-muted);
+    svg { width: 1.1em; height: 1.1em; }
+  }
+}
+
 // --- the ladder -------------------------------------------------------------
 // Two rails and the rungs between them, drawn with borders rather than an
 // image so they take the School tokens. Each rung is a step: its name, then
@@ -580,7 +601,7 @@ $disc: 5.5rem;
       .lang-rung__keys { display: none; }
       .lang-strip {
         font-size: clamp(1.15rem, 4.4cqi, 2rem);
-        column-gap: 0.17em;
+        column-gap: 0.06em;
       }
     }
   }
@@ -734,7 +755,11 @@ $disc: 5.5rem;
   // Each column is still its own grid; only their flow is flex.
   display: flex; flex-wrap: wrap;
   justify-content: safe center; align-content: center;
-  column-gap: 0.35em; row-gap: 0.2em;
+  // Syllables of a word sit close, as they do in print; each keeps its own
+  // writing line, which is what shows one slot per syllable. The space
+  // between words is the narrow `--space` column below, not this gap — at
+  // 0.35em every syllable stood apart and no word was visible (2026-12-09).
+  column-gap: 0.08em; row-gap: 0.2em;
   width: 100%;
   // Hangul must not break mid-syllable.
   word-break: keep-all;
@@ -761,6 +786,11 @@ $disc: 5.5rem;
     content: ''; position: absolute; left: 8%; right: 8%; top: 1.15em;
     height: 2px; border-radius: 2px; background: var(--school-border);
   }
+  // A space or a punctuation mark whose model is on screen: a slot, but not a
+  // syllable. Narrow, and no writing line, so the words between read as words.
+  &__col--space { min-width: 0.5em; }
+  &__col--mark { min-width: 0.4em; }
+  &__col--space::after, &__col--mark::after { content: none; }
   &__want { font-weight: 800; }
   &__got { font-weight: 800; color: var(--school-fg); }
   &__word {

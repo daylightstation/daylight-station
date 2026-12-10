@@ -12,11 +12,12 @@
 import {
   validateCorpus, indexBySeq, buildDayQueue, summarizeQueue,
   shouldRollDay, studyDayIndex, chainFor, creditChain, rungById, resolveRole, accuracy,
-  validateProgramEnrollment, unitFor, RUNG_IDS, ROLES,
+  validateProgramEnrollment, unitFor, RUNG_IDS, ROLES, effortVerdict, ANSWER_KIND,
 } from "../domain/language/index.mjs";
 import { resolveGate, capabilitiesUnder, allowsRung, gateMessage } from "../domain/accessGate.mjs";
 import { requirementFor } from "../domain/language/ladder.mjs";
 import { offsetMinutesFor } from "../domain/studyDay.mjs";
+import { minimumSentences, resolveDaySize, stretchBonus, daySizeOptions } from "../domain/language/daySize.mjs";
 import { GuestForbiddenError, GateClosedError } from "../domain/errors.mjs";
 import { ValidationError, EntityNotFoundError } from '#domains/core/errors/index.mjs';
 
@@ -29,9 +30,14 @@ const IDLE_AFTER_DAYS = 14;
 /** How long an open waits before re-announcing a day it already announced. */
 const CREDIT_REANNOUNCE_MS = 10 * 60 * 1000;
 const TREND_BUCKETS = 12;
+/** A screened answer's judgement is reused by its submit for this long. */
+const SCREEN_TTL_MS = 10 * 60 * 1000;
+const SCREEN_CACHE_MAX = 200;
 
 export class SentenceLadderService {
   #ds; #logger; #now; #timezone; #boundaryHour; #readGate; #readProgramEnrollment; #realtime; #voiceAnswer; #meaningJudge;
+  /** Recent judgements by attempt, so a passed screen and its submit share one model call. */
+  #screened = new Map();
   #corpusCache = new Map();
   // Which suppression reasons have already been announced this process. At
   // most one line per reason: the guard below runs on every saved attempt, so
@@ -165,7 +171,18 @@ export class SentenceLadderService {
       day: Number.isInteger(stored.day) && stored.day > 0 ? stored.day : 1,
       dailyLimit: this.#clampLimit(stored.daily_limit ?? stored.dailyLimit),
       lastActivity: stored.last_activity ?? stored.lastActivity ?? null,
+      daySizes: this.#readDaySizes(stored.day_sizes ?? stored.daySizes),
     };
+  }
+
+  /** `{ [day]: sentences }` the learner chose; anything malformed is dropped. */
+  #readDaySizes(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out = {};
+    for (const [day, n] of Object.entries(raw)) {
+      if (Number.isInteger(Number(day)) && Number(day) > 0 && Number.isInteger(n) && n > 0) out[Number(day)] = n;
+    }
+    return out;
   }
 
   #writeProgress(userId, corpusId, progress) {
@@ -174,7 +191,16 @@ export class SentenceLadderService {
       day: progress.day,
       daily_limit: progress.dailyLimit,
       last_activity: progress.lastActivity,
+      // Only the recent choices matter (a day's credit heals within its own
+      // study day), so older entries are pruned rather than kept forever.
+      ...this.#recentDaySizes(progress),
     });
+  }
+
+  #recentDaySizes(progress) {
+    const entries = Object.entries(progress.daySizes ?? {})
+      .filter(([day]) => Number(day) >= progress.day - 7);
+    return entries.length ? { day_sizes: Object.fromEntries(entries) } : {};
   }
 
   #clampLimit(value) {
@@ -211,8 +237,13 @@ export class SentenceLadderService {
   #queuePolicy(userId, corpus, progress) {
     const enrollment = this.#enrollment(userId, corpus);
     const chain = enrollment ? creditChain(enrollment.rungs, corpus.languages) : null;
+    // The enrollment's floor, and — when it offers a stretch — the size the
+    // learner chose for THIS day. A day with no choice runs at the floor.
+    const minimum = enrollment ? minimumSentences(enrollment.lessonSize, chain.length) : null;
+    const stretch = enrollment?.stretch ?? null;
+    const chosen = stretch ? (progress.daySizes?.[progress.day] ?? null) : null;
     const dailyLimit = enrollment
-      ? Math.max(1, Math.round(enrollment.lessonSize / chain.length))
+      ? resolveDaySize({ minimum, stretch, chosen })
       : progress.dailyLimit;
     const admission = enrollment?.scope?.flatMap((item) => {
       const range = typeof item === 'string'
@@ -220,7 +251,58 @@ export class SentenceLadderService {
         : item.range;
       return range ? Array.from({ length: range[1] - range[0] + 1 }, (_, i) => range[0] + i) : [];
     }) ?? null;
-    return { enrollment, chain, dailyLimit, admission };
+    return { enrollment, chain, dailyLimit, admission, minimum, stretch, chosen };
+  }
+
+  /**
+   * What the learner may choose before today's first step, or null when the
+   * enrollment offers no stretch. `open` is true only while the day is
+   * unchosen AND untouched: once a step is logged the day's size is whatever
+   * it ran at, so a choice can never resize work already in progress.
+   */
+  #daySizeChoice(policy, log, day) {
+    if (!policy.enrollment || !policy.stretch) return null;
+    const started = log.some((event) => Number(event?.day) === day);
+    return {
+      minimum: policy.minimum,
+      max: Math.max(policy.stretch.max, policy.minimum),
+      coinsPerSentence: policy.stretch.coinsPerSentence,
+      chosen: policy.chosen,
+      sentences: policy.dailyLimit,
+      bonusCoins: stretchBonus({ minimum: policy.minimum, stretch: policy.stretch, sentences: policy.dailyLimit }),
+      baseCoins: policy.enrollment.reward?.amount ?? 0,
+      open: policy.chosen == null && !started,
+      options: daySizeOptions({ minimum: policy.minimum, stretch: policy.stretch }),
+    };
+  }
+
+  /**
+   * The learner picks today's size, once, before the first step. Refused when
+   * the enrollment offers no stretch, when the day already has a size, when
+   * any step of it is logged, or when the number is outside [minimum, max].
+   */
+  chooseDaySize({ userId, corpusId, sentences, runId = null }) {
+    this.#requireUser(userId);
+    const corpus = this.#requireCorpus(corpusId);
+    const log = this.#ds.readAllEvents(userId, corpusId);
+    const { progress } = this.#openDay(userId, corpus, log, runId);
+    const policy = this.#queuePolicy(userId, corpus, progress);
+    const choice = this.#daySizeChoice(policy, log, progress.day);
+    if (!choice) throw new ValidationError('this enrollment does not offer a choice of day size');
+    if (!choice.open) throw new ValidationError(`day ${progress.day} already has its size`, { field: 'sentences' });
+    const n = Number(sentences);
+    if (!Number.isInteger(n) || n < choice.minimum || n > choice.max) {
+      throw new ValidationError(`sentences must be an integer from ${choice.minimum} to ${choice.max}`, { field: 'sentences' });
+    }
+    const next = { ...progress, daySizes: { ...progress.daySizes, [progress.day]: n } };
+    const written = this.#writeProgress(userId, corpusId, next);
+    if (written === null) throw new ValidationError('could not store the day size', { field: 'sentences' });
+    const bonusCoins = stretchBonus({ minimum: choice.minimum, stretch: policy.stretch, sentences: n });
+    this.#log('info', 'school.language.day-size-chosen', {
+      learnerId: userId, corpus: corpusId, day: progress.day,
+      sentences: n, minimum: choice.minimum, max: choice.max, bonusCoins,
+    }, runId);
+    return { day: progress.day, sentences: n, bonusCoins };
   }
 
   /**
@@ -276,9 +358,17 @@ export class SentenceLadderService {
     this.#log('info', 'school.language.day-complete', {
       learnerId: userId, corpus: corpus.id, day,
       programId: policy.enrollment.programId, queueSize, via,
+      sentences: policy.dailyLimit, ...(policy.stretch ? { chosen: policy.chosen } : {}),
     }, runId);
+    // A stretch enrollment says how big the day was and what bonus it earned;
+    // CloseLanguageDay adds that to the enrollment's reward.
+    const stretched = policy.stretch ? {
+      sentences: policy.dailyLimit,
+      bonusCoins: stretchBonus({ minimum: policy.minimum, stretch: policy.stretch, sentences: policy.dailyLimit }),
+    } : {};
     this.#realtime.languageDayCompleted({
       learnerId: userId, corpusId: corpus.id, day, programId: policy.enrollment.programId,
+      ...stretched,
     });
   }
 
@@ -312,7 +402,9 @@ export class SentenceLadderService {
       if (latest === null || studyDayIndex(latest, opts) !== today) return;
       const queue = this.#fullDayQueue(userId, corpus.id, corpus, log, { ...progress, day });
       if (queue.length > 0 && queue.every((entry) => entry.done)) {
-        this.#announceDayComplete(userId, corpus, day, policy, queue.length, 'heal', runId);
+        // Each day at its OWN size: a stretched day re-announces its own bonus.
+        const dayPolicy = this.#queuePolicy(userId, corpus, { ...progress, day });
+        this.#announceDayComplete(userId, corpus, day, dayPolicy, queue.length, 'heal', runId);
       }
     }
   }
@@ -406,6 +498,7 @@ export class SentenceLadderService {
       courseComplete,
       missingCreditRungs: missing,
       missingCreditNeeds: Object.fromEntries(needs.filter(([, need]) => need)),
+      daySize: this.#daySizeChoice(policy, log, progress.day),
       enrollment: policy.enrollment ? {
         lessonSize: policy.enrollment.lessonSize,
         rungs: policy.enrollment.rungs,
@@ -535,13 +628,23 @@ export class SentenceLadderService {
    * record, under its own deadline, so the score lands on the same
    * append-only row; a missing, failing or slow judge yields no field, never
    * an error. The meaning is logged only once the row is stored.
+   *
+   * NOT A TRY, NOT WRITTEN (owner ruling 2026-12-09). An answer the effort
+   * rule calls filler — mashed keys, loose jamo, a token keystroke — returns
+   * `{refused: true, reason}` and writes nothing, so the sentence stays due
+   * until the learner tries or asks to be shown it. A wrong answer is still a
+   * try and is recorded as before. See `domain/language/effort.mjs`.
    */
   async submitAttempt(args) {
     // Everything that can refuse without reading the log runs first, so a
     // request that was never going to be stored spends no model call. The due
     // check (a queue rebuild from the log) stays after the judge, as accepted.
     this.#precheckAttempt(args);
-    const judged = await this.#judgeMeaning(args);
+    const { judged, verdict } = await this.#screen(args);
+    if (verdict.refused) {
+      this.#logRefusal(args, verdict, judged);
+      return { refused: true, reason: verdict.reason };
+    }
     const event = this.#logAttempt(args, judged?.field === 'meaning' ? judged.value : null, judged?.field === 'heard' ? judged.value : null);
     if (judged) {
       this.#log('info', judged.field === 'heard' ? 'school.language.heard' : 'school.language.meaning', {
@@ -549,6 +652,78 @@ export class SentenceLadderService {
       }, args.runId ?? null);
     }
     return event;
+  }
+
+  /**
+   * The effort check alone, writing nothing — for the interpretation rung,
+   * which shows the model answer at Check, BEFORE the answer is submitted. A
+   * refusal decided only at submit would arrive after the answer was already
+   * on screen, and one mashed answer would buy the model to copy back in.
+   * The judgement is kept briefly, so the submit that follows a passed check
+   * reuses it instead of asking the model twice.
+   * @returns {Promise<{refused: false} | {refused: true, reason: string}>}
+   */
+  async screenAttempt(args) {
+    this.#precheckAttempt(args);
+    const { judged, verdict } = await this.#screen(args);
+    if (verdict.refused) this.#logRefusal(args, verdict, judged, 'screen');
+    return verdict.refused ? { refused: true, reason: verdict.reason } : { refused: false };
+  }
+
+  /** Judge (or reuse a recent judgement) and decide whether it was a try. */
+  async #screen(args) {
+    const { revealed = false, given = null } = args;
+    // A reveal is never refused: asking to be shown is the honest way out.
+    if (revealed === true || typeof given !== 'string' || given.trim() === '') {
+      return { judged: null, verdict: { refused: false } };
+    }
+    const rungDef = rungById(args.rung);
+    if (rungDef?.response?.modality !== 'text') return { judged: null, verdict: { refused: false } };
+    // The code rules first: a refusal they decide costs no model call.
+    const corpus = this.#loadCorpus(args.corpusId);
+    const sentence = corpus?.index.get(Number(args.seq));
+    const expected = sentence && corpus.languages
+      ? sentence.text?.[resolveRole(rungDef.response.role, corpus.languages)] ?? null
+      : null;
+    // The sentence itself (target role) or its meaning in the learner's own
+    // words (source role) — the coverage floor differs.
+    const kind = rungDef.response.role === ROLES.SOURCE ? ANSWER_KIND.MEANING : ANSWER_KIND.TRANSCRIPTION;
+    const byCode = effortVerdict({ given, expected, kind });
+    if (byCode.refused) return { judged: null, verdict: byCode };
+    const key = this.#screenKey(args);
+    const now = this.#now();
+    const cached = this.#screened.get(key);
+    let judged;
+    if (cached && now - cached.at <= SCREEN_TTL_MS) {
+      judged = cached.judged;
+    } else {
+      judged = await this.#judgeMeaning(args);
+      this.#remember(key, judged, now);
+    }
+    return { judged, verdict: effortVerdict({ given, expected, kind, judgement: judged?.value ?? null }) };
+  }
+
+  #screenKey({ userId, corpusId, seq, rung, given }) {
+    return JSON.stringify([userId, corpusId, Number(seq), rung, String(given).trim()]);
+  }
+
+  #remember(key, judged, now) {
+    this.#screened.delete(key);
+    this.#screened.set(key, { at: now, judged });
+    // Insertion-ordered: the oldest go first. A handful of learners never
+    // come near this; it only bounds a client that loops.
+    while (this.#screened.size > SCREEN_CACHE_MAX) {
+      this.#screened.delete(this.#screened.keys().next().value);
+    }
+  }
+
+  #logRefusal({ userId, corpusId, seq, rung, given, method = null, runId = null }, verdict, judged, stage = 'submit') {
+    // Lengths, never the words — the same rule as the voice transcript.
+    this.#log('info', 'school.language.refused', {
+      learnerId: userId, corpus: corpusId, seq: Number(seq), rung, stage, reason: verdict.reason,
+      chars: Array.from(String(given ?? '').trim()).length, method,
+      effortConfidence: judged?.value?.effortConfidence ?? null,
+    }, runId);
   }
 
   /**
@@ -615,6 +790,7 @@ export class SentenceLadderService {
       judge: result.judge ?? null,
       ...(result.judge === 'model' ? { model: result.model ?? null } : {}),
       ...(result.match ? { match: result.match } : {}),
+      ...(result.effort ? { effort: result.effort, effortConfidence: result.effortConfidence ?? null } : {}),
     };
     return {
       field: kind,
@@ -934,10 +1110,14 @@ export class SentenceLadderService {
    * Compared by study day, not by millisecond, so ordinary writes never read
    * as drift and a healthy record is never rewritten.
    */
-  /** The pace an enrollment sets (`lessonSize ÷ rungs`), or null when unenrolled. */
+  /**
+   * The pace an enrollment sets (`lessonSize ÷ rungs`), or null when unenrolled.
+   * The FLOOR, not today's chosen size: a stretched day is a per-day choice
+   * kept in `day_sizes`, and must not read as drift in the stored pace.
+   */
   #enrolledLimit(userId, corpus, progress) {
     const policy = this.#queuePolicy(userId, corpus, progress);
-    return policy.enrollment ? policy.dailyLimit : null;
+    return policy.enrollment ? policy.minimum : null;
   }
 
   // `daily-limit-drift` — an enrolled learner's stored pace differs from the

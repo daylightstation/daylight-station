@@ -49,6 +49,14 @@ import java.util.concurrent.Executors;
  * <p>A control is named by its telemetry tag ({@link #tag}) when it has one, else by its
  * accessibility description, else its id; a screen that shows titles in descriptions
  * tags those controls, so titles stay out of the log.
+ *
+ * <p>A part of a screen marked {@link #secret} (a code pad, a password field) records
+ * nothing at all: no tap, no swipe, no label, for a touch that starts anywhere in it.
+ *
+ * <p>Each screen shown and hidden carries its name in {@code screen}: the one given with
+ * {@link #nameScreen}, else the Activity's name without "Activity", in lower case. A screen
+ * drawn inside an Activity (a sheet over it) reports itself with {@link #screenShown} and
+ * {@link #screenHidden}.
  */
 public final class UiTelemetry {
     private static final String TAG = "Daylight-Telemetry";
@@ -226,6 +234,52 @@ public final class UiTelemetry {
     /** Names a control for telemetry, in place of its accessibility description. */
     public static void tag(View v, String control) { v.setTag(R.id.daylight_telemetry, control); }
 
+    /** Marks a view and everything in it: no touch that starts there is recorded. */
+    public static void secret(View v) { v.setTag(R.id.daylight_telemetry_secret, Boolean.TRUE); }
+
+    /** Whether this view or one it sits in is marked {@link #secret}. */
+    static boolean isSecret(View v) {
+        for (View x = v; x != null; x = x.getParent() instanceof View ? (View) x.getParent() : null) {
+            if (Boolean.TRUE.equals(x.getTag(R.id.daylight_telemetry_secret))) return true;
+        }
+        return false;
+    }
+
+    /** Names an Activity's screen in place of its class name ("home", "phone"). Call in onCreate. */
+    public static void nameScreen(Activity a, String name) {
+        Window w = a.getWindow();
+        if (w != null) w.getDecorView().setTag(R.id.daylight_telemetry, name);
+    }
+
+    /** A screen drawn inside an Activity came up ("parent.pad"). */
+    public static void screenShown(String component, String name) {
+        note(component, "ui.screen.shown", "screen", name);
+    }
+
+    /** That screen went away after visibleMs. */
+    public static void screenHidden(String component, String name, long visibleMs) {
+        note(component, "ui.screen.hidden", "screen", name, "visibleMs", visibleMs);
+    }
+
+    private static volatile String front = "";
+    /** This app's Activity in front, held weakly so a finished screen is never kept alive. */
+    private static volatile java.lang.ref.WeakReference<Activity> frontWindow = new java.lang.ref.WeakReference<>(null);
+    private static final java.util.List<java.util.function.Consumer<String>> frontListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** The full class name of this app's Activity in front, or "" when none is. */
+    public static String frontActivity() { return front; }
+
+    /** This app's resumed Activity, or null when none of its screens is in front. Read its window on the main thread. */
+    public static Activity frontWindow() {
+        Activity a = frontWindow.get();
+        return a == null || a.isFinishing() || front.isEmpty() ? null : a;
+    }
+
+    /** Told the class name of each of this app's Activities as it comes to the front. Main thread. */
+    public static void onFront(java.util.function.Consumer<String> listener) { frontListeners.add(listener); }
+
+    public static void offFront(java.util.function.Consumer<String> listener) { frontListeners.remove(listener); }
+
     // ── lifecycle ────────────────────────────────────────────────────────────
 
     // ACCESS_NETWORK_STATE comes from the base shell of every build that uses shell-kit;
@@ -236,20 +290,29 @@ public final class UiTelemetry {
             @Override public void onActivityCreated(Activity a, Bundle saved) { hook(a); }
             @Override public void onActivityStarted(Activity a) {
                 a.getWindow().getDecorView().setTag(R.id.daylight_telemetry_shown, SystemClock.elapsedRealtime());
-                record("ui.screen.shown", screen(a), null);
+                record("ui.screen.shown", screen(a), named(a, null));
                 if (started++ == 0) { backoffMs = FLUSH_MS; main.removeCallbacks(tick); main.postDelayed(tick, FLUSH_MS); }
             }
             @Override public void onActivityStopped(Activity a) {
                 Object at = a.getWindow().getDecorView().getTag(R.id.daylight_telemetry_shown);
                 JSONObject d = new JSONObject();
                 try { if (at instanceof Long) d.put("visibleMs", SystemClock.elapsedRealtime() - (Long) at); } catch (Exception ignored) { }
-                record("ui.screen.hidden", screen(a), d);
+                record("ui.screen.hidden", screen(a), named(a, d));
                 if (--started <= 0) { started = 0; main.removeCallbacks(tick); }
                 // The last screen closed: send now, and whatever is left goes to the job.
                 flush(false, null);
             }
-            @Override public void onActivityResumed(Activity a) { }
-            @Override public void onActivityPaused(Activity a) { }
+            @Override public void onActivityResumed(Activity a) {
+                front = a.getClass().getName();
+                frontWindow = new java.lang.ref.WeakReference<>(a);
+                try { LockControl.resumed(a); } catch (RuntimeException never) { /* the lock slot never breaks a screen */ }
+                for (java.util.function.Consumer<String> l : frontListeners) {
+                    try { l.accept(front); } catch (RuntimeException never) { /* a listener never breaks a screen */ }
+                }
+            }
+            @Override public void onActivityPaused(Activity a) {
+                if (a.getClass().getName().equals(front)) { front = ""; frontWindow = new java.lang.ref.WeakReference<>(null); }
+            }
             @Override public void onActivitySaveInstanceState(Activity a, Bundle out) { }
             @Override public void onActivityDestroyed(Activity a) { }
         });
@@ -280,6 +343,19 @@ public final class UiTelemetry {
         return n.endsWith("Activity") ? n.substring(0, n.length() - "Activity".length()) : n;
     }
 
+    /** The screen's name for its shown and hidden events: given with nameScreen, else its class's. */
+    static String screenName(Activity a) {
+        Window w = a.getWindow();
+        Object given = w == null ? null : w.getDecorView().getTag(R.id.daylight_telemetry);
+        return given instanceof String ? (String) given : screen(a).toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static JSONObject named(Activity a, JSONObject d) {
+        JSONObject out = d == null ? new JSONObject() : d;
+        try { out.put("screen", screenName(a)); } catch (Exception ignored) { }
+        return out;
+    }
+
     // ── taps ─────────────────────────────────────────────────────────────────
 
     /** Wraps the window's callback once, to see every touch before the screen does. */
@@ -290,12 +366,11 @@ public final class UiTelemetry {
         if (original == null || Proxy.isProxyClass(original.getClass())) return;
         final String screen = screen(a);
         final int slop = ViewConfiguration.get(a).getScaledTouchSlop();
-        final float[] down = new float[2];
-        final View[] target = new View[1];
+        final TouchTrail trail = new TouchTrail(slop);
         w.setCallback((Window.Callback) Proxy.newProxyInstance(Window.Callback.class.getClassLoader(),
                 new Class<?>[] { Window.Callback.class }, (proxy, method, args) -> {
                     if ("dispatchTouchEvent".equals(method.getName()) && args != null && args[0] instanceof MotionEvent) {
-                        try { touch(w, screen, slop, down, target, (MotionEvent) args[0]); }
+                        try { touch(w, screen, trail, (MotionEvent) args[0]); }
                         catch (RuntimeException never) { /* telemetry never breaks a screen */ }
                     }
                     try { return method.invoke(original, args); }
@@ -303,28 +378,38 @@ public final class UiTelemetry {
                 }));
     }
 
-    private void touch(Window w, String screen, int slop, float[] down, View[] target, MotionEvent e) {
+    private void touch(Window w, String screen, TouchTrail trail, MotionEvent e) {
         switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                down[0] = e.getRawX();
-                down[1] = e.getRawY();
-                target[0] = hit(w.getDecorView(), (int) e.getRawX(), (int) e.getRawY());
+            case MotionEvent.ACTION_DOWN: {
+                int x = (int) e.getRawX(), y = (int) e.getRawY();
+                // Anything under the finger, clickable or not: a pad's gap is the pad too.
+                boolean hidden = isSecret(under(w.getDecorView(), x, y));
+                trail.down(e.getRawX(), e.getRawY(), hidden ? null : label(hit(w.getDecorView(), x, y)), hidden);
                 break;
+            }
             case MotionEvent.ACTION_UP: {
-                float dx = e.getRawX() - down[0], dy = e.getRawY() - down[1];
-                boolean tap = Math.abs(dx) < slop && Math.abs(dy) < slop;
-                JSONObject d = new JSONObject();
-                try {
-                    d.put("control", label(target[0]));
-                    if (!tap) d.put("direction", Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down"));
-                } catch (Exception ignored) { }
-                record(tap ? "ui.tap" : "ui.swipe", screen, d);
-                target[0] = null;
+                TouchTrail.Event ev = trail.up(e.getRawX(), e.getRawY());
+                if (ev != null) record(ev.name, screen, ev.data);
                 break;
             }
             default:
                 break;
         }
+    }
+
+    /** The deepest shown view under the point, whether it takes touches or not. */
+    static View under(View v, int x, int y) {
+        if (v == null || !v.isShown()) return null;
+        Rect r = new Rect();
+        if (!v.getGlobalVisibleRect(r) || !r.contains(x, y)) return null;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) {
+                View found = under(g.getChildAt(i), x, y);
+                if (found != null) return found;
+            }
+        }
+        return v;
     }
 
     /** The deepest shown, enabled view under the point that takes touches. */

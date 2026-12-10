@@ -27,7 +27,10 @@ vi.mock('@/services/WebSocketService.js', () => ({
   },
 }));
 vi.mock("../context/FitnessContext.jsx", () => {
-  const ctx = { fitnessConfiguration: {}, userCollections: { all: [{ id: 'kc', name: 'KC' }] } };
+  const ctx = {
+    fitnessConfiguration: { users: { admin: ['kc', 'other-admin'] }, locks: { dance_party: ['kc'] } },
+    userCollections: { all: [{ id: 'kc', name: 'KC' }] },
+  };
   return {
     __esModule: true,
     useFitness: () => ctx,
@@ -281,4 +284,44 @@ test.each(['chime', 'safety cap'])('an old %s cannot grant a later game after ca
   } finally {
     vi.useRealTimers();
   }
+});
+
+test('an admin’s first touch grants nothing and asks for a second', async () => {
+  let api; const view = render(<IdentityProvider><Probe onReady={(x) => { api = x; }} /></IdentityProvider>);
+  for (const options of [{ adminOnly: true }, { identifyOnly: true }]) {
+    let verdict; act(() => { api.registerUnlock('emulator', options).then((v) => { verdict = v; }); });
+    emit({ matched: true, userId: 'kc', confirmRequired: true, authz: { admin: false, locks: [] } });
+    expect(view.container.textContent).toBe('confirm');
+    expect(verdict).toBeUndefined();
+    emit({ matched: true, userId: 'kc', authz: { admin: true, locks: ['admin'] } });
+    await waitFor(() => expect(verdict).toEqual({ matched: true, userId: 'kc' }));
+    act(() => { api.clearUnlock(); });
+  }
+});
+
+test('says whose finger it is waiting for', () => {
+  let api; render(<IdentityProvider><Probe onReady={(x) => { api = x; }} /></IdentityProvider>);
+  const expected = () => api.expectedPeople.map((p) => p.userId);
+  act(() => { api.registerAdmin('emulator'); });
+  expect(expected()).toEqual(['kc', 'other-admin']);
+  expect(api.expectedPeople.map((p) => p.name)).toEqual(['KC', 'Other-admin']);
+  expect(api.expectedPeople[0].avatarSrc).toContain('users/kc');
+  act(() => { api.registerUnlock('dance_party'); });
+  expect(expected()).toEqual(['kc']);
+  act(() => { api.registerIdentify('Continue as Kid', { expect: ['kid'] }); });
+  expect(expected()).toEqual(['kid']);
+  act(() => { api.registerIdentify('Save my game'); });
+  expect(expected()).toEqual([]);
+  act(() => { api.clearUnlock(); });
+  expect(expected()).toEqual([]);
+});
+
+test('with no prompt open, an admin’s first touch still says to touch again', () => {
+  emergency.phase = 'locked';
+  const view = render(<IdentityProvider><Probe onReady={() => {}} /></IdentityProvider>);
+  emit({ matched: true, userId: 'kc', confirmRequired: true, authz: { admin: false, locks: [] } });
+  expect(view.container.textContent).toContain('KC — touch again to confirm');
+  emit({ matched: true, userId: 'kc', authz: { admin: true, locks: ['admin'] } });
+  expect(view.container.textContent).not.toContain('touch again');
+  expect(emergency.release).toHaveBeenCalledTimes(1);
 });

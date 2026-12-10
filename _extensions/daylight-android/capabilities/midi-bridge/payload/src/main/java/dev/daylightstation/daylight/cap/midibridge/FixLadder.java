@@ -44,10 +44,17 @@ final class FixLadder {
 
     /** @param from the first rung, null for L1. An unknown rung is refused. */
     static Result run(String from, Rungs rungs, Listener listener, java.util.function.LongSupplier clock) {
+        return run(from, null, rungs, listener, clock);
+    }
+
+    /** @param last the last rung to try, null for L3. */
+    static Result run(String from, String last, Rungs rungs, Listener listener, java.util.function.LongSupplier clock) {
         int start = from == null ? 0 : RUNGS.indexOf(from);
         if (start < 0) throw new IllegalArgumentException("from must be L1, L2 or L3");
+        int end = last == null ? RUNGS.size() - 1 : RUNGS.indexOf(last);
+        if (end < 0) throw new IllegalArgumentException("last must be L1, L2 or L3");
         int attempts = 0;
-        for (int i = start; i < RUNGS.size(); i++) {
+        for (int i = start; i <= Math.max(end, start); i++) {
             if (rungs.stopped()) break;
             String rung = RUNGS.get(i);
             listener.attempt(rung);

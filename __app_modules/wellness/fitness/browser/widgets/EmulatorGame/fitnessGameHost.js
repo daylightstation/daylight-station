@@ -63,7 +63,7 @@ export function useFitnessGameHost({ fitnessContext, deviceId = null, config, on
   const identity = useMemo(() => ({
     current: nobodyCurrent,
     canVerify: canVerifyOnKiosk,
-    verify: (label) => registerIdentify(label),
+    verify: (label, options) => registerIdentify(label, options),
     cancel: () => clearUnlock(),
     resolvePerson,
   }), [registerIdentify, clearUnlock, resolvePerson]);

@@ -10,6 +10,7 @@ import useEmergencyLockdown, {
 } from "../hooks/useEmergencyLockdown.js";
 import { playCueOnce } from "../player/hooks/useGovernanceAudioDuck.js";
 import { primeCueAudio } from "../player/hooks/audioCuePlayer.js";
+import "./IdentityProvider.scss";
 
 let _logger;
 const logger = () => (_logger ??= getLogger().child({ component: 'identity-manager' }));
@@ -41,6 +42,7 @@ const DEFAULT_UNLOCK_VOLUME = 0.15;
 // Safety cap on the success-screen hold: if the chime never reports completion
 // (silent/autoplay-rejected device), resolve the verdict anyway after this.
 const SUCCESS_HOLD_CAP_MS = 6000;
+const CONFIRM_BANNER_MS = 15000;
 
 export const IdentityContext = createContext(null);
 
@@ -65,8 +67,15 @@ export function IdentityProvider({ children }) {
 
   // Unlock state surface.
   const [activeLock, setActiveLock] = useState(null);
-  const [unlockState, setUnlockState] = useState('idle'); // 'idle'|'scanning'|'granted'|'denied'|'unauthorized'
+  const [unlockState, setUnlockState] = useState('idle'); // 'idle'|'scanning'|'confirm'|'granted'|'denied'|'unauthorized'
   const [unlockedUser, setUnlockedUser] = useState(null);
+  // Who the open prompt is waiting for, so it can show their faces.
+  const [expectedPeople, setExpectedPeople] = useState([]);
+  const accessRef = useRef({});
+  // An admin's first touch with no prompt open (lock screen, emergency stop).
+  const [confirming, setConfirming] = useState(null);
+  const confirmTimerRef = useRef(null);
+  useEffect(() => () => clearTimeout(confirmTimerRef.current), []);
 
   // Refs read inside the (stable) WS handler to avoid stale closures.
   const activeLockRef = useRef(null);
@@ -101,6 +110,7 @@ export function IdentityProvider({ children }) {
   soundRef.current = (typeof cfgSound === 'string' && cfgSound.trim()) ? cfgSound.trim() : null;
   const cfgVolume = Number(cfgRoot?.unlock?.volume);
   volumeRef.current = Number.isFinite(cfgVolume) ? cfgVolume : DEFAULT_UNLOCK_VOLUME;
+  accessRef.current = { admins: cfgRoot?.users?.admin, locks: cfgRoot?.locks };
 
   // Roster SSOT for resolving a matched userId → display name (same source the
   // participant grid uses). Held in a ref so the async match closure reads live.
@@ -139,9 +149,26 @@ export function IdentityProvider({ children }) {
     if (!msg || msg.topic !== IDENTITY_TOPIC) return;
     const lock = activeLockRef.current;
 
+    clearTimeout(confirmTimerRef.current);
+    if (msg.confirmRequired && !lock) {
+      setConfirming(resolvePerson(msg.userId));
+      confirmTimerRef.current = setTimeout(() => setConfirming(null), CONFIRM_BANNER_MS);
+      logger().info('confirm-required', { userId: msg.userId ?? null, phase: emergencyRef.current?.phase ?? null });
+      return;
+    }
+    setConfirming(null);
+
     // (1) A modal is open: only the active lock's authorization matters.
     if (lock) {
       lastUnlockActivityRef.current = Date.now();
+      if (msg.confirmRequired) {
+        // An admin's first touch: nothing is granted (not even identity) until
+        // the server sees the same person again.
+        setUnlockedUser(resolvePerson(msg.userId));
+        setUnlockState('confirm');
+        logger().info('unlock-confirm-required', { lock, userId: msg.userId ?? null });
+        return;
+      }
       const recognized = msg.matched === true;
       const authorized = recognized
         && (identifyOnlyRef.current
@@ -245,7 +272,15 @@ export function IdentityProvider({ children }) {
     if (pendingCeremonyTimerRef.current) clearTimeout(pendingCeremonyTimerRef.current);
   }, []);
 
-  const registerUnlock = useCallback((lock, { identifyOnly = false, adminOnly = false } = {}) => {
+  const registerUnlock = useCallback((lock, { identifyOnly = false, adminOnly = false, expect = null } = {}) => {
+    const { admins = [], locks = {} } = accessRef.current;
+    const ids = expect
+      ?? (adminOnly || lock === 'admin' ? admins : identifyOnly ? [] : locks[lock] ?? []);
+    setExpectedPeople(ids.filter(Boolean).map((id) => {
+      const person = resolvePerson(id);
+      const name = person.name === id ? id.charAt(0).toUpperCase() + id.slice(1) : person.name;
+      return { ...person, name };
+    }));
     // Called from a user gesture in consumers — prime the cue element now so the
     // async success chime can play later.
     primeCueAudio('unlock-request');
@@ -280,12 +315,12 @@ export function IdentityProvider({ children }) {
     setUnlockedUser(null);
     logger().info('unlock-registered', { lock, identifyOnly: !!identifyOnly, adminOnly: !!adminOnly });
     return new Promise((resolve) => { verdictResolverRef.current = resolve; });
-  }, []);
+  }, [resolvePerson]);
 
   // Sugar for "just tell me who scanned" — any recognized finger resolves with a
   // userId; no authorization gate. `lock` is a synthetic key (prompt label only).
   const registerIdentify = useCallback(
-    (lock = 'identify') => registerUnlock(lock, { identifyOnly: true }),
+    (lock = 'identify', options = {}) => registerUnlock(lock, { ...options, identifyOnly: true }),
     [registerUnlock],
   );
 
@@ -304,6 +339,7 @@ export function IdentityProvider({ children }) {
     adminOnlyRef.current = false;
     setActiveLock(null);
     setUnlockedUser(null);
+    setExpectedPeople([]);
     setUnlockState('idle');
     // Honor a grant that was already decided (a tap during the success-hold);
     // only a cancel with NO decided grant resolves as a true cancellation.
@@ -329,15 +365,22 @@ export function IdentityProvider({ children }) {
     activeLock,
     unlockState,
     unlockedUser,
+    expectedPeople,
   }), [
     emergency.phase, emergency.lockedUntil, emergency.lockedBy,
     emergency.commit, emergency.abort, emergency.release, emergency.dismissCeremony,
-    registerUnlock, registerIdentify, registerAdmin, clearUnlock, activeLock, unlockState, unlockedUser,
+    registerUnlock, registerIdentify, registerAdmin, clearUnlock, activeLock, unlockState, unlockedUser, expectedPeople,
   ]);
 
   return (
     <IdentityContext.Provider value={value}>
       {children}
+      {confirming ? (
+        <div className="identity-confirm" role="status">
+          <img src={confirming.avatarSrc} alt="" />
+          <span>{`${confirming.name} — touch again to confirm`}</span>
+        </div>
+      ) : null}
     </IdentityContext.Provider>
   );
 }

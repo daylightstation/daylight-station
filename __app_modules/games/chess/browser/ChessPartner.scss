@@ -1,0 +1,68 @@
+/** A touch game against the device. The board's size is the host's: --chess-partner-size. */
+.chess-partner {
+  --chess-partner-board: var(--chess-partner-size, min(86vw, 58vh));
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  font-family: 'Roboto Condensed', sans-serif;
+
+  &__head,
+  &__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: var(--chess-partner-board);
+  }
+
+  // The board declares its own defaults on its frame, so the host sets them there.
+  &__board.chess-board-frame {
+    --cb-size: var(--chess-partner-board);
+    // The rim reads on a light page (the board's default is for a dark one).
+    --cb-label: #7a6a55;
+  }
+
+  &__headline {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 700;
+  }
+
+  &__level {
+    font-size: 0.95rem;
+    opacity: 0.7;
+  }
+
+  &__levels {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  &__chip,
+  &__new {
+    min-height: 2.75rem;
+    padding: 0 1rem;
+    border: 0;
+    border-radius: 999px;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  &__chip {
+    background: rgba(0, 0, 0, 0.06);
+    color: inherit;
+
+    &.is-on {
+      background: #1d5c4a;
+      color: #fff;
+    }
+  }
+
+  &__new {
+    background: #1d5c4a;
+    color: #fff;
+  }
+}

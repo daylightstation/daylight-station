@@ -79,7 +79,13 @@ test('disruptive rungs wait while someone plays, and run once the piano is idle'
   assert.equal(actions[6].step.action, 'adapterReset');
 });
 
-test('a busy piano does not hold a disruptive rung forever', () => {
+test('by default a disruptive rung never runs under someone playing', () => {
+  const { actions } = run(Array(200).fill(BUSY));
+  assert.deepEqual(attempts(actions), ['linkCycle']);
+  assert.equal(actions.filter((a) => a.type === 'gave-up').length, 0);
+});
+
+test('a configured busy cap lets a disruptive rung run anyway', () => {
   const { actions } = run(Array(70).fill(BUSY), { options: { ...ALL, maxBusyWaitMs: 10 * 60_000 } });
   assert.deepEqual(attempts(actions), ['linkCycle', 'adapterReset', 'instrumentPower']);
 });
