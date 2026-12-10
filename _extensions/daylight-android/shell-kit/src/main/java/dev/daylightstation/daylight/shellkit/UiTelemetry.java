@@ -262,10 +262,18 @@ public final class UiTelemetry {
     }
 
     private static volatile String front = "";
+    /** This app's Activity in front, held weakly so a finished screen is never kept alive. */
+    private static volatile java.lang.ref.WeakReference<Activity> frontWindow = new java.lang.ref.WeakReference<>(null);
     private static final java.util.List<java.util.function.Consumer<String>> frontListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     /** The full class name of this app's Activity in front, or "" when none is. */
     public static String frontActivity() { return front; }
+
+    /** This app's resumed Activity, or null when none of its screens is in front. Read its window on the main thread. */
+    public static Activity frontWindow() {
+        Activity a = frontWindow.get();
+        return a == null || a.isFinishing() || front.isEmpty() ? null : a;
+    }
 
     /** Told the class name of each of this app's Activities as it comes to the front. Main thread. */
     public static void onFront(java.util.function.Consumer<String> listener) { frontListeners.add(listener); }
@@ -296,13 +304,14 @@ public final class UiTelemetry {
             }
             @Override public void onActivityResumed(Activity a) {
                 front = a.getClass().getName();
+                frontWindow = new java.lang.ref.WeakReference<>(a);
                 try { LockControl.resumed(a); } catch (RuntimeException never) { /* the lock slot never breaks a screen */ }
                 for (java.util.function.Consumer<String> l : frontListeners) {
                     try { l.accept(front); } catch (RuntimeException never) { /* a listener never breaks a screen */ }
                 }
             }
             @Override public void onActivityPaused(Activity a) {
-                if (a.getClass().getName().equals(front)) front = "";
+                if (a.getClass().getName().equals(front)) { front = ""; frontWindow = new java.lang.ref.WeakReference<>(null); }
             }
             @Override public void onActivitySaveInstanceState(Activity a, Bundle out) { }
             @Override public void onActivityDestroyed(Activity a) { }

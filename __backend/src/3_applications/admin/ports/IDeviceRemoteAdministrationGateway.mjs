@@ -5,6 +5,11 @@
  * credentials, addresses, and response formats remain behind this port.
  */
 export class IDeviceRemoteAdministrationGateway {
+  /**
+   * `{ provider, device, summary, details, actions? }`. `actions`, when given, is the list
+   * of action names this device can carry out; the console offers only those. Leave it out
+   * (or null) when the device does not say, and every action stays offered.
+   */
   async readStatus(_deviceId) { throw new Error('Not implemented'); }
   async captureScreenshot(_deviceId) { throw new Error('Not implemented'); }
   async executeAction(_deviceId, _action, _params) { throw new Error('Not implemented'); }

@@ -26,7 +26,32 @@ lists the app's settings, and groups operations for:
   and ending it ([Sessions](#sessions)).
 
 `GET /status` carries `provider` and `capabilities.actions`, the actions that
-device has; the console shows only those controls.
+device has; the console shows only those controls, and leaves out a panel with
+none. The adapter reads the build's `GET /capabilities` route list and offers an
+action only when its route is there. On a native-home device (one that answers
+`GET /home`, the tablet) it also leaves out the web kiosk's page actions
+(`foreground`, `load-start-url`, `load-url`, `refresh`, `reset-webview`,
+`overlay-message`): the web kiosk runs behind the home there, so they change
+nothing on the screen. A build that does not list its routes gets every action.
+
+### Native-home devices
+
+- **Lock tile.** The tile reads the home's lock (`GET /home`) instead of the web
+  kiosk's: Locked, Open for <name>, <name>'s session (with its title, minutes
+  left and whether a parent is with them), Not locked, or Lock off. The detail
+  says "lock not confirmed" when the lock task has not been confirmed, and
+  "lock failed: …" when it could not be applied.
+- **Foreground.** "Daylight · <screen>" (Home, Kid space, Phone screens), or
+  "RetroArch (a game)", or "Not Daylight (screen off or another app)".
+- **Lock now** (`home-lock`, `POST /home/lock`) closes a parent's open tablet,
+  as the padlock does. There is no remote unlock: only the parent code on the
+  tablet opens it, and a child's session is ended from the Session panel. The
+  old Lock kiosk, Unlock kiosk and Maintenance buttons belong to the lockdown
+  capability, which the tablet does not have, so they are not shown.
+- **Screenshot.** The capture is of whichever Daylight screen is in front (the
+  home, the kid space, the phone screens), taken from that window. When a game
+  or another app is in front, the console says so instead of showing a stale
+  or blank picture.
 
 ## Brightness and music volume fields
 
@@ -60,7 +85,7 @@ All endpoints are beneath:
 | `POST` | `/actions/{action}` | Validated semantic operation |
 | `PUT` | `/settings/{key}` | Apply one setting using `{ "value": ... }` |
 | `GET` | `/session` | The session player's state (see [Sessions](#sessions)) |
-| `POST` | `/session` | Unlock one experience for one household member |
+| `POST` | `/session` | Start a session: one experience for one household member |
 | `POST` | `/session/end` | End the session now |
 
 The browser submits only a registered device ID and semantic operation. The
@@ -72,7 +97,10 @@ household configuration for every request, and sends the call to
 
 - **Actions.** `maintenance-enable` unlocks the kiosk for a fixed window,
   after which the app relocks itself; `maintenance-disable` locks it.
-- **Status.** Fields the app does not report (storage, orientation) are empty.
+- **Status.** The app reports Android version, orientation, resolution, IP
+  address and storage. The Wi-Fi name is not readable without the location
+  permission, so the Network tile reads "Connected" when there is an address
+  and no name.
 - **Settings.** The list shows the app's own setting keys, which are dotted
   (for example `webview.startUrl`). The app declares a type for each one
   (`STRING`, `BOOLEAN` or `INTEGER`) and rejects unknown keys and wrong types
@@ -99,7 +127,8 @@ household configuration for every request, and sends the call to
 - **When the kiosk cannot act.** A device that is in the wrong state for a
   command answers 409, and the console shows why in plain words
   (`DAYLIGHT_ANDROID_CONFLICT`: "the kiosk window is not open", "the kiosk is
-  not in front", "an update is already running"). A device that answered and
+  not in front", "a game (RetroArch) is in front", "no Daylight screen is in
+  front", "an update is already running"). A device that answered and
   then failed on a page or download gives `DAYLIGHT_ANDROID_DEPENDENCY_FAILED`
   (502) or `DAYLIGHT_ANDROID_DEVICE_TIMEOUT` (504), which are different from
   the device itself not answering.
@@ -112,8 +141,8 @@ household configuration for every request, and sends the call to
 
 ## Sessions
 
-A managed tablet (the `tablet`) is locked by default. A parent unlocks one
-experience (a game or a video) for one household member from this console, and
+A managed tablet (the `tablet`) is locked by default. A parent starts a
+session: one experience (a game or a video) for one household member from this console, and
 ends it on demand. There is no login and no user picker on the tablet; the
 session carries who it is for. A cast from the Media app is not a session: it
 plays on the tablet's web screen like on any kiosk.
@@ -125,16 +154,18 @@ the console opens and every 15 s while the page is visible. A device whose app
 has no session player answers `DAYLIGHT_ANDROID_UNSUPPORTED` (501) and the panel
 is left out, so it shows only for builds that have one.
 
-- **Locked.** The badge reads Locked. When nothing is unlocked and the device
+The panel is about sessions only; the tablet's lock is the console's Lock tile.
+
+- **No session.** The badge reads No session. When no session is running and the device
   session snapshot (`GET /api/v1/device/{deviceId}/session`) says the screen is
   playing, it reads "Playing <title> (cast)" instead.
-- **Unlock.** Pick the member (the household's `family_member` users, with their
+- **Start session.** Pick the member (the household's `family_member` users, with their
   photos), Game or Video, the item, a duration (15 min, 30 min, 1 h, 2 h) and an
-  optional reason shown on the tablet, then **Unlock**. Games come from the
+  optional reason shown on the tablet, then **Start session**. Games come from the
   emulator library (`GET /api/v1/emulator/library`, the tablet's Games tab
   source), so `ref` is the game id it uses. Videos come from the content search
   (`ContentCombobox`), so `ref` is a content id such as `plex:266151`.
-- **Unlocked.** "Unlocked for <name> · <title> · <time> left" with the member's
+- **Running.** "For <name> · <title> · <time> left" with the member's
   photo and a countdown taken from `remainingMs`; when it reaches zero the panel
   reads again. **End now** asks for confirmation first.
 

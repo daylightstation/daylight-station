@@ -81,7 +81,7 @@ describe('kiosk console for a device on the Android kiosk app', () => {
     renderConsole();
     expect(await screen.findByText('Kiosk · kiosk.test:8780')).toBeTruthy();
     expect(screen.getByText(/^Kiosk settings \(/)).toBeTruthy();
-    expect(screen.getByText(/Reboot is sent through the kiosk app/)).toBeTruthy();
+    expect(screen.getByText(/Reboot is sent through the Daylight app/)).toBeTruthy();
     expect(screen.queryByText(/Fully/)).toBeNull();
   });
 
@@ -119,5 +119,53 @@ describe('kiosk console for a device on the Android kiosk app', () => {
     fireEvent.blur(within(numberRow).getByRole('textbox'));
     fireEvent.click(within(numberRow).getByRole('button', { name: 'Save webview.loadTimeoutSec' }));
     await waitFor(() => expect(api.updateSetting).toHaveBeenCalledWith('tablet', 'webview.loadTimeoutSec', 100000));
+  });
+});
+
+describe('console for a native-home tablet', () => {
+  const tabletStatus = {
+    ...daylightStatus,
+    summary: {
+      model: 'SM-T590', androidVersion: '10', appVersion: '0.2-tablet.47', screenOn: true,
+      kioskLocked: null, lockState: 'Open for Dad', lockDetail: 'lock not confirmed',
+      foregroundPackage: 'Daylight · Phone screens', orientation: 'landscape', resolution: '1920x1200',
+      ipAddress: '10.0.0.170', wifiSignal: 4, ssid: null,
+    },
+    capabilities: { actions: ['screen-on', 'screen-off', 'set-brightness', 'restart-app', 'set-volume', 'speak', 'reboot', 'owner-release', 'owner-resume', 'home-lock'] },
+  };
+
+  beforeEach(() => { api.status.mockResolvedValue(tabletStatus); });
+
+  it('shows the home lock, not the web kiosk lock, and fills the tiles the device reports', async () => {
+    renderConsole();
+    expect(await screen.findByText('Open for Dad')).toBeTruthy();
+    expect(screen.getByText('lock not confirmed')).toBeTruthy();
+    expect(screen.queryByText('Unlocked')).toBeNull();
+    expect(screen.getByText('Daylight · Phone screens')).toBeTruthy();
+    expect(screen.getByText(/orientation landscape/)).toBeTruthy();
+    expect(screen.getByText(/Android 10/)).toBeTruthy();
+    expect(screen.getByText('Connected')).toBeTruthy();
+  });
+
+  it('leaves out the web kiosk controls, which do not apply to a native home', async () => {
+    renderConsole();
+    await screen.findByText('Open for Dad');
+    for (const name of ['Lock kiosk', 'Unlock kiosk', 'Maintenance on', 'Maintenance off', 'Foreground', 'Start URL', 'Refresh page', 'Reset WebView', 'Load', 'Launch']) {
+      expect(screen.queryByRole('button', { name }), name).toBeNull();
+    }
+    expect(screen.queryByText('Current page')).toBeNull();
+    expect(screen.queryByLabelText('Overlay message')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Screen on' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reboot device' })).toBeTruthy();
+  });
+
+  it('Lock now locks the tablet through the native home, once, with no unlock beside it', async () => {
+    renderConsole();
+    await screen.findByText('Open for Dad');
+    const lockButtons = screen.getAllByRole('button', { name: 'Lock now' });
+    expect(lockButtons).toHaveLength(1);
+    fireEvent.click(lockButtons[0]);
+    await waitFor(() => expect(api.action).toHaveBeenCalledWith('tablet', 'home-lock', {}));
+    expect(screen.queryByRole('button', { name: /Unlock/ })).toBeNull();
   });
 });

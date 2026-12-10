@@ -15,6 +15,7 @@ import dev.daylightstation.daylight.core.SettingsRegistry;
 import dev.daylightstation.daylight.core.SettingsRegistry.Type;
 import dev.daylightstation.daylight.core.UnsupportedException;
 import dev.daylightstation.daylight.core.spi.KioskSurface;
+import dev.daylightstation.daylight.core.spi.WindowCapture;
 
 import org.json.JSONObject;
 
@@ -149,18 +150,35 @@ public final class DebugToolsCapability implements Capability {
                 .put("sdkInt", Build.VERSION.SDK_INT)
                 .put("elapsedRealtimeMs", SystemClock.elapsedRealtime())));
 
-        // The WebView's own drawing. Video surfaces and other apps' windows can be absent.
+        // What is on screen. The web kiosk in front: the WebView's own drawing. On a device whose
+        // front window is native (the tablet's home, a child's space, the phone screens) that
+        // window's pixels. Video surfaces and other apps' windows can be absent; a game or
+        // another app in front is said, never drawn as something it is not.
         router.route("GET", "/debug/screenshot", req -> {
-            KioskSurface page = page();
-            if (page == null) return noPage();
+            WindowCapture window = core.services().find(WindowCapture.class);
+            KioskSurface kiosk = core.services().find(KioskSurface.class);
+            boolean webInFront = kiosk != null && kiosk.attached() && (window == null || kiosk.inForeground());
+            if (!webInFront && window == null) {
+                page();                    // 501 when this build has no kiosk at all
+                return noPage();           // 409: the kiosk has no window
+            }
             byte[] png;
+            String source;
             try {
-                png = page.capturePng();
+                if (webInFront) {
+                    png = kiosk.capturePng();
+                    source = "page";
+                } else {
+                    String why = window.notCapturable();
+                    if (why != null) return Router.Response.json(409, Replies.err(why));
+                    png = window.capturePng();
+                    source = "window";
+                }
             } catch (Exception e) {
                 return Router.Response.error(500, "capture_failed", "message", e.getMessage());
             }
             if (!isPng(png)) return Router.Response.error(500, "capture_failed", "message", "the capture is not a PNG");
-            ring("debug.screenshot bytes=" + png.length);
+            ring("debug.screenshot " + source + " bytes=" + png.length);
             return new Router.Response(200, "image/png", png);
         });
 

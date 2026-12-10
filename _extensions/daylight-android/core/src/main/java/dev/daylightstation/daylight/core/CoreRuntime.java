@@ -498,6 +498,7 @@ public final class CoreRuntime implements CoreContext {
         if (d != null) {
             body.put("package", d.ctx.getPackageName());
             body.put("batteryOptExempt", batteryOptExempt(d));
+            DisplayFacts.addTo(body, d.ctx);
         }
         return status.collect(StatusBoard.Surface.STATUS, body
                 .put("payloadVersion", payloadVersion)

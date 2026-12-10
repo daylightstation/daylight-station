@@ -143,6 +143,10 @@ public class NativeHomeCapabilityTest {
         @Override public void watchScreen(java.util.function.Consumer<Boolean> l) { screen = l; }
         @Override public void lockControl(String label, String confirm, Runnable tap) { lockLabel = label; lockTap = tap; }
         void advance(long ms) { elapsed += ms; now += ms; }
+        String frontActivity = "";
+        byte[] shot = { 1, 2, 3 };
+        @Override public String frontActivity() { return frontActivity; }
+        @Override public byte[] captureFront() { return shot; }
     }
 
     private static final class FakeHost implements dev.daylightstation.daylight.api.HomeHost {
@@ -515,6 +519,58 @@ public class NativeHomeCapabilityTest {
         assertFalse(TestCore.get(core, "/session").getBoolean("active"));
         assertFalse("RetroArch leaves with the space", dpm.lockTaskPackages.contains("com.retroarch.ra32"));
         assertNull(kid.id());
+    }
+
+    @Test public void homeSaysWhetherItIsLockedOpenForAnAdultOrAChildsSession() throws Exception {
+        locked();
+        household();
+        JSONObject home = TestCore.get(core, "/home");
+        assertEquals("locked", home.getString("state"));
+        assertTrue(home.isNull("open"));
+        assertTrue(home.isNull("session"));
+        assertTrue(home.getJSONObject("lock").getBoolean("applied"));
+        cap.parentForTest().openFor("parent-a");
+        home = TestCore.get(core, "/home");
+        assertEquals("open", home.getString("state"));
+        assertEquals("parent-a", home.getJSONObject("open").getString("for"));
+        assertEquals("Parent A", home.getJSONObject("open").getString("name"));
+        assertNull(cap.parentForTest().openSpace("kid-a"));
+        home = TestCore.get(core, "/home");
+        assertEquals("switching to a child ends the adult's open state", "session", home.getString("state"));
+        JSONObject s = home.getJSONObject("session");
+        assertEquals("Kid A", s.getString("name"));
+        assertEquals("space", s.getString("kind"));
+        assertEquals(15 * 60_000L, s.getLong("remainingMs"));
+        assertTrue("the parent is still with them", s.getBoolean("parentHere"));
+    }
+
+    @Test public void anOperatorLocksAnOpenTabletAndCannotUnlockIt() throws Exception {
+        locked();
+        household();
+        cap.parentForTest().openFor("parent-a");
+        JSONObject r = post("/home/lock", "{}");
+        assertEquals(200, r.getInt("_status"));
+        assertEquals("open", r.getString("was"));
+        assertEquals("locked", TestCore.get(core, "/home").getString("state"));
+        assertTrue(events.toString(), events.stream().anyMatch(e -> e.startsWith("home.parent.relocked") && e.contains("remote")));
+        assertEquals("already locked", "locked", post("/home/lock", "{}").getString("was"));
+        assertFalse("there is no remote unlock", core.router().routes().contains("POST /home/unlock"));
+    }
+
+    @Test public void theScreenshotIsTheAppsScreenInFrontOrSaysWhatIsInstead() throws Exception {
+        locked();
+        dev.daylightstation.daylight.core.spi.WindowCapture w = core.services().find(dev.daylightstation.daylight.core.spi.WindowCapture.class);
+        assertNotNull(w);
+        clock.frontActivity = "dev.daylightstation.daylight.cap.nativehome.shell.HomeActivity";
+        assertNull(w.notCapturable());
+        assertArrayEquals(new byte[] { 1, 2, 3 }, w.capturePng());
+        assertEquals("dev.daylightstation.daylight.cap.nativehome.shell.HomeActivity",
+                TestCore.get(core, "/home").getJSONObject("front").getString("activity"));
+        clock.frontActivity = "";
+        assertEquals("not_in_front", w.notCapturable());
+        assertEquals(200, post("/session", game(clock.now, 60_000)).getInt("_status"));
+        assertEquals("a game is in front", "game_in_front", w.notCapturable());
+        assertEquals("game_in_front", TestCore.get(core, "/home").getJSONObject("front").getString("notOurs"));
     }
 
     @Test public void theDeviceOwnerSetsTheScreenTimeoutFromTheSetting() throws Exception {

@@ -41,7 +41,18 @@ const ACTION_ROUTES = Object.freeze({
   // cleared over the network.
   'owner-release': ['/device-owner/release'],
   'owner-resume': ['/device-owner/resume'],
+  // The native home's lock (the tablet): closes an adult's open state, as the padlock does.
+  // There is no remote unlock; only the parent code opens the tablet.
+  'home-lock': ['/home/lock'],
 });
+
+/**
+ * Actions that drive the web kiosk window. On a device whose front window is the native
+ * home (it answers `GET /home`), the web window opens over the home only for a cast, so
+ * these are left out there: bringing it forward or loading a page into it would put a web
+ * page in front of the lock.
+ */
+const WEB_KIOSK_ACTIONS = new Set(['foreground', 'load-start-url', 'load-url', 'refresh', 'reset-webview', 'overlay-message']);
 
 /**
  * The app's setting types are exactly STRING, BOOLEAN and INTEGER. They are
@@ -61,6 +72,8 @@ const CONFLICT_WORDS = Object.freeze({
   not_in_foreground: 'the kiosk is not in front',
   update_in_progress: 'an update is already running',
   not_ready: 'the device is not ready yet',
+  game_in_front: 'a game (RetroArch) is in front, and only Daylight\'s own screens can be captured',
+  not_in_front: 'no Daylight screen is in front (the screen is off, or another app is open)',
 });
 
 /** What an operator is told when a build has no session routes. */
@@ -110,30 +123,37 @@ export class DaylightAndroidRemoteAdministrationAdapter extends IDeviceRemoteAdm
 
   async readStatus(deviceId) {
     const target = this.#target(deviceId);
-    // The kiosk route is the status; the other two add the version and model
-    // and may be missing from a build without failing the read.
-    const [kiosk, core, debug] = await Promise.all([
+    // The kiosk route is the status of a kiosk, and the native home's (`/home`) the status of
+    // a tablet; one of them must answer. The others add the version, model, screen and the
+    // routes this build has, and may be missing from a build without failing the read.
+    const [kiosk, core, debug, home, routes] = await Promise.all([
       target.client.get('/kiosk/status'),
       target.client.get('/status'),
       target.client.get('/debug/info'),
+      target.client.get('/home'),
+      target.client.get('/capabilities'),
     ]);
-    const kioskData = this.#data(kiosk);
+    const homeData = home.ok && typeof home.data?.state === 'string' ? home.data : null;
+    const kioskData = kiosk.ok || !homeData ? this.#data(kiosk) : {};
     const coreData = core.ok ? core.data : {};
     const debugData = debug.ok ? debug.data : {};
     const { ok: _debugOk, device: hardwareDevice, ...debugRest } = debugData;
     const { ok: _coreOk, ...coreRest } = coreData;
     const { ok: _kioskOk, ...kioskRest } = kioskData;
+    const { ok: _homeOk, ...homeRest } = homeData ?? {};
     const details = sanitizeDetails({
       ...debugRest,
       ...(hardwareDevice !== undefined ? { hardwareDevice } : {}),
       ...coreRest,
       ...kioskRest,
+      ...(homeData ? { home: homeRest } : {}),
     });
     return {
       provider: DAYLIGHT_ANDROID_PROVIDER,
       device: target.device,
-      summary: normalizeSummary(details),
+      summary: { ...normalizeSummary(details), ...(homeData ? homeSummary(homeData) : {}) },
       details,
+      actions: supportedActions(routes.ok ? routes.data?.routes : null, Boolean(homeData)),
     };
   }
 
@@ -315,6 +335,75 @@ export class DaylightAndroidRemoteAdministrationAdapter extends IDeviceRemoteAdm
   }
 }
 
+/**
+ * The actions this build can carry out: those whose device route it lists (`GET
+ * /capabilities`), less the web kiosk's on a native-home device. Null when the build does
+ * not list its routes, so every action stays offered as before.
+ */
+function supportedActions(routes, nativeHome) {
+  if (!Array.isArray(routes)) return null;
+  const listed = new Set(routes);
+  return Object.keys(ACTION_ROUTES).filter(action => listed.has(`POST ${ACTION_ROUTES[action][0]}`)
+    && !(nativeHome && WEB_KIOSK_ACTIONS.has(action)));
+}
+
+/** A screen of the app by its Activity class, as an operator would name it. */
+const SCREEN_NAMES = Object.freeze({
+  HomeActivity: 'Home',
+  KioskActivity: 'Web page',
+  PhoneHomeActivity: 'Phone screens',
+  PrivacyActivity: 'This device',
+  NowPlayingActivity: 'Now playing',
+  BrowseActivity: 'Library',
+  DownloadsActivity: 'Downloads',
+});
+
+function screenName(activity) {
+  const simple = String(activity).split('.').pop();
+  return SCREEN_NAMES[simple] ?? simple.replace(/Activity$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+}
+
+const shownName = who => (who && typeof who === 'object' && ((typeof who.name === 'string' && who.name) || who.for)) || 'someone';
+
+/**
+ * The native home's state (`GET /home`) as the console shows it: who the tablet is for,
+ * whether the lock holds, and what is in front. Replaces the web kiosk's lock flag, which
+ * says nothing about a tablet whose lock is the home.
+ */
+function homeSummary(home) {
+  const lock = home.lock && typeof home.lock === 'object' ? home.lock : {};
+  let lockState;
+  if (lock.wanted === false) lockState = 'Lock off';
+  else if (lock.applied === false) lockState = 'Not locked';
+  else if (home.state === 'open') lockState = `Open for ${shownName(home.open)}`;
+  else if (home.state === 'session') lockState = `${shownName(home.session)}'s session`;
+  else lockState = 'Locked';
+  const notes = [];
+  const session = home.session && typeof home.session === 'object' ? home.session : null;
+  if (session) {
+    const minutes = typeof session.remainingMs === 'number' ? Math.ceil(session.remainingMs / 60_000) : null;
+    notes.push([session.title, minutes !== null ? `${minutes} min left` : null].filter(Boolean).join(' · '));
+    if (session.parentHere) notes.push('a parent is with them');
+  }
+  if (lock.wanted !== false) {
+    if (typeof lock.error === 'string' && lock.error) notes.push(`lock failed: ${lock.error}`);
+    if (lock.applied && lock.lockTaskActive === false) notes.push('lock task is off');
+    if (lock.applied && lock.confirmed === false) notes.push('lock not confirmed');
+  }
+  const front = home.front && typeof home.front === 'object' ? home.front : {};
+  let foregroundPackage = null;
+  if (front.activity) foregroundPackage = `Daylight · ${screenName(front.activity)}`;
+  else if (front.notOurs === 'game_in_front') foregroundPackage = 'RetroArch (a game)';
+  else if (front.notOurs === 'not_in_front') foregroundPackage = 'Not Daylight (screen off or another app)';
+  return {
+    lockState,
+    lockDetail: notes.filter(Boolean).join(' · ') || null,
+    // The web kiosk's lock flag does not apply to a native-home device.
+    kioskLocked: null,
+    foregroundPackage,
+  };
+}
+
 function first(source, ...keys) {
   for (const key of keys) {
     if (source[key] !== undefined && source[key] !== null && source[key] !== '') return source[key];
@@ -334,7 +423,7 @@ function normalizeSummary(data) {
     deviceName: first(data, 'device'),
     manufacturer: first(data, 'manufacturer'),
     model: first(data, 'model'),
-    androidVersion: first(data, 'androidVersion'),
+    androidVersion: first(data, 'androidVersion', 'android'),
     appVersion: first(data, 'appVersion', 'payloadVersion'),
     licensed: null,
     currentUrl: first(data, 'currentUrl'),
@@ -342,18 +431,18 @@ function normalizeSummary(data) {
     screenOn: first(data, 'screenOn'),
     screenLocked: null,
     brightness: first(data, 'screenBrightness'),
-    orientation: null,
-    resolution: null,
+    orientation: first(data, 'orientation'),
+    resolution: first(data, 'resolution'),
     batteryLevel: first(data, 'batteryLevel'),
     batteryTemperature: null,
     plugged: first(data, 'plugged'),
     ssid: first(data, 'wifiSsid'),
-    ipAddress: null,
+    ipAddress: first(data, 'ipAddress'),
     wifiSignal: first(data, 'wifiSignalLevel'),
     ramFree: megabytes(data.ramFreeMb),
     ramTotal: megabytes(data.ramTotalMb),
-    storageFree: null,
-    storageTotal: null,
+    storageFree: megabytes(data.storageFreeMb),
+    storageTotal: megabytes(data.storageTotalMb),
     kioskLocked: first(data, 'locked'),
     kioskMode: null,
     maintenanceMode: null,

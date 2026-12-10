@@ -12,7 +12,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { IconLock, IconLockOpen, IconPlayerStop } from '@tabler/icons-react';
+import { IconClockPlay, IconClockStop, IconPlayerPlay, IconPlayerStop } from '@tabler/icons-react';
 import { ConfirmModal } from '@/lib/ui/ConfirmModal.jsx';
 import ContentCombobox from '../../../../../__capabilities/content-catalog/browser/picker.mjs';
 import { DaylightMediaPath } from '../../../lib/api.mjs';
@@ -51,8 +51,9 @@ function MemberAvatar({ id, name, size = 26 }) {
 }
 
 /**
- * The session player of a managed tablet: who it is unlocked for, with what,
- * for how long, and the controls to unlock or end it. A device whose app has
+ * The session player of a managed tablet: who a session is for, with what,
+ * for how long, and the controls to start or end one. It says nothing of the
+ * tablet's lock, which the console's Lock tile shows. A device whose app has
  * no session player answers "unsupported", and the panel is not shown.
  */
 export default function DeviceSessionPanel({ deviceId, deviceName }) {
@@ -163,11 +164,11 @@ export default function DeviceSessionPanel({ deviceId, deviceName }) {
         ...(reason.trim() ? { reason: reason.trim() } : {}),
       });
       const name = memberName(members.find(member => member.username === person)) || person;
-      notifySuccess({ title: 'Unlocked', message: `${experience.title} for ${name}` });
+      notifySuccess({ title: 'Session started', message: `${experience.title} for ${name}` });
       setReason('');
       await reload();
     } catch (error) {
-      notifyFailure({ title: 'Unlock failed', message: error.message });
+      notifyFailure({ title: 'Session not started', message: error.message });
     } finally {
       setStarting(false);
     }
@@ -192,13 +193,13 @@ export default function DeviceSessionPanel({ deviceId, deviceName }) {
       <Stack gap="sm">
         <Group justify="space-between" wrap="nowrap">
           <Group gap="xs">
-            {state.active ? <IconLockOpen size={18} /> : <IconLock size={18} />}
+            {state.active ? <IconClockPlay size={18} /> : <IconClockStop size={18} />}
             <Text fw={600}>Session</Text>
           </Group>
           {!state.loading && (
             state.active
-              ? <Badge color="green">Unlocked</Badge>
-              : <Badge color={castTitle ? 'blue' : 'gray'}>{castTitle ? 'Cast' : 'Locked'}</Badge>
+              ? <Badge color="green">Running</Badge>
+              : <Badge color={castTitle ? 'blue' : 'gray'}>{castTitle ? 'Cast' : 'No session'}</Badge>
           )}
         </Group>
 
@@ -210,7 +211,7 @@ export default function DeviceSessionPanel({ deviceId, deviceName }) {
               <MemberAvatar id={session.for} name={sessionName} size={36} />
               <Stack gap={0}>
                 <Text size="sm" data-testid="device-session-summary">
-                  Unlocked for <b>{sessionName}</b> · {session.experience?.title || session.experience?.ref}
+                  For <b>{sessionName}</b> · {session.experience?.title || session.experience?.ref}
                   {remainingMs !== null && <> · {formatRemaining(remainingMs)} left</>}
                 </Text>
                 {session.reason && <Text size="xs" c="dimmed">{session.reason}</Text>}
@@ -223,7 +224,7 @@ export default function DeviceSessionPanel({ deviceId, deviceName }) {
         ) : !state.loading && (
           <Stack gap="xs">
             <Text size="sm" c="dimmed" data-testid="device-session-summary">
-              {castTitle ? `Playing ${castTitle} (cast)` : 'Locked'}
+              {castTitle ? `Playing ${castTitle} (cast)` : 'No session running'}
             </Text>
             <Group gap="xs" wrap="wrap" role="radiogroup" aria-label="Who is it for">
               {members.map(member => {
@@ -291,8 +292,8 @@ export default function DeviceSessionPanel({ deviceId, deviceName }) {
                 maxLength={200}
                 onChange={event => setReason(event.currentTarget.value)}
               />
-              <Button size="xs" leftSection={<IconLockOpen size={14} />} disabled={!canStart} loading={starting} onClick={start}>
-                Unlock
+              <Button size="xs" leftSection={<IconPlayerPlay size={14} />} disabled={!canStart} loading={starting} onClick={start}>
+                Start session
               </Button>
             </Group>
           </Stack>

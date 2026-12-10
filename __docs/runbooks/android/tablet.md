@@ -418,6 +418,14 @@ README, "`native-home`"). A game session needs the game downloaded in the Games 
 otherwise the start answers `409 game_not_on_device`. RetroArch runs with its kiosk keys
 (`games.kioskMode: true`): no menu, and quitting returns to the home.
 
+From build 47, `GET /home` also says `state` (`locked`, `open`, `session`), who it is
+`open` for, the running `session` (`for`, `name`, `title`, `remainingMs`, `parentHere`) and
+what is in `front` (the Daylight screen, or `notOurs`: `game_in_front` / `not_in_front`).
+The admin console's Lock tile reads these. `POST /home/lock` (the console's **Lock now**)
+closes a parent's open tablet as the padlock does and answers `{locked:true, was}`; there is
+no remote unlock. `GET /debug/screenshot` captures whichever Daylight screen is in front,
+and answers 409 `game_in_front` when RetroArch is.
+
 ### Grants (adb, once)
 
 Some permissions can only be granted from adb: `pm grant` for development permissions and

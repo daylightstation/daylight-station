@@ -173,6 +173,8 @@ Served by the payload on `control.port`. Responses are JSON, except
 | POST | `/accessibility/enable` | Enables the app's accessibility service through secure settings |
 
 `/status` also carries `model`, `android`, `package`, `batteryOptExempt`,
+`orientation` (`landscape` or `portrait`), `resolution` (`WxH`), `density`,
+`ipAddress`, `storageFreeMb`, `storageTotalMb`,
 `wsClients`, `a11yBound`, `settingsProblem` (null, or what was wrong with the
 stored settings when they were read; never a value), `switches` (each coexistence
 switch as `{setting, active}`; see `kiosk.md`) and whatever each capability
@@ -320,7 +322,7 @@ and is disconnected; the others are not affected.
 | `debug-tools` | `GET /debug/info`, `GET /debug/screenshot`, `POST /debug/eval`, `GET /debug/html`, `GET /debug/fps`, `POST /debug/exec`, `GET /debug/logcat`, `POST /speak`, `POST /sound` |
 | `webview-host` | `GET /kiosk/status`, `POST /kiosk/load`, `POST /kiosk/load-start`, `POST /kiosk/reload`, `POST /kiosk/foreground`, `POST /kiosk/renderer/reset`, `POST /kiosk/restart`, `POST /kiosk/overlay` |
 | `device-owner` | `GET /device-owner`, `POST /device-owner/release`, `POST /device-owner/resume`, `GET /device-owner/wifi`, `POST /device-owner/wifi` |
-| `native-home` | `GET /home`, `POST /home/confirm`, `GET /session`, `POST /session`, `POST /session/end` |
+| `native-home` | `GET /home`, `POST /home/confirm`, `POST /home/lock`, `GET /session`, `POST /session`, `POST /session/end` |
 | `usb-key` | `GET /usb-key` |
 | `lockdown` | `GET /lockdown`, `POST /lockdown/lock`, `POST /lockdown/unlock`, `POST /lockdown/input` |
 | `screen-power` | `POST /screen`, `POST /screen/brightness`, `POST /device/reboot` |

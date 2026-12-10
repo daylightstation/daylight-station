@@ -25,6 +25,7 @@ import dev.daylightstation.daylight.core.spi.FrontSurface;
 import dev.daylightstation.daylight.core.spi.LinkHandler;
 import dev.daylightstation.daylight.core.spi.OwnerPolicyControl;
 import dev.daylightstation.daylight.core.spi.OwnerPolicyHolder;
+import dev.daylightstation.daylight.core.spi.WindowCapture;
 
 import org.json.JSONObject;
 
@@ -121,6 +122,10 @@ public final class NativeHomeCapability implements Capability {
         /** Be told the class name of each of this app's Activities as it comes to the front. */
         default void watchFront(java.util.function.Consumer<String> listener) { }
         default void unwatchFront(java.util.function.Consumer<String> listener) { }
+        /** The full class name of this app's Activity in front, or "" when none of its screens is. */
+        default String frontActivity() { return ""; }
+        /** This app's Activity in front, drawn as PNG. Throws when none is in front or it cannot be drawn. */
+        default byte[] captureFront() throws Exception { throw new IllegalStateException("no screen of this app is in front"); }
     }
 
     /**
@@ -278,8 +283,10 @@ public final class NativeHomeCapability implements Capability {
         });
         core.services().provide(OwnerPolicyHolder.class, holder);
         core.services().provide(FrontSurface.class, front);
+        core.services().provide(WindowCapture.class, capture);
         Router r = core.router();
         r.route("GET", "/home", req -> Router.Response.json(200, status()));
+        r.route("POST", "/home/lock", req -> Router.Response.json(200, lockByOperator()));
         r.route("POST", "/home/confirm", req -> Router.Response.json(200, confirm()));
         r.route("GET", "/session", req -> Router.Response.json(200, sessionStatus()));
         r.route("POST", "/session", req -> startSession(Requests.body(req)));
@@ -1062,13 +1069,59 @@ public final class NativeHomeCapability implements Capability {
         return o;
     }
 
+    /** The screenshot of this app's screen in front (GET /debug/screenshot on a native-home device). */
+    private final WindowCapture capture = new WindowCapture() {
+        @Override public String notCapturable() {
+            Device d = device;
+            if (d != null && !d.frontActivity().isEmpty()) return null;
+            return gameRunning() ? GAME_IN_FRONT : NOT_IN_FRONT;
+        }
+
+        @Override public byte[] capturePng() throws Exception {
+            Device d = device;
+            if (d == null) throw new IllegalStateException("the home has not started");
+            return d.captureFront();
+        }
+    };
+
+    /**
+     * POST /home/lock: an operator closes the tablet's open state, as the padlock does on the
+     * tablet. A child's session runs on (the console ends it with End now); a locked tablet stays
+     * locked. Unlocking is never offered: only the parent code opens the tablet.
+     */
+    private JSONObject lockByOperator() throws Exception {
+        String was = openFor;
+        if (was != null) relock("remote");
+        return Replies.ok().put("locked", true).put("was", was == null ? "locked" : "open");
+    }
+
     JSONObject status() throws Exception {
         HomePolicy p = policy;
         String h = hold();
         HomeHost hh = host;
         Long deadline = confirmDeadline();
         JSONObject s = confirmState();
+        String adult = openFor;
+        SessionBook.Session run;
+        synchronized (this) {
+            book.tick(device.elapsed());
+            run = book.active();
+        }
+        String notFront = capture.notCapturable();
+        String frontClass = device.frontActivity();
         return Replies.ok()
+                // What the tablet is doing as a person in the room would say it: locked, open for an
+                // adult, or a child's session (a session wins over locked; open wins over both).
+                .put("state", adult != null ? "open" : run != null ? "session" : "locked")
+                .put("open", adult == null ? JSONObject.NULL : new JSONObject().put("for", adult).put("name", shownName(adult)))
+                .put("session", run == null ? JSONObject.NULL : new JSONObject().put("for", run.forWhom).put("name", shownName(run.forWhom))
+                        .put("kind", run.kind).put("title", run.title == null ? JSONObject.NULL : run.title)
+                        .put("remainingMs", run.remainingMs())
+                        .put("parentHere", SessionBook.SPACE.equals(run.kind) && parentHere))
+                // This app's screen in front (its class), or why none is: a game, or nothing of ours.
+                .put("front", new JSONObject()
+                        .put("activity", frontClass.isEmpty() ? JSONObject.NULL : frontClass)
+                        .put("notOurs", notFront == null ? JSONObject.NULL : notFront))
                 .put("attached", hh != null)
                 .put("claimed", claimed)
                 .put("alias", p == null ? "unknown" : p.aliasState())
@@ -1536,6 +1589,14 @@ public final class NativeHomeCapability implements Capability {
         @Override public void watchFront(java.util.function.Consumer<String> listener) { dev.daylightstation.daylight.shellkit.UiTelemetry.onFront(listener); }
 
         @Override public void unwatchFront(java.util.function.Consumer<String> listener) { dev.daylightstation.daylight.shellkit.UiTelemetry.offFront(listener); }
+
+        @Override public String frontActivity() { return dev.daylightstation.daylight.shellkit.UiTelemetry.frontActivity(); }
+
+        @Override public byte[] captureFront() throws Exception {
+            final android.app.Activity a = dev.daylightstation.daylight.shellkit.UiTelemetry.frontWindow();
+            if (a == null) throw new IllegalStateException("no screen of this app is in front");
+            return WindowShot.png(a);
+        }
 
         @Override public void openPageWindow() {
             try {

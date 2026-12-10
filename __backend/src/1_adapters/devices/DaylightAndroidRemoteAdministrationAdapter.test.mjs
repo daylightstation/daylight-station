@@ -106,6 +106,7 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
       ['reboot', {}, '/device/reboot', {}],
       ['owner-release', {}, '/device-owner/release', {}],
       ['owner-resume', {}, '/device-owner/resume', {}],
+      ['home-lock', {}, '/home/lock', {}],
     ])('%s %j posts %s', async (action, params, route, body) => {
       const { adapter, calls } = build();
 
@@ -419,6 +420,16 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
       const { adapter } = build({ 'GET /debug/screenshot': { status: 200, data: Buffer.alloc(0) } });
       await expect(adapter.captureScreenshot('tablet')).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
     });
+
+    it.each([
+      ['game_in_front', 'a game (RetroArch) is in front, and only Daylight\'s own screens can be captured'],
+      ['not_in_front', 'no Daylight screen is in front (the screen is off, or another app is open)'],
+    ])('says why there is no picture when %s', async (word, words) => {
+      const { adapter } = build({ 'GET /debug/screenshot': { status: 409, data: { ok: false, error: word } } });
+      await expect(adapter.captureScreenshot('tablet')).rejects.toMatchObject({
+        code: 'DAYLIGHT_ANDROID_CONFLICT', message: `The kiosk cannot do that right now: ${words}`,
+      });
+    });
   });
 
   describe('readStatus', () => {
@@ -492,6 +503,86 @@ describe('DaylightAndroidRemoteAdministrationAdapter', () => {
     it('fails when the kiosk status route fails', async () => {
       const { adapter } = build({ 'GET /kiosk/status': { status: 401, data: { ok: false, error: 'unauthorized' } } });
       await expect(adapter.readStatus('tablet')).rejects.toMatchObject({ code: 'DAYLIGHT_ANDROID_AUTH_REJECTED' });
+    });
+
+    it('fills the display, network and storage tiles from the core status', async () => {
+      const { adapter } = build({
+        ...table,
+        'GET /status': json({
+          device: 'tablet', android: '10', orientation: 'landscape', resolution: '1920x1200',
+          ipAddress: '10.0.0.170', storageFreeMb: 1024, storageTotalMb: 4096,
+        }),
+      });
+      const { summary } = await adapter.readStatus('tablet');
+      expect(summary).toMatchObject({
+        androidVersion: '10', orientation: 'landscape', resolution: '1920x1200', ipAddress: '10.0.0.170',
+        storageFree: 1024 * 1024 * 1024, storageTotal: 4096 * 1024 * 1024,
+      });
+    });
+
+    describe('a native-home device', () => {
+      const home = extra => json({
+        state: 'locked', open: null, session: null,
+        front: { activity: 'dev.daylightstation.daylight.cap.nativehome.shell.HomeActivity', notOurs: null },
+        lock: { wanted: true, applied: true, lockTaskActive: true, confirmed: true, error: null },
+        ...extra,
+      });
+      const routes = json({ routes: ['GET /home', 'POST /home/lock', 'POST /screen', 'POST /kiosk/load', 'POST /kiosk/foreground', 'POST /kiosk/restart', 'POST /device/reboot'] });
+
+      it.each([
+        [{}, 'Locked', null],
+        [{ state: 'open', open: { for: 'parent-a', name: 'Dad' } }, 'Open for Dad', null],
+        [{ state: 'session', session: { for: 'kid-b', name: 'Kid B', kind: 'space', title: "Kid B's space", remainingMs: 11 * 60_000 + 1, parentHere: true } },
+          "Kid B's session", "Kid B's space · 12 min left · a parent is with them"],
+        [{ lock: { wanted: true, applied: true, lockTaskActive: true, confirmed: false } }, 'Locked', 'lock not confirmed'],
+        [{ lock: { wanted: true, applied: false, error: 'not device owner' } }, 'Not locked', 'lock failed: not device owner'],
+        [{ lock: { wanted: false, applied: false } }, 'Lock off', null],
+      ])('reads the lock from the home, not the web kiosk: %j', async (state, lockState, lockDetail) => {
+        const { adapter } = build({ ...table, 'GET /home': home(state) });
+        const { summary, details } = await adapter.readStatus('tablet');
+        expect(summary).toMatchObject({ lockState, lockDetail, kioskLocked: null });
+        expect(details.home.state).toBe(state.state ?? 'locked');
+      });
+
+      it.each([
+        [{ activity: 'dev.daylightstation.daylight.cap.widgets.shell.PhoneHomeActivity', notOurs: null }, 'Daylight · Phone screens'],
+        [{ activity: null, notOurs: 'game_in_front' }, 'RetroArch (a game)'],
+        [{ activity: null, notOurs: 'not_in_front' }, 'Not Daylight (screen off or another app)'],
+      ])('says what is in front: %j', async (front, label) => {
+        const { adapter } = build({ ...table, 'GET /home': home({ front }) });
+        expect((await adapter.readStatus('tablet')).summary.foregroundPackage).toBe(label);
+      });
+
+      it('offers the actions the build has routes for, less the web kiosk ones', async () => {
+        const { adapter } = build({ ...table, 'GET /home': home(), 'GET /capabilities': routes });
+        const { actions } = await adapter.readStatus('tablet');
+        expect(actions).toEqual(['screen-on', 'screen-off', 'restart-app', 'reboot', 'home-lock']);
+      });
+
+      it('still answers when the web kiosk is not in the build', async () => {
+        const { adapter } = build({
+          'GET /kiosk/status': { status: 404, data: { ok: false, error: 'unknown_route' } },
+          'GET /home': home({ state: 'open', open: { for: 'parent-a', name: 'Dad' } }),
+        });
+        await expect(adapter.readStatus('tablet')).resolves.toMatchObject({ summary: { lockState: 'Open for Dad' } });
+      });
+    });
+
+    it('keeps every action and the web kiosk lock for a kiosk that has no home', async () => {
+      const { adapter } = build({
+        ...table,
+        'GET /home': { status: 404, data: { ok: false, error: 'unknown_route' } },
+        'GET /capabilities': json({ routes: ['POST /kiosk/load', 'POST /lockdown/lock', 'POST /lockdown/unlock'] }),
+      });
+      const { summary, actions } = await adapter.readStatus('tablet');
+      expect(summary.kioskLocked).toBe(true);
+      expect(summary).not.toHaveProperty('lockState');
+      expect(actions).toEqual(['load-url', 'kiosk-lock', 'kiosk-unlock', 'maintenance-enable', 'maintenance-disable']);
+    });
+
+    it('offers every action when the build does not list its routes', async () => {
+      const { adapter } = build(table);
+      expect((await adapter.readStatus('tablet')).actions).toBeNull();
     });
 
     it('blanks credential-like fields at any depth', async () => {
