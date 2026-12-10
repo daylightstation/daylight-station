@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import { ANTPlusManager } from "./ant.mjs";
 import { BLEManager } from "./ble.mjs";
 import { selectSimCandidate } from "./unlockSim.mjs";
+import { confirmUnlock } from "./unlockRule.mjs";
 import { createReaderArbiter } from "./readerArbiter.mjs";
 import { createContinuousScanLoop, IDENTIFY_WINDOW_S } from "./continuousScanLoop.mjs";
 import { startBtInventoryBroadcast } from "./btInventory.mjs";
@@ -337,7 +338,7 @@ async function handleWebSocketMessage(data) {
         const arb = await readerArbiter.run({
           kind: 'manage',
           preempts: ['scan'],
-          exec: ({ signal }) => runIdentifyScan(uuids, { signal }),
+          exec: ({ signal }) => confirmUnlock(() => runIdentifyScan(uuids, { signal }), candidateUuids),
         });
         if (!arb.ok) {
           sendUnlockResult({ requestId, matched: false, reason: 'reader-busy' });
@@ -346,8 +347,7 @@ async function handleWebSocketMessage(data) {
         }
         const result = arb.value;
         if (result.matched && result.uuid) {
-          const chosen = candidateUuids.find((c) => c?.uuid === result.uuid);
-          const userId = chosen?.username;
+          const userId = result.username;
           sendUnlockResult({ requestId, matched: true, userId, uuid: result.uuid });
           console.log(`🔐 Unlock result sent (hardware match, user=${userId}, uuid=${result.uuid}) for requestId=${requestId}`);
         } else {

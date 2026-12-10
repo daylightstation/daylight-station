@@ -10,7 +10,7 @@ const TOPICS = Object.freeze({
 export class EventBusBiometricGateway {
   #eventBus; #logger; #idFn; #setTimer; #clearTimer; #pending = new Map(); #timeouts;
   constructor({ eventBus, logger = console, idFn = randomUUID, setTimer = setTimeout, clearTimer = clearTimeout,
-    unlockTimeoutMs = 15000, enrollTimeoutMs = 175000, deleteTimeoutMs = 15000, qualityTimeoutMs = 8000 }) {
+    unlockTimeoutMs = 40000, enrollTimeoutMs = 175000, deleteTimeoutMs = 15000, qualityTimeoutMs = 15000 }) {
     if (!eventBus?.broadcast || !eventBus?.onClientMessage) throw new Error('EventBusBiometricGateway requires eventBus');
     this.#eventBus = eventBus; this.#logger = logger; this.#idFn = idFn; this.#setTimer = setTimer; this.#clearTimer = clearTimer;
     this.#timeouts = { unlockTimeoutMs, enrollTimeoutMs, deleteTimeoutMs, qualityTimeoutMs };

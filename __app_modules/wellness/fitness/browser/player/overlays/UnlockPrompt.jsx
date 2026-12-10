@@ -19,6 +19,7 @@ const DENIED_AVATAR = DaylightImagePath('fitness/accessdenied.gif');
  * generous safety net so a forgotten prompt closes itself if no finger lands.
  */
 const DEFAULT_TIMEOUT_MS = 10000;
+const CONFIRM_TIMEOUT_MS = 15000;
 
 /**
  * Per-state copy. `idle` is treated like the scanning prompt: the overlay is a
@@ -70,11 +71,13 @@ export default function UnlockPrompt({ open, state, lockLabel, onCancel, timeout
   // or when timeoutMs changes — all via the effect dependency list.
   useEffect(() => {
     if (!open || !waiting) return undefined;
-    logger.debug('unlock_prompt.timeout_armed', { state, timeoutMs });
+    // A second touch gets as long as the server waits for it.
+    const waitMs = state === 'confirm' ? Math.max(timeoutMs, CONFIRM_TIMEOUT_MS) : timeoutMs;
+    logger.debug('unlock_prompt.timeout_armed', { state, timeoutMs: waitMs });
     const timer = setTimeout(() => {
       logger.info('unlock_prompt.timeout', { lock: lockLabel, state });
       onCancelRef.current?.();
-    }, timeoutMs);
+    }, waitMs);
     return () => clearTimeout(timer);
   }, [open, waiting, timeoutMs, state, lockLabel, logger]);
 

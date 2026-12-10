@@ -15,7 +15,10 @@ const TEST_TOUCHES = 2;
 // the self/admin verify scan not matching (a tired/overheated reader, or a
 // finger that didn't read) — that must NOT silently close the modal.
 function friendlyError(result) {
-  const rawError = String(result?.error || result?.reason || '');
+  // A long enrollment answers in the reply body (error + reason + owner); a quick
+  // refusal arrives as the thrown request error with that body inside it.
+  const rawError = [result?.error, result?.reason, result?.registeredTo && `"registeredTo":"${result.registeredTo}"`]
+    .filter(Boolean).join(' ');
   const raw = rawError.toLowerCase();
   if (raw.includes('duplicate')) {
     const who = rawError.match(/"registeredTo":"([^"]+)"/)?.[1] || 'another person';

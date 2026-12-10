@@ -16,7 +16,7 @@ const DEFAULT_PENDING_TTL_MS = 30000;
 // reassigned to someone it did not name.
 const MIN_LEAD = 10;
 // How long the first of an admin's two touches waits for the second.
-const DEFAULT_ADMIN_CONFIRM_MS = 10000;
+const DEFAULT_ADMIN_CONFIRM_MS = 15000;
 
 // Scanner-abuse auto-lockdown defaults (overridable via fitness.yml emergency.abuse).
 const DEFAULT_ABUSE_THRESHOLD = 3;

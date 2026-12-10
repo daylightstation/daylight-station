@@ -221,3 +221,16 @@ test('a bounded-window timeout re-arms immediately, quietly, and clears the faul
   // every timeout re-armed with no delay
   assert.deepEqual(delays.filter((_, idx) => idx % 2 === 1), new Array(12).fill(0));
 });
+
+test('an unreadable touch is not reported as a scan', async () => {
+  const sent = [];
+  const loop = createContinuousScanLoop({
+    runScan: async () => ({ ok: true, value: { matched: false, reason: 'retry' } }),
+    sendBus: (topic, payload) => sent.push({ topic, payload }),
+    delay: async () => {},
+    logger: {},
+    maxIterations: 3,
+  });
+  await loop.run();
+  assert.deepEqual(sent, []);
+});

@@ -81,7 +81,8 @@ export function createEmulatorRuntime({configService,rootLogger,eventBus,haGatew
     });
     if (typeof eventBus?.subscribe === 'function') {
       eventBus.subscribe(IDENTITY_TOPIC, (payload) => {
-        if (payload?.matched === true && payload.userId) {
+        // An admin's unconfirmed first touch names them but grants nothing.
+        if (payload?.matched === true && payload.userId && !payload.confirmRequired) {
           verification.recordScan(payload.userId);
           accessLogger.debug('emulator.access.player_verified', { user: payload.userId });
         }

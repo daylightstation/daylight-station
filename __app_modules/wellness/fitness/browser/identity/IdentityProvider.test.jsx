@@ -315,3 +315,13 @@ test('says whose finger it is waiting for', () => {
   act(() => { api.clearUnlock(); });
   expect(expected()).toEqual([]);
 });
+
+test('with no prompt open, an admin’s first touch still says to touch again', () => {
+  emergency.phase = 'locked';
+  const view = render(<IdentityProvider><Probe onReady={() => {}} /></IdentityProvider>);
+  emit({ matched: true, userId: 'kc', confirmRequired: true, authz: { admin: false, locks: [] } });
+  expect(view.container.textContent).toContain('KC — touch again to confirm');
+  emit({ matched: true, userId: 'kc', authz: { admin: true, locks: ['admin'] } });
+  expect(view.container.textContent).not.toContain('touch again');
+  expect(emergency.release).toHaveBeenCalledTimes(1);
+});

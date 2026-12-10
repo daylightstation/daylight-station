@@ -77,3 +77,9 @@ describe('EnrollModal quality gate', () => {
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
 });
+
+it('explains a quality refusal that arrives as an ordinary reply body', async () => {
+  render(<EnrollModal username="test-user" clientToken="tok-1" onEnroll={vi.fn().mockResolvedValue({ success: false, error: 'enroll-failed', reason: 'low-quality' })} onDone={() => {}} onCancel={() => {}} />);
+  fireEvent.click(screen.getByRole('button', { name: /start/i }));
+  expect(await screen.findByText(/scans didn’t agree/i)).toBeInTheDocument();
+});

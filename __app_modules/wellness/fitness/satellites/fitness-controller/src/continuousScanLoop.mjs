@@ -122,6 +122,11 @@ export function createContinuousScanLoop({
             sendBus('biometric.scan', { modality: 'fingerprint', matched: false, ...(result.scores ? { scores: result.scores } : {}) });
             logger.log?.('🔐 biometric.scan → sensed, unrecognized');
             await delay(SCAN_SETTLE_MS);
+          } else if (result.reason === 'retry') {
+            // Unreadable touch: not a scan, so it never counts against anyone.
+            clearFaults();
+            logger.log?.('🔐 scan-loop: unreadable touch');
+            await delay(SCAN_REARM_BACKOFF_MS);
           } else if (result.reason === 'no-templates') {
             // Nothing enrolled yet — log the transition once, then stay quiet.
             stats.noTemplates += 1;

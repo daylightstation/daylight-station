@@ -189,7 +189,8 @@ def cmd_identify(args):
         dev.close_sync()
 
     if sample is None:
-        print(json.dumps({'matched': False, 'reason': 'no-match'}))
+        # Too light or partial to read: nobody was refused, so say so apart from no-match.
+        print(json.dumps({'matched': False, 'reason': 'retry'}))
         return 0
     ranked = quality.rank(sample, [(u, s) for u, _d, s in store], score)
     scores = [r for r in ranked[:6] if r['score'] >= 10]

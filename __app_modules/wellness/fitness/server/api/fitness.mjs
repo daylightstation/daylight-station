@@ -98,6 +98,28 @@ function serializeSession(session) {
 }
 
 /** Map semantic fingerprint-management outcomes to the legacy HTTP contract. */
+/**
+ * After a quiet spell, send the headers (200) and a space every few seconds;
+ * leading whitespace is still JSON. Once started, the status can no longer
+ * change, so the outcome's `success`/`error` body is what the caller reads.
+ */
+export function keepResponseAlive(res, { everyMs = 15000 } = {}) {
+  let started = false;
+  const timer = setInterval(() => {
+    if (!started) { res.status(200).type('application/json'); started = true; }
+    res.write(' ');
+    res.flush?.();
+  }, everyMs);
+  const late = {
+    status: () => late,
+    json: (body) => { res.end(JSON.stringify({ success: false, ...body })); return late; },
+  };
+  return {
+    target: () => { clearInterval(timer); return started ? late : res; },
+    stop: () => clearInterval(timer),
+  };
+}
+
 function sendFingerprintOutcome(res, outcome) {
   switch (outcome?.kind) {
     case 'enrolled':
@@ -1513,7 +1535,15 @@ export function createFitnessRouter(config) {
   router.post('/fingerprints/enroll', asyncHandler(async (req, res) => {
     const householdId = req.query.household || defaultHouseholdId;
     if (!manageAccess) return res.status(503).json({ error: 'manage-access-unavailable' });
-    return sendFingerprintOutcome(res, await manageAccess.enroll(householdId, req.body || {}));
+    // Enrollment can run a few minutes while someone retries a touch; keep the
+    // connection from idling out, then answer in the body.
+    const alive = keepResponseAlive(res);
+    try {
+      const outcome = await manageAccess.enroll(householdId, req.body || {});
+      return sendFingerprintOutcome(alive.target(), outcome);
+    } finally {
+      alive.stop();
+    }
   }));
 
   /**

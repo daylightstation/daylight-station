@@ -10,6 +10,7 @@ import useEmergencyLockdown, {
 } from "../hooks/useEmergencyLockdown.js";
 import { playCueOnce } from "../player/hooks/useGovernanceAudioDuck.js";
 import { primeCueAudio } from "../player/hooks/audioCuePlayer.js";
+import "./IdentityProvider.scss";
 
 let _logger;
 const logger = () => (_logger ??= getLogger().child({ component: 'identity-manager' }));
@@ -41,6 +42,7 @@ const DEFAULT_UNLOCK_VOLUME = 0.15;
 // Safety cap on the success-screen hold: if the chime never reports completion
 // (silent/autoplay-rejected device), resolve the verdict anyway after this.
 const SUCCESS_HOLD_CAP_MS = 6000;
+const CONFIRM_BANNER_MS = 15000;
 
 export const IdentityContext = createContext(null);
 
@@ -70,6 +72,10 @@ export function IdentityProvider({ children }) {
   // Who the open prompt is waiting for, so it can show their faces.
   const [expectedPeople, setExpectedPeople] = useState([]);
   const accessRef = useRef({});
+  // An admin's first touch with no prompt open (lock screen, emergency stop).
+  const [confirming, setConfirming] = useState(null);
+  const confirmTimerRef = useRef(null);
+  useEffect(() => () => clearTimeout(confirmTimerRef.current), []);
 
   // Refs read inside the (stable) WS handler to avoid stale closures.
   const activeLockRef = useRef(null);
@@ -142,6 +148,15 @@ export function IdentityProvider({ children }) {
     }
     if (!msg || msg.topic !== IDENTITY_TOPIC) return;
     const lock = activeLockRef.current;
+
+    clearTimeout(confirmTimerRef.current);
+    if (msg.confirmRequired && !lock) {
+      setConfirming(resolvePerson(msg.userId));
+      confirmTimerRef.current = setTimeout(() => setConfirming(null), CONFIRM_BANNER_MS);
+      logger().info('confirm-required', { userId: msg.userId ?? null, phase: emergencyRef.current?.phase ?? null });
+      return;
+    }
+    setConfirming(null);
 
     // (1) A modal is open: only the active lock's authorization matters.
     if (lock) {
@@ -360,6 +375,12 @@ export function IdentityProvider({ children }) {
   return (
     <IdentityContext.Provider value={value}>
       {children}
+      {confirming ? (
+        <div className="identity-confirm" role="status">
+          <img src={confirming.avatarSrc} alt="" />
+          <span>{`${confirming.name} — touch again to confirm`}</span>
+        </div>
+      ) : null}
     </IdentityContext.Provider>
   );
 }

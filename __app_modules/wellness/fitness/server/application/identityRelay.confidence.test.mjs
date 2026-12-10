@@ -76,7 +76,7 @@ describe('two touches for an admin', () => {
 
   it('starts over when the second touch is too late', () => {
     const { touch, seen, wait } = on();
-    touch('p1'); wait(11000); touch('p1');
+    touch('p1'); wait(16000); touch('p1');
     expect(seen.at(-1)).toMatchObject({ confirmRequired: true });
   });
 
