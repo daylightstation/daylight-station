@@ -596,11 +596,22 @@ fresh `POST /loopback`, so a stale `outVerified` on `/status` cannot open or clo
   Reconnect stop at L2. L3 (forget the Jamcorder and pair again) runs only from
   `POST /doctor/fix?from=…`. Unattended, Android's pairing consent is never answered on
   the kiosk, so every automatic L3 left the Jamcorder unpaired (five times on 2026-12-09).
-- **Only approved devices** (shell 46). `bluetooth.allowedMacs` in the device file lists the
-  instrument link and the speaker. The panel refuses to pair, connect or accept a pairing
-  with anything else (`not_allowed`); unpair and disconnect stay open. Empty allows any.
-  Added after someone at the panel pointed the MIDI link at a gamepad. To add a device,
-  change the setting over the control API (`POST /settings`) and in the device file.
+- **Only approved devices, each in its role** (shell 48). `bluetooth.allowedMacs` in the
+  device file is `midi=<Jamcorder>,audio=<speaker>`. The panel refuses to pair, connect or
+  accept a pairing with anything else, and refuses a connect in the other role
+  (`not_allowed`); unpair and disconnect stay open. A bare MAC may take any role; empty
+  allows any device. Added after people at the panel pointed the MIDI link at a gamepad,
+  then at the speaker. To add a device, change the setting over the control API
+  (`POST /settings`) and in the device file.
+- **Pairing works on the locked kiosk** (shell 47). Owner-mode lock task refused to start
+  Settings' pairing dialog and hid the notification fallback, so every pairing that needed
+  consent (the speaker, the doctor's Jamcorder re-pair) was cancelled unanswered. A pairing
+  the tablet starts now gets lockdown's timed exemption for
+  `com.android.settings/.bluetooth.BluetoothPairingDialog`, revoked when the pairing ends.
+  Verified 2026-12-10 00:28Z: speaker unpaired, re-paired locked in 4 s, kiosk back in 2.3 s.
+- **A ladder that gave up waits an hour.** If MIDI was pointed at the wrong device, no rung
+  helps and the ladder gives up; after fixing the target, run rung 1 by hand
+  (`/bluetooth/power` off, on, then `POST /connect`) rather than wait for the backoff.
 - **Verified live** 2026-12-09 22:12Z, after one of the Jamcorder's own timed reboots:
   `one-way`, rung 1 `linkCycle`, then `recovered` 26 s later, with nobody involved.
 - **One ladder at a time.** The speaker ladder (§7b) and this one share the tablet's
