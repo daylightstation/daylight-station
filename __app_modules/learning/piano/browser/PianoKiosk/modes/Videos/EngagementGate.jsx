@@ -1,7 +1,7 @@
 import { useMemo, useEffect } from 'react';
 import { usePianoMidiNotes } from '../../PianoMidiContext.jsx';
 import { generateCardPitches, evaluateMatch } from '../../../PianoFlashcards/flashcardEngine.js';
-import { ActionStaff } from '../../../components/ActionStaff.jsx';
+import { ActionStaff } from '../../../game-platform/families/bound-action/ActionStaff.jsx';
 import getLogger from '../../../../../../../frontend/src/lib/logging/Logger.js';
 import LessonDrill from './LessonDrill.jsx';
 import { checkInDrillFor } from '../../../../portable/practice/presenceLadder.mjs';

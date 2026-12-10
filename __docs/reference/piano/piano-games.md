@@ -330,6 +330,8 @@ PianoTetris
 | `PianoTetris/useTetrisGame.js` | Game state machine, gravity, locking, levels |
 | `PianoTetris/tetrisEngine.js` | Pure functions: board ops, collision, rotation, scoring |
 | `game-platform/families/bound-action/useStaffMatching.js` | shared MIDI → action matching with hold-to-repeat |
+| `game-platform/families/bound-action/ActionStaff.jsx` | shared staff card; each game supplies its icon and label |
+| `PianoTetris/tetrisTargets.js` | Tetris actions, one-shot set, difficulty ramp and target generation |
 | `PianoTetris/components/TetrisBoard.jsx` | Grid renderer with piece colors |
 | `PianoTetris/components/TetrisBoard.scss` | Board styles |
 | `PianoTetris/components/TetrisOverlay.jsx` | Countdown and game-over screens |

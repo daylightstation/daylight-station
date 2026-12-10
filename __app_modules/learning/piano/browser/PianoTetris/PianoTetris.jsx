@@ -4,14 +4,32 @@ import PianoGameHost from '../game-platform/host/PianoGameHost.jsx';
 import { useTetrisGame } from './useTetrisGame.js';
 import { useAutoGameLifecycle } from '../useAutoGameLifecycle.js';
 import { TetrisBoard } from './components/TetrisBoard.jsx';
-import { ActionStaff } from '../components/ActionStaff.jsx';
+import { ActionStaff } from '../game-platform/families/bound-action/ActionStaff.jsx';
+import {
+  IconCaretLeftFilled,
+  IconCaretRightFilled,
+  IconRotate,
+  IconRotateClockwise,
+  IconArrowBigDownLine,
+  IconReplace,
+} from '@tabler/icons-react';
 import { TetrisOverlay } from './components/TetrisOverlay.jsx';
-import { ACTIONS } from '../game-platform/families/bound-action/useStaffMatching.js';
+import { ACTIONS } from './tetrisTargets.js';
 import { computeKeyboardRange } from '../noteUtils.js';
 import { useAnyKeyToContinue } from '../game-platform/input/useAnyKeyToContinue.js';
 import { useMatchRematch } from '../game-platform/host/useMatchRematch.js';
 import { usePianoRunSession } from '../game-platform/runtime/usePianoRunSession.js';
 import './PianoTetris.scss';
+
+/** Icon and accessible name for each action's staff. */
+export const TETRIS_ACTION_CHROME = {
+  moveLeft: { icon: <IconCaretLeftFilled className="action-icon" />, label: 'Move left' },
+  moveRight: { icon: <IconCaretRightFilled className="action-icon" />, label: 'Move right' },
+  rotateCCW: { icon: <IconRotate className="action-icon" />, label: 'Rotate left' },
+  rotateCW: { icon: <IconRotateClockwise className="action-icon" />, label: 'Rotate right' },
+  hardDrop: { icon: <IconArrowBigDownLine className="action-icon" />, label: 'Drop' },
+  hold: { icon: <IconReplace className="action-icon" />, label: 'Hold piece' },
+};
 
 /**
  * PianoTetris main layout — 6 ActionStaffs flanking the TetrisBoard,
@@ -104,25 +122,28 @@ export function PianoTetris({ activeNotes, gameConfig, onDeactivate, onNoteOn, o
             <span className="piano-tetris__stat-label">SCORE</span>
           </div>
           <ActionStaff
-            action="moveLeft"
+            {...TETRIS_ACTION_CHROME.moveLeft}
             targetPitches={game.targets?.moveLeft ?? []}
             matched={game.matchedActions?.has('moveLeft') ?? false}
             activeNotes={activeNotes}
           />
           <ActionStaff
-            action="rotateCCW"
+            {...TETRIS_ACTION_CHROME.rotateCCW}
             targetPitches={game.targets?.rotateCCW ?? []}
             matched={game.matchedActions?.has('rotateCCW') ?? false}
             activeNotes={activeNotes}
           />
           <ActionStaff
-            action="hold"
+            {...TETRIS_ACTION_CHROME.hold}
             targetPitches={game.targets?.hold ?? []}
             matched={game.matchedActions?.has('hold') ?? false}
             disabled={game.holdUsed}
-            heldPiece={game.heldPiece}
             activeNotes={activeNotes}
-          />
+          >
+            {game.heldPiece && (
+              <span className="action-staff__held-type">{game.heldPiece}</span>
+            )}
+          </ActionStaff>
         </div>
 
         {/* Center board */}
@@ -141,19 +162,19 @@ export function PianoTetris({ activeNotes, gameConfig, onDeactivate, onNoteOn, o
             <span className="piano-tetris__stat-label">LINES</span>
           </div>
           <ActionStaff
-            action="moveRight"
+            {...TETRIS_ACTION_CHROME.moveRight}
             targetPitches={game.targets?.moveRight ?? []}
             matched={game.matchedActions?.has('moveRight') ?? false}
             activeNotes={activeNotes}
           />
           <ActionStaff
-            action="rotateCW"
+            {...TETRIS_ACTION_CHROME.rotateCW}
             targetPitches={game.targets?.rotateCW ?? []}
             matched={game.matchedActions?.has('rotateCW') ?? false}
             activeNotes={activeNotes}
           />
           <ActionStaff
-            action="hardDrop"
+            {...TETRIS_ACTION_CHROME.hardDrop}
             targetPitches={game.targets?.hardDrop ?? []}
             matched={game.matchedActions?.has('hardDrop') ?? false}
             activeNotes={activeNotes}

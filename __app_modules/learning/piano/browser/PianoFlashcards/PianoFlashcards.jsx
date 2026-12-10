@@ -2,7 +2,7 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import { getChildLogger } from '../../../../../frontend/src/lib/logging/singleton.js';
 import { DaylightAPI } from '../../../../../frontend/src/lib/api.mjs';
 import PianoGameHost from '../game-platform/host/PianoGameHost.jsx';
-import { ActionStaff } from '../components/ActionStaff.jsx';
+import { ActionStaff } from '../game-platform/families/bound-action/ActionStaff.jsx';
 import { useFlashcardGame } from './useFlashcardGame.js';
 import { useAutoGameLifecycle } from '../useAutoGameLifecycle.js';
 import { AttemptHistory } from './components/AttemptHistory.jsx';

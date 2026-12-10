@@ -43,6 +43,9 @@ const SFX_TABLE = Object.freeze({
   hit: () => [{ id: 'hit', cue: 'hit' }],
   dodge: () => [{ id: 'dodge', cue: 'dodge' }],
 });
+// Every runner action is one-shot per key press: none repeats on hold.
+const NO_REPEAT_ACTIONS = new Set(['jump', 'duck', 'shoot']);
+
 /** How long the LEVEL UP banner stays up after a real level advance. */
 export const LEVEL_UP_MOMENT_MS = 1500;
 /** How long the death burst plays before the Game Over card. */
@@ -347,7 +350,7 @@ export function useSideScrollerGame(activeNotes, gameConfig) {
 
   // Staff matching
   const staffEnabled = phase === 'PLAYING';
-  const { matchedActions } = useStaffMatching(activeNotes, targets, handleAction, staffEnabled);
+  const { matchedActions } = useStaffMatching(activeNotes, targets, handleAction, staffEnabled, { noRepeat: NO_REPEAT_ACTIONS });
 
   // Release duck when duck action is no longer matched
   useEffect(() => {

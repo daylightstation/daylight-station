@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
+import { isActionMatched } from '../game-platform/families/bound-action/useStaffMatching.js';
 import {
   ACTIONS,
   generateTargets,
-  isActionMatched,
   computeProgression,
   assignChordSizes,
   DEFAULT_PROGRESSION,
-} from '../game-platform/families/bound-action/useStaffMatching.js';
+} from './tetrisTargets.js';
 
 // multiset helper: count occurrences of each value
 function counts(arr) {

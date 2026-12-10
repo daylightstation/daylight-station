@@ -14,13 +14,14 @@ import {
   getGravityMs,
   generateBag,
 } from './tetrisEngine.js';
+import { useStaffMatching } from '../game-platform/families/bound-action/useStaffMatching.js';
 import {
   generateTargets,
-  useStaffMatching,
   computeProgression,
   assignChordSizes,
   ACTIONS,
-} from '../game-platform/families/bound-action/useStaffMatching.js';
+  TETRIS_NO_REPEAT,
+} from './tetrisTargets.js';
 
 // ─── Constants ──────────────────────────────────────────────────
 
@@ -421,7 +422,7 @@ export function useTetrisGame(activeNotes, tetrisConfig) {
   // ─── useStaffMatching integration ───────────────────────────
 
   const staffEnabled = gameState.phase === 'PLAYING';
-  const { matchedActions } = useStaffMatching(activeNotes, targets, handleAction, staffEnabled);
+  const { matchedActions } = useStaffMatching(activeNotes, targets, handleAction, staffEnabled, { noRepeat: TETRIS_NO_REPEAT });
 
   // ─── Ghost Piece (derived) ──────────────────────────────────
 

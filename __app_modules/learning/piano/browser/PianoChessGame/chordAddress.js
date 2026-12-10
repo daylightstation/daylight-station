@@ -4,6 +4,11 @@ import {
   isStaffScheme, squareToStaffAddress, staffToSquare,
   identifyStaffAddress, validateStaffScheme,
 } from './staffAddress.js';
+import {
+  CHORD_QUALITIES, rootPitchClass, chordPitchClasses, chordSymbol, slashSymbol,
+} from '../game-platform/addressing/chordMaterial.js';
+
+export { CHORD_QUALITIES, rootPitchClass, chordPitchClasses, chordSymbol, slashSymbol };
 
 /**
  * Chord addressing: every square on the board is one chord.
@@ -26,30 +31,6 @@ import {
  * down the alphabet. Only file `h` has no natural letter left, so it takes the
  * single flat in the set. That one exception is the whole trick to learning it.
  */
-
-const PITCH_CLASSES = Object.freeze({
-  C: 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, F: 5,
-  'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11,
-});
-
-export const CHORD_QUALITIES = Object.freeze({
-  major: { label: '', name: 'major', intervals: [0, 4, 7] },
-  minor: { label: 'm', name: 'minor', intervals: [0, 3, 7] },
-  sus2: { label: 'sus2', name: 'suspended 2nd', intervals: [0, 2, 7] },
-  sus4: { label: 'sus4', name: 'suspended 4th', intervals: [0, 5, 7] },
-  seventh: { label: '7', name: 'dominant 7th', intervals: [0, 4, 7, 10] },
-  add6: { label: '6', name: 'added 6th', intervals: [0, 4, 7, 9] },
-  diminished: { label: 'dim', name: 'diminished', intervals: [0, 3, 6] },
-  augmented: { label: 'aug', name: 'augmented', intervals: [0, 4, 8] },
-  major7: { label: 'maj7', name: 'major 7th', intervals: [0, 4, 7, 11] },
-  minor7: { label: 'm7', name: 'minor 7th', intervals: [0, 3, 7, 10] },
-  // The 2nd voiced above the octave, which is what a player actually plays and
-  // what the chord is normally called. Its pitch classes reduce to {0,2,4,7} —
-  // the same set the old "add2" spelling addressed, so the board's collision
-  // arithmetic is unchanged by the name.
-  add9: { label: 'add9', name: 'added 9th', intervals: [0, 4, 7, 14] },
-  minor6: { label: 'm6', name: 'minor 6th', intervals: [0, 3, 7, 9] },
-});
 
 /**
  * Files a-g take their own letters; h takes B-flat, the one accidental.
@@ -77,26 +58,6 @@ export const DEFAULT_CHORD_SCHEME = Object.freeze({
   qualities: Object.freeze(['major', 'minor', 'sus4', 'add9', 'seventh', 'add6', 'major7', 'diminished']),
 });
 
-export function rootPitchClass(root) {
-  const pitchClass = PITCH_CLASSES[String(root)];
-  return Number.isInteger(pitchClass) ? pitchClass : null;
-}
-
-/** Pitch classes of a chord, as a sorted set. Order-free, so inversions match. */
-export function chordPitchClasses(root, quality) {
-  const base = rootPitchClass(root);
-  const definition = CHORD_QUALITIES[quality];
-  if (base === null || !definition) return null;
-  return [...new Set(definition.intervals.map((interval) => (base + interval) % 12))].sort((a, b) => a - b);
-}
-
-export function chordSymbol(root, quality) {
-  const definition = CHORD_QUALITIES[quality];
-  return definition ? `${root}${definition.label}` : null;
-}
-
-const PITCH_NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
-
 /**
  * Which note this square wants in the bass, under the scheme's inversion policy.
  *
@@ -123,12 +84,6 @@ export function requiredBass(square, chord, policy = 'any') {
     .slice()
     .sort((a, b) => ((a - rootPc + 12) % 12) - ((b - rootPc + 12) % 12));
   return tones[(file + rank) % tones.length];
-}
-
-/** `Cm` in root position; `Cm/G` when the board wants a specific bass. */
-export function slashSymbol(symbol, bassPc, rootPc) {
-  if (bassPc === null || bassPc === undefined || bassPc === rootPc) return symbol;
-  return `${symbol}/${PITCH_NAMES[((bassPc % 12) + 12) % 12]}`;
 }
 
 export function validateChordScheme(scheme, { qualities: table = CHORD_QUALITIES } = {}) {

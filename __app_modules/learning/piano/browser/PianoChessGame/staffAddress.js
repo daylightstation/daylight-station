@@ -1,4 +1,7 @@
 import { FILES, RANKS, isSquare } from "../../../../../__capabilities/gaming/portable/rulesets/chess/index.mjs";
+import { staffTokenNotes, noteLetter, noteName } from '../game-platform/addressing/staffMaterial.js';
+
+export { staffTokenNotes, noteLetter, noteName };
 
 /**
  * Addressing squares by READING instead of by spelling.
@@ -43,7 +46,6 @@ const BASS = Object.freeze([47, 48, 50, 52, 53, 55, 57, 59]);
  */
 export const SPLIT_MIDI = 60;
 
-export const staffTokenNotes = (token) => (Array.isArray(token) ? token : [token]).filter(Number.isFinite);
 const tokenKey = (token) => staffTokenNotes(token).slice().sort((a, b) => a - b).join(',');
 const scalarScheme = (scheme) => [...(scheme?.roots || []), ...(scheme?.qualities || [])].every(Number.isFinite);
 
@@ -91,22 +93,6 @@ export const DEFAULT_STAFF_SCHEME = Object.freeze({
 });
 
 export const isStaffScheme = (scheme) => scheme?.kind === 'staff';
-
-const LETTERS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-
-/** Letter name of a MIDI note, without its octave — what a badge has room for. */
-export function noteLetter(midi) {
-  if (Array.isArray(midi)) return midi.map(noteLetter).filter(Boolean).join('–');
-  if (!Number.isFinite(midi)) return null;
-  return LETTERS[((midi % 12) + 12) % 12];
-}
-
-/** Letter name with its octave number, for anywhere that has the room. */
-export function noteName(midi) {
-  if (Array.isArray(midi)) return midi.map(noteName).filter(Boolean).join('–');
-  if (!Number.isFinite(midi)) return null;
-  return `${noteLetter(midi)}${Math.floor(midi / 12) - 1}`;
-}
 
 /**
  * Square -> the two notes that address it.

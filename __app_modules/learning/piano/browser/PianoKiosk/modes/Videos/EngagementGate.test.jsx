@@ -15,7 +15,7 @@ vi.mock('../../../PianoFlashcards/flashcardEngine.js', () => ({
 }));
 
 // Render the shared flashcard staff as a stub that surfaces its props.
-vi.mock('../../../components/ActionStaff.jsx', () => ({
+vi.mock('../../../game-platform/families/bound-action/ActionStaff.jsx', () => ({
   ActionStaff: ({ targetPitches, matched }) => (
     <div
       data-testid="action-staff"

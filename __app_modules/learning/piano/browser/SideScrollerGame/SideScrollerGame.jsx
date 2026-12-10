@@ -2,7 +2,8 @@ import { useMemo, useEffect } from 'react';
 import getLogger from '../../../../../frontend/src/lib/logging/Logger.js';
 import { getChildLogger } from '../../../../../frontend/src/lib/logging/singleton.js';
 import PianoGameHost from '../game-platform/host/PianoGameHost.jsx';
-import { ActionStaff } from '../components/ActionStaff.jsx';
+import { ActionStaff } from '../game-platform/families/bound-action/ActionStaff.jsx';
+import { IconArrowBigUpLine, IconArrowBigDownLine, IconCrosshair } from '@tabler/icons-react';
 import { useSideScrollerGame } from './useSideScrollerGame.js';
 import { useAutoGameLifecycle } from '../useAutoGameLifecycle.js';
 import { RunnerCanvas } from './components/RunnerCanvas.jsx';
@@ -14,6 +15,13 @@ import { useMatchRematch } from '../game-platform/host/useMatchRematch.js';
 import { usePianoRunSession } from '../game-platform/runtime/usePianoRunSession.js';
 import { LifeMeter, MomentBanner } from '../game-platform/chrome/index.js';
 import './SideScrollerGame.scss';
+
+/** Icon and accessible name for each action's staff. */
+export const SIDE_SCROLLER_ACTION_CHROME = {
+  jump: { icon: <IconArrowBigUpLine className="action-icon" />, label: 'Jump' },
+  duck: { icon: <IconArrowBigDownLine className="action-icon" />, label: 'Duck' },
+  shoot: { icon: <IconCrosshair className="action-icon" />, label: 'Shoot' },
+};
 
 /** The staff that clears each obstacle type — the one a hint leaves bright. */
 const ACTION_FOR_OBSTACLE = { low: 'jump', high: 'duck', block: 'shoot', block_hard: 'shoot' };
@@ -124,7 +132,7 @@ export function SideScrollerGame({ activeNotes, gameConfig, onDeactivate, onNote
           {/* Jump staff — 45° up-right from player */}
           <div className="side-scroller__staff-above" style={{ left: `${(PLAYER_X + 0.12) * 100}%`, opacity: staffOpacity('jump') }}>
             <ActionStaff
-              action="jump"
+              {...SIDE_SCROLLER_ACTION_CHROME.jump}
               targetPitches={game.targets?.jump ?? []}
               matched={game.matchedActions?.has('jump') ?? false}
               activeNotes={activeNotes}
@@ -134,7 +142,7 @@ export function SideScrollerGame({ activeNotes, gameConfig, onDeactivate, onNote
           {/* Duck staff — 45° down-right from player */}
           <div className="side-scroller__staff-below" style={{ left: `${(PLAYER_X + 0.12) * 100}%`, opacity: staffOpacity('duck') }}>
             <ActionStaff
-              action="duck"
+              {...SIDE_SCROLLER_ACTION_CHROME.duck}
               targetPitches={game.targets?.duck ?? []}
               matched={game.matchedActions?.has('duck') ?? false}
               activeNotes={activeNotes}
@@ -146,7 +154,7 @@ export function SideScrollerGame({ activeNotes, gameConfig, onDeactivate, onNote
           {game.targets?.shoot?.length > 0 && (
             <div className="side-scroller__staff-shoot" style={{ left: `calc(${(PLAYER_X + 0.12) * 100}% + 150px)`, opacity: staffOpacity('shoot') }}>
               <ActionStaff
-                action="shoot"
+                {...SIDE_SCROLLER_ACTION_CHROME.shoot}
                 targetPitches={game.targets.shoot}
                 matched={game.matchedActions?.has('shoot') ?? false}
                 activeNotes={activeNotes}
