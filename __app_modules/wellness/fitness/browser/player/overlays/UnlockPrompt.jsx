@@ -27,6 +27,8 @@ const DEFAULT_TIMEOUT_MS = 10000;
 const STATE_COPY = {
   idle: { title: 'Place finger to unlock', cancelLabel: 'Cancel', waiting: true },
   scanning: { title: 'Place finger to unlock', cancelLabel: 'Cancel', waiting: true },
+  // An admin needs two touches in a row.
+  confirm: { title: 'Touch again to confirm', cancelLabel: 'Cancel', waiting: true },
   granted: { title: 'Access Granted', cancelLabel: 'Close', waiting: false },
   denied: { title: 'Not recognized', cancelLabel: 'Close', waiting: false },
   // Recognized fingerprint, but the person isn't permitted for this lock.
@@ -162,7 +164,7 @@ export default function UnlockPrompt({ open, state, lockLabel, onCancel, timeout
 
 UnlockPrompt.propTypes = {
   open: PropTypes.bool,
-  state: PropTypes.oneOf(['idle', 'scanning', 'granted', 'denied', 'unauthorized']),
+  state: PropTypes.oneOf(['idle', 'scanning', 'confirm', 'granted', 'denied', 'unauthorized']),
   lockLabel: PropTypes.string,
   onCancel: PropTypes.func.isRequired,
   timeoutMs: PropTypes.number,

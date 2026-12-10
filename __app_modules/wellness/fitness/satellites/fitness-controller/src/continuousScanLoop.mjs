@@ -113,13 +113,13 @@ export function createContinuousScanLoop({
           if (result.matched && result.uuid) {
             clearFaults();
             stats.matched += 1;
-            sendBus('biometric.scan', { modality: 'fingerprint', matched: true, uuid: result.uuid });
+            sendBus('biometric.scan', { modality: 'fingerprint', matched: true, uuid: result.uuid, ...(result.scores ? { scores: result.scores } : {}) });
             logger.log?.(`🔐 biometric.scan → matched (uuid=${result.uuid})`);
             await delay(SCAN_SETTLE_MS);
           } else if (result.reason === 'no-match') {
             clearFaults();
             stats.unrecognized += 1;
-            sendBus('biometric.scan', { modality: 'fingerprint', matched: false });
+            sendBus('biometric.scan', { modality: 'fingerprint', matched: false, ...(result.scores ? { scores: result.scores } : {}) });
             logger.log?.('🔐 biometric.scan → sensed, unrecognized');
             await delay(SCAN_SETTLE_MS);
           } else if (result.reason === 'no-templates') {

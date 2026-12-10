@@ -65,7 +65,7 @@ export function IdentityProvider({ children }) {
 
   // Unlock state surface.
   const [activeLock, setActiveLock] = useState(null);
-  const [unlockState, setUnlockState] = useState('idle'); // 'idle'|'scanning'|'granted'|'denied'|'unauthorized'
+  const [unlockState, setUnlockState] = useState('idle'); // 'idle'|'scanning'|'confirm'|'granted'|'denied'|'unauthorized'
   const [unlockedUser, setUnlockedUser] = useState(null);
 
   // Refs read inside the (stable) WS handler to avoid stale closures.
@@ -142,6 +142,14 @@ export function IdentityProvider({ children }) {
     // (1) A modal is open: only the active lock's authorization matters.
     if (lock) {
       lastUnlockActivityRef.current = Date.now();
+      if (msg.confirmRequired) {
+        // An admin's first touch: nothing is granted (not even identity) until
+        // the server sees the same person again.
+        setUnlockedUser(resolvePerson(msg.userId));
+        setUnlockState('confirm');
+        logger().info('unlock-confirm-required', { lock, userId: msg.userId ?? null });
+        return;
+      }
       const recognized = msg.matched === true;
       const authorized = recognized
         && (identifyOnlyRef.current

@@ -37,3 +37,11 @@ test('biometric adapter publishes and correlates delete', async () => {
   deliver({ topic: 'fitness.fingerprint.delete.result', requestId: 'req-1', success: true });
   assert.deepEqual(await promise, { success: true });
 });
+
+test('biometric adapter asks the reader for template quality and correlates it', async () => {
+  const { gateway, broadcasts, deliver } = harness();
+  const promise = gateway.requestQuality();
+  assert.equal(broadcasts[0].topic, 'fitness.fingerprint.quality.request');
+  deliver({ topic: 'fitness.fingerprint.quality.result', requestId: 'req-1', success: true, qualities: { u1: { grade: 'weak' } } });
+  assert.deepEqual(await promise, { success: true, qualities: { u1: { grade: 'weak' } } });
+});

@@ -1,3 +1,15 @@
+# Scorer: the shipped libfprint matches but never reports a score, so build its
+# NBIS bozorth3 matcher (same release as bookworm's libfprint-2-2) as a library.
+FROM node:18-slim AS bz3
+RUN apt-get update && apt-get install -y gcc libc6-dev curl ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /bz3
+RUN curl -fsSL -o libfprint.tar.gz https://gitlab.freedesktop.org/libfprint/libfprint/-/archive/v1.94.5/libfprint-v1.94.5.tar.gz \
+    && echo "111eb8d99a32b670a12647ee2d5303be335d11799f9dd420698953a35f73b96d  libfprint.tar.gz" | sha256sum -c - \
+    && tar xzf libfprint.tar.gz
+COPY src/bz3score.c .
+RUN N=libfprint-v1.94.5/libfprint/nbis \
+    && gcc -O2 -w -shared -fPIC -I$N/include bz3score.c $N/bozorth3/*.c -o libbz3score.so -lm
+
 FROM node:18-slim
 
 # Install system dependencies for ANT+, serial communication, and Bluetooth.
@@ -32,6 +44,8 @@ RUN apt-get update && apt-get install -y \
     g++ \
     curl \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=bz3 /bz3/libbz3score.so /usr/local/lib/libbz3score.so
 
 # Create app directory
 WORKDIR /usr/src/app

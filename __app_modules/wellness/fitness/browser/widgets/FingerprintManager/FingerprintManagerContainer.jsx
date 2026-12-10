@@ -134,6 +134,12 @@ export default function FingerprintManagerContainer({ onClose }) {
           const enrolled = u.fingerprints.map((f) => f.finger);
           const count = enrolled.length;
           const avatarSrc = DaylightMediaPath(`static/img/users/${u.username}`);
+          const quality = Object.fromEntries(u.fingerprints.filter((f) => f.quality).map((f) => [f.finger, f.quality]));
+          const clash = u.fingerprints.find((f) => f.quality?.resembles);
+          const weak = u.fingerprints.filter((f) => f.quality?.grade === 'weak').length;
+          const advice = clash
+            ? `${fingerLabel(clash.finger)} looks like ${users.find((x) => x.username === clash.quality.resembles)?.displayName || clash.quality.resembles}’s — remove it`
+            : weak ? `${weak} weak — remove and enroll again` : null;
           return (
             <li key={u.username} className={`fp-card${count ? ' fp-card--enrolled' : ''}`}>
               <div className="fp-card__id">
@@ -155,6 +161,7 @@ export default function FingerprintManagerContainer({ onClose }) {
                   <span className="fp-card__count">
                     {count === 0 ? 'No fingerprints yet' : `${count} ${count === 1 ? 'print' : 'prints'} enrolled`}
                   </span>
+                  {advice ? <span className="fp-card__advice">{advice}</span> : null}
                   <button
                     type="button"
                     className="fp-card__add"
@@ -170,6 +177,7 @@ export default function FingerprintManagerContainer({ onClose }) {
                 size="md"
                 interactive
                 enrolled={enrolled}
+                quality={quality}
                 onFingerTap={onFingerTap(u)}
                 className="fp-card__hands"
               />

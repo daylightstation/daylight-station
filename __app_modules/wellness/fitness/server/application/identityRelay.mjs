@@ -11,6 +11,13 @@ export const ADMIN_LOCK = 'admin';
 
 const DEFAULT_PENDING_TTL_MS = 30000;
 
+// A scan is credited to a person only when their best score leads everyone else's
+// by this much. The reader reports scores; it can only be refused here, never
+// reassigned to someone it did not name.
+const MIN_LEAD = 10;
+// How long the first of an admin's two touches waits for the second.
+const DEFAULT_ADMIN_CONFIRM_MS = 10000;
+
 // Scanner-abuse auto-lockdown defaults (overridable via fitness.yml emergency.abuse).
 const DEFAULT_ABUSE_THRESHOLD = 3;
 const DEFAULT_ABUSE_WINDOW_SEC = 30;
@@ -40,6 +47,17 @@ export function buildFingerprintIdentityIndex(profiles) {
     }
   }
   return index;
+}
+
+/** Best score per person, highest first. Unfiled prints stay separate entries. */
+export function scoresByPerson(scores, index) {
+  const best = new Map();
+  for (const entry of Array.isArray(scores) ? scores : []) {
+    const userId = index[entry?.uuid]?.userId ?? null;
+    if (!Number.isFinite(entry?.score)) continue;
+    best.set(userId, Math.max(entry.score, best.get(userId) ?? 0));
+  }
+  return [...best].map(([userId, score]) => ({ userId, score })).sort((a, b) => b.score - a.score);
 }
 
 export function buildAuthz(username, fitnessConfig) {
@@ -80,6 +98,8 @@ export function createIdentityRelay({
   now = () => Date.now(),
   pendingTtlMs = DEFAULT_PENDING_TTL_MS,
   adminSessionTtlMs = DEFAULT_ADMIN_SESSION_TTL_MS,
+  requireAdminConfirm = false,
+  adminConfirmMs = DEFAULT_ADMIN_CONFIRM_MS,
   logger = console,
 }) {
   if (!identityChannel?.identityDetected || !identityChannel?.emergencyCeremony || !identityChannel?.onScan) {
@@ -93,6 +113,7 @@ export function createIdentityRelay({
   let abuseSuppressUntil = 0;  // ms; ignore failed scans until this time after a trip
   let armed = null;     // { userId, at } — abuse lockdown armed for commit
   let armTimer = null;  // scheduler handle for the server-side fallback commit
+  let awaitingConfirm = null; // { userId, at } — an admin's first touch
 
   function emitUnrecognized(modality, at) {
     identityChannel.identityDetected({
@@ -186,22 +207,45 @@ export function createIdentityRelay({
   function handleScan(message) {
     const at = now();
     const modality = message.modality || 'fingerprint';
+    const index = buildFingerprintIdentityIndex(userService?.getAllProfiles?.() || {});
+    const scores = scoresByPerson(message.scores, index);
+    const evidence = message.scores ? { scores } : {};
+    const previous = awaitingConfirm;
+    awaitingConfirm = null; // only an unbroken pair of touches confirms
     if (!message.matched || !message.uuid) {
       emitUnrecognized(modality, at);
-      logger.debug?.('identity.unrecognized', { modality });
+      logger.info?.('identity.unrecognized', { modality, ...evidence });
       recordScanOutcome(true, at);
       return;
     }
-    const index = buildFingerprintIdentityIndex(userService?.getAllProfiles?.() || {});
     const entry = index[message.uuid];
     if (!entry) {
       emitUnrecognized(modality, at);
-      logger.warn?.('identity.unknown_uuid', { modality });
+      logger.warn?.('identity.unknown_uuid', { modality, ...evidence });
       recordScanOutcome(true, at);
+      return;
+    }
+    const own = scores.find((s) => s.userId === entry.userId)?.score;
+    const rival = scores.find((s) => s.userId !== entry.userId)?.score;
+    if (own != null && rival != null && own - rival < MIN_LEAD) {
+      // Not counted as abuse: an honest finger can read as two people.
+      emitUnrecognized(modality, at);
+      logger.warn?.('identity.ambiguous', { modality, finger: entry.finger, scores });
       return;
     }
     const fitnessConfig = loadFitnessConfig?.() || {};
     const authz = buildAuthz(entry.userId, fitnessConfig);
+    if (requireAdminConfirm && authz.admin
+        && !(previous?.userId === entry.userId && at - previous.at <= adminConfirmMs)) {
+      awaitingConfirm = { userId: entry.userId, at };
+      identityChannel.identityDetected({
+        modality, matched: true, userId: entry.userId, finger: entry.finger,
+        authz: { admin: false, locks: [] }, confirmRequired: true, at,
+      });
+      logger.info?.('identity.confirm_required', { userId: entry.userId, finger: entry.finger, ...evidence });
+      recordScanOutcome(false, at);
+      return;
+    }
     // Admin IS the emergency authority: the same scan stamps both the short-lived
     // pending detection (consumed by /emergency/{commit,abort,release}) and the
     // longer admin session (manage operations).
@@ -225,7 +269,7 @@ export function createIdentityRelay({
     }
     emitIdentity();
     logger.info?.('identity.detected', {
-      userId: entry.userId, finger: entry.finger, admin: authz.admin, locks: authz.locks.length,
+      userId: entry.userId, finger: entry.finger, admin: authz.admin, locks: authz.locks.length, ...evidence,
     });
     // Backend consumers (economy intents) see every recognized match. A scan a
     // consumer was waiting for is legitimate even when the person holds no locks:

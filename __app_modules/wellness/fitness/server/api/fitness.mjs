@@ -127,6 +127,10 @@ function sendFingerprintOutcome(res, outcome) {
     case 'duplicate_finger':
       return res.status(409).json({ error: 'duplicate-finger', registeredTo: outcome.registeredTo });
     case 'enrollment_failed':
+      // A print refused for quality is the operator's to retry, not a fault.
+      if (['low-quality', 'unconfirmed'].includes(outcome.reason)) {
+        return res.status(422).json({ error: 'enroll-failed', reason: outcome.reason });
+      }
       return sendInternalError(res, { error: 'enroll-failed', ...(outcome.reason !== undefined && { reason: outcome.reason }) });
     case 'deletion_failed':
       return sendInternalError(res, { error: 'delete-failed', ...(outcome.reason !== undefined && { reason: outcome.reason }) });
@@ -1498,7 +1502,7 @@ export function createFitnessRouter(config) {
   router.get('/fingerprints', asyncHandler(async (req, res) => {
     const householdId = req.query.household || defaultHouseholdId;
     if (!manageAccess) return res.status(503).json({ error: 'manage-access-unavailable' });
-    res.json(manageAccess.listFingerprints(householdId));
+    res.json(await manageAccess.listFingerprintsWithQuality(householdId));
   }));
 
   /**

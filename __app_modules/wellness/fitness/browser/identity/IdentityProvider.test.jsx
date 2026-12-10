@@ -282,3 +282,16 @@ test.each(['chime', 'safety cap'])('an old %s cannot grant a later game after ca
     vi.useRealTimers();
   }
 });
+
+test('an admin’s first touch grants nothing and asks for a second', async () => {
+  let api; const view = render(<IdentityProvider><Probe onReady={(x) => { api = x; }} /></IdentityProvider>);
+  for (const options of [{ adminOnly: true }, { identifyOnly: true }]) {
+    let verdict; act(() => { api.registerUnlock('emulator', options).then((v) => { verdict = v; }); });
+    emit({ matched: true, userId: 'kc', confirmRequired: true, authz: { admin: false, locks: [] } });
+    expect(view.container.textContent).toBe('confirm');
+    expect(verdict).toBeUndefined();
+    emit({ matched: true, userId: 'kc', authz: { admin: true, locks: ['admin'] } });
+    await waitFor(() => expect(verdict).toEqual({ matched: true, userId: 'kc' }));
+    act(() => { api.clearUnlock(); });
+  }
+});

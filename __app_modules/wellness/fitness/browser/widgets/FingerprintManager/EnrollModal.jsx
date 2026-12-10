@@ -9,6 +9,7 @@ let _logger;
 const logger = () => (_logger ??= getLogger().child({ component: 'fingerprint-enroll' }));
 
 const FALLBACK_AVATAR = '/media/static/img/users/user';
+const TEST_TOUCHES = 2;
 
 // Turn a backend failure into one actionable line. The most common failure is
 // the self/admin verify scan not matching (a tired/overheated reader, or a
@@ -19,6 +20,12 @@ function friendlyError(result) {
   if (raw.includes('duplicate')) {
     const who = rawError.match(/"registeredTo":"([^"]+)"/)?.[1] || 'another person';
     return `That fingerprint is already registered to ${who}. Each finger can belong to only one person.`;
+  }
+  if (raw.includes('low-quality')) {
+    return 'The scans didn’t agree with each other, so nothing was saved. Dry the finger, press it flat and centred, or pick another finger.';
+  }
+  if (raw.includes('unconfirmed')) {
+    return 'The test touches didn’t match the new print, so nothing was saved. Try again.';
   }
   if (raw.includes('verify-failed')) {
     return 'Couldn’t verify the finger (reader hiccup). Try again — nothing was saved.';
@@ -67,7 +74,8 @@ export function EnrollModal({
   useWebSocketSubscription('fitness.enroll.progress', (msg) => {
     if (!msg || msg.clientToken !== clientToken) return;
     logger().debug('enroll.progress', { username, finger, stage: msg.stage, stagesTotal: msg.stagesTotal });
-    setProgress({ stage: msg.stage, stagesTotal: msg.stagesTotal });
+    // A repeated count means the last touch was not kept.
+    setProgress((prev) => ({ stage: msg.stage, stagesTotal: msg.stagesTotal, stalled: prev?.stage === msg.stage }));
   }, [clientToken]);
 
   const start = async () => {
@@ -93,9 +101,17 @@ export function EnrollModal({
   const retry = () => { logger().info('enroll.retry', { username, finger }); setPhase('pick'); };
   const cancel = () => { logger().info('enroll.cancel', { username, finger, phase }); onCancel?.(); };
 
-  const stagesTotal = progress?.stagesTotal || 6;
+  const stagesTotal = progress?.stagesTotal || 7;
   const stage = progress?.stage || 0;
   const name = displayName || username;
+  // The last TEST_TOUCHES stages prove the finished print.
+  const testing = stage >= stagesTotal - TEST_TOUCHES;
+  const meta = (() => {
+    if (!progress) return 'Verifying… place the same finger repeatedly when prompted';
+    if (testing) return `Test touch — lift and press again (${stage} of ${stagesTotal})`;
+    if (progress.stalled) return `That one didn’t match the others — lift, press flat (${stage} of ${stagesTotal})`;
+    return `Capture ${stage} of ${stagesTotal} — lift and press again`;
+  })();
 
   return (
     <div className={`fp-enroll fp-enroll--${phase}`} role="dialog" aria-modal="true" aria-label={`Enroll fingerprint for ${name}`}>
@@ -147,9 +163,7 @@ export function EnrollModal({
               ))}
             </div>
             <p className="fp-enroll__scan-meta">
-              {stage > 0
-                ? `Capture ${stage} of ${stagesTotal} — lift and press again`
-                : 'Verifying… place the same finger repeatedly when prompted'}
+              {meta}
             </p>
             <button type="button" className="fp-btn fp-btn--ghost" onClick={cancel}>Cancel</button>
           </div>

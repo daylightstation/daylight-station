@@ -108,6 +108,38 @@ export class ManageAccess {
   }
 
   /**
+   * The same list with each print's quality from the reader. A print the reader
+   * cannot score (or a reader that does not answer) is listed without one.
+   */
+  async listFingerprintsWithQuality(householdId) {
+    const list = this.listFingerprints(householdId);
+    let qualities = {};
+    try {
+      const result = await this.#resolveManageService?.()?.requestQuality?.();
+      if (result?.success) qualities = result.qualities || {};
+      else this.#logger.warn?.('fitness.fingerprint.quality.unavailable', { reason: result?.error ?? null });
+    } catch (err) {
+      this.#logger.warn?.('fitness.fingerprint.quality.unavailable', { reason: err?.message });
+    }
+    const index = buildFingerprintIdentityIndex(this.#userService?.getAllProfiles?.() || {});
+    return list.map((user) => {
+      const prints = (this.#userService?.getProfile?.(user.username)?.identities?.fingerprints || [])
+        .filter((f) => !f.simulated);
+      return {
+        ...user,
+        fingerprints: user.fingerprints.map((entry, i) => {
+          const found = qualities[prints[i]?.id];
+          if (!found) return entry;
+          const { collidesWith, ...quality } = found;
+          // Their own other finger resembling it is harmless; say nothing.
+          const owner = index[collidesWith]?.userId;
+          return { ...entry, quality: { ...quality, ...(owner && owner !== user.username ? { resembles: owner } : {}) } };
+        }),
+      };
+    });
+  }
+
+  /**
    * Fingerprint candidate gallery for an emergency release: every admin's enrolled
    * prints, deduped by uuid. `admin` here is authoritative via buildAuthz (config
    * `users.admin`), the same authority that stamps an emergency `pending` detection

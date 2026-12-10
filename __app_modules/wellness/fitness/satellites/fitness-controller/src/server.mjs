@@ -103,8 +103,8 @@ function runIdentifyScan(uuids, { signal }) {
     { timeoutMs: 20000, signal },
   )
     .then((result) => (result?.matched && result.uuid
-      ? { matched: true, uuid: result.uuid }
-      : { matched: false, reason: result?.reason || 'no-match' }))
+      ? { matched: true, uuid: result.uuid, scores: result.scores }
+      : { matched: false, reason: result?.reason || 'no-match', scores: result?.scores }))
     .catch((err) => (signal?.aborted
       ? { matched: false, reason: 'preempted' }
       : { matched: false, reason: 'identify-error', error: err.message }));
@@ -119,10 +119,10 @@ function runContinuousIdentify({ signal }) {
   return runFingerprintHelper(['identify', '--timeout', String(IDENTIFY_WINDOW_S)],
     { timeoutMs: (IDENTIFY_WINDOW_S + 20) * 1000, signal })
     .then((r) => (r && r.matched && r.uuid)
-      ? { matched: true, uuid: r.uuid }
+      ? { matched: true, uuid: r.uuid, scores: r.scores }
       // Carry the helper's error through (e.g. the underlying GLib/USB message) so
       // the scan loop logs WHY identify failed instead of a blind 'identify-error'.
-      : { matched: false, reason: (r && r.reason) || 'no-match', error: r && r.error })
+      : { matched: false, reason: (r && r.reason) || 'no-match', error: r && r.error, scores: r && r.scores })
     .catch((err) => (signal && signal.aborted)
       ? { matched: false, reason: 'cancelled' }
       : { matched: false, reason: 'identify-error', error: err.message });
@@ -379,9 +379,9 @@ async function handleWebSocketMessage(data) {
           kind: 'enroll',
           preempts: ['scan'],
           exec: ({ signal }) => runFingerprintHelper(
-            ['enroll', '--uuid', uuid, '--finger', finger],
+            ['enroll', '--uuid', uuid, '--finger', finger, '--timeout', '150'],
             {
-              timeoutMs: 120000,
+              timeoutMs: 170000,
               signal,
               onStderr: (line) => {
                 const m = line.match(/capture\s+(\d+)\/(\d+)/i);
@@ -406,6 +406,21 @@ async function handleWebSocketMessage(data) {
           const err = result?.error || result?.reason || 'enroll-failed';
           sendBus('fitness.enroll.result', { requestId, success: false, error: err });
           console.log(`🔐 Enroll result sent (failed: ${err}) for requestId=${requestId}`);
+        }
+        return;
+      }
+
+      // Quality request: score every stored template (no reader needed, so it
+      // does not go through the arbiter or interrupt the scan loop).
+      if (message.topic === 'fitness.fingerprint.quality.request') {
+        const { requestId } = message;
+        try {
+          const result = FINGERPRINT_SIM_ACTIVE ? { qualities: {} } : await runFingerprintHelper(['quality']);
+          if (!result?.qualities) throw new Error(result?.error || 'no qualities');
+          sendBus('fitness.fingerprint.quality.result', { requestId, success: true, qualities: result.qualities });
+        } catch (err) {
+          sendBus('fitness.fingerprint.quality.result', { requestId, success: false, error: err.message });
+          console.error(`❌ Quality request failed: ${err.message}`);
         }
         return;
       }
@@ -443,7 +458,7 @@ const websocketSupervisor = createWebSocketSupervisor({
   onOpen: (ws) => {
     websocketClient = ws;
     logToStore('info', 'fitness.transport.connected', { ...serviceIdentity, bootId: dataPathHealth.snapshot().bootId });
-    for (const topic of ['fitness.unlock.request', 'fitness.enroll.request', 'fitness.fingerprint.delete.request', 'bt.pair.request', 'bt.remove', 'bt.scan.request', 'bt.inventory.request']) {
+    for (const topic of ['fitness.unlock.request', 'fitness.enroll.request', 'fitness.fingerprint.delete.request', 'fitness.fingerprint.quality.request', 'bt.pair.request', 'bt.remove', 'bt.scan.request', 'bt.inventory.request']) {
       ws.send(JSON.stringify({ type: 'bus_command', action: 'subscribe', topic }));
     }
     console.log('🔐 Subscribed to unlock / enroll / delete / bt.pair / bt.remove / bt.scan / bt.inventory request topics');

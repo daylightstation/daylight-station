@@ -73,6 +73,26 @@
   }
 }
 
+// Quality, as measured by the reader: colour for the grade, a ring segment per
+// stored scan that agrees with another.
+.fp-tip--strong { --fp-grade: #2ee06a; }
+.fp-tip--fair { --fp-grade: #fbbf24; }
+.fp-tip--weak { --fp-grade: #ff5d5d; }
+.fp-tip--strong, .fp-tip--fair, .fp-tip--weak {
+  &.fp-tip--enrolled .fp-tip__glyph { color: var(--fp-grade); filter: none; }
+}
+
+.fp-meter {
+  position: absolute;
+  inset: -26%;
+  width: 152%;
+  height: 152%;
+  pointer-events: none;
+
+  &__seg { fill: none; stroke: #4b5670; stroke-width: 4.5; }
+  &__seg--on { stroke: var(--fp-grade); }
+}
+
 // Interactive (picker / roster) tips are buttons with generous hit areas.
 button.fp-tip {
   cursor: pointer;
