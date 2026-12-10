@@ -460,7 +460,9 @@ const RAILS={status:'.piano-learn-lab__toolbar',prompt:'.piano-learn-lab__prompt
 const railBoxes=(page)=>page.evaluate((map)=>Object.fromEntries(Object.entries(map).map(([name,sel])=>{const el=document.querySelector(sel);const b=el?.getBoundingClientRect();return[name,b?[Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)]:null];})),RAILS);
 // The prompt slot is as wide as what it shows (2026-11-29): its right edge, top and height hold in every state,
 // its width follows the cue or the count and the heading gives way. Every other box holds exactly.
-const rails=async(page)=>{const r=await railBoxes(page);return r.prompt?{...r,prompt:[r.prompt[0]+r.prompt[2],r.prompt[1],r.prompt[3]]}:r;};
+// The right edge is rounded from the unrounded box: the status line's poster is 2:3 at the line's height (34.67 px), so the
+// slot's left edge is fractional, and round(x) + round(width) moved by a pixel whenever the width changed.
+const rails=async(page)=>{const r=await railBoxes(page);if(!r.prompt)return r;const right=await page.locator(RAILS.prompt).evaluate(el=>Math.round(el.getBoundingClientRect().right));return{...r,prompt:[right,r.prompt[1],r.prompt[3]]};};
 const within=(inner,outer)=>inner[0]>=outer[0]&&inner[1]>=outer[1]&&inner[0]+inner[2]<=outer[0]+outer[2]&&inner[1]+inner[3]<=outer[1]+outer[3];
 const overlaps=(a,b)=>a[0]<b[0]+b[2]&&b[0]<a[0]+a[2]&&a[1]<b[1]+b[3]&&b[1]<a[1]+a[3];
 const boxOf=(page,sel)=>page.locator(sel).first().evaluate(el=>{const b=el.getBoundingClientRect();return[Math.round(b.x),Math.round(b.y),Math.round(b.width),Math.round(b.height)];});
