@@ -7,13 +7,10 @@ import { resolveAddressing } from '../game-platform/addressing/resolveAddressing
  * HALF THE BOARD WAS UNREACHABLE, AND IT LOOKED LIKE A BROKEN PIANO.
  *
  * A dyad axis is eight two-note shapes over a pool that spans an octave
- * INCLUSIVE, so its last slot is the octave of its first: the top four cards
- * come out as octave transpositions of the bottom four. E4+B4 and B4+E5 are
+ * INCLUSIVE, so its last slot is the octave of its first. C4+G4 and C5+G5 are
  * different cards on the staff, and were the same key to the matcher, which
- * compared pitch-class sets and took the first hit.
- *
- * Four of eight files and four of eight ranks therefore answered for nothing,
- * and only sixteen of sixty-four squares could be addressed at all.
+ * compared pitch-class sets and took the first hit, so the upper card answered
+ * for nothing.
  */
 const dyadScheme = () => buildScheme(
   resolveAddressing({ game: { vocabulary: 'staff', texture: 'dyad', x: { tier: 2 }, y: { tier: 2 } } }),
@@ -28,8 +25,8 @@ describe('a dyad axis that contains its own octave', () => {
     const keys = scheme.roots.map(pc);
     expect(new Set(keys).size).toBeLessThan(keys.length);
     // ...and they are genuinely different cards: distinct pitches, an octave apart.
-    expect(scheme.roots[2]).toEqual([64, 71]);   // E4 + B4
-    expect(scheme.roots[6]).toEqual([71, 76]);   // B4 + E5
+    expect(scheme.roots[0]).toEqual([60, 67]);   // C4 + G4
+    expect(scheme.roots[7]).toEqual([72, 79]);   // C5 + G5
   });
 
   it('gives each of the eight files its own slot when played exactly', () => {
@@ -43,13 +40,13 @@ describe('a dyad axis that contains its own octave', () => {
   });
 
   it('reaches the upper card of the colliding pair — the one that could not be played', () => {
-    // B4+E5 over the first rank. Before the fix this resolved to file 2 (E4+B4),
+    // C5+G5 over the first rank. Before the fix this resolved to file a (C4+G4),
     // so the square a child was reading correctly was addressed by somebody else.
-    const { square } = identifyStaffAddress([...scheme.roots[6], ...scheme.qualities[0]], scheme);
-    const { square: lower } = identifyStaffAddress([...scheme.roots[2], ...scheme.qualities[0]], scheme);
+    const { square } = identifyStaffAddress([...scheme.roots[7], ...scheme.qualities[0]], scheme);
+    const { square: lower } = identifyStaffAddress([...scheme.roots[0], ...scheme.qualities[0]], scheme);
     expect(square).not.toBe(lower);
-    expect(square[0]).toBe('g');
-    expect(lower[0]).toBe('c');
+    expect(square[0]).toBe('h');
+    expect(lower[0]).toBe('a');
   });
 
   it('addresses all sixty-four squares, not sixteen', () => {
@@ -67,11 +64,10 @@ describe('a dyad axis that contains its own octave', () => {
     // The whole shape an octave high. It matches no card exactly, shares its
     // letters with two, and lands on the nearer — never on whichever was dealt
     // first. This is the same nearness rule the single-note axis has always had.
-    const octaveUp = scheme.roots[6].map((n) => n + 12);
-    expect(staffAxisMatch([...octaveUp, ...scheme.qualities[0]], scheme).file).toBe(6);
-    // The lower card's octave-up lands on the nearer of the two as well, which
-    // here is the upper card — nearness, not deal order, and that is the point.
-    expect(staffAxisMatch([...scheme.roots[2].map((n) => n + 12), ...scheme.qualities[0]], scheme).file).toBe(6);
+    const octaveUp = scheme.roots[7].map((n) => n + 12);
+    expect(staffAxisMatch([...octaveUp, ...scheme.qualities[0]], scheme).file).toBe(7);
+    // And a shape only one card claims is that card, an octave up or not.
+    expect(staffAxisMatch([...scheme.roots[2].map((n) => n + 12), ...scheme.qualities[0]], scheme).file).toBe(2);
     // Downward has no case to test: an octave below the treble axis is under
     // the split, so those notes name a RANK, which is the split doing its job
     // and not this tiebreak failing.

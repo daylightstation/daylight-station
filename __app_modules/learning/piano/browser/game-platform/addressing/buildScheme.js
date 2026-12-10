@@ -1,4 +1,5 @@
 import { shuffle } from "../../../../../../__capabilities/gaming/portable/mechanics/random.mjs";
+import { DEFAULT_BLACK_KEY_SPELLING } from '../../../../../../__capabilities/music-notation/browser/model/pitch.js';
 import { materialFor } from './resolveAddressing.js';
 import { validateChordScheme } from '../../PianoChessGame/chordAddress.js';
 import { validateStaffScheme } from '../../PianoChessGame/staffAddress.js';
@@ -67,27 +68,36 @@ export function schemeFor(resolved, { size = 8, seed = 0, fallback = null } = {}
 /** How many notes each texture puts on a card. */
 const TEXTURE_DEGREES = Object.freeze({ single: 1, dyad: 2, triad: 3 });
 
+/** C D E F G A B. */
+const NATURAL_PCS = Object.freeze([0, 2, 4, 5, 7, 9, 11]);
+const pitchClass = (midi) => ((midi % 12) + 12) % 12;
+/** The line or space a pitch is drawn on, in the staff's own spelling. */
+const letterOf = (midi) => {
+  const pc = pitchClass(midi);
+  const natural = DEFAULT_BLACK_KEY_SPELLING[pc] === 'sharp' ? pc - 1
+    : DEFAULT_BLACK_KEY_SPELLING[pc] === 'flat' ? pc + 1 : pc;
+  return NATURAL_PCS.indexOf(natural);
+};
+
 /**
- * The shape a slot is read as, built from the axis's OWN pitch material.
+ * The shape a slot is read as: a triad is three notes stacked in thirds on the
+ * page, a dyad is a fifth.
  *
- * This used to stack fixed SEMITONE intervals — `[0, 7]` for a dyad, `[0, 4, 7]`
- * for a triad — and that quietly made two things impossible.
+ * Counted in NOTE LETTERS from the root, never in semitones and never in places
+ * along the pool. Fixed semitones put sharps on a naturals axis and F♯ into F
+ * major. Pool places assume the pool is exactly one scale per octave, and none
+ * of the tiers is: the one-octave tiers list C twice (B stacked to B-C-E), the
+ * five-finger tier stops at G (D-F-C), and the chromatic tier counts semitones
+ * (C-D-E).
  *
- * A naturals axis could not stay natural: a perfect fifth below bass B2 is E♭2,
- * so "dyads, no sharps or flats yet" was not a rung anybody could be put on. And
- * a diatonic tier came out wrong in the other direction: `[0, 4, 7]` is a MAJOR
- * triad by construction, so an F-major axis sprouted F♯ and C♯ that are not in
- * the key the tier exists to teach.
+ * The note on each letter comes from the tier: a tier that only has the altered
+ * one (B♭ in F major) uses it; a tier that has both takes whichever makes the
+ * fifth perfect or the third major or minor, the natural first; a letter the
+ * tier leaves out is natural. So the interval still varies with the degree (B-F
+ * is a diminished fifth), which is the thing being read.
  *
- * Built by scale DEGREE instead — walk the pool by index, taking every other
- * slot (root, third, fifth) — and every note of every shape is drawn from the
- * tier's own set by construction. A naturals tier yields naturals-only dyads and
- * triads; tier 3's single accidental stays the only accidental on the board. The
- * interval therefore varies with the degree, a fifth here and a diminished fifth
- * there, which is the thing being read rather than a defect in it.
- *
- * Indices off either end wrap by the octave, so the axis's lowest slot still has
- * a third and a fifth beneath it.
+ * Treble stacks upward from the root. Bass stacks downward, so the slot's own
+ * note is the top of the shape.
  *
  * @param {number} index slot on the axis
  * @param {number[]} pool the tier's pitch material for this axis, low to high
@@ -97,16 +107,24 @@ const TEXTURE_DEGREES = Object.freeze({ single: 1, dyad: 2, triad: 3 });
 export function diatonicStaffShape(index, pool, texture = 'single', upper = true) {
   const degrees = TEXTURE_DEGREES[texture] ?? 1;
   if (degrees === 1 || !pool.length) return pool[index];
-  // A dyad is the root and its fifth — degrees 0 and 4 — not the root and its
-  // third. The fifth is the interval a hand finds without looking.
-  const steps = degrees === 3 ? [0, 2, 4] : [0, 4];
-  const notes = steps.map((step) => {
-    const target = upper ? index + step : index - step;
-    const octaves = Math.floor(target / pool.length);
-    const wrapped = ((target % pool.length) + pool.length) % pool.length;
-    return pool[wrapped] + octaves * 12;
+  const root = pool[index];
+  const direction = upper ? 1 : -1;
+  const inTier = new Set(pool.map(pitchClass));
+  const rootLetter = letterOf(root);
+  // A dyad is the root and its fifth, not the root and its third: the fifth is
+  // the interval a hand finds without looking.
+  const steps = degrees === 3 ? [2, 4] : [4];
+  const others = steps.map((step) => {
+    const natural = NATURAL_PCS[(((rootLetter + direction * step) % 7) + 7) % 7];
+    const altered = [natural - 1, natural + 1].map(pitchClass)
+      .filter((pc) => inTier.has(pc) && letterOf(pc) === NATURAL_PCS.indexOf(natural));
+    const choices = altered.length && !inTier.has(natural) ? altered : [natural, ...altered];
+    const distance = (pc) => pitchClass(direction * (pc - root));
+    const clean = step === 4 ? [7] : [3, 4];
+    const chosen = choices.find((pc) => clean.includes(distance(pc))) ?? choices[0];
+    return root + direction * distance(chosen);
   });
-  return notes.sort((a, b) => a - b);
+  return [root, ...others].sort((a, b) => a - b);
 }
 
 function axisValues(vocabulary, axis, config, size, seed, clefs, texture = 'single') {
