@@ -646,6 +646,11 @@ hand, and does not give a slot the same prompt twice running.
 
 ### Board staff shapes
 
+A triad is stacked in thirds on the page and a dyad is a fifth, counted in note letters from the
+slot's own note (the bottom of a treble shape, the top of a bass shape). The tier decides which
+note each letter means: F major uses B♭, and a letter the tier leaves out is natural. The same
+shapes serve every board and the reading prompts of the action games.
+
 Staff pressure ends in dyad and triad address tokens. Each token is validated as one to three
 distinct MIDI notes within a perfect fifth, and the two board axes must occupy disjoint registers.
 Recognition requires the exact union of the file and rank shapes. This keeps every shape playable
