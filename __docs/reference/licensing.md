@@ -210,7 +210,7 @@ Someone forks with intent to "take over" the project.
 
 ## Trademark
 
-"DaylightStation" and the Daylight Station logo are trademarks. The MIT license grants rights to the code, not the name or branding.
+"Daylight Station" and the Daylight Station logo are trademarks. The MIT license grants rights to the code, not the name or branding. See [TRADEMARK.md](../../TRADEMARK.md).
 
 Forks should use a different name. This is standard practice (e.g., Firefox vs. Iceweasel, Chrome vs. Chromium).
 

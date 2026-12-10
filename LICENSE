@@ -1,4 +1,4 @@
-# MIT License
+MIT License
 
 Copyright (c) 2026 Kevin Kern
 
@@ -19,17 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-## Supporter Program
-
-The software is free. Supporting the project is voluntary.
-
-For details on the optional supporter program (badges, verification, community access),
-see [__docs/reference/licensing.md](__docs/reference/licensing.md).
-
-## Trademark
-
-"DaylightStation" and the Daylight Station logo are trademarks. Forks should use
-a different name.
