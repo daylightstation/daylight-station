@@ -166,17 +166,20 @@ final class ParentMenu {
         LinearLayout head = new LinearLayout(a);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        if (centred) head.addView(new View(a), new LinearLayout.LayoutParams(Space.px(a, 48), Space.px(a, 48)));
+        if (centred) head.addView(new View(a), new LinearLayout.LayoutParams(Space.px(a, 64), Space.px(a, 64)));
         TextView t = theme.text(a, title, DaylightTheme.Type.HEADLINE, theme.ink, true);
         if (centred) t.setGravity(Gravity.CENTER);
         head.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView x = theme.text(a, "✕", DaylightTheme.Type.TITLE, theme.inkMuted, false);
+        // On a centred (pad-sized) sheet Close is a filled circle in scale with the keys under it.
+        int xSize = centred ? 64 : 48;
+        TextView x = theme.text(a, "✕", centred ? DaylightTheme.Type.HEADLINE : DaylightTheme.Type.TITLE,
+                centred ? theme.ink : theme.inkMuted, false);
         x.setGravity(Gravity.CENTER);
         x.setContentDescription("Close");
-        x.setBackground(theme.pressable(DaylightTheme.round(0x00000000, Space.px(a, 24))));
+        x.setBackground(theme.pressable(DaylightTheme.round(centred ? theme.surfaceVariant : 0x00000000, Space.px(a, xSize / 2))));
         UiTelemetry.tag(x, "home.parent.close");
         x.setOnClickListener(v -> close());
-        head.addView(x, new LinearLayout.LayoutParams(Space.px(a, 48), Space.px(a, 48)));
+        head.addView(x, new LinearLayout.LayoutParams(Space.px(a, xSize), Space.px(a, xSize)));
         return head;
     }
 
@@ -323,8 +326,10 @@ final class ParentMenu {
         keys.setUseDefaultMargins(false);
         int size = Space.px(a, keySize), gap = Space.px(a, keyGap);
         for (String k : CodePad.KEYS) {
-            boolean delete = CodePad.DELETE.equals(k);
-            TextView key = theme.text(a, delete ? "⌫" : k, delete ? DaylightTheme.Type.DISPLAY : DaylightTheme.Type.NUMERAL, theme.ink, false);
+            boolean delete = CodePad.DELETE.equals(k), clear = CodePad.CLEAR.equals(k);
+            TextView key = theme.text(a, delete ? "⌫" : k,
+                    delete ? DaylightTheme.Type.DISPLAY : clear ? DaylightTheme.Type.TITLE : DaylightTheme.Type.NUMERAL,
+                    clear ? theme.inkMuted : theme.ink, clear);
             key.setGravity(Gravity.CENTER);
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
             lp.width = size;

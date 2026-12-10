@@ -9,8 +9,9 @@ package dev.daylightstation.daylight.cap.nativehome;
  */
 final class CodePad {
     static final String DELETE = "Delete";
-    /** The pad in reading order; "" is the blank under 7. */
-    static final String[] KEYS = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", DELETE };
+    static final String CLEAR = "Clear";
+    /** The pad in reading order: Clear under 7, Delete under 9. */
+    static final String[] KEYS = { "1", "2", "3", "4", "5", "6", "7", "8", "9", CLEAR, "0", DELETE };
 
     private final int digits;
     private final StringBuilder typed = new StringBuilder();
@@ -24,6 +25,10 @@ final class CodePad {
 
     /** One key. Returns the whole code when this key completed it (and empties the pad), else null. */
     String press(String key) {
+        if (CLEAR.equals(key)) {
+            typed.setLength(0);
+            return null;
+        }
         if (DELETE.equals(key)) {
             if (typed.length() > 0) typed.setLength(typed.length() - 1);
             return null;

@@ -18,4 +18,13 @@ public class CodePadTest {
         assertNull(p.press("x"));
         assertEquals(0, p.length());
     }
+
+    @Test public void clearEmptiesWhatWasTyped() {
+        CodePad p = new CodePad(6);
+        for (String k : new String[] { "1", "2", "3" }) assertNull(p.press(k));
+        assertNull(p.press(CodePad.CLEAR));
+        assertEquals(0, p.length());
+        for (String k : new String[] { "4", "5", "6", "7", "8" }) assertNull(p.press(k));
+        assertEquals("456789", p.press("9"));
+    }
 }
