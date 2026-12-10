@@ -111,7 +111,9 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
   // A replay is a match boundary, so it goes through the host, as Tetris's does.
   const playAgain = useMatchRematch(game.startGame);
   const finished = game.phase === 'GAME_OVER' || game.phase === 'COMPLETE';
-  useAnyKeyToContinue({ enabled: finished, activeNotes, onContinue: playAgain });
+  // A chord fires on release, so the keys are already up when a run ends: hold
+  // the result long enough to read before a press can start the rematch.
+  useAnyKeyToContinue({ enabled: finished, activeNotes, onContinue: playAgain, minimumDelayMs: 1800 });
 
   // A short light on the tile that moved. From the move itself: a quick tap
   // fires on release and never shows as matched.

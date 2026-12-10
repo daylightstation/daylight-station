@@ -100,6 +100,18 @@ describe('use2048Game', () => {
     expect(t.game().level.stage).toBe(2);
   });
 
+  it('logs a rematch at the level it will play, not the finished run\'s', () => {
+    const t = setup({ board: ONE_FROM_2048 });
+    t.start();
+    t.play('left');
+    expect(t.game().phase).toBe('COMPLETE');
+    t.update({ addressingPolicy: policy(2) });
+    logs.length = 0;
+    t.start();
+    expect(t.game().level.stage).toBe(2);
+    expect(logs).toContainEqual(['info', '2048.started', expect.objectContaining({ stage: 2 })]);
+  });
+
   it('a blocked direction keeps the board and the prompts', () => {
     const t = setup();
     t.start();

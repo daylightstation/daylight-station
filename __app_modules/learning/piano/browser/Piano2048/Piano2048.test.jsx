@@ -12,6 +12,13 @@ vi.mock('../game-platform/api/createPianoGameClient.js', () => ({
   createPianoGameClient: () => ({ saveGame: vi.fn(async () => null) }),
 }));
 
+// The real hook, unless a test supplies the run it wants on screen.
+const { run } = vi.hoisted(() => ({ run: { game: null } }));
+vi.mock('./use2048Game.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, use2048Game: (args) => { const real = actual.use2048Game(args); return run.game ?? real; } };
+});
+
 const { Piano2048, keyboardSpan } = await import('./Piano2048.jsx');
 
 const NO_NOTES = new Map();
@@ -37,6 +44,33 @@ describe('Piano2048', () => {
     const { container } = render(<Piano2048 activeNotes={NO_NOTES} addressingPolicy={null} />);
     expect(container.querySelector('.piano-2048__keyboard')).not.toBeNull();
     expect(container.querySelectorAll('.piano-2048__keyboard [class*="target"]')).toHaveLength(0);
+  });
+});
+
+describe('the result card', () => {
+  it('holds for 1.8 s before a key can start the rematch', () => {
+    let now = 1000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const startGame = vi.fn();
+    run.game = {
+      phase: 'GAME_OVER', board: Array(16).fill(2), score: 0, bestTile: 2,
+      prompts: null, matched: null, level: null, moves: [], startGame,
+    };
+    const view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    const keys = (notes) => view.rerender(<Piano2048 activeNotes={new Map(notes.map((n) => [n, { velocity: 80 }]))} />);
+    const press = () => { keys([]); keys([60]); };
+
+    now += 1799;
+    press();
+    expect(startGame).not.toHaveBeenCalled();
+
+    now += 1;
+    press();
+    expect(startGame).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    run.game = null;
+    clock.mockRestore();
   });
 });
 

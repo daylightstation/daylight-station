@@ -78,6 +78,9 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
   promptsRef.current = prompts;
   const levelRef = useRef(level);
   levelRef.current = level;
+  // A new run plays the day's level; `level` may still be the last run's.
+  const liveLevelRef = useRef(liveLevel);
+  liveLevelRef.current = liveLevel;
 
   const startGame = useCallback(() => {
     const random = rngRef.current;
@@ -93,7 +96,7 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
     };
     runRef.current = next;
     setRun(next);
-    const { stage, vocabulary, clefs } = levelRef.current;
+    const { stage, vocabulary, clefs } = liveLevelRef.current;
     logger.info('2048.started', { stage, vocabulary, clefs });
   }, [logger]);
 
