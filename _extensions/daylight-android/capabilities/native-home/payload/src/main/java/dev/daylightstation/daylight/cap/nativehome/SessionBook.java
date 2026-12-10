@@ -18,6 +18,9 @@ import org.json.JSONObject;
  */
 final class SessionBook {
     static final long MAX_DURATION_MS = 12L * 60 * 60 * 1000;
+    static final long MIN_LEFT_MS = 60_000L;
+    /** A child's own space on the tablet (kid space): the child's shelves, timed. Its ref is the child. */
+    static final String SPACE = "space";
     static final int MAX_TEXT = 200;
 
     static final class Refused extends Exception {
@@ -75,9 +78,10 @@ final class SessionBook {
         JSONObject x = body.optJSONObject("experience");
         if (x == null) throw new Refused("bad_request", "'experience' must be {kind, ref, title?}");
         String kind = text(x.opt("kind"), "experience.kind", true);
-        if (!"game".equals(kind) && !"video".equals(kind)) throw new Refused("bad_request", "experience.kind must be game or video");
+        if (!"game".equals(kind) && !"video".equals(kind) && !SPACE.equals(kind)) throw new Refused("bad_request", "experience.kind must be game, video or space");
         String ref = text(x.opt("ref"), "experience.ref", true);
         if ("game".equals(kind) && !ref.matches("[A-Za-z0-9_-]{1,96}")) throw new Refused("bad_request", "a game's ref is its library id");
+        if (SPACE.equals(kind) && !ref.equals(forWhom)) throw new Refused("bad_request", "a space's ref is the child it is for");
         if ("video".equals(kind) && !ref.matches("[a-z][a-z0-9_-]{0,31}:[^\\s]{1,160}")) throw new Refused("bad_request", "a video's ref is <source>:<id>");
         String title = text(x.opt("title"), "experience.title", false);
         if (title.isEmpty()) title = ref;
@@ -104,11 +108,14 @@ final class SessionBook {
         return s;
     }
 
-    /** More time for the running session, at most 12 hours in all. Returns it, or null when none runs. */
-    synchronized Session extend(long addMs) {
+    /**
+     * More or less time for the running session: at most 12 hours in all, and never less than
+     * what is used plus a minute. Returns it, or null when none runs.
+     */
+    synchronized Session adjust(long deltaMs) {
         Session s = active;
-        if (s == null || addMs <= 0) return null;
-        long total = Math.min(MAX_DURATION_MS, s.durationMs + addMs);
+        if (s == null || deltaMs == 0) return null;
+        long total = Math.max(s.consumedMs + MIN_LEFT_MS, Math.min(MAX_DURATION_MS, s.durationMs + deltaMs));
         active = new Session(s.rev, s.forWhom, s.kind, s.ref, s.title, total, s.reason, s.startedAt, s.consumedMs);
         return active;
     }
@@ -121,6 +128,14 @@ final class SessionBook {
     }
 
     /** Add the elapsed time since the last count. True when the running session's time is used up. */
+    /** The running session's time left at this moment (between ticks too), or 0 when none runs. */
+    synchronized long remainingAt(long elapsedNow) {
+        Session s = active;
+        if (s == null) return 0;
+        long since = countedAt >= 0 && elapsedNow > countedAt ? elapsedNow - countedAt : 0;
+        return Math.max(0, s.durationMs - s.consumedMs - since);
+    }
+
     synchronized boolean tick(long elapsedNow) {
         Session s = active;
         if (s == null) return false;

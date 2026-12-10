@@ -75,6 +75,14 @@ public class FakeDevicePolicy implements DevicePolicy {
         keyguardDisabled = disabled;
     }
 
+    /** The last screen-off timeout set, in ms, or -1. */
+    public int screenOffTimeoutMs = -1;
+
+    @Override public void setScreenOffTimeout(int ms) {
+        mutating("setScreenOffTimeout " + ms);
+        screenOffTimeoutMs = ms;
+    }
+
     @Override public boolean setStatusBarDisabled(boolean disabled) {
         mutating("setStatusBarDisabled " + disabled);
         statusBarDisabled = disabled;

@@ -397,8 +397,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         super.attachBaseContext(DaylightTheme.wrap(base));
     }
 
+    /** A locked tablet's Lock, or a child's End and lock, among the top bar's actions (shell-kit LockControl). */
+    private TextView lockAction;
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        dev.daylightstation.daylight.shellkit.LockControl.ownSlot(getClass().getName());
         // A sheet over what was there: it rises on open and falls back down on close.
         overridePendingTransition(R.anim.daylight_np_rise, R.anim.daylight_np_hold);
         dev.daylightstation.daylight.shellkit.PlaylistArtwork.useKept(new java.io.File(getFilesDir(), "kept-art"));
@@ -5763,6 +5767,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         searchButton.setOnClickListener(v -> openSearch());
         UiTelemetry.tag(searchButton, "device.search");
         top.addView(searchButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        // A locked tablet, open: its Lock (or a child's End and lock) is one of the bar's actions.
+        lockAction = (TextView) dev.daylightstation.daylight.shellkit.LockControl.barAction(this, dev.daylightstation.daylight.shellkit.DaylightTheme.of(this).ink);
+        top.addView(lockAction, new LinearLayout.LayoutParams(-2, dp(48)));
         col.addView(top);
         // The top bar and the deck are drawn over the picture in fullscreen: nothing clips them, and they sit above it.
         col.addOnLayoutChangeListener(colFit);
@@ -6374,6 +6381,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         t.style(reachLabel, Type.CAPTION, t.inkMuted, false);
         pick.setBackground(t.pressable(null));
         searchButton.setImageTintList(ColorStateList.valueOf(t.ink));
+        if (lockAction != null) {
+            lockAction.setTextColor(t.ink);
+            lockAction.setCompoundDrawableTintList(ColorStateList.valueOf(t.ink));
+        }
         paintPadSwitch();
         t.style(elapsed, Type.CAPTION, t.inkMuted, false);
         t.style(remaining, Type.CAPTION, t.inkMuted, false);

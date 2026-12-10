@@ -621,7 +621,7 @@ build of that device and names the placeholder, never a value.
 | `webview-host` | all | The kiosk: a fullscreen WebView, the `window.daylight` page bridge, page-load recovery, the overlay layers | `webview.*`, `recovery.*` |
 | `accessibility` | all | The app's one accessibility service, shared through the core | `accessibility.selfEnable` (core) |
 | `device-owner` | piano, portal, shield, tablet | Device ownership with no kiosk: the device-admin receiver, the owner service, an adb-only release, `DeviceAdminAccess`, the owner hold with the release and resume of every capability's owner policy, the fallback Wi-Fi network. Changes nothing until the app is made owner | none |
-| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels`, `home.keyEdge`, `home.parentTotp`, `home.parentIdleSec` |
+| `native-home` | tablet | The native home: a plain Activity (no WebView) that is HOME, showing the time, the date and one status line. As device owner it makes itself the persistent preferred HOME, applies the lock and runs the sessions home starts. Requires `device-owner` | `home.claim`, `home.statusLine`, `home.lock`, `home.confirmWindowSec`, `home.panels`, `home.keyEdge`, `home.parentTotp`, `home.parentSleepGraceSec`, `home.screenOffSec`, `home.kidMinutes`, `home.kidStepMinutes`, `home.kidMusic`, `home.kidStories` |
 | `usb-key` | tablet | A USB key: Android's USB dispatch starts the shell's `UsbKeyActivity` for a Yubico security key or a USB flash drive, which hands the device's facts to the payload (port `usb-key`). It records and logs attaches and removals; what a key may do arrives as a payload swap | none |
 | `lockdown` | all (off) | Keeps the kiosk in front: watcher and recall, HOME candidate, owner mode (lock task, HOME, policies) where this app is device owner. Requires `device-owner` | `lockdown.*` |
 | `screen-power` | all | Screen on and off, brightness, keep-awake locks, reboot under device owner | `power.*` |
@@ -814,18 +814,55 @@ is retried after 1, 2, 4, 8, then every 10 minutes), so it works with Wi-Fi down
 closes itself after 60 s with no touch. The code is always asked: no face is reached without
 it.
 
-- **A child** (anyone not an adult): what and how long. A duration (15, 30, 60 min) and a game
-  downloaded on the tablet (`ActionList.downloadedGames`, offline) or a video found with
-  home's search (online). This is the same session as `POST /session`: `for` is the child,
-  `reason` is "parent on device", and its `rev` comes from the wall clock, newer than any the
-  tablet has seen, so home's next start still wins. The admin Session panel reads it from the
-  tablet. While a session runs, the sheet shows it with **More time (+15 min)** and **End**.
+- **A child** (anyone not an adult): straight into their space (`KidSpace`, update 46), no
+  question in between. It is a session like `POST /session` (`experience.kind: space`, `ref`
+  the child, `for` the child, `reason` "parent on device", a `rev` from the wall clock, so
+  home's next start still wins), and its timer starts at once: `home.kidMinutes` (15). The
+  time left is always at the top. The space opens with the parent present ("A parent is
+  here"): minus and plus `home.kidStepMinutes` (5), then **Hand over**. After the hand-over
+  the time is not the child's to change: a tap on it asks for the parent code, and a right
+  code brings the parent's row back. **End and lock** is there throughout. A child can end
+  their time, never add to it.
+  - **Shelves**: Music and Stories browse the content ids `home.kidMusic` and
+    `home.kidStories` (a library container, e.g. `plex:library/sections/<n>/all`; empty: the
+    shelf says it is not set up) through `GET /api/v1/list/...`. The first level (an artist, a
+    series) opens; under it a tap plays in the native player. Games lists the games
+    downloaded on the tablet.
+  - **What may play is State Gates' answer** for the child, never the tablet's own rule:
+    `GET /api/v1/entitlements?capabilityId=&subjectKind=learner&subjectId=`, the item whose
+    period holds now (`Allowance`). `tablet.music` and `tablet.stories` gate their shelves;
+    an undeclared capability or no answer is not allowed ("Not set up for <name> yet").
+    `tablet.games.play` gates a game, read on the approvals period (`interval`,
+    `approvals-current`). A game plays when it is granted or the parent is present;
+    otherwise **Ask Mom or Dad** raises `POST /api/v1/approvals/requests` (type
+    `tablet.games`, the child, this device) and polls it every 4 s, starting the game when
+    it is granted and State Gates agrees, or **Parent code** opens the pad for that one game.
+    A game in the space puts RetroArch on the lock-task list until the space ends.
 - **An adult**: no session and no timer. The tablet opens for them with the phone app's own
   screens (`PhoneHomeActivity`, so the tablet build lists `widgets`); the home shows "Open for
-  <name>" with **Open Daylight**, and the padlock stands open. A tap on the open padlock locks
-  it again; so does `home.parentIdleSec` (default 300, 30 to 3600)
-  with no touch on any of the app's screens. Lock task stays on all the while: only this
-  app's screens, never Settings or the launcher. While the tablet is not open for an adult,
+  <name>" with **Open Daylight** and **Switch user**, and the padlock stands open with
+  "Lock" by it: a tap on the padlock locks.
+  Every other screen of the app has **Lock** in its own structure (shell-kit `LockControl`),
+  never floated over the page: on screens with the adaptive navigation it is the last
+  destination, pinned to the bottom of the rail (or the end of the bottom bar); the player
+  (`NowPlayingActivity`) carries it as a top-bar action after search; any other screen gets a
+  reserved slot, a rail at the start of a wide window or an 80 dp bar at the bottom of a narrow
+  one, and its content is inset by that much. Back only navigates. The screen may sleep on the system's timeout while open
+  (the home holds the screen on only while locked; the device owner sets the system timeout
+  from `home.screenOffSec`, default 120 s), and asleep longer than
+  `home.parentSleepGraceSec` (default 90, 0 to 3600) it locks again. The time is the elapsed
+  clock, which counts deep sleep, checked on wake and every 5 s. There is no idle timer. Lock
+  task stays on all the while: only this app's screens, never Settings or the launcher.
+- **Switch user** (open for an adult only): "Who's there?" with no code again, then a child's
+  space; it starts and the adult's open state ends with it
+  (`home.parent.switched`). A child can never switch: the padlock asks for the code.
+- **During a child's session** the home shows "<name>'s time" with **End and lock**, the
+  space has it in its top row by the timer, and every other screen of the app carries it in
+  the same `LockControl` place as Lock (the player's top bar, the rail, or the reserved slot).
+  On the home and in the space it asks in the page itself (a card with **Not yet** and
+  **End now**); on the phone app's screens it asks in a system dialog. Then it ends the session
+  (`home.session.ended by=kid`) and locks. A child cannot add time. RetroArch is another app,
+  so nothing of ours shows over a game while it is in front. While the tablet is not open for an adult,
   any of the phone app's screens that comes to the front (Play, Devices, This device,
   Browse, Downloads, Freematics) sends the tablet home (`home.parent.guarded`).
 
@@ -845,14 +882,19 @@ The port refuses everything but reading while the tablet is locked.
 
 Telemetry: `home.parent.unlock_ok`, `home.parent.unlock_failed` (`failures`, never the
 digits), `home.parent.lockout`, `home.parent.who_picked` (`for`, `adult`),
-`home.parent.video_search` (`results`, never what was typed), `home.parent.item_picked`
-(`for`, `kind`, `ref`, `minutes`), `home.parent.session_started`, `home.parent.session_ended`,
+`home.space.opened` (`for`, `minutes`), `home.space.time_changed`, `home.space.handed_over`,
+`home.space.parent_back`, `home.space.code_asked`, `home.space.played` (`shelf`, `ref`),
+`home.space.game_gated`, `home.space.asked` (`request`), `home.space.ask_refused` (`code`),
+`home.space.game_started` (`by`: `parent`, `policy`, `approved` or `code`),
+`home.space.game_closed`, `home.screen_timeout.set` (`sec`), `home.parent.session_ended`,
 `home.parent.more_time`, `home.parent.unlocked` (`for`), `home.parent.relocked` (`reason`:
-`button` or `idle`), `home.parent.guarded`, `home.parent.wifi_scan`, `home.parent.wifi`,
+`button` or `sleep`), `home.parent.switched` (`from`, `to`), `home.session.ended` (`by`:
+`home`, `time`, `parent`, `kid` or `launch`), `home.parent.guarded`, `home.parent.wifi_scan`, `home.parent.wifi`,
 `home.parent.roster_failed`. The pad is secret to telemetry (`UiTelemetry.secret`): no touch
 that starts on it is recorded, so no key, digit or Delete reaches the log; the Wi-Fi password
 form is marked the same way. The sheets report themselves as screens in
-`ui.screen.shown`/`hidden` (`screen`: `parent.pad`, `parent.who`, `parent.what`), as do the
+`ui.screen.shown`/`hidden` (`screen`: `parent.pad`, `parent.who`), as do the child's space
+(`space`), the
 home (`home`), the phone screens (`phonehome`, `privacy`) and a child's page (`kid.page`,
 with `for`). `home.person.page_opened` carries `window`: `already-open` when the page window
 was up and loaded the page in place, `started` when it was not and the page waits for the

@@ -101,6 +101,8 @@ public class PhoneHomeActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // Its navigation carries a locked tablet's Lock as its last destination (AdaptiveNav).
+        dev.daylightstation.daylight.shellkit.LockControl.ownSlot(getClass().getName());
         // Covers of collections kept on this phone show offline (media-service saves them).
         dev.daylightstation.daylight.shellkit.PlaylistArtwork.useKept(new java.io.File(getFilesDir(), "kept-art"));
         dev.daylightstation.daylight.shellkit.UiTelemetry.install(this);

@@ -44,4 +44,11 @@ public interface HomeHost {
 
     /** Whether the device is in lock task now (ActivityManager.getLockTaskModeState). */
     boolean lockTaskActive();
+
+    /**
+     * Keep the screen on while the home is in front (true, the locked home), or let it sleep
+     * on the system's timeout (false: open for an adult, so that sleep can lock it). Safe from
+     * any thread.
+     */
+    void setKeepScreenOn(boolean on);
 }

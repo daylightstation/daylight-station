@@ -133,12 +133,15 @@ public class NativeHomeCapabilityTest {
         @Override public long now() { return now; }
         @Override public void bringHomeToFront() { homeBrought++; }
         @Override public void pauseMedia() { paused++; }
-        long lastTouch;
         int phoneHomes;
         java.util.function.Consumer<String> front;
+        java.util.function.Consumer<Boolean> screen;
+        String lockLabel;
+        Runnable lockTap;
         @Override public boolean openPhoneHome() { phoneHomes++; return true; }
-        @Override public long lastTouchElapsed() { return lastTouch; }
         @Override public void watchFront(java.util.function.Consumer<String> l) { front = l; }
+        @Override public void watchScreen(java.util.function.Consumer<Boolean> l) { screen = l; }
+        @Override public void lockControl(String label, String confirm, Runnable tap) { lockLabel = label; lockTap = tap; }
         void advance(long ms) { elapsed += ms; now += ms; }
     }
 
@@ -150,6 +153,8 @@ public class NativeHomeCapabilityTest {
         @Override public boolean resumed() { return resumed; }
         @Override public void setLockTask(boolean on) { lockTask = on; }
         @Override public boolean lockTaskActive() { return lockTask; }
+        boolean keepOn = true;
+        @Override public void setKeepScreenOn(boolean on) { keepOn = on; }
     }
 
     private dev.daylightstation.daylight.core.testing.FakeDevicePolicy dpm;
@@ -457,22 +462,66 @@ public class NativeHomeCapabilityTest {
         assertEquals("locked", cap.parentForTest().tryCode(Totp.code(TEST_KEY, Totp.step(clock.now) + 1)));
     }
 
-    @Test public void aParentStartsASessionForAKidThatHomeSeesAsAnyOther() throws Exception {
+    @Test public void aParentOpensAChildsSpaceThatHomeSeesAsAnyOtherSession() throws Exception {
         locked();
-        assertNull(cap.parentForTest().startSession("kid-a", "game", "pokemon-red", "Pokemon Red", 30));
+        household();
+        assertNull(cap.parentForTest().openSpace("kid-a"));
         JSONObject s = TestCore.get(core, "/session");
         assertTrue(s.getBoolean("active"));
         JSONObject session = s.getJSONObject("session");
         assertEquals("kid-a", session.getString("for"));
+        assertEquals("space", session.getJSONObject("experience").getString("kind"));
         assertEquals("parent on device", session.getString("reason"));
-        assertEquals(30 * 60_000L, session.getLong("durationMs"));
+        assertEquals("home.kidMinutes, 15 by default", 15 * 60_000L, session.getLong("durationMs"));
         assertTrue("a device rev is from the wall clock", session.getLong("rev") >= clock.now);
+        assertTrue("nothing is launched: the space is the home", launched.isEmpty());
+        assertEquals("Kid A", cap.kidForTest().name());
+        assertTrue("the parent is present until the hand-over", cap.kidForTest().parentHere());
         // Home's next start, newer, still wins.
         JSONObject r = post("/session", game(session.getLong("rev") + 1, 60_000));
         assertEquals(200, r.getInt("_status"));
-        assertNull(cap.parentForTest().endSession());
+        assertNull("not a space any more", cap.kidForTest().id());
+        assertNotNull("never a space for an adult", cap.parentForTest().openSpace("parent-a"));
+        core.settings().set(NativeHomeCapability.KID_MINUTES, 25);
+        assertNull(cap.parentForTest().openSpace("kid-a"));
+        assertEquals(25 * 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
+    }
+
+    @Test public void theParentSetsTheTimeThenHandsOverAndOnlyTheCodeBringsThemBack() throws Exception {
+        locked();
+        household();
+        assertNull(cap.parentForTest().openSpace("kid-a"));
+        KidSpace.Kid kid = cap.kidForTest();
+        assertEquals(5, kid.stepMinutes());
+        assertNull(kid.adjust(5));
+        assertEquals(20 * 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
+        assertNull(kid.adjust(-60));
+        assertEquals("never under what is used plus a minute", 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
+        assertNull(kid.adjust(14));
+        kid.handOver();
+        assertFalse(kid.parentHere());
+        assertNotNull("the child cannot change the time", kid.adjust(5));
+        assertNotNull("nor play a game as if the parent were here", kid.playGame("pokemon-red", "Pokemon Red", "parent"));
+        assertTrue(events.toString(), events.stream().anyMatch(e -> e.startsWith("home.space.handed_over")));
+        kid.parentBack();
+        assertNull(kid.adjust(5));
+        assertEquals(20 * 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
+        // A game with the parent present: RetroArch joins the lock for the space's life.
+        assertNull(kid.playGame("pokemon-red", "Pokemon Red", "parent"));
+        assertEquals(java.util.Collections.singletonList("game g-gb-pokemon-red"), launched);
+        assertTrue(dpm.lockTaskPackages.contains("com.retroarch.ra32"));
+        assertNotNull("a game not on the tablet", kid.playGame("not-here", "Not here", "code"));
+        kid.endAndLock();
         assertFalse(TestCore.get(core, "/session").getBoolean("active"));
-        assertNotNull("a game not on the tablet is refused", cap.parentForTest().startSession("kid-a", "game", "not-here", "Not here", 15));
+        assertFalse("RetroArch leaves with the space", dpm.lockTaskPackages.contains("com.retroarch.ra32"));
+        assertNull(kid.id());
+    }
+
+    @Test public void theDeviceOwnerSetsTheScreenTimeoutFromTheSetting() throws Exception {
+        locked();
+        assertEquals("home.screenOffSec, 120 s by default", 120_000, dpm.screenOffTimeoutMs);
+        core.settings().set(NativeHomeCapability.SCREEN_OFF, 300);
+        assertEquals(300_000, dpm.screenOffTimeoutMs);
     }
 
     @Test public void aResumeWithAnotherAppInFrontBringsTheHomeForward() throws Exception {
@@ -535,7 +584,7 @@ public class NativeHomeCapabilityTest {
         assertTrue(events.toString(), events.contains("home.parent.unlock_ok []"));
     }
 
-    @Test public void anAdultOpensTheTabletUntilTheyLockItOrItGoesIdle() throws Exception {
+    @Test public void anAdultOpensTheTabletUntilTheyLockIt() throws Exception {
         locked();
         household();
         assertNotNull("a child cannot be opened for", cap.parentForTest().openFor("kid-a"));
@@ -546,26 +595,70 @@ public class NativeHomeCapabilityTest {
         assertTrue(events.contains("home.parent.unlocked [for, parent-a]"));
         assertTrue("the lock stays applied", host.lockTask);
         assertFalse("no session for an adult", TestCore.get(core, "/session").getBoolean("active"));
-
-        // Touched now and then, it stays open; five minutes untouched, it locks.
-        clock.advance(200_000);
-        clock.lastTouch = clock.elapsed;
-        cap.tick();
-        assertEquals("parent-a", cap.openForId());
-        clock.advance(299_000);
+        assertEquals("the Lock control on every screen", "Lock", clock.lockLabel);
+        assertFalse("the screen may sleep", host.keepOn);
+        // No idle timer: an hour awake and untouched stays open.
+        clock.advance(3_600_000);
         cap.tick();
         assertEquals("parent-a", cap.openForId());
         int before = clock.homeBrought;
-        clock.advance(2_000);
-        cap.tick();
-        assertNull(cap.openForId());
-        assertTrue(events.contains("home.parent.relocked [reason, idle, for, parent-a]"));
-        assertEquals(before + 1, clock.homeBrought);
-
-        assertNull(cap.parentForTest().openFor("parent-a"));
-        cap.relock("button");
+        clock.lockTap.run();
         assertNull(cap.openForId());
         assertTrue(events.contains("home.parent.relocked [reason, button, for, parent-a]"));
+        assertEquals(before + 1, clock.homeBrought);
+        assertNull("no Lock control once locked", clock.lockLabel);
+        assertTrue(host.keepOn);
+    }
+
+    @Test public void asleepPastTheGraceLocksAndWokenWithinItStaysOpen() throws Exception {
+        locked();
+        household();
+        cap.parentForTest().openFor("parent-a");
+        // Asleep 80 s, woken: still open.
+        clock.screen.accept(false);
+        clock.advance(80_000);
+        cap.tick();
+        clock.screen.accept(true);
+        assertEquals("parent-a", cap.openForId());
+        // Asleep again: the grace starts over. Woken after 95 s with no tick in between
+        // (deep sleep): the wake itself locks.
+        clock.screen.accept(false);
+        clock.advance(95_000);
+        clock.screen.accept(true);
+        assertNull(cap.openForId());
+        assertTrue(events.contains("home.parent.relocked [reason, sleep, for, parent-a]"));
+        // And by the timer, while still asleep.
+        cap.parentForTest().openFor("parent-a");
+        clock.screen.accept(false);
+        clock.advance(91_000);
+        cap.tick();
+        assertNull(cap.openForId());
+    }
+
+    @Test public void aParentSwitchesToAChildWhoCannotSwitchAndCanEndButNotExtend() throws Exception {
+        locked();
+        household();
+        cap.parentForTest().openFor("parent-a");
+        assertTrue(cap.maySwitch());
+        assertNotNull("never a space for an adult", cap.parentForTest().openSpace("parent-a"));
+        assertEquals("parent-a", cap.openForId());
+        assertNull(cap.parentForTest().openSpace("kid-a"));
+        assertNull("the parent's state ends", cap.openForId());
+        assertTrue(events.contains("home.parent.switched [from, parent-a, to, kid-a]"));
+        assertEquals("kid-a", TestCore.get(core, "/session").getJSONObject("session").getString("for"));
+        // The child: no switch without the code, no more time, but an end.
+        assertFalse(cap.maySwitch());
+        assertFalse(new JSONObject(cap.deviceRequest("{\"op\":\"more\",\"minutes\":15}")).getBoolean("ok"));
+        assertEquals("End and lock", clock.lockLabel);
+        assertTrue("a child's session keeps the screen rule of the locked home", host.keepOn);
+        int before = clock.homeBrought;
+        clock.lockTap.run();
+        assertFalse(TestCore.get(core, "/session").getBoolean("active"));
+        assertEquals(before + 1, clock.homeBrought);
+        boolean byKid = false;
+        for (String e : events) byKid |= e.startsWith("home.session.ended") && e.contains("by, kid");
+        assertTrue(events.toString(), byKid);
+        assertNull(clock.lockLabel);
     }
 
     @Test public void thePhoneAppsScreensAreSentHomeUnlessTheTabletIsOpenForAnAdult() throws Exception {
@@ -585,7 +678,7 @@ public class NativeHomeCapabilityTest {
     @Test public void thisDevicesPortEndsAndExtendsTheSessionOnlyForAnAdult() throws Exception {
         locked();
         household();
-        assertNull(cap.parentForTest().startSession("kid-a", "game", "pokemon-red", "Pokemon Red", 30));
+        assertNull(cap.parentForTest().openSpace("kid-a"));
         JSONObject got = new JSONObject(cap.deviceRequest("{\"op\":\"get\"}"));
         assertFalse(got.getBoolean("open"));
         assertEquals("kid-a", got.getJSONObject("session").getString("for"));
@@ -596,7 +689,7 @@ public class NativeHomeCapabilityTest {
 
         cap.parentForTest().openFor("parent-a");
         assertTrue(new JSONObject(cap.deviceRequest("{\"op\":\"more\",\"minutes\":15}")).getBoolean("ok"));
-        assertEquals(45 * 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
+        assertEquals(30 * 60_000L, TestCore.get(core, "/session").getJSONObject("session").getLong("durationMs"));
         assertTrue(new JSONObject(cap.deviceRequest("{\"op\":\"end\"}")).getBoolean("ok"));
         assertFalse(TestCore.get(core, "/session").getBoolean("active"));
         for (String e : events) assertFalse("never a password", e.contains("\"y\""));

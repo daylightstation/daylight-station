@@ -102,7 +102,7 @@ final class Padlock extends View {
     }
 
     private void describe(boolean open) {
-        String what = open ? "Unlocked" : "Locked. A parent can press and hold for the parent code";
+        String what = open ? "Lock" : "Locked. A parent can press and hold for the parent code";
         setContentDescription(what);
     }
 
@@ -120,7 +120,7 @@ final class Padlock extends View {
 
         // Body: a rounded block in the lower part.
         float bw = s * 0.46f, bh = s * 0.36f;
-        float bottom = cy + s * 0.26f;
+        float bottom = cy + s * 0.32f;   // low enough that the open shackle, swung, stays inside the view
         r.set(cx - bw / 2, bottom - bh, cx + bw / 2, bottom);
         body.setColor(color);
         canvas.drawRoundRect(r, s * 0.07f, s * 0.07f, body);
