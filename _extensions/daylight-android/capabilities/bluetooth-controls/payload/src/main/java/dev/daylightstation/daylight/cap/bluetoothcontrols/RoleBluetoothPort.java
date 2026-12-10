@@ -69,7 +69,7 @@ public final class RoleBluetoothPort implements BluetoothController.Port {
         controller = new BluetoothController(this, System::currentTimeMillis);
     }
 
-    @Override public java.util.Set<String> allowedAddresses() {
+    @Override public java.util.Map<String, java.util.Set<String>> allowedDevices() {
         return BluetoothControlsCapability.parseAllowed((String) core.settings().get("bluetooth.allowedMacs"));
     }
 
