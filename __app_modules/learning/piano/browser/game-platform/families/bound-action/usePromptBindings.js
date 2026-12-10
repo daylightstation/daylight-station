@@ -2,13 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_SETTLE_MS } from '../../../PianoChessGame/chordCursor.js';
 import { matchPrompt } from './promptMatcher.js';
 
+/** How long a staff shape must be still, so a forearm's first key is not read alone. */
+export const STAFF_SETTLE_MS = 40;
+
 /**
  * Plays an action when its prompt is played.
  *
- * A staff prompt fires the moment the held keys equal it. A chord fires when
+ * A staff prompt fires once the held keys have equalled it, unchanged, for
+ * `STAFF_SETTLE_MS`; a tap let go sooner fires on release. A chord fires when
  * every key is up, read from the fullest shape built (as `chordCursor` does), so
  * a triad on the way to a seventh never fires the triad; while it is held,
- * `matched` previews it once it has been still for the settle time.
+ * `matched` previews it once it has been still for the chord settle time.
  *
  * One press is at most one action: after a fire, on enable and on new prompts,
  * nothing is read until all keys have been up.
@@ -44,12 +48,12 @@ export function usePromptBindings(activeNotes, prompts, onFire, enabled) {
       return;
     }
 
-    const { prompts: deal, onFire: fire } = latest.current;
+    // Still armed at release: a chord, or a staff tap shorter than its settle.
     if (!notes.length) {
-      const slot = last.armed ? matchPrompt(last.intent, deal) : null;
+      const slot = last.armed ? matchPrompt(last.intent, latest.current.prompts) : null;
       next.intent = [];
       next.armed = true;
-      if (slot !== null && deal[slot].kind === 'chord') fire(slot);
+      if (slot !== null) latest.current.onFire(slot);
       return;
     }
 
@@ -57,22 +61,24 @@ export function usePromptBindings(activeNotes, prompts, onFire, enabled) {
     // addition or a same-size correction replaces the shape.
     if (!last.armed || notes.length < last.held.length) return;
     next.intent = notes;
-    const slot = matchPrompt(notes, deal);
-    if (slot !== null && deal[slot].kind === 'staff') {
-      next.armed = false;
-      setMatched(slot);
-      fire(slot);
-    }
   }, [heldKey, dealKey]);
+
+  // The cleanup drops a pending fire or preview on any key change, new prompts,
+  // disable and unmount.
 
   useEffect(() => {
     const { armed, held: notes, intent } = press.current;
-    // The tail of a release must not preview a smaller chord.
+    // The tail of a release is not a smaller shape to read.
     if (!armed || !notes.length || notes.length < intent.length) return undefined;
-    const timer = setTimeout(
-      () => setMatched(matchPrompt(notes, latest.current.prompts)),
-      DEFAULT_SETTLE_MS,
-    );
+    const slot = matchPrompt(notes, latest.current.prompts);
+    if (slot === null) return undefined;
+    const staff = latest.current.prompts[slot].kind === 'staff';
+    const timer = setTimeout(() => {
+      setMatched(slot);
+      if (!staff) return;
+      press.current.armed = false;
+      latest.current.onFire(slot);
+    }, staff ? STAFF_SETTLE_MS : DEFAULT_SETTLE_MS);
     return () => clearTimeout(timer);
   }, [heldKey, dealKey]);
 

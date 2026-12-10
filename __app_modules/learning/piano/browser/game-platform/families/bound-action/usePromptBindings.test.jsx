@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { matchPrompt } from './promptMatcher.js';
-import { usePromptBindings } from './usePromptBindings.js';
+import { STAFF_SETTLE_MS, usePromptBindings } from './usePromptBindings.js';
 
 const C = [0, 4, 7];
 const chord = (symbol, pitchClasses, bass = null) => ({
@@ -21,6 +21,7 @@ function setup(prompts) {
   );
   const update = (next) => { props = { ...props, ...next }; view.rerender(props); };
   return {
+    unmount: view.unmount,
     onFire,
     update,
     hold: (...held) => update({ held }),
@@ -56,9 +57,13 @@ describe('matchPrompt', () => {
 });
 
 describe('usePromptBindings', () => {
-  it('fires a staff prompt once, on the match, however long it is held', () => {
+  it('fires a held staff prompt once, after 40 ms, however long it is held', () => {
+    expect(STAFF_SETTLE_MS).toBe(40);
     const t = setup(STAFF);
     t.hold(60);
+    t.wait(39);
+    expect(t.onFire).not.toHaveBeenCalled();
+    t.wait(1);
     expect(t.onFire.mock.calls).toEqual([['up']]);
     expect(t.matched()).toBe('up');
     t.wait(2000);
@@ -67,7 +72,68 @@ describe('usePromptBindings', () => {
     t.hold();
     expect(t.matched()).toBeNull();
     t.hold(60);
+    t.wait(40);
     expect(t.onFire).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves nothing for a forearm that lands on a prompted note first', () => {
+    const t = setup(STAFF);
+    t.hold(60);
+    t.wait(5);
+    t.hold(60, 61);
+    t.wait(5);
+    t.hold(60, 61, 62);
+    t.wait(500);
+    t.hold(61, 62);
+    t.hold(62);
+    t.wait(500);
+    t.hold();
+    t.wait(500);
+    expect(t.onFire).not.toHaveBeenCalled();
+  });
+
+  it('fires a 10 ms tap once, on release', () => {
+    const t = setup(STAFF);
+    t.hold(60);
+    t.wait(10);
+    t.hold();
+    t.wait(500);
+    expect(t.onFire.mock.calls).toEqual([['up']]);
+  });
+
+  it('fires a quick two-note tap once when the fingers lift one at a time', () => {
+    const t = setup({ up: staff(60, 64) });
+    t.hold(60, 64);
+    t.wait(10);
+    t.hold(60);
+    t.wait(500);
+    expect(t.onFire).not.toHaveBeenCalled();
+    t.hold();
+    expect(t.onFire.mock.calls).toEqual([['up']]);
+  });
+
+  it('drops a pending staff fire on new prompts, disable and unmount', () => {
+    const redealt = setup(STAFF);
+    redealt.hold(60);
+    redealt.wait(10);
+    redealt.update({ prompts: { up: staff(60), down: staff(69) } });
+    redealt.wait(500);
+    redealt.hold();
+    expect(redealt.onFire).not.toHaveBeenCalled();
+
+    const disabled = setup(STAFF);
+    disabled.hold(60);
+    disabled.wait(10);
+    disabled.update({ enabled: false });
+    disabled.wait(500);
+    expect(disabled.onFire).not.toHaveBeenCalled();
+
+    const gone = setup(STAFF);
+    gone.hold(60);
+    gone.wait(10);
+    gone.unmount();
+    gone.wait(500);
+    expect(gone.onFire).not.toHaveBeenCalled();
   });
 
   it('never fires on a wrong staff shape, nor on what is left as it lifts', () => {
@@ -83,8 +149,10 @@ describe('usePromptBindings', () => {
   it('does not fire again until every key is up', () => {
     const t = setup(STAFF);
     t.hold(60);
+    t.wait(40);
     t.hold(60, 67);
     t.hold(67);
+    t.wait(500);
     expect(t.onFire).toHaveBeenCalledTimes(1);
   });
 
@@ -96,6 +164,7 @@ describe('usePromptBindings', () => {
     expect(t.onFire).not.toHaveBeenCalled();
     t.hold();
     t.hold(62);
+    t.wait(40);
     expect(t.onFire.mock.calls).toEqual([['up']]);
   });
 
@@ -120,6 +189,7 @@ describe('usePromptBindings', () => {
     expect(t.onFire).not.toHaveBeenCalled();
     t.update({ prompts: STAFF });
     t.hold(60);
+    t.wait(40);
     expect(t.onFire).toHaveBeenCalledTimes(1);
   });
 
