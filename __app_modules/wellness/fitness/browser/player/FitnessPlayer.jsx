@@ -460,7 +460,10 @@ const FitnessPlayer = ({ playQueue, setPlayQueue, viewportRef, nogovern = false,
   });
   const presenceBlocked = presencePrompt.blocked;
   // Holds that are not exercise governance: they pause and refuse autoplay alike.
-  const transportHeld = !!transportPause || !!transportStopped || ['recovering', 'lost'].includes(transportRecovery?.state);
+  // A dead sensor feed holds governed video only, and only once it is lost (60s):
+  // governance cannot see anyone working. Ungoverned video never waits on sensors.
+  const feedLost = Boolean(effectiveGovernanceState?.isGoverned) && (!!transportPause || transportRecovery?.state === 'lost');
+  const transportHeld = feedLost || !!transportStopped;
   const externalHold = budgetBlocked || presenceBlocked || transportHeld;
   const videoHeld = Boolean(effectiveGovernanceState?.videoLocked) || externalHold;
 
@@ -767,6 +770,20 @@ const FitnessPlayer = ({ playQueue, setPlayQueue, viewportRef, nogovern = false,
       });
     }
   }, [videoPlayerPaused, mediaElement, governancePaused, externalHold]);
+
+  // What the lost feed paused, its return plays again.
+  const resumeAfterFeedRef = useRef(false);
+  useEffect(() => {
+    if (!mediaElement) return;
+    if (feedLost) {
+      if (!mediaElement.paused) { resumeAfterFeedRef.current = true; mediaElement.pause(); }
+      return;
+    }
+    if (resumeAfterFeedRef.current && !videoHeld) {
+      resumeAfterFeedRef.current = false;
+      mediaElement.play()?.catch?.(() => {});
+    }
+  }, [feedLost, videoHeld, mediaElement]);
 
   const TimeDisplay = useMemo(() => React.memo(function TimeDisplay({ ct, dur }) {
     return <>{formatTime(ct)} / {formatTime(dur)}</>;

@@ -48,8 +48,11 @@ The 1,200 ms global stall detector still marks retained cadence stale. Collectio
 and earnings stop during silence; a held value is display evidence only. Timed
 cycle races continue their existing wall-clock deadline with zero transport-gap
 cadence. The flight game retains its existing sensor pause, and Invaders refuses
-a boost from stalled cadence. The player uses its existing playback gate during
-recovery; recovery cannot override an explicit End or parent Stop.
+a boost from stalled cadence. The player holds only
+governed video, and only once the feed is `lost` (60s of silence); it plays it
+again when the feed returns. Ungoverned video is never paused for sensors, and a
+shorter gap pauses nothing. Recovery cannot override an explicit End or parent
+Stop.
 
 A diagnosed global loss lasting 180,000 ms checkpoints the current session instead
 of ending it as an empty room. The session keeps its identity and continues

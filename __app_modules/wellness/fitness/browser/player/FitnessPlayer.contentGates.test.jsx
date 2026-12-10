@@ -369,6 +369,49 @@ describe('FitnessPlayer fleet reporting', () => {
   });
 });
 
+// 2026-12-10: the sensor service's socket went dead for 36s and the player paused a
+// solo, ungoverned workout, and left it paused after the data came back.
+describe('FitnessPlayer sensor feed loss', () => {
+  const autoplay = () => screen.getByTestId('playback').getAttribute('data-autoplay');
+  const videoStub = () => {
+    const media = document.createElement('video');
+    let paused = false;
+    Object.defineProperty(media, 'paused', { get: () => paused });
+    media.pause = vi.fn(() => { paused = true; });
+    media.play = vi.fn(async () => { paused = false; });
+    return media;
+  };
+
+  it('never holds ungoverned video, however long the feed is gone', async () => {
+    fixture.context.governanceState = { ...UNLOCKED, isGoverned: false };
+    fixture.context.transportRecovery = { state: 'lost' };
+    fixture.context.transportPause = { startedAt: 1 };
+    renderPlayer();
+    await waitFor(() => expect(autoplay()).toBe('true'));
+  });
+
+  it('does not hold governed video while it is only reconnecting', async () => {
+    fixture.context.governanceState = UNLOCKED;
+    fixture.context.transportRecovery = { state: 'recovering' };
+    renderPlayer();
+    await waitFor(() => expect(autoplay()).toBe('true'));
+  });
+
+  it('resumes governed video by itself when the feed returns', async () => {
+    const media = videoStub();
+    fixture.playerHandle = { getMediaElement: () => media };
+    fixture.context.governanceState = UNLOCKED;
+    const view = renderPlayer();
+    await waitFor(() => expect(fixture.context.registerVideoPlayer).toHaveBeenCalledWith(media));
+    fixture.context = { ...fixture.context, transportRecovery: { state: 'lost' } };
+    view.rerender(playerNode());
+    expect(media.pause).toHaveBeenCalled();
+    fixture.context = { ...fixture.context, transportRecovery: { state: 'healthy' } };
+    view.rerender(playerNode());
+    await waitFor(() => expect(media.play).toHaveBeenCalled());
+  });
+});
+
 describe('unattended playback budget gate', () => {
   it('holds an exhausted allowance even when HOT is satisfied and after queue advance', async () => {
     fixture.context.governanceState = UNLOCKED;
