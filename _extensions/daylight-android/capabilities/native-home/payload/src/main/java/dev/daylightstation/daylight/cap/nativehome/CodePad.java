@@ -19,6 +19,9 @@ final class CodePad {
 
     int length() { return typed.length(); }
 
+    /** What has been typed so far (the pad shows it; telemetry never gets it). */
+    String typed() { return typed.toString(); }
+
     /** One key. Returns the whole code when this key completed it (and empties the pad), else null. */
     String press(String key) {
         if (DELETE.equals(key)) {

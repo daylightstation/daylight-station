@@ -108,7 +108,11 @@ final class ParentMenu {
 
     // ── the frame ────────────────────────────────────────────────────────────
 
-    private void frame(String title, String screenName) {
+    private void frame(String title, String screenName) { frame(title, screenName, 0); }
+
+    /** A sheet {@code widthDp} wide (0: the standard width), its title centred when narrow. */
+    private void frame(String title, String screenName, int widthDp) {
+        final boolean centred = widthDp > 0;
         if (inline != null) {
             shown(screenName);
             inline.removeAllViews();
@@ -116,7 +120,7 @@ final class ParentMenu {
             sheet.setOrientation(LinearLayout.VERTICAL);
             int pad = Space.px(a, Space.L);
             sheet.setPadding(pad, pad, pad, pad);
-            sheet.addView(head(title));
+            sheet.addView(head(title, centred));
             inline.addView(sheet, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             inline.setVisibility(View.VISIBLE);
             touched();
@@ -148,21 +152,23 @@ final class ParentMenu {
         scroll.setBackground(DaylightTheme.round(theme.surface, theme.radius(DaylightTheme.Radius.MEDIUM)));
         scroll.setClipToOutline(true);
         scroll.setElevation(Space.px(a, 6));
-        sheet.addView(head(title));
+        sheet.addView(head(title, centred));
         scroll.addView(sheet);
         int shorter = Math.min(stage.getWidth(), stage.getHeight());
-        int width = Math.min(Space.px(a, 640), (int) (shorter * 0.92f));
+        int width = Math.min(Space.px(a, centred ? widthDp : 640), (int) (shorter * 0.92f));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         overlay.addView(scroll, lp);
         touched();
     }
 
-    /** The sheet's head: its title and Close. */
-    private LinearLayout head(String title) {
+    /** The sheet's head: its title and Close; a centred title is balanced by Close's width on its left. */
+    private LinearLayout head(String title, boolean centred) {
         LinearLayout head = new LinearLayout(a);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        if (centred) head.addView(new View(a), new LinearLayout.LayoutParams(Space.px(a, 48), Space.px(a, 48)));
         TextView t = theme.text(a, title, DaylightTheme.Type.HEADLINE, theme.ink, true);
+        if (centred) t.setGravity(Gravity.CENTER);
         head.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView x = theme.text(a, "✕", DaylightTheme.Type.TITLE, theme.inkMuted, false);
         x.setGravity(Gravity.CENTER);
@@ -255,27 +261,44 @@ final class ParentMenu {
 
     /** The pad; a right code runs {@code onOpen} (on the main thread, the sheet still up). */
     void openPad(Runnable onOpen) {
-        frame("Parent code", "parent.pad");
-        line("The six digits from your phone", DaylightTheme.Type.BODY, theme.inkMuted);
+        final int keySize = 96, keyGap = Space.S;
+        // The card is the keypad's width: three keys, their gaps, and the sheet's padding.
+        frame("Parent code", "parent.pad", 3 * (keySize + 2 * keyGap) + 2 * Space.XL);
         final CodePad pad = new CodePad(Totp.DIGITS);
-        LinearLayout dots = new LinearLayout(a);
-        dots.setGravity(Gravity.CENTER);
-        dots.setPadding(0, Space.px(a, Space.XL), 0, Space.px(a, Space.S));
-        final View[] dot = new View[Totp.DIGITS];
-        for (int i = 0; i < dot.length; i++) {
-            dot[i] = new View(a);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Space.px(a, 16), Space.px(a, 16));
-            lp.setMargins(Space.px(a, Space.S), 0, Space.px(a, Space.S), 0);
-            dots.addView(dot[i], lp);
+        // The typed digits show in six slots: the code changes every 30 s, so seeing it is fine.
+        // Telemetry still never gets a digit (UiTelemetry.secret below).
+        LinearLayout slots = new LinearLayout(a);
+        slots.setGravity(Gravity.CENTER);
+        slots.setPadding(0, Space.px(a, Space.L), 0, Space.px(a, Space.XS));
+        final TextView[] slot = new TextView[Totp.DIGITS];
+        for (int i = 0; i < slot.length; i++) {
+            slot[i] = theme.text(a, "", DaylightTheme.Type.DISPLAY, theme.ink, true);
+            slot[i].setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Space.px(a, 44), Space.px(a, 56));
+            lp.setMargins(Space.px(a, Space.XS), 0, Space.px(a, Space.XS), 0);
+            slots.addView(slot[i], lp);
         }
-        sheet.addView(dots);
+        UiTelemetry.secret(slots);
+        sheet.addView(slots);
         final TextView message = theme.text(a, "", DaylightTheme.Type.BODY, theme.danger, false);
         message.setGravity(Gravity.CENTER);
         message.setMinHeight(Space.px(a, 28));
         sheet.addView(message);
+        // A complete code stays in the slots while it is checked.
+        final String[] checking = { null };
         final Runnable paint = () -> {
-            for (int i = 0; i < dot.length; i++) {
-                dot[i].setBackground(DaylightTheme.round(i < pad.length() ? theme.ink : theme.outline, Space.px(a, 8)));
+            String typed = checking[0] != null ? checking[0] : pad.typed();
+            for (int i = 0; i < slot.length; i++) {
+                boolean filled = i < typed.length();
+                slot[i].setText(filled ? String.valueOf(typed.charAt(i)) : "");
+                int r = Space.px(a, Space.S);
+                slot[i].setBackground(DaylightTheme.round(filled ? theme.surfaceVariant : 0x00000000, r));
+                if (!filled) {
+                    android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+                    g.setCornerRadius(r);
+                    g.setStroke(Space.px(a, 2), i == typed.length() ? theme.inkMuted : theme.outline);
+                    slot[i].setBackground(g);
+                }
             }
         };
         paint.run();
@@ -298,14 +321,17 @@ final class ParentMenu {
         UiTelemetry.secret(keys);
         keys.setColumnCount(3);
         keys.setUseDefaultMargins(false);
-        int size = Space.px(a, 76), gap = Space.px(a, Space.S);
+        int size = Space.px(a, keySize), gap = Space.px(a, keyGap);
         for (String k : CodePad.KEYS) {
-            TextView key = theme.text(a, CodePad.DELETE.equals(k) ? "⌫" : k, DaylightTheme.Type.HEADLINE, theme.ink, false);
+            boolean delete = CodePad.DELETE.equals(k);
+            TextView key = theme.text(a, delete ? "⌫" : k, delete ? DaylightTheme.Type.DISPLAY : DaylightTheme.Type.NUMERAL, theme.ink, false);
             key.setGravity(Gravity.CENTER);
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
             lp.width = size;
             lp.height = size;
             lp.setMargins(gap, gap, gap, gap);
+            // Centred, not baseline-aligned: ⌫ is set smaller than the digits and would sit low.
+            lp.setGravity(Gravity.CENTER);
             if (!k.isEmpty()) {
                 key.setBackground(theme.pressable(DaylightTheme.round(theme.surfaceVariant, size / 2f)));
                 key.setContentDescription(k);
@@ -313,11 +339,13 @@ final class ParentMenu {
                 UiTelemetry.tag(key, "home.parent.pad.key");
                 key.setOnClickListener(v -> {
                     final String code = pad.press(k);
+                    if (code != null) checking[0] = code;
                     paint.run();
                     if (code == null) return;
                     later(() -> {
                         String r = actions.tryCode(code);
                         return () -> {
+                            checking[0] = null;
                             paint.run();
                             switch (r) {
                                 case "open": onOpen.run(); break;

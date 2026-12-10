@@ -372,6 +372,9 @@ the placeholder and build again. `tablet get /home` shows `parentUnlock.configur
 lockout. "Who's there?" needs `GET /api/v1/household/roster` on the backend
 (added with build 42); until home has it, the sheet says the faces have not arrived.
 
+From build 48 the pad is a narrow card the keypad's width, its title centred, and the typed
+digits show in six slots (the code changes every 30 s); telemetry still records no digit.
+
 From build 44 the code goes straight to "Who's there?". From build 46 a child's face opens
 their space with its timer running; the parent sets the time and hands over (see the
 Android reference for the shelves and the State Gates capabilities `tablet.music`,
