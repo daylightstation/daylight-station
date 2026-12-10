@@ -121,18 +121,43 @@ anchor by 250 ms or more is taken as stale and ignored.
 - **Telemetry.** `score.playback.stats` carries `clock` (`app` or `page`). An app run adds
   `score.playback.app` (Composer: `composer.transport.app`) with the app's own lateness
   (`late_p50`, `late_p95`, `late_max`), writes and dropped echoes.
-- **Not on the app clock yet.** Exercise demonstrations stay on the lookahead: a key that
-  ends the coach's Listen releases only the demonstration's notes and never a pitch the
-  child holds, and `seq.stop` releases every note the sequencer holds. The Producer stays
-  on its frame loop: it swaps material at bar boundaries and loops while playing, and a
-  load stops the sequencer. Both need an app change:
-  - demonstrations: `seq.stop` / `seq.pause` taking `{keep: [pitches]}`, whose held notes
-    are left for the page to release (it sends their note-offs when the child's key comes up);
-  - the Producer: a queue on one anchor, `seq.queue {id, atMs, rows}` that appends rows
-    to the playing take without re-anchoring (each bar handed over one or more bars ahead),
-    and `seq.trim {fromMs}` that drops queued rows from a point (a bar-boundary swap or a
-    jump). Loops are the page queuing the next pass. Its in-page synth tier plays through
-    Web Audio and stays on the page either way.
+### 2.3 Sequencer commands added in app 49
+
+`seq.status` lists `features: ["keep", "open", "queue", "trim"]`. An older app answers
+without the list, and the page (`hasTransportFeatures` in `pianoTransport.js`) keeps that
+caller on the page clock.
+
+| Command | Contract |
+|---|---|
+| `seq.pause {keep}` / `seq.stop {keep}` | `keep`: MIDI pitches the app leaves sounding (any channel). They are forgotten by the app; the page sends their note-offs. Without `keep`, as before. |
+| `seq.load {…, open: true}` | An open take does not end at its last row. It keeps its anchor and waits for rows; its position runs past `durationMs`. May be empty. `stop` closes it. |
+| `seq.queue {id, rows, end?}` | Appends `[t, status, d1, d2]` rows to the loaded take while it plays, sorted into what has not fired, on the same anchor. `id` must be the loaded take. Rows already due fire at once; the reply counts them in `late`. `end: true` closes an open take, which then ends after its last row. An open take drops rows long fired once 20 000 have gone. |
+| `seq.trim {fromMs}` | Drops every unfired row at or after `fromMs` and adds, at `fromMs` (or now if later), note-offs for what would still sound there and resting values for chased controllers left away from rest. Reply: `removed`, `closed`. The anchor is kept. |
+
+**Exercise demonstrations** (`modes/Exercises/useRunDemonstration.js`) run on the app clock
+when the app has `keep`: `useScoreTransport` with `appClockRequires: ['keep']`. A key that
+ends the coach's Listen sends `seq.stop {keep: [the child's pitches]}`: the app releases
+every other demonstration note, and the kept pitches get their note-off from the page when
+the child's key comes up (`releaseKept`) or on unmount. No panic on the app clock, since
+the app's stop already released its notes. The app drops the piano's echoes of its own
+notes, so the run never grades them. Telemetry: `exercise.demonstration.app`. Without
+`keep` the lookahead path runs unchanged.
+
+**The Producer** keeps planning on its frame loop: bars, bar-boundary swaps, jumps, loop
+wraps, metronome and count-in are unchanged. Every event now carries its due instant (its
+origin plus `e.t`, not the frame that noticed it) through `router.noteOnAt/noteOffAt`. The
+onboard tier hands timed notes to `producer/appClockOut.js`, which opens an empty open take
+at the first note and queues each frame's notes in one `seq.queue` at due time plus
+`APP_CLOCK_DELAY_MS` (120 ms). A frame up to that late no longer moves a note. The
+onboard tier supports every channel or none, so the margin delays the whole mix alike;
+the visuals lead the sound by it. Notes with no due time (pads, peeks) and program and
+control changes still go straight out. Stop is still the router's panic: the onboard tier
+ends the take (`seq.stop`) and then sends CC123. If the app refuses (no features, or
+another mode loaded its own take), the tier sends directly until the next stop.
+Telemetry: `producer.playback.app` on the take's `seq.ended`. The in-page synth tier
+plays through Web Audio and stays on the page. `seq.trim` is unused for now: the Producer
+queues only notes already due, so a swap or a jump never has later rows to remove. It is
+there for a planner that queues bars ahead.
 
 ---
 

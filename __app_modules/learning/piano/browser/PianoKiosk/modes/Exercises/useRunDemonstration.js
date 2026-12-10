@@ -3,10 +3,19 @@ import { buildNoteTimeline, buildStepTimeline, buildTempoMap } from '../../../..
 import { useScoreTransport } from '../../score/useScoreTransport.js';
 import { usePianoMidi } from '../../PianoMidiContext.jsx';
 import { noteSent } from '../../midiEchoLedger.js';
+import getLogger from '../../../../../../../frontend/src/lib/logging/Logger.js';
 
 /** Silence before the first note, so the cursor is on it before it sounds. */
 export const DEMO_LEAD_MS = 400;
 const NO_NOTES = new Map();
+/**
+ * The demonstration plays on the Daylight app's clock only when the app can stop it
+ * without releasing a key the child is holding (seq.stop {keep}, app 49+); otherwise it
+ * keeps the page's lookahead, where the page releases the demonstration's notes itself.
+ */
+const DEMO_NEEDS = ['keep'];
+let demoLogger = null;
+const logger = () => (demoLogger ??= getLogger().child({ component: 'piano-run-demonstration' }));
 const nowMs = () => globalThis.performance?.now?.() ?? Date.now();
 
 /**
@@ -51,6 +60,17 @@ export default function useRunDemonstration({ expectation, active, playing = tru
   const keyReleased = useRef(false);
   const onDoneRef = useRef(onDone); onDoneRef.current = onDone;
   const transport = useScoreTransport({ timeline,
+    appClock: true,
+    appClockRequires: DEMO_NEEDS,
+    // The app's own timing summary for a demonstration: compare with the page clock's.
+    onAppEnded: ({ reason, summary }) => {
+      const late = summary?.late || {};
+      logger().info('exercise.demonstration.app', {
+        reason, events: summary?.events ?? 0, writesFailed: summary?.writesFailed ?? 0,
+        echoesDropped: summary?.echoesDropped ?? 0,
+        ...Object.fromEntries(Object.entries(late).map(([k, v]) => [`late_${k}`, v])),
+      });
+    },
     onSchedule: (event, at) => {
       sent.current = true;
       if (event.type === 'note_on') {
@@ -71,8 +91,12 @@ export default function useRunDemonstration({ expectation, active, playing = tru
     },
     onDone: () => { setProgress(1); setSounding(NO_NOTES); onDoneRef.current?.(); },
   });
+  const transportRef = useRef(transport); transportRef.current = transport;
   const silence = useCallback(() => {
     outstanding.current.clear();
+    // On the app's clock its own pause or stop already released its notes; a panic
+    // would only cut keys the child is holding.
+    if (transportRef.current.clock === 'app') return;
     if (!sent.current) return;
     sendPanic?.();
     // MIDI's timestamp queue cannot be recalled; flush it after the lookahead.
@@ -87,9 +111,17 @@ export default function useRunDemonstration({ expectation, active, playing = tru
    * already handed to the piano inside the lookahead cannot be recalled without a panic: they still sound, briefly.
    */
   const releaseForKey = useCallback((keep = []) => {
-    stop();
     keyReleased.current = true;
     const now = nowMs();
+    if (transportRef.current.clock === 'app') {
+      // The app releases every demonstration note except the pitches the child holds;
+      // those are left sounding and released here when the child's key comes up.
+      stop({ keep });
+      for (const note of keep) pendingRelease.current.set(note, Math.max(pendingRelease.current.get(note) ?? -Infinity, now));
+      outstanding.current.clear();
+      return;
+    }
+    stop();
     for (const [note, ons] of outstanding.current) {
       const lastOn = Math.max(...ons.filter(Number.isFinite), -Infinity);
       if (keep.includes(note)) { pendingRelease.current.set(note, Math.max(pendingRelease.current.get(note) ?? -Infinity, lastOn)); continue; }

@@ -15,6 +15,32 @@ export function hasTransport() {
   return typeof pagePiano()?.seq === 'function';
 }
 
+let featureCache = null;
+
+/**
+ * What the app's sequencer understands beyond load/play/pause/seek/speed/stop
+ * ("keep", "open", "queue", "trim": app 49 and later), asked once per bridge. An older
+ * app answers seq.status without the list, so a caller that needs one falls back to
+ * the page clock.
+ */
+export function transportFeatures() {
+  const piano = pagePiano();
+  if (typeof piano?.seq !== 'function') return [];
+  if (featureCache?.piano === piano) return featureCache.list;
+  const reply = pianoSeq('seq.status');
+  const list = Array.isArray(reply?.features) ? reply.features.filter((f) => typeof f === 'string') : [];
+  featureCache = { piano, list };
+  return list;
+}
+
+/** True when the app offers the sequencer and every named feature. */
+export function hasTransportFeatures(names = []) {
+  if (!hasTransport()) return false;
+  if (!names.length) return true;
+  const have = transportFeatures();
+  return names.every((name) => have.includes(name));
+}
+
 /**
  * One transport call. Returns the app's reply ({ok, ...}), or null when there is no
  * transport or the app refused the call.
@@ -25,13 +51,17 @@ export function pianoSeq(method, arg) {
   try { return piano.seq(method, arg || {}) || null; } catch { return null; }
 }
 
-/** Loads a take's rows in parts. The last part's reply ({ok, loaded, events, durationMs}) or the first failure. */
-export function loadTake(id, rows) {
+/**
+ * Loads a take's rows in parts. The last part's reply ({ok, loaded, events, durationMs}) or
+ * the first failure. `open`: the take waits at its end for seq.queue (app 49+).
+ */
+export function loadTake(id, rows, { open = false } = {}) {
   const parts = Math.max(1, Math.ceil(rows.length / LOAD_PART_ROWS));
   let reply = null;
   for (let part = 0; part < parts; part++) {
     reply = pianoSeq('seq.load', {
       id, part, parts, rows: rows.slice(part * LOAD_PART_ROWS, (part + 1) * LOAD_PART_ROWS),
+      ...(open ? { open: true } : {}),
     });
     if (!reply?.ok) return reply;
   }

@@ -194,25 +194,32 @@ export function useProducerTransport({
 
   // ── internal helpers (ref-based only, so stale closure instances are fine) ─
 
-  function fireEvent(e) {
+  /**
+   * `at`: the performance.now() instant the event is due (its origin + e.t), not the
+   * frame that noticed it. The onboard tier queues to the app's clock with it, so a
+   * late frame does not move the note (app 49+); other tiers play it now.
+   */
+  function fireEvent(e, at) {
     const r = routerRef.current;
     if (!r) return;
     const key = `${e.channel}:${e.note}`;
+    const timed = Number.isFinite(at) && typeof r.noteOnAt === 'function';
     if (e.type === 'note_on' && (e.velocity ?? 0) > 0) {
-      r.noteOn(e.channel, e.note, e.velocity);
+      if (timed) r.noteOnAt(e.channel, e.note, e.velocity, at); else r.noteOn(e.channel, e.note, e.velocity);
       activeRef.current.add(key);
     } else {
-      r.noteOff(e.channel, e.note);
+      if (timed) r.noteOffAt(e.channel, e.note, at); else r.noteOff(e.channel, e.note);
       activeRef.current.delete(key);
     }
   }
 
-  /** Release every tracked sounding loop note (the bar-swap / jump seam). */
-  function releaseActive() {
+  /** Release every tracked sounding loop note (the bar-swap / jump seam), at `at` when the seam's instant is known. */
+  function releaseActive(at) {
     const r = routerRef.current;
     activeRef.current.forEach((key) => {
       const sep = key.indexOf(':');
-      r?.noteOff(Number(key.slice(0, sep)), Number(key.slice(sep + 1)));
+      const ch = Number(key.slice(0, sep)); const note = Number(key.slice(sep + 1));
+      if (Number.isFinite(at) && typeof r?.noteOffAt === 'function') r.noteOffAt(ch, note, at); else r?.noteOff(ch, note);
     });
     activeRef.current.clear();
   }
@@ -222,9 +229,10 @@ export function useProducerTransport({
    * matters when a slow frame skipped them). */
   function finishBlock(block) {
     const evs = block.events;
+    const origin = blockStartWallRef.current;
     for (let i = blockFiredIdxRef.current; i < evs.length; i += 1) {
       const e = evs[i];
-      if (e.type !== 'note_on' && activeRef.current.has(`${e.channel}:${e.note}`)) fireEvent(e);
+      if (e.type !== 'note_on' && activeRef.current.has(`${e.channel}:${e.note}`)) fireEvent(e, origin + Math.min(e.t, block.lengthMs));
     }
   }
 
@@ -255,14 +263,14 @@ export function useProducerTransport({
         // (catch-up within the new bar is fine).
         for (let i = metroFiredIdxRef.current; i < evs.length; i += 1) {
           const e = evs[i];
-          if (e.type === 'note_off' && activeRef.current.has(`${e.channel}:${e.note}`)) fireEvent(e);
+          if (e.type === 'note_off' && activeRef.current.has(`${e.channel}:${e.note}`)) fireEvent(e, barStartWall);
         }
         metroFiredIdxRef.current = 0;
       }
       metroBarIdxRef.current = bar;
     }
     while (metroFiredIdxRef.current < evs.length && evs[metroFiredIdxRef.current].t <= elapsedInBar) {
-      fireEvent(evs[metroFiredIdxRef.current]);
+      fireEvent(evs[metroFiredIdxRef.current], barStartWall + evs[metroFiredIdxRef.current].t);
       metroFiredIdxRef.current += 1;
     }
   }
@@ -315,7 +323,7 @@ export function useProducerTransport({
     }
     // Simpler-correct seam (documented): release ALL sounding loop notes and
     // let the new cycle re-press at the boundary. Sub-frame gap at a bar line.
-    releaseActive();
+    releaseActive(swap.atWall);
     installLive(swap);
     anchorRef.current = { wall: swap.atWall, bar: swap.atBar };
     // Pre-align the click stream to the landing bar (a boundary by
@@ -425,12 +433,12 @@ export function useProducerTransport({
       while (guard-- > 0) {
         elapsed = now - cycleStartWallRef.current;
         while (firedIdxRef.current < events.length && events[firedIdxRef.current].t <= elapsed) {
-          fireEvent(events[firedIdxRef.current]);
+          fireEvent(events[firedIdxRef.current], cycleStartWallRef.current + events[firedIdxRef.current].t);
           firedIdxRef.current += 1;
         }
         if (lengthMs > 0 && elapsed >= lengthMs) {
           // Wrap: release stragglers, keep exact phase (+=, not =now — no drift).
-          releaseActive();
+          releaseActive(cycleStartWallRef.current + lengthMs);
           firedIdxRef.current = 0;
           cycleStartWallRef.current += lengthMs;
           continue;
@@ -450,7 +458,7 @@ export function useProducerTransport({
       const jump = pendingJumpRef.current;
       if (jump && now >= jump.atWall - EPS) {
         pendingJumpRef.current = null;
-        releaseActive();
+        releaseActive(jump.atWall);
         const target = Math.min(Math.max(0, jump.targetIdx), blocks.length - 1);
         blockIdxRef.current = target;
         blockStartWallRef.current = jump.atWall;
@@ -494,7 +502,7 @@ export function useProducerTransport({
       // 3c. Fire this block's events (block-local t, offset by wall start).
       const evs = block.events;
       while (blockFiredIdxRef.current < evs.length && evs[blockFiredIdxRef.current].t <= elapsedInBlock) {
-        fireEvent(evs[blockFiredIdxRef.current]);
+        fireEvent(evs[blockFiredIdxRef.current], blockStartWallRef.current + evs[blockFiredIdxRef.current].t);
         blockFiredIdxRef.current += 1;
       }
 

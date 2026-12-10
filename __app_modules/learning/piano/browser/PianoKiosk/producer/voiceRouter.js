@@ -34,6 +34,10 @@
  *   dispatch — the keyboard-visualization feed. The router does NOT filter
  *   channels; the tap consumer decides what to visualize (see §5 / Task 3.2).
  *
+ * - Due time (2026-12-09): noteOnAt/noteOffAt carry `at` (performance.now()
+ *   the event is due) to the tier; a tier that
+ *   plays now ignores it, the onboard tier queues to the app's clock with it.
+ *
  * Deliberately dumb and fast: synchronous, no async, no per-note allocation
  * beyond the note-memory map entries (deleted on off / allNotesOff / panic).
  */
@@ -54,7 +58,7 @@ const SAMPLE_OPTS = { maxPerMinute: 10, aggregate: true };
  * @param {Array<object>} opts.tiers - ordered tier adapters, highest priority first.
  * @param {(evt: { type: 'on'|'off', channel: number, note: number }) => void} [opts.onNotes]
  *   - optional tap fired after successful dispatch (visualization feed).
- * @returns {{ noteOn, noteOff, configureLayer, allNotesOff, panic, dispose }}
+ * @returns {{ noteOn, noteOff, noteOnAt, noteOffAt, configureLayer, allNotesOff, panic, dispose }}
  */
 export function createVoiceRouter({ tiers = [], onNotes } = {}) {
   let disposed = false;
@@ -105,17 +109,18 @@ export function createVoiceRouter({ tiers = [], onNotes } = {}) {
    * Dispatches to the first supporting tier; on tier error, fails over to the
    * next supporting tier, remembering whichever tier actually accepted it.
    */
-  function noteOn(channel, note, velocity) {
+  function noteOn(channel, note, velocity, at) {
     if (disposed) return;
     if (!(Number.isFinite(velocity) && velocity > 0)) {
-      noteOff(channel, note);
+      if (at === undefined) noteOff(channel, note); else noteOff(channel, note, at);
       return;
     }
     let accepted = null;
     for (const tier of tierList) {
       if (!supports(tier, channel)) continue;
       try {
-        tier.noteOn(channel, note, velocity);
+        if (at === undefined) tier.noteOn(channel, note, velocity);
+        else tier.noteOn(channel, note, velocity, at);
         accepted = tier;
         break;
       } catch (err) {
@@ -148,7 +153,7 @@ export function createVoiceRouter({ tiers = [], onNotes } = {}) {
    * supports() has flipped); unknown notes go best-effort to the first
    * supporting tier. Memory is cleared either way.
    */
-  function noteOff(channel, note) {
+  function noteOff(channel, note, at) {
     if (disposed) return;
     const key = keyOf(channel, note);
     const remembered = noteMemory.get(key);
@@ -160,7 +165,8 @@ export function createVoiceRouter({ tiers = [], onNotes } = {}) {
     }
     let delivered = false;
     try {
-      tier.noteOff(channel, note);
+      if (at === undefined) tier.noteOff(channel, note);
+      else tier.noteOff(channel, note, at);
       delivered = true;
     } catch (err) {
       tierError(tier, 'noteOff', channel, note, err);
@@ -249,6 +255,9 @@ export function createVoiceRouter({ tiers = [], onNotes } = {}) {
   return {
     noteOn,
     noteOff,
+    /** As noteOn/noteOff with the performance.now() instant the event is due (the transport's path). */
+    noteOnAt: (channel, note, velocity, at) => noteOn(channel, note, velocity, at),
+    noteOffAt: (channel, note, at) => noteOff(channel, note, at),
     configureLayer,
     allNotesOff,
     panic,

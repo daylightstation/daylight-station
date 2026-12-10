@@ -545,3 +545,21 @@ describe('seam regressions', () => {
     expect(router.noteOn).toHaveBeenCalledTimes(2);
   });
 });
+
+// ── due times for the app's clock (2026-12-09) ───────────────────────────────
+
+describe('due times', () => {
+  it('a router with noteOnAt gets each event at its due instant, not the late frame that noticed it', () => {
+    const router = { ...makeRouter(), noteOnAt: vi.fn(), noteOffAt: vi.fn() };
+    const { result } = mount({ router, ...BASE, layers: [layer(60, { ticks: 480 })] });
+    play(result);
+    frameAt(10);
+    frameAt(1300); // the note-on was due at 500, its off at 1000: one late frame finds both
+    expect(router.noteOnAt).toHaveBeenCalledWith(0, 60, 90, 500);
+    expect(router.noteOffAt).toHaveBeenCalledWith(0, 60, 1000);
+    expect(router.noteOn).not.toHaveBeenCalled();
+    frameAt(2100); // the wrap: the next pass is anchored at 2000, not the frame
+    frameAt(2700);
+    expect(router.noteOnAt).toHaveBeenLastCalledWith(0, 60, 90, 2500);
+  });
+});

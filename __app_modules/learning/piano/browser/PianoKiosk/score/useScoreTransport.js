@@ -1,8 +1,11 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import getLogger from '../../../../../../frontend/src/lib/logging/Logger.js';
-import { hasTransport, pianoSeq, loadTake, onTransportFrame } from '../pianoTransport.js';
+import { hasTransportFeatures, pianoSeq, loadTake, onTransportFrame } from '../pianoTransport.js';
 
 const isNote = (ev) => ev.type === 'note_on' || ev.type === 'note_off';
+const NO_FEATURES = [];
+/** `{keep: [pitches]}` for the app when the caller named any; a click event or nothing gives none. */
+const keepArg = (options) => (Array.isArray(options?.keep) && options.keep.length ? { keep: options.keep } : undefined);
 
 /**
  * Silence at the head of a take loaded into the app's sequencer. The sequencer starts
@@ -57,6 +60,9 @@ export function timelineToRows(timeline) {
  * The lookahead path had 7.6% of notes handed over late in a week of score playback
  * (score.playback.stats, to 2026-12-09): a page stall longer than the window moved
  * notes. Without the app, or when it refuses, the lookahead path runs as before.
+ * `appClockRequires` names sequencer features the caller needs (e.g. ['keep']): an app
+ * without them keeps this run on the page clock. `stop({keep})` / `pause({keep})` leave
+ * those pitches sounding on the app clock (the caller releases them).
  * `clock` says which one this run uses ('app' | 'page'); `onAppEnded({reason,
  * summary})` receives the app's timing summary at the end of each app run.
  *
@@ -74,6 +80,7 @@ export function useScoreTransport({
   // final bar (2026-11-24). Listen keeps 0.
   tailMs = 0,
   appClock = false,
+  appClockRequires = NO_FEATURES,
   onAppEnded,
 }) {
   const [playing, setPlaying] = useState(false);
@@ -171,8 +178,8 @@ export function useScoreTransport({
     tick(); // immediate: schedule the first window + fire anything already due
   }, [tick, tickMs]);
 
-  const pause = useCallback(() => {
-    if (appTakeRef.current) pianoSeq('seq.pause');
+  const pause = useCallback((options) => {
+    if (appTakeRef.current) pianoSeq('seq.pause', keepArg(options));
     clearTimer();
     posRef.current = performance.now() - anchorRef.current;
     schedIdxRef.current = fireIdxRef.current; // resume re-schedules from the cursor
@@ -192,8 +199,8 @@ export function useScoreTransport({
     if (appTakeRef.current) pianoSeq('seq.seek', { ms: pos + SEQ_PREROLL_MS });
   }, []);
 
-  const stop = useCallback(() => {
-    if (appTakeRef.current) pianoSeq('seq.stop');
+  const stop = useCallback((options) => {
+    if (appTakeRef.current) pianoSeq('seq.stop', keepArg(options));
     clearTimer();
     posRef.current = 0; fireIdxRef.current = 0; schedIdxRef.current = 0;
     setPlaying(false);
@@ -210,8 +217,10 @@ export function useScoreTransport({
   // App clock: load this timeline's notes into the app's sequencer. A timeline swapped
   // while playing is loaded and played on from the same position.
   const timelineForLoad = timeline || null;
+  const requiresKey = appClockRequires.join(',');
   useEffect(() => {
-    const rows = appClock && hasTransport() ? timelineToRows(timelineForLoad) : [];
+    const needs = requiresKey ? requiresKey.split(',') : NO_FEATURES;
+    const rows = appClock && hasTransportFeatures(needs) ? timelineToRows(timelineForLoad) : [];
     if (!rows.length) {
       if (appTakeRef.current) pianoSeq('seq.stop');
       appTakeRef.current = null;
@@ -236,7 +245,7 @@ export function useScoreTransport({
         schedIdxRef.current = fireIdxRef.current;
       }
     }
-  }, [appClock, timelineForLoad]);
+  }, [appClock, requiresKey, timelineForLoad]);
 
   // App clock: follow the app's anchor (small corrections only) and pass on its summary.
   useEffect(() => onTransportFrame((msg) => {
