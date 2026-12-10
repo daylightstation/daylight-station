@@ -208,6 +208,8 @@ import { ConfigApiYamlSource } from '#adapters/config/ConfigApiYamlSource.mjs';
 
 // Thermal printer registry (multi-printer support)
 import { ThermalPrinterAdapter, ThermalPrinterRegistry } from '#adapters/hardware/thermal-printer/index.mjs';
+import { HomeSwitchPrinterPower } from '#adapters/hardware/thermal-printer/HomeSwitchPrinterPower.mjs';
+import { PrinterSelfHealing } from '#apps/printer/PrinterSelfHealing.mjs';
 import { LaserPrinterAdapter } from '#adapters/hardware/laser-printer/index.mjs';
 
 // Command-handler liveness (Task 8: gates WS-first warm-switch in WakeAndLoadService)
@@ -2305,7 +2307,17 @@ export async function createApp({ server, logger, configPaths, configExists, ena
   const printersConfig = adaptersConfig.thermal_printers || {};
   const printerDefaults = adaptersConfig.thermal_printer_defaults || {};
 
-  const printerRegistry = new ThermalPrinterRegistry({ logger: hardwareLogger });
+  // A printer with `power_switch: switch.x` is power cycled when it stops taking jobs.
+  const printerSwitches = new Map();
+  const printerSelfHealing = new PrinterSelfHealing({
+    switches: printerSwitches,
+    printer: (name) => printerRegistry.get(name),
+    logger: hardwareLogger,
+  });
+  const printerRegistry = new ThermalPrinterRegistry({
+    logger: hardwareLogger,
+    onPrinterDown: (event) => printerSelfHealing.onPrinterDown(event),
+  });
   for (const [name, cfg] of Object.entries(printersConfig)) {
     if (!cfg?.host) {
       hardwareLogger.warn('thermalPrinter.skipNoHost', { name });
@@ -2327,6 +2339,12 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       isDefault: cfg.default === true,
       fallback: Array.isArray(cfg.fallback) ? cfg.fallback : (cfg.fallback ? [cfg.fallback] : []),
     });
+    if (cfg.power_switch) {
+      printerSwitches.set(name, new HomeSwitchPrinterPower({
+        gateway: () => (householdAdapters?.has?.('home_automation') ? householdAdapters.get('home_automation') : null),
+        entityId: cfg.power_switch,
+      }));
+    }
   }
 
   const registeredPrinters = printerRegistry.list();

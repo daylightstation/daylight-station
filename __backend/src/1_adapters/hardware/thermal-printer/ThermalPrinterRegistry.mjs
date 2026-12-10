@@ -24,11 +24,13 @@ export class ThermalPrinterRegistry extends IPrinterFleet {
   #defaultName = null;
   #logger;
   #downForMs;
+  #onPrinterDown;
 
-  constructor({ logger = console, downForMs } = {}) {
+  constructor({ logger = console, downForMs, onPrinterDown = null } = {}) {
     super();
     this.#logger = logger;
     this.#downForMs = downForMs;
+    this.#onPrinterDown = onPrinterDown;
   }
 
   /**
@@ -85,6 +87,7 @@ export class ThermalPrinterRegistry extends IPrinterFleet {
         name,
         chain: [name, ...fallbacks].map((link) => ({ name: link, adapter: this.#printers.get(link) })),
         logger: this.#logger,
+        onDown: this.#onPrinterDown,
         ...(this.#downForMs ? { downForMs: this.#downForMs } : {}),
       }));
     }

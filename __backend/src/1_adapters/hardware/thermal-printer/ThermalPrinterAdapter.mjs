@@ -554,6 +554,16 @@ export class ThermalPrinterAdapter {
   }
 
   /**
+   * Run `work` with this printer to itself: it starts after the jobs already
+   * queued, and later jobs wait for it. Used to cut power safely.
+   */
+  exclusive(work) {
+    const run = this.#printQueue.then(() => work());
+    this.#printQueue = run.then(() => {}, () => {});
+    return run;
+  }
+
+  /**
    * Print a job.
    *
    * WHAT THE RETURN VALUE CLAIMS — and what it deliberately does not.
