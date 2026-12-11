@@ -601,6 +601,9 @@ export class PianoCourseProgramLauncher {
         // can branch on presence instead of on truthiness of an empty string.
         ...(thumbnail ? { thumbnail } : {}),
         ...(description ? { description } : {}),
+        // A long lesson is done in parts; the kiosk says which one before it starts.
+        ...(Number(item.duration) > 0 ? { durationSec: Number(item.duration) } : {}),
+        ...(item.userParts?.length ? { partsCredited: item.userParts.map((p) => p.index) } : {}),
       },
       completedAt: item.userCompletedAt ?? null,
     };

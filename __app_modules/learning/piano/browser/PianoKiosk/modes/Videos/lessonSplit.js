@@ -1,6 +1,6 @@
 // The kiosk side of a split lesson (portable/practice/lessonParts.mjs is the rule
 // the server credits by). Pure, for the player and its tests.
-import { lessonParts, partCreditPercent } from '../../../../portable/practice/lessonParts.mjs';
+import { lessonParts, partCreditPercent, partIndexAt } from '../../../../portable/practice/lessonParts.mjs';
 
 /** Parts of this lesson; one part when it is short or no limit is set. */
 export function splitFor(durationSec, overMinutes) {
@@ -38,4 +38,25 @@ export function partBreakDue(split, percent, { sittingStartPercent, shown = [], 
     return { index: k, part: k + 1, of: split.count };
   }
   return null;
+}
+
+/** Where each part but the last ends, as percent of the lesson; null for one part. */
+export function partMarks(split) {
+  return split.count < 2 ? null : split.parts.slice(0, -1).map((p) => p.endPct);
+}
+
+/** Index of the part playing at `percent`. */
+export function partAt(split, percent) {
+  return partIndexAt(split.parts, percent);
+}
+
+export const partLabel = (index, count) => `Part ${index + 1} of ${count}`;
+
+/** The part today's sitting is for: the first not yet counted, else the last. */
+export function todayPartLabel(durationSec, overMinutes, creditedIndexes = []) {
+  const { count } = splitFor(durationSec, overMinutes);
+  if (count < 2) return null;
+  let index = 0;
+  while (index < count - 1 && creditedIndexes.includes(index)) index += 1;
+  return partLabel(index, count);
 }

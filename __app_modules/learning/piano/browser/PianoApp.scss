@@ -596,6 +596,14 @@
     svg { width: 2.8rem; height: 2.8rem; margin-left: 0.25rem; }
   }
 
+  // Which part of a long lesson today is: a solid chip in the still's corner.
+  &__part {
+    position: absolute; left: 0.75rem; bottom: 0.75rem;
+    padding: 0.35rem 0.9rem; border-radius: var(--r-pill);
+    background: var(--piano-surface); color: var(--piano-fg);
+    font-size: 1.3rem; font-weight: 700; white-space: nowrap;
+  }
+
   // `--piano-accent-text`, not `--piano-accent`: accent used AS TEXT on charcoal.
   &__eyebrow { margin: 0; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--piano-accent-text); }
   &__context { margin: 0; font-size: 1rem; color: var(--piano-muted); }
@@ -1713,12 +1721,14 @@
   &__mark { position: absolute; top: -3px; width: 3px; height: 16px; border-radius: var(--r-sm); }
   &__mark--a { background: var(--piano-warn); }
   &__mark--b { background: var(--piano-warn-2); }
+  &__mark--part { background: var(--piano-fg); }
 
   /* No overflow:hidden here — it would clip the mix flyout, which pops UP out of
      the row (bottom: 100%). The loop-group clips its own rounded corners. */
   &__row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: nowrap; }
   &__spacer { flex: 1 1 auto; }
-  &__time { color: var(--piano-muted); font-variant-numeric: tabular-nums; font-size: 0.95rem; }
+  &__time { color: var(--piano-muted); font-variant-numeric: tabular-nums; font-size: 0.95rem; white-space: nowrap; }
+  &__part { color: var(--piano-fg); font-weight: 700; font-size: 1rem; white-space: nowrap; flex-shrink: 0; }
 
   &__btn--rate { width: 4rem; flex-shrink: 0; }
   &__btn--restart { flex-shrink: 0; }

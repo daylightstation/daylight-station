@@ -3,6 +3,7 @@ import getLogger from '../../../../../frontend/src/lib/logging/Logger.js';
 import { DaylightAPI } from '../../../../../frontend/src/lib/api.mjs';
 import AskSession from '../ask/AskSession.jsx';
 import { openPianoCourseLesson } from './pianoContentOpen.js';
+import { todayPartLabel } from './modes/Videos/lessonSplit.js';
 
 let _logger;
 function logger() {
@@ -26,8 +27,9 @@ function logger() {
  * originates on the tablet already showing this card.
  */
 export default function TodaysLessonGate({
-  lesson, unit, course, challenge = null, learnerId = null, onCompleted, basePath, navigate,
+  lesson, unit, course, challenge = null, learnerId = null, onCompleted, basePath, navigate, splitOverMinutes = null,
 }) {
+  const part = todayPartLabel(lesson?.durationSec, splitOverMinutes, lesson?.partsCredited);
   const [completionError, setCompletionError] = useState(null);
   const onLaunch = useCallback(() => {
     logger().info('piano.lesson-gate.launch', { courseId: course?.id, lessonId: lesson?.id });
@@ -93,11 +95,11 @@ export default function TodaysLessonGate({
   }
 
   // Arcade standard: the course poster, then the lesson's name over its still,
-  // with a play disc on the still. The whole card is the button, and nothing on
-  // it is there only to be read.
+  // with a play disc on the still. The whole card is the button. The one thing to
+  // read is which part of a long lesson today is (owner, 2026-12-11).
   return (
     <section className="piano-lesson-gate">
-      <button type="button" className="piano-lesson-gate__start" aria-label={`Start today's lesson: ${lesson?.title ?? ''}`} onClick={onLaunch}>
+      <button type="button" className="piano-lesson-gate__start" aria-label={`Start today's lesson: ${lesson?.title ?? ''}${part ? `, ${part}` : ''}`} onClick={onLaunch}>
         {course?.thumbnail && (
           <img className="piano-lesson-gate__poster" src={course.thumbnail} alt="" decoding="async" />
         )}
@@ -109,6 +111,7 @@ export default function TodaysLessonGate({
             <span className="piano-lesson-gate__play" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
             </span>
+            {part && <span className="piano-lesson-gate__part">{part}</span>}
           </span>
         </span>
       </button>

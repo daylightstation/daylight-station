@@ -271,6 +271,8 @@ export function LecturePlayerRoute({ PlayerComponent = PianoVideoPlayer }) {
     if (advancingRef.current) return;
     navigate('..', { relative: 'path' });
   }, [navigate]);
+  // "Stop for today" means out of the lesson: the piano home, not the course list.
+  const stopForDay = useCallback(() => navigate(basePath), [navigate, basePath]);
 
   // Hard speaker gate: playback on the kiosk is worthless (and confusing)
   // without audio, so a lost BT speaker link exits the player immediately —
@@ -412,6 +414,7 @@ export function LecturePlayerRoute({ PlayerComponent = PianoVideoPlayer }) {
       source={source}
       course={course}
       onBack={goBack}
+      onStopForDay={stopForDay}
       isSequential={isSequential}
       speedEnabled={policy.allowSpeed}
       engagementTimeoutSeconds={config.videos?.engagement_timeout_seconds ?? 90}

@@ -124,3 +124,22 @@ describe('TodaysLessonGate', () => {
     expect(h.openPianoCourseLesson).not.toHaveBeenCalled();
   });
 });
+
+describe('TodaysLessonGate — a lesson in parts', () => {
+  const long = { ...LESSON, durationSec: 863 };
+
+  it('says up front which part is for today', () => {
+    mount({ lesson: long, splitOverMinutes: 12 });
+    expect(screen.getByText('Part 1 of 2')).toBeInTheDocument();
+  });
+
+  it('moves to the next part once one has counted', () => {
+    mount({ lesson: { ...long, partsCredited: [0] }, splitOverMinutes: 12 });
+    expect(screen.getByText('Part 2 of 2')).toBeInTheDocument();
+  });
+
+  it('says nothing for a lesson done in one go', () => {
+    mount({ lesson: { ...LESSON, durationSec: 600 }, splitOverMinutes: 12 });
+    expect(screen.queryByText(/Part \d of/)).not.toBeInTheDocument();
+  });
+});

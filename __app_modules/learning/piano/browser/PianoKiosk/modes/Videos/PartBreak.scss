@@ -3,7 +3,8 @@
 .part-break {
   position: absolute;
   inset: 0;
-  z-index: 20;
+  // Above the shared player's pause overlay, which the break's own pause raises.
+  z-index: 50;
   display: flex;
   flex-direction: column;
   align-items: center;

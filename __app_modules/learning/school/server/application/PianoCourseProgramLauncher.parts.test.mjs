@@ -46,3 +46,10 @@ describe('PianoCourseProgramLauncher — a split lesson', () => {
     expect(r.partOfLesson).toEqual({ part: 1, of: 2 });
   });
 });
+
+describe('PianoCourseProgramLauncher — what the next lesson says about its length', () => {
+  it('carries its length and the parts already counted', async () => {
+    const r = await launcher([lesson({ duration: 863, userParts: [{ index: 0, of: 2, creditedAt: YESTERDAY }] })]).status(ARGS);
+    expect(r.nextLesson.lesson).toMatchObject({ durationSec: 863, partsCredited: [0] });
+  });
+});
