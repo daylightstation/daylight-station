@@ -745,7 +745,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString(EXTRA_TARGET, target);
-        if (starting != null) starting.save(out);
+        // A Move's frame is its own (MoveState, not saved): a recreated Now playing shows what the target really has.
+        if (starting != null && !moveHolds()) starting.save(out);
         saveShare(out);
         out.putString("stage", stage.name());
     }
@@ -3395,7 +3396,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         long nowMs = SystemClock.elapsedRealtime();
         if (starting != null && !starting.target.equals(target)) starting = null;
         notePrevious(c);
-        if (starting != null && hasItem && !starting.shareFailed() && startedNow(c, meta) && screenShareMayLand(c, nowMs)) {
+        moveCheck(c, hasItem);
+        // A Move in progress lands by its own rule (MoveState: the same item, playing, near the handed-off start).
+        if (starting != null && !moveHolds() && hasItem && !starting.shareFailed() && startedNow(c, meta) && screenShareMayLand(c, nowMs)) {
             note("player.started", "ms", nowMs - starting.askedAt);
             // Where the tapped item starts (home's resume position): a text item far enough in opens with the resume line.
             landedId = c.getCurrentMediaItem() == null ? null : c.getCurrentMediaItem().mediaId;
@@ -3405,8 +3408,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             if (starting.isShare() && share != null) { share.onLanded(); main.removeCallbacks(sharePoll); }
             starting = null;
         }
-        if (starting != null && !starting.isShare() && c != null && c.getPlayerError() != null) starting.fail();
-        if (starting != null && starting.phase(nowMs) == Starting.Phase.FAILED) {
+        if (starting != null && !moveHolds() && !starting.isShare() && c != null && c.getPlayerError() != null) starting.fail();
+        if (starting != null && !moveHolds() && starting.phase(nowMs) == Starting.Phase.FAILED) {
             // Back to what is really there (the old item, a screen's start panel), with the failure said under it.
             note("player.start-failed", "ms", nowMs - starting.askedAt);
             failedStart = starting;
@@ -3483,10 +3486,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             title.setVisibility(View.VISIBLE);
             showPlayerRows(true);
             renderArtwork(begun.art.isEmpty() ? null : Uri.parse(begun.art), true);
+            if (moveHolds()) paintMove(move);
+            else paintStatusLinks(null);
             renderTargets();
             tickPosition();
             return;
         }
+        paintStatusLinks(null);
         if (c == null && frame != null) { renderFrame(); return; }
         CharSequence name = meta.title != null ? meta.title : meta.displayTitle;
         boolean idleScreen = remote() && !hasItem && "IDLE".equals(remoteReach);
@@ -4370,6 +4376,19 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         MediaController c = controller;
         // Landing is the render's job, on the next frame: only when it would land (a share still waiting on its landing
         // intent keeps the Starting frame and the 200 ms tick below, never a render per tick).
+        if (moveHolds()) {
+            MoveState m = move;
+            // The target answered the hand-off (or the clock ran out): the render's move check acts on it.
+            if (m.untilTimeout() == 0 && m.moving() || moveReport(c, m)) { renderLoop.postRender(); return; }
+            // The place the phone already had, held still (the target has not started it yet).
+            long d = m.durationMs, at = d > 0 ? Math.min(m.startMs, d) : m.startMs;
+            wave.setEnabled(false);
+            wave.setDurationMs(d);
+            wave.setFraction(d > 0 ? at / (float) d : 0f, clock(at) + (d > 0 ? " of " + clock(d) : ""));
+            showTimes(PlayTimes.of(at, d, 1f));
+            main.postDelayed(ticker, 200);
+            return;
+        }
         if (starting != null && c != null && c.getMediaItemCount() > 0 && startedNow(c, c.getMediaMetadata())
                 && screenShareMayLand(c, SystemClock.elapsedRealtime())) { renderLoop.postRender(); return; }
         if (starting != null) {
@@ -5501,6 +5520,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** As above, started at {@code atMs} (-1: from the item's own start or resume) at {@code rate}, held if {@code paused}. */
     private void startOnScreen(String[] load, boolean shuffle, String title, String art, boolean longForm,
                                long atMs, float rate, boolean paused) {
+        startOnScreen(load, shuffle, title, art, longForm, atMs, rate, paused, "");
+    }
+
+    /** As above, for a Move ({@code moveId}, MoveState): the id rides the load, and the Move takes the answer. */
+    private void startOnScreen(String[] load, boolean shuffle, String title, String art, boolean longForm,
+                               long atMs, float rate, boolean paused, String moveId) {
         final String device = target, name = targetName;
         final Starting mine = new Starting(device, "", title, "", art, SystemClock.elapsedRealtime());
         mine.longForm = longForm;
@@ -5528,7 +5553,17 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 }
                 JSONObject request = ScreenCommands.load(device, sent[0], sent[1], shuffle, sent[2]);
                 if (atMs >= 0) request = ScreenCommands.handedOff(request, atMs, rate, paused);
+                request = ScreenCommands.withMove(request, moveId);
+                if (!moveId.isEmpty()) {
+                    // Try again sends this very load again, with the same id.
+                    final JSONObject built = request;
+                    main.post(() -> { if (move != null && move.moveId.equals(moveId)) moveRequest = built; });
+                }
                 JSONObject reply = new JSONObject(media.screenCommand(request, PlayBudget.SCREEN_MS));
+                if (!moveId.isEmpty()) {
+                    main.post(() -> moveAnswered(moveId, device, name, reply));
+                    return;
+                }
                 boolean ok = reply.optBoolean("accepted", false);
                 line = startLine(reply, name);
                 if (!ok) Log.w(TAG, "start on screen refused " + reply.optInt("status") + " " + reply.optString("code")
@@ -5536,6 +5571,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             } catch (Exception failed) {
                 line = "Can't reach home";
                 Log.w(TAG, "start on screen failed", failed);
+                if (!moveId.isEmpty()) {
+                    main.post(() -> moveAnswered(moveId, device, name, null));
+                    return;
+                }
             }
             String said = line;
             main.post(() -> {
@@ -5559,8 +5598,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * 2026-12-07, Cause C). Lands as any start on a screen does; gives up after the command's own budget.
      */
     private void startHandOff(String device, QueueVerbs.Handed handed, String snapshot) {
+        startHandOff(device, handed, snapshot, false);
+    }
+
+    /** As above; {@code longItem}: the handed item is long (a book, a talk), so its frame is a long item's from the first draw. */
+    private void startHandOff(String device, QueueVerbs.Handed handed, String snapshot, boolean longItem) {
         Starting s = new Starting(device, "", handed.title, handed.subtitle, handed.art, SystemClock.elapsedRealtime());
         s.giveUpMs = PlayBudget.SCREEN_MS + 1_000;
+        s.longForm = longItem;
         // What the screen held when it was picked is not the hand-off landing (a screen that was already playing).
         // (The same item handed again is left out: it would never count as landed.)
         ScreenMemory.Record picked = ScreenMemory.decode(snapshot);
@@ -5588,6 +5633,212 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         volumeLine = said;
         render();
         main.postDelayed(() -> { if (said.equals(volumeLine)) { volumeLine = ""; render(); } }, 6000);
+    }
+
+    // ── a Move in progress (MoveState) ─────────────────────────────────────────
+
+    /** How a Move's line names this phone as its source: "Back to this phone". */
+    static final String THIS_PHONE_IN_LINE = "this phone";
+
+    /** The Move in progress, or null: from the tap until the target plays it, or Back. */
+    private MoveState move;
+    /** The hand-off as sent (Try again sends it again, its moveId on it); null until built. */
+    private JSONObject moveRequest;
+    /** The Starting frame the Move holds (the handed item's names, cover and place); null with no Move. */
+    private Starting moveStart;
+    /** The thin indeterminate bar on the deck's top edge while a Move is on its way. */
+    private android.widget.ProgressBar moveBar;
+    /** The status line carries the timed-out Move's two links (LinkMovementMethod on it). */
+    private boolean statusLinks;
+
+    /** A Move starts: its state from the tap, its 20 s from the send. */
+    private void beginMove(String moveId, String from, String fromName, String to, String toName,
+                           String contentId, long atMs, long durationMs, boolean paused) {
+        move = new MoveState(moveId, from, fromName, to, toName, contentId, atMs, durationMs, paused, SystemClock::elapsedRealtime);
+        moveRequest = null;
+        move.sending();
+        main.postDelayed(this::render, MoveState.TIMEOUT_MS + 50);
+    }
+
+    /** The Starting frame just made is the Move's: its own clock never fails it (the Move's 20 s does). */
+    private void holdForMove() {
+        if (move == null || starting == null) { dropMove("no frame"); return; }
+        moveStart = starting;
+        moveStart.giveUpMs = Starting.SHARE_NO_BUDGET_MS;
+        render();
+    }
+
+    /** A Move owns Now playing's frame: on its way or timed out, on its target, over its own Starting frame. */
+    private boolean moveHolds() {
+        MoveState m = move;
+        return m != null && m.holdsFrame() && moveStart != null && starting == moveStart && m.targetId.equals(target);
+    }
+
+    /** The Move is over without a landing (another view picked, another start made): its frame goes, nothing is sent. */
+    private void dropMove(String why) {
+        MoveState m = move;
+        if (m == null) return;
+        Log.i(TAG, "move " + m.moveId + " dropped: " + why);
+        move = null;
+        moveRequest = null;
+        moveStart = null;
+    }
+
+    /** What the target's session says now, as the Move reads it; true when it confirms the Move. */
+    private boolean moveReport(MediaController c, MoveState m) {
+        if (c == null || !c.isConnected() || c.getMediaItemCount() == 0 || c.getCurrentMediaItem() == null) return false;
+        return m.confirms(moveContent(c.getCurrentMediaItem().mediaId), moveStateWord(c), Math.max(0, c.getCurrentPosition()));
+    }
+
+    /** A media id as the Move compares it: the content id the target reports ("plex:1"). */
+    private static String moveContent(String mediaId) { return TextIds.leafCanonical(BrowseActivity.contentIdOf(mediaId)); }
+
+    /** The target's state as a word: playing, paused (ready, not playing), or anything else. */
+    private static String moveStateWord(MediaController c) {
+        if (c.isPlaying()) return "playing";
+        if (c.getPlaybackState() == Player.STATE_READY && !c.getPlayWhenReady()) return "paused";
+        return "other";
+    }
+
+    /** Each render: the Move lands, times out, or goes (the view or the start changed under it). */
+    private void moveCheck(MediaController c, boolean hasItem) {
+        MoveState m = move;
+        if (m != null) {
+            if (!target.equals(m.viewTarget())) dropMove("the view went to " + target);
+            else if (moveStart != null && starting != moveStart) dropMove("another start");
+        }
+        m = move;
+        if (m != null && hasItem && c != null && c.getCurrentMediaItem() != null
+                && m.report(moveContent(c.getCurrentMediaItem().mediaId), moveStateWord(c), Math.max(0, c.getCurrentPosition()))) {
+            note("move.confirmed", "moveId", m.moveId, "ms", m.confirmedMs(), "to", m.targetId, "attempt", m.attempts(),
+                    "atMs", Math.max(0, c.getCurrentPosition()));
+            // The target plays it: the Move's frame goes and the target's own session is drawn (the line clears in place).
+            if (starting == moveStart) starting = null;
+            handOffStart = null;
+            move = null;
+            moveRequest = null;
+            moveStart = null;
+        }
+        m = move;
+        if (m != null && m.tick()) noteMoveTimeout(m);
+        if (moveBar != null) moveBar.setVisibility(moveHolds() && move.moving() ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    private void noteMoveTimeout(MoveState m) {
+        note("move.timeout", "moveId", m.moveId, "ms", m.sinceTap(), "to", m.targetId, "why", m.why(), "attempt", m.attempts());
+    }
+
+    /** Home answered a Move's load (null: not reached). Accepted, the Move waits; refused, it shows its two ways out. */
+    private void moveAnswered(String moveId, String device, String name, JSONObject reply) {
+        MoveState m = move;
+        if (isFinishing() || m == null || !m.moveId.equals(moveId)) {
+            // No Move holds it any more: the plain hand-off's answer, as before.
+            if (reply != null || device.equals(target)) handOffAnswered(device, name, reply);
+            return;
+        }
+        handOffStart = null;
+        boolean ok = reply != null && reply.optBoolean("accepted", false);
+        String code = reply == null ? "unreachable" : reply.optString("code", "");
+        note("move.sent", "moveId", m.moveId, "to", m.targetId, "accepted", ok, "code", code, "attempt", m.attempts(), "ms", m.sinceTap());
+        if (!ok) Log.w(TAG, "move " + m.moveId + " refused by " + device + ": " + (code.isEmpty() ? "?" : code)
+                + (reply == null ? "" : " " + startLine(reply, name)));
+        if (m.sent(ok, code.isEmpty() ? "refused" : code) && !ok) noteMoveTimeout(m);
+        render();
+    }
+
+    /** Try again: the same hand-off, the same moveId, a new 20 s. */
+    private void retryMove() {
+        MoveState m = move;
+        JSONObject request = moveRequest;
+        if (m == null || request == null || !moveHolds() || !m.retry()) return;
+        note("move.retry", "moveId", m.moveId, "to", m.targetId, "attempt", m.attempts());
+        String device = m.targetId, name = m.targetName, moveId = m.moveId;
+        startIo.execute(() -> {
+            JSONObject reply;
+            try { reply = new JSONObject(media.screenCommand(request, PlayBudget.SCREEN_MS)); }
+            catch (Exception failed) { reply = null; Log.w(TAG, "move " + moveId + ": try again failed: " + failed.getClass().getSimpleName()); }
+            JSONObject answer = reply;
+            main.post(() -> moveAnswered(moveId, device, name, answer));
+        });
+        main.postDelayed(this::render, MoveState.TIMEOUT_MS + 50);
+        render();
+    }
+
+    /** Back to the source: it plays on from its paused place (it was never stopped) and the view goes back to it. */
+    private void backFromMove() {
+        MoveState m = move;
+        if (m == null || !moveHolds() || !m.back()) return;
+        note("move.back", "moveId", m.moveId, "to", LOCAL.equals(m.sourceId) ? "local" : m.sourceId, "ms", m.sinceTap());
+        if (starting == moveStart) starting = null;
+        handOffStart = null;
+        move = null;
+        moveRequest = null;
+        moveStart = null;
+        if (LOCAL.equals(m.sourceId)) {
+            QueueController q = QueueController.live();
+            if (q != null) q.play();
+            switchTo(LOCAL, "This phone", null);
+            return;
+        }
+        String moveId = m.moveId, source = m.sourceId;
+        io.execute(() -> {
+            try { media.screenCommand(ScreenCommands.playWhenReady(source, true, moveId), PlayBudget.SCREEN_MS); }
+            catch (Exception failed) { Log.w(TAG, "move " + moveId + ": resuming " + source + " failed: " + failed.getClass().getSimpleName()); }
+        });
+        switchTo(m.sourceId, m.sourceName, null);
+    }
+
+    /**
+     * The Move's frame over the Starting frame: the reserved status line says "Moving to Tablet…" (or the timeout's
+     * two ways out), the play button is the ring and disabled, and every other control stays put, disabled.
+     */
+    private void paintMove(MoveState m) {
+        String line = m.line();
+        boolean failed = m.phase() == MoveState.Phase.TIMED_OUT;
+        status.setTextColor(failed ? theme.attention : theme.inkMuted);
+        status.setVisibility(View.VISIBLE);
+        status.setContentDescription(line);
+        if (failed) {
+            android.text.SpannableString text = new android.text.SpannableString(line);
+            link(text, line, MoveState.TRY_AGAIN, this::retryMove);
+            link(text, line, MoveState.backLabel(m.sourceName), this::backFromMove);
+            paintStatusLinks(text);
+        } else {
+            paintStatusLinks(null);
+            status.setText(line);
+        }
+        drawPlayPause(false, m.moving());
+        enable(playPause, false);
+    }
+
+    /** One tappable part of the status line (a ClickableSpan in the accent, underlined). */
+    private void link(android.text.SpannableString text, String line, String part, Runnable action) {
+        int at = line.lastIndexOf(part);
+        if (at < 0) return;
+        text.setSpan(new android.text.style.ClickableSpan() {
+            @Override public void onClick(View widget) { action.run(); }
+            @Override public void updateDrawState(android.text.TextPaint ds) {
+                ds.setColor(theme.primary);
+                ds.setUnderlineText(true);
+            }
+        }, at, at + part.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    /** The status line with links ({@code text}) or plain (null): its tap to retry a failed start keeps working. */
+    private void paintStatusLinks(CharSequence text) {
+        if (text != null) {
+            status.setText(text);
+            if (!statusLinks) {
+                status.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+                statusLinks = true;
+            }
+            return;
+        }
+        if (!statusLinks) return;
+        status.setMovementMethod(null);
+        // setMovementMethod(null) makes the view unclickable: its own tap (retry a failed start) comes back.
+        status.setClickable(true);
+        statusLinks = false;
     }
 
     /** The widget start being checked or offered (SpeakerBusy.Gate): a second tap of it sends nothing more. */
@@ -5995,9 +6246,20 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 // This phone to a screen: the screen gets the source where it was here, at its speed; this phone pauses.
                 boolean justItem = moveJustItem;
                 moveJustItem = false;
-                QueueVerbs.Handed handed = QueueVerbs.handOff(this, id, media, justItem, reply -> main.post(() -> handOffAnswered(id, label, reply)));
+                boolean longItem = longForm();
+                String moveId = MoveState.newId();
+                note("move.tap", "moveId", moveId, "act", "hand_off", "from", "local", "to", id);
+                QueueVerbs.Handed handed = QueueVerbs.handOff(this, id, media, justItem, moveId,
+                        reply -> main.post(() -> moveAnswered(moveId, id, label, reply)));
+                if (handed != null) note("move.source-paused", "moveId", moveId, "from", "local", "ok", true);
+                // The view goes to the target at once, in this same turn: the header never shows the source again.
                 switchTo(id, label, snapshot);
-                if (handed != null) startHandOff(id, handed, snapshot);
+                if (handed != null) {
+                    beginMove(moveId, LOCAL, THIS_PHONE_IN_LINE, id, label, handed.contentId, handed.positionMs, handed.durationMs, handed.paused);
+                    moveRequest = handed.request;
+                    startHandOff(id, handed, snapshot, longItem);
+                    holdForMove();
+                }
                 return;
             }
             case PULL: {
@@ -6024,17 +6286,42 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 String title = m.title == null ? "" : m.title.toString();
                 String art = m.artworkUri == null ? "" : m.artworkUri.toString();
                 long at = c.getCurrentPosition();
+                long duration = c.getDuration() == C.TIME_UNSET ? 0 : Math.max(0, c.getDuration());
                 float rate = actualRate();
                 boolean paused = !c.getPlayWhenReady();
                 boolean longItem = longForm();
-                String from = target;
-                pauseScreen(from);
+                String from = target, fromName = targetName;
+                String moveId = MoveState.newId();
+                note("move.tap", "moveId", moveId, "act", "relay", "from", from, "to", id);
+                pauseScreen(from, moveId);
+                // The view goes to the target at once, in this same turn: the header never shows the source again.
                 switchTo(id, label, snapshot);
-                startOnScreen(new String[] { "play", content, "" }, false, title, art, longItem, at, rate, paused);
+                beginMove(moveId, from, fromName, id, label, TextIds.leafCanonical(content), at, duration, paused);
+                startOnScreen(new String[] { "play", content, "" }, false, title, art, longItem, at, rate, paused, moveId);
+                holdForMove();
                 return;
             }
             default:
         }
+    }
+
+    /** A Move's source paused, with the Move's id on the pause; move.source-paused says whether the screen took it. */
+    private void pauseScreen(String device, String moveId) {
+        io.execute(() -> {
+            boolean ok = false;
+            String code = "";
+            try {
+                JSONObject reply = new JSONObject(media.screenCommand(ScreenCommands.playWhenReady(device, false, moveId), PlayBudget.SCREEN_MS));
+                ok = reply.optBoolean("accepted", false);
+                code = reply.optString("code", "");
+            } catch (Exception failed) {
+                code = failed.getClass().getSimpleName();
+                Log.w(TAG, "move: pausing " + device + " failed: " + code);
+            }
+            boolean took = ok;
+            String why = code;
+            main.post(() -> note("move.source-paused", "moveId", moveId, "from", device, "ok", took, "code", why));
+        });
     }
 
     /** Pauses a screen's session (a move's source stops there); fire and forget, its own status says the rest. */
@@ -7373,6 +7660,17 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         deck.setOrientation(LinearLayout.VERTICAL);
         deck.setClipChildren(false);
         player.addView(deck, new LinearLayout.LayoutParams(-1, -2));
+        // A Move on its way (MoveState): a thin indeterminate bar on the deck's top edge. It takes no height (its
+        // bottom margin gives its own back) and only turns VISIBLE / INVISIBLE, so nothing moves when it shows.
+        moveBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        moveBar.setIndeterminate(true);
+        moveBar.setIndeterminateTintList(ColorStateList.valueOf(theme.primary));
+        moveBar.setVisibility(View.INVISIBLE);
+        moveBar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        UiTelemetry.tag(moveBar, "move.bar");
+        LinearLayout.LayoutParams moveBarLp = new LinearLayout.LayoutParams(-1, dp(NowPlayingFrame.MOVE_BAR_DP));
+        moveBarLp.bottomMargin = -dp(NowPlayingFrame.MOVE_BAR_DP);
+        deck.addView(moveBar, moveBarLp);
         // The supporting pane of a wide window: the deck (or the strip) moves into it (applyPanes).
         side = new LinearLayout(this);
         side.setOrientation(LinearLayout.VERTICAL);

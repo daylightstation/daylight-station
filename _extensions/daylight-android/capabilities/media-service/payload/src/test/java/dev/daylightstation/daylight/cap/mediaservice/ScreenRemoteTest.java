@@ -325,6 +325,28 @@ public class ScreenRemoteTest {
         assertFalse("a plain start is not a replace", calls.get(1).contains("clearRest"));
     }
 
+    /** A Move's one id goes on the hand-off load to the target and the pause to the source (both log it). */
+    @Test public void aMoveIdRidesTheLoadAndThePause() throws Exception {
+        String id = "3f2a6c1e-8b4d-4e2a-9c1f-0a1b2c3d4e5f";
+        remote.command(new JSONObject().put("device", "tablet").put("command", "load").put("play", "plex:1")
+                .put("startSeconds", 61).put("replace", true).put("moveId", id));
+        assertEquals("GET https://home.example/api/v1/device/tablet/load?play=plex%3A1&dispatchId=cmd-1&deferredRetry=0"
+                + "&startSeconds=61&clearRest=true&moveId=" + id, calls.get(0));
+        remote.command(new JSONObject().put("device", "office-tv").put("command", "transport").put("action", "pause").put("moveId", id));
+        String call = calls.get(1);
+        assertTrue(call, call.startsWith("POST https://home.example/api/v1/device/office-tv/session/transport "));
+        assertEquals(id, new JSONObject(call.substring(call.indexOf('{'))).getString("moveId"));
+        remote.command(new JSONObject().put("device", "office-tv").put("command", "transport").put("action", "pause"));
+        assertFalse("no move, no id", calls.get(2).contains("moveId"));
+        remote.command(new JSONObject().put("device", "tablet").put("command", "load").put("play", "plex:1"));
+        assertFalse(calls.get(3).contains("moveId"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void aMoveIdThatIsNoUuidIsRefused() throws Exception {
+        remote.command(new JSONObject().put("device", "tablet").put("command", "load").put("play", "plex:1").put("moveId", "x&play=y"));
+    }
+
     @Test public void aHandOffPositionOrSpeedOutOfRangeIsRefused() {
         for (JSONObject bad : new JSONObject[] {
                 new JSONObject(java.util.Map.of("device", "office-tv", "command", "load", "play", "plex:1", "startSeconds", -1)),

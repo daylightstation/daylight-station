@@ -27,6 +27,17 @@ final class ScreenCommands {
         return transport(device, play ? "play" : "pause");
     }
 
+    /** A Move's pause of its source (or play, for Back): the Move's one id rides it (MoveState). */
+    static JSONObject playWhenReady(String device, boolean play, String moveId) {
+        return withMove(playWhenReady(device, play), moveId);
+    }
+
+    /** A request with a Move's id on it ({@code moveId}; none for "" or null): the payload puts it on the route. */
+    static JSONObject withMove(JSONObject request, String moveId) {
+        if (moveId == null || moveId.isEmpty()) return request;
+        return with(request, "moveId", moveId);
+    }
+
     static JSONObject stop(String device) {
         return transport(device, "stop");
     }

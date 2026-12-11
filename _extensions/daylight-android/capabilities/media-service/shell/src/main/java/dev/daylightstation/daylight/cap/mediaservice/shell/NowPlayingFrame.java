@@ -392,6 +392,12 @@ final class NowPlayingFrame {
     }
 
     /**
+     * A Move on its way (MoveState): the thin indeterminate bar on the deck's top edge, in dp. It is no row: its
+     * bottom margin gives its height back, and it only turns VISIBLE / INVISIBLE, so idle and moving lay out the same.
+     */
+    static final int MOVE_BAR_DP = 2;
+
+    /**
      * Now playing's rows on this phone or a screen, top to bottom, with the space above each: the header, the
      * media straight under it (full bleed), the leftover height, then the stack anchored to the bottom of the
      * screen for thumb reach: the context block, the bar and its times, the transport, the bottom row. The

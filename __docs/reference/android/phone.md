@@ -1283,7 +1283,8 @@ not clip (its lists reach into the page margin), so each list on it (the start p
 lyrics, the queue) clips to its own box. A hand-off from this phone to a screen (**Move
 playback here** after a Switch pick, or the queue's **Move to…**) shows the handed item starting there until the screen reports an
 item, or until the command's budget (`PlayBudget.SCREEN_MS` + 1 s) runs out; a refusal says why
-in the status line. The queue snackbar on Now playing sits above the transport (deck, strip
+in the status line. A Move (the bottom row's WHERE) holds that frame by its own rule instead: see **A Move in
+progress (2026-12-11)**. The queue snackbar on Now playing sits above the transport (deck, strip
 or the text stage's compact transport: `QueueSnackbar.Anchor`), its Undo takes a tap only
 (a swipe across it does nothing), and a new source that replaced the item just handed to a
 screen offers no Undo. Shuffle on a hub speaker (`config.locked` has `shuffle`) stays dimmed,
@@ -1387,6 +1388,43 @@ it (`DeviceSurface.act`, `device.move` with `act`):
 It asks first only when the move would take a busy hub speaker from someone (`DeviceSurface.moveAsks`,
 `SpeakerBusy`'s rule): a snackbar "Kitchen is already playing" with **Move here anyway**. Nothing else
 asks. The source is paused, not stopped: it keeps its queue and place.
+
+#### A Move in progress (2026-12-11)
+
+A Move from the office screen to the tablet took about 21 s before the video showed, and nothing on any
+surface said a transfer was happening. Slowness is accepted; every surface reacts at once. The phone's side
+is `MoveState` (pure, its clock passed in) for `HAND_OFF` and `RELAY` (a pull to this phone plays here and
+needs none):
+
+- **On the tap** the picker closes and Now playing switches to the target in the same turn
+  (`switchTo` before anything is drawn for the Move, never posted), so its header names the target. The
+  frame keeps the title, cover and place the phone already had: the Move holds the hand-off's Starting frame
+  (the Presentation resolver's layout, nothing blank, nothing reflowed), with the seek bar and times held still
+  at the handed-off place.
+- **Moving.** The reserved status line says **Moving to Tablet…**, a 2 dp indeterminate bar in the accent runs
+  along the deck's top edge (`NowPlayingFrame.MOVE_BAR_DP`; it gives its height back with a negative margin and
+  only turns VISIBLE / INVISIBLE, so idle and moving lay out the same), the play button is the turning ring and
+  disabled, and every other control stays in place, disabled.
+- **Confirmed** when the target's session reports the item (the same content id), playing (or paused, when it
+  was handed paused), with its position from 5 s before the handed-off start to 5 s past it plus the time since
+  the tap (`MoveState.confirms`; a start under 1 s, when no `startSeconds` went, is not checked for place). The
+  Move's frame goes and the line clears in place. A report after a timeout still lands it.
+- **Timed out** 20 s after the send with no confirmation (`MoveState.TIMEOUT_MS`), or at once when home
+  refuses the load: **Tablet didn't start · Try again · Back to Office** ("Back to this phone" from this
+  phone), the two actions links in the line. **Try again** sends the same load again with the same move id
+  and a new 20 s. **Back to …** plays the source on from its paused place (this phone's player, or a screen's
+  `play` with the move id) and the view goes back to it. The source stays paused the whole time, so nothing
+  is lost.
+- **One id per Move** (`moveId`, a UUID): it rides the load to the target (`ScreenCommands.withMove`; the
+  payload puts `&moveId=` on `/device/<id>/load`) and a screen source's pause (`moveId` in the transport
+  body); the payload refuses anything that is not a lower-case UUID. The web screens log the same id.
+- **Events** (`NowPlaying`, each with `moveId`): `move.tap` {act: hand_off|relay, from, to},
+  `move.source-paused` {from, ok, code; this phone's pause is local, ok true}, `move.sent` {to, accepted,
+  code, attempt, ms: tap to home's answer}, `move.confirmed` {ms from the tap, to, attempt, atMs},
+  `move.timeout` {ms, why: timeout or home's refusal code, attempt}, `move.retry` {attempt}, `move.back`
+  {to, ms}.
+- Picking another view while a Move is on its way, or starting something else, drops the Move's frame
+  (nothing is sent); a recreated Now playing does not restore it and shows what the target really has.
 
 #### More (⋮)
 
