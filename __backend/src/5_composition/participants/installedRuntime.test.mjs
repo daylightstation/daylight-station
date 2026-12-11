@@ -6,6 +6,12 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {installParticipantRuntime} from './installedRuntime.mjs';
 
+// Agenda series are created as programs (0ea977c22f): creation needs the household timezone,
+// and rows are added by command on an open meeting date. At the fixed test clock
+// (2026-11-17T00:00Z, before the 03:00 rollover) the current Monday meeting is 2026-11-16.
+const programConfig=dir=>({getDefaultHouseholdId:()=> 'h',getHouseholdPath:()=>dir,getMediaDir:()=>dir,getHouseholdTimezone:()=>'UTC'});
+const CURRENT='2026-11-16';
+
 it('installs shared participant and agenda routes and the agenda source', async () => {
  const dir=mkdtempSync(join(tmpdir(),'installed-agenda-'));
  try {
@@ -53,17 +59,17 @@ it('exposes the installed Agenda source through the real list router while prese
  try {
   const logger={info(){},warn(){},error(){}};const registry=new ContentSourceRegistry();
   registry.register({source:'ordinary',prefixes:[],getItem:async()=>null,getList:async()=>({id:'ordinary:test',title:'Ordinary',items:[]})});
-  const runtime=installParticipantRuntime({enabled:true,configService:{getDefaultHouseholdId:()=> 'h',getHouseholdPath:()=>dir,getMediaDir:()=>dir},peopleDirectory:{resolve:()=>null},contentRegistry:registry,contentServices:{contentIdResolver:{resolve:()=>null},contentCatalog:{getItem:async()=>null,capabilities:()=>[]}},gaming:{gamingApplication:{getLaunchDescriptor:async()=>null},definitions:{},manifestStore:{}},logger,clock:()=>new Date('2026-11-17T00:00:00Z')});
+  const runtime=installParticipantRuntime({enabled:true,configService:programConfig(dir),peopleDirectory:{resolve:()=>null},contentRegistry:registry,contentServices:{contentIdResolver:{resolve:()=>null},contentCatalog:{getItem:async()=>null,capabilities:()=>[]}},gaming:{gamingApplication:{getLaunchDescriptor:async()=>null},definitions:{},manifestStore:{}},logger,clock:()=>new Date('2026-11-17T00:00:00Z')});
   const gateway=new RegistryContentCatalogGateway({registry});const browse=new ListBrowseService({contentCatalog:gateway,contentIdResolver:{resolve:id=>gateway.resolve(id)}});
   const app=express();app.use(express.json());app.use((req,_res,next)=>{if(req.get('x-test-auth')) req.user={sub:'host',roles:['parent']};next();});
   app.use('/api/v1/admin/content/agendas',runtime.agenda.adminRouter);
   app.use('/api/v1/list',createListRouter({listBrowse:browse,viewerForRequest:req=>req.user?{participant_id:req.user.sub,householdId:'h',role:'host'}:null,logger}));
-  const series={schema:'agenda-series/v1',series_id:'s',household_id:'h',revision:0,title:'Together',calendar:{frequency:'weekly',timezone:'UTC',week_starts_on:'monday',default_day:'monday'},status:'active',defaults:{participants:[],list:{sections:[]},activity_settings:{}}};
-  expect((await request(app).post('/api/v1/admin/content/agendas').set('x-test-auth','yes').send({series})).status).toBe(201);
+  expect((await request(app).post('/api/v1/admin/content/agendas').set('x-test-auth','yes').send({title:'Together',meeting_day:'monday',series_id:'s'})).status).toBe(201);
   const ordinary=await request(app).get('/api/v1/list/ordinary/test');expect(ordinary.status).toBe(200);expect(ordinary.body.title).toBe('test');
   const anonymous=await request(app).get('/api/v1/list/agenda/s');expect(anonymous.status).toBe(401);
   const authorized=await request(app).get('/api/v1/list/agenda/s').set('x-test-auth','yes').set('X-Daylight-Participant-Launch-Version','1');
-  expect(authorized.status).toBe(200);expect(authorized.body.notice).toMatch(/No plan/);expect(authorized.headers['cache-control']).toBe('private, no-store');
+  // A new program has no rows yet: the screen gets the no-list notice and the way to past weeks.
+  expect(authorized.status).toBe(200);expect(authorized.body.notice).toBe('No list is available.');expect(authorized.headers['cache-control']).toBe('private, no-store');
   expect(runtime.agenda.contentAdapter.getCapabilities()).toEqual(['listable']);
  } finally {rmSync(dir,{recursive:true,force:true});}
 });
@@ -121,7 +127,7 @@ it('serves exact ownership lookup without requiring auth for unrelated lists', a
  mode='bad';expect((await request(app).get('/list/_ownership/menu/fhe')).status).toBe(503);
 });
 
-it('publishes codec-normalized ordinary list and media actions using real source capabilities', async () => {
+it('projects codec-normalized ordinary list and media actions using real source capabilities', async () => {
  const {ContentSourceRegistry}=await import('../../../../__capabilities/content-catalog/server/adapters/ContentSourceRegistry.mjs');
  const {RegistryContentCatalogGateway}=await import('../../../../__capabilities/content-catalog/server/adapters/RegistryContentCatalogGateway.mjs');
  const {ContentIdResolver}=await import('../../../../__capabilities/content-catalog/server/application/ContentIdResolver.mjs');
@@ -132,29 +138,36 @@ it('publishes codec-normalized ordinary list and media actions using real source
   registry.register({source:'files',prefixes:[],getItem:async()=>({id:'files:song',mediaUrl:'/song'}),getList:async()=>({items:[]}),getCapabilities:()=>['playable']});
   const catalog=new RegistryContentCatalogGateway({registry});const resolver=new ContentIdResolver(catalog);
   const logger={info(){},warn(){},error(){}};
-  const runtime=installParticipantRuntime({enabled:true,configService:{getDefaultHouseholdId:()=> 'h',getHouseholdPath:()=>dir,getMediaDir:()=>dir},peopleDirectory:{resolve:()=>null},contentRegistry:registry,contentServices:{contentIdResolver:resolver,contentCatalog:catalog},gaming:{gamingApplication:{getLaunchDescriptor:async()=>null},definitions:{},manifestStore:{}},logger,clock:()=>new Date('2026-11-17T00:00:00Z')});
+  const runtime=installParticipantRuntime({enabled:true,configService:programConfig(dir),peopleDirectory:{resolve:()=>null},contentRegistry:registry,contentServices:{contentIdResolver:resolver,contentCatalog:catalog},gaming:{gamingApplication:{getLaunchDescriptor:async()=>null},definitions:{},manifestStore:{}},logger,clock:()=>new Date('2026-11-17T00:00:00Z')});
   const prepare=vi.spyOn(runtime.registry.get({id:'party-games',version:1}),'prepareSetup');
   const app=express();app.use(express.json());app.use((req,_res,next)=>{req.user={sub:'host',roles:['parent']};next();});app.use('/agendas',runtime.agenda.adminRouter);
-  const series={schema:'agenda-series/v1',series_id:'s',household_id:'h',revision:0,title:'Together',calendar:{frequency:'weekly',timezone:'UTC',week_starts_on:'monday',default_day:'monday'},status:'active',defaults:{participants:[],list:{sections:[{uid:'s1',items:[{uid:'nav',label:'Songs',input:'menu:songs',action:'List'},{uid:'media',label:'Song',input:'files:song',action:'Play'}]}]},activity_settings:{}}};
-  expect((await request(app).post('/agendas').send({series})).status).toBe(201);
-  const created=await request(app).post('/agendas/s/plans').send({weekOf:'2026-11-16',requestId:'create',sourceRevision:0});expect(created.status).toBe(201);
-  const published=await request(app).post(`/agendas/s/plans/${created.body.plan_id}/publish`).set('If-Match',created.headers.etag).send({});
-  expect(published.status).toBe(200);expect(published.body.state).toBe('published');expect(prepare).not.toHaveBeenCalled();
+  expect((await request(app).post('/agendas').send({title:'Together',meeting_day:'monday',series_id:'s'})).status).toBe(201);
+  const rows=[['nav',{title:'Songs',item:{input:'menu:songs',action:'List'}}],['media',{title:'Song',item:{input:'files:song',action:'Play'}}]];
+  const added=await request(app).post('/agendas/s/commands').send({commands:rows.map(([rowId,row])=>({op_id:`op-${rowId}`,type:'add-row',rowId,row,section:'main',date:CURRENT}))});
+  expect(added.status).toBe(200);expect(added.body.applied).toEqual(['op-nav','op-media']);
+  const menu=await runtime.agenda.contentAdapter.getList('s',{viewer:{participant_id:'host',householdId:'h',role:'host'},participantLaunchVersion:1});
+  const byUid=Object.fromEntries(menu.items.map(item=>[item.metadata?.uid,item]));
+  expect(byUid.nav.actions.list).toMatchObject({contentId:'menu:songs'});expect(byUid.media.actions.play).toMatchObject({contentId:'files:song'});
+  for (const item of [byUid.nav,byUid.media]) {expect(item.disabled).not.toBe(true);expect(item.participantLaunches).toBeUndefined();}
+  expect(prepare).not.toHaveBeenCalled();
  } finally {rmSync(dir,{recursive:true,force:true});}
 });
 
-it('retains only existing UID artwork when the installed planner copies a template', async () => {
+it('shows only existing UID artwork on the rows of an installed program list', async () => {
  const {mkdirSync,writeFileSync}=await import('node:fs');const dir=mkdtempSync(join(tmpdir(),'agenda-art-'));
  try {
   mkdirSync(join(dir,'img','lists'),{recursive:true});writeFileSync(join(dir,'img','lists','old.jpg'),'art');
+  const {ContentSourceRegistry}=await import('../../../../__capabilities/content-catalog/server/adapters/ContentSourceRegistry.mjs');
   const logger={info(){},warn(){},error(){}};
-  const runtime=installParticipantRuntime({enabled:true,configService:{getDefaultHouseholdId:()=> 'h',getHouseholdPath:()=>dir,getMediaDir:()=>dir},peopleDirectory:{resolve:()=>null},contentRegistry:{register(){}},contentServices:{contentIdResolver:{resolve:()=>null},contentCatalog:{getItem:async()=>null,capabilities:()=>[]}},gaming:{gamingApplication:{getLaunchDescriptor:async()=>null},definitions:{},manifestStore:{}},logger,clock:()=>new Date('2026-11-17T00:00:00Z')});
+  const runtime=installParticipantRuntime({enabled:true,configService:programConfig(dir),peopleDirectory:{resolve:()=>null},contentRegistry:new ContentSourceRegistry(),contentServices:{contentIdResolver:{resolve:()=>null},contentCatalog:{getItem:async()=>null,capabilities:()=>[]}},gaming:{gamingApplication:{getLaunchDescriptor:async()=>null},definitions:{},manifestStore:{}},logger,clock:()=>new Date('2026-11-17T00:00:00Z')});
   const app=express();app.use(express.json());app.use((req,_res,next)=>{req.user={sub:'host',roles:['parent']};next();});app.use('/agendas',runtime.agenda.adminRouter);
-  const series={schema:'agenda-series/v1',series_id:'s',household_id:'h',revision:0,title:'Together',calendar:{frequency:'weekly',timezone:'UTC',week_starts_on:'monday',default_day:'monday'},status:'active',defaults:{participants:[],list:{sections:[{uid:'section',items:[{uid:'old',title:'Existing'},{uid:'missing',title:'Missing'}]}]},activity_settings:{}}};
-  expect((await request(app).post('/agendas').send({series})).status).toBe(201);
-  const created=await request(app).post('/agendas/s/plans').send({weekOf:'2026-11-16',requestId:'art',sourceRevision:0});expect(created.status).toBe(201);
-  const [existing,missing]=created.body.list.sections[0].items;
-  expect(existing.image).toBe('/media/img/lists/old.jpg');expect(existing.uid).not.toBe('old');expect(missing.image).toBeUndefined();
+  expect((await request(app).post('/agendas').send({title:'Together',meeting_day:'monday',series_id:'s'})).status).toBe(201);
+  const added=await request(app).post('/agendas/s/commands').send({commands:['old','missing'].map(rowId=>({op_id:`op-${rowId}`,type:'add-row',rowId,row:{title:rowId,item:{open:'webcam'}},section:'main',date:CURRENT}))});
+  expect(added.body.applied).toEqual(['op-old','op-missing']);
+  const menu=await runtime.agenda.contentAdapter.getList('s',{viewer:{participant_id:'host',householdId:'h',role:'host'}});
+  const [existing,missing]=menu.items;
+  expect(existing.metadata.uid).toBe('old');expect(existing.thumbnail).toBe('/media/img/lists/old.jpg');
+  expect(missing.metadata.uid).toBe('missing');expect(missing.thumbnail).toBeNull();
  } finally {rmSync(dir,{recursive:true,force:true});}
 });
 
@@ -178,18 +191,17 @@ it('negotiates participant references on exact legacy aliases through the instal
  const {RegistryContentCatalogGateway}=await import('../../../../__capabilities/content-catalog/server/adapters/RegistryContentCatalogGateway.mjs');
  const {ListBrowseService}=await import('../../../../__capabilities/content-catalog/server/application/services/ListBrowseService.mjs');
  const {createListRouter}=await import('../../../../__capabilities/content-catalog/server/api/list.mjs');
- const {writeFileSync}=await import('node:fs');const dir=mkdtempSync(join(tmpdir(),'agenda-protocol-'));
+ const dir=mkdtempSync(join(tmpdir(),'agenda-protocol-'));
  try {
   const aliases=new AgendaResourceAliases({registrations:[{kind:'menu',id:'fhe',owner:'agenda',canonicalContentId:'agenda:s',adminUrl:'/admin/content/agendas/s'}],authority:()=>true});
   const registry=new ContentSourceRegistry(),logger={info(){},warn(){},error(){}};
-  const runtime=installParticipantRuntime({enabled:true,resourceAliases:aliases,configService:{getDefaultHouseholdId:()=> 'h',getHouseholdPath:()=>dir,getMediaDir:()=>dir},peopleDirectory:{resolve:()=>null},contentRegistry:registry,contentServices:{contentIdResolver:{resolve:()=>null},contentCatalog:{getItem:async()=>null,capabilities:()=>[]}},gaming:{gamingApplication:{getLaunchDescriptor:async id=>({definition_id:id,surface:{id:'party-games'},participantConsumer:{id:'party-games',version:1}})},definitions:{},manifestStore:{}},logger,clock:()=>new Date('2026-11-17T00:00:00Z')});
+  const runtime=installParticipantRuntime({enabled:true,resourceAliases:aliases,configService:programConfig(dir),peopleDirectory:{resolve:()=>null},contentRegistry:registry,contentServices:{contentIdResolver:{resolve:()=>null},contentCatalog:{getItem:async()=>null,capabilities:()=>[]}},gaming:{gamingApplication:{getLaunchDescriptor:async id=>({definition_id:id,surface:{id:'party-games'},participantConsumer:{id:'party-games',version:1}})},definitions:{},manifestStore:{}},logger,clock:()=>new Date('2026-11-17T00:00:00Z')});
   const gateway=new RegistryContentCatalogGateway({registry});const browse=new ListBrowseService({contentCatalog:gateway,contentIdResolver:{resolve:id=>gateway.resolve(id)}});
   const app=express();app.use(express.json());app.use((req,_res,next)=>{req.user={sub:'host',roles:['parent']};next();});app.use('/agendas',runtime.agenda.adminRouter);app.use('/list',createListRouter({listBrowse:browse,resourceAliases:aliases,viewerForRequest:()=>({participant_id:'host',role:'host',householdId:'h'}),logger}));
-  const binding={schema:'agenda-activity-setup/v1',action:'open',participants:{mode:'plan'},consumer:{id:'party-games',version:1},settings:{}};
-  const series={schema:'agenda-series/v1',series_id:'s',household_id:'h',revision:0,title:'Together',calendar:{frequency:'weekly',timezone:'UTC',week_starts_on:'monday',default_day:'monday'},status:'active',defaults:{participants:[],list:{sections:[{uid:'section',items:[{uid:'game',title:'Game',open:'party-games/charades:test'}]}]},activity_settings:{game:binding}}};
-  expect((await request(app).post('/agendas').send({series})).status).toBe(201);
-  const created=await request(app).post('/agendas/s/plans').send({weekOf:'2026-11-16',requestId:'r',sourceRevision:0});expect(created.status).toBe(201);
-  const plan=created.body;plan.state='published';writeFileSync(join(dir,'agendas','series','s','plans',`${plan.plan_id}.yml`),JSON.stringify(plan));
+  const setup={schema:'agenda-activity-setup/v1',action:'open',participants:{mode:'plan'},consumer:{id:'party-games',version:1},settings:{}};
+  expect((await request(app).post('/agendas').send({title:'Together',meeting_day:'monday',series_id:'s'})).status).toBe(201);
+  const added=await request(app).post('/agendas/s/commands').send({commands:[{op_id:'op-game',type:'add-row',rowId:'game',row:{title:'Game',item:{open:'party-games/charades:test'},setup},section:'main',date:CURRENT}]});
+  expect(added.body.applied).toEqual(['op-game']);
   const supported=await request(app).get('/list/menu/fhe').set('X-Daylight-Participant-Launch-Version','1');expect(supported.status).toBe(200);expect(supported.body.items[0].participantLaunches.open.schema).toBe('participant-launch-ref/v1');expect(supported.headers['cache-control']).toBe('private, no-store');
   const old=await request(app).get('/list/menu/fhe');expect(old.status).toBe(200);expect(old.body.items[0].disabled).toBeUndefined();expect(old.body.items[0].open).toBeDefined();expect(old.body.items[0].participantLaunches).toBeUndefined();
  } finally {rmSync(dir,{recursive:true,force:true});}
