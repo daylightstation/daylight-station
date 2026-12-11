@@ -16,6 +16,7 @@ import GameBoundary from '../../../game-platform/host/GameBoundary.jsx';
 import { resolvePianoPlayerName } from '../../../game-platform/identity/playerName.js';
 import useSchoolGameAccess from '../../useSchoolGameAccess.js';
 import { gamesDisabledFor } from '../../gameAccessPolicy.js';
+import './SchoolLock.scss';
 import useGameBudgetMeter from '../../useGameBudgetMeter.js';
 import { readKioskDeviceId } from '../../kioskDeviceIdentity.js';
 import GemCeremony from '../../../../../../../frontend/src/lib/economy/GemBoard/GemCeremony.jsx';
@@ -234,12 +235,13 @@ const BUDGET_LOCK_COPY = {
 
 const METER_REPORTING = new Set(['playing', 'warning', 'idle-paused', 'depleted', 'device-depleted']);
 
-function BudgetLock({ kind }) {
+function BudgetLock({ kind, onBack }) {
   const { heading, body } = BUDGET_LOCK_COPY[kind];
   return (
-    <section className="piano-mode__placeholder piano-games__budget-lock" role="status">
+    <section className="piano-school-lock piano-games__budget-lock" role="status">
       <h2>{heading}</h2>
       <p>{body}</p>
+      <button type="button" className="piano-games__budget-back" onClick={onBack}>Back to games</button>
     </section>
   );
 }
@@ -524,8 +526,8 @@ function AuthorizedGameHost({ earlyPass = null }) {
     );
   }
 
-  if (meter.state === 'depleted') return <BudgetLock kind="learner" />;
-  if (meter.state === 'device-depleted') return <BudgetLock kind="device" />;
+  if (meter.state === 'depleted') return <BudgetLock kind="learner" onBack={exit} />;
+  if (meter.state === 'device-depleted') return <BudgetLock kind="device" onBack={exit} />;
 
   return (
     <div className="piano-game-fullscreen">
