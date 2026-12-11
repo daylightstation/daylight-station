@@ -128,11 +128,11 @@ function mountParentUnlock(router, unlocks) {
     const reason = typeof req.body?.reason === 'string' ? req.body.reason : 'kiosk';
     res.json(await unlocks.lock(req.householdId, { ...unlockBody(req.body), reason }));
   }));
-  // The phone: ask a parent's enrolled phone (or, right after a code, enrol
-  // it), then poll until their biometric approval opens the areas.
+  // The phone: ask a parent's own phone (one with an unlock key), then poll
+  // until their biometric approval opens the areas.
   router.post('/parent-unlock/phone', asyncHandler(async (req, res) => {
     const approverId = typeof req.body?.approverId === 'string' ? req.body.approverId : undefined;
-    res.json(await unlocks.askPhone(req.householdId, { ...unlockBody(req.body), approverId, enrol: req.body?.enrol === true }));
+    res.json(await unlocks.askPhone(req.householdId, { ...unlockBody(req.body), approverId }));
   }));
   router.get('/parent-unlock/phone/:requestId', asyncHandler(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');

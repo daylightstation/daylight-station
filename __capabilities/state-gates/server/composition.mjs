@@ -5,7 +5,6 @@ import {
   HttpStateGatesIdentityAdapter,
   StateGatesEventBusPublisher,
   ProfileParentDirectory,
-  YamlParentPhoneEnrolments,
   RoleStateGatesAdministrationAuthorizer,
   TotpParentCodeVerifier,
   YamlStateGatesPolicySource,
@@ -67,9 +66,10 @@ export async function createStateGatesModule({
   // listUserIds(householdId), getProfile(userId)}` for the household parent
   // code. Absent, the routes are not mounted (the publishers are still
   // declared, and nothing can assert them). Its optional `phone:
-  // {raise({subjectId, deviceId, item}), withdraw({requestId, deviceId}), devicesFor(userId)}` adds a parent's phone
-  // (approvals' self-approved, biometric, handoff type), with enrolments kept in
-  // household/state/state-gates/parent-phones.yml.
+  // {raise({subjectId, deviceId, item}), withdraw({requestId, deviceId}),
+  // devicesOwnedBy(userId), keysOf(deviceId)}` adds a parent's own phone
+  // (approvals' self-approved, biometric, handoff type); which phone and key
+  // count is ParentUnlocks' rule over the device file and device trust.
   parentCode = null,
 }) {
   const moduleLogger = logger.child?.({ module: 'state-gates' }) ?? logger;
@@ -252,10 +252,7 @@ export async function createStateGatesModule({
     verifier: new TotpParentCodeVerifier({ loadSecret: parentCode.loadSecret }),
     directory: new ProfileParentDirectory({ listUserIds: parentCode.listUserIds, getProfile: parentCode.getProfile }),
     observe: (id, method, assertion) => ingress.observe(id, method === 'phone' ? parentPhonePrincipal : parentCodePrincipal, assertion),
-    ...(parentCode.phone ? {
-      phone: parentCode.phone,
-      enrolments: new YamlParentPhoneEnrolments({ path: id => `${configService.getHouseholdPath('state/state-gates/parent-phones', id)}.yml` }),
-    } : {}),
+    ...(parentCode.phone ? { phone: parentCode.phone } : {}),
     now: () => clock.now(),
     logger: moduleLogger,
   }) : null;
