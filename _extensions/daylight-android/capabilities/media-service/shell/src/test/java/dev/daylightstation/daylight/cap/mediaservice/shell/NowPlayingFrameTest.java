@@ -229,6 +229,12 @@ public class NowPlayingFrameTest {
         assertTrue(src.contains("NowPlayingFrame.musicStackPx("));
         assertTrue(src.contains("Gravity.CENTER_HORIZONTAL"));
         assertTrue(src.contains("View.TEXT_ALIGNMENT_CENTER"));
+        int f = src.indexOf("private void fitCover(");
+        String fit = src.substring(f, src.indexOf("\n    }\n", f));
+        assertTrue("the deck's real height", fit.contains("deck.getMeasuredHeight()"));
+        assertTrue(fit.contains("NowPlayingFrame.coverSide("));
+        assertFalse("no estimate", fit.contains("1.17"));
+        assertTrue("reserved with its face before the names land", src.contains("reserveBlock(detailFace == null ? (isVideo()"));
         int s = src.indexOf("logFrame(\"settled\")");
         assertTrue("no settled frame mid-dismissal", src.substring(s - 120, s).contains("dismissDragging"));
     }

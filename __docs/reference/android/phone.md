@@ -1583,6 +1583,13 @@ Music, as built:
   pass; past the width cap the player centres, so the slack is split above the cover and under the bottom
   row. On a 360 x 780 dp phone the cover is about 227 dp. The music lines are tappable at their text's
   height, not 48 dp rows. The "settled" frame is not logged while the sheet is being dragged down.
+- **Phone 373.** The cover was still 160 dp with 34 dp and 45 dp of slack round it: the deck measured
+  inside the cover's own measure was not the deck as laid out, and other children of the stage added
+  height. Now the player's measure (`fitCover`) measures the deck as it will be laid out (no weights in
+  it), sets the cover's side (`NowPlayingFrame.coverSide`) and the stage to exactly that box, then lays out.
+  On 373's frame that is 227 dp with no slack. The block is reserved with the face it will have from the
+  first frame (by the item's kind before its names land), from the lines' real `getLineHeight()`; the
+  first draw had a 128 dp guess that shrank to 111 and moved the deck 22 dp.
 - `np.frame` names the box "cover" (not "media") for an inset picture, adds "cover square", and logs the
   music lines: context, work, title, artist.
 

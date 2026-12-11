@@ -270,6 +270,14 @@ final class NowPlayingFrame {
     /** Between music's lines: context, 4, work, 2, title, 4, artist. */
     static final int MUSIC_GAP_WORK_DP = 4, MUSIC_GAP_TITLE_DP = 2, MUSIC_GAP_ARTIST_DP = 4;
 
+    /**
+     * Audio's cover side in one column (phone 373): the window's width less the 16 dp insets, or the player's
+     * height less the deck (its real measured height) and the gap under the header, whichever is less.
+     */
+    static int coverSide(int windowWidth, int insetPx, int playerHeight, int deckHeight, int gapUnderHeaderPx) {
+        return MediaShape.squareSide(windowWidth, insetPx, playerHeight - deckHeight - gapUnderHeaderPx);
+    }
+
     /** Music's reserved text height: one line each of context, work and artist, two of title, and the gaps. */
     static int musicStackPx(int contextPx, int workPx, int titleLinePx, int artistPx, float density) {
         return contextPx + workPx + 2 * titleLinePx + artistPx

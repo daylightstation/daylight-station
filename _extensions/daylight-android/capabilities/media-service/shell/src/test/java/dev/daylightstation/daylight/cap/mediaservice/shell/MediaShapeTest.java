@@ -112,4 +112,21 @@ public class MediaShapeTest {
         // A tall phone: width-capped at 328 dp, the slack split above the cover and under the deck.
         assertEquals(328 * d, MediaShape.squareSide(360 * d, MediaShape.INSET_DP * d, 2000 * d - deck));
     }
+
+    /**
+     * Phone 373's real frame (dp): header ends 86, the player's foot 720 (634 tall); the deck as measured on the
+     * device: the block 111 + its 16 dp margin, the 20 dp status slot, bar to bottom row 248 (450 to 698). The cover
+     * is then 227 dp, and with no width cap reached nothing is left for slack above it or under the deck.
+     */
+    @Test public void phone373sFrameGivesTheCoverItsRoom() {
+        int d = 3;
+        int player = (720 - 86) * d;
+        int deck = (16 + 111 + 20 + 248) * d;
+        int side = NowPlayingFrame.coverSide(360 * d, MediaShape.INSET_DP * d, player, deck, 12 * d);
+        assertEquals(227 * d, side);
+        assertTrue(side >= 225 * d);
+        assertEquals("no slack", 0, player - (12 * d + side) - deck);
+        // A taller phone: width-capped, the slack split by the player's centring.
+        assertEquals(328 * d, NowPlayingFrame.coverSide(360 * d, 16 * d, (900 - 86) * d, deck, 12 * d));
+    }
 }

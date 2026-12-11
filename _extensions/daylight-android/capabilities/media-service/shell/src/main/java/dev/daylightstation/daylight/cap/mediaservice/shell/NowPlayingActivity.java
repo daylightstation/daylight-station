@@ -3161,7 +3161,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         leftoverMode = mode;
         boolean under = mode == 1;
         leftoverUnder = under;
-        if (artFrame != null) artFrame.setReserve(one ? deck : null, under ? dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP) : 0);
+        coverFits = audio;
         player.setGravity(audio ? Gravity.CENTER_VERTICAL : Gravity.TOP);
         if (deck.getParent() == player) {
             stageBox.setLayoutParams(one ? new LinearLayout.LayoutParams(-1, -2, 0) : new LinearLayout.LayoutParams(-1, 0, 1));
@@ -3182,6 +3182,36 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         status.setGravity(audio ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
         placeMedia();
         fitDescription();
+    }
+
+    /** Audio in one column: the player sizes the cover from the deck's real height (fitCover). */
+    private boolean coverFits;
+
+    /**
+     * Audio in one column (phone 373), in the player's own measure pass: the deck is measured as it will be laid
+     * out (no weights in it, so its height is its content's), and the cover's side is min(the width cap, the
+     * player's height less the deck and the 12 dp under the header). The stage is set to exactly that box, so no
+     * other child of the stage adds height and no slack is left while the width cap is not reached; past it the
+     * player centres the two. Real measured heights, no estimate, nothing read after layout.
+     */
+    private void fitCover(LinearLayout p, int w, int h) {
+        if (artFrame == null || stageBox == null || deck == null) return;
+        LinearLayout.LayoutParams stageLp = (LinearLayout.LayoutParams) stageBox.getLayoutParams();
+        if (!coverFits || deck.getParent() != p || View.MeasureSpec.getMode(h) == View.MeasureSpec.UNSPECIFIED) {
+            artFrame.setSideQuiet(0);
+            if (stageLp != null && stageLp.height > 0) stageLp.height = -2;
+            return;
+        }
+        int height = View.MeasureSpec.getSize(h) - p.getPaddingTop() - p.getPaddingBottom();
+        int width = View.MeasureSpec.getSize(w) - p.getPaddingLeft() - p.getPaddingRight();
+        LinearLayout.LayoutParams dl = (LinearLayout.LayoutParams) deck.getLayoutParams();
+        deck.measure(View.MeasureSpec.makeMeasureSpec(Math.max(0, width - dl.leftMargin - dl.rightMargin), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(Math.max(0, height), View.MeasureSpec.AT_MOST));
+        int deckH = deck.getMeasuredHeight() + dl.topMargin + dl.bottomMargin;
+        int top = dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP);
+        int sideNow = NowPlayingFrame.coverSide(width + col.getPaddingLeft() + col.getPaddingRight(), dp(MediaShape.INSET_DP), height, deckH, top);
+        artFrame.setSideQuiet(Math.max(1, sideNow));
+        if (stageLp != null) stageLp.height = Math.max(0, sideNow) + top;
     }
 
     /** placeLeftover's last mode: 0 elsewhere, 1 video's leftover under the words, 2 audio's fixed stack; -1 none yet. */
@@ -6942,7 +6972,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         top.setElevation(dp(2));
 
         // The player: the stage, the deck (or the queue's strip), and the device's own controls under them.
-        player = new LinearLayout(this);
+        player = new LinearLayout(this) {
+            @Override protected void onMeasure(int w, int h) {
+                fitCover(this, w, h);
+                super.onMeasure(w, h);
+            }
+        };
         player.setOrientation(LinearLayout.VERTICAL);
         col.addView(player, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -7768,6 +7803,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         wave.setScaleColor(t.inkMuted);
         npStyle(title, NowPlayingFrame.TITLE_SP, t.ink, true);
         styleFaceLines(detailFace == null ? NowPlayingFrame.Face.MUSIC : detailFace);
+        // Reserved from the first frame with the face it will have (phone 373: a 128 dp guess shrank to 111).
+        reserveBlock(detailFace == null ? (isVideo() ? NowPlayingFrame.Face.MOVIE : NowPlayingFrame.Face.MUSIC) : detailFace);
         if (description != null) npStyle(description, NowPlayingFrame.SECONDARY_SP, t.inkMuted, false);
         if (chapterLine != null) npStyle(chapterLine, NowPlayingFrame.META_SP, t.ink, false);
         if (rail != null) rail.setColors(t.ink, t.primary);
@@ -8120,19 +8157,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
         void setBleed(boolean on) { if (on != bleed) { bleed = on; requestLayout(); } }
 
-        /**
-         * Inset under the header (phone 371): the box is the square the deck under it leaves (MediaShape.squareSide),
-         * measured in this pass with the deck at its least (its leftover none), so it never shifts after.
-         */
-        private View reserve;
-        private int reserveGap;
+        /** Audio in one column (phone 373): the side its player decided this measure pass (fitCover), 0 for none. */
+        private int side;
 
-        void setReserve(View deck, int gapPx) {
-            if (deck == reserve && gapPx == reserveGap) return;
-            reserve = deck;
-            reserveGap = gapPx;
-            requestLayout();
-        }
+        void setSideQuiet(int px) { side = px; }
 
         void setLive(boolean on) { if (on != live) { live = on; requestLayout(); } }
 
@@ -8180,13 +8208,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 height = box[1];
             } else {
                 if (maxHeight > 0) maxH = Math.min(maxH, maxHeight);
-                if (reserve != null && MeasureSpec.getMode(h) != MeasureSpec.UNSPECIFIED) {
-                    // The deck is the stage's width: this box's, less its (negative) inset margins.
-                    ViewGroup.MarginLayoutParams m = (ViewGroup.MarginLayoutParams) getLayoutParams();
-                    int deckW = Math.max(0, maxW + m.leftMargin + m.rightMargin);
-                    reserve.measure(MeasureSpec.makeMeasureSpec(deckW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-                    maxH = Math.min(maxH, Math.max(0, MeasureSpec.getSize(h) - reserve.getMeasuredHeight() - reserveGap));
-                }
+                if (side > 0) maxH = Math.min(maxH, side);
                 width = Math.min(maxW, Math.round(maxH / ratio));
                 height = Math.round(width * ratio);
             }
