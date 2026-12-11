@@ -35,6 +35,9 @@ const CONFIG_KEYS = [
   'endOfQueue',
   // The item a list starts at (a hand-off from the phone): /api/v1/queue's `start`.
   'startItem',
+  // Where that item (or the one item played) starts, in seconds: the phone's position
+  // at a hand-off. Beside `playbackRate`, the phone's speed (player/lib/queueStart.js).
+  'startSeconds',
   ...PLAYBACK_QUALITY_KEYS, 'maxVideoResolution',
   // The share a load came from (shareJob / sharePlaylist): metadata beside the video's own id.
   ...SHARE_PARAMS,

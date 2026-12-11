@@ -53,4 +53,16 @@ describe('WakeAndLoadService: a queue begun at an item', () => {
     expect(autoplayToAction(parseAutoplayParams(`?${new URLSearchParams(coldQuery)}`, AUTOPLAY_ACTIONS)).payload)
       .toMatchObject({ contentId: 'plex:59493', startItem: 'plex:266151' });
   });
+
+  // A hand-off from the phone also says where the item was and how fast it played.
+  it('warm and cold: a hand-off position and speed reach the screen beside startItem', async () => {
+    const handoff = { queue: 'plex:226458', startItem: 'plex:643870', startSeconds: '978', playbackRate: '2' };
+    await svc.execute('tv', { ...handoff }, { dispatchId: 'd' });
+    expect(queueParams()).toMatchObject({ op: 'play-now', contentId: 'plex:226458', startItem: 'plex:643870', startSeconds: '978', playbackRate: '2' });
+    eventBus.getTopicSubscriberCount.mockReturnValue(0);
+    await svc.execute('tv', { ...handoff }, { dispatchId: 'cold' });
+    const coldQuery = device.loadContent.mock.calls.at(-1)[1];
+    expect(autoplayToAction(parseAutoplayParams(`?${new URLSearchParams(coldQuery)}`, AUTOPLAY_ACTIONS)).payload)
+      .toMatchObject({ contentId: 'plex:226458', startItem: 'plex:643870', startSeconds: '978', playbackRate: '2' });
+  });
 });

@@ -36,6 +36,12 @@ vi.mock('../../../../frontend/src/lib/api.mjs', () => ({
         mediaUrl: `/v/${n}`, resumePosition: n === 2 ? 200 : null, showId: 'plex:59493', seasonId: 'plex:59494' }));
       return { items: episodes, startIndex: 1 };
     }
+    // A lecture course handed off from the phone mid-lecture.
+    if (bare === 'api/v1/queue/plex:226458') {
+      const lectures = [1, 2, 3].map((n) => ({ id: `plex:70${n}`, contentId: `plex:70${n}`, title: `Lecture ${n}`, mediaType: 'dash_video',
+        mediaUrl: `/v/70${n}`, showId: 'plex:226458' }));
+      return { items: lectures, startIndex: 1 };
+    }
     if (bare.startsWith('api/v1/queue/')) return { items: [] };
     const contentId = bare.replace(/^api\/v1\/play\//, '');
     return { contentId, id: contentId, title: contentId, mediaUrl: `/stream/${contentId}` };
@@ -112,5 +118,33 @@ describe('a device load of a container on a running Player', () => {
     const snap = playerRef.current.getQueueSnapshot();
     expect(snap.items.map((i) => i.contentId)).toEqual(['plex:1', 'plex:2', 'plex:3']);
     expect(snap.items[snap.currentIndex]).toMatchObject({ contentId: 'plex:2', resumePosition: 200 });
+  });
+
+  // A hand-off from the phone: the lecture it was on starts where the phone was
+  // (seconds, not the saved place) at the phone's speed; the next lecture starts
+  // where it would.
+  it('a hand-off starts the item at the phone position and plays at the phone speed', async () => {
+    const playerRef = await running();
+    await act(async () => {
+      getPlayerQueueOpRegistry().dispatch({ op: 'play-now', contentId: 'plex:226458', startItem: 'plex:702', startSeconds: '978', playbackRate: '2' });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(shown().dataset.contentId).toBe('plex:702'));
+    const snap = playerRef.current.getQueueSnapshot();
+    expect(snap.items[snap.currentIndex]).toMatchObject({ contentId: 'plex:702', seconds: 978, resume: false });
+    expect(snap.items[snap.currentIndex + 1].seconds).toBeUndefined();
+    await waitFor(() => expect(playerRef.current.getPlaybackRate()).toBe(2));
+  });
+
+  it('one item handed off (a leaf play-now) starts at the position and speed too', async () => {
+    const playerRef = await running();
+    await act(async () => {
+      getPlayerQueueOpRegistry().dispatch({ op: 'play-now', contentId: 'plex:leaf2', startSeconds: 61, playbackRate: 1.5 });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(shown().dataset.contentId).toBe('plex:leaf2'));
+    const snap = playerRef.current.getQueueSnapshot();
+    expect(snap.items[snap.currentIndex]).toMatchObject({ contentId: 'plex:leaf2', seconds: 61, resume: false });
+    await waitFor(() => expect(playerRef.current.getPlaybackRate()).toBe(1.5));
   });
 });

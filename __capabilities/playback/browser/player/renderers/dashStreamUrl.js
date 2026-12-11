@@ -45,3 +45,23 @@ export function withStartParam(url, startSec) {
   const sep = base.includes('?') ? '&' : '?';
   return `${base}${sep}start=${start}${hash}`;
 }
+
+/** A stream request on the backend's own stream route (where `start=` means a server-side start). */
+const NEUTRAL_STREAM = /\/api\/v1\/stream\/[a-z][a-z0-9-]*:/;
+const AUDIO_TYPES = new Set(['audio', 'track', 'audiobook', 'podcast']);
+
+/**
+ * The media info with its stream minted at an explicit start (a hand-off's
+ * position, a play's `seconds`): the server adds `start=` only for its own
+ * resume, so without this a stream asked to begin at 978 s is transcoded from
+ * 0 and the player's seek lands past the transcoder's head (a stall, then a
+ * hard reset). Video on the stream route only: an audio stream is the file
+ * itself and the player seeks in it. Returns `info` itself when nothing applies.
+ */
+export function withExplicitStart(info, startSec) {
+  const url = info?.mediaUrl;
+  if (typeof url !== 'string' || !NEUTRAL_STREAM.test(url)) return info;
+  if (!Number.isFinite(startSec) || startSec <= 0) return info;
+  if (AUDIO_TYPES.has(String(info.mediaType || '').toLowerCase())) return info;
+  return { ...info, mediaUrl: withStartParam(url, startSec) };
+}

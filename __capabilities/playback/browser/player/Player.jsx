@@ -57,7 +57,7 @@ import { REVIEW_ACTIVE } from "../player-support/reviewParams.js";
 import { DaylightAPI } from '../../../../frontend/src/lib/api.mjs';
 import { seekToLiveEdge } from "../media/liveEdge.js";
 import { problemClearedByPlaying } from './lib/lastProblem.js';
-import { queueStartIndex, queueRequestQuery } from './lib/queueStart.js';
+import { queueStartIndex, queueRequestQuery, loadStartOf, withLoadStart } from './lib/queueStart.js';
 import { getActionBus } from "../../../../frontend/src/lib/input/ActionBus.js";
 import {
   hasNativePlaybackRenderer,
@@ -2133,6 +2133,21 @@ const Player = forwardRef(function Player(props, ref) {
     setSessionPlaybackRate(seed);
   }, [hasExternalPlaybackRate, sessionPlaybackRate, currentItemPlaybackRate, queuePlaybackRate, setSessionPlaybackRate]);
 
+  // A load that names a speed (a hand-off from the phone: `loadPlaybackRate` on
+  // the item it starts) sets this collection's rate when that item starts, over
+  // any rate the screen held: the speed set on the phone carries over. Once per
+  // item and rate key (the key can move when the item's metadata arrives).
+  const loadPlaybackRate = activeSource?.loadPlaybackRate;
+  const pinnedLoadRateRef = useRef(null);
+  useEffect(() => {
+    if (!Number.isFinite(loadPlaybackRate) || !currentMediaGuid) return;
+    const pin = `${currentMediaGuid}|${rateSessionKey}`;
+    if (pinnedLoadRateRef.current === pin) return;
+    pinnedLoadRateRef.current = pin;
+    setSessionPlaybackRate(loadPlaybackRate);
+    playbackLog('load-rate-applied', { value: loadPlaybackRate, contentId: activeSource?.contentId ?? null }, { level: 'info' });
+  }, [loadPlaybackRate, currentMediaGuid, rateSessionKey, setSessionPlaybackRate, activeSource?.contentId]);
+
   // Get shader from the current item, falling back to queue/play level, then default
   // Shader aliases: legacy names map to canonical shader classes (must match useQueueController)
   // The queue item owns presentation policy. Resolved transport metadata can
@@ -3217,10 +3232,14 @@ const Player = forwardRef(function Player(props, ref) {
     }
 
     const { queue: resolvedQueue, info } = resolved;
+    // A hand-off's position and speed (startSeconds, playbackRate): the item it was on starts there.
+    const loadStart = loadStartOf(payload);
     if (resolvedQueue) {
       ownerStoppedRef.current = false;
       setQueueHasAdvanced(true);
-      replaceQueue(withItemShares(resolvedQueue.items, share, payload.origin ?? null), { audio: resolvedQueue.audio, startIndex: resolvedQueue.startIndex });
+      const startIndex = resolvedQueue.startIndex ?? 0;
+      const items = withLoadStart(resolvedQueue.items, startIndex, { startItem: payload.startItem ?? null, ...loadStart });
+      replaceQueue(withItemShares(items, share, payload.origin ?? null), { audio: resolvedQueue.audio, startIndex: resolvedQueue.startIndex });
       const aliased = SHADER_ALIASES[requestedShader] ?? requestedShader;
       if (aliased && classes.includes(aliased)) {
         setShader(aliased);
@@ -3242,6 +3261,7 @@ const Player = forwardRef(function Player(props, ref) {
       // share keeps its items' own resume (`shareResume`, a shared book).
       ...(share ? { share: itemShare(share, 0, payload.origin ?? null), ...(share.resume ? {} : { resume: false }) } : {}),
     };
+    if (op !== 'add') Object.assign(item, withLoadStart([item], 0, loadStart)[0]);
 
     // Add mutates only the queue tail. In particular, it must not run the
     // external play/play-next shader reset below: that changes the active
