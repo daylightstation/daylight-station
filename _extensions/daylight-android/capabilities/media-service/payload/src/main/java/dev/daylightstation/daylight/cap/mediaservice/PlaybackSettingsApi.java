@@ -22,9 +22,20 @@ final class PlaybackSettingsApi {
         final boolean capped;
         /** Home found the item: else its settings are the household's generic ones, keyed by the bare id. */
         final boolean resolved;
+        /** "off", "down" or "both" ("down" when home did not say), and the layer it came from. */
+        final String autoAdjust, autoAdjustSource;
+        /** The quality ids the item announced, high to low as home sent them ("auto", "1080", ..., "audio"); empty when none. */
+        final java.util.List<String> options;
+        /** Each announced id's stream format ("hls", "dash") where home named one. */
+        final java.util.Map<String, String> formats;
+        /** The best announced rung (""), the quality asked for before the fit and ceiling, and whether it was fitted. */
+        final String best, requested;
+        final boolean fitted;
 
         Resolved(float rate, String rateSource, String quality, String qualitySource, boolean capped,
-                 String collectionKey, String contentClass, String intent, boolean resolved) {
+                 String collectionKey, String contentClass, String intent, boolean resolved,
+                 String autoAdjust, String autoAdjustSource, java.util.List<String> options, java.util.Map<String, String> formats,
+                 String best, String requested, boolean fitted) {
             this.rate = rate;
             this.rateSource = rateSource;
             this.quality = quality;
@@ -34,15 +45,30 @@ final class PlaybackSettingsApi {
             this.contentClass = contentClass;
             this.intent = intent;
             this.resolved = resolved;
+            this.autoAdjust = autoAdjust;
+            this.autoAdjustSource = autoAdjustSource;
+            this.options = java.util.Collections.unmodifiableList(options);
+            this.formats = java.util.Collections.unmodifiableMap(formats);
+            this.best = best;
+            this.requested = requested;
+            this.fitted = fitted;
         }
 
-        /** The reply the installed service reads (its SettingsAnswer). */
+        /** The reply the installed service reads (its SettingsAnswer, and ContextQuality's answer). */
         JSONObject toJson() throws org.json.JSONException {
             return new JSONObject().put("rate", decimal(rate)).put("rateSource", rateSource)
                     .put("quality", quality).put("qualitySource", qualitySource).put("capped", capped)
                     .put("collectionKey", collectionKey).put("contentClass", contentClass).put("intent", intent)
-                    .put("resolved", resolved);
+                    .put("resolved", resolved)
+                    .put("autoAdjust", autoAdjust).put("autoAdjustSource", autoAdjustSource)
+                    .put("options", new org.json.JSONArray(options)).put("formats", new JSONObject(formats))
+                    .put("best", best).put("requested", requested).put("fitted", fitted);
         }
+    }
+
+    /** The auto-adjust modes (decideQualityStep AUTO_ADJUST_MODES); anything else is the default, "down". */
+    static String autoAdjustOf(String value) {
+        return "off".equals(value) || "both".equals(value) ? value : "down";
     }
 
     /** "metered" or "unmetered": the network the layer caps quality for (the same link the metered play asks for 720 on). */
@@ -70,13 +96,28 @@ final class PlaybackSettingsApi {
         double value = rate.optDouble("value", Double.NaN);
         if (Double.isNaN(value) || value < MIN_RATE || value > MAX_RATE) throw new IllegalArgumentException("playback rate out of range");
         JSONObject quality = settings.optJSONObject("quality");
+        JSONObject auto = settings.optJSONObject("autoAdjust");
+        java.util.List<String> options = new java.util.ArrayList<>();
+        java.util.Map<String, String> formats = new java.util.LinkedHashMap<>();
+        org.json.JSONArray announced = answer.optJSONArray("options");
+        for (int i = 0; announced != null && i < announced.length(); i++) {
+            JSONObject o = announced.optJSONObject(i);
+            String id = o == null ? "" : o.optString("id", "");
+            if (id.isEmpty() || options.contains(id)) continue;
+            options.add(id);
+            if (!o.optString("format", "").isEmpty()) formats.put(id, o.optString("format"));
+        }
         return new Resolved((float) value, rate.optString("source", ""),
                 quality == null ? "" : quality.optString("value", ""), quality == null ? "" : quality.optString("source", ""),
                 quality != null && quality.optBoolean("capped", false),
                 context == null ? "" : context.optString("collectionKey", ""),
                 context == null ? "" : context.optString("contentClass", ""),
                 context == null ? "" : context.optString("intent", ""),
-                context == null || context.optBoolean("resolved", true));
+                context == null || context.optBoolean("resolved", true),
+                autoAdjustOf(auto == null ? null : auto.optString("value", null)), auto == null ? "" : auto.optString("source", ""),
+                options, formats,
+                quality == null ? "" : quality.optString("best", ""), quality == null ? "" : quality.optString("requested", ""),
+                quality != null && quality.optBoolean("fitted", false));
     }
 
     /**

@@ -28,6 +28,46 @@ public class PlaybackSettingsApiTest {
         assertFalse(PlaybackSettingsApi.parse(new JSONObject(ANSWER.replace("\"resolved\":true", "\"resolved\":false"))).resolved);
     }
 
+    /** Task 6's shape: a 1080 episode asked for at 720, with its announced options. */
+    static final String WITH_OPTIONS = "{\"context\":{\"collectionKey\":\"plex:500\",\"contentClass\":\"spoken\",\"intent\":\"default\",\"resolved\":true},"
+            + "\"settings\":{\"playbackRate\":{\"value\":1,\"source\":\"class\"},"
+            + "\"quality\":{\"value\":\"720\",\"source\":\"ceiling\",\"requested\":\"auto\",\"capped\":true,\"best\":\"1080\",\"fitted\":false},"
+            + "\"autoAdjust\":{\"value\":\"both\",\"source\":\"collection\"}},"
+            + "\"options\":[{\"id\":\"auto\"},{\"id\":\"1080\",\"format\":\"hls\"},{\"id\":\"720\",\"format\":\"hls\"},"
+            + "{\"id\":\"480\",\"format\":\"dash\"},{\"id\":\"audio\",\"format\":\"hls\"},{\"id\":\"\"}]}";
+
+    @Test public void anAnswerCarriesAutoAdjustOptionsAndTheFit() throws Exception {
+        PlaybackSettingsApi.Resolved r = PlaybackSettingsApi.parse(new JSONObject(WITH_OPTIONS));
+        assertEquals("both", r.autoAdjust);
+        assertEquals("collection", r.autoAdjustSource);
+        assertEquals(java.util.Arrays.asList("auto", "1080", "720", "480", "audio"), r.options);
+        assertEquals("dash", r.formats.get("480"));
+        assertEquals("1080", r.best);
+        assertEquals("auto", r.requested);
+        assertFalse(r.fitted);
+        JSONObject flat = r.toJson();
+        assertEquals("both", flat.getString("autoAdjust"));
+        assertEquals("collection", flat.getString("autoAdjustSource"));
+        assertEquals(5, flat.getJSONArray("options").length());
+        assertEquals("hls", flat.getJSONObject("formats").getString("720"));
+        assertEquals("1080", flat.getString("best"));
+        assertEquals("auto", flat.getString("requested"));
+        assertFalse(flat.getBoolean("fitted"));
+    }
+
+    @Test public void aMissingAutoAdjustIsDown_andNoOptionsIsAnEmptyList() throws Exception {
+        PlaybackSettingsApi.Resolved r = PlaybackSettingsApi.parse(new JSONObject(ANSWER));
+        assertEquals("down", r.autoAdjust);
+        assertEquals("class", r.autoAdjustSource);
+        PlaybackSettingsApi.Resolved bare = PlaybackSettingsApi.parse(new JSONObject(
+                "{\"settings\":{\"playbackRate\":{\"value\":1,\"source\":\"class\"}}}"));
+        assertEquals("down", bare.autoAdjust);
+        assertEquals("", bare.autoAdjustSource);
+        assertTrue(bare.options.isEmpty());
+        assertEquals("", bare.best);
+        assertEquals(0, bare.toJson().getJSONArray("options").length());
+    }
+
     @Test public void anAnswerWithNoRateIsRefused() throws Exception {
         try {
             PlaybackSettingsApi.parse(new JSONObject("{\"context\":{},\"settings\":{\"playbackRate\":{\"source\":\"class\"}}}"));

@@ -2856,7 +2856,8 @@ public final class MediaServiceCapability implements Capability {
 
     /**
      * The playback settings layer's answer for an item: {rate, rateSource, quality, qualitySource, capped,
-     * collectionKey, contentClass, intent}. The network is the link the shell reports ({@code metered}).
+     * collectionKey, contentClass, intent, resolved, autoAdjust, autoAdjustSource, options, formats, best,
+     * requested, fitted} (PlaybackSettingsApi.Resolved.toJson). The network is the link the shell reports ({@code metered}).
      * A home without the route is 404 and an unreachable one 502 (call's ladder): the shell then keeps
      * what it has.
      */
