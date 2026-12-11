@@ -1783,11 +1783,11 @@ public final class BrowseActivity extends Activity {
 
         String target = inPlayerTarget();
         inPlayerShown = target;
-        ItemPage.Button spec = ItemPage.primary(!target.isEmpty(), watched, resume, leafRate, title);
+        ItemPage.Button spec = ItemPage.primary(!target.isEmpty(), watched, resume, duration, leafRate, title);
         int glyph = spec.does == ItemPage.Primary.OPEN_PLAYER ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_open
                 : spec.does == ItemPage.Primary.PLAY_AGAIN ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_replay : R.drawable.daylight_np_play;
-        headerBox.addView(actionRow(glyph, spec.label, spec.speed, spec.spoken, () -> primaryAction(spec.does, target),
-                leafSet.has(MediaKind.Action.PLAY_ON)));
+        boolean chip = spec.does != ItemPage.Primary.OPEN_PLAYER && leafSet.has(MediaKind.Action.PLAY_ON);
+        headerBox.addView(actionRow(glyph, spec, chip, to -> primaryAction(spec.does, target, to)));
 
         // Beside a poster the description is in the poster's column (hero); else under the button.
         summaryBelow = !beside;
@@ -2036,69 +2036,263 @@ public final class BrowseActivity extends Activity {
      * The one primary, full width and 52 dp tall, saying exactly what it plays ({@code label}, the speed
      * under it when not 1×), and beside it Play on…, a 52 dp outlined square.
      */
-    private View actionRow(int glyphRes, String labelWords, String speedWords, String spoken, Runnable run, boolean withPlayOn) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(ItemPage.GAP_BETWEEN_GROUPS_DP), 0, 0);
+    /**
+     * The split play button (PlayButton): one 52 dp pill, the action on the left (▶, its words, the 13 sp
+     * detail end-aligned) and, with {@code chip}, the target chip on the right (a 1 dp divider of 20 % ink,
+     * a darker fill of the same accent, the target's icon, its short name, ▾). The action plays on the
+     * target ({@code run}); the chip only picks it. One line always: what fits is PlayButton.fit, measured
+     * as drawn. A 13 sp notice under it says when a screen was passed over.
+     */
+    private View actionRow(int glyphRes, ItemPage.Words w, boolean chip, java.util.function.Consumer<PlayButton.Target> run) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(ItemPage.GAP_BETWEEN_GROUPS_DP), 0, 0);
         int fill = DetailLook.videoPlayFill(t.primary, t.background);
         int ink = DetailLook.playGlyph(fill);
-        LinearLayout primary = new LinearLayout(this);
-        primary.setGravity(Gravity.CENTER);
-        primary.setBackground(t.pressable(DaylightTheme.round(fill, dp(ItemPage.PRIMARY_DP / 2))));
-        primary.setPadding(dp(16), 0, dp(16), 0);
-        primary.setTag("item.primary");
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setBackground(DaylightTheme.round(fill, dp(ItemPage.PRIMARY_DP / 2)));
+        pill.setClipToOutline(true);
+        pill.setTag("item.primary");
+
+        LinearLayout left = new LinearLayout(this);
+        left.setGravity(Gravity.CENTER_VERTICAL);
+        left.setBackground(t.pressable(null));
+        left.setPaddingRelative(dp(PlayButton.PAD_DP), 0, dp(PlayButton.END_PAD_DP), 0);
         ImageView glyph = new ImageView(this);
         glyph.setImageResource(glyphRes);
         glyph.setImageTintList(ColorStateList.valueOf(ink));
         glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        primary.addView(glyph, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
-        words.setPadding(dp(8), 0, 0, 0);
-        TextView label = sp(t.text(this, labelWords, Type.BODY, ink, true), ItemPage.SECONDARY_SP);
-        label.setMaxLines(1);
-        label.setEllipsize(TextUtils.TruncateAt.END);
-        words.addView(label);
-        if (!speedWords.isEmpty()) {
-            TextView speed = sp(t.text(this, speedWords, Type.LABEL, onFillMuted(fill, ink), false), ItemPage.LABEL_SP);
-            speed.setMaxLines(1);
-            words.addView(speed);
+        left.addView(glyph, new LinearLayout.LayoutParams(dp(PlayButton.GLYPH_DP), dp(PlayButton.GLYPH_DP)));
+        TextView head = sp(t.text(this, w.head, Type.BODY, ink, true), ItemPage.SECONDARY_SP);
+        head.setMaxLines(1);
+        head.setSingleLine(true);
+        head.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams headLp = new LinearLayout.LayoutParams(-2, -2);
+        headLp.setMarginStart(dp(PlayButton.GLYPH_GAP_DP));
+        left.addView(head, headLp);
+        left.addView(new View(this), new LinearLayout.LayoutParams(0, 0, 1));
+        TextView detail = sp(t.text(this, "", Type.LABEL, DaylightTheme.withAlpha(ink, 0xBF), false), ItemPage.META_SP);
+        detail.setSingleLine(true);
+        LinearLayout.LayoutParams detailLp = new LinearLayout.LayoutParams(-2, -2);
+        detailLp.setMarginStart(dp(PlayButton.DETAIL_GAP_DP));
+        left.addView(detail, detailLp);
+        pill.addView(left, new LinearLayout.LayoutParams(0, -1, 1));
+
+        TextView name = null;
+        ImageView icon = null;
+        LinearLayout right = null;
+        if (chip) {
+            View divider = new View(this);
+            divider.setBackgroundColor(DaylightTheme.withAlpha(ink, 0x33));
+            pill.addView(divider, new LinearLayout.LayoutParams(dp(PlayButton.DIVIDER_DP), -1));
+            right = new LinearLayout(this);
+            right.setGravity(Gravity.CENTER);
+            right.setMinimumWidth(dp(PlayButton.CHIP_MIN_DP));
+            right.setBackground(t.pressable(new android.graphics.drawable.ColorDrawable(
+                    dev.daylightstation.daylight.shellkit.ThemeColors.mix(fill, 0xff000000, 0.14))));
+            right.setPaddingRelative(dp(PlayButton.CHIP_PAD_DP), 0, dp(PlayButton.CHIP_PAD_DP), 0);
+            icon = new ImageView(this);
+            icon.setImageTintList(ColorStateList.valueOf(ink));
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            right.addView(icon, new LinearLayout.LayoutParams(dp(PlayButton.ICON_DP), dp(PlayButton.ICON_DP)));
+            name = sp(t.text(this, "", Type.LABEL, ink, true), ItemPage.META_SP);
+            name.setSingleLine(true);
+            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(-2, -2);
+            nameLp.setMarginStart(dp(PlayButton.ICON_GAP_DP));
+            right.addView(name, nameLp);
+            TextView caret = sp(t.text(this, "\u25BE", Type.LABEL, ink, false), ItemPage.SECONDARY_SP);
+            caret.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            caret.setGravity(Gravity.CENTER);
+            right.addView(caret, new LinearLayout.LayoutParams(dp(PlayButton.CARET_DP), -2));
+            UiTelemetry.tag(right, "browse.play_target");
+            pill.addView(right, new LinearLayout.LayoutParams(-2, -1));
         }
-        primary.addView(words, new LinearLayout.LayoutParams(-2, -2));
-        primary.setContentDescription(spoken);
-        primary.setOnClickListener(v -> run.run());
-        UiTelemetry.tag(primary, "browse.primary");
-        row.addView(primary, new LinearLayout.LayoutParams(0, dp(ItemPage.PRIMARY_DP), 1));
-        if (withPlayOn) {
-            ImageButton on = iconButton(R.drawable.daylight_np_cast, "Play on…");
-            on.setImageTintList(ColorStateList.valueOf(t.ink));
-            android.graphics.drawable.GradientDrawable box = DaylightTheme.round(0x00000000, dp(ItemPage.PRIMARY_DP / 2));
-            box.setStroke(Math.max(1, dp(1)), t.outline);
-            on.setBackground(t.pressable(box));
-            on.setOnClickListener(v -> playOn(self(), title, subtitle, art));
-            UiTelemetry.tag(on, "browse.play_on");
-            LinearLayout.LayoutParams onLp = new LinearLayout.LayoutParams(dp(ItemPage.PRIMARY_DP), dp(ItemPage.PRIMARY_DP));
-            onLp.setMarginStart(dp(ItemPage.GAP_BUTTONS_DP));
-            row.addView(on, onLp);
+        box.addView(pill, new LinearLayout.LayoutParams(-1, dp(ItemPage.PRIMARY_DP)));
+        TextView notice = sp(t.text(this, "", Type.LABEL, t.inkMuted, false), ItemPage.META_SP);
+        notice.setVisibility(View.GONE);
+        notice.setPadding(0, dp(ItemPage.GAP_IN_GROUP_DP), 0, 0);
+        box.addView(notice, new LinearLayout.LayoutParams(-1, -2));
+
+        Split split = new Split(w, chip, pill, head, detail, icon, name, right, left, notice);
+        shownSplit = split;
+        pill.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> { if (r - l != or - ol) v.post(split::bind); });
+        left.setOnClickListener(v -> {
+            PlayButton.Target to = split.chip ? targetNow() : phoneTarget();
+            if (split.chip) checkThenPlay(to, split, run);
+            else run.accept(to);
+        });
+        UiTelemetry.tag(left, "browse.primary");
+        if (right != null) right.setOnClickListener(v -> pickTarget(split));
+        split.bind();
+        // What a remembered or controlled screen is doing now: a fresh answer may turn the chip back to this phone.
+        if (chip) recheck(split);
+        return box;
+    }
+
+    /** The split button on the page now (one: the season's or the item's), re-bound when its target changes. */
+    private Split shownSplit;
+    /** The mini player's target when the split button was last bound to it. */
+    private String splitControl = "";
+
+    /** A target picked on this page's chip (null: none yet), ahead of the controlled screen and the remembered pick. */
+    private PlayButton.Candidate pickedHere;
+
+    private static final String PREF_TARGET = "play.target.id", PREF_TARGET_NAME = "play.target.name";
+
+    private final class Split {
+        final ItemPage.Words w;
+        final boolean chip;
+        final LinearLayout pill, left, right;
+        final TextView head, detail, name, notice;
+        final ImageView icon;
+        String tapNotice = "";
+
+        Split(ItemPage.Words w, boolean chip, LinearLayout pill, TextView head, TextView detail, ImageView icon, TextView name,
+              LinearLayout right, LinearLayout left, TextView notice) {
+            this.w = w; this.chip = chip; this.pill = pill; this.head = head; this.detail = detail; this.icon = icon;
+            this.name = name; this.right = right; this.left = left; this.notice = notice;
         }
-        return row;
+
+        /** Where it plays now, what fits, and what TalkBack reads. */
+        void bind() {
+            if (isDestroyed()) return;
+            PlayButton.Target to = chip ? targetNow() : null;
+            float d = getResources().getDisplayMetrics().density;
+            String[] names = to == null ? null : PlayButton.chipNames(to);
+            int width = pill.getWidth();
+            PlayButton.Fit fit = width <= 0
+                    ? new PlayButton.Fit(PlayButton.detail(w.time, w.speed), names == null ? null : names[0])
+                    : PlayButton.fit(w, names, width, d, new PlayButton.Measure() {
+                        @Override public float head(String s) { return head.getPaint().measureText(s); }
+                        @Override public float detail(String s) { return detail.getPaint().measureText(s); }
+                        @Override public float chip(String s) { return name == null ? 0 : name.getPaint().measureText(s); }
+                    });
+            detail.setText(fit.detail);
+            detail.setVisibility(fit.detail.isEmpty() ? View.GONE : View.VISIBLE);
+            left.setContentDescription(PlayButton.actionSpoken(w, to));
+            if (to != null) {
+                name.setText(fit.chip == null ? "" : fit.chip);
+                name.setVisibility(fit.chip == null || fit.chip.isEmpty() ? View.GONE : View.VISIBLE);
+                icon.setImageResource(to.phone() ? R.drawable.daylight_np_phone : R.drawable.daylight_np_tv);
+                right.setContentDescription(PlayButton.chipSpoken(to));
+            }
+            String say = !tapNotice.isEmpty() ? tapNotice : to == null ? "" : to.notice;
+            notice.setText(say);
+            notice.setVisibility(say.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    private PlayButton.Target phoneTarget() { return PlayButton.resolve(null, null, null, null); }
+
+    /**
+     * Where the button plays now (PlayButton.resolve): a scoped Browse's screen; the chip's pick on this
+     * page; the screen the phone controls (the mini player's remote session, NowPlayingNote); the last
+     * pick on a chip (this page's prefs); else this phone. Off is what the screen last answered (ScreenMemory).
+     */
+    private PlayButton.Target targetNow() {
+        PlayButton.Candidate scoped = new PlayButton.Candidate(onTarget, onTargetName, PlayButton.Reach.UNKNOWN);
+        dev.daylightstation.daylight.shellkit.NowPlayingNote.Entry e = dev.daylightstation.daylight.shellkit.NowPlayingNote.current();
+        PlayButton.Candidate controlling = e == null || NowPlayingActivity.LOCAL.equals(e.target) ? null
+                : new PlayButton.Candidate(e.target, e.targetName, reachOf(e.target));
+        String id = prefs().getString(PREF_TARGET, "");
+        PlayButton.Candidate remembered = id.isEmpty() ? null
+                : new PlayButton.Candidate(id, prefs().getString(PREF_TARGET_NAME, id), PlayButton.PHONE.equals(id) ? PlayButton.Reach.ON : reachOf(id));
+        PlayButton.Candidate picked = pickedHere == null ? null
+                : new PlayButton.Candidate(pickedHere.id, pickedHere.name, PlayButton.PHONE.equals(pickedHere.id) ? PlayButton.Reach.ON : reachOf(pickedHere.id));
+        return PlayButton.resolve(scoped, picked, controlling, remembered);
+    }
+
+    /** What a screen last answered (ScreenMemory, fresh within 30 min): on, off, or not known. */
+    private PlayButton.Reach reachOf(String device) {
+        ScreenMemory.Record r = ScreenMemory.recall(this, device);
+        return r == null ? PlayButton.Reach.UNKNOWN : reach(r.snapshot().reach);
+    }
+
+    private static PlayButton.Reach reach(ScreenSnapshot.Reach r) {
+        switch (r) {
+            case OFF: case NOT_ON: return PlayButton.Reach.OFF;
+            case PLAYING_OR_PAUSED: case IDLE: return PlayButton.Reach.ON;
+            default: return PlayButton.Reach.UNKNOWN;
+        }
+    }
+
+    /** Asks the target screen what it is doing (off the main thread), remembers the answer, and re-binds the button. */
+    private void recheck(Split split) {
+        PlayButton.Target to = targetNow();
+        if (to.phone() || !onTarget.isEmpty()) return;
+        screenIo.execute(() -> {
+            try { ScreenMemory.remember(this, to.id, new JSONObject(media.screenSession(to.id, 4000))); }
+            catch (Exception unreachable) { return; }
+            main.post(() -> { if (shownSplit == split) split.bind(); });
+        });
+    }
+
+    /**
+     * The action's tap: a screen is asked first whether it is on. Off or not answering, this phone plays
+     * and the notice says so ("Office Screen is off · playing here"); it never plays on the wrong device
+     * without saying. A scoped Browse plays on its screen as before.
+     */
+    private void checkThenPlay(PlayButton.Target to, Split split, java.util.function.Consumer<PlayButton.Target> run) {
+        if (to.phone() || !onTarget.isEmpty()) { split.tapNotice = ""; split.bind(); run.accept(to); return; }
+        screenIo.execute(() -> {
+            ScreenSnapshot.Reach r;
+            try {
+                JSONObject reply = new JSONObject(media.screenSession(to.id, 3000));
+                ScreenMemory.remember(this, to.id, reply);
+                r = ScreenSnapshot.parse(reply).reach;
+            } catch (Exception unreachable) { r = ScreenSnapshot.Reach.UNREACHABLE; }
+            ScreenSnapshot.Reach reach = r;
+            main.post(() -> {
+                if (isDestroyed()) return;
+                PlayButton.Reach known = reach(reach);
+                if (known == PlayButton.Reach.ON) {
+                    split.tapNotice = "";
+                    split.bind();
+                    run.accept(to);
+                    return;
+                }
+                boolean unreachable = known == PlayButton.Reach.UNKNOWN;
+                Log.i(TAG, "browse.play-target " + to.id + " " + reach + ": playing here");
+                split.tapNotice = PlayButton.offAtTap(to.name, unreachable);
+                split.bind();
+                run.accept(phoneTarget());
+            });
+        });
+    }
+
+    /** The chip: the picker with the target ticked; a pick changes the chip and the remembered target, and plays nothing. */
+    private void pickTarget(Split split) {
+        action("play_target");
+        PlayButton.Target now = targetNow();
+        SharedPreferences home = getSharedPreferences("daylight.home", MODE_PRIVATE);
+        String cachedJson = home.getString("screens", "");
+        List<TargetPicker.Target> targets = new ArrayList<>();
+        targets.add(new TargetPicker.Target(TargetPicker.LOCAL, PlayButton.PHONE_NAME, ""));
+        targets.addAll(NowPlayingActivity.cachedScreens(cachedJson));
+        TargetPicker.Shown shown = TargetPicker.show(this, t, targets, now.id, targets.size() == 1 ? "Looking for screens…" : "",
+                media, main, (id, label, snapshot) -> {
+                    ScreenMemory.Record r = ScreenMemory.decode(snapshot);
+                    if (r != null && !TargetPicker.LOCAL.equals(id)) ScreenMemory.remember(this, id, r.reply);
+                    pickedHere = new PlayButton.Candidate(id, label, PlayButton.Reach.UNKNOWN);
+                    prefs().edit().putString(PREF_TARGET, id).putString(PREF_TARGET_NAME, label).apply();
+                    split.tapNotice = "";
+                    split.bind();
+                });
+        refreshScreens(home, cachedJson, targets, 1, shown);
     }
 
     /** The speed note on the primary: its ink a step toward the fill. */
-    private static int onFillMuted(int fill, int ink) { return dev.daylightstation.daylight.shellkit.ThemeColors.mix(fill, ink, 0.8); }
 
-    private void primaryAction(ItemPage.Primary does, String target) {
-        switch (does) {
-            case OPEN_PLAYER:
-                action("open_player");
-                startActivity(new Intent(this, NowPlayingActivity.class).putExtra(NowPlayingActivity.EXTRA_TARGET, target)
-                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP));
-                return;
-            // Watched: from the start (the explicit place makes home start it over).
-            case PLAY_AGAIN: play(self(), false, title, subtitle, art, null, 0); return;
-            // Resume: home's queue knows the place (and steps back as the player does); Play: from the start.
-            default: play(self(), false, title, subtitle, art);
+    private void primaryAction(ItemPage.Primary does, String inPlayer, PlayButton.Target to) {
+        if (does == ItemPage.Primary.OPEN_PLAYER) {
+            action("open_player");
+            startActivity(new Intent(this, NowPlayingActivity.class).putExtra(NowPlayingActivity.EXTRA_TARGET, inPlayer)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+            return;
         }
+        // Watched: from the start (the explicit place makes home start it over). Resume: home's queue knows the place.
+        playTo(to, self(), title, subtitle, art, does == ItemPage.Primary.PLAY_AGAIN ? 0 : -1);
     }
 
     /**
@@ -2332,7 +2526,7 @@ public final class BrowseActivity extends Activity {
         List<ItemPage.Episode> list = new ArrayList<>();
         for (JSONObject r : eps) list.add(ItemPage.Episode.of(r));
         ItemPage.SeasonButton b = ItemPage.seasonPrimary(list, leafRate);
-        seasonFocus = b.index >= 0 && b.label.startsWith("Resume") ? eps.get(b.index).optString("id") : "";
+        seasonFocus = b.index >= 0 && b.head.startsWith("Resume") ? eps.get(b.index).optString("id") : "";
         return b;
     }
 
@@ -2385,14 +2579,15 @@ public final class BrowseActivity extends Activity {
             List<JSONObject> eps = episodeRows();
             final JSONObject target = b.index >= 0 ? eps.get(b.index) : null;
             int glyph = b.fromStart ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_replay : R.drawable.daylight_np_play;
-            headerBox.addView(actionRow(glyph, b.label, b.speed, b.spoken, () -> {
-                if (target == null) { play(self(), false, title, subtitle, art); return; }
+            headerBox.addView(actionRow(glyph, b, true, to -> {
+                if (target == null) { playTo(to, self(), title, subtitle, art, -1); return; }
                 // The episode the button names, inside its season (the queue goes on from it); Start over from 0.
-                play(target.optString("id"), false, target.optString("title"), title, target.optString("artUrl", art), null, b.fromStart ? 0 : -1);
-            }, true));
+                playTo(to, target.optString("id"), target.optString("title"), title, target.optString("artUrl", art), b.fromStart ? 0 : -1);
+            }));
             if (!eps.isEmpty()) askRate(contentIdOf(eps.get(0).optString("id")));
         } else {
-            headerBox.addView(actionRow(R.drawable.daylight_np_play, "Play", "", "Play " + title, () -> play(self(), false, title, subtitle, art), true));
+            ItemPage.Words w = new ItemPage.Words("Play", "", "", "", "Play " + title);
+            headerBox.addView(actionRow(R.drawable.daylight_np_play, w, true, to -> playTo(to, self(), title, subtitle, art, -1)));
         }
         summaryBelow = !beside;
         View summary = beside ? null : itemSummary();
@@ -3431,6 +3626,12 @@ public final class BrowseActivity extends Activity {
     private final dev.daylightstation.daylight.shellkit.NowPlayingNote.Listener playingChanged = () -> main.post(() -> {
         // A film's or an episode's page: its primary says Open player while a player holds this item.
         if (!isDestroyed() && videoLeafPage() && started && !inPlayerTarget().equals(inPlayerShown)) fillHeader();
+        // The split button follows the screen the phone controls: a new remote session moves its chip.
+        if (!isDestroyed() && shownSplit != null && shownSplit.chip) {
+            dev.daylightstation.daylight.shellkit.NowPlayingNote.Entry c = dev.daylightstation.daylight.shellkit.NowPlayingNote.current();
+            String control = c == null ? "" : c.target;
+            if (!control.equals(splitControl)) { splitControl = control; shownSplit.bind(); }
+        }
         if (isDestroyed() || rows.isEmpty() || !"level".equals(mode)) return;
         String now = playingTitle();
         if (now.equals(playingShown)) return;
@@ -3855,9 +4056,25 @@ public final class BrowseActivity extends Activity {
      * from there (as Play on… does for a picked screen).
      */
     private void playOnTarget(String mediaId, boolean shuffle, String name, String by, String cover, boolean longItem) {
+        playOnScreen(onTarget, onTargetName, mediaId, shuffle, name, by, cover, longItem);
+    }
+
+    /**
+     * The split button's play: on this phone as Browse plays, or on the target screen (Now playing opens
+     * on it with the item starting). A screen starts the item from its own place: {@code atMs} (Play again,
+     * Start over) is this phone's alone.
+     */
+    private void playTo(PlayButton.Target to, String mediaId, String name, String by, String cover, long atMs) {
+        if (to == null || to.phone() || !onTarget.isEmpty()) { play(mediaId, false, name, by, cover, null, atMs); return; }
+        if (!playGuard.admit("play|" + mediaId, SystemClock.elapsedRealtime())) return;
+        action("play_on_screen");
+        playOnScreen(to.id, to.name, mediaId, false, name, by, cover, MediaKind.spoken(kind));
+    }
+
+    private void playOnScreen(String device, String deviceName, String mediaId, boolean shuffle, String name, String by, String cover, boolean longItem) {
         startActivity(Starting.put(new Intent(this, NowPlayingActivity.class)
-                .putExtra(NowPlayingActivity.EXTRA_TARGET, onTarget)
-                .putExtra(Starting.EXTRA_TARGET_NAME, onTargetName)
+                .putExtra(NowPlayingActivity.EXTRA_TARGET, device)
+                .putExtra(Starting.EXTRA_TARGET_NAME, deviceName)
                 .putExtra(Starting.EXTRA_PLAY, true)
                 .putExtra(Starting.EXTRA_SHUFFLE, shuffle)
                 .putExtra(Starting.EXTRA_LONG, longItem)
@@ -3920,7 +4137,11 @@ public final class BrowseActivity extends Activity {
                             .putExtra(Starting.EXTRA_LONG, MediaKind.spoken(kind))
                             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP), mediaId, name, by, cover));
                 });
-        // The list itself, refreshed behind the open picker: new screens are added, the cache kept.
+        refreshScreens(home, cachedJson, targets, mine, shown);
+    }
+
+    /** The picker's list, refreshed behind it: new screens are added, the cache kept. */
+    private void refreshScreens(SharedPreferences home, String cachedJson, List<TargetPicker.Target> targets, int mine, TargetPicker.Shown shown) {
         screenIo.execute(() -> {
             String fresh = null, problem = "";
             try {

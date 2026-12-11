@@ -3240,13 +3240,34 @@ One screen, `BrowseActivity` (not exported), in three modes:
      route's `watchedDate`, carried on the row as `watchedAt` and passed with the tap);
      `VideoAbout` also reads Plex's `lastViewedAt` (epoch s) when the info answer carries it,
      which today it does not. A film adds its content rating.
-  6. **The actions**: one filled button, full width and 52 dp tall, that says what it does:
-     **Resume at 14:20**, **Play**, **Play again** (watched: from 0), or **Open player** when
-     the mini player's item is this one (it opens that player instead of starting it again). A
-     second small line, "at 2×", when home's playback settings layer remembers a speed other
-     than 1× for the item's course (`PayloadSettings` → `ContextSpeed.Answer`, asked once per
-     page). Beside it a 52 dp square, outlined **Play on…** (the cast glyph, "Play on…" for
-     TalkBack) that opens the screen picker. ⋮ in the bar holds **Play from the start** and
+  6. **The actions**: one **split play button** (`PlayButton`), full width, 52 dp, one line,
+     never two. The **left part** is the action: ▶ and **Resume**, **Play**, **Play again**
+     (watched: from 0) in 15 sp bold, then end-aligned in 13 sp at 75 % the detail: "5 min left
+     · 2×" (Resume), "32 min · 2×" (Play, Play again), the speed only when home's playback
+     settings layer remembers one other than 1× for the course (`PayloadSettings` →
+     `ContextSpeed.Answer`, asked once per page). Tapped, it plays on the target. The **right
+     part** is the **target chip**, behind a 1 dp divider of 20 % ink on a darker fill of the
+     same accent: the target's icon (phone or screen), its short name ("This phone", "Office"),
+     ▾; at least 48 dp. Tapped, it opens the screen picker with the target ticked, and a pick
+     changes only the chip and the remembered target (it plays nothing). **What fits**
+     (`PlayButton.fit`, measured as drawn): "left" goes first ("5 min · 2×"), then the time
+     (the speed always stays), then the chip's name shortens ("This phone" → "Phone"), then
+     the chip is its icon and ▾ alone. **Where it plays** (`PlayButton.resolve`): a Browse
+     scoped to a screen plays there as before; else the pick on this page's chip; else the
+     screen the phone controls now (the remote session the mini player shows,
+     `NowPlayingNote.current()` when its target is not this phone); else the last pick on a
+     chip (Browse's prefs, `play.target.id`), if that screen is not known to be off; else this
+     phone. Off is what the screen last answered (`ScreenMemory`, fresh 30 min); the page asks
+     the target again as it opens, and asks once more at the tap. A screen off at render
+     leaves the chip on This phone with a 13 sp notice under the button, "Office Screen is
+     off"; off or not answering at the tap, this phone plays and the notice says "Office
+     Screen is off · playing here" (or "can't be reached"). On a screen, Play again starts
+     from the screen's own place (the start-from-0 is this phone's alone). TalkBack reads the
+     left part "Resume How to Talk, 5 minutes left, at 2 times, on Office Screen" and the chip
+     "Playing on Office Screen. Change device". **Open player** (the mini player's item is
+     this one) is the whole pill with no chip: it opens that player instead of starting it
+     again. The mini player already says where it plays ("On Office Screen",
+     `MiniPlayerState.line`). ⋮ in the bar holds **Play from the start** and
      **Mark watched** / **Mark unwatched** (`POST /api/v1/media/household/watched`).
   7. **The description**: 15 sp in the secondary colour (not ink), two lines; when cut, the
      second line ends in an inline "… More" (13 sp, ink), and **Less** follows the open text.
@@ -3281,11 +3302,11 @@ One screen, `BrowseActivity` (not exported), in three modes:
   inside the header block: bar to the button's foot is 220 dp with a poster
   (`ItemPage.headerBlockDp`, at most 230 dp), and no gap between sections is over 16 dp
   (`ItemPage.sectionGapsDp`). No count line or hairline over the
-  list. **One primary** says exactly what it plays (`ItemPage.seasonPrimary`): **Resume
-  Episode 12 · 18 min left** (the begun episode last played, by the row's `lastPlayed`), else
-  **Play Episode N** (the first not watched), else **Start over** (all watched: the first, from
-  0); "at 2×" under it when a speed is remembered; it plays that episode inside its season.
-  **Play on…** beside it. A named season is a course (`ItemPage.isCourse`) and has no shuffle
+  list. **One primary**, the episode page's split play button, says exactly what it plays
+  (`ItemPage.seasonPrimary`): **Resume episode 12** with "18 min left · 2×" (the begun episode
+  last played, by the row's `lastPlayed`), else **Play episode N** with its length (the first
+  not watched), else **Start over** (all watched: the first, from 0); it plays that episode
+  inside its season, on the chip's target. A named season is a course (`ItemPage.isCourse`) and has no shuffle
   at all; a numbered season or a show has **Shuffle play on…** in ⋮ (the screen picker
   without This phone, `shuffle=1`; on a page scoped to a screen it reads **Shuffle play on
   <screen>** and starts there), never on the page. The description as the episode page's (two

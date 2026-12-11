@@ -112,41 +112,47 @@ public class ItemPageTest {
 
     // ── the primary button ──
 
-    @Test public void notBegunIsPlay() {
-        ItemPage.Button b = ItemPage.primary(false, false, 0, 1f, "Ep");
+    @Test public void notBegunIsPlayWithItsLength() {
+        ItemPage.Button b = ItemPage.primary(false, false, 0, 1925, 1f, "Ep");
         assertEquals(ItemPage.Primary.PLAY, b.does);
-        assertEquals("Play", b.label);
+        assertEquals("Play", b.head);
+        assertEquals("32 min", b.time);
         assertEquals("", b.speed);
-        assertEquals("Play Ep", b.spoken);
+        assertEquals("Play Ep, 32 minutes", b.spoken);
     }
 
-    @Test public void begunIsResumeAtItsPlace() {
-        ItemPage.Button b = ItemPage.primary(false, false, 860, 1f, "Ep");
+    @Test public void begunIsResumeWithWhatIsLeft() {
+        ItemPage.Button b = ItemPage.primary(false, false, 1617, 1925, 1f, "Ep");
         assertEquals(ItemPage.Primary.RESUME, b.does);
-        assertEquals("Resume at 14:20", b.label);
-        assertEquals("Resume Ep at 14:20", b.spoken);
+        assertEquals("the episode page says just Resume", "Resume", b.head);
+        assertEquals("5 min left", b.time);
+        assertEquals("5 min", b.timeShort);
+        assertEquals("Resume Ep, 5 minutes left", b.spoken);
     }
 
     @Test public void watchedIsPlayAgainEvenWithAPlace() {
-        ItemPage.Button b = ItemPage.primary(false, true, 860, 1f, "Ep");
+        ItemPage.Button b = ItemPage.primary(false, true, 860, 1925, 1f, "Ep");
         assertEquals(ItemPage.Primary.PLAY_AGAIN, b.does);
-        assertEquals("Play again", b.label);
+        assertEquals("Play again", b.head);
+        assertEquals("32 min", b.time);
     }
 
     @Test public void theMiniPlayersOwnItemIsOpenPlayerWithNoSpeed() {
-        ItemPage.Button b = ItemPage.primary(true, false, 860, 2f, "Ep");
+        ItemPage.Button b = ItemPage.primary(true, false, 860, 1925, 2f, "Ep");
         assertEquals(ItemPage.Primary.OPEN_PLAYER, b.does);
-        assertEquals("Open player", b.label);
+        assertEquals("Open player", b.head);
         assertEquals("", b.speed);
+        assertEquals("", b.time);
     }
 
     @Test public void aRememberedSpeedOtherThan1xIsSaidOnTheButton() {
-        ItemPage.Button b = ItemPage.primary(false, false, 860, 2f, "Ep");
-        assertEquals("at 2×", b.speed);
-        assertEquals("Resume Ep at 14:20, at 2×", b.spoken);
-        assertEquals("at 1.25×", ItemPage.primary(false, false, 0, 1.25f, "Ep").speed);
-        assertEquals("1×: nothing to say", "", ItemPage.primary(false, false, 0, 1f, "Ep").speed);
-        assertEquals("not known yet", "", ItemPage.primary(false, false, 0, -1f, "Ep").speed);
+        ItemPage.Button b = ItemPage.primary(false, false, 1617, 1925, 2f, "Ep");
+        assertEquals("2×", b.speed);
+        assertEquals("Resume Ep, 5 minutes left, at 2 times", b.spoken);
+        assertEquals("1.25×", ItemPage.primary(false, false, 0, 0, 1.25f, "Ep").speed);
+        assertEquals("at 1.25 times", ItemPage.spokenSpeed(1.25f));
+        assertEquals("1×: nothing to say", "", ItemPage.primary(false, false, 0, 0, 1f, "Ep").speed);
+        assertEquals("not known yet", "", ItemPage.primary(false, false, 0, 0, -1f, "Ep").speed);
     }
 
     // ── the episode line and the list's words ──
@@ -265,7 +271,9 @@ public class ItemPageTest {
     @Test public void aSeasonWithOneBegunSaysResumeThatEpisodeAndWhatIsLeft() {
         List<ItemPage.Episode> eps = Arrays.asList(ep(11, 1036, 0, true, ""), ep(12, 1925, 860, false, "2026-12-10 21:00:00"), ep(13, 900, 0, false, ""));
         ItemPage.SeasonButton b = ItemPage.seasonPrimary(eps, 1f);
-        assertEquals("Resume Episode 12" + DOT + "18 min left", b.label);
+        assertEquals("Resume episode 12", b.head);
+        assertEquals("18 min left", b.time);
+        assertEquals("18 min", b.timeShort);
         assertEquals(1, b.index);
         assertFalse(b.fromStart);
         assertEquals("", b.speed);
@@ -279,27 +287,28 @@ public class ItemPageTest {
     @Test public void nothingBegunPlaysTheFirstUnwatched() {
         List<ItemPage.Episode> eps = Arrays.asList(ep(1, 120, 0, true, ""), ep(2, 360, 0, false, ""), ep(3, 240, 0, false, ""));
         ItemPage.SeasonButton b = ItemPage.seasonPrimary(eps, 2f);
-        assertEquals("Play Episode 2", b.label);
+        assertEquals("Play episode 2", b.head);
+        assertEquals("6 min", b.time);
         assertEquals(1, b.index);
-        assertEquals("at 2×", b.speed);
+        assertEquals("2×", b.speed);
     }
 
     @Test public void allWatchedStartsOverFromTheFirst() {
         List<ItemPage.Episode> eps = Arrays.asList(ep(1, 120, 0, true, ""), ep(2, 360, 0, true, ""));
         ItemPage.SeasonButton b = ItemPage.seasonPrimary(eps, 1f);
-        assertEquals("Start over", b.label);
+        assertEquals("Start over", b.head);
         assertEquals(0, b.index);
         assertTrue(b.fromStart);
     }
 
     @Test public void anEpisodeWithNoNumberIsCountedByItsPlace() {
         List<ItemPage.Episode> eps = Arrays.asList(ep(0, 120, 0, true, ""), ep(0, 360, 0, false, ""));
-        assertEquals("Play Episode 2", ItemPage.seasonPrimary(eps, 1f).label);
+        assertEquals("Play episode 2", ItemPage.seasonPrimary(eps, 1f).head);
     }
 
     @Test public void noEpisodesYetIsPlainPlay() {
         ItemPage.SeasonButton b = ItemPage.seasonPrimary(new ArrayList<>(), 1f);
-        assertEquals("Play", b.label);
+        assertEquals("Play", b.head);
         assertEquals(-1, b.index);
     }
 
