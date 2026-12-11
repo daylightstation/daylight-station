@@ -30,9 +30,16 @@ export class FleetStatusService {
   #clock;
   #startedAt;
   #queryLogs;
+  #scheduler;
 
-  /** @param {{ members?: object[], clock?: { now(): number }, queryLogs?: (logsql: string) => Promise<object[]> }} deps */
-  constructor({ members = [], clock = Date, queryLogs = null } = {}) {
+  /**
+   * @param {{ members?: object[], clock?: { now(): number }, queryLogs?: (logsql: string) => Promise<object[]>,
+   *   scheduler: { withDeadline(work: Promise<any>, options: object): Promise<any> } }} deps
+   *   `scheduler` is the IApplicationScheduler that bounds each member's read.
+   */
+  constructor({ members = [], clock = Date, queryLogs = null, scheduler } = {}) {
+    if (!scheduler?.withDeadline) throw new TypeError('FleetStatusService requires scheduler');
+    this.#scheduler = scheduler;
     this.#members = members;
     this.#clock = clock;
     this.#startedAt = clock.now();
@@ -57,7 +64,7 @@ export class FleetStatusService {
     const row = await this.#row(m, now);
     let info = [];
     try {
-      info = (await withTimeout(Promise.resolve(m.info ? m.info(now) : []))) || [];
+      info = (await this.#withTimeout(Promise.resolve(m.info ? m.info(now) : []))) || [];
     } catch (err) {
       info = [{ label: 'Details', value: `Could not read: ${err.message}` }];
     }
@@ -68,7 +75,7 @@ export class FleetStatusService {
   async #row(m, now) {
     let read;
     try {
-      read = (await withTimeout(Promise.resolve(m.read(now)))) || { state: 'unknown' };
+      read = (await this.#withTimeout(Promise.resolve(m.read(now)))) || { state: 'unknown' };
     } catch (err) {
       read = { state: 'unknown', detail: `Could not read: ${err.message}` };
     }
@@ -82,6 +89,10 @@ export class FleetStatusService {
       keepalive: m.keepalive !== false,
       opens: m.opens || null,
     };
+  }
+
+  #withTimeout(promise, ms = READ_TIMEOUT_MS) {
+    return this.#scheduler.withDeadline(promise, { milliseconds: ms, errorFactory: () => new Error('no answer in time') });
   }
 
   async #logs(m, { search, hours, limit }) {
@@ -99,14 +110,6 @@ export class FleetStatusService {
       return { available: false, reason: `Could not read the log store: ${err.message}`, events: [] };
     }
   }
-}
-
-function withTimeout(promise, ms = READ_TIMEOUT_MS) {
-  let timer;
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('no answer in time')), ms); }),
-  ]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -138,12 +141,13 @@ export function logEvent(row) {
  * Last frame per firmware source from the relays' event-bus frames, and which
  * sources hold a socket open now. `gateway` is the RelayWatchdogFirmwareGateway
  * (any frame from a listed source counts; a `hello` also carries the board's boot
- * count and uptime). `eventBus` tells which client is which source, from the
- * frames it sends, and when that client goes: a board that keeps its socket up
+ * count and uptime). `clientLinks` (`onClientMessage`, `onClientDisconnection`)
+ * tells which client is which source, from the frames it sends, and when that
+ * client goes: a board that keeps its socket up
  * with ping and pong (the OMR reader) sends no frames while idle, but its open
  * socket says it is there.
  */
-export function createFirmwareLastSeen({ gateway, eventBus = null, sources, clock = Date }) {
+export function createFirmwareLastSeen({ gateway, clientLinks = null, sources, clock = Date }) {
   const seen = new Map();
   const clients = new Map(); // clientId -> source
   gateway.subscribe(Object.fromEntries(sources.map((s) => [s, {}])), (signal) => {
@@ -154,10 +158,10 @@ export function createFirmwareLastSeen({ gateway, eventBus = null, sources, cloc
       uptimeS: Number.isFinite(signal.uptimeS) ? signal.uptimeS : prev.uptimeS,
     });
   });
-  eventBus?.onClientMessage?.((clientId, frame) => {
+  clientLinks?.onClientMessage?.((clientId, frame) => {
     if (sources.includes(frame?.source)) clients.set(clientId, frame.source);
   });
-  eventBus?.onClientDisconnection?.((clientId) => {
+  clientLinks?.onClientDisconnection?.((clientId) => {
     const source = clients.get(clientId);
     if (!source) return;
     clients.delete(clientId);

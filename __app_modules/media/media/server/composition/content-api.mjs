@@ -51,3 +51,6 @@ export function createLocalMediaRouter({ localMediaAdapter, getLocalMediaResourc
         logger,
       });
 }
+
+// Whole-recording peaks for the Content Segments admin, wired by installed composition.
+export { PlexRecordingPeaks } from "../adapters/segments/PlexRecordingPeaks.mjs";

@@ -8,10 +8,7 @@ import { ActionIcon, Alert, Button, Group, Menu, Stack, Text, UnstyledButton } f
 import { notifications } from '@mantine/notifications';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconCalendarEvent, IconCalendarRepeat, IconDotsVertical, IconHistory, IconPhoto } from '@tabler/icons-react';
-import ListDraftEditor from '../../../../../__capabilities/content-catalog/browser/admin/ListDraftEditor.jsx';
-import {
-  fetchContentMetadata,
-} from '../../../../../__capabilities/content-catalog/browser/admin/catalogContentInfo.js';
+import { ListDraftEditor, fetchContentMetadata } from '../../../../../__capabilities/content-catalog/browser/list-editor.jsx';
 import { ActionMenu } from '../../../../../frontend/src/lib/ui/ActionMenu.jsx';
 import { getChildLogger } from '../../../../../frontend/src/lib/logging/singleton.js';
 import { agendaClient } from './agendaClient.js';

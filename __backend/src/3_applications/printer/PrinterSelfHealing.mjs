@@ -7,7 +7,8 @@
  * printer that a restart cannot fix is not cycled all day.
  *
  * Needs per printer: a power switch (IPrinterPower) and the printer itself
- * (`exclusive(work)` so power is never cut under a job, `getStatus()`).
+ * (`exclusive(work)` so power is never cut under a job, `getStatus()`). Waits
+ * through `sleep(ms)`, which composition wires to the IApplicationScheduler.
  */
 
 const RESTARTABLE_FAULTS = new Set(['link_slow', 'offline']);
@@ -24,10 +25,11 @@ export class PrinterSelfHealing {
   constructor({
     switches, printer, logger = console,
     clock = () => Date.now(),
-    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    sleep,
     offMs = 10_000, bootTimeoutMs = 90_000, pollMs = 5_000,
     minGapMs = 10 * 60 * 1000, maxPerHour = 2,
   }) {
+    if (typeof sleep !== 'function') throw new TypeError('PrinterSelfHealing requires sleep');
     this.#switches = switches;
     this.#printer = printer;
     this.#logger = logger;

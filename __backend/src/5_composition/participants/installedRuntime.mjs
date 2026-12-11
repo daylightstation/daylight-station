@@ -3,14 +3,12 @@ import {ParticipantConsumerRegistry,ParticipantLaunchService,createParticipantLa
 import {EmbeddedListCodec} from '../../../../__capabilities/content-catalog/server/list-codec.mjs';
 import {ListMenuProjector} from '../../../../__capabilities/content-catalog/server/list-menu-projector.mjs';
 import {createListArtworkResolver} from '../../../../__capabilities/content-catalog/server/list-artwork.mjs';
-import {ContentSequenceService} from '../../../../__capabilities/content-catalog/server/application/services/ContentSequenceService.mjs';
+import {ContentSequenceService} from '../../../../__capabilities/content-catalog/server/composition/api-context.mjs';
 import {createPeopleRouter} from '../../../../__capabilities/household-identity/server/public.mjs';
-import {createAgendaRuntime,AgendaResourceAliases} from '../../../../__app_modules/household/agenda/server/composition.mjs';
+import {createAgendaRuntime,AgendaResourceAliases,createContentPlayability} from '../../../../__app_modules/household/agenda/server/composition.mjs';
 import {createAdminAgendasRouter} from '../../../../__app_modules/household/agenda/server/agenda.mjs';
 import {createPartyGamesParticipantConsumer,createPartyGamesTargetResolver} from '../../../../__app_modules/games/party-games/server/participants.mjs';
 import {createContentTargetResolver,createParticipantTargetResolver} from './targetResolver.mjs';
-import {createContentPlayability}
-  from '../../../../__app_modules/household/agenda/server/adapters/ContentPlayability.mjs';
 import {NodeApplicationScheduler} from '../../1_adapters/scheduling/NodeApplicationScheduler.mjs';
 
 export function installParticipantRuntime({

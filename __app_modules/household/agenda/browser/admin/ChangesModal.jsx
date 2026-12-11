@@ -2,10 +2,7 @@
 // date, newest first, each with Restore (which undoes it).
 import React, { useEffect, useState } from 'react';
 import { Button, Group, Modal, Stack, Text } from '@mantine/core';
-import { ContentValueCard } from '../../../../../__capabilities/content-catalog/browser/admin/ContentDisplays.jsx';
-import {
-  useCatalogContentInfo,
-} from '../../../../../__capabilities/content-catalog/browser/admin/catalogContentInfo.js';
+import { ContentValueCard, useCatalogContentInfo } from '../../../../../__capabilities/content-catalog/browser/list-editor.jsx';
 import { describeChange } from './commandWords.js';
 
 function timeOf(at) {

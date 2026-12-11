@@ -22,7 +22,7 @@ import { RetroArchAdapter } from "../../../__capabilities/content-catalog/server
 // Content adapter manifests (for category/provider metadata)
 
 import appRegistryManifest from "../../../__capabilities/content-catalog/server/adapters/providers/app-registry/manifest.mjs";
-import { SCREEN_APP_DEFINITIONS } from "../../../__capabilities/screen-host/portable/appDefinitions.mjs";
+import { SCREEN_APP_DEFINITIONS } from "../../../__capabilities/screen-host/portable/appIds.mjs";
 
 
 

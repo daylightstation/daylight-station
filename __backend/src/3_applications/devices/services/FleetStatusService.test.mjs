@@ -4,6 +4,8 @@ import {
 } from './FleetStatusService.mjs';
 
 const clockAt = (ms) => ({ now: () => ms });
+// Reads in these tests settle at once; the deadline itself is the scheduler's.
+const scheduler = { withDeadline: (work) => Promise.resolve(work) };
 
 function fakeGateway() {
   let listener = null;
@@ -23,7 +25,7 @@ function fakeBus() {
 
 describe('FleetStatusService', () => {
   it('reports each member, and a broken read as unknown without hiding the rest', async () => {
-    const service = new FleetStatusService({
+    const service = new FleetStatusService({ scheduler,
       clock: clockAt(Date.parse('2026-12-08T20:00:00Z')),
       members: [
         { id: 'server', name: 'Server', kind: 'server', read: () => ({ state: 'online', detail: 'Up 3 h' }) },
@@ -39,7 +41,7 @@ describe('FleetStatusService', () => {
 
   it('drills into a member: its info and its newest log events, narrowed by a search', async () => {
     const asked = [];
-    const service = new FleetStatusService({
+    const service = new FleetStatusService({ scheduler,
       clock: clockAt(0),
       queryLogs: async (q) => { asked.push(q); return [{ _time: '2026-12-08T20:00:00Z', level: 'warn', _msg: 'relay.gone', 'data.id': 'omr' }]; },
       members: [{ id: 'omr', name: 'OMR', kind: 'relay', read: () => ({ state: 'online' }),
@@ -52,8 +54,15 @@ describe('FleetStatusService', () => {
     expect(await service.detail('nobody')).toBeNull();
   });
 
+  it('reports a member that does not answer in time as unknown', async () => {
+    const late = { withDeadline: (_work, { errorFactory }) => Promise.reject(errorFactory()) };
+    const service = new FleetStatusService({ scheduler: late, members: [{ id: 'a', name: 'A', kind: 'x', read: () => new Promise(() => {}) }] });
+    expect((await service.status()).members[0]).toMatchObject({ state: 'unknown', detail: 'Could not read: no answer in time' });
+    expect(() => new FleetStatusService({ members: [] })).toThrow('requires scheduler');
+  });
+
   it('says why there are no logs rather than showing none', async () => {
-    const service = new FleetStatusService({ members: [{ id: 'a', name: 'A', kind: 'x', read: () => ({ state: 'online' }), logs: 'x' }] });
+    const service = new FleetStatusService({ scheduler, members: [{ id: 'a', name: 'A', kind: 'x', read: () => ({ state: 'online' }), logs: 'x' }] });
     expect((await service.detail('a')).logs).toMatchObject({ available: false, reason: 'The log store is not set up' });
   });
 });
@@ -85,7 +94,7 @@ describe('firmware last seen', () => {
     let now = 0;
     const gateway = fakeGateway();
     const bus = fakeBus();
-    const lastSeen = createFirmwareLastSeen({ gateway, eventBus: bus, sources: ['omr-relay'], clock: { now: () => now } });
+    const lastSeen = createFirmwareLastSeen({ gateway, clientLinks: bus, sources: ['omr-relay'], clock: { now: () => now } });
     const read = firmwareRead({ lastSeen, sources: ['omr-relay'] });
     bus.send('c1', { source: 'omr-relay', type: 'hello' });
     gateway.emit({ relayId: 'omr-relay', kind: 'hello' });

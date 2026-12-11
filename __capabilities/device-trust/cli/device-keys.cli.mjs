@@ -14,9 +14,9 @@
  *
  * Reference: __docs/reference/device-trust/README.md
  */
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { fileExists } from '#system/utils/FileIO.mjs';
 import { createDeviceTrustModule } from '../server/public.mjs';
 
 const USAGE = `usage:
@@ -41,7 +41,7 @@ function parse(argv) {
 }
 
 function dataDir(env) {
-  if (existsSync('/.dockerenv')) return '/usr/src/app/data';
+  if (fileExists('/.dockerenv')) return '/usr/src/app/data';
   if (env.DAYLIGHT_DATA_PATH) return env.DAYLIGHT_DATA_PATH;
   if (env.DAYLIGHT_BASE_PATH) return path.join(env.DAYLIGHT_BASE_PATH, 'data');
   return null;

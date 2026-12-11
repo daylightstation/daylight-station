@@ -159,3 +159,9 @@ export function createTextApi({ contentCatalog, configService, dataPath, logger 
   const textBrowse = new TextBrowseService({ contentCatalog, logger: textLogger });
   return { textService, textBrowse, textRouter: createTextRouter({ textService, textBrowse, logger: textLogger }) };
 }
+
+// The ordered-sequence capability over the content registry ("the next item").
+export { ContentSequenceService } from "../application/services/ContentSequenceService.mjs";
+// Content Segments admin: the router and its surround sidecar writer, wired by installed composition.
+export { createAdminContentSegmentsRouter } from "../api/admin/contentSegments.mjs";
+export { YamlSurroundSegmentWriter } from "../adapters/persistence/YamlSurroundSegmentWriter.mjs";

@@ -47,7 +47,6 @@ describe('resolveInfisicalSettings — client secret from a file', () => {
   });
 });
 
-import { createSecretsProvider } from './createSecretsProvider.mjs';
 import { InfisicalSecretsProvider } from './InfisicalSecretsProvider.mjs';
 import { YamlSecretsProvider } from './YamlSecretsProvider.mjs';
 

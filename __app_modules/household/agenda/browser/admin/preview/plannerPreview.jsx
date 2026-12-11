@@ -15,13 +15,13 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Notifications } from '@mantine/notifications';
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
-import './Apps/AdminApp.scss';
-import { AppThemeProvider } from './lib/ui/AppThemeProvider.jsx';
-import { ADMIN_PACK } from './modules/Admin/adminTheme.js';
-import AdminLayout from './modules/Admin/AdminLayout.jsx';
-import AgendaTable from '../../__app_modules/household/agenda/browser/admin/AgendaTable.jsx';
-import { createFakeServer } from '../../__app_modules/household/agenda/browser/admin/journeys/fakeServer.js';
-import ListDraftEditor from '../../__capabilities/content-catalog/browser/admin/ListDraftEditor.jsx';
+import '../../../../../../frontend/src/Apps/AdminApp.scss';
+import { AppThemeProvider } from '../../../../../../frontend/src/lib/ui/AppThemeProvider.jsx';
+import { ADMIN_PACK } from '../../../../../../frontend/src/modules/Admin/adminTheme.js';
+import AdminLayout from '../../../../../../frontend/src/modules/Admin/AdminLayout.jsx';
+import AgendaTable from '../AgendaTable.jsx';
+import { createFakeServer } from '../journeys/fakeServer.js';
+import { ListDraftEditor } from '../../../../../../__capabilities/content-catalog/browser/list-editor.jsx';
 
 /* ---------- invented content ---------- */
 

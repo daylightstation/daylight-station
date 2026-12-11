@@ -1,5 +1,4 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { readFile, writeFileAtomic } from '#system/utils/FileIO.mjs';
 
 /**
  * A plug cycle in flight, written down before the plug goes off and cleared once it
@@ -13,14 +12,11 @@ import path from 'node:path';
 export function createPlugCycleJournal({ file, logger = console } = {}) {
   if (!file) throw new Error('createPlugCycleJournal requires file');
   const read = () => {
-    try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; }
+    try { return JSON.parse(readFile(file)) || {}; } catch { return {}; }
   };
   const write = (data) => {
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = `${file}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(data));
-      fs.renameSync(tmp, file);
+      writeFileAtomic(file, JSON.stringify(data));
     } catch (err) {
       logger.warn?.('piano.plug-journal.write-failed', { error: String(err?.message ?? err) });
     }

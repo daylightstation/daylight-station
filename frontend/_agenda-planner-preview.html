@@ -13,6 +13,9 @@
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/_agenda-planner-preview.jsx"></script>
+    <!-- The preview is the agenda module's own (admin/preview/plannerPreview.jsx). -->
+    <script type="module">
+      import '../__app_modules/household/agenda/browser/admin/preview/plannerPreview.jsx';
+    </script>
   </body>
 </html>
