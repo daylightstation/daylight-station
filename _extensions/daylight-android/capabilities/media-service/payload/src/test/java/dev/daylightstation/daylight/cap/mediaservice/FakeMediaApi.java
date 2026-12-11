@@ -92,6 +92,26 @@ class FakeMediaApi implements MediaApi {
     }
     volatile String checkAnswer = "{\"state\":\"readable\"}";
     final List<String> checked = Collections.synchronizedList(new ArrayList<String>());
+    /** The settings layer's answer; null is a home without the route (404). */
+    volatile String settingsAnswer;
+    final List<String> settingsAsked = Collections.synchronizedList(new ArrayList<String>());
+    @Override public JSONObject playbackSettings(String path) throws Exception {
+        settingsAsked.add(path);
+        if (down) throw new IOException("no route to host");
+        if (settingsAnswer == null) throw new Refused("playback settings", 404);
+        return new JSONObject(settingsAnswer);
+    }
+
+    /** The choice route's answer; null is a home without the route (404). */
+    volatile String choiceAnswer;
+    final List<JSONObject> choices = Collections.synchronizedList(new ArrayList<JSONObject>());
+    @Override public JSONObject playbackChoice(JSONObject body) throws Exception {
+        if (down) throw new IOException("no route to host");
+        if (choiceAnswer == null) throw new Refused("playback choice", 404);
+        choices.add(body);
+        return new JSONObject(choiceAnswer);
+    }
+
     @Override public JSONObject mediaSourceCheck(String contentId) throws Exception {
         if (down) throw new IOException("no route to host");
         checked.add(contentId);

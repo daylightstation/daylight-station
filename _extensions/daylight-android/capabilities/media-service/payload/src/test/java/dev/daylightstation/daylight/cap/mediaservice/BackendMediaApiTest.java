@@ -61,6 +61,16 @@ public class BackendMediaApiTest {
         try { api.lyrics("plex:12"); fail(); } catch (MediaApi.Refused expected) { assertEquals(500, expected.status); }
     }
 
+    @Test public void theSettingsRouteIsAGetOfTheBuiltQueryOnly() throws Exception {
+        body = PlaybackSettingsApiTest.ANSWER;
+        api.playbackSettings(PlaybackSettingsApi.query("plex:501", null, "unmetered", null));
+        assertEquals("https://kiosk.example/api/v1/playback-settings?contentId=plex%3A501&network=unmetered", gets.get(0));
+        try { api.playbackSettings("/api/v1/other"); fail(); } catch (IllegalArgumentException expected) { }
+        status = 404;
+        try { api.playbackSettings(PlaybackSettingsApi.query("plex:501", null, null, null)); fail(); }
+        catch (MediaApi.Refused expected) { assertEquals(404, expected.status); }
+    }
+
     @Test public void aRefusedSearchIsRefused() {
         status = 501;
         try {
