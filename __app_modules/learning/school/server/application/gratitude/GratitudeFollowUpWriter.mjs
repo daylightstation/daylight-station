@@ -36,7 +36,7 @@ export class GratitudeFollowUpWriter {
       const work = this.#gateway.chatStructured([
         { role: 'system', content: GRATITUDE_FOLLOW_UP_INSTRUCTIONS },
         { role: 'user', content: JSON.stringify({ text }) },
-      ], { model: this.#config.model, reasoningEffort: 'minimal', timeout: this.#config.timeoutMs });
+      ], { model: this.#config.model, reasoningEffort: 'low', timeout: this.#config.timeoutMs });
       const result = await (this.#scheduler ? this.#scheduler.withDeadline(work, { milliseconds: this.#config.timeoutMs, errorFactory: () => new Error('Follow-up question timed out') }) : work);
       const question = normalizeFollowUpQuestion(result?.question);
       return question ? { question, writer: 'model' } : fallback;

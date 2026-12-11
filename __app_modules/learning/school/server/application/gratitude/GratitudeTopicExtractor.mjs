@@ -26,7 +26,7 @@ export class GratitudeTopicExtractor {
       const work = this.#gateway.chatStructured([
         { role: 'system', content: GRATITUDE_SUBJECT_INSTRUCTIONS },
         { role: 'user', content: JSON.stringify({ text }) },
-      ], { model: this.#config.model, reasoningEffort: 'minimal', timeout: this.#config.timeoutMs });
+      ], { model: this.#config.model, reasoningEffort: 'low', timeout: this.#config.timeoutMs });
       const result = await (this.#scheduler ? this.#scheduler.withDeadline(work, { milliseconds: this.#config.timeoutMs, errorFactory: () => new Error('Topic extraction timed out') }) : work);
       // Casing, framing and punctuation are settled in code, never by the model.
       const subject = normalizeGratitudeSubject(result?.subject);
