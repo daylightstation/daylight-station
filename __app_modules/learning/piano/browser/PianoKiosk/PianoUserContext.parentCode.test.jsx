@@ -163,11 +163,30 @@ describe('a parent profile on the open piano kiosk needs the parent code', () =>
     expect(current()).toBe('child_1');
   });
 
-  it('a saved parent selection is not restored after a reload', async () => {
+  it('a saved parent selection is not restored after a reload, nor handed to a child: nobody is chosen', async () => {
     localStorage.setItem('piano:user:test', 'parent_1');
     mount();
-    await waitFor(() => expect(current()).toBe('child_1'));
+    await waitFor(() => expect(current()).toBe('guest'));
     expect(screen.queryByTestId('parent-code-pad')).toBeNull();
+  });
+
+  it("a child's own saved selection still restores", async () => {
+    localStorage.setItem('piano:user:test', 'toddler');
+    mount();
+    await waitFor(() => expect(current()).toBe('toddler'));
+  });
+
+  it('an idle lock with no previous player goes to nobody, not to a child', async () => {
+    localStorage.clear();
+    window.history.replaceState({}, '', '/piano?user=parent_1');
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date'] });
+    mount();
+    await waitFor(() => expect(screen.getByTestId('parent-code-pad')).toBeTruthy());
+    expect(current()).toBe('guest');
+    await typeCode(RIGHT);
+    await waitFor(() => expect(current()).toBe('parent_1'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(301_000); });
+    expect(current()).toBe('guest');
   });
 
   it('a ?user= naming a parent asks for the code over the fallback', async () => {

@@ -120,11 +120,14 @@ export function PianoUserProvider({ pianoId, children }) {
   ), [users, presenceStatus]);
   const hasGrant = useCallback((id) => grant?.id === id && grant.validUntil > Date.now(), [grant]);
 
-  /** Whoever may be current with no code: the last player, if they need none, else the first such roster member, else Guest. */
+  /**
+   * Whoever may be current with no code: the last player, if they need none,
+   * else nobody (Guest), so "who's playing" asks. Never a child nobody chose:
+   * their play would be credited to them.
+   */
   const fallbackFor = useCallback((preferred) => {
     if (preferred && preferred !== GUEST_PROFILE.id && users.some((u) => u.id === preferred) && !needsPresence(preferred)) return preferred;
-    if (preferred === GUEST_PROFILE.id) return GUEST_PROFILE.id;
-    return users.find((u) => !needsPresence(u.id))?.id ?? GUEST_PROFILE.id;
+    return GUEST_PROFILE.id;
   }, [users, needsPresence]);
 
   // Restore the last player for this piano once the roster loads. A persisted
