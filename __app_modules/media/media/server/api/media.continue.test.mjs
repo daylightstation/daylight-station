@@ -42,7 +42,7 @@ const LISTS = {
   'loan/1/2': [ITEMS[LIBBY_A], ITEMS[LIBBY_B]], 'loan/1/3': [ITEMS[LIBBY_UNTIMED]],
 };
 
-function makeApp({ records = [], minListenedMin, ledgerRows = null, failingLists = [], clock = { now: () => Date.parse('2026-11-26T12:00:00Z') } } = {}) {
+function makeApp({ records = [], minListenedMin, ledgerRows = null, failingLists = [], screenPlaces = null, nowPlaying = [], clock = { now: () => Date.parse('2026-11-26T12:00:00Z') } } = {}) {
   const getList = vi.fn(async (_r, ref) => {
     if (failingLists.includes(ref)) throw new Error('loan could not be opened');
     return LISTS[ref] ?? [];
@@ -66,7 +66,8 @@ function makeApp({ records = [], minListenedMin, ledgerRows = null, failingLists
       getList,
     },
     markContentWatched: { execute: vi.fn() },
-    nowPlaying: { list: async () => [] },
+    nowPlaying: { list: async () => nowPlaying },
+    screenPlaces,
     nowTimestamp: () => `2026-11-26 23:00:${String(tick++).padStart(2, '0')}`,
     clock,
     continueConfig: () => (minListenedMin === undefined ? null : { minListenedMin }),
@@ -95,6 +96,21 @@ const heard = [
 ];
 
 describe('GET /media/household/continue', () => {
+  it('a row last heard on another device names it and says what it does with the item; the asking one names none', async () => {
+    const places = {
+      'fleet:office-tv': { id: 'fleet:office-tv', name: 'Office Screen', shortName: 'Office', preposition: 'in' },
+      'fleet:phone': { id: 'fleet:phone', name: 'Phone' },
+    };
+    const at = (device) => [heard[0], P('plex:902', { playhead: 900, lastPlayed: '2026-11-26 09:00:00', listenedSec: 880, lastDevice: device })];
+    const { app } = makeApp({ records: at('fleet:office-tv'), screenPlaces: async () => places,
+      nowPlaying: [{ deviceId: 'fleet:office-tv', contentId: 'plex:902', state: 'paused' }] });
+    const res = await request(app).get('/api/v1/media/household/continue').set('X-Daylight-Device', 'fleet:phone').expect(200);
+    expect(res.body.items[0].device).toEqual({ id: 'fleet:office-tv', name: 'Office Screen', shortName: 'Office', preposition: 'in' });
+    expect(res.body.items[0].deviceState).toBe('paused');
+    const mine = await request(makeApp({ records: at('fleet:phone'), screenPlaces: async () => places }).app)
+      .get('/api/v1/media/household/continue').set('X-Daylight-Device', 'fleet:phone').expect(200);
+    expect(mine.body.items[0]).not.toHaveProperty('device');
+  });
   it('one row per book, showing the current part, with the answer\'s fields', async () => {
     const res = await request(makeApp({ records: heard }).app).get('/api/v1/media/household/continue').expect(200);
     expect(res.body.minListenedMin).toBe(5);
