@@ -24,7 +24,7 @@ const twoVersions = withMedia([makeMedia(), makeMedia()]);
 const hi10 = withMedia([withVideo({ profile: 'high 10' })]);
 const mkv = {
   mediaType: 'dash_video',
-  mediaUrl: '/api/v1/proxy/plex/stream/655107',
+  mediaUrl: '/api/v1/stream/plex:655107',
   metadata: { Media: [{ ...makeMedia({ container: 'mkv' }) }] },
 };
 const HEVC = { ...mkv, metadata: { Media: [makeMedia({ container: 'mkv', videoCodec: 'hevc' })] } };

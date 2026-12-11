@@ -29,7 +29,7 @@ const QUERY = {
 
 const plexItem = (id) => ({
   id, source: 'plex', localId: id.replace(/^plex:/, ''), title: `Full ${id}`,
-  mediaType: 'video', mediaUrl: `/api/v1/proxy/plex/stream/${id.replace(/^plex:/, '')}`,
+  mediaType: 'video', mediaUrl: `/api/v1/stream/plex:${id.replace(/^plex:/, '')}`,
   duration: 5000, resumable: true, resumePosition: 1234, thumbnail: `/thumb/${id}`,
   metadata: { type: 'movie' },
 });
@@ -71,7 +71,7 @@ describe('QueryAdapter surround-segments source', () => {
       song: 'opening',
       source: 'plex',
       mediaType: 'video',
-      mediaUrl: '/api/v1/proxy/plex/stream/1001',
+      mediaUrl: '/api/v1/stream/plex:1001',
       thumbnail: '/thumb/plex:1001',
     });
   });

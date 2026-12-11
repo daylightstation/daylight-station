@@ -3,7 +3,7 @@ import express from 'express';
 import { describe, expect, it } from 'vitest';
 import request from '../../../../tests/_lib/memory-http/request.mjs';
 import { createPlayRouter } from './play.mjs';
-import { createProxyRouter } from '../../../../__backend/src/4_api/v1/routers/proxy.mjs';
+import { createNeutralStreamRouter } from '../../../content-catalog/server/api/stream.mjs';
 import { PlaybackReadService } from '../application/services/PlaybackReadService.mjs';
 import { PlayResponseService } from '../application/services/PlayResponseService.mjs';
 import { RegistryContentCatalogGateway } from '../../../content-catalog/server/adapters/RegistryContentCatalogGateway.mjs';
@@ -42,7 +42,7 @@ function setup() {
     contentIdResolver: { resolve: id => ({ source: 'plex', localId: String(id).split(':').pop() }) }, logger });
   const app = express();
   app.use('/api/v1/play', createPlayRouter({ playbackReadService, logger }));
-  app.use('/api/v1/proxy', createProxyRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway: new SourcePlaybackStreamGateway({ registry: resolvingRegistry(registry), logger }) }), logger }));
+  app.use('/api/v1/stream', createNeutralStreamRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway: new SourcePlaybackStreamGateway({ registry: resolvingRegistry(registry), logger }) }), logger }));
   app.use((error, _req, res, _next) => res.status(error.status ?? 500).json({ code: error.code, error: error.message }));
   return { app, decisions };
 }
@@ -71,7 +71,7 @@ describe('explicit quality reaches the actual Plex URL', () => {
 
   it('enforces a resolution ceiling on a copyable source without requiring force', async () => {
     const { app } = setup();
-    const result = await request(app).get('/api/v1/proxy/plex/stream/42?maxResolution=480').expect(302);
+    const result = await request(app).get('/api/v1/stream/plex:42?maxResolution=480').expect(302);
     const params = new URL(result.headers.location, 'http://app.test').searchParams;
     expect(params.get('maxVideoResolution')).toBe('480');
     expect(params.get('directStream')).toBe('0');
@@ -80,7 +80,7 @@ describe('explicit quality reaches the actual Plex URL', () => {
   it.each(['maxResolution=potato', 'maxVideoBitrate=4000oops', 'transcode=yes', 'adaptive=nope'])('rejects malformed quality before negotiation: %s', async query => {
     const { app, decisions } = setup();
     await request(app).get(`/api/v1/play/plex:42?${query}`).expect(400);
-    await request(app).get(`/api/v1/proxy/plex/stream/42?${query}`).expect(400);
+    await request(app).get(`/api/v1/stream/plex:42?${query}`).expect(400);
     expect(decisions).toHaveLength(0);
   });
 });

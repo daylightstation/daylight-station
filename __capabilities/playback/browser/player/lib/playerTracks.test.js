@@ -13,7 +13,7 @@ const streams = (ids) => [
 ];
 const episode = (ratingKey, ids) => ({
   id: `plex:${ratingKey}`,
-  mediaUrl: `/api/v1/proxy/plex/stream/${ratingKey}?session=s1`,
+  mediaUrl: `/api/v1/stream/plex:${ratingKey}?session=s1`,
   metadata: { type: 'episode', grandparentId: '665636', Media: [{ Part: [{ id: 1, Stream: streams(ids) }] }] },
 });
 const EP1 = episode('665638', { audio: 1278356, forced: 1278357, eng: 1278358, ell: 1278377 });
@@ -38,7 +38,7 @@ describe('applyRememberedTracks', () => {
     expect(preferenceKeyFor(EP2)).toBe('show:665636');
     const out = applyRememberedTracks(EP2, store.get);
     expect(out.applied).toEqual({ subtitle: '1278403' });
-    expect(out.info.mediaUrl).toBe('/api/v1/proxy/plex/stream/665639?session=s1&subtitleStreamID=1278403');
+    expect(out.info.mediaUrl).toBe('/api/v1/stream/plex:665639?session=s1&subtitleStreamID=1278403');
     expect(trackStateFor(out.info, { applied: out.applied }).selected.subtitle).toBe('1278403');
   });
 });
@@ -148,7 +148,7 @@ describe('engine adapters', () => {
 describe('sidecar subtitles (plex:655577)', () => {
   const GODZILLA = {
     id: 'plex:655577',
-    mediaUrl: '/api/v1/proxy/plex/stream/655577?session=s1',
+    mediaUrl: '/api/v1/stream/plex:655577?session=s1',
     metadata: { type: 'movie', Media: [{ Part: [{ id: 825811, Stream: [
       { id: 1444226, streamType: 2, codec: 'aac', languageCode: 'jpn', displayTitle: 'Japanese', selected: true },
       { id: 1444227, streamType: 3, codec: 'pgs', languageCode: 'eng', displayTitle: 'English', extendedDisplayTitle: 'English (PGS)' },
@@ -173,7 +173,7 @@ describe('sidecar subtitles (plex:655577)', () => {
     // A preference recorded with the old shared label "English" and no kind.
     const getPreference = () => ({ subtitle: { language: 'eng', label: 'English' } });
     expect(applyRememberedTracks(GODZILLA, getPreference, { explicit: { subtitle: '1444227' } }).info.mediaUrl)
-      .toBe('/api/v1/proxy/plex/stream/655577?session=s1&subtitleStreamID=1444227');
+      .toBe('/api/v1/stream/plex:655577?session=s1&subtitleStreamID=1444227');
     expect(applyRememberedTracks(GODZILLA, getPreference, { explicit: { subtitle: '1444228' } }).sidecar.streamId).toBe('1444228');
   });
 

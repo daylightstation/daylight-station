@@ -17,7 +17,7 @@ afterEach(cleanup);
 
 const mountVideo = () => {
   const node = document.createElement('video');
-  Object.defineProperty(node, 'currentSrc', { configurable: true, get: () => '/api/v1/proxy/plex/stream/662169' });
+  Object.defineProperty(node, 'currentSrc', { configurable: true, get: () => '/api/v1/stream/plex:662169' });
   Object.defineProperty(node, 'currentTime', { configurable: true, value: 1200 });
   act(() => state.frame.onRegisterMediaAccess({ getMediaEl: () => node }));
   return node;

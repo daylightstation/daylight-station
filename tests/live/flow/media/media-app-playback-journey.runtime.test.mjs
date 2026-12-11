@@ -88,7 +88,7 @@ async function playMovie(page) {
   const descriptors = [];
   pageEvidence.set(page, { descriptors });
   const observeMint = async response => {
-    if (/\/api\/v1\/proxy\/plex\/stream\//.test(response.url())) {
+    if (/\/api\/v1\/stream\/plex:/.test(response.url())) {
       mintOrigins.push(response.headers()['x-media-acceptance-mint'] ?? 'upstream');
     }
     if (/\/api\/v1\/play\/(?:plex:|plex\/)\d+$/.test(new URL(response.url()).pathname)) {

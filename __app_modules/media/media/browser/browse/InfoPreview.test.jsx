@@ -58,8 +58,8 @@ describe('previewSource (what may play inside the art)', () => {
     expect(previewSource(FILM)).toBe(FILM.mediaUrl);
   });
   it('never a stream that would mint a transcode, and never audio', () => {
-    expect(previewSource({ ...FILM, mediaType: 'dash_video', mediaUrl: '/api/v1/proxy/plex/stream/55854' })).toBeNull();
-    expect(previewSource({ ...FILM, mediaType: 'video', mediaUrl: '/api/v1/proxy/plex/stream/55854' })).toBeNull();
+    expect(previewSource({ ...FILM, mediaType: 'dash_video', mediaUrl: '/api/v1/stream/plex:55854' })).toBeNull();
+    expect(previewSource({ ...FILM, mediaType: 'video', mediaUrl: '/api/v1/stream/plex:55854' })).toBeNull();
     expect(previewSource({ ...FILM, mediaType: 'hls_video', mediaUrl: '/x/index.m3u8' })).toBeNull();
     expect(previewSource({ ...FILM, type: 'track', mediaType: 'audio', mediaUrl: '/a.mp3' })).toBeNull();
     expect(previewSource({ ...FILM, mediaUrl: undefined })).toBeNull();
@@ -202,7 +202,7 @@ describe('DetailView with a preview (Review Focus 4)', () => {
   });
 
   it('offers no preview for an item without a safe file', () => {
-    contentState = { info: { ...FILM, mediaType: 'dash_video', mediaUrl: '/api/v1/proxy/plex/stream/55854' }, loading: false, error: null };
+    contentState = { info: { ...FILM, mediaType: 'dash_video', mediaUrl: '/api/v1/stream/plex:55854' }, loading: false, error: null };
     wrap(<DetailView contentId="plex:55854" />);
     expect(screen.queryByTestId('detail-preview')).toBeNull();
     expect(screen.getByTestId('detail-play-now')).toBeInTheDocument();

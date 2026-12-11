@@ -35,7 +35,7 @@ test('verified 60fps source sustains virtual playback under the selected branch 
         stoppedSessions.set(url.searchParams.get('session')?.toLowerCase(), response.status());
       }
     }
-    if (/\/api\/v1\/proxy\/plex\/stream\//.test(url.pathname)) {
+    if (/\/api\/v1\/stream\/plex:/.test(url.pathname)) {
       mints.push({ path: url.pathname, origin: response.headers()['x-media-acceptance-mint'],
         policy: response.headers()['x-media-acceptance-policy'] });
     }

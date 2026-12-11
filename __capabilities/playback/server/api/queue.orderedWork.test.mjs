@@ -17,7 +17,7 @@ const LIBRARY_KINDS = { Audiobooks: 'books', Education: 'talks', 7: 'talks' };
 
 const part = (n, library, { mediaType = 'audio', duration = 1800 } = {}) => new PlayableItem({
   id: `plex:${n}`, localId: String(n), source: 'plex', title: `Part ${n}`,
-  mediaType, mediaUrl: `/api/v1/proxy/plex/stream/${n}`, duration, resumable: mediaType !== 'audio' || library !== 'Music',
+  mediaType, mediaUrl: `/api/v1/stream/plex:${n}`, duration, resumable: mediaType !== 'audio' || library !== 'Music',
   metadata: library == null ? {} : { librarySectionTitle: library, librarySectionID: library === 'Music' ? 3 : 9 },
 });
 

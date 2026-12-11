@@ -26,7 +26,7 @@ describe('SinglePlayer play context', () => {
   it('keeps the item playContext on the media info resolved from /play', async () => {
     fetchMediaInfo.mockResolvedValue({
       id: 'plex:700001', contentId: 'plex:700001', title: 'Lesson',
-      mediaUrl: '/api/v1/proxy/plex/stream/700001', mediaType: 'dash_video', format: 'dash_video',
+      mediaUrl: '/api/v1/stream/plex:700001', mediaType: 'dash_video', format: 'dash_video',
     });
     render(<SinglePlayer contentId="plex:700001" playContext={playContext} clear={vi.fn()} advance={vi.fn()} />);
 
@@ -38,7 +38,7 @@ describe('SinglePlayer play context', () => {
   it('resolves no playContext for an item without one', async () => {
     fetchMediaInfo.mockResolvedValue({
       id: 'plex:700002', contentId: 'plex:700002', title: 'Film',
-      mediaUrl: '/api/v1/proxy/plex/stream/700002', mediaType: 'dash_video', format: 'dash_video',
+      mediaUrl: '/api/v1/stream/plex:700002', mediaType: 'dash_video', format: 'dash_video',
     });
     render(<SinglePlayer contentId="plex:700002" clear={vi.fn()} advance={vi.fn()} />);
 

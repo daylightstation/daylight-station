@@ -99,8 +99,8 @@ describe('tracks from Plex stream metadata (STEER.12a/AC2)', () => {
   it('builds and parses the stream-mint params', () => {
     expect(plexStreamParams({ audio: '7', subtitle: 'off' })).toEqual({ audioStreamID: '7', subtitleStreamID: '0' });
     expect(plexStreamParams({})).toBeNull();
-    const url = withStreamParams('/api/v1/proxy/plex/stream/665638?offset=12&session=s1', { subtitleStreamID: '1278358' });
-    expect(url).toBe('/api/v1/proxy/plex/stream/665638?offset=12&session=s1&subtitleStreamID=1278358');
+    const url = withStreamParams('/api/v1/stream/plex:665638?offset=12&session=s1', { subtitleStreamID: '1278358' });
+    expect(url).toBe('/api/v1/stream/plex:665638?offset=12&session=s1&subtitleStreamID=1278358');
     expect(withStreamParams('/x', null)).toBe('/x');
     expect(parseStreamParams({ subtitleStreamID: '1278358' })).toEqual({ subtitleStreamId: '1278358' });
     expect(parseStreamParams({ subtitleStreamID: '0', audioStreamID: 'x' })).toEqual({ subtitleStreamId: '0' });

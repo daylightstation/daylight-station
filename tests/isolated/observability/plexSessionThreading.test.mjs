@@ -11,7 +11,7 @@ import { describe, it, expect, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import { createPlayRouter } from "../../../__capabilities/playback/server/api/play.mjs";
-import { createProxyRouter } from '#backend/src/4_api/v1/routers/proxy.mjs';
+import { createNeutralStreamRouter } from '../../../__capabilities/content-catalog/server/api/stream.mjs';
 import { PlayResponseService } from "../../../__capabilities/playback/server/application/services/PlayResponseService.mjs";
 import { PlaybackReadService } from "../../../__capabilities/playback/server/application/services/PlaybackReadService.mjs";
 import { RegistryContentCatalogGateway } from "../../../__capabilities/content-catalog/server/adapters/RegistryContentCatalogGateway.mjs";
@@ -31,7 +31,7 @@ function fakePlexAdapter() {
     source: 'plex',
     getItem: async (localId) => ({
       id: `plex:${localId}`,
-      mediaUrl: `/api/v1/proxy/plex/stream/${localId}`,
+      mediaUrl: `/api/v1/stream/plex:${localId}`,
       mediaType: 'video',
       title: 'A Lecture',
       duration: 3600,
@@ -64,7 +64,7 @@ function proxyApp(mintStream) {
   const gateway = new SourcePlaybackStreamGateway({ registry: resolvingRegistry({ get: (name) => (name === 'plex' ? plex : null) }),
     logger: silentLogger,
   });
-  app.use('/proxy', createProxyRouter({
+  app.use('/api/v1/stream', createNeutralStreamRouter({
     mintPlaybackStream: new MintPlaybackStream({ gateway }),
     logger: silentLogger,
   }));
@@ -117,7 +117,7 @@ describe('play route → mediaUrl', () => {
     expect(res.body.mediaUrl).not.toContain('session=');
   });
 
-  it('keeps the resume offset alongside the session', async () => {
+  it('keeps the resume start alongside the session', async () => {
     const adapter = fakePlexAdapter();
     const svc = new PlayResponseService({ mediaProgressMemory: null });
     const item = await adapter.getItem('694719');
@@ -128,17 +128,17 @@ describe('play route → mediaUrl', () => {
     );
 
     const url = new URL(response.mediaUrl, 'http://host');
-    expect(url.searchParams.get('offset')).toBe('900');
+    expect(url.searchParams.get('start')).toBe('900');
     expect(url.searchParams.get('session')).toBe(instanceA);
   });
 });
 
-describe('proxy route → PlexAdapter', () => {
+describe('stream route → PlexAdapter', () => {
   it('passes the session the media element carried through to the source', async () => {
     const mintStream = vi.fn(async () => ({ kind: 'found', url: 'http://plex.test/video/:/transcode/universal/start.mpd' }));
 
     const res = await request(proxyApp(mintStream))
-      .get(`/proxy/plex/stream/694719?offset=900&session=${encodeURIComponent(instanceA)}`);
+      .get(`/api/v1/stream/plex:694719?start=900&session=${encodeURIComponent(instanceA)}`);
 
     expect(res.status).toBe(302);
     expect(mintStream).toHaveBeenCalledWith('694719', { quality: 'auto', startSec: 900, session: instanceA });
@@ -150,9 +150,9 @@ describe('proxy route → PlexAdapter', () => {
     const plex = { mintStream: async () => ({ kind: 'found', url: 'http://plex.test/x.mpd' }), resolveClientIdentifier: sanitizePlexSessionId };
     const app = express();
     const gateway = new SourcePlaybackStreamGateway({ registry: resolvingRegistry({ get: () => plex }), logger });
-    app.use('/proxy', createProxyRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway }), logger }));
+    app.use('/api/v1/stream', createNeutralStreamRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway }), logger }));
 
-    await request(app).get(`/proxy/plex/stream/694719?session=${encodeURIComponent(instanceA)}`);
+    await request(app).get(`/api/v1/stream/plex:694719?session=${encodeURIComponent(instanceA)}`);
 
     const mint = sampled.find((s) => s.event === 'playback.stream.mint');
     // `session` joins to the frontend's mint line; `clientIdentifier` joins
@@ -165,9 +165,9 @@ describe('proxy route → PlexAdapter', () => {
   it('passes null when the media element carried no session', async () => {
     const mintStream = vi.fn(async () => ({ kind: 'found', url: 'http://plex.test/x.mpd' }));
 
-    await request(proxyApp(mintStream)).get('/proxy/plex/stream/694719');
+    await request(proxyApp(mintStream)).get('/api/v1/stream/plex:694719');
 
-    expect(mintStream).toHaveBeenCalledWith('694719', { quality: 'auto', startSec: 0 });
+    expect(mintStream).toHaveBeenCalledWith('694719', { quality: 'auto' });
   });
 });
 
@@ -198,7 +198,7 @@ describe('two player instances stay two clients all the way through', () => {
     // Hop 3: what the adapter is asked for disagrees.
     const proxy = proxyApp(mintStream);
     for (const mediaUrl of urls) {
-      await request(proxy).get(mediaUrl.replace('/api/v1/proxy', '/proxy'));
+      await request(proxy).get(mediaUrl);
     }
     expect(seen).toEqual([instanceA, instanceB]);
     expect(sanitizePlexSessionId(seen[0])).not.toBe(sanitizePlexSessionId(seen[1]));

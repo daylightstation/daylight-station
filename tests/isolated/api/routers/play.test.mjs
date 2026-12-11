@@ -35,7 +35,7 @@ describe('Play API Router', () => {
         id: 'plex:12345',
         title: 'Test Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         duration: 7200,
         resumable: true
       }),
@@ -135,7 +135,7 @@ describe('Play API Router', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.id).toBe('plex:12345');
-      expect(res.body.mediaUrl).toBe('/proxy/plex/stream/12345');
+      expect(res.body.mediaUrl).toBe('/api/v1/stream/plex:12345');
       expect(res.body.mediaType).toBe('video');
     });
 

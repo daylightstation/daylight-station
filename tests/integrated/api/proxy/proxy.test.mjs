@@ -68,14 +68,6 @@ describe('Proxy Router', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('video/mp4');
   });
-
-  test('GET /proxy/plex/stream/:ratingKey returns 404 when plex not configured', async () => {
-    const res = await request(app)
-      .get('/proxy/plex/stream/12345');
-
-    expect(res.status).toBe(404);
-    expect(res.body.error).toBe('Plex adapter not configured');
-  });
 });
 
 // Media-tree assets (fitness/ux/fireball.mp3 and friends) are replaced in place

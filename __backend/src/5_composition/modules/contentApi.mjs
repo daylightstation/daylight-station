@@ -18,6 +18,7 @@ import { createQueriesRouter } from "../../../../__capabilities/content-catalog/
 
 import { createSiblingsRouter } from "../../../../__capabilities/content-catalog/server/api/siblings.mjs";
 import { createStreamRouter } from "../../../../__app_modules/media/media/server/api/stream.mjs";
+import { createNeutralStreamRouter } from "../../../../__capabilities/content-catalog/server/api/stream.mjs";
 
 import { ContentAlternatesService } from "../../../../__capabilities/content-catalog/server/application/ContentAlternatesService.mjs";
 
@@ -123,7 +124,6 @@ export function createApiRouters(config) {
       content: createContentQueryRouter({ cacheBasePath, composePresentationUseCase, contentQueryService, contentAccessPolicy, contentDiscovery, updateContentProgress, contentAlternatesService, validateSearchQuery, logger, aliasResolver }),
       proxy: createProxyRouter({
         proxyMediaService,
-        mintPlaybackStream,
         getSubtitleSidecar,
         compositeHeroService,
         remoteThumbnailService,
@@ -144,10 +144,12 @@ export function createApiRouters(config) {
       siblings: createSiblingsRouter({ siblingsService, contentIdResolver, logger }),
       queue: createPlaybackQueueRouter({ contentIdResolver, contentCatalog, mediaProgressMemory, surroundStore, surroundEnforceOrder, sequenceStore, dataPath, configService, logger }),
       local: createLocalMediaRouter({ localMediaAdapter, getLocalMediaResource, getLocalMediaThumbnail, logger }),
-      stream: createStreamRouter({
-        getContentMediaResource,
-        logger
-      }),
+      // /api/v1/stream: the singalong, readalong and ambient files first, then the
+      // neutral stream request (GET /stream/:contentId, spec S1) for `source:` ids.
+      stream: [
+        createStreamRouter({ getContentMediaResource, logger }),
+        createNeutralStreamRouter({ mintPlaybackStream, logger: proxyLogger }),
+      ],
       ...(savedQueryService ? { queries: createQueriesRouter({ savedQueryService }) } : {}),
     },
     // Expose services for other routers that need them

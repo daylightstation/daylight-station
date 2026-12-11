@@ -39,7 +39,7 @@ const advance = (ms) => {
 const baseArgs = (overrides = {}) => ({
   onReload: vi.fn(),
   onExhausted: vi.fn(),
-  meta: { src: 'https://example.test/proxy/plex/stream/1', mediaKey: 'plex:1' },
+  meta: { src: 'https://example.test/api/v1/stream/plex:1', mediaKey: 'plex:1' },
   waitKey: 'test:media-error',
   playbackSessionKey: 'session-media-error',
   disabled: false,

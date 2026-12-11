@@ -74,7 +74,7 @@ describe('fetchMediaInfo adopts the identifier from the play response', () => {
     vi.doMock('../../../../../frontend/src/lib/api.mjs', () => ({
       DaylightAPI: vi.fn(async () => ({
         id: 'plex:694719',
-        mediaUrl: `/api/v1/proxy/plex/stream/694719?session=${encodeURIComponent('008c56a342:0#AbCdEfGhIj')}`,
+        mediaUrl: `/api/v1/stream/plex:694719?session=${encodeURIComponent('008c56a342:0#AbCdEfGhIj')}`,
         plexClientIdentifier: PLEX_ID,
       })),
     }));

@@ -34,6 +34,6 @@ describe('PlexAdapter tier-1 search — episodes', () => {
     expect(ep.title).toBe('Think! How Intelligent Are Animals?');
     expect(ep.metadata.type).toBe('episode');
     expect(ep.metadata.grandparentTitle).toBe('Zoology: Understanding the Animal World');
-    expect(ep.mediaUrl).toBe('/api/v1/proxy/plex/stream/381439');
+    expect(ep.mediaUrl).toBe('/api/v1/stream/plex:381439');
   });
 });

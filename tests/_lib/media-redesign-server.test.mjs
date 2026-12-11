@@ -101,7 +101,7 @@ describe('media redesign bundled-preview middleware', () => {
     const acceptedReads = [
       '/api/v1/queue/plex:55854',
       '/api/v1/config/player',
-      '/api/v1/proxy/plex/stream/55854',
+      '/api/v1/stream/plex:55854',
       '/api/v1/proxy/plex/library/parts/58864/1609801730/file.mp4',
       '/api/v1/proxy/plex/video/:/transcode/universal/start.m3u8',
       '/api/v1/proxy/plex/video/:/transcode/universal/session/84cc0c4c-8160-4e89-a240-26a165440d1e/base/index.m3u8',
@@ -112,7 +112,7 @@ describe('media redesign bundled-preview middleware', () => {
       expect(result.response.statusCode, url).not.toBe(403);
       expect(result.nextCalled || result.body === 'composed read', url).toBe(true);
     }
-    expect(composedReads).toBe(1); // `/stream/:ratingKey` uses the established mint router.
+    expect(composedReads).toBe(1); // `/stream/plex:<id>` uses the established mint router.
     for (const { url, method = 'GET' } of [
       { url: '/api/v1/queue/plex:55854', method: 'POST' },
       { url: '/api/v1/proxy/plex/video/:/transcode/universal/stop?session=84cc0c4c-8160-4e89-a240-26a165440d1e' },
@@ -136,7 +136,7 @@ describe('media redesign bundled-preview middleware', () => {
       upstream: 'http://127.0.0.1:3111',
     }));
 
-    const result = await request(middleware, { url: '/api/v1/proxy/plex/stream/other' });
+    const result = await request(middleware, { url: '/api/v1/stream/plex:other' });
 
     expect(result.response.statusCode).toBe(403);
     expect(result.body).toBe('Acceptance mint restricted to authorized test titles');
@@ -154,7 +154,7 @@ describe('media redesign bundled-preview middleware', () => {
       upstream: 'http://127.0.0.1:3111',
     }), 'configureServer');
 
-    const result = await request(middleware, { url: '/api/v1/proxy/plex/stream/55854' });
+    const result = await request(middleware, { url: '/api/v1/stream/plex:55854' });
 
     expect(composedRoutesCalled).toBe(true);
     expect(result.headers.get('x-media-acceptance-source')).toBe('accepted-0c0c37e77e66837efc4bd4d620f60e4d26194965');
@@ -218,7 +218,7 @@ describe('media redesign acceptance: read-only media-source check', () => {
     const probe = async (url, init) => { calls.push([String(url), init?.method ?? 'GET']); return { ok: true, status: 206 }; };
     const result = await post(probe, { contentId: 'plex:584614' });
     expect(result).toMatchObject({ status: 200, body: { state: 'readable' }, nextCalled: false });
-    expect(calls).toEqual([['http://127.0.0.1:3111/api/v1/proxy/plex/stream/584614', 'GET']]);
+    expect(calls).toEqual([['http://127.0.0.1:3111/api/v1/stream/plex:584614', 'GET']]);
   });
 
   it('answers unreadable on a source-unreadable 503 so the Player waits and polls', async () => {

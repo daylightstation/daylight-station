@@ -48,7 +48,7 @@ Get playable item information with media URL.
 {
   "id": "plex:12345",
   "media_key": "plex:12345",
-  "media_url": "/proxy/plex/stream/12345",
+  "media_url": "/api/v1/stream/plex:12345",
   "media_type": "video",
   "title": "Movie Title",
   "duration": 7200,

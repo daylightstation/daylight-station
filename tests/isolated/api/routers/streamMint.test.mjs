@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import { createProxyRouter } from '#backend/src/4_api/v1/routers/proxy.mjs';
+import { createNeutralStreamRouter } from '../../../../__capabilities/content-catalog/server/api/stream.mjs';
 import { SourcePlaybackStreamGateway } from '#adapters/proxy/SourcePlaybackStreamGateway.mjs';
 import { resolvingRegistry } from '../../../_lib/resolvingRegistry.mjs';
 import { MintPlaybackStream } from "../../../../__capabilities/content-catalog/server/application/proxy/MintPlaybackStream.mjs";
@@ -30,19 +30,19 @@ function harness({ mediaUrl = 'http://plex.example/video/:/transcode/x.mpd', rea
   const mintPlaybackStream = new MintPlaybackStream({ gateway });
 
   const app = express();
-  app.use('/proxy', createProxyRouter({ mintPlaybackStream, logger }));
+  app.use('/api/v1/stream', createNeutralStreamRouter({ mintPlaybackStream, logger }));
   return { app, logger, adapter };
 }
 
 const sampledCalls = (logger, event) =>
   logger.sampled.mock.calls.filter(([name]) => name === event);
 
-describe('GET /proxy/plex/stream/:ratingKey — mint accounting', () => {
+describe('GET /api/v1/stream/:contentId — mint accounting', () => {
   let h;
   beforeEach(() => { h = harness(); });
 
   test('logs one sampled playback.stream.mint per successful mint', async () => {
-    await request(h.app).get('/proxy/plex/stream/694719?offset=120');
+    await request(h.app).get('/api/v1/stream/plex:694719?start=120');
 
     const calls = sampledCalls(h.logger, 'playback.stream.mint');
     expect(calls, 'a mint produced no log line').toHaveLength(1);
@@ -52,7 +52,7 @@ describe('GET /proxy/plex/stream/:ratingKey — mint accounting', () => {
   });
 
   test('carries the client session id when the caller supplies one', async () => {
-    await request(h.app).get('/proxy/plex/stream/694719?session=IIni70e01E');
+    await request(h.app).get('/api/v1/stream/plex:694719?session=IIni70e01E');
 
     expect(sampledCalls(h.logger, 'playback.stream.mint')[0][1]).toMatchObject({ session: 'IIni70e01E' });
   });
@@ -60,14 +60,14 @@ describe('GET /proxy/plex/stream/:ratingKey — mint accounting', () => {
   // Absence has to be unambiguous: a missing field must say WHICH absence it
   // is, so `null` here means "the caller sent no session", never "unmeasured".
   test('records a null session rather than omitting the field', async () => {
-    await request(h.app).get('/proxy/plex/stream/694719');
+    await request(h.app).get('/api/v1/stream/plex:694719');
 
     expect(sampledCalls(h.logger, 'playback.stream.mint')[0][1]).toHaveProperty('session', null);
   });
 
   test('counts every repeat — the storm was one ratingKey minted over and over', async () => {
     for (let i = 0; i < 5; i += 1) {
-      await request(h.app).get('/proxy/plex/stream/694719');
+      await request(h.app).get('/api/v1/stream/plex:694719');
     }
     expect(sampledCalls(h.logger, 'playback.stream.mint')).toHaveLength(5);
   });
@@ -75,7 +75,7 @@ describe('GET /proxy/plex/stream/:ratingKey — mint accounting', () => {
   test('a mint that yields no URL logs a failure, not a success', async () => {
     const failing = harness({ mediaUrl: null, reason: 'no-media-part' });
 
-    const res = await request(failing.app).get('/proxy/plex/stream/694719');
+    const res = await request(failing.app).get('/api/v1/stream/plex:694719');
 
     expect(res.status).toBe(404);
     expect(sampledCalls(failing.logger, 'playback.stream.mint')).toHaveLength(0);
@@ -89,9 +89,9 @@ describe('GET /proxy/plex/stream/:ratingKey — mint accounting', () => {
     const app = express();
     const logger = { sampled: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() };
     const gateway = new SourcePlaybackStreamGateway({ registry: resolvingRegistry({ get: () => null }), logger });
-    app.use('/proxy', createProxyRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway }), logger }));
+    app.use('/api/v1/stream', createNeutralStreamRouter({ mintPlaybackStream: new MintPlaybackStream({ gateway }), logger }));
 
-    const res = await request(app).get('/proxy/plex/stream/694719');
+    const res = await request(app).get('/api/v1/stream/plex:694719');
 
     expect(res.status).toBe(404);
     expect(logger.info).toHaveBeenCalledWith(

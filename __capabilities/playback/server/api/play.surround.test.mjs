@@ -28,7 +28,7 @@ const SEASON = {
 const EPISODE = { id: 'concert-hall', piece: { title: 'Études, Op. 10' } };
 
 const episodeItem = (id) => ({
-  id, title: `item ${id}`, mediaUrl: `/api/v1/proxy/plex/stream/${id}`,
+  id, title: `item ${id}`, mediaUrl: `/api/v1/stream/plex:${id}`,
   mediaType: 'video', duration: 1800, resumable: true, metadata: {}
 });
 

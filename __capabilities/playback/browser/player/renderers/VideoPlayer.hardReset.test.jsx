@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { appendRefreshParam, withOffsetParam } from './dashStreamUrl.js';
+import { appendRefreshParam, withStartParam } from './dashStreamUrl.js';
 
 describe('appendRefreshParam', () => {
   it('appends _refresh=<nonce> to a URL without query string', () => {
@@ -64,33 +64,33 @@ describe('appendRefreshParam', () => {
   });
 });
 
-describe('withOffsetParam', () => {
-  it('rewrites an existing offset= to the seek target (the whole point)', () => {
-    expect(withOffsetParam('/api/v1/proxy/plex/stream/662170?offset=5294', 5465.9))
-      .toBe('/api/v1/proxy/plex/stream/662170?offset=5465');
+describe('withStartParam', () => {
+  it('rewrites an existing start= to the seek target (the whole point)', () => {
+    expect(withStartParam('/api/v1/stream/plex:662170?start=5294', 5465.9))
+      .toBe('/api/v1/stream/plex:662170?start=5465');
   });
 
   it('floors fractional seconds', () => {
-    expect(withOffsetParam('/s?offset=10', 42.99)).toBe('/s?offset=42');
+    expect(withStartParam('/s?start=10', 42.99)).toBe('/s?start=42');
   });
 
-  it('adds offset= when absent', () => {
-    expect(withOffsetParam('/s?foo=bar', 300)).toBe('/s?foo=bar&offset=300');
-    expect(withOffsetParam('/s', 300)).toBe('/s?offset=300');
+  it('adds start= when absent', () => {
+    expect(withStartParam('/s?foo=bar', 300)).toBe('/s?foo=bar&start=300');
+    expect(withStartParam('/s', 300)).toBe('/s?start=300');
   });
 
   it('leaves other params (and their order) intact when rewriting', () => {
-    expect(withOffsetParam('/s?a=1&offset=100&b=2', 250)).toBe('/s?a=1&offset=250&b=2');
+    expect(withStartParam('/s?a=1&start=100&b=2', 250)).toBe('/s?a=1&start=250&b=2');
   });
 
   it('preserves a fragment', () => {
-    expect(withOffsetParam('/s?offset=100#x', 250)).toBe('/s?offset=250#x');
+    expect(withStartParam('/s?start=100#x', 250)).toBe('/s?start=250#x');
   });
 
   it('is a no-op for a non-positive / non-finite offset', () => {
-    expect(withOffsetParam('/s?offset=100', 0)).toBe('/s?offset=100');
-    expect(withOffsetParam('/s?offset=100', -5)).toBe('/s?offset=100');
-    expect(withOffsetParam('/s?offset=100', NaN)).toBe('/s?offset=100');
-    expect(withOffsetParam('', 5)).toBe('');
+    expect(withStartParam('/s?start=100', 0)).toBe('/s?start=100');
+    expect(withStartParam('/s?start=100', -5)).toBe('/s?start=100');
+    expect(withStartParam('/s?start=100', NaN)).toBe('/s?start=100');
+    expect(withStartParam('', 5)).toBe('');
   });
 });

@@ -2941,7 +2941,7 @@ gets there is a failed load (`Screen not connected`, `wake-and-load.load.brief-n
 and so is a brief whose handler ack does not come back `ok`; never `ok`.
 
 **Stream selection on the mint (Plex).** A stream mint
-`GET /api/v1/proxy/plex/stream/:ratingKey` may carry `audioStreamID` and/or
+`GET /api/v1/stream/:contentId` may carry `audioStreamID` and/or
 `subtitleStreamID` (`0` = subtitles off; parsed by `parseStreamParams`).
 Verified read-only against the live Plex (2026-10): the transcode
 `decision`/`start` URLs ignore per-request stream ids; Plex plays the part's

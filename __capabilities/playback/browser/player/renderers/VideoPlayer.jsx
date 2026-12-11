@@ -23,7 +23,7 @@ import { requestDashErrorRecovery } from '../lib/dashErrorRecovery.js';
 import { readDashApiState } from '../lib/dashApiState.js';
 import { REVIEW_GOTO } from "../../player-support/reviewParams.js";
 import { takeMediaHandoff, disposeHandoffElement } from '../../player-support/mediaHandoff.js';
-import { appendRefreshParam, withOffsetParam } from './dashStreamUrl.js';
+import { appendRefreshParam, withStartParam } from './dashStreamUrl.js';
 import { createHlsRefusalTracker, reportHlsError } from '../lib/hlsRefusal.js';
 
 // Surgical review seek (?goto=<seconds>) is parsed in lib/Player/reviewParams.js and
@@ -403,12 +403,12 @@ export function VideoPlayer({
       const container = containerRef.current;
       const currentSrc = container?.getAttribute?.('src');
       if (currentSrc) {
-        // Re-mint the transcode AT the seek target: rewrite offset= to the seek
-        // position (else Plex restarts at the old offset and the target is still
+        // Re-mint the transcode AT the seek target: rewrite start= to the seek
+        // position (else Plex restarts at the old start and the target is still
         // past the transcoder's head → re-stalls). Then cache-bust so dash.js
         // re-fetches the MPD and the proxy mints a fresh session.
         const withOffset = Number.isFinite(normalized) && normalized > 0
-          ? withOffsetParam(currentSrc, normalized)
+          ? withStartParam(currentSrc, normalized)
           : currentSrc;
         const nextSrc = appendRefreshParam(withOffset, Date.now());
         try {

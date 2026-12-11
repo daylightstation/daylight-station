@@ -22,7 +22,7 @@ describe('ComposePresentationUseCase', () => {
           source: 'plex',
           title: isAudio ? `Audio Track ${id}` : `Video ${id}`,
           mediaType: isAudio ? 'audio' : 'video',
-          mediaUrl: `/api/v1/proxy/plex/stream/${id}`,
+          mediaUrl: `/api/v1/stream/plex:${id}`,
           duration: 3600, // 1 hour in seconds
           thumbnail: `/api/v1/proxy/plex/thumb/${id}`
         };
@@ -119,7 +119,7 @@ describe('ComposePresentationUseCase', () => {
       it('keeps an HLS playable on a video visual track', async () => {
         mockPlexAdapter.getItem.mockResolvedValueOnce({
           id: 'plex:55854', title: 'Arrival', mediaType: 'hls_video',
-          mediaUrl: '/api/v1/proxy/plex/stream/55854', duration: 6983,
+          mediaUrl: '/api/v1/stream/plex:55854', duration: 6983,
         });
         const result = await useCase.compose(['plex:55854'], {});
         expect(result.visual.type).toBe('video');

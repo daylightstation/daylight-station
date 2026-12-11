@@ -63,7 +63,7 @@ Every other 404 passes through unchanged. `ProxyService` gained the generic
 A genuinely deleted file now also answers 503. Telling the two apart is the
 check endpoint's job, and it answers `missing`.
 
-The stream mint (`GET /api/v1/proxy/plex/stream/:ratingKey`) follows the same rule:
+The stream mint (`GET /api/v1/stream/:contentId`) follows the same rule:
 when Plex could not be asked about the item (its metadata fetch failed, reason
 `transient`) it answers **503** with `retry-after: 10` and `{reason: 'transient',
 retryable: true}`, not 404, so a player or the phone's downloader retries instead of

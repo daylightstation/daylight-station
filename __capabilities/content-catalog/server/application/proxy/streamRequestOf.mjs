@@ -6,7 +6,7 @@
 import { ValidationError } from '#domains/core/errors/index.mjs';
 import { AUTO_QUALITY, normalizePlaybackQuality, qualityIdOf } from '#shared/contracts/media/playbackQuality.mjs';
 
-const CONTENT_ID = /^[a-z][a-z0-9-]*:[^\s\u0000-\u001f]+$/;
+const CONTENT_ID = /^[a-z][a-z0-9-]*:[^\u0000-\u001f]+$/;
 const STREAM_SESSION_ID = /^[A-Za-z0-9-]{8,64}$/;
 const RATE_MIN = 0.5;
 const RATE_MAX = 3;

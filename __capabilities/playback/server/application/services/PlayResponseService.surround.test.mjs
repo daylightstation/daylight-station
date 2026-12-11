@@ -6,7 +6,7 @@ import { PlayResponseService } from "./PlayResponseService.mjs";
 const ITEM = {
   id: 'plex:663134',
   title: 'Beethoven: 3. Sinfonie',
-  mediaUrl: '/api/v1/proxy/plex/stream/663134',
+  mediaUrl: '/api/v1/stream/plex:663134',
   mediaType: 'video',
   duration: 3223,
   resumable: true,
@@ -29,7 +29,7 @@ const PAYLOAD = {
 const EPISODE = {
   id: 'plex:696235',
   title: 'Études, Op. 25',
-  mediaUrl: '/api/v1/proxy/plex/stream/696235',
+  mediaUrl: '/api/v1/stream/plex:696235',
   mediaType: 'video',
   duration: 2016,
   resumable: true,

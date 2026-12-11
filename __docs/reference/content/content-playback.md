@@ -327,7 +327,7 @@ DASH video uses the `<dash-video>` web component (from `dash-video-element`), wh
 **Architecture:**
 
 ```
-<dash-video src="/api/v1/proxy/plex/stream/:ratingKey">
+<dash-video src="/api/v1/stream/plex:<ratingKey>">
   #shadow-root
     <video>  ← inner element, accessed via containerRef.shadowRoot.querySelector('video')
 ```

@@ -22,7 +22,7 @@ function makeAudioPlayable({ ratingKey = '42', mediaKey = '/library/parts/1/file
     localId: ratingKey,
     title: 'Test Track',
     mediaType: 'audio',
-    mediaUrl: `/api/v1/proxy/plex/stream/${ratingKey}`,
+    mediaUrl: `/api/v1/stream/plex:${ratingKey}`,
     duration: 200,
     resumable: false,
     metadata: {
@@ -39,7 +39,7 @@ function makeVideoPlayable({ ratingKey = '1', type = 'movie' } = {}) {
     localId: ratingKey,
     title: 'Test Movie',
     mediaType: 'dash_video',
-    mediaUrl: `/api/v1/proxy/plex/stream/${ratingKey}`,
+    mediaUrl: `/api/v1/stream/plex:${ratingKey}`,
     duration: 5400,
     resumable: true,
     metadata: { type, Media: [{ Part: [{ key: '/parts/1.mkv' }] }] },
@@ -118,7 +118,7 @@ function makeH264OpusPlayable({ ratingKey = '675677' } = {}) {
     localId: ratingKey,
     title: 'Mario Kart Arcade GP',
     mediaType: 'dash_video',
-    mediaUrl: `/api/v1/proxy/plex/stream/${ratingKey}`,
+    mediaUrl: `/api/v1/stream/plex:${ratingKey}`,
     duration: 5478,
     resumable: true,
     metadata: {

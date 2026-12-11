@@ -233,6 +233,17 @@ describe('requestLoggerMiddleware — full paths and polls', () => {
     expect(JSON.stringify(line)).not.toContain('secret');
   });
 
+  test('groups a stream request by its source, not its content id', async () => {
+    const logger = { sampled: vi.fn(), warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() };
+    const app = express();
+    const api = express.Router();
+    api.get('/stream/:contentId', (req, res) => res.status(404).end());
+    app.use('/api/v1', requestLoggerMiddleware({ logger }), api);
+    await request(app).get('/api/v1/stream/plex:694719');
+    const line = logger.warn.mock.calls.find(([e]) => e === 'http.response')[1];
+    expect(line).toMatchObject({ path: '/api/v1/stream/plex:694719', route: '/stream/plex:*' });
+  });
+
   test('sends a successful poll to the aggregate only, with status left out of it', async () => {
     const { app, logger } = mounted();
     await request(app).get('/api/v1/supervision/bootstrap');

@@ -3,9 +3,7 @@ import { asyncHandler, errorHandlerMiddleware } from '#system/http/middleware/in
 import { statLocalFileResource, streamMediaResourceWithRanges } from '#system/http/streamFile.mjs';
 import { sendPlaceholderSvg } from '#system/proxy/placeholders.mjs';
 import { splatPath } from '#api/utils/wildcard.mjs';
-import { parseStreamParams } from '#shared-contracts/media/playerFeatures.mjs';
 import { parseSidecarParams } from '#shared-contracts/media/subtitles.mjs';
-import { normalizePlaybackQuality } from '#shared-contracts/media/playbackQuality.mjs';
 
 const LONG_CACHE = 'public, max-age=31536000';
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
@@ -56,7 +54,6 @@ export function createProxyRouter(config = {}) {
   const router = express.Router();
   const {
     proxyMediaService,
-    mintPlaybackStream,
     getSubtitleSidecar = null,
     compositeHeroService,
     remoteThumbnailService = null,
@@ -238,36 +235,6 @@ export function createProxyRouter(config = {}) {
       'X-Frame-Options': 'DENY',
       'Access-Control-Allow-Origin': '*',
     });
-  }));
-
-  router.get('/plex/stream/:ratingKey', asyncHandler(async (req, res) => {
-    const ratingKey = req.params.ratingKey;
-    const startOffset = Number.parseInt(req.query.offset) || 0;
-    const session = typeof req.query.session === 'string' && req.query.session
-      ? req.query.session
-      : null;
-    // RQ-STEER-14: the person's audio/subtitle choice, when the stream URL carries one.
-    const tracks = parseStreamParams(req.query);
-    const caps = normalizePlaybackQuality(req.query);
-    const result = await mintPlaybackStream.execute({ contentId: `plex:${ratingKey}`, startSec: startOffset, session, caps, ...(tracks ? { tracks } : {}) });
-    if (result.kind === 'unsupported') {
-      return res.status(404).json({ error: 'Plex adapter not configured' });
-    }
-    // A failure reaching Plex (its metadata could not be fetched) is not "this item
-    // does not exist": say try again, so a downloader or player retries rather than
-    // marking the track gone from the library.
-    if (result.kind === 'transient') {
-      res.set('Retry-After', '10');
-      return res.status(503).json({ error: 'Media server did not answer', ratingKey, reason: 'transient', retryable: true });
-    }
-    if (result.kind === 'not_found') {
-      return res.status(404).json({
-        error: 'Could not generate stream URL',
-        ratingKey,
-        reason: result.reason,
-      });
-    }
-    return res.redirect(result.url);
   }));
 
   // A text subtitle stream as WebVTT (sidecar), drawn by the Player over the

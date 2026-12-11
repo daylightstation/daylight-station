@@ -9,13 +9,13 @@ describe('Playable capability', () => {
       source: 'plex',
       title: 'Movie',
       mediaType: 'video',
-      mediaUrl: '/proxy/plex/stream/12345',
+      mediaUrl: '/api/v1/stream/plex:12345',
       duration: 7200,
       resumable: true
     });
 
     expect(item.mediaType).toBe('video');
-    expect(item.mediaUrl).toBe('/proxy/plex/stream/12345');
+    expect(item.mediaUrl).toBe('/api/v1/stream/plex:12345');
     expect(item.duration).toBe(7200);
     expect(item.resumable).toBe(true);
   });
@@ -40,7 +40,7 @@ describe('Playable capability', () => {
       source: 'plex',
       title: 'Movie',
       mediaType: 'video',
-      mediaUrl: '/proxy/plex/stream/12345',
+      mediaUrl: '/api/v1/stream/plex:12345',
       duration: 7200,
       resumable: true,
       resumePosition: 3600
@@ -56,7 +56,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         duration: 7200,
         resumable: false,
         resumePosition: 3600
@@ -71,7 +71,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         resumable: true,
         resumePosition: 3600
       });
@@ -85,7 +85,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         duration: null,
         resumable: true,
         resumePosition: 3600
@@ -100,7 +100,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         duration: 7200,
         resumable: true
       });
@@ -114,7 +114,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         duration: 7200,
         resumable: true,
         resumePosition: null
@@ -129,7 +129,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         duration: 7200,
         resumable: true,
         resumePosition: 3600
@@ -144,7 +144,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         duration: 7200,
         resumable: true,
         resumePosition: 0
@@ -159,7 +159,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         duration: 7200,
         resumable: true,
         resumePosition: 7200
@@ -176,7 +176,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         duration: 7200,
         resumable: true
       });
@@ -190,7 +190,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         duration: 7200,
         resumable: true,
         playbackRate: 1.5
@@ -207,7 +207,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         resumable: true
       });
 
@@ -220,7 +220,7 @@ describe('Playable capability', () => {
         source: 'plex',
         title: 'Movie',
         mediaType: 'video',
-        mediaUrl: '/proxy/plex/stream/12345',
+        mediaUrl: '/api/v1/stream/plex:12345',
         duration: 7200,
         resumable: true
       });

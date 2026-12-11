@@ -74,7 +74,7 @@ describe('SinglePlayer Collection Expansion Logic', () => {
         const videoInfo = {
           title: 'Movie',
           mediaType: 'video',
-          mediaUrl: '/proxy/plex/stream/12345'
+          mediaUrl: '/api/v1/stream/plex:12345'
         };
         expect(isPlayable(videoInfo)).toBe(true);
       });
@@ -83,7 +83,7 @@ describe('SinglePlayer Collection Expansion Logic', () => {
         const dashInfo = {
           title: 'Movie (DASH)',
           mediaType: 'dash_video',
-          mediaUrl: '/proxy/plex/stream/12345/dash'
+          mediaUrl: '/api/v1/stream/plex:12345/dash'
         };
         expect(isPlayable(dashInfo)).toBe(true);
       });

@@ -30,7 +30,7 @@ function makePlexPlayable(ratingKey = RATING_KEY) {
     localId: String(ratingKey),
     title: 'Test',
     mediaType: 'audio',
-    mediaUrl: `/api/v1/proxy/plex/stream/${ratingKey}`,
+    mediaUrl: `/api/v1/stream/plex:${ratingKey}`,
     duration: 200,
     resumable: false,
     metadata: { type: 'track', Media: [{ Part: [{ key: '/p/1.mp3' }] }] },

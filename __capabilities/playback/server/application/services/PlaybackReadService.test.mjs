@@ -19,7 +19,7 @@ import { PlayResponseService } from "./PlayResponseService.mjs";
 const episode = (n, percent) => ({
   id: `plex:69623${3 + n}`,
   title: `Episode ${n}`,
-  mediaUrl: `/api/v1/proxy/plex/stream/69623${3 + n}`,
+  mediaUrl: `/api/v1/stream/plex:69623${3 + n}`,
   duration: 1800,
   percent,
 });

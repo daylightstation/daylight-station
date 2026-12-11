@@ -110,7 +110,7 @@ test('[RELY.5a/AC4] laptop: a skip the steered screen makes on its own is report
   const receiver = await openReceiver(context, request);
   // The screen's own network hands back something its audio element cannot play for Faith
   // (the failure happens on the screen, not on the sender).
-  await receiver.route('**/api/v1/proxy/plex/stream/584614**', (route) => route.fulfill({
+  await receiver.route('**/api/v1/stream/plex:584614**', (route) => route.fulfill({
     status: 415, contentType: 'text/plain', body: 'Unsupported Media Type',
   }));
   await openMedia(page);

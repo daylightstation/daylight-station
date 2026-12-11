@@ -44,15 +44,17 @@ const isPoll = (fullPath) => POLL_PATHS.some((re) => re.test(fullPath));
  *
  * The sampler buckets string fields but keeps at most 20 distinct values per
  * field before collapsing the rest into `__other__`, and raw paths carry ids
- * (`/proxy/plex/stream/694719`), so an aggregate keyed on `path` would be
+ * (`/stream/plex:694719`), so an aggregate keyed on `path` would be
  * almost entirely `__other__` — the storm's shape lost precisely when it
- * matters. The first two segments are stable enough to count.
+ * matters. The first two segments are stable enough to count, once a content
+ * id among them is cut to its source (`/stream/plex:*`).
  *
  * @param {string} p
  * @returns {string}
  */
 function routeGroup(p) {
-  const parts = String(p || '/').split('/').filter(Boolean).slice(0, 2);
+  const parts = String(p || '/').split('/').filter(Boolean).slice(0, 2)
+    .map((part) => (/^[a-z][a-z0-9-]*:./.test(part) ? `${part.slice(0, part.indexOf(':'))}:*` : part));
   return parts.length ? `/${parts.join('/')}` : '/';
 }
 

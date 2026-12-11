@@ -1550,7 +1550,7 @@ export class PlexAdapter {
       localId: String(item.ratingKey),
       title: mergedE?.title || item.title || item.titleSort || `[${item.type || 'Untitled'}]`,
       mediaType: directPart ? 'video' : this._determineMediaType(item.type),
-      mediaUrl: directPart ? `${this.proxyPath}${directPart}` : `/api/v1/proxy/plex/stream/${item.ratingKey}`,
+      mediaUrl: directPart ? `${this.proxyPath}${directPart}` : `/api/v1/stream/plex:${item.ratingKey}`,
       duration: item.duration ? Math.floor(item.duration / 1000) : null,
       // Video resumes; so does long audio (a talk, a lecture, an audiobook chapter): the
       // same 20-minute line the phone and the car use for long-form. Songs start over.
@@ -2408,7 +2408,7 @@ export class PlexAdapter {
    * details (rating key, raw Media metadata, type) from the entity itself
    * rather than asking callers to know Plex internals.
    *
-   * For HTTP routes that only have a rating-key string (e.g. /plex/stream/:id),
+   * For callers that only have a rating-key string,
    * use {@link getMediaUrl} which fetches the item first.
    *
    * For video: uses the decision API to authorize the session, then returns
@@ -2852,7 +2852,7 @@ export class PlexAdapter {
       || quality.maxResolution != null || quality.maxVideoBitrate != null)) return contentTimeline ? { contentTimeline, ...conversion } : {};
     const mediaType = this._determineMediaType(item.metadata?.type ?? item.type);
     if (!['video', 'hls_video', 'dash_video'].includes(mediaType)) return {};
-    return { mediaUrl: `${this.proxyPath}/stream/${item.localId}`, mediaType, format: mediaType, contentTimeline, ...conversion };
+    return { mediaUrl: `/api/v1/stream/plex:${item.localId}`, mediaType, format: mediaType, contentTimeline, ...conversion };
   }
 
   /**
@@ -3411,7 +3411,7 @@ export class PlexAdapter {
       localId: String(item.ratingKey),
       title: item.title || '[Untitled]',
       mediaType: 'audio',
-      mediaUrl: `/api/v1/proxy/plex/stream/${item.ratingKey}`,
+      mediaUrl: `/api/v1/stream/plex:${item.ratingKey}`,
       resumable: false,
       thumbnail: thumbPath ? `${this.proxyPath}${thumbPath}` : null,
       metadata: {
@@ -3449,7 +3449,7 @@ export class PlexAdapter {
       localId: String(item.ratingKey),
       title: item.title || '[Untitled]',
       mediaType: 'video',
-      mediaUrl: `/api/v1/proxy/plex/stream/${item.ratingKey}`,
+      mediaUrl: `/api/v1/stream/plex:${item.ratingKey}`,
       resumable: true,
       thumbnail: thumbPath ? `${this.proxyPath}${thumbPath}` : null,
       metadata: {

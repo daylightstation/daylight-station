@@ -337,10 +337,10 @@ describe('useQueueController re-fetches after remount (signature cache carryover
 describe('useQueueController with a clip query', () => {
   const CLIPS = [
     { id: 'plex:1001#1', contentId: 'plex:1001#1', title: 'Opening Carol', format: 'video', mediaType: 'video',
-      mediaUrl: '/api/v1/proxy/plex/stream/1001', segment: { start: 10, end: 200 }, surroundPart: 0,
+      mediaUrl: '/api/v1/stream/plex:1001', segment: { start: 10, end: 200 }, surroundPart: 0,
       surround: { id: 'test-hall', piece: { title: 'Winter Concert' } } },
     { id: 'plex:1002#2', contentId: 'plex:1002#2', title: 'Snow Song', format: 'video', mediaType: 'video',
-      mediaUrl: '/api/v1/proxy/plex/stream/1002', segment: { start: 160, end: 300 }, surroundPart: 0,
+      mediaUrl: '/api/v1/stream/plex:1002', segment: { start: 160, end: 300 }, surroundPart: 0,
       surround: { id: 'test-hall', piece: { title: 'Snow Concert' } } },
   ];
 

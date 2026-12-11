@@ -29,7 +29,7 @@ describe('List API Router', () => {
         metadata: { itemCount: 2 }
       }),
       resolvePlayables: vi.fn().mockResolvedValue([
-        { id: 'plex:12345', title: 'Show One', mediaUrl: '/proxy/plex/stream/12345' },
+        { id: 'plex:12345', title: 'Show One', mediaUrl: '/api/v1/stream/plex:12345' },
         { id: 'talk:general/talk1', title: 'Talk One', mediaUrl: '/proxy/local-content/stream/talk/general/talk1' }
       ])
     };
@@ -46,8 +46,8 @@ describe('List API Router', () => {
         thumbnail: '/proxy/plex/thumb/12345'
       }),
       resolvePlayables: vi.fn().mockResolvedValue([
-        { id: 'plex:12345', title: 'Episode 1', mediaUrl: '/proxy/plex/stream/12345' },
-        { id: 'plex:12346', title: 'Episode 2', mediaUrl: '/proxy/plex/stream/12346' }
+        { id: 'plex:12345', title: 'Episode 1', mediaUrl: '/api/v1/stream/plex:12345' },
+        { id: 'plex:12346', title: 'Episode 2', mediaUrl: '/api/v1/stream/plex:12346' }
       ])
     };
 

@@ -56,7 +56,7 @@ function makeApp({ random = () => 0.3 } = {}) {
     describePlayback: () => ({ contentTimeline: { rendererStartSeconds: 0, contentStartSeconds: 0 } }),
     getItem: vi.fn(async (localId) => ({
       id: `plex:${localId}`, source: 'plex', localId, title: `Full ${localId}`,
-      mediaType: 'video', mediaUrl: `/api/v1/proxy/plex/stream/${localId}`,
+      mediaType: 'video', mediaUrl: `/api/v1/stream/plex:${localId}`,
       duration: 5000, resumable: true, thumbnail: `/thumb/${localId}`, metadata: { type: 'movie' },
     })),
   };
@@ -103,7 +103,7 @@ describe('queueing a surround-segments query', () => {
       expect(item.duration).toBe(5000);
       expect(item.contentTimeline).toMatchObject({ rendererStartSeconds: 0, contentStartSeconds: 0, expectedEndSeconds: 5000 });
       expect(item.surround?.piece?.title).toBe(`Concert ${recording}`);
-      expect(item.mediaUrl).toBe(`/api/v1/proxy/plex/stream/${recording.slice(5)}`);
+      expect(item.mediaUrl).toBe(`/api/v1/stream/plex:${recording.slice(5)}`);
       expect(item.subtitle).toMatch(/Concert \(\d{4}\)$/);
     }
     // lookup(recordingId, title, item): the item lets the store check the maker (7bf0788b27).

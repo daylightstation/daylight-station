@@ -49,7 +49,7 @@ describe('which elements can be leveled (Web Audio mutes a cross-origin source)'
   const el = (src) => ({ currentSrc: src, src, crossOrigin: null });
 
   it('a same-origin URL, a relative proxy path, or an MSE blob of this page', () => {
-    expect(canLevelElement(el('https://daylight.example/api/v1/proxy/plex/stream/1'), page)).toEqual({ ok: true });
+    expect(canLevelElement(el('https://daylight.example/api/v1/stream/plex:1'), page)).toEqual({ ok: true });
     expect(canLevelElement(el('/api/v1/share/jobs/s1/media'), page)).toEqual({ ok: true });
     expect(canLevelElement(el('blob:https://daylight.example/1b2c'), page)).toEqual({ ok: true });
   });
@@ -117,7 +117,7 @@ function fakeAudio({ state = 'running', sample = 0.05 } = {}) {
 }
 
 const page = 'https://daylight.example/screen/office';
-const media = (src = 'https://daylight.example/api/v1/proxy/plex/stream/1') => {
+const media = (src = 'https://daylight.example/api/v1/stream/plex:1') => {
   const handlers = {};
   return { currentSrc: src, src, crossOrigin: null, paused: false, muted: false, volume: 1,
     addEventListener: vi.fn((k, fn) => { (handlers[k] ||= []).push(fn); }),
@@ -168,7 +168,7 @@ describe('the leveling graph', () => {
     const a = fakeAudio();
     const { l } = leveler(a);
     const programme = media();
-    const brief = media('https://daylight.example/api/v1/proxy/plex/stream/2');
+    const brief = media('https://daylight.example/api/v1/stream/plex:2');
     await l.attach(programme, { contentId: 'plex:1' });
     await l.attach(brief, { contentId: 'plex:2' });
     const pSource = sourceOf(a.made, programme);

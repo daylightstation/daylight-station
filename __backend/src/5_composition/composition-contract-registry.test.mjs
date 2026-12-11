@@ -553,7 +553,7 @@ const contracts = [
           incidentId: 'contract-1', contentId: 'plex:9', display: 'garage', kind: 'floor',
           rung: { maxResolution: '480', maxVideoBitrate: 2000 },
         });
-        const describeItem = vi.fn(() => ({ mediaUrl: '/api/v1/proxy/plex/stream/9', mediaType: 'dash_video' }));
+        const describeItem = vi.fn(() => ({ mediaUrl: '/api/v1/stream/plex:9', mediaType: 'dash_video' }));
         const { playbackReadService } = createPlaybackReadOperations({
           contentCatalog: { getItem: async () => ({ id: 'plex:9', title: 'x', mediaType: 'dash_video' }), progressNamespace: async () => 'plex', describeItem },
           contentIdResolver: { resolve: () => ({ source: 'plex', localId: '9' }) },
