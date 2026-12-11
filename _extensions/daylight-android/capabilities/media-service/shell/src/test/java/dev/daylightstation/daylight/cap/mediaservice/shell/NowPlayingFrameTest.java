@@ -404,4 +404,37 @@ public class NowPlayingFrameTest {
         assertFalse("nothing re-runs it on layout", src.contains("main.post(this::placeLeftover)"));
         assertTrue(body.contains("new LinearLayout.LayoutParams(-1, -2, 0)") && body.contains("new LinearLayout.LayoutParams(-1, 0, 1)"));
     }
+
+    /**
+     * phone 371: an episode's description fills the leftover under its block. The box's height is its weight's; the
+     * lines are what fits over the status line's reserved slot and 8 dp under the title. Under two lines it hides.
+     */
+    @Test public void theDescriptionTakesTheLinesThatFit() {
+        int line = 60, status = 54, gap = 24;
+        assertEquals(0, NowPlayingFrame.descriptionLines(0, status, gap, line));
+        assertEquals("one line fits: hidden", 0, NowPlayingFrame.descriptionLines(status + gap + line, status, gap, line));
+        assertEquals(2, NowPlayingFrame.descriptionLines(status + gap + 2 * line, status, gap, line));
+        assertEquals(2, NowPlayingFrame.descriptionLines(status + gap + 3 * line - 1, status, gap, line));
+        assertEquals(7, NowPlayingFrame.descriptionLines(status + gap + 7 * line + 30, status, gap, line));
+        assertEquals(0, NowPlayingFrame.descriptionLines(900, status, gap, 0));
+        assertEquals("only an episode under its media", true, NowPlayingFrame.describes(NowPlayingFrame.Face.EPISODE, true));
+        assertFalse(NowPlayingFrame.describes(NowPlayingFrame.Face.EPISODE, false));
+        assertFalse(NowPlayingFrame.describes(NowPlayingFrame.Face.MUSIC, true));
+        assertFalse(NowPlayingFrame.describes(NowPlayingFrame.Face.SPOKEN, true));
+    }
+
+    /** Fitting the description never sizes its box: no description code sets the leftover's params. */
+    @Test public void theDescriptionNeverSizesItsBox() throws Exception {
+        String src = activity();
+        int at = src.indexOf("private void fitDescription(");
+        assertTrue(at > 0);
+        String body = src.substring(at, src.indexOf("\n    }\n", at));
+        assertFalse(body.contains("leftoverBelow.setLayoutParams"));
+        assertFalse(body.contains("getLayoutParams()"));
+        assertTrue("it hides inside the box: GONE, no size", body.contains("View.GONE"));
+        int ask = src.indexOf("private void askDescription(");
+        String asking = src.substring(ask, src.indexOf("\n    }\n", ask));
+        assertFalse(asking.contains("setLayoutParams"));
+        assertTrue("asked once per item", asking.contains("descriptionFor"));
+    }
 }

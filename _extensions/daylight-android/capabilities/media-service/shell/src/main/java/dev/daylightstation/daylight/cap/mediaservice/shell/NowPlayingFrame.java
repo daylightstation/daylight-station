@@ -344,6 +344,22 @@ final class NowPlayingFrame {
         return h;
     }
 
+    // ── an episode's description (phone 371) ──
+
+    /**
+     * The description's lines in the leftover under an episode's block: what fits a box {@code boxPx} tall (its
+     * weight's, never its content's) over the status line's reserved slot and {@code gapPx} under the title. Fewer
+     * than two is none: the description hides inside the box.
+     */
+    static int descriptionLines(int boxPx, int statusReservePx, int gapPx, int lineHeightPx) {
+        if (lineHeightPx <= 0) return 0;
+        int n = Math.max(0, boxPx - statusReservePx - gapPx) / lineHeightPx;
+        return n < 2 ? 0 : n;
+    }
+
+    /** Only an episode (or a lecture) with its leftover under the block shows its description; music and books do not. */
+    static boolean describes(Face f, boolean under) { return under && f == Face.EPISODE; }
+
     // ── the status line's place (phone 369) ──
 
     /** The text stage's compact transport (CompactTransport): its bar row and its button row (the 64 dp play). */

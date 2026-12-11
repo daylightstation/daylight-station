@@ -1471,6 +1471,14 @@ and How This Course Will Help
   sized the spacer in px, which fed back through the stage's weight and shook every frame. The context line is 12 dp under the media (`GAP_UNDER_MEDIA_DP`), and the status
   line lies over the spacer's foot, 8 dp over the bar. `np.frame` logs "context", "section" and
   "title" for an episode. Other faces keep the leftover above the block.
+- **The description** (phone 371) fills that leftover. It is the episode's summary from home's
+  video about, asked once per item and never in a loop; with none, nothing shows. It sits at the
+  leftover's top, 8 dp under the title, 15 sp muted, ending in an ellipsis. Its line count is what
+  fits the leftover's height (its weight's, never its content's) over the status line's slot,
+  which is reserved even when the status is empty (`NowPlayingFrame.descriptionLines`). Under two
+  lines it is hidden inside the box, and the box's size never changes. A tap opens the episode's
+  own page (not the season's); a long text reads on there, with no inline expand. Episodes only
+  (`NowPlayingFrame.describes`). `np.frame` logs "description" and its lines.
 - **The bottom row's WHERE chip** does not repeat the header. The header is the VIEW (whose session
   this is), so on a screen's view the chip reads **Move ▾** with the cast icon and opens the grouped
   where picker (`NowPlayingFrame.whereChipName`). This phone's own player keeps "This phone" there.

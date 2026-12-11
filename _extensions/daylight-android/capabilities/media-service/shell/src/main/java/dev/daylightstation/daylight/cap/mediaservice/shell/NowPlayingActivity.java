@@ -3164,6 +3164,62 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             lp.bottomMargin = dp(NowPlayingFrame.GAP_BLOCK_BAR_DP);
             home.addView(status, lp);
         }
+        fitDescription();
+    }
+
+    /** The episode's description in the leftover (phone 371): home's about summary, asked once per item. */
+    private TextView description;
+    private String descriptionText = "", descriptionFor = "";
+
+    /**
+     * The description's lines: what fits the leftover's height (its weight's) over the status line's reserved slot
+     * (its line and the 8 dp to the bar, kept even when it says nothing) and 8 dp under the title; under two lines
+     * it is GONE inside the box. It sets the description's lines only, never the box's size.
+     */
+    private void fitDescription() {
+        if (description == null || leftoverBelow == null || status == null) return;
+        boolean shows = NowPlayingFrame.describes(detailFace, Boolean.TRUE.equals(leftoverUnder)) && !descriptionText.isEmpty();
+        int lines = shows ? NowPlayingFrame.descriptionLines(leftoverBelow.getHeight(),
+                status.getLineHeight() + dp(NowPlayingFrame.GAP_BLOCK_BAR_DP), dp(8), description.getLineHeight()) : 0;
+        if (lines == 0) {
+            if (description.getVisibility() != View.GONE) description.setVisibility(View.GONE);
+            return;
+        }
+        if (!TextUtils.equals(description.getText(), descriptionText)) description.setText(descriptionText);
+        if (description.getMaxLines() != lines) description.setMaxLines(lines);
+        if (description.getVisibility() != View.VISIBLE) description.setVisibility(View.VISIBLE);
+    }
+
+    /** Asks home once for the playing episode's summary (the payload's video about); nothing shows when it has none. */
+    private void askDescription(String cid) {
+        if (cid == null || cid.isEmpty() || cid.equals(descriptionFor)) return;
+        descriptionFor = cid;
+        descriptionText = "";
+        fitDescription();
+        detailIo.execute(() -> {
+            String got = "";
+            try {
+                JSONObject about = new JSONObject(media.aboutVideo(cid, 4000)).optJSONObject("about");
+                got = about == null ? "" : about.optString("summary", "").trim().replaceAll("\\s+", " ");
+            } catch (Exception none) { /* no description: nothing shows */ }
+            final String words = got;
+            main.post(() -> {
+                if (isFinishing() || !cid.equals(descriptionFor)) return;
+                descriptionText = words;
+                fitDescription();
+            });
+        });
+    }
+
+    /** The playing episode's own page (not its season's): its id within its season, as a season page opens it. */
+    private void openEpisodePage() {
+        if (descriptionFor.isEmpty()) return;
+        String season = namesContext == null ? "" : namesContext.seasonId;
+        String id = "p:" + descriptionFor + (season.isEmpty() ? "" : "|" + season);
+        CharSequence name = title == null ? "" : title.getText();
+        note("player.view-context", "level", "episode", "target", remote() ? "screen" : "local");
+        if (remote()) BrowseActivity.openOn(this, id, "episode", name.toString(), "", target, targetName);
+        else BrowseActivity.open(this, "level", id, "episode", name.toString(), "", "");
     }
 
     /** What placeLeftover last set (null: not yet, or the panes reset the params). */
@@ -3568,6 +3624,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             albumLine.setText(parts.section);
             albumLine.setVisibility(parts.split() ? View.VISIBLE : View.GONE);
             setLinks(block);
+            MediaItem playing = controller == null ? null : controller.getCurrentMediaItem();
+            askDescription(playing == null ? "" : BrowseActivity.contentIdOf(playing.mediaId));
             return;
         }
         if (albumLine.getVisibility() == View.GONE) albumLine.setVisibility(View.INVISIBLE);
@@ -7160,9 +7218,24 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         pad.setVisibility(View.GONE);
         controlZone.addView(pad, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
         // An episode's leftover (phone 370): under its block, so the context line sits 12 dp under the media.
-        leftoverBelow = new FrameLayout(this);
+        leftoverBelow = new FrameLayout(this) {
+            // Its height is its weight's, never its content's: the description's lines follow it (fitDescription).
+            @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+                super.onSizeChanged(w, h, ow, oh);
+                if (h != oh) post(NowPlayingActivity.this::fitDescription);
+            }
+        };
         leftoverBelow.setClipChildren(false);
         deck.addView(leftoverBelow, new LinearLayout.LayoutParams(-1, 0));
+        // An episode's description at the leftover's top, 8 dp under the title (phone 371); a tap opens the episode's page.
+        description = line();
+        description.setEllipsize(TextUtils.TruncateAt.END);
+        description.setVisibility(View.GONE);
+        description.setOnClickListener(v -> openEpisodePage());
+        UiTelemetry.tag(description, "player.description");
+        FrameLayout.LayoutParams descLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.START);
+        descLp.topMargin = dp(8);
+        leftoverBelow.addView(description, descLp);
         deck.addView(controlZone, new LinearLayout.LayoutParams(-1, -2));
 
         strip = buildStrip();
@@ -7200,6 +7273,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             parts.put("context", artistLine);
             if (albumLine.getVisibility() == View.VISIBLE) parts.put("section", albumLine);
             parts.put("title", title);
+            if (description != null && description.getVisibility() == View.VISIBLE) parts.put("description", description);
         }
         parts.put("status", status);
         parts.put("bar", wave);
@@ -7225,6 +7299,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         for (java.util.Map.Entry<String, int[]> e : frameNow().entrySet()) {
             line.append(" | ").append(e.getKey()).append(' ').append(e.getValue()[0]).append('+').append(e.getValue()[1]);
             try { ev.put(e.getKey(), e.getValue()[0] + "+" + e.getValue()[1]); } catch (org.json.JSONException ignored) { }
+        }
+        if (description != null && description.getVisibility() == View.VISIBLE) {
+            line.append(" | description lines ").append(description.getMaxLines());
+            try { ev.put("description lines", description.getMaxLines()); } catch (org.json.JSONException ignored) { }
         }
         Log.i(TAG, line.toString());
         try { UiTelemetry.event("NowPlaying", "np.frame", ev.put("when", when).put("kind", kind())); } catch (org.json.JSONException ignored) { }
@@ -7521,6 +7599,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         wave.setScaleColor(t.inkMuted);
         npStyle(title, NowPlayingFrame.TITLE_SP, t.ink, true);
         styleFaceLines(detailFace == null ? NowPlayingFrame.Face.MUSIC : detailFace);
+        if (description != null) npStyle(description, NowPlayingFrame.SECONDARY_SP, t.inkMuted, false);
         if (chapterLine != null) npStyle(chapterLine, NowPlayingFrame.META_SP, t.ink, false);
         if (rail != null) rail.setColors(t.ink, t.primary);
         npStyle(qualityLine, NowPlayingFrame.META_SP, t.inkMuted, false);
