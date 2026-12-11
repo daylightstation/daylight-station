@@ -1572,6 +1572,17 @@ Music, as built:
   (or a text item's Text). No device button on this phone's own player: the header is its WHERE. A screen's
   view has Move as the fourth when there are no lyrics, else ⋮'s "Move to another device". Shuffle and
   repeat that are on are tinted and carry a 4 dp dot.
+- **Phone 372 (the owner: "centered", "the cover could be larger").** The first cut gave the cover 164 dp
+  of a 328 dp width: the leftover under the words was weighted and won over the stage, and the deck was
+  measured with that weight in it. Audio in one column is now a fixed stack with no leftover anywhere: the
+  cover 12 dp under the header, centred; 16 dp to the context line, 4 to the work, 2 to the title, 4 to the
+  artist, then a 20 dp slot (the status line, centred) to the bar. Every line is centred. The block keeps
+  context + work + two title lines + artist (`NowPlayingFrame.musicStackPx`) from the first frame, its words
+  on its foot, so an absent or late line leaves room above the context line and the bar never moves (the
+  +20 dp shift). The cover's side is min(width − 32 dp, what the deck leaves), decided in the same measure
+  pass; past the width cap the player centres, so the slack is split above the cover and under the bottom
+  row. On a 360 x 780 dp phone the cover is about 227 dp. The music lines are tappable at their text's
+  height, not 48 dp rows. The "settled" frame is not logged while the sheet is being dragged down.
 - `np.frame` names the box "cover" (not "media") for an inset picture, adds "cover square", and logs the
   music lines: context, work, title, artist.
 

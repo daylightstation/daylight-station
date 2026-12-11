@@ -215,6 +215,24 @@ public class NowPlayingFrameTest {
         assertTrue(body.contains("tick(v)"));
     }
 
+    /**
+     * Music (phone 372): centred, a fixed stack under the cover with no leftover in it; the slack (only past the
+     * width cap) goes above the cover and under the deck (the player centred); the block is reserved from the first
+     * frame and bottom-anchored, so a late or absent line never moves the bar.
+     */
+    @Test public void musicIsAFixedCentredStack() throws Exception {
+        String src = activity();
+        int at = src.indexOf("private void placeLeftover()");
+        String body = src.substring(at, src.indexOf("\n    }\n", at));
+        assertTrue(body.contains("player.setGravity(audio ? Gravity.CENTER_VERTICAL : Gravity.TOP)"));
+        assertTrue(body.contains("NowPlayingFrame.MUSIC_OVER_BAR_DP"));
+        assertTrue(src.contains("NowPlayingFrame.musicStackPx("));
+        assertTrue(src.contains("Gravity.CENTER_HORIZONTAL"));
+        assertTrue(src.contains("View.TEXT_ALIGNMENT_CENTER"));
+        int s = src.indexOf("logFrame(\"settled\")");
+        assertTrue("no settled frame mid-dismissal", src.substring(s - 120, s).contains("dismissDragging"));
+    }
+
     /** No marquee anywhere on Now playing: a title is two lines at most with an ellipsis (phone 371). */
     @Test public void noMarquee() throws Exception {
         String src = activity();
@@ -452,8 +470,8 @@ public class NowPlayingFrameTest {
         String body = src.substring(at, src.indexOf("\n    }\n", at));
         for (String measure : new String[] { "getLocationOnScreen", "getHeight()", "getTop()", "getBottom()", "getMeasured" })
             assertFalse("placeLeftover reads " + measure, body.contains(measure));
-        assertTrue("idempotent: nothing set unless the mode flips", body.contains("if (leftoverUnder != null && leftoverUnder == under) return;"));
-        int guard = body.indexOf("leftoverUnder == under) return;");
+        assertTrue("idempotent: nothing set unless the mode flips", body.contains("if (leftoverMode == mode) return;"));
+        int guard = body.indexOf("leftoverMode == mode) return;");
         assertTrue("the guard comes before any params are set", guard > 0 && guard < body.indexOf("setLayoutParams"));
         assertFalse("nothing re-runs it on layout", src.contains("main.post(this::placeLeftover)"));
         assertTrue(body.contains("new LinearLayout.LayoutParams(-1, -2, 0)") && body.contains("new LinearLayout.LayoutParams(-1, 0, 1)"));

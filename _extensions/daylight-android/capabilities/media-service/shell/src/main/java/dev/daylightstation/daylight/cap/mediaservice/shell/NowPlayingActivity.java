@@ -2012,6 +2012,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             }
             // Two panes put the deck back beside the text: the status line goes with it (placeStatus); one column, under the times.
             leftoverUnder = null;
+        leftoverMode = -1;
             render();
         }
         // The text has the main pane in two panes (no header or compact transport of its own then).
@@ -3149,30 +3150,42 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      */
     private void placeLeftover() {
         if (leftoverBelow == null || block == null || status == null || stageBox == null || deck == null) return;
-        // Every kind (phone 371): the leftover under the words, by weights. An inset cover's square is what the
-        // words and the transport leave (AspectFrame's reserve), so a short screen never pushes the bar off.
-        boolean under = stage == Stage.ART && oneColumn() && deck.getParent() == player;
-        if (leftoverUnder != null && leftoverUnder == under) return;
+        // Video, one column: the leftover under the words, by weights (phone 371). Audio, one column (phone 372): a
+        // fixed stack, no leftover anywhere in it; the cover's square is what the deck leaves (AspectFrame's
+        // reserve, this measure pass), and past the width cap the player centres, so the slack is split above the
+        // cover and under the deck, never between lines.
+        boolean one = stage == Stage.ART && oneColumn() && deck.getParent() == player;
+        boolean audio = one && !MediaShape.fullBleed(mediaContent());
+        int mode = !one ? 0 : audio ? 2 : 1;
+        if (leftoverMode == mode) return;
+        leftoverMode = mode;
+        boolean under = mode == 1;
         leftoverUnder = under;
-        if (artFrame != null) artFrame.setReserve(under ? deck : null, dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP));
+        if (artFrame != null) artFrame.setReserve(one ? deck : null, under ? dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP) : 0);
+        player.setGravity(audio ? Gravity.CENTER_VERTICAL : Gravity.TOP);
         if (deck.getParent() == player) {
-            stageBox.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, -2, 0) : new LinearLayout.LayoutParams(-1, 0, 1));
+            stageBox.setLayoutParams(one ? new LinearLayout.LayoutParams(-1, -2, 0) : new LinearLayout.LayoutParams(-1, 0, 1));
             deck.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, -2));
         }
-        leftoverBelow.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1) : new LinearLayout.LayoutParams(-1, 0, 0));
+        leftoverBelow.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1)
+                : new LinearLayout.LayoutParams(-1, audio ? dp(NowPlayingFrame.MUSIC_OVER_BAR_DP) : 0, 0));
         LinearLayout.LayoutParams blockLp = new LinearLayout.LayoutParams(-1, -2);
-        blockLp.topMargin = under ? dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP) : 0;
+        blockLp.topMargin = under ? dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP) : audio ? dp(NowPlayingFrame.MUSIC_UNDER_COVER_DP) : 0;
         block.setLayoutParams(blockLp);
-        block.setGravity(under ? Gravity.TOP : Gravity.BOTTOM);
-        ViewGroup home = under ? leftoverBelow : stageBox;
-        if (status.getParent() != home) {
-            ((ViewGroup) status.getParent()).removeView(status);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START);
-            lp.bottomMargin = dp(NowPlayingFrame.GAP_BLOCK_BAR_DP);
-            home.addView(status, lp);
-        }
+        block.setGravity(under ? Gravity.TOP : Gravity.BOTTOM | (audio ? Gravity.CENTER_HORIZONTAL : Gravity.START));
+        ViewGroup home = under || audio ? leftoverBelow : stageBox;
+        if (status.getParent() != home) ((ViewGroup) status.getParent()).removeView(status);
+        // Audio: the status line in the 20 dp between the artist and the bar, centred; else over the leftover's foot.
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, audio ? Gravity.CENTER : Gravity.BOTTOM | Gravity.START);
+        lp.bottomMargin = audio ? 0 : dp(NowPlayingFrame.GAP_BLOCK_BAR_DP);
+        if (status.getParent() == null) home.addView(status, lp); else status.setLayoutParams(lp);
+        status.setGravity(audio ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+        placeMedia();
         fitDescription();
     }
+
+    /** placeLeftover's last mode: 0 elsewhere, 1 video's leftover under the words, 2 audio's fixed stack; -1 none yet. */
+    private int leftoverMode = -1;
 
     /** The episode's description in the leftover (phone 371): home's about summary, asked once per item. */
     private TextView description;
@@ -3730,7 +3743,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     private void lineTarget(TextView line, boolean tappable) {
-        int h = tappable ? dp(NowPlayingFrame.TARGET_DP) : 0;
+        // Music's lines are a fixed, tight stack (phone 372): tappable at their text's height.
+        int h = tappable && detailFace != NowPlayingFrame.Face.MUSIC ? dp(NowPlayingFrame.TARGET_DP) : 0;
         if (line.getMinHeight() != h) line.setMinHeight(h);
         line.setClickable(tappable);
     }
@@ -3754,6 +3768,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void styleFaceLines(NowPlayingFrame.Face face) {
         if (theme == null) return;
         boolean episode = face == NowPlayingFrame.Face.EPISODE;
+        alignBlock(face == NowPlayingFrame.Face.MUSIC);
         if (face == NowPlayingFrame.Face.MUSIC) {
             // Music (phone 371): the context 14 sp muted on one line, the work 12 sp caps accent, the artist 16 sp.
             npStyle(albumLine, NowPlayingFrame.CONTEXT_SP, theme.inkMuted, false);
@@ -3784,6 +3799,19 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         }
     }
 
+    /** Music's lines centred with their fixed gaps (phone 372); every other face's start-aligned, no gaps. */
+    private void alignBlock(boolean music) {
+        int g = music ? Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL : Gravity.START | Gravity.CENTER_VERTICAL;
+        for (TextView t : new TextView[] { albumLine, workLine, title, artistLine }) {
+            t.setGravity(g);
+            t.setTextAlignment(music ? View.TEXT_ALIGNMENT_CENTER : View.TEXT_ALIGNMENT_GRAVITY);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) t.getLayoutParams();
+            int top = !music ? 0 : t == workLine ? NowPlayingFrame.MUSIC_GAP_WORK_DP : t == title ? NowPlayingFrame.MUSIC_GAP_TITLE_DP
+                    : t == artistLine ? NowPlayingFrame.MUSIC_GAP_ARTIST_DP : 0;
+            if (lp != null && lp.topMargin != dp(top)) { lp.topMargin = dp(top); t.setLayoutParams(lp); }
+        }
+    }
+
     private void styleWork() {
         npStyle(workLine, NowPlayingFrame.SECTION_SP, theme.primary, true);
         workLine.setAllCaps(true);
@@ -3795,6 +3823,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The block's reserved height for a face (NowPlayingFrame.blockPx): the title's most lines, a link's 48 dp. */
     private void reserveBlock(NowPlayingFrame.Face face) {
         if (block == null) return;
+        if (face == NowPlayingFrame.Face.MUSIC) {
+            // Every line's height from the first frame (phone 372): a late work line or a second title line never moves anything.
+            int h = NowPlayingFrame.musicStackPx(albumLine.getLineHeight(), workLine.getLineHeight(), title.getLineHeight(),
+                    artistLine.getLineHeight(), getResources().getDisplayMetrics().density);
+            if (block.getMinimumHeight() != h) block.setMinimumHeight(h);
+            return;
+        }
         ContextBlock b = face == NowPlayingFrame.Face.EPISODE ? ContextBlock.of(namesSeries, namesContext, namesBy) : null;
         int lines = NowPlayingFrame.TITLE_LINES;
         int h = NowPlayingFrame.blockPx(face, lines, title.getLineHeight(), artistLine.getLineHeight(), dp(NowPlayingFrame.TARGET_DP),
@@ -5566,10 +5601,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         int inset = oneColumn() ? dp(MediaShape.INSET_DP) : 0;
         int start = bleed ? -col.getPaddingLeft() : oneColumn() ? inset - col.getPaddingLeft() : 0;
         int end = bleed ? -col.getPaddingRight() : oneColumn() ? inset - col.getPaddingRight() : 0;
-        if (lp.gravity != gravity || lp.leftMargin != start || lp.rightMargin != end) {
+        // Audio in one column (phone 372): 12 dp under the header, centred across.
+        int top = !bleed && oneColumn() ? dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP) : 0;
+        if (!bleed && oneColumn()) gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        if (lp.gravity != gravity || lp.leftMargin != start || lp.rightMargin != end || lp.topMargin != top) {
             lp.gravity = gravity;
             lp.leftMargin = start;
             lp.rightMargin = end;
+            lp.topMargin = top;
             artFrame.setLayoutParams(lp);
         }
         artFrame.invalidateOutline();
@@ -7454,7 +7493,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 frameSeen.putAll(now);
                 logFrame("first-draw");
                 // And once it has settled (the item landed, its detail answered): the two should match.
-                root.postDelayed(() -> { if (!isFinishing()) logFrame("settled"); }, 2000);
+                root.postDelayed(() -> { if (!isFinishing() && !dismissDragging) logFrame("settled"); }, 2000);
                 return;
             }
             boolean byTouch = SystemClock.elapsedRealtime() - lastTouchAt < 1000;

@@ -91,4 +91,25 @@ public class MediaShapeTest {
         assertEquals(30, MediaShape.transport(MediaShape.Kind.AUDIOBOOK).forward);
         assertFalse("a film has no prev or next", MediaShape.transport(MediaShape.Kind.FILM).next);
     }
+
+    /**
+     * Phone 372, music on a 360 x 780 dp screen (3.0 px/dp): header ends at 86 dp, the player's foot at 720. The
+     * cover takes what the fixed text stack and the deck leave, the text 16 dp under it and 20 dp over the bar.
+     */
+    @Test public void musicsCoverTakesTheRoom() {
+        int d = 3;
+        // Roboto's line height is about 1.17 em.
+        int context = Math.round(14 * 1.17f * d), work = Math.round(12 * 1.17f * d), title = Math.round(22 * 1.17f * d),
+                artist = Math.round(16 * 1.17f * d);
+        int stack = NowPlayingFrame.musicStackPx(context, work, title, artist, d);
+        assertEquals(context + work + 2 * title + artist + (4 + 2 + 4) * d, stack);
+        int deck = NowPlayingFrame.MUSIC_UNDER_COVER_DP * d + stack + NowPlayingFrame.MUSIC_OVER_BAR_DP * d + 248 * d;
+        int avail = (720 - 86 - NowPlayingFrame.GAP_UNDER_MEDIA_DP) * d;
+        int side = MediaShape.squareSide(360 * d, MediaShape.INSET_DP * d, avail - deck);
+        assertTrue("cover " + side / d + " dp", side >= 225 * d);
+        assertEquals(16, NowPlayingFrame.MUSIC_UNDER_COVER_DP);
+        assertEquals(20, NowPlayingFrame.MUSIC_OVER_BAR_DP);
+        // A tall phone: width-capped at 328 dp, the slack split above the cover and under the deck.
+        assertEquals(328 * d, MediaShape.squareSide(360 * d, MediaShape.INSET_DP * d, 2000 * d - deck));
+    }
 }

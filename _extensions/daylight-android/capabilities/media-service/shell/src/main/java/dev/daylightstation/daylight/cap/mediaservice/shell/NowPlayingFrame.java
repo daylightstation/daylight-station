@@ -265,6 +265,17 @@ final class NowPlayingFrame {
     /** Next is dimmed (disabled) when nothing follows: the transport stays symmetric, never a hole (phone 371). */
     static boolean nextEnabled(boolean somethingNext) { return somethingNext; }
 
+    /** Music's stack (phone 372): 16 dp from the cover to the context line, 20 dp from the artist to the bar. */
+    static final int MUSIC_UNDER_COVER_DP = 16, MUSIC_OVER_BAR_DP = 20;
+    /** Between music's lines: context, 4, work, 2, title, 4, artist. */
+    static final int MUSIC_GAP_WORK_DP = 4, MUSIC_GAP_TITLE_DP = 2, MUSIC_GAP_ARTIST_DP = 4;
+
+    /** Music's reserved text height: one line each of context, work and artist, two of title, and the gaps. */
+    static int musicStackPx(int contextPx, int workPx, int titleLinePx, int artistPx, float density) {
+        return contextPx + workPx + 2 * titleLinePx + artistPx
+                + Math.round((MUSIC_GAP_WORK_DP + MUSIC_GAP_TITLE_DP + MUSIC_GAP_ARTIST_DP) * density);
+    }
+
     /** Music's context line (phone 371): "Album · Track 3 of 12", the album alone when the ordinal is unknown. */
     static String musicContext(String album, int track, int of) {
         String a = album == null ? "" : album.trim();
