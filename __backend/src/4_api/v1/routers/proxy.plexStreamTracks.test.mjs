@@ -16,14 +16,14 @@ describe('GET /proxy/plex/stream/:ratingKey — track choice', () => {
   it('passes no tracks when none were asked for', async () => {
     const mint = vi.fn(async () => ({ kind: 'found', url: '/x' }));
     await request(app(mint)).get('/proxy/plex/stream/665638?offset=12&session=s1').expect(302);
-    expect(mint).toHaveBeenCalledWith({ ratingKey: '665638', startOffset: 12, session: 's1' });
+    expect(mint).toHaveBeenCalledWith({ contentId: 'plex:665638', startSec: 12, session: 's1', caps: {} });
   });
 
   it('passes the chosen audio and subtitle stream ids', async () => {
     const mint = vi.fn(async () => ({ kind: 'found', url: '/x' }));
     await request(app(mint)).get('/proxy/plex/stream/665638?subtitleStreamID=1278358&audioStreamID=1278356').expect(302);
     expect(mint).toHaveBeenCalledWith(expect.objectContaining({
-      ratingKey: '665638', tracks: { audioStreamId: '1278356', subtitleStreamId: '1278358' },
+      contentId: 'plex:665638', tracks: { audioStreamId: '1278356', subtitleStreamId: '1278358' },
     }));
   });
 
@@ -42,16 +42,16 @@ describe('RegistryPlaybackStreamGateway — track choice', () => {
   it('hands the tracks to the adapter only when present', async () => {
     const adapter = { getMediaUrl: vi.fn(async () => ({ url: '/u' })) };
     const gateway = gatewayWith(adapter);
-    await gateway.mint({ ratingKey: '1', startOffset: 0, session: null });
+    await gateway.mint({ contentId: 'plex:1', startSec: 0 });
     expect(adapter.getMediaUrl).toHaveBeenLastCalledWith('1', { startOffset: 0, session: null });
-    await gateway.mint({ ratingKey: '1', startOffset: 0, session: null, tracks: { subtitleStreamId: '0' } });
+    await gateway.mint({ contentId: 'plex:1', startSec: 0, tracks: { subtitleStreamId: '0' } });
     expect(adapter.getMediaUrl).toHaveBeenLastCalledWith('1', { startOffset: 0, session: null, tracks: { subtitleStreamId: '0' } });
   });
 });
 
 describe('GET /proxy/plex/stream/:ratingKey — a miss that may pass', () => {
   it('answers a transient failure 503 with Retry-After, not 404', async () => {
-    const mint = vi.fn(async () => ({ kind: 'not_found', reason: 'transient' }));
+    const mint = vi.fn(async () => ({ kind: 'transient', reason: 'transient' }));
     const res = await request(app(mint)).get('/proxy/plex/stream/665638').expect(503);
     expect(res.headers['retry-after']).toBe('10');
     expect(res.body).toMatchObject({ reason: 'transient', retryable: true });

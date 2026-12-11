@@ -15,21 +15,22 @@ export class RegistryPlaybackStreamGateway extends IPlaybackStreamGateway {
     this.#logger = logger;
   }
 
-  async mint({ ratingKey, startOffset, session, tracks = null, ...options }) {
-    const quality = normalizePlaybackQuality(options);
-    const adapter = this.#registry.get('plex');
+  async mint({ contentId, startSec: startOffset = 0, session = null, tracks = null, caps = {} }) {
+    const ratingKey = contentId.slice(contentId.indexOf(':') + 1);
+    const quality = normalizePlaybackQuality(caps);
+    const adapter = contentId.startsWith('plex:') ? this.#registry.get('plex') : null;
     if (!adapter) {
       this.#logger.warn?.('plex.stream.mint-skipped', {
         ratingKey, startOffset, session, reason: 'no-plex-adapter',
       });
-      return { kind: 'unconfigured' };
+      return { kind: 'unsupported' };
     }
     const result = await adapter.getMediaUrl(ratingKey, { startOffset, session, ...quality, ...(tracks ? { tracks } : {}) });
     if (!result?.url) {
       this.#logger.warn?.('plex.stream.mint-failed', {
         ratingKey, startOffset, session, reason: result?.reason ?? null,
       });
-      return { kind: 'not_found', reason: result?.reason };
+      return result?.reason === 'transient' ? { kind: 'transient', reason: 'transient' } : { kind: 'not_found', reason: result?.reason };
     }
     this.#logger.sampled?.('plex.stream.mint', {
       ratingKey,

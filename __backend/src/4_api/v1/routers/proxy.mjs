@@ -248,19 +248,19 @@ export function createProxyRouter(config = {}) {
       : null;
     // RQ-STEER-14: the person's audio/subtitle choice, when the stream URL carries one.
     const tracks = parseStreamParams(req.query);
-    const quality = normalizePlaybackQuality(req.query);
-    const result = await mintPlaybackStream.execute({ ratingKey, startOffset, session, ...quality, ...(tracks ? { tracks } : {}) });
-    if (result.kind === 'unconfigured') {
+    const caps = normalizePlaybackQuality(req.query);
+    const result = await mintPlaybackStream.execute({ contentId: `plex:${ratingKey}`, startSec: startOffset, session, caps, ...(tracks ? { tracks } : {}) });
+    if (result.kind === 'unsupported') {
       return res.status(404).json({ error: 'Plex adapter not configured' });
     }
+    // A failure reaching Plex (its metadata could not be fetched) is not "this item
+    // does not exist": say try again, so a downloader or player retries rather than
+    // marking the track gone from the library.
+    if (result.kind === 'transient') {
+      res.set('Retry-After', '10');
+      return res.status(503).json({ error: 'Media server did not answer', ratingKey, reason: 'transient', retryable: true });
+    }
     if (result.kind === 'not_found') {
-      // A failure reaching Plex (its metadata could not be fetched) is not "this item
-      // does not exist": say try again, so a downloader or player retries rather than
-      // marking the track gone from the library.
-      if (result.reason === 'transient') {
-        res.set('Retry-After', '10');
-        return res.status(503).json({ error: 'Media server did not answer', ratingKey, reason: 'transient', retryable: true });
-      }
       return res.status(404).json({
         error: 'Could not generate stream URL',
         ratingKey,

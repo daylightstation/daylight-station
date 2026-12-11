@@ -1,4 +1,6 @@
-/** Application operation for minting a media playback URL. */
+import { streamRequestOf } from './streamRequestOf.mjs';
+
+/** Application operation: mint a stream for the neutral request (spec S1). */
 export class MintPlaybackStream {
   #gateway;
 
@@ -9,8 +11,9 @@ export class MintPlaybackStream {
     this.#gateway = gateway;
   }
 
-  async execute(request) {
-    return this.#gateway.mint(request);
+  /** A malformed request throws ValidationError before any source is asked. */
+  async execute(raw) {
+    return this.#gateway.mint(streamRequestOf(raw));
   }
 }
 
