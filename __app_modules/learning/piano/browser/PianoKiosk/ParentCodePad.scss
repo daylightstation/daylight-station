@@ -63,6 +63,16 @@
     &.is-info { color: var(--piano-muted, #9a9aa6); }
   }
 
+  &__note {
+    margin: 0;
+    max-width: 26rem;
+    font-size: var(--t-body, 1rem);
+    color: var(--piano-fg, #f1f1f4);
+    text-align: center;
+  }
+
+  &__slots.is-locked { opacity: 0.35; }
+
   &__actions {
     display: flex;
     flex-wrap: wrap;

@@ -5,13 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const calls = [];
 let codeAnswer = null;
 let statusStalls = false;
+let statusAnswer = null;
+const baseStatus = () => ({ parents: ['parent_1'], configured: true, idleMs: 300_000, lockedOutUntil: null, lockedOutForMs: 0, phones: { parent_1: 'ready' }, unlock: null, asks: [] });
 vi.mock('../../../../../frontend/src/lib/api.mjs', () => ({
   DaylightAPI: vi.fn(async (path, body, method) => {
     calls.push({ path, body, method });
     if (path === 'api/v1/piano/users') return { users: [{ id: 'parent_1', name: 'Pat', schoolLearner: false }, { id: 'child_1', name: 'Kid', schoolLearner: true }] };
     if (path === 'api/v1/state-gates/parent-unlock' && method === 'POST') return codeAnswer(body);
-    if (path === 'api/v1/state-gates/parent-unlock' && statusStalls) return new Promise(() => {});
-    if (path === 'api/v1/state-gates/parent-unlock') return { parents: ['parent_1'], configured: true, idleMs: 300_000, lockedOutUntil: null, phones: { parent_1: 'ready' } };
+    const isStatus = path === 'api/v1/state-gates/parent-unlock' || path.startsWith('api/v1/state-gates/parent-unlock?');
+    if (isStatus && statusStalls) return new Promise(() => {});
+    if (isStatus) return statusAnswer ? statusAnswer() : baseStatus();
     if (path.startsWith('api/v1/entitlements')) {
       const q = new URLSearchParams(path.split('?')[1]);
       return { items: [{ capabilityId: q.get('capabilityId'), subject: { id: q.get('subjectId') }, period: { id: q.get('periodId') }, decision: 'granted', basisState: 'satisfied', degraded: false, validUntil: Date.now() + 300_000 }] };
@@ -61,6 +64,7 @@ beforeEach(() => {
   calls.length = 0;
   localStorage.clear();
   codeAnswer = (body) => ({ ok: true, validUntil: Date.now() + 300_000, areas: body.areas });
+  statusAnswer = null;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -173,5 +177,66 @@ describe('a status read that never answers', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     await act(async () => { api.setCurrentUser('child_1'); });
     await waitFor(() => expect(screen.getByText('the game')).toBeTruthy());
+  });
+});
+
+describe('the server is the one truth for lockout and phone unlocks', () => {
+  it('a pad opened from a clean cached status greys its keys the moment the fresh status says locked', async () => {
+    localStorage.setItem('piano:user:test', 'parent_1');
+    let locked = false;
+    statusAnswer = () => ({ ...baseStatus(), ...(locked ? { lockedOutUntil: 1, lockedOutForMs: 120_000 } : {}) });
+    kiosk('/piano/test');
+    await waitFor(() => expect(api.ready).toBe(true));
+    locked = true; // locked out elsewhere since the last read
+    act(() => { api.requestUnlock('games'); });
+    await waitFor(() => expect(screen.getByRole('button', { name: '5' }).disabled).toBe(true));
+    expect(screen.getByTestId('parent-code-status').textContent).toMatch(/Too many tries\. Try again in 2 min/);
+    // The phone is never blocked by it.
+    const phone = screen.getByTestId('parent-code-phone-parent_1');
+    expect(phone.disabled).toBe(false);
+    fireEvent.click(phone);
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/parent-unlock/phone') && c.body.approverId === 'parent_1')).toBe(true));
+    // Asking again while it waits is allowed (the server refreshes the one request).
+    await waitFor(() => expect(screen.getByTestId('parent-code-phone-parent_1').textContent).toMatch(/Ask again/));
+    expect(screen.getByTestId('parent-code-phone-parent_1').disabled).toBe(false);
+  });
+
+  it('a wrong code that starts a lockout greys the keys at once', async () => {
+    codeAnswer = () => ({ ok: false, reason: 'wrong', lockedOutUntil: 1, lockedOutForMs: 30_000 });
+    localStorage.setItem('piano:user:test', 'parent_1');
+    kiosk('/piano/test/games/x');
+    await screen.findByTestId('parent-code-pad');
+    await typeCode('000000');
+    await waitFor(() => expect(screen.getByRole('button', { name: '1' }).disabled).toBe(true));
+    expect(screen.getByTestId('parent-code-status').textContent).toMatch(/Try again in 30 s/);
+  });
+
+  it('a phone approval given after the pad closed opens the area here', async () => {
+    localStorage.setItem('piano:user:test', 'child_1');
+    let approved = false;
+    statusAnswer = () => ({ ...baseStatus(), unlock: approved ? { subjectId: 'child_1', areas: ['curfew'], validUntil: 1, validForMs: 240_000 } : null });
+    kiosk('/piano/test');
+    await waitFor(() => expect(api.ready).toBe(true));
+    act(() => { api.requestUnlock('curfew'); });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    approved = true;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
+    await waitFor(() => expect(api.isUnlocked('curfew')).toBe(true));
+  });
+
+  it('no phone set up yet: the pad says so, and a right code offers set-up with one tap', async () => {
+    statusAnswer = () => ({ ...baseStatus(), phones: { parent_1: 'setup' } });
+    localStorage.setItem('piano:user:test', 'child_1');
+    kiosk('/piano/test');
+    await waitFor(() => expect(api.ready).toBe(true));
+    act(() => { api.requestUnlock('curfew'); });
+    expect(screen.getByTestId('parent-code-note').textContent).toMatch(/Phone unlock needs setup/);
+    await typeCode('123456');
+    await screen.findByTestId('parent-code-offer');
+    expect(api.isUnlocked('curfew')).toBe(true);
+    fireEvent.click(screen.getByTestId('parent-code-offer-parent_1'));
+    await waitFor(() => expect(screen.queryByTestId('parent-code-pad')).toBeNull());
+    expect(calls.find((c) => c.path.endsWith('/parent-unlock/phone')).body).toMatchObject({ approverId: 'parent_1', enrol: true });
   });
 });

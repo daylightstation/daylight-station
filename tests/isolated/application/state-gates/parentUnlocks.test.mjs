@@ -209,6 +209,68 @@ describe('parent-locked areas through a real State Gates module and the installe
     gates.dispose();
   });
 
+  async function enrolled(r) {
+    await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: codeAt(T0) });
+    const enrol = await r.ask({ approverId: 'parent_1', enrol: true });
+    expect(await r.handoff(enrol.body.requestId)).toEqual({ ok: true });
+    await r.lock();
+    r.phone.raise.mockClear();
+    vi.setSystemTime(T0 + 60_000);
+  }
+  const statusOf = (r) => request(r.app).get('/state-gates/parent-unlock').query({ deviceId: 'piano' }).then((res) => res.body);
+
+  it('status says how long the lockout lasts, from the server clock, while it lasts', async () => {
+    const r = await rig();
+    for (let i = 0; i < 3; i += 1) await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: other(codeAt(T0)) });
+    expect(await statusOf(r)).toMatchObject({ lockedOutUntil: T0 + 30_000, lockedOutForMs: 30_000 });
+    vi.setSystemTime(T0 + 30_001);
+    expect(await statusOf(r)).toMatchObject({ lockedOutUntil: null, lockedOutForMs: 0 });
+    r.gates.dispose();
+  });
+
+  it('the phone is never blocked by a lockout, and its approval unlocks and clears the lockout', async () => {
+    const r = await rig();
+    await enrolled(r);
+    for (let i = 0; i < 4; i += 1) await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: '000000' });
+    expect((await statusOf(r)).lockedOutForMs).toBeGreaterThan(0);
+    const asked = await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
+    expect(asked.body).toMatchObject({ ok: true });
+    expect(await r.handoff(asked.body.requestId)).toEqual({ ok: true });
+    expect(await r.decision('piano.curfew-lift', 'child_1')).toMatchObject({ decision: 'granted' });
+    expect(await statusOf(r)).toMatchObject({ lockedOutUntil: null, lockedOutForMs: 0 });
+    vi.setSystemTime(Date.now() + 30_000);
+    expect((await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: codeAt(Date.now()) })).body).toMatchObject({ ok: true });
+    r.gates.dispose();
+  });
+
+  it('a wrong code asks each enrolled parent\'s phone once per kiosk; mashing refreshes, never stacks', async () => {
+    const r = await rig();
+    await enrolled(r);
+    for (let i = 0; i < 6; i += 1) await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: '000000' });
+    await vi.waitFor(() => expect(r.phone.raise).toHaveBeenCalledTimes(1));
+    expect(r.phone.raise).toHaveBeenCalledWith({ subjectId: 'parent_1', deviceId: 'piano' });
+    const { asks } = await statusOf(r);
+    expect(asks).toEqual([{ approverId: 'parent_1', expiresAt: expect.any(Number), enrol: false }]);
+    // Asking from the pad while one is out refreshes it: same request, the latest user and areas.
+    const fromPad = await r.ask({ approverId: 'parent_1', subjectId: 'parent_1', areas: ['games', 'curfew'] });
+    expect(r.phone.raise).toHaveBeenCalledTimes(1);
+    const requestId = fromPad.body.requestId;
+    // The pad is long closed; the parent approves on the phone minutes later.
+    vi.setSystemTime(Date.now() + 100_000);
+    expect(await r.handoff(requestId)).toEqual({ ok: true });
+    expect(await r.decision('piano.parent-games', 'parent_1')).toMatchObject({ decision: 'granted' });
+    expect((await statusOf(r)).unlock).toMatchObject({ subjectId: 'parent_1', areas: ['games', 'curfew'] });
+    expect((await statusOf(r)).asks).toEqual([]);
+    // Once expired, the next attempt asks afresh.
+    const next = await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
+    expect(r.phone.raise).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(Date.now() + 120_001);
+    expect(await r.handoff(next.body.requestId)).toEqual({ ok: false, reason: 'expired' });
+    await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
+    expect(r.phone.raise).toHaveBeenCalledTimes(3);
+    r.gates.dispose();
+  });
+
   it('without the phone wired, asking is a 503 and no phones are offered', async () => {
     const { gates, app, ask } = await rig({ phoneWired: false });
     expect((await ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] })).status).toBe(503);

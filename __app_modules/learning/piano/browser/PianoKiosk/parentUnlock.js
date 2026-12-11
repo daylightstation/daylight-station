@@ -60,8 +60,9 @@ export function grantedArea(payload, { area, subjectId, deviceId, at = Date.now(
     && (item.validUntil == null || item.validUntil > at)) ?? null;
 }
 
-export function fetchUnlockStatus() {
-  return DaylightAPI('api/v1/state-gates/parent-unlock');
+/** The status, and with `deviceId` this kiosk's open unlock and outstanding phone asks. */
+export function fetchUnlockStatus({ deviceId = null } = {}) {
+  return DaylightAPI(`api/v1/state-gates/parent-unlock${deviceId ? `?${new URLSearchParams({ deviceId })}` : ''}`);
 }
 
 /** `{ok, validUntil, areas}` or `{ok: false, reason: 'wrong'|'locked', lockedOutUntil?}`; throws on 4xx/5xx. */

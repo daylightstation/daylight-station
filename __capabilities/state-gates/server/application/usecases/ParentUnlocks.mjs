@@ -36,8 +36,11 @@ const REQUEST_ID = /^[A-Za-z0-9_.:-]{1,96}$/;
  *   device-trust biometric key. Approvals hands the verified decision to
  *   `phoneApproved`. A phone is enrolled by an `askPhone({enrol: true})` allowed
  *   only within two minutes of a right code on that kiosk. Each request is single
- *   use, expires with the approval, and is bound to the kiosk, the selected user
- *   and the areas asked.
+ *   use, expires with the approval (its own window, not the kiosk pad's), and is
+ *   bound to the kiosk, the selected user and the areas asked. One outstanding
+ *   ask per parent per kiosk: asking again refreshes it. A wrong code or a
+ *   lockout asks every enrolled parent by itself. The phone is never blocked by
+ *   the code lockout, and its approval clears it.
  *
  * One unlock per kiosk at a time: a new one for another user locks the old.
  * A restart forgets open unlocks (renew then fails and the kiosk locks; the
@@ -175,19 +178,39 @@ export class ParentUnlocks {
     if (failure) throw failure;
   }
 
-  /** What a kiosk needs before it asks: who the parents are, whether the code can be checked, and each parent's phone. */
-  async status(householdId) {
+  /**
+   * What a kiosk needs, and the one truth it follows: who the parents are,
+   * whether the code can be checked, each parent's phone, the code lockout
+   * (also as `lockedOutForMs`, so a kiosk with a drifting clock counts down
+   * right), and with `deviceId` that kiosk's open unlock (a phone may have
+   * approved it after the pad closed) and its outstanding phone asks.
+   */
+  async status(householdId, { deviceId = null } = {}) {
     const parents = await this.#parents(householdId);
     let configured = false;
     try { configured = await this.#verifier.isConfigured(householdId); } catch { configured = false; }
+    const nowMs = this.#now();
     const gate = this.#gates.get(householdId) ?? emptyGateState();
-    return {
+    const locked = isLockedOut(gate, nowMs);
+    const result = {
       parents: [...parents],
       configured,
       idleMs: this.#idleMs,
-      lockedOutUntil: isLockedOut(gate, this.#now()) ? gate.lockedOutUntilMs : null,
+      lockedOutUntil: locked ? gate.lockedOutUntilMs : null,
+      lockedOutForMs: locked ? gate.lockedOutUntilMs - nowMs : 0,
       phones: await this.#phoneStates(householdId, parents),
     };
+    if (isPresenceDeviceId(deviceId)) {
+      const key = `${householdId}|${deviceId}`;
+      const open = this.#unlocks.get(key);
+      result.unlock = open && open.validUntil > nowMs
+        ? { subjectId: open.subjectId, areas: [...open.areas], validUntil: open.validUntil, validForMs: open.validUntil - nowMs }
+        : null;
+      result.asks = [...this.#requests.values()]
+        .filter((r) => r.key === key && r.state === 'pending' && r.expiresAt > nowMs)
+        .map((r) => ({ approverId: r.approverId, expiresAt: r.expiresAt, enrol: r.enrol }));
+    }
+    return result;
   }
 
   /** Per parent: `ready` (an enrolled capable phone), `setup` (capable, none enrolled) or `none`. Empty when not wired. */
@@ -219,7 +242,8 @@ export class ParentUnlocks {
       const gate = this.#gates.get(householdId) ?? emptyGateState();
       if (isLockedOut(gate, nowMs)) {
         this.#log('warn', 'refused-locked', { householdId, subjectId, deviceId, lockedOutUntil: gate.lockedOutUntilMs });
-        return { ok: false, reason: 'locked', lockedOutUntil: gate.lockedOutUntilMs };
+        this.#notifyLater(householdId, { subjectId, deviceId, areas: list });
+        return { ok: false, reason: 'locked', lockedOutUntil: gate.lockedOutUntilMs, lockedOutForMs: gate.lockedOutUntilMs - nowMs };
       }
       let configured;
       try { configured = await this.#verifier.isConfigured(householdId); } catch { configured = false; }
@@ -241,7 +265,8 @@ export class ParentUnlocks {
       if (result !== 'open') {
         const lockedOutUntil = isLockedOut(state, nowMs) ? state.lockedOutUntilMs : null;
         this.#log('warn', 'wrong', { householdId, subjectId, deviceId, failures: state.failures, lockedOutUntil });
-        return { ok: false, reason: 'wrong', ...(lockedOutUntil ? { lockedOutUntil } : {}) };
+        this.#notifyLater(householdId, { subjectId, deviceId, areas: list });
+        return { ok: false, reason: 'wrong', ...(lockedOutUntil ? { lockedOutUntil, lockedOutForMs: lockedOutUntil - nowMs } : {}) };
       }
       this.#codeAt.set(`${householdId}|${deviceId}`, nowMs);
       return this.#open(householdId, { subjectId, deviceId, areas: list, method: 'code', nowMs });
@@ -319,29 +344,73 @@ export class ParentUnlocks {
         list = await this.#requireTarget(householdId, { subjectId, deviceId, areas });
         if (!(await this.#enrolments.list(householdId, approverId)).length) return { ok: false, reason: 'not-enrolled' };
       }
-      let raised;
-      try {
-        raised = await this.#phone.raise({ subjectId: approverId, deviceId });
-      } catch (error) {
-        this.#log('error', 'phone-raise-failed', { householdId, approverId, deviceId, error: error.message });
-        throw appError('The phone cannot be asked', 'PARENT_PHONE_UNAVAILABLE', 503);
-      }
-      if (!raised?.ok) {
-        const code = raised?.code ?? 'UNKNOWN';
-        this.#log('warn', 'phone-raise-refused', { householdId, approverId, deviceId, code });
-        if (code === 'ALREADY_OPEN') return { ok: false, reason: 'already-open' };
-        if (code === 'LIMIT_REACHED') return { ok: false, reason: 'limit' };
-        throw appError('The phone cannot be asked', 'PARENT_PHONE_UNAVAILABLE', 503);
-      }
-      for (const [id, request] of this.#requests) if (request.expiresAt <= nowMs) this.#requests.delete(id);
-      this.#requests.set(raised.requestId, {
-        key, householdId, deviceId, approverId, enrol: enrol === true,
-        subjectId: enrol === true ? null : subjectId, areas: list,
-        expiresAt: raised.expiresAt, state: 'pending', validUntil: null,
+      return this.#ask(householdId, {
+        key, deviceId, approverId, enrol: enrol === true,
+        subjectId: enrol === true ? null : subjectId, areas: list, nowMs,
       });
-      this.#log('info', 'phone-asked', { householdId, subjectId: enrol === true ? null : subjectId, approverId, deviceId, requestId: raised.requestId, enrol: enrol === true });
-      return { ok: true, requestId: raised.requestId, expiresAt: raised.expiresAt };
     });
+  }
+
+  /**
+   * One outstanding phone ask per parent per kiosk: while one is pending it is
+   * refreshed (bound to the latest user and areas) instead of raising another,
+   * so mashing keys cannot stack notifications on a phone. The approval keeps
+   * its own window (the approvals type's `expires_after`) whether or not the
+   * kiosk's pad is still open.
+   */
+  async #ask(householdId, { key, deviceId, approverId, enrol, subjectId, areas, nowMs }) {
+    for (const [id, request] of this.#requests) if (request.expiresAt <= nowMs) this.#requests.delete(id);
+    for (const [requestId, request] of this.#requests) {
+      if (request.key === key && request.approverId === approverId && request.state === 'pending' && request.enrol === enrol) {
+        this.#requests.set(requestId, { ...request, subjectId, areas });
+        this.#log('info', 'phone-refreshed', { householdId, subjectId, approverId, deviceId, requestId });
+        return { ok: true, requestId, expiresAt: request.expiresAt, refreshed: true };
+      }
+    }
+    let raised;
+    try {
+      raised = await this.#phone.raise({ subjectId: approverId, deviceId });
+    } catch (error) {
+      this.#log('error', 'phone-raise-failed', { householdId, approverId, deviceId, error: error.message });
+      throw appError('The phone cannot be asked', 'PARENT_PHONE_UNAVAILABLE', 503);
+    }
+    if (!raised?.ok) {
+      const code = raised?.code ?? 'UNKNOWN';
+      this.#log('warn', 'phone-raise-refused', { householdId, approverId, deviceId, code });
+      if (code === 'ALREADY_OPEN') return { ok: false, reason: 'already-open' };
+      if (code === 'LIMIT_REACHED') return { ok: false, reason: 'limit' };
+      throw appError('The phone cannot be asked', 'PARENT_PHONE_UNAVAILABLE', 503);
+    }
+    this.#requests.set(raised.requestId, {
+      key, householdId, deviceId, approverId, enrol, subjectId, areas,
+      expiresAt: raised.expiresAt, state: 'pending', validUntil: null,
+    });
+    this.#log('info', 'phone-asked', { householdId, subjectId, approverId, deviceId, requestId: raised.requestId, enrol });
+    return { ok: true, requestId: raised.requestId, expiresAt: raised.expiresAt };
+  }
+
+  /**
+   * A wrong code or a lockout asks every parent with an enrolled phone, so a
+   * parent can unlock from wherever they are. Queued after the attempt (the
+   * kiosk's answer never waits on a phone) and never fails it. Rate-limited by
+   * `#ask`: one outstanding ask per parent per kiosk.
+   */
+  #notifyLater(householdId, { subjectId, deviceId, areas }) {
+    if (!this.#phone) return;
+    this.#serial(householdId, async () => {
+      const nowMs = this.#now();
+      const key = `${householdId}|${deviceId}`;
+      for (const approverId of await this.#parents(householdId)) {
+        try {
+          const capable = new Set(await this.#phone.devicesFor(approverId));
+          const enrolled = (await this.#enrolments.list(householdId, approverId)).some((e) => capable.has(e.deviceId));
+          if (!enrolled) continue;
+          await this.#ask(householdId, { key, deviceId, approverId, enrol: false, subjectId, areas, nowMs });
+        } catch (error) {
+          this.#log('warn', 'phone-notify-failed', { householdId, approverId, deviceId, error: error.message });
+        }
+      }
+    }).catch(() => { /* logged above */ });
   }
 
   /**
@@ -383,6 +452,12 @@ export class ParentUnlocks {
         return refuse('gate-unavailable');
       }
       this.#requests.set(requestId, { ...request, state: 'open', validUntil: opened.validUntil });
+      // A parent proved themselves on their phone: the wrong codes before it no longer count.
+      const gate = this.#gates.get(householdId);
+      if (gate && (gate.failures || gate.lockedOutUntilMs)) {
+        this.#gates.set(householdId, Object.freeze({ ...gate, failures: 0, lockedOutUntilMs: 0 }));
+        this.#log('info', 'lockout-cleared', { householdId, requestId, approverId: request.approverId });
+      }
       return { ok: true };
     });
   }
