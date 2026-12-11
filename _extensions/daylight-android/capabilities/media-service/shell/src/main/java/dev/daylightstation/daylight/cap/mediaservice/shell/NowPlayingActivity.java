@@ -431,7 +431,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** Under the deck (or the queue's strip): the device rail and, for a screen, the Player / D-pad switch, the last row. */
     private LinearLayout deviceBox, controlsRow;
     /** The device rail: power on the left, Vol − and Vol + on the right, each only where the target has it. */
-    private LinearLayout railRow;
     private ImageButton volumeDownButton, volumeUpButton;
     /** The switch on a screen: Player (the player face) or D-pad (the pad face); the zone's page indicator. */
     private LinearLayout padSwitch;
@@ -1848,14 +1847,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             LinearLayout.LayoutParams stripLp = (LinearLayout.LayoutParams) strip.getLayoutParams();
             ((ViewGroup) deck.getParent()).removeView(deck);
             ((ViewGroup) strip.getParent()).removeView(strip);
-            ((ViewGroup) deviceBox.getParent()).removeView(deviceBox);
             if (want) {
                 player.setOrientation(LinearLayout.HORIZONTAL);
                 player.setGravity(Gravity.CENTER_VERTICAL);
                 stageBox.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1));
                 side.addView(deck, new LinearLayout.LayoutParams(-1, -2));
                 side.addView(strip, stripLp);
-                side.addView(deviceBox, new LinearLayout.LayoutParams(-1, -2));
                 player.addView(side, new LinearLayout.LayoutParams(0, -1));
             } else {
                 player.removeView(side);
@@ -1864,7 +1861,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 stageBox.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1));
                 player.addView(deck, new LinearLayout.LayoutParams(-1, -2));
                 player.addView(strip, stripLp);
-                player.addView(deviceBox, new LinearLayout.LayoutParams(-1, -2));
             }
             if (!layoutMode.hidesAllChrome()) {
                 QueueChrome chrome = QueueChrome.of(stage == Stage.QUEUE, stage == Stage.TEXT, twoPane);
@@ -4988,7 +4984,33 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         pick.setContentDescription(name + ", " + doing + ". Switch device");
         searchButton.setContentDescription(DeviceSurface.scopedSearch(kind) ? "Search, plays on " + name : "Search");
         renderDevice(kind);
+        applyRemoteStrip(kind);
     }
+
+    private View deckSpacer;
+
+    /**
+     * A screen's layout (the approved frame): a shallow full-width artwork strip in place of the shrunken poster, the
+     * context block, the Player / D-pad switch, flexible space, then the seek bar, transport and bottom row at the
+     * height they have on this phone. Only in one column with the cover up; the queue, the text and two panes keep
+     * the stage's full height.
+     */
+    private void applyRemoteStrip(DeviceSurface.Kind kind) {
+        boolean on = kind == DeviceSurface.Kind.SCREEN && stage == Stage.ART && !twoPane
+                && layoutMode == VideoLayout.Mode.PORTRAIT_STAGE && !inPip;
+        LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) stageBox.getLayoutParams();
+        LinearLayout.LayoutParams dlp = (LinearLayout.LayoutParams) deck.getLayoutParams();
+        int stageH = on ? dp(REMOTE_STRIP_DP) : 0, deckH = on ? 0 : -2;
+        float stageW = on ? 0 : 1, deckW = on ? 1 : 0;
+        if (slp.height != stageH || slp.weight != stageW) { slp.height = stageH; slp.weight = stageW; stageBox.setLayoutParams(slp); }
+        if (dlp.height != deckH || dlp.weight != deckW) { dlp.height = deckH; dlp.weight = deckW; deck.setLayoutParams(dlp); }
+        deckSpacer.setVisibility(on ? View.VISIBLE : View.GONE);
+        artFrame.setFill(on);
+        stageBox.setMinimumHeight(on ? 0 : dp(96));
+    }
+
+    /** The screen layout's artwork strip, full width. */
+    private static final int REMOTE_STRIP_DP = 96;
 
     /** One side of the Player / D-pad switch. */
     private TextView switchSide(String label, boolean pad) {
@@ -5031,18 +5053,17 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private boolean homeVolume(String id) { return prefs().getBoolean("volume:" + id, false); }
 
     /**
-     * The device's own controls under the deck: the rail (power, Vol − / Vol +) for a screen or speaker, the
+     * The device's own controls under the context block: Vol − / Vol + for a screen or speaker that has them, the
      * switch for a screen, and which faces the control zone holds. Nothing here changes with the face that is up.
      */
     private void renderDevice(DeviceSurface.Kind kind) {
         DeviceSurface.Controls controls = DeviceSurface.controls(kind, powerOf(target), homeVolume(target));
         boolean chrome = !layoutMode.hidesAllChrome() && !layoutMode.overlaysControls();
         if (!controls.pad && padShown) showPad(false);
-        deviceBox.setVisibility((controls.pad || controls.rail) && chrome ? View.VISIBLE : View.GONE);
-        railRow.setVisibility(controls.rail ? View.VISIBLE : View.GONE);
-        controlsRow.setVisibility(controls.pad ? View.VISIBLE : View.GONE);
+        deviceBox.setVisibility((controls.pad || controls.volume) && chrome ? View.VISIBLE : View.GONE);
+        padSwitch.setVisibility(controls.pad ? View.VISIBLE : View.INVISIBLE);
         // Power is ⋮'s "Turn off <screen>…" (it asks first), never a bare button.
-        int volume = controls.volume ? View.VISIBLE : View.INVISIBLE;
+        int volume = controls.volume ? View.VISIBLE : View.GONE;
         volumeDownButton.setVisibility(volume);
         volumeUpButton.setVisibility(volume);
         // A speaker's volume is its session's: pressable once its player offers it, as the volume keys are.
@@ -5697,26 +5718,19 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /**
-     * Under the deck: the device rail (power on the left, Vol − / Vol + on the right, the same whichever face is
-     * up) and, last, the Player / D-pad switch. Built once; renderDevice shows what the target has.
+     * Under the context block: the Player / D-pad switch between Vol − and Vol + (power is ⋮'s, with a
+     * confirmation). Built once; renderDevice shows what the target has.
      */
     private LinearLayout buildDeviceBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        railRow = new LinearLayout(this);
-        railRow.setGravity(Gravity.CENTER_VERTICAL);
+        // One row under the context block: Vol − at the start, the Player / D-pad switch, Vol + at the end. A
+        // speaker has no switch (its place is kept, so the volume stays at the ends); a target without home volume
+        // has no volume buttons and the switch takes the row.
+        controlsRow = new LinearLayout(this);
+        controlsRow.setGravity(Gravity.CENTER_VERTICAL);
         volumeDownButton = railButton(R.drawable.daylight_np_volume_down, "Volume down", "device.volume-down", v -> volumeTapped(v, false));
         volumeUpButton = railButton(R.drawable.daylight_np_volume_up, "Volume up", "device.volume-up", v -> volumeTapped(v, true));
-        railRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        railRow.addView(volumeDownButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(dp(48), dp(48));
-        upLp.setMarginStart(dp(Space.S));
-        railRow.addView(volumeUpButton, upLp);
-        LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(-1, -2);
-        railLp.topMargin = dp(Space.S);
-        box.addView(railRow, railLp);
-        controlsRow = new LinearLayout(this);
-        controlsRow.setGravity(Gravity.CENTER);
         padSwitch = new LinearLayout(this);
         padSwitch.setPadding(dp(3), dp(3), dp(3), dp(3));
         playerSide = switchSide("Player", false);
@@ -5724,8 +5738,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // Two even segments, each a 48 dp target.
         padSwitch.addView(playerSide, new LinearLayout.LayoutParams(0, dp(48), 1));
         padSwitch.addView(padSide, new LinearLayout.LayoutParams(0, dp(48), 1));
+        controlsRow.addView(volumeDownButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         // The pad does not need the player: it may be the only way to reach the screen.
-        controlsRow.addView(padSwitch, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams switchLp = new LinearLayout.LayoutParams(0, -2, 1);
+        switchLp.setMarginStart(dp(Space.S));
+        switchLp.setMarginEnd(dp(Space.S));
+        controlsRow.addView(padSwitch, switchLp);
+        controlsRow.addView(volumeUpButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
         rowLp.topMargin = dp(Space.S);
         box.addView(controlsRow, rowLp);
@@ -6074,35 +6093,43 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         close = icon(R.drawable.daylight_np_expand, "Close", 0, () -> dismiss("chevron"));
         close.setOnClickListener(v -> dismiss("chevron"));
         top.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        // The target pill ("<icon> Office Screen  playing ⇅"): the whole pill is the switcher, centred in the bar.
         pick = new LinearLayout(this);
         pick.setGravity(Gravity.CENTER);
         pick.setMinimumHeight(dp(48));
+        pick.setPaddingRelative(dp(Space.M), 0, dp(Space.S), 0);
         targetIcon = new ImageView(this);
         pick.addView(targetIcon, new LinearLayout.LayoutParams(dp(18), dp(18)));
         LinearLayout named = new LinearLayout(this);
-        named.setOrientation(LinearLayout.VERTICAL);
+        named.setOrientation(LinearLayout.HORIZONTAL);
+        named.setGravity(Gravity.CENTER_VERTICAL);
         named.setPaddingRelative(dp(Space.S), 0, dp(Space.XS), 0);
         targetLabel = new TextView(this);
         targetLabel.setMaxLines(1);
+        targetLabel.setMaxWidth(dp(180));
         targetLabel.setEllipsize(TextUtils.TruncateAt.END);
         named.addView(targetLabel);
         // What the target is doing: playing, paused, idle, waking, off, unreachable (DeviceSurface.reachLine).
         reachLabel = new TextView(this);
         reachLabel.setMaxLines(1);
+        reachLabel.setMaxWidth(dp(120));
         reachLabel.setEllipsize(TextUtils.TruncateAt.END);
+        reachLabel.setPaddingRelative(dp(Space.S), 0, 0, 0);
         named.addView(reachLabel);
-        pick.addView(named, new LinearLayout.LayoutParams(0, -2, 1));
+        pick.addView(named, new LinearLayout.LayoutParams(-2, -2));
         // The up-and-down mark says the name is the switcher: a tap opens the target picker (one way in, no second
         // button). Not a chevron: Close is the down chevron beside it, and two would read as the same control.
         targetCaret = new ImageView(this);
         targetCaret.setImageResource(R.drawable.daylight_np_switch);
         targetCaret.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         pick.addView(targetCaret, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        pick.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        pick.setGravity(Gravity.CENTER_VERTICAL);
         pick.setOnClickListener(v -> openTargets());
         pick.setContentDescription("Switch device");
         UiTelemetry.tag(pick, "device.switch");
-        top.addView(pick, new LinearLayout.LayoutParams(0, -2, 1));
+        FrameLayout pickBox = new FrameLayout(this);
+        pickBox.addView(pick, new FrameLayout.LayoutParams(-2, dp(48), Gravity.CENTER));
+        top.addView(pickBox, new LinearLayout.LayoutParams(0, -2, 1));
         // Aa: the text size, on the text stage only (spec 5.5).
         aaButton = new TextView(this);
         aaButton.setText("Aa");
@@ -6397,6 +6424,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         UiTelemetry.tag(artistLine, "player.artist");
         UiTelemetry.tag(albumLine, "player.album");
         deck.addView(buildContextRow(), new LinearLayout.LayoutParams(-1, -2));
+        // A screen's Player / D-pad switch (and its volume) under the context block, above the flexible space.
+        deviceBox = buildDeviceBox();
+        deck.addView(deviceBox, new LinearLayout.LayoutParams(-1, -2));
         chapterLine = centred();
         chapterLine.setPadding(0, dp(Space.XS), 0, 0);
         chapterLine.setVisibility(View.GONE);
@@ -6496,6 +6526,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         pad.setTag(R.id.daylight_np_own_drag, Boolean.TRUE);
         pad.setVisibility(View.GONE);
         controlZone.addView(pad, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        // The flexible space over the controls in a screen's layout (applyRemoteStrip): the seek bar, transport and
+        // bottom row sit at the foot, where they sit on this phone.
+        deckSpacer = new View(this);
+        deckSpacer.setVisibility(View.GONE);
+        deck.addView(deckSpacer, new LinearLayout.LayoutParams(-1, 0, 1));
         deck.addView(controlZone, new LinearLayout.LayoutParams(-1, -2));
 
         strip = buildStrip();
@@ -6503,8 +6538,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         LinearLayout.LayoutParams stripLp = new LinearLayout.LayoutParams(-1, -2);
         stripLp.topMargin = dp(Space.S);
         player.addView(strip, stripLp);
-        deviceBox = buildDeviceBox();
-        player.addView(deviceBox, new LinearLayout.LayoutParams(-1, -2));
 
         setContentView(root);
         applyPanes();
@@ -6762,7 +6795,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         targetCaret.setImageTintList(ColorStateList.valueOf(t.inkMuted));
         t.style(targetLabel, Type.LABEL, t.ink, true);
         t.style(reachLabel, Type.CAPTION, t.inkMuted, false);
-        pick.setBackground(t.pressable(null));
+        // A pill (the approved frame), pressable as a whole.
+        pick.setBackground(t.pressable(DaylightTheme.round(t.surfaceVariant, dp(24))));
         searchButton.setImageTintList(ColorStateList.valueOf(t.ink));
         if (lockAction != null) {
             lockAction.setTextColor(t.ink);
@@ -7123,6 +7157,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
         AspectFrame(Context c) { super(c); }
 
+        /** Fill the box it is given (a screen's artwork strip), whatever the picture's shape: the cover is cropped. */
+        private boolean fill;
+
+        void setFill(boolean on) {
+            if (on == fill) return;
+            fill = on;
+            requestLayout();
+        }
+
         void setRatio(float r) {
             if (r == ratio) return;
             ratio = r;
@@ -7131,6 +7174,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
         @Override protected void onMeasure(int w, int h) {
             int maxW = MeasureSpec.getSize(w), maxH = MeasureSpec.getSize(h);
+            if (fill && MeasureSpec.getMode(h) != MeasureSpec.UNSPECIFIED) {
+                super.onMeasure(MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.EXACTLY));
+                return;
+            }
             if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED) maxH = Math.round(maxW * ratio);
             int width = Math.min(maxW, Math.round(maxH / ratio));
             int height = Math.round(width * ratio);
