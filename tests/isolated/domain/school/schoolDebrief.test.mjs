@@ -194,7 +194,7 @@ describe('debriefMetrics and probes', () => {
 describe('debriefConfigOf / previousStudyDay', () => {
   it('fills defaults', () => {
     expect(debriefConfigOf({})).toEqual({
-      questioner: { model: 'gpt-5-mini', timeoutMs: 30000 }, judge: { model: 'gpt-5-nano', timeoutMs: 8000 },
+      questioner: { model: 'gpt-5-mini', timeoutMs: 30000 }, judge: { model: 'gpt-5.6-luna', timeoutMs: 8000 },
       substantiveScore: 6, quizPassRatio: 0.67,
       richLevel: 3, teachableLevel: 4, maxProbes: 2, teachTo: 'a younger kid', priorPromptDays: 20,
       classOptions: ['Reading', 'Writing', 'Math', 'Typing', 'Spelling', 'Grammar', 'Science', 'P.E.', 'Art', 'Music', 'Quest', 'Field trip'],

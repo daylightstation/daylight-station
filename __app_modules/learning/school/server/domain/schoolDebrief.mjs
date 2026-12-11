@@ -40,7 +40,7 @@ export function debriefConfigOf(schoolConfig = {}) {
   const num = (v, dflt) => (Number.isFinite(v) ? v : dflt);
   return {
     questioner: { model: d.questioner?.model ?? 'gpt-5-mini', timeoutMs: num(d.questioner?.timeout_ms, 30000) },
-    judge: { model: d.judge?.model ?? 'gpt-5-nano', timeoutMs: num(d.judge?.timeout_ms, 8000) },
+    judge: { model: d.judge?.model ?? 'gpt-5.6-luna', timeoutMs: num(d.judge?.timeout_ms, 8000) },
     substantiveScore: num(d.substantive_score, 6),
     quizPassRatio: num(d.quiz_pass_ratio, 0.67),
     richLevel: num(d.rich_level, 3),

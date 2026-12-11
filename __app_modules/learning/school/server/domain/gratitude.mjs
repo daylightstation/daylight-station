@@ -36,10 +36,10 @@ export function gratitudeConfigOf(config = {}) {
   const positive = (v, fallback) => Number.isFinite(v) && v > 0 ? v : fallback;
   return { spacingDays: 7, cooldownMs: STANDARD_COOLDOWN_MS,
     judge: { model: value.judge?.model, minConfidence: Math.min(1, positive(value.judge?.min_confidence, 0.8)), timeoutMs: positive(value.judge?.timeout_ms, 8000) },
-    extractor: { model: value.extractor?.model ?? config.debrief?.judge?.model ?? 'gpt-5-nano', timeoutMs: positive(value.extractor?.timeout_ms, 8000) },
+    extractor: { model: value.extractor?.model ?? config.debrief?.judge?.model ?? 'gpt-5.6-luna', timeoutMs: positive(value.extractor?.timeout_ms, 8000) },
     // Learners on the preschool screen and verdict ladder (spec 2026-11-19); everyone else keeps the text box.
     preschool: { learners: Array.isArray(value.preschool) ? value.preschool.filter(id => typeof id === 'string' && id) : [], cooldownMs: PRESCHOOL_COOLDOWN_MS, blueLimit: PRESCHOOL_BLUE_LIMIT },
-    followUp: { enabled: value.follow_up?.enabled !== false, model: value.follow_up?.model ?? value.extractor?.model ?? config.debrief?.judge?.model ?? 'gpt-5-nano', timeoutMs: positive(value.follow_up?.timeout_ms, 8000) },
+    followUp: { enabled: value.follow_up?.enabled !== false, model: value.follow_up?.model ?? value.extractor?.model ?? config.debrief?.judge?.model ?? 'gpt-5.6-luna', timeoutMs: positive(value.follow_up?.timeout_ms, 8000) },
   };
 }
 export const STANDARD_COOLDOWN_MS = 30 * 60_000;
