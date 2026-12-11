@@ -19,8 +19,10 @@ function videoIdOf(id) {
   try { return new YouTubeVideoId(String(id ?? '').replace(/^youtube:/, '').trim()).value; } catch { return null; }
 }
 
-/** An item resolved to Piped's proxied stream (not a fetched file, a yt-dlp stream or the embed). */
-const isPipedStream = (item) => item?.mediaUrl?.kind === 'stream-proxy' && item?.metadata?.strategy === 'piped';
+/** The strategies whose resolved stream has a quality ladder (not a fetched file or the embed). */
+const LADDER_STRATEGIES = new Set(['piped', 'ytdlp']);
+const hasLadder = (item) => item?.mediaUrl?.kind === 'stream-proxy' && LADDER_STRATEGIES.has(item?.metadata?.strategy)
+  && item?.isLive !== true && item?.metadata?.live !== true;
 
 /**
  * A playlist worth playing: a person's list (`PL…`) or an album (`OLAK5uy_…`). Mixes and radio
@@ -71,6 +73,7 @@ const LIST_MAX_ITEMS = 50;
 export class YouTubeContentSource {
   #piped;
   #stream;
+  #ytdlp;
   #logger;
   #localFiles = null;
   #lists = null;
@@ -80,9 +83,14 @@ export class YouTubeContentSource {
    * @param {{ find(videoId: string): Promise<{ mediaUrl: string, height?: number|null, title?: string|null, duration?: number|null }|null> }} [deps.localFiles]
    * @param {{ read(listId: string, options: { limit: number }): Promise<{ title, channel, thumbnail, count, items: Array<{ sourceId, title, durationSec, thumbnail }> }|null> }} [deps.lists]
    */
-  constructor({ pipedAdapter = null, streamAdapter = null, localFiles = null, lists = null, logger = console } = {}) {
+  /**
+   * @param {object} [deps.ytdlpLookup] - YouTubeYtDlpLookup: when given, the yt-dlp step runs here
+   *   (one cached `yt-dlp -J` that also gives the quality ladder) instead of through `streamAdapter`
+   */
+  constructor({ pipedAdapter = null, streamAdapter = null, ytdlpLookup = null, localFiles = null, lists = null, logger = console } = {}) {
     this.#piped = pipedAdapter;
     this.#stream = streamAdapter;
+    this.#ytdlp = ytdlpLookup?.lookup ? ytdlpLookup : null;
     this.#logger = logger;
     this.attachShare({ localFiles, lists });
   }
@@ -170,6 +178,7 @@ export class YouTubeContentSource {
   }
 
   async #fromStream(videoId) {
+    if (this.#ytdlp) return this.#fromYtDlp(videoId);
     if (!this.#stream?.getItem) return null;
     const compoundId = `stream:${encodeStreamUrl(videoId.watchUrl)}`;
     const streamItem = await this.#stream.getItem(compoundId);
@@ -184,6 +193,49 @@ export class YouTubeContentSource {
       thumbnail: streamItem.thumbnail || null,
       duration: streamItem.duration ?? null,
     });
+  }
+
+  /**
+   * The yt-dlp step through the YouTube lookup: the same playable pick as the stream
+   * source's yt-dlp resolver (`pickPlayableFormat`), from a run whose format list is kept
+   * for the ladder. Logged as the `stream` strategy, as before.
+   */
+  async #fromYtDlp(videoId) {
+    const info = await this.#ytdlp.lookup(videoId.value);
+    if (!info?.url) return null;
+    const isHls = /m3u8/i.test(info.protocol || '') || /\.m3u8(\?|#|\/|$)/i.test(info.url);
+    const mediaType = isHls ? 'hls_video' : 'video';
+    const live = info.isLive === true;
+    this.#logger.info?.('stream.resolve.selected', { source: 'youtube', strategy: 'stream', via: 'ytdlp', videoId: videoId.value });
+    const item = this.#buildItem(videoId, {
+      mediaUrl: { kind: 'stream-proxy', sourceUrl: info.url, profile: null },
+      mediaType,
+      contentFormat: mediaType,
+      title: info.title || null,
+      thumbnail: info.thumbnail || null,
+      duration: info.duration ?? null,
+      extra: { strategy: 'ytdlp', ...(live ? { live: true } : {}) },
+    });
+    if (live) item.isLive = true;
+    return item;
+  }
+
+  /** The lookup that holds a resolved item's formats: Piped's or yt-dlp's; null for none. */
+  #ladderSource(item) {
+    if (!hasLadder(item)) return null;
+    return item.metadata.strategy === 'piped' ? this.#piped : this.#ytdlp;
+  }
+
+  /** A queue row's ladder from whichever cache has the video; never a lookup. */
+  #peekLadder(videoId) {
+    return this.#piped?.peekLadder?.(videoId) ?? this.#ytdlp?.peekLadder?.(videoId) ?? null;
+  }
+
+  /** The stream with byte ranges a manifest can address (read from its head on the yt-dlp path), or null. */
+  async #addressed(stream) {
+    if (!stream) return null;
+    if (stream.indexProbe !== true) return stream;
+    return this.#ytdlp ? this.#ytdlp.indexRanges(stream) : null;
   }
 
   #fromEmbed(videoId) {
@@ -258,17 +310,18 @@ export class YouTubeContentSource {
   /**
    * Timeline origins: a resolved stream of the whole video starts at zero; the embed (a web
    * page) has none. A play that asks for a rung, audio only or a resolution cap on a Piped
-   * stream is the neutral stream request instead (`/api/v1/stream/youtube:<id>`, a one-rung
+   * or yt-dlp stream is the neutral stream request instead (`/api/v1/stream/youtube:<id>`, a one-rung
    * DASH manifest; PlayResponseService appends the quality), when the video's formats are
    * known (the play's own lookup filled the cache) and can honour it. Whole timeline either way.
    */
   describePlayback(item, quality = {}) {
     const timeline = wholeMediaTimeline(item);
-    const videoId = isPipedStream(item) ? videoIdOf(item.id) : null;
+    const source = hasLadder(item) ? this.#ladderSource(item) : null;
+    const videoId = source ? videoIdOf(item.id) : null;
     if (!videoId) return timeline;
     let asked;
     try { asked = normalizePlaybackQuality(quality ?? {}); } catch { return timeline; }
-    const pick = pickYouTubeRung(this.#piped?.peekLadder?.(videoId) ?? null, asked);
+    const pick = pickYouTubeRung(source.peekLadder?.(videoId) ?? null, asked);
     if (pick.kind !== 'rung' && pick.kind !== 'audio') return timeline;
     const mediaType = 'dash_video';
     return { mediaUrl: `/api/v1/stream/youtube:${videoId}`, mediaType, format: mediaType, ...timeline };
@@ -276,17 +329,19 @@ export class YouTubeContentSource {
 
   /**
    * What a video announces (spec S5): `auto`, each rung its DASH formats fill (to 1080p),
-   * and audio only (`youtubeQualityOptions`). A video resolved through Piped reads its formats
-   * from the lookup that resolved it (cached); an unresolved queue row only from the cache,
-   * so a 50-video list never costs 50 lookups. A fetched file, a yt-dlp stream and the embed
-   * play as they are: `auto` only.
+   * and audio only (`youtubeQualityOptions`). A video resolved through Piped or the yt-dlp
+   * lookup reads its formats from the run that resolved it (cached); an unresolved queue row
+   * only from a cache, so a 50-video list never costs 50 lookups. A fetched file, a live
+   * stream, a yt-dlp stream through the generic stream source and the embed: `auto` only.
    */
   async qualityOptions(item) {
     const videoId = videoIdOf(item?.id);
-    if (!videoId || !this.#piped || item?.mediaType !== 'video') return [{ id: 'auto' }];
-    if (item.metadata?.localFile || (item.mediaUrl && !isPipedStream(item))) return [{ id: 'auto' }];
+    if (!videoId || (!this.#piped && !this.#ytdlp) || item?.mediaType !== 'video') return [{ id: 'auto' }];
+    if (item.metadata?.localFile) return [{ id: 'auto' }];
+    const source = item.mediaUrl ? this.#ladderSource(item) : null;
+    if (item.mediaUrl && !source) return [{ id: 'auto' }];
     try {
-      const ladder = item.mediaUrl ? await this.#piped.getLadder?.(videoId) : this.#piped.peekLadder?.(videoId);
+      const ladder = source ? await source.getLadder?.(videoId) : this.#peekLadder(videoId);
       return youtubeQualityOptions(ladder ?? null);
     } catch (e) {
       this.#logger.warn?.('youtube.quality-options.failed', { videoId, error: e.message });
@@ -307,7 +362,8 @@ export class YouTubeContentSource {
     const item = await this.getItem(videoId);
     if (!item || item.mediaType === 'webview') return { kind: 'not_found', reason: 'embed-only' };
     if (item.metadata?.localFile) return { kind: 'found', url: item.mediaUrl, streamSessionId: null, deliveredQuality: 'source' };
-    const ladder = isPipedStream(item) ? await this.#piped?.getLadder?.(videoId) ?? null : null;
+    const source = this.#ladderSource(item);
+    const ladder = source ? await source.getLadder?.(videoId) ?? null : null;
     const pick = pickYouTubeRung(ladder, { quality, maxResolution: caps?.maxResolution ?? null });
     if (pick.kind === 'none') return { kind: 'not_found', reason: pick.reason };
     if (pick.kind === 'auto') {
@@ -315,9 +371,11 @@ export class YouTubeContentSource {
       if (typeof url !== 'string' || !url) return { kind: 'not_found', reason: 'no-url' };
       return { kind: 'found', url, streamSessionId: null, deliveredQuality: (ladder && muxedRung(ladder)) || 'source' };
     }
+    const [video, audio] = await Promise.all([pick.kind === 'rung' ? this.#addressed(pick.video) : null, this.#addressed(pick.audio)]);
+    if (!audio || (pick.kind === 'rung' && !video)) return { kind: 'not_found', reason: 'index-unreadable' };
     const body = youtubeDashManifest({
-      video: pick.kind === 'rung' ? pick.video : null,
-      audio: pick.audio,
+      video,
+      audio,
       duration: ladder.duration ?? item.duration,
       proxyUrl: (src) => proxyStreamUrl(src),
     });

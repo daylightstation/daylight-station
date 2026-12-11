@@ -10,6 +10,10 @@
  * each a byte-range file (SegmentBase: its init and sidx ranges, which Piped reports).
  * Audio only is the same manifest with the sound alone.
  *
+ * Two inputs make the same ladder: Piped's answer as it is, and a yt-dlp `-J` answer
+ * through `ytDlpStreams` (same fields, no byte ranges: those are read from each stream's
+ * head at mint, `mp4IndexRanges`).
+ *
  * Reference: __docs/reference/player/playback-quality.md ("YouTube")
  */
 import { QUALITY_RUNGS, qualityIdOf, qualityRung, rungOfFrame } from '#shared/contracts/media/playbackQuality.mjs';
@@ -42,13 +46,23 @@ export function isMirrorStream(stream) {
 
 const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : null);
 
-/** A stream a DASH manifest can address: a URL and its init and index byte ranges. */
-function isAddressable(stream) {
+/** Whether a stream carries its init and index byte ranges (Piped reports them; yt-dlp does not). */
+export function hasIndexRanges(stream) {
   const initEnd = num(stream?.initEnd);
   const indexStart = num(stream?.indexStart);
   const indexEnd = num(stream?.indexEnd);
-  return typeof stream?.url === 'string' && stream.url !== ''
-    && initEnd != null && initEnd > 0 && indexStart != null && indexEnd != null && indexEnd > indexStart;
+  return initEnd != null && initEnd > 0 && indexStart != null && indexEnd != null && indexEnd > indexStart;
+}
+
+/**
+ * A stream a DASH manifest can address: a URL and its init and index byte ranges, or an
+ * mp4 stream marked `indexProbe` whose ranges are read from its head when it is minted
+ * (mp4IndexRanges: the yt-dlp path).
+ */
+function isAddressable(stream) {
+  if (typeof stream?.url !== 'string' || stream.url === '') return false;
+  if (hasIndexRanges(stream)) return true;
+  return stream.indexProbe === true && /^(video|audio)\/mp4/.test(String(stream.mimeType ?? ''));
 }
 
 /** The rung a picture stream fills: its frame, else its quality label ("720p60" -> 720). */
@@ -220,4 +234,70 @@ export function youtubeDashManifest({ video = null, audio, duration = null, prox
     '</MPD>',
     '',
   ].join('\n');
+}
+
+/**
+ * A yt-dlp `-J` answer in Piped's shape, so `youtubeLadder` maps it with the same rules.
+ * Only progressive https files are kept (never the HLS `m3u8_native` variants or the
+ * storyboards), mp4 picture and m4a sound only (their index is an mp4 `sidx`, read at
+ * mint), and never a DRC sound variant. yt-dlp reports no byte ranges, so every stream is
+ * `indexProbe: true`. `tbr` is kbps; `bitrate` is bps, as Piped's.
+ * @param {object} info - the yt-dlp `-J` info object (or a probe answer with `formats`)
+ * @returns {{ duration: number|null, videoStreams: object[], audioStreams: object[] }}
+ */
+export function ytDlpStreams(info) {
+  const formats = (Array.isArray(info?.formats) ? info.formats : [])
+    .filter((f) => f && typeof f.url === 'string' && f.url && f.protocol === 'https' && f.has_drm !== true);
+  const has = (codec) => typeof codec === 'string' && codec !== '' && codec !== 'none';
+  const bitrate = (f) => Math.round((num(f.tbr) ?? num(f.vbr) ?? num(f.abr) ?? 0) * 1000);
+  const videoStreams = [];
+  const audioStreams = [];
+  for (const f of formats) {
+    const id = String(f.format_id ?? '');
+    if (has(f.vcodec) && has(f.acodec)) {
+      videoStreams.push({ itag: id, url: f.url, videoOnly: false, mimeType: `video/${f.ext === 'webm' ? 'webm' : 'mp4'}`,
+        codec: `${f.vcodec}, ${f.acodec}`, width: num(f.width), height: num(f.height), fps: num(f.fps), bitrate: bitrate(f) });
+    } else if (has(f.vcodec) && f.ext === 'mp4') {
+      videoStreams.push({ itag: id, url: f.url, videoOnly: true, mimeType: 'video/mp4', codec: f.vcodec,
+        width: num(f.width), height: num(f.height), fps: num(f.fps), bitrate: bitrate(f),
+        quality: f.format_note ?? null, indexProbe: true });
+    } else if (has(f.acodec) && !has(f.vcodec) && f.ext === 'm4a' && !/-drc$/i.test(id)) {
+      const note = String(f.format_note ?? '');
+      audioStreams.push({ itag: id, url: f.url, mimeType: 'audio/mp4', codec: f.acodec, bitrate: bitrate(f),
+        audioTrackLocale: f.language ?? null,
+        audioTrackType: /original/i.test(note) ? 'ORIGINAL' : (/dubbed/i.test(note) ? 'DUBBED' : null),
+        indexProbe: true });
+    }
+  }
+  const duration = num(info?.duration);
+  return { duration: duration && duration > 0 ? duration : null, videoStreams, audioStreams };
+}
+
+/**
+ * The init and index byte ranges of a DASH mp4 file from its first bytes: the init segment
+ * is everything before the `sidx` box (ftyp + moov), the index is the `sidx` box. Only box
+ * headers are read, so a few KB are enough. Null when no `sidx` header is in `bytes`.
+ * @param {Uint8Array} bytes - the file's head
+ * @returns {{ initStart: 0, initEnd: number, indexStart: number, indexEnd: number }|null}
+ */
+export function mp4IndexRanges(bytes) {
+  if (!bytes || typeof bytes.length !== 'number') return null;
+  const view = new DataView(bytes.buffer ?? bytes, bytes.byteOffset ?? 0, bytes.byteLength ?? bytes.length);
+  let offset = 0;
+  while (offset + 8 <= view.byteLength) {
+    let size = view.getUint32(offset);
+    const type = String.fromCharCode(view.getUint8(offset + 4), view.getUint8(offset + 5), view.getUint8(offset + 6), view.getUint8(offset + 7));
+    if (size === 1) {
+      if (offset + 16 > view.byteLength) return null;
+      size = Number(view.getBigUint64(offset + 8));
+    }
+    if (size < 8) return null;
+    if (type === 'sidx') {
+      if (offset === 0) return null;
+      return { initStart: 0, initEnd: offset - 1, indexStart: offset, indexEnd: offset + size - 1 };
+    }
+    if (type === 'moof' || type === 'mdat') return null;
+    offset += size;
+  }
+  return null;
 }

@@ -498,11 +498,14 @@ export class YtDlpAdapter extends IVideoSourceGateway {
    * @param {Object} [opts] - optional profile-derived options
    * @param {string[]} [opts.args] - extra yt-dlp CLI arg elements to append
    * @param {number} [opts.timeoutMs=60000] - probe timeout
-   * @returns {Promise<{title: string|null, duration: number|null, thumbnail: string|null, url: string, protocol: string|null}>}
+   * @param {boolean} [opts.includeFormats=false] - also answer the raw `formats` list and `isLive`
+   *   (the YouTube quality ladder reads them from this same run: one yt-dlp call per play)
+   * @returns {Promise<{title: string|null, duration: number|null, thumbnail: string|null, url: string, protocol: string|null,
+   *   formats?: object[], isLive?: boolean}>}
    * @throws if yt-dlp fails, output is unparseable, or no playable format is found
    */
   async probe(url, opts = {}) {
-    const { timeoutMs = 60000 } = opts;
+    const { timeoutMs = 60000, includeFormats = false } = opts;
     const argv = buildProbeArgs(url, opts);
 
     const { stdout } = await execFileAsync('yt-dlp', argv, {
@@ -520,7 +523,8 @@ export class YtDlpAdapter extends IVideoSourceGateway {
       duration: info.duration ?? null,
       thumbnail: info.thumbnail ?? null,
       url: chosen.url,
-      protocol: chosen.protocol || info.protocol || null
+      protocol: chosen.protocol || info.protocol || null,
+      ...(includeFormats ? { formats: Array.isArray(info.formats) ? info.formats : [], isLive: info.is_live === true } : {}),
     };
   }
 
