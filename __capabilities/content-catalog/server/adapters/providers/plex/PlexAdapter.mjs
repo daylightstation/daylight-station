@@ -1,5 +1,6 @@
 // __backend/src/2_adapters/content/media/plex/PlexAdapter.mjs
 import { plexFileVersion } from './plexFileVersion.mjs';
+import { plexMediaFacts, plexDefaultKind } from './plexMediaFacts.mjs';
 import { ListableItem } from "../../../domain/capabilities/Listable.mjs";
 import { PlayableItem } from "../../../domain/capabilities/Playable.mjs";
 import { ContentCategory } from "../../../domain/value-objects/ContentCategory.mjs";
@@ -776,7 +777,18 @@ export class PlexAdapter {
           await Promise.all([readShow(), readSeason()]);
         }
 
-        return this._toPlayableItem(item, { showLabels, seasonCount, episodeCount });
+        // A track's album count, so its ordinal says "Track 3 of 12" (read beside the play,
+        // kept like the series counts).
+        let trackCount = null;
+        if (item.type === 'track' && item.parentRatingKey) {
+          try {
+            trackCount = await this.#seriesCount('album', String(item.parentRatingKey), opts.signal);
+          } catch {
+            // The caller cancelled: the track keeps its number without the count.
+          }
+        }
+
+        return this._toPlayableItem(item, { showLabels, seasonCount, episodeCount, trackCount });
       }
 
       // Otherwise treat as container path. Ask for the header only (a zero-size
@@ -914,10 +926,18 @@ export class PlexAdapter {
       const oneSeason = items.length > 0 && items[0].parentRatingKey != null
         && items.every((item) => String(item.parentRatingKey) === String(items[0].parentRatingKey));
       const episodeCount = container.viewGroup === 'episode' && oneSeason && total === items.length ? total : null;
+      // An album's tracks, listed whole: how many it holds and on how many discs.
+      const wholeAlbum = container.viewGroup === 'track' && oneSeason && total === items.length;
+      const trackCount = wholeAlbum ? total : null;
+      const discCount = wholeAlbum
+        ? new Set(items.map((item) => Number(item.parentIndex)).filter((n) => Number.isInteger(n) && n > 0)).size || null
+        : null;
       const seasonCount = showSeasons ? await showSeasons : null;
       return this._toContainerItems(items, {
         ...(episodeCount ? { episodeCount } : {}),
         ...(seasonCount ? { seasonCount } : {}),
+        ...(trackCount ? { trackCount } : {}),
+        ...(discCount ? { discCount } : {}),
       });
     } catch (err) {
       this.logger.error?.('plex.getList.exception', {
@@ -1328,7 +1348,9 @@ export class PlexAdapter {
         category: ContentCategory.CONTAINER,
         sectionId: section.key,
         librarySectionTitle: section.title || null,
-        sourceType: 'librarySection'
+        sourceType: 'librarySection',
+        // The kind Plex is by default for this section type (media kinds, step 4).
+        ...(plexDefaultKind(section.type) ? { defaultKind: plexDefaultKind(section.type) } : {})
       }
     });
   }
@@ -1357,12 +1379,17 @@ export class PlexAdapter {
       rating: item.userRating ?? item.rating ?? item.audienceRating ?? null,
       userRating: item.userRating ?? null,
       librarySectionTitle: item.librarySectionTitle || null,
+      ...(item.librarySectionID != null ? { librarySectionID: item.librarySectionID } : {}),
       childCount: item.leafCount || item.childCount || 0,
       addedAt: plexAddedAt(item)
     };
 
     if (item.type === 'playlist' && item.playlistType) metadata.playlistType = item.playlistType;
     Object.assign(metadata, plexPersonTags(item));
+    // A `kind:<kind>` label names the item's media kind; the rest are the media facts.
+    const listLabels = this._extractLabels(item.Label);
+    if (listLabels.length) metadata.labels = listLabels;
+    Object.assign(metadata, plexMediaFacts(item));
 
     // Add parent info based on type
     if (item.type === 'season') {
@@ -1434,7 +1461,10 @@ export class PlexAdapter {
         addedAt: plexAddedAt(item),
         ...plexPersonTags(item),
         ...plexContainerFacts(item, this.proxyPath),
+        ...plexMediaFacts(item),
       };
+      const containerLabels = this._extractLabels(item.Label);
+      if (containerLabels.length) containerMetadata.labels = containerLabels;
 
       // Add parent info for containers
       // Seasons have shows as parents, albums have artists as parents
@@ -1575,6 +1605,9 @@ export class PlexAdapter {
         metadata.parentType = 'library';
       }
     }
+
+    // Media facts (kind default, place, relations, picture shape): spec 2026-12-11.
+    Object.assign(metadata, plexMediaFacts(item, opts));
 
     const mergedE = this.#curriculumMerge(item);
     if (mergedE?.piano) metadata.piano = mergedE.piano;
@@ -3403,7 +3436,7 @@ export class PlexAdapter {
    * for the series line. One short read (SERIES_COUNT_DEADLINE_MS), shared by concurrent
    * callers, so no single caller's abort cancels it; each stops waiting on its own signal
    * instead (rejecting with an AbortError). A failed or slow read answers null and is not kept.
-   * @param {'season'|'show'} kind
+   * @param {'season'|'show'|'album'} kind - season and album: leafCount; show: seasons
    * @param {string} ratingKey
    * @param {AbortSignal} [signal]
    * @returns {Promise<number|null>}
