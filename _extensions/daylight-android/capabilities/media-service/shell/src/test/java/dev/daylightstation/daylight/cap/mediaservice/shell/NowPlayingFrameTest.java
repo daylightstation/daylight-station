@@ -28,17 +28,17 @@ public class NowPlayingFrameTest {
         return NowPlayingFrame.ids(NowPlayingFrame.rows(f, pad, volume, mismatch));
     }
 
-    /** Each kind's rows: the media straight under the header, the context block, its state, the control, the settings; the leftover last. */
+    /** Each kind's rows: the media straight under the header, the leftover, then the stack on the bottom of the screen. */
     @Test public void eachKindsRowsInOrder() {
         for (NowPlayingFrame.Face f : NowPlayingFrame.Face.values())
             System.out.println("Now playing, " + f + ": " + NowPlayingFrame.rows(f, false, false, false));
-        assertEquals(Arrays.asList("header", "media", "title", "detail", "status", "bar", "times", "transport", "bottom-row", "flex"),
+        assertEquals(Arrays.asList("header", "media", "flex", "title", "detail", "status", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.MOVIE, false, true, false));
-        assertEquals(Arrays.asList("header", "media", "course", "title", "episode", "status", "bar", "times", "transport", "bottom-row", "flex"),
+        assertEquals(Arrays.asList("header", "media", "flex", "course", "title", "episode", "status", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.EPISODE, false, true, false));
-        assertEquals(Arrays.asList("header", "media", "title", "artist", "album", "quality", "status", "bar", "times", "transport", "icon-row", "flex"),
+        assertEquals(Arrays.asList("header", "media", "flex", "title", "artist", "album", "quality", "status", "bar", "times", "transport", "icon-row"),
                 ids(NowPlayingFrame.Face.MUSIC, false, false, false));
-        assertEquals(Arrays.asList("header", "media", "title", "book", "author", "chapter", "status", "bar", "times", "rail", "transport", "bottom-row", "flex"),
+        assertEquals(Arrays.asList("header", "media", "flex", "title", "book", "author", "chapter", "status", "bar", "times", "rail", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.SPOKEN, false, false, false));
     }
 
@@ -68,8 +68,9 @@ public class NowPlayingFrameTest {
 
     /**
      * No dead band (phone 362: 110 dp of nothing between "1990" and the bar): the media sits straight under the
-     * header, no gap anywhere in the stack is over 24 dp, the context block is at most 24 dp from the status line
-     * and the bar, and the leftover height is last, never between the details and the bar.
+     * header, the leftover height straight after it (the stack sits on the bottom of the screen for thumb reach),
+     * no gap anywhere in the stack is over 24 dp, the context block is at most 24 dp from the status line and the
+     * bar, and nothing is under the bottom row.
      */
     @Test public void noGapOver24dpBetweenTheBlockAndTheBar() {
         for (NowPlayingFrame.Face f : NowPlayingFrame.Face.values()) for (boolean pad : new boolean[] { false, true })
@@ -78,7 +79,9 @@ public class NowPlayingFrameTest {
                 List<String> ids = NowPlayingFrame.ids(rows);
                 assertEquals("media straight under the header", 0, rows.get(ids.indexOf("media")).gapAboveDp);
                 assertEquals(ids.indexOf("header") + 1, ids.indexOf("media"));
-                assertEquals("the leftover is last", ids.size() - 1, ids.indexOf("flex"));
+                assertEquals("the leftover is between the media and the block", ids.indexOf("media") + 1, ids.indexOf("flex"));
+                assertEquals(NowPlayingFrame.context(f).get(0), ids.get(ids.indexOf("flex") + 1));
+                assertNotEquals("nothing under the bottom row", "flex", ids.get(ids.size() - 1));
                 for (NowPlayingFrame.Row r : rows)
                     assertTrue(f + ": " + r + " is more than 24 dp below the row above it", r.gapAboveDp <= 24);
                 // The last row of the context block to the status line, then to the bar (or the pad).
@@ -106,7 +109,7 @@ public class NowPlayingFrameTest {
     @Test public void padRowsCarryTheVolume() {
         List<String> rows = ids(NowPlayingFrame.Face.EPISODE, true, true, false);
         System.out.println("Now playing, D-pad: " + rows);
-        assertEquals(Arrays.asList("header", "media", "course", "title", "episode", "volume", "status", "pad", "flex"), rows);
+        assertEquals(Arrays.asList("header", "media", "flex", "course", "title", "episode", "volume", "status", "pad"), rows);
         assertFalse(ids(NowPlayingFrame.Face.EPISODE, false, true, false).contains("volume"));
         assertFalse(ids(NowPlayingFrame.Face.EPISODE, true, false, false).contains("volume"));
     }

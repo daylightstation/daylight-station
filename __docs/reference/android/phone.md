@@ -1332,18 +1332,18 @@ the rows of each kind with the space above each row.
 
 - **The order, top to bottom.** The header (where it plays); the media (what it is), straight under the
   header with no gap; the context block; the status line; the seek bar and its times; the transport;
-  the bottom row. The leftover height goes under the bottom row: the stage hugs the media
-  (`StageBox`), so the controls move up under the details, and nothing ever opens up between the
-  details and the bar. With the lyrics, the queue, the text or the start panel up the stage takes its
-  whole share again. The rows of each kind (`NowPlayingFrame.rows`):
-  - a film: header, media, +16 title, detail ("1990 · 1 h 43 min"), +8 status, +8 bar, times,
-    +16 transport, +24 bottom row (Queue · speed · Quality · More), leftover;
-  - an episode or a course: header, media, +16 course, title, episode ("Episode 2 of 31 · season"),
-    +8 status, +8 bar, times, +16 transport, +24 bottom row, leftover;
-  - music: header, media, +16 title, artist, album (year), quality, +8 status, +8 bar, times,
-    +16 transport, +24 icon row (queue, lyrics, shuffle, ⋮, repeat), leftover;
-  - a talk or a book: header, media, +16 title (the part or chapter), book, author, chapter line,
-    +8 status, +8 bar, times, chapter rail, +16 transport, +24 bottom row, leftover.
+  the bottom row. The stack from the title to the bottom row is anchored to the bottom of the
+  screen for thumb reach; the leftover height goes between the media and the title (the media sits at
+  the top of the stage, `VideoLayout.frameGravity`). Nothing ever opens up between the details and the
+  bar, and nothing is left under the bottom row. The rows of each kind (`NowPlayingFrame.rows`):
+  - a film: header, media, leftover, +16 title, detail ("1990 · 1 h 43 min"), +8 status, +8 bar, times,
+    +16 transport, +24 bottom row (Queue · speed · Quality · More);
+  - an episode or a course: header, media, leftover, +16 course, title, episode ("Episode 2 of 31 · season"),
+    +8 status, +8 bar, times, +16 transport, +24 bottom row;
+  - music: header, media, leftover, +16 title, artist, album (year), quality, +8 status, +8 bar, times,
+    +16 transport, +24 icon row (queue, lyrics, shuffle, ⋮, repeat);
+  - a talk or a book: header, media, leftover, +16 title (the part or chapter), book, author, chapter line,
+    +8 status, +8 bar, times, chapter rail, +16 transport, +24 bottom row.
   No gap in the stack is over 24 dp; the block is 8 dp from the status line, the status line 8 dp from
   the bar. The status line's row is kept (nothing moves when it speaks). The bar's time scale takes no
   room at rest: while the bar is touched it is drawn above the bar, over the status line's row, which

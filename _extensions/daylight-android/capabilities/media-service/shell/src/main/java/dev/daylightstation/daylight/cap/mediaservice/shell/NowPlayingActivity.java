@@ -464,7 +464,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The amber line under the times when the target plays at another rate than the wanted one (SpeedChip). */
     private TextView speedLine;
     private FrameLayout leftEdgeBox, rightEdgeBox;
-    private StageBox stageBox;
+    private FrameLayout stageBox;
     private LinearLayout player, pad;
     /** Under the stage: the names, the status line and the control zone (gone while the queue is open). */
     private LinearLayout deck;
@@ -5126,13 +5126,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     /**
      * The media's box in the stage: in one column full bleed (out over the page margin to the window's edges,
-     * square corners) and straight under the header, the stage hugging it (StageBox); elsewhere centred as before.
+     * square corners) and straight under the header; the stage keeps the height the deck leaves, so the deck sits on
+     * the bottom of the screen (thumb reach) and the leftover is between the media and the title. Elsewhere centred.
      */
     private void placeMedia() {
         if (artFrame == null) return;
         boolean bleed = fullBleed();
         artFrame.setBleed(bleed);
-        stageBox.setHug(bleed);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) artFrame.getLayoutParams();
         int gravity = VideoLayout.frameGravity(bleed);
         int start = bleed ? -col.getPaddingLeft() : 0, end = bleed ? -col.getPaddingRight() : 0;
@@ -6417,7 +6417,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // The stage: the cover (swipe to skip), the lyrics or the queue. Its lists reach into the page
         // margin by a flat list item's padding (ListItem.FLAT_INSET_DP), so their words line up with
         // the deck while a row's ripple runs to the window's edge on a phone: nothing clips them.
-        stageBox = new StageBox(this);
+        stageBox = new FrameLayout(this);
         stageBox.setClipChildren(false);
         stageBox.setMinimumHeight(dp(96));
         artFrame = new AspectFrame(this);
@@ -6489,7 +6489,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         buildUpgradeMark();
         swipeToSkip(artFrame);
         stageBox.addView(artFrame, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        stageBox.media = artFrame;
         lyricsView = new LyricsView(this);
         lyricsView.setSeek(ms -> {
             if (can(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) { controller.seekTo(ms); clock.reset(); note("player.lyrics-seek"); }
@@ -7408,31 +7407,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 height = Math.round(width * ratio);
             }
             super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
-        }
-    }
-
-    /**
-     * The stage. In one column with the cover up it hugs the media (its height is the media's box), so the deck
-     * follows straight under the picture and the leftover height goes under the controls, never between the
-     * details and the bar. With the lyrics, the queue, the text or the start panel up it keeps its whole share.
-     */
-    private static final class StageBox extends FrameLayout {
-        private boolean hug;
-        View media;
-
-        StageBox(Context c) { super(c); }
-
-        void setHug(boolean on) { if (on != hug) { hug = on; requestLayout(); } }
-
-        @Override protected void onMeasure(int w, int h) {
-            super.onMeasure(w, h);
-            if (!hug || media == null || media.getVisibility() == GONE) return;
-            for (int i = 0; i < getChildCount(); i++) {
-                View v = getChildAt(i);
-                if (v != media && v.getVisibility() == VISIBLE && v.getLayoutParams().height == LayoutParams.MATCH_PARENT) return;
-            }
-            int height = Math.max(getSuggestedMinimumHeight(), media.getMeasuredHeight());
-            if (height < getMeasuredHeight()) setMeasuredDimension(getMeasuredWidth(), height);
         }
     }
 

@@ -176,7 +176,7 @@ final class NowPlayingFrame {
 
     // ── the order ──
 
-    /** The rows of Now playing top to bottom; the leftover height at {@link #FLEX}. */
+    /** The rows of Now playing top to bottom; the leftover height at {@link #FLEX}, between the media and the block. */
     static final String HEADER = "header", FLEX = "flex", MEDIA = "media", COURSE = "course", TITLE = "title",
             EPISODE = "episode", DETAIL = "detail", ARTIST = "artist", ALBUM = "album", QUALITY = "quality",
             BOOK = "book", AUTHOR = "author", CHAPTER = "chapter", VOLUME = "volume", STATUS = "status", BAR = "bar",
@@ -206,8 +206,9 @@ final class NowPlayingFrame {
 
     /**
      * Now playing's rows on this phone or a screen, top to bottom, with the space above each: the header, the
-     * media straight under it (full bleed), the context block, the status line, the bar and its times, the
-     * transport, the bottom row, then whatever height is left. Nothing opens up between the block and the bar.
+     * media straight under it (full bleed), the leftover height, then the stack anchored to the bottom of the
+     * screen for thumb reach: the context block, the status line, the bar and its times, the transport, the
+     * bottom row. Nothing opens up between the block and the bar, and nothing under the bottom row.
      *
      * @param padShown  a screen's D-pad is up (it takes the bar, transport and bottom row's place)
      * @param volume    the target has Vol − and Vol + (shown with the D-pad only)
@@ -217,6 +218,7 @@ final class NowPlayingFrame {
         List<Row> r = new ArrayList<>();
         r.add(new Row(HEADER, 0));
         r.add(new Row(MEDIA, 0));
+        r.add(new Row(FLEX, 0));
         boolean first = true;
         for (String line : context(f)) { r.add(new Row(line, first ? GAP_IN_GROUP_DP : 0)); first = false; }
         if (volumeButtons(volume, padShown)) r.add(new Row(VOLUME, 0));
@@ -231,7 +233,6 @@ final class NowPlayingFrame {
             r.add(new Row(TRANSPORT, GAP_IN_GROUP_DP));
             r.add(new Row(f == Face.MUSIC ? ICON_ROW : BOTTOM_ROW, GAP_BETWEEN_GROUPS_DP));
         }
-        r.add(new Row(FLEX, 0));
         return r;
     }
 
