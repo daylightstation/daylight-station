@@ -478,6 +478,9 @@ final class ScreenRemote {
             if (!CONTENT.matcher(startItem).matches()) throw new IllegalArgumentException("startItem");
             q.append("&startItem=").append(java.net.URLEncoder.encode(startItem, "UTF-8"));
         }
+        // A hand-off's place in that item (or the one item) and the phone's speed: the screen starts there.
+        if (request.has("startSeconds")) q.append("&startSeconds=").append(number(request, "startSeconds", 0, 1_000_000));
+        if (request.has("playbackRate")) q.append("&playbackRate=").append(number(request, "playbackRate", 0.25, 4.0));
         Http.Reply r;
         try {
             r = http.get(url.apply("/api/v1/device/" + checked(device) + "/load?" + q));
@@ -494,6 +497,15 @@ final class ScreenRemote {
             words(answer, reply);
         }
         return reply;
+    }
+
+    /** A number on a request, inside [min, max], written plainly (978.4, 2): anything else is refused. */
+    static String number(JSONObject request, String key, double min, double max) {
+        Object v = request.opt(key);
+        if (!(v instanceof Number)) throw new IllegalArgumentException(key);
+        double d = ((Number) v).doubleValue();
+        if (!Double.isFinite(d) || d < min || d > max) throw new IllegalArgumentException(key);
+        return java.math.BigDecimal.valueOf(d).stripTrailingZeros().toPlainString();
     }
 
     /**

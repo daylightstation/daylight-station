@@ -48,6 +48,24 @@ final class ScreenCommands {
         return shuffle ? with(o, "shuffle", true) : o;
     }
 
+    /** The speeds a screen plays (its remote {@code rate} range). */
+    static final double HANDOFF_RATE_MIN = 0.25, HANDOFF_RATE_MAX = 4.0;
+
+    /**
+     * A hand-off's load with what the phone was doing: {@code startSeconds}, where it was in the
+     * item (tenths; none at the start or when unknown, so the item starts as it would), and
+     * {@code playbackRate}, its live speed on the screen's 0.05 steps, so a speed set on the
+     * phone carries over (1.0 too: the phone's own choice, over any default the screen has).
+     */
+    static JSONObject handedOff(JSONObject load, long positionMs, float speed) {
+        JSONObject o = load;
+        if (positionMs > 0) o = with(o, "startSeconds", Math.round(positionMs / 100.0) / 10.0);
+        if (Float.isFinite(speed) && speed > 0) {
+            o = with(o, "playbackRate", Math.max(HANDOFF_RATE_MIN, Math.min(HANDOFF_RATE_MAX, Math.round(speed * 20) / 20.0)));
+        }
+        return o;
+    }
+
     /**
      * SimpleBasePlayer turns every seek-like call into (target index, position, the
      * command that asked). The command says what was meant; the index is only used to

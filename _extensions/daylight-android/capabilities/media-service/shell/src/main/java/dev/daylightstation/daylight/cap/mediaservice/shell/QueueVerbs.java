@@ -139,15 +139,19 @@ final class QueueVerbs {
         boolean list = sourceId.startsWith("c:") || (sourceId.startsWith("p:") && sourceId.indexOf('|') > 0);
         String content = screenContent(sourceId, now.mediaId);
         if (content.isEmpty()) return null;
+        // Where it was and how fast: read before the pause, the screen starts there at that speed.
+        long positionMs = q.position();
+        float speed = q.speed();
         q.pause();
         handedItem = now;
         q.event("queue.handoff", "with", list ? "source" : "item");
         IO.execute(() -> {
             JSONObject reply = null;
             try {
-                // A list starts at the item playing here, not at its own first item.
-                JSONObject request = ScreenCommands.load(device, list ? "queue" : "play", content, q.model().shuffled(),
-                        list ? BrowseActivity.contentIdOf(now.mediaId) : null);
+                // A list starts at the item playing here, not at its own first item; that item
+                // (or the one item) at the place and speed it was playing here.
+                JSONObject request = ScreenCommands.handedOff(ScreenCommands.load(device, list ? "queue" : "play", content,
+                        q.model().shuffled(), list ? BrowseActivity.contentIdOf(now.mediaId) : null), positionMs, speed);
                 reply = new JSONObject(media.screenCommand(request, PlayBudget.SCREEN_MS));
                 Log.i(TAG, "handoff to a screen: " + (reply.optBoolean("accepted") ? "accepted" : "refused " + reply.optString("code")));
             } catch (Exception failed) {

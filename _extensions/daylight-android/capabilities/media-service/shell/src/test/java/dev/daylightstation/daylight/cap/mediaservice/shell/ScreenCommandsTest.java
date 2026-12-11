@@ -181,6 +181,22 @@ public class ScreenCommandsTest {
         assertFalse(ScreenCommands.load("d", "queue", "plex:6", false, "").has("startItem"));
     }
 
+    /** A hand-off says where the phone was in the item and how fast it played: the screen starts there, at that speed. */
+    @Test public void aHandOffCarriesThePhonePositionAndSpeed() {
+        JSONObject load = ScreenCommands.handedOff(ScreenCommands.load("d", "queue", "plex:226458", false, "plex:643870"), 978_437L, 2.0f);
+        assertEquals(978.4, load.optDouble("startSeconds"), 1e-9);
+        assertEquals(2.0, load.optDouble("playbackRate"), 1e-9);
+        assertEquals("plex:643870", load.optString("startItem"));
+        // The speed is the phone's own, on the screen's 0.05 steps and inside its range.
+        assertEquals(1.25, ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 1.26f).optDouble("playbackRate"), 1e-9);
+        assertEquals(4.0, ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 6f).optDouble("playbackRate"), 1e-9);
+        assertEquals(1.0, ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 1f).optDouble("playbackRate"), 1e-9);
+        // At the very start, or a position the player does not know: no start, the item starts as it would.
+        assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 0L, 1f).has("startSeconds"));
+        assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), -1L, 1f).has("startSeconds"));
+        assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, Float.NaN).has("playbackRate"));
+    }
+
     /** A text container goes to the screen as it is: only one item's id is made canonical. */
     @Test public void aLoadPassesAContainerAsItIs() {
         assertEquals("talk:ldsgc202510", ScreenCommands.load("d", "queue", "talk:ldsgc202510", false).optString("queue"));

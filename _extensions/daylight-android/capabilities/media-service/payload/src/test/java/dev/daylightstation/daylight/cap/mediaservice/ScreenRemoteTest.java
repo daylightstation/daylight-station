@@ -269,6 +269,29 @@ public class ScreenRemoteTest {
         assertEquals("GET https://home.example/api/v1/device/office-tv/load?play=plex%3A1&dispatchId=cmd-1&deferredRetry=0", calls.get(1));
     }
 
+    /** A hand-off: the item it was on, where it was, and how fast it played, for the screen to start there. */
+    @Test public void aHandOffLoadCarriesThePositionAndSpeed() throws Exception {
+        remote.command(new JSONObject().put("device", "office-tv").put("command", "load").put("queue", "plex:226458")
+                .put("startItem", "plex:643870").put("startSeconds", 978.4).put("playbackRate", 2.0));
+        assertEquals("GET https://home.example/api/v1/device/office-tv/load?queue=plex%3A226458&dispatchId=cmd-1&deferredRetry=0"
+                + "&startItem=plex%3A643870&startSeconds=978.4&playbackRate=2", calls.get(0));
+        remote.command(new JSONObject().put("device", "office-tv").put("command", "load").put("play", "plex:1")
+                .put("startSeconds", 61).put("playbackRate", 1.25));
+        assertEquals("GET https://home.example/api/v1/device/office-tv/load?play=plex%3A1&dispatchId=cmd-1&deferredRetry=0"
+                + "&startSeconds=61&playbackRate=1.25", calls.get(1));
+    }
+
+    @Test public void aHandOffPositionOrSpeedOutOfRangeIsRefused() {
+        for (JSONObject bad : new JSONObject[] {
+                new JSONObject(java.util.Map.of("device", "office-tv", "command", "load", "play", "plex:1", "startSeconds", -1)),
+                new JSONObject(java.util.Map.of("device", "office-tv", "command", "load", "play", "plex:1", "startSeconds", "x")),
+                new JSONObject(java.util.Map.of("device", "office-tv", "command", "load", "play", "plex:1", "playbackRate", 9)),
+                new JSONObject(java.util.Map.of("device", "office-tv", "command", "load", "play", "plex:1", "playbackRate", 0)) }) {
+            try { remote.command(bad); fail("accepted " + bad); } catch (Exception expected) { assertTrue(expected instanceof IllegalArgumentException); }
+        }
+        assertTrue(calls.isEmpty());
+    }
+
     @Test public void aRefusedLoadSaysWhichStepFailed() throws Exception {
         status = 503; body = "{\"ok\":false,\"failedStep\":\"input\",\"error\":\"no keyboard\"}";
         JSONObject reply = remote.command(new JSONObject().put("device", "office-tv").put("command", "load").put("play", "plex:1"));
