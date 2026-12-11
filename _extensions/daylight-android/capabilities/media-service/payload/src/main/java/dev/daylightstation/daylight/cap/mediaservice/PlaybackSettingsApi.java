@@ -71,7 +71,7 @@ final class PlaybackSettingsApi {
         return "off".equals(value) || "both".equals(value) ? value : "down";
     }
 
-    /** "metered" or "unmetered": the network the layer caps quality for (the same link the metered play asks for 720 on). */
+    /** "metered" or "unmetered": the network the layer caps quality for (its ceilings.metered). */
     static String network(boolean metered) { return metered ? "metered" : "unmetered"; }
 
     /** The GET path for an item. Null or empty values are left out. */

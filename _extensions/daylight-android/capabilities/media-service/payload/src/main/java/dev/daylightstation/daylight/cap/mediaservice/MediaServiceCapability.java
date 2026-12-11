@@ -45,8 +45,6 @@ public final class MediaServiceCapability implements Capability {
     /** The PayloadPort the installed media service calls. The shell half spells the same name (PayloadMedia.PORT). */
     static final String PORT = "media";
     static final String WORKER = "Daylight-media";
-    /** The quality a metered link asks a video for (the contract's 720 rung, shared/contracts/media/playbackQuality.mjs). */
-    static final int METERED_RUNG = 720;
     private static final String PLAY_ACTIVITY = "dev.daylightstation.daylight.cap.mediaservice.shell.PlayActivity";
     private static final String BROWSE_ACTIVITY = "dev.daylightstation.daylight.cap.mediaservice.shell.BrowseActivity";
     private static final String NOW_PLAYING_ACTIVITY = "dev.daylightstation.daylight.cap.mediaservice.shell.NowPlayingActivity";
@@ -2114,16 +2112,12 @@ public final class MediaServiceCapability implements Capability {
             final java.util.Set<String> keptIds = keptTrackIds();
             r = withRenditions(r, t -> keptIds.contains(t.id));
         }
-        // A metered link asks for a video at 720 when it offers 720 below a higher best (a cap makes the
-        // server transcode, so never on any other link). Asked for by content id and quality: never a rewrite.
-        if (request.optBoolean("metered")) {
-            List<Track> capped = new ArrayList<>();
-            for (Track t : r.tracks) {
-                boolean cap = t.video && StreamUrls.capsBelowBest(t.qualityOptions, METERED_RUNG);
-                capped.add(cap ? t.withHlsUrl(StreamUrls.forQuality(backend, t.id, String.valueOf(METERED_RUNG),
-                        "daylight-" + core.deviceId(), null)) : t);
+        // A video that announced rungs names its neutral quality request: the shell asks it at the quality the
+        // settings layer resolves (a metered link's ceiling included) or a person picks. Never a rewrite of home's address.
+        for (Track t : r.tracks) {
+            if (t.video && StreamUrls.hasRung(t.qualityOptions)) {
+                t.qualityRequest = StreamUrls.forQuality(backend, t.id, "auto", "daylight-" + core.deviceId(), null);
             }
-            r = new Resolver.Resolved(capped, r.startIndex, r.startPositionMs, r.selectionResolved);
         }
         JSONArray tracks = new JSONArray();
         for (Track t : r.tracks) tracks.put(t.toJson());

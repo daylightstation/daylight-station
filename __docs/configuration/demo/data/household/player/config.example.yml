@@ -39,5 +39,5 @@ playback_context:
   # Quality ceilings by network, when the player reports one (`network=` on the
   # settings request). Per-device ceilings key on the X-Daylight-Device id.
   ceilings:
-    metered: "480"
+    metered: "720"
     devices: {}         # e.g. "fleet:tablet": { metered: "720" }

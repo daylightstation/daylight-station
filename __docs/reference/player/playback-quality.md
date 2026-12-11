@@ -545,7 +545,7 @@ playback_context:
     libraries: {}           # plex/<id>_<name>: { playback_rate: 1.25 }
     collections: {}
   ceilings:                 # caps quality when the player reports a network
-    metered: "480"
+    metered: "720"
     devices: {}             # "<X-Daylight-Device id>": { metered: "720" }
 ```
 

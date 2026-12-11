@@ -19,8 +19,8 @@ import java.util.List;
  */
 final class PayloadMedia {
     /**
-     * Whether the phone is on a metered link now (the service sets it from KeepStore): a video that
-     * offers 720 below a higher best is then asked for at quality 720 (the payload's StreamUrls), and only then.
+     * Whether the phone is on a metered link now (the service sets it from KeepStore): the settings GET names the
+     * network, and home's settings layer applies its metered ceiling.
      */
     static volatile java.util.function.BooleanSupplier meteredLink = () -> false;
 
@@ -87,7 +87,6 @@ final class PayloadMedia {
         if (explicitPosition) request.put("explicitPosition", true);
         if (shuffle) request.put("shuffle", true);
         if (video) request.put("video", true);
-        if (meteredLink.getAsBoolean()) request.put("metered", true);
         if (soundOnly || talkAudio.getAsBoolean()) request.put("talkAudio", true);
         return port.call(request.toString(), waitMs);
     }
