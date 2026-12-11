@@ -57,6 +57,7 @@ import {
 import { withPlace } from "../domain/continuePlace.mjs";
 import { canonicalTextId, textKindOf, textProgressKey, scriptureProgressKey } from "../../../../../__capabilities/content-catalog/server/domain/text/textIds.mjs";
 import { libraryKindMap, libraryKindOf } from "../../../../../__capabilities/content-catalog/server/queue-policy.mjs";
+import { audioFamilyOf } from "../../../../../__capabilities/content-catalog/server/media-terms.mjs";
 import { ValidationError } from '#domains/core/errors/index.mjs';
 
 const DEFAULT_DESCRIBE_TIMEOUT_MS = 4000;
@@ -1081,6 +1082,9 @@ export class HouseholdMediaMemoryService {
         playKind: latestKind.get(current.contentId) ?? null,
       });
       if (judged.row) {
+        // The row's `kind` stays the older audio family (books / talks / music) on the wire;
+        // the item's own kind and words are its `terms`.
+        if (judged.row.kind) judged.row.kind = audioFamilyOf(judged.row.kind);
         this.#rowDevice.set(judged.row, current.lastDevice ?? null);
         rows.push(judged.row);
         if (textKind) for (const r of groupRecords) foldedTextIds.add(r.contentId);

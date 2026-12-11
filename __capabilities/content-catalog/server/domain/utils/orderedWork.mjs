@@ -1,70 +1,60 @@
 /**
  * Ordered works: a container that is meant to be heard in its own order.
  *
- * A book (or a talk series or course heard as audio) plays part 1, part 2,
- * part 3. The queue's watch-aware order (unwatched first, then watched by
- * recency) is right for a TV season or a music list and wrong for a book: it
- * plays heard parts again after the last one and moves a part with a play
+ * A book (or a course, a talk series, a poem collection, a scripture book) plays
+ * part 1, part 2, part 3. The queue's watch-aware order (unwatched first, then
+ * watched by recency) is right for a TV season or a music list and wrong for a
+ * book: it plays heard parts again after the last one and moves a part with a play
  * count out of its place. For an ordered work the queue keeps the container's
  * order and names where to start instead (see QueueService.resolveQueue).
  *
- * What a library holds comes from the household media config,
- * `play_on_demand.library_kinds`: a library, named by its title or its Plex
- * section id, is `books`, `talks` (talks and courses) or `music`; a library not
- * named is music. Books and talks are ordered works.
- *
- * An item may also declare its kind itself, `metadata.libraryKind` (`books`,
- * `talks` or `music`), as a source with no library does (Libby audiobooks: a
- * loan's parts are `books`). A declared kind wins over the library's; an
- * unknown one is ignored and the library decides.
+ * Which kinds play in order is the media kinds' `inOrder` rule (mediaKinds.mjs
+ * IN_ORDER_KINDS: course, book, talks, poems, scripture). An item's kind comes from
+ * a `kind:<kind>` label, a kind its source declares (`metadata.mediaKind`, or the
+ * older `metadata.libraryKind`), then the household media config's
+ * `play_on_demand.library_kinds` (a library named by its title or Plex section id;
+ * the older values stay valid: `books` is book). A library the config does not
+ * name is music.
  *
  * @module content-catalog/domain/utils/orderedWork
  */
-
-export const ORDERED_LIBRARY_KINDS = new Set(['books', 'talks']);
-const KNOWN_KINDS = new Set(['music', 'books', 'talks']);
+import {
+  libraryKindsMap, kindFromLabels, declaredKind, configuredLibraryKind, isInOrderKind,
+} from '../media/mediaKinds.mjs';
 
 /**
  * `library_kinds` config → Map of lower-cased library key (title or section id) → kind.
- * Unknown kinds and malformed config are ignored.
+ * Values off the kinds list and malformed config are ignored; `books` reads as book.
  * @param {Object|null|undefined} config
  * @returns {Map<string,string>}
  */
 export function libraryKindMap(config) {
-  const kinds = new Map();
-  if (!config || typeof config !== 'object' || Array.isArray(config)) return kinds;
-  for (const [key, value] of Object.entries(config)) {
-    const kind = typeof value === 'string' ? value.trim().toLowerCase() : '';
-    if (KNOWN_KINDS.has(kind)) kinds.set(String(key).trim().toLowerCase(), kind);
-  }
-  return kinds;
+  return libraryKindsMap(config);
 }
 
 /**
- * The kind of the library an item comes from, or null when the item names no
- * library. A kind the item declares (`metadata.libraryKind`) comes first. A
- * named library that the config does not list is music.
- * @param {{metadata?: {libraryKind?: string, librarySectionID?: *, librarySectionTitle?: string}}} item
+ * The kind an item plays as for ordering, or null when the item names no library
+ * and declares nothing. A label, then a declared kind, then the configured library;
+ * a named library the config does not list is music.
+ * @param {{metadata?: Object}} item
  * @param {Map<string,string>} kinds
  * @returns {string|null}
  */
 export function libraryKindOf(item, kinds) {
   const meta = item?.metadata ?? {};
-  const declared = typeof meta.libraryKind === 'string' ? meta.libraryKind.trim().toLowerCase() : '';
-  if (KNOWN_KINDS.has(declared)) return declared;
+  const own = kindFromLabels(meta.labels) ?? declaredKind(meta);
+  if (own) return own;
   const sectionId = meta.librarySectionID != null && meta.librarySectionID !== '' ? String(meta.librarySectionID) : null;
-  const title = typeof meta.librarySectionTitle === 'string' && meta.librarySectionTitle.trim()
-    ? meta.librarySectionTitle.trim().toLowerCase() : null;
+  const title = typeof meta.librarySectionTitle === 'string' && meta.librarySectionTitle.trim() ? meta.librarySectionTitle : null;
   if (!sectionId && !title) return null;
-  return (sectionId && kinds?.get(sectionId.toLowerCase())) || (title && kinds?.get(title)) || 'music';
+  return configuredLibraryKind(meta, kinds) || 'music';
 }
 
 /**
- * True when a resolved container is an ordered work: at least one item comes
- * from a books or talks library (or declares itself books or talks) and every
- * item that names a library does. A playlist mixing a book with songs is not
- * one (it keeps the music order). With no config only declared items can make
- * one: an undeclared library is music.
+ * True when a resolved container is an ordered work: at least one item has an
+ * in-order kind and every item with a kind does. A playlist mixing a book with
+ * songs is not one (it keeps the music order). With no config only items that
+ * declare or are labelled can make one: an undeclared library is music.
  * @param {Array<object>} items
  * @param {Map<string,string>} kinds
  * @returns {boolean}
@@ -76,10 +66,10 @@ export function isOrderedWork(items, kinds) {
   for (const item of items) {
     const kind = libraryKindOf(item, kindMap);
     if (kind == null) continue;
-    if (!ORDERED_LIBRARY_KINDS.has(kind)) return false;
+    if (!isInOrderKind(kind)) return false;
     ordered += 1;
   }
   return ordered > 0;
 }
 
-export default { libraryKindMap, libraryKindOf, isOrderedWork, ORDERED_LIBRARY_KINDS };
+export default { libraryKindMap, libraryKindOf, isOrderedWork };

@@ -51,8 +51,9 @@ const ids = (body) => body.items.map((item) => item.contentId);
 describe('orderedWork', () => {
   it('reads library kinds by title or section id, case-insensitively, ignoring unknown kinds', () => {
     const kinds = libraryKindMap({ Audiobooks: 'Books', 7: 'talks', Junk: 'films' });
-    expect(Object.fromEntries(kinds)).toEqual({ audiobooks: 'books', 7: 'talks' });
-    expect(libraryKindOf({ metadata: { librarySectionTitle: 'AUDIOBOOKS' } }, kinds)).toBe('books');
+    // `books` is the older value of book (media kinds): it reads as book.
+    expect(Object.fromEntries(kinds)).toEqual({ audiobooks: 'book', 7: 'talks' });
+    expect(libraryKindOf({ metadata: { librarySectionTitle: 'AUDIOBOOKS' } }, kinds)).toBe('book');
     expect(libraryKindOf({ metadata: { librarySectionID: 7, librarySectionTitle: 'Lectures' } }, kinds)).toBe('talks');
     expect(libraryKindOf({ metadata: { librarySectionTitle: 'Music' } }, kinds)).toBe('music');
     expect(libraryKindOf({ metadata: {} }, kinds)).toBe(null);

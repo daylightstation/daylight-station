@@ -50,7 +50,9 @@ export const DEFAULT_UNPLAYED_DAYS = 90;
 /** Long audio with no library kind known (the phone's long-form line). */
 export const LONG_FORM_SECONDS = 20 * 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const ORDERED_KINDS = new Set(['books', 'talks']);
+// The kinds heard in order (content-catalog media kinds' inOrder rule; orderedWork.libraryKindOf
+// answers them: `books` in config reads as book).
+const ORDERED_KINDS = new Set(['course', 'book', 'talks', 'poems', 'scripture']);
 const AUDIO_TYPES = new Set(['track', 'audiobook', 'podcast', 'audio']);
 /** Text kinds that are Continue listening's (a hymn is sung, not resumed). */
 const CONTINUE_TEXT_KINDS = new Set(['scripture', 'talk', 'poem']);

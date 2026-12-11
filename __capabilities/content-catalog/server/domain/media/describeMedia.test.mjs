@@ -1,0 +1,74 @@
+import { describe, it, expect } from 'vitest';
+import { describeMedia, positionOf } from './describeMedia.mjs';
+import { splitMakerNames, credit, isCompilationOwner, launchSource } from './mediaRelations.mjs';
+import { shapeFromSize, artOf } from './mediaArt.mjs';
+
+describe('position', () => {
+  it('uses the item\'s own index and count', () => {
+    expect(positionOf({ metadata: { itemIndex: 3, itemCount: 12, parentIndex: 1 } })).toMatchObject({ index: 3, count: 12, parentIndex: 1 });
+  });
+  it('uses the list context only when the item has no index of its own', () => {
+    expect(positionOf({ metadata: {} }, { index: 70, count: 74 })).toMatchObject({ index: 70, count: 74 });
+    // A track listed in a 40-item playlist keeps its album's place.
+    expect(positionOf({ metadata: { itemIndex: 3 } }, { index: 17, count: 40 })).toMatchObject({ index: 3, count: null });
+  });
+  it('reads an episode\'s series block', () => {
+    expect(positionOf({ metadata: { series: { season: { number: 2 }, episode: { number: 5, of: 10 } } } }))
+      .toMatchObject({ index: 5, count: 10, parentIndex: 2 });
+  });
+});
+
+describe('describeMedia', () => {
+  it('resolves the kind with the config and renders terms, relations and art', () => {
+    const item = {
+      id: 'plex:1', thumbnail: '/t.jpg',
+      metadata: { librarySectionTitle: 'Lectures', itemIndex: 2, itemCount: 31, relations: { tree: [{ role: 'parent', kind: 'season', id: '9', title: 'Season 1' }], credits: [] } },
+    };
+    const out = describeMedia(item, { libraryKinds: { Lectures: 'course' } });
+    expect(out.terms).toMatchObject({ kind: 'course', ordinal: 'Lesson 2 of 31', inOrder: true });
+    expect(out.relations.tree[0]).toMatchObject({ role: 'parent', title: 'Season 1' });
+    expect(out.art).toEqual({ url: '/t.jpg', shape: 'landscape' });
+  });
+  it('a manifest kind and terms: a hymn reads "Hymn 12" in "this hymnbook"', () => {
+    const out = describeMedia({ metadata: { mediaKind: 'hymns', number: 12 } });
+    expect(out.terms).toMatchObject({ kind: 'hymns', ordinal: 'Hymn 12', collection: 'hymnbook' });
+  });
+  it('a source with no kind gets the default row', () => {
+    const out = describeMedia({ metadata: {} }, { context: { index: 3, count: 12 } });
+    expect(out.terms).toMatchObject({ kind: 'unknown', ordinal: 'Track 3 of 12', collection: 'collection' });
+  });
+  it('echoes the launch source', () => {
+    const source = launchSource({ id: 'plex:440630', kind: 'playlist', title: 'Sunday Piano', ordinal: 3, count: 40 });
+    expect(describeMedia({ metadata: {} }, { source }).relations.source)
+      .toEqual({ kind: 'playlist', id: 'plex:440630', title: 'Sunday Piano', ordinal: 3, count: 40 });
+  });
+});
+
+describe('relations rules', () => {
+  it('splits a maker line into separate names', () => {
+    expect(splitMakerNames('Ada Quill feat. Bo Lantern & Cy Ember; Dee Harrow')).toEqual(['Ada Quill', 'Bo Lantern', 'Cy Ember', 'Dee Harrow']);
+  });
+  it('Various Artists is never a person', () => {
+    expect(isCompilationOwner('Various Artists')).toBe(true);
+    expect(splitMakerNames('Various Artists')).toEqual([]);
+    expect(credit('maker', 'Artist', 'Various Artists')).toBe(null);
+  });
+  it('a narrator is a credit of its own', () => {
+    expect(credit('narrator', 'Narrator', 'Mara Fenwick')).toEqual({ role: 'narrator', label: 'Narrator', name: 'Mara Fenwick' });
+  });
+});
+
+describe('art shapes', () => {
+  it('reads shape from size', () => {
+    expect(shapeFromSize(1920, 1080)).toBe('landscape');
+    expect(shapeFromSize(600, 600)).toBe('square');
+    expect(shapeFromSize(600, 900)).toBe('tall');
+    expect(shapeFromSize(1080, 1920)).toBe('vertical');
+  });
+  it('size, then the source\'s stated shape, then the kind default', () => {
+    expect(artOf({ thumbnail: '/a', metadata: { width: 1080, height: 1920, artShape: 'square' } }, 'clip').shape).toBe('vertical');
+    expect(artOf({ thumbnail: '/a', metadata: { artShape: 'tall' } }, 'music').shape).toBe('tall');
+    expect(artOf({ thumbnail: '/a', metadata: {} }, 'music').shape).toBe('square');
+    expect(artOf({ metadata: {} }, 'film')).toEqual({ url: null, shape: 'tall' });
+  });
+});
