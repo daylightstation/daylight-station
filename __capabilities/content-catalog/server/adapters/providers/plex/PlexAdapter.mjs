@@ -21,13 +21,21 @@ import { DEFAULT_MAX_RESOLUTION, resolveTranscodeCaps, transcodeDimensions, buil
  */
 const PLEX_SESSION_UNSAFE = /[^A-Za-z0-9._~:-]+/g;
 
-/** Audio only on a video is an HLS audio stream from Plex's music transcoder (see `_buildAudioOnlyUrl`). */
+/** Audio only on a video is an HLS stream of its sound alone (see `_audioOnlyParams`). */
 const PLEX_AUDIO_ONLY_FORMAT = 'hls';
-/** The audio-only target: stereo AAC in HLS (Plex client-profile-extra syntax). */
+/**
+ * The audio-only target (Plex client-profile-extra syntax): a VIDEO target with
+ * no video codec, so Plex ignores the video stream, plus stereo AAC at 128 kbps.
+ * It must be a videoProfile: Plex picks the profile by the item's kind, so a
+ * musicProfile target is never consulted for a video item.
+ */
 const PLEX_AUDIO_ONLY_PROFILE = [
-  'add-transcode-target(type=musicProfile&context=streaming&protocol=hls&container=mpegts&audioCodec=aac)',
-  'add-limitation(scope=musicCodec&scopeName=aac&type=upperBound&name=audio.channels&value=2)',
+  'add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=&audioCodec=aac)',
+  'add-limitation(scope=videoAudioCodec&scopeName=aac&type=upperBound&name=audio.channels&value=2)',
+  'add-limitation(scope=videoAudioCodec&scopeName=aac&type=upperBound&name=audio.bitrate&value=128)',
 ].join('+');
+/** A base profile with no HLS target of its own, so the audio-only one is the only one. */
+const PLEX_AUDIO_ONLY_BASE_PROFILE = 'Generic';
 
 /** Two sets of caps as one: the lower resolution and the lower bitrate win. */
 function lowerCaps(a = {}, b = {}) {
@@ -2942,7 +2950,7 @@ export class PlexAdapter {
    * Mint a stream for the neutral request (spec S1, `IPlaybackStreamGateway`).
    * - A ladder rung caps the transcode at that rung, merged with any web-ladder caps
    *   (the lower of each wins). `auto` keeps today's policy (direct play, copy or a
-   *   bounded transcode). `audio` is the HLS audio-only stream (`_buildAudioOnlyUrl`).
+   *   bounded transcode). `audio` is the HLS audio-only stream (`_audioOnlyParams`).
    * - `streamSessionId`, when given, is the Plex session identifier.
    * - `deliveredQuality` is the rung Plex will send, or 'source' when it sends the
    *   item's own video (direct play or stream copy).
@@ -3014,7 +3022,7 @@ export class PlexAdapter {
 
   /**
    * Audio only on this item (spec S5). A track is already audio: it plays as it is.
-   * A video plays through `_buildAudioOnlyUrl`; one with no sound track has none.
+   * A video plays through `_audioOnlyParams`; one with no sound track has none.
    */
   async #mintAudioOnly(ratingKey, item, { isVideo, session, streamSessionId }) {
     if (!isVideo) {
@@ -3029,29 +3037,31 @@ export class PlexAdapter {
     try {
       // The decision authorizes the session, as for video; a refused one still
       // gets the start URL (Plex decides again on start), as loadMediaUrl does.
-      await this.client.request(`/music/:/transcode/universal/decision?${query}&X-Plex-Token=${encodeURIComponent(this.token)}`);
+      await this.client.request(`/video/:/transcode/universal/decision?${query}&X-Plex-Token=${encodeURIComponent(this.token)}`);
     } catch (error) {
       this.logger.warn?.('plex.mintStream.audio-decision-failed', { ratingKey, error: error.message });
     }
     return {
       kind: 'found',
-      url: `${this.proxyPath}/music/:/transcode/universal/start.m3u8?${query}`,
+      url: `${this.proxyPath}/video/:/transcode/universal/start.m3u8?${query}`,
       streamSessionId: streamSessionId ?? null,
       deliveredQuality: 'audio',
     };
   }
 
   /**
-   * The query of Plex's music transcoder for a video item: an HLS stream of its
-   * sound alone (spec S5 "audio only"). Verified 2026-12-10 from Plex's documented
-   * universal-transcode parameters and read-only metadata only; no transcode was
-   * started. The live check is the phone's (see the playback quality doc).
-   * - The music endpoint sends no video stream, whatever the item.
+   * The query of Plex's video transcoder for a video item's sound alone (spec S5
+   * "audio only"). Verified live 2026-12-10 on plex:643870 (a lecture):
+   * - The music endpoint with a musicProfile target still sent 1080p H.264 + MP3
+   *   (`videoDecision: transcode`): Plex picks the profile by the item's kind.
+   * - The Generic base profile plus a videoProfile HLS target with an empty
+   *   videoCodec gives `videoDecision: ignore`, `audioCodec: aac`, no video
+   *   stream in the segments (ffprobe: one AAC stream), ~45 KB per 3 s segment
+   *   (~120 kbps) against ~9 MB for the video it replaced.
    * - HLS from 0 with no offset: stream time 0 is content time 0, so progress
-   *   stays right, and the VOD playlist makes the whole item seekable.
+   *   stays right, and the VOD playlist (ENDLIST) makes the whole item seekable.
    * - The sound is re-encoded (directStreamAudio=0) to the stereo AAC every phone
-   *   decodes; a film's EAC3 5.1 could not be copied safely. A course's 131 kbps
-   *   AAC is ~1/15 of the 480 rung's 2000 kbps.
+   *   decodes; a film's EAC3 5.1 could not be copied safely.
    * @private
    */
   _audioOnlyParams(ratingKey, clientIdentifier, sessionIdentifier, streamSessionId = null) {
@@ -3067,6 +3077,7 @@ export class PlexAdapter {
       'directStreamAudio=0',
       'fastSeek=1',
       'secondsPerSegment=3',
+      `X-Plex-Client-Profile-Name=${PLEX_AUDIO_ONLY_BASE_PROFILE}`,
       `X-Plex-Client-Profile-Extra=${encodeURIComponent(PLEX_AUDIO_ONLY_PROFILE)}`,
       ...(transcodeSession ? [`session=${encodeURIComponent(transcodeSession)}`] : []),
     ].join('&');
