@@ -30,3 +30,10 @@ describe('lessonSplit (kiosk)', () => {
     expect(partBreakDue(S17, 50.5, { sittingStartPercent: 0, creditedIndexes: [0] })).toBeNull();
   });
 });
+
+// The server splits on whole seconds; a fraction over the limit must not differ.
+describe('splitFor — whole seconds, as the server counts them', () => {
+  it('does not split a lesson that rounds to the limit', () => {
+    expect(splitFor(720.4, 12).count).toBe(1);
+  });
+});
