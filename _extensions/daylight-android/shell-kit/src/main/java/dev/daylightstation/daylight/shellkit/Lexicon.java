@@ -16,7 +16,7 @@ public final class Lexicon {
     private Lexicon() { }
 
     /** The kinds of collection the app knows. */
-    public enum Kind { SHOW, SEASON, COURSE, ALBUM, ARTIST, PLAYLIST, AUDIOBOOK, POEMS, SCRIPTURE, TALKS, HYMNS, READALONG, MUSIC, UNKNOWN }
+    public enum Kind { SHOW, SEASON, COURSE, ALBUM, ARTIST, PLAYLIST, AUDIOBOOK, POEMS, SCRIPTURE, TALKS, HYMNS, READALONG, MUSIC, SESSIONS, UNKNOWN }
 
     /** One kind's words. */
     public static final class Words {
@@ -45,8 +45,20 @@ public final class Lexicon {
         /** "Kept for this poem collection" ({@code verb} "Kept"), "Saved for this show". */
         public String scoped(String verb) { return verb + " for " + thisCollection(); }
 
-        /** "Poem 70 of 74"; "Poem 70" with no count. */
-        public String ordinal(int n, int of) { return capital(unit) + " " + n + (of > 0 ? " of " + of : ""); }
+        /** "Poem 70 of 74"; "Poem 70" with no count; an unknown kind's bare place, "3 of 12", with no noun. */
+        public String ordinal(int n, int of) {
+            String place = n + (of > 0 ? " of " + of : "");
+            return bare ? place : capital(unit) + " " + place;
+        }
+
+        /** "Open this lesson": an item's own page, by its label. */
+        public String openThis() { return "Open this " + unit; }
+
+        /** "Up to the course": a row's way up to its collection. */
+        public String upTo() { return "Up to the " + collection; }
+
+        /** The unknown kind: its place says no noun ("3 of 12"). */
+        private boolean bare;
 
         /** "1 poem", "74 poems". */
         public String count(int n) { return n + " " + (n == 1 ? unit : units); }
@@ -63,19 +75,23 @@ public final class Lexicon {
     static {
         WORDS.put(Kind.SHOW, new Words("show", "shows", "episode", "episodes", false));
         WORDS.put(Kind.SEASON, new Words("season", "seasons", "episode", "episodes", false));
-        // A named season: its episodes keep their word (the episode line says "Episode 12 of 31" for both).
-        WORDS.put(Kind.COURSE, new Words("course", "courses", "episode", "episodes", true));
+        // A named season is a course: its items are lessons ("Lesson 2 of 31", owner 2026-12-11).
+        WORDS.put(Kind.COURSE, new Words("course", "courses", "lesson", "lessons", true));
         WORDS.put(Kind.ALBUM, new Words("album", "albums", "track", "tracks", false));
         WORDS.put(Kind.ARTIST, new Words("artist", "artists", "album", "albums", false));
         WORDS.put(Kind.PLAYLIST, new Words("playlist", "playlists", "track", "tracks", false));
-        WORDS.put(Kind.AUDIOBOOK, new Words("book", "books", "part", "parts", true));
+        WORDS.put(Kind.AUDIOBOOK, new Words("book", "books", "chapter", "chapters", true));
         WORDS.put(Kind.POEMS, new Words("poem collection", "poem collections", "poem", "poems", true));
         WORDS.put(Kind.SCRIPTURE, new Words("book", "books", "chapter", "chapters", true));
         WORDS.put(Kind.TALKS, new Words("series", "series", "talk", "talks", true));
         WORDS.put(Kind.HYMNS, new Words("hymnbook", "hymnbooks", "hymn", "hymns", false));
         WORDS.put(Kind.READALONG, new Words("collection", "collections", "reading", "readings", true));
         WORDS.put(Kind.MUSIC, new Words("library", "libraries", "track", "tracks", false));
-        WORDS.put(Kind.UNKNOWN, new Words("collection", "collections", "item", "items", false));
+        // Fitness, slow TV and other collections of sessions.
+        WORDS.put(Kind.SESSIONS, new Words("collection", "collections", "session", "sessions", true));
+        Words unknown = new Words("collection", "collections", "item", "items", false);
+        unknown.bare = true;
+        WORDS.put(Kind.UNKNOWN, unknown);
     }
 
     /** A kind's words; null is unknown. */
@@ -90,6 +106,13 @@ public final class Lexicon {
      * then the library kind (Browse's level kind: show, season, album, artist, playlist, book, series, music);
      * else unknown.
      */
+    public static Kind classify(String kind, String textKind, String contentId, String librarySection) {
+        Kind k = classify(kind, textKind, contentId);
+        // Until home says each library's kind (library_kinds, pending), the Fitness section's items are sessions.
+        if (k == Kind.UNKNOWN && "fitness".equals(lower(librarySection))) return Kind.SESSIONS;
+        return k;
+    }
+
     public static Kind classify(String kind, String textKind, String contentId) {
         switch (lower(textKind)) {
             case "poem": return Kind.POEMS;
@@ -116,6 +139,7 @@ public final class Lexicon {
             case "scripture-book": return Kind.SCRIPTURE;
             case "series": case "speaker": case "talk-speaker": return Kind.TALKS;
             case "music": case "track": return Kind.MUSIC;
+            case "fitness": case "session": case "slow-tv": return Kind.SESSIONS;
             default: return Kind.UNKNOWN;
         }
     }

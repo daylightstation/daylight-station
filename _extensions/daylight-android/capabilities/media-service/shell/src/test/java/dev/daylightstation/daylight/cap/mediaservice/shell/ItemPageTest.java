@@ -163,7 +163,7 @@ public class ItemPageTest {
     }
 
     @Test public void theEpisodeLineIsThePlaceAndTheSeasonApart() throws Exception {
-        assertArrayEquals(new String[] { "Episode 12 of 31", "How to Talk to Kids" }, ItemPage.episodeLine(course()));
+        assertArrayEquals(new String[] { "Lesson 12 of 31", "How to Talk to Kids" }, ItemPage.episodeLine(course()));
         assertArrayEquals(new String[] { "", "" }, ItemPage.episodeLine(null));
     }
 

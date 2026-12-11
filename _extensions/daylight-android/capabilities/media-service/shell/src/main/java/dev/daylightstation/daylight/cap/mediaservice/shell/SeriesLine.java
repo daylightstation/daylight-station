@@ -71,8 +71,8 @@ final class SeriesLine {
         return s.isEmpty() ? place : place + DOT + s;
     }
 
-    /** The place alone: "Episode 2 of 31" (Now playing draws it in the accent). */
-    String place() { return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.SEASON).ordinal(episode, episodes); }
+    /** The place alone: "Episode 2 of 31", or a course's (a named season) "Lesson 2 of 31" (Lexicon). */
+    String place() { return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.season(seasonTitle)).ordinal(episode, episodes); }
 
     /** The episode's number in its season (the queue row's number badge); 0 when not known. */
     int episode() { return episode; }

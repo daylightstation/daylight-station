@@ -3928,18 +3928,19 @@ a course when its title is a name (`Lexicon.season`). Unknown is "collection" / 
 |---|---|---|---|---|---|
 | show | show / shows | this show | episode | Episode 12 of 31 | no |
 | season | season / seasons | this season | episode | Episode 12 of 31 | no |
-| course (named season) | course / courses | this course | episode | Episode 12 of 31 | yes |
+| course (named season) | course / courses | this course | lesson | Lesson 2 of 31 | yes |
 | album | album / albums | this album | track | Track 3 of 12 | no |
 | artist | artist / artists | this artist | album | Album 2 of 9 | no |
 | playlist | playlist / playlists | this playlist | track | Track 3 of 12 | no |
-| audiobook | book / books | this book | part | Part 2 of 5 | yes |
+| audiobook | book / books | this book | chapter | Chapter 4 of 20 | yes |
 | poems | poem collection / poem collections | this poem collection | poem | Poem 70 of 74 | yes |
 | scripture | book / books | this book | chapter | Chapter 4 of 20 | yes |
 | talks | series / series | this series | talk | Talk 3 of 33 | yes |
 | hymns | hymnbook / hymnbooks | this hymnbook | hymn | Hymn 12 of 341 | no |
 | readalong | collection / collections | this collection | reading | Reading 2 of 9 | yes |
 | music | library / libraries | this library | track | Track 3 of 12 | no |
-| unknown | collection / collections | this collection | item | Item 2 of 9 | no |
+| sessions (fitness, slow TV) | collection / collections | this collection | session | Session 4 of 12 | yes |
+| unknown | collection / collections | this collection | item | 2 of 9 (no noun) | no |
 
 Every sentence that names one asks it with the current item's or page's kind: the settings scope
 ("Kept for this poem collection", "2× is saved for this show", "Remembered for this album: 2×", the Quality
@@ -3947,7 +3948,18 @@ reasons), the HOW sheet's in-order note ("Courses play in order", "Poem collecti
 list's heading ("In this course" / "In this season"), the series line's "Episode 12 of 31", Continue's text part
 ("Poem 70 of 74 · 1 min left in poem"), a speaker's count of series, a swipe's "Last series", and TalkBack's
 "Open the show". `LexiconGuardTest` fails on a string literal saying "course" in the shells' main code outside
-the Lexicon. The payload's own Continue line (`BrowseTree.textContinueLine`, the car's) is in a module without
+the Lexicon.
+
+**Item labels** (owner, 2026-12-11: "the lexicon should have labels for items too"). The unit is the item's
+label: a course's items are lessons, a book's chapters, a fitness or slow-TV collection's sessions, and an
+unknown kind's place has no noun ("3 of 12"). `Words.openThis()` ("Open this lesson") and `Words.upTo()` ("Up to
+the course") say them in TalkBack's actions. The series line follows its season: a named season (a course) says
+"Lesson 2 of 31", a numbered one "Episode 3 of 10" (`SeriesLine.place`). A book's count line is "5 chapters".
+Fitness is classified by the item's library section, `Lexicon.classify(kind, textKind, contentId,
+librarySection)` with "Fitness"; the phone's items do not carry the section yet, and home's `library_kinds`
+(each library's kind, server side) is pending, so today a fitness item is still unknown. Still to move onto the
+lexicon: `ItemPage.rowSpokenFull` ("Episode 12, The Goal, …") and `DetailLook.countLine`'s season and series
+nouns. The payload's own Continue line (`BrowseTree.textContinueLine`, the car's) is in a module without
 shell-kit; the phone's Play tab says the lexicon's words over it.
 
 ### The series line: where an episode sits

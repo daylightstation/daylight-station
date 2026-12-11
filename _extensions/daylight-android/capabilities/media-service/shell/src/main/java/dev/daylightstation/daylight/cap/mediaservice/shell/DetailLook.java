@@ -54,14 +54,14 @@ final class DetailLook {
     }
 
     /**
-     * The line over the list: "13 tracks · 1 h 3 min", a book's "5 parts · 3 h 2 min", a
+     * The line over the list: "13 tracks · 1 h 3 min", a book's "5 chapters · 3 h 2 min" (Lexicon), a
      * series' lectures. "" with no rows; the count alone when no row has a length.
      */
     static String countLine(String kind, int n, long totalSec) {
         if (n <= 0) return "";
         String noun;
         switch (MediaKind.normal(kind)) {
-            case "book": noun = n == 1 ? "part" : "parts"; break;
+            case "book": noun = dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.AUDIOBOOK).count(n).substring(String.valueOf(n).length() + 1); break;
             case "series": noun = n == 1 ? "lecture" : "lectures"; break;
             case "show": noun = n == 1 ? "season" : "seasons"; break;
             case "season": noun = n == 1 ? "episode" : "episodes"; break;

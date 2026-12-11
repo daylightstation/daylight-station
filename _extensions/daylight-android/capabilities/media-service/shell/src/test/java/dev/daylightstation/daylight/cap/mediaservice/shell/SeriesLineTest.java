@@ -14,13 +14,13 @@ public class SeriesLineTest {
     @Test public void aCoursesLectureSaysItsNumberItsCountAndTheCourse() throws Exception {
         SeriesLine s = of("{\"title\":\"Sample Courses\",\"season\":{\"number\":5,\"title\":\"Talking With Kids\",\"of\":5},"
                 + "\"episode\":{\"number\":2,\"of\":31}}");
-        assertEquals("Episode 2 of 31" + DOT + "Talking With Kids", s.line());
+        assertEquals("Lesson 2 of 31" + DOT + "Talking With Kids", s.line());
         assertEquals("Sample Courses", s.title);
-        assertEquals("Episode 2 of 31" + DOT + "Talking With Kids" + DOT + "Sample Courses", s.withBy("Sample Courses"));
+        assertEquals("Lesson 2 of 31" + DOT + "Talking With Kids" + DOT + "Sample Courses", s.withBy("Sample Courses"));
     }
 
     @Test public void withoutACountTheNumberStillShows() throws Exception {
-        assertEquals("Episode 2" + DOT + "Talking With Kids",
+        assertEquals("Lesson 2" + DOT + "Talking With Kids",
                 of("{\"season\":{\"number\":5,\"title\":\"Talking With Kids\"},\"episode\":{\"number\":2}}").line());
     }
 
@@ -42,14 +42,14 @@ public class SeriesLineTest {
 
     @Test public void aSeasonNamedAsItsShowIsNotSaidTwice() throws Exception {
         SeriesLine s = of("{\"title\":\"A Course\",\"season\":{\"number\":1,\"title\":\"A Course\"},\"episode\":{\"number\":2}}");
-        assertEquals("Episode 2", s.line());
-        assertEquals("Episode 2" + DOT + "A Course", s.withBy("A Course"));
-        assertEquals("Episode 2", s.withBy(""));
+        assertEquals("Lesson 2", s.line());
+        assertEquals("Lesson 2" + DOT + "A Course", s.withBy("A Course"));
+        assertEquals("Lesson 2", s.withBy(""));
     }
 
     @Test public void theByLineIsNotRepeatedWhenTheLineAlreadyEndsWithIt() throws Exception {
         SeriesLine s = of("{\"season\":{\"number\":5,\"title\":\"Talking With Kids\"},\"episode\":{\"number\":2}}");
-        assertEquals("Episode 2" + DOT + "Talking With Kids", s.withBy("talking with kids"));
+        assertEquals("Lesson 2" + DOT + "Talking With Kids", s.withBy("talking with kids"));
     }
 
     @Test public void nothingThatIsNotAnEpisodeHasALine() throws Exception {
@@ -79,7 +79,7 @@ public class SeriesLineTest {
     @Test public void theLineSplitsIntoThePlaceAndTheSeason() throws Exception {
         SeriesLine s = of("{\"title\":\"Sample Courses\",\"season\":{\"number\":5,\"title\":\"Talking With Kids\",\"of\":5},"
                 + "\"episode\":{\"number\":2,\"of\":31}}");
-        assertEquals("Episode 2 of 31", s.place());
+        assertEquals("Lesson 2 of 31", s.place());
         assertEquals("Talking With Kids", s.season());
         assertEquals("", of("{\"episode\":{\"number\":3}}").season());
     }

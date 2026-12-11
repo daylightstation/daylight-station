@@ -13,18 +13,19 @@ public class LexiconTest {
     private static final Object[][] TABLE = {
             { Lexicon.Kind.SHOW, "show", "shows", "this show", "episode", "episodes", "Episode 12 of 31", false },
             { Lexicon.Kind.SEASON, "season", "seasons", "this season", "episode", "episodes", "Episode 12 of 31", false },
-            { Lexicon.Kind.COURSE, "course", "courses", "this course", "episode", "episodes", "Episode 12 of 31", true },
+            { Lexicon.Kind.COURSE, "course", "courses", "this course", "lesson", "lessons", "Lesson 12 of 31", true },
             { Lexicon.Kind.ALBUM, "album", "albums", "this album", "track", "tracks", "Track 12 of 31", false },
             { Lexicon.Kind.ARTIST, "artist", "artists", "this artist", "album", "albums", "Album 12 of 31", false },
             { Lexicon.Kind.PLAYLIST, "playlist", "playlists", "this playlist", "track", "tracks", "Track 12 of 31", false },
-            { Lexicon.Kind.AUDIOBOOK, "book", "books", "this book", "part", "parts", "Part 12 of 31", true },
+            { Lexicon.Kind.AUDIOBOOK, "book", "books", "this book", "chapter", "chapters", "Chapter 12 of 31", true },
             { Lexicon.Kind.POEMS, "poem collection", "poem collections", "this poem collection", "poem", "poems", "Poem 12 of 31", true },
             { Lexicon.Kind.SCRIPTURE, "book", "books", "this book", "chapter", "chapters", "Chapter 12 of 31", true },
             { Lexicon.Kind.TALKS, "series", "series", "this series", "talk", "talks", "Talk 12 of 31", true },
             { Lexicon.Kind.HYMNS, "hymnbook", "hymnbooks", "this hymnbook", "hymn", "hymns", "Hymn 12 of 31", false },
             { Lexicon.Kind.READALONG, "collection", "collections", "this collection", "reading", "readings", "Reading 12 of 31", true },
             { Lexicon.Kind.MUSIC, "library", "libraries", "this library", "track", "tracks", "Track 12 of 31", false },
-            { Lexicon.Kind.UNKNOWN, "collection", "collections", "this collection", "item", "items", "Item 12 of 31", false },
+            { Lexicon.Kind.SESSIONS, "collection", "collections", "this collection", "session", "sessions", "Session 12 of 31", true },
+            { Lexicon.Kind.UNKNOWN, "collection", "collections", "this collection", "item", "items", "12 of 31", false },
     };
 
     @Test public void everyKindHasItsWords() {
@@ -40,6 +41,24 @@ public class LexiconTest {
             assertEquals(k, row[6], w.ordinal(12, 31));
             assertEquals(k, row[7], w.inOrder);
         }
+    }
+
+    /** The item labels (owner, 2026-12-11): a course's lesson, a show's episode, an album's track, an unknown's bare place. */
+    @Test public void theItemLabels() {
+        assertEquals("Lesson 2 of 31", Lexicon.of(Lexicon.Kind.COURSE).ordinal(2, 31));
+        assertEquals("Episode 3 of 10", Lexicon.of(Lexicon.Kind.SHOW).ordinal(3, 10));
+        assertEquals("Track 3 of 12", Lexicon.of(Lexicon.Kind.ALBUM).ordinal(3, 12));
+        assertEquals("Chapter 4 of 20", Lexicon.of(Lexicon.Kind.AUDIOBOOK).ordinal(4, 20));
+        assertEquals("Session 4 of 12", Lexicon.of(Lexicon.Kind.SESSIONS).ordinal(4, 12));
+        assertEquals("3 of 12", Lexicon.of(Lexicon.Kind.UNKNOWN).ordinal(3, 12));
+        assertEquals("3", Lexicon.of(Lexicon.Kind.UNKNOWN).ordinal(3, 0));
+        assertEquals("Open this lesson", Lexicon.of(Lexicon.Kind.COURSE).openThis());
+        assertEquals("Open this item", Lexicon.of(Lexicon.Kind.UNKNOWN).openThis());
+        assertEquals("Up to the course", Lexicon.of(Lexicon.Kind.COURSE).upTo());
+        // Fitness: by the item's library section until home says the kind (library_kinds).
+        assertEquals(Lexicon.Kind.SESSIONS, Lexicon.classify("", "", "plex:9", "Fitness"));
+        assertEquals(Lexicon.Kind.SESSIONS, Lexicon.classify("fitness", "", "plex:9"));
+        assertEquals(Lexicon.Kind.UNKNOWN, Lexicon.classify("", "", "plex:9", "Movies"));
     }
 
     @Test public void theOrdinalWithoutACountAndTheCounts() {
@@ -81,7 +100,7 @@ public class LexiconTest {
         for (Lexicon.Kind k : Lexicon.Kind.values()) {
             if (k == Lexicon.Kind.COURSE) continue;
             Lexicon.Words o = Lexicon.of(k);
-            for (String s : new String[] { o.collection, o.collections, o.unit, o.units, o.scoped("Kept"), o.inOrderNote() })
+            for (String s : new String[] { o.collection, o.collections, o.unit, o.units, o.scoped("Kept"), o.inOrderNote(), o.upTo() })
                 assertFalse(k + ": " + s, s.toLowerCase(java.util.Locale.ROOT).contains("course"));
         }
     }

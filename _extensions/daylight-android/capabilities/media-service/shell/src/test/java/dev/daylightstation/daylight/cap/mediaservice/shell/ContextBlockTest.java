@@ -11,14 +11,14 @@ public class ContextBlockTest {
 
     private static ShowContext ctx(String json) throws Exception { return ShowContext.of(new JSONObject(json)); }
 
-    /** The course over the title, then "Episode 10 of 31 · Talking With Kids"; the course and the season open their pages. */
+    /** The course over the title, then "Lesson 10 of 31 · Talking With Kids"; the course and the season open their pages. */
     @Test public void anEpisodeSaysItsCourseAndItsPlaceAndBothLevelsOpen() throws Exception {
         ContextBlock b = ContextBlock.of(SeriesLine.parse(SERIES),
                 ctx("{\"showId\":\"plex:800\",\"seasonId\":\"plex:801\",\"showTitle\":\"Sample Courses\",\"seasonTitle\":\"Talking With Kids\"}"), "");
         assertEquals("Sample Courses", b.course);
-        assertEquals("Episode 10 of 31", b.place);
+        assertEquals("Lesson 10 of 31", b.place);
         assertEquals("Talking With Kids", b.detail);
-        assertEquals("Episode 10 of 31 · Talking With Kids", b.episodeLine());
+        assertEquals("Lesson 10 of 31 · Talking With Kids", b.episodeLine());
         assertTrue(b.courseOpens);
         assertTrue(b.seasonOpens);
     }

@@ -38,8 +38,8 @@ public class DetailLookTest {
 
     @Test public void theCountLine() {
         assertEquals("13 tracks · 1 h 3 min", DetailLook.countLine("album", 13, 3780));
-        assertEquals("5 parts · 3 h 2 min", DetailLook.countLine("book", 5, 10_920));
-        assertEquals("1 part · 42 min", DetailLook.countLine("book", 1, 2520));
+        assertEquals("5 chapters · 3 h 2 min", DetailLook.countLine("book", 5, 10_920));
+        assertEquals("1 chapter · 42 min", DetailLook.countLine("book", 1, 2520));
         assertEquals("12 lectures", DetailLook.countLine("series", 12, 0));
         assertEquals("", DetailLook.countLine("album", 0, 100));
     }
