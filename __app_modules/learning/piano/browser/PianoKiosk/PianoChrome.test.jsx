@@ -10,7 +10,10 @@ vi.mock('./usePianoConnection.js', () => ({
   usePianoConnection: () => connection,
 }));
 vi.mock('./usePianoSound.js', () => ({ usePianoSound: () => ({ activeName: 'Grand Piano' }) }));
-vi.mock('./PianoConfig.jsx', () => ({ usePianoKioskConfig: () => ({ basePath: '/piano' }) }));
+vi.mock('./PianoConfig.jsx', () => ({
+  usePianoKioskConfig: () => ({ basePath: '/piano' }),
+  usePianoKioskConfigOptional: () => ({ basePath: '/piano' }),
+}));
 vi.mock('./PianoBreadcrumbContext.jsx', () => ({ usePianoBreadcrumbBar: () => breadcrumbBar }));
 vi.mock('../ui/icons/Icon.jsx', () => ({ default: ({ name }) => <span data-icon={name} /> }));
 vi.mock('./PianoUserChip.jsx', () => ({ default: () => <button type="button">Player</button> }));
@@ -118,5 +121,34 @@ describe('PianoChrome', () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull();
+  });
+
+  it('says where the way out goes once the header is gone, even beside a hosted toggle', () => {
+    const store = memoryStore();
+    store.setItem(FULLSCREEN_STORAGE_KEY, 'true');
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/piano/games/tetris']}>
+        <PianoFullscreenProvider storage={store}><PianoChrome modeLabel="Games" modeKey="games" /></PianoFullscreenProvider>
+      </MemoryRouter>,
+    );
+    const exit = screen.getByRole('button', { name: 'Back to Games' });
+    expect(exit.textContent).toContain('Games');
+    expect(exit.closest('.piano-fullscreen-corner')).toBeTruthy();
+    rerender(
+      <MemoryRouter initialEntries={['/piano/games/tetris']}>
+        <PianoFullscreenProvider storage={store}><HostingSurface /><PianoChrome modeLabel="Games" modeKey="games" /></PianoFullscreenProvider>
+      </MemoryRouter>,
+    );
+    // A board game carries the toggle AND the exit in its own rail; the corner draws neither.
+    expect(screen.queryByRole('button', { name: 'Back to Games' })).toBeNull();
+  });
+
+  it('draws no exit while the header is up — the breadcrumb is the way out', () => {
+    render(
+      <MemoryRouter initialEntries={['/piano/games/tetris']}>
+        <PianoFullscreenProvider storage={memoryStore()}><PianoChrome modeLabel="Games" modeKey="games" /></PianoFullscreenProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole('button', { name: 'Back to Games' })).toBeNull();
   });
 });
