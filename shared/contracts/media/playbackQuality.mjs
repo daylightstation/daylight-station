@@ -1,6 +1,64 @@
 /** Provider-neutral video quality intent. Bitrate is kbps; resolution is a class. */
 export const PLAYBACK_QUALITY_KEYS = Object.freeze(['maxResolution', 'maxVideoBitrate', 'transcode', 'adaptive']);
-const RESOLUTIONS = new Set(['240', '360', '480', '720', '1080', '1440', '2160']);
+
+export const AUTO_QUALITY = 'auto';
+export const AUDIO_QUALITY = 'audio';
+
+/**
+ * The one quality ladder, high to low. Every other table (settings vocabulary,
+ * step-down rungs, risk memory, provider dimensions) reads this one.
+ * maxVideoBitrate is kbps; null means the rung is never transcoded to (only a
+ * source that already is that size plays it).
+ */
+export const QUALITY_RUNGS = Object.freeze([
+  Object.freeze({ id: '2160', width: 3840, height: 2160, maxVideoBitrate: null }),
+  Object.freeze({ id: '1440', width: 2560, height: 1440, maxVideoBitrate: null }),
+  Object.freeze({ id: '1080', width: 1920, height: 1080, maxVideoBitrate: 8000 }),
+  Object.freeze({ id: '720', width: 1280, height: 720, maxVideoBitrate: 4000 }),
+  Object.freeze({ id: '480', width: 854, height: 480, maxVideoBitrate: 2000 }),
+  Object.freeze({ id: '360', width: 640, height: 360, maxVideoBitrate: 750 }),
+  Object.freeze({ id: '240', width: 426, height: 240, maxVideoBitrate: 320 }),
+]);
+
+export const QUALITY_IDS = Object.freeze([...QUALITY_RUNGS.map((rung) => rung.id), AUDIO_QUALITY]);
+const RUNG_BY_ID = new Map(QUALITY_RUNGS.map((rung) => [rung.id, rung]));
+const RESOLUTIONS = new Set(RUNG_BY_ID.keys());
+
+/** The table's rung for an id, or null. */
+export function qualityRung(id) {
+  return RUNG_BY_ID.get(String(id)) ?? null;
+}
+
+/** '480p' | 480 -> '480'; 'auto'; 'audio'; anything else -> null. */
+export function qualityIdOf(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const text = String(value).trim().toLowerCase();
+  if (text === AUTO_QUALITY || text === AUDIO_QUALITY) return text;
+  const id = text.replace(/p$/, '');
+  return RUNG_BY_ID.has(id) ? id : null;
+}
+
+/** The caps a source applies for a quality id. */
+export function capsForQuality(id) {
+  if (id === AUDIO_QUALITY) return { audioOnly: true };
+  const rung = RUNG_BY_ID.get(String(id));
+  if (!rung) return {};
+  return rung.maxVideoBitrate == null
+    ? { maxResolution: rung.id }
+    : { maxResolution: rung.id, maxVideoBitrate: rung.maxVideoBitrate };
+}
+
+/** The smallest rung whose box holds the frame (8 px slack for codec padding). */
+export function rungOfFrame(width, height) {
+  const long = Math.max(Number(width) || 0, Number(height) || 0);
+  const short = Math.min(Number(width) || 0, Number(height) || 0);
+  if (long <= 0 || short <= 0) return null;
+  for (let i = QUALITY_RUNGS.length - 1; i >= 0; i -= 1) {
+    const rung = QUALITY_RUNGS[i];
+    if (long <= rung.width + 8 && short <= rung.height + 8) return rung.id;
+  }
+  return QUALITY_RUNGS[0].id;
+}
 
 function invalid(field, expected) {
   const error = new TypeError(`${field}: ${expected}`);
@@ -12,13 +70,18 @@ function invalid(field, expected) {
 function resolution(value) {
   if (typeof value !== 'string' && typeof value !== 'number') invalid('maxResolution', 'expected a resolution class');
   const normalized = String(value).replace(/p$/, '');
-  if (!RESOLUTIONS.has(normalized)) invalid('maxResolution', 'expected 240, 360, 480, 720, 1080, 1440 or 2160');
+  if (!RESOLUTIONS.has(normalized)) invalid('maxResolution', `expected ${[...RESOLUTIONS].reverse().join(', ')}`);
   return normalized;
 }
 
 /** Normalize only quality fields; omission preserves the existing playback policy. */
 export function normalizePlaybackQuality(input = {}) {
   const result = {};
+  if (input.quality != null) {
+    const id = qualityIdOf(input.quality);
+    if (id == null) invalid('quality', `expected auto or one of ${QUALITY_IDS.join(', ')}`);
+    result.quality = id;
+  }
   if (input.maxResolution != null) result.maxResolution = resolution(input.maxResolution);
   if (input.maxVideoResolution != null) {
     const alias = resolution(input.maxVideoResolution);
@@ -45,7 +108,7 @@ export function normalizePlaybackQuality(input = {}) {
 /** Replace an item's overrides, including clearing previously selected caps. */
 export function withPlaybackQuality(item, quality = {}) {
   const next = { ...item };
-  for (const key of [...PLAYBACK_QUALITY_KEYS, 'maxVideoResolution']) delete next[key];
+  for (const key of [...PLAYBACK_QUALITY_KEYS, 'maxVideoResolution', 'quality']) delete next[key];
   const normalized = normalizePlaybackQuality(quality);
   // An explicit replacement (including {}) is authoritative over launch defaults.
   return { ...next, ...normalized, qualityOverrides: normalized };

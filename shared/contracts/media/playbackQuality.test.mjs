@@ -58,3 +58,45 @@ describe('changing the current visit quality', () => {
     expect(playbackQualityChange(snapshot(), { ...target, quality: { maxResolution: '720' } })).toMatchObject({ ok: false, code: 'PLAYBACK_CHANGED' });
   });
 });
+
+describe('the quality ladder table', () => {
+  it('lists every rung high to low, then audio', async () => {
+    const { QUALITY_IDS } = await import('./playbackQuality.mjs');
+    expect(QUALITY_IDS).toEqual(['2160', '1440', '1080', '720', '480', '360', '240', 'audio']);
+  });
+
+  it('reads a quality id from what people and URLs write', async () => {
+    const { qualityIdOf } = await import('./playbackQuality.mjs');
+    expect(qualityIdOf('240p')).toBe('240');
+    expect(qualityIdOf(480)).toBe('480');
+    expect(qualityIdOf('auto')).toBe('auto');
+    expect(qualityIdOf('audio')).toBe('audio');
+    expect(qualityIdOf('4k')).toBeNull();
+    expect(qualityIdOf(null)).toBeNull();
+  });
+
+  it('turns an id into the caps a source applies', async () => {
+    const { capsForQuality } = await import('./playbackQuality.mjs');
+    expect(capsForQuality('480')).toEqual({ maxResolution: '480', maxVideoBitrate: 2000 });
+    expect(capsForQuality('240')).toEqual({ maxResolution: '240', maxVideoBitrate: 320 });
+    expect(capsForQuality('360')).toEqual({ maxResolution: '360', maxVideoBitrate: 750 });
+    expect(capsForQuality('audio')).toEqual({ audioOnly: true });
+    expect(capsForQuality('auto')).toEqual({});
+    expect(capsForQuality('2160')).toEqual({ maxResolution: '2160' });
+  });
+
+  it('names the rung that holds a frame', async () => {
+    const { rungOfFrame } = await import('./playbackQuality.mjs');
+    expect(rungOfFrame(1280, 536)).toBe('720');
+    expect(rungOfFrame(640, 360)).toBe('360');
+    expect(rungOfFrame(1920, 1088)).toBe('1080');
+    expect(rungOfFrame(4096, 2160)).toBe('2160');
+    expect(rungOfFrame(0, 0)).toBeNull();
+  });
+
+  it('accepts a quality id beside the caps', () => {
+    expect(normalizePlaybackQuality({ quality: 'audio' })).toEqual({ quality: 'audio' });
+    expect(normalizePlaybackQuality({ quality: '240p' })).toEqual({ quality: '240' });
+    expect(() => normalizePlaybackQuality({ quality: '4k' })).toThrow(/quality/);
+  });
+});
