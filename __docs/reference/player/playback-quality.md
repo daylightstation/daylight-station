@@ -1,6 +1,6 @@
 # Playback quality overrides
 
-Plex video accepts explicit quality intent on device loads, play resolution and
+Plex video (and YouTube, see "YouTube" below) accepts explicit quality intent on device loads, play resolution and
 stream minting. MediaApp exposes the same fields under **Quality…** in an item's
 More menu and Details, and alongside the controls for current local or remote
 playback. These are requested limits; the controls do not report measured output
@@ -427,6 +427,76 @@ curl -s {env.log_store_url}/select/logsql/query \
 curl -s {env.log_store_url}/select/logsql/query \
   -d 'query=data.payload.operationId:"<operation-id>" AND _time:24h | sort by (_time)'
 ```
+
+## YouTube
+
+A `youtube:<id>` video resolved through Piped announces real rungs on `/play`
+and `/queue`, in the same shape Plex uses, so the phone's sheet, badge and
+saved per-context quality work the same way. The formats come from the Piped
+`/streams/<id>` answer the play already fetched (`YouTubeAdapter.getLadder`,
+30-minute cache shared with the stream lookup, so announcing costs no extra
+request). An unresolved queue row (a YouTube list's later items) reads the cache
+only (`peekLadder`) and announces `auto` until it is played. A fetched share file,
+a yt-dlp stream and the embed fallback announce `auto` only.
+
+Example `/play/youtube:<id>` answer for a 1080p video:
+
+```json
+"qualityOptions": [
+  { "id": "auto" },
+  { "id": "1080", "format": "dash" },
+  { "id": "720", "format": "dash" },
+  { "id": "480", "format": "dash" },
+  { "id": "360", "format": "dash" },
+  { "id": "240", "format": "dash" },
+  { "id": "audio", "format": "dash" }
+]
+```
+
+Mapping (`youtubeFormats.mjs`, adapter layer): each picture-only stream that has
+byte ranges (`initStart/initEnd`, `indexStart/indexEnd`) fills the rung of its
+frame (`rungOfFrame`, so a vertical 1080x1920 is `1080`; 144p fills `240` only
+when there is no 240p). Within a rung H.264 wins over VP9, then AV1. Rungs stop
+at 1080p, the same ceiling Plex offers. Audio only, and the sound beside every
+rung, is the original track (never a dub), mp4 (AAC) before Opus, highest
+bitrate. A video with no addressable sound announces no rung.
+
+**How a rung plays.** YouTube sends sound and picture together only at 360p, so:
+
+- `auto` (no cap) is unchanged: `/play` answers the muxed 360p stream through
+  `/api/v1/proxy/stream`, and `GET /api/v1/stream/youtube:<id>?quality=auto`
+  redirects there (`X-Delivered-Quality: 360`).
+- A rung, `audio`, or a `maxResolution` cap is a one-rung DASH manifest.
+  `GET /api/v1/stream/youtube:<id>?quality=720` answers the manifest itself
+  (`200`, `application/dash+xml`, `Cache-Control: no-store`,
+  `X-Delivered-Quality: 720`): one picture representation and one sound
+  representation (`SegmentBase`, byte ranges), each `BaseURL` a
+  `/api/v1/proxy/stream?src=…` URL, so players never fetch from YouTube.
+  Audio only is the sound adaptation set alone. A rung the video lacks plays
+  the next one down; a cap that nothing honours plays as `auto`. A rung on a
+  video with no DASH formats is `404 {reason: 'no-dash-formats'}`.
+- A play that carries a rung, `audio` or a cap (`/play/youtube:<id>?quality=720`,
+  a device load, the Media sheet's caps) answers `mediaType: dash_video` with
+  `mediaUrl: /api/v1/stream/youtube:<id>?quality=720…`, so a screen plays it in
+  `<dash-video>` (dash.js) from the full timeline and seeks to the resume
+  position itself (the `start=` the response appends is ignored). The phone
+  opens the same request as DASH because the option's `format` is `dash`.
+- The neutral stream route sends a minted document only for a source that
+  answers `{ kind: 'found', document: { contentType, body } }`
+  (`IPlaybackStreamGateway`); every other source still redirects.
+
+Limits:
+
+- One rung per manifest: no in-player adaptive switching; the phone's step-down
+  (`/step`) moves between rungs as for Plex.
+- Stream URLs expire upstream after some hours. A manifest minted from a cached
+  answer near the end of its 30 minutes is still well inside that, but a paused
+  video left for hours needs a fresh request (a new stream session, as for Plex).
+- No server-side start: resume is a client seek, so a very long video's first
+  seek costs one sidx fetch through the proxy.
+- `<dash-video>` on screens treats any `dash_video` as Plex for its controller
+  `type`; nothing Plex-only (HLS session cleanup) runs for a DASH YouTube stream.
+- No releaseStream hook: releasing a YouTube stream session records it only.
 
 ## Playback signal limits
 
