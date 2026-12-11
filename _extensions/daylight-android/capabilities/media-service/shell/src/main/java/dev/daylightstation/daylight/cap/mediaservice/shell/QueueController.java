@@ -288,6 +288,8 @@ final class QueueController implements QueueModel.Sink<MediaItem> {
 
     boolean isPlaying() { return player.isPlaying() || player.getPlayWhenReady(); }
     void pause() { player.pause(); }
+    /** A Move's Back to this phone: the item it was handed off from plays on from its paused place. */
+    void play() { player.play(); }
     boolean ended() { return player.getPlaybackState() == Player.STATE_ENDED; }
     long position() { return player.getCurrentPosition(); }
     /** The item's length; -1 when not known yet. */

@@ -114,6 +114,12 @@ final class QueueVerbs {
     /** What was handed to a screen, for its Starting frame: the item playing here at the hand-off. */
     static final class Handed {
         final String title, subtitle, art;
+        /** The load as sent (a Move's Try again sends it again, its moveId on it); null before it was built. */
+        JSONObject request;
+        /** The item handed (its content id), where it was (ms), its length (ms, 0 unknown), and whether it was paused. */
+        String contentId = "";
+        long positionMs, durationMs;
+        boolean paused;
         Handed(String title, String subtitle, String art) {
             this.title = title == null ? "" : title;
             this.subtitle = subtitle == null ? "" : subtitle;
@@ -182,6 +188,11 @@ final class QueueVerbs {
 
     /** As above; {@code justItem}: Move to…'s "Just this <item>", one shot. */
     static Handed handOff(Activity activity, String device, PayloadMedia media, boolean justItem, Answered answered) {
+        return handOff(activity, device, media, justItem, "", answered);
+    }
+
+    /** As above, for a Move: {@code moveId} (MoveState) rides the load, so the target logs the same id. */
+    static Handed handOff(Activity activity, String device, PayloadMedia media, boolean justItem, String moveId, Answered answered) {
         QueueController q = QueueController.live();
         if (q == null || q.model().nowEntry() == null) return null;
         MediaItem now = q.model().nowEntry().item;
@@ -194,16 +205,17 @@ final class QueueVerbs {
         long positionMs = q.position();
         float speed = q.speed();
         boolean paused = !q.isPlaying();
+        long durationMs = Math.max(0, q.duration());
+        // A list starts at the item playing here, not at its own first item; that item
+        // (or the one item) at the place and speed it was playing here.
+        final JSONObject request = ScreenCommands.withMove(ScreenCommands.handedOff(
+                handOffLoad(device, sourceId, now.mediaId, q.model().shuffled(), justItem, queueSize), positionMs, speed, paused), moveId);
         q.pause();
         handedItem = now;
         q.event("queue.handoff", "with", list && !justItem ? "source" : "item", "scope", scopeWord(justItem), "paused", paused);
         IO.execute(() -> {
             JSONObject reply = null;
             try {
-                // A list starts at the item playing here, not at its own first item; that item
-                // (or the one item) at the place and speed it was playing here.
-                JSONObject request = ScreenCommands.handedOff(handOffLoad(device, sourceId, now.mediaId, q.model().shuffled(), justItem, queueSize),
-                        positionMs, speed, paused);
                 reply = new JSONObject(media.screenCommand(request, PlayBudget.SCREEN_MS));
                 Log.i(TAG, "handoff to a screen: " + (reply.optBoolean("accepted") ? "accepted" : "refused " + reply.optString("code")));
             } catch (Exception failed) {
@@ -214,7 +226,13 @@ final class QueueVerbs {
         androidx.media3.common.MediaMetadata m = now.mediaMetadata;
         CharSequence title = m.title != null ? m.title : m.displayTitle;
         CharSequence by = m.artist != null ? m.artist : m.albumArtist;
-        return new Handed(title == null ? "" : title.toString(), by == null ? "" : by.toString(),
+        Handed handed = new Handed(title == null ? "" : title.toString(), by == null ? "" : by.toString(),
                 m.artworkUri == null ? "" : m.artworkUri.toString());
+        handed.request = request;
+        handed.contentId = TextIds.leafCanonical(BrowseActivity.contentIdOf(now.mediaId));
+        handed.positionMs = Math.max(0, positionMs);
+        handed.durationMs = durationMs;
+        handed.paused = paused;
+        return handed;
     }
 }

@@ -37,6 +37,8 @@ final class ScreenRemote {
     private static final Pattern REPEAT = Pattern.compile("off|one|all");
     private static final Pattern INPUT = Pattern.compile("navigate|select|escape");
     private static final Pattern DIRECTION = Pattern.compile("up|down|left|right");
+    /** A Move's one id (a UUID), on the hand-off load to the target and the pause to the source, so every surface logs it. */
+    static final Pattern MOVE_ID = Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
     private final Http http;
     private final Function<String, String> url;
@@ -389,6 +391,8 @@ final class ScreenRemote {
                 }
                 path = "/transport";
                 body.put("origin", origin());
+                String move = moveId(request);
+                if (!move.isEmpty()) body.put("moveId", move);
                 break;
             }
             case "queue": {
@@ -472,6 +476,14 @@ final class ScreenRemote {
         return reply;
     }
 
+    /** The request's moveId ("" for none); anything but a lower-case UUID is a bug here, not a request. */
+    static String moveId(JSONObject request) {
+        String id = request.optString("moveId", "");
+        if (id.isEmpty()) return "";
+        if (!MOVE_ID.matcher(id).matches()) throw new IllegalArgumentException("moveId");
+        return id;
+    }
+
     /** A content id the load route takes: a source, a colon, then the source's own id. */
     static final Pattern CONTENT = Pattern.compile("[a-z][a-z0-9_-]{0,31}:[^\\s?&#]{1,200}");
 
@@ -506,6 +518,9 @@ final class ScreenRemote {
         // A Move replaces the target's queue: the screen's play-now with clearRest drops what it had (its Player reads
         // the item's queue from /queue and replaces its own), never puts the moved item in front of it.
         if (request.optBoolean("replace", false)) q.append("&clearRest=true");
+        // A Move's id: the target's screen logs the same id as this phone and the source (the backend passes it on).
+        String move = moveId(request);
+        if (!move.isEmpty()) q.append("&moveId=").append(move);
         Http.Reply r;
         try {
             r = http.get(url.apply("/api/v1/device/" + checked(device) + "/load?" + q));
