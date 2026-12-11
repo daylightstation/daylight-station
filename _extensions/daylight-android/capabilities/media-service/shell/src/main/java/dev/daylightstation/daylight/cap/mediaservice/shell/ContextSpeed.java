@@ -162,9 +162,9 @@ final class ContextSpeed {
         });
     }
 
-    /** The rate home's answer comes to for this item. Off the main thread. */
+    /** The rate home's answer comes to for this item, after LocalSpeedMigration. Off the main thread. */
     private float settle(Item item, Answer answer) {
-        return answer.rate;
+        return LocalSpeedMigration.settle(item, answer, source, local);
     }
 
     /** What applies before home answers: home's last rate for the collection, else this phone's memory. */

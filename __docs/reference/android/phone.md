@@ -1823,7 +1823,13 @@ and the screen remote.
   the cached rate, else its own memory in prefs `daylight.playback` (per collection, the
   latest long-form choice as the default for a new one, music at 1x, a video at 1x unless
   its show has one). A choice home did not save is kept there the old way, and home's cached
-  rate for that collection is dropped so the choice applies to the next item.
+  rate for that collection is dropped so the choice applies to the next item. That memory is
+  handed to home as it is played (`LocalSpeedMigration`): when home's rate for an item comes
+  from a default rather than this person's memory and the phone holds `speed:<key>` for its
+  collection, that speed is posted as the collection's choice, applied, and the key removed
+  once home saved it; the old long-form default `longFormSpeed` is posted once, with the
+  first spoken audio item, as the spoken class default (scope `class`), then removed. A key
+  home did not save stays and still applies.
 - **Loudness levelling.** Each track plays at its Plex loudness gain (the track
   levels route's `quality.gainDb`, from Plex's analysis): a loud master is turned down to
   meet the quiet ones, nothing is ever raised above full, so nothing clips. A track with
