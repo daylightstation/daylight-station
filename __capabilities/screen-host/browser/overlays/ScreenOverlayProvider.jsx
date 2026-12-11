@@ -42,17 +42,53 @@ const TAP_EXEMPT_SELECTOR = [
   '[data-no-fullscreen]', '[data-no-tap-toggle]',
 ].join(',');
 
+// How long the media rail stays up after the last touch while something plays.
+// Standard video-player practice (YouTube, Netflix, the Android media notification
+// player all sit at 2-4 s).
+export const CHROME_IDLE_MS = 3000;
+
+const MEDIA_EVENTS = ['play', 'playing', 'pause', 'ended', 'emptied'];
+
+// True while any <video>/<audio> inside `rootRef` is playing. Media events do not
+// bubble, but every event still runs the capture phase through its ancestors, so
+// one capture listener on the shell root hears every element the Player mounts
+// without the chrome having to know about the Player. Media we cannot see (a
+// cross-origin iframe) reads as "not playing", which keeps the rail up -- the
+// same as before this hook existed.
+function useMediaPlaying(rootRef, enabled) {
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!enabled || !root) { setPlaying(false); return undefined; }
+    const scan = () => {
+      const els = root.querySelectorAll('video, audio');
+      setPlaying(Array.from(els).some((el) => !el.paused && !el.ended));
+    };
+    scan();
+    MEDIA_EVENTS.forEach((type) => root.addEventListener(type, scan, true));
+    return () => MEDIA_EVENTS.forEach((type) => root.removeEventListener(type, scan, true));
+  }, [rootRef, enabled]);
+  return playing;
+}
+
 // Shell layout for touch screens: a content box that doubles as a play/pause
-// tap target, above the control lane.
+// tap target, with the control rail at the bottom.
 //
 // The lane is CONTENT-ONLY (`showChrome`): it appears once something sits over
 // the screen's own layout -- a fullscreen overlay (a cast) or anything on the
 // nav stack (menu, player) -- and is absent while the screen shows nothing but
 // its bare layout. There is no "back" to offer there, and the Portal's layout
 // is the School app, which carries its own header, back-navigation and
-// transport; a second bar under it stole 80px of an 800px panel and
-// letterboxed 16:9 video for navigation the app already offered. A screen
-// whose layout has no way back of its own must not rely on this lane.
+// transport. A screen whose layout has no way back of its own must not rely on
+// this lane.
+//
+// In 'media' mode the rail OVERLAYS the content (a gradient scrim over the
+// bottom of the picture) instead of reserving a lane under it, so video keeps
+// the full panel. It fades out CHROME_IDLE_MS after the last touch while media
+// plays, and is always up while paused. A tap on the surface while the rail is
+// hidden only brings it back: it does not also toggle playback, so the first
+// touch on a playing video never pauses it by surprise. In 'back' mode
+// (browsing) the rail stays in flow and never hides -- it is the way out.
 //
 // The surface gesture is armed ONLY in 'media' mode. In 'back' mode the user is
 // browsing, and media:playback {command:'toggle'} is translated by
@@ -61,24 +97,61 @@ const TAP_EXEMPT_SELECTOR = [
 // tap on menu whitespace into "launch whatever is selected".
 function TouchShellLayout({ mode, showChrome, children }) {
   const isMedia = mode === 'media';
+  const overlayRail = isMedia && showChrome;
+  const shellRef = useRef(null);
+  const playing = useMediaPlaying(shellRef, overlayRail);
+
+  const [idle, setIdle] = useState(false);
+  const [wakeTick, setWakeTick] = useState(0);
+  const hidden = overlayRail && playing && idle;
+  // Read only from event handlers, so syncing after render is soon enough.
+  const hiddenRef = useRef(hidden);
+  useEffect(() => { hiddenRef.current = hidden; }, [hidden]);
+  const swallowTapRef = useRef(false);
+
+  // Any touch wakes the rail and restarts the idle countdown.
+  const wake = useCallback(() => {
+    setIdle(false);
+    setWakeTick((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!overlayRail || !playing) { setIdle(false); return undefined; }
+    const t = setTimeout(() => setIdle(true), CHROME_IDLE_MS);
+    return () => clearTimeout(t);
+  }, [overlayRail, playing, wakeTick]);
+
+  const handlePointerDown = useCallback(() => {
+    // Record the state the finger SAW before waking the rail, so the click
+    // that follows knows this tap was "show me the controls".
+    swallowTapRef.current = hiddenRef.current;
+    wake();
+  }, [wake]);
 
   const handleSurfaceTap = useCallback((event) => {
+    const swallow = swallowTapRef.current || hiddenRef.current;
+    swallowTapRef.current = false;
+    if (swallow) { wake(); return; }
     // Let real controls own their own taps -- otherwise seeking would also
     // toggle playback, and the chrome's own buttons would fire twice.
     if (event.target?.closest?.(TAP_EXEMPT_SELECTOR)) return;
     logger().debug('touch-surface.toggle', {});
     getActionBus().emit('media:playback', { command: 'toggle' });
-  }, []);
+  }, [wake]);
 
   return (
-    <div className="screen-overlay--touch-shell">
+    <div
+      ref={shellRef}
+      className={`screen-overlay--touch-shell${overlayRail ? ' screen-overlay--touch-shell-overlay' : ''}`}
+      onPointerDownCapture={overlayRail ? handlePointerDown : undefined}
+    >
       <div
         className={`screen-overlay--touch-content${isMedia ? ' screen-overlay--touch-content-tappable' : ''}`}
         onClick={isMedia ? handleSurfaceTap : undefined}
       >
         {children}
       </div>
-      {showChrome && <TouchChrome mode={mode} />}
+      {showChrome && <TouchChrome mode={mode} overlay={overlayRail} hidden={hidden} />}
     </div>
   );
 }

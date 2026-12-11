@@ -13,8 +13,13 @@
 //
 // Layout: three zones (leave | transport | adjust). The transport is symmetric —
 // two controls either side of play/pause — so play/pause lands on the exact centre
-// of the panel. Only play/pause is chromed; every other control is a bare icon, so
-// the one filled disc reads as "the button" from across the room.
+// of the panel. Every control is a bare icon; play/pause alone carries a thin
+// translucent ring so it still reads as the primary control without a solid disc
+// glaring over the picture.
+//
+// `overlay` draws the rail as a gradient scrim over the content (media mode) and
+// `hidden` fades it out. Both are decided by ScreenOverlayProvider, which owns the
+// idle timer and watches the media elements; this component stays presentational.
 //
 // Icons are inline SVG rather than unicode: glyphs like ⏯ and ↺ depend on the
 // device font stack and render as boxes or mismatched emoji on the Android 9
@@ -26,7 +31,7 @@ import './TouchChrome.css';
 
 /** 24x24 icon frame. Transport marks are filled — they hold up better at arm's
  *  length than hairline strokes. Back and volume are stroked. */
-function Icon({ children, size = 26 }) {
+function Icon({ children, size = 22 }) {
   return (
     <svg
       className="touch-chrome__icon"
@@ -92,20 +97,20 @@ const IconPlayPause = (
 );
 
 const IconVolDown = (
-  <Icon size={24}>
+  <Icon size={20}>
     <path d="M3 9.5h3.2L10 6v12L6.2 14.5H3z" fill="currentColor" />
     <path d="M14 12h6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
   </Icon>
 );
 
 const IconVolUp = (
-  <Icon size={24}>
+  <Icon size={20}>
     <path d="M3 9.5h3.2L10 6v12L6.2 14.5H3z" fill="currentColor" />
     <path d="M14 12h6M17 9v6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
   </Icon>
 );
 
-export function TouchChrome({ mode = 'back' }) {
+export function TouchChrome({ mode = 'back', overlay = false, hidden = false }) {
   const logger = useMemo(() => getLogger().child({ component: 'touch-chrome' }), []);
 
   const emit = useCallback((action, payload) => {
@@ -116,7 +121,13 @@ export function TouchChrome({ mode = 'back' }) {
   const showMedia = mode === 'media';
 
   return (
-    <div className="touch-chrome" role="toolbar" aria-label="Screen controls">
+    <div
+      className={`touch-chrome${overlay ? ' touch-chrome--overlay' : ''}${hidden ? ' touch-chrome--hidden' : ''}`}
+      role="toolbar"
+      aria-label="Screen controls"
+      aria-hidden={hidden || undefined}
+      data-testid="touch-chrome"
+    >
       <div className="touch-chrome__zone touch-chrome__zone--leave">
         <button
           type="button"
