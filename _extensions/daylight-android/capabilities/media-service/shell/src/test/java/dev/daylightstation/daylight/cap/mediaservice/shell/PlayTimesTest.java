@@ -22,7 +22,15 @@ public class PlayTimesTest {
         PlayTimes t = PlayTimes.of(16 * M + 26 * S, 16 * M + 50 * S, 1f);
         assertEquals("0:24", t.left);
         assertEquals("\u22120:24", t.leftWords());
-        assertEquals("at 1×", t.rateWords());
+        assertEquals("at 1× the right side is just the time left", "", t.rateWords());
+        assertEquals("16:26 elapsed, 0:24 left", t.spoken());
+    }
+
+    /** "at N×" only when the rate is not 1× (phone 362: "−24:21 at 1×" said nothing). */
+    @Test public void theRateOnlyWhenItIsNotOne() {
+        assertEquals("", PlayTimes.of(78 * M, 102 * M, 1f).rateWords());
+        assertEquals("at 1.5×", PlayTimes.of(78 * M, 102 * M, 1.5f).rateWords());
+        assertEquals("at 0.75×", PlayTimes.of(78 * M, 102 * M, 0.75f).rateWords());
     }
 
     /** A target that has not said its rate: no estimate is made up. */

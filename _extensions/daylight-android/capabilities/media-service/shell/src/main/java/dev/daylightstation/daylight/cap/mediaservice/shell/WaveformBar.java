@@ -199,14 +199,18 @@ final class WaveformBar extends View {
     /** The round-time ticks at rest: an item of a minute or more with no chapter marks (TimeScale.restLabels' places). */
     private boolean hasRoundTicks() { return marks.length == 0 && durationMs >= 60_000; }
 
+    /**
+     * The bars and their padding only. The scale's band takes no room at rest (it shows only while the bar is
+     * touched): it is drawn above the view's top, over the status line's reserved row, so the parents must not
+     * clip it (Now playing's deck and seek row do not) and nothing opens up between the context block and the bar.
+     */
     @Override protected void onMeasure(int w, int h) {
         int bars = Math.round(36 * density) + getPaddingTop() + getPaddingBottom();
-        setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), w),
-                resolveSize(bars + (hasScale() ? Math.round(SCALE_DP * density) : 0), h));
+        setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), w), resolveSize(bars, h));
     }
 
-    /** The top of the bars: below the scale's band when there is one. */
-    private float barsTop() { return getPaddingTop() + (hasScale() ? SCALE_DP * density : 0); }
+    /** The top of the bars; the scale's band sits above it, outside the view. */
+    private float barsTop() { return getPaddingTop(); }
 
     @Override protected void onDraw(Canvas c) {
         float w = getWidth() - getPaddingLeft() - getPaddingRight();

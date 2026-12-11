@@ -3,7 +3,7 @@ package dev.daylightstation.daylight.cap.mediaservice.shell;
 /**
  * The one row of times under Now playing's seek bar, honest about speed (the frame of 2026-12-11):
  * "22:41" on the left, in media time, as the bar is; "−0:55 at 2×" on the right, the media time left
- * divided by the rate the target actually plays at, the rate dimmer. A target that has not said its
+ * divided by the rate the target actually plays at, the rate dimmer and only when it is not 1× ("−24:21" at 1×). A target that has not said its
  * rate gets no estimate: the right side says {@link #UNCONFIRMED}. Pure.
  */
 final class PlayTimes {
@@ -34,16 +34,19 @@ final class PlayTimes {
     /** The right side's time: "−0:55" (a minus sign, U+2212), or "" when it is not known. */
     String leftWords() { return left.isEmpty() ? "" : "\u2212" + left; }
 
-    /** The dimmer words after it: "at 2×"; the unconfirmed line; "" with no length. */
+    /** The dimmer words after it: "at 2×"; the unconfirmed line; "" with no length, and "" at 1× (it says nothing). */
     String rateWords() {
         if (!lengthKnown) return "";
-        return rate.isEmpty() ? UNCONFIRMED : "at " + rate;
+        if (rate.isEmpty()) return UNCONFIRMED;
+        return atOne() ? "" : "at " + rate;
     }
+
+    private boolean atOne() { return "1×".equals(rate); }
 
     /** What TalkBack reads for the pair. */
     String spoken() {
         if (!lengthKnown) return elapsed + " elapsed";
         if (rate.isEmpty()) return elapsed + " elapsed, " + UNCONFIRMED;
-        return elapsed + " elapsed, " + left + " left at " + rate;
+        return elapsed + " elapsed, " + left + " left" + (atOne() ? "" : " at " + rate);
     }
 }
