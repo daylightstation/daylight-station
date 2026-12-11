@@ -998,9 +998,27 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         BarScope.Span s = barSpan(position, duration);
         long at = s.chapterMode ? Math.max(0, position - s.startMs) : position;
         long length = s.chapterMode ? s.lengthMs() : duration;
-        elapsed.setText(clock(at));
-        remaining.setText(timeDisplay.right(at, length, speed));
+        showTimes(PlayTimes.of(at, length, speed));
         renderQualityBadge();
+    }
+
+    /** "22:41 elapsed" and "0:55 left at 2×": the times in ink, their words small and muted. */
+    private void showTimes(PlayTimes t) {
+        CharSequence left = timeWords(t.elapsed, "elapsed"), right = timeWords(t.left, t.leftUnit());
+        if (!TextUtils.equals(elapsed.getText(), left)) elapsed.setText(left);
+        if (!TextUtils.equals(remaining.getText(), right)) remaining.setText(right);
+        seekRow.setContentDescription(t.spoken());
+    }
+
+    private CharSequence timeWords(String time, String unit) {
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(time);
+        if (unit.isEmpty()) return b;
+        if (b.length() > 0) b.append('\u00a0');
+        int from = b.length();
+        b.append(unit);
+        b.setSpan(new android.text.style.ForegroundColorSpan(theme.inkMuted), from, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.RelativeSizeSpan(0.8f), from, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return b;
     }
 
     /** The badge's words for this phone's video now ("" at its best, or for anything else). */
@@ -3615,8 +3633,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             wave.setEnabled(false);
             wave.setDurationMs(d > 0 ? d : 0);
             wave.setFraction(Math.max(0f, f), clock(at) + (d > 0 ? " of " + clock(d) : ""));
-            elapsed.setText(clock(at));
-            remaining.setText(d > 0 ? timeDisplay.right(at, d, 1f) : "");
+            showTimes(PlayTimes.of(at, d, 1f));
             if (frame.why == FirstFrame.Why.CONNECTING && frame.entry.playing) main.postDelayed(ticker, 200);
             return;
         }
@@ -3649,7 +3666,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (!wave.scrubbing()) {
             wave.setFraction(known ? position / (float) duration : 0f, clock(position) + (known ? " of " + clock(duration) : ""));
             if (!any) { elapsed.setText(""); remaining.setText(""); }
-            else if (!known) { elapsed.setText(clock(position)); remaining.setText(""); }
+            else if (!known) showTimes(PlayTimes.of(position, 0, 1f));
             else setTimes(position, duration, c.getPlaybackParameters().speed);
         }
         if (stage == Stage.LYRICS) lyricsView.setPosition(position);
@@ -6101,28 +6118,19 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         playerFace = new LinearLayout(this);
         playerFace.setOrientation(LinearLayout.VERTICAL);
         playerFace.setClipChildren(false);
-        // The seek bar is the track's loudness, with the times at its ends.
+        // The seek bar is the track's loudness; under it the axis (WaveformBar), then the two times: "22:41 elapsed"
+        // on the left in media time, "0:55 left at 2×" on the right at the rate the target plays at (PlayTimes).
         seekRow = new LinearLayout(this);
-        // The times sit level with the bars, below the scale's band when there is one.
-        seekRow.setGravity(Gravity.BOTTOM);
+        seekRow.setOrientation(LinearLayout.VERTICAL);
         elapsed = new TextView(this);
-        elapsed.setMinWidth(dp(44));
-        elapsed.setMinHeight(dp(48));
-        elapsed.setGravity(Gravity.CENTER_VERTICAL);
+        elapsed.setMinHeight(dp(32));
+        elapsed.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         remaining = new TextView(this);
-        remaining.setMinWidth(dp(44));
-        remaining.setMinHeight(dp(48));
+        remaining.setMinHeight(dp(32));
         remaining.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        remaining.setOnClickListener(v -> {
-            timeDisplay = timeDisplay.next();
-            note("player.time-display", "mode", timeDisplay.name().toLowerCase(Locale.ROOT));
-            prefs().edit().putString("time", timeDisplay.name()).apply();
-            tickPosition();
-        });
-        remaining.setContentDescription("Switch between time left and length");
         wave = new WaveformBar(this);
         wave.setTag(R.id.daylight_np_own_drag, Boolean.TRUE);
-        wave.setPadding(dp(Space.S), dp(Space.XS), dp(Space.S), dp(Space.XS));
+        wave.setPadding(0, dp(Space.XS), 0, dp(Space.XS));
         wave.setListener(new WaveformBar.Listener() {
             @Override public void onScrub(float fraction, boolean done) {
                 MediaController c = controller;
@@ -6146,32 +6154,33 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 clock.reset();
             }
         });
-        seekRow.addView(elapsed);
-        // Its own height: 48 dp, and the time scale's band above the bars for an item of 10 min or more.
-        seekRow.addView(wave, new LinearLayout.LayoutParams(0, -2, 1));
+        // Its own height: the bars, the axis under them, and the time scale's band above for an item of 10 min or more.
+        seekRow.addView(wave, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout times = new LinearLayout(this);
+        times.setGravity(Gravity.CENTER_VERTICAL);
+        times.addView(elapsed, new LinearLayout.LayoutParams(0, -2, 1));
         // The quality badge: says when a video plays below its best; a tap opens the Quality sheet.
         qualityBadge = new TextView(this);
-        qualityBadge.setMinHeight(dp(48));
+        qualityBadge.setMinHeight(dp(32));
         qualityBadge.setGravity(Gravity.CENTER_VERTICAL);
-        qualityBadge.setPadding(dp(Space.S), 0, 0, 0);
+        qualityBadge.setPadding(dp(Space.S), 0, dp(Space.S), 0);
         qualityBadge.setVisibility(View.GONE);
         qualityBadge.setOnClickListener(v -> chooseQuality());
-        seekRow.addView(qualityBadge);
-        seekRow.addView(remaining);
+        times.addView(qualityBadge);
+        times.addView(remaining, new LinearLayout.LayoutParams(0, -2, 1));
+        seekRow.addView(times, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(-1, -2);
         seekLp.topMargin = dp(Space.L);
         playerFace.addView(seekRow, seekLp);
         // Under a chapter-scoped bar, one segment per chapter (ChapterRail); a tap goes there.
         rail = new ChapterRailView(this);
         rail.setTag(R.id.daylight_np_own_drag, Boolean.TRUE);
-        rail.setPadding(dp(Space.S), 0, dp(Space.S), 0);
+        rail.setPadding(0, 0, 0, 0);
         rail.setVisibility(View.GONE);
         rail.setListener(this::railTo);
         UiTelemetry.tag(rail, "chapters.rail");
-        LinearLayout.LayoutParams railLp = new LinearLayout.LayoutParams(-1, dp(24));
-        railLp.leftMargin = dp(44);
-        railLp.rightMargin = dp(44);
-        playerFace.addView(rail, railLp);
+        // The bar runs the deck's full width (the times are under it now), and so does the rail.
+        playerFace.addView(rail, new LinearLayout.LayoutParams(-1, dp(24)));
 
         // Artist, title, album (year): centred, as a record sleeve reads.
         artistLine = centred();
@@ -6541,12 +6550,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             lockAction.setCompoundDrawableTintList(ColorStateList.valueOf(t.ink));
         }
         paintPadSwitch();
-        t.style(elapsed, Type.CAPTION, t.inkMuted, false);
-        t.style(remaining, Type.CAPTION, t.inkMuted, false);
+        t.style(elapsed, Type.BODY, t.ink, false);
+        t.style(remaining, Type.BODY, t.ink, false);
         if (qualityBadge != null) t.style(qualityBadge, Type.CAPTION, t.primary, true);
         elapsed.setFontFeatureSettings("tnum");
         remaining.setFontFeatureSettings("tnum");
-        wave.setColors(t.primary, t.trackBuffered);
+        // Played in ink, the rest the line's grey: never the cover's accent, so the line reads on any cover.
+        wave.setColors(t.ink, t.trackBuffered);
         wave.setScaleColor(t.inkMuted);
         t.style(artistLine, Type.BODY, t.inkMuted, false);
         t.style(title, Type.HEADLINE, t.ink, true);
