@@ -71,6 +71,7 @@ describe('parent-locked areas through a real State Gates module and the installe
     let seq = 0;
     const phone = {
       raise: vi.fn(async () => ({ ok: true, requestId: `apr-${String(++seq).padStart(12, '0')}`, expiresAt: Date.now() + 120_000 })),
+      withdraw: vi.fn(async () => ({ ok: true })),
       devicesFor: async (id) => ({ parent_1: ['phone_1'], parent_2: ['phone_2'] }[id] ?? []),
     };
     const logs = [];
@@ -83,7 +84,7 @@ describe('parent-locked areas through a real State Gates module and the installe
       parentCode: {
         loadSecret: () => secret,
         listUserIds: () => users,
-        getProfile: (id) => (id.startsWith('parent') ? { type: 'owner' } : { type: 'family_member' }),
+        getProfile: (id) => (id.startsWith('parent') ? { type: 'owner', name: `Parent ${id.slice(-1)}` } : { type: 'family_member', name: `Kid ${id.slice(-1)}` }),
         ...(phoneWired ? { phone } : {}),
       },
     });
@@ -121,7 +122,7 @@ describe('parent-locked areas through a real State Gates module and the installe
     const { gates, decision, unlock, logs } = await rig();
     const code = codeAt(T0);
     const opened = await unlock({ subjectId: 'parent_1', areas: ['games', 'curfew'], code });
-    expect(opened.body).toEqual({ ok: true, validUntil: T0 + 300_000, areas: ['games', 'curfew'] });
+    expect(opened.body).toEqual({ ok: true, validUntil: T0 + 300_000, areas: ['games', 'curfew'], capUntil: T0 + 3_600_000, capForMs: 3_600_000 });
     expect(JSON.stringify(logs)).not.toContain(code);
     expect(JSON.stringify(logs)).not.toContain(RFC_SECRET);
     expect(await decision('piano.parent-games', 'parent_1')).toMatchObject({ decision: 'granted', basisState: 'satisfied' });
@@ -141,7 +142,7 @@ describe('parent-locked areas through a real State Gates module and the installe
     expect(lifted.body).toMatchObject({ ok: true, areas: ['curfew'] });
     expect(await decision('piano.curfew-lift', 'child_1')).toMatchObject({ decision: 'granted' });
     expect((await decision('piano.parent-games', 'child_1'))?.decision ?? 'none').not.toBe('granted');
-    expect((await unlock({ subjectId: 'parent_1', areas: ['games'], code: codeAt(T0) })).body).toEqual({ ok: false, reason: 'wrong' });
+    expect((await unlock({ subjectId: 'parent_1', areas: ['games'], code: codeAt(T0) })).body).toEqual({ ok: false, reason: 'used' });
     expect((await unlock({ subjectId: 'stranger', areas: ['curfew'], code: '123456' })).status).toBe(403);
     gates.dispose();
   });
@@ -243,31 +244,79 @@ describe('parent-locked areas through a real State Gates module and the installe
     r.gates.dispose();
   });
 
-  it('a wrong code asks each enrolled parent\'s phone once per kiosk; mashing refreshes, never stacks', async () => {
+  it('a just-used code is "wait for the next code", never a wrong try', async () => {
+    const r = await rig();
+    const code = codeAt(T0);
+    expect((await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code })).body).toMatchObject({ ok: true });
+    for (let i = 0; i < 5; i += 1) {
+      expect((await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code })).body).toEqual({ ok: false, reason: 'used' });
+    }
+    expect((await statusOf(r)).lockedOutForMs).toBe(0);
+    vi.setSystemTime(T0 + 30_000);
+    expect((await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: codeAt(T0 + 30_000) })).body).toMatchObject({ ok: true });
+    r.gates.dispose();
+  });
+
+  it('wrong codes notify no phone until they start a lockout; then one ask per parent per kiosk', async () => {
     const r = await rig();
     await enrolled(r);
-    for (let i = 0; i < 6; i += 1) await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: '000000' });
+    for (let i = 0; i < 2; i += 1) await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: '000000' });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(r.phone.raise).not.toHaveBeenCalled();
+    for (let i = 0; i < 4; i += 1) await r.unlock({ subjectId: 'child_1', areas: ['curfew'], code: '000000' });
     await vi.waitFor(() => expect(r.phone.raise).toHaveBeenCalledTimes(1));
-    expect(r.phone.raise).toHaveBeenCalledWith({ subjectId: 'parent_1', deviceId: 'piano' });
-    const { asks } = await statusOf(r);
-    expect(asks).toEqual([{ approverId: 'parent_1', expiresAt: expect.any(Number), enrol: false }]);
-    // Asking from the pad while one is out refreshes it: same request, the latest user and areas.
-    const fromPad = await r.ask({ approverId: 'parent_1', subjectId: 'parent_1', areas: ['games', 'curfew'] });
+    // The card names who and what.
+    expect(r.phone.raise).toHaveBeenCalledWith({
+      subjectId: 'parent_1', deviceId: 'piano',
+      item: { contentId: 'parent-unlock:piano:child_1:curfew', label: 'Lift the curfew for Kid 1 on the piano' },
+    });
+    expect((await statusOf(r)).asks).toEqual([{ approverId: 'parent_1', expiresAt: expect.any(Number), enrol: false, subjectId: 'child_1', areas: ['curfew'] }]);
+    // The same ask again (a tap from the pad) is the same request: nothing new on the phone.
+    const same = await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
     expect(r.phone.raise).toHaveBeenCalledTimes(1);
-    const requestId = fromPad.body.requestId;
-    // The pad is long closed; the parent approves on the phone minutes later.
+    // The pad closes; the parent approves minutes later: the kiosk is unlocked for who asked.
     vi.setSystemTime(Date.now() + 100_000);
-    expect(await r.handoff(requestId)).toEqual({ ok: true });
-    expect(await r.decision('piano.parent-games', 'parent_1')).toMatchObject({ decision: 'granted' });
-    expect((await statusOf(r)).unlock).toMatchObject({ subjectId: 'parent_1', areas: ['games', 'curfew'] });
-    expect((await statusOf(r)).asks).toEqual([]);
-    // Once expired, the next attempt asks afresh.
-    const next = await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
+    expect(await r.handoff(same.body.requestId)).toEqual({ ok: true });
+    expect(await r.decision('piano.curfew-lift', 'child_1')).toMatchObject({ decision: 'granted' });
+    expect((await statusOf(r)).unlock).toMatchObject({ subjectId: 'child_1', areas: ['curfew'] });
+    r.gates.dispose();
+  });
+
+  it('a pending ask is never re-bound: another user or area supersedes it with a new request', async () => {
+    const r = await rig();
+    await enrolled(r);
+    const first = await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
+    vi.setSystemTime(Date.now() + 20_000);
+    const second = await r.ask({ approverId: 'parent_1', subjectId: 'parent_1', areas: ['games', 'curfew'] });
+    expect(second.body.requestId).not.toBe(first.body.requestId);
+    expect(r.phone.withdraw).toHaveBeenCalledWith({ requestId: first.body.requestId, deviceId: 'piano' });
+    expect(r.phone.raise).toHaveBeenLastCalledWith({
+      subjectId: 'parent_1', deviceId: 'piano',
+      item: { contentId: 'parent-unlock:piano:parent_1:games+curfew', label: 'Unlock Games for Parent 1 on the piano' },
+    });
+    // The superseded approval opens nothing, for anyone.
+    expect(await r.handoff(first.body.requestId)).toEqual({ ok: false, reason: 'used' });
+    expect((await r.decision('piano.curfew-lift', 'child_1'))?.decision).not.toBe('granted');
+    // Superseding again at once is throttled: a child switching users cannot spam a phone.
+    const third = await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
+    expect(third.body).toMatchObject({ ok: false, reason: 'just-asked' });
     expect(r.phone.raise).toHaveBeenCalledTimes(2);
-    vi.setSystemTime(Date.now() + 120_001);
-    expect(await r.handoff(next.body.requestId)).toEqual({ ok: false, reason: 'expired' });
-    await r.ask({ approverId: 'parent_1', subjectId: 'child_1', areas: ['curfew'] });
-    expect(r.phone.raise).toHaveBeenCalledTimes(3);
+    expect(await r.handoff(second.body.requestId)).toEqual({ ok: true });
+    expect(await r.decision('piano.parent-games', 'parent_1')).toMatchObject({ decision: 'granted' });
+    r.gates.dispose();
+  });
+
+  it('a fresh proof restarts the hour cap; renew and status say when it ends', async () => {
+    const r = await rig();
+    const opened = await r.unlock({ subjectId: 'parent_1', areas: ['games'], code: codeAt(T0) });
+    expect(opened.body).toMatchObject({ capUntil: T0 + 3_600_000 });
+    vi.setSystemTime(T0 + 3_500_000);
+    expect((await statusOf(r)).unlock).toBeNull(); // not renewed: the 5 minutes ran out
+    const again = await r.unlock({ subjectId: 'parent_1', areas: ['games'], code: codeAt(T0 + 3_500_000) });
+    expect(again.body).toMatchObject({ capUntil: T0 + 3_500_000 + 3_600_000 });
+    vi.setSystemTime(T0 + 3_560_000);
+    expect(await r.gates.parentUnlocks.renew(HOME, { deviceId: 'piano' })).toMatchObject({ ok: true, capUntil: T0 + 7_100_000 });
+    expect((await statusOf(r)).unlock).toMatchObject({ capForMs: 3_540_000 });
     r.gates.dispose();
   });
 

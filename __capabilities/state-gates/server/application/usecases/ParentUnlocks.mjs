@@ -12,6 +12,9 @@ const METHODS = Object.freeze({
   phone: Object.freeze({ evidence: 'parent-phone:biometric' }),
 });
 const REQUEST_ID = /^[A-Za-z0-9_.:-]{1,96}$/;
+/** A parent's phone is asked about a different user or area at most this often (one pending ask is replaced, never stacked). */
+export const PARENT_PHONE_SUPERSEDE_MS = 15_000;
+const sameAreas = (a = [], b = []) => a.length === b.length && a.every((x) => b.includes(x));
 
 /**
  * Parent-locked areas on a shared kiosk.
@@ -47,9 +50,11 @@ const REQUEST_ID = /^[A-Za-z0-9_.:-]{1,96}$/;
  * claims run out on their own) and the lockout run. The secret never reaches
  * this class; the verifier answers which step a code matched.
  *
- * `phone` is `{raise({subjectId, deviceId}) -> {ok, requestId, expiresAt} |
- * {ok: false, code}, devicesFor(userId) -> device ids that can sign with a
- * biometric key}`; the approval's subject is the approving parent.
+ * `phone` is `{raise({subjectId, deviceId, item}) -> {ok, requestId, expiresAt} |
+ * {ok: false, code}, withdraw({requestId, deviceId}), devicesFor(userId) ->
+ * device ids that can sign with a biometric key}`; the approval's subject is
+ * the approving parent and its item says who and what ("Unlock Games for Sam
+ * on the piano").
  */
 export class ParentUnlocks {
   #verifier; #directory; #observe; #phone; #enrolments; #now; #idleMs; #maxMs; #logger;
@@ -146,7 +151,8 @@ export class ParentUnlocks {
       subjectId,
       areas: new Set([...(live ? previous.areas : []), ...areas]),
       methods: new Set([...(live ? previous.methods : []), method]),
-      openedAt: live ? previous.openedAt : nowMs,
+      // A fresh proof (code or phone) starts a new hour; renewing never does.
+      openedAt: nowMs,
       validUntil,
     };
     try {
@@ -160,7 +166,7 @@ export class ParentUnlocks {
     }
     this.#unlocks.set(key, unlock);
     this.#log('info', 'opened', { householdId, subjectId, deviceId, areas: [...unlock.areas], method, validUntil });
-    return { ok: true, validUntil, areas: [...unlock.areas] };
+    return { ok: true, validUntil, areas: [...unlock.areas], capUntil: unlock.openedAt + this.#maxMs, capForMs: this.#maxMs };
   }
 
   /** Publishes false for every area of an unlock, under both methods (a method never used may refuse; that is fine). */
@@ -204,11 +210,14 @@ export class ParentUnlocks {
       const key = `${householdId}|${deviceId}`;
       const open = this.#unlocks.get(key);
       result.unlock = open && open.validUntil > nowMs
-        ? { subjectId: open.subjectId, areas: [...open.areas], validUntil: open.validUntil, validForMs: open.validUntil - nowMs }
+        ? {
+          subjectId: open.subjectId, areas: [...open.areas], validUntil: open.validUntil, validForMs: open.validUntil - nowMs,
+          capUntil: open.openedAt + this.#maxMs, capForMs: open.openedAt + this.#maxMs - nowMs,
+        }
         : null;
       result.asks = [...this.#requests.values()]
         .filter((r) => r.key === key && r.state === 'pending' && r.expiresAt > nowMs)
-        .map((r) => ({ approverId: r.approverId, expiresAt: r.expiresAt, enrol: r.enrol }));
+        .map((r) => ({ approverId: r.approverId, expiresAt: r.expiresAt, enrol: r.enrol, subjectId: r.subjectId, areas: [...r.areas] }));
     }
     return result;
   }
@@ -254,18 +263,25 @@ export class ParentUnlocks {
       let matchedStep = null;
       if (isParentCodeShape(code)) {
         try {
-          matchedStep = await this.#verifier.matchStep(householdId, code, candidateSteps(nowMs, gate.lastUsedStep));
+          // Every step in the window, used ones too: a code already used is
+          // "wait for the next code", not a wrong try (it counts toward no lockout).
+          matchedStep = await this.#verifier.matchStep(householdId, code, candidateSteps(nowMs));
         } catch (error) {
           this.#log('error', 'verifier-failed', { householdId, error: error.message });
           throw appError('The parent code cannot be checked', 'PARENT_CODE_UNAVAILABLE', 503);
         }
+      }
+      if (matchedStep != null && matchedStep <= gate.lastUsedStep) {
+        this.#log('info', 'code-reused', { householdId, subjectId, deviceId });
+        return { ok: false, reason: 'used' };
       }
       const { result, state } = recordAttempt(gate, { matchedStep, nowMs });
       this.#gates.set(householdId, state);
       if (result !== 'open') {
         const lockedOutUntil = isLockedOut(state, nowMs) ? state.lockedOutUntilMs : null;
         this.#log('warn', 'wrong', { householdId, subjectId, deviceId, failures: state.failures, lockedOutUntil });
-        this.#notifyLater(householdId, { subjectId, deviceId, areas: list });
+        // A lockout (not every wrong code) asks the parents' phones.
+        if (lockedOutUntil) this.#notifyLater(householdId, { subjectId, deviceId, areas: list });
         return { ok: false, reason: 'wrong', ...(lockedOutUntil ? { lockedOutUntil, lockedOutForMs: lockedOutUntil - nowMs } : {}) };
       }
       this.#codeAt.set(`${householdId}|${deviceId}`, nowMs);
@@ -291,7 +307,7 @@ export class ParentUnlocks {
         }
       }
       this.#unlocks.set(key, { ...unlock, validUntil });
-      return { ok: true, validUntil };
+      return { ok: true, validUntil, capUntil: unlock.openedAt + this.#maxMs, capForMs: unlock.openedAt + this.#maxMs - nowMs };
     });
   }
 
@@ -361,15 +377,28 @@ export class ParentUnlocks {
   async #ask(householdId, { key, deviceId, approverId, enrol, subjectId, areas, nowMs }) {
     for (const [id, request] of this.#requests) if (request.expiresAt <= nowMs) this.#requests.delete(id);
     for (const [requestId, request] of this.#requests) {
-      if (request.key === key && request.approverId === approverId && request.state === 'pending' && request.enrol === enrol) {
-        this.#requests.set(requestId, { ...request, subjectId, areas });
-        this.#log('info', 'phone-refreshed', { householdId, subjectId, approverId, deviceId, requestId });
-        return { ok: true, requestId, expiresAt: request.expiresAt, refreshed: true };
+      if (request.key !== key || request.approverId !== approverId || request.state !== 'pending') continue;
+      // The same ask again is the same request: nothing new on the phone.
+      if (request.enrol === enrol && request.subjectId === subjectId && sameAreas(request.areas, areas)) {
+        return { ok: true, requestId, expiresAt: request.expiresAt, again: true };
       }
+      // Never re-bound: a different user or area supersedes it with a new
+      // request, at most every PARENT_PHONE_SUPERSEDE_MS so switching users
+      // cannot spam a phone.
+      if (nowMs - request.raisedAt < PARENT_PHONE_SUPERSEDE_MS) {
+        return { ok: false, reason: 'just-asked', retryInMs: request.raisedAt + PARENT_PHONE_SUPERSEDE_MS - nowMs };
+      }
+      this.#requests.set(requestId, { ...request, state: 'superseded' });
+      try {
+        await this.#phone.withdraw?.({ requestId, deviceId });
+      } catch (error) {
+        this.#log('warn', 'phone-withdraw-failed', { householdId, requestId, error: error.message });
+      }
+      this.#log('info', 'phone-superseded', { householdId, approverId, deviceId, requestId });
     }
     let raised;
     try {
-      raised = await this.#phone.raise({ subjectId: approverId, deviceId });
+      raised = await this.#phone.raise({ subjectId: approverId, deviceId, item: await this.#cardItem(householdId, { deviceId, enrol, subjectId, areas }) });
     } catch (error) {
       this.#log('error', 'phone-raise-failed', { householdId, approverId, deviceId, error: error.message });
       throw appError('The phone cannot be asked', 'PARENT_PHONE_UNAVAILABLE', 503);
@@ -383,14 +412,23 @@ export class ParentUnlocks {
     }
     this.#requests.set(raised.requestId, {
       key, householdId, deviceId, approverId, enrol, subjectId, areas,
-      expiresAt: raised.expiresAt, state: 'pending', validUntil: null,
+      raisedAt: nowMs, expiresAt: raised.expiresAt, state: 'pending', validUntil: null,
     });
     this.#log('info', 'phone-asked', { householdId, subjectId, approverId, deviceId, requestId: raised.requestId, enrol });
     return { ok: true, requestId: raised.requestId, expiresAt: raised.expiresAt };
   }
 
+  /** What the phone card says: who and what ("Unlock Games for Sam on the piano"). */
+  async #cardItem(householdId, { deviceId, enrol, subjectId, areas }) {
+    if (enrol) return { contentId: `parent-unlock:${deviceId}:enrol`, label: 'Set up this phone for piano unlocks' };
+    let name = subjectId;
+    try { name = (await this.#directory.displayName?.(subjectId)) || subjectId; } catch { /* the id stands */ }
+    const what = areas.includes('games') ? 'Unlock Games' : 'Lift the curfew';
+    return { contentId: `parent-unlock:${deviceId}:${subjectId}:${areas.join('+')}`, label: `${what} for ${name} on the piano` };
+  }
+
   /**
-   * A wrong code or a lockout asks every parent with an enrolled phone, so a
+   * A lockout (not each wrong code) asks every parent with an enrolled phone, so a
    * parent can unlock from wherever they are. Queued after the attempt (the
    * kiosk's answer never waits on a phone) and never fails it. Rate-limited by
    * `#ask`: one outstanding ask per parent per kiosk.

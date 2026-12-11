@@ -35,8 +35,13 @@ function phoneMessage(reason) {
     limit: 'Too many phone asks today. Enter the code.',
     refused: 'Not approved on the phone. Try again.',
     expired: 'No answer from the phone. Try again.',
+    'just-asked': 'A phone was asked a moment ago. Try again in a few seconds.',
   })[reason] ?? "Can't reach the phone. Enter the code.";
 }
+
+/** How long before the hour cap the kiosk warns, with a one-tap way to keep it unlocked. */
+export const CAP_WARN_MS = 2 * 60_000;
+const DEFAULT_CAP_MS = 60 * 60_000;
 
 const signedInUserId = () => {
   try { return getUser()?.sub ?? null; } catch { return null; }
@@ -146,14 +151,15 @@ export function ParentUnlockProvider({ children }) {
   }, [currentUser, unlock, lockAll]);
 
   /** Opens the pad for an area, for the selected user. `then` runs once it is open; `onCancel` on cancel. */
-  const requestUnlock = useCallback((area, { then = null, onCancel = null } = {}) => {
+  const requestUnlock = useCallback((area, { then = null, onCancel = null, extend = false } = {}) => {
     // Nobody (guest) is not a household member: there is no one to unlock for.
     if (!currentUser || currentUser === GUEST_PROFILE.id) return false;
     logger.info('piano.parent-unlock.asked', { area, subjectId: currentUser });
     // No lockout is copied here: the pad reads the live status, and a fresh read starts now.
     setPadState({ busy: false, message: null, tone: 'info' });
     setPhoneWait(null);
-    setPad({ area, subjectId: currentUser, then, onCancel, offer: false });
+    setSetup(null);
+    setPad({ area, subjectId: currentUser, then, onCancel, offer: false, extend: Boolean(extend) });
     loadStatus().catch(() => { /* the loaded status stands */ });
     return true;
   }, [currentUser, loadStatus, logger]);
@@ -162,9 +168,9 @@ export function ParentUnlockProvider({ children }) {
    * The area is open: hold it, and finish the pad if it was asking for it.
    * `offerSetup` keeps the pad up for one question (set up a phone) first.
    */
-  const opened = useCallback((subjectId, areas, validUntil, method, { offerSetup = false } = {}) => {
+  const opened = useCallback((subjectId, areas, validUntil, method, { offerSetup = false, capForMs = DEFAULT_CAP_MS } = {}) => {
     lastRenewRef.current = Date.now();
-    setUnlock({ subjectId, areas, validUntil, openedAt: lastRenewRef.current });
+    setUnlock({ subjectId, areas, validUntil, openedAt: lastRenewRef.current, capAt: lastRenewRef.current + capForMs });
     setPhoneWait(null);
     setStatus((s) => (s ? { ...s, lockedOutUntil: null, lockedOutForMs: 0, lockedUntilLocal: null } : s));
     logger.info('piano.parent-unlock.opened', { subjectId, areas, method });
@@ -196,7 +202,7 @@ export function ParentUnlockProvider({ children }) {
       .then((validUntil) => {
         if (!validUntil || epoch !== epochRef.current) return;
         logger.info('piano.parent-unlock.adopted', { subjectId: open.subjectId, areas: open.areas });
-        opened(open.subjectId, open.areas, until, 'phone');
+        opened(open.subjectId, open.areas, until, 'phone', { capForMs: open.capForMs ?? DEFAULT_CAP_MS });
       })
       .catch(() => { /* asked again on the next status */ })
       .finally(() => { adoptingRef.current = false; });
@@ -216,6 +222,12 @@ export function ParentUnlockProvider({ children }) {
         if (result?.lockedOutForMs > 0) {
           setStatus((s) => (s ? onThisClock({ ...s, lockedOutUntil: result.lockedOutUntil, lockedOutForMs: result.lockedOutForMs }) : s));
         }
+        if (result?.reason === 'used') {
+          // Right, but already used: not a wrong try, nothing counted.
+          setPadState({ busy: false, tone: 'info', message: 'That code was just used. Wait for the next code.' });
+          logger.info('piano.parent-unlock.code-reused', { area });
+          return 'used';
+        }
         setPadState({ busy: false, tone: 'error', message: result?.reason === 'locked' ? null : 'That code did not work. Try again.' });
         logger.info('piano.parent-unlock.refused', { area, reason: result?.reason ?? 'unknown' });
         return 'wrong';
@@ -226,7 +238,7 @@ export function ParentUnlockProvider({ children }) {
         logger.warn('piano.parent-unlock.gate-closed', { area, subjectId });
         return 'closed';
       }
-      opened(subjectId, result.areas ?? areas, validUntil, 'code', { offerSetup: setupParents.length > 0 });
+      opened(subjectId, result.areas ?? areas, validUntil, 'code', { offerSetup: setupParents.length > 0, capForMs: result.capForMs ?? DEFAULT_CAP_MS });
       return 'open';
     } catch (error) {
       setPadState({ busy: false, tone: 'error', message: "Can't check the parent code right now. Try again soon." });
@@ -235,19 +247,53 @@ export function ParentUnlockProvider({ children }) {
     }
   }, [pad, parents, deviceId, confirm, opened, setupParents.length, logger]);
 
-  /** After a right code: set up a parent's phone with one tap (they approve it on the phone), then go on. */
-  const finishOffer = useCallback((approverId = null) => {
-    const then = pad?.then;
-    if (approverId) {
-      askUnlockPhone({ deviceId, approverId, enrol: true })
-        .then((asked) => logger.info('piano.parent-unlock.phone-setup', { approverId, ok: asked?.ok === true, reason: asked?.reason ?? null }))
-        .catch((error) => logger.warn('piano.parent-unlock.phone-setup-failed', { approverId, status: error?.status ?? null }));
-    } else {
-      logger.info('piano.parent-unlock.phone-setup-skipped', {});
+  /**
+   * After a right code: set up a parent's phone with one tap. The pad stays to
+   * show it through: waiting for the approval on the phone, done (the status is
+   * read again, so the phone is offered from now on) or failed (try again).
+   * Continue is always there; it goes on to the area.
+   */
+  const [setup, setSetup] = useState(null);
+  const startSetup = useCallback(async (approverId) => {
+    setSetup({ approverId, state: 'asking' });
+    try {
+      const asked = await askUnlockPhone({ deviceId, approverId, enrol: true });
+      logger.info('piano.parent-unlock.phone-setup', { approverId, ok: asked?.ok === true, reason: asked?.reason ?? null });
+      setSetup(asked?.ok
+        ? { approverId, state: 'waiting', requestId: asked.requestId }
+        : { approverId, state: 'failed', reason: asked?.reason ?? null });
+    } catch (error) {
+      logger.warn('piano.parent-unlock.phone-setup-failed', { approverId, status: error?.status ?? null });
+      setSetup({ approverId, state: 'failed', reason: error?.status === 403 ? 'code-first' : null });
     }
+  }, [deviceId, logger]);
+  useEffect(() => {
+    if (setup?.state !== 'waiting') return undefined;
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      let answer;
+      try { answer = await pollUnlockPhone({ requestId: setup.requestId, deviceId }); } catch { return; }
+      if (cancelled || answer?.state === 'pending') return;
+      clearInterval(timer);
+      logger.info('piano.parent-unlock.phone-setup-result', { approverId: setup.approverId, state: answer?.state ?? null });
+      setSetup((s) => (s ? { ...s, state: answer?.state === 'open' ? 'done' : 'failed', reason: answer?.state ?? null } : s));
+      loadStatus().catch(() => { /* the next read */ });
+    }, PHONE_POLL_MS);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [setup, deviceId, loadStatus, logger]);
+  const finishOffer = useCallback(() => {
+    const then = pad?.then;
+    if (!setup) logger.info('piano.parent-unlock.phone-setup-skipped', {});
+    setSetup(null);
     setPad(null);
     then?.();
-  }, [pad, deviceId, logger]);
+  }, [pad, setup, logger]);
+  // Done: a moment to read it, then on.
+  useEffect(() => {
+    if (setup?.state !== 'done' || !pad?.offer) return undefined;
+    const timer = setTimeout(finishOffer, 2500);
+    return () => clearTimeout(timer);
+  }, [setup, pad, finishOffer]);
 
   // Never blocked: not by a lockout, not while a phone is already asked (asking
   // again refreshes the one request), not after one ran out.
@@ -294,10 +340,15 @@ export function ParentUnlockProvider({ children }) {
       const validUntil = await confirm(subjectId, areas[0], answer.validUntil).catch(() => null);
       if (cancelled) return;
       if (!validUntil) { stop(null); return; }
-      opened(subjectId, areas, validUntil, 'phone');
+      opened(subjectId, areas, validUntil, 'phone', { capForMs: DEFAULT_CAP_MS });
     }, PHONE_POLL_MS);
     return () => { cancelled = true; clearInterval(timer); };
   }, [phoneWait, pad, deviceId, confirm, opened]);
+
+  /** The area that asked was left (Lock went home, a route changed): its pad goes too, quietly. */
+  const dismissUnlock = useCallback((area) => {
+    setPad((p) => (p && p.area === area && !p.offer ? null : p));
+  }, []);
 
   const cancelPad = useCallback(() => {
     const onCancel = pad?.onCancel;
@@ -316,10 +367,14 @@ export function ParentUnlockProvider({ children }) {
       if (cancelled) return;
       const now = Date.now();
       const lastUse = Math.max(activitySignal.lastActivityAt(), unlock.openedAt ?? 0);
-      if (now - lastUse >= idleMs || now >= unlock.validUntil) {
-        logger.info('piano.parent-unlock.idle-lock', { idleFor: now - lastUse });
+      const capped = unlock.capAt != null && now >= unlock.capAt;
+      const idle = now - lastUse >= idleMs;
+      if (capped || idle || now >= unlock.validUntil) {
+        // Said as it is: the hour ran out, nobody used it, or the server's window closed.
+        const reason = capped ? 'cap' : idle ? 'idle' : 'expired';
+        logger.info(`piano.parent-unlock.${reason}-lock`, { idleFor: now - lastUse, openFor: now - (unlock.openedAt ?? now) });
         // Quietly: whatever is open re-locks in place (a game asks again; the menu greys).
-        lockAll('idle', { announce: false });
+        lockAll(reason, { announce: false });
         return;
       }
       if (lastUse > lastRenewRef.current && now - lastRenewRef.current >= RENEW_EVERY_MS) {
@@ -327,7 +382,12 @@ export function ParentUnlockProvider({ children }) {
         try {
           const renewed = await renewUnlock({ deviceId });
           if (cancelled) return;
-          if (renewed?.ok) setUnlock((u) => (u ? { ...u, validUntil: renewed.validUntil } : u));
+          if (renewed?.ok) {
+            setUnlock((u) => (u ? {
+              ...u, validUntil: renewed.validUntil,
+              capAt: renewed.capForMs != null ? Date.now() + renewed.capForMs : u.capAt,
+            } : u));
+          }
           else lockAll('renew-refused', { announce: false });
         } catch {
           if (!cancelled) lockAll('renew-failed', { announce: false });
@@ -343,8 +403,8 @@ export function ParentUnlockProvider({ children }) {
   // Ready once the parent list answered (or could not be read) and the roster is in.
   const ready = status !== undefined && users.length > 0;
   const value = useMemo(() => ({
-    isUnlocked, gamesLocked, requestUnlock, lockAll, anyUnlocked, lockSeq, ready,
-  }), [isUnlocked, gamesLocked, requestUnlock, lockAll, anyUnlocked, lockSeq, ready]);
+    isUnlocked, gamesLocked, requestUnlock, dismissUnlock, lockAll, anyUnlocked, lockSeq, ready,
+  }), [isUnlocked, gamesLocked, requestUnlock, dismissUnlock, lockAll, anyUnlocked, lockSeq, ready]);
 
   const padProfile = pad ? resolveProfile(users, pad.subjectId) ?? { id: pad.subjectId, name: pad.subjectId } : null;
   const phones = pad ? Object.entries(status?.phones ?? {})
@@ -355,23 +415,38 @@ export function ParentUnlockProvider({ children }) {
     }) : [];
   const note = pad && !phones.length && setupParents.length
     ? 'Phone unlock needs setup. Enter the code once, then tap Set up phone.' : null;
-  const offer = pad?.offer ? {
-    title: 'Unlocked',
-    text: 'Set up phone unlock? Next time a parent can approve on their phone, from anywhere.',
-    actions: setupParents.map((id) => {
-      const name = nameOf(resolveProfile(users, id));
-      return { id, label: id === pad.subjectId || !name ? 'Set up phone' : `Set up ${name}'s phone` };
-    }),
-    onAction: finishOffer,
-    onSkip: () => finishOffer(null),
-  } : null;
+  const setupName = (id) => (id === pad?.subjectId ? null : nameOf(resolveProfile(users, id)));
+  const setupPhoneOf = (id) => (setupName(id) ? `${setupName(id)}'s phone` : 'your phone');
+  let offer = null;
+  if (pad?.offer && !setup) {
+    offer = {
+      title: 'Unlocked',
+      text: 'Set up phone unlock? Next time a parent can approve on their phone, from anywhere.',
+      actions: setupParents.map((id) => ({ id, label: setupName(id) ? `Set up ${setupName(id)}'s phone` : 'Set up phone' })),
+      onAction: startSetup,
+      onSkip: finishOffer,
+    };
+  } else if (pad?.offer && setup) {
+    const phone = setupPhoneOf(setup.approverId);
+    const failedText = setup.reason === 'code-first'
+      ? 'Set-up needs a fresh code. Enter the code again next time, then tap Set up.'
+      : setup.reason === 'expired' ? `No answer from ${phone}. Try again.` : `${phone[0].toUpperCase()}${phone.slice(1)} did not finish set-up. Try again.`;
+    offer = {
+      asking: { title: 'Setting up the phone', text: `Asking ${phone}…`, actions: [] },
+      waiting: { title: 'Setting up the phone', text: `Approve on ${phone} with your fingerprint to finish set-up.`, actions: [] },
+      done: { title: 'Phone set up', text: `From now on ${phone} can approve unlocks.`, actions: [] },
+      failed: { title: 'Set-up did not finish', text: failedText, actions: [{ id: setup.approverId, label: 'Try again' }] },
+    }[setup.state];
+    offer = { ...offer, state: setup.state, onAction: startSetup, onSkip: finishOffer, skipLabel: 'Continue' };
+  }
   return (
     <ParentUnlockContext.Provider value={value}>
       {children}
+      {!pad && live && <CapWarning unlock={live} onExtend={() => requestUnlock(live.areas.includes('games') ? 'games' : 'curfew', { extend: true })} />}
       <ParentCodePad
         open={!!pad}
         profile={padProfile}
-        title={pad ? AREA_TITLE[pad.area] : undefined}
+        title={pad ? (pad.extend ? 'Keep it unlocked' : AREA_TITLE[pad.area]) : undefined}
         backLabel="Cancel"
         busy={padState.busy}
         message={padState.message}
@@ -386,6 +461,29 @@ export function ParentUnlockProvider({ children }) {
         offer={offer}
       />
     </ParentUnlockContext.Provider>
+  );
+}
+
+/**
+ * The hour cap is coming: say so on screen before it locks, with one tap to keep
+ * it unlocked (the code or a phone again, which starts a new hour). Opaque, in
+ * the bottom corner, over whatever is open.
+ */
+function CapWarning({ unlock, onExtend }) {
+  const [now, setNow] = useState(() => Date.now());
+  const due = unlock.capAt != null ? unlock.capAt - now : Infinity;
+  useEffect(() => {
+    if (unlock.capAt == null) return undefined;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [unlock.capAt]);
+  if (due > CAP_WARN_MS || due <= 0) return null;
+  const seconds = Math.ceil(due / 1000);
+  return (
+    <div className="piano-unlock-capwarn" role="alert" data-testid="unlock-cap-warning">
+      <span>Unlocked time ends in {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
+      <button type="button" className="piano-unlock-capwarn__extend" onClick={onExtend} data-testid="unlock-cap-extend">Keep unlocked</button>
+    </div>
   );
 }
 

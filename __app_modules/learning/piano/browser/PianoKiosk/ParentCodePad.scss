@@ -137,3 +137,31 @@
   25% { transform: translateX(-12px); }
   75% { transform: translateX(12px); }
 }
+
+// The hour cap is near: one opaque line in the bottom corner, with the way to keep it.
+.piano-unlock-capwarn {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 12px 12px 24px;
+  font-size: var(--t-h, 1.25rem);
+  font-weight: 700;
+  color: #1a1405;
+  background: var(--piano-warn, #f0b429);
+  border-radius: var(--r-pill, 999px);
+
+  &__extend {
+    min-height: 56px;
+    padding: 0 24px;
+    font: inherit;
+    color: var(--piano-fg, #f1f1f4);
+    background: #1a1405;
+    border: 0;
+    border-radius: var(--r-pill, 999px);
+    cursor: pointer;
+  }
+}

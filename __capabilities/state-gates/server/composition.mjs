@@ -67,7 +67,7 @@ export async function createStateGatesModule({
   // listUserIds(householdId), getProfile(userId)}` for the household parent
   // code. Absent, the routes are not mounted (the publishers are still
   // declared, and nothing can assert them). Its optional `phone:
-  // {raise({subjectId, deviceId}), devicesFor(userId)}` adds a parent's phone
+  // {raise({subjectId, deviceId, item}), withdraw({requestId, deviceId}), devicesFor(userId)}` adds a parent's phone
   // (approvals' self-approved, biometric, handoff type), with enrolments kept in
   // household/state/state-gates/parent-phones.yml.
   parentCode = null,
