@@ -20,6 +20,8 @@
  * which is far cheaper than re-encoding a matching h264 source.
  */
 
+import { qualityRung } from '#shared/contracts/media/playbackQuality.mjs';
+
 export const DEFAULT_MAX_VIDEO_BITRATE = 8000; // kbps — was uncapped (~20000 from source)
 export const DEFAULT_MAX_RESOLUTION = '1080';  // do not upscale beyond 1080p
 export const DEFAULT_MAX_FRAME_RATE = 30;      // was 60 from source — halves encoder load
@@ -62,9 +64,9 @@ export function resolveTranscodeCaps(opts = {}) {
 
 /** Plex expects dimensions as well as the public resolution class. Never upscale. */
 export function transcodeDimensions(resolution) {
-  const height = Number(resolution);
-  const width = ({ 240: 426, 360: 640, 480: 854, 720: 1280, 1080: 1920 })[height];
-  return width ? `${width}x${height}` : '1920x1080';
+  const rung = qualityRung(resolution);
+  // Rungs Plex is never asked to transcode to (null bitrate) get the 1080 frame.
+  return rung && rung.maxVideoBitrate != null ? `${rung.width}x${rung.height}` : '1920x1080';
 }
 
 const CODEC_ADVERT = 'append-transcode-target-codec(type=videoProfile&context=streaming&videoCodec=h264,hevc&audioCodec=aac&protocol=dash)';

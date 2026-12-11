@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { resolveTranscodeCaps, buildClientProfileExtra, canDirectStreamVideo, isHighBitDepthVideo, needsAudioDownmix, expectedConversion } from "../../../../__capabilities/content-catalog/server/adapters/providers/plex/transcodeProfile.mjs";
+import { resolveTranscodeCaps, transcodeDimensions, buildClientProfileExtra, canDirectStreamVideo, isHighBitDepthVideo, needsAudioDownmix, expectedConversion } from "../../../../__capabilities/content-catalog/server/adapters/providers/plex/transcodeProfile.mjs";
 
 /**
  * 2026-09-14, plex:697368: AAC-LC 6 channels with `channel_configuration 0` (no
@@ -190,5 +190,18 @@ describe('expectedConversion', () => {
   it('unknown media is reported as unknown, not guessed', () => {
     expect(expectedConversion(null, { protocol: 'hls' })).toBe(null);
     expect(expectedConversion({ Media: [] }, { protocol: 'hls' })).toBe(null);
+  });
+});
+
+describe('transcodeDimensions reads the quality ladder table', () => {
+  it('sends each transcodable rung at its table frame', async () => {
+    const { QUALITY_RUNGS } = await import('../../../../shared/contracts/media/playbackQuality.mjs');
+    for (const rung of QUALITY_RUNGS.filter((r) => r.maxVideoBitrate != null)) {
+      expect(transcodeDimensions(rung.id)).toBe(`${rung.width}x${rung.height}`);
+    }
+    expect(transcodeDimensions('240')).toBe('426x240');
+    expect(transcodeDimensions('360')).toBe('640x360');
+    expect(transcodeDimensions('2160')).toBe('1920x1080');
+    expect(transcodeDimensions(undefined)).toBe('1920x1080');
   });
 });

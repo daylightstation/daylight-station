@@ -21,9 +21,11 @@
  * Reference: __docs/reference/player/playback-quality.md (Risk memory).
  */
 
+import { QUALITY_RUNGS } from '#shared/contracts/media/playbackQuality.mjs';
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SCOPES = new Set(['display', 'client']);
-const RESOLUTIONS = new Set(['240', '360', '480', '720', '1080', '1440', '2160']);
+const RESOLUTIONS = new Set(QUALITY_RUNGS.map((rung) => rung.id));
 
 export const DEFAULT_RISK_MEMORY = Object.freeze({ scope: 'display', expiryDays: 7, demoteAfter: 3 });
 

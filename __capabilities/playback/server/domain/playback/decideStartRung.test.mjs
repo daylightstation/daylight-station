@@ -8,6 +8,7 @@ import {
   applyPlaybackOutcome,
   scopeKeyFor,
   DEFAULT_RISK_MEMORY,
+  normalizeRung,
 } from './decideStartRung.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -178,5 +179,15 @@ describe('applyPlaybackOutcome', () => {
 
   it('a stepped outcome at the top rung records nothing', () => {
     expect(apply(null, { kind: 'stepped', rung: { maxResolution: '1080', maxVideoBitrate: 8000 } })).toEqual({ entry: null, change: 'none' });
+  });
+});
+
+describe('risk memory reads the quality ladder table', () => {
+  it('knows every rung in the table, and nothing else', async () => {
+    const { QUALITY_RUNGS } = await import('#shared/contracts/media/playbackQuality.mjs');
+    for (const { id } of QUALITY_RUNGS) {
+      expect(normalizeRung({ maxResolution: `${id}p`, maxVideoBitrate: 100 })).toEqual({ maxResolution: id, maxVideoBitrate: 100 });
+    }
+    expect(normalizeRung({ maxResolution: '576', maxVideoBitrate: 100 })).toBeNull();
   });
 });

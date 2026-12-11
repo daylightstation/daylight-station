@@ -31,14 +31,20 @@
  * Reference: __docs/reference/player/playback-quality.md (Automatic step-down).
  */
 
-const RESOLUTIONS = ['240', '360', '480', '720', '1080', '1440', '2160'];
+import { QUALITY_RUNGS, qualityRung } from './playbackQuality.mjs';
 
+const RESOLUTIONS = QUALITY_RUNGS.map((rung) => rung.id);
+const tableRung = (id) => Object.freeze({ maxResolution: id, maxVideoBitrate: qualityRung(id).maxVideoBitrate });
+
+// The automatic floor stays at 480: 360 and 240 are a person's choice, never
+// a step the ladder takes by itself.
 const DEFAULT_RUNGS = Object.freeze([
-  Object.freeze({ maxResolution: '1080', maxVideoBitrate: 8000 }),
-  // Taken only for a link limit: half the bytes at the same picture size.
-  Object.freeze({ maxResolution: '1080', maxVideoBitrate: 4000, when: 'link' }),
-  Object.freeze({ maxResolution: '720', maxVideoBitrate: 4000 }),
-  Object.freeze({ maxResolution: '480', maxVideoBitrate: 2000 }),
+  tableRung('1080'),
+  // A policy rung, not a ladder id: taken only for a link limit, half the
+  // bytes at the same picture size.
+  Object.freeze({ maxResolution: '1080', maxVideoBitrate: qualityRung('720').maxVideoBitrate, when: 'link' }),
+  tableRung('720'),
+  tableRung('480'),
 ]);
 
 export const DEFAULT_QUALITY_LADDER = Object.freeze({

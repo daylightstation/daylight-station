@@ -229,3 +229,14 @@ describe('classifyDeliveryLimit', () => {
     expect(classifyDeliveryLimit({ deliveries: noTiming, now: 8000, policy: ON2 }).limit).toBe('unknown');
   });
 });
+
+describe('the step-down rungs come from the quality ladder table', () => {
+  it('uses the table bitrates and keeps the floor at 480', async () => {
+    const { qualityRung } = await import('./playbackQuality.mjs');
+    for (const rung of DEFAULT_QUALITY_LADDER.rungs.filter((r) => !r.when)) {
+      expect(rung.maxVideoBitrate).toBe(qualityRung(rung.maxResolution).maxVideoBitrate);
+    }
+    expect(DEFAULT_QUALITY_LADDER.floor).toBe('480');
+    expect(normalizeQualityLadder({ floor: '240p' }).floor).toBe('240');
+  });
+});
