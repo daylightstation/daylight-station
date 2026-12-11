@@ -282,12 +282,54 @@
 // way back is always one tap. Wears the header's round gear button so it reads as
 // the same control that was just pressed; a little dimmed, because it sits over
 // whatever the screen is showing.
-.piano-fullscreen-toggle--floating {
+//
+// The corner also carries the way out, in words (PianoExitButton): the
+// breadcrumb left with the header, and an unlabelled icon alone was not found
+// by a child who wanted to leave a game.
+.piano-fullscreen-corner {
   position: absolute;
   top: var(--sp-2, 0.5rem);
   right: var(--sp-2, 0.5rem);
-  z-index: 30;
+  z-index: 45; // above a game's overlay layer (40), which must never bury the way out
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2, 0.5rem);
+}
+
+.piano-fullscreen-toggle--floating {
   opacity: 0.75;
+}
+
+// One labelled pill, the same wherever it sits (the corner, a board game's rail
+// foot). Opaque: it sits over whatever the screen shows and must read at a glance.
+.piano-exit-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 3.25rem;
+  padding: 0 1.1rem 0 0.75rem;
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--piano-fg, #f1f1f4);
+  background: var(--piano-surface, #1f1f26);
+  border: 1px solid var(--piano-border, #34343f);
+  border-radius: var(--r-pill, 999px);
+  cursor: pointer;
+  white-space: nowrap;
+  &:active { opacity: 0.85; }
+}
+
+.piano-singalong-player__fs-exit {
+  position: absolute;
+  top: var(--sp-3, 0.75rem);
+  right: var(--sp-3, 0.75rem);
+  z-index: 5;
+}
+
+.piano-exit-button__chevron {
+  display: inline-flex;
+  transform: rotate(90deg); // chevron-down, turned to point back
 }
 
 // The connection banner is the first thing under the corner once the header is

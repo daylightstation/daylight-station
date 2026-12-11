@@ -256,6 +256,19 @@ final class BackendMediaApi implements MediaApi {
         if (!r.ok()) throw new Refused("plex session stop", r.status);
     }
 
+    @Override public JSONObject playbackSettings(String path) throws Exception {
+        if (path == null || !path.startsWith(PlaybackSettingsApi.ROUTE + "?")) throw new IllegalArgumentException("playback settings path");
+        return get("playback settings", path);
+    }
+
+    @Override public JSONObject playbackChoice(JSONObject body) throws Exception {
+        Http.Reply r = http.postJson(backend.url(PlaybackSettingsApi.CHOICE_ROUTE), body.toString());
+        if (!r.ok()) throw new Refused("playback choice", r.status);
+        JSONObject answer = parse(r.body);
+        if (answer == null) throw new Refused("playback choice", 502);
+        return answer;
+    }
+
     @Override public JSONObject continueReview() throws Exception {
         return get("continue review", "/api/v1/media/household/continue/review");
     }

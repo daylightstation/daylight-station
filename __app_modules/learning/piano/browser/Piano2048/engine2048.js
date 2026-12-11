@@ -5,12 +5,12 @@ const SIZE = 4;
 const LINES = [0, 1, 2, 3];
 
 // Each line's cell indexes, listed from the edge the tiles slide toward.
-const LANES = {
+export const LANES = Object.freeze({
   left: LINES.map((r) => LINES.map((c) => r * SIZE + c)),
   right: LINES.map((r) => LINES.map((c) => r * SIZE + (SIZE - 1 - c))),
   up: LINES.map((c) => LINES.map((r) => r * SIZE + c)),
   down: LINES.map((c) => LINES.map((r) => (SIZE - 1 - r) * SIZE + c)),
-};
+});
 
 export function slide(board, direction) {
   const next = [...board];

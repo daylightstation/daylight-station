@@ -7,6 +7,7 @@ import GameButton from '../chrome/GameButton.jsx';
 import GameStatusBar from '../chrome/GameStatusBar.jsx';
 import GearIcon from '../chrome/GearIcon.jsx';
 import PianoFullscreenToggle from '../../PianoKiosk/PianoFullscreenToggle.jsx';
+import PianoExitButton from '../../PianoKiosk/PianoExitButton.jsx';
 import {
   useBoardGameFullscreen,
   useHostedFullscreenToggle,
@@ -92,9 +93,14 @@ export default function BoardGameFrame({
   // render function. Anything else leaves the toggle to the kiosk's own copy.
   const settingsRail = selectedRail === 'left' ? leftRail : rightRail;
   const hostsToggle = useHostedFullscreenToggle(Boolean(settings && settingsRail?.render));
-  const toggle = hostsToggle
-    ? <PianoFullscreenToggle className="pg-btn pg-btn--icon" source={`game:${gameId}`} />
-    : null;
+  // The way out rides with the toggle: hosting the toggle takes the kiosk's
+  // corner copy away, and with it the labelled exit, so the rail carries both.
+  const toggle = hostsToggle ? (
+    <>
+      <PianoExitButton className="pg-btn" source={`game:${gameId}`} />
+      <PianoFullscreenToggle className="pg-btn pg-btn--icon" source={`game:${gameId}`} />
+    </>
+  ) : null;
   const left = injectSettings(leftRail, selectedRail === 'left' ? settings : null, toggle);
   const right = injectSettings(rightRail, selectedRail === 'right' ? settings : null, toggle);
   const statusNode = status && (status.type ? status : (

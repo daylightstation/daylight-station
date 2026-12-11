@@ -103,7 +103,7 @@ function CheckersBoard({ game, selected, hint }) {
   );
 }
 
-export default function PianoCheckers({ activeNotes = new Map(), currentUser = null, addressingPolicy = null, onNoteOn, onNoteOff }) {
+export default function PianoCheckers({ activeNotes = new Map(), currentUser = null, addressingPolicy = null, onNoteOn, onNoteOff, onDeactivate = null }) {
   const [selected, setSelected] = useState(null);
   const [message, setMessage] = useState(null);
   const [hint, setHint] = useState(null);
@@ -496,6 +496,9 @@ export default function PianoCheckers({ activeNotes = new Map(), currentUser = n
           promoted={ladder?.promoted === true}
           metrics={[["Your pieces", red], [opponentName, blue]]}
           onPlayAgain={restart}
+          // The card covers the board and the rail; leaving must be on it too.
+          onDone={onDeactivate}
+          doneLabel="Games"
         />
       ) : null}
     >

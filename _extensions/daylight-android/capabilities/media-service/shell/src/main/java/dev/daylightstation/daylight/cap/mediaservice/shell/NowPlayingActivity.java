@@ -2750,13 +2750,21 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         return mediaId != null && mediaId.length() > 2 && mediaId.charAt(1) == ':';
     }
 
-    /** The speed a book will play at, as Now playing's long-form memory has it (per book, then the default). */
+    /**
+     * The speed a book will play at, for the Starting frame: home's last answer for its list or book
+     * (SpeedCache), else this phone's memory from before the layer (per book, then the default).
+     */
     private float startSpeed(Starting s) {
+        String list = s.mediaId.startsWith("c:") ? contentOf(s.mediaId) : "";
+        SpeedCache home = SpeedCache.get(this);
+        for (String key : new String[] { LongForm.speedKey(list, null), LongForm.speedKey(null, s.title) }) {
+            Float known = key.isEmpty() ? null : home.get(key);
+            if (known != null) return LongForm.clampSpeed(known);
+        }
         SharedPreferences p = getSharedPreferences(LongFormPolicy.PREFS, MODE_PRIVATE);
         float fallback = p.getFloat(LongForm.DEFAULT_KEY, 1f);
         String byAlbum = LongForm.speedKey(null, s.title);
         if (!byAlbum.isEmpty()) fallback = p.getFloat("speed:" + byAlbum, fallback);
-        String list = s.mediaId.startsWith("c:") ? contentOf(s.mediaId) : "";
         String byList = LongForm.speedKey(list, null);
         return LongForm.clampSpeed(byList.isEmpty() ? fallback : p.getFloat("speed:" + byList, fallback));
     }
@@ -3011,7 +3019,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             shuffleButton.setEnabled(true);
         }
         placeShuffle(sc.slot);
-        // Long items trade shuffle for speed; music never shows one (the session holds it at 1x).
+        // Long items trade shuffle for speed; music never shows one (the session puts a music item back
+        // to its decided speed, 1x unless home says otherwise, whoever asks: LongFormPolicy).
         float speed = c == null ? 1f : c.getPlaybackParameters().speed;
         shuffleButton.setVisibility(sc.slot == ShuffleControl.Slot.NONE ? View.GONE : View.VISIBLE);
         speedButton.setVisibility(jumps ? View.VISIBLE : View.GONE);
@@ -5121,8 +5130,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     /**
      * The speed for long items in the speed sheet (D19) over the speed button: it applies as
-     * it moves. The session keeps the choice for this collection and as the default for long
-     * items not set yet; music stays 1x.
+     * it moves. The session posts the speed to home as this collection's choice once it rests
+     * (ContextSpeed.QUIET_MS) or when the sheet closes (ContextSpeed.ACTION_SETTLE), and keeps it
+     * on this phone only when home did not save it; music stays at its decided speed.
      */
     private void chooseSpeed() {
         if (controller == null) return;
@@ -5134,10 +5144,21 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             main.postDelayed(this::render, 150);
         });
         speedSheet = sheet;
-        sheet.onClose(() -> { if (speedSheet == sheet) speedSheet = null; });
+        sheet.onClose(() -> {
+            if (speedSheet == sheet) speedSheet = null;
+            settleSpeed();
+        });
     }
 
-    /** What the session remembers the speed for: nothing on a screen (it keeps no speed memory), else the video or the book. */
+    /** The speed sheet closed: this phone's session posts the speed chosen in it now. A screen keeps no speed memory. */
+    private void settleSpeed() {
+        MediaController c = controller;
+        if (c == null || remote()) return;
+        SessionCommand settle = new SessionCommand(ContextSpeed.ACTION_SETTLE, Bundle.EMPTY);
+        if (c.isSessionCommandAvailable(settle)) c.sendCustomCommand(settle, Bundle.EMPTY);
+    }
+
+        /** What the session remembers the speed for: nothing on a screen (it keeps no speed memory), else the video or the book. */
     private SpeedSteps.Scope speedScope() {
         if (remote()) return SpeedSteps.Scope.NONE;
         if (isVideo()) return SpeedSteps.Scope.VIDEO;

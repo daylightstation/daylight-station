@@ -19,10 +19,11 @@ export const SLOTS = Object.freeze([
 ]);
 
 const EMPTY_BOARD = Object.freeze(Array(16).fill(0));
+const NOT_BLOCKED = Object.freeze({ direction: null, count: 0 });
 
 const IDLE = Object.freeze({
   phase: 'IDLE', runId: null, board: EMPTY_BOARD, score: 0, moves: [],
-  level: null, dealSeed: 0, previousDeal: null,
+  level: null, dealSeed: 0, previousDeal: null, blocked: NOT_BLOCKED,
 });
 
 let runCounter = 0;
@@ -93,6 +94,7 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
       level: null,
       dealSeed: seedFrom(random),
       previousDeal: null,
+      blocked: NOT_BLOCKED,
     };
     runRef.current = next;
     setRun(next);
@@ -104,7 +106,13 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
     const current = runRef.current;
     if (current.phase !== 'PLAYING') return;
     const slid = slide(current.board, direction);
-    if (!slid.moved) return;
+    if (!slid.moved) {
+      // Not a move, but the board answers it: the view nudges toward it.
+      const next = { ...current, blocked: { direction, count: current.blocked.count + 1 } };
+      runRef.current = next;
+      setRun(next);
+      return;
+    }
     const random = rngRef.current;
     const board = spawn(slid.board, random);
     const moves = [...current.moves, direction];
@@ -159,6 +167,7 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
   }, [run, learnerId, client, matchGate, logger]);
 
   return {
+    runId: run.runId,
     phase: run.phase,
     board: run.board,
     score: run.score,
@@ -167,6 +176,7 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
     matched,
     level,
     moves: run.moves,
+    blocked: run.blocked,
     startGame,
   };
 }

@@ -1807,10 +1807,38 @@ and the screen remote.
   before it. Never below 0; never on a position the caller names (Play from the start, which is
   never raced (`FirstTap.races` refuses any position of 0 or more), a search hit's verse or
   paragraph: `LibraryCallback.EXTRA_NO_STEP_BACK`); an item with no known time starts at its
-  place as before. The speed is kept in the phone's session (`LongFormPolicy`, prefs
-  `daylight.playback`), so the notification and the car follow it: remembered per
-  collection (its household list, else its album) with the latest choice as the default
-  for a new one, and **never applied to music**, whoever asks.
+  place as before. The speed is kept in the phone's session (`LongFormPolicy`), so the
+  notification and the car follow it. It comes from home's playback settings layer
+  (`ContextSpeed`; `GET /api/v1/playback-settings`, see
+  `__docs/reference/player/playback-quality.md`, "Playback context"), asked through the
+  payload's `playback-settings` op: a new item plays at once at the last rate home gave for
+  its collection (`SpeedCache`, `playback-speeds.json` in the app's files dir, written only
+  from home's answers and keyed like the old memory: its household list, else its album,
+  `video:` before it for a video), then at home's answer if the item is still playing and no
+  speed was chosen since (an answer that arrives later is neither applied nor cached). Music
+  stays at its decided speed whoever asks: a speed set on a music item (neither long-form nor
+  a video) is put back and never posted. A speed chosen on the phone is posted
+  (`playback-choice`, `POST /api/v1/playback-settings/choice`, scope `collection`, no intent)
+  once it has rested for a second, or at once when Now playing's speed sheet closes
+  (`ContextSpeed.ACTION_SETTLE`) or the item changes: a drag on the slider is one post of its
+  last value, never one per step, and a change the player reports late (a value it has already
+  left) or the policy's own change heard back is not a choice. Home's answers and the choices
+  run on the speed policy's own single thread, in the order they were made. **When home has no answer** (offline, or a home without the route, which
+  answers 404), or an item home cannot find, the phone does what it did before the layer:
+  the cached rate, else its own memory in prefs `daylight.playback` (per collection, the
+  latest long-form choice as the default for a new one, music at 1x, a video at 1x unless
+  its show has one). A choice home did not save is kept there the old way, and home's cached
+  rate for that collection is dropped so the choice applies to the next item. That memory is
+  handed to home as it is played (`LocalSpeedMigration`): when home's rate for an item comes
+  from a default rather than this person's memory and the phone holds `speed:<key>` for its
+  collection, that speed is posted as the collection's choice, applied, and the key removed
+  once home saved it; the old long-form default `longFormSpeed` is posted once, with the
+  first spoken audio item, as the spoken class default (scope `class`), then removed, unless
+  home already has a spoken class default (or a memory) of this person's. A key home did not
+  save stays and still applies. Nothing is migrated during an item the listener chose a speed
+  for, and once home answers `no-person` (a phone with no owner in `devices.yml`, or off the
+  house network: home names the owner only for local requests) nothing more is posted until
+  the app restarts.
 - **Loudness levelling.** Each track plays at its Plex loudness gain (the track
   levels route's `quality.gainDb`, from Plex's analysis): a loud master is turned down to
   meet the quiet ones, nothing is ever raised above full, so nothing clips. A track with
@@ -3200,8 +3228,10 @@ this phone, Keep on this phone (or its state, and Remove from this phone).
 
 A **book** page shows how far in it is ("2 h 10 min left · 34 %", Finished, Not started:
 from the household's recent list, every part counted, a part with no place whole:
-`BookLeft`) under its title; Speed is the book's remembered
-long-form speed (the same key Now playing uses); Mark finished posts the web's
+`BookLeft`) under its title; Speed is the book's speed (the speed chosen in its sheet, else
+home's last answer for the book, else the phone's older memory); a speed chosen in the sheet
+is posted to home's settings layer for this book's collection only when the sheet closes,
+named by the book's first part (there is no "for all" action yet); Mark finished posts the web's
 mark-watched for each part. There is no Favourites row: the household's favourites list
 is empty.
 

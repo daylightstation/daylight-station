@@ -1518,6 +1518,50 @@ public class MediaServiceCapabilityTest {
         assertEquals("unknown", r.getString("state"));
     }
 
+    // ── the playback settings layer (playback context plan, Task 14) ─────────────
+
+    @Test public void anItemsSettingsComeBackFlatWithTheNetworkTheShellReported() throws Exception {
+        api.settingsAnswer = PlaybackSettingsApiTest.ANSWER;
+        JSONObject r = cap.call(new JSONObject().put("op", "playback-settings").put("contentId", "plex:501")
+                .put("listId", "talks").put("metered", true)).body;
+        assertTrue(r.getBoolean("ok"));
+        assertEquals(1.5, r.getDouble("rate"), 0);
+        assertEquals("personClass", r.getString("rateSource"));
+        assertEquals("plex:500", r.getString("collectionKey"));
+        assertEquals("/api/v1/playback-settings?contentId=plex%3A501&network=metered&listId=talks", api.settingsAsked.get(0));
+        assertEquals(400, cap.call(new JSONObject().put("op", "playback-settings").put("contentId", "../x")).status);
+    }
+
+    @Test public void aHomeWithoutTheSettingsRouteIsA404AndAnUnreachableOneA502() throws Exception {
+        api.settingsAnswer = null;
+        MediaServiceCapability.Outcome missing = cap.call(new JSONObject().put("op", "playback-settings").put("contentId", "plex:501"));
+        assertEquals(404, missing.status);
+        assertFalse(missing.body.getBoolean("ok"));
+        assertEquals(404, cap.call(new JSONObject().put("op", "playback-choice").put("contentId", "plex:501").put("rate", 1.5)).status);
+        api.down = true;
+        assertEquals(502, cap.call(new JSONObject().put("op", "playback-settings").put("contentId", "plex:501")).status);
+    }
+
+    @Test public void anAnswerWithNoRateIsNotPassedOn() throws Exception {
+        api.settingsAnswer = "{\"context\":{},\"settings\":{}}";
+        assertEquals(502, cap.call(new JSONObject().put("op", "playback-settings").put("contentId", "plex:501")).status);
+    }
+
+    @Test public void aChoiceIsPostedWithOnlyWhatWasChosenAndHomesVerdictComesBack() throws Exception {
+        api.choiceAnswer = "{\"saved\":false,\"reason\":\"no-person\"}";
+        JSONObject r = cap.call(new JSONObject().put("op", "playback-choice").put("contentId", "plex:501")
+                .put("listId", "talks").put("rate", 1.1)).body;
+        assertTrue(r.getBoolean("ok"));
+        assertFalse(r.getBoolean("saved"));
+        assertEquals("no-person", r.getString("reason"));
+        JSONObject body = api.choices.get(0);
+        assertEquals("collection", body.getString("scope"));
+        assertEquals(1.1, body.getJSONObject("choice").getDouble("playbackRate"), 0);
+        assertFalse(body.getJSONObject("choice").has("quality"));
+        assertEquals("talks", body.getString("listId"));
+        assertEquals(400, cap.call(new JSONObject().put("op", "playback-choice").put("contentId", "plex:501")).status);
+    }
+
     @Test public void aPlexTranscodeSessionIsStoppedOnlyByItsUuid() throws Exception {
         String uuid = "0a1b2c3d-4e5f-6789-abcd-ef0123456789";
         assertTrue(cap.call(new JSONObject().put("op", "plex-session-stop").put("session", uuid)).body.getBoolean("ok"));

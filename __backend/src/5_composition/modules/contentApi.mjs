@@ -3,7 +3,7 @@ import { createContentQueryRouter } from '../../../../__capabilities/content-cat
 import { createPlaybackQueueRouter } from '../../../../__capabilities/playback/server/composition/content-api.mjs';
 import { createLocalMediaRouter } from '../../../../__app_modules/media/media/server/composition/content-api.mjs';
 import { createContentQueryContext, createContentBrowseOperations, createLegacyContentOperations, createTextApi } from '../../../../__capabilities/content-catalog/server/composition/api-context.mjs';
-import { createPlaybackSurroundContext, createPlaybackProgressOperations, createPlaybackReadOperations } from '../../../../__capabilities/playback/server/composition/content-api.mjs';
+import { createPlaybackSurroundContext, createPlaybackProgressOperations, createPlaybackReadOperations, createPlaybackSettingsOperations } from '../../../../__capabilities/playback/server/composition/content-api.mjs';
 import { createMediaResourceOperations, createMediaBrowseState } from '../../../../__app_modules/media/media/server/composition/content-api.mjs';
 // __backend/src/5_composition/modules/contentApi.mjs
 // Composition wiring for  API router(s). Extracted from bootstrap.mjs (Task P2.7-E).
@@ -12,6 +12,7 @@ import { createListRouter } from "../../../../__capabilities/content-catalog/ser
 
 import { createLocalContentRouter } from "../../../../__capabilities/content-catalog/server/api/localContent.mjs";
 import { createPlayRouter } from "../../../../__capabilities/playback/server/api/play.mjs";
+import { createPlaybackSettingsRouter } from "../../../../__capabilities/playback/server/api/playbackSettings.mjs";
 import { createProxyPassthroughHandlers, createProxyRouter } from "#api/v1/routers/proxy.mjs";
 import { createQueriesRouter } from "../../../../__capabilities/content-catalog/server/api/queries.mjs";
 
@@ -104,6 +105,9 @@ export function createApiRouters(config) {
   });
   const { updateContentProgress, recordPlaybackProgress, markContentWatched } = createPlaybackProgressOperations({ contentCatalog, mediaProgressMemory, progressSyncSources, progressSyncService, reportPlaybackSession, playLedger, isKnownSpotDevice, completionRules, eventBus, userVideoProgressStore, economyService, logger });
 
+  // Playback settings context: rate/quality/auto-adjust per person x collection x intent.
+  const playbackSettings = createPlaybackSettingsOperations({ contentCatalog, configService, logger });
+
   const { contentDiscovery, listBrowse, itemService } = createContentBrowseOperations({ contentCatalog, logger, contentIdResolver, contentQueryService, menuMemory });
 
   const { playbackReadService } = createPlaybackReadOperations({ contentCatalog, contentIdResolver, contentQueryService, playResponseService, mediaProgressMemory, configService, riskMemory: playbackRiskMemory?.riskMemory ?? null, admission: playbackRiskMemory?.admission ?? null, logger });
@@ -134,6 +138,8 @@ export function createApiRouters(config) {
       play: createPlayRouter({ recordPlaybackProgress, playbackReadService, logger }),
       // POST /playback/outcomes: what the client quality ladder learned (risk memory).
       ...(playbackRiskMemory?.outcomesRouter ? { playback: playbackRiskMemory.outcomesRouter } : {}),
+      // GET /playback-settings, POST /playback-settings/choice: the settings context layer.
+      ...(playbackSettings ? { playbackSettings: createPlaybackSettingsRouter({ ...playbackSettings, viewerForRequest, logger }) } : {}),
       list: createListRouter({ browseCatalog, listBrowse, viewerForRequest, resourceAliases, recordMenuSelection: itemService.recordMenuSelection.bind(itemService), logger }),
       siblings: createSiblingsRouter({ siblingsService, contentIdResolver, logger }),
       queue: createPlaybackQueueRouter({ contentIdResolver, contentCatalog, mediaProgressMemory, surroundStore, surroundEnforceOrder, sequenceStore, dataPath, configService, logger }),

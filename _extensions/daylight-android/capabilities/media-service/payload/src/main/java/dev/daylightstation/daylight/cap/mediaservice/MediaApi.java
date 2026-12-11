@@ -126,6 +126,15 @@ interface MediaApi {
     /** GET /api/v1/proxy/plex/video/:/transcode/universal/stop?session=<uuid>: ends a Plex HLS transcode session. */
     default void stopPlexSession(String uuid) throws Exception { throw new Refused("plex session stop", 404); }
 
+    /**
+     * The playback settings layer's answer for an item ({@code path}: PlaybackSettingsApi.query). A home
+     * without the route answers 404 (Refused).
+     */
+    default JSONObject playbackSettings(String path) throws Exception { throw new Refused("playback settings", 404); }
+
+    /** Posts an explicit choice (PlaybackSettingsApi.choiceBody): {saved, reason?}. A home without the route answers 404. */
+    default JSONObject playbackChoice(JSONObject body) throws Exception { throw new Refused("playback choice", 404); }
+
     /** GET /api/v1/media/household/continue/review: the older entries (no listened time) still to decide. */
     default JSONObject continueReview() throws Exception { throw new Refused("continue review", 404); }
     /**

@@ -95,6 +95,7 @@ export function createApiRouter(config) {
     '/queue': 'queue',
     '/play': 'play',
     '/playback': 'playback',  // POST /playback/outcomes: client quality-ladder outcomes (risk memory)
+    '/playback-settings': 'playbackSettings',  // GET + POST /choice: playback settings context (rate/quality per person x collection x intent)
     '/local-content': 'localContent',
     '/local': 'local',
     '/health/mentions': 'healthMentions',

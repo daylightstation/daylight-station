@@ -24,6 +24,11 @@ import { normalizeRiskMemory } from "../domain/playback/decideStartRung.mjs";
 import { createPlaybackOutcomesRouter } from "../api/playbackOutcomes.mjs";
 import { normalizeAdmission } from "../domain/playback/decideAdmission.mjs";
 import { ConversionLoadProbe } from "../adapters/playback/ConversionLoadProbe.mjs";
+import { ResolvePlaybackSettings } from "../application/usecases/ResolvePlaybackSettings.mjs";
+import { RecordPlaybackChoice } from "../application/usecases/RecordPlaybackChoice.mjs";
+import { YamlPlaybackPreferenceDatastore } from "../adapters/persistence/YamlPlaybackPreferenceDatastore.mjs";
+import { PlayerConfigContextPolicy } from "../adapters/settings/PlayerConfigContextPolicy.mjs";
+import { ConfigViewerDirectory } from "../adapters/settings/ConfigViewerDirectory.mjs";
 
 /**
  * Playback start rungs: risk memory (rungs learned from the client's quality
@@ -126,6 +131,28 @@ export function createPlaybackProgressOperations({ contentCatalog, mediaProgress
     })
     : null;
   return { updateContentProgress, recordPlaybackProgress, markContentWatched };
+}
+
+/**
+ * Playback settings (the settings context layer): which rate, quality and auto-adjust
+ * apply to an item for a viewer, and the explicit choices remembered per person.
+ * Policy is read from the household player config (`playback_context`) on every call;
+ * memories live in household/playback/preferences/<person>.yml.
+ * Null when the config service cannot name the household folder.
+ */
+export function createPlaybackSettingsOperations({ contentCatalog, configService, logger }) {
+  if (typeof configService?.getHouseholdPath !== 'function') return null;
+  const log = logger?.child?.({ module: 'playback-settings' }) ?? logger;
+  const preferenceRepository = new YamlPlaybackPreferenceDatastore({ basePath: configService.getHouseholdPath('playback/preferences') });
+  const resolvePlaybackSettings = new ResolvePlaybackSettings({
+    contentCatalog,
+    preferenceRepository,
+    contextPolicy: new PlayerConfigContextPolicy({ configService, logger: log }),
+    viewerDirectory: new ConfigViewerDirectory({ configService }),
+    logger: log,
+  });
+  const recordPlaybackChoice = new RecordPlaybackChoice({ preferenceRepository, settingsResolver: resolvePlaybackSettings, logger: log });
+  return { resolvePlaybackSettings, recordPlaybackChoice };
 }
 
 export function createPlaybackReadOperations({ contentCatalog, contentIdResolver, contentQueryService, playResponseService, mediaProgressMemory = null, configService = null, riskMemory = null, admission = null, logger }) {
