@@ -1770,7 +1770,7 @@ public final class BrowseActivity extends Activity {
      */
     private void chooseSpeed(View anchor) {
         final float before = bookSpeed();
-        SpeedSheet.show(this, anchor, before, SpeedSteps.Scope.BOOK, s -> {
+        SpeedControl.sheet(this, anchor, before, SpeedSteps.scopeLine(SpeedSteps.Scope.BOOK, pageWords()), s -> {
             chosenSpeed = LongForm.clampSpeed(s);
             action("speed");
         }).onClose(() -> {
@@ -2606,8 +2606,8 @@ public final class BrowseActivity extends Activity {
     private static final String PREF_SHUFFLE = "play.shuffle.";
 
     /**
-     * HOW: one sheet, "Playback options": Shuffle (not for a course), Speed (the speed picker, SpeedSheet:
-     * 0.5–3× in 0.05 steps) and Quality (Auto, the item's rungs, Audio only: QualityRows from home's answer;
+     * HOW: one sheet, "Playback options": Shuffle (not for a course), Speed (SpeedControl, the one speed control)
+     * and Quality (QualityControl, the one quality control: Auto, the item's rungs, Audio only from home's answer;
      * Auto / 720p / 480p / Audio only when the item announced none before playback). A change shows on the
      * button at once and plays nothing (PlaySettings).
      */
@@ -2646,92 +2646,18 @@ public final class BrowseActivity extends Activity {
         }
         sections.add(howSection(col, orderRow, dp(HowSheet.ROW_DP)));
 
-        // Speed: SpeedSteps' presets as notches; the value says the rate, marked as the play button marks it when not 1×.
-        // A tap on the value opens the fine speed sheet for rates between the notches.
+        // Speed and Quality: the one speed control and the one quality control (SpeedControl, QualityControl), the
+        // same as Now playing's.
         LinearLayout speedRow = howRow("Speed", "");
-        dev.daylightstation.daylight.shellkit.NotchSlider speed = new dev.daylightstation.daylight.shellkit.NotchSlider(this);
-        TextView speedValue = howValue();
-        Runnable speedWords = () -> {
-            float r = ps.rate();
-            speedValue.setText(HowSheet.speedValue(r));
-            boolean marked = HowSheet.speedMarked(r);
-            speedValue.setTextColor(marked ? t.primary : t.ink);
-            speedValue.setTypeface(null, marked ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-            speed.show(HowSheet.speedNotch(r));
-        };
-        speed.notches(HowSheet.SPEEDS.length, HowSheet.speedNotch(ps.rate()))
-                .spoken(i -> HowSheet.speedSpoken(i == HowSheet.speedNotch(ps.rate()) ? ps.rate() : HowSheet.SPEEDS[i]))
-                .onPick(i -> { ps.speed(HowSheet.SPEEDS[i]); speedWords.run(); split.bind(); });
-        speedValue.setOnClickListener(v -> SpeedSheet.show(this, v, ps.rate(), SpeedSteps.Scope.VIDEO, r -> {
-            ps.speed(r);
-            speedWords.run();
-            split.bind();
-        }));
-        speedValue.setContentDescription("Finer speeds");
-        speedRow.addView(speed, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        speedRow.addView(speedValue, new LinearLayout.LayoutParams(dp(72), dp(48)));
-        speedWords.run();
+        SpeedControl speed = new SpeedControl(this, t, ps.rate(), r -> { ps.speed(r); split.bind(); });
+        speedRow.addView(speed.view, new LinearLayout.LayoutParams(0, dp(48), 1f));
         sections.add(howSection(col, speedRow, dp(HowSheet.ROW_DP)));
 
-        // Quality: Auto is a state (its switch); the slider holds the fixed resolutions, low to high, and while Auto
-        // is on it is dimmed with its thumb on what Auto plays. Audio only is its own switch over both.
         List<String> offered = leafQuality != null && leafQuality.choosable() ? leafQuality.options : java.util.Arrays.asList(PlaySettings.LADDER);
-        List<String> notches = HowSheet.qualityNotches(offered);
-        String live = leafQuality == null ? "" : leafQuality.best;
-        HowSheet.Quality q = HowSheet.Quality.from(ps.quality());
-        if (!notches.isEmpty()) {
-            LinearLayout box = new LinearLayout(this);
-            box.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout autoRow = howRow("Quality", "");
-            TextView autoWord = sp(t.text(this, "Auto", Type.BODY, t.ink, false), ItemPage.SECONDARY_SP);
-            autoWord.setPaddingRelative(0, 0, dp(8), 0);
-            android.widget.Switch auto = new android.widget.Switch(this);
-            auto.setContentDescription("Auto quality");
-            autoRow.addView(autoWord);
-            autoRow.addView(auto);
-            LinearLayout sliderRow = new LinearLayout(this);
-            sliderRow.setOrientation(LinearLayout.HORIZONTAL);
-            sliderRow.setGravity(Gravity.CENTER_VERTICAL);
-            sliderRow.setPaddingRelative(dp(16 + 64), 0, dp(16), 0);
-            dev.daylightstation.daylight.shellkit.NotchSlider quality = new dev.daylightstation.daylight.shellkit.NotchSlider(this);
-            TextView qualityValue = howValue();
-            sliderRow.addView(quality, new LinearLayout.LayoutParams(0, dp(48), 1f));
-            sliderRow.addView(qualityValue, new LinearLayout.LayoutParams(dp(84), dp(48)));
-            box.addView(autoRow, new LinearLayout.LayoutParams(-1, dp(HowSheet.ROW_DP)));
-            box.addView(sliderRow, new LinearLayout.LayoutParams(-1, dp(HowSheet.ROW_DP)));
-            sections.add(howSection(col, box, dp(2 * HowSheet.ROW_DP)));
-            Runnable paint = () -> {
-                auto.setOnCheckedChangeListener(null);
-                auto.setChecked(q.auto);
-                auto.setEnabled(q.autoEnabled());
-                autoWord.setAlpha(q.autoEnabled() ? 1f : 0.38f);
-                quality.setEnabled(q.sliderEnabled());
-                quality.show(q.thumb(notches, live));
-                qualityValue.setText(q.value(live));
-                qualityValue.setAlpha(q.audioOnly ? 0.38f : 1f);
-            };
-            Runnable[] wire = new Runnable[1];
-            Runnable save = () -> { ps.quality(q.stored()); split.bind(); paint.run(); wire[0].run(); };
-            wire[0] = () -> auto.setOnCheckedChangeListener((b, on) -> { q.auto(on, live, notches); save.run(); });
-            quality.notches(notches.size(), q.thumb(notches, live))
-                    .spoken(i -> q.auto ? q.spoken(live) : "Quality, " + QualityRows.label(notches.get(i)))
-                    .onPick(new dev.daylightstation.daylight.shellkit.NotchSlider.Listener() {
-                        @Override public void picked(int i) { q.pick(notches.get(i)); save.run(); }
-                        // A tap on the dimmed slider while Auto is on turns Auto off and takes the tapped notch.
-                        @Override public void tappedWhileOff(int i) { if (!q.audioOnly) { q.pick(notches.get(i)); save.run(); } }
-                    });
-            paint.run();
-            wire[0].run();
-            if (HowSheet.offersAudio(offered)) {
-                LinearLayout audioRow = howRow("Audio only", "Saves data · screen can stay off");
-                android.widget.Switch audio = new android.widget.Switch(this);
-                audio.setContentDescription("Audio only");
-                audio.setChecked(q.audioOnly);
-                audio.setOnCheckedChangeListener((b, on) -> { q.audio(on); save.run(); });
-                audioRow.addView(audio);
-                sections.add(howSection(col, audioRow, dp(HowSheet.ROW_DP)));
-            }
-        }
+        QualityControl quality = new QualityControl(this, t, offered, ps.quality(), leafQuality == null ? "" : leafQuality.best,
+                stored -> { ps.quality(stored); split.bind(); });
+        if (quality.box != null) sections.add(howSection(col, quality.box, dp(2 * HowSheet.ROW_DP)));
+        if (quality.audioRow != null) sections.add(howSection(col, quality.audioRow, dp(HowSheet.ROW_DP)));
         sheet.show();
         col.post(() -> logSheetFrame(sections));
     }
@@ -2767,14 +2693,6 @@ public final class BrowseActivity extends Activity {
         boolean slider = "Speed".equals(label);
         row.addView(words, slider ? new LinearLayout.LayoutParams(dp(64), -2) : new LinearLayout.LayoutParams(0, -2, 1f));
         return row;
-    }
-
-    /** The value beside a slider ("2×", "Auto · 720"), right-aligned. */
-    private TextView howValue() {
-        TextView v = sp(t.text(this, "", Type.BODY, t.ink, false), ItemPage.SECONDARY_SP);
-        v.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        v.setSingleLine(true);
-        return v;
     }
 
     /** Adds a section {@code height} tall, 12 dp under the one before. */

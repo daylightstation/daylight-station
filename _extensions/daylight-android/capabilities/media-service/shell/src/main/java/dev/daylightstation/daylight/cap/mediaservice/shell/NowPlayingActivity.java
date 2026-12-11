@@ -245,12 +245,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /** The open speed picker's two lines: what the target plays at, what home remembers for the course. */
-    private void paintSpeedLines() {
-        SpeedSheet s = speedSheet;
-        if (s == null) return;
-        s.lines(SpeedSteps.playingAt(actualRate()), SpeedSteps.rememberedLine(rememberedAnswer, rememberedAnswered, lexiconNow()));
-    }
-
     /** The speed control: "2×" in the bottom row's one style, amber only when the target plays at another rate. */
     private void paintSpeedChip(SpeedChip chip) {
         if (!chip.label.contentEquals(speedButton.getText())) speedButton.setText(chip.label);
@@ -3532,7 +3526,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (!speedOk && remote()) speedButton.setContentDescription(chip.description + ". Can\u2019t change on " + targetName);
         enable(speedButton, speedOk);
         showSpeedLine(hasItem && jumps ? chip : null);
-        paintSpeedLines();
         repeatButton.setImageResource(mode == Player.REPEAT_MODE_ONE ? R.drawable.daylight_np_repeat_one : R.drawable.daylight_np_repeat);
         toggle(repeatButton, mode != Player.REPEAT_MODE_OFF, hasItem && can(Player.COMMAND_SET_REPEAT_MODE),
                 mode == Player.REPEAT_MODE_ONE ? "Repeat one" : mode == Player.REPEAT_MODE_ALL ? "Repeat all" : "Repeat, off");
@@ -6256,7 +6249,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         askRemembered(contentId, remote() || item == null ? "" : NodeItems.listId(item), true);
         float opened = remote() ? remoteRate[0] : controller.getPlaybackParameters().speed;
         final float[] picked = { -1f };
-        SpeedSheet sheet = SpeedSheet.show(this, speedButton, opened > 0 ? opened : 1f, speedScope(), s -> {
+        // The one speed control (SpeedControl, as the playback options sheet's), with one scope line from the lexicon.
+        String scope = remote() ? (contentId.isEmpty() ? "" : lexiconNow().scoped("Remembered")) : SpeedSteps.scopeLine(speedScope(), lexiconNow());
+        SpeedControl.Sheet sheet = SpeedControl.sheet(this, speedButton, opened > 0 ? opened : 1f, scope, s -> {
             if (controller == null) return;
             controller.setPlaybackSpeed(s);
             picked[0] = s;
@@ -6264,7 +6259,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             main.postDelayed(this::render, 150);
         });
         speedSheet = sheet;
-        paintSpeedLines();
         sheet.onClose(() -> {
             if (speedSheet == sheet) speedSheet = null;
             settleSpeed(contentId, picked[0]);
@@ -6314,13 +6308,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * (another target, the next item) it closes rather than show a value that is no longer playing.
      */
     private void closeSpeedSheet() {
-        SpeedSheet s = speedSheet;
+        SpeedControl.Sheet s = speedSheet;
         speedSheet = null;
         if (s != null) s.dismiss();
     }
 
     /** The speed sheet open now, if any (closed when the player or item changes). */
-    private SpeedSheet speedSheet;
+    private SpeedControl.Sheet speedSheet;
 
     private static final int[] SLEEP_MINUTES = { 0, 15, 30, 45, 60, SleepTimer.END_OF_ITEM };
 
@@ -6386,8 +6380,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /**
-     * The quality sheet: Auto, each rung the video announced, Audio only. A pick applies now (a swap in place) and
-     * is posted to home as this collection's choice (ContextQuality.ACTION_CHOOSE).
+     * The quality sheet: the one quality control (QualityControl: Auto, the rungs the video announced, Audio only).
+     * A change applies now (a swap in place) and is posted to home as this collection's choice
+     * (ContextQuality.ACTION_CHOOSE).
      */
     private void chooseQuality() {
         ContextQuality q = DaylightMediaService.qualityNow();
@@ -6396,14 +6391,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (a == null || c == null || remote()) return;
         boolean stepped = q.steppedDown();
         String why = stepped ? QualityRows.STEPPED : QualityRows.reason(a, lexiconNow());
-        dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "NowPlaying")
-                .heading("Quality", why.isEmpty() ? lexiconNow().scoped("Kept") : "Now: " + why);
-        for (QualityRows.Row row : QualityRows.rows(a, q.decided(), stepped ? q.keepLabelQuality() : null)) {
-            final String id = row.id;
-            sheet.row(row.checked ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune,
-                    row.label, row.checked ? "Chosen" : row.detail, () -> sendQuality(id));
-        }
-        sheet.show();
+        // The one quality control (QualityControl, as the playback options sheet's): one line saying why it plays at
+        // what it plays, else what keeps the choice, from the lexicon.
+        QualityControl.sheet(this, why.isEmpty() ? lexiconNow().scoped("Kept") : "Now: " + why, a.options, q.decided(), q.playing(), this::sendQuality);
     }
 
     private void chooseSleep() {

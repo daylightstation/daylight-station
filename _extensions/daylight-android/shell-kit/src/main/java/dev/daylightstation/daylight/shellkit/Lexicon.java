@@ -45,6 +45,9 @@ public final class Lexicon {
         /** "Kept for this poem collection" ({@code verb} "Kept"), "Saved for this show". */
         public String scoped(String verb) { return verb + " for " + thisCollection(); }
 
+        /** "Remembered for this poem" ({@code verb} "Remembered"): one item, by its unit ("this item" for an unknown kind). */
+        public String scopedItem(String verb) { return verb + " for this " + unit; }
+
         /** "Poem 70 of 74"; "Poem 70" with no count; an unknown kind's bare place, "3 of 12", with no noun. */
         public String ordinal(int n, int of) {
             String place = n + (of > 0 ? " of " + of : "");

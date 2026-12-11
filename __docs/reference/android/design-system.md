@@ -166,6 +166,17 @@ Rules:
 - `sheet.frame` (PlayOn) logs each tile's height and whether it has its line and its bar
   (`tileFrames`: `<height>dp`, with `+line` and `+bar` when present), so both states can be measured on a device.
 
+### Speed and quality: one control each
+
+`SpeedControl` (the notched slider of 1×, 1.25×, 1.5×, 1.75×, 2× and one value label) and
+`QualityControl` (the Auto switch over a notched slider of the item's resolutions, then Audio
+only) are the only speed and quality controls. The playback options sheet builds them in its
+rows; Now playing's speed slot, a book page's Speed action and Now playing's Quality open them
+in a sheet (`SpeedControl.sheet`, `QualityControl.sheet`). The value is said once: by the thumb
+and its label, never again in a title or a subtitle. A sheet has one scope line, from the
+Lexicon (`SpeedSteps.scopeLine`: "Remembered for this poem collection", "Remembered for this
+episode"). `OneSpeedOneQualityGuardTest` fails on a notched slider built anywhere else.
+
 ### `AdaptiveSheet`: a modal sheet or dialog
 
 A bottom sheet with a grab bar at COMPACT (full width) and MEDIUM (at most 640 dp, centred),
