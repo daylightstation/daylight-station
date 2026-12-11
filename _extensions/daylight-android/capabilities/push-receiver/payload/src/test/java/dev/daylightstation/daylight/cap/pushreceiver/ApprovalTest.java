@@ -234,14 +234,97 @@ public class ApprovalTest {
         assertTrue(v.verify(Base64.getUrlDecoder().decode(proof.getString("signature"))));
     }
 
-    @Test public void aHighTierPressAlwaysAsksForTheFingerprint() throws Exception {
-        for (String action : new String[] { P + "APPROVE", P + "P_15m", P + "DENY" }) {
+    @Test public void aHighTierApprovalAlwaysAsksForTheFingerprint() throws Exception {
+        for (String action : new String[] { P + "APPROVE", P + "P_15m" }) {
             HelloProverTest.SoftwareKey key = new HelloProverTest.SoftwareKey();
             press(key, new FakePoster(), prompt("high", "optional"), action, null, null);
             assertEquals(1, key.asked.size());
             assertEquals(IdentityConfirmation.Strength.STRONG, key.asked.get(0).strength);
         }
-        assertEquals(IdentityConfirmation.Strength.STRONG, ApprovalDecision.strength(prompt("high", "off")));
+        assertEquals(IdentityConfirmation.Strength.STRONG, ApprovalDecision.strength(prompt("high", "off"), ApprovalDecision.APPROVE));
+    }
+
+    @Test public void aDenyIsSignedWithTheDeviceKeyOnAnyTier() throws Exception {
+        for (String tier : new String[] { "low", "high" }) {
+            assertEquals(IdentityConfirmation.Strength.DEVICE, ApprovalDecision.strength(prompt(tier, "optional"), ApprovalDecision.DENY));
+            HelloProverTest.SoftwareKey key = new HelloProverTest.SoftwareKey();
+            FakePoster poster = new FakePoster();
+            ApprovalPresser.Outcome o = press(key, poster, prompt(tier, "optional"), P + "DENY", null, "Not now");
+            assertTrue(o.done);
+            assertEquals(1, key.asked.size());
+            assertEquals(IdentityConfirmation.Strength.DEVICE, key.asked.get(0).strength);
+            JSONObject decision = new JSONObject(poster.bodies.get(0)).getJSONObject("decision");
+            assertEquals("deny", decision.getString("decision"));
+            assertEquals("Not now", decision.getString("message"));
+        }
+        assertEquals(IdentityConfirmation.Strength.DEVICE, ApprovalDecision.strength(prompt("low", "off"), ApprovalDecision.APPROVE));
+    }
+
+    /** Two keys, each ready or not, as biometric's Signer answers them. */
+    static final class TwoKeys implements IdentityConfirmation {
+        final List<Request> asked = new ArrayList<>();
+        boolean deviceReady = true;
+        boolean strongReady = true;
+        boolean strongSwitchedOff = false;
+        @Override public void confirm(Request request, java.util.function.Consumer<Result> done) {
+            asked.add(request);
+            done.accept(Result.of(Status.CONFIRMED, keyId(request.strength), "c2ln", null));
+        }
+        private boolean ready(Strength s) { return s == Strength.DEVICE ? deviceReady : strongReady && !strongSwitchedOff; }
+        @Override public Status availability(Strength s) { return ready(s) ? Status.CONFIRMED : Status.UNAVAILABLE; }
+        @Override public String unavailableReason(Strength s) {
+            if (s == Strength.STRONG && strongSwitchedOff) return SWITCHED_OFF;
+            return ready(s) ? null : KEY_NOT_ACTIVE;
+        }
+        @Override public String keyId(Strength s) {
+            if (s == Strength.DEVICE) return deviceReady ? "device-1" : null;
+            return strongReady ? "bio-1" : null;
+        }
+    }
+
+    private static ApprovalPresser.Outcome press(IdentityConfirmation id, FakePoster poster, ApprovalPrompt p, String actionId, String reply) {
+        AtomicReference<ApprovalPresser.Outcome> out = new AtomicReference<>();
+        new ApprovalPresser(() -> id, poster, () -> "phone", () -> AT, line -> { })
+                .press(new ApprovalPresser.Press("n-1", actionId, p, null, reply), out::set);
+        return out.get();
+    }
+
+    @Test public void aDenyFallsBackToTheFingerprintWhenTheDeviceKeyIsNotActive() throws Exception {
+        TwoKeys id = new TwoKeys();
+        id.deviceReady = false;
+        FakePoster poster = new FakePoster();
+        ApprovalPresser.Outcome o = press(id, poster, prompt("high", "optional"), P + "DENY", null);
+        assertTrue(o.done);
+        assertEquals(IdentityConfirmation.Strength.STRONG, id.asked.get(0).strength);
+        assertEquals("Deny this request", id.asked.get(0).reason);
+        assertEquals("bio-1", new JSONObject(poster.bodies.get(0)).getJSONObject("proof").getString("keyId"));
+    }
+
+    @Test public void aDenyWithNeitherKeyReadySendsNothing() throws Exception {
+        for (boolean switchedOff : new boolean[] { false, true }) {
+            TwoKeys id = new TwoKeys();
+            id.deviceReady = false;
+            id.strongReady = switchedOff;
+            id.strongSwitchedOff = switchedOff;
+            FakePoster poster = new FakePoster();
+            ApprovalPresser.Outcome o = press(id, poster, prompt("low", "optional"), P + "DENY", null);
+            assertFalse(o.done);
+            assertEquals("UNAVAILABLE", o.code);
+            assertEquals("This phone's key is not confirmed yet.", o.text);
+            assertTrue(id.asked.isEmpty());
+            assertTrue(poster.bodies.isEmpty());
+        }
+    }
+
+    @Test public void signingStrengthKeepsWhatIsReadyAndNeverWeakensStrong() throws Exception {
+        TwoKeys id = new TwoKeys();
+        assertEquals(IdentityConfirmation.Strength.DEVICE, ApprovalPresser.signingStrength(id, IdentityConfirmation.Strength.DEVICE));
+        assertEquals(IdentityConfirmation.Strength.STRONG, ApprovalPresser.signingStrength(id, IdentityConfirmation.Strength.STRONG));
+        id.strongReady = false;
+        assertEquals(IdentityConfirmation.Strength.STRONG, ApprovalPresser.signingStrength(id, IdentityConfirmation.Strength.STRONG));
+        id.strongReady = true;
+        id.deviceReady = false;
+        assertEquals(IdentityConfirmation.Strength.STRONG, ApprovalPresser.signingStrength(id, IdentityConfirmation.Strength.DEVICE));
     }
 
     @Test public void aLocalRefusalSignsAndSendsNothing() throws Exception {

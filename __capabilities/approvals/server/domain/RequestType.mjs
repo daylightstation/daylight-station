@@ -55,7 +55,7 @@ export class RequestType {
     Object.freeze(this);
   }
 
-  /** The proof the approver's device must sign with: the biometric key on a high tier. */
+  /** The proof an approval must be signed with: the biometric key on a high tier. A deny needs only the device key (ApprovalActions.proofStrengthFor). */
   get proofStrength() { return this.tier === 'high' ? 'biometric' : 'device'; }
 
   /** True when a grant is handed off rather than published by approvals. */

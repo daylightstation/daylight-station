@@ -122,11 +122,36 @@ describe('DecideApprovalRequest', () => {
       .toEqual({ ok: true, status: 'granted' });
   });
 
-  it('asks for the device key on a low tier and the biometric key for an unknown request', async () => {
+  it('asks only the device key for a deny, whatever the tier, and records it without the fingerprint', async () => {
+    const w = buildWorkflow({ overrides: { tier: 'high' } });
+    const { requestId } = await w.raise.execute(RAISE);
+    expect(await w.decide.proofFor(approvalActionId(requestId, 'deny')))
+      .toEqual({ context: 'approval:decide', subject: requestId, needs: 'device' });
+    for (const via of ['default', 'custom']) expect((await w.decide.proofFor(approvalActionId(requestId, via))).needs).toBe('biometric');
+    expect((await w.decide.proofFor(approvalActionId(requestId, 'preset', '15m'))).needs).toBe('biometric');
+    // An unknown request: a deny still needs only the device key; anything else the strictest.
+    expect((await w.decide.proofFor(approvalActionId('apr-ffffffffffffffff', 'deny'))).needs).toBe('device');
+
+    expect(await w.decide.execute({ actionId: approvalActionId(requestId, 'deny'), decision: deny(), actor: proven('user_1') }))
+      .toEqual({ ok: true, status: 'denied' });
+    const stored = await w.store.get(requestId);
+    expect(stored.decisions).toEqual([expect.objectContaining({ userId: 'user_1', decision: 'deny', biometric: false })]);
+    expect(w.audit.rows.find((r) => r.verb === 'decision')).toMatchObject({ decision: 'deny', biometric: false });
+  });
+
+  it('asks for the low tier\'s device key on approve and deny', async () => {
+    const w = buildWorkflow();
+    const { requestId } = await w.raise.execute(RAISE);
+    expect((await w.decide.proofFor(approvalActionId(requestId, 'default'))).needs).toBe('device');
+    expect((await w.decide.proofFor(approvalActionId(requestId, 'deny'))).needs).toBe('device');
+  });
+
+  it('asks for the device key on a low tier and the biometric key to approve an unknown request', async () => {
     const w = buildWorkflow();
     const { requestId } = await w.raise.execute(RAISE);
     expect((await w.decide.proofFor(approvalActionId(requestId, 'deny'))).needs).toBe('device');
-    expect((await w.decide.proofFor(approvalActionId('apr-ffffffffffffffff', 'deny'))).needs).toBe('biometric');
+    expect((await w.decide.proofFor(approvalActionId('apr-ffffffffffffffff', 'default'))).needs).toBe('biometric');
+    expect((await w.decide.proofFor(approvalActionId('apr-ffffffffffffffff', 'preset', '15m'))).needs).toBe('biometric');
     expect(await w.decide.proofFor('SOMETHING_ELSE')).toBeNull();
     expect(await w.decide.execute({ actionId: approvalActionId('apr-ffffffffffffffff', 'deny'), decision: deny(), actor: proven('user_1') }))
       .toEqual({ ok: false, code: 'REQUEST_UNKNOWN' });

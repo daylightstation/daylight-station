@@ -5470,9 +5470,15 @@ deny-message rule and when it runs out) is a parent approval
 and Deny (an inline reply when a message is optional or required); the full-screen
 view shows every approval action as a button. A press asks for unlock when the
 request needs it, builds the decision `{decision, terms, message}`
-(`ApprovalDecision`), signs an `approval:decide` statement over it with the device
+(`ApprovalDecision`), signs an `approval:decide` statement over it and posts it to
+`/api/v1/notifications/actions` (`ApprovalPresser`). Approving signs with the device
 key on a `low` tier and the biometric key on a `high` tier (never the device key
-there), and posts it to `/api/v1/notifications/actions` (`ApprovalPresser`).
+there). Deny is a dismissal: it signs with the device key on any tier, with no
+fingerprint prompt (`ApprovalDecision.strength`). When the device key is not active
+but the fingerprint key is, a deny signs with the fingerprint instead of failing
+(`ApprovalPresser.signingStrength`); an approval never falls back the other way.
+Home must run the matching server, which takes a device-key deny on a `high` tier;
+an older one answers it `BIOMETRIC_REQUIRED`.
 Options opens `TermsActivity`: the presets, a minutes picker within the type's
 bounds, End of day, the request's item as the scope, and the deny message (200
 characters). A refusal replaces the card with one line saying why ("Someone

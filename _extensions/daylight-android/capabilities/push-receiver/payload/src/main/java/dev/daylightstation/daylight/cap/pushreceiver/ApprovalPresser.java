@@ -10,8 +10,8 @@ import java.util.function.Supplier;
 
 /**
  * Answers an approval push: chooses the decision (ApprovalDecision), signs its statement
- * through `biometric`'s IdentityConfirmation (the device key for a low-tier request, a
- * fingerprint for a high one), posts it to POST /api/v1/notifications/actions and says how
+ * through `biometric`'s IdentityConfirmation (the device key for a deny or a low-tier approval,
+ * a fingerprint to approve a high-tier one), posts it to POST /api/v1/notifications/actions and says how
  * it went. Nothing is posted without a signature. The nonce and the signature are never
  * written to a log line.
  */
@@ -104,11 +104,11 @@ final class ApprovalPresser {
             return;
         }
         IdentityConfirmation id = identity.get();
-        IdentityConfirmation.Strength strength = ApprovalDecision.strength(p.prompt);
         if (id == null) {
             finish(p, done, new Outcome(false, "NO_IDENTITY", "This phone cannot sign approvals."));
             return;
         }
+        IdentityConfirmation.Strength strength = signingStrength(id, ApprovalDecision.strength(p.prompt, decision.decision));
         String keyId = id.keyId(strength);
         // Switched off is said first: with no key yet, it is still why nothing is asked for.
         String reason = id.unavailableReason(strength);
@@ -134,6 +134,7 @@ final class ApprovalPresser {
         r.strength = strength;
         r.context = ApprovalDecision.CONTEXT;
         r.statement = statement;
+        // Shown only on a fingerprint prompt: an approval at STRONG, or a deny that fell back to it.
         r.reason = ApprovalDecision.APPROVE.equals(decision.decision) ? "Approve this request" : "Deny this request";
         id.confirm(r, result -> {
             if (result != null && IdentityConfirmation.SWITCHED_OFF.equals(result.unavailableReason)) {
@@ -157,6 +158,21 @@ final class ApprovalPresser {
             }
             finish(p, done, post(decision.body(p.notificationId, p.actionId, device, proof).toString()));
         });
+    }
+
+    /**
+     * The strength to sign at. The wanted one when it can sign now; a DEVICE press on a phone
+     * whose device key is not ready but whose fingerprint key is signs with the fingerprint
+     * instead (home takes the biometric key wherever the device key is enough). STRONG never
+     * falls back.
+     */
+    static IdentityConfirmation.Strength signingStrength(IdentityConfirmation id, IdentityConfirmation.Strength wanted) {
+        if (wanted != IdentityConfirmation.Strength.DEVICE || ready(id, wanted)) return wanted;
+        return ready(id, IdentityConfirmation.Strength.STRONG) ? IdentityConfirmation.Strength.STRONG : wanted;
+    }
+
+    private static boolean ready(IdentityConfirmation id, IdentityConfirmation.Strength strength) {
+        return id.keyId(strength) != null && id.availability(strength) == IdentityConfirmation.Status.CONFIRMED;
     }
 
     private Outcome post(String body) {
