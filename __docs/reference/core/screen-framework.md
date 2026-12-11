@@ -456,8 +456,7 @@ own. Back on the player closes it, so Home closes it too, and playback stops:
   first, then the player on the next level;
 - a doorbell/camera PIP is dismissed.
 
-Nothing is paused and kept. If an owner blocks Back (it consumes `escape` and changes
-nothing), Home stops there and the player keeps playing, as it would on Back. The one
+Nothing is paused and kept. Home always ends at the root with no player: if Back stops short (an owner consumes `escape` and changes nothing, a dialog cycles, or the level cap is reached), Home closes what is left by hand (the fullscreen overlay, a PIP, the menu stack) and logs `screen.home.forced`. The one
 difference from pressing Back by hand at the root: Home never sends that extra press, so
 the escape chain's `idle` step (`do: reload`) never runs from Home (its `escape` carries
 `{home: true}` and the idle step skips it).

@@ -763,6 +763,8 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
   // reads live refs, because the closures of one render go stale between levels.
   const navDepthRef = useRef(nav?.depth ?? 0);
   navDepthRef.current = nav?.depth ?? 0;
+  const navRef = useRef(nav);
+  navRef.current = nav;
   const escapeChainRef = useRef(actions.escape);
   escapeChainRef.current = actions.escape;
   const homeRunningRef = useRef(false);
@@ -800,10 +802,19 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
       waitForChange: pollForChange(homeProbe),
     }).then(({ levels, stopped }) => {
       logger().info('screen.home', { levels, stopped, reason });
+      // Home always ends at the root with no player (owner, 2026-12-11): where Back stopped
+      // short (an owner held `escape`, a dialog cycled, the cap), close what is left by hand.
+      if (stopped === 'root') return;
+      const left = homeProbe();
+      if (left.atRoot) return;
+      if (fullscreenRef.current) dismissOverlay();
+      if (pipRef.current?.hasPip) pipRef.current.dismiss?.();
+      if ((navDepthRef.current ?? 0) > 0) navRef.current?.reset?.();
+      logger().info('screen.home.forced', { stopped, reason, before: left.signature });
     }).catch((error) => {
       logger().warn('screen.home.failed', { reason, error: error?.message });
     }).finally(() => { homeRunningRef.current = false; });
-  }, [homeProbe]);
+  }, [homeProbe, dismissOverlay]);
 
   // --- Overlay: show a registered widget by name ---
   const handleDisplayOverlay = useCallback((payload) => {

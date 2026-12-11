@@ -103,7 +103,7 @@ describe('ScreenActionHandler: home', () => {
     expect(sent).toEqual([]);
   });
 
-  it('stops when Back changes nothing (an owner blocks it)', async () => {
+  it('closes what is left by hand when Back changes nothing (an owner blocks it)', async () => {
     const view = render(<Screen />);
     act(() => { getActionBus().emit('menu:open', { menuId: 'tv' }); });
     act(() => { getActionBus().capture(['escape'], () => true); });
@@ -111,7 +111,9 @@ describe('ScreenActionHandler: home', () => {
     act(() => { getActionBus().emit('home', {}); });
     await waitFor(() => expect(homeLog()).toEqual([{ levels: 0, stopped: 'unhandled', reason: 'press' }]), { timeout: 2000 });
     expect(sent).toHaveLength(1);
-    expect(view.getByTestId('menu-stack')).toBeTruthy();
+    // Home always ends at the root with no player: the blocked level is closed by hand.
+    await waitFor(() => expect(view.queryByTestId('menu-stack')).toBeNull());
+    expect(logs.some(l => l.event === 'screen.home.forced' && l.data.stopped === 'unhandled')).toBe(true);
   });
 
   it('is bounded: an owner that keeps changing state is cut off at 20 levels', async () => {
