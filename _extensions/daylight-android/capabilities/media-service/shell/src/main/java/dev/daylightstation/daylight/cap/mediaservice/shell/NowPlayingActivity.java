@@ -3490,7 +3490,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
         // Spoken word and video seek (±30 s, speed); music shuffles. The kind decides, not the length.
         MediaKind.Controls set = MediaKind.controls(kind());
-        boolean jumps = set.jumps;
+        // Audio (phone 374): the kind picks the ±skips (NowPlayingFrame.audioJumps); video keeps its kind's.
+        boolean jumps = hasItem && !isVideo() ? NowPlayingFrame.audioJumps(audioKindNow()) : set.jumps;
         leftEdgeBox.setVisibility(jumps ? View.VISIBLE : View.INVISIBLE);
         rightEdgeBox.setVisibility(jumps ? View.VISIBLE : View.INVISIBLE);
         enable(leftEdgeBox, jumps && can(Player.COMMAND_SEEK_BACK));
@@ -3534,7 +3535,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // their state is drawn after loadDetail below, once the text stage holds this item.
         String textKind = hasItem ? NodeItems.textKind(c.getCurrentMediaItem()) : "";
         boolean textItem = !textKind.isEmpty();
-        useChipRow(jumps && !textItem);
+        // The chip row is video's; every audio item has the icon row (NowPlayingFrame.audioSlots).
+        useChipRow(isVideo() && jumps && !textItem);
         renderChips(hasItem);
         boolean lyricsBadgeShown = hasItem && !textItem && Chrome.showsLyrics(kind()) && !lyrics.isEmpty() && !jumps;
         // A book, a talk, a course or a video: no repeat and no lyrics; speed, ±30 s and sleep stay.
@@ -3571,7 +3573,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         }
         lyricsBadge.setText(textItem ? TextWords.TEXT : lyrics.synced ? "Lyrics" : "Lyrics (text)");
         boolean textBadgeShown = textHere && textStage.hasText();
-        lyricsBadge.setVisibility((lyricsBadgeShown || textBadgeShown) && stage == Stage.ART ? View.VISIBLE : View.GONE);
+        // No pill over the art (phone 374): Text is its icon-row slot, lyrics a ⋮ row.
+        lyricsBadge.setVisibility(View.GONE);
         if (textItem) {
             textStage.setHeader(meta.title != null ? meta.title : meta.displayTitle, meta.artist != null ? meta.artist : meta.albumTitle);
             float sp = c.getPlaybackParameters().speed;
@@ -3682,6 +3685,24 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             return;
         }
         if (albumLine.getVisibility() == View.GONE) albumLine.setVisibility(View.INVISIBLE);
+        if (face == NowPlayingFrame.Face.SPOKEN) {
+            // Spoken word (phone 374): the same stack as music. The book or collection, the section (a poem's
+            // remedy), the part or item, the author.
+            TitleLines l = TitleLines.of(true, chapterName, name == null ? "" : name.toString(), album, by, 0);
+            boolean poems = NowPlayingFrame.audioKind(face, dev.daylightstation.daylight.shellkit.Lexicon.classify("",
+                    namesTextKind(), namesMediaId())) == NowPlayingFrame.AudioKind.POEMS;
+            namesSection = poems ? l.by : "";
+            namesAlbum = l.album;
+            placeByLine(BY_MUSIC);
+            setNameLine(l.title, false);
+            show(albumLine, l.album);
+            workLine.setText(namesSection);
+            workLine.setVisibility(namesSection.isEmpty() ? View.GONE : View.VISIBLE);
+            show(artistLine, poems ? "" : l.by);
+            setLinks(null);
+            reserveBlock(face);
+            return;
+        }
         if (face == NowPlayingFrame.Face.MUSIC) {
             // A track (phone 371), parent to child: "Album · Track 3 of 12" (muted, taps to the album), a classical
             // work over its movement (TitleParts), the title, then the artist (taps to the artist). No format line.
@@ -3726,6 +3747,18 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // A book whose part and book share a name shows no book line, but keeps its place: the
         // Starting frame reserved it, and collapsing it when the item landed moved the cover
         // and every line under it (2026-11-27, Inferno).
+    }
+
+    private String namesTextKind() {
+        MediaController c = controller;
+        MediaItem item = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
+        return item == null ? "" : NodeItems.textKind(item);
+    }
+
+    private String namesMediaId() {
+        MediaController c = controller;
+        MediaItem item = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
+        return item == null ? "" : item.mediaId;
     }
 
     /** An episode's section shown now ("" for none): the block reserves its line only when there is one. */
@@ -3774,7 +3807,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     private void lineTarget(TextView line, boolean tappable) {
         // Music's lines are a fixed, tight stack (phone 372): tappable at their text's height.
-        int h = tappable && detailFace != NowPlayingFrame.Face.MUSIC ? dp(NowPlayingFrame.TARGET_DP) : 0;
+        int h = tappable && isVideo() ? dp(NowPlayingFrame.TARGET_DP) : 0;
         if (line.getMinHeight() != h) line.setMinHeight(h);
         line.setClickable(tappable);
     }
@@ -3798,8 +3831,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void styleFaceLines(NowPlayingFrame.Face face) {
         if (theme == null) return;
         boolean episode = face == NowPlayingFrame.Face.EPISODE;
-        alignBlock(face == NowPlayingFrame.Face.MUSIC);
-        if (face == NowPlayingFrame.Face.MUSIC) {
+        if (face == NowPlayingFrame.Face.MUSIC || face == NowPlayingFrame.Face.SPOKEN) {
             // Music (phone 371): the context 14 sp muted on one line, the work 12 sp caps accent, the artist 16 sp.
             npStyle(albumLine, NowPlayingFrame.CONTEXT_SP, theme.inkMuted, false);
             albumLine.setAllCaps(false);
@@ -3830,16 +3862,32 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /** Music's lines centred with their fixed gaps (phone 372); every other face's start-aligned, no gaps. */
-    private void alignBlock(boolean music) {
-        int g = music ? Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL : Gravity.START | Gravity.CENTER_VERTICAL;
-        for (TextView t : new TextView[] { albumLine, workLine, title, artistLine }) {
-            t.setGravity(g);
-            t.setTextAlignment(music ? View.TEXT_ALIGNMENT_CENTER : View.TEXT_ALIGNMENT_GRAVITY);
+    /**
+     * The audio stack (phone 374): every item without a moving picture, whatever its kind, is centred with the same
+     * gaps by place (context, 4, section, 2, title, 4, person), whichever line holds which words. Video's is
+     * start-aligned with no gaps.
+     */
+    private void alignBlock(boolean audio) {
+        int g = audio ? Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL : Gravity.START | Gravity.CENTER_VERTICAL;
+        int[] gaps = { 0, NowPlayingFrame.MUSIC_GAP_WORK_DP, NowPlayingFrame.MUSIC_GAP_TITLE_DP, NowPlayingFrame.MUSIC_GAP_ARTIST_DP };
+        for (int i = 0; i < block.getChildCount(); i++) {
+            TextView t = (TextView) block.getChildAt(i);
+            if (t.getGravity() != g) t.setGravity(g);
+            int a = audio ? View.TEXT_ALIGNMENT_CENTER : View.TEXT_ALIGNMENT_GRAVITY;
+            if (t.getTextAlignment() != a) t.setTextAlignment(a);
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) t.getLayoutParams();
-            int top = !music ? 0 : t == workLine ? NowPlayingFrame.MUSIC_GAP_WORK_DP : t == title ? NowPlayingFrame.MUSIC_GAP_TITLE_DP
-                    : t == artistLine ? NowPlayingFrame.MUSIC_GAP_ARTIST_DP : 0;
-            if (lp != null && lp.topMargin != dp(top)) { lp.topMargin = dp(top); t.setLayoutParams(lp); }
+            int top = audio && i < gaps.length ? dp(gaps[i]) : 0;
+            if (lp != null && lp.topMargin != top) { lp.topMargin = top; t.setLayoutParams(lp); }
         }
+    }
+
+    /** The audio kind now (NowPlayingFrame.AudioKind): from the face and the lexicon; it picks slots and words only. */
+    private NowPlayingFrame.AudioKind audioKindNow() {
+        MediaController c = controller;
+        MediaItem item = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
+        dev.daylightstation.daylight.shellkit.Lexicon.Kind k = item == null ? dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN
+                : dev.daylightstation.daylight.shellkit.Lexicon.classify("", NodeItems.textKind(item), item.mediaId);
+        return NowPlayingFrame.audioKind(detailFace == null ? NowPlayingFrame.Face.MUSIC : detailFace, k);
     }
 
     private void styleWork() {
@@ -3853,10 +3901,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The block's reserved height for a face (NowPlayingFrame.blockPx): the title's most lines, a link's 48 dp. */
     private void reserveBlock(NowPlayingFrame.Face face) {
         if (block == null) return;
-        if (face == NowPlayingFrame.Face.MUSIC) {
-            // Every line's height from the first frame (phone 372): a late work line or a second title line never moves anything.
-            int h = NowPlayingFrame.musicStackPx(albumLine.getLineHeight(), workLine.getLineHeight(), title.getLineHeight(),
-                    artistLine.getLineHeight(), getResources().getDisplayMetrics().density);
+        boolean audio = !isVideo();
+        alignBlock(audio);
+        if (audio) {
+            // Every audio kind (phone 374): every line's real height by place, from the first frame; a late or
+            // absent line never moves anything.
+            int[] lh = new int[4];
+            for (int i = 0; i < 4 && i < block.getChildCount(); i++) lh[i] = ((TextView) block.getChildAt(i)).getLineHeight();
+            int h = NowPlayingFrame.musicStackPx(lh[0], lh[1], lh[2], lh[3], getResources().getDisplayMetrics().density);
             if (block.getMinimumHeight() != h) block.setMinimumHeight(h);
             return;
         }
@@ -4298,7 +4350,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         detailWant = id;
         // A text item has its text in lyrics' place: its lyrics are never asked for.
         final String textKind = id.isEmpty() ? "" : NodeItems.textKind(item);
-        wave.setSamples(null);
+        // Between items (phone 374): the bar keeps its frame and the last peaks, dimmed, at the start; one swap
+        // when this item's peaks land (WaveformBar.hold). Never a flat line and back on every skip.
+        wave.hold();
         quality = "";
         showQuality();
         lyrics = TrackDetail.Lyrics.NONE;
@@ -4330,16 +4384,17 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             }
             Log.i(TAG, "now playing detail: text held across a recreate");
         } else if (TextStage.Rules.asks(id, before, textKind)) askText(id, fromTextStage);
-        if (id.isEmpty()) return;
+        if (id.isEmpty()) { wave.setSamples(null); return; }
         final String forId = id;
         final long started = SystemClock.elapsedRealtime();
         MediaController mc0 = controller;
         long knownMs = NodeItems.durationMs(item, mc0 == null ? C.TIME_UNSET : mc0.getDuration());
         boolean askChapters = asksChapters && !remote() && !(knownMs > 0 && knownMs < FirstTap.LONG_MS);
         chaptersPending = askChapters && asksDetail;
-        if (!asksDetail) return;
+        if (!asksDetail) { wave.setSamples(null); return; }
         // A talk has no waveform asked (its stage is the picture or the text; DetailWarm skips it too).
-        if (Chrome.asksLevels(kind(), startingVideo, NodeItems.hasPicture(item), textKind)) detail(forId, () -> {
+        if (!Chrome.asksLevels(kind(), startingVideo, NodeItems.hasPicture(item), textKind)) wave.setSamples(null);
+        else detail(forId, () -> {
             final boolean[] cached = { false };
             JSONObject levels = ask(() -> cachedAnswer(media.trackLevels(forId, WAVE_SAMPLES, 8000), cached));
             main.post(() -> {
@@ -5566,8 +5621,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // cast icon, never the header's name again (phone 370); this phone's own player keeps its name.
         boolean move = NowPlayingFrame.whereIsMove(id);
         whereChip.set(move ? R.drawable.daylight_np_cast : icon, NowPlayingFrame.whereChipName(id, name, TargetPicker.shortNameOf(known, id)), whereSaid);
-        whereButton.setImageResource(icon);
-        whereButton.setContentDescription(whereSaid);
+        // Move (phone 374): the cast icon on every view, this phone's included; a tap opens Move to….
+        whereButton.setImageResource(R.drawable.daylight_np_cast);
+        whereButton.setContentDescription("Move to another device. " + whereSaid);
         // No session: nothing to move, so no WHERE.
         boolean where = hasItem;
         int v = where ? View.VISIBLE : View.GONE;
@@ -6025,8 +6081,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                             : mode == Player.REPEAT_MODE_ALL ? "All" : "Off", this::cycleRepeat);
                     break;
                 }
-                case "move":
-                    sheet.row(R.drawable.daylight_np_cast, "Move to another device", this::moveTo);
+                case "lyrics":
+                    sheet.row(R.drawable.daylight_np_lyrics, stage == Stage.LYRICS ? "Hide the lyrics" : "Lyrics",
+                            () -> setStage(stage == Stage.LYRICS ? Stage.ART : Stage.LYRICS));
                     break;
                 case "search":
                     sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_search,
@@ -8025,6 +8082,26 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      */
     private void paintIconRow(boolean hasItem, boolean textItem) {
         if (lyricsSlot == null || whereSlot == null) return;
+        if (!isVideo()) {
+            // Every audio kind (phone 374): the kind's slots, Move always (NowPlayingFrame.audioSlots).
+            java.util.List<String> row = NowPlayingFrame.audioSlots(audioKindNow(), textItem);
+            if (!chipMode) placeShuffle(ShuffleControl.Slot.SHUFFLE);
+            boolean sh = row.contains("shuffle"), sp = row.contains("speed"), tx = row.contains("text");
+            shuffleButton.setVisibility(sh ? View.VISIBLE : View.GONE);
+            if (!chipMode) speedButton.setVisibility(sp ? View.VISIBLE : View.GONE);
+            vis(shuffleSlot, sh || sp);
+            vis((View) repeatButton.getParent(), row.contains("repeat"));
+            lyricsButton.setVisibility(View.GONE);
+            textButton.setVisibility(tx ? View.VISIBLE : View.GONE);
+            vis(lyricsSlot, tx);
+            vis(whereSlot, row.contains("move"));
+            whereButton.setVisibility(View.VISIBLE);
+            paintDot(shuffleDot, shuffleButton);
+            paintDot(repeatDot, repeatButton);
+            return;
+        }
+        vis((View) repeatButton.getParent(), true);
+        vis(shuffleSlot, true);
         boolean lyricsOn = textItem || !lyrics.isEmpty() || (lyricsLoading && stage == Stage.LYRICS)
                 || shuffleButton.getParent() == lyricsSlot;
         java.util.List<String> row = NowPlayingFrame.iconRow(lyricsOn, remote() && hasItem);
@@ -8033,6 +8110,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (whereSlot.getVisibility() != w) whereSlot.setVisibility(w);
         paintDot(shuffleDot, shuffleButton);
         paintDot(repeatDot, repeatButton);
+    }
+
+    private static void vis(View v, boolean on) {
+        int want = on ? View.VISIBLE : View.GONE;
+        if (v != null && v.getVisibility() != want) v.setVisibility(want);
     }
 
     private void paintDot(View dot, ImageButton b) {

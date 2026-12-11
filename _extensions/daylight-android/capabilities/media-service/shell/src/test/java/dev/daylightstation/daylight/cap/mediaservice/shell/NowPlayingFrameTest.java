@@ -191,8 +191,11 @@ public class NowPlayingFrameTest {
         for (boolean l : new boolean[] { false, true }) for (boolean r : new boolean[] { false, true })
             assertTrue(NowPlayingFrame.iconRow(l, r).size() <= 4);
         assertFalse("this phone: no device button", NowPlayingFrame.iconRow(true, false).contains("where"));
-        assertTrue("a screen's view with lyrics: Move in ⋮", NowPlayingFrame.moreRows(true, false, true, true, false, true).contains("move"));
-        assertFalse(NowPlayingFrame.moreRows(true, false, true, true, false, false).contains("move"));
+        // Phone 374: Move is always in the audio icon row (AudioLayoutTest), so lyrics are a ⋮ row, on any view.
+        assertTrue(NowPlayingFrame.moreRows(true, false, true, false, false, true).contains("lyrics"));
+        assertFalse(NowPlayingFrame.moreRows(true, false, true, false, false, false).contains("lyrics"));
+        assertFalse(NowPlayingFrame.moreRows(true, false, true, true, false, true).contains("move"));
+        assertTrue("music on this phone has a visible Move", NowPlayingFrame.audioSlots(NowPlayingFrame.AudioKind.MUSIC, false).contains("move"));
     }
 
     /** Music's context (phone 371): "Album · Track 3 of 12"; the album alone when the ordinal is unknown. */

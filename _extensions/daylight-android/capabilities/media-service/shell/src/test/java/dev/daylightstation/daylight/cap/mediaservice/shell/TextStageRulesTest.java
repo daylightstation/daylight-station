@@ -11,7 +11,7 @@ import static org.junit.Assert.assertTrue;
 
 public class TextStageRulesTest {
     @Test public void whichStageOpens() {
-        assertEquals(TextStage.Open.TEXT, TextStage.Rules.opening("scripture", null, false));
+        assertEquals("phone 374: the cover on open, the text from its slot", TextStage.Open.COVER, TextStage.Rules.opening("scripture", null, false));
         assertEquals(TextStage.Open.COVER, TextStage.Rules.opening("hymn", "cover", false));
         assertEquals(TextStage.Open.COVER, TextStage.Rules.opening("", null, false));          // not a text item
         assertEquals(TextStage.Open.KEEP, TextStage.Rules.opening("scripture", null, true));    // next item of a queue: the stage that is up stays
@@ -104,8 +104,8 @@ public class TextStageRulesTest {
     }
 
     @Test public void aTappedStartOpensOnTheStageItsKindOpensOn() {
-        // while the tap is starting: the text stage at once for a text item (header, Loading), never the cover first
-        assertEquals(TextStage.Open.TEXT, TextStage.Rules.onStart("scripture", null));
+        // while the tap is starting: a talk its mode; any other text item its cover (phone 374), the text from its slot
+        assertEquals("phone 374: the cover on open", TextStage.Open.COVER, TextStage.Rules.onStart("scripture", null));
         assertEquals(TextStage.Open.TEXT, TextStage.Rules.onStart("talk", "read"));
         assertEquals(TextStage.Open.COVER, TextStage.Rules.onStart("hymn", "cover"));
         assertEquals(TextStage.Open.COVER, TextStage.Rules.onStart("", null));
@@ -190,7 +190,7 @@ public class TextStageRulesTest {
         assertEquals("not a text item: the cover", TextStage.Open.COVER, TextStage.Rules.reopening("", null, true));
         // the text was not up: as any open
         assertEquals(TextStage.Open.COVER, TextStage.Rules.reopening("scripture", "cover", false));
-        assertEquals(TextStage.Open.TEXT, TextStage.Rules.reopening("scripture", null, false));
+        assertEquals(TextStage.Open.COVER, TextStage.Rules.reopening("scripture", null, false));
     }
 
     @Test public void aStartFoundOnlyByPlayingIsNotAResume() {

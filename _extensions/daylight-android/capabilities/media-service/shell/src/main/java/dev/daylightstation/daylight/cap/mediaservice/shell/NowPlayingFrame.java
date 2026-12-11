@@ -175,11 +175,12 @@ final class NowPlayingFrame {
         return moreRows(session, episode, iconRow, remote, power, false);
     }
 
-    /** As above; {@code lyrics}: music's icon row is full, so a screen's Move goes in ⋮ (iconRow). */
+    /** As above; {@code lyrics}: the icon row is full (Move is always in it), so lyrics are a ⋮ row. */
     static List<String> moreRows(boolean session, boolean episode, boolean iconRow, boolean remote, boolean power, boolean lyrics) {
         List<String> r = new ArrayList<>();
         if (session && !episode && !iconRow) { r.add("shuffle"); r.add("repeat"); }
-        if (session && iconRow && remote && lyrics) r.add("move");
+        // Music's lyrics (phone 374): the icon row's four are Queue · Shuffle · Repeat · Move, so lyrics are a ⋮ row.
+        if (session && iconRow && lyrics) r.add("lyrics");
         r.add("search");
         if (remote && power) r.add("power");
         return r;
@@ -269,6 +270,46 @@ final class NowPlayingFrame {
     static final int MUSIC_UNDER_COVER_DP = 16, MUSIC_OVER_BAR_DP = 20;
     /** Between music's lines: context, 4, work, 2, title, 4, artist. */
     static final int MUSIC_GAP_WORK_DP = 4, MUSIC_GAP_TITLE_DP = 2, MUSIC_GAP_ARTIST_DP = 4;
+
+    // ── one audio layout (phone 374): the kind picks the slots and the words, never the geometry ──
+
+    /** The kinds of audio Now playing knows: each must be mapped in AudioLayoutTest's table. */
+    enum AudioKind { MUSIC, POEMS, BOOK, TALKS, SCRIPTURE, EPISODE }
+
+    /** The kind from the face and the lexicon: an episode by its block, a poem or scripture by its words, music by its face. */
+    static AudioKind audioKind(Face face, dev.daylightstation.daylight.shellkit.Lexicon.Kind k) {
+        if (face == Face.EPISODE) return AudioKind.EPISODE;
+        if (k != null) switch (k) {
+            case POEMS: case READALONG: return AudioKind.POEMS;
+            case SCRIPTURE: return AudioKind.SCRIPTURE;
+            case TALKS: return AudioKind.TALKS;
+            default: break;
+        }
+        return face == Face.MUSIC ? AudioKind.MUSIC : AudioKind.BOOK;
+    }
+
+    /** The audio rows, the same for every kind. */
+    static List<String> audioRows(AudioKind k) {
+        return Arrays.asList("header", "media", "context", "section", "title", "person", "status", "bar", "times", "transport", "icon-row");
+    }
+
+    /** Every audio kind's stack is centred. */
+    static boolean audioCentred(AudioKind k) { return true; }
+
+    /** Every audio kind has the waveform bar (flat when home has no peaks for it). */
+    static boolean audioWaveform(AudioKind k) { return true; }
+
+    /** ±skips beside prev and next for spoken word; music has prev and next only. */
+    static boolean audioJumps(AudioKind k) { return k != AudioKind.MUSIC; }
+
+    /**
+     * The icon row: Move always, at most four. Music: Queue · Shuffle · Repeat · Move (lyrics in ⋮). Spoken word:
+     * Queue · Speed · Text (a text item) · Move.
+     */
+    static List<String> audioSlots(AudioKind k, boolean textItem) {
+        if (k == AudioKind.MUSIC) return Arrays.asList("queue", "shuffle", "repeat", "move");
+        return textItem ? Arrays.asList("queue", "speed", "text", "move") : Arrays.asList("queue", "speed", "move");
+    }
 
     /**
      * Audio's cover side in one column (phone 373): the window's width less the 16 dp insets, or the player's

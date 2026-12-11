@@ -1593,6 +1593,36 @@ Music, as built:
 - `np.frame` names the box "cover" (not "media") for an inset picture, adds "cover square", and logs the
   music lines: context, work, title, artist.
 
+### One audio layout (phone 374)
+
+The owner, on 373's poem player: "your design abstraction is poor". The music work had been gated on
+`kind == music`, so a poem, a book, a talk or scripture fell through to the video-era layout. Now the
+**presentation** decides the layout: every item without a moving picture (`!isVideo()`) has the same
+centred fixed stack, the same cover box (`fitCover`, `NowPlayingFrame.coverSide`), the same reserved block (by
+place: context, section, title, person, from the lines' real heights), the same waveform bar and the same
+icon row with **Move** always in it. The kind (`NowPlayingFrame.AudioKind`, from the face and the Lexicon) picks
+only the slots and the words. `AudioLayoutTest` is the table; an unmapped kind fails it.
+
+| Kind | Icon row | ±skips | Words: context · section · title · person |
+|---|---|---|---|
+| music | Queue · Shuffle · Repeat · Move (lyrics in ⋮) | no | album (· Track n of m) · classical work · track · artist |
+| poems (and readalongs) | Queue · Speed · Text · Move | yes | collection · the poem's section (its "by") · poem · none |
+| book | Queue · Speed · Move (+ Text for a text item) | yes | book · none · part · author |
+| talks | Queue · Speed · Move (+ Text) | yes | series · none · talk · speaker |
+| scripture | Queue · Speed · Text · Move | yes | book · none · chapter · none |
+| audio-only episode | Queue · Speed · Move | yes | show or course · section · episode · none |
+
+- No pill over the art: the Text badge and the lyrics badge are gone; Text is its slot, lyrics a ⋮ row.
+- A text item opens on its cover (`TextStage.Rules.opening`); the text is opened from its slot. A talk keeps
+  its own mode. A recreate with the text up still reopens it.
+- Art: the cover box shows the item's art when it has one, fitted, with a blurred fill when it is not square
+  (a tall book poster sits inside the same box); the kind's glyph only when there is none. 373's poem had
+  no `artworkUri` on the phone at all (the preloader's `cover=true` means "nothing to wait for" when there is
+  no URI), so the glyph was right for what it had; the poem's art has to come with the item from home.
+- Between items the waveform holds (`WaveformBar.hold`): the last peaks dimmed, the playhead at the start,
+  the same frame, then one swap when the next item's peaks land. Before, every skip went flat (samples
+  cleared) and back up to three times, as the detail loaded for each item the player passed.
+
 ### The device surface
 
 Connecting to a device and playing on it are one screen: Now playing, about one target at a
