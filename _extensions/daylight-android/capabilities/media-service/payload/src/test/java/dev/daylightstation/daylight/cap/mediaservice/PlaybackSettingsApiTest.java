@@ -28,6 +28,46 @@ public class PlaybackSettingsApiTest {
         assertFalse(PlaybackSettingsApi.parse(new JSONObject(ANSWER.replace("\"resolved\":true", "\"resolved\":false"))).resolved);
     }
 
+    /** Task 6's shape: a 1080 episode asked for at 720, with its announced options. */
+    static final String WITH_OPTIONS = "{\"context\":{\"collectionKey\":\"plex:500\",\"contentClass\":\"spoken\",\"intent\":\"default\",\"resolved\":true},"
+            + "\"settings\":{\"playbackRate\":{\"value\":1,\"source\":\"class\"},"
+            + "\"quality\":{\"value\":\"720\",\"source\":\"ceiling\",\"requested\":\"auto\",\"capped\":true,\"best\":\"1080\",\"fitted\":false},"
+            + "\"autoAdjust\":{\"value\":\"both\",\"source\":\"collection\"}},"
+            + "\"options\":[{\"id\":\"auto\"},{\"id\":\"1080\",\"format\":\"hls\"},{\"id\":\"720\",\"format\":\"hls\"},"
+            + "{\"id\":\"480\",\"format\":\"dash\"},{\"id\":\"audio\",\"format\":\"hls\"},{\"id\":\"\"}]}";
+
+    @Test public void anAnswerCarriesAutoAdjustOptionsAndTheFit() throws Exception {
+        PlaybackSettingsApi.Resolved r = PlaybackSettingsApi.parse(new JSONObject(WITH_OPTIONS));
+        assertEquals("both", r.autoAdjust);
+        assertEquals("collection", r.autoAdjustSource);
+        assertEquals(java.util.Arrays.asList("auto", "1080", "720", "480", "audio"), r.options);
+        assertEquals("dash", r.formats.get("480"));
+        assertEquals("1080", r.best);
+        assertEquals("auto", r.requested);
+        assertFalse(r.fitted);
+        JSONObject flat = r.toJson();
+        assertEquals("both", flat.getString("autoAdjust"));
+        assertEquals("collection", flat.getString("autoAdjustSource"));
+        assertEquals(5, flat.getJSONArray("options").length());
+        assertEquals("hls", flat.getJSONObject("formats").getString("720"));
+        assertEquals("1080", flat.getString("best"));
+        assertEquals("auto", flat.getString("requested"));
+        assertFalse(flat.getBoolean("fitted"));
+    }
+
+    @Test public void aMissingAutoAdjustIsDown_andNoOptionsIsAnEmptyList() throws Exception {
+        PlaybackSettingsApi.Resolved r = PlaybackSettingsApi.parse(new JSONObject(ANSWER));
+        assertEquals("down", r.autoAdjust);
+        assertEquals("class", r.autoAdjustSource);
+        PlaybackSettingsApi.Resolved bare = PlaybackSettingsApi.parse(new JSONObject(
+                "{\"settings\":{\"playbackRate\":{\"value\":1,\"source\":\"class\"}}}"));
+        assertEquals("down", bare.autoAdjust);
+        assertEquals("", bare.autoAdjustSource);
+        assertTrue(bare.options.isEmpty());
+        assertEquals("", bare.best);
+        assertEquals(0, bare.toJson().getJSONArray("options").length());
+    }
+
     @Test public void anAnswerWithNoRateIsRefused() throws Exception {
         try {
             PlaybackSettingsApi.parse(new JSONObject("{\"context\":{},\"settings\":{\"playbackRate\":{\"source\":\"class\"}}}"));
@@ -81,5 +121,33 @@ public class PlaybackSettingsApiTest {
                 PlaybackSettingsApi.query("plex:501", null, PlaybackSettingsApi.network(true), "a b"));
         assertEquals("/api/v1/playback-settings?contentId=plex%3A501&intent=drive&network=unmetered",
                 PlaybackSettingsApi.query("plex:501", "drive", PlaybackSettingsApi.network(false), ""));
+    }
+
+    @Test public void aStepBodyCarriesTheEvidenceAsMeasured() throws Exception {
+        JSONObject evidence = new JSONObject().put("atMs", 5000).put("playbackRate", 2.0).put("stalls", new org.json.JSONArray());
+        JSONObject body = PlaybackSettingsApi.stepBody("plex:501", "both", "auto", "1080", evidence, new org.json.JSONArray().put(new JSONObject().put("atMs", 1000)));
+        assertEquals("plex:501", body.getString("contentId"));
+        assertEquals("both", body.getString("autoAdjust"));
+        assertEquals("auto", body.getString("resolved"));
+        assertEquals("1080", body.getString("current"));
+        assertEquals(2.0, body.getJSONObject("evidence").getDouble("playbackRate"), 0);
+        assertEquals(1, body.getJSONArray("steps").length());
+        assertEquals("anything else is down", "down", PlaybackSettingsApi.stepBody("plex:501", "sometimes", null, "720", evidence, null).getString("autoAdjust"));
+        try { PlaybackSettingsApi.stepBody("plex:501", "down", null, "", evidence, null); fail(); } catch (IllegalArgumentException expected) { }
+        try { PlaybackSettingsApi.stepBody("../x", "down", null, "720", evidence, null); fail(); } catch (IllegalArgumentException expected) { }
+        try { PlaybackSettingsApi.stepBody("plex:501", "down", null, "720", null, null); fail(); } catch (IllegalArgumentException expected) { }
+    }
+
+    @Test public void aStepAnswerIsReadIntoTheFlatReply() throws Exception {
+        JSONObject step = PlaybackSettingsApi.stepReply(new JSONObject("{\"action\":\"step\",\"to\":\"720\",\"direction\":\"down\",\"reason\":\"stalls\"}"));
+        assertEquals("step", step.getString("action"));
+        assertEquals("720", step.getString("to"));
+        assertEquals("down", step.getString("direction"));
+        JSONObject hold = PlaybackSettingsApi.stepReply(new JSONObject("{\"action\":\"hold\",\"reason\":\"dwell\",\"retryInMs\":4000}"));
+        assertEquals("hold", hold.getString("action"));
+        assertEquals(4000, hold.getLong("retryInMs"));
+        assertFalse(hold.has("to"));
+        assertEquals("a step with no rung is a hold", "hold",
+                PlaybackSettingsApi.stepReply(new JSONObject("{\"action\":\"step\",\"direction\":\"down\"}")).getString("action"));
     }
 }

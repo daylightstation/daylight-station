@@ -1564,6 +1564,22 @@ public class MediaServiceCapabilityTest {
         assertEquals(400, cap.call(new JSONObject().put("op", "playback-choice").put("contentId", "plex:501")).status);
     }
 
+    @Test public void aQualityStepIsAskedWithTheEvidenceAndHomesAnswerComesBackFlat() throws Exception {
+        api.stepAnswer = "{\"action\":\"step\",\"to\":\"480\",\"direction\":\"down\",\"reason\":\"buffer-draining\"}";
+        JSONObject evidence = new JSONObject().put("atMs", 9000).put("playbackRate", 1.0);
+        JSONObject r = cap.call(new JSONObject().put("op", "quality-step").put("contentId", "plex:501").put("autoAdjust", "down")
+                .put("resolved", "auto").put("current", "720").put("evidence", evidence)).body;
+        assertTrue(r.getBoolean("ok"));
+        assertEquals("step", r.getString("action"));
+        assertEquals("480", r.getString("to"));
+        assertEquals("720", api.steps.get(0).getString("current"));
+        assertEquals(9000, api.steps.get(0).getJSONObject("evidence").getLong("atMs"));
+        assertEquals(400, cap.call(new JSONObject().put("op", "quality-step").put("contentId", "plex:501")).status);
+        api.stepAnswer = null;
+        assertEquals("a home without the route", 404, cap.call(new JSONObject().put("op", "quality-step").put("contentId", "plex:501")
+                .put("current", "720").put("evidence", evidence)).status);
+    }
+
     @Test public void aStreamSessionIsReleasedByItsIdAndItem() throws Exception {
         String id = "0a1b2c3d-4e5f-6789-abcd-ef0123456789";
         assertTrue(cap.call(new JSONObject().put("op", "stream-release").put("streamSession", id).put("contentId", "plex:41")).body.getBoolean("ok"));
@@ -1578,43 +1594,35 @@ public class MediaServiceCapabilityTest {
         assertTrue(cap.call(new JSONObject().put("op", "stream-release").put("streamSession", "0a1b2c3d-4e5f-6789-abcd-ef0123456789")).body.getBoolean("ok"));
     }
 
-    @Test public void onAMeteredLinkAVideoIsAskedForAt720AndHls() throws Exception {
+    @Test public void aVideoKeepsTheAnswersOwnUrlOnAnyLink_andNamesItsNeutralQualityRequest() throws Exception {
         realSeason();
-        org.json.JSONArray t = tracksOf(new JSONObject().put("op", "resolve").put("video", true).put("metered", true)
-                .put("ids", new org.json.JSONArray().put("p:plex:702|plex:700")));
-        for (int i = 0; i < t.length(); i++) {
-            JSONObject track = t.getJSONObject(i);
-            assertEquals("by content id and quality, never a rewrite of home's address",
-                    "https://kiosk.example/api/v1/stream/plex:" + track.getString("id").substring(5) + "?quality=720&session=daylight-"
-                            + core.deviceId(), track.getString("url"));
-            assertEquals("hls_video", track.getString("format"));
-            assertEquals("application/x-mpegURL", track.getString("mime"));
+        for (boolean metered : new boolean[] { true, false }) {
+            org.json.JSONArray t = tracksOf(new JSONObject().put("op", "resolve").put("video", true).put("metered", metered)
+                    .put("ids", new org.json.JSONArray().put("p:plex:702|plex:700")));
+            JSONObject track = t.getJSONObject(0);
+            assertTrue("the settings layer's ceiling caps a metered link, not a rewrite here",
+                    track.getString("url").contains("/library/parts/"));
+            String id = track.getString("id");
+            assertEquals("https://kiosk.example/api/v1/stream/" + id + "?quality=auto&session=daylight-" + core.deviceId(),
+                    track.getString("qualityRequest"));
+            assertEquals(5, track.getJSONArray("qualityOptions").length());
         }
-        org.json.JSONArray plain = tracksOf(new JSONObject().put("op", "resolve").put("video", true)
-                .put("ids", new org.json.JSONArray().put("p:plex:702|plex:700")));
-        assertTrue(plain.getJSONObject(0).getString("url").contains("/library/parts/"));
-        assertFalse(plain.getJSONObject(0).getString("url").contains("quality="));
     }
 
-    @Test public void onAMeteredLinkAVideoAtOrUnder720KeepsTheAnswersOwnUrl() throws Exception {
-        String sd = "{\"contentId\":\"plex:801\",\"title\":\"An old clip\",\"mediaType\":\"video\",\"format\":\"video\","
-                + "\"mediaUrl\":\"/api/v1/proxy/plex/library/parts/801/1/file.mp4\",\"duration\":300,"
-                + "\"qualityOptions\":[{\"id\":\"auto\"},{\"id\":\"480\",\"format\":\"hls\"},{\"id\":\"360\",\"format\":\"hls\"}]}";
+    @Test public void aVideoThatAnnouncedNoRungsHasNoQualityRequest() throws Exception {
         String none = "{\"contentId\":\"plex:802\",\"title\":\"Unannounced\",\"mediaType\":\"video\",\"format\":\"video\","
-                + "\"mediaUrl\":\"/api/v1/proxy/plex/library/parts/802/1/file.mp4\",\"duration\":300}";
-        api.responses.put("play plex:801", sd);
+                + "\"mediaUrl\":\"/api/v1/proxy/plex/library/parts/802/1/file.mp4\",\"duration\":300,\"qualityOptions\":[{\"id\":\"auto\"}]}";
         api.responses.put("play plex:802", none);
-        for (String id : new String[] { "801", "802" }) {
-            org.json.JSONArray t = tracksOf(new JSONObject().put("op", "resolve").put("video", true).put("metered", true)
-                    .put("ids", new org.json.JSONArray().put("p:plex:" + id)));
-            assertEquals("https://kiosk.example/api/v1/proxy/plex/library/parts/" + id + "/1/file.mp4", t.getJSONObject(0).getString("url"));
-        }
+        JSONObject t = tracksOf(new JSONObject().put("op", "resolve").put("video", true)
+                .put("ids", new org.json.JSONArray().put("p:plex:802"))).getJSONObject(0);
+        assertFalse(t.has("qualityRequest"));
     }
 
-    @Test public void audioIsNeverCappedWhateverTheLink() throws Exception {
+    @Test public void audioIsNeverGivenAQualityRequest() throws Exception {
         api.responses.put("queue plex:10", "{\"items\":[{\"contentId\":\"plex:11\",\"title\":\"A song\",\"mediaType\":\"audio\",\"mediaUrl\":\"/api/v1/stream/plex:11\",\"duration\":200}]}");
-        org.json.JSONArray t = tracksOf(new JSONObject().put("op", "resolve").put("metered", true).put("ids", new org.json.JSONArray().put("c:plex:10")));
-        assertFalse(t.getJSONObject(0).getString("url").contains("quality="));
+        JSONObject t = tracksOf(new JSONObject().put("op", "resolve").put("metered", true).put("ids", new org.json.JSONArray().put("c:plex:10"))).getJSONObject(0);
+        assertFalse(t.getString("url").contains("quality="));
+        assertFalse(t.has("qualityRequest"));
     }
 
     /** A retry to This phone the server cannot play there: 409 {"error":"not playable on the phone"}. */

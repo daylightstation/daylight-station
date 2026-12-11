@@ -228,6 +228,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private ImageView backdrop;
     private View backdropFade;
     private TextView targetLabel, title, artistLine, albumLine, qualityLine, status, elapsed, remaining, queueHeading;
+    /** The video quality badge beside the remaining time (QualityBadge): "240p", "480p ↓"; gone at the best. */
+    private TextView qualityBadge;
     /** The playing item's metadata the name lines were drawn from; null when nothing plays. */
     private MediaMetadata namesMeta;
     /** The playing episode's place in its series (from the item itself, never the session's display words), or null. */
@@ -996,6 +998,27 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         long length = s.chapterMode ? s.lengthMs() : duration;
         elapsed.setText(clock(at));
         remaining.setText(timeDisplay.right(at, length, speed));
+        renderQualityBadge();
+    }
+
+    /** The badge's words for this phone's video now ("" at its best, or for anything else). */
+    private String qualityBadgeText() {
+        MediaController c = controller;
+        if (c == null || remote() || !isVideo()) return "";
+        ContextQuality q = DaylightMediaService.qualityNow();
+        ContextQuality.Answer a = q == null ? null : q.answer();
+        if (a == null) return "";
+        androidx.media3.common.VideoSize size = c.getVideoSize();
+        String delivered = QualityBadge.delivered(NodeItems.quality(c.getCurrentMediaItem()), size.width, size.height);
+        return QualityBadge.text(delivered, a.best, q.steppedDown(), a.capped && delivered.equals(q.decided()));
+    }
+
+    private void renderQualityBadge() {
+        if (qualityBadge == null) return;
+        String text = qualityBadgeText();
+        if (!text.contentEquals(qualityBadge.getText())) qualityBadge.setText(text);
+        qualityBadge.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+        qualityBadge.setContentDescription(text.isEmpty() ? null : "Quality " + text + ". Change quality");
     }
 
     private void chooseBarMode() {
@@ -1268,7 +1291,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         boolean talk = isTalk(item);
         TalkStage.Mode shown = talk ? talkShown(item) : TalkStage.Mode.READ;
         boolean picture = talk && TalkStage.wantsSurface(shown, stage == Stage.TEXT);
-        videoStage.setItem(item != null && (NodeItems.isVideo(item) || picture), remote(), item == null ? "" : item.mediaId);
+        // A video at Audio only plays its sound with the art: no surface, so no small window and no fullscreen.
+        boolean film = NodeItems.isVideo(item) && !VideoFields.audioOnly(NodeItems.quality(item));
+        videoStage.setItem(item != null && (film || picture), remote(), item == null ? "" : item.mediaId);
         // Watch and read draws on the docked picture's own surface; fullscreen (Watch) and a film on the cover's.
         android.view.SurfaceView target = talk && shown == TalkStage.Mode.BOTH ? talkPicture.surface() : videoSurface;
         boolean want = VideoLayout.surfaceMayAttach(layoutApplied, videoStage.wantsSurface() && c != null && c.isConnected() && c.isCommandAvailable(Player.COMMAND_SET_VIDEO_SURFACE));
@@ -2770,11 +2795,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     /**
      * The speed a book will play at, for the Starting frame: home's last answer for its list or book
-     * (SpeedCache), else this phone's memory from before the layer (per book, then the default).
+     * (SettingsCache), else this phone's memory from before the layer (per book, then the default).
      */
     private float startSpeed(Starting s) {
         String list = s.mediaId.startsWith("c:") ? contentOf(s.mediaId) : "";
-        SpeedCache home = SpeedCache.get(this);
+        SettingsCache home = SettingsCache.get(this);
         for (String key : new String[] { LongForm.speedKey(list, null), LongForm.speedKey(null, s.title) }) {
             Float known = key.isEmpty() ? null : home.get(key);
             if (known != null) return LongForm.clampSpeed(known);
@@ -5114,6 +5139,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_on_phone, "On this phone", dev.daylightstation.daylight.shellkit.KeptIndex.describeNow(kept), () -> DownloadsActivity.open(this));
             }
         }
+        // Quality: this phone's video, when it announced a rung or audio only (a screen resolves its own).
+        ContextQuality q = remote() || !isVideo() ? null : DaylightMediaService.qualityNow();
+        ContextQuality.Answer qa = q == null ? null : q.answer();
+        if (qa != null && qa.choosable())
+            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Quality", QualityRows.summary(qa, q.decided()), this::chooseQuality);
         // Crossfade between songs: this phone's player only (a screen decides its own).
         if (!remote() && MediaKind.controls(kind()).crossfade)
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Crossfade", crossfadeLabel(crossfadeSeconds()), this::chooseCrossfade);
@@ -5234,6 +5264,35 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                     crossfadeLabel(sec), sec == now ? "Chosen" : null, () -> {
                         getSharedPreferences(CrossfadeEngine.PREFS, MODE_PRIVATE).edit().putInt(CrossfadeEngine.KEY_CHOSEN, sec).apply();
                         note("player.crossfade", "seconds", sec);
+                    });
+        }
+        sheet.show();
+    }
+
+    /**
+     * The quality sheet: Auto, each rung the video announced, Audio only. A pick applies now (a swap in place) and
+     * is posted to home as this collection's choice (ContextQuality.ACTION_CHOOSE).
+     */
+    private void chooseQuality() {
+        ContextQuality q = DaylightMediaService.qualityNow();
+        ContextQuality.Answer a = q == null ? null : q.answer();
+        MediaController c = controller;
+        if (a == null || c == null || remote()) return;
+        boolean stepped = q.steppedDown();
+        String why = stepped ? QualityRows.STEPPED : QualityRows.reason(a);
+        dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "NowPlaying")
+                .heading("Quality", why.isEmpty() ? "Kept for this course" : "Now: " + why);
+        for (QualityRows.Row row : QualityRows.rows(a, q.decided(), stepped ? q.keepLabelQuality() : null)) {
+            final String id = row.id;
+            sheet.row(row.checked ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune,
+                    row.label, row.checked ? "Chosen" : row.detail, () -> {
+                        Bundle args = new Bundle();
+                        args.putString(ContextQuality.ARG_QUALITY, id);
+                        SessionCommand choose = new SessionCommand(ContextQuality.ACTION_CHOOSE, Bundle.EMPTY);
+                        MediaController now = controller;
+                        if (now != null && now.isSessionCommandAvailable(choose)) now.sendCustomCommand(choose, args);
+                        note("player.quality", "quality", id);
+                        main.postDelayed(this::render, 300);
                     });
         }
         sheet.show();
@@ -5760,6 +5819,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             @Override public boolean touchExploration() { return touchExploring(); }
             @Override public boolean sheetOpen() { return dev.daylightstation.daylight.shellkit.BottomSheet.anyOpen(NowPlayingActivity.this); }
             @Override public void note(String event, String key, Object value) { NowPlayingActivity.this.note(event, key, value); }
+            @Override public String qualityBadge() { return qualityBadgeText(); }
+            @Override public void openQuality() { chooseQuality(); }
         });
         root.addView(fsLayer, new FrameLayout.LayoutParams(-1, -1));
 
@@ -6052,6 +6113,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         seekRow.addView(elapsed);
         // Its own height: 48 dp, and the time scale's band above the bars for an item of 10 min or more.
         seekRow.addView(wave, new LinearLayout.LayoutParams(0, -2, 1));
+        // The quality badge: says when a video plays below its best; a tap opens the Quality sheet.
+        qualityBadge = new TextView(this);
+        qualityBadge.setMinHeight(dp(48));
+        qualityBadge.setGravity(Gravity.CENTER_VERTICAL);
+        qualityBadge.setPadding(dp(Space.S), 0, 0, 0);
+        qualityBadge.setVisibility(View.GONE);
+        qualityBadge.setOnClickListener(v -> chooseQuality());
+        seekRow.addView(qualityBadge);
         seekRow.addView(remaining);
         LinearLayout.LayoutParams seekLp = new LinearLayout.LayoutParams(-1, -2);
         seekLp.topMargin = dp(Space.L);
@@ -6438,6 +6507,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         paintPadSwitch();
         t.style(elapsed, Type.CAPTION, t.inkMuted, false);
         t.style(remaining, Type.CAPTION, t.inkMuted, false);
+        if (qualityBadge != null) t.style(qualityBadge, Type.CAPTION, t.primary, true);
         elapsed.setFontFeatureSettings("tnum");
         remaining.setFontFeatureSettings("tnum");
         wave.setColors(t.primary, t.trackBuffered);

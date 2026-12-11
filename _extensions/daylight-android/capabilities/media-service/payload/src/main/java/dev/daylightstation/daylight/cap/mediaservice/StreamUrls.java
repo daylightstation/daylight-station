@@ -20,21 +20,12 @@ final class StreamUrls {
         return url != null && NEUTRAL.matcher(url).find();
     }
 
-    /**
-     * Whether an item that announced {@code options} plays above {@code height} at its best and offers
-     * a rung at or below it: a cap there changes what is sent. An item that announced nothing, or whose
-     * best is already at or under the cap, plays the answer's own URL.
-     */
-    static boolean capsBelowBest(java.util.List<String> options, int height) {
-        int best = 0;
-        boolean below = false;
+    /** Whether an item announced at least one ladder rung (a number): only then can it be asked for at a quality. */
+    static boolean hasRung(java.util.List<String> options) {
         for (String id : options == null ? java.util.Collections.<String>emptyList() : options) {
-            int rung;
-            try { rung = Integer.parseInt(id); } catch (NumberFormatException notARung) { continue; }
-            best = Math.max(best, rung);
-            if (rung <= height) below = true;
+            try { Integer.parseInt(id); return true; } catch (NumberFormatException notARung) { /* auto, audio */ }
         }
-        return below && best > height;
+        return false;
     }
 
     /**

@@ -44,4 +44,11 @@ public class VideoFieldsTest {
         t.mime = "application/x-mpegURL";
         assertEquals("application/x-mpegURL", VideoFields.mimeFor(t));
     }
+
+    @Test public void audioOnlyIsTheAudioQuality_andNothingElse() {
+        assertTrue(VideoFields.audioOnly("audio"));
+        assertFalse(VideoFields.audioOnly("240"));
+        assertFalse(VideoFields.audioOnly("auto"));
+        assertFalse(VideoFields.audioOnly(null));
+    }
 }

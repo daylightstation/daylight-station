@@ -112,6 +112,16 @@ class FakeMediaApi implements MediaApi {
         return new JSONObject(choiceAnswer);
     }
 
+    /** The step route's answer; null is a home without the route (404). */
+    volatile String stepAnswer;
+    final List<JSONObject> steps = Collections.synchronizedList(new ArrayList<JSONObject>());
+    @Override public JSONObject qualityStep(JSONObject body) throws Exception {
+        if (down) throw new IOException("no route to host");
+        if (stepAnswer == null) throw new Refused("quality step", 404);
+        steps.add(body);
+        return new JSONObject(stepAnswer);
+    }
+
     @Override public JSONObject mediaSourceCheck(String contentId) throws Exception {
         if (down) throw new IOException("no route to host");
         checked.add(contentId);

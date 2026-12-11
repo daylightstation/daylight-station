@@ -19,8 +19,8 @@ import java.util.List;
  */
 final class PayloadMedia {
     /**
-     * Whether the phone is on a metered link now (the service sets it from KeepStore): a video that
-     * offers 720 below a higher best is then asked for at quality 720 (the payload's StreamUrls), and only then.
+     * Whether the phone is on a metered link now (the service sets it from KeepStore): the settings GET names the
+     * network, and home's settings layer applies its metered ceiling.
      */
     static volatile java.util.function.BooleanSupplier meteredLink = () -> false;
 
@@ -87,7 +87,6 @@ final class PayloadMedia {
         if (explicitPosition) request.put("explicitPosition", true);
         if (shuffle) request.put("shuffle", true);
         if (video) request.put("video", true);
-        if (meteredLink.getAsBoolean()) request.put("metered", true);
         if (soundOnly || talkAudio.getAsBoolean()) request.put("talkAudio", true);
         return port.call(request.toString(), waitMs);
     }
@@ -140,6 +139,27 @@ final class PayloadMedia {
         JSONObject request = new JSONObject().put("op", "playback-choice").put("contentId", contentId)
                 .put("scope", scope).put("rate", Math.round(rate * 100.0) / 100.0);
         if (listId != null && !listId.isEmpty()) request.put("listId", listId);
+        return port.call(request.toString(), waitMs);
+    }
+
+    /** Posts an explicit quality choice ({@code scope} collection): {ok, saved, reason}. */
+    String playbackQualityChoice(String contentId, String listId, String scope, String quality, long waitMs) throws Exception {
+        JSONObject request = new JSONObject().put("op", "playback-choice").put("contentId", contentId)
+                .put("scope", scope).put("quality", quality);
+        if (listId != null && !listId.isEmpty()) request.put("listId", listId);
+        return port.call(request.toString(), waitMs);
+    }
+
+    /**
+     * Asks home for an automatic quality step for the video playing (op quality-step): {ok, action, to?, direction?,
+     * reason}. {@code steps} are this play's earlier steps' times. Nothing is remembered.
+     */
+    String qualityStep(String contentId, String autoAdjust, String resolved, String current, JSONObject evidence,
+                       java.util.List<Long> steps, long waitMs) throws Exception {
+        JSONArray taken = new JSONArray();
+        for (Long at : steps) taken.put(new JSONObject().put("atMs", at));
+        JSONObject request = new JSONObject().put("op", "quality-step").put("contentId", contentId).put("autoAdjust", autoAdjust)
+                .put("resolved", resolved).put("current", current).put("evidence", evidence).put("steps", taken);
         return port.call(request.toString(), waitMs);
     }
 

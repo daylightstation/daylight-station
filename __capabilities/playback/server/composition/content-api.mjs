@@ -26,6 +26,7 @@ import { normalizeAdmission } from "../domain/playback/decideAdmission.mjs";
 import { ConversionLoadProbe } from "../adapters/playback/ConversionLoadProbe.mjs";
 import { ResolvePlaybackSettings } from "../application/usecases/ResolvePlaybackSettings.mjs";
 import { RecordPlaybackChoice } from "../application/usecases/RecordPlaybackChoice.mjs";
+import { DecideQualityStep } from "../application/usecases/DecideQualityStep.mjs";
 import { YamlPlaybackPreferenceDatastore } from "../adapters/persistence/YamlPlaybackPreferenceDatastore.mjs";
 import { PlayerConfigContextPolicy } from "../adapters/settings/PlayerConfigContextPolicy.mjs";
 import { ConfigViewerDirectory } from "../adapters/settings/ConfigViewerDirectory.mjs";
@@ -135,7 +136,8 @@ export function createPlaybackProgressOperations({ contentCatalog, mediaProgress
 
 /**
  * Playback settings (the settings context layer): which rate, quality and auto-adjust
- * apply to an item for a viewer, and the explicit choices remembered per person.
+ * apply to an item for a viewer, the explicit choices remembered per person, and a
+ * phone's automatic quality step (never remembered).
  * Policy is read from the household player config (`playback_context`) on every call;
  * memories live in household/playback/preferences/<person>.yml.
  * Null when the config service cannot name the household folder.
@@ -152,7 +154,13 @@ export function createPlaybackSettingsOperations({ contentCatalog, configService
     logger: log,
   });
   const recordPlaybackChoice = new RecordPlaybackChoice({ preferenceRepository, settingsResolver: resolvePlaybackSettings, logger: log });
-  return { resolvePlaybackSettings, recordPlaybackChoice };
+  // A phone's automatic quality step (POST /step): the household's adaptive_quality policy, read on every ask.
+  const decideQualityStep = new DecideQualityStep({
+    settingsResolver: resolvePlaybackSettings,
+    readLadderConfig: () => configService.getHouseholdAppConfig?.(null, 'player')?.adaptive_quality ?? null,
+    logger: log,
+  });
+  return { resolvePlaybackSettings, recordPlaybackChoice, decideQualityStep };
 }
 
 export function createPlaybackReadOperations({ contentCatalog, contentIdResolver, contentQueryService, playResponseService, mediaProgressMemory = null, configService = null, riskMemory = null, admission = null, logger }) {

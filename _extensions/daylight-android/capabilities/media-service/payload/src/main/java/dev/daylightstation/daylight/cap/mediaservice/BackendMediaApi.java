@@ -263,6 +263,14 @@ final class BackendMediaApi implements MediaApi {
         return get("playback settings", path);
     }
 
+    @Override public JSONObject qualityStep(JSONObject body) throws Exception {
+        Http.Reply r = http.postJson(backend.url(PlaybackSettingsApi.STEP_ROUTE), body.toString());
+        if (!r.ok()) throw new Refused("quality step", r.status);
+        JSONObject answer = parse(r.body);
+        if (answer == null) throw new Refused("quality step", 502);
+        return answer;
+    }
+
     @Override public JSONObject playbackChoice(JSONObject body) throws Exception {
         Http.Reply r = http.postJson(backend.url(PlaybackSettingsApi.CHOICE_ROUTE), body.toString());
         if (!r.ok()) throw new Refused("playback choice", r.status);

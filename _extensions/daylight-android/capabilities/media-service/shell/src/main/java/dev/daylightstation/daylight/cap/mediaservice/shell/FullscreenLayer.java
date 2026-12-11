@@ -44,7 +44,14 @@ final class FullscreenLayer extends FrameLayout {
         boolean touchExploration();
         boolean sheetOpen();
         void note(String event, String key, Object value);
+        /** The quality badge's words ("" for none): QualityBadge. */
+        String qualityBadge();
+        /** The badge was tapped: the Quality sheet. */
+        void openQuality();
     }
+
+    /** How long the badge's words show before it fades to a dot (it comes back with the controls, or a new value). */
+    static final long BADGE_WORDS_MS = 5000;
 
     private final Host host;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -55,7 +62,9 @@ final class FullscreenLayer extends FrameLayout {
     private final View topScrim, bottomScrim;
     private final LinearLayout top, bottomRow;
     private final FrameLayout centre;
-    private final TextView title, subtitle, elapsed, remaining, pill, chip, bubble, tapLabel;
+    private final TextView title, subtitle, elapsed, remaining, pill, chip, bubble, tapLabel, badge;
+    private String badgeText = "";
+    private long badgeSince;
     private final ImageButton back, playPause, settings, target, exit;
     private final SeekBar seek;
     private final SharedPreferences prefs;
@@ -121,7 +130,7 @@ final class FullscreenLayer extends FrameLayout {
         words.addView(subtitle);
         top.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
         target = button(R.drawable.daylight_np_cast, "Play on", host::openTargets);
-        settings = button(R.drawable.daylight_np_more, "Settings: quality, speed, tracks", host::openSettings);
+        settings = button(R.drawable.daylight_np_more, "Settings: quality, speed", host::openSettings);
         top.addView(target, new LinearLayout.LayoutParams(dp(48), dp(48)));
         top.addView(settings, new LinearLayout.LayoutParams(dp(48), dp(48)));
         addView(top, new LayoutParams(-1, -2, Gravity.TOP));
@@ -196,6 +205,14 @@ final class FullscreenLayer extends FrameLayout {
         pill = pillText();
         pill.setVisibility(GONE);
         addView(pill, new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        // The quality badge, in the corner: its words, then a dot after BADGE_WORDS_MS; a tap opens the sheet.
+        badge = pillText();
+        badge.setVisibility(GONE);
+        badge.setOnClickListener(v -> host.openQuality());
+        FrameLayout.LayoutParams blp = new LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        blp.topMargin = dp(56);
+        blp.setMarginEnd(dp(12));
+        addView(badge, blp);
         chip = pillText();
         chip.setVisibility(GONE);
         addView(chip, new LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM));
@@ -322,6 +339,7 @@ final class FullscreenLayer extends FrameLayout {
         long now = SystemClock.elapsedRealtime();
         boolean playing = c.isPlaying() || (c.getPlayWhenReady() && c.getPlaybackState() == Player.STATE_BUFFERING);
         if (timer.shown() && timer.due(now, playing, scrubbing, host.sheetOpen(), host.touchExploration())) setControlsShown(false);
+        updateBadge(now);
         if (!timer.shown()) return;
         playPause.setImageResource(playing ? R.drawable.daylight_np_pause : R.drawable.daylight_np_play);
         playPause.setContentDescription(playing ? "Pause" : "Play");
@@ -333,6 +351,19 @@ final class FullscreenLayer extends FrameLayout {
         remaining.setText(d > 0 ? "-" + NowPlayingActivity.clock(d - p) : "");
         labels.set(d, seek.getLeft() + bottomRow.getLeft(), seek.getWidth());
         seek.setSecondaryProgress(d > 0 ? (int) Math.min(1000, c.getBufferedPosition() * 1000 / d) : 0);
+    }
+
+    /** The badge: gone at the best; its words for a while, with the controls, or when they change; else a dot. */
+    private void updateBadge(long now) {
+        String text = host.qualityBadge();
+        if (text == null) text = "";
+        if (!text.equals(badgeText)) { badgeText = text; badgeSince = now; }
+        if (text.isEmpty()) { badge.setVisibility(GONE); return; }
+        boolean words = timer.shown() || now - badgeSince < BADGE_WORDS_MS;
+        String shown = words ? text : "\u2022";
+        if (!shown.contentEquals(badge.getText())) badge.setText(shown);
+        badge.setContentDescription("Quality " + text + ". Change quality");
+        badge.setVisibility(VISIBLE);
     }
 
     private long duration() {

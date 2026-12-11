@@ -138,6 +138,9 @@ interface MediaApi {
     /** Posts an explicit choice (PlaybackSettingsApi.choiceBody): {saved, reason?}. A home without the route answers 404. */
     default JSONObject playbackChoice(JSONObject body) throws Exception { throw new Refused("playback choice", 404); }
 
+    /** Asks home for an automatic quality step (PlaybackSettingsApi.stepBody): {action, to?, direction?, reason}. A home without the route answers 404. */
+    default JSONObject qualityStep(JSONObject body) throws Exception { throw new Refused("quality step", 404); }
+
     /** GET /api/v1/media/household/continue/review: the older entries (no listened time) still to decide. */
     default JSONObject continueReview() throws Exception { throw new Refused("continue review", 404); }
     /**

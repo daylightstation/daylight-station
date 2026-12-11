@@ -41,6 +41,12 @@ public class StreamUrlsTest {
                 StreamUrls.forQuality(backend, "plex:7", null, null, null));
     }
 
+    @Test public void anItemOffersQualitiesWhenItAnnouncedARung() {
+        assertTrue(StreamUrls.hasRung(java.util.Arrays.asList("auto", "720", "480", "audio")));
+        assertFalse(StreamUrls.hasRung(java.util.Arrays.asList("auto", "audio")));
+        assertFalse(StreamUrls.hasRung(null));
+    }
+
     @Test public void tellsAStreamRequestFromAFileUnderTheSameRoute() {
         assertTrue(StreamUrls.isStreamRequest("https://kiosk.example/api/v1/stream/plex:41?start=300"));
         assertTrue(StreamUrls.isStreamRequest("/api/v1/stream/plex%3A41"));

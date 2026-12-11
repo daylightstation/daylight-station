@@ -155,7 +155,71 @@ final class NodeItems {
             x.put(StreamSessions.EXTRA, sessionId);
             x.put(StreamSessions.EXTRA_REQUEST, t.url);
         }
+        if (!t.qualityRequest.isEmpty()) {
+            x.put(EXTRA_QUALITY_REQUEST, t.qualityRequest);
+            x.put(EXTRA_QUALITY_OPTIONS, String.join(",", t.qualityOptions));
+            x.put(EXTRA_ANSWER_URL, t.url);
+            x.put(EXTRA_ANSWER_STREAM, t.streamRequest);
+            String mime = VideoFields.mimeFor(t);
+            if (mime != null) x.put(EXTRA_ANSWER_MIME, mime);
+        }
         return x;
+    }
+
+    /** The quality the item plays at (ContextQuality's ids); absent is the answer's own address, "auto". */
+    static final String EXTRA_QUALITY = "daylight.quality";
+    /** A video's neutral quality request (QualityRequests), when it announced rungs. */
+    static final String EXTRA_QUALITY_REQUEST = "daylight.qualityRequest";
+    /** The quality ids it announced, comma separated. */
+    static final String EXTRA_QUALITY_OPTIONS = "daylight.qualityOptions";
+    /** The address the queue gave (without a stream session), its MIME, and whether it is a stream request: what "auto" plays. */
+    static final String EXTRA_ANSWER_URL = "daylight.answerUrl";
+    static final String EXTRA_ANSWER_MIME = "daylight.answerMime";
+    static final String EXTRA_ANSWER_STREAM = "daylight.answerStream";
+
+    /** The quality the item plays at ("auto" when it was never swapped). */
+    static String quality(MediaItem item) {
+        String q = item == null || item.mediaMetadata.extras == null ? null : item.mediaMetadata.extras.getString(EXTRA_QUALITY);
+        return q == null || q.isEmpty() ? ContextQuality.AUTO : q;
+    }
+
+    /** The item can be asked for at a quality (a video that announced rungs). */
+    static boolean hasQualities(MediaItem item) {
+        return item != null && item.mediaMetadata.extras != null && !"".equals(item.mediaMetadata.extras.getString(EXTRA_QUALITY_REQUEST, ""));
+    }
+
+    /** The quality ids the item announced (empty when none). */
+    static java.util.List<String> qualityOptions(MediaItem item) {
+        String s = item == null || item.mediaMetadata.extras == null ? "" : item.mediaMetadata.extras.getString(EXTRA_QUALITY_OPTIONS, "");
+        return s.isEmpty() ? java.util.Collections.<String>emptyList() : java.util.Arrays.asList(s.split(","));
+    }
+
+    /**
+     * The same item at {@code quality} (QualityRequests.plan), at a new stream session when it streams by request;
+     * null when it cannot be asked for at a quality. {@code format} is the option's ("hls", "dash"), or null.
+     */
+    static MediaItem atQuality(MediaItem item, String quality, String format) {
+        if (!hasQualities(item)) return null;
+        Bundle x = item.mediaMetadata.extras;
+        QualityRequests.Plan plan = QualityRequests.plan(x.getString(EXTRA_ANSWER_URL, ""), x.getBoolean(EXTRA_ANSWER_STREAM, false),
+                x.getString(EXTRA_ANSWER_MIME), x.getString(EXTRA_QUALITY_REQUEST, ""), quality, format, StreamSessions.newId());
+        if (plan == null) return null;
+        String q = ContextQuality.qualityId(quality);
+        Bundle extras = new Bundle(x);
+        extras.putString(EXTRA_QUALITY, q);
+        if (plan.session != null) {
+            extras.putString(StreamSessions.EXTRA, plan.session);
+            extras.putString(StreamSessions.EXTRA_REQUEST, plan.request);
+        } else {
+            extras.remove(StreamSessions.EXTRA);
+            extras.remove(StreamSessions.EXTRA_REQUEST);
+        }
+        String key = TalkStage.cacheKey(KeepStore.playKey(item.mediaId), false);
+        // Each quality is its own stream: never one cache entry for two.
+        MediaItem.Builder b = item.buildUpon().setUri(plan.url).setMimeType(plan.mime)
+                .setCustomCacheKey(ContextQuality.AUTO.equals(q) ? key : key + "@" + q)
+                .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build());
+        return b.build();
     }
 
     /** The item's stream session (spec S4), or "" when it names none. */

@@ -106,6 +106,22 @@ public class AnswersTest {
         assertFalse(NodeItems.extrasOf(file, "s-2").containsKey(StreamSessions.EXTRA));
     }
 
+    /** Plan 2 Task 15: a video that announced rungs carries its quality request, its options, and its answer's own address. */
+    @Test public void aVideoCarriesItsQualityRequest() throws Exception {
+        TrackAnswer answer = TrackAnswer.parse("{\"ok\":true,\"tracks\":["
+                + "{\"id\":\"plex:41\",\"url\":\"https://home.example/api/v1/proxy/plex/library/parts/41/1/file.mp4\",\"video\":true,"
+                + "\"qualityRequest\":\"https://home.example/api/v1/stream/plex:41?quality=auto&session=p\",\"qualityOptions\":[\"auto\",\"720\",\"audio\"]},"
+                + "{\"id\":\"plex:42\",\"url\":\"https://home.example/a.mp3\",\"qualityRequest\":\"https://home.example/x\"}]}");
+        TrackAnswer.Track video = answer.tracks.get(0), song = answer.tracks.get(1);
+        assertEquals(java.util.Arrays.asList("auto", "720", "audio"), video.qualityOptions);
+        java.util.Map<String, Object> x = NodeItems.extrasOf(video, "s-1");
+        assertEquals(video.qualityRequest, x.get(NodeItems.EXTRA_QUALITY_REQUEST));
+        assertEquals("auto,720,audio", x.get(NodeItems.EXTRA_QUALITY_OPTIONS));
+        assertEquals(video.url, x.get(NodeItems.EXTRA_ANSWER_URL));
+        assertEquals("only a video has one", "", song.qualityRequest);
+        assertFalse(NodeItems.extrasOf(song, "s-2").containsKey(NodeItems.EXTRA_QUALITY_REQUEST));
+    }
+
     @Test public void aTrackWithoutAWebStreamIsLeftOutAndTheStartIsKeptInRange() throws Exception {
         TrackAnswer answer = TrackAnswer.parse("{\"ok\":true,\"startIndex\":7,\"startPositionMs\":-5,\"tracks\":["
                 + "{\"id\":\"plex:11\",\"url\":\"file:///sdcard/a.mp3\",\"title\":\"One\"},"

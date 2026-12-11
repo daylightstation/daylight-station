@@ -1812,7 +1812,7 @@ and the screen remote.
   (`ContextSpeed`; `GET /api/v1/playback-settings`, see
   `__docs/reference/player/playback-quality.md`, "Playback context"), asked through the
   payload's `playback-settings` op: a new item plays at once at the last rate home gave for
-  its collection (`SpeedCache`, `playback-speeds.json` in the app's files dir, written only
+  its collection (`SettingsCache`, `playback-settings.json` in the app's files dir, written only
   from home's answers and keyed like the old memory: its household list, else its album,
   `video:` before it for a video), then at home's answer if the item is still playing and no
   speed was chosen since (an answer that arrives later is neither applied nor cached). Music
@@ -2731,18 +2731,49 @@ One screen, `BrowseActivity` (not exported), in three modes:
   retry that prefers software decoders (`DecoderPreference`); a network error retries in 2 s; any other
   (a 404, an unsupported format) is the plain error with Try again at once. At most 3 tries in a 90 s
   budget, then the plain error; 30 s of stable play starts the count over, and a new item starts fresh.
-- **Plex transcode sessions are stopped.** The player notes the session uuid from the playlist it
-  resolved (`/api/v1/proxy/plex/video/:/transcode/universal/session/<uuid>/…` on this backend only,
-  `PlexSession.uuidOf`; a client id in a query string owns nothing) and, when its video is left, ends,
-  stops, or the service is destroyed, asks `GET /api/v1/proxy/plex/video/:/transcode/universal/stop?session=<uuid>`
-  (`plex-session-stop`), as the web's `plexHlsSessionCleanup.js` does.
-- **Mobile quality, only on a metered link.** On a metered network a Plex video is asked for at 720p
-  and 4000 kbps (`maxResolution`, `maxVideoBitrate`, shared/contracts/media/playbackQuality.mjs): a
-  stream mint gets the parameters, a direct file part is minted as a capped stream (HLS) instead, since
-  any cap makes the server transcode. On any other link nothing is added and the server keeps direct
-  play (`QualityParams`, from `KeepStore`'s metered signal, sent as `metered` on `resolve`). Audio is
-  never capped. Resume and progress for video are as built (a 5 s step back; the progress reporter's
-  debug guard).
+- **Stream sessions are released.** Every stream request carries its own `streamSession` id
+  (`StreamSessions`). When its item is left, ends or stops, or the service is destroyed, the phone
+  releases it (`POST /api/v1/stream/release`, payload op `stream-release`); home stops the
+  transcode, and any later fetch for that session answers 410 at once. A 410 makes the phone
+  ask for a fresh URL immediately (`__docs/reference/player/media-source-healing.md`).
+- **Video quality comes from home's settings layer** (`ContextQuality`, the sibling of the speed
+  policy; `__docs/reference/player/playback-quality.md`, "Playback context"). A video that announced
+  rungs carries its neutral quality request (`qualityRequest`, `/api/v1/stream/<id>?quality=auto&session=…`,
+  built by the payload's `StreamUrls.forQuality`). When the video starts, the last quality home gave
+  for its collection applies at once (`SettingsCache`, `playback-settings.json`, rate and quality per
+  collection), then home's answer (the same `playback-settings` GET the speed uses; one GET serves
+  both). Applying a quality swaps the item in place at its position (`QueueController.replaceNow`)
+  at that request with `quality=<id>` and a new stream session, and releases the old session; `auto`
+  goes back to the queue's own address (`QualityRequests`). The next video is pre-swapped in the
+  queue from the cache, so it usually starts at the right quality with no swap. A metered link sends
+  `network=metered` on the settings GET and home's `ceilings.metered` caps the quality there; the
+  payload no longer rewrites any address. Audio is never given a quality request.
+- **The Quality sheet.** Now playing's ⋮ sheet has a **Quality** row for this phone's video when it
+  announced a rung or audio only ("720p · cellular limit"). The sheet lists **Auto** ("Best: 1080p"),
+  each announced rung high to low (a 720p item shows no 1080) and **Audio only**; the current pick is
+  checked and the heading says why it is that (set for this course, cellular limit, your default).
+  A pick applies now and is posted as the collection's choice (`playback-choice` with `quality`,
+  `POST /api/v1/playback-settings/choice`, scope `collection`); the next episode of the course starts
+  at it. The fullscreen settings button ("Settings: quality, speed") opens the same ⋮ sheet.
+- **Audio only** plays the video's sound (the stream route's `quality=audio`) with the art: no picture
+  surface, no picture-in-picture, and fullscreen ends. The queue still treats it as a video.
+- **The quality badge.** Beside the time left, when the video plays below the best it announced: the
+  decoded frame's rung ("240p"), "Audio only", "720p · cellular" when the metered ceiling holds it, and
+  "480p ↓" after an automatic step down. Nothing at its best (a 720p item playing 720p). A tap opens the
+  Quality sheet. Fullscreen shows it in the top corner, fading to a dot after 5 s (its words come back
+  with the controls). Queue rows of a video set below its best say so ("Episode 3 · 480p").
+- **Automatic steps** (`DeliveryWatch`, home's `POST /api/v1/playback-settings/step`). The service
+  measures delivery for a video that can change quality: stalls (buffering while playing, after the
+  first READY, not within 5 s of the start or a seek, with the buffer ahead and its growth), and the
+  buffer ahead every 2 s. Three stalls in a minute, or the buffer draining from above 20 s to under
+  8 s within 30 s while playing, asks home (`quality-step`, at most once per 15 s) with that evidence
+  and the rate played; home decides with the shared ladder (at the playback rate: keeping up at 2×
+  means twice the delivery). `autoAdjust` from the settings answer: `off` never asks, `down` steps down
+  only, `both` also asks every 30 s of stable delivery after a step down and steps back up toward the
+  item's quality. A step goes one announced rung at a time, never below 480 (or the person's own lower
+  pick), never to audio, with home's dwell and per-play cap. It is for this play only: never posted,
+  never cached. After a step down the sheet says "stepped down: slow connection" and offers **Keep
+  720p** first: auto-adjust is off for this video and it goes back to its own quality.
 - **The picture-in-picture window never outlives its video.** Reopening the app while the window
   floats (the launcher or an in-app intent reaches Now playing, which is `singleTask`) replaces the
   window with the full screen and keeps the video playing (`VideoLifecycle.reopenLeavesPip`; the stop

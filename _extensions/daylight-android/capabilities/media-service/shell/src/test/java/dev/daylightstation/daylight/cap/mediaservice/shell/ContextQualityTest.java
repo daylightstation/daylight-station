@@ -189,4 +189,75 @@ public class ContextQualityTest {
         assertNull(ContextQuality.qualityId("4k"));
         assertNull(ContextQuality.qualityId(null));
     }
+
+    @Test public void thePayloadsReplyIsReadIntoAnAnswer() {
+        ContextQuality.Answer a = ContextQuality.Answer.parse("{\"ok\":true,\"rate\":1,\"quality\":\"720\",\"qualitySource\":\"ceiling\","
+                + "\"capped\":true,\"resolved\":true,\"autoAdjust\":\"both\",\"options\":[\"auto\",\"1080\",\"720\",\"480\",\"audio\"],"
+                + "\"formats\":{\"720\":\"dash\"},\"best\":\"1080\"}");
+        assertEquals("720", a.quality);
+        assertEquals("ceiling", a.source);
+        assertEquals("both", a.autoAdjust);
+        assertTrue(a.capped);
+        assertEquals("1080", a.best);
+        assertEquals("dash", a.formats.get("720"));
+        assertEquals(Arrays.asList("auto", "1080", "720", "480", "audio"), a.options);
+        assertTrue(a.choosable());
+    }
+
+    @Test public void noAnswer_anUnfoundItem_andNoBestFallBack() {
+        assertNull(ContextQuality.Answer.parse("{\"ok\":false}"));
+        assertNull(ContextQuality.Answer.parse("{\"ok\":true,\"resolved\":false,\"quality\":\"auto\"}"));
+        assertNull(ContextQuality.Answer.parse("not json"));
+        ContextQuality.Answer a = ContextQuality.Answer.parse("{\"ok\":true,\"quality\":\"auto\",\"options\":[\"auto\",\"480\",\"240\"]}");
+        assertEquals("480", a.best);
+        assertEquals("down", a.autoAdjust);
+        assertFalse(ContextQuality.Answer.parse("{\"ok\":true,\"quality\":\"auto\",\"options\":[\"auto\"]}").choosable());
+    }
+
+    @Test public void anAutomaticStepPostsNothing_isSteppedDown_andKeepRestoresTheResolvedQuality() {
+        home.answer = answer("720");
+        quality.onItem(lecture("e1"));
+        settle();
+        player.position = 60_000;
+        quality.autoStep("480", "down", 1000, "720");
+        assertTrue(quality.steppedDown());
+        assertEquals(Arrays.asList(1000L), quality.stepsAt());
+        assertEquals("720", quality.keepLabelQuality());
+        quality.keep();
+        settle();
+        assertTrue(home.posts.isEmpty());
+        assertEquals("720", player.quality);
+        assertFalse(quality.steppedDown());
+        assertEquals("off", quality.autoAdjust());
+        // Further automatic steps for this item are ignored.
+        quality.autoStep("480", "down", 2000, "720");
+        assertEquals("720", player.quality);
+        // The next item adjusts again.
+        quality.onItem(new ContextSpeed.Item("e2", "", "video:album:a course", true, true));
+        settle();
+        assertEquals("down", quality.autoAdjust());
+    }
+
+    @Test public void aStepBackUpToTheItemsQualityEndsTheStep_andAPickForgetsSteps() {
+        home.answer = answer("720");
+        quality.onItem(lecture("e1"));
+        settle();
+        quality.autoStep("480", "down", 1000, "720");
+        quality.autoStep("720", "up", 200_000, "480");
+        assertFalse(quality.steppedDown());
+        assertEquals(Arrays.asList(1000L, 200_000L), quality.stepsAt());
+        quality.autoStep("480", "down", 300_000, "720");
+        quality.pick("360");
+        assertFalse(quality.steppedDown());
+        assertTrue(quality.stepsAt().isEmpty());
+    }
+
+    @Test public void keepFromAutoNamesTheRungPlayedBeforeTheStep() {
+        home.answer = answer("auto");
+        quality.onItem(lecture("e1"));
+        settle();
+        quality.autoStep("720", "down", 1, "1080"); // the frame measured 1080 under auto
+        assertTrue(quality.steppedDown());
+        assertEquals("1080", quality.keepLabelQuality());
+    }
 }

@@ -545,7 +545,7 @@ playback_context:
     libraries: {}           # plex/<id>_<name>: { playback_rate: 1.25 }
     collections: {}
   ceilings:                 # caps quality when the player reports a network
-    metered: "480"
+    metered: "720"
     devices: {}             # "<X-Daylight-Device id>": { metered: "720" }
 ```
 
@@ -606,7 +606,18 @@ GET  /api/v1/playback-settings?contentId=<source:id>&intent=&network=&listId=
 POST /api/v1/playback-settings/choice
      { contentId, intent?, listId?, scope?: collection|class, choice: { playbackRate?, quality?, autoAdjust? } }
      -> { saved: true, context, scope, values } | { saved: false, reason: no-person|item-unresolved|unknown-intent }
+POST /api/v1/playback-settings/step
+     { contentId, autoAdjust?, resolved?, current, evidence: { atMs, playbackRate?, stableSinceMs?, stalls?, samples?, seeks? }, steps? }
+     -> { action: 'step', to, direction: down|up, reason } | { action: 'hold', reason, retryInMs? }
 ```
+
+`/step` is the phone's automatic quality step (`DecideQualityStep`, the rule
+`decideQualityStep`): the phone cannot run `qualityLadder.mjs`, so it sends the
+evidence it measured, on its own clock, and home answers with the household's
+`adaptive_quality` policy and the item's announced options. It reads and writes
+no preference, and logs `playback.delivery.deficit` and `playback.quality.step`.
+The phone's side (the sheet, the badge, Keep) is in
+`__docs/reference/android/phone.md`, `media-service`.
 
 Neither answer names the person. A malformed `contentId`, value, scope or
 empty choice is HTTP 400, and so is a `listId` that is not a string of at most

@@ -52,6 +52,11 @@ final class Track {
     JSONObject series;
     /** The quality ids home announced for it, in its order ("auto", "720", …, "audio"); empty when it said none. */
     java.util.List<String> qualityOptions = java.util.Collections.emptyList();
+    /**
+     * The neutral stream request for this video at quality {@code auto} (StreamUrls.forQuality), when it announced
+     * rungs; the shell swaps its {@code quality} for the one that applies. "" otherwise. Set per play, not copied.
+     */
+    String qualityRequest = "";
     /** The audio-only stream's format when home offers one ("hls", "mp3"), "" otherwise. */
     String audioFormat = "";
 
@@ -70,17 +75,6 @@ final class Track {
         this.listId = listId;
         this.durationMs = durationMs;
         this.fileVersion = fileVersion == null ? "" : fileVersion;
-    }
-
-    /** This track at another stream address (a capped mint on a metered link): HLS, a video, everything else kept. */
-    Track withHlsUrl(String newUrl) {
-        Track t = new Track(id, newUrl, title, artist, album, artUrl, listId, durationMs, fileVersion).longForm(longForm).text(textKind);
-        t.shareJob = shareJob;
-        t.lastPlayedAtMs = lastPlayedAtMs;
-        t.series = series;
-        t.qualityOptions = qualityOptions;
-        t.audioFormat = audioFormat;
-        return t.video("hls_video");
     }
 
     /** A copy of this track, everything kept (to change a copy's fields, never a shared track's). */
@@ -227,6 +221,10 @@ final class Track {
         if (series != null) o.put("series", series);
         // A neutral stream request: the shell names a stream session on it and releases it on leave (spec S4).
         if (StreamUrls.isStreamRequest(url)) o.put("streamRequest", true);
+        if (!qualityRequest.isEmpty()) {
+            o.put("qualityRequest", qualityRequest);
+            o.put("qualityOptions", new org.json.JSONArray(qualityOptions));
+        }
         return o;
     }
 }
