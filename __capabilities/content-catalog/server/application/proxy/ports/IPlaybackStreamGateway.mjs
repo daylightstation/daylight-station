@@ -3,6 +3,8 @@
  *
  * mint({ contentId, quality, playbackRate?, startSec?, streamSessionId?, session?, caps?, tracks? })
  *   -> { kind: 'found', url, streamSessionId, deliveredQuality }
+ *    | { kind: 'found', document: { contentType, body }, streamSessionId, deliveredQuality }
+ *      (a manifest the source minted itself, answered as the response body: YouTube's DASH)
  *    | { kind: 'unsupported' } | { kind: 'not_found', reason } | { kind: 'transient', reason }
  *
  * `quality` is a ladder id, 'auto' or 'audio' (`#shared/contracts/media/playbackQuality.mjs`);

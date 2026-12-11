@@ -1,6 +1,7 @@
 // __backend/src/1_adapters/content/media/youtube/YouTubeAdapter.mjs
 
 import { HttpClient } from '#system/services/HttpClient.mjs';
+import { bestAudioStream, isMirrorStream, youtubeLadder } from './youtubeFormats.mjs';
 
 const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const PIPED_TIMEOUT_MS = 5000;
@@ -34,14 +35,7 @@ export class YouTubeAdapter {
    * also on Odysee (its URL on player.odycdn.com, which refuses other players with a 401).
    */
   static isMirrorStream(stream) {
-    if (!stream || typeof stream !== 'object') return true;
-    if (String(stream.quality ?? '').toUpperCase() === 'LBRY') return true;
-    try {
-      const host = new URL(String(stream.url ?? '')).hostname;
-      return /(^|\.)odycdn\.com$|(^|\.)odysee\.com$|(^|\.)lbry\.(com|tv)$/i.test(host);
-    } catch {
-      return false;
-    }
+    return isMirrorStream(stream);
   }
 
   /**
@@ -71,6 +65,23 @@ export class YouTubeAdapter {
       thumbnailUrl: data.thumbnailUrl || null,
       duration: data.duration || null,
     };
+  }
+
+  /**
+   * The video's formats as the quality ladder (youtubeFormats.youtubeLadder), from the same
+   * cached Piped lookup as getStreamInfo: after a play resolved the video it costs nothing.
+   * Null when Piped cannot answer.
+   */
+  async getLadder(videoId) {
+    const data = await this.#streamData(videoId);
+    return data ? youtubeLadder(data) : null;
+  }
+
+  /** The ladder from the cache alone, or null: never a lookup (queue rows, synchronous describers). */
+  peekLadder(videoId) {
+    if (!videoId) return null;
+    const data = this.#getFromCache(`stream:${videoId}`);
+    return data ? youtubeLadder(data) : null;
   }
 
   /** The raw Piped `/streams/<id>` answer (cached, behind the circuit breaker), or null. */
@@ -282,30 +293,7 @@ export class YouTubeAdapter {
   }
 
   #findBestAudioStream(streams) {
-    // Prefer ORIGINAL track over DUBBED, then mp4, highest bitrate
-    const mp4Audio = streams.filter(s => s.mimeType?.startsWith('audio/mp4'));
-
-    // 1. ORIGINAL track (best bitrate)
-    const original = mp4Audio
-      .filter(s => s.audioTrackType === 'ORIGINAL')
-      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-    if (original.length > 0) return original[0];
-
-    // 2. English track (any type)
-    const english = mp4Audio
-      .filter(s => s.audioTrackLocale?.startsWith('en'))
-      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-    if (english.length > 0) return english[0];
-
-    // 3. Streams without track metadata (single-language videos)
-    const untagged = mp4Audio
-      .filter(s => !s.audioTrackType)
-      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-    if (untagged.length > 0) return untagged[0];
-
-    // 4. Any mp4 audio, highest bitrate
-    const sorted = mp4Audio.sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-    return sorted[0] || streams[0] || null;
+    return bestAudioStream(streams) || streams[0] || null;
   }
 
   // ======================================================================

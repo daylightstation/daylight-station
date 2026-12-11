@@ -29,6 +29,15 @@ describe('GET /api/v1/stream/:contentId', () => {
     expect(mintStream).toHaveBeenCalledWith('41', { quality: '240', streamSessionId: 'abcd-1234-efgh' });
   });
 
+  it('answers a manifest the source minted itself, uncached, with what it delivers', async () => {
+    const mintStream = vi.fn(async () => ({ kind: 'found', document: { contentType: 'application/dash+xml', body: '<MPD/>' }, streamSessionId: null, deliveredQuality: '720' }));
+    const res = await request(app(mintStream)).get('/api/v1/stream/plex:41?quality=720').expect(200);
+    expect(res.headers['content-type']).toMatch(/^application\/dash\+xml/);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['x-delivered-quality']).toBe('720');
+    expect(res.text).toBe('<MPD/>');
+  });
+
   it('reads start, rate, session and the web ladder caps', async () => {
     const mintStream = found();
     await request(app(mintStream)).get('/api/v1/stream/plex:41?start=300&rate=2&session=phone-1&maxResolution=720&maxVideoBitrate=4000&adaptive=false').expect(302);

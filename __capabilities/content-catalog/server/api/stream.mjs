@@ -3,7 +3,8 @@
  *
  * "This item, at this quality, with this stream session": the one place a player asks for
  * a stream, for a first play, a person's pick, an automatic step or a released session.
- * It answers a redirect to the stream the item's source minted.
+ * It answers a redirect to the stream the item's source minted, or the manifest itself when
+ * the source minted a document (YouTube's one-rung DASH manifest).
  *
  * Shares /api/v1/stream with the singalong, readalong and ambient routes, so it answers
  * only a first segment shaped like a content id (`source:...`) and passes anything else on.
@@ -83,6 +84,13 @@ export function createNeutralStreamRouter({ mintPlaybackStream, releaseStreamSes
     if (result.kind === 'found') {
       if (result.streamSessionId) res.set('X-Stream-Session', result.streamSessionId);
       if (result.deliveredQuality) res.set('X-Delivered-Quality', result.deliveredQuality);
+      // A source may answer the stream's manifest itself (YouTube's one-rung DASH manifest):
+      // it is minted per request, so it is never cached.
+      if (result.document && typeof result.document.body === 'string') {
+        res.set('Cache-Control', 'no-store');
+        res.type(result.document.contentType || 'application/octet-stream');
+        return res.send(result.document.body);
+      }
       return res.redirect(result.url);
     }
     // A failure reaching the source is not "this item does not exist": say try again,

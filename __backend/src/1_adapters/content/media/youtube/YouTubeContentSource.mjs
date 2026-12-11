@@ -2,6 +2,25 @@ import { Item, PlayableItem, ListableItem } from "../../../../../../__capabiliti
 import { YouTubeVideoId } from "../../../../../../__capabilities/content-catalog/server/domain/value-objects/YouTubeVideoId.mjs";
 import { encodeStreamUrl } from "../../../../../../__capabilities/playback/server/domain/streamUrlCodec.mjs";
 import { wholeMediaTimeline } from "../../../../../../__capabilities/content-catalog/server/items.mjs";
+import { normalizePlaybackQuality } from '#shared/contracts/media/playbackQuality.mjs';
+import { muxedRung, pickYouTubeRung, youtubeDashManifest, youtubeQualityOptions } from './youtubeFormats.mjs';
+
+/** The household's stream proxy for a remote URL (publicResourceUrl's `stream-proxy`). */
+const proxyStreamUrl = (src, profile = null) => {
+  const query = new URLSearchParams({ src });
+  if (profile) query.set('profile', profile);
+  return `/api/v1/proxy/stream?${query.toString()}`;
+};
+const DASH_MIME = 'application/dash+xml';
+
+/** The video id of `youtube:<id>` / `<id>`, or null for a list or anything malformed. */
+function videoIdOf(id) {
+  if (youtubeListRef(id)) return null;
+  try { return new YouTubeVideoId(String(id ?? '').replace(/^youtube:/, '').trim()).value; } catch { return null; }
+}
+
+/** An item resolved to Piped's proxied stream (not a fetched file, a yt-dlp stream or the embed). */
+const isPipedStream = (item) => item?.mediaUrl?.kind === 'stream-proxy' && item?.metadata?.strategy === 'piped';
 
 /**
  * A playlist worth playing: a person's list (`PL…`) or an album (`OLAK5uy_…`). Mixes and radio
@@ -146,6 +165,7 @@ export class YouTubeContentSource {
       title: info.title || null,
       thumbnail: info.thumbnailUrl || null,
       duration: info.duration ?? null,
+      extra: { strategy: 'piped' },
     });
   }
 
@@ -235,8 +255,84 @@ export class YouTubeContentSource {
     }));
   }
 
-  /** Timeline origins: a resolved stream of the whole video starts at zero; the embed (a web page) has none. */
-  describePlayback(item) { return wholeMediaTimeline(item); }
+  /**
+   * Timeline origins: a resolved stream of the whole video starts at zero; the embed (a web
+   * page) has none. A play that asks for a rung, audio only or a resolution cap on a Piped
+   * stream is the neutral stream request instead (`/api/v1/stream/youtube:<id>`, a one-rung
+   * DASH manifest; PlayResponseService appends the quality), when the video's formats are
+   * known (the play's own lookup filled the cache) and can honour it. Whole timeline either way.
+   */
+  describePlayback(item, quality = {}) {
+    const timeline = wholeMediaTimeline(item);
+    const videoId = isPipedStream(item) ? videoIdOf(item.id) : null;
+    if (!videoId) return timeline;
+    let asked;
+    try { asked = normalizePlaybackQuality(quality ?? {}); } catch { return timeline; }
+    const pick = pickYouTubeRung(this.#piped?.peekLadder?.(videoId) ?? null, asked);
+    if (pick.kind !== 'rung' && pick.kind !== 'audio') return timeline;
+    const mediaType = 'dash_video';
+    return { mediaUrl: `/api/v1/stream/youtube:${videoId}`, mediaType, format: mediaType, ...timeline };
+  }
+
+  /**
+   * What a video announces (spec S5): `auto`, each rung its DASH formats fill (to 1080p),
+   * and audio only (`youtubeQualityOptions`). A video resolved through Piped reads its formats
+   * from the lookup that resolved it (cached); an unresolved queue row only from the cache,
+   * so a 50-video list never costs 50 lookups. A fetched file, a yt-dlp stream and the embed
+   * play as they are: `auto` only.
+   */
+  async qualityOptions(item) {
+    const videoId = videoIdOf(item?.id);
+    if (!videoId || !this.#piped || item?.mediaType !== 'video') return [{ id: 'auto' }];
+    if (item.metadata?.localFile || (item.mediaUrl && !isPipedStream(item))) return [{ id: 'auto' }];
+    try {
+      const ladder = item.mediaUrl ? await this.#piped.getLadder?.(videoId) : this.#piped.peekLadder?.(videoId);
+      return youtubeQualityOptions(ladder ?? null);
+    } catch (e) {
+      this.#logger.warn?.('youtube.quality-options.failed', { videoId, error: e.message });
+      return [{ id: 'auto' }];
+    }
+  }
+
+  /**
+   * The neutral stream request (spec S1). `auto` with no cap is today's play: the fetched
+   * file, else the muxed stream through the proxy. A rung (or a `maxResolution` cap) is a
+   * one-rung DASH manifest of the picture-only stream at or below it plus the sound;
+   * `audio` is the manifest of the sound alone. The manifest is answered as a document
+   * (`document`), its streams through the proxy. A fetched file plays as it is ('source').
+   */
+  async mintStream(localId, { quality = 'auto', caps = {} } = {}) {
+    const videoId = videoIdOf(localId);
+    if (!videoId) return { kind: 'not_found', reason: 'not-a-video' };
+    const item = await this.getItem(videoId);
+    if (!item || item.mediaType === 'webview') return { kind: 'not_found', reason: 'embed-only' };
+    if (item.metadata?.localFile) return { kind: 'found', url: item.mediaUrl, streamSessionId: null, deliveredQuality: 'source' };
+    const ladder = isPipedStream(item) ? await this.#piped?.getLadder?.(videoId) ?? null : null;
+    const pick = pickYouTubeRung(ladder, { quality, maxResolution: caps?.maxResolution ?? null });
+    if (pick.kind === 'none') return { kind: 'not_found', reason: pick.reason };
+    if (pick.kind === 'auto') {
+      const url = item.mediaUrl?.kind === 'stream-proxy' ? proxyStreamUrl(item.mediaUrl.sourceUrl, item.mediaUrl.profile) : item.mediaUrl;
+      if (typeof url !== 'string' || !url) return { kind: 'not_found', reason: 'no-url' };
+      return { kind: 'found', url, streamSessionId: null, deliveredQuality: (ladder && muxedRung(ladder)) || 'source' };
+    }
+    const body = youtubeDashManifest({
+      video: pick.kind === 'rung' ? pick.video : null,
+      audio: pick.audio,
+      duration: ladder.duration ?? item.duration,
+      proxyUrl: (src) => proxyStreamUrl(src),
+    });
+    this.#logger.info?.('youtube.stream.dash', {
+      videoId, quality, maxResolution: caps?.maxResolution ?? null,
+      delivered: pick.kind === 'rung' ? pick.id : 'audio',
+      videoItag: pick.video?.itag ?? null, videoCodec: pick.video?.codec ?? null, audioItag: pick.audio?.itag ?? null,
+    });
+    return {
+      kind: 'found',
+      document: { contentType: DASH_MIME, body },
+      streamSessionId: null,
+      deliveredQuality: pick.kind === 'rung' ? pick.id : 'audio',
+    };
+  }
 
   /**
    * Text search through Piped. Explicit only: YouTube is the whole internet,
