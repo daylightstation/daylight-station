@@ -25,6 +25,13 @@ export class IContentCatalogGateway {
   search() { throw new Error('search must be implemented'); }
   progressNamespace() { throw new Error('progressNamespace must be implemented'); }
   describeItem() { throw new Error('describeItem must be implemented'); }
+  /**
+   * Optional provider capability: qualityOptions(item, resolution) -> [{ id, format? }].
+   * The qualities this item can be played at, best first: 'auto', then ladder rungs
+   * (`#shared/contracts/media/playbackQuality.mjs`), then 'audio' when a sound-only
+   * stream exists. A source that does not announce answers [{ id: 'auto' }].
+   */
+  async qualityOptions() { return [{ id: 'auto' }]; }
 }
 
 export function assertContentCatalogGateway(catalog) {

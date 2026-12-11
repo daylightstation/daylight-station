@@ -267,6 +267,12 @@ export class RegistryContentCatalogGateway extends IContentCatalogGateway {
     return this.#source(resolution)?.audioListPage?.(page) ?? null;
   }
 
+  /** The item's announced quality options; a source without the hook offers only 'auto'. */
+  async qualityOptions(item, resolution) {
+    const options = await this.#source(resolution)?.qualityOptions?.(item, resolution);
+    return Array.isArray(options) && options.length ? options : [{ id: 'auto' }];
+  }
+
   async audioRendition(item) {
     const resolution = this.resolve(item.id);
     const source = resolution && this.#source(resolution);

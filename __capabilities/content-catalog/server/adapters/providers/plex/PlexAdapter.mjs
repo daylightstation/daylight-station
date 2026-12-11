@@ -6,7 +6,8 @@ import { ContentCategory } from "../../../domain/value-objects/ContentCategory.m
 import { PlexClient } from "./PlexClient.mjs";
 import { InfrastructureError } from '#system/utils/errors/index.mjs';
 import { subtitleKind } from '#shared/contracts/media/subtitles.mjs';
-import { resolveTranscodeCaps, transcodeDimensions, buildClientProfileExtra, canDirectPlayH264, canDirectStreamVideo, needsAudioDownmix, expectedConversion } from "./transcodeProfile.mjs";
+import { QUALITY_RUNGS, qualityRung, rungOfFrame } from '#shared/contracts/media/playbackQuality.mjs';
+import { DEFAULT_MAX_RESOLUTION, resolveTranscodeCaps, transcodeDimensions, buildClientProfileExtra, canDirectPlayH264, canDirectStreamVideo, needsAudioDownmix, expectedConversion } from "./transcodeProfile.mjs";
 
 /**
  * Characters that may appear unescaped in a Plex session identifier.
@@ -19,6 +20,9 @@ import { resolveTranscodeCaps, transcodeDimensions, buildClientProfileExtra, can
  * truncates it at that point, taking every later parameter with it.
  */
 const PLEX_SESSION_UNSAFE = /[^A-Za-z0-9._~:-]+/g;
+
+/** Audio only on a video is an HLS audio stream from Plex's music transcoder (see `_buildAudioOnlyUrl`). */
+const PLEX_AUDIO_ONLY_FORMAT = 'hls';
 
 /** Keep identifiers short enough that no upstream truncates them for us. */
 const PLEX_SESSION_MAX_LENGTH = 96;
@@ -2777,6 +2781,29 @@ export class PlexAdapter {
    * @param {Object} [opts] - Same shape as loadMediaUrl opts
    * @returns {Promise<{ url: string|null, reason?: string }>}
    */
+  /**
+   * The qualities this item can be played at (spec S5 "Announcing"), from the
+   * metadata already in hand. A video offers auto, every transcodable rung no
+   * higher than its own frame (and never above DEFAULT_MAX_RESOLUTION), and
+   * audio only when it carries a sound track. Anything else offers auto.
+   */
+  qualityOptions(item) {
+    const raw = item?.metadata ?? item;
+    const mediaType = item?.mediaType ?? this._determineMediaType(raw?.type);
+    if (!['video', 'hls_video', 'dash_video'].includes(mediaType)) return [{ id: 'auto' }];
+    const media = raw?.Media?.[0];
+    const sourceRung = rungOfFrame(media?.width, media?.height) ?? DEFAULT_MAX_RESOLUTION;
+    const top = Math.min(qualityRung(sourceRung).height, qualityRung(DEFAULT_MAX_RESOLUTION).height);
+    const rungs = QUALITY_RUNGS
+      .filter((rung) => rung.maxVideoBitrate != null && rung.height <= top)
+      .map((rung) => ({ id: rung.id, format: this.protocol }));
+    return [
+      { id: 'auto' },
+      ...rungs,
+      ...(this.#audioPart(raw) ? [{ id: 'audio', format: PLEX_AUDIO_ONLY_FORMAT }] : []),
+    ];
+  }
+
   describePlayback(item, quality = {}) {
     // Native originals and the current DASH / zero-offset HLS streams expose
     // the full content timeline. Resume seeks do not move either origin.

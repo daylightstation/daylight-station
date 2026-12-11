@@ -224,6 +224,12 @@ export class FileAdapter extends IContentSource {
     return resolveFileAudioSource(this.mediaBasePath, item.metadata?.filePath);
   }
 
+  /** A file plays as it is; a video with a sound track also offers audio only (the mp3 rendition). */
+  async qualityOptions(item) {
+    const rendition = await this.audioRendition(item);
+    return rendition ? [{ id: 'auto' }, { id: 'audio', format: rendition.format }] : [{ id: 'auto' }];
+  }
+
   async audioRendition(item) {
     if (!await this.audioSource(item)) return null;
     return { mediaUrl: `${item.mediaUrl}?stream=audio`, format: 'mp3' };
