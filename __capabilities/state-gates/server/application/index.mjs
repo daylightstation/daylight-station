@@ -7,3 +7,5 @@ export { IStateGatesTransitionRepository } from "./ports/IStateGatesTransitionRe
 export { IStateGatesEventPublisher } from "./ports/IStateGatesEventPublisher.mjs";
 export { IStateGatesAdministrationAuthorizer } from "./ports/IStateGatesAdministrationAuthorizer.mjs";
 export * from "./usecases/index.mjs";
+export { IParentCodeVerifier } from "./ports/IParentCodeVerifier.mjs";
+export { IParentDirectory } from "./ports/IParentDirectory.mjs";

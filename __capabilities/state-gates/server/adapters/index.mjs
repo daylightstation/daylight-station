@@ -7,3 +7,5 @@ export { StateGatesEventBusPublisher } from "./eventbus/StateGatesEventBusPublis
 export { RoleStateGatesAdministrationAuthorizer } from "./auth/RoleStateGatesAdministrationAuthorizer.mjs";
 export { AuthenticatedStateGatesIngress } from "./ingress/AuthenticatedStateGatesIngress.mjs";
 export { HttpStateGatesIdentityAdapter } from "./ingress/HttpStateGatesIdentityAdapter.mjs";
+export { TotpParentCodeVerifier } from "./parent-code/TotpParentCodeVerifier.mjs";
+export { ProfileParentDirectory } from "./parent-code/ProfileParentDirectory.mjs";

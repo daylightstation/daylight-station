@@ -115,14 +115,17 @@ export function PianoMenu() {
   };
 
   const openPassage = (userId, scoreId, passageId, { mode } = {}) => {
-    // Tapping a child's card IS picking that child: their progress,
-    // their credit (owner-requested 2026-07-28).
-    if (userId) setCurrentUser(userId);
-    if (curfew || pending) return; // the door the 2026-09-01 escape used
+    const blocked = curfew || pending; // the door the 2026-09-01 escape used
     // A passage opens Learn on it; an all-Gold piece opens Polish (ready, not started).
     const query = passageId ? `?learnPassage=${encodeURIComponent(passageId)}` : mode ? `?mode=${encodeURIComponent(mode)}` : '';
     // Encoded per path segment: an id with # or ? would otherwise cut the route short.
-    navigate(`${basePath}/sheetmusic/${scoreViewPath(scoreId)}${query}`);
+    const go = () => navigate(`${basePath}/sheetmusic/${scoreViewPath(scoreId)}${query}`);
+    // Tapping a child's card IS picking that child: their progress,
+    // their credit (owner-requested 2026-07-28). A parent's card asks for the
+    // parent code first, and opens only once it is entered.
+    if (userId && setCurrentUser(userId, { then: blocked ? null : go }) === false) return;
+    if (blocked) return;
+    go();
   };
   const desk = (
     <PianoHomeDesk
@@ -130,11 +133,15 @@ export function PianoMenu() {
       courseAccess={config.courseAccess}
       onOpenPassage={openPassage}
       onOpenCourse={(userId, courseId, lessonId) => {
-        if (userId) setCurrentUser(userId);
-        if (curfew || pending) return;
-        // Straight into the lesson the card shows; the course page when that cannot resolve.
-        if (lessonId && openPianoCourseLesson({ courseId, lessonId, basePath, navigate })) return;
-        navigate(`${basePath}/videos/${String(courseId).replace(/^plex:/, '')}`);
+        const blocked = curfew || pending;
+        const go = () => {
+          // Straight into the lesson the card shows; the course page when that cannot resolve.
+          if (lessonId && openPianoCourseLesson({ courseId, lessonId, basePath, navigate })) return;
+          navigate(`${basePath}/videos/${String(courseId).replace(/^plex:/, '')}`);
+        };
+        if (userId && setCurrentUser(userId, { then: blocked ? null : go }) === false) return;
+        if (blocked) return;
+        go();
       }}
     />
   );

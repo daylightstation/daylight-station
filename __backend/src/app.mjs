@@ -1781,6 +1781,17 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       'kiosk-friction-tracker': kioskFrictionStateGatesPrincipal,
       approvals: approvalsStateGatesPrincipal,
     },
+    // The parent code (six digits from the parent's authenticator) is the
+    // household tablet's: the same TOTP secret, kept in the daylight-android
+    // household auth as placeholders.tablet_totp_secret (Infisical-backed). Read
+    // on every check, never logged or returned. A parent is a profile with
+    // type owner or a parent role (ProfileParentDirectory).
+    parentCode: {
+      loadSecret: (id) => configService.getHouseholdAuth('daylight-android', id)?.placeholders?.tablet_totp_secret ?? null,
+      listUserIds: (id) => (configService.getHouseholdUsers(id) ?? [])
+        .map((u) => (typeof u === 'string' ? u : (u?.username ?? u?.userId ?? u?.id))).filter(Boolean),
+      getProfile: (userId) => userService.getProfile(userId),
+    },
     logger: rootLogger,
   });
   // Parent approvals: a kiosk asks (POST /api/v1/approvals/requests), each

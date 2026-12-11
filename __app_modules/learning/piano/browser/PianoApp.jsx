@@ -132,8 +132,9 @@ export function KioskLaunchListener() {
     setPlaying(false);
     setVideoActive(false);
     sendPanic?.();
-    setCurrentUser(learnerId);
-    openPianoCourseLesson({ courseId, lessonId, basePath, navigate });
+    // A launch command naming a parent asks for the parent code like any other pick.
+    const go = () => openPianoCourseLesson({ courseId, lessonId, basePath, navigate });
+    if (setCurrentUser(learnerId, { then: go }) !== false) go();
   }, [basePath, navigate, sendPanic, setCurrentUser, setPlaying, setVideoActive]);
   useKioskLaunchCommand({ onPianoOpen, onPianoCourseOpen });
   return null;
