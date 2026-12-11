@@ -107,7 +107,35 @@ public class AttentionRendererTest {
         AttentionRenderer.Plan approval = AttentionRenderer.plan(new Attention("full-screen", "none", "default", 0, false, true), SAVING);
         assertEquals("full-screen", approval.rendered);
         assertNull(approval.reason);
-        assertEquals("wake", AttentionRenderer.plan(new Attention("wake", "none", "default", 0, false, true), SAVING).rendered);
+        assertEquals("full-screen", AttentionRenderer.plan(new Attention("wake", "none", "default", 0, false, true), SAVING).rendered);
+    }
+
+    /** An approval request always asks to open full screen; other pushes keep what they asked. */
+    @Test public void anApprovalRequestOpensFullScreenWhateverLevelItAsked() {
+        for (String level : Attention.LEVELS) {
+            AttentionRenderer.Plan p = AttentionRenderer.plan(new Attention(level, "none", "default", 0, false, true), OPEN);
+            assertTrue(level, p.fullScreen());
+            assertEquals("the ack still says what home asked", level, p.requested);
+            assertEquals(level, AttentionRenderer.plan(ask(level, "none", false), OPEN).rendered);
+        }
+    }
+
+    /** Without the grant (off by default for new installs on Android 14+) it is a heads-up, and says why. */
+    @Test public void anApprovalWithoutTheFullScreenGrantIsHeadsUp() {
+        AttentionRenderer.Plan p = AttentionRenderer.plan(new Attention("full-screen", "double", "default", 0, false, true),
+                device("full-screen", false, false, false));
+        assertFalse(p.fullScreen());
+        assertEquals("heads-up", p.rendered);
+        assertEquals("fsi_not_granted", p.reason);
+    }
+
+    /** The person's own limits still hold: the device maximum and Do Not Disturb. */
+    @Test public void anApprovalStillKeepsTheDeviceMaximumAndDoNotDisturb() {
+        Attention approval = new Attention("passive", "none", "default", 0, false, true);
+        assertEquals("wake", AttentionRenderer.plan(approval, device("wake", true, false, false)).rendered);
+        AttentionRenderer.Plan dnd = AttentionRenderer.plan(approval, device("full-screen", true, true, false));
+        assertEquals("heads-up", dnd.rendered);
+        assertEquals("dnd", dnd.reason);
     }
 
     @Test public void theDeviceMaximumIsReportedBeforeEconomy() {

@@ -5434,7 +5434,10 @@ it was lowered), and the backend's `notification.android.connected`,
 Each push asks for a level and may name a vibration (`attention`, in
 `__docs/reference/notifications/push-standard.md`). `AttentionRenderer` decides what
 this phone shows, before anything is posted, lowering in this order and keeping the
-first reason for the ack:
+first reason for the ack. An approval request (`category: approval`) is first raised to
+`full-screen`, whatever level it asked (the ack's `requested` still says what home
+asked), so it opens over the lock screen like an incoming call; the rows below still
+lower it:
 
 | Asked | Shown | Ack reason |
 |---|---|---|
@@ -5468,8 +5471,15 @@ default terms, up to three presets, what the Options sheet offers, the item, the
 deny-message rule and when it runs out) is a parent approval
 ([Parent approvals](../state-gates/approvals.md)). The card shows Approve, Options
 and Deny (an inline reply when a message is optional or required); the full-screen
-view shows every approval action as a button. A press asks for unlock when the
-request needs it, builds the decision `{decision, terms, message}`
+view (`AttentionActivity`, the push's full-screen intent: shown when locked, it turns
+the screen on) shows the request and every approval action as a button. Android opens it
+only when the screen is off or locked; on a phone in use the same push is a heads-up
+card, and without the "Full-screen alerts" grant (off by default for new installs on
+Android 14 and later) it is always one. A press dismisses the lock screen first only
+for a `low`-tier approval whose request needs it (`ApprovalActivity.unlocksFirst`): a
+deny never asks, and a `high`-tier approval's fingerprint prompt runs over the lock
+screen instead. Answering or Close closes the view; the card stays in the tray until
+home takes the answer. A press builds the decision `{decision, terms, message}`
 (`ApprovalDecision`), signs an `approval:decide` statement over it and posts it to
 `/api/v1/notifications/actions` (`ApprovalPresser`). Approving signs with the device
 key on a `low` tier and the biometric key on a `high` tier (never the device key

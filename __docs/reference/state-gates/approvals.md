@@ -86,11 +86,11 @@ there are no types and every raise answers `UNKNOWN_TYPE`.
 | `.quorum` | no, 1 | Distinct approvals needed; at most the number of approvers |
 | `.escalate_after` | no | ISO duration; ask the next approver after it. Without it everyone is asked at once |
 | `.tier` | no, `low` | `low`: the device key signs. `high`: the biometric key signs an approval; a deny is signed by the device key on either tier |
-| `.requires_unlock` | no, true | The phone asks for unlock before signing |
+| `.requires_unlock` | no, true | The phone asks for unlock before signing a `low`-tier approval. A `high`-tier approval's fingerprint prompt runs over the lock screen instead, and a deny never asks |
 | `.expires_after` | no, `PT20M` | How long the request stays open, at most `P1D` |
 | `.on_expiry` | no, `deny` | What an unanswered request becomes (`deny`) |
 | `.deny_message` | no, `optional` | `off` (Deny is a button), `optional` or `required` (Deny is a reply, 200 characters) |
-| `.attention` | no | `{level, vibration}` as for any push; default `full-screen`, `double` |
+| `.attention` | no | `{level, vibration}` as for any push; default `full-screen`, `double`. The phone opens an approval full screen whatever level is set; Do Not Disturb, the phone's `push.attentionMax` and the Full-screen alerts grant can still lower it |
 | `.limits.open_per_subject` | no, 1 | Open requests per subject |
 | `.limits.per_day` | no | Requests per subject per local day |
 | `.conditions.default_terms` | yes | What Approve grants: `{minutes: N}` or `{until: end_of_day}` |
