@@ -1,0 +1,46 @@
+import { describe, it, expect } from 'vitest';
+import { ValidationError } from '#domains/core/errors/index.mjs';
+import {
+  CONTENT_CLASS, QUALITY_LADDER_IDS, AUTO_ADJUST, DEFAULT_INTENT,
+  contentClassOf, playbackRateOf, qualityOf, autoAdjustOf, intentIdOf,
+} from './vocabulary.mjs';
+
+describe('settings vocabulary', () => {
+  it('knows the four content classes', () => {
+    expect(Object.values(CONTENT_CLASS)).toEqual(['spoken', 'screen', 'home-video', 'music']);
+    expect(contentClassOf('spoken')).toBe('spoken');
+    expect(contentClassOf('films')).toBeNull();
+  });
+
+  it('orders the quality ladder high to low with audio last', () => {
+    expect(QUALITY_LADDER_IDS).toEqual(['2160', '1440', '1080', '720', '480', '360', '240', 'audio']);
+  });
+
+  it('accepts auto, a ladder id or a "p" suffix, and rejects anything else', () => {
+    expect(qualityOf('auto')).toBe('auto');
+    expect(qualityOf('480p')).toBe('480');
+    expect(qualityOf(240)).toBe('240');
+    expect(qualityOf('audio')).toBe('audio');
+    expect(() => qualityOf('4k')).toThrow(ValidationError);
+  });
+
+  it('clamps nothing: a rate outside 0.5-3 is refused; inside is rounded to 0.05', () => {
+    expect(playbackRateOf(2)).toBe(2);
+    expect(playbackRateOf('1.26')).toBe(1.25);
+    expect(() => playbackRateOf(4)).toThrow(ValidationError);
+    expect(() => playbackRateOf('fast')).toThrow(ValidationError);
+  });
+
+  it('knows auto-adjust modes', () => {
+    expect(Object.values(AUTO_ADJUST)).toEqual(['off', 'down', 'both']);
+    expect(autoAdjustOf('down')).toBe('down');
+    expect(() => autoAdjustOf('up')).toThrow(ValidationError);
+  });
+
+  it('accepts kebab-case intent ids and defaults a missing one', () => {
+    expect(intentIdOf('watch-together')).toBe('watch-together');
+    expect(intentIdOf(undefined)).toBe(DEFAULT_INTENT);
+    expect(intentIdOf('')).toBe(DEFAULT_INTENT);
+    expect(() => intentIdOf('Drive Mode')).toThrow(ValidationError);
+  });
+});
