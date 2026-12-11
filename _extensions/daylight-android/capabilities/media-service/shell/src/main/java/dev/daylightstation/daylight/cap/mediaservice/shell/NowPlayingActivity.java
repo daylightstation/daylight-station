@@ -2833,7 +2833,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // The shared video goes to the player now: its run is done (a recreation does not replay it).
         if (share != null) share.onPlayIssued(id);
         Log.i(TAG, "now playing: starting the tapped item here" + (shuffle ? ", shuffled" : ""));
-        note("player.play-here", "shuffle", shuffle);
+        note("player.play-here", "shuffle", shuffle, "video", video);
         if (at >= 0) c.setMediaItem(playRequest(id, shuffle, video), at);
         else c.setMediaItem(playRequest(id, shuffle, video));
         c.prepare();
