@@ -105,6 +105,41 @@ $pop: 150ms;
 
   &__clock--open &__clock-value { color: #7dffb4; }
 
+  // The reading step, and a step up said in its place: brighter, steady (no
+  // blink on the tablet's budget), and only as wide as the words need.
+  &__clock--step &__clock-value { color: #ffe066; }
+
+  &__clock--announce {
+    padding: 0.2rem 0.55rem;
+    border-radius: 0.4rem;
+    background: #2a2140;
+    box-shadow: 0 0 0 2px #ffe066;
+  }
+
+  &__clock--announce &__clock-label {
+    font-size: 0.6rem;
+    letter-spacing: 0.04em;
+    text-transform: none;
+    color: #ffe066;
+    font-family: 'Roboto Condensed', system-ui, sans-serif;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  // Marks on the keyboard: a card's arrow on its key (step A), and the office
+  // screen's exit / confirm on the outer keys.
+  &__key-mark {
+    width: 1.6em;
+    height: 1.6em;
+    display: block;
+    color: #1f5bd8;
+
+    .piano-key.black & { color: #ffe066; }
+
+    &[data-key-control='exit'] { color: #d9480f; }
+    &[data-key-control='confirm'] { color: #2f9e44; }
+  }
+
   // The low-time window: warm, steady — no blink on the tablet's budget.
   &__clock--low &__clock-value {
     color: #ffb347;
@@ -544,6 +579,23 @@ $pop: 150ms;
   display: grid;
   place-items: center;
   pointer-events: none;
+
+  // A keys-only screen says which key does what instead of offering buttons.
+  &__keys {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    font-family: 'Roboto Condensed', system-ui, sans-serif;
+    font-size: 1.15rem;
+    color: #c9d4ff;
+
+    li { display: flex; align-items: center; justify-content: center; gap: 0.5rem; }
+  }
+
+  &__key-icon { width: 1.4rem; height: 1.4rem; color: #7dffb4; }
 
   &__card {
     pointer-events: auto;

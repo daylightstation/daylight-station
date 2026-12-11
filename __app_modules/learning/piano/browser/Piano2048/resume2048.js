@@ -24,6 +24,18 @@ const PROBE_SLOTS = Object.freeze([
 ]);
 
 const bestOf = (board) => Math.max(0, ...board);
+
+/** The saved ladder standing, checked; only with a saved ladder level to stand on. */
+function ladderFrom(record) {
+  const saved = record.ladder;
+  if (!record.reading_level?.ladder || !saved || typeof saved !== 'object') return null;
+  const stepMoves = Number.isInteger(saved.step_moves) && saved.step_moves >= 0 ? saved.step_moves : 0;
+  return {
+    stepId: String(saved.step_id ?? record.reading_level.stepId),
+    stepMoves,
+    climbedAt: Number.isInteger(saved.climbed_at) ? saved.climbed_at : null,
+  };
+}
 const ownerKey = (owner) => owner || 'household';
 
 /** The tablet checkpoint's key; a guest (no persistent profile) has the household one. */
@@ -50,6 +62,10 @@ export function recordOf(run, { userId = null, endedBy = 'in_progress', now = Da
     deal_seed: run.dealSeed,
     // This game's own clock: present seconds since New game, across resumes.
     play_seconds: Math.max(0, Math.floor(run.playSeconds ?? 0)),
+    // The reading-ladder step and the moves made at it (null before the first move).
+    ladder: run.ladder ? {
+      step_id: run.ladder.stepId, step_moves: run.ladder.stepMoves, climbed_at: run.ladder.climbedAt ?? null,
+    } : null,
   };
 }
 
@@ -105,6 +121,7 @@ export function runFromRecord(record, { liveLevel }) {
       blocked: NOT_BLOCKED,
       startedAt: Number.isFinite(startedAt) ? startedAt : null,
       playSeconds: Number.isFinite(record.play_seconds) && record.play_seconds >= 0 ? Math.floor(record.play_seconds) : 0,
+      ladder: kept ? ladderFrom(record) : null,
     },
   };
 }

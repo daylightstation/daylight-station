@@ -17,9 +17,17 @@ import "../../../../../../../__capabilities/music-notation/browser/action-style.
  * @param {boolean} fired - Brief pulse when action fires
  * @param {'treble'|'bass'} [clef] - draw on this clef; omit to take it from the notes
  * @param {string} [symbol] - chord symbol shown instead of the staff
+ * @param {Array<{ clef: 'treble'|'bass', pitches: number[] }>} [staves] - a card read
+ *   with both hands: one staff per part, treble over bass (reading-ladder steps 7–10)
  * @param {import('react').ReactNode} [children] - extra content inside the icon block
  */
-export function ActionStaff({ icon = null, label, targetPitches = [], matched = false, fired = false, disabled = false, activeNotes = null, children = null, clef, symbol }) {
+const heldOn = (activeNotes, clef) => {
+  if (!activeNotes) return null;
+  const keys = activeNotes instanceof Map || activeNotes instanceof Set ? [...activeNotes.keys()] : [...activeNotes];
+  return keys.filter((note) => (clef === 'treble' ? note >= 60 : note < 60));
+};
+
+export function ActionStaff({ icon = null, label, targetPitches = [], matched = false, fired = false, disabled = false, activeNotes = null, children = null, clef, symbol, staves = null }) {
   const cls = [
     'action-staff',
     matched && 'action-staff--matched',
@@ -38,6 +46,18 @@ export function ActionStaff({ icon = null, label, targetPitches = [], matched = 
 
       {symbol ? (
         <div className="action-staff__chord">{symbol}</div>
+      ) : Array.isArray(staves) && staves.length ? (
+        <div className="action-staff__grand">
+          {staves.map((part) => (
+            <SvgStaffRenderer
+              key={part.clef}
+              targetPitches={part.pitches}
+              activeNotes={heldOn(activeNotes, part.clef)}
+              matched={matched}
+              clef={part.clef}
+            />
+          ))}
+        </div>
       ) : (
         <SvgStaffRenderer
           targetPitches={targetPitches}

@@ -27,7 +27,8 @@ import { GAME_ACHIEVEMENT_RECORDED_EVENT } from '../../../../../../../__capabili
 import GameGate from './GameGate.jsx';
 import { gateAppliesTo, gateConfigForLearner } from './gateScope.js';
 import MatchGateContext from './MatchGateContext.js';
-import GameBudgetContext from './GameBudgetContext.js';
+import GameBudgetContext, { gameBudgetFrom } from './GameBudgetContext.js';
+import BudgetLock from './BudgetLock.jsx';
 import { gameSubRouteTarget } from './gameSubRoute.js';
 import usePianoChallengeProfile from '../../../ask/usePianoChallengeProfile.js';
 import { creditPianoChallengeGameTime } from '../../../ask/pianoChallengeEarnedTime.js';
@@ -222,30 +223,6 @@ function GamePicker({ ceremony = null, onCeremonyDone }) {
  * so a depleted-budget refusal reads as the same family of "not right now",
  * not a different app.
  */
-const BUDGET_LOCK_COPY = {
-  learner: {
-    heading: 'Games are done for today',
-    body: 'You’ve used your piano game time for today. It comes back tomorrow.',
-  },
-  device: {
-    heading: 'The piano’s games are done for today',
-    body: 'This piano has reached its shared game time for the day.',
-  },
-};
-
-const METER_REPORTING = new Set(['playing', 'warning', 'idle-paused', 'depleted', 'device-depleted']);
-
-function BudgetLock({ kind, onBack }) {
-  const { heading, body } = BUDGET_LOCK_COPY[kind];
-  return (
-    <section className="piano-school-lock piano-games__budget-lock" role="status">
-      <h2>{heading}</h2>
-      <p>{body}</p>
-      <button type="button" className="piano-games__budget-back" onClick={onBack}>Back to games</button>
-    </section>
-  );
-}
-
 /**
  * Game host — resolves the game entry from the URL param, wires MIDI, and
  * renders the game fullscreen. Back navigates up (relative).
@@ -389,10 +366,7 @@ function AuthorizedGameHost({ earlyPass = null }) {
   });
   // The day's clocks for the game, once the meter has an answer — never a
   // made-up "0:00 left" while it is still opening, off, or failed open.
-  const gameBudget = useMemo(() => (!METER_REPORTING.has(meter.state) ? null : {
-    limited: meter.limited, secondsLeft: meter.secondsLeft, todaySeconds: meter.todaySeconds,
-    warn: meter.warn, idleAfterSeconds: meter.idleAfterSeconds,
-  }), [meter.idleAfterSeconds, meter.limited, meter.secondsLeft, meter.state, meter.todaySeconds, meter.warn]);
+  const gameBudget = useMemo(() => gameBudgetFrom(meter), [meter.idleAfterSeconds, meter.limited, meter.secondsLeft, meter.state, meter.todaySeconds, meter.warn]); // eslint-disable-line react-hooks/exhaustive-deps -- by field
 
   /**
    * A game reached a match boundary and is asking what happens there.

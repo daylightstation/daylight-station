@@ -24,11 +24,13 @@ vi.mock('./use2048Game.js', async (importOriginal) => {
 const { Piano2048, keyboardSpan } = await import('./Piano2048.jsx');
 
 const NO_NOTES = new Map();
+// The tablet: its touch keyboard is what makes it a touch host (the office screen passes none).
+const TOUCH = { onNoteOn: () => {}, onNoteOff: () => {} };
 
 describe('Piano2048', () => {
   it('puts left and down beside the board on the left, up and right on the right, with score and best tile above', async () => {
     const { container } = render(
-      <Piano2048 activeNotes={NO_NOTES} addressingPolicy={addressingPolicyFor({ learnerId: 'learner_1' })} />,
+      <Piano2048 {...TOUCH} activeNotes={NO_NOTES} addressingPolicy={addressingPolicyFor({ learnerId: 'learner_1' })} />,
     );
     // Opening asks for a saved game first; this client cannot answer, so a new run starts.
     await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
@@ -46,7 +48,7 @@ describe('Piano2048', () => {
   });
 
   it('lights no target keys on the keyboard', () => {
-    const { container } = render(<Piano2048 activeNotes={NO_NOTES} addressingPolicy={null} />);
+    const { container } = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} addressingPolicy={null} />);
     expect(container.querySelector('.piano-2048__keyboard')).not.toBeNull();
     expect(container.querySelectorAll('.piano-2048__keyboard [class*="target"]')).toHaveLength(0);
   });
@@ -61,8 +63,8 @@ describe('the result card', () => {
       phase: 'GAME_OVER', board: Array(16).fill(2), score: 0, bestTile: 2,
       prompts: null, matched: null, level: null, moves: [], startGame,
     };
-    const view = render(<Piano2048 activeNotes={NO_NOTES} />);
-    const keys = (notes) => view.rerender(<Piano2048 activeNotes={new Map(notes.map((n) => [n, { velocity: 80 }]))} />);
+    const view = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
+    const keys = (notes) => view.rerender(<Piano2048 {...TOUCH} activeNotes={new Map(notes.map((n) => [n, { velocity: 80 }]))} />);
     const press = () => { keys([]); keys([60]); };
 
     now += 1799;
@@ -88,8 +90,8 @@ describe('the board in motion', () => {
   let view;
   const show = (game) => {
     run.game = { ...BASE, bestTile: Math.max(...game.board), ...game };
-    if (view) view.rerender(<Piano2048 activeNotes={NO_NOTES} />);
-    else view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    if (view) view.rerender(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
+    else view = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
     return view.container;
   };
   const tiles = (container) => [...container.querySelectorAll('.piano-2048__tile')];
@@ -188,18 +190,18 @@ describe('ending a game early', () => {
 
   it('an End game button asks; it is only there while a game is being played', () => {
     run.game = game();
-    const view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    const view = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
     fireEvent.click(view.getByRole('button', { name: 'End game' }));
     expect(run.game.askEnd).toHaveBeenCalledTimes(1);
     run.game = game({ phase: 'GAME_OVER' });
-    view.rerender(<Piano2048 activeNotes={NO_NOTES} />);
+    view.rerender(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
     expect(view.queryByRole('button', { name: 'End game' })).toBeNull();
     view.unmount();
   });
 
   it('asks "End this game?" with Keep playing as the other choice', () => {
     run.game = game({ endAsked: true });
-    const view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    const view = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
     const dialog = view.getByRole('dialog', { name: 'End this game?' });
     expect(dialog.textContent).toMatch(/1,240/);
     expect(dialog.textContent).toMatch(/128/);
@@ -216,7 +218,7 @@ describe('ending a game early', () => {
     run.game = game({ phase: 'ENDED' });
     const view = render(
       <MatchGateContext.Provider value={{ armed: true, requestRematch, registerCompletion: vi.fn() }}>
-        <Piano2048 activeNotes={NO_NOTES} />
+        <Piano2048 {...TOUCH} activeNotes={NO_NOTES} />
       </MatchGateContext.Provider>,
     );
     const card = view.container.querySelector('.piano-2048-result__card');
@@ -230,7 +232,7 @@ describe('ending a game early', () => {
 
   it('with no gate, New game starts one here', () => {
     run.game = game({ phase: 'ENDED' });
-    const view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    const view = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
     fireEvent.click(view.getByRole('button', { name: 'New game' }));
     expect(run.game.startGame).toHaveBeenCalledTimes(1);
     view.unmount();
@@ -247,12 +249,12 @@ describe('a resumed run', () => {
       prompts: null, matched: null, level: null, blocked: { direction: null, count: 0 }, startGame: () => {},
     };
     run.game = { ...base, runId: null, phase: 'IDLE', board: row(), score: 0, bestTile: 0, moves: [] };
-    const view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    const view = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
     run.game = {
       ...base, runId: 'saved-run', phase: 'PLAYING', board: row(256, 128, 4, 2), score: 3120, bestTile: 256,
       moves: Array(80).fill('left'),
     };
-    view.rerender(<Piano2048 activeNotes={NO_NOTES} />);
+    view.rerender(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
     const c = view.container;
     expect(c.querySelectorAll('.piano-2048__card-flash, .piano-2048__gain, .piano-2048__spark, .piano-2048__milestone, .piano-2048__ring'))
       .toHaveLength(0);
@@ -260,7 +262,7 @@ describe('a resumed run', () => {
     expect(c.querySelector('.piano-2048__board').dataset.jolt).toBeUndefined();
     // The next move made here does light up, and 256 is not a "first" again.
     run.game = { ...run.game, board: row(256, 256, 2), moves: [...run.game.moves, 'left'], score: 3376 };
-    view.rerender(<Piano2048 activeNotes={NO_NOTES} />);
+    view.rerender(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
     expect(c.querySelectorAll('.piano-2048__card-flash')).toHaveLength(1);
     expect(c.querySelector('.piano-2048__gain').textContent).toBe('+256');
     view.unmount();
@@ -277,7 +279,7 @@ describe('the three clocks', () => {
   const clocks = (container) => Object.fromEntries([...container.querySelectorAll('.piano-2048__clock')]
     .map((el) => [el.querySelector('.piano-2048__clock-label').textContent, el.querySelector('.piano-2048__clock-value').textContent]));
   const withBudget = (budget) => render(
-    <GameBudgetContext.Provider value={budget}><Piano2048 activeNotes={NO_NOTES} /></GameBudgetContext.Provider>,
+    <GameBudgetContext.Provider value={budget}><Piano2048 {...TOUCH} activeNotes={NO_NOTES} /></GameBudgetContext.Provider>,
   );
   afterEach(() => { run.game = null; });
 
@@ -318,7 +320,7 @@ describe('the three clocks', () => {
 
   it('off the kiosk (no day meter) shows only this game\'s clock; a day total not yet known is not guessed', () => {
     run.game = game();
-    let view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    let view = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
     expect(clocks(view.container)).toEqual({ Game: '4:12' });
     view.unmount();
     view = withBudget({ limited: true, secondsLeft: 600, todaySeconds: null, warn: false });
@@ -350,5 +352,123 @@ describe('the 2048 icon', () => {
     expect(svg).not.toBeNull();
     expect(svg.getAttribute('width')).toBe('1em');
     expect(container.innerHTML).toMatch(/currentColor/);
+  });
+});
+
+describe('the reading ladder on screen', () => {
+  const row = (...values) => [...values, ...Array(16 - values.length).fill(0)];
+  const staff = (clef, ...pitches) => ({ kind: 'staff', clef, pitches });
+  const PROMPTS = { left: staff('treble', 62), down: staff('treble', 64), up: staff('treble', 65), right: staff('treble', 67) };
+  const game = (overrides = {}) => ({
+    runId: 'run-a', phase: 'PLAYING', board: row(2, 2), score: 0, bestTile: 2, prompts: PROMPTS, matched: null,
+    level: { ladder: true, stepId: 'A', keyHints: true, staves: 'treble', range: { treble: [60, 72], bass: [48, 59] } },
+    ladder: { stepId: 'A', label: 'Treble, keys shown', stepMoves: 0, climbedAt: null, climbEveryMoves: 20 },
+    moves: [], blocked: { direction: null, count: 0 }, endAsked: false, playSeconds: 0,
+    startGame: vi.fn(), openGame: vi.fn(), askEnd: vi.fn(), keepPlaying: vi.fn(), confirmEnd: vi.fn(), ...overrides,
+  });
+  const hint = (container, note) => container.querySelector(`.piano-key[data-note="${note}"] .piano-key__hint`);
+  afterEach(() => { run.game = null; vi.useRealTimers(); });
+
+  it('step A marks each card\'s key on the keyboard with that card\'s arrow', () => {
+    run.game = game();
+    const { container } = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
+    expect(hint(container, 62).querySelector('[data-direction="left"]')).not.toBeNull();
+    expect(hint(container, 67).querySelector('[data-direction="right"]')).not.toBeNull();
+    expect(hint(container, 60)).toBeNull();
+  });
+
+  it('a step without key hints marks no keys', () => {
+    run.game = game({ level: { ...game().level, keyHints: false, stepId: 'B' } });
+    const { container } = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
+    expect(container.querySelectorAll('.piano-key__hint')).toHaveLength(0);
+  });
+
+  it('shows the step at the row\'s end, and says a step up there for a few seconds without covering anything', () => {
+    vi.useFakeTimers();
+    run.game = game({ moves: ['left'], ladder: { ...game().ladder, stepId: '3', label: 'Two notes' } });
+    const view = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
+    const step = () => view.container.querySelector('.piano-2048__clock--step');
+    expect(step().textContent).toBe('3Step');
+    run.game = game({ moves: ['left', 'up'], ladder: { ...game().ladder, stepId: '4', label: 'Two notes, sharps and flats', climbedAt: 2 } });
+    view.rerender(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
+    expect(step().classList.contains('piano-2048__clock--announce')).toBe(true);
+    expect(step().textContent).toBe('4Up: Two notes, sharps and flats');
+    expect(view.container.querySelector('.piano-2048__clocks .piano-2048__clock--step')).toBeNull();
+    expect(step().closest('.piano-2048__trail')).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(step().classList.contains('piano-2048__clock--announce')).toBe(false);
+    expect(step().textContent).toBe('4Step');
+  });
+
+  it('a resumed game reached by a climb does not announce it again', () => {
+    run.game = game({ moves: ['left', 'up'], ladder: { ...game().ladder, stepId: '4', climbedAt: 2 } });
+    const { container } = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
+    expect(container.querySelector('.piano-2048__clock--announce')).toBeNull();
+  });
+
+  it('a two-staff card draws treble over bass', () => {
+    const both = { kind: 'staff', clef: 'grand', pitches: [48, 64], staves: [{ clef: 'treble', pitches: [64] }, { clef: 'bass', pitches: [48] }] };
+    run.game = game({ prompts: { ...PROMPTS, left: both }, level: { ...game().level, keyHints: false, staves: 'both' } });
+    const { container } = render(<Piano2048 {...TOUCH} activeNotes={NO_NOTES} />);
+    const card = container.querySelectorAll('.piano-2048__tiles--left .piano-2048__card')[0];
+    expect([...card.querySelectorAll('.action-staff__clef')].map((el) => el.getAttribute('data-clef'))).toEqual(['treble', 'bass']);
+  });
+});
+
+describe('the office screen (no touch): ending by the outer keys', () => {
+  const row = (...values) => [...values, ...Array(16 - values.length).fill(0)];
+  const held = (...notes) => new Map(notes.map((n) => [n, { velocity: 80 }]));
+  const game = (overrides = {}) => ({
+    runId: 'run-a', phase: 'PLAYING', board: row(2, 2), score: 8, bestTile: 4, prompts: null, matched: null, level: null, ladder: null,
+    moves: ['left'], blocked: { direction: null, count: 0 }, endAsked: false, playSeconds: 30,
+    startGame: vi.fn(), openGame: vi.fn(), askEnd: vi.fn(), keepPlaying: vi.fn(), confirmEnd: vi.fn(), ...overrides,
+  });
+  const office = (notes = NO_NOTES) => <Piano2048 activeNotes={notes} keyboard={{ startNote: 21, endNote: 108 }} />;
+  const marked = (container, note, kind) => container.querySelector(`.piano-key[data-note="${note}"] [data-key-control="${kind}"]`);
+  afterEach(() => { run.game = null; });
+
+  it('shows the whole board, no End game button, and the exit mark on the lowest key', () => {
+    run.game = game();
+    const { container } = render(office());
+    expect(container.querySelectorAll('.piano-2048__keyboard .piano-key')).toHaveLength(88);
+    expect(container.querySelector('.piano-2048__end')).toBeNull();
+    expect(marked(container, 21, 'exit')).not.toBeNull();
+    expect(marked(container, 108, 'confirm')).toBeNull();
+  });
+
+  it('the lowest key alone asks; then the highest key alone, marked with a check, ends it', () => {
+    run.game = game();
+    const view = render(office());
+    view.rerender(office(held(21)));
+    view.rerender(office());
+    expect(run.game.askEnd).toHaveBeenCalledTimes(1);
+    run.game = { ...run.game, endAsked: true };
+    view.rerender(office());
+    expect(view.container.querySelector('.piano-2048-end').textContent).toMatch(/End this game\?/);
+    expect(marked(view.container, 108, 'confirm')).not.toBeNull();
+    view.rerender(office(held(108)));
+    view.rerender(office());
+    expect(run.game.confirmEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('the launcher combo (lowest and highest together) neither asks nor confirms', () => {
+    run.game = game();
+    const view = render(office());
+    view.rerender(office(held(21)));
+    view.rerender(office(held(21, 108)));
+    view.rerender(office());
+    run.game = { ...run.game, endAsked: true };
+    view.rerender(office(held(108)));
+    view.rerender(office(held(21, 108)));
+    view.rerender(office());
+    expect(run.game.askEnd).not.toHaveBeenCalled();
+    expect(run.game.confirmEnd).not.toHaveBeenCalled();
+  });
+
+  it('the tablet keeps its touch button and marks no outer keys', () => {
+    run.game = game();
+    const { container } = render(<Piano2048 activeNotes={NO_NOTES} onNoteOn={() => {}} onNoteOff={() => {}} />);
+    expect(container.querySelector('.piano-2048__end')).not.toBeNull();
+    expect(container.querySelector('[data-key-control]')).toBeNull();
   });
 });

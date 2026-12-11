@@ -48,6 +48,7 @@ export function PianoGameHost({
         targetNotes={instrument.targetNotes ?? null}
         wrongNotes={instrument.wrongNotes ?? null}
         destroyedKeys={instrument.destroyedKeys ?? null}
+        keyLabels={instrument.keyLabels ?? null}
         onNoteOn={instrument.onNoteOn}
         onNoteOff={instrument.onNoteOff}
       />

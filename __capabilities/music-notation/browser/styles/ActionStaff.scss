@@ -60,6 +60,15 @@
     height: 100%;
   }
 
+  // A card read with both hands: treble over bass, sharing the card's height.
+  &__grand {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+  }
+
   &__staff-area {
     position: relative;
     width: 100%;

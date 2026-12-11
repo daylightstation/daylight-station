@@ -83,10 +83,14 @@ let extraGames = [];
 // The lock panels below describe a launcher with NOTHING left to offer; the
 // registry's practice entry (Sheet Music) would otherwise stay open under them.
 let withoutPractice = false;
+const gameBudgetSeen = vi.hoisted(() => ({ value: undefined }));
 vi.mock('./gameRegistry.js', async (importOriginal) => {
   const actual = await importOriginal();
+  const { useContext } = await import('react');
+  const { default: GameBudgetContext } = await import('./PianoKiosk/modes/Games/GameBudgetContext.js');
   const GameStub = (props) => {
     gameProps = props;
+    gameBudgetSeen.value = useContext(GameBudgetContext);
     if (gameShouldThrow) throw new Error('the board fell over');
     return <div data-testid="game-stub" />;
   };
@@ -120,7 +124,15 @@ vi.mock('./components/PianoKeyboard.jsx', () => ({
   },
 }));
 
+// The day's game time has its own suite (useGameBudgetMeter.test.jsx); here the
+// meter is a fixture, and its arguments are what the office is asked about.
+const budgetMeter = vi.hoisted(() => ({ args: null, value: { state: 'off', secondsLeft: 0, warn: false } }));
+vi.mock('./PianoKiosk/useGameBudgetMeter.js', () => ({
+  default: (args) => { budgetMeter.args = args; return budgetMeter.value; },
+}));
+
 import { PianoVisualizer } from './PianoVisualizer.jsx';
+import { activitySignal } from './PianoKiosk/activitySignal.js';
 
 const freePlay = () => ({
   isOpen: false, activeGameId: null, isHolding: false,
@@ -707,5 +719,66 @@ describe('PianoVisualizer profile switches', () => {
     expect(stubLogger.info).not.toHaveBeenCalledWith(
       'launcher.user-switched-after-deny', expect.anything(),
     );
+  });
+});
+
+describe('PianoVisualizer: the day\'s game time, the same allowance as the tablet', () => {
+  beforeEach(() => {
+    budgetMeter.args = null;
+    budgetMeter.value = { state: 'off', secondsLeft: 0, warn: false };
+    gameBudgetSeen.value = undefined;
+    launcherUserState = { ...launcherUserState, currentUser: 'learner_1', users: [{ id: 'learner_1', name: 'One' }] };
+  });
+
+  it('meters a game for the player at the keys, and only while one runs', () => {
+    render(<PianoVisualizer />);
+    expect(budgetMeter.args).toMatchObject({ learnerId: 'learner_1', active: false });
+    launcherState = { ...launcherState, activeGameId: 'tiles-2048' };
+    render(<PianoVisualizer />);
+    expect(budgetMeter.args).toMatchObject({ learnerId: 'learner_1', active: true });
+  });
+
+  it('a guest is metered as the household\'s guest, as on the tablet', () => {
+    launcherUserState = { ...launcherUserState, currentUser: null, users: [] };
+    launcherState = { ...launcherState, activeGameId: 'tiles-2048' };
+    render(<PianoVisualizer />);
+    expect(budgetMeter.args).toMatchObject({ learnerId: 'guest', active: true });
+  });
+
+  it('practice (Sheet Music) is not game time', () => {
+    launcherState = { ...launcherState, activeGameId: 'sheet-music' };
+    render(<PianoVisualizer />);
+    expect(budgetMeter.args).toMatchObject({ active: false });
+  });
+
+  it('hands the game the day\'s clocks', () => {
+    budgetMeter.value = { state: 'playing', limited: true, secondsLeft: 600, todaySeconds: 1200, warn: false, idleAfterSeconds: 90 };
+    launcherState = { ...launcherState, activeGameId: 'tiles-2048' };
+    render(<PianoVisualizer />);
+    expect(gameBudgetSeen.value).toEqual({ limited: true, secondsLeft: 600, todaySeconds: 1200, warn: false, idleAfterSeconds: 90 });
+  });
+
+  it('time up: the time-up screen in the game\'s place, saying how to leave from the keys', () => {
+    budgetMeter.value = { state: 'depleted', limited: true, secondsLeft: 0, todaySeconds: 2700, warn: false };
+    launcherState = { ...launcherState, activeGameId: 'tiles-2048' };
+    const { container } = render(<PianoVisualizer />);
+    expect(container.querySelector('[data-testid="game-stub"]')).toBeNull();
+    expect(container.textContent).toMatch(/Games are done for today/);
+    expect(container.querySelector('.piano-games__budget-keys').textContent).toMatch(/lowest and highest keys/);
+    expect(container.querySelector('.piano-games__budget-back')).toBeNull();
+  });
+
+  it('a key played here counts as someone present, as the tablet\'s keys do', () => {
+    const before = activitySignal.lastActivityAt();
+    launcherState = { ...launcherState, activeGameId: 'tiles-2048' };
+    const view = render(<PianoVisualizer />);
+    activeNotes.set(60, { velocity: 80 });
+    const later = before + 5000;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(later);
+    view.rerender(<PianoVisualizer key="same" />);
+    view.rerender(<PianoVisualizer />);
+    activeNotes.delete(60);
+    now.mockRestore();
+    expect(activitySignal.lastActivityAt()).toBe(later);
   });
 });
