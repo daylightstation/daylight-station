@@ -1,0 +1,273 @@
+package dev.daylightstation.daylight.cap.mediaservice.shell;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * A film's or an episode's own page (2026-12-11): one place for its measures and its words, so the
+ * activity and its test read the same numbers. Top to bottom, in one 20 dp margin: the app bar
+ * (Back, the course muted, ⋮), the artwork full width at its own shape with the resume place along
+ * its foot, the title, the episode line (its season a link to the season's page), the facts line,
+ * one labelled primary button with Play on… beside it, the description (three lines, More), and
+ * "In this course": the episodes around this one, this one marked, then See all. Pure.
+ */
+final class ItemPage {
+    private ItemPage() { }
+
+    private static final String DOT = " · ";
+
+    // ── the type scale (sp): nothing on the page uses another size ──
+
+    /** The title: the one primary text, bold. */
+    static final int TITLE_SP = 22;
+    /** The course in the bar, the episode line, the description, a list row's title, the buttons. */
+    static final int SECONDARY_SP = 15;
+    /** The facts line, a list row's length or state, the list's heading. */
+    static final int META_SP = 13;
+    /** The speed note on the primary button, "Now viewing". */
+    static final int LABEL_SP = 12;
+
+    /** The type scale, smallest first. */
+    static List<Integer> typeScale() {
+        List<Integer> s = new ArrayList<>();
+        for (int sp : new int[] { LABEL_SP, META_SP, SECONDARY_SP, TITLE_SP }) if (!s.contains(sp)) s.add(sp);
+        Collections.sort(s);
+        return s;
+    }
+
+    // ── space (dp), on the 4 dp grid ──
+
+    /** The one side margin, for every row. */
+    static final int MARGIN_DP = 20;
+    /** Between rows of one group (the title and its lines). */
+    static final int GAP_IN_GROUP_DP = 4;
+    /** Between groups (the art, what it is, the actions, the description, the list). */
+    static final int GAP_BETWEEN_GROUPS_DP = 16;
+    /** Between the primary button and Play on… beside it. */
+    static final int GAP_BUTTONS_DP = 8;
+
+    /** What the page adds to the window's own side margin so its rows sit at {@link #MARGIN_DP}. */
+    static int insetDp(int windowMarginDp) { return Math.max(0, MARGIN_DP - Math.max(0, windowMarginDp)); }
+
+    // ── touch targets (dp) ──
+
+    /** Every tappable line: the season link, More, See all, the bar's ⋮. */
+    static final int TARGET_DP = 48;
+    /** The primary button's height, and Play on…'s side (a square). */
+    static final int PRIMARY_DP = 52;
+    /** A row of the course list, at least. */
+    static final int ROW_DP = 64;
+
+    // ── the art ──
+
+    /** The artwork's corners. */
+    static final int ART_RADIUS_DP = 12;
+    /** The resume place's line along the artwork's foot. */
+    static final int PROGRESS_DP = 4;
+    /** The shape the artwork's place has before its picture arrives: a still (16:9). */
+    static final float STILL_RATIO = 16f / 9f;
+    /** A tall picture (a film's poster) is never taller than this: its width gives way, its shape stays. */
+    static final int ART_MAX_HEIGHT_DP = 360;
+    /** A list row's thumbnail: a still at its own 16:9. */
+    static final int THUMB_W_DP = 96, THUMB_H_DP = 54;
+    /** The list row thumbnail's corners. */
+    static final int THUMB_RADIUS_DP = 6;
+
+    /**
+     * The artwork's size in dp for {@code contentDp} of width and a picture {@code w} by {@code h}
+     * (0 for unknown: a still's shape): full width at the picture's own shape, or, for a picture
+     * taller than {@link #ART_MAX_HEIGHT_DP} would allow, that height at its shape. Never a filler box.
+     */
+    static int[] artSize(int contentDp, int w, int h) {
+        float ratio = w > 0 && h > 0 ? w / (float) h : STILL_RATIO;
+        int width = Math.max(0, contentDp);
+        int height = Math.round(width / ratio);
+        if (height > ART_MAX_HEIGHT_DP) {
+            height = ART_MAX_HEIGHT_DP;
+            width = Math.round(height * ratio);
+        }
+        return new int[] { width, height };
+    }
+
+    /** The resume place along the artwork, 0 to 1; 0 for none (not begun, watched, or no length). */
+    static float progress(long resumeSec, long durationSec, boolean watched) {
+        if (watched || resumeSec <= 0 || durationSec <= 0) return 0f;
+        return Math.min(1f, resumeSec / (float) durationSec);
+    }
+
+    // ── the words ──
+
+    /** The title's lines before it ends in "…". */
+    static final int TITLE_LINES = 4;
+    /** The description's lines before More. */
+    static final int DESCRIPTION_LINES = 3;
+    /** The course list: this many episodes before this one, and this many after. */
+    static final int BEFORE = 2, AFTER = 5;
+
+    /** "14:20", "1:02:03": a place as a clock says it. */
+    static String clock(long sec) {
+        long s = Math.max(0, sec);
+        long h = s / 3600, m = (s % 3600) / 60, r = s % 60;
+        return h > 0 ? String.format(Locale.ROOT, "%d:%02d:%02d", h, m, r) : String.format(Locale.ROOT, "%d:%02d", m, r);
+    }
+
+    /** "18 min left", "1 h 2 min left"; "" when nothing is left to say. */
+    static String left(long resumeSec, long durationSec) {
+        if (durationSec <= 0) return "";
+        long rest = Math.max(0, durationSec - Math.max(0, resumeSec));
+        String words = length(rest);
+        return words.isEmpty() ? "" : words + " left";
+    }
+
+    /** "32 min", "1 h 42 min", "2 h"; "" for no length (VideoRows' rounding: the nearest minute, never below 1). */
+    static String length(long sec) {
+        if (sec <= 0) return "";
+        long minutes = Math.max(1, (sec + 30) / 60);
+        long h = minutes / 60, m = minutes % 60;
+        if (h == 0) return m + " min";
+        return m == 0 ? h + " h" : h + " h " + m + " min";
+    }
+
+    /**
+     * The facts line under the episode line: its length, or what is left of it when it is begun, or
+     * Watched; then its year and its content rating. "32 min · 2023", "18 min left · 2023", "Watched · 2023".
+     */
+    static String facts(long durationSec, long resumeSec, boolean watched, String year, String contentRating) {
+        StringBuilder out = new StringBuilder();
+        if (watched) join(out, "Watched");
+        else if (resumeSec > 0 && durationSec > resumeSec) join(out, left(resumeSec, durationSec));
+        else join(out, length(durationSec));
+        join(out, year == null || "0".equals(year) ? "" : year.trim());
+        join(out, contentRating == null ? "" : contentRating.trim());
+        return out.toString();
+    }
+
+    /** A course row's second line: "32 min", "18 min left", "Watched"; "" for none. */
+    static String rowState(long durationSec, long resumeSec, boolean watched) {
+        if (watched) return "Watched";
+        if (resumeSec > 0 && durationSec > resumeSec) return left(resumeSec, durationSec);
+        return length(durationSec);
+    }
+
+    /** "12. Title", or the title alone when there is no number. */
+    static String rowTitle(int number, String title) {
+        String t = title == null ? "" : title.trim();
+        return number > 0 ? number + ". " + t : t;
+    }
+
+    // ── the primary button ──
+
+    /** What the one primary button does. */
+    enum Primary {
+        /** Not begun: from the start. */
+        PLAY,
+        /** Begun: from its place. */
+        RESUME,
+        /** Watched: from the start again. */
+        PLAY_AGAIN,
+        /** The mini player already holds this item: its player, not a second start. */
+        OPEN_PLAYER
+    }
+
+    /** The primary button: what it does, its words, its speed note ("" for none) and what TalkBack says. */
+    static final class Button {
+        final Primary does;
+        final String label, speed, spoken;
+
+        Button(Primary does, String label, String speed, String spoken) {
+            this.does = does;
+            this.label = label;
+            this.speed = speed;
+            this.spoken = spoken;
+        }
+    }
+
+    /**
+     * The primary button for an item: Open player when the mini player shows it ({@code inPlayer}), Play
+     * again when it is watched, "Resume at 14:20" when it has a place, else Play. The speed note ("at 2×")
+     * when home remembers a speed other than 1× for the course ({@code rate} ≤ 0: not known); never on
+     * Open player, whose player already says its speed.
+     */
+    static Button primary(boolean inPlayer, boolean watched, long resumeSec, float rate, String title) {
+        String name = title == null ? "" : title.trim();
+        if (inPlayer) return new Button(Primary.OPEN_PLAYER, "Open player", "", "Open player for " + name);
+        String speed = speedNote(rate);
+        String speedSaid = speed.isEmpty() ? "" : ", " + speed;
+        if (watched) return new Button(Primary.PLAY_AGAIN, "Play again", speed, "Play " + name + " again" + speedSaid);
+        if (resumeSec > 0) {
+            String label = "Resume at " + clock(resumeSec);
+            return new Button(Primary.RESUME, label, speed, "Resume " + name + " at " + clock(resumeSec) + speedSaid);
+        }
+        return new Button(Primary.PLAY, "Play", speed, "Play " + name + speedSaid);
+    }
+
+    /** "at 2×", "at 1.25×"; "" for 1× or an unknown rate. */
+    static String speedNote(float rate) {
+        if (!(rate > 0) || Math.abs(rate - 1f) < 0.001f) return "";
+        return "at " + LongForm.speedLabel(rate);
+    }
+
+    // ── the episode line ──
+
+    /** "Episode 12 of 31" and the season's words ("How to Talk to Kids", "Season 2", or ""), from the series block. */
+    static String[] episodeLine(SeriesLine series) {
+        if (series == null) return new String[] { "", "" };
+        return new String[] { series.place(), series.season() };
+    }
+
+    /** The list's heading: the course's own name when its season has one, else "In this season". */
+    static String listHeading(SeriesLine series) {
+        String s = series == null ? "" : series.season();
+        boolean named = !s.isEmpty() && !s.startsWith("Season ") && !"Specials".equals(s);
+        return named ? "In this course" : "In this season";
+    }
+
+    /** "See all 31", or "See all" without a count. */
+    static String seeAll(int count) { return count > 0 ? "See all " + count : "See all"; }
+
+    // ── the course list ──
+
+    /** The rows of the list around this one: [from, to) of the season's episodes, and where this one is. */
+    static final class Window {
+        static final Window NONE = new Window(0, 0, -1);
+        final int from, to, current;
+
+        Window(int from, int to, int current) {
+            this.from = from;
+            this.to = to;
+            this.current = current;
+        }
+
+        boolean shows() { return current >= 0 && to - from > 1; }
+    }
+
+    /**
+     * The episodes shown around {@code currentId} in {@code ids} (the season's, in order): {@link #BEFORE}
+     * before and {@link #AFTER} after, with what one edge cannot show given to the other, so the list keeps
+     * its length near the start or the end of a season. NONE when this one is not among them, or alone.
+     */
+    static Window window(List<String> ids, String currentId) { return window(ids, currentId, BEFORE, AFTER); }
+
+    static Window window(List<String> ids, String currentId, int before, int after) {
+        if (ids == null || currentId == null || currentId.isEmpty()) return Window.NONE;
+        int at = ids.indexOf(currentId);
+        if (at < 0 || ids.size() < 2) return Window.NONE;
+        int from = at - before, to = at + after + 1;
+        if (from < 0) { to = Math.min(ids.size(), to - from); from = 0; }
+        if (to > ids.size()) { from = Math.max(0, from - (to - ids.size())); to = ids.size(); }
+        return new Window(from, to, at);
+    }
+
+    /** A row's episode number from its facts ("episode"), else 0. */
+    static int episodeOf(JSONObject row) { return row == null ? 0 : row.optInt("episode", 0); }
+
+    private static void join(StringBuilder out, String part) {
+        if (part == null || part.isEmpty()) return;
+        if (out.length() > 0) out.append(DOT);
+        out.append(part);
+    }
+}

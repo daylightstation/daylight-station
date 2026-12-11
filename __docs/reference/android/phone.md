@@ -3147,7 +3147,7 @@ One screen, `BrowseActivity` (not exported), in three modes:
   libraries in one run: Movies and TV Shows first, then the rest A to Z. A season's count is on
   the count line only ("13 episodes · 5 h"), not repeated in the header. A video level waits at
   most a few seconds for home when the phone knows it has no network, then says Needs a connection.
-  The Play disc on a film's or episode's page is the app's accent, lifted until it stands 3:1 off the page. The level is long: a
+  The Play button on a film's or episode's page is the app's accent, lifted until it stands 3:1 off the page. The level is long: a
   2,800-title library pages 50 at a time, and the A–Z strip works over the rows loaded so far. A season is asked with the
   `expand` modifier (`GET /api/v1/list/plex/<season>/expand?take=&skip=`, as the media web
   app does): without it the list route wraps a season as one show item
@@ -3157,27 +3157,56 @@ One screen, `BrowseActivity` (not exported), in three modes:
   Paging is the audio levels' (50 a page, **More**, the A–Z strip from 40 rows), read from
   `take`/`skip`; the order is home's (Plex's). The first time a level is opened it shows the
   fixed placeholders and "Loading <title>…", never an empty list.
-- **A movie, show, season or episode page** (`MediaKind` `movie`, `show`, `season`,
-  `episode`; the book page's layout): the name in the top bar, a poster (an episode's still)
-  left, the one line of year, runtime, content rating and rating (an episode's: show, "S1
-  E3", then those) beside it (a bare audience score is not shown; the content rating is), the round **Play** (**Resume** when home knows a place:
-  the place the row it was opened from holds (`watchSeconds` / `watchProgress`, passed to the page
-  with the tap; `GET /api/v1/info/plex/<id>` carries no watch state at all, so the page's own
-  about only overrides what it actually says), then
-  **Play on…** and ⋮. Under them the summary, three lines with **More**. ⋮ holds **Play from
-  the start** (a film or episode with a place) and **Mark watched** / **Mark unwatched**
-  (`POST /api/v1/media/household/watched`). A film or an episode lists no rows; a show lists
-  its seasons and a season its episodes, under the count ("3 seasons" counted from the season
-  rows, or home's `metadata.seasonCount` for the by-line; "12 episodes · 8 h 20 min"). Mark
-  watched is optimistic: the check and the word change at once and go back, with the place,
-  if home did not take the mark; the mark goes back to the level the page was opened from
-  and makes the payload's held video levels stale, and home's about is not asked again after it
-  (it would only overwrite the page). There is no Shuffle on this phone, no Keep, no speed or chapters on any of them, and no
-  "Next up" line on a show until Continue watching exists. A show's or a season's page has
-  **Shuffle play on…** beside Play on… (`MediaKind.Action.SHUFFLE_ON`): the screen picker
-  without This phone, and the pick loads the show or season there with `shuffle=1`; on a page
-  scoped to a screen (opened from its search or from View season / View show) it reads
-  **Shuffle play on <screen>** and starts there at once.
+- **A film's or an episode's own page** (`ItemPage`, 2026-12-11; `MediaKind` `movie`, `episode`).
+  One column in one 20 dp margin (the window's 16 dp plus `ItemPage.insetDp`), measures in
+  `ItemPage` only, type 22/15/13/12 sp. Top to bottom:
+  1. **The bar**: Back, the course (the series' name, else the show's) muted at 15 sp, and ⋮
+     (48 dp) at its end. The bar never carries the title. A film's bar has no course.
+  2. **The artwork**: full content width at the picture's own shape (a still's 16:9 until the
+     picture arrives; a film's 2:3 poster), 12 dp corners, no card or filler around it. A
+     picture taller than 360 dp gives up width, never shape. With a place to resume, a 4 dp
+     line in the accent along its foot (place / length).
+  3. **The title**: 22 sp bold, in full (cut only past four lines).
+  4. **The episode line** (an episode only): "Episode 12 of 31 · <season> ›", 15 sp, a 48 dp
+     row kept from the first frame. The season opens the season's page.
+  5. **The facts line**: "32 min · 2023", 13 sp muted; "18 min left · 2023" when begun;
+     "Watched · 2023" when watched; a film adds its content rating.
+  6. **The actions**: one filled button, full width and 52 dp tall, that says what it does:
+     **Resume at 14:20**, **Play**, **Play again** (watched: from 0), or **Open player** when
+     the mini player's item is this one (it opens that player instead of starting it again). A
+     second small line, "at 2×", when home's playback settings layer remembers a speed other
+     than 1× for the item's course (`PayloadSettings` → `ContextSpeed.Answer`, asked once per
+     page). Beside it a 52 dp square, outlined **Play on…** (the cast glyph, "Play on…" for
+     TalkBack) that opens the screen picker. ⋮ in the bar holds **Play from the start** and
+     **Mark watched** / **Mark unwatched** (`POST /api/v1/media/household/watched`).
+  7. **The description**: 15 sp in the secondary colour (not ink), three lines, **More** (48 dp)
+     only when the three lines cut it short.
+  8. **In this course** (an episode only; "In this season" for a numbered season): two
+     episodes before this one, this one marked "Now viewing" (not a link), five after (what one
+     edge cannot show goes to the other, `ItemPage.window`), then **See all 31** (the season's
+     page). Each row is 64 dp: a 96 × 54 dp still, "12. Title" (15 sp, two lines), and its
+     length, "18 min left" or "Watched" (13 sp muted). A tap opens that episode's page. The
+     rows are the season page's own (`browse` of `c:<season>` with kind `season`, every page of
+     it); the season is home's about `seasonId` (the info answer's `metadata.parentId`, made a
+     content id by `VideoAbout`), else the list the page was opened from (`p:<episode>|<season>`).
+  The mini player stays under it in its own icon style; its play is not a second primary.
+  Watch state is the row's the page was opened from (`watchSeconds` / `watchProgress`, passed
+  with the tap): `GET /api/v1/info/plex/<id>` carries no watch state, so the about only
+  overrides what it says. Mark watched is optimistic: the page changes at once and goes back,
+  with the place, if home did not take the mark; the mark goes back to the level the page was
+  opened from. No Shuffle, Keep, speed or chapters controls on it.
+- **A show or season page** (`MediaKind` `show`, `season`; the book page's layout): the name in
+  the top bar, a poster left, the one line of year and content rating beside it (a bare
+  audience score is not shown), the round **Play**, then **Play on…** and ⋮. Under them the
+  summary, three lines with **More**. A show lists its seasons and a season its episodes,
+  under the count ("3 seasons" counted from the season rows, or home's
+  `metadata.seasonCount` for the by-line; "12 episodes · 8 h 20 min"). There is no Shuffle on
+  this phone and no Keep, and no "Next up" line on a show until Continue watching exists. A
+  show's or a season's page has **Shuffle play on…** beside Play on…
+  (`MediaKind.Action.SHUFFLE_ON`): the screen picker without This phone, and the pick loads
+  the show or season there with `shuffle=1`; on a page scoped to a screen (opened from its
+  search or from View season / View show) it reads **Shuffle play on <screen>** and starts
+  there at once.
 - **A video row's sheet** (long-press, or TalkBack's "More options"): **Play**, **Play next**,
   **Add to queue** (a video queue is ordered, never shuffled), **Play on…** (the screen
   picker; a screen plays it through the existing remote path), and for a film or an episode
@@ -3471,7 +3500,7 @@ Where it shows:
   screen's item gets the block from its snapshot's `currentItem.series`.
 - **Fullscreen**: the top bar's second line, "Episode 2 of 31 · Talking With Kids · <series>".
 - **Picture-in-picture** (Android 13+): the window's title and subtitle (its menu).
-- **The episode's page** (`VideoHeader.byLine`): "<series> · Episode 2 of 31 · … · 42 min".
+- **The episode's page** (`ItemPage.episodeLine`): the course in the bar, then "Episode 2 of 31 · <season> ›" under the title.
 - **The queue sheet**: an episode's row says the line, then its show (`QueueRows.byWords`).
 - **The media session**: the session player's metadata sets both subtitle (the car) and artist
   (notification, lock screen) to the line with the series after it. A chaptered book's chapter
