@@ -727,7 +727,7 @@ final class QueueStage {
         if (q == null) return;
         ItemSheet sheet = ItemSheet.of(activity, "Queue")
                 .heading("Queue", q.model().label().isEmpty() ? "" : "Next from " + q.model().label());
-        if (moveTo != null && DeviceSurface.moveOffered(remote, q.isPlaying()))
+        if (moveTo != null && DeviceSurface.moveOffered(remote, q.model().nowEntry() != null))
             sheet.row(R.drawable.daylight_np_cast, "Move to\u2026", "Another device plays it from here", moveTo);
         sheet.row(R.drawable.daylight_q_save, "Save as playlist", this::savePlaylist);
         if (q.model().size() > q.model().nowIndex() + 1) {

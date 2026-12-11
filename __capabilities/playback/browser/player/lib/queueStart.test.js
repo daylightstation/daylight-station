@@ -28,15 +28,25 @@ describe('queueRequestQuery', () => {
 
 describe('loadStartOf', () => {
   it('reads a hand-off position and speed from a load (numbers or query strings)', () => {
-    expect(loadStartOf({ startSeconds: '978.4', playbackRate: '2' })).toEqual({ startSeconds: 978.4, playbackRate: 2 });
-    expect(loadStartOf({ startSeconds: 0, playbackRate: 1.25 })).toEqual({ startSeconds: 0, playbackRate: 1.25 });
+    expect(loadStartOf({ startSeconds: '978.4', playbackRate: '2' })).toEqual({ startSeconds: 978.4, playbackRate: 2, paused: false });
+    expect(loadStartOf({ startSeconds: 0, playbackRate: 1.25 })).toEqual({ startSeconds: 0, playbackRate: 1.25, paused: false });
+  });
+  it('reads a paused hand-off', () => {
+    expect(loadStartOf({ paused: '1' }).paused).toBe(true);
+    expect(loadStartOf({ paused: true }).paused).toBe(true);
+    expect(loadStartOf({ paused: '0' }).paused).toBe(false);
   });
   it('drops what is missing or out of range', () => {
-    expect(loadStartOf({})).toEqual({ startSeconds: null, playbackRate: null });
-    expect(loadStartOf(null)).toEqual({ startSeconds: null, playbackRate: null });
-    expect(loadStartOf({ startSeconds: '-3', playbackRate: '9' })).toEqual({ startSeconds: null, playbackRate: null });
-    expect(loadStartOf({ startSeconds: 'abc', playbackRate: '0' })).toEqual({ startSeconds: null, playbackRate: null });
-    expect(loadStartOf({ startSeconds: '', playbackRate: '' })).toEqual({ startSeconds: null, playbackRate: null });
+    const none = { startSeconds: null, playbackRate: null, paused: false };
+    expect(loadStartOf({})).toEqual(none);
+    expect(loadStartOf(null)).toEqual(none);
+    expect(loadStartOf({ startSeconds: '-3', playbackRate: '9' })).toEqual(none);
+    expect(loadStartOf({ startSeconds: 'abc', playbackRate: '0' })).toEqual(none);
+    expect(loadStartOf({ startSeconds: '', playbackRate: '' })).toEqual(none);
+    // The settings layer's range, 0.5 to 3.
+    expect(loadStartOf({ playbackRate: '0.25' }).playbackRate).toBeNull();
+    expect(loadStartOf({ playbackRate: '3.5' }).playbackRate).toBeNull();
+    expect(loadStartOf({ playbackRate: '3' }).playbackRate).toBe(3);
   });
 });
 
@@ -58,6 +68,10 @@ describe('withLoadStart', () => {
   it('a speed alone leaves the position to the item', () => {
     const out = withLoadStart(items, 0, { startSeconds: null, playbackRate: 1.5 });
     expect(out[0]).toEqual({ contentId: 'plex:1', loadPlaybackRate: 1.5 });
+  });
+  it('a paused hand-off holds the start item paused there', () => {
+    const out = withLoadStart(items, 0, { startSeconds: 30, playbackRate: 2, paused: true });
+    expect(out[0]).toEqual({ contentId: 'plex:1', seconds: 30, resume: false, loadPlaybackRate: 2, loadPaused: true });
   });
   it('changes nothing when the start item is not the one named, or nothing was asked', () => {
     expect(withLoadStart(items, 0, { startItem: 'plex:2', startSeconds: 5, playbackRate: 2 })).toBe(items);

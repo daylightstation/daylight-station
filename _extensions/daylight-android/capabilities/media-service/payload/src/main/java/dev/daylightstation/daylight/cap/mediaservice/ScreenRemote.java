@@ -480,7 +480,10 @@ final class ScreenRemote {
         }
         // A hand-off's place in that item (or the one item) and the phone's speed: the screen starts there.
         if (request.has("startSeconds")) q.append("&startSeconds=").append(number(request, "startSeconds", 0, 1_000_000));
-        if (request.has("playbackRate")) q.append("&playbackRate=").append(number(request, "playbackRate", 0.25, 4.0));
+        // The settings layer's range, as the shell sends it (ScreenCommands.screenSpeed).
+        if (request.has("playbackRate")) q.append("&playbackRate=").append(number(request, "playbackRate", 0.5, 3.0));
+        // A paused phone: the screen holds the item paused there.
+        if (request.optBoolean("paused", false)) q.append("&paused=1");
         Http.Reply r;
         try {
             r = http.get(url.apply("/api/v1/device/" + checked(device) + "/load?" + q));

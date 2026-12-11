@@ -4965,13 +4965,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void switchPicked(String id, String label, String snapshot, boolean moveOnly) {
         boolean fromPhone = !remote(), toPhone = LOCAL.equals(id);
         QueueController q = fromPhone ? QueueController.live() : null;
-        boolean playingHere = q != null && q.model().nowEntry() != null && q.isPlaying();
+        // An item here, playing or paused: a paused one moves paused (QueueVerbs.handOff).
+        boolean itemHere = q != null && q.model().nowEntry() != null;
         // A screen's text item to This phone: it goes on here from the screen's place (spec 7.7).
         Runnable back = !fromPhone && toPhone ? handBack() : null;
-        boolean canMove = DeviceSurface.canMove(fromPhone, playingHere, toPhone, back != null);
+        boolean canMove = DeviceSurface.canMove(fromPhone, itemHere, toPhone, back != null);
         Runnable move = () -> {
             note("device.switch", "to", toPhone ? "local" : id, "choice", "move");
-            // This phone to a screen while it plays: the screen gets the source; this queue stays, paused.
+            // This phone to a screen: the screen gets the source where it was here; this queue stays, paused.
             QueueVerbs.Handed handed = fromPhone && !toPhone
                     ? QueueVerbs.handOff(this, id, media, reply -> main.post(() -> handOffAnswered(id, label, reply)))
                     : null;
@@ -4985,7 +4986,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         };
         if (moveOnly) {
             if (canMove) move.run();
-            else snack("Nothing is playing on this phone to move");
+            else snack("Nothing on this phone to move");
             return;
         }
         List<DeviceSurface.Choice> choices = DeviceSurface.switchChoices(false, canMove);

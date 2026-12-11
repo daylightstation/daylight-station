@@ -279,6 +279,10 @@ public class ScreenRemoteTest {
                 .put("startSeconds", 61).put("playbackRate", 1.25));
         assertEquals("GET https://home.example/api/v1/device/office-tv/load?play=plex%3A1&dispatchId=cmd-1&deferredRetry=0"
                 + "&startSeconds=61&playbackRate=1.25", calls.get(1));
+        remote.command(new JSONObject().put("device", "office-tv").put("command", "load").put("play", "plex:1")
+                .put("startSeconds", 61).put("paused", true));
+        assertEquals("GET https://home.example/api/v1/device/office-tv/load?play=plex%3A1&dispatchId=cmd-1&deferredRetry=0"
+                + "&startSeconds=61&paused=1", calls.get(2));
     }
 
     @Test public void aHandOffPositionOrSpeedOutOfRangeIsRefused() {

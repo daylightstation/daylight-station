@@ -78,5 +78,7 @@ describe('a hand-off from the phone (position and speed)', () => {
       .toEqual({ queue: { contentId: 'plex:226458', startItem: 'plex:643870', startSeconds: '978.4', playbackRate: '2' } });
     expect(parseAutoplayParams('?play=plex%3A643870&startSeconds=978&playbackRate=2&dispatchId=d', AUTOPLAY_ACTIONS))
       .toEqual({ queueOp: { op: 'play-now', contentId: 'plex:643870', commandId: 'd', startSeconds: '978', playbackRate: '2' } });
+    expect(parseAutoplayParams('?play=plex%3A643870&startSeconds=978&paused=1&dispatchId=d', AUTOPLAY_ACTIONS))
+      .toEqual({ queueOp: { op: 'play-now', contentId: 'plex:643870', commandId: 'd', startSeconds: '978', paused: true } });
   });
 });

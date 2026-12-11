@@ -36,8 +36,9 @@ const CONFIG_KEYS = [
   // The item a list starts at (a hand-off from the phone): /api/v1/queue's `start`.
   'startItem',
   // Where that item (or the one item played) starts, in seconds: the phone's position
-  // at a hand-off. Beside `playbackRate`, the phone's speed (player/lib/queueStart.js).
-  'startSeconds',
+  // at a hand-off. Beside `playbackRate`, the phone's speed, and `paused` (the phone
+  // was paused: the screen holds the item paused there) (player/lib/queueStart.js).
+  'startSeconds', 'paused',
   ...PLAYBACK_QUALITY_KEYS, 'maxVideoResolution',
   // The share a load came from (shareJob / sharePlaylist): metadata beside the video's own id.
   ...SHARE_PARAMS,
@@ -56,7 +57,7 @@ const PASSTHROUGH_KEYS = new Set([
   'goto', 'start',
 ]);
 
-const BOOLEAN_CONFIG_KEYS = new Set(['shuffle', 'continuous', 'repeat', 'loop']);
+const BOOLEAN_CONFIG_KEYS = new Set(['shuffle', 'continuous', 'repeat', 'loop', 'paused']);
 
 function parseBooleanParam(rawValue) {
   if (rawValue === '' || rawValue == null) return true;

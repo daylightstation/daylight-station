@@ -1319,13 +1319,25 @@ D-pad switch**, always the last row.
   icon. The name carries a caret and is the switcher; there is no second Switch button.
 - **Switching.** A tap on the name opens the target picker. A pick while something can move to it asks first
   (`DeviceSurface.switchChoices`): **Move playback here** or **Just control it**. Something
-  can move when this phone is playing and the pick is a screen or speaker (the hand-off,
-  `QueueVerbs.handOff`: the screen gets the phone's list or item, this phone pauses with its
-  queue as it was, and Now playing shows the handed item starting on the screen), or when a
+  can move when this phone has an item, playing or paused, and the pick is a screen or speaker
+  (the hand-off, `QueueVerbs.handOff`: the screen gets the phone's list or item, this phone
+  pauses with its queue as it was, and Now playing shows the handed item starting on the
+  screen), or when a
   screen holds a text item and the pick is this phone (the hand-back, spec 7.7). With nothing
   to move, a pick only switches, with no question. **Just control it** switches without
   touching what plays on either side.
-- **Move to…** In the queue's ⋮ while this phone is playing (`DeviceSurface.moveOffered`).
+- **What a hand-off carries.** The load (`ScreenCommands.handedOff`) names the list and the
+  item playing (`startItem`), and what the phone was doing with it, read before the phone
+  pauses: `startSeconds` (its position, in tenths; left out at the very start), `playbackRate`
+  (its live speed, always sent, 1.0 too, so a speed set on the phone wins over any default the
+  screen would use; `ScreenCommands.screenSpeed`: the settings layer's 0.5 to 3, on 0.05 steps,
+  the same rule as a speed change sent to a screen), and `paused` when the phone was paused, so
+  the screen holds the item paused at that place. The payload (`ScreenRemote.load`) refuses a
+  position below 0 or a speed outside 0.5 to 3, and puts them on `/device/<id>/load` as
+  `startSeconds`, `playbackRate` and `paused=1`. Before 2026-12-10 none of this was sent: a
+  lecture at 2× and 978 s started near its top at 1× on the office screen, and a paused phone
+  could not hand off at all. `queue.handoff` logs {with, paused}.
+- **Move to…** In the queue's ⋮ while this phone has an item, playing or paused (`DeviceSurface.moveOffered`).
   It opens the picker, and the pick takes this phone's queue there at once (the same
   hand-off), with no question.
 - **Search on the device.** The header's search icon opens Browse's search scoped to the
@@ -1599,7 +1611,7 @@ of your queued items, so queued music never plays inside a book. Spec:
   {verb: next|end, kind, count, position}, `queue.remove` {region}, `queue.move` {from,
   to}, `queue.clear` {scope}, `queue.undo` {verb}, `queue.replace` {kept}, `queue.shuffle`
   {on}, `queue.repeat` {mode}, `queue.end` {choice}, `queue.restore` {items, ms},
-  `queue.save_playlist` {count}, `queue.handoff` {with}. Log tag `Daylight-Queue`.
+  `queue.save_playlist` {count}, `queue.handoff` {with, paused}. Log tag `Daylight-Queue`.
 
 ### The queue prepared ahead
 

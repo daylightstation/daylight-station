@@ -431,6 +431,9 @@ Dispatches content to a remote surface.
 | `volume` | int 0–10002 | Initial volume. |
 | `shuffle` | `1` | Enable shuffle. |
 | `startItem` | contentId | With `queue` (or a container `play`): begin the screen's queue at this item, the rest of the container after it in its own order (a show: the later episodes, rolling into the next season); the item resumes at its saved place. With `shuffle=1` the item is first and the rest follow shuffled. The screen passes it to `/api/v1/queue` as `start` (warm command and cold page URL alike) and the transcode prewarm prepares that item. Example: `load?queue=plex:59493&startItem=plex:266151`. |
+| `startSeconds` | number ≥ 0 | Where the start item (with `startItem`) or the one item (`play`) starts, in seconds, over its saved place: the phone's position at a hand-off. Only that item; the rest of a list start where they would. The screen mints a video stream at that place (`start=`). Example: `load?queue=plex:226458&startItem=plex:643870&startSeconds=978.4`. |
+| `playbackRate` | 0.5–3 | The speed that item starts at, over any rate the screen holds for its collection (it becomes the collection's rate there, so the next items keep it): the phone's live speed at a hand-off. With no rate given, a screen asks the settings layer (`player/playback-quality.md`, Playback context). |
+| `paused` | `1` | The start item is held paused at its start (a hand-off from a paused phone). Like a paused adopt, the playback outcome watchdog is not armed (`wake-and-load.outcome.unwatched` {reason: paused}): it never plays by itself. |
 | `repeat` | `1` | Enable repeat. |
 | `open` | path | Route the target to a specific app surface before dispatching. |
 | `dispatchId` | UUID | **(amended)** Correlates WS `wake-progress` events. |

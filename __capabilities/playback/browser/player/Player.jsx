@@ -2688,6 +2688,29 @@ const Player = forwardRef(function Player(props, ref) {
     );
   }, [issueOwnerRevision, withTransport, acceptRecoveryIntent]);
 
+  // A paused hand-off (`loadPaused` on the item it starts): the item is held
+  // paused at its start, as it was on the phone. The renderer starts it as any
+  // item (the stream minted, the start seek applied); the first time it plays,
+  // the owner pauses it. Once per item.
+  const loadPaused = activeSource?.loadPaused === true;
+  const loadPausedHeldRef = useRef(null);
+  useEffect(() => {
+    if (!loadPaused || !currentMediaGuid || loadPausedHeldRef.current === currentMediaGuid) return undefined;
+    const el = _getMediaElFallback();
+    if (!el || typeof el.addEventListener !== 'function') return undefined;
+    const guid = currentMediaGuid;
+    const hold = () => {
+      if (loadPausedHeldRef.current === guid) return;
+      loadPausedHeldRef.current = guid;
+      pauseOwner();
+      playbackLog('load-paused-applied', { contentId: activeSource?.contentId ?? null }, { level: 'info' });
+    };
+    if (el.paused === false) { hold(); return undefined; }
+    el.addEventListener('playing', hold);
+    return () => el.removeEventListener('playing', hold);
+    // nativeRegistrationEpoch: the element registers after the item does.
+  }, [loadPaused, currentMediaGuid, nativeRegistrationEpoch, pauseOwner, activeSource?.contentId]);
+
   // While a video is HELD (recovery stopped), play/pause means "try again":
   // the element has nothing to play, and the office keypad has no other way
   // to say it (heldRecoveryModel names this key).

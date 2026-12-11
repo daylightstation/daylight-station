@@ -76,6 +76,31 @@ describe('Player: remote playback rate', () => {
     expect(ref.current.getPlaybackRate()).toBe(1.5);
   });
 
+  // A paused hand-off: the item starts where the phone was and is held paused there.
+  it('a paused hand-off item is paused the first time it plays, once', async () => {
+    const item = { ...fresh(8), loadPaused: true };
+    render(<Player play={[item]} clear={() => {}} />);
+    await waitFor(() => expect(state.frame?.contentId).toBe(item.contentId));
+    const el = document.createElement('video');
+    el.pause = vi.fn();
+    act(() => { state.frame.onMediaRef?.(el, { contentId: item.contentId }); });
+    act(() => { el.dispatchEvent(new Event('playing')); });
+    expect(el.pause).toHaveBeenCalledTimes(1);
+    act(() => { el.dispatchEvent(new Event('playing')); });
+    expect(el.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it('an item without the flag is never paused by it', async () => {
+    const item = fresh(9);
+    render(<Player play={[item]} clear={() => {}} />);
+    await waitFor(() => expect(state.frame?.contentId).toBe(item.contentId));
+    const el = document.createElement('video');
+    el.pause = vi.fn();
+    act(() => { state.frame.onMediaRef?.(el, { contentId: item.contentId }); });
+    act(() => { el.dispatchEvent(new Event('playing')); });
+    expect(el.pause).not.toHaveBeenCalled();
+  });
+
   it.each([['a live stream', live], ['an embed', embed]])('refuses %s with a plain error and leaves the rate alone', async (_name, item) => {
     const ref = React.createRef();
     render(<Player ref={ref} play={item} clear={() => {}} />);

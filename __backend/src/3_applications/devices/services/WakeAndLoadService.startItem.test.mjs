@@ -12,8 +12,9 @@ import { testApplicationRuntime } from '../../../../../tests/_lib/applicationRun
 const logger = () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() });
 
 describe('WakeAndLoadService: a queue begun at an item', () => {
-  let svc; let device; let broadcast; let eventBus; let prewarmService;
+  let svc; let device; let broadcast; let eventBus; let prewarmService; let log;
   beforeEach(() => {
+    log = logger();
     broadcast = vi.fn();
     eventBus = {
       getTopicSubscriberCount: vi.fn().mockReturnValue(1),
@@ -35,7 +36,7 @@ describe('WakeAndLoadService: a queue begun at an item', () => {
       readinessPolicy: { isReady: vi.fn().mockResolvedValue({ ready: true }) },
       screenGateway: new EventBusDeviceTransportGateway({ eventBus, broadcastEvent: broadcast }),
       prewarmService,
-      logger: logger(),
+      logger: log,
     });
   });
   const queueParams = () => broadcast.mock.calls.map(([m]) => m).filter((m) => m?.command === 'queue').at(-1)?.params;
@@ -64,5 +65,16 @@ describe('WakeAndLoadService: a queue begun at an item', () => {
     const coldQuery = device.loadContent.mock.calls.at(-1)[1];
     expect(autoplayToAction(parseAutoplayParams(`?${new URLSearchParams(coldQuery)}`, AUTOPLAY_ACTIONS)).payload)
       .toMatchObject({ contentId: 'plex:226458', startItem: 'plex:643870', startSeconds: '978', playbackRate: '2' });
+  });
+
+  // A paused phone's hand-off: the screen holds the item paused, so it never
+  // reports playing; like a paused adopt, nothing waits for it to.
+  it('a paused hand-off reaches the screen and is not watched for playing', async () => {
+    await svc.execute('tv', { queue: 'plex:226458', startItem: 'plex:643870', startSeconds: '978', paused: '1' }, { dispatchId: 'p' });
+    expect(queueParams()).toMatchObject({ startSeconds: '978', paused: '1' });
+    expect(log.info).toHaveBeenCalledWith('wake-and-load.outcome.unwatched', expect.objectContaining({ reason: 'paused' }));
+    log.info.mockClear();
+    await svc.execute('tv', { queue: 'plex:226458', startItem: 'plex:643870' }, { dispatchId: 'q' });
+    expect(log.info).not.toHaveBeenCalledWith('wake-and-load.outcome.unwatched', expect.anything());
   });
 });

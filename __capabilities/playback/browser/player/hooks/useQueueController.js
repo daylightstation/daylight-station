@@ -329,7 +329,7 @@ export function useQueueController({ play, queue, clear, shuffle, onError, conte
           const beforeStart = newQueue;
           newQueue = withLoadStart(newQueue, startAt, { startItem: sourceObj.startItem ?? null, ...loadStart });
           const handedStart = newQueue !== beforeStart && loadStart.startSeconds != null;
-          if (loadStart.startSeconds != null || loadStart.playbackRate != null) {
+          if (loadStart.startSeconds != null || loadStart.playbackRate != null || loadStart.paused) {
             playbackLog('queue-load-start', {
               contentRef, contentId: newQueue[startAt]?.contentId ?? null,
               applied: newQueue !== beforeStart, ...loadStart,

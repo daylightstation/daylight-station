@@ -48,20 +48,27 @@ final class ScreenCommands {
         return shuffle ? with(o, "shuffle", true) : o;
     }
 
-    /** The speeds a screen plays (its remote {@code rate} range). */
-    static final double HANDOFF_RATE_MIN = 0.25, HANDOFF_RATE_MAX = 4.0;
+    /**
+     * A speed as a screen is sent it: the settings layer's range (0.5 to 3, {@link LongForm#MIN_SPEED}),
+     * on 0.05 steps. One rule for a speed change and a hand-off alike.
+     */
+    static double screenSpeed(float speed) {
+        return Math.round(Math.max(LongForm.MIN_SPEED, Math.min(LongForm.MAX_SPEED, speed)) * 20) / 20.0;
+    }
 
     /**
      * A hand-off's load with what the phone was doing: {@code startSeconds}, where it was in the
-     * item (tenths; none at the start or when unknown, so the item starts as it would), and
-     * {@code playbackRate}, its live speed on the screen's 0.05 steps, so a speed set on the
-     * phone carries over (1.0 too: the phone's own choice, over any default the screen has).
+     * item (tenths; none at the start or when unknown, so the item starts as it would),
+     * {@code playbackRate}, its live speed ({@link #screenSpeed}), so a speed set on the phone
+     * carries over (1.0 too: the phone's own choice, over any default the screen has), and
+     * {@code paused} when the phone was paused: the screen holds the item paused there.
      */
-    static JSONObject handedOff(JSONObject load, long positionMs, float speed) {
+    static JSONObject handedOff(JSONObject load, long positionMs, float speed, boolean paused) {
         JSONObject o = load;
+        if (paused) o = with(o, "paused", true);
         if (positionMs > 0) o = with(o, "startSeconds", Math.round(positionMs / 100.0) / 10.0);
         if (Float.isFinite(speed) && speed > 0) {
-            o = with(o, "playbackRate", Math.max(HANDOFF_RATE_MIN, Math.min(HANDOFF_RATE_MAX, Math.round(speed * 20) / 20.0)));
+            o = with(o, "playbackRate", screenSpeed(speed));
         }
         return o;
     }
@@ -141,9 +148,9 @@ final class ScreenCommands {
         return with(base(device, "repeat"), "mode", word);
     }
 
-    /** Playback speed on the screen: {@code transport} action {@code rate}, 0.5 to 2.0 in steps of 0.05. */
+    /** Playback speed on the screen: {@code transport} action {@code rate}, {@link #screenSpeed}. */
     static JSONObject rate(String device, float value) {
-        return transport(device, "rate", Math.max(0.5, Math.min(2.0, Math.round(value * 20) / 20.0)));
+        return transport(device, "rate", screenSpeed(value));
     }
 
     static JSONObject volume(String device, int level) {

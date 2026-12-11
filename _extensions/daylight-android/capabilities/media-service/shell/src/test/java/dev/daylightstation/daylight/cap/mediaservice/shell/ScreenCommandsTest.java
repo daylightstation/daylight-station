@@ -142,7 +142,9 @@ public class ScreenCommandsTest {
         assertEquals("rate", r.optString("action"));
         assertEquals(1.5, r.optDouble("value"), 0.001);
         assertEquals("steps of 0.05", 1.25, ScreenCommands.rate("d", 1.27f).optDouble("value"), 0.0001);
-        assertEquals(2.0, ScreenCommands.rate("d", 3f).optDouble("value"), 0.001);
+        // The settings layer's range, 0.5 to 3: the same as a hand-off's speed.
+        assertEquals(3.0, ScreenCommands.rate("d", 3f).optDouble("value"), 0.001);
+        assertEquals(3.0, ScreenCommands.rate("d", 4f).optDouble("value"), 0.001);
         assertEquals(0.5, ScreenCommands.rate("d", 0.1f).optDouble("value"), 0.001);
         assertEquals("speed", ScreenCommands.controlOf(r));
     }
@@ -183,18 +185,24 @@ public class ScreenCommandsTest {
 
     /** A hand-off says where the phone was in the item and how fast it played: the screen starts there, at that speed. */
     @Test public void aHandOffCarriesThePhonePositionAndSpeed() {
-        JSONObject load = ScreenCommands.handedOff(ScreenCommands.load("d", "queue", "plex:226458", false, "plex:643870"), 978_437L, 2.0f);
+        JSONObject load = ScreenCommands.handedOff(ScreenCommands.load("d", "queue", "plex:226458", false, "plex:643870"), 978_437L, 2.0f, false);
         assertEquals(978.4, load.optDouble("startSeconds"), 1e-9);
         assertEquals(2.0, load.optDouble("playbackRate"), 1e-9);
         assertEquals("plex:643870", load.optString("startItem"));
         // The speed is the phone's own, on the screen's 0.05 steps and inside its range.
-        assertEquals(1.25, ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 1.26f).optDouble("playbackRate"), 1e-9);
-        assertEquals(4.0, ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 6f).optDouble("playbackRate"), 1e-9);
-        assertEquals(1.0, ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 1f).optDouble("playbackRate"), 1e-9);
+        assertEquals(1.25, ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 1.26f, false).optDouble("playbackRate"), 1e-9);
+        assertEquals(3.0, ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 6f, false).optDouble("playbackRate"), 1e-9);
+        assertEquals(0.5, ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 0.25f, false).optDouble("playbackRate"), 1e-9);
+        assertEquals(1.0, ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 1f, false).optDouble("playbackRate"), 1e-9);
         // At the very start, or a position the player does not know: no start, the item starts as it would.
-        assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 0L, 1f).has("startSeconds"));
-        assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), -1L, 1f).has("startSeconds"));
-        assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, Float.NaN).has("playbackRate"));
+        assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 0L, 1f, false).has("startSeconds"));
+        assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), -1L, 1f, false).has("startSeconds"));
+        assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, Float.NaN, false).has("playbackRate"));
+        // A paused phone: the screen holds the item paused where the phone was.
+        JSONObject paused = ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 1f, true);
+        assertTrue(paused.optBoolean("paused"));
+        assertEquals(5.0, paused.optDouble("startSeconds"), 1e-9);
+        assertFalse(ScreenCommands.handedOff(ScreenCommands.load("d", "play", "plex:7", false), 5_000L, 1f, false).has("paused"));
     }
 
     /** A text container goes to the screen as it is: only one item's id is made canonical. */
