@@ -21,6 +21,7 @@ import { dispatchCyclePlaybackRate } from "../../../../../__capabilities/screen-
 import { getActionBus, deliverPress, unwindToRoot, pollForChange } from "../../../../../__capabilities/screen-host/browser/input.mjs";
 import { useSessionSourceContext } from "../../../../../__capabilities/playback/browser/sessions.mjs";
 import { getScreenItemActions } from './screenItemActions.js';
+import { isMoveCommand, beginReceiving, beginSending, abandonMove } from '../move/moveProgress.js';
 
 function useScreenAction(action,handler){
   const scope=useActivityScope();
@@ -105,7 +106,7 @@ function MenuOwnershipError({retry,back}) {
   return <TVActionDialog role="alert" label="Menu error" onBack={back}><p>Unable to load menu.</p><button onClick={retry}>Retry</button><button onClick={back}>Back</button></TVActionDialog>;
 }
 
-export function ScreenActionHandler({ actions = {}, inputType = null }) {
+export function ScreenActionHandler({ actions = {}, inputType = null, deviceId = null }) {
   const sessionSource = useSessionSourceContext();
   const itemActions = useMemo(() => getScreenItemActions(sessionSource), [sessionSource]);
   const { showOverlay, dismissOverlay, hasOverlay, escapeInterceptorRef, fullscreenIdentity } = useScreenOverlay();
@@ -372,8 +373,13 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
           ...failure,
         }),
       } : {};
+      // A move here (the phone's Move, or any hand-off from another device): the move
+      // card covers the screen in this tick, before any fetch, and the old media's
+      // sound goes with it (screen/move/moveProgress.js).
+      const moving = isMoveCommand(payload, deviceId);
+      if (moving) beginReceiving(payload);
       if (getPlayerQueueOpRegistry().dispatch({ op, ...payload, ...resultCallbacks })) {
-        logger().info('media.queue-op.dispatched', { op, contentId: payload.contentId });
+        logger().info('media.queue-op.dispatched', { op, contentId: payload.contentId, ...(moving ? { moveId: payload.moveId ?? null } : {}) });
         return;
       }
       if (op === 'add') {
@@ -392,9 +398,13 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
       );
       if (unownedPlayerActive) {
         logger().warn('media.queue-op.owner-missing', { op, contentId: payload.contentId });
+        if (moving) abandonMove('owner-missing');
         return;
       }
-      if (isMediaDuplicate(payload.contentId)) return;
+      if (isMediaDuplicate(payload.contentId)) {
+        if (moving) abandonMove('duplicate');
+        return;
+      }
       dismissOverlay();
       showOverlay(Player, {
         queue: { contentId: payload.contentId, ...payload },
@@ -404,7 +414,7 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
     }
 
     logger().debug('media.queue-op.unhandled', { op, contentId: payload?.contentId });
-  }, [showOverlay, dismissOverlay, isMediaDuplicate, itemActions, sessionSource, ensurePlaybackOwner]);
+  }, [showOverlay, dismissOverlay, isMediaDuplicate, itemActions, sessionSource, ensurePlaybackOwner, deviceId]);
 
   // --- Remote shuffle / repeat / volume / playback speed (`config` command -> media:config-set) ---
   // Only the playback-config settings are handled here; shader and the session-control settings
@@ -550,6 +560,12 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
     }
     if ((transportOp === 'play' || transportOp === 'pause' || transportOp === 'toggle')
       && getPlayerQueueOpRegistry().dispatch({ op: transportOp, commandId: payload?.commandId })) {
+      // A move's pause: "Playing on <target>" over the paused frame, then Home once
+      // the target starts (screen/move/moveProgress.js).
+      if (transportOp === 'pause' && payload?.moveId) {
+        const snapshot = sessionSource?.getBareSnapshot?.() ?? sessionSource?.getSnapshot?.();
+        beginSending(payload, { contentId: snapshot?.currentItem?.contentId ?? null });
+      }
       return;
     }
 
@@ -793,6 +809,8 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
 
   const handleHome = useCallback((payload = {}) => {
     const reason = payload?.reason ?? 'press';
+    // Home ends any move shown here (a move's own release has already ended it).
+    if (reason !== 'move') abandonMove('home');
     if (homeRunningRef.current) { logger().debug('screen.home.busy', { reason }); return; }
     homeRunningRef.current = true;
     const bus = getActionBus();
