@@ -58,6 +58,31 @@ describe('PlexAdapter.mintStream — the neutral request', () => {
     expect(result.streamSessionId).toBe('abcd-1234-efgh');
   });
 
+  // Task 28 (2026-12-10 Plex logs): the transcode is named by `session=`, not by
+  // X-Plex-Session-Identifier. Named, its segments live under session/<ours>/ and
+  // universal/stop?session=<ours> ends it; unnamed, Plex mints its own GUID.
+  it('a named stream session names the Plex transcode (session=) on the decision and the start URL', async () => {
+    const { plex, decisions } = plexWith();
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const result = await plex.mintStream('42', { quality: '480', streamSessionId: id, session: 'phone-1' });
+    expect(new URL(result.url, 'http://x').searchParams.get('session')).toBe(id);
+    expect(decisions.at(-1).searchParams.get('session')).toBe(id);
+  });
+
+  it('an unnamed stream leaves the transcode for Plex to name', async () => {
+    const { plex } = plexWith();
+    const result = await plex.mintStream('42', { quality: '480', session: 'phone-1' });
+    expect(new URL(result.url, 'http://x').searchParams.has('session')).toBe(false);
+  });
+
+  it('audio only names its transcode too', async () => {
+    const { plex, decisions } = plexWith();
+    const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const result = await plex.mintStream('42', { quality: 'audio', streamSessionId: id });
+    expect(new URL(result.url, 'http://x').searchParams.get('session')).toBe(id);
+    expect(decisions.at(-1).searchParams.get('session')).toBe(id);
+  });
+
   it('a 720p source asked at auto through a transcode delivers 720, not the 1080 cap', async () => {
     const hevc = { ...film, Media: [{ ...film.Media[0], width: 1280, height: 720, videoCodec: 'hevc', Part: [{ ...film.Media[0].Part[0], Stream: [
       { streamType: 1, codec: 'hevc', width: 1280, height: 720, bitDepth: 10 }, { streamType: 2, codec: 'aac', channels: 2 }] }] }] };

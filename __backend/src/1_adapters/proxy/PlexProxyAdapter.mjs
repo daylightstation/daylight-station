@@ -336,7 +336,13 @@ const ANCESTOR_THUMB_CACHE_MAX = 500;
 /** Must match `secondsPerSegment` in PlexAdapter._buildTranscodeUrl (HLS). */
 const HLS_REQUESTED_SECONDS_PER_SEGMENT = 3;
 
-/** `session/<id>/<variant>/<n>.ts|.m4s` — a numbered media segment (not `header`, not `init.m4s`). */
+/**
+ * `session/<id>/<variant>/<n>.ts|.m4s` — a numbered media segment (not `header`, not `init.m4s`).
+ * `<id>` is the transcode's `session=` name (verified 2026-12-10 from Plex's log, see
+ * PlexAdapter's transcodeSessionParam): the stream session DS named when it named one,
+ * else Plex's own GUID. `universal/stop?session=` takes the same id. Never the
+ * X-Plex-Session-Identifier.
+ */
 const TRANSCODE_MEDIA_SEGMENT = /\/video\/:\/transcode\/universal\/session\/([^/]+)\/([^/]+)\/(\d+)\.(ts|m4s)$/;
 
 /** `/library/parts/{id}/{ts}/file.{ext}` — a direct-play media file, with or without the proxy prefix. */

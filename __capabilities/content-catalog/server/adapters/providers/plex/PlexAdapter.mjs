@@ -164,6 +164,32 @@ export function sanitizePlexSessionId(raw) {
 }
 
 /**
+ * The `session=` that names a Plex transcode, from a named stream session (spec S4).
+ *
+ * Verified 2026-12-10 from the server's own log (no transcode started for it):
+ * - `X-Plex-Session-Identifier` does NOT name the transcode. DS starts sent
+ *   `X-Plex-Session-Identifier=daylight-phone-<id>` and no `session=`; Plex logged
+ *   "Using session GUID <its own uuid> for new transcode session", the segments
+ *   came from `/video/:/transcode/universal/session/<that uuid>/base/<n>.ts`, and
+ *   `universal/stop?session=<that uuid>` answered 200 ("Stopping transcode session").
+ *   Segment fetches after that stop answered 404 (E4).
+ * - The Plex Android app sends `session=<uuid>` on both `decision` and `start.m3u8`;
+ *   Plex logged "Found session GUID of <uuid> in session start" and served that
+ *   uuid's segments under `session/<uuid>/`.
+ * So a stream session named here is the transcode's id end to end: the segment
+ * path carries ours, and `universal/stop?session=<ours>` (PlexAdapter.releaseStream)
+ * ends exactly it. Only uuid-shaped names were seen accepted, so only those are sent.
+ * @param {string|null|undefined} streamSessionId
+ * @returns {string|null}
+ */
+export function transcodeSessionParam(streamSessionId) {
+  return typeof streamSessionId === 'string' && PLEX_TRANSCODE_SESSION.test(streamSessionId)
+    ? streamSessionId.toLowerCase()
+    : null;
+}
+const PLEX_TRANSCODE_SESSION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
  * Which of a Plex item's art fields to display.
  *
  * A playlist carries BOTH: `thumb` when someone has uploaded a poster for it,
@@ -337,7 +363,8 @@ export class PlexAdapter {
   #partMisses = new Map();
   // Plex's transcode session uuid (TranscodeSession.key) -> rating key. Segments
   // of a refused transcode arrive at `/video/:/transcode/universal/session/<uuid>/...`
-  // with PLEX's uuid, not the X-Plex-Session-Identifier we mint, so it is learned
+  // named by the start's `session=`: PLEX's own GUID unless the mint named a stream
+  // session (transcodeSessionParam), never the X-Plex-Session-Identifier. It is learned
   // lazily from GET /status/sessions on a refusal (resolveRatingKeyForPath).
   #sessionIndex = new Map();
   // uuids /status/sessions could not place (uuid -> time asked).
@@ -2207,6 +2234,9 @@ export class PlexAdapter {
     params.append('X-Plex-Client-Identifier', clientIdentifier);
     params.append('X-Plex-Session-Identifier', sessionIdentifier);
     params.append('X-Plex-Platform', this.platform);
+    // A named stream session names the transcode itself (see transcodeSessionParam).
+    const transcodeSession = transcodeSessionParam(streamSessionId);
+    if (transcodeSession) params.append('session', transcodeSession);
     // Cap the transcode so software libx264 stays ahead of realtime (June 8 fix).
     const caps = resolveTranscodeCaps({ maxVideoBitrate, maxResolution });
     // Mirror the codec advertisement used by _buildTranscodeUrl so Plex makes
@@ -2347,7 +2377,7 @@ export class PlexAdapter {
    * @returns {string} Transcode URL
    * @private
    */
-  _buildTranscodeUrl(key, clientIdentifier, sessionIdentifier, maxVideoBitrate = null, maxResolution = null, startOffset = 0, allowDirectStream = false, downmixAudio = false, { burnSubtitles = false, adaptive } = {}) {
+  _buildTranscodeUrl(key, clientIdentifier, sessionIdentifier, maxVideoBitrate = null, maxResolution = null, startOffset = 0, allowDirectStream = false, downmixAudio = false, { burnSubtitles = false, adaptive, streamSessionId = null } = {}) {
     const mediaBufferSize = 102400; // Plex uses KiB: 100 MiB, not 100 GiB.
     // Cap the transcode so software libx264 stays ahead of realtime (June 8 fix).
     const caps = resolveTranscodeCaps({ maxVideoBitrate, maxResolution });
@@ -2390,6 +2420,8 @@ export class PlexAdapter {
       baseParams.push(`offset=${Math.floor(startOffset)}`);
     }
     if (burnSubtitles) baseParams.push('subtitles=burn');
+    const transcodeSession = transcodeSessionParam(streamSessionId);
+    if (transcodeSession) baseParams.push(`session=${encodeURIComponent(transcodeSession)}`);
     if (!allowDirectStream) {
       baseParams.push(`maxVideoBitrate=${encodeURIComponent(caps.maxVideoBitrate)}`);
       baseParams.push(`maxVideoResolution=${encodeURIComponent(caps.maxResolution)}`);
@@ -2666,7 +2698,7 @@ export class PlexAdapter {
             startOffset,
             allowDirectStream,
             downmixAudio,
-            { burnSubtitles, adaptive }
+            { burnSubtitles, adaptive, streamSessionId }
           )
         };
       }
@@ -2692,7 +2724,7 @@ export class PlexAdapter {
           startOffset,
           allowDirectStream,
           downmixAudio,
-          { burnSubtitles, adaptive }
+          { burnSubtitles, adaptive, streamSessionId }
         )
       };
     } catch (error) {
@@ -2964,7 +2996,7 @@ export class PlexAdapter {
     }
     if (!this.#audioPart(item)) return { kind: 'not_found', reason: 'no-audio-track' };
     const { clientIdentifier, sessionIdentifier } = this._generateSessionIds(session, 'audio', streamSessionId);
-    const query = this._audioOnlyParams(ratingKey, clientIdentifier, sessionIdentifier);
+    const query = this._audioOnlyParams(ratingKey, clientIdentifier, sessionIdentifier, streamSessionId);
     try {
       // The decision authorizes the session, as for video; a refused one still
       // gets the start URL (Plex decides again on start), as loadMediaUrl does.
@@ -2993,7 +3025,8 @@ export class PlexAdapter {
    *   AAC is ~1/15 of the 480 rung's 2000 kbps.
    * @private
    */
-  _audioOnlyParams(ratingKey, clientIdentifier, sessionIdentifier) {
+  _audioOnlyParams(ratingKey, clientIdentifier, sessionIdentifier, streamSessionId = null) {
+    const transcodeSession = transcodeSessionParam(streamSessionId);
     return [
       `path=%2Flibrary%2Fmetadata%2F${ratingKey}`,
       'protocol=hls',
@@ -3006,6 +3039,7 @@ export class PlexAdapter {
       'fastSeek=1',
       'secondsPerSegment=3',
       `X-Plex-Client-Profile-Extra=${encodeURIComponent(PLEX_AUDIO_ONLY_PROFILE)}`,
+      ...(transcodeSession ? [`session=${encodeURIComponent(transcodeSession)}`] : []),
     ].join('&');
   }
 
