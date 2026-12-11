@@ -519,7 +519,10 @@
   }
   // With the way out: a parent can lift the curfew. The caption stands over the
   // greyed wall with the unlock beside it, the one bright thing on the screen.
+  // In flow, not floating: with the unlock it is a full row, and the tile wall
+  // makes room for it (at 1280x800 under the real header nothing overlaps).
   &__curfew {
+    position: static; flex: 0 0 auto; width: 100%; margin-top: var(--sp-3, 0.75rem);
     display: flex; align-items: center; justify-content: center; gap: var(--sp-3, 0.75rem);
   }
   &__unlock {

@@ -210,6 +210,16 @@ describe('the server is the one truth for lockout and phone unlocks', () => {
     expect(screen.getByTestId('parent-code-phone-parent_1').disabled).toBe(false);
   });
 
+  it('locked out with no phone set up: says set-up can start when the lockout ends, with the time', async () => {
+    statusAnswer = () => ({ ...baseStatus(), phones: { parent_1: 'setup' }, lockedOutUntil: 1, lockedOutForMs: 95_000 });
+    localStorage.setItem('piano:user:test', 'parent_1');
+    kiosk('/piano/test/games/x');
+    await screen.findByTestId('parent-code-pad');
+    await waitFor(() => expect(screen.getByTestId('parent-code-note').textContent)
+      .toMatch(/^Phone unlock needs setup\. It can be set up when this lockout ends in 1:3\d\.$/));
+    expect(screen.getByTestId('parent-code-note').textContent).not.toMatch(/Enter the code once/);
+  });
+
   it('a wrong code that starts a lockout greys the keys at once', async () => {
     codeAnswer = () => ({ ok: false, reason: 'wrong', lockedOutUntil: 1, lockedOutForMs: 30_000 });
     localStorage.setItem('piano:user:test', 'parent_1');

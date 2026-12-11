@@ -30,14 +30,15 @@ const SETTLE_MS = 250;
  *
  * `lockedUntil` (this tablet's clock) is followed live: the keys grey and the
  * countdown shows the moment it is in the future, whenever it arrives. `note` is
- * a plain line under the hint (e.g. "Phone unlock needs setup"). `offer`
+ * a plain line under the hint (e.g. "Phone unlock needs setup"); while locked
+ * out, `lockedNote(time)` replaces it, given the countdown ("1:35"). `offer`
  * (`{title, text, actions: [{id, label}], onAction(id), onSkip, skipLabel}`)
  * replaces the code step with one question after a right code (set up a phone).
  */
 export default function ParentCodePad({
   open, profile, title = 'Parent code', backLabel = 'Back', busy = false, message = null, tone = 'info',
   lockedUntil = null, onSubmit, onCancel, now = () => Date.now(),
-  phones = [], waitingFor = null, onAskPhone, note = null, offer = null,
+  phones = [], waitingFor = null, onAskPhone, note = null, lockedNote = null, offer = null,
 }) {
   const [entry, setEntry] = useState('');
   const [shake, setShake] = useState(0);
@@ -93,6 +94,7 @@ export default function ParentCodePad({
   if (!open || !profile) return null;
   const name = profile.group_label || profile.name || 'Guest';
   const secondsLeft = locked ? Math.max(1, Math.ceil((lockedUntil - Math.max(clock, now())) / 1000)) : 0;
+  const countdown = `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`;
   const status = locked
     ? `Too many tries. Try again in ${secondsLeft >= 60 ? `${Math.ceil(secondsLeft / 60)} min` : `${secondsLeft} s`}.`
     : busy ? 'Checking…' : message;
@@ -130,7 +132,9 @@ export default function ParentCodePad({
                 ))}
               </div>
               <p className={`piano-parentcode__status is-${locked ? 'error' : tone}`} role="status" aria-live="polite" data-testid="parent-code-status">{status ?? ''}</p>
-              {note && <p className="piano-parentcode__note" data-testid="parent-code-note">{note}</p>}
+              {(locked && lockedNote ? lockedNote(countdown) : note) && (
+                <p className="piano-parentcode__note" data-testid="parent-code-note">{locked && lockedNote ? lockedNote(countdown) : note}</p>
+              )}
               <div className="piano-parentcode__actions">
                 {phones.map((phone) => (
                   <button

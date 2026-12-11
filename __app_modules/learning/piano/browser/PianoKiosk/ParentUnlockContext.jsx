@@ -413,8 +413,10 @@ export function ParentUnlockProvider({ children }) {
       const name = nameOf(resolveProfile(users, id));
       return { id, label: id === pad.subjectId ? 'my phone' : `${name ?? 'a parent'}'s phone` };
     }) : [];
-  const note = pad && !phones.length && setupParents.length
-    ? 'Phone unlock needs setup. Enter the code once, then tap Set up phone.' : null;
+  const needsSetup = Boolean(pad) && !phones.length && setupParents.length > 0;
+  const note = needsSetup ? 'Phone unlock needs setup. Enter the code once, then tap Set up phone.' : null;
+  // Locked out, the code cannot be entered, so neither can set-up start yet: say when it can.
+  const lockedNote = needsSetup ? (time) => `Phone unlock needs setup. It can be set up when this lockout ends in ${time}.` : null;
   const setupName = (id) => (id === pad?.subjectId ? null : nameOf(resolveProfile(users, id)));
   const setupPhoneOf = (id) => (setupName(id) ? `${setupName(id)}'s phone` : 'your phone');
   let offer = null;
@@ -458,6 +460,7 @@ export function ParentUnlockProvider({ children }) {
         waitingFor={phoneWait?.approverId ?? null}
         onAskPhone={askPhone}
         note={note}
+        lockedNote={lockedNote}
         offer={offer}
       />
     </ParentUnlockContext.Provider>
