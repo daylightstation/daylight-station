@@ -28,6 +28,7 @@ export function SingalongScroller({
   queuePosition,
   onPlaybackMetrics,
   onRegisterMediaAccess,
+  onMediaRef,
   seekToIntentSeconds,
   onSeekRequestConsumed,
   remountDiagnostics,
@@ -120,6 +121,7 @@ export function SingalongScroller({
         yStartTime={yStartTime}
         onPlaybackMetrics={onPlaybackMetrics}
         onRegisterMediaAccess={onRegisterMediaAccess}
+        onMediaRef={onMediaRef}
         seekToIntentSeconds={seekToIntentSeconds}
         onSeekRequestConsumed={onSeekRequestConsumed}
         remountDiagnostics={remountDiagnostics}

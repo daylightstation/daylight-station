@@ -233,6 +233,10 @@ export function SinglePlayer(props = {}) {
     onResolvedMeta,
     onPlaybackMetrics,
     onRegisterMediaAccess,
+    // The node a content renderer plays, with the content it belongs to. The
+    // Player's session bridge only reports state and position for a node
+    // published this way (AudioPlayer/VideoPlayer get it above).
+    onMediaRef,
     seekToIntentSeconds,
     onSeekRequestConsumed,
     remountDiagnostics,

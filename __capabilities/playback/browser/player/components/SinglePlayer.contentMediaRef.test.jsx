@@ -1,0 +1,39 @@
+// SinglePlayer hands a content renderer the Player's onMediaRef.
+//
+// AudioPlayer/VideoPlayer always got it; content formats (readalong,
+// singalong) only got onRegisterMediaAccess, so the Player never knew which
+// item their node played and the session bridge reported nothing for them.
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { SinglePlayer } from './SinglePlayer.jsx';
+import { fetchMediaInfo } from '../lib/api.js';
+
+const seen = [];
+vi.mock('../lib/api.js', () => ({ fetchMediaInfo: vi.fn() }));
+vi.mock('../renderers/ReadalongScroller.jsx', () => ({
+  ReadalongScroller: (props) => { seen.push(props); return <output data-testid="readalong" />; },
+}));
+
+describe('SinglePlayer content renderer wiring', () => {
+  it('passes onMediaRef to a readalong renderer', async () => {
+    fetchMediaInfo.mockResolvedValue({
+      id: 'readalong:scripture/ot/nirv/21809', title: 'Daniel 3', format: 'readalong',
+      mediaType: 'audio', mediaUrl: '/api/v1/stream/readalong/scripture/ot/nirv/21809',
+    });
+    const onMediaRef = vi.fn();
+    const onRegisterMediaAccess = vi.fn();
+    render(
+      <SinglePlayer
+        contentId="readalong:scripture/ot/nirv/21809"
+        onMediaRef={onMediaRef}
+        onRegisterMediaAccess={onRegisterMediaAccess}
+        clear={vi.fn()}
+        advance={vi.fn()}
+      />,
+    );
+    await screen.findByTestId('readalong');
+    expect(seen.at(-1).onMediaRef).toBe(onMediaRef);
+    expect(seen.at(-1).onRegisterMediaAccess).toBe(onRegisterMediaAccess);
+  });
+});
