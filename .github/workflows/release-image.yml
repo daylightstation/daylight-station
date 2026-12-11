@@ -1,6 +1,6 @@
 name: Release image
 
-# Publishes the server image to ghcr.io/daylightstation/daylight-station for
+# Publishes the server image to ghcr.io/daysidestation/daylight-station for
 # named releases, and a nightly beta of main. Pushes to main do not build an
 # image by themselves.
 #
@@ -40,11 +40,11 @@ permissions:
   packages: write
 
 env:
-  IMAGE: ghcr.io/daylightstation/daylight-station
+  IMAGE: ghcr.io/daysidestation/daylight-station
 
 jobs:
   publish:
-    if: github.repository == 'daylightstation/daylight-station'
+    if: github.repository == 'daysidestation/dayside-station'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -150,8 +150,8 @@ jobs:
           labels: |
             org.opencontainers.image.title=Daylight Station
             org.opencontainers.image.description=A self-hosted operating system for your household and lifestyle.
-            org.opencontainers.image.source=https://github.com/daylightstation/daylight-station
-            org.opencontainers.image.url=https://github.com/daylightstation/daylight-station
+            org.opencontainers.image.source=https://github.com/daysidestation/dayside-station
+            org.opencontainers.image.url=https://github.com/daysidestation/dayside-station
             org.opencontainers.image.licenses=MIT
             org.opencontainers.image.version=${{ steps.rel.outputs.version }}
             org.opencontainers.image.revision=${{ steps.meta.outputs.sha }}

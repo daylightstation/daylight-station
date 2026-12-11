@@ -211,7 +211,7 @@ Any browser on the LAN can show a Daylight screen at a room route such as `http:
   ```bash
   git clone https://github.com/daylightstation/daylight-station.git
   cd daylight-station
-  docker build -f tools/docker/Dockerfile -t ghcr.io/daylightstation/daylight-station:beta .
+  docker build -f tools/docker/Dockerfile -t ghcr.io/daysidestation/daylight-station:beta .
   ```
 
 - **Port already in use.** Set another `DAYLIGHT_PORT` in `.env` and run `docker compose up -d` again.

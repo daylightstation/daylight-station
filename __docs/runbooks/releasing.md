@@ -2,7 +2,7 @@
 
 Daylight Station develops on `main` and releases by tagging it. There is no
 long-lived release branch. Each release tag publishes a server image to
-`ghcr.io/daylightstation/daylight-station`, and a nightly job publishes `main`
+`ghcr.io/daysidestation/daylight-station`, and a nightly job publishes `main`
 to the beta channel. A push to `main` does not publish anything by itself.
 
 ## Versions and channels
