@@ -101,6 +101,9 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
     compute();
     const ro = new ResizeObserver(compute);
     ro.observe(body);
+    // The chrome grows once the lesson's length shows it is in parts.
+    const chrome = body.querySelector('.piano-video-chrome');
+    if (chrome) ro.observe(chrome);
     return () => ro.disconnect();
   }, [aspect]);
 
@@ -327,6 +330,12 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
     try { mediaElRef.current?.play?.(); } catch { /* torn down */ }
   }, [contentId, partBreak]);
   proceedRef.current = proceed;
+
+  // The part the child is on: the one the break card just closed, else the later of
+  // where the video is and the first part not yet counted (so it matches the card).
+  const shownPart = !enforced || split.count < 2 ? null
+    : partBreak ? partBreak.index
+      : Math.max(partAt(split, nowPercent), firstUncounted(split.count, creditedParts));
 
   // Own memo, keyed on content plus `playContext` (so on the current user and
   // course), never on anything render-frequency. A new object for the same
@@ -631,7 +640,8 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
             furthestWatched={furthestWatched}
             gateOpen={gateOpen || Boolean(partBreak)}
             partMarks={enforced ? partMarks(split) : null}
-            partLabel={enforced && split.count > 1 ? partLabel(partBreak ? partBreak.index : Math.max(partAt(split, nowPercent), firstUncounted(split.count, creditedParts)), split.count) : null}
+            partLabel={shownPart == null ? null : partLabel(shownPart, split.count)}
+            todayEndPct={shownPart != null && shownPart < split.count - 1 ? split.parts[shownPart].endPct : null}
             onToggle={ctrl.toggle}
             onRestart={handleRestart}
             onSkip={handleSkip}

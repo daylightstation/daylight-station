@@ -219,7 +219,10 @@ the server and the kiosk.
   shown when a sitting starts in a later part or for a part already counted.
 - **The learner is told before the break.** The Today's Lesson card shows *Part k
   of n* (the lesson gate sends `durationSec` and `partsCredited`), and the player
-  shows the same label with a mark on the progress bar where each part ends.
+  shows the same label with a mark on the progress bar where each part ends. The
+  card draws the lesson in its parts with only today's lit; the player's progress
+  bar hatches out everything after today's part (*Stop here · the rest is for
+  later*) until the learner keeps going.
 - **The break card owns the screen.** It stacks above the player's pause overlay,
   its taps do not reach the video surface, and the transport is disabled.
   **Stop for today** goes to the piano home, not the course list.
