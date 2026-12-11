@@ -120,11 +120,14 @@ export function PianoUserProvider({ pianoId, children }) {
   ), [users, presenceStatus]);
   const hasGrant = useCallback((id) => grant?.id === id && grant.validUntil > Date.now(), [grant]);
 
-  /** Whoever may be current with no code: the last player, if they need none, else the first such roster member, else Guest. */
+  /**
+   * Whoever may be current with no code: the last player, if they need none,
+   * else nobody (Guest), so "who's playing" asks. Never a child nobody chose:
+   * their play would be credited to them.
+   */
   const fallbackFor = useCallback((preferred) => {
     if (preferred && preferred !== GUEST_PROFILE.id && users.some((u) => u.id === preferred) && !needsPresence(preferred)) return preferred;
-    if (preferred === GUEST_PROFILE.id) return GUEST_PROFILE.id;
-    return users.find((u) => !needsPresence(u.id))?.id ?? GUEST_PROFILE.id;
+    return GUEST_PROFILE.id;
   }, [users, needsPresence]);
 
   // Restore the last player for this piano once the roster loads. A persisted
@@ -206,6 +209,24 @@ export function PianoUserProvider({ pianoId, children }) {
       return null;
     });
   }, [deviceId]);
+
+  /**
+   * The parent is done: one tap, no code. Gives the grant back on the server,
+   * drops to nobody (Guest, written down so a reload keeps it) and bumps
+   * `lockSeq`, which the shell answers by leaving any game and asking "who's
+   * playing". False when no parent profile is open (a child has nothing to lock).
+   */
+  const [lockSeq, setLockSeq] = useState(0);
+  const lockParent = useCallback((source = 'unknown') => {
+    if (!grant || currentRef.current !== grant.id) return false;
+    logger.info('piano.parent-code.manual-lock', { id: grant.id, source: String(source).slice(0, 48) });
+    endGrant('manual');
+    previousRef.current = null;
+    setCurrent(GUEST_PROFILE.id);
+    persist(GUEST_PROFILE.id);
+    setLockSeq((n) => n + 1);
+    return true;
+  }, [grant, endGrant, persist, logger]);
 
   /** The gate said yes: the parent is current, with a grant held in memory only. */
   const openFor = useCallback((id, then, validUntil, method) => {
@@ -360,9 +381,10 @@ export function PianoUserProvider({ pianoId, children }) {
     [users, currentUser],
   );
 
+  const parentUnlocked = !!grant && currentUser === grant.id;
   const value = useMemo(
-    () => ({ users, currentUser, currentProfile, setCurrentUser }),
-    [users, currentUser, currentProfile, setCurrentUser],
+    () => ({ users, currentUser, currentProfile, setCurrentUser, parentUnlocked, lockParent, lockSeq }),
+    [users, currentUser, currentProfile, setCurrentUser, parentUnlocked, lockParent, lockSeq],
   );
   const pendingProfile = pending ? resolveProfile(users, pending.id) ?? { id: pending.id, name: pending.id } : null;
   const backProfile = resolveProfile(users, currentUser);

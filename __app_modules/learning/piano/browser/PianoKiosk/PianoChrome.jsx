@@ -13,6 +13,7 @@ import { usePianoConnection } from './usePianoConnection.js';
 import { usePianoFullscreen } from './PianoFullscreenContext.jsx';
 import PianoFullscreenToggle from './PianoFullscreenToggle.jsx';
 import PianoExitButton from './PianoExitButton.jsx';
+import PianoLockButton from './PianoLockButton.jsx';
 
 /**
  * PianoChrome — the kiosk header. Left: a breadcrumb trail `home › mode › …deeper
@@ -65,6 +66,7 @@ export function PianoChrome({ modeLabel, modeKey }) {
       // out goes — in words — beside the toggle that brings the header back.
       !hosted && (
         <div className="piano-fullscreen-corner">
+          <PianoLockButton source="floating" />
           <PianoExitButton source="floating" />
           <PianoFullscreenToggle className="piano-chrome__gear piano-fullscreen-toggle--floating" source="floating" />
         </div>
@@ -100,6 +102,7 @@ export function PianoChrome({ modeLabel, modeKey }) {
       </nav>
 
       <div className="piano-chrome__right">
+        <PianoLockButton source="header" />
         <PianoUserChip />
         <button
           type="button"

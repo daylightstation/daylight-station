@@ -115,8 +115,11 @@
    read as two unrelated things rather than "how this screen looks". */
 .pg-rail__foot-actions {
   display: inline-flex;
+  flex-wrap: wrap; /* a parent's Lock joins the exit and toggle; a narrow rail stacks them, never clips one */
+  justify-content: flex-end;
   align-items: center;
   gap: 0.4rem;
+  max-width: 100%;
   margin-inline-start: auto;
 }
 

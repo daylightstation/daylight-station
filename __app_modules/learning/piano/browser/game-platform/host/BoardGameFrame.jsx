@@ -8,6 +8,7 @@ import GameStatusBar from '../chrome/GameStatusBar.jsx';
 import GearIcon from '../chrome/GearIcon.jsx';
 import PianoFullscreenToggle from '../../PianoKiosk/PianoFullscreenToggle.jsx';
 import PianoExitButton from '../../PianoKiosk/PianoExitButton.jsx';
+import PianoLockButton from '../../PianoKiosk/PianoLockButton.jsx';
 import {
   useBoardGameFullscreen,
   useHostedFullscreenToggle,
@@ -97,6 +98,7 @@ export default function BoardGameFrame({
   // corner copy away, and with it the labelled exit, so the rail carries both.
   const toggle = hostsToggle ? (
     <>
+      <PianoLockButton className="pg-btn" source={`game:${gameId}`} />
       <PianoExitButton className="pg-btn" source={`game:${gameId}`} />
       <PianoFullscreenToggle className="pg-btn pg-btn--icon" source={`game:${gameId}`} />
     </>
