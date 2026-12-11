@@ -5808,7 +5808,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void moveTo() {
         if (!hasSession()) { openTargets(); return; }
         note("device.move-open");
-        TargetPicker.show(this, base, new TargetPicker.Purpose(NowPlayingFrame.MOVE_HEADING, "Move to"), pickerTargets(), target,
+        // Whole queue / Just this <item> (phone 374): one shot, Whole queue on every open; only for a list of more
+        // than one item played here (QueueVerbs.scopeChoice).
+        moveJustItem = false;
+        TargetPicker.Purpose purpose = new TargetPicker.Purpose(NowPlayingFrame.MOVE_HEADING, "Move to");
+        QueueController live = QueueController.live();
+        MediaController mc = controller;
+        if (!remote() && live != null && mc != null && QueueVerbs.scopeChoice(live.model().sourceId(), mc.getMediaItemCount()))
+            purpose.withExtra(scopeToggle());
+        TargetPicker.show(this, base, purpose, pickerTargets(), target,
                 screens.isEmpty() ? "" : screensProblem, phoneLine(), media, main, (id, label, snapshot) -> {
                     DeviceSurface.Act act = DeviceSurface.act(DeviceSurface.Picker.MOVE, target, hasSession(), id);
                     if (act == DeviceSurface.Act.NONE) return;
@@ -5825,6 +5833,44 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 });
     }
 
+    /** Move to…'s scope, one shot: false is Whole queue (the default), true is Just this <item>. */
+    private boolean moveJustItem;
+
+    /** The two-option toggle over Move to…'s devices: "Whole queue" / "Just this <item>" (the Lexicon's word). */
+    private View scopeToggle() {
+        LinearLayout row = new LinearLayout(this);
+        row.setPaddingRelative(dp(20), dp(4), dp(20), dp(8));
+        TextView whole = new TextView(this), one = new TextView(this);
+        whole.setText("Whole queue");
+        one.setText("Just this " + lexiconNow().unit);
+        TextView[] both = { whole, one };
+        Runnable paint = () -> {
+            for (TextView t : both) {
+                boolean on = (t == one) == moveJustItem;
+                t.setSelected(on);
+                t.setTextColor(on ? theme.onPrimary : theme.ink);
+                t.setBackground(DaylightTheme.round(on ? theme.primary : theme.surfaceVariant, dp(18)));
+                t.setContentDescription(t.getText() + (on ? ", selected" : ""));
+            }
+        };
+        for (TextView t : both) {
+            t.setGravity(Gravity.CENTER);
+            t.setMinHeight(dp(40));
+            t.setMaxLines(1);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setPaddingRelative(dp(12), 0, dp(12), 0);
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, NowPlayingFrame.SECONDARY_SP);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (t == one) lp.setMarginStart(dp(8));
+            row.addView(t, lp);
+            t.setOnClickListener(v -> { moveJustItem = v == one; paint.run(); });
+        }
+        UiTelemetry.tag(whole, "move.scope-queue");
+        UiTelemetry.tag(one, "move.scope-item");
+        paint.run();
+        return row;
+    }
+
     /** A device's registry type ("speaker", "shield-tv"; "" for this phone or one not known). */
     private String typeOf(String id) {
         for (Screen sc : screens) if (sc.id.equals(id)) return sc.type;
@@ -5839,7 +5885,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         switch (act) {
             case HAND_OFF: {
                 // This phone to a screen: the screen gets the source where it was here, at its speed; this phone pauses.
-                QueueVerbs.Handed handed = QueueVerbs.handOff(this, id, media, reply -> main.post(() -> handOffAnswered(id, label, reply)));
+                boolean justItem = moveJustItem;
+                moveJustItem = false;
+                QueueVerbs.Handed handed = QueueVerbs.handOff(this, id, media, justItem, reply -> main.post(() -> handOffAnswered(id, label, reply)));
                 switchTo(id, label, snapshot);
                 if (handed != null) startHandOff(id, handed, snapshot);
                 return;

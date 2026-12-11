@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -132,7 +133,7 @@ final class TargetPicker {
     private static final class Sections {
         LinearLayout local, offList;
         TextView offRow;
-        final java.util.EnumMap<PickerGroups.Section, LinearLayout> lists = new java.util.EnumMap<>(PickerGroups.Section.class);
+        final java.util.EnumMap<PickerGroups.Section, ViewGroup> lists = new java.util.EnumMap<>(PickerGroups.Section.class);
         final java.util.EnumMap<PickerGroups.Section, View> heads = new java.util.EnumMap<>(PickerGroups.Section.class);
         final java.util.EnumMap<PickerGroups.Section, java.util.List<PickerGroups.Group>> groups = new java.util.EnumMap<>(PickerGroups.Section.class);
         int off;
@@ -142,7 +143,11 @@ final class TargetPicker {
     /** What a picker is for: its heading, and the word TalkBack reads before a row's name ("Play on", "Move to", "Show"). */
     static final class Purpose {
         final String heading, verb;
+        /** A view over the devices (Move to…'s Whole queue / Just this toggle), or null. */
+        View extra;
         Purpose(String heading, String verb) { this.heading = heading; this.verb = verb; }
+
+        Purpose withExtra(View v) { extra = v; return this; }
     }
 
     /**
@@ -180,6 +185,7 @@ final class TargetPicker {
         if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);   // API 28+; minSdk is 26
         title.setPaddingRelative(dp.applyAsInt(20), 0, dp.applyAsInt(20), dp.applyAsInt(8));
         col.addView(title);
+        if (purpose.extra != null) col.addView(purpose.extra);
         Sections sec = new Sections();
         TextView localHead = base.text(a, PickerGroups.THIS_PHONE, Type.LABEL, base.inkMuted, true);
         localHead.setPaddingRelative(dp.applyAsInt(20), dp.applyAsInt(4), dp.applyAsInt(20), dp.applyAsInt(4));
@@ -194,7 +200,21 @@ final class TargetPicker {
             // Shown once the section has a row: a household with no speakers has no Speakers heading.
             head.setVisibility(View.GONE);
             col.addView(head);
-            LinearLayout list = section(a);
+            // Screens and Speakers as two columns of tiles (phone 374); This phone stays one full-width row.
+            TileGrid list = new TileGrid(a);
+            list.setLayoutTransition(new android.animation.LayoutTransition());
+            list.setPaddingRelative(dp.applyAsInt(8), 0, dp.applyAsInt(8), 0);
+            final String sectionName = s.name().toLowerCase(java.util.Locale.ROOT);
+            final int[] logged = new int[3];
+            list.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (java.util.Arrays.equals(logged, list.measured) || list.measured[2] == 0) return;
+                System.arraycopy(list.measured, 0, logged, 0, 3);
+                try {
+                    UiTelemetry.event("PlayOn", "sheet.frame", new JSONObject().put("section", sectionName)
+                            .put("tiles", list.measured[2]).put("tileDp", Math.round(list.measured[0] / density) + "x" + Math.round(list.measured[1] / density))
+                            .put("topDp", Math.round(t / density)).put("heightDp", Math.round((b - t) / density)));
+                } catch (org.json.JSONException ignored) { }
+            });
             col.addView(list);
             sec.lists.put(s, list);
             sec.heads.put(s, head);
@@ -266,7 +286,7 @@ final class TargetPicker {
 
     /** Moves an answered device's row to its group in its section (playing first), or under Off. */
     private static void file(Sections sec, PickerGroups.Section where, View row, PickerGroups.Group g) {
-        LinearLayout list = sec.lists.get(where);
+        ViewGroup list = sec.lists.get(where);
         java.util.List<PickerGroups.Group> groups = sec.groups.get(where);
         int was = list.indexOfChild(row);
         // An idle answer for a row already in its section: it stays where it is (no move, no jump).
@@ -302,7 +322,8 @@ final class TargetPicker {
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp.applyAsInt(56));
-        row.setPaddingRelative(dp.applyAsInt(20), 0, dp.applyAsInt(20), 0);
+        // A tile (Screens, Speakers: half the width) is 12 dp in; This phone's full row keeps the page's 20 dp.
+        row.setPaddingRelative(dp.applyAsInt(local ? 20 : 12), 0, dp.applyAsInt(local ? 20 : 8), 0);
         row.setBackground(base.pressable(null));
         ImageView kind = new ImageView(a);
         kind.setImageResource(local ? R.drawable.daylight_np_phone : iconFor(target.type, label));
@@ -310,8 +331,10 @@ final class TargetPicker {
         row.addView(kind, new LinearLayout.LayoutParams(dp.applyAsInt(24), dp.applyAsInt(24)));
         LinearLayout words = new LinearLayout(a);
         words.setOrientation(LinearLayout.VERTICAL);
-        words.setPaddingRelative(dp.applyAsInt(16), 0, 0, 0);
+        words.setPaddingRelative(dp.applyAsInt(local ? 16 : 12), 0, 0, 0);
         TextView name = base.text(a, label, Type.BODY, base.ink, on);
+        name.setMaxLines(1);
+        name.setEllipsize(TextUtils.TruncateAt.END);
         words.addView(name);
         TextView line = base.text(a, local ? localLine : "Checking…", Type.LABEL, base.inkMuted, false);
         line.setMaxLines(1);

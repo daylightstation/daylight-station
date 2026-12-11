@@ -1623,6 +1623,22 @@ only the slots and the words. `AudioLayoutTest` is the table; an unmapped kind f
   the same frame, then one swap when the next item's peaks land. Before, every skip went flat (samples
   cleared) and back up to three times, as the detail loaded for each item the player passed.
 
+### Move to…'s scope and the pickers' grid (phone 374)
+
+- **Scope.** Over Move to…'s devices, "Whole queue" / "Just this <item>" (the Lexicon's unit: track, poem,
+  episode, lesson, chapter). Whole queue is the default and today's path (the list source from the item
+  playing here, with shuffle, position, speed and paused); Just this… sends `load play` of the current item
+  with the same position, speed and paused (`QueueVerbs.handOffLoad`). One shot: Whole queue again on every
+  open, never remembered. Shown only when this phone plays a list source of more than one item
+  (`QueueVerbs.scopeChoice`). `queue.handoff` logs `with=source|item` and `scope=default|override`.
+  Known gap: an edited queue (Play next, added items) is not carried; the hand-off sends the source, not the
+  live queue.
+- **Grid.** In "Show what's playing on" and Move to…, This phone stays one full-width row (its line is the
+  playing title); Screens and Speakers are two columns of tiles (`TileGrid`): the device icon, the name and the
+  status on one line each, ellipsized, the check on the selected tile, at least 56 dp, the whole tile the
+  target, TalkBack's label unchanged. An odd count leaves the last cell empty. `sheet.frame` logs each grid's
+  tile count, tile size, top and height.
+
 ### The device surface
 
 Connecting to a device and playing on it are one screen: Now playing, about one target at a
