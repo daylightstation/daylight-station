@@ -71,8 +71,10 @@
    previously this sizing came from being combined with .screen-overlay--fullscreen
    on the same element, which is no longer the case now that the lane also has
    to wrap ordinary (non-overlay) content like the menu and nav-stack Player.
-   Column layout so TouchChrome's fixed-height lane reserves space and the
-   content box takes the remainder (1280x800 panel -> 720px content + 80px lane). */
+   Column layout so, while browsing, TouchChrome's fixed-height lane reserves
+   space and the content box takes the remainder. In media mode the rail is
+   absolutely positioned over the content instead (.touch-chrome--overlay), so
+   the content box keeps the full panel; this element is its containing block. */
 .screen-overlay--touch-shell {
   position: relative;
   width: 100%;

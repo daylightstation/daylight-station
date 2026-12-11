@@ -1,11 +1,20 @@
-/* TouchChrome — the reserved control lane for touch-only screens.
-   The lane sits BESIDE content, not over it, so it never occludes the picture.
+/* TouchChrome — the control rail for touch-only screens.
+
+   Two placements:
+   - default (browse / 'back' mode): an in-flow lane under the content. It never
+     hides, because it is the way out of a menu.
+   - .touch-chrome--overlay (media mode): a gradient scrim laid over the bottom
+     of the picture, so video keeps the whole panel. ScreenOverlayProvider fades
+     it out (.touch-chrome--hidden) after a few seconds of no touch while media
+     plays and keeps it up while paused.
+
    translateZ(0) is defensive: a playing <video> GPU-promotes above sibling
-   elements and can cover controls that lack their own compositing layer.
+   elements and can cover controls that lack their own compositing layer. It also
+   gives the opacity fade its own layer, so fading costs the compositor only.
    z-index is defensive too: .screen-overlay--touch-shell (the ancestor) creates
-   no containing block, so a `position: fixed` descendant elsewhere on the
-   screen could otherwise stack above this lane -- stranding a touch user with
-   no way out. Comfortably above the overlay stack in ScreenOverlayProvider.css
+   no containing block for position: fixed descendants, so one elsewhere on the
+   screen could otherwise stack above the rail -- stranding a touch user with no
+   way out. Comfortably above the overlay stack in ScreenOverlayProvider.css
    (1000-1002) but below MasterVolumeToast.css's 10000 (system-level toast).
 
    Three equal-weight outer zones (1fr auto 1fr) rather than a flex row: the
@@ -15,17 +24,45 @@
    in `back` mode too, when both side zones are empty. */
 .touch-chrome {
   flex: 0 0 auto;
-  height: 80px;
+  height: 72px;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  padding: 0 1.25rem;
-  background: #0e0e11;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0 1rem;
+  background: rgba(0, 0, 0, 0.5);
   transform: translateZ(0);
   z-index: 9000;
   user-select: none;
+  opacity: 1;
+  transition: opacity 200ms ease-out;
 }
+
+/* Over the picture: no bar, a soft scrim that runs from clear at the top to
+   about half black at the bottom edge -- enough for white icons to read over a
+   bright frame without boxing the video in. The scrim itself lets taps through
+   to the surface; only the buttons take them. */
+.touch-chrome--overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 112px;
+  align-items: end;
+  padding-bottom: 8px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.5) 100%);
+  pointer-events: none;
+}
+.touch-chrome--overlay .touch-chrome__btn { pointer-events: auto; }
+
+/* Faded out while media plays untouched. Slower out than in, so a returning
+   finger gets the controls back at once. Hidden buttons take no taps: a touch
+   where they were lands on the surface, which only brings the rail back. */
+.touch-chrome--hidden {
+  opacity: 0;
+  transition: opacity 400ms ease-in;
+}
+.touch-chrome--hidden,
+.touch-chrome--hidden .touch-chrome__btn { pointer-events: none; }
 
 .touch-chrome__zone {
   display: flex;
@@ -40,18 +77,16 @@
    mis-tap while reaching for it can never exit the screen. */
 .touch-chrome__zone--adjust { justify-self: end; }
 
-/* Controls are bare icons, not tiles. Eight identical boxes gave every control
-   the same weight and read as a row of chrome; stripping them leaves the single
-   filled disc below as the only thing competing for attention. The 64px tap
-   target stays regardless -- it is just no longer drawn. */
+/* Controls are bare icons, not tiles. The 56px tap target (above the 48dp
+   floor) stays regardless -- it is just not drawn. */
 .touch-chrome__btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 64px;
-  height: 64px;
+  min-width: 56px;
+  height: 56px;
   padding: 0;
-  color: rgba(255, 255, 255, 0.8);
+  color: rgba(255, 255, 255, 0.85);
   background: none;
   border: 0;
   border-radius: 12px;
@@ -63,32 +98,31 @@
 
 /* Volume is secondary: you reach for it deliberately, so it does not need to
    compete with transport for attention. */
-.touch-chrome__btn--quiet { color: rgba(255, 255, 255, 0.5); }
+.touch-chrome__btn--quiet { color: rgba(255, 255, 255, 0.7); }
 
-/* The one chromed control. Inverted against the lane so it reads as the primary
-   action from across the room -- this is the element the whole bar is arranged
-   around. */
+/* Play/pause: a thin translucent ring rather than a solid white disc, so it
+   still marks the centre of the transport without glaring over the picture. */
 .touch-chrome__btn--primary {
-  width: 60px;
-  min-width: 60px;
-  height: 60px;
+  width: 56px;
+  min-width: 56px;
+  height: 56px;
   margin: 0 0.5rem;
   border-radius: 50%;
-  color: #0e0e11;
-  background: #f2f2f4;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(0, 0, 0, 0.2);
+  border: 1.5px solid rgba(255, 255, 255, 0.5);
 }
 
-/* Press feedback only. Kiosk WebViews drop frames when several elements animate
-   at once, so there is no ambient motion anywhere in this component. */
+/* Press feedback. */
 .touch-chrome__btn:active { color: #ffffff; }
-.touch-chrome__btn--quiet:active { color: rgba(255, 255, 255, 0.85); }
+.touch-chrome__btn--quiet:active { color: rgba(255, 255, 255, 0.9); }
 
 .touch-chrome__btn--primary {
   transition: transform 90ms ease-out, background-color 90ms ease-out;
 }
 .touch-chrome__btn--primary:active {
-  color: #0e0e11;
-  background: #cfcfd6;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.18);
   transform: scale(0.94);
 }
 
@@ -100,6 +134,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .touch-chrome,
+  .touch-chrome--hidden,
   .touch-chrome__btn--primary { transition: none; }
   .touch-chrome__btn--primary:active { transform: none; }
 }

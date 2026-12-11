@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, fireEvent } from '@testing-library/react';
-import { ScreenOverlayProvider, useScreenOverlay } from './ScreenOverlayProvider.jsx';
+import { ScreenOverlayProvider, useScreenOverlay, CHROME_IDLE_MS } from './ScreenOverlayProvider.jsx';
 import { useHasMenuNavigationContext, useMenuNavigationContext } from "../navigation/useMenuNavigationContext.js";
 import { getActionBus } from '../input/ActionBus.js';
 
@@ -188,5 +188,114 @@ describe('ScreenOverlayProvider touch surface play/pause', () => {
 
     expect(container.querySelector('.screen-overlay--touch-content')).toBeNull();
     expect(getActionBus().emit).not.toHaveBeenCalledWith('media:playback', { command: 'toggle' });
+  });
+});
+
+// Media mode lays the rail over the picture and gets it out of the way while
+// something plays: standard video-player behaviour, so a fireplace or a film is
+// not framed by controls nobody is touching.
+describe('ScreenOverlayProvider media rail auto-hide', () => {
+  function VideoContent() { return <video data-testid="vid" />; }
+
+  function setPaused(video, paused) {
+    Object.defineProperty(video, 'paused', { configurable: true, get: () => paused });
+    fireEvent(video, new Event(paused ? 'pause' : 'play'));
+  }
+
+  function renderMedia() {
+    const utils = render(
+      <ScreenOverlayProvider inputType="touch">
+        <Harness />
+      </ScreenOverlayProvider>
+    );
+    act(() => { api.showOverlay(VideoContent, {}, { chrome: 'media' }); });
+    return utils;
+  }
+
+  const rail = () => screen.getByTestId('touch-chrome');
+  const isHidden = () => rail().classList.contains('touch-chrome--hidden');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(useHasMenuNavigationContext).mockReturnValue(false);
+    vi.mocked(useMenuNavigationContext).mockReturnValue({ currentContent: null });
+    getActionBus().emit.mockClear();
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('overlays the content instead of reserving a lane under it', () => {
+    const { container } = renderMedia();
+    expect(rail().classList.contains('touch-chrome--overlay')).toBe(true);
+    expect(container.querySelector('.screen-overlay--touch-shell-overlay')).toBeInTheDocument();
+  });
+
+  it('keeps the rail in flow while browsing', () => {
+    renderWith('touch');
+    act(() => { api.showOverlay(Dummy, {}); });
+    expect(rail().classList.contains('touch-chrome--overlay')).toBe(false);
+  });
+
+  it('fades out after the idle delay while playing', () => {
+    renderMedia();
+    act(() => { setPaused(screen.getByTestId('vid'), false); });
+    expect(isHidden()).toBe(false);
+    act(() => { vi.advanceTimersByTime(CHROME_IDLE_MS - 1); });
+    expect(isHidden()).toBe(false);
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(isHidden()).toBe(true);
+    expect(rail()).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('stays up while paused, and comes back when playback pauses', () => {
+    renderMedia();
+    act(() => { vi.advanceTimersByTime(CHROME_IDLE_MS * 3); });
+    expect(isHidden()).toBe(false);
+
+    const vid = screen.getByTestId('vid');
+    act(() => { setPaused(vid, false); });
+    act(() => { vi.advanceTimersByTime(CHROME_IDLE_MS); });
+    expect(isHidden()).toBe(true);
+
+    act(() => { setPaused(vid, true); });
+    expect(isHidden()).toBe(false);
+    act(() => { vi.advanceTimersByTime(CHROME_IDLE_MS * 3); });
+    expect(isHidden()).toBe(false);
+  });
+
+  it('a tap while hidden only reveals the rail; the next tap toggles', () => {
+    const { container } = renderMedia();
+    act(() => { setPaused(screen.getByTestId('vid'), false); });
+    act(() => { vi.advanceTimersByTime(CHROME_IDLE_MS); });
+    expect(isHidden()).toBe(true);
+
+    const surface = container.querySelector('.screen-overlay--touch-content');
+    fireEvent.pointerDown(surface);
+    fireEvent.click(surface);
+    expect(isHidden()).toBe(false);
+    expect(getActionBus().emit).not.toHaveBeenCalledWith('media:playback', { command: 'toggle' });
+
+    fireEvent.pointerDown(surface);
+    fireEvent.click(surface);
+    expect(getActionBus().emit).toHaveBeenCalledWith('media:playback', { command: 'toggle' });
+  });
+
+  it('a touch on a control restarts the idle countdown', () => {
+    renderMedia();
+    act(() => { setPaused(screen.getByTestId('vid'), false); });
+    act(() => { vi.advanceTimersByTime(CHROME_IDLE_MS - 500); });
+    fireEvent.pointerDown(screen.getByTestId('touch-chrome-fwd'));
+    fireEvent.click(screen.getByTestId('touch-chrome-fwd'));
+    act(() => { vi.advanceTimersByTime(CHROME_IDLE_MS - 500); });
+    expect(isHidden()).toBe(false);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(isHidden()).toBe(true);
+    expect(getActionBus().emit).toHaveBeenCalledWith('media:playback', { command: 'fwd' });
+  });
+
+  it('never hides the browse lane', () => {
+    renderWith('touch');
+    act(() => { api.showOverlay(Dummy, {}); });
+    act(() => { vi.advanceTimersByTime(CHROME_IDLE_MS * 5); });
+    expect(isHidden()).toBe(false);
   });
 });

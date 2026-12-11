@@ -47,3 +47,25 @@ describe('TouchChrome', () => {
     expect(getActionBus().emit).toHaveBeenCalledWith(action, payload);
   });
 });
+
+describe('TouchChrome placement and visibility', () => {
+  it('is an in-flow, visible lane by default', () => {
+    render(<TouchChrome mode="back" />);
+    const rail = screen.getByTestId('touch-chrome');
+    expect(rail).not.toHaveClass('touch-chrome--overlay');
+    expect(rail).not.toHaveClass('touch-chrome--hidden');
+    expect(rail).not.toHaveAttribute('aria-hidden');
+  });
+
+  it('marks the overlay scrim and the hidden state', () => {
+    render(<TouchChrome mode="media" overlay hidden />);
+    const rail = screen.getByTestId('touch-chrome');
+    expect(rail).toHaveClass('touch-chrome--overlay');
+    expect(rail).toHaveClass('touch-chrome--hidden');
+    expect(rail).toHaveAttribute('aria-hidden', 'true');
+    // Every control is still there; hiding is visual only.
+    ['back', 'prev', 'rew', 'playpause', 'fwd', 'next', 'vol-down', 'vol-up'].forEach((id) => {
+      expect(screen.getByTestId(`touch-chrome-${id}`)).toBeInTheDocument();
+    });
+  });
+});
