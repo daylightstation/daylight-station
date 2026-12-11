@@ -519,7 +519,8 @@ public class DaylightMediaService extends MediaLibraryService {
         heldItem = failed;
         widgetUpdates.removeCallbacks(retryHeld);
         long wait = recovery.nextRetryMs();
-        Log.i(TAG, "lost connection to home: retrying in " + wait + " ms at " + player.getCurrentPosition() + " ms");
+        Log.i(TAG, (PlaybackRecovery.HOME_REFUSED.equals(PlaybackRecovery.statusNow()) ? "home refused the item" : "lost connection to home")
+                + ": retrying in " + wait + " ms at " + player.getCurrentPosition() + " ms");
         widgetUpdates.postDelayed(retryHeld, wait);
     }
 
@@ -570,7 +571,8 @@ public class DaylightMediaService extends MediaLibraryService {
         MediaItem cur = player.getCurrentMediaItem();
         // A share's HD file presents in this player's place (SeamlessUpgrade): the stream is not retried under it.
         if (seamless != null && seamless.presenter() != null) return;
-        if (cur == null || !NodeItems.isVideo(cur) || player.getPlayerError() == null) return;
+        if (cur == null || !PlaybackRecovery.videoPath(NodeItems.isVideo(cur), NodeItems.hasQualities(cur), NodeItems.quality(cur))
+                || player.getPlayerError() == null) return;
         Log.i(TAG, "video: preparing again at " + player.getCurrentPosition() + " ms");
         player.prepare();
         player.play();
@@ -858,7 +860,9 @@ public class DaylightMediaService extends MediaLibraryService {
                 // The stream's player, paused under a share's HD file that presents in its place: nothing to repair.
                 if (seamless != null && seamless.presenter() != null) return;
                 MediaItem failed = player.getCurrentMediaItem();
-                if (failed != null && NodeItems.isVideo(failed)) { onVideoError(failed, error); return; }
+                // A video at any quality (Audio only too) is a video's error: never music's HOLD (phone 361).
+                if (failed != null && PlaybackRecovery.videoPath(NodeItems.isVideo(failed), NodeItems.hasQualities(failed),
+                        NodeItems.quality(failed))) { onVideoError(failed, error); return; }
                 if (skipDamagedKept(failed, error)) return;
                 // A released stream session (spec S4) is a fresh stream, for audio as for video.
                 if (failed != null && PlaybackRecovery.isReleased(error.errorCode, httpStatus(error), !NodeItems.streamSession(failed).isEmpty())) {
