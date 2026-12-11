@@ -44,9 +44,9 @@ export function seriesOf(item) {
   return out;
 }
 
-/** Shape errors of the optional `series` on a PlayableItem. */
+/** Shape errors of the optional `series` on a PlayableItem (absent: undefined or null). */
 export function seriesShapeErrors(obj, label = 'PlayableItem') {
-  if (obj?.series === undefined) return [];
+  if (obj?.series == null) return [];
   const s = obj.series;
   if (!s || typeof s !== 'object' || !isInt(s.episode?.number, 1)) {
     return [`${label}.series.episode.number: required positive integer`];

@@ -42,6 +42,7 @@ describe('seriesOf', () => {
 describe('seriesShapeErrors', () => {
   it('passes an item with no series, and a well-formed one', () => {
     expect(seriesShapeErrors({})).toEqual([]);
+    expect(seriesShapeErrors({ series: null })).toEqual([]);
     expect(seriesShapeErrors({ series: seriesOf(lecture) })).toEqual([]);
   });
 
