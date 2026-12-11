@@ -66,6 +66,25 @@ describe('ImmichAdapter', () => {
   });
 
   describe('getItem', () => {
+    test('a vertical clip declares itself a clip with its year and people (media kinds)', async () => {
+      mockHttpClient.get.mockResolvedValue({
+        data: {
+          id: 'v-1', type: 'VIDEO', originalFileName: 'clip.mp4', duration: '00:00:12.000',
+          width: 1080, height: 1920,
+          exifInfo: { dateTimeOriginal: '2024-07-04T10:00:00Z' },
+          people: [{ id: 'p-1', name: 'Juno Marsh' }],
+        }
+      });
+      const adapter = new ImmichAdapter({ host: 'http://localhost:2283', apiKey: 'test-key' }, { httpClient: mockHttpClient });
+      const item = await adapter.getItem('immich:v-1');
+      const { describeMedia } = await import('../../../../../../__capabilities/content-catalog/server/media-terms.mjs');
+      const out = describeMedia(item);
+      expect(out.terms).toMatchObject({ kind: 'clip', ordinal: 'Jul 4, 2024', unit: 'clip' });
+      expect(out.relations.tree).toEqual([{ role: 'grandparent', kind: 'year', id: null, title: '2024' }]);
+      expect(out.relations.credits).toEqual([{ role: 'person', label: 'Person', name: 'Juno Marsh', id: 'p-1' }]);
+      expect(out.art.shape).toBe('vertical');
+    });
+
     test('returns ListableItem for image asset', async () => {
       mockHttpClient.get.mockResolvedValue({
         data: {

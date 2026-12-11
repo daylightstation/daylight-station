@@ -7,6 +7,29 @@ import { ContentCategory } from "../../../../domain/value-objects/ContentCategor
 import { wholeMediaTimeline, wholeMediaContentTimeline } from "../../../../domain/services/wholeMediaTimeline.mjs";
 import { ImmichClient } from "./ImmichClient.mjs";
 import { immichDimensions } from "./immichDimensions.mjs";
+import { buildRelations, treeNode, credit } from "../../../../domain/media/mediaRelations.mjs";
+
+// What this source is (media kinds, declared by the source): clips.
+const MEDIA_KIND = 'clip';
+
+/**
+ * An asset's media facts: the source's kind, and its relations: the album or person
+ * it was listed under (the event) and its year; the people in it.
+ */
+function immichMediaFacts(asset, context = {}) {
+  const taken = asset?.exifInfo?.dateTimeOriginal || asset?.localDateTime || asset?.fileCreatedAt || null;
+  const year = typeof taken === 'string' && /^\d{4}/.test(taken) ? taken.slice(0, 4) : null;
+  return {
+    mediaKind: MEDIA_KIND,
+    relations: buildRelations({
+      tree: [
+        treeNode('parent', 'event', { id: context.parentId || null, title: context.parentTitle || null }),
+        treeNode('grandparent', 'year', { id: null, title: year }),
+      ],
+      credits: (asset?.people || []).map((p) => credit('person', 'Person', p?.name, p?.id)),
+    }),
+  };
+}
 import { InfrastructureError } from '#system/utils/errors/index.mjs';
 
 /**
@@ -902,7 +925,8 @@ export class ImmichAdapter {
         childCount: assetCount,
         leafCount: assetCount,
         // Album-specific
-        shared: album.shared || false
+        shared: album.shared || false,
+        mediaKind: MEDIA_KIND,
       }
     });
   }
@@ -1010,7 +1034,8 @@ export class ImmichAdapter {
             x2: f.boundingBoxX2, y2: f.boundingBoxY2,
             imageWidth: f.imageWidth, imageHeight: f.imageHeight,
           })) || [],
-        })) || []
+        })) || [],
+        ...immichMediaFacts(asset, context),
       }
     });
   }
@@ -1065,7 +1090,8 @@ export class ImmichAdapter {
             x2: f.boundingBoxX2, y2: f.boundingBoxY2,
             imageWidth: f.imageWidth, imageHeight: f.imageHeight,
           })) || [],
-        })) || []
+        })) || [],
+        ...immichMediaFacts(asset, context),
       }
     });
     // A queued video plays straight from its queue entry (no /play), so the

@@ -209,7 +209,9 @@ export class ShareContentSource {
       description: stream.description ?? undefined,
       metadata: {
         // The book's own kind keeps it an ordered work wherever the container itself is read.
+        ...(meta.mediaKind ? { mediaKind: meta.mediaKind } : {}),
         ...(meta.libraryKind ? { libraryKind: meta.libraryKind } : {}),
+        ...(meta.relations ? { relations: meta.relations } : {}),
         ...(meta.type ? { type: meta.type } : {}),
         ...(meta.author ? { author: meta.author } : {}),
         ...(meta.narrator ? { narrator: meta.narrator } : {}),
