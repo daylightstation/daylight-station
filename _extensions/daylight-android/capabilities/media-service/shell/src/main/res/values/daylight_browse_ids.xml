@@ -6,6 +6,7 @@
     <item name="daylight_browse_play_options" type="id" />
     <!-- An armed list row's Details action (it opens the row's page). -->
     <item name="daylight_browse_row_details" type="id" />
+    <item name="daylight_browse_row_up" type="id" />
     <item name="daylight_keep_bar_attempt" type="id" />
     <!-- A row's "More options for <title>" accessibility action (its long-press sheet). -->
     <item name="daylight_browse_row_menu" type="id" />

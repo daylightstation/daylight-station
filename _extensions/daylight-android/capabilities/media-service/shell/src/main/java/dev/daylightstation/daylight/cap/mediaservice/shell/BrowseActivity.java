@@ -197,6 +197,7 @@ public final class BrowseActivity extends Activity {
         Intent i = new Intent(c, BrowseActivity.class).putExtra("mode", mode).putExtra("parent", parent)
                 .putExtra("kind", kind).putExtra("title", title).putExtra("subtitle", subtitle).putExtra("art", art);
         if (pagesIn != null) i.putExtra(EXTRA_PAGES_IN, pagesIn);
+        if (c instanceof BrowseActivity && ((BrowseActivity) c).parent != null) i.putExtra(EXTRA_FROM_PAGE, ((BrowseActivity) c).parent);
         if (!(c instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         c.startActivity(i);
     }
@@ -592,7 +593,9 @@ public final class BrowseActivity extends Activity {
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) lastTouchAt = SystemClock.elapsedRealtime();
         // Any touch ends the hold on the resumed row: a row's own click takes the DOWN before the scroller sees it.
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN && focusLayout != null) stopFocus("touched");
-        if (detail() && neighbours.pages() && swipe != null && swipe.onTouchEvent(e)) {
+        // A drag that starts on a list row is the row's (RowSwipe); the header and anywhere else page to the neighbours.
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) rowGesture = RowSwipe.owner(onRow(e), neighbours.pages()) == RowSwipe.Owner.ROW;
+        if (!rowGesture && detail() && neighbours.pages() && swipe != null && swipe.onTouchEvent(e)) {
             MotionEvent cancel = MotionEvent.obtain(e);
             cancel.setAction(MotionEvent.ACTION_CANCEL);
             super.dispatchTouchEvent(cancel);
@@ -603,6 +606,78 @@ public final class BrowseActivity extends Activity {
     }
 
     private boolean detail() { return "level".equals(mode) && MediaKind.detail(kind); }
+
+    /** This gesture began on a list row: the neighbours' page swipe sits it out. */
+    private boolean rowGesture;
+
+    /** Whether {@code e} lands on a season's or an episode's row (one that drills: mediaRow tags it). */
+    private boolean onRow(MotionEvent e) {
+        View root = getWindow().getDecorView();
+        return rowUnder(root, (int) e.getRawX(), (int) e.getRawY());
+    }
+
+    private static boolean rowUnder(View v, int x, int y) {
+        if (v.getVisibility() != View.VISIBLE) return false;
+        int[] at = new int[2];
+        v.getLocationOnScreen(at);
+        if (x < at[0] || y < at[1] || x >= at[0] + v.getWidth() || y >= at[1] + v.getHeight()) return false;
+        if (v.getTag(R.id.daylight_browse_row_up) != null) return true;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) if (rowUnder(g.getChildAt(i), x, y)) return true;
+        }
+        return false;
+    }
+
+    // ── drilling: a row swiped left opens its page, swiped right goes up to this page's parent (RowSwipe) ──
+
+    /** Where up goes from this page: an episode's season, a season's show; back when that page opened this one. */
+    private RowSwipe.Up upRoute() {
+        String from = getIntent().getStringExtra(EXTRA_FROM_PAGE);
+        if ("episode".equals(kind)) {
+            String season = seasonOf();
+            return RowSwipe.up(kind, from == null ? "" : from, season.isEmpty() ? "" : ShowContext.page(season), "season",
+                    about == null ? "" : about.optString("seasonTitle", ""));
+        }
+        if ("season".equals(kind)) {
+            String show = about == null ? "" : about.optString("showId", "");
+            return RowSwipe.up(kind, from == null ? "" : from, show.isEmpty() ? "" : ShowContext.page(show), "show",
+                    about == null ? "" : about.optString("show", ""));
+        }
+        return RowSwipe.up(kind, from == null ? "" : from, "", "", "");
+    }
+
+    /** The noun of this page's parent (the lexicon): an episode's season is a course when it is named one. */
+    private dev.daylightstation.daylight.shellkit.Lexicon.Words parentWords() {
+        if ("episode".equals(kind)) {
+            return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.season(
+                    about == null ? "" : about.optString("seasonTitle", "")));
+        }
+        return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.SHOW);
+    }
+
+    private void drill(RowSwipe.Drill d, JSONObject n, String rowKind) {
+        try {
+            UiTelemetry.event("Browse", "ui.swipe", new JSONObject().put("control", "browse.row").put("direction", d == RowSwipe.Drill.DOWN ? "left" : "right"));
+            UiTelemetry.event("Browse", "browse.drill", new JSONObject().put("to", d == RowSwipe.Drill.DOWN ? "down" : "up").put("kind", d == RowSwipe.Drill.DOWN ? rowKind : kind));
+        } catch (org.json.JSONException ignored) { }
+        if (d == RowSwipe.Drill.DOWN) {
+            openDetail(n, rowKind, null);
+            overridePendingTransition(R.anim.daylight_browse_in_right, R.anim.daylight_browse_out_left);
+            return;
+        }
+        drillUp();
+    }
+
+    /** Up a level: back when the parent opened this page (or none is known), else the parent's page by its route. */
+    private void drillUp() {
+        RowSwipe.Up up = upRoute();
+        if (!up.back) {
+            open(this, "level", up.id, up.kind, up.title, "", "");
+        }
+        finish();
+        overridePendingTransition(R.anim.daylight_browse_in_left, R.anim.daylight_browse_out_right);
+    }
 
     /** A level of the text library (readalong spec 8.2): Scripture, a volume, a book, a conference, Hymns, Poems. */
     private boolean textPage() { return "level".equals(mode) && parent != null && parent.startsWith("c:" + "text:"); }
@@ -1935,6 +2010,8 @@ public final class BrowseActivity extends Activity {
     private View barBack;
     /** The page a detail page was opened from, by its title: Back's "Back to <title>". */
     static final String EXTRA_FROM_TITLE = "fromTitle", EXTRA_ROW_COUNT = "rowCount";
+    /** The Browse page that opened this one (its parent id): a swipe up goes back to it, else opens the parent by route. */
+    static final String EXTRA_FROM_PAGE = "fromPage";
     /** The tapped row's count of children (episodes, seasons), 0 when it did not say. */
     private int rowCount;
 
@@ -3044,6 +3121,15 @@ public final class BrowseActivity extends Activity {
                 : DaylightTheme.round(DaylightTheme.withAlpha(t.ink, 0x14), dp(8)));
         else row.setBackground(t.pressable(null));
         row.setTag(R.id.daylight_browse_row_id, n.optString("id"));
+        if (armable || opens) {
+            // Sideways: left opens the row's page, right goes up to this page's parent (RowSwipe). A tap still arms.
+            String rowKind = RowSwipe.downKind(poster);
+            String upWords = RowSwipe.upAction(parentWords());
+            row.setTag(R.id.daylight_browse_row_up, upWords);
+            int hintInk = dev.daylightstation.daylight.shellkit.ThemeColors.mix(t.background, t.ink, 0.6);
+            row.setOnTouchListener(new RowDrag(RowSwipe.hint(RowSwipe.Drill.DOWN, null), RowSwipe.hint(RowSwipe.Drill.UP, parentWords()),
+                    hintInk, ItemPage.META_SP * getResources().getDisplayMetrics().scaledDensity, d -> drill(d, n, rowKind)));
+        }
         String spoken = poster ? title + (corner.isEmpty() ? "" : ", " + n.optInt("trackCount", 0) + " episodes") + (summary.isEmpty() ? "" : ". " + summary)
                 : ItemPage.rowSpokenFull(number, title, dur, resume, watched, summary);
         if (armable) {
@@ -3057,12 +3143,11 @@ public final class BrowseActivity extends Activity {
                     super.onInitializeAccessibilityNodeInfo(host, info);
                     info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(
                             android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, "select"));
-                    info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.daylight_browse_row_details, "Details"));
+                    drillActions(info);
                 }
 
                 @Override public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
-                    if (action == R.id.daylight_browse_row_details) { openDetail(n, rowKind, null); return true; }
-                    return super.performAccessibilityAction(host, action, args);
+                    return drillAction(action, n, rowKind) || super.performAccessibilityAction(host, action, args);
                 }
             });
             UiTelemetry.tag(row, poster ? "browse.season_row" : "browse.episode_row");
@@ -3070,12 +3155,24 @@ public final class BrowseActivity extends Activity {
             row.setContentDescription(spoken);
             String rowKind = poster ? "season" : "episode";
             row.setOnClickListener(v -> { action(poster ? "open_season" : "open_episode"); openDetail(n, rowKind, null); });
-            attachMenu(row, MediaKind.videoRowMenu(rowKind), n);
+            attachMenu(row, MediaKind.videoRowMenu(rowKind), n, rowKind);
             UiTelemetry.tag(row, poster ? "browse.season_row" : "browse.episode_row");
         } else {
             row.setContentDescription("Now viewing: " + spoken);
         }
         return row;
+    }
+
+    /** TalkBack's "Open" and "Up to <parent>" on a row: what a swipe left and right do. */
+    private void drillActions(android.view.accessibility.AccessibilityNodeInfo info) {
+        info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.daylight_browse_row_details, "Open"));
+        info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.daylight_browse_row_up, RowSwipe.upAction(parentWords())));
+    }
+
+    private boolean drillAction(int action, JSONObject n, String rowKind) {
+        if (action == R.id.daylight_browse_row_details) { drill(RowSwipe.Drill.DOWN, n, rowKind); return true; }
+        if (action == R.id.daylight_browse_row_up) { drill(RowSwipe.Drill.UP, n, rowKind); return true; }
+        return false;
     }
 
     /** A picture's badge: 12 sp white on black at 65 %, 4 dp corners. */
@@ -4411,7 +4508,10 @@ public final class BrowseActivity extends Activity {
     }
 
     /** A row's menu: long-press (with a haptic tick) and TalkBack's "More options for <title>" open its sheet. */
-    private void attachMenu(View row, List<MediaKind.RowAction> menu, JSONObject n) {
+    private void attachMenu(View row, List<MediaKind.RowAction> menu, JSONObject n) { attachMenu(row, menu, n, null); }
+
+    /** As above; {@code drillKind} ("episode", "season") adds TalkBack's Open and Up to (a swipe's actions). */
+    private void attachMenu(View row, List<MediaKind.RowAction> menu, JSONObject n, String drillKind) {
         if (menu.isEmpty()) return;
         String name = n.optString("title", "Untitled");
         row.setOnLongClickListener(v -> {
@@ -4426,9 +4526,11 @@ public final class BrowseActivity extends Activity {
                 // Still a button to TalkBack (ListItem's own delegate is replaced by this one).
                 info.setClassName(android.widget.Button.class.getName());
                 info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.daylight_browse_row_menu, "More options for " + name));
+                if (drillKind != null) drillActions(info);
             }
             @Override public boolean performAccessibilityAction(View host, int action, Bundle args) {
                 if (action == R.id.daylight_browse_row_menu) { rowMenu(host, menu, n); return true; }
+                if (drillKind != null && drillAction(action, n, drillKind)) return true;
                 return super.performAccessibilityAction(host, action, args);
             }
         });
@@ -4485,6 +4587,7 @@ public final class BrowseActivity extends Activity {
                 .putExtra(EXTRA_ROW_WATCHED, n.optBoolean("watched")).putExtra(EXTRA_ROW_RESUME, n.optLong("resumeSec", 0))
                 .putExtra(EXTRA_ROW_WATCHED_AT, n.optString("watchedAt", ""))
                 .putExtra(EXTRA_FROM_TITLE, title == null ? "" : title)
+                .putExtra(EXTRA_FROM_PAGE, parent == null ? "" : parent)
                 // What the tapped row knows of its children: the list reserves that many rows on the first frame.
                 .putExtra(EXTRA_ROW_COUNT, n.optInt("trackCount", n.optInt("childCount", n.optInt("leafCount", 0))));
         List<JSONObject> from = searchGroup != null ? searchGroups.get(searchGroup) : rows;

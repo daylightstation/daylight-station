@@ -3696,7 +3696,31 @@ opened by a link, there is no paging. The header shows the neighbours ("‹ Dant
 More ›"; TalkBack hears Previous and Next buttons). Both neighbours' pages, their headers
 and covers are fetched as a page opens, so a swipe lands on a drawn page. At an edge: a
 rubber-band pull and "First book" / "Last book". Back returns to the list (one step),
-scrolled to the entry shown. Detail pages have no other horizontal gesture.
+scrolled to the entry shown.
+
+**Row swipes drill down and up** (phone 370, `RowSwipe`, `RowDrag`). A season's or an
+episode's row (a season page's episodes, a show's seasons, an episode page's course list)
+follows the finger sideways, with a 13 sp hint under it at the edge it uncovers.
+- **Left** ("Open ›") drills down to the row's own page: the season, or the episode (the same
+  page as a hold or the armed row's ›). The page slides in from the right.
+- **Right** ("‹ Up to course", the parent's noun from the Lexicon) drills up to this page's
+  parent: an episode's season, a season's show (the payload's `showId`). The page slides out to
+  the right.
+  - When the parent opened this page (`EXTRA_FROM_PAGE`), that is Back.
+  - Otherwise, for example a page opened from a Continue card or Now playing, the parent's page
+    opens by its route, so up never leaves the media tree.
+  - With no parent known, it is Back.
+- A release past 30% of the row's width, or a fling that way, commits; anything less springs
+  back.
+- A drag is the row's only when it runs at least 1.6 times its rise (about 32°), so list
+  scrolling never triggers it. A tap still arms, and a hold still opens.
+- TalkBack gets the same as custom actions on each row: **Open** and **Up to <parent>**.
+- Logs: `ui.swipe` {control `browse.row`, direction}, then `browse.drill` {to `down` | `up`, kind}.
+
+**Who owns a sideways drag:** one that starts on a list row is the row's (`RowSwipe.owner`). The
+page swipe to the neighbours runs from the header (poster, title, description, play button)
+and anywhere outside the rows. Video pages have no neighbours today, so there the rows own the
+only horizontal gesture.
 
 Playing goes through the media session (the same media ids the car uses) and opens
 Now playing. A second tap on the same Play or Shuffle within a second, or while the
