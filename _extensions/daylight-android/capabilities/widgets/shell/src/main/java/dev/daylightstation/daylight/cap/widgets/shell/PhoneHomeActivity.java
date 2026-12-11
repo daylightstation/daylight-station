@@ -1864,10 +1864,12 @@ public class PhoneHomeActivity extends Activity {
         String id = item.optString("id");
         if (!reachable) card.setAlpha(0.45f);
         card.setOnClickListener(v -> {
-            // Left on another device (home says so): a tap shows that device's Now playing, nothing moves.
-            if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE && online()) { showDevice(item); return; }
             if (!here && !online()) { toast("Needs a connection: this is not kept on the phone"); return; }
-            playHere(id, title, sub, item.optString("art"), true);
+            // Always the book's or collection's page, its button armed on the resume point and the device it was left on.
+            ContinueRow.Page page = ContinueRow.page(item, false);
+            // Offline, a part with no book of its own can't be looked up: it resumes here, as it is kept here.
+            if (page.lookup && !online()) { playHere(id, title, sub, item.optString("art"), true); return; }
+            openContinue(page, "continue");
         });
         // Press and hold: Open · Keep on this phone (or its state) · Mark finished · Remove from Continue listening.
         card.setOnLongClickListener(v -> continueMenu(card, item));
@@ -1877,7 +1879,7 @@ public class PhoneHomeActivity extends Activity {
 
     /**
      * A Continue card's long-press (ops:docs/superpowers/specs/2026-11-26-phone-lookup-and-browse.md
-     * §10): Open (the book's page), Keep on this phone or its state, Mark finished (every
+     * §10; the tap is Open since 2026-12-11): Resume on this phone, Keep on this phone or its state, Mark finished (every
      * part, by the book's id), Remove from Continue listening. Remove and Mark finished take
      * the card away at once, with Undo for 6 s; the hide is home's (every device and the web)
      * and is queued on the phone while home is away.
@@ -1891,14 +1893,12 @@ public class PhoneHomeActivity extends Activity {
         dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "Home")
                 .item(item.optString("art"), dev.daylightstation.daylight.shellkit.CoverFace.glyphKind(
                         dev.daylightstation.daylight.shellkit.CoverFace.isVideo(item.optBoolean("video"), item.optString("kind")),
-                        dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK), title, item.optString("subtitle"), state)
-                .row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_open, "Open", () -> {
-                    if (ContinueRow.grouped(item)) openPage(cid, "book", title, item.optString("art"));
-                    else openBookOf(cid, title, item.optString("art"));
-                });
-        // Left on another device: bring it here (a move when that device has it now).
-        if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play,
-                "Resume on this phone", () -> resumeOnPhone(item, () -> playHere(id, title, item.optString("subtitle"), item.optString("art"), true)));
+                        dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK), title, item.optString("subtitle"), state);
+        // The straight resume (the tap is Open: the book's page, armed): a move here when another device has it now.
+        sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play, "Resume on this phone", () -> {
+            if (kept == null && !online()) { toast("Needs a connection: this is not kept on the phone"); return; }
+            resumeOnPhone(item, () -> playHere(id, title, item.optString("subtitle"), item.optString("art"), true));
+        });
         if (kept == null) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_download, "Keep on this phone",
                 () -> keepHere(id, title));
         else sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_on_phone, "On this phone", dev.daylightstation.daylight.shellkit.KeptIndex.describe(kept), () -> {
@@ -1911,16 +1911,25 @@ public class PhoneHomeActivity extends Activity {
         return true;
     }
 
+    /** Browse's extras for an armed page (BrowseActivity.EXTRA_ARM_*, by name: that class is another capability's). */
+    private static Intent armed(Intent i, ContinueRow.Page p) {
+        return i.putExtra("arm.id", p.armId).putExtra("arm.content", p.armContent).putExtra("arm.head", p.armHead)
+                .putExtra("arm.time", p.armTime).putExtra("arm.textKind", p.armTextKind)
+                .putExtra("arm.target", p.target).putExtra("arm.targetName", p.targetName);
+    }
+
     /**
-     * A Continue row left on another device: Now playing showing that device (the view switch, A), nothing
-     * moved. The row's place came from home, so the device is one home knows.
+     * A Continue card's or row's tap: the item's course or collection page (ContinueRow.page), its play
+     * button armed on the resume point and its chip on the device the item was left on. A part with no
+     * book of its own is looked up first (its album).
      */
-    private void showDevice(JSONObject item) {
-        dev.daylightstation.daylight.shellkit.UiTelemetry.event("Home", "continue.show_device", new JSONObject());
+    private void openContinue(ContinueRow.Page p, String from) {
+        dev.daylightstation.daylight.shellkit.UiTelemetry.event("Home", from + ".open_page", new JSONObject(java.util.Map.of(
+                "kind", p.lookup ? "lookup" : p.kind, "device", !ContinueRow.PHONE.equals(p.target))));
+        if (p.lookup) { openBookOf(p.armContent, p.title, p.art, p); return; }
         try {
-            startActivity(new Intent().setClassName(this, NOW_PLAYING).putExtra("target", ContinueRow.targetOf(item))
-                    .putExtra("targetName", ContinueRow.targetNameOf(item))
-                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+            startActivity(armed(new Intent().setClassName(this, BROWSE).putExtra("mode", "level").putExtra("parent", p.parent)
+                    .putExtra("kind", p.kind).putExtra("title", p.title).putExtra("subtitle", p.subtitle).putExtra("art", p.art), p));
         } catch (RuntimeException absent) { toast("Not available in this build"); }
     }
 
@@ -1932,8 +1941,8 @@ public class PhoneHomeActivity extends Activity {
     private void resumeOnPhone(JSONObject item, Runnable here) {
         boolean moves = ContinueRow.resumeHereMoves(item);
         dev.daylightstation.daylight.shellkit.UiTelemetry.event("Home", "continue.resume_here", new JSONObject(java.util.Map.of("move", moves)));
-        if (!online()) { toast("Needs a connection"); return; }
         if (!moves) { here.run(); return; }
+        if (!online()) { toast("Needs a connection"); return; }
         try {
             startActivity(new Intent().setClassName(this, NOW_PLAYING).putExtra("target", ContinueRow.targetOf(item))
                     .putExtra("targetName", ContinueRow.targetNameOf(item)).putExtra("np.pull", ContinueRow.pullIds(item))
@@ -1941,24 +1950,20 @@ public class PhoneHomeActivity extends Activity {
         } catch (RuntimeException absent) { toast("Not available in this build"); }
     }
 
-    /** A book's page by its own id (a Continue row is the book, §13). */
-    private void openPage(String contentId, String kind, String title, String art) {
-        try {
-            startActivity(new Intent().setClassName(this, BROWSE).putExtra("mode", "level").putExtra("parent", "c:" + contentId)
-                    .putExtra("kind", kind).putExtra("title", title).putExtra("art", art == null ? "" : art));
-        } catch (RuntimeException absent) { toast("Not available in this build"); }
-    }
-
     /** Open: the page of the book a Continue card's part belongs to (its info's album). */
-    private void openBookOf(String contentId, String title, String art) {
+    private void openBookOf(String contentId, String title, String art) { openBookOf(contentId, title, art, null); }
+
+    /** {@code arm}: the tap's armed button (null: Open from the menu, nothing armed). */
+    private void openBookOf(String contentId, String title, String art, ContinueRow.Page arm) {
         call("media", request("parents", "id", contentId).toString(), reply -> {
             JSONObject parents = reply.optJSONObject("parents");
             JSONObject album = parents == null ? null : parents.optJSONObject("album");
             if (album == null || album.optString("id").isEmpty()) { toast("Can't find its book now"); return; }
             try {
-                startActivity(new Intent().setClassName(this, BROWSE).putExtra("mode", "level").putExtra("parent", album.optString("id"))
+                Intent open = new Intent().setClassName(this, BROWSE).putExtra("mode", "level").putExtra("parent", album.optString("id"))
                         .putExtra("kind", album.optString("kind", "book")).putExtra("title", album.optString("title", title))
-                        .putExtra("art", art == null ? "" : art));
+                        .putExtra("art", art == null ? "" : art);
+                startActivity(arm == null ? open : armed(open, arm));
             } catch (RuntimeException absent) { toast("Not available in this build"); }
         }, failure -> toast("Can't reach home: " + failure));
     }
@@ -2129,9 +2134,8 @@ public class PhoneHomeActivity extends Activity {
         dev.daylightstation.daylight.shellkit.UiTelemetry.tag(card, "play.watching");
         card.setOnClickListener(v -> {
             if (!online()) { toast("Needs a connection: video is not kept on the phone"); return; }
-            // Left on another device: a tap shows that device's Now playing, nothing moves.
-            if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE) { showDevice(item); return; }
-            playVideoHere(item, WatchingRows.resumeAtMs(item));
+            // Always its season's page (a film's own), armed on this episode and the device it was left on.
+            openContinue(ContinueRow.page(item, true), "watching");
         });
         // Press and hold, and TalkBack's "More options": Play from the start · Play on… · Mark watched · Remove from list.
         card.setOnLongClickListener(v -> watchingMenu(item));
@@ -2168,8 +2172,9 @@ public class PhoneHomeActivity extends Activity {
         dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "Home")
                 .item(item.optString("art"), dev.daylightstation.daylight.shellkit.CoverFace.glyphKind(true,
                         dev.daylightstation.daylight.shellkit.CoverGlyph.Kind.BOOK), item.optString("title"), item.optString("subtitle"), "");
-        if (ContinueRow.tap(item) == ContinueRow.Tap.SHOW_DEVICE) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play,
-                "Resume on this phone", () -> resumeOnPhone(item, () -> playVideoHere(item, WatchingRows.resumeAtMs(item))));
+        // Long-press keeps the straight resume: left elsewhere it is a move here, else it plays here from its place.
+        sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play, "Resume on this phone",
+                () -> resumeOnPhone(item, () -> playVideoHere(item, WatchingRows.resumeAtMs(item))));
         if (!item.optBoolean("upNext")) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_replay, "Play from the start", () -> playVideoHere(item, 0));
         else sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play, "Play", () -> playVideoHere(item, -1));
         sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_cast, "Play on…", () -> {

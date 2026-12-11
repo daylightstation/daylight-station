@@ -225,4 +225,32 @@ public class PlayButtonTest {
         assertEquals("", f.detail);
         assertNull(f.chip);
     }
+
+    /**
+     * A page opened from a Continue card comes armed (phone 369): the chip is on the device the item was
+     * left on, picked on this page, ahead of the controlled screen and the remembered pick; with no device
+     * named, this phone. The button's words name the resume point ("Resume 70 · 1 min left").
+     */
+    @Test public void aContinueCardsPageIsArmedOnTheDeviceItWasLeftOn() {
+        PlayButton.Candidate office = PlayButton.armedPick("office-tv", "Office Screen", "Office", "in");
+        PlayButton.Candidate piano = new PlayButton.Candidate("piano", "Piano Tablet", PlayButton.Reach.ON);
+        PlayButton.Target t = PlayButton.resolve(null, office, piano, piano);
+        assertEquals("office-tv", t.id);
+        assertEquals("in office", t.place());
+        PlayButton.Candidate here = PlayButton.armedPick("", "", "", "");
+        assertTrue(PlayButton.resolve(null, here, piano, piano).phone());
+        assertTrue(PlayButton.resolve(null, PlayButton.armedPick("local", "", "", ""), piano, piano).phone());
+        // A screen scoped by the page still wins (a Browse opened for one screen).
+        assertEquals("piano", PlayButton.resolve(piano, office, null, null).id);
+
+        ItemPage.Words w = PlayButton.armedWords("Resume 70", "1 min left");
+        assertEquals("Resume 70", w.headLong);
+        assertEquals("Resume", w.head);
+        assertEquals("1 min left", w.time);
+        assertEquals("1 min", w.timeShort);
+        assertEquals("Resume 70, 1 min left", w.spoken);
+        ItemPage.Words bare = PlayButton.armedWords("Resume", "");
+        assertEquals("Resume", bare.headLong);
+        assertEquals("", bare.timeShort);
+    }
 }

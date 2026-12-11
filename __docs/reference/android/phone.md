@@ -2073,7 +2073,8 @@ and the screen remote.
   `continue.minListenedMin` (default 5), never one per part; the row is the book (Remove
   and Mark finished act on it) and resumes its current part. Its line is the author, the
   part and what is left in the book ("William Shakespeare · Part 2 of 5 · 1 h 30 min
-  left"), with the part's progress bar; a tap resumes it here. A row home says was left on
+  left"), with the part's progress bar; a tap opens its page, armed (see **A Continue tap opens
+  the page** below). A row home says was left on
   another device (`device`, see below) ends its line with where: "… · In office". It is long audio only:
   never video or music, never anything under 20 minutes in all (a standalone item by its
   own length, a book by its parts' total when known). Home applies the rule
@@ -2906,14 +2907,32 @@ One screen, `BrowseActivity` (not exported), in three modes:
   (`playing` | `paused` | `idle`: that device and this item). The payload copies them onto
   its rows (`BrowseTree.placeOnto`; an id that is not a screen id is dropped). Both rows end
   their second line with the place ("S1 E3 · 42 min left · In office"; `ContinueRow.line`,
-  `WatchingRows.line`) and TalkBack adds it. A **tap** on such a row shows that device's Now
-  playing (the view switch, A: `target` the devices.yml key, nothing moves); offline a
-  Continue listening row resumes here as before. **Press and hold** adds **Resume on this
+  `WatchingRows.line`) and TalkBack adds it. A **tap** opens the item's page with its chip on
+  that device (below). **Press and hold** offers **Resume on this
   phone** (D, a move): when that device has the item now (playing or paused), Now playing
   opens on it with `np.pull` (the row's ids) and, once its session answers with one of them,
   moves it here (`Act.PULL`: the device paused, this phone at its place); another item there,
   or no answer in 8 s, is a note and nothing moves. When the device is idle it is a plain
-  resume here from home's place. A row with no device, or this phone's, behaves as before.
+  resume here from home's place; a row with no device resumes here.
+- **A Continue tap opens the page** (owner, phone 369, 2026-12-11: "i pressed remedy course, and it
+  opened the readalong. fail!"). A tap on a Continue listening card or a Continue watching row
+  ALWAYS opens the item's course or collection page (`ContinueRow.page`), never a device's Now
+  playing (the old tap to the device view, `continue.show_device`, is gone; the event is now
+  `continue.open_page` / `watching.open_page`). The page:
+  a text collection's level (`c:text:poem/remedy`, kind `series`; a scripture book
+  `scripture-book`, its chapter grid); an audiobook's book (`c:<book>`, kind `book`); a single
+  long item with no book of its own, its album, asked of home first (`parents`); an episode its
+  season's page (`c:<season>`, the season named by home's about), armed on that episode (by its
+  content id); an episode with no season known, or a film, its own page. The page's play button
+  comes **armed** (Browse's `arm.*` extras): WHAT is the resume point, "Resume 70 · 1 min left"
+  (the part's number and what is left of it, `PlayButton.armedWords`), on a book's or a text
+  collection's page as the split button under the cover in place of the round one; WHERE, the chip,
+  starts on the device the item was left on ("Office") when the row names one, else this phone
+  (`PlayButton.armedPick`: the page's own pick, ahead of the controlled and the remembered screen).
+  One more tap continues it there (`load` on the screen, or here from home's place); the chip
+  changes it first. The arming lasts the page it was opened for (a swipe to a neighbour leaves it).
+  Offline, a card with no book of its own that is kept here resumes here. **Press and hold** keeps
+  **Resume on this phone** on every row.
 - **Continue watching** (Play tab, under Continue listening): the films and episodes this
   household started and did not finish, from `GET /api/v1/media/household/carry-on` (the
   payload's `continue-watching`; `/household/continue` is long audio only). Carry-on mixes
@@ -2923,10 +2942,10 @@ One screen, `BrowseActivity` (not exported), in three modes:
   dropped, newest first (the latest spot's `lastPlayed`, else the row's). Each row is flat:
   a cover (an episode's 16:9 still, a film's poster), the title (a film's, or an episode's
   show), "S1 E3 · 42 min left" ("S1 E4 · Up next" for an offer, with no bar) and a thin bar
-  from `playhead/duration` (or `percent`). A tap resumes at the place home holds, as video
-  (the explicit `video` flag, the Starting frame with the row's title and cover); an episode
-  plays inside its season when home names it. Press and hold, or TalkBack's "More options":
-  **Play from the start** · **Play on…** (the film's or episode's page with the screen picker
+  from `playhead/duration` (or `percent`). A tap opens its season's page armed on it (above).
+  Press and hold, or TalkBack's "More options": **Resume on this phone** (at the place home holds, as
+  video: the explicit `video` flag, the Starting frame with the row's title and cover; an episode
+  plays inside its season when home names it) · **Play from the start** · **Play on…** (the film's or episode's page with the screen picker
   up) · **Mark watched** (`POST /api/v1/media/household/watched`; the row leaves at once and
   comes back with a note if home did not take it) · **Remove from list** (the household's
   removed list, `continue-hide`, with Undo for 6 s; the phone keeps a hide home has not heard
@@ -2965,7 +2984,7 @@ One screen, `BrowseActivity` (not exported), in three modes:
 - **Now playing is one instance** (`launchMode="singleTask"`): a film in the picture-in-picture
   window lives in a task of its own, and under `singleTop` a launch from the app's task made a
   second Now playing beside it (its old window stayed over later pages). The surface is detached
-  on every stop. A Continue watching tap starts at the place carry-on holds (`playhead`), not at
+  on every stop. A Continue watching resume starts at the place carry-on holds (`playhead`), not at
   what the queue item happens to carry.
 - A direct HEVC stream with no transcode fallback is a device test item (an HEVC 1920x826 20 Mbps
   film failed on an emulator's decoder with `MediaCodecVideoRenderer error, format_supported=YES`);
@@ -3678,8 +3697,8 @@ beside the seek bar is a clock of the part, not a "left" line.
 key). Over adb, `input text` needs `%s` for a space: an unescaped space ends the
 argument, so only the first word arrives.
 
-**Continue listening's long-press** (the item sheet): Open (the book's page) · Keep on this phone (or its
-state) · Mark finished · Remove from Continue listening. Remove takes the card away at
+**Continue listening's long-press** (the item sheet; the tap itself is Open, the book's page armed):
+Resume on this phone · Keep on this phone (or its state) · Mark finished · Remove from Continue listening. Remove takes the card away at
 once with "Removed from Continue listening · Undo" (6 s). The hide is home's: the
 household's removed list (`POST /api/v1/media/household/continue/hide {contentId}`,
 Undo `DELETE …/continue/hide/<contentId>`), so it is gone from every device's Continue and

@@ -104,6 +104,26 @@ final class PlayButton {
         return new Target(PHONE, PHONE_NAME, notice);
     }
 
+    /**
+     * The pick a page opened from a Continue card starts with (phone 369): the device the item was left on
+     * ({@code id} a screen's target id), else this phone ("" or {@link #PHONE}). It is the page's own pick,
+     * so it goes ahead of the controlled screen and the remembered one; the chip can change it.
+     */
+    static Candidate armedPick(String id, String name, String shortName, String preposition) {
+        if (id == null || id.isEmpty() || PHONE.equals(id)) return new Candidate(PHONE, PHONE_NAME, Reach.ON);
+        return new Candidate(id, name, shortName, preposition, Reach.UNKNOWN);
+    }
+
+    /** The armed button's words: "Resume 70" with room, "Resume" without; the time "1 min left", "1 min" short. */
+    static ItemPage.Words armedWords(String head, String time) {
+        String h = head == null || head.trim().isEmpty() ? "Resume" : head.trim();
+        String t = time == null ? "" : time;
+        String shortTime = t.endsWith(" left") ? t.substring(0, t.length() - " left".length()) : t;
+        ItemPage.Words w = new ItemPage.Words(h.startsWith("Resume") ? "Resume" : h, t, shortTime, "", ItemPage.said(h, t, 1f));
+        w.headLong = h;
+        return w;
+    }
+
     /** "Office Screen is off". */
     static String off(String name) { return name + " is off"; }
 

@@ -46,15 +46,15 @@ public class ContinueRowTest {
         return new JSONObject().put("id", "fleet:office-tv").put("name", "Office Screen").put("shortName", "Office").put("preposition", "in");
     }
 
-    /** A row left on another device names it at the end of the second line; a tap opens that device's view. */
-    @Test public void aRowLeftOnAScreenSaysWhereAndATapShowsThatScreen() throws Exception {
+    /** A row left on another device names it at the end of the second line; Resume on this phone can move it here. */
+    @Test public void aRowLeftOnAScreenSaysWhere() throws Exception {
         JSONObject row = new JSONObject().put("contentId", "plex:500").put("playContentId", "plex:502")
                 .put("title", "Henry VI Part 3").put("subtitle", "William Shakespeare")
                 .put("partIndex", 2).put("partCount", 5).put("playhead", 600).put("duration", 1500).put("remainingSec", 5400)
                 .put("device", office()).put("deviceState", "paused");
         assertEquals("William Shakespeare · Part 2 of 5 · 1 h 30 min left · In office", ContinueRow.line(row));
         assertEquals("In office", ContinueRow.place(row));
-        assertEquals(ContinueRow.Tap.SHOW_DEVICE, ContinueRow.tap(row));
+        assertTrue(ContinueRow.leftElsewhere(row));
         assertEquals("office-tv", ContinueRow.targetOf(row));
         assertEquals("Office Screen", ContinueRow.targetNameOf(row));
         // The screen has it (paused): Resume on this phone is a move from there; the ids it may hold.
@@ -80,7 +80,7 @@ public class ContinueRowTest {
                 .put("title", "Snakes").put("playhead", 300).put("duration", 3000);
         assertEquals("45 min left", ContinueRow.line(row));
         assertEquals("", ContinueRow.place(row));
-        assertEquals(ContinueRow.Tap.RESUME_HERE, ContinueRow.tap(row));
+        assertFalse(ContinueRow.leftElsewhere(row));
         assertFalse(ContinueRow.resumeHereMoves(row));
     }
 
@@ -104,5 +104,84 @@ public class ContinueRowTest {
         assertArrayEquals(new int[] { 200, 200 }, ContinueRow.coverSize(200, 600, 600));
         assertArrayEquals(new int[] { 200, 113 }, ContinueRow.coverSize(200, 1600, 900));
         assertArrayEquals(new int[] { 133, 200 }, ContinueRow.coverSize(200, 400, 600));
+    }
+
+    // ── a tap opens the item's course or collection page, armed (owner, phone 369: "it opened the readalong. fail!") ──
+
+    /** Remedy, left paused on the office TV: its poem collection's page, the button "Resume 70 · 1 min left" on Office. */
+    @Test public void aPoemLeftOnTheOfficeOpensItsCollectionArmedOnOffice() throws Exception {
+        JSONObject row = new JSONObject().put("id", "p:readalong:poetry/remedy/70").put("contentId", "text:poem/remedy")
+                .put("playContentId", "readalong:poetry/remedy/70").put("title", "Remedy").put("subtitle", "Poems")
+                .put("textKind", "poem").put("partIndex", 70).put("partCount", 74).put("playhead", 10).put("duration", 88)
+                .put("art", "https://x/remedy.jpg").put("device", office()).put("deviceState", "paused");
+        ContinueRow.Page p = ContinueRow.page(row, false);
+        assertEquals("c:text:poem/remedy", p.parent);
+        assertEquals("series", p.kind);
+        assertEquals("Remedy", p.title);
+        assertEquals("https://x/remedy.jpg", p.art);
+        assertFalse(p.lookup);
+        assertEquals("p:readalong:poetry/remedy/70", p.armId);
+        assertEquals("Resume 70", p.armHead);
+        assertEquals("1 min left", p.armTime);
+        assertEquals("poem", p.armTextKind);
+        assertEquals("office-tv", p.target);
+        assertEquals("Office Screen", p.targetName);
+    }
+
+    /** No device named: the chip is this phone. A scripture book opens its chapter grid. */
+    @Test public void aScriptureBookLeftHereOpensItsBookOnThisPhone() throws Exception {
+        JSONObject row = new JSONObject().put("id", "p:text:scripture/bom/alma/32").put("contentId", "text:scripture/bom/alma")
+                .put("playContentId", "text:scripture/bom/alma/32").put("title", "Alma").put("textKind", "scripture")
+                .put("partIndex", 32).put("partCount", 63).put("playhead", 60).put("duration", 420);
+        ContinueRow.Page p = ContinueRow.page(row, false);
+        assertEquals("c:text:scripture/bom/alma", p.parent);
+        assertEquals("scripture-book", p.kind);
+        assertEquals("Resume 32", p.armHead);
+        assertEquals("6 min left", p.armTime);
+        assertEquals("local", p.target);
+        assertEquals("", p.targetName);
+    }
+
+    /** An audiobook's part opens the book; a single item with no book of its own is looked up (its album). */
+    @Test public void aBookPartOpensTheBookAndASingleItemIsLookedUp() throws Exception {
+        JSONObject book = new JSONObject().put("id", "p:plex:502").put("contentId", "plex:500").put("playContentId", "plex:502")
+                .put("title", "Henry VI Part 3").put("partIndex", 2).put("partCount", 5).put("playhead", 600).put("duration", 1500);
+        ContinueRow.Page p = ContinueRow.page(book, false);
+        assertEquals("c:plex:500", p.parent);
+        assertEquals("book", p.kind);
+        assertFalse(p.lookup);
+        assertEquals("Resume 2", p.armHead);
+        assertEquals("15 min left", p.armTime);
+        JSONObject single = new JSONObject().put("id", "p:plex:600").put("contentId", "plex:600").put("playContentId", "plex:600")
+                .put("title", "Snakes").put("playhead", 300).put("duration", 3000);
+        ContinueRow.Page s = ContinueRow.page(single, false);
+        assertTrue(s.lookup);
+        assertEquals("Resume", s.armHead);
+        assertEquals("45 min left", s.armTime);
+        assertEquals("p:plex:600", s.armId);
+    }
+
+    /** A video episode opens its season's page armed on that episode; a film its own page; the device carried. */
+    @Test public void anEpisodeOpensItsSeasonArmedOnItAndAFilmItsPage() throws Exception {
+        JSONObject ep = new JSONObject().put("id", "p:plex:901|plex:900").put("contentId", "plex:901").put("kind", "episode")
+                .put("title", "The Show").put("subtitle", "S1 E3 · 20 min left").put("playhead", 600).put("duration", 1800)
+                .put("device", office());
+        ContinueRow.Page p = ContinueRow.page(ep, true);
+        assertEquals("c:plex:900", p.parent);
+        assertEquals("season", p.kind);
+        assertEquals("", p.title);           // the season's name comes with its page (home's about)
+        assertEquals("The Show", p.subtitle);
+        assertEquals("p:plex:901|plex:900", p.armId);
+        assertEquals("plex:901", p.armContent);
+        assertEquals("office-tv", p.target);
+        JSONObject loose = new JSONObject().put("id", "p:plex:905").put("contentId", "plex:905").put("kind", "episode").put("title", "The Show");
+        assertEquals("p:plex:905", ContinueRow.page(loose, true).parent);
+        assertEquals("episode", ContinueRow.page(loose, true).kind);
+        JSONObject film = new JSONObject().put("id", "p:plex:77").put("contentId", "plex:77").put("kind", "movie").put("title", "Snakes");
+        ContinueRow.Page f = ContinueRow.page(film, true);
+        assertEquals("p:plex:77", f.parent);
+        assertEquals("movie", f.kind);
+        assertEquals("Snakes", f.title);
+        assertEquals("local", f.target);
     }
 }

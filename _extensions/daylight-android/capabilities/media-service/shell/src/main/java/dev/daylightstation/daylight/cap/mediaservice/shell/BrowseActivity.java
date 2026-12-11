@@ -88,6 +88,13 @@ public final class BrowseActivity extends Activity {
     static final String EXTRA_ROW_WATCHED = "rowWatched", EXTRA_ROW_RESUME = "rowResumeSec", EXTRA_MARKED_ID = "markedId", EXTRA_MARKED = "marked";
     /** The day a watched video row was watched ("2026-12-03", the household's history), for its page's "Watched Dec 3". */
     static final String EXTRA_ROW_WATCHED_AT = "rowWatchedAt";
+    /**
+     * A page opened from a Continue card (phone 369, 2026-12-11): its play button comes armed. What it resumes
+     * (the play node, its content id, the words "Resume 70" and "1 min left", its text kind) and where (the
+     * device the item was left on, else "local": this phone). The widgets' Play tab sets them by name.
+     */
+    static final String EXTRA_ARM_ID = "arm.id", EXTRA_ARM_CONTENT = "arm.content", EXTRA_ARM_HEAD = "arm.head", EXTRA_ARM_TIME = "arm.time",
+            EXTRA_ARM_TEXT_KIND = "arm.textKind", EXTRA_ARM_TARGET = "arm.target", EXTRA_ARM_TARGET_NAME = "arm.targetName";
     private static final int REQ_DETAIL = 41;
     private static final String PREFS = "daylight.browse";
     /** A covered row: M3's two-line list item with a 56 dp cover. */
@@ -252,6 +259,19 @@ public final class BrowseActivity extends Activity {
         rowCount = in.getIntExtra(EXTRA_ROW_COUNT, 0);
         rowWatchedAt = nz(in.getStringExtra(EXTRA_ROW_WATCHED_AT));
         if (mode == null) mode = parent == null ? MODE_LIBRARY : "level";
+        armId = nz(in.getStringExtra(EXTRA_ARM_ID));
+        armContent = nz(in.getStringExtra(EXTRA_ARM_CONTENT));
+        armHead = nz(in.getStringExtra(EXTRA_ARM_HEAD));
+        armTime = nz(in.getStringExtra(EXTRA_ARM_TIME));
+        armTextKind = nz(in.getStringExtra(EXTRA_ARM_TEXT_KIND));
+        armParent = armId.isEmpty() ? "" : nz(parent);
+        if (!armId.isEmpty() && onTarget.isEmpty()) {
+            // The chip starts on the device the item was left on (this phone when the card named none).
+            String to = nz(in.getStringExtra(EXTRA_ARM_TARGET));
+            List<TargetPicker.Target> known = cachedTargets();
+            pickedHere = PlayButton.armedPick(to, nz(in.getStringExtra(EXTRA_ARM_TARGET_NAME)),
+                    TargetPicker.shortNameOf(known, to), TargetPicker.prepositionOf(known, to));
+        }
         neighbours = Neighbours.parse(in.getStringExtra(EXTRA_NEIGHBOURS), in.getIntExtra(EXTRA_INDEX, -1));
         if (getActionBar() != null) {
             getActionBar().setDisplayHomeAsUpEnabled(!(video() && detail()));
@@ -1830,6 +1850,7 @@ public final class BrowseActivity extends Activity {
         // A person's side is the portrait's height exactly: what arrives later moves nothing below it.
         top.addView(side, new LinearLayout.LayoutParams(0, person ? dp(COVER_DP) : -2, 1));
         headerBox.addView(top);
+        if (armActive() && !person) headerBox.addView(armedRow());
         if (video()) headerBox.addView(videoSummary());
         if (rest != null) headerBox.addView(rest);
         if (person) headerBox.addView(personActions(set, cont, loading));
@@ -2248,6 +2269,20 @@ public final class BrowseActivity extends Activity {
      * The one primary, full width and 52 dp tall, saying exactly what it plays ({@code label}, the speed
      * under it when not 1×), and beside it Play on…, a 52 dp outlined square.
      */
+    /**
+     * A book's or a text collection's page opened from a Continue card: the split button, armed. WHAT is the
+     * resume point ("Resume 70 · 1 min left"), WHERE the device it was left on (pickedHere), so one more tap
+     * continues it there; the chip changes it first.
+     */
+    private View armedRow() {
+        ItemPage.Words w = PlayButton.armedWords(armHead, armTime);
+        return actionRow(R.drawable.daylight_np_play, w, true, false, (to, shuffle) -> {
+            action("continue_armed");
+            if (to == null || to.phone() || !onTarget.isEmpty()) play(armId, false, title, subtitle, art, null, -1, true, armTextKind);
+            else playTo(to, armId, title, subtitle, art, -1, false);
+        });
+    }
+
     /** What the split button plays when its action is tapped: on {@code to}, shuffled or not. */
     interface Starter { void start(PlayButton.Target to, boolean shuffle); }
 
@@ -3003,6 +3038,10 @@ public final class BrowseActivity extends Activity {
         List<String> ids = new ArrayList<>();
         for (JSONObject r : eps) { list.add(ItemPage.Episode.of(r)); ids.add(r.optString("id")); }
         ItemPage.SeasonButton def = ItemPage.seasonPrimary(list, leafRate);
+        // Opened from a Continue card: its episode is armed (by its content id: the row's id may name it otherwise).
+        if (armedId.isEmpty() && armActive()) {
+            for (String rowId : ids) if (rowId.equals(armId) || contentIdOf(rowId).equals(armContent)) { armedId = rowId; break; }
+        }
         // The armed row (a tap on this page) names what the button plays; on open it is the button's own.
         int at = ItemPage.armedIndex(ids, armedId, def.index);
         ItemPage.SeasonButton b = at >= 0 && at != def.index ? ItemPage.armed(list.get(at), at, leafRate) : def;
@@ -3012,6 +3051,11 @@ public final class BrowseActivity extends Activity {
 
     /** A row tapped on this page's list (a season's episode, a show's season): "" for none. Never kept past the page. */
     private String armedId = "";
+
+    /** The Continue card's arming (EXTRA_ARM_*): "" for none. Only on the page it was opened for (a swipe leaves it). */
+    private String armId = "", armContent = "", armHead = "", armTime = "", armTextKind = "", armParent = "";
+
+    private boolean armActive() { return !armId.isEmpty() && armParent.equals(parent); }
 
     /** A show's seasons in order (its rows that open a season). */
     private List<JSONObject> seasonRows() {
@@ -3393,7 +3437,8 @@ public final class BrowseActivity extends Activity {
             keepLine.setEllipsize(TextUtils.TruncateAt.END);
             side.addView(keepLine);
         }
-        if (set.primary != null) {
+        // Armed from a Continue card: the split button under the cover is the one play (no round one beside it).
+        if (set.primary != null && !armActive()) {
             LinearLayout holder = new LinearLayout(this);
             holder.setGravity(Gravity.CENTER_HORIZONTAL);
             holder.setPadding(0, dp(10), 0, dp(4));

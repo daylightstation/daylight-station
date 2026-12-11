@@ -49,11 +49,77 @@ final class ContinueRow {
         return dev.daylightstation.daylight.shellkit.PlaceLabel.of(row == null ? null : row.optJSONObject("device"));
     }
 
-    /** What a tap on a Continue row does: resume here (no device, or this phone), or show that device's Now playing. */
-    enum Tap { RESUME_HERE, SHOW_DEVICE }
+    /** Home says the row was left on another device it can name (long-press offers Resume on this phone). */
+    static boolean leftElsewhere(JSONObject row) {
+        return !place(row).isEmpty() && !targetOf(row).isEmpty();
+    }
 
-    static Tap tap(JSONObject row) {
-        return place(row).isEmpty() || targetOf(row).isEmpty() ? Tap.RESUME_HERE : Tap.SHOW_DEVICE;
+    /** This phone, as the detail pages' chip names it (PlayButton.PHONE). */
+    static final String PHONE = "local";
+
+    /**
+     * Where a tap on a Continue card or row goes (owner, phone 369, 2026-12-11): ALWAYS the item's course or
+     * collection page, never a device's Now playing. The page's play button comes armed: what it resumes
+     * ({@code armHead} "Resume 70", {@code armTime} "1 min left") and where ({@code target}: the device the
+     * row names, else this phone). One more tap continues it where it was left; the chip can change it first.
+     */
+    static final class Page {
+        /** Browse's level: its parent id and kind, and the header's words until the page's own arrive. */
+        String parent = "", kind = "", title = "", subtitle = "", art = "";
+        /** No book of its own known: the page is the part's album, asked of home first (openBookOf). */
+        boolean lookup;
+        /** What the button resumes: its play node, its content id, its words and its text kind ("" for none). */
+        String armId = "", armContent = "", armHead = "", armTime = "", armTextKind = "";
+        /** Where it plays: a screen's target id or {@link #PHONE}, and the screen's full name ("" for the phone). */
+        String target = PHONE, targetName = "";
+    }
+
+    /**
+     * @param video a Continue watching row (a film or an episode); else a Continue listening row (a book, a
+     *              text collection, a single long item)
+     */
+    static Page page(JSONObject row, boolean video) {
+        Page p = new Page();
+        String id = row.optString("id", ""), cid = row.optString("contentId", "");
+        p.art = row.optString("art", "");
+        p.armId = id;
+        p.armContent = cid;
+        if (!targetOf(row).isEmpty()) { p.target = targetOf(row); p.targetName = targetNameOf(row); }
+        if (video) {
+            int bar = id.indexOf('|');
+            if ("episode".equals(row.optString("kind")) && id.startsWith("p:") && bar > 0) {
+                // The season's page, armed on this episode; the season's name comes with the page.
+                p.parent = "c:" + id.substring(bar + 1);
+                p.kind = "season";
+                p.subtitle = row.optString("title", "");
+            } else {
+                p.parent = id.isEmpty() ? "p:" + cid : id;
+                p.kind = row.optString("kind", "movie").isEmpty() ? "movie" : row.optString("kind", "movie");
+                p.title = row.optString("title", "");
+                p.subtitle = row.optString("label", "");
+            }
+            return p;
+        }
+        p.title = row.optString("title", "");
+        p.subtitle = row.optString("subtitle", "");
+        String textKind = row.optString("textKind", "");
+        p.armTextKind = textKind;
+        if (!textKind.isEmpty()) {
+            p.parent = "c:" + cid;
+            p.kind = cid.startsWith("text:scripture/") ? "scripture-book" : "series";
+        } else if (grouped(row)) {
+            p.parent = "c:" + cid;
+            p.kind = "book";
+        } else {
+            p.lookup = true;
+        }
+        int n = row.optInt("partIndex", 0);
+        p.armHead = n > 0 && row.optInt("partCount", 0) > 1 ? "Resume " + n : "Resume";
+        // What is left of the part it resumes when its length is known (a poem's minute), else of the whole.
+        long duration = row.optLong("duration", 0);
+        long left = duration > 0 && n > 0 ? Math.max(0, duration - row.optLong("playhead", 0)) : leftSeconds(row);
+        p.armTime = duration > 0 || row.has("remainingSec") ? PhoneHomeActivity.timeLeft(left) : "";
+        return p;
     }
 
     /** The device as Now playing names a target: a devices.yml key for "fleet:" ids, any other screen id whole; "" for none. */
