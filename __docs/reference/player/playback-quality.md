@@ -430,14 +430,24 @@ curl -s {env.log_store_url}/select/logsql/query \
 
 ## YouTube
 
-A `youtube:<id>` video resolved through Piped announces real rungs on `/play`
-and `/queue`, in the same shape Plex uses, so the phone's sheet, badge and
-saved per-context quality work the same way. The formats come from the Piped
-`/streams/<id>` answer the play already fetched (`YouTubeAdapter.getLadder`,
-30-minute cache shared with the stream lookup, so announcing costs no extra
-request). An unresolved queue row (a YouTube list's later items) reads the cache
-only (`peekLadder`) and announces `auto` until it is played. A fetched share file,
-a yt-dlp stream and the embed fallback announce `auto` only.
+A `youtube:<id>` video resolved through Piped or through yt-dlp announces real
+rungs on `/play` and `/queue`, in the same shape Plex uses, so the phone's sheet,
+badge and saved per-context quality work the same way. Both paths feed the same
+pure mapping and manifest code (`youtubeFormats.mjs`), and neither adds a lookup:
+
+- **Piped:** the `/streams/<id>` answer the play already fetched
+  (`YouTubeAdapter.getLadder`, 30-minute cache shared with the stream lookup).
+- **yt-dlp:** the one `yt-dlp -J` run that resolves the video
+  (`YouTubeYtDlpLookup`, wired in `content-providers.mjs`). `YtDlpAdapter.probe(url,
+  { includeFormats: true })` keeps the format list next to the playable pick, the
+  lookup caches it 30 minutes and shares an in-flight run, and `ytDlpStreams` puts
+  it in Piped's shape. The playable pick is still `pickPlayableFormat`, logged as
+  `stream.resolve.selected` `{strategy: 'stream', via: 'ytdlp'}`; the item carries
+  `metadata.strategy: 'ytdlp'` (Piped's carries `'piped'`).
+
+An unresolved queue row (a YouTube list's later items) reads the caches only
+(`peekLadder`) and announces `auto` until it is played. A fetched share file, a
+live stream and the embed fallback announce `auto` only.
 
 Example `/play/youtube:<id>` answer for a 1080p video:
 
@@ -461,11 +471,35 @@ at 1080p, the same ceiling Plex offers. Audio only, and the sound beside every
 rung, is the original track (never a dub), mp4 (AAC) before Opus, highest
 bitrate. A video with no addressable sound announces no rung.
 
-**How a rung plays.** YouTube sends sound and picture together only at 360p, so:
+yt-dlp's list is filtered before mapping: progressive `https` files only (no
+`m3u8_native` variants, no storyboards), mp4 picture and m4a sound only (their
+index is an mp4 `sidx`; webm's Cues are not read), no `-drc` sound and nothing
+with `has_drm`. yt-dlp reports no byte ranges, so when a rung is minted the
+chosen picture and sound streams each get one 16 KB range request for their head
+(`YouTubeYtDlpLookup.indexRanges`, cached by URL); `mp4IndexRanges` reads the box
+headers (init = ftyp + moov, index = sidx). A head that cannot be read answers
+`404 {reason: 'index-unreadable'}`. That request goes from the server, as the
+proxy's do, so the IP the stream URLs are bound to is the same.
 
-- `auto` (no cap) is unchanged: `/play` answers the muxed 360p stream through
-  `/api/v1/proxy/stream`, and `GET /api/v1/stream/youtube:<id>?quality=auto`
-  redirects there (`X-Delivered-Quality: 360`).
+**How a rung plays.** YouTube sends sound and picture together only at 360p,
+and since 2026 most videos have no such muxed stream at all, so:
+
+- `auto` on a video **with** a muxed stream is unchanged: `/play` answers it
+  through `/api/v1/proxy/stream`, and `GET /api/v1/stream/youtube:<id>?quality=auto`
+  redirects there (`X-Delivered-Quality: 360`, or `source` from yt-dlp's pick).
+- `auto` on a video **without** one ("auto DASH", `metadata.autoDash: true`) plays a
+  DASH rung: the highest at or under 720p (`YOUTUBE_AUTO_DASH_CEILING`, phones and
+  screens alike) and under any `maxResolution` cap, H.264 first. The play answer
+  says `quality: 'auto'`, `qualitySource: 'auto-dash'`; the stream request says the
+  decided rung in `X-Delivered-Quality`. Both Piped (it no longer needs a muxed
+  stream, only picture and sound streams with ranges) and yt-dlp resolve this
+  way. A video with neither a muxed stream nor DASH formats resolves no stream
+  and falls to the embed.
+- `pickPlayableFormat` (yt-dlp) never answers a picture-only format: its
+  fallback skips any format yt-dlp marks `acodec: none` (it used to fall to the
+  last format, YouTube's silent AV1 2160p), and prefers a format with
+  unreported codecs over a sound-only one. On YouTube a `fallback` pick is used
+  only when there is no DASH ladder.
 - A rung, `audio`, or a `maxResolution` cap is a one-rung DASH manifest.
   `GET /api/v1/stream/youtube:<id>?quality=720` answers the manifest itself
   (`200`, `application/dash+xml`, `Cache-Control: no-store`,
@@ -473,14 +507,23 @@ bitrate. A video with no addressable sound announces no rung.
   representation (`SegmentBase`, byte ranges), each `BaseURL` a
   `/api/v1/proxy/stream?src=…` URL, so players never fetch from YouTube.
   Audio only is the sound adaptation set alone. A rung the video lacks plays
-  the next one down; a cap that nothing honours plays as `auto`. A rung on a
-  video with no DASH formats is `404 {reason: 'no-dash-formats'}`.
-- A play that carries a rung, `audio` or a cap (`/play/youtube:<id>?quality=720`,
-  a device load, the Media sheet's caps) answers `mediaType: dash_video` with
-  `mediaUrl: /api/v1/stream/youtube:<id>?quality=720…`, so a screen plays it in
-  `<dash-video>` (dash.js) from the full timeline and seeks to the resume
-  position itself (the `start=` the response appends is ignored). The phone
-  opens the same request as DASH because the option's `format` is `dash`.
+  the next one down. A rung on a video with no DASH formats is
+  `404 {reason: 'no-dash-formats'}`.
+- **Transport.** A DASH answer on `/play` and `/queue` is `mediaType: video`,
+  `format: dash_video`, `mediaUrl: /api/v1/stream/youtube:<id>/manifest.mpd?…`
+  (the stream route accepts the `/manifest.mpd` leaf). The phone takes only
+  `video`/`hls_video` items and infers DASH from the `.mpd` path (ExoPlayer); a
+  rung it asks for by `quality=` is DASH by the option's `format: dash`. The
+  screen's `fetchMediaInfo` turns a `.mpd` / `dash_video` video into
+  `mediaType: dash_video` (`withDashTransport`), so it renders in `<dash-video>`.
+- **Start positions on screens.** The manifest is the whole video from 0 and
+  ignores `start=`. `<dash-video>` seeks itself (`useCommonMediaController`,
+  `dashSeekTarget`): to the item's `seconds` (a resume mapped from
+  `resume_position`, or a hand-off's `startSeconds`, which arrives as `seconds`
+  with `resume: false`), else to the URL's `start=`. A Move hand-off therefore
+  lands at its position. `VideoPlayer` no longer treats a DASH item whose id
+  names another source as Plex, so YouTube progress is reported as `files`, as
+  before, never to Plex's progress sync.
 - The neutral stream route sends a minted document only for a source that
   answers `{ kind: 'found', document: { contentType, body } }`
   (`IPlaybackStreamGateway`); every other source still redirects.
@@ -494,9 +537,9 @@ Limits:
   video left for hours needs a fresh request (a new stream session, as for Plex).
 - No server-side start: resume is a client seek, so a very long video's first
   seek costs one sidx fetch through the proxy.
-- `<dash-video>` on screens treats any `dash_video` as Plex for its controller
-  `type`; nothing Plex-only (HLS session cleanup) runs for a DASH YouTube stream.
 - No releaseStream hook: releasing a YouTube stream session records it only.
+- Not yet seen on a device: the phone's ExoPlayer opening the `.mpd` answer, and
+  its preloader, which may cache the manifest text as if it were a file.
 
 ## Playback signal limits
 

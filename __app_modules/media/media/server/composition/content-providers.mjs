@@ -3,6 +3,7 @@ import { FreshVideoAdapter } from "../adapters/providers/freshvideo/FreshVideoAd
 import { StreamAdapter } from "../../../../../__capabilities/playback/server/adapters/stream/StreamAdapter.mjs";
 import { YouTubeContentSource } from "#adapters/content/media/youtube/YouTubeContentSource.mjs";
 import { YouTubeAdapter } from "#adapters/content/media/youtube/YouTubeAdapter.mjs";
+import { YouTubeYtDlpLookup } from "#adapters/content/media/youtube/YouTubeYtDlpLookup.mjs";
 import { PlexLiveTvLineup } from "#adapters/content/media/plex-live/PlexLiveTvLineup.mjs";
 import { PlexLiveTvContentSource } from "#adapters/content/media/plex-live/PlexLiveTvContentSource.mjs";
 import { IframeStreamResolver } from "../../../../../__capabilities/playback/server/adapters/stream/resolvers/IframeStreamResolver.mjs";
@@ -57,7 +58,14 @@ export function registerOnlineVideoProviders({ registry, deps }) {
         })
       : null;
     registry.register(
-      new YouTubeContentSource({ pipedAdapter, streamAdapter, logger }),
+      new YouTubeContentSource({
+        pipedAdapter, streamAdapter, logger,
+        // One cached `yt-dlp -J` per video: the playable pick and the quality ladder.
+        ytdlpLookup: new YouTubeYtDlpLookup({
+          probe: (url) => ytDlpAdapter.probe(url, { includeFormats: true }),
+          logger: logger.child?.({ module: 'youtube-ytdlp' }) || logger,
+        }),
+      }),
       { category: 'media', provider: 'youtube' }
     );
   }

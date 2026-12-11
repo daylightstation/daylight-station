@@ -25,39 +25,49 @@ const exec = promisify(child_process.exec);
 const YTDLP_MAX_DOWNLOADS_EXIT = 101;
 const execFileAsync = promisify(execFile);
 
+const isCodec = (codec) => typeof codec === 'string' && codec !== '' && codec !== 'none';
+/** yt-dlp says outright that a format has a picture and no sound. */
+const isPictureOnly = (f) => isCodec(f?.vcodec) && f?.acodec === 'none';
+/** yt-dlp says outright that a format has sound and no picture. */
+const isSoundOnly = (f) => f?.vcodec === 'none' && isCodec(f?.acodec);
+
 /**
  * Pick the best directly-playable format from a yt-dlp -J info object.
  *
  * Preference order:
- *   1. info.url (yt-dlp already merged / single direct URL)
+ *   1. info.url (yt-dlp already merged / single direct URL)              kind 'single'
  *   2. best progressive/combined format (vcodec!='none' && acodec!='none'),
- *      preferring higher height
- *   3. last format that has a url
+ *      preferring higher height                                          kind 'combined'
+ *   3. the last format with a url that yt-dlp does not mark picture-only
+ *      (sound-only last of all): a stream whose codecs are not reported
+ *      (an HLS page stream) plays; a picture with no sound never does    kind 'fallback'
+ *
+ * A picture-only format is never answered: a play needs its sound. YouTube in
+ * 2026 often lists no combined format at all, and the old "last format with a url"
+ * was its AV1 2160p picture, which played silent. With nothing else, null.
  *
  * @param {Object} info - parsed yt-dlp -J info object
- * @returns {{url: string, protocol?: string}|null}
+ * @returns {{url: string, protocol?: string, kind: 'single'|'combined'|'fallback'}|null}
  */
 export function pickPlayableFormat(info) {
   if (!info || typeof info !== 'object') return null;
 
-  if (typeof info.url === 'string' && info.url) {
-    return { url: info.url, protocol: info.protocol };
+  if (typeof info.url === 'string' && info.url && !isPictureOnly(info)) {
+    return { url: info.url, protocol: info.protocol, kind: 'single' };
   }
 
   const formats = Array.isArray(info.formats) ? info.formats : [];
 
   const combined = formats
-    .filter((f) => f && f.url && f.vcodec && f.vcodec !== 'none' && f.acodec && f.acodec !== 'none')
+    .filter((f) => f && f.url && isCodec(f.vcodec) && isCodec(f.acodec))
     .sort((a, b) => (b.height || 0) - (a.height || 0));
   if (combined.length) {
-    return { url: combined[0].url, protocol: combined[0].protocol || info.protocol };
+    return { url: combined[0].url, protocol: combined[0].protocol || info.protocol, kind: 'combined' };
   }
 
-  for (let i = formats.length - 1; i >= 0; i--) {
-    if (formats[i] && formats[i].url) {
-      return { url: formats[i].url, protocol: formats[i].protocol || info.protocol };
-    }
-  }
+  const withUrl = formats.filter((f) => f && f.url && !isPictureOnly(f));
+  const fallback = [...withUrl].reverse().find((f) => !isSoundOnly(f)) ?? withUrl[withUrl.length - 1];
+  if (fallback) return { url: fallback.url, protocol: fallback.protocol || info.protocol, kind: 'fallback' };
 
   return null;
 }
@@ -498,11 +508,15 @@ export class YtDlpAdapter extends IVideoSourceGateway {
    * @param {Object} [opts] - optional profile-derived options
    * @param {string[]} [opts.args] - extra yt-dlp CLI arg elements to append
    * @param {number} [opts.timeoutMs=60000] - probe timeout
-   * @returns {Promise<{title: string|null, duration: number|null, thumbnail: string|null, url: string, protocol: string|null}>}
+   * @param {boolean} [opts.includeFormats=false] - also answer the raw `formats` list, `isLive` and
+   *   `pick` (pickPlayableFormat's kind); the YouTube quality ladder reads them from this same run
+   *   (one yt-dlp call per play). `url` is then null when only separate picture and sound exist.
+   * @returns {Promise<{title: string|null, duration: number|null, thumbnail: string|null, url: string, protocol: string|null,
+   *   formats?: object[], isLive?: boolean}>}
    * @throws if yt-dlp fails, output is unparseable, or no playable format is found
    */
   async probe(url, opts = {}) {
-    const { timeoutMs = 60000 } = opts;
+    const { timeoutMs = 60000, includeFormats = false } = opts;
     const argv = buildProbeArgs(url, opts);
 
     const { stdout } = await execFileAsync('yt-dlp', argv, {
@@ -511,7 +525,9 @@ export class YtDlpAdapter extends IVideoSourceGateway {
     });
     const info = JSON.parse(stdout.trim());
     const chosen = pickPlayableFormat(info);
-    if (!chosen) {
+    // With its format list asked for, a video with no single playable format still
+    // answers (url null): its picture and sound streams can play together (DASH).
+    if (!chosen && !(includeFormats && Array.isArray(info.formats) && info.formats.length)) {
       throw new Error('yt-dlp probe found no playable format');
     }
 
@@ -519,8 +535,10 @@ export class YtDlpAdapter extends IVideoSourceGateway {
       title: info.title ?? null,
       duration: info.duration ?? null,
       thumbnail: info.thumbnail ?? null,
-      url: chosen.url,
-      protocol: chosen.protocol || info.protocol || null
+      url: chosen?.url ?? null,
+      protocol: chosen?.protocol || info.protocol || null,
+      ...(includeFormats ? { pick: chosen?.kind ?? null } : {}),
+      ...(includeFormats ? { formats: Array.isArray(info.formats) ? info.formats : [], isLive: info.is_live === true } : {}),
     };
   }
 

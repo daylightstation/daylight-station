@@ -99,9 +99,30 @@ describe('YouTubeContentSource.describePlayback', () => {
     const item = await source.getItem(VID);
     for (const quality of [{ quality: '720' }, { quality: 'audio' }, { maxResolution: '480' }]) {
       expect(source.describePlayback(item, quality)).toEqual({
-        mediaUrl: `/api/v1/stream/youtube:${VID}`, mediaType: 'dash_video', format: 'dash_video',
+        mediaUrl: `/api/v1/stream/youtube:${VID}/manifest.mpd`, mediaType: 'video', format: 'dash_video',
         contentTimeline: { rendererStartSeconds: 0, contentStartSeconds: 0 },
       });
     }
+  });
+});
+
+describe('Piped with no combined stream', () => {
+  const noMuxed = { ...PIPED_STREAMS, videoStreams: PIPED_STREAMS.videoStreams.filter((v) => v.itag !== 18) };
+
+  it('still resolves through Piped: auto plays as DASH, the rungs announced', async () => {
+    const { source, get } = setup({ data: noMuxed });
+    const item = await source.getItem(VID);
+    expect(item.metadata).toMatchObject({ strategy: 'piped', autoDash: true });
+    expect(item).toMatchObject({ mediaUrl: `/api/v1/stream/youtube:${VID}/manifest.mpd`, mediaType: 'video', title: 'Fixture lecture', duration: 754 });
+    expect((await source.qualityOptions(item)).map((o) => o.id)).toEqual(['auto', '1080', '720', '480', '360', '240', 'audio']);
+    const result = await source.mintStream(`${VID}/manifest.mpd`, { quality: 'auto' });
+    expect(result).toMatchObject({ kind: 'found', deliveredQuality: '720' });
+    expect(result.document.body).toContain('id="v136"');
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('Piped with no picture and sound to pair falls through (no stream source: the embed)', async () => {
+    const { source } = setup({ data: { ...noMuxed, audioStreams: [] } });
+    expect((await source.getItem(VID)).mediaType).toBe('webview');
   });
 });
