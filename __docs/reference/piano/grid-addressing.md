@@ -564,6 +564,17 @@ A game counts toward the day when the server records it as finished with a resul
 ended in a win or a loss **and** had at least 50 moves, because a solo game has no opponent to end
 it and leaving early must not count. Abandoned games count nothing.
 
+**2048 saves and resumes the way chess does.** Every move writes the tablet checkpoint
+(`gaming:piano-2048:active:<user>`) and, debounced, the server copy
+(`POST /api/v1/piano-games/tiles-2048/progress`, kept in `users/<id>/apps/tiles-2048/resume.yml`
+by chess's `resumeSlot.mjs` rules, `resume_max_days` default 3). Opening the game asks
+`GET .../tiles-2048/users/:id/resumable` and picks the board up by the same `chooseResumeSource`
+(`game-platform/runtime/resumeChoice.js`): server copy first, checkpoint as fallback and fast path. A
+resumed run keeps the reading level it was started at. Guests keep the household checkpoint only.
+**End game** asks "End this game?", then archives the run as `ended_by: resigned` with its score and
+best tile — like a chess resignation it is closed for good and counts as neither a win nor a loss,
+so it earns no day credit. The new game after it goes through the match gate like any other.
+
 ### The keys
 
 ```yaml

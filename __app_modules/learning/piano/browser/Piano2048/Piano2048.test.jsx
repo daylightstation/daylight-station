@@ -1,6 +1,8 @@
 // @vitest-environment daylight-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
+import MatchGateContext from '../PianoKiosk/modes/Games/MatchGateContext.js';
+import GameBudgetContext from '../PianoKiosk/modes/Games/GameBudgetContext.js';
 import { addressingPolicyFor } from '../game-platform/addressing/addressingPolicy.js';
 import Icon from '../ui/icons/Icon.jsx';
 
@@ -24,10 +26,12 @@ const { Piano2048, keyboardSpan } = await import('./Piano2048.jsx');
 const NO_NOTES = new Map();
 
 describe('Piano2048', () => {
-  it('puts left and down beside the board on the left, up and right on the right, with score and best tile above', () => {
+  it('puts left and down beside the board on the left, up and right on the right, with score and best tile above', async () => {
     const { container } = render(
       <Piano2048 activeNotes={NO_NOTES} addressingPolicy={addressingPolicyFor({ learnerId: 'learner_1' })} />,
     );
+    // Opening asks for a saved game first; this client cannot answer, so a new run starts.
+    await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
     const names = (side) => [...container.querySelectorAll(`.piano-2048__tiles--${side} .action-staff__icon`)]
       .map((icon) => icon.getAttribute('aria-label'));
     expect(names('left')).toEqual(['Slide left', 'Slide down']);
@@ -170,6 +174,156 @@ describe('the board in motion', () => {
     show({ board: row(1024, 1024) });
     const container = show({ phase: 'COMPLETE', board: row(2048, 0, 2), moves: ['left'], score: 2048 });
     expect(container.querySelectorAll('.piano-2048__spark--win').length).toBeGreaterThan(0);
+  });
+});
+
+describe('ending a game early', () => {
+  const row = (...values) => [...values, ...Array(16 - values.length).fill(0)];
+  const game = (overrides = {}) => ({
+    runId: 'run-a', phase: 'PLAYING', board: row(128, 4, 2), score: 1240, bestTile: 128, prompts: null, matched: null,
+    level: null, moves: ['left', 'up'], blocked: { direction: null, count: 0 }, endAsked: false,
+    startGame: vi.fn(), openGame: vi.fn(), askEnd: vi.fn(), keepPlaying: vi.fn(), confirmEnd: vi.fn(), ...overrides,
+  });
+  afterEach(() => { run.game = null; });
+
+  it('an End game button asks; it is only there while a game is being played', () => {
+    run.game = game();
+    const view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    fireEvent.click(view.getByRole('button', { name: 'End game' }));
+    expect(run.game.askEnd).toHaveBeenCalledTimes(1);
+    run.game = game({ phase: 'GAME_OVER' });
+    view.rerender(<Piano2048 activeNotes={NO_NOTES} />);
+    expect(view.queryByRole('button', { name: 'End game' })).toBeNull();
+    view.unmount();
+  });
+
+  it('asks "End this game?" with Keep playing as the other choice', () => {
+    run.game = game({ endAsked: true });
+    const view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    const dialog = view.getByRole('dialog', { name: 'End this game?' });
+    expect(dialog.textContent).toMatch(/1,240/);
+    expect(dialog.textContent).toMatch(/128/);
+    fireEvent.click(view.getByRole('button', { name: 'Keep playing' }));
+    expect(run.game.keepPlaying).toHaveBeenCalledTimes(1);
+    const confirm = dialog.querySelector('.piano-2048-end__yes');
+    fireEvent.click(confirm);
+    expect(run.game.confirmEnd).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('an ended game shows its score and best tile and offers a new game — through the match gate', () => {
+    const requestRematch = vi.fn();
+    run.game = game({ phase: 'ENDED' });
+    const view = render(
+      <MatchGateContext.Provider value={{ armed: true, requestRematch, registerCompletion: vi.fn() }}>
+        <Piano2048 activeNotes={NO_NOTES} />
+      </MatchGateContext.Provider>,
+    );
+    const card = view.container.querySelector('.piano-2048-result__card');
+    expect(card.textContent).toMatch(/Game ended/);
+    expect(card.textContent).toMatch(/1,240.*Score.*128.*Best tile/);
+    fireEvent.click(view.getByRole('button', { name: 'New game' }));
+    expect(requestRematch).toHaveBeenCalledTimes(1);
+    expect(run.game.startGame).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
+  it('with no gate, New game starts one here', () => {
+    run.game = game({ phase: 'ENDED' });
+    const view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    fireEvent.click(view.getByRole('button', { name: 'New game' }));
+    expect(run.game.startGame).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+});
+
+describe('a resumed run', () => {
+  const row = (...values) => [...values, ...Array(16 - values.length).fill(0)];
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { run.game = null; vi.useRealTimers(); });
+
+  it('appears as it was left: no move flash, no score gain, no burst, no milestone, no merge', () => {
+    const base = {
+      prompts: null, matched: null, level: null, blocked: { direction: null, count: 0 }, startGame: () => {},
+    };
+    run.game = { ...base, runId: null, phase: 'IDLE', board: row(), score: 0, bestTile: 0, moves: [] };
+    const view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    run.game = {
+      ...base, runId: 'saved-run', phase: 'PLAYING', board: row(256, 128, 4, 2), score: 3120, bestTile: 256,
+      moves: Array(80).fill('left'),
+    };
+    view.rerender(<Piano2048 activeNotes={NO_NOTES} />);
+    const c = view.container;
+    expect(c.querySelectorAll('.piano-2048__card-flash, .piano-2048__gain, .piano-2048__spark, .piano-2048__milestone, .piano-2048__ring'))
+      .toHaveLength(0);
+    expect(c.querySelectorAll('.piano-2048__tile--merged, .piano-2048__tile--absorbed, .piano-2048__tile--fresh')).toHaveLength(0);
+    expect(c.querySelector('.piano-2048__board').dataset.jolt).toBeUndefined();
+    // The next move made here does light up, and 256 is not a "first" again.
+    run.game = { ...run.game, board: row(256, 256, 2), moves: [...run.game.moves, 'left'], score: 3376 };
+    view.rerender(<Piano2048 activeNotes={NO_NOTES} />);
+    expect(c.querySelectorAll('.piano-2048__card-flash')).toHaveLength(1);
+    expect(c.querySelector('.piano-2048__gain').textContent).toBe('+256');
+    view.unmount();
+  });
+});
+
+describe('the three clocks', () => {
+  const row = (...values) => [...values, ...Array(16 - values.length).fill(0)];
+  const game = (overrides = {}) => ({
+    runId: 'run-a', phase: 'PLAYING', board: row(2, 2), score: 0, bestTile: 2, prompts: null, matched: null,
+    level: null, moves: ['left'], blocked: { direction: null, count: 0 }, endAsked: false, playSeconds: 252,
+    startGame: vi.fn(), openGame: vi.fn(), askEnd: vi.fn(), keepPlaying: vi.fn(), confirmEnd: vi.fn(), ...overrides,
+  });
+  const clocks = (container) => Object.fromEntries([...container.querySelectorAll('.piano-2048__clock')]
+    .map((el) => [el.querySelector('.piano-2048__clock-label').textContent, el.querySelector('.piano-2048__clock-value').textContent]));
+  const withBudget = (budget) => render(
+    <GameBudgetContext.Provider value={budget}><Piano2048 activeNotes={NO_NOTES} /></GameBudgetContext.Provider>,
+  );
+  afterEach(() => { run.game = null; });
+
+  it('this game, today and time left, when a limit applies', () => {
+    run.game = game();
+    const view = withBudget({ limited: true, secondsLeft: 754, todaySeconds: 1925, warn: false, idleAfterSeconds: 90 });
+    expect(clocks(view.container)).toEqual({ Game: '4:12', Today: '32:05', Left: '12:34' });
+    view.unmount();
+  });
+
+  it('says "No limit" when none applies, and still shows today\'s total', () => {
+    run.game = game({ playSeconds: 3725 });
+    const view = withBudget({ limited: false, secondsLeft: Number.MAX_SAFE_INTEGER, todaySeconds: 4000, warn: false });
+    expect(clocks(view.container)).toEqual({ Game: '1:02:05', Today: '1:06:40', Left: 'No limit' });
+    view.unmount();
+  });
+
+  it('marks the low-time window on the time left', () => {
+    run.game = game();
+    const view = withBudget({ limited: true, secondsLeft: 125, todaySeconds: 2575, warn: true });
+    expect(view.container.querySelector('.piano-2048__clock--low')).not.toBeNull();
+    expect(clocks(view.container).Left).toBe('2:05');
+    view.unmount();
+  });
+
+  it('says the low-time warning in its own row, beside End game, where it covers nothing', () => {
+    run.game = game();
+    const view = withBudget({ limited: true, secondsLeft: 125, todaySeconds: 2575, warn: true });
+    const trail = view.container.querySelector('.piano-2048__trail');
+    expect(trail.querySelector('.piano-2048__low').textContent).toBe('3 min of game time left');
+    expect(trail.querySelector('.piano-2048__end')).not.toBeNull();
+    view.unmount();
+    run.game = game();
+    const calm = withBudget({ limited: true, secondsLeft: 900, todaySeconds: 100, warn: false });
+    expect(calm.container.querySelector('.piano-2048__low')).toBeNull();
+    calm.unmount();
+  });
+
+  it('off the kiosk (no day meter) shows only this game\'s clock; a day total not yet known is not guessed', () => {
+    run.game = game();
+    let view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    expect(clocks(view.container)).toEqual({ Game: '4:12' });
+    view.unmount();
+    view = withBudget({ limited: true, secondsLeft: 600, todaySeconds: null, warn: false });
+    expect(clocks(view.container)).toEqual({ Game: '4:12', Left: '10:00' });
+    view.unmount();
   });
 });
 

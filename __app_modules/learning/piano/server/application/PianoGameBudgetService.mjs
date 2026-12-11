@@ -67,6 +67,30 @@ export class PianoGameBudgetService {
   #warnAtSeconds(cfg) { return (cfg.warnAtMinutes ?? 5) * 60; }
 
   /**
+   * THE RULE IS OPTIONAL; THE COUNT IS NOT. Since 2026-12-10 time is counted
+   * whether or not a limit applies — the game shows "today's total" with no
+   * limit configured — so `enabled` no longer decides whether a session opens,
+   * only whether any limit is enforced. Anything but an explicit
+   * `enabled: true` is the rule switched off (the documented default).
+   */
+  #ruleConfig(cfg) { return cfg.enabled === true ? cfg : { ...cfg, enabled: false }; }
+
+  /** The balance as it crosses HTTP: a finite sentinel for "no limit" (never null — see UNMETERED_SECONDS_LEFT). */
+  #wire(bal) {
+    const finite = (v) => (v === null ? UNMETERED_SECONDS_LEFT : v);
+    return {
+      limited: bal.limited,
+      learnerLimited: bal.learnerLimited,
+      deviceLimited: bal.deviceLimited,
+      learnerSecondsLeft: finite(bal.learnerSecondsLeft),
+      deviceSecondsLeft: finite(bal.deviceSecondsLeft),
+      secondsLeft: finite(bal.secondsLeft),
+      learnerSecondsToday: bal.learnerSecondsToday,
+      deviceSecondsToday: bal.deviceSecondsToday,
+    };
+  }
+
+  /**
    * `budgetStudyDate` throws when the timezone is missing/blank (Task 1's
    * D6 hardening — a UTC fallback would reset allowances mid-afternoon).
    * That's a household misconfiguration, not a caller bug, so it is caught
@@ -85,26 +109,25 @@ export class PianoGameBudgetService {
   }
 
   /**
-   * `balanceFor` throws when dailyMinutes/deviceDailyMinutes is missing or
-   * not a positive finite number (Task 1's hardening — `undefined * 60` was
-   * NaN, and `NaN <= 0` is false, so a yaml typo silently granted unlimited
-   * play). Same fail-open contract as `#tryToday`: null on failure, and the
-   * error message already names the offending key (`config.<key>`), which we
-   * pull out so the log line is greppable without parsing prose.
+   * `balanceFor` throws when a limit is SET but is not a positive finite
+   * number (a missing or null limit is "no limit", not an error). Fail-open:
+   * the error is logged as `budget.config-invalid` with the offending key
+   * (`config.<key>`, pulled out so the line is greppable), and the balance is
+   * the rule-off one — unlimited, but the time is still counted.
    */
   #tryBalance(day, cfg, learnerId, context) {
     try {
       return balanceFor(day, cfg, learnerId);
     } catch (err) {
-      const key = /config\.(\w+)/.exec(err?.message ?? '')?.[1] ?? 'dailyMinutes/deviceDailyMinutes';
+      const key = /config\.([\w.]+)/.exec(err?.message ?? '')?.[1] ?? 'dailyMinutes/deviceDailyMinutes';
       this.#logger.error?.('budget.config-invalid', { key, error: err?.message, learnerId, ...context });
-      return null;
+      // Fail open, but keep counting: a typo is no limit, not lost time.
+      return balanceFor(day, { enabled: false }, learnerId);
     }
   }
 
   async open({ learnerId, deviceId }) {
-    const cfg = this.#cfg();
-    if (cfg.enabled !== true) return ENABLED_FALSE;
+    const cfg = this.#ruleConfig(this.#cfg());
     const today = this.#tryToday({ learnerId, deviceId });
     if (today === null) return ENABLED_FALSE;
     const at = this.#clock().toISOString();
@@ -114,21 +137,19 @@ export class PianoGameBudgetService {
     });
     this.#store.saveDay(r.day);
     const bal = this.#tryBalance(r.day, cfg, learnerId, { sessionId: r.sessionId });
-    if (bal === null) return ENABLED_FALSE;
     this.#logger.info?.('budget.opened', {
       learnerId, deviceId, sessionId: r.sessionId, adopted: r.adopted,
-      cumulativeSeconds: r.cumulativeSeconds, studyDate: r.day.studyDate,
+      cumulativeSeconds: r.cumulativeSeconds, studyDate: r.day.studyDate, limited: bal.limited,
     });
     return {
       enabled: true, sessionId: r.sessionId, cumulativeSeconds: r.cumulativeSeconds,
-      ...bal, warnAtSeconds: this.#warnAtSeconds(cfg),
+      ...this.#wire(bal), warnAtSeconds: this.#warnAtSeconds(cfg),
       settleIntervalSec: 60, idleAfterSeconds: cfg.idleAfterSeconds ?? 90,
     };
   }
 
   async settle({ sessionId, learnerId, cumulativeSeconds }) {
-    const cfg = this.#cfg();
-    if (cfg.enabled !== true) return DISABLED_SETTLE;
+    const cfg = this.#ruleConfig(this.#cfg());
     const today = this.#tryToday({ sessionId, learnerId });
     if (today === null) return DISABLED_SETTLE;
     const at = this.#clock().toISOString();
@@ -159,21 +180,23 @@ export class PianoGameBudgetService {
       throw err;
     }
     const bal = this.#tryBalance(r.day, cfg, learnerId, { sessionId });
-    if (bal === null) return DISABLED_SETTLE;
-    const depleted = bal.learnerSecondsLeft <= 0;
-    const deviceDepleted = bal.deviceSecondsLeft <= 0;
+    // Only a limit that exists can run out.
+    const depleted = bal.learnerLimited && bal.learnerSecondsLeft <= 0;
+    const deviceDepleted = bal.deviceLimited && bal.deviceSecondsLeft <= 0;
     this.#logger.info?.('budget.settled', {
       sessionId, learnerId, chargedSeconds: r.chargedSeconds, secondsLeft: bal.secondsLeft,
-      studyDate: r.day.studyDate,
+      secondsToday: bal.learnerSecondsToday, limited: bal.limited, studyDate: r.day.studyDate,
     });
     if (depleted) this.#logger.info?.('budget.depleted', { learnerId, sessionId });
     if (deviceDepleted) this.#logger.info?.('budget.device-depleted', { sessionId });
-    return { secondsLeft: bal.secondsLeft, depleted, deviceDepleted };
+    const wire = this.#wire(bal);
+    return {
+      secondsLeft: wire.secondsLeft, depleted, deviceDepleted,
+      limited: wire.limited, learnerSecondsToday: wire.learnerSecondsToday, deviceSecondsToday: wire.deviceSecondsToday,
+    };
   }
 
   async close({ sessionId, learnerId, cumulativeSeconds }) {
-    const cfg = this.#cfg();
-    if (cfg.enabled !== true) return OK_CLOSE;
     const today = this.#tryToday({ sessionId, learnerId });
     if (today === null) return OK_CLOSE;
     const at = this.#clock().toISOString();
@@ -208,14 +231,12 @@ export class PianoGameBudgetService {
   }
 
   async balance({ learnerId }) {
-    const cfg = this.#cfg();
-    if (cfg.enabled !== true) return ENABLED_FALSE;
+    const cfg = this.#ruleConfig(this.#cfg());
     const today = this.#tryToday({ learnerId });
     if (today === null) return ENABLED_FALSE;
     const day = this.#store.loadDay(today);
     const bal = this.#tryBalance(day, cfg, learnerId, {});
-    if (bal === null) return ENABLED_FALSE;
-    return { enabled: true, ...bal, warnAtSeconds: this.#warnAtSeconds(cfg) };
+    return { enabled: true, ...this.#wire(bal), warnAtSeconds: this.#warnAtSeconds(cfg) };
   }
 
   /**
@@ -245,8 +266,7 @@ export class PianoGameBudgetService {
       this.#logger.error?.('budget.credit-failed', { learnerId, assessmentId, error: err?.message });
       throw err;
     }
-    const bal = this.#tryBalance(r.day, cfg, learnerId, { assessmentId });
-    if (bal === null) return { enabled: false, creditedSeconds: 0, duplicate: r.duplicate };
+    const bal = this.#wire(this.#tryBalance(r.day, cfg, learnerId, { assessmentId }));
     this.#logger.info?.('budget.credited', {
       learnerId, assessmentId, score, creditedSeconds: r.creditedSeconds, duplicate: r.duplicate, studyDate: today,
     });

@@ -79,6 +79,51 @@ export function createPianoGamesRouter({ pianoGames, logger = null, nativeRouter
     return res.status(201).json(result);
   }));
 
+  // An unfinished game, saved as it is played (the chess resume contract:
+  // `POST progress`, `GET users/:id/resumable`). Not an archive: it writes no
+  // history, only refreshes the server's copy. Idempotent by game_id.
+  router.post('/:gameId/progress', asyncHandler(async (req, res) => {
+    let gameId;
+    try { gameId = safeSegment(req.params.gameId); } catch { return res.status(404).json({ error: 'unknown_game' }); }
+    const record = req.body || {};
+    if (!record.game_id || !Array.isArray(record.moves) || record.moves.length === 0) {
+      return res.status(400).json({ error: 'no_moves' });
+    }
+    if (!record.user_id) return res.status(202).json({ saved: false, reason: 'guest' });
+    try { record.user_id = safeSegment(String(record.user_id)); } catch { return res.status(400).json({ error: 'invalid_user' }); }
+    try {
+      const result = await pianoGames.saveProgress(gameId, record);
+      return res.status(result.applied ? 201 : 200).json({ saved: !!result.applied, reason: result.reason ?? null });
+    } catch (error) {
+      if (error.code === 'resume_unavailable') return res.status(501).json({ error: 'resume_unavailable' });
+      if (error.code === 'unknown_game') return res.status(404).json({ error: 'unknown_game' });
+      logger?.warn?.('piano-game.progress.save-failed', { gameId, user: record.user_id, error: error.message });
+      return res.status(202).json({ saved: false });
+    }
+  }));
+
+  /** The unfinished game this player resumes on launch, or `{ game: null }`. */
+  router.get('/:gameId/users/:userId/resumable', asyncHandler(async (req, res) => {
+    let gameId;
+    let userId;
+    try {
+      gameId = safeSegment(req.params.gameId);
+      userId = safeSegment(req.params.userId);
+    } catch { return res.status(400).json({ error: 'invalid_user' }); }
+    try {
+      const { game, window_days: windowDays } = await pianoGames.resumable(gameId, userId);
+      logger?.info?.('piano-game.resumable.served', { gameId, userId, resumedGameId: game?.gameId ?? null });
+      return res.json({
+        window_days: windowDays,
+        game: game ? { game_id: game.gameId, pinned: game.pinned, age_ms: game.ageMs, record: game.record } : null,
+      });
+    } catch (error) {
+      if (error.code === 'resume_unavailable') return res.status(501).json({ error: 'resume_unavailable' });
+      if (error.code === 'unknown_game') return res.status(404).json({ error: 'unknown_game' });
+      throw error;
+    }
+  }));
+
   router.get('/day/current', asyncHandler(async (req, res) => {
     const userId = userFrom(req);
     if (!userId) return res.status(400).json({ error: 'user_required' });

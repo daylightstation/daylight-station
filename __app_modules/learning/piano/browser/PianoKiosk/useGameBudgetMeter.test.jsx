@@ -350,3 +350,54 @@ describe('useGameBudgetMeter', () => {
     }));
   });
 });
+
+describe('useGameBudgetMeter: no limit, and today\'s total', () => {
+  const UNLIMITED = Number.MAX_SAFE_INTEGER;
+
+  it('with no limit it still counts and settles, never warns, and says so', async () => {
+    const api = fakeApi({
+      open: {
+        enabled: true, limited: false, sessionId: 's1', cumulativeSeconds: 0, secondsLeft: UNLIMITED,
+        learnerSecondsLeft: UNLIMITED, deviceSecondsLeft: UNLIMITED, learnerSecondsToday: 1200,
+        warnAtSeconds: 300, settleIntervalSec: 60, idleAfterSeconds: 90,
+      },
+      settle: { secondsLeft: UNLIMITED, depleted: false, deviceDepleted: false, limited: false, learnerSecondsToday: 1260 },
+    });
+    const { result } = renderHook(() => useGameBudgetMeter({ learnerId: 'kid_a', deviceId: 'kiosk', active: true, api }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current).toMatchObject({ limited: false, todaySeconds: 1200, state: 'playing', warn: false });
+    act(() => { activitySignal.bump(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(result.current.todaySeconds).toBe(1230);
+    act(() => { activitySignal.bump(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(api.calls.settle.at(-1).cumulativeSeconds).toBe(60);
+    expect(result.current).toMatchObject({ limited: false, todaySeconds: 1260, warn: false, state: 'playing' });
+  });
+
+  it('with a limit, today\'s total counts present time only and follows the server at each settle', async () => {
+    const api = fakeApi({
+      open: {
+        enabled: true, limited: true, sessionId: 's1', cumulativeSeconds: 300, secondsLeft: 900,
+        learnerSecondsToday: 1500, warnAtSeconds: 60, settleIntervalSec: 600, idleAfterSeconds: 90,
+      },
+    });
+    const { result } = renderHook(() => useGameBudgetMeter({ learnerId: 'kid_a', deviceId: 'kiosk', active: true, api }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current).toMatchObject({ limited: true, todaySeconds: 1500, secondsLeft: 900 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(result.current.todaySeconds).toBe(1510);
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); }); // idle past 90 s: nothing counted
+    expect(result.current.state).toBe('idle-paused');
+    expect(result.current.todaySeconds).toBe(1500 + 89); // the 90th second is the idle one
+  });
+
+  it('an older server with no `limited` field is read as limited, as before', async () => {
+    const api = fakeApi({
+      open: { enabled: true, sessionId: 's1', cumulativeSeconds: 0, secondsLeft: 600, warnAtSeconds: 60, settleIntervalSec: 60, idleAfterSeconds: 90 },
+    });
+    const { result } = renderHook(() => useGameBudgetMeter({ learnerId: 'kid_a', deviceId: 'kiosk', active: true, api }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current).toMatchObject({ limited: true, todaySeconds: null });
+  });
+});

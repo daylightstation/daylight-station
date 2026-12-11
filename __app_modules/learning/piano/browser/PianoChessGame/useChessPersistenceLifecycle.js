@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { buildGameArchive } from './chessGameArchive.js';
 import { buildGameRecord } from './chessGameRecord.js';
 import MatchGateContext from '../PianoKiosk/modes/Games/MatchGateContext.js';
+import { PROGRESS_DEBOUNCE_MS } from '../game-platform/runtime/resumeChoice.js';
 
 // How long a finished game waits for its rung before it is filed without one.
 // A read that never answers must cost the record its level, never the record.
@@ -9,9 +10,9 @@ const LADDER_SETTLE_TIMEOUT_MS = 5000;
 
 // How long a move waits before the server's copy of the game is refreshed. A
 // player's move and the engine's reply land a second or two apart; coalescing
-// them is one request per exchange rather than two, and the server write is
-// idempotent by game id so a repeat is free.
-export const PROGRESS_DEBOUNCE_MS = 1500;
+// them is one request per exchange rather than two. Shared with every
+// resumable piano game (resumeChoice.js).
+export { PROGRESS_DEBOUNCE_MS };
 
 function freshLifecycle(gameId) {
   return {

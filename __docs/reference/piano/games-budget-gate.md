@@ -920,15 +920,16 @@ before it takes effect.
 
 ```yaml
 gameLimit:
-  enabled: false            # off by default, like curfew
+  enabled: false            # the LIMIT is off by default; time is counted either way
   source: fixed             # fixed | earned | economy
-  dailyMinutes: 45
-  deviceDailyMinutes: 120
+  dailyMinutes: null        # null (or absent) = no limit per child
+  deviceDailyMinutes: null  # null (or absent) = no cap on the tablet's total
   warnAtMinutes: 5
-  idleAfterSeconds: 90
+  idleAfterSeconds: 90      # the "child is present" window the count uses
   users:
-    user_1: { dailyMinutes: 30 }
-    user_2: { dailyMinutes: 45 }
+    user_1: { dailyMinutes: 30 }      # this child's own limit
+    user_2: { dailyMinutes: null }    # no limit for this child (the household's does not apply)
+    user_3: { enabled: false }        # rule off for this child: no limit, no device cap
   # Used only when source: earned. A passed PianoChallenge credits this
   # fraction of perPassMinutes according to its 0..1 assessment score.
   earned:
@@ -1037,11 +1038,50 @@ any key it does not name, and a gate whose config never arrives is a gate that i
 permanently off while the YAML says on. That is the same mechanism as the rows above: the
 difference is only whether something downstream reads the key once it lands.
 
-For `fixed`, `dailyMinutes` and `deviceDailyMinutes` must be positive finite numbers; for
-`earned`, `earned.perPassMinutes`, `earned.maxDailyMinutes`, and `deviceDailyMinutes` must
-be positive finite numbers. The household timezone must also be set. A missing or malformed value is logged as `budget.config-invalid`
-and the feature falls open — unmetered play, never a lockout — because the alternative,
-`undefined × 60 = NaN` compared against zero, granted unlimited play in silence.
+**Counting is always on; the limit is optional (since 2026-12-10).** Every match on the
+kiosk opens a budget session and counts the child's present time (activity within
+`idleAfterSeconds`; never while the match-gate challenge stands), so a game can show
+"today's total" with no limit configured. `gameLimit.enabled` decides only whether a limit
+is *enforced*: anything but `enabled: true` is the rule off for everyone. A child's own
+`users.<id>.enabled: false` takes the rule off for that child (no limit and no device cap
+for them; their time still counts toward the tablet's total). `dailyMinutes` and
+`deviceDailyMinutes` that are absent or `null` mean **no limit** of that kind; a child's
+own `dailyMinutes` key wins even when it is `null`. One allowance covers all piano games.
+The balance answers `limited` / `learnerLimited` / `deviceLimited`, and today's
+`learnerSecondsToday` / `deviceSecondsToday`; a `secondsLeft` with no limit behind it is
+the large finite sentinel (never JSON `null`, which an older client would read as zero).
+
+A limit that is **set** must be a positive finite number (for `earned`,
+`earned.perPassMinutes` too; `earned.maxDailyMinutes` may be null for no cap). A set but
+malformed value (`-5`, `'45'`, `0`) is logged as `budget.config-invalid` with the key and
+falls open — no limit, still counted — never a lockout. A missing household timezone still
+turns the whole meter off (`enabled: false`): there is no study day to count against.
+
+**Guests** are counted under the one `guest` learner and get the household limit unless
+`users.guest` says otherwise. **Parents** are ordinary roster entries: give them
+`users.<id>.enabled: false` (or `dailyMinutes: null`) to play unlimited. Nothing infers a
+role. School's teacher digest reads game seconds from the same day file, so it now shows
+real game time with no limit configured (it showed 0 before).
+
+**Switching a limit on** — household piano config, then reload the server (household app
+config is cached at startup):
+
+```yaml
+gameLimit:
+  enabled: true
+  source: fixed
+  dailyMinutes: 45          # each child, all piano games together
+  deviceDailyMinutes: null  # no cap on the tablet's total (or a number)
+  warnAtMinutes: 5
+  users:
+    <parent-id>: { enabled: false }
+```
+
+2048 shows three clocks while a game is played: **Game** (present seconds since New game,
+saved with the game so leaving and reloading keep it), **Today** (this child, all piano
+games, from the meter), and **Left** (or "No limit"). At zero the time-up screen replaces
+the game; the board is saved on the way out and resumes the next day from the server copy
+(resume window `resume_max_days`, default 3).
 
 `gameLimit.source` is now a switch between two server-owned balance models.
 `fixed` uses `dailyMinutes` (and per-user overrides); `earned` begins each learner at
