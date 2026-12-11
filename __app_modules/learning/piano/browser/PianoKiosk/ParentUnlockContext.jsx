@@ -43,6 +43,8 @@ const signedInUserId = () => {
 };
 const nameOf = (profile) => profile?.group_label || profile?.name || null;
 
+export const STATUS_TIMEOUT_MS = 4000;
+
 export function ParentUnlockProvider({ children }) {
   const { users, currentUser } = usePianoUser();
   const logger = useMemo(() => getLogger().child({ component: 'piano-parent-unlock' }), []);
@@ -57,8 +59,15 @@ export function ParentUnlockProvider({ children }) {
   const [lockSeq, setLockSeq] = useState(0);
   const lastRenewRef = useRef(0);
 
-  const loadStatus = useCallback(() => fetchUnlockStatus()
-    .then((s) => { if (s && Array.isArray(s.parents)) setStatus(s); return s; }), []);
+  // A stalled or malformed answer is a failed read: Games waits on this for everyone,
+  // children included, so it must never wait for ever.
+  const loadStatus = useCallback(() => {
+    let timer = null;
+    const slow = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('status timed out')), STATUS_TIMEOUT_MS); });
+    return Promise.race([fetchUnlockStatus(), slow])
+      .then((s) => { if (!s || !Array.isArray(s.parents)) throw new Error('status unreadable'); setStatus(s); return s; })
+      .finally(() => clearTimeout(timer));
+  }, []);
   useEffect(() => {
     let cancelled = false;
     let timer = null;

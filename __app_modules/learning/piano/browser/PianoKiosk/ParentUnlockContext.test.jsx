@@ -4,11 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls = [];
 let codeAnswer = null;
+let statusStalls = false;
 vi.mock('../../../../../frontend/src/lib/api.mjs', () => ({
   DaylightAPI: vi.fn(async (path, body, method) => {
     calls.push({ path, body, method });
     if (path === 'api/v1/piano/users') return { users: [{ id: 'parent_1', name: 'Pat', schoolLearner: false }, { id: 'child_1', name: 'Kid', schoolLearner: true }] };
     if (path === 'api/v1/state-gates/parent-unlock' && method === 'POST') return codeAnswer(body);
+    if (path === 'api/v1/state-gates/parent-unlock' && statusStalls) return new Promise(() => {});
     if (path === 'api/v1/state-gates/parent-unlock') return { parents: ['parent_1'], configured: true, idleMs: 300_000, lockedOutUntil: null, phones: { parent_1: 'ready' } };
     if (path.startsWith('api/v1/entitlements')) {
       const q = new URLSearchParams(path.split('?')[1]);
@@ -158,4 +160,18 @@ describe('parent-locked areas on the kiosk', () => {
     expect(calls.some((c) => c.path.endsWith('/parent-unlock/lock') && c.body.reason === 'idle')).toBe(true);
     await screen.findByTestId('parent-code-pad');
   }, 15_000);
+});
+
+describe('a status read that never answers', () => {
+  afterEach(() => { statusStalls = false; vi.useRealTimers(); });
+
+  it("does not leave a child's Games blank", async () => {
+    statusStalls = true;
+    localStorage.setItem('piano.currentUser.test', 'child_1');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    kiosk('/piano/test/games/x');
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await act(async () => { api.setCurrentUser('child_1'); });
+    await waitFor(() => expect(screen.getByText('the game')).toBeTruthy());
+  });
 });
