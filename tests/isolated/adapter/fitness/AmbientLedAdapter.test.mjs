@@ -521,7 +521,7 @@ describe('AmbientLedAdapter', () => {
 
     const sync = (zoneId) => adapter.syncZone({ zones: [{ zoneId, isActive: true }], householdId: 'h' });
 
-    test('clears a stale override before the fire scene, then kills the overhead', async () => {
+    test('clears a stale override before the fire scene and leaves the overhead to HA (its snapshot must see it on)', async () => {
       await sync('hot');
       calls.length = 0;
       adapter.lastActivatedAt = 0; // past the throttle window
@@ -529,8 +529,7 @@ describe('AmbientLedAdapter', () => {
 
       expect(calls).toEqual([
         'input_boolean.turn_off:input_boolean.overhead_override',
-        'scene:scene.led_red_breathe',
-        'light.turn_off:light.overhead'
+        'scene:scene.led_red_breathe'
       ]);
       expect(mockLogger.info).toHaveBeenCalledWith('fitness.zone_led.stale_override_cleared',
         expect.objectContaining({ entity: 'input_boolean.overhead_override', previousScene: 'scene.led_orange' }));

@@ -1378,7 +1378,10 @@ ambient_led:
     overhead_lights: [light.room_overhead]  # already dark), a manual override that is on
                                          #   is stale (taken outside dark mode): it is
                                          #   cleared BEFORE the scene call, then the
-                                         #   overhead is turned off after it. Logs
+                                         #   overhead is left to HA's dark_on enforcement
+                                         #   (it snapshots the overhead before killing it;
+                                         #   an adapter-side kill would record "off" and
+                                         #   strand the garage dark). Logs
                                          #   fitness.zone_led.stale_override_cleared.
 
 equipment:

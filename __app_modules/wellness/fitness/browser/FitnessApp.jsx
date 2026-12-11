@@ -1960,6 +1960,9 @@ const PressureMatEventBridge = ({ logger }) => {
 };
 
 const GEM_EVENTS = [GAME_ACHIEVEMENT_RECORDED_EVENT, WORKOUT_FINISHED_EVENT];
+// Gem rows earned in front of the garage display. School, piano, reading and
+// flashcard gems are earned elsewhere and belong to the Portal / piano kiosk.
+export const FITNESS_GEM_CATEGORIES = new Set(['green-week', 'ring-contests', 'rings-100-5-days', 'racing', 'skyline-glider']);
 const GEM_SOUND = { sound: 'school/_ux/coin.mp3', volume: 0.8 };
 
 const GlobalOverlays = ({ moduleLive = false }) => {
@@ -1975,7 +1978,17 @@ const GlobalOverlays = ({ moduleLive = false }) => {
   // mark): looked for right after a race/flight saves or a workout ends, and
   // shown after any coin ceremony. The garage celebrates what happens in front
   // of it, so it learns the board silently on load.
-  const gems = useGemCeremony({ surface: 'fitness', events: GEM_EVENTS, learnOnMount: true });
+  // Only fitness gems of people who were in this workout: the roster is
+  // remembered across the workout's end (it empties the moment the session closes).
+  const gemRoster = useRef({ sessionId: null, ids: new Set() });
+  const liveSessionId = fitnessCtx?.fitnessSession?.sessionId || fitnessCtx?.fitnessSessionInstance?.sessionId || null;
+  if (liveSessionId && gemRoster.current.sessionId !== liveSessionId) gemRoster.current = { sessionId: liveSessionId, ids: new Set() };
+  for (const p of fitnessCtx?.participantRoster || []) {
+    const id = p?.profileId || p?.id;
+    if (id) gemRoster.current.ids.add(String(id));
+  }
+  const acceptGem = useCallback((a) => FITNESS_GEM_CATEGORIES.has(a.categoryId) && gemRoster.current.ids.has(String(a.learnerId)), []);
+  const gems = useGemCeremony({ surface: 'fitness', events: GEM_EVENTS, learnOnMount: true, accept: acceptGem });
   if (!fitnessCtx) return null;
 
   return (

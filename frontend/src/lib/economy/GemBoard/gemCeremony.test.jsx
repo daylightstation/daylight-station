@@ -196,6 +196,22 @@ describe('useGemCeremony', () => {
     expect(screen.getByTestId('probe').dataset.n).toBe('1');
   });
 
+  it('`accept` narrows what a surface celebrates; a declined award is learned, never replayed', async () => {
+    let current = board(NONE);
+    const load = vi.fn(async () => current);
+    const accept = (a) => a.ruleId === 'race-champion';
+    render(<Probe surface="t0" events={['race-saved']} learnOnMount load={load} settleMs={10} accept={accept} />);
+    await flush();
+    current = board({ ...NONE, 'book-finished': { a: cell('earned', 1), b: cell('none') } });
+    act(() => { window.dispatchEvent(new CustomEvent('race-saved')); vi.advanceTimersByTime(11); });
+    await flush();
+    expect(screen.getByTestId('probe').dataset.n).toBe('0');
+    current = board({ ...NONE, 'book-finished': { a: cell('earned', 1), b: cell('none') }, 'race-champion': { a: cell('won', 1), b: cell('none') } });
+    act(() => { window.dispatchEvent(new CustomEvent('race-saved')); vi.advanceTimersByTime(11); });
+    await flush();
+    expect(screen.getByTestId('probe').dataset.n).toBe('1');
+  });
+
   it('without learnOnMount, a remount shows what landed while it was away — once', async () => {
     localStorage.setItem('daylight.gemCeremony.v2.t2', JSON.stringify(gemSnapshot(board(NONE))));
     const load = async () => board({ ...NONE, 'perfect-sheet': { a: cell('none'), b: cell('earned', 1) } });

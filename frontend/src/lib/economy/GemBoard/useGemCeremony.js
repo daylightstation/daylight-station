@@ -17,6 +17,9 @@
  *   - every `pollMs`, from the shared copy (a gem earned elsewhere — a
  *     worksheet graded, a book logged — reaches this screen within a minute or two).
  *
+ * `accept(award)` narrows what a surface celebrates (the garage: fitness gems
+ * of the people who just worked out); declined awards are still learned.
+ *
  * The last look is kept per surface in localStorage, per rule (not per board
  * row), so a celebration happens once per screen and survives a row rename. A batch found while one is showing waits its turn.
  */
@@ -41,13 +44,15 @@ function writeSnapshot(surface, snapshot) {
 }
 
 export function useGemCeremony({
-  surface, enabled = true, events = [], settleMs = 1500, pollMs = 0, learnOnMount = false, load = fetchGemBoard,
+  surface, enabled = true, events = [], settleMs = 1500, pollMs = 0, learnOnMount = false, load = fetchGemBoard, accept = null,
 } = {}) {
   const log = useMemo(() => getLogger().child({ component: 'gem-ceremony' }), []);
   const [queue, setQueue] = useState([]);
   const busy = useRef(false);
   const loadRef = useRef(load);
   loadRef.current = load;
+  const acceptRef = useRef(accept);
+  acceptRef.current = accept;
 
   const look = useCallback(async ({ fresh, silent, reason }) => {
     if (busy.current) return;
@@ -62,8 +67,11 @@ export function useGemCeremony({
         writeSnapshot(surface, gemSnapshot(board, readSnapshot(surface)));
         return;
       }
-      const { awards, snapshot } = gemAwards(readSnapshot(surface), board);
+      const { awards: all, snapshot } = gemAwards(readSnapshot(surface), board);
+      // The snapshot advances over EVERY award, shown or not: a gem this surface
+      // declines (`accept`) is not deferred, it is simply not this screen's news.
       writeSnapshot(surface, snapshot);
+      const awards = typeof acceptRef.current === 'function' ? all.filter((a) => acceptRef.current(a)) : all;
       if (awards.length) {
         log.info('gem-ceremony.found', { surface, reason, awards: awards.map((a) => `${a.learnerId}:${a.ruleId}:${a.kind}`) });
         setQueue((q) => [...q, { id: `${Date.now()}-${q.length}`, awards }]);

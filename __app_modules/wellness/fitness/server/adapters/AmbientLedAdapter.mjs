@@ -262,26 +262,6 @@ export class AmbientLedAdapter extends IZoneLedController {
   }
 
   /**
-   * After a stale override was cleared, turn the white overhead off ourselves
-   * too, in case HA's dark_on enforcement evaluated before the clear landed.
-   * @private
-   */
-  async #killOverheadAfterStaleOverride(darkModeConfig) {
-    const lights = darkModeConfig?.overhead_lights;
-    const entityIds = (Array.isArray(lights) ? lights : [lights]).filter(Boolean);
-    if (entityIds.length === 0) return;
-    try {
-      const res = await this.#gateway.callService('light', 'turn_off', { entity_id: entityIds });
-      if (res && res.ok === false) throw new Error(res.error || 'light.turn_off failed');
-    } catch (error) {
-      this.#logger.warn?.('fitness.zone_led.overhead_off_failed', {
-        entityIds,
-        error: error.message
-      });
-    }
-  }
-
-  /**
    * Sync zone LED state
    */
   async syncZone({ zones = [], sessionEnded = false, householdId }) {
@@ -486,7 +466,7 @@ export class AmbientLedAdapter extends IZoneLedController {
     try {
       // Entering fire (= HA dark mode): clear an overhead override left from
       // before dark mode, then activate. Must finish before the scene lands.
-      const staleOverrideCleared = await this.#clearStaleOverrideBeforeDark({
+      await this.#clearStaleOverrideBeforeDark({
         darkModeConfig: fitnessConfig.ambient_led.dark_mode,
         sceneConfig,
         targetScene
@@ -495,9 +475,10 @@ export class AmbientLedAdapter extends IZoneLedController {
       const activationStart = Date.now();
       const result = await this.#gateway.activateScene(targetScene);
 
-      if (result.ok && staleOverrideCleared) {
-        await this.#killOverheadAfterStaleOverride(fitnessConfig.ambient_led.dark_mode);
-      }
+      // The overhead is NOT turned off here. HA's dark_on enforcement kills it
+      // and, first, snapshots whether it was on so dark_off can restore it. A
+      // kill from this side lands before that snapshot, records "already off",
+      // and the garage stays dark after the fire (2026-12-11).
       const activationDuration = Date.now() - activationStart;
 
       if (result.ok) {
