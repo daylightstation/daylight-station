@@ -508,6 +508,12 @@ describe('Games mode — budget gate (gate 3, below the school lock)', () => {
     expect(gameBudgetMeter).toHaveBeenCalledWith(expect.objectContaining({ active: true }));
   });
 
+  it('leaves the low-time warning to a game that shows the day\'s clocks itself — no chip over its row', () => {
+    Object.assign(gameBudget, { state: 'warning', warn: true, secondsLeft: 125, limited: true, todaySeconds: 600 });
+    renderGames('/games/tiles-2048', 'learner1', testConfig);
+    expect(screen.queryByText('3 min of game time left')).toBeNull();
+  });
+
   it('hands the game the day\'s clocks: no limit, today\'s total, the presence rule', () => {
     Object.assign(gameBudget, { state: 'playing', limited: false, secondsLeft: Number.MAX_SAFE_INTEGER, todaySeconds: 1830, idleAfterSeconds: 90 });
     renderGames('/games/probe-game', 'learner1', testConfig);

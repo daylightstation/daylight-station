@@ -113,13 +113,29 @@ $pop: 150ms;
 
   // The way out of a run, at the row's end: out of the score's line of sight,
   // full tap height, and only ever a question (End2048Sheet).
-  &__end {
+  // The row's end: the low-time warning (when there is one), then End game.
+  &__trail {
     position: absolute;
     right: 1rem;
     top: 50%;
     transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
     // The row is set in the arcade face; a button reads like every other button.
     font-family: 'Roboto Condensed', system-ui, sans-serif;
+  }
+
+  &__end { font-family: inherit; }
+
+  &__low {
+    padding: 0.35rem 0.9rem;
+    border-radius: var(--r-md, 0.5rem);
+    background: var(--piano-surface-2, #2a2a33);
+    color: #ffb347;
+    font-size: 0.85rem;
+    font-weight: 700;
+    white-space: nowrap;
   }
 
   &__stat {

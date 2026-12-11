@@ -303,6 +303,19 @@ describe('the three clocks', () => {
     view.unmount();
   });
 
+  it('says the low-time warning in its own row, beside End game, where it covers nothing', () => {
+    run.game = game();
+    const view = withBudget({ limited: true, secondsLeft: 125, todaySeconds: 2575, warn: true });
+    const trail = view.container.querySelector('.piano-2048__trail');
+    expect(trail.querySelector('.piano-2048__low').textContent).toBe('3 min of game time left');
+    expect(trail.querySelector('.piano-2048__end')).not.toBeNull();
+    view.unmount();
+    run.game = game();
+    const calm = withBudget({ limited: true, secondsLeft: 900, todaySeconds: 100, warn: false });
+    expect(calm.container.querySelector('.piano-2048__low')).toBeNull();
+    calm.unmount();
+  });
+
   it('off the kiosk (no day meter) shows only this game\'s clock; a day total not yet known is not guessed', () => {
     run.game = game();
     let view = render(<Piano2048 activeNotes={NO_NOTES} />);

@@ -218,12 +218,20 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
           <span className="piano-2048__stat-value">{game.bestTile}</span>
           <span className="piano-2048__stat-label">Best tile</span>
         </div>
-        {/* The way out of a run in progress; it only ever ASKS (End2048Sheet). */}
-        {game.phase === 'PLAYING' && game.askEnd ? (
-          <GameButton variant="ghost" className="piano-2048__end" onClick={game.askEnd} disabled={game.endAsked}>
-            End game
-          </GameButton>
-        ) : null}
+        <div className="piano-2048__trail">
+          {/* The kiosk's low-time warning, in the row's free space: the host
+              leaves it to this game (registry showsGameBudget) so nothing
+              covers the score. */}
+          {budget?.limited !== false && budget?.warn ? (
+            <span className="piano-2048__low" role="status">{Math.ceil(budget.secondsLeft / 60)} min of game time left</span>
+          ) : null}
+          {/* The way out of a run in progress; it only ever ASKS (End2048Sheet). */}
+          {game.phase === 'PLAYING' && game.askEnd ? (
+            <GameButton variant="ghost" className="piano-2048__end" onClick={game.askEnd} disabled={game.endAsked}>
+              End game
+            </GameButton>
+          ) : null}
+        </div>
       </div>
       <div className="piano-2048__play-area">
         <div className="piano-2048__tiles piano-2048__tiles--left">

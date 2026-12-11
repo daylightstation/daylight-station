@@ -531,7 +531,7 @@ function AuthorizedGameHost({ earlyPass = null }) {
     <div className="piano-game-fullscreen">
       {/* Non-blocking: the child keeps playing while low on time. Sits above
           the game but never intercepts input — a countdown, not a wall. */}
-      {meter.warn && (
+      {meter.warn && !entry?.showsGameBudget && (
         <div className="piano-games__budget-warning" role="status">
           {Math.ceil(meter.secondsLeft / 60)} min of game time left
         </div>
