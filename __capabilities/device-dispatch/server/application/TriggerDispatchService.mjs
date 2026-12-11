@@ -240,7 +240,48 @@ export class TriggerDispatchService {
     }, durationMs);
   }
 
+  /**
+   * A sender that holds taps and re-sends them (Home Assistant while the app
+   * restarts) passes the tap's own id as `options.scanId`. When the first send
+   * reached the app and only its answer was lost — a timeout, a reset socket —
+   * the re-send carries the same id and gets the first send's result instead of
+   * a second dispatch. In flight, it waits for the first; a first send that
+   * failed is forgotten, so its re-send runs. The debounce cannot do this: it
+   * covers 30 s from the tap, and a held re-send arrives after the restart.
+   * In memory, like the debounce, so it does not survive a restart itself.
+   */
   async handleEvent(event, options = {}) {
+    const scanId = !options.dryRun && typeof options.scanId === 'string' && options.scanId ? options.scanId : null;
+    if (!scanId) return this.#handleEventOnce(event, options);
+
+    const now = this.#clock();
+    for (const [key, entry] of this.#scans) {
+      if (now - entry.at > TriggerDispatchService.#SCAN_ID_TTL_MS) this.#scans.delete(key);
+    }
+    const key = `${event.location}:${event.source}:${scanId}`;
+    const prior = this.#scans.get(key);
+    if (prior) {
+      const result = await prior.promise;
+      this.#logger.info?.('trigger.duplicate', { location: event.location, modality: event.source, value: result?.value ?? null, scanId, dispatchId: result?.dispatchId ?? null });
+      return { ...result, duplicate: true };
+    }
+    const promise = this.#handleEventOnce(event, options);
+    this.#scans.set(key, { at: now, promise });
+    let result;
+    try {
+      result = await promise;
+    } catch (err) {
+      this.#scans.delete(key);
+      throw err;
+    }
+    if (!result?.ok) this.#scans.delete(key);
+    return result;
+  }
+
+  #scans = new Map();
+  static #SCAN_ID_TTL_MS = 10 * 60_000;
+
+  async #handleEventOnce(event, options = {}) {
     const location = event.location;
     const modality = event.source;
     const value = event.value;
