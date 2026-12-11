@@ -618,6 +618,9 @@ export class WakeAndLoadService {
     // Concrete ids of the resolved queue (for the playback watchdog). Kept out
     // of contentQuery: they are evidence, not something to send the screen.
     let resolvedQueueContentIds = [];
+    // Set when the prewarm skipped before resolving the queue: the watchdog
+    // resolves it later, only if the screen's report needs it.
+    let deferredQueueContentIds = null;
     let prewarmTimedOut = false;
     const prewarmRef = contentQuery.queue || contentQuery.play || contentQuery['play-next'];
     // A camera (Show briefly, RQ-PLAY-11) is a live feed, not catalog content:
@@ -632,13 +635,14 @@ export class WakeAndLoadService {
       const deadlineMs = this.#prewarmDeadlineMs;
       const deadlineError = new Error('timeout');
       // deviceId lets a look's prepare on this screen (info view) be reused.
-      const prewarmWork = Promise.resolve().then(() => this.#prewarmService.prewarm(prewarmRef, {
+      const prewarmOptions = {
         shuffle: contentQuery.shuffle === '1' || contentQuery.shuffle === 'true',
         // `startItem`: the item the queue begins at (a restarted episode, a
         // hand-off); the screen passes it to /api/v1/queue as `start`.
         ...(typeof contentQuery.startItem === 'string' && contentQuery.startItem ? { start: contentQuery.startItem } : {}),
         deviceId,
-      }));
+      };
+      const prewarmWork = Promise.resolve().then(() => this.#prewarmService.prewarm(prewarmRef, prewarmOptions));
       try {
         try {
           prewarmResult = await this.#scheduler.withDeadline(prewarmWork, {
@@ -706,9 +710,15 @@ export class WakeAndLoadService {
           }
         } else if (prewarmResult?.status === 'skipped') {
           result.steps.prewarm = { skipped: true, reason: prewarmResult.reason || 'unknown' };
+          const queueDeferred = prewarmResult.queueDeferred === true
+            && typeof this.#prewarmService.queueContentIds === 'function';
+          if (queueDeferred) {
+            deferredQueueContentIds = () => this.#prewarmService.queueContentIds(prewarmRef, prewarmOptions);
+          }
           this.#logger.info?.('wake-and-load.prewarm.skipped', {
             deviceId, dispatchId, reason: prewarmResult.reason || 'unknown',
             resolvedQueueItems: resolvedQueueContentIds.length,
+            ...(queueDeferred ? { queueDeferred: true } : {}),
           });
         } else {
           // Unknown/malformed return — treat as failure rather than hiding it
@@ -1158,6 +1168,7 @@ export class WakeAndLoadService {
         commandAcknowledged: outcomeCommandAcknowledged,
         appliedAs: receiverAppliedAs,
         resolvedQueueContentIds,
+        deferredQueueContentIds,
         prewarmTimedOut,
         observer,
       });
@@ -1286,6 +1297,7 @@ export class WakeAndLoadService {
     deviceId, dispatchId, contentQuery, outcomeBaseline,
     commandAcknowledged, appliedAs = null, timeoutMs = 90_000,
     resolvedQueueContentIds = [], prewarmTimedOut = false, observer = null,
+    deferredQueueContentIds = null,
   }) {
     if (!this.#screenGateway?.canObserveDeviceState?.()) return;
 
@@ -1320,12 +1332,12 @@ export class WakeAndLoadService {
     //                         pre-load snapshot AND a different current item
     //                         (or new session) is this dispatch's playback
     //   requested-id        — a concrete requested id (unchanged)
-    const resolvedCandidates = [...new Set([
+    let resolvedCandidates = [...new Set([
       contentQuery.prewarmContentId,
       ...resolvedQueueContentIds,
     ].filter(Boolean))];
     const requested = resolveContentId(contentQuery);
-    const expectedContentIds = [...new Set([
+    let expectedContentIds = [...new Set([
       ...resolvedCandidates,
       contentQuery.contentId,
       requested?.contentId,
@@ -1338,11 +1350,40 @@ export class WakeAndLoadService {
     const itemAction = decodeItemAction(contentQuery.itemAction);
     const operation = contentQuery.op === 'add' || appliedAs === 'add' ? 'add' : 'play-now';
     const resultStep = operation === 'add' ? 'queue' : 'playback';
-    const resolvedSet = new Set(resolvedCandidates);
-    const basis = itemAction ? 'item-action'
+    let resolvedSet = new Set(resolvedCandidates);
+    // `unresolved`: nothing concrete could be resolved (prewarm timed out, or
+    // a deferred queue resolve came back empty).
+    const basisFor = (unresolved) => (itemAction ? 'item-action'
       : resolvedSet.size > 0 ? 'resolved-queue'
-        : (requested?.resolvedKey === 'queue' || requested?.resolvedKey === 'play-next' || prewarmTimedOut) ? 'fresh-owned-playing'
-          : 'requested-id';
+        : (requested?.resolvedKey === 'queue' || requested?.resolvedKey === 'play-next' || unresolved) ? 'fresh-owned-playing'
+          : 'requested-id');
+    let basis = basisFor(prewarmTimedOut);
+    // A prewarm skipped before resolving (a source that cannot prepare, e.g.
+    // YouTube) leaves the queue unresolved, so the command went out at once.
+    // The queue is resolved here only if the screen's report needs it: a
+    // playing item (or a queue change) the requested id does not match. A
+    // video moved by id is confirmed by that id and never resolved again.
+    let deferredState = typeof deferredQueueContentIds === 'function' ? 'pending' : 'none';
+    let lastEvaluated = null;
+    const resolveDeferred = () => {
+      if (deferredState !== 'pending') return;
+      deferredState = 'running';
+      const began = this.#clock.now();
+      Promise.resolve().then(deferredQueueContentIds).then((ids) => (Array.isArray(ids) ? ids : []), () => [])
+        .then((ids) => {
+          deferredState = 'done';
+          if (resolved) return;
+          const concrete = ids.filter((id) => typeof id === 'string' && id);
+          resolvedCandidates = [...new Set([...resolvedCandidates, ...concrete])];
+          resolvedSet = new Set(resolvedCandidates);
+          expectedContentIds = [...new Set([...expectedContentIds, ...concrete])];
+          basis = basisFor(concrete.length === 0);
+          this.#logger.info?.('wake-and-load.playback.queue-resolved', {
+            deviceId, dispatchId, basis, resolvedCandidates: resolvedSet.size, ms: this.#clock.now() - began,
+          });
+          if (lastEvaluated) evaluate(lastEvaluated.payload, { at: lastEvaluated.at, fromScreen: false });
+        });
+    };
     // Add and Show briefly are told apart from other states only by the ack.
     const needsAck = operation === 'add' || appliedAs === 'brief';
 
@@ -1402,6 +1443,7 @@ export class WakeAndLoadService {
       if (!snapshot?.sessionId || !snapshot?.meta?.ownerId || !owner?.ownerInstanceId
         || !Number.isInteger(owner.playbackRevision) || !Number.isInteger(owner.queueRevision)) return;
 
+      lastEvaluated = { payload, at };
       let matches = false;
       let matchedBy = null;
       const actionEntries = itemAction ? snapshot.queue?.items?.filter(item => item.itemActionId === itemAction.operationId) ?? [] : [];
@@ -1423,6 +1465,7 @@ export class WakeAndLoadService {
         // state proves insertion, but cannot claim playback started.
         if (itemAction && !beforeOwner && !beforeCurrent.contentId) matches = appended && !afterCurrent.contentId
           && ['idle', 'ready'].includes(snapshot.state);
+        if (!matches && !appended && owner.queueRevision > (beforeOwner?.queueRevision ?? -1)) resolveDeferred();
       } else {
         const incoming = snapshot.currentItem?.contentId;
         const beforeOwner = ownerIdentity(outcomeBaseline);
@@ -1455,6 +1498,7 @@ export class WakeAndLoadService {
         // Any fresh playing state would pass fresh-owned-playing: only the
         // ack ties it to this dispatch.
         if (matchedBy && !commandAcknowledged && !CONTENT_PROVEN.has(matchedBy)) matchedBy = null;
+        if (!matchedBy && snapshot.state === 'playing' && ownerAdvanced) resolveDeferred();
         matches = !!matchedBy;
       }
 

@@ -18,6 +18,21 @@ describe('RegistryContentCatalogGateway prewarm compatibility', () => {
       { startOffset: 0 },
     )).resolves.toEqual({ kind: 'unsupported', reason: 'not plex' });
   });
+
+  it('answers from the source alone whether playback can be prepared', () => {
+    const plex = { source: 'plex', loadMediaUrl: async () => ({ url: '/x.mpd' }) };
+    const youtube = { source: 'youtube' };
+    const registry = {
+      get: (name) => ({ plex, youtube })[name] ?? null,
+      list: () => ['plex', 'youtube'],
+    };
+    const catalog = new RegistryContentCatalogGateway({ registry });
+
+    expect(catalog.playbackPreparation({ source: 'plex', localId: '1' })).toEqual({ supported: true });
+    expect(catalog.playbackPreparation({ source: 'youtube', localId: 'V-pMq-Grr0A' }))
+      .toEqual({ supported: false, reason: 'not plex' });
+    expect(catalog.playbackPreparation(null)).toEqual({ supported: false, reason: 'not plex' });
+  });
 });
 
 describe('RegistryContentCatalogGateway.qualityOptions', () => {

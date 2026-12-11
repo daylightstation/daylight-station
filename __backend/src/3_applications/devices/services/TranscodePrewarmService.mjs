@@ -8,6 +8,14 @@ export const PREPARED_TTL_MS = 2 * 60_000;
 // 500-id cap is fine: the device snapshot queue is uncapped, so queue-overlap
 // confirmation still lands on any id within the first 500.
 const MAX_QUEUE_CONTENT_IDS = 500;
+// Every concrete id of a resolved queue: the wake-and-load playback watchdog
+// confirms a queue/program dispatch against these, because the screen reports
+// the item it plays — never the program id.
+function queueIdsOf(items) {
+  return [...new Set(items.slice(0, MAX_QUEUE_CONTENT_IDS)
+    .map((item) => item?.id).filter((id) => typeof id === 'string' && id))];
+}
+
 export class TranscodePrewarmService {
   #contentIdResolver;
   #contentCatalog;
@@ -64,26 +72,28 @@ export class TranscodePrewarmService {
         return { status: 'skipped', reason: 'no adapter' };
       }
 
-      const finalId = `${resolved.source}:${resolved.localId}`;
-      const playables = await this.#contentCatalog.resolvePlayables(resolved, finalId);
-      if (playables === null) {
+      // A source that cannot prepare playback is skipped from the ref alone:
+      // resolving its queue first (yt-dlp for YouTube, 2–5 s a call) only to be
+      // told `unsupported` held the load's command back. The queue ids the
+      // watchdog may want are left to queueContentIds(), on demand.
+      const preparation = this.#contentCatalog.playbackPreparation?.(resolved);
+      if (preparation && preparation.supported === false) {
+        this.#logger.debug?.('prewarm.skip', { contentRef, reason: preparation.reason, before: 'resolve' });
+        return { status: 'skipped', reason: preparation.reason, queueDeferred: true };
+      }
+
+      const items = await this.#resolveQueue(resolved, opts.shuffle, start);
+      if (items === null) {
         this.#logger.debug?.('prewarm.skip', { contentRef, reason: 'no adapter' });
         return { status: 'skipped', reason: 'no adapter' };
       }
-      const items = await this.#queueService.resolveQueue(
-        playables, resolved.source, { shuffle: !!opts.shuffle, ...(start ? { start } : {}) }
-      );
 
       if (!items?.length) {
         this.#logger.debug?.('prewarm.skip', { contentRef, reason: 'empty queue' });
         return { status: 'skipped', reason: 'empty queue' };
       }
 
-      // Every concrete id of the resolved queue: the wake-and-load playback
-      // watchdog confirms a queue/program dispatch against these, because the
-      // screen reports the item it plays — never the program id.
-      const queueContentIds = [...new Set(items.slice(0, MAX_QUEUE_CONTENT_IDS)
-        .map((item) => item?.id).filter((id) => typeof id === 'string' && id))];
+      const queueContentIds = queueIdsOf(items);
 
       // An ordered work (a book), or a queue begun at `start`, is answered with the item to start at.
       const first = items[Number.isInteger(items.startIndex) ? items.startIndex : 0] ?? items[0];
@@ -135,6 +145,35 @@ export class TranscodePrewarmService {
       this.#logger.warn?.('prewarm.error', { contentRef, error: err.message });
       return { status: 'failed', reason: 'exception', error: err.message };
     }
+  }
+
+  /**
+   * The concrete ids of a ref's resolved queue, and nothing else: no playback
+   * is prepared. For the wake-and-load watchdog when the prewarm was skipped
+   * before resolving (queueDeferred). Never throws; [] when nothing resolves.
+   * @returns {Promise<string[]>}
+   */
+  async queueContentIds(contentRef, opts = {}) {
+    try {
+      const resolved = this.#contentIdResolver.resolve(contentRef);
+      if (!resolved) return [];
+      const start = typeof opts.start === 'string' && opts.start ? opts.start : null;
+      const items = await this.#resolveQueue(resolved, opts.shuffle, start);
+      return items?.length ? queueIdsOf(items) : [];
+    } catch (err) {
+      this.#logger.warn?.('prewarm.queue-ids.error', { contentRef, error: err.message });
+      return [];
+    }
+  }
+
+  /** @returns {Promise<Array|null>} null when the source has no playables hook */
+  async #resolveQueue(resolved, shuffle, start) {
+    const finalId = `${resolved.source}:${resolved.localId}`;
+    const playables = await this.#contentCatalog.resolvePlayables(resolved, finalId);
+    if (playables === null) return null;
+    return this.#queueService.resolveQueue(
+      playables, resolved.source, { shuffle: !!shuffle, ...(start ? { start } : {}) }
+    );
   }
 
   #preparedKey(deviceId, contentRef, shuffle, start = null) {
