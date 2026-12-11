@@ -40,6 +40,7 @@ vi.mock('./engine2048.js', async (importOriginal) => {
 
 const { use2048Game } = await import('./use2048Game.js');
 const { checkpointKey, recordOf } = await import('./resume2048.js');
+const { activitySignal } = await import('../PianoKiosk/activitySignal.js');
 const { PROGRESS_DEBOUNCE_MS, SERVER_ASK_TIMEOUT_MS } = await import('../game-platform/runtime/resumeChoice.js');
 
 const NO_NOTES = new Map();
@@ -536,5 +537,79 @@ describe('use2048Game: ending a game early', () => {
     expect(server.archiveGame).not.toHaveBeenCalled();
     act(() => { t.game().askEnd(); });
     expect(t.game().endAsked).toBe(false);
+  });
+});
+
+describe('use2048Game: this game\'s clock', () => {
+  const tick = (seconds) => act(() => { vi.advanceTimersByTime(seconds * 1000); });
+
+  it('counts present seconds since New game, not idle ones, and only while the game is being played', async () => {
+    const t = setup();
+    await open(t);
+    activitySignal.bump();
+    tick(30);
+    expect(t.game().playSeconds).toBe(30);
+    tick(120); // nobody at the keys: the count stops 90 s after the last activity
+    expect(t.game().playSeconds).toBe(89);
+    activitySignal.bump();
+    tick(10);
+    expect(t.game().playSeconds).toBe(99);
+    act(() => { t.game().askEnd(); });
+    act(() => { t.game().confirmEnd(); });
+    activitySignal.bump();
+    tick(30);
+    expect(t.game().playSeconds).toBe(99);
+  });
+
+  it('a move is presence too, off the kiosk where nothing else reports it', async () => {
+    const t = setup();
+    await open(t);
+    tick(200);
+    const before = t.game().playSeconds;
+    t.play('right');
+    tick(5);
+    expect(t.game().playSeconds).toBeGreaterThan(before);
+  });
+
+  it('is saved with the game and picked up again — leaving and a reload do not reset it, time away is not counted', async () => {
+    const t = setup();
+    await open(t);
+    activitySignal.bump();
+    t.play('right');
+    tick(40);
+    const played = t.game().playSeconds;
+    t.unmount();
+    expect(server.saveProgress).toHaveBeenLastCalledWith(expect.objectContaining({ play_seconds: played }));
+    expect(checkpoint('learner_1').play_seconds).toBe(played);
+    tick(600); // away
+    const back = await remount();
+    expect(back.game().playSeconds).toBe(played);
+    activitySignal.bump();
+    tick(5);
+    expect(back.game().playSeconds).toBe(played + 5);
+  });
+
+  it('a new game starts its clock at zero', async () => {
+    const t = setup();
+    await open(t);
+    activitySignal.bump();
+    tick(20);
+    t.start();
+    expect(t.game().playSeconds).toBe(0);
+  });
+
+  it('time up today: the board left behind resumes the next day, clock and all', async () => {
+    const t = setup();
+    await open(t);
+    activitySignal.bump();
+    t.play('right');
+    t.play('left');
+    tick(30);
+    const left = { runId: t.game().runId, board: t.game().board, moves: t.game().moves, playSeconds: t.game().playSeconds };
+    t.unmount(); // the time-up screen takes the game's place
+    vi.setSystemTime(Date.now() + 20 * 60 * 60 * 1000); // tomorrow: the tablet copy is past six hours
+    const back = await remount();
+    expect(back.game()).toMatchObject(left);
+    expect(logs).toContainEqual(['info', '2048.resume.decision', expect.objectContaining({ chosen: 'server' })]);
   });
 });

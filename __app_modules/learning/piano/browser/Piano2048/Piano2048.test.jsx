@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render } from '@testing-library/react';
 import MatchGateContext from '../PianoKiosk/modes/Games/MatchGateContext.js';
+import GameBudgetContext from '../PianoKiosk/modes/Games/GameBudgetContext.js';
 import { addressingPolicyFor } from '../game-platform/addressing/addressingPolicy.js';
 import Icon from '../ui/icons/Icon.jsx';
 
@@ -262,6 +263,53 @@ describe('a resumed run', () => {
     view.rerender(<Piano2048 activeNotes={NO_NOTES} />);
     expect(c.querySelectorAll('.piano-2048__card-flash')).toHaveLength(1);
     expect(c.querySelector('.piano-2048__gain').textContent).toBe('+256');
+    view.unmount();
+  });
+});
+
+describe('the three clocks', () => {
+  const row = (...values) => [...values, ...Array(16 - values.length).fill(0)];
+  const game = (overrides = {}) => ({
+    runId: 'run-a', phase: 'PLAYING', board: row(2, 2), score: 0, bestTile: 2, prompts: null, matched: null,
+    level: null, moves: ['left'], blocked: { direction: null, count: 0 }, endAsked: false, playSeconds: 252,
+    startGame: vi.fn(), openGame: vi.fn(), askEnd: vi.fn(), keepPlaying: vi.fn(), confirmEnd: vi.fn(), ...overrides,
+  });
+  const clocks = (container) => Object.fromEntries([...container.querySelectorAll('.piano-2048__clock')]
+    .map((el) => [el.querySelector('.piano-2048__clock-label').textContent, el.querySelector('.piano-2048__clock-value').textContent]));
+  const withBudget = (budget) => render(
+    <GameBudgetContext.Provider value={budget}><Piano2048 activeNotes={NO_NOTES} /></GameBudgetContext.Provider>,
+  );
+  afterEach(() => { run.game = null; });
+
+  it('this game, today and time left, when a limit applies', () => {
+    run.game = game();
+    const view = withBudget({ limited: true, secondsLeft: 754, todaySeconds: 1925, warn: false, idleAfterSeconds: 90 });
+    expect(clocks(view.container)).toEqual({ Game: '4:12', Today: '32:05', Left: '12:34' });
+    view.unmount();
+  });
+
+  it('says "No limit" when none applies, and still shows today\'s total', () => {
+    run.game = game({ playSeconds: 3725 });
+    const view = withBudget({ limited: false, secondsLeft: Number.MAX_SAFE_INTEGER, todaySeconds: 4000, warn: false });
+    expect(clocks(view.container)).toEqual({ Game: '1:02:05', Today: '1:06:40', Left: 'No limit' });
+    view.unmount();
+  });
+
+  it('marks the low-time window on the time left', () => {
+    run.game = game();
+    const view = withBudget({ limited: true, secondsLeft: 125, todaySeconds: 2575, warn: true });
+    expect(view.container.querySelector('.piano-2048__clock--low')).not.toBeNull();
+    expect(clocks(view.container).Left).toBe('2:05');
+    view.unmount();
+  });
+
+  it('off the kiosk (no day meter) shows only this game\'s clock; a day total not yet known is not guessed', () => {
+    run.game = game();
+    let view = render(<Piano2048 activeNotes={NO_NOTES} />);
+    expect(clocks(view.container)).toEqual({ Game: '4:12' });
+    view.unmount();
+    view = withBudget({ limited: true, secondsLeft: 600, todaySeconds: null, warn: false });
+    expect(clocks(view.container)).toEqual({ Game: '4:12', Left: '10:00' });
     view.unmount();
   });
 });

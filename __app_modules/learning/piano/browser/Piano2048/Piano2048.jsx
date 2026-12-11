@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { IconArrowBigDownFilled, IconArrowBigLeftFilled, IconArrowBigRightFilled, IconArrowBigUpFilled } from '@tabler/icons-react';
 import { getChildLogger } from '../../../../../frontend/src/lib/logging/singleton.js';
 import PianoGameHost from '../game-platform/host/PianoGameHost.jsx';
@@ -14,6 +14,7 @@ import { GameButton } from '../game-platform/chrome/index.js';
 import { GAME_ID, use2048Game } from './use2048Game.js';
 import { Board2048, tileStep, useScoreGains } from './Board2048.jsx';
 import End2048Sheet from './End2048Sheet.jsx';
+import GameBudgetContext from '../PianoKiosk/modes/Games/GameBudgetContext.js';
 import './Piano2048.scss';
 
 /** Icon and accessible name for each direction's tile. */
@@ -45,6 +46,44 @@ export function keyboardSpan(level) {
 }
 
 const FIRED_MS = 180;
+
+/** `m:ss`, or `h:mm:ss` from an hour. */
+export function formatClock(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+/**
+ * This game (since New game), today (every piano game), and what is left
+ * today. The day's two come from the kiosk's one budget meter; with no meter
+ * (off the kiosk) only this game's clock is shown, and a total the server has
+ * not reported yet is left out rather than guessed.
+ */
+function Clocks({ playSeconds, budget }) {
+  const items = [{ label: 'Game', value: formatClock(playSeconds) }];
+  if (budget && Number.isFinite(budget.todaySeconds)) items.push({ label: 'Today', value: formatClock(budget.todaySeconds) });
+  if (budget) {
+    items.push(budget.limited === false
+      ? { label: 'Left', value: 'No limit', open: true }
+      : { label: 'Left', value: formatClock(budget.secondsLeft), low: Boolean(budget.warn) });
+  }
+  return (
+    <div className="piano-2048__clocks">
+      {items.map((item) => (
+        <div
+          key={item.label}
+          className={`piano-2048__clock${item.low ? ' piano-2048__clock--low' : ''}${item.open ? ' piano-2048__clock--open' : ''}`}
+        >
+          <span className="piano-2048__clock-value">{item.value}</span>
+          <span className="piano-2048__clock-label">{item.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const RESULT_TITLES = { COMPLETE: '2048!', GAME_OVER: 'No moves left', ENDED: 'Game ended' };
 
@@ -91,6 +130,7 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
     [],
   );
   const game = use2048Game({ activeNotes, addressingPolicy });
+  const budget = useContext(GameBudgetContext);
 
   usePianoRunSession({
     gameId: GAME_ID, phase: game.phase, initialPhase: 'IDLE', score: game.score,
@@ -166,6 +206,7 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
       )}
     >
       <div className="piano-2048__stats">
+        <Clocks playSeconds={game.playSeconds ?? 0} budget={budget} />
         <div className="piano-2048__stat piano-2048__stat--score">
           <span className="piano-2048__stat-value">{game.score.toLocaleString()}</span>
           <span className="piano-2048__stat-label">Score</span>

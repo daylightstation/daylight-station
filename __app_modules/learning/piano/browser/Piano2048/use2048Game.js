@@ -1,6 +1,8 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { getChildLogger } from '../../../../../frontend/src/lib/logging/singleton.js';
 import MatchGateContext from '../PianoKiosk/modes/Games/MatchGateContext.js';
+import GameBudgetContext from '../PianoKiosk/modes/Games/GameBudgetContext.js';
+import { activitySignal } from '../PianoKiosk/activitySignal.js';
 import { isPersistentUser } from '../PianoKiosk/pianoUser.js';
 import { createPianoGameClient } from '../game-platform/api/createPianoGameClient.js';
 import { readingLevelFor } from '../game-platform/addressing/readingLevel.js';
@@ -33,7 +35,15 @@ const NOT_BLOCKED = Object.freeze({ direction: null, count: 0 });
 const IDLE = Object.freeze({
   phase: 'IDLE', runId: null, board: EMPTY_BOARD, score: 0, moves: [],
   level: null, dealSeed: 0, previousDeal: null, blocked: NOT_BLOCKED, owner: undefined, startedAt: null,
+  playSeconds: 0,
 });
+
+/** The kiosk's "child is present" window, when no host says otherwise (useGameBudgetMeter's default). */
+export const DEFAULT_IDLE_AFTER_SECONDS = 90;
+const CLOCK_TICK_MS = 1000;
+// The tablet copy follows the clock between moves this often, so a reload
+// mid-thought loses at most this much of it.
+const CLOCK_CHECKPOINT_EVERY = 5;
 
 let runCounter = 0;
 function newRunId() {
@@ -138,14 +148,23 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
     const onPageHide = (event) => {
       // A BFCache pagehide is suspension, not departure.
       if (event?.persisted === true) return;
-      if (progressPendingRef.current) sendProgress(true);
+      const current = runRef.current;
+      if (current.phase === 'PLAYING' && current.moves.length) {
+        writeCheckpoint(current.owner, recordOf(current, { userId: current.owner }));
+        sendProgress(true);
+      }
     };
     window.addEventListener('pagehide', onPageHide);
     return () => window.removeEventListener('pagehide', onPageHide);
   }, [sendProgress]);
-  // Leaving by "Games" unmounts: what is pending goes now, not never.
+  // Leaving by "Games" — or the time-up screen taking the game's place —
+  // unmounts: the game as it stands (board and clock) goes now, not never.
   useEffect(() => () => {
-    if (progressPendingRef.current) sendProgress(false);
+    const current = runRef.current;
+    if (current.phase === 'PLAYING' && current.moves.length) {
+      writeCheckpoint(current.owner, recordOf(current, { userId: current.owner }));
+      sendProgress(false);
+    }
     clearTimeout(progressTimerRef.current);
   }, [sendProgress]);
 
@@ -174,6 +193,7 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
       blocked: NOT_BLOCKED,
       owner: who,
       startedAt: Date.now(),
+      playSeconds: 0,
     };
     commit(next);
     const { stage, vocabulary, clefs } = liveLevelRef.current;
@@ -272,9 +292,38 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
     openGame();
   }, [owner]); // eslint-disable-line react-hooks/exhaustive-deps -- on a change of player only
 
+  // ─── This game's clock ───────────────────────────────────────────────
+  // Present seconds since New game, by the same rule the day's meter counts
+  // (activity in the last `idleAfterSeconds`; a move counts as activity too,
+  // for a screen with no kiosk to report it). Saved with the game, so leaving
+  // and reloading keep it; time away is never counted because nothing ticks.
+  const budget = useContext(GameBudgetContext);
+  const idleAfterMs = (Number.isFinite(budget?.idleAfterSeconds) && budget.idleAfterSeconds > 0
+    ? budget.idleAfterSeconds : DEFAULT_IDLE_AFTER_SECONDS) * 1000;
+  const idleAfterRef = useRef(idleAfterMs);
+  idleAfterRef.current = idleAfterMs;
+  const lastMoveAtRef = useRef(0);
+  const clocking = run.phase === 'PLAYING';
+  useEffect(() => {
+    if (!clocking) return undefined;
+    const timer = setInterval(() => {
+      const current = runRef.current;
+      if (current.phase !== 'PLAYING') return;
+      const lastActivity = Math.max(activitySignal.lastActivityAt(), lastMoveAtRef.current);
+      if (Date.now() - lastActivity >= idleAfterRef.current) return;
+      const next = { ...current, playSeconds: (current.playSeconds ?? 0) + 1 };
+      commit(next);
+      if (next.moves.length && next.playSeconds % CLOCK_CHECKPOINT_EVERY === 0) {
+        writeCheckpoint(next.owner, recordOf(next, { userId: next.owner }));
+      }
+    }, CLOCK_TICK_MS);
+    return () => clearInterval(timer);
+  }, [clocking, run.runId, commit]);
+
   const onFire = useCallback((direction) => {
     const current = runRef.current;
     if (current.phase !== 'PLAYING' || endAskedRef.current) return;
+    lastMoveAtRef.current = Date.now();
     const slid = slide(current.board, direction);
     if (!slid.moved) {
       // Not a move, but the board answers it: the view nudges toward it.
@@ -393,6 +442,7 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
     blocked: run.blocked,
     resuming,
     endAsked,
+    playSeconds: run.playSeconds ?? 0,
     startGame,
     openGame,
     askEnd,

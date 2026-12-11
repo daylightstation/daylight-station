@@ -72,6 +72,45 @@ $pop: 150ms;
     font-family: $pixel;
   }
 
+  // This game, today, and time left: the row's start, opposite End game.
+  &__clocks {
+    position: absolute;
+    left: 1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: baseline;
+    gap: 1.4rem;
+  }
+
+  &__clock {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+  }
+
+  &__clock-value {
+    font-size: 0.85rem;
+    line-height: 1;
+    color: #c9d4ff;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__clock-label {
+    font-size: 0.5rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #8f93c9;
+  }
+
+  &__clock--open &__clock-value { color: #7dffb4; }
+
+  // The low-time window: warm, steady — no blink on the tablet's budget.
+  &__clock--low &__clock-value {
+    color: #ffb347;
+    text-shadow: 0 0 0.5rem rgba(255, 138, 30, 0.6);
+  }
+
   // The way out of a run, at the row's end: out of the score's line of sight,
   // full tap height, and only ever a question (End2048Sheet).
   &__end {

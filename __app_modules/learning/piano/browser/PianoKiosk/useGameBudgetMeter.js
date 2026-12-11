@@ -130,11 +130,22 @@ function raceTimeout(promise, ms) {
  *   state: 'off'|'opening'|'playing'|'idle-paused'|'warning'|'depleted'|'device-depleted'|'unavailable',
  *   secondsLeft: number,
  *   warn: boolean,
+ *   limited: boolean,            false = no limit applies (the meter still counts)
+ *   todaySeconds: number|null,   all games today, counted present time; null until the server answers
+ *   idleAfterSeconds: number,    the "child is present" rule the count uses
  * }}
  */
 export default function useGameBudgetMeter({ learnerId, deviceId, active, api = defaultApi }) {
   const [state, setState] = useState('off');
   const [secondsLeft, setSecondsLeft] = useState(0);
+  // Whether any limit applies (the server says; an older server that does not
+  // say is read as limited, as before). With no limit the meter still counts.
+  const [limited, setLimited] = useState(true);
+  // Seconds this learner has played TODAY, all games: the server's total at
+  // the last open/settle plus what this meter has counted since. null until
+  // the server has said.
+  const [todaySeconds, setTodaySeconds] = useState(null);
+  const [idleAfter, setIdleAfter] = useState(DEFAULT_IDLE_AFTER_SECONDS);
 
   useEffect(() => {
     if (!active) {
@@ -164,6 +175,20 @@ export default function useGameBudgetMeter({ learnerId, deviceId, active, api = 
     const settling = { current: false };
     const closed = { current: true }; // no open session to close, by default
     const warned = { current: false };
+    const isLimited = { current: true };
+    // Today's total = server total at the last sync + seconds counted since it.
+    const todayBase = { current: null };
+    const cumulativeAtSync = { current: 0 };
+    const publishToday = () => {
+      if (todayBase.current === null) return;
+      setTodaySeconds(todayBase.current + Math.max(0, totalSeconds.current - cumulativeAtSync.current));
+    };
+    const syncToday = (serverToday, cumulative) => {
+      if (typeof serverToday !== 'number' || !Number.isFinite(serverToday)) return;
+      todayBase.current = serverToday;
+      cumulativeAtSync.current = cumulative;
+      publishToday();
+    };
 
     /**
      * Every meter line, stamped with the four identity fields the design
@@ -208,7 +233,8 @@ export default function useGameBudgetMeter({ learnerId, deviceId, active, api = 
      * piece of news and says so.
      */
     const applyBalanceState = () => {
-      const warning = secondsLeftLocal.current <= warnAtSeconds.current;
+      // No limit, nothing to warn about.
+      const warning = isLimited.current && secondsLeftLocal.current <= warnAtSeconds.current;
       if (!warning) {
         warned.current = false;
       } else if (!warned.current) {
@@ -266,6 +292,11 @@ export default function useGameBudgetMeter({ learnerId, deviceId, active, api = 
           secondsLeftLocal.current = Math.max(0, res.secondsLeft);
           setSecondsLeft(secondsLeftLocal.current);
         }
+        if (typeof res?.limited === 'boolean') {
+          isLimited.current = res.limited;
+          setLimited(res.limited);
+        }
+        syncToday(res?.learnerSecondsToday, cumulativeSeconds);
 
         if (res?.depleted) {
           emit('info', 'budget.depleted', { cumulativeSeconds });
@@ -337,6 +368,7 @@ export default function useGameBudgetMeter({ learnerId, deviceId, active, api = 
       totalSeconds.current += 1;
       secondsLeftLocal.current = Math.max(0, secondsLeftLocal.current - 1);
       setSecondsLeft(secondsLeftLocal.current);
+      publishToday();
 
       applyBalanceState();
 
@@ -396,7 +428,11 @@ export default function useGameBudgetMeter({ learnerId, deviceId, active, api = 
           ? res.settleIntervalSec : DEFAULT_SETTLE_INTERVAL_SEC;
         idleAfterSeconds.current = Number.isFinite(res.idleAfterSeconds) && res.idleAfterSeconds > 0
           ? res.idleAfterSeconds : DEFAULT_IDLE_AFTER_SECONDS;
+        setIdleAfter(idleAfterSeconds.current);
         secondsSinceSettle.current = 0;
+        isLimited.current = res.limited !== false;
+        setLimited(isLimited.current);
+        syncToday(res.learnerSecondsToday, totalSeconds.current);
 
         // Important #1: `open` returns the LIVE balance (the server holds
         // this session's history — it may be a re-open of a match that was
@@ -457,5 +493,7 @@ export default function useGameBudgetMeter({ learnerId, deviceId, active, api = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, learnerId, deviceId, api]);
 
-  return { state, secondsLeft, warn: state === 'warning' };
+  return {
+    state, secondsLeft, warn: state === 'warning', limited, todaySeconds, idleAfterSeconds: idleAfter,
+  };
 }

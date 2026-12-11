@@ -160,35 +160,73 @@ export function applyEarnedCredit(day, { assessmentId, learnerId, earnedSeconds,
 }
 
 /**
- * A missing dailyMinutes/deviceDailyMinutes is a config bug, not "unlimited
- * play": `undefined * 60` is NaN, `Math.max(0, NaN)` is NaN, and a caller
- * checking `secondsLeft <= 0` would see `NaN <= 0 === false` — the budget
- * gate would never trip. Throwing here instead of defaulting (either
- * direction — unlimited is the bug, and locking a child out over an adult's
- * yaml typo is its own failure) pushes the fix to where it belongs: Task 3's
- * service catches this, logs it loudly, and fails open unmetered per the
- * design's stated posture for gate 3 — visibly, not through a silent NaN.
+ * NULL (or absent) IS NO LIMIT; a value that is SET must be a positive number.
+ *
+ * The rule used to treat a missing dailyMinutes/deviceDailyMinutes as a config
+ * bug, because `undefined * 60` is NaN and `NaN <= 0` is false — a gate that
+ * silently never trips. Since 2026-12-10 the owner's ruling is "null by
+ * default": no number means no limit, said explicitly (`null` in the
+ * balance), never through NaN. A value that is present but is not a positive
+ * finite number (`-5`, `'45'`, `0`) is still a typo and still throws, so the
+ * service can log `budget.config-invalid` instead of guessing a limit.
  */
-function requirePositiveMinutes(value, key) {
+function minutesOrNull(value, key) {
+  if (value === undefined || value === null) return null;
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    throw new Error(`gameBudget: config.${key} must be a positive number`);
+    throw new Error(`gameBudget: config.${key} must be a positive number or null`);
   }
   return value;
 }
 
-export function balanceFor(day, config, learnerId) {
-  const earned = config.source === 'earned';
+/**
+ * The limit that applies to one learner, from the household block and their
+ * own entry under `users`. `enabled: false` — on the block, or on the child's
+ * entry — switches the rule off (no limit of either kind for them). A child's
+ * own `dailyMinutes` key wins even when it is `null` (no limit for that child
+ * while the household keeps one). `deviceDailyMinutes` is the tablet's total
+ * across every child.
+ */
+export function limitsFor(config, learnerId) {
+  const user = (config?.users && Object.hasOwn(config.users, learnerId)) ? (config.users[learnerId] ?? {}) : {};
+  if (config?.enabled === false || user.enabled === false) return { learnerMinutes: null, deviceMinutes: null, earned: false };
+  const earned = config?.source === 'earned';
   const learnerMinutes = earned
-    ? requirePositiveMinutes(config.earned?.maxDailyMinutes, 'earned.maxDailyMinutes')
-    : requirePositiveMinutes(config.users?.[learnerId]?.dailyMinutes ?? config.dailyMinutes, 'dailyMinutes');
-  const deviceMinutes = requirePositiveMinutes(config.deviceDailyMinutes, 'deviceDailyMinutes');
+    ? minutesOrNull(config.earned?.maxDailyMinutes, 'earned.maxDailyMinutes')
+    : minutesOrNull(Object.hasOwn(user, 'dailyMinutes') ? user.dailyMinutes : config?.dailyMinutes, 'dailyMinutes');
+  const deviceMinutes = minutesOrNull(config?.deviceDailyMinutes, 'deviceDailyMinutes');
+  return { learnerMinutes, deviceMinutes, earned };
+}
+
+/**
+ * Seconds left (null = no limit) and seconds played today, for one learner.
+ * Time is counted whether or not any limit applies: "total today" must be
+ * right with no limit configured.
+ */
+export function balanceFor(day, config, learnerId) {
+  const { learnerMinutes, deviceMinutes, earned } = limitsFor(config, learnerId);
   const learner = day.learners[learnerId] ?? {};
-  const learnerAllowance = earned
-    ? Math.min(learnerMinutes * 60, learner.earnedSeconds ?? 0)
-    : learnerMinutes * 60;
-  const learnerSecondsLeft = Math.max(0,
-    learnerAllowance - (learner.totalSeconds ?? 0));
-  const deviceSecondsLeft = Math.max(0,
-    deviceMinutes * 60 - day.device.totalSeconds);
-  return { learnerSecondsLeft, deviceSecondsLeft, secondsLeft: Math.min(learnerSecondsLeft, deviceSecondsLeft) };
+  const learnerSecondsToday = learner.totalSeconds ?? 0;
+  const deviceSecondsToday = day.device.totalSeconds ?? 0;
+  let learnerSecondsLeft = null;
+  if (earned) {
+    // Earned time is a balance even with no daily cap: what was earned, less what was spent.
+    const allowance = learnerMinutes === null
+      ? (learner.earnedSeconds ?? 0)
+      : Math.min(learnerMinutes * 60, learner.earnedSeconds ?? 0);
+    learnerSecondsLeft = Math.max(0, allowance - learnerSecondsToday);
+  } else if (learnerMinutes !== null) {
+    learnerSecondsLeft = Math.max(0, learnerMinutes * 60 - learnerSecondsToday);
+  }
+  const deviceSecondsLeft = deviceMinutes === null ? null : Math.max(0, deviceMinutes * 60 - deviceSecondsToday);
+  const bounded = [learnerSecondsLeft, deviceSecondsLeft].filter((v) => v !== null);
+  return {
+    limited: bounded.length > 0,
+    learnerLimited: learnerSecondsLeft !== null,
+    deviceLimited: deviceSecondsLeft !== null,
+    learnerSecondsLeft,
+    deviceSecondsLeft,
+    secondsLeft: bounded.length ? Math.min(...bounded) : null,
+    learnerSecondsToday,
+    deviceSecondsToday,
+  };
 }

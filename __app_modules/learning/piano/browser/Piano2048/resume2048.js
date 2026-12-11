@@ -48,6 +48,8 @@ export function recordOf(run, { userId = null, endedBy = 'in_progress', now = Da
     best_tile: bestOf(run.board),
     board: [...run.board],
     deal_seed: run.dealSeed,
+    // This game's own clock: present seconds since New game, across resumes.
+    play_seconds: Math.max(0, Math.floor(run.playSeconds ?? 0)),
   };
 }
 
@@ -102,6 +104,7 @@ export function runFromRecord(record, { liveLevel }) {
       previousDeal: null,
       blocked: NOT_BLOCKED,
       startedAt: Number.isFinite(startedAt) ? startedAt : null,
+      playSeconds: Number.isFinite(record.play_seconds) && record.play_seconds >= 0 ? Math.floor(record.play_seconds) : 0,
     },
   };
 }
