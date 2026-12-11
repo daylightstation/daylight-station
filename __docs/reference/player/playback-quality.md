@@ -430,14 +430,24 @@ curl -s {env.log_store_url}/select/logsql/query \
 
 ## YouTube
 
-A `youtube:<id>` video resolved through Piped announces real rungs on `/play`
-and `/queue`, in the same shape Plex uses, so the phone's sheet, badge and
-saved per-context quality work the same way. The formats come from the Piped
-`/streams/<id>` answer the play already fetched (`YouTubeAdapter.getLadder`,
-30-minute cache shared with the stream lookup, so announcing costs no extra
-request). An unresolved queue row (a YouTube list's later items) reads the cache
-only (`peekLadder`) and announces `auto` until it is played. A fetched share file,
-a yt-dlp stream and the embed fallback announce `auto` only.
+A `youtube:<id>` video resolved through Piped or through yt-dlp announces real
+rungs on `/play` and `/queue`, in the same shape Plex uses, so the phone's sheet,
+badge and saved per-context quality work the same way. Both paths feed the same
+pure mapping and manifest code (`youtubeFormats.mjs`), and neither adds a lookup:
+
+- **Piped:** the `/streams/<id>` answer the play already fetched
+  (`YouTubeAdapter.getLadder`, 30-minute cache shared with the stream lookup).
+- **yt-dlp:** the one `yt-dlp -J` run that resolves the video
+  (`YouTubeYtDlpLookup`, wired in `content-providers.mjs`). `YtDlpAdapter.probe(url,
+  { includeFormats: true })` keeps the format list next to the playable pick, the
+  lookup caches it 30 minutes and shares an in-flight run, and `ytDlpStreams` puts
+  it in Piped's shape. The playable pick is still `pickPlayableFormat`, logged as
+  `stream.resolve.selected` `{strategy: 'stream', via: 'ytdlp'}`; the item carries
+  `metadata.strategy: 'ytdlp'` (Piped's carries `'piped'`).
+
+An unresolved queue row (a YouTube list's later items) reads the caches only
+(`peekLadder`) and announces `auto` until it is played. A fetched share file, a
+live stream and the embed fallback announce `auto` only.
 
 Example `/play/youtube:<id>` answer for a 1080p video:
 
@@ -460,6 +470,16 @@ when there is no 240p). Within a rung H.264 wins over VP9, then AV1. Rungs stop
 at 1080p, the same ceiling Plex offers. Audio only, and the sound beside every
 rung, is the original track (never a dub), mp4 (AAC) before Opus, highest
 bitrate. A video with no addressable sound announces no rung.
+
+yt-dlp's list is filtered before mapping: progressive `https` files only (no
+`m3u8_native` variants, no storyboards), mp4 picture and m4a sound only (their
+index is an mp4 `sidx`; webm's Cues are not read), no `-drc` sound and nothing
+with `has_drm`. yt-dlp reports no byte ranges, so when a rung is minted the
+chosen picture and sound streams each get one 16 KB range request for their head
+(`YouTubeYtDlpLookup.indexRanges`, cached by URL); `mp4IndexRanges` reads the box
+headers (init = ftyp + moov, index = sidx). A head that cannot be read answers
+`404 {reason: 'index-unreadable'}`. That request goes from the server, as the
+proxy's do, so the IP the stream URLs are bound to is the same.
 
 **How a rung plays.** YouTube sends sound and picture together only at 360p, so:
 
@@ -497,6 +517,11 @@ Limits:
 - `<dash-video>` on screens treats any `dash_video` as Plex for its controller
   `type`; nothing Plex-only (HLS session cleanup) runs for a DASH YouTube stream.
 - No releaseStream hook: releasing a YouTube stream session records it only.
+- `auto` on the yt-dlp path is `pickPlayableFormat`'s choice, unchanged. A 2026-12
+  `yt-dlp -J` (2026.08.19, laptop) listed no format with both sound and picture,
+  so that choice falls to the last format with a URL: a picture-only stream (AV1
+  2160p, or a VP9 HLS variant). If prod's yt-dlp lists the same, YouTube `auto`
+  there plays without sound; a rung or `audio` does not have that problem.
 
 ## Playback signal limits
 
