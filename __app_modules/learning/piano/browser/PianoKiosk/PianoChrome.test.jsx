@@ -28,6 +28,7 @@ vi.mock('./useLongPress.js', () => ({
 }));
 
 import { PianoChrome } from './PianoChrome.jsx';
+import PianoUserContext from './PianoUserContext.jsx';
 import { FULLSCREEN_STORAGE_KEY, PianoFullscreenProvider, useHostedFullscreenToggle } from './PianoFullscreenContext.jsx';
 
 const memoryStore = () => {
@@ -150,5 +151,29 @@ describe('PianoChrome', () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole('button', { name: 'Back to Games' })).toBeNull();
+  });
+
+  it('shows Lock in the header and in the full-screen corner while a parent is in, never for a child', () => {
+    const lockParent = vi.fn(() => true);
+    const store = memoryStore();
+    const chrome = (parentUnlocked) => (
+      <MemoryRouter initialEntries={['/piano/games/tetris']}>
+        <PianoUserContext.Provider value={{ parentUnlocked, lockParent }}>
+          <PianoFullscreenProvider storage={store}><PianoChrome modeLabel="Games" modeKey="games" /></PianoFullscreenProvider>
+        </PianoUserContext.Provider>
+      </MemoryRouter>
+    );
+    const { rerender } = render(chrome(true));
+    const inHeader = screen.getByRole('button', { name: 'Lock parent profile' });
+    expect(inHeader.closest('header')).toBeTruthy();
+    fireEvent.click(inHeader);
+    expect(lockParent).toHaveBeenCalledWith('header');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
+    const inCorner = screen.getByRole('button', { name: 'Lock parent profile' });
+    expect(inCorner.closest('.piano-fullscreen-corner')).toBeTruthy();
+
+    rerender(chrome(false));
+    expect(screen.queryByRole('button', { name: 'Lock parent profile' })).toBeNull();
   });
 });

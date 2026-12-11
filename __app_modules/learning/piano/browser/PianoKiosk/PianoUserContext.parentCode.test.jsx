@@ -294,3 +294,36 @@ describe('the phone as the other way in', () => {
     expect(screen.queryByTestId('parent-code-setup-phone')).toBeNull();
   });
 });
+
+describe('the explicit Lock for a parent who is done', () => {
+  it('one call revokes the grant on the server, drops to nobody, and says so once', async () => {
+    mount();
+    await waitFor(() => expect(current()).toBe('child_1'));
+    expect(ctx.parentUnlocked).toBe(false);
+    act(() => { ctx.setCurrentUser('parent_1'); });
+    await typeCode(RIGHT);
+    await waitFor(() => expect(current()).toBe('parent_1'));
+    expect(ctx.parentUnlocked).toBe(true);
+    const seq = ctx.lockSeq;
+    let locked;
+    act(() => { locked = ctx.lockParent('test'); });
+    expect(locked).toBe(true);
+    expect(current()).toBe('guest');
+    expect(ctx.parentUnlocked).toBe(false);
+    expect(ctx.lockSeq).toBe(seq + 1);
+    await waitFor(() => expect(server.calls.filter((c) => c.path === 'api/v1/state-gates/parent-code/lock')).toHaveLength(1));
+    expect(server.granted).toBe(false);
+    // Nobody chosen, not the child who played before.
+    expect(localStorage.getItem('piano:user:test')).toBe('guest');
+  });
+
+  it('does nothing for a child', async () => {
+    mount();
+    await waitFor(() => expect(current()).toBe('child_1'));
+    let locked;
+    act(() => { locked = ctx.lockParent('test'); });
+    expect(locked).toBe(false);
+    expect(current()).toBe('child_1');
+    expect(server.calls.some((c) => c.path === 'api/v1/state-gates/parent-code/lock')).toBe(false);
+  });
+});

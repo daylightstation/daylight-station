@@ -320,6 +320,34 @@
   &:active { opacity: 0.85; }
 }
 
+// "Lock": shown only while a parent's profile is open, on every surface of it.
+// Amber so a parent sees at a glance that their profile is still open.
+.piano-lock-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 3.25rem;
+  padding: 0 1.15rem 0 0.85rem;
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #1a1405;
+  background: var(--piano-warn, #f0b429);
+  border: 1px solid var(--piano-warn, #f0b429);
+  border-radius: var(--r-pill, 999px);
+  cursor: pointer;
+  white-space: nowrap;
+  &:active { opacity: 0.85; }
+}
+
+.piano-lock-button__icon { flex: none; }
+// In a board game's rail it takes the rail's size but keeps its colour.
+.pg-btn.piano-lock-button {
+  color: #1a1405;
+  background: var(--piano-warn, #f0b429);
+  border-color: var(--piano-warn, #f0b429);
+}
+
 .piano-singalong-player__fs-exit {
   position: absolute;
   top: var(--sp-3, 0.75rem);

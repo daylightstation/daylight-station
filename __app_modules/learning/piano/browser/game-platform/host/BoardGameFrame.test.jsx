@@ -5,6 +5,7 @@ import BoardGameFrame from './BoardGameFrame.jsx';
 import GameRail from '../chrome/GameRail.jsx';
 import { PianoFullscreenProvider } from '../../PianoKiosk/PianoFullscreenContext.jsx';
 import ActivePianoContext from '../../PianoKiosk/PianoConfig.jsx';
+import PianoUserContext from '../../PianoKiosk/PianoUserContext.jsx';
 
 const fullscreenStore = (on) => {
   const data = on ? { 'piano.fullscreen': 'true' } : {};
@@ -121,5 +122,23 @@ describe('BoardGameFrame', () => {
     // Still there after stepping out of full screen: the rail is where the hand already went.
     fireEvent.click(getByRole('button', { name: 'Full screen' }));
     expect(getByRole('button', { name: 'Back to Games' })).toBeTruthy();
+  });
+
+  it('carries Lock beside the way out while a parent profile is open, and not for a child', () => {
+    const lockParent = vi.fn(() => true);
+    const frame = (parentUnlocked) => (
+      <MemoryRouter initialEntries={['/piano/test/games/test']}>
+        <PianoUserContext.Provider value={{ parentUnlocked, lockParent }}>
+          {withKiosk(<BoardGameFrame gameId="test" {...railProps} />)}
+        </PianoUserContext.Provider>
+      </MemoryRouter>
+    );
+    const { container, getByRole, queryByRole, rerender } = render(frame(true));
+    const lock = getByRole('button', { name: 'Lock parent profile' });
+    expect(container.querySelector('.pg-rail__foot-actions').contains(lock)).toBe(true);
+    fireEvent.click(lock);
+    expect(lockParent).toHaveBeenCalledWith('game:test');
+    rerender(frame(false));
+    expect(queryByRole('button', { name: 'Lock parent profile' })).toBeNull();
   });
 });

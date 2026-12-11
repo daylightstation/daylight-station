@@ -210,6 +210,24 @@ export function PianoUserProvider({ pianoId, children }) {
     });
   }, [deviceId]);
 
+  /**
+   * The parent is done: one tap, no code. Gives the grant back on the server,
+   * drops to nobody (Guest, written down so a reload keeps it) and bumps
+   * `lockSeq`, which the shell answers by leaving any game and asking "who's
+   * playing". False when no parent profile is open (a child has nothing to lock).
+   */
+  const [lockSeq, setLockSeq] = useState(0);
+  const lockParent = useCallback((source = 'unknown') => {
+    if (!grant || currentRef.current !== grant.id) return false;
+    logger.info('piano.parent-code.manual-lock', { id: grant.id, source: String(source).slice(0, 48) });
+    endGrant('manual');
+    previousRef.current = null;
+    setCurrent(GUEST_PROFILE.id);
+    persist(GUEST_PROFILE.id);
+    setLockSeq((n) => n + 1);
+    return true;
+  }, [grant, endGrant, persist, logger]);
+
   /** The gate said yes: the parent is current, with a grant held in memory only. */
   const openFor = useCallback((id, then, validUntil, method) => {
     lastRenewRef.current = Date.now();
@@ -363,9 +381,10 @@ export function PianoUserProvider({ pianoId, children }) {
     [users, currentUser],
   );
 
+  const parentUnlocked = !!grant && currentUser === grant.id;
   const value = useMemo(
-    () => ({ users, currentUser, currentProfile, setCurrentUser }),
-    [users, currentUser, currentProfile, setCurrentUser],
+    () => ({ users, currentUser, currentProfile, setCurrentUser, parentUnlocked, lockParent, lockSeq }),
+    [users, currentUser, currentProfile, setCurrentUser, parentUnlocked, lockParent, lockSeq],
   );
   const pendingProfile = pending ? resolveProfile(users, pending.id) ?? { id: pending.id, name: pending.id } : null;
   const backProfile = resolveProfile(users, currentUser);
