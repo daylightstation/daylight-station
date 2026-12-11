@@ -2731,11 +2731,11 @@ One screen, `BrowseActivity` (not exported), in three modes:
   retry that prefers software decoders (`DecoderPreference`); a network error retries in 2 s; any other
   (a 404, an unsupported format) is the plain error with Try again at once. At most 3 tries in a 90 s
   budget, then the plain error; 30 s of stable play starts the count over, and a new item starts fresh.
-- **Plex transcode sessions are stopped.** The player notes the session uuid from the playlist it
-  resolved (`/api/v1/proxy/plex/video/:/transcode/universal/session/<uuid>/…` on this backend only,
-  `PlexSession.uuidOf`; a client id in a query string owns nothing) and, when its video is left, ends,
-  stops, or the service is destroyed, asks `GET /api/v1/proxy/plex/video/:/transcode/universal/stop?session=<uuid>`
-  (`plex-session-stop`), as the web's `plexHlsSessionCleanup.js` does.
+- **Stream sessions are released.** Every stream request carries its own `streamSession` id
+  (`StreamSessions`). When its item is left, ends or stops, or the service is destroyed, the phone
+  releases it (`POST /api/v1/stream/release`, payload op `stream-release`); home stops the
+  transcode, and any later fetch for that session answers 410 at once. A 410 makes the phone
+  ask for a fresh URL immediately (`__docs/reference/player/media-source-healing.md`).
 - **Video quality comes from home's settings layer** (`ContextQuality`, the sibling of the speed
   policy; `__docs/reference/player/playback-quality.md`, "Playback context"). A video that announced
   rungs carries its neutral quality request (`qualityRequest`, `/api/v1/stream/<id>?quality=auto&session=…`,
