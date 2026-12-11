@@ -3474,9 +3474,32 @@ One screen, `BrowseActivity` (not exported), in three modes:
   5 min left"). Shuffle on: "Shuffle <title>". After it, 13 sp, only what is not the default:
   "2×", "Audio", "480p" (`PlayButton.indicators`); the time goes first, then the number, never
   an indicator. **⋮** (48 dp, the action's fill, 1 dp dividers) and a long-press on the left part
-  open **How**, the **Playback options** sheet: Shuffle (a course shows it off and disabled with
-  "Courses play in order"), Speed (the speed picker), Quality (Auto, the item's rungs or Auto /
-  720p / 480p, Audio only). A change shows on the button at once and plays nothing; speed and
+  open **How**, the **Playback options** sheet (`HowSheet`; phone 370). It is one compact sheet,
+  about 40% of the screen, with nothing to scroll: 48 dp rows, 12 dp between sections, 16 dp
+  side margins. Its sections, top to bottom:
+  - **Order**, one row. A shuffleable collection gets a Shuffle switch. One that plays in order
+    shows "Order", the muted value "In order" and the lexicon's reason under the label
+    ("Courses play in order").
+  - **Speed**, a notched slider (shell-kit `NotchSlider`) over `SpeedSteps.PRESETS`, 1× to 2×.
+    The value sits at the right ("2×"); off 1× it is bold in the primary colour, as the play
+    button marks it. A tap on the value opens the fine speed picker for rates between notches.
+  - **Quality**, two rows. An **Auto** switch, then a notched slider of the fixed resolutions
+    the item offers (or 480 and 720 from `PlaySettings.LADDER`), lowest at the left and highest
+    at the right. While Auto is on, the slider is dimmed and its thumb sits on the rung Auto
+    plays (home's `best` for the item; Browse has no live stream), and the value reads
+    "Auto · 720". Turning Auto off starts the slider there. A drag on the dimmed slider does
+    nothing; a tap turns Auto off and takes the tapped notch.
+  - **Audio only**, its own switch ("Saves data · screen can stay off"), shown when the item
+    offers audio. When it is on, the Auto switch and the slider are dimmed and keep their
+    values, so turning it off restores them.
+
+  The state is `{audioOnly, auto, fixed}` (`HowSheet.Quality`), stored as before: "audio",
+  "auto" or a rung. Each slider is 48 dp tall, snaps to notches with a haptic tick, and reads to
+  TalkBack as an adjustable control ("Speed, 2 times", "Quality, Auto, 720p"). After the sheet
+  opens, `sheet.frame` logs each section's top and height in dp. For a course these are 44, 48,
+  48, 96 and 48 plus 4 × 12 dp of gaps, 332 dp in all (under 45% of a 780 dp screen).
+  Now Playing keeps its own speed and quality sheets: they carry the session's rows (Keep after
+  a step-down, the remembered speed, 0.05× fine steps). A change shows on the button at once and plays nothing; speed and
   quality are recorded for the collection through home's settings layer (`PlaySettings`,
   `ContextSpeed.record` / the quality choice), shuffle in Browse's prefs per collection
   (`play.shuffle.<id>`: the settings layer has no shuffle). TalkBack: ⋮ "Playback options: 2

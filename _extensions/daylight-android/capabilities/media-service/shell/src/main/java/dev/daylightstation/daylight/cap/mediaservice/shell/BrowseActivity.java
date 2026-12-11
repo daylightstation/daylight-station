@@ -2528,96 +2528,180 @@ public final class BrowseActivity extends Activity {
      * Auto / 720p / 480p / Audio only when the item announced none before playback). A change shows on the
      * button at once and plays nothing (PlaySettings).
      */
+    /**
+     * The playback options sheet (phone 370; HowSheet's rules): one order row, a notched speed slider, the quality
+     * row (an Auto switch over a notched slider of fixed resolutions) and an Audio only switch. 48 dp rows, 12 dp
+     * between sections, 16 dp side margins: the whole sheet shows without scrolling.
+     */
     private void playHow(Split split) {
         action("play_how");
         PlaySettings ps = settings();
         dev.daylightstation.daylight.shellkit.BottomSheet sheet = new dev.daylightstation.daylight.shellkit.BottomSheet(this);
         LinearLayout col = sheet.body();
+        List<View> sections = new ArrayList<>();
         TextView heading = t.text(this, "Playback options", Type.TITLE, t.ink, true);
         heading.setAccessibilityHeading(true);
-        heading.setPaddingRelative(dp(20), 0, dp(20), dp(8));
-        col.addView(heading);
-        {
-            android.widget.Switch shuffle = new android.widget.Switch(this);
-            shuffle.setText("Shuffle");
-            shuffle.setTextColor(t.ink);
-            shuffle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, ItemPage.SECONDARY_SP);
+        heading.setMinHeight(dp(HowSheet.TITLE_DP));
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.setPaddingRelative(dp(16), 0, dp(16), 0);
+        col.addView(heading, new LinearLayout.LayoutParams(-1, dp(HowSheet.TITLE_DP)));
+        sections.add(heading);
+
+        // Order: a shuffleable collection's switch, else "In order" and the lexicon's reason, in one row.
+        HowSheet.Order order = HowSheet.order(split.canShuffle, pageWords());
+        android.widget.Switch shuffle = new android.widget.Switch(this);
+        LinearLayout orderRow = howRow(order.label, order.toggle ? "" : order.reason);
+        if (order.toggle) {
             shuffle.setChecked(ps.shuffle());
-            shuffle.setMinHeight(dp(56));
-            shuffle.setPaddingRelative(dp(20), 0, dp(20), 0);
+            shuffle.setContentDescription("Shuffle");
             shuffle.setOnCheckedChangeListener((b, on) -> { ps.shuffle(on); split.bind(); });
-            col.addView(shuffle, new LinearLayout.LayoutParams(-1, -2));
-            // A course plays in order: shuffle is there, off and disabled, and says why.
-            if (!split.canShuffle) {
-                shuffle.setChecked(false);
-                shuffle.setEnabled(false);
-                String inOrder = pageWords().inOrderNote();
-                TextView why = sp(t.text(this, inOrder.isEmpty() ? "Plays in order" : inOrder, Type.LABEL, t.inkMuted, false), ItemPage.META_SP);
-                why.setPaddingRelative(dp(20), 0, dp(20), dp(8));
-                col.addView(why);
-            }
+            orderRow.addView(shuffle);
+        } else {
+            orderRow.addView(sp(t.text(this, order.value, Type.BODY, t.inkMuted, false), ItemPage.SECONDARY_SP));
+            orderRow.setContentDescription(order.label + ", " + order.value + ". " + order.reason);
+            orderRow.setFocusable(true);
         }
-        col.addView(howHeading("Speed"));
-        TextView speed = sp(t.text(this, "", Type.BODY, t.ink, false), ItemPage.SECONDARY_SP);
-        speed.setMinHeight(dp(56));
-        speed.setGravity(Gravity.CENTER_VERTICAL);
-        speed.setPaddingRelative(dp(20), 0, dp(20), 0);
-        speed.setBackground(t.pressable(null));
-        Runnable speedWords = () -> speed.setText(LongForm.speedLabel(ps.rate()) + (Math.abs(ps.rate() - 1f) < 0.001f ? " · Normal" : ""));
-        speedWords.run();
-        speed.setOnClickListener(v -> SpeedSheet.show(this, v, ps.rate(), SpeedSteps.Scope.VIDEO, r -> {
+        sections.add(howSection(col, orderRow, dp(HowSheet.ROW_DP)));
+
+        // Speed: SpeedSteps' presets as notches; the value says the rate, marked as the play button marks it when not 1×.
+        // A tap on the value opens the fine speed sheet for rates between the notches.
+        LinearLayout speedRow = howRow("Speed", "");
+        dev.daylightstation.daylight.shellkit.NotchSlider speed = new dev.daylightstation.daylight.shellkit.NotchSlider(this);
+        TextView speedValue = howValue();
+        Runnable speedWords = () -> {
+            float r = ps.rate();
+            speedValue.setText(HowSheet.speedValue(r));
+            boolean marked = HowSheet.speedMarked(r);
+            speedValue.setTextColor(marked ? t.primary : t.ink);
+            speedValue.setTypeface(null, marked ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            speed.show(HowSheet.speedNotch(r));
+        };
+        speed.notches(HowSheet.SPEEDS.length, HowSheet.speedNotch(ps.rate()))
+                .spoken(i -> HowSheet.speedSpoken(i == HowSheet.speedNotch(ps.rate()) ? ps.rate() : HowSheet.SPEEDS[i]))
+                .onPick(i -> { ps.speed(HowSheet.SPEEDS[i]); speedWords.run(); split.bind(); });
+        speedValue.setOnClickListener(v -> SpeedSheet.show(this, v, ps.rate(), SpeedSteps.Scope.VIDEO, r -> {
             ps.speed(r);
             speedWords.run();
             split.bind();
         }));
-        col.addView(speed, new LinearLayout.LayoutParams(-1, -2));
-        col.addView(howHeading("Quality"));
-        LinearLayout qualities = new LinearLayout(this);
-        qualities.setOrientation(LinearLayout.VERTICAL);
-        col.addView(qualities, new LinearLayout.LayoutParams(-1, -2));
-        Runnable drawQualities = new Runnable() {
-            @Override public void run() {
-                qualities.removeAllViews();
-                for (String[] q : qualityChoices(ps.quality())) {
-                    boolean on = "1".equals(q[2]);
-                    TextView rowView = sp(t.text(this == null ? null : BrowseActivity.this, q[1], Type.BODY, t.ink, on), ItemPage.SECONDARY_SP);
-                    rowView.setMinHeight(dp(48));
-                    rowView.setGravity(Gravity.CENTER_VERTICAL);
-                    rowView.setPaddingRelative(dp(20), 0, dp(20), 0);
-                    rowView.setBackground(t.pressable(null));
-                    if (on) {
-                        rowView.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.daylight_np_check, 0);
-                        rowView.setCompoundDrawableTintList(ColorStateList.valueOf(t.primary));
-                    }
-                    rowView.setContentDescription(q[1] + (on ? ", chosen" : ""));
-                    final String id = q[0];
-                    final Runnable again = this;
-                    rowView.setOnClickListener(v -> { ps.quality(id); again.run(); split.bind(); });
-                    qualities.addView(rowView, new LinearLayout.LayoutParams(-1, -2));
-                }
+        speedValue.setContentDescription("Finer speeds");
+        speedRow.addView(speed, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        speedRow.addView(speedValue, new LinearLayout.LayoutParams(dp(72), dp(48)));
+        speedWords.run();
+        sections.add(howSection(col, speedRow, dp(HowSheet.ROW_DP)));
+
+        // Quality: Auto is a state (its switch); the slider holds the fixed resolutions, low to high, and while Auto
+        // is on it is dimmed with its thumb on what Auto plays. Audio only is its own switch over both.
+        List<String> offered = leafQuality != null && leafQuality.choosable() ? leafQuality.options : java.util.Arrays.asList(PlaySettings.LADDER);
+        List<String> notches = HowSheet.qualityNotches(offered);
+        String live = leafQuality == null ? "" : leafQuality.best;
+        HowSheet.Quality q = HowSheet.Quality.from(ps.quality());
+        if (!notches.isEmpty()) {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout autoRow = howRow("Quality", "");
+            TextView autoWord = sp(t.text(this, "Auto", Type.BODY, t.ink, false), ItemPage.SECONDARY_SP);
+            autoWord.setPaddingRelative(0, 0, dp(8), 0);
+            android.widget.Switch auto = new android.widget.Switch(this);
+            auto.setContentDescription("Auto quality");
+            autoRow.addView(autoWord);
+            autoRow.addView(auto);
+            LinearLayout sliderRow = new LinearLayout(this);
+            sliderRow.setOrientation(LinearLayout.HORIZONTAL);
+            sliderRow.setGravity(Gravity.CENTER_VERTICAL);
+            sliderRow.setPaddingRelative(dp(16 + 64), 0, dp(16), 0);
+            dev.daylightstation.daylight.shellkit.NotchSlider quality = new dev.daylightstation.daylight.shellkit.NotchSlider(this);
+            TextView qualityValue = howValue();
+            sliderRow.addView(quality, new LinearLayout.LayoutParams(0, dp(48), 1f));
+            sliderRow.addView(qualityValue, new LinearLayout.LayoutParams(dp(84), dp(48)));
+            box.addView(autoRow, new LinearLayout.LayoutParams(-1, dp(HowSheet.ROW_DP)));
+            box.addView(sliderRow, new LinearLayout.LayoutParams(-1, dp(HowSheet.ROW_DP)));
+            sections.add(howSection(col, box, dp(2 * HowSheet.ROW_DP)));
+            Runnable paint = () -> {
+                auto.setOnCheckedChangeListener(null);
+                auto.setChecked(q.auto);
+                auto.setEnabled(q.autoEnabled());
+                autoWord.setAlpha(q.autoEnabled() ? 1f : 0.38f);
+                quality.setEnabled(q.sliderEnabled());
+                quality.show(q.thumb(notches, live));
+                qualityValue.setText(q.value(live));
+                qualityValue.setAlpha(q.audioOnly ? 0.38f : 1f);
+            };
+            Runnable[] wire = new Runnable[1];
+            Runnable save = () -> { ps.quality(q.stored()); split.bind(); paint.run(); wire[0].run(); };
+            wire[0] = () -> auto.setOnCheckedChangeListener((b, on) -> { q.auto(on, live, notches); save.run(); });
+            quality.notches(notches.size(), q.thumb(notches, live))
+                    .spoken(i -> q.auto ? q.spoken(live) : "Quality, " + QualityRows.label(notches.get(i)))
+                    .onPick(new dev.daylightstation.daylight.shellkit.NotchSlider.Listener() {
+                        @Override public void picked(int i) { q.pick(notches.get(i)); save.run(); }
+                        // A tap on the dimmed slider while Auto is on turns Auto off and takes the tapped notch.
+                        @Override public void tappedWhileOff(int i) { if (!q.audioOnly) { q.pick(notches.get(i)); save.run(); } }
+                    });
+            paint.run();
+            wire[0].run();
+            if (HowSheet.offersAudio(offered)) {
+                LinearLayout audioRow = howRow("Audio only", "Saves data · screen can stay off");
+                android.widget.Switch audio = new android.widget.Switch(this);
+                audio.setContentDescription("Audio only");
+                audio.setChecked(q.audioOnly);
+                audio.setOnCheckedChangeListener((b, on) -> { q.audio(on); save.run(); });
+                audioRow.addView(audio);
+                sections.add(howSection(col, audioRow, dp(HowSheet.ROW_DP)));
             }
-        };
-        drawQualities.run();
-        sheet.show();
-    }
-
-    /** The quality rows: {id, label, "1" when chosen}: home's announced rungs, else the ladder's (PlaySettings.LADDER). */
-    private List<String[]> qualityChoices(String chosen) {
-        List<String[]> out = new ArrayList<>();
-        if (leafQuality != null && leafQuality.choosable()) {
-            for (QualityRows.Row r : QualityRows.rows(leafQuality, chosen)) out.add(new String[] { r.id, r.label, r.checked ? "1" : "" });
-            return out;
         }
-        for (String id : PlaySettings.LADDER) out.add(new String[] { id, QualityRows.label(id), id.equals(chosen) ? "1" : "" });
-        return out;
+        sheet.show();
+        col.post(() -> logSheetFrame(sections));
     }
 
-    private TextView howHeading(String words) {
-        TextView h = t.text(this, words, Type.LABEL, t.inkMuted, true);
-        h.setAccessibilityHeading(true);
-        h.setPaddingRelative(dp(20), dp(12), dp(20), dp(4));
-        return h;
+    /** sheet.frame: each section's top and height (dp), to check the sheet against HowSheet's sizes. */
+    private void logSheetFrame(List<View> sections) {
+        try {
+            float d = getResources().getDisplayMetrics().density;
+            JSONArray out = new JSONArray();
+            for (View v : sections) out.put(new JSONObject().put("top", Math.round(v.getTop() / d)).put("height", Math.round(v.getHeight() / d)));
+            UiTelemetry.event("Browse", "sheet.frame", new JSONObject().put("sheet", "play_how").put("sections", out)
+                    .put("screen", Math.round(getResources().getDisplayMetrics().heightPixels / d)));
+        } catch (org.json.JSONException ignored) { }
     }
+
+    /** A 48 dp row: a 15 sp label with an optional 13 sp muted line under it, the control at the end. */
+    private LinearLayout howRow(String label, String secondary) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPaddingRelative(dp(16), 0, dp(16), 0);
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        TextView l = sp(t.text(this, label, Type.BODY, t.ink, false), ItemPage.SECONDARY_SP);
+        l.setSingleLine(true);
+        words.addView(l);
+        if (!secondary.isEmpty()) {
+            TextView s = sp(t.text(this, secondary, Type.LABEL, t.inkMuted, false), ItemPage.META_SP);
+            s.setSingleLine(true);
+            s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            words.addView(s);
+        }
+        boolean slider = "Speed".equals(label);
+        row.addView(words, slider ? new LinearLayout.LayoutParams(dp(64), -2) : new LinearLayout.LayoutParams(0, -2, 1f));
+        return row;
+    }
+
+    /** The value beside a slider ("2×", "Auto · 720"), right-aligned. */
+    private TextView howValue() {
+        TextView v = sp(t.text(this, "", Type.BODY, t.ink, false), ItemPage.SECONDARY_SP);
+        v.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        v.setSingleLine(true);
+        return v;
+    }
+
+    /** Adds a section {@code height} tall, 12 dp under the one before. */
+    private View howSection(LinearLayout col, View section, int height) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, height);
+        lp.topMargin = dp(HowSheet.GAP_DP);
+        col.addView(section, lp);
+        return section;
+    }
+
     /** What this page is called (the lexicon): a season by its title (a named one is a course), else by its kind and id. */
     private dev.daylightstation.daylight.shellkit.Lexicon.Words pageWords() {
         if ("season".equals(kind)) return dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.season(title));
