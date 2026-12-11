@@ -1209,6 +1209,7 @@ public final class BrowseActivity extends Activity {
         drawStrip();
         refreshCount();
         // A season's or a show's header says its rows: its facts, and what its button plays.
+        // After the rows bind: the scroll to the begun episode waits for their layout (placeFocus).
         if (video() && detail()) { fillHeader(); showFocus(); }
         if (progressLine != null && !textBook()) loadProgress();
         if (textPage()) Log.i(TAG, "browse text level " + kind + ": " + rows.size() + " rows" + (offline ? " (offline)" : ""));
@@ -1778,7 +1779,7 @@ public final class BrowseActivity extends Activity {
 
         String own = about == null ? "" : about.optString("art", "");
         // A film's picture is a poster until it says otherwise; an episode's a still.
-        hero(!own.isEmpty() && art.isEmpty() ? own : art, "movie".equals(kind), ItemPage.progress(resume, duration, watched), words);
+        boolean beside = hero(!own.isEmpty() && art.isEmpty() ? own : art, "movie".equals(kind), ItemPage.progress(resume, duration, watched), words);
 
         String target = inPlayerTarget();
         inPlayerShown = target;
@@ -1788,7 +1789,9 @@ public final class BrowseActivity extends Activity {
         headerBox.addView(actionRow(glyph, spec.label, spec.speed, spec.spoken, () -> primaryAction(spec.does, target),
                 leafSet.has(MediaKind.Action.PLAY_ON)));
 
-        View summary = itemSummary();
+        // Beside a poster the description is in the poster's column (hero); else under the button.
+        summaryBelow = !beside;
+        View summary = beside ? null : itemSummary();
         if (summary != null) headerBox.addView(summary);
 
         if (episode) {
@@ -1809,7 +1812,11 @@ public final class BrowseActivity extends Activity {
      * along its foot, the words under it. A poster sits at the start, {@link ItemPage#POSTER_W_DP} wide at its
      * own shape, the words beside it. A frame baked into a still (FrameTrim) is cut away before either.
      */
-    private void hero(String url, boolean posterFirst, float done, View words) {
+    /** Whether the description is drawn under the button (false: beside the poster, in its column). */
+    private boolean summaryBelow = true;
+
+    /** @return whether the picture is a poster, with the description beside it (the caller leaves it out below). */
+    private boolean hero(String url, boolean posterFirst, float done, LinearLayout words) {
         final int m = WindowClass.of(this).marginDp();
         final int bleed = dp(ItemPage.bleedDp(m));
         final int fullDp = Math.min(getResources().getConfiguration().screenWidthDp, WindowClass.READABLE_MAX_DP + 2 * m);
@@ -1831,11 +1838,13 @@ public final class BrowseActivity extends Activity {
                 lp.height = dp(Math.round(w * b.getHeight() / (float) b.getWidth()));
                 img.setLayoutParams(lp);
             });
-            wordsLp = new LinearLayout.LayoutParams(0, -2, 1);
+            // The words' column is the poster's height: the description fills what the title and facts leave.
+            wordsLp = new LinearLayout.LayoutParams(0, -1, 1);
             wordsLp.setMarginStart(dp(ItemPage.GAP_BETWEEN_GROUPS_DP));
             row.addView(words, wordsLp);
             headerBox.addView(row);
-            return;
+            besideSummary(words);
+            return true;
         }
         int[] size = ItemPage.artSize(fullDp, hit == null ? 0 : hit.getWidth(), hit == null ? 0 : hit.getHeight());
         android.widget.FrameLayout frame = new android.widget.FrameLayout(this);
@@ -1870,6 +1879,70 @@ public final class BrowseActivity extends Activity {
         });
         wordsLp.topMargin = dp(ItemPage.GAP_BETWEEN_GROUPS_DP);
         headerBox.addView(words, wordsLp);
+        return false;
+    }
+
+    /**
+     * The description beside a poster: 15 sp secondary under the facts, clamped to the lines that fit down
+     * to the poster's foot (ItemPage.besideLines) and ending in an inline "… More"; open, the rest flows
+     * full width under the poster, ending in Less. The words' column and the rest are its targets.
+     */
+    private void besideSummary(LinearLayout words) {
+        final String summary = about == null ? "" : about.optString("summary", "").trim();
+        if (summary.isEmpty()) return;
+        int secondary = dev.daylightstation.daylight.shellkit.ThemeColors.mix(t.inkMuted, t.ink, 0.5);
+        TextView text = sp(t.text(this, summary, Type.BODY, secondary, false), ItemPage.SECONDARY_SP);
+        text.setEllipsize(null);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1);
+        lp.topMargin = dp(ItemPage.BESIDE_GAP_DP);
+        words.addView(text, lp);
+        TextView rest = sp(t.text(this, "", Type.BODY, secondary, false), ItemPage.SECONDARY_SP);
+        rest.setVisibility(View.GONE);
+        rest.setPadding(0, dp(ItemPage.DESCRIPTION_PAD_DP), 0, 0);
+        headerBox.addView(rest, new LinearLayout.LayoutParams(-1, -2));
+        final boolean[] open = { false };
+        final int[] shown = { -1, -1, 0 };   // lines, width, the cut
+        final CharSequence[] shut = { summary };
+        Runnable draw = () -> {
+            if (open[0]) {
+                text.setText(summary.substring(0, shown[2]));
+                rest.setText(withLink(DetailLook.rest(summary, shown[2]) + " ", "Less"));
+                rest.setVisibility(View.VISIBLE);
+            } else {
+                text.setText(shut[0]);
+                rest.setVisibility(View.GONE);
+            }
+        };
+        View.OnClickListener toggle = v -> {
+            open[0] = !open[0];
+            action(open[0] ? "summary_more" : "summary_less");
+            draw.run();
+        };
+        text.addOnLayoutChangeListener((v, l, tp, r, b, ol, ot, or, ob) -> {
+            int width = text.getWidth();
+            int lines = ItemPage.besideLines(text.getHeight(), 0, text.getLineHeight());
+            if (width <= 0 || (lines == shown[0] && width == shown[1])) return;
+            shown[0] = lines;
+            shown[1] = width;
+            android.text.StaticLayout full = android.text.StaticLayout.Builder.obtain(summary, 0, summary.length(), text.getPaint(), width)
+                    .setLineSpacing(text.getLineSpacingExtra(), text.getLineSpacingMultiplier()).setIncludePad(text.getIncludeFontPadding()).build();
+            boolean cut = full.getLineCount() > lines;
+            shown[2] = !cut ? summary.length() : lines <= 0 ? 0 : full.getLineEnd(lines - 1);
+            String collapsed = cut ? ItemPage.collapsed(summary, shown[2]) : summary;
+            shut[0] = cut ? withLink(collapsed.substring(0, collapsed.length() - "More".length()), "More") : summary;
+            v.post(() -> {
+                text.setMaxLines(Math.max(1, lines));
+                text.setVisibility(lines <= 0 ? View.INVISIBLE : View.VISIBLE);
+                if (cut) {
+                    words.setOnClickListener(toggle);
+                    words.setBackground(t.pressable(null));
+                    rest.setOnClickListener(toggle);
+                    words.setContentDescription(title + ". " + summary);
+                    UiTelemetry.tag(words, "browse.summary_more");
+                }
+                draw.run();
+            });
+        });
     }
 
     /** Pictures with any baked-in frame cut away (FrameTrim), by URL: a redraw of the page uses the same one at once. */
@@ -2166,7 +2239,7 @@ public final class BrowseActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(ItemPage.ROW_DP));
-        row.setPaddingRelative(startPad, dp(4), startPad, dp(4));
+        row.setPaddingRelative(startPad, dp(ItemPage.ROW_PAD_DP), startPad, dp(ItemPage.ROW_PAD_DP));
         android.widget.FrameLayout still = new android.widget.FrameLayout(this);
         still.setBackground(DaylightTheme.round(t.surface, dp(ItemPage.THUMB_RADIUS_DP)));
         still.setClipToOutline(true);
@@ -2185,6 +2258,18 @@ public final class BrowseActivity extends Activity {
             fill.setBackgroundColor(t.primary);
             still.addView(fill, new android.widget.FrameLayout.LayoutParams(Math.round(dp(ItemPage.THUMB_W_DP) * done), dp(ItemPage.THUMB_PROGRESS_DP), Gravity.BOTTOM | Gravity.START));
         }
+        // Its length or state on the still: "32 min", "18 min left", "✓ 32 min" (ItemPage.badge), over the place line.
+        String badgeWords = ItemPage.badge(dur, resume, watched);
+        if (!badgeWords.isEmpty()) {
+            TextView badge = sp(t.text(this, badgeWords, Type.LABEL, 0xffffffff, false), ItemPage.BADGE_SP);
+            badge.setBackground(DaylightTheme.round(ItemPage.BADGE_FILL, dp(ItemPage.BADGE_RADIUS_DP)));
+            badge.setPadding(dp(4), 0, dp(4), 0);
+            badge.setMaxLines(1);
+            badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            android.widget.FrameLayout.LayoutParams blp = new android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
+            blp.setMargins(0, 0, dp(ItemPage.BADGE_INSET_DP), dp(ItemPage.BADGE_INSET_DP));
+            still.addView(badge, blp);
+        }
         row.addView(still, new LinearLayout.LayoutParams(dp(ItemPage.THUMB_W_DP), dp(ItemPage.THUMB_H_DP)));
         loadTrimmed(thumb, n.optString("artUrl", ""), 288, null);
         LinearLayout words = new LinearLayout(this);
@@ -2195,32 +2280,19 @@ public final class BrowseActivity extends Activity {
         title1.setMaxLines(2);
         title1.setEllipsize(TextUtils.TruncateAt.END);
         words.addView(title1);
-        String state = ItemPage.rowState(dur, resume, watched);
-        String second = marked && !opens ? "Now viewing" : state;
-        if (!second.isEmpty()) {
-            TextView line = sp(t.text(this, second, Type.LABEL, marked ? t.primary : t.inkMuted, marked), marked && !opens ? ItemPage.LABEL_SP : ItemPage.META_SP);
-            line.setMaxLines(1);
-            words.addView(line);
-        }
+        // The title only, centred on the still: its length or state is the still's badge.
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1));
-        if (watched) {
-            ImageView check = new ImageView(this);
-            check.setImageResource(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check);
-            check.setImageTintList(ColorStateList.valueOf(t.inkMuted));
-            check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            row.addView(check, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        }
         if (marked) row.setBackground(opens ? t.pressable(DaylightTheme.round(DaylightTheme.withAlpha(t.ink, 0x14), dp(8)))
                 : DaylightTheme.round(DaylightTheme.withAlpha(t.ink, 0x14), dp(8)));
         else row.setBackground(t.pressable(null));
         row.setTag(R.id.daylight_browse_row_id, n.optString("id"));
         if (opens) {
-            row.setContentDescription(name + (state.isEmpty() ? "" : ", " + state));
+            row.setContentDescription(ItemPage.rowSpoken(name, dur, resume, watched));
             row.setOnClickListener(v -> { action("open_episode"); openDetail(n, "episode", null); });
             attachMenu(row, MediaKind.videoRowMenu("episode"), n);
             UiTelemetry.tag(row, "browse.episode_row");
         } else {
-            row.setContentDescription("Now viewing: " + name);
+            row.setContentDescription("Now viewing: " + ItemPage.rowSpoken(name, dur, resume, watched));
         }
         return row;
     }
@@ -2306,7 +2378,7 @@ public final class BrowseActivity extends Activity {
 
         String backdrop = about == null ? "" : about.optString("backdrop", "");
         String poster = about != null && art.isEmpty() ? about.optString("art", "") : art;
-        hero(backdrop.isEmpty() ? poster : backdrop, backdrop.isEmpty(), 0f, words);
+        boolean beside = hero(backdrop.isEmpty() ? poster : backdrop, backdrop.isEmpty(), 0f, words);
 
         if (season) {
             ItemPage.SeasonButton b = seasonButton();
@@ -2322,12 +2394,15 @@ public final class BrowseActivity extends Activity {
         } else {
             headerBox.addView(actionRow(R.drawable.daylight_np_play, "Play", "", "Play " + title, () -> play(self(), false, title, subtitle, art), true));
         }
-        View summary = itemSummary();
+        summaryBelow = !beside;
+        View summary = beside ? null : itemSummary();
         if (summary != null) headerBox.addView(summary);
         // The list's label: 13 sp, 22 dp with its gap (ItemPage.LIST_LABEL_DP), the list straight under it.
         if (season && !episodeRows().isEmpty()) {
             TextView label = sp(t.text(this, "Episodes", Type.LABEL, t.inkMuted, false), ItemPage.META_SP);
             label.setPadding(0, 0, 0, dp(ItemPage.LIST_LABEL_DP - ItemPage.FACTS_LINE_DP));
+            // The first row follows the label at once (its own 4 dp above its still): ItemPage.LABEL_TO_ROW_DP.
+            headerBox.setPaddingRelative(headerBox.getPaddingStart(), 0, headerBox.getPaddingEnd(), 0);
             label.setAccessibilityHeading(true);
             headerBox.addView(label);
         }
@@ -2335,28 +2410,67 @@ public final class BrowseActivity extends Activity {
 
     /** The gap from the description to what follows: the list gap, less the description block's own padding. */
     private int afterSummaryGap() {
-        boolean summary = about != null && !about.optString("summary", "").trim().isEmpty();
+        boolean summary = summaryBelow && about != null && !about.optString("summary", "").trim().isEmpty();
         return ItemPage.LIST_GAP_DP - (summary ? ItemPage.DESCRIPTION_PAD_DP : 0);
     }
 
-    /** The season's begun episode was scrolled to once on this page. */
-    private boolean focusShown;
+    /**
+     * The scroll to the season's begun episode (2026-12-11: the page opened at episode 1 with 12 off screen).
+     * It was posted once, right after the header was rebuilt, before the rows had a layout: their tops were 0
+     * and nothing moved, and it never tried again. Now it waits for a layout in which the row has a height,
+     * puts the row a third down the viewport (ItemPage.scrollTarget), and keeps it there through later layouts
+     * (the about landing, a page of rows) until the person touches the page or {@link #FOCUS_HOLD_MS} pass.
+     */
+    private boolean focusDone;
+    private long focusSince;
+    private static final long FOCUS_HOLD_MS = 4000;
+    private android.view.ViewTreeObserver.OnGlobalLayoutListener focusLayout;
 
-    /** On open: the page scrolls just enough to show the episode the button resumes (no further). */
     private void showFocus() {
-        if (focusShown || seasonFocus.isEmpty()) return;
-        focusShown = true;
-        final String id = seasonFocus;
-        scroller.post(() -> {
-            for (int i = 0; i < results.getChildCount(); i++) {
-                View v = results.getChildAt(i);
-                if (!id.equals(v.getTag(R.id.daylight_browse_row_id))) continue;
-                int bottom = column.getTop() + results.getTop() + v.getBottom() + dp(ItemPage.GAP_BETWEEN_GROUPS_DP);
-                int needed = bottom - scroller.getHeight();
-                if (needed > scroller.getScrollY()) scroller.smoothScrollTo(0, needed);
-                return;
-            }
-        });
+        if (focusDone || seasonFocus.isEmpty() || focusLayout != null) return;
+        focusSince = SystemClock.elapsedRealtime();
+        scroller.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_DOWN) stopFocus("touched"); return false; });
+        focusLayout = this::placeFocus;
+        scroller.getViewTreeObserver().addOnGlobalLayoutListener(focusLayout);
+        scroller.requestLayout();
+    }
+
+    private void placeFocus() {
+        if (focusDone || isDestroyed()) return;
+        if (SystemClock.elapsedRealtime() - focusSince > FOCUS_HOLD_MS) { stopFocus("held"); return; }
+        int index = -1;
+        View row = null;
+        for (int i = 0; i < results.getChildCount(); i++) {
+            View v = results.getChildAt(i);
+            if (seasonFocus.equals(v.getTag(R.id.daylight_browse_row_id))) { index = i; row = v; break; }
+        }
+        if (row == null || row.getHeight() == 0 || scroller.getHeight() == 0) return;   // not laid out yet: the next layout
+        int top = 0;
+        for (View v = row; v != null && v != scroller; v = v.getParent() instanceof View ? (View) v.getParent() : null) top += v.getTop();
+        View content = scroller.getChildAt(0);
+        int max = content == null ? 0 : Math.max(0, content.getHeight() - scroller.getHeight());
+        int y = ItemPage.scrollTarget(top, scroller.getHeight(), max);
+        boolean applied = y != scroller.getScrollY();
+        if (applied) scroller.scrollTo(0, y);
+        if (!focusLogged || applied) {
+            focusLogged = true;
+            Log.i(TAG, "browse.scroll-to-resume row=" + index + " y=" + y + " applied=" + applied);
+            try {
+                UiTelemetry.event("Browse", "browse.scroll-to-resume", new JSONObject().put("row", index).put("y", y).put("applied", applied)
+                        .put("viewport", scroller.getHeight()).put("max", max));
+            } catch (org.json.JSONException ignored) { }
+        }
+    }
+
+    private boolean focusLogged;
+
+    private void stopFocus(String why) {
+        if (focusDone) return;
+        focusDone = true;
+        if (focusLayout != null) scroller.getViewTreeObserver().removeOnGlobalLayoutListener(focusLayout);
+        focusLayout = null;
+        scroller.setOnTouchListener(null);
+        Log.i(TAG, "browse.scroll-to-resume stop " + why);
     }
 
     /** Right of a collection's cover: its by-line, a book's progress, the primary, then the icons and ⋮. */

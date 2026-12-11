@@ -29,7 +29,7 @@ public class ItemPageTest {
 
     @Test public void everySpaceIsOnThe4dpGrid() {
         for (int dp : new int[] { ItemPage.MARGIN_DP, ItemPage.GAP_IN_GROUP_DP, ItemPage.GAP_BETWEEN_GROUPS_DP, ItemPage.GAP_BUTTONS_DP,
-                ItemPage.TARGET_DP, ItemPage.PRIMARY_DP, ItemPage.ROW_DP, ItemPage.PROGRESS_DP, ItemPage.THUMB_RADIUS_DP, ItemPage.POSTER_W_DP }) {
+                ItemPage.TARGET_DP, ItemPage.PRIMARY_DP, ItemPage.PROGRESS_DP, ItemPage.THUMB_RADIUS_DP, ItemPage.POSTER_W_DP }) {
             assertEquals(dp + " dp", 0, dp % 4);
         }
     }
@@ -173,13 +173,33 @@ public class ItemPageTest {
         assertEquals("See all", ItemPage.seeAll(0));
     }
 
-    @Test public void aRowSaysItsNumberAndTitleAndItsLengthOrState() {
+    @Test public void aRowsTextIsItsNumberAndTitleOnly() {
         assertEquals("12. The Goal", ItemPage.rowTitle(12, "The Goal"));
         assertEquals("The Goal", ItemPage.rowTitle(0, "The Goal"));
-        assertEquals("32 min", ItemPage.rowState(1925, 0, false));
-        assertEquals("18 min left", ItemPage.rowState(1925, 860, false));
-        assertEquals("Watched", ItemPage.rowState(1925, 860, true));
-        assertEquals("", ItemPage.rowState(0, 0, false));
+    }
+
+    @Test public void aRowsLengthOrStateIsABadgeOnItsStill() {
+        assertEquals("32 min", ItemPage.badge(1925, 0, false));
+        assertEquals("18 min left", ItemPage.badge(1925, 860, false));
+        assertEquals("watched: a check and its length", "\u2713 32 min", ItemPage.badge(1925, 860, true));
+        assertEquals("\u2713", ItemPage.badge(0, 0, true));
+        assertEquals("nothing to say: no badge", "", ItemPage.badge(0, 0, false));
+    }
+
+    @Test public void talkBackReadsTheRowsTitleThenItsStateInWords() {
+        assertEquals("12. The Goal, 5 minutes left", ItemPage.rowSpoken("12. The Goal", 1925, 1617, false));
+        assertEquals("12. The Goal, 32 minutes", ItemPage.rowSpoken("12. The Goal", 1925, 0, false));
+        assertEquals("12. The Goal, watched, 32 minutes", ItemPage.rowSpoken("12. The Goal", 1925, 0, true));
+        assertEquals("1. Intro, 1 hour 2 minutes", ItemPage.rowSpoken("1. Intro", 3720, 0, false));
+        assertEquals("1. Intro, 1 minute", ItemPage.rowSpoken("1. Intro", 50, 0, false));
+        assertEquals("1. Intro", ItemPage.rowSpoken("1. Intro", 0, 0, false));
+    }
+
+    @Test public void aRowIsItsStillAndItsPadding() {
+        assertEquals(ItemPage.THUMB_H_DP + 2 * ItemPage.ROW_PAD_DP, ItemPage.ROW_DP);
+        assertEquals(16f / 9f, ItemPage.THUMB_W_DP / (float) ItemPage.THUMB_H_DP, 0.01f);
+        assertEquals(12, ItemPage.BADGE_SP);
+        assertEquals(4, ItemPage.BADGE_INSET_DP);
     }
 
     // ── the neighbour window ──
@@ -307,16 +327,41 @@ public class ItemPageTest {
         assertEquals(8, ItemPage.TOP_GAP_DP);
     }
 
-    @Test public void theHeaderBlockFromTheBarToTheButtonsFootIsAtMost230dp() {
+    @Test public void theHeaderBlockIsThePosterThenTheButtonAtMost230dp() {
         assertEquals(8 + 144 + 16 + 52, ItemPage.headerBlockDp(true, 1, 1));
-        assertTrue(ItemPage.headerBlockDp(true, 2, 2) <= 230);
-        assertTrue("even a four-line title", ItemPage.headerBlockDp(true, ItemPage.TITLE_LINES, 2) <= 230);
-        assertTrue("no poster: the words and the button alone", ItemPage.headerBlockDp(false, 2, 1) < ItemPage.headerBlockDp(true, 2, 1));
+        assertEquals("a long title and facts still beside the poster", 8 + 144 + 16 + 52, ItemPage.headerBlockDp(true, 2, 2));
+        assertTrue(ItemPage.headerBlockDp(true, ItemPage.TITLE_LINES, 2) <= 230);
+    }
+
+    @Test public void withNoPosterTheWordsAndTheButtonStack() {
+        assertEquals(8 + 28 + 4 + 18 + 16 + 52, ItemPage.headerBlockDp(false, 1, 1));
+    }
+
+    @Test public void theDescriptionFillsTheRoomBesideThePoster() {
+        // Beside a 144 dp poster: a title line (28), its gap (4), a facts line (18), the description's gap (8): 86 dp left, four 20 dp lines.
+        assertEquals(4, ItemPage.besideLines(144, 28 + 4 + 18 + 8, 20));
+        assertEquals("a two-line title leaves two", 2, ItemPage.besideLines(144, 56 + 4 + 18 + 8, 20));
+        assertEquals("no room: none", 0, ItemPage.besideLines(100, 120, 20));
+        assertEquals("no line height known yet", 0, ItemPage.besideLines(144, 50, 0));
+    }
+
+    // ── the scroll to the resumed episode ──
+
+    @Test public void theResumedRowSitsAThirdDownTheViewport() {
+        // Row at 1400 px in the column, a 1800 px viewport: scrolled to 800, the row's top at 600 (a third).
+        assertEquals(800, ItemPage.scrollTarget(1400, 1800, 5000));
+    }
+
+    @Test public void theScrollNeverPassesEitherEnd() {
+        assertEquals("a row already in the first third: no scroll", 0, ItemPage.scrollTarget(400, 1800, 5000));
+        assertEquals("near the end: as far as the page goes", 1200, ItemPage.scrollTarget(3000, 1800, 1200));
+        assertEquals("no room to scroll", 0, ItemPage.scrollTarget(1400, 1800, 0));
     }
 
     @Test public void noGapBetweenSectionsIsOver16dp() {
         for (int gap : ItemPage.sectionGapsDp()) assertTrue(gap + " dp", gap <= 16);
         assertEquals("the list follows the description at the group gap", 16, ItemPage.LIST_GAP_DP);
+        assertTrue("the Episodes label to the first row's still", ItemPage.LABEL_TO_ROW_DP <= 8);
     }
 
     @Test public void theDescriptionIsTwoLinesAndItsTextBlockIsTheMoreTarget() {

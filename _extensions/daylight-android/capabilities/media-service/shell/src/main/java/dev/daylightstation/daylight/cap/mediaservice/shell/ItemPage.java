@@ -63,6 +63,31 @@ final class ItemPage {
     static final int DESCRIPTION_PAD_DP = 4;
     /** The list's 13 sp "Episodes" label with its 4 dp under it. */
     static final int LIST_LABEL_DP = FACTS_LINE_DP + 4;
+    /** A list row's own padding above its still. */
+    static final int ROW_PAD_DP = 4;
+    /** From the "Episodes" label to the first row's still: its 4 dp and the row's own 4 dp. */
+    static final int LABEL_TO_ROW_DP = LIST_LABEL_DP - FACTS_LINE_DP + ROW_PAD_DP;
+    /** From the facts to the description beside a poster. */
+    static final int BESIDE_GAP_DP = 8;
+
+    /**
+     * How many description lines fit beside the poster: the column's height ({@code columnPx}, the
+     * poster's) less what the title, the facts and the gap above the description take ({@code usedPx}),
+     * in lines of {@code linePx}. 0 when none fits or the line is not known yet. Any unit.
+     */
+    static int besideLines(int columnPx, int usedPx, int linePx) {
+        if (linePx <= 0) return 0;
+        return Math.max(0, (columnPx - usedPx) / linePx);
+    }
+
+    /**
+     * Where the page scrolls on open so the resumed row's top sits a third down the viewport: never above
+     * the top (a row already in the first third stays put) nor past the end ({@code maxScroll}). Pixels.
+     */
+    static int scrollTarget(int rowTop, int viewport, int maxScroll) {
+        int y = rowTop - viewport / 3;
+        return Math.max(0, Math.min(Math.max(0, maxScroll), y));
+    }
 
     /**
      * The header block, from the bar to the button's foot: the top gap, the poster beside its words (or the
@@ -70,7 +95,8 @@ final class ItemPage {
      */
     static int headerBlockDp(boolean poster, int titleLines, int factsLines) {
         int words = titleLines * TITLE_LINE_DP + GAP_IN_GROUP_DP + factsLines * FACTS_LINE_DP;
-        return TOP_GAP_DP + (poster ? Math.max(POSTER_H_DP, words) : words) + GAP_BETWEEN_GROUPS_DP + PRIMARY_DP;
+        // Beside a poster the words (and the description in the room left) never pass its foot.
+        return TOP_GAP_DP + (poster ? POSTER_H_DP : words) + GAP_BETWEEN_GROUPS_DP + PRIMARY_DP;
     }
 
     /** What the page adds to the window's own side margin so its rows sit at {@link #MARGIN_DP}. */
@@ -82,8 +108,12 @@ final class ItemPage {
     static final int TARGET_DP = 48;
     /** The primary button's height, and Play on…'s side (a square). */
     static final int PRIMARY_DP = 52;
-    /** A row of the course list, at least. */
-    static final int ROW_DP = 64;
+    /** A row of an episode list: its still and its padding (62 dp; the still's 16:9 sets it, not the grid). */
+    static final int ROW_DP = 54 + 2 * 4;
+    /** The badge on a row's still: its length or state, 12 sp, 4 dp in from the corner, 4 dp corners. */
+    static final int BADGE_SP = 12, BADGE_INSET_DP = 4, BADGE_RADIUS_DP = 4;
+    /** The badge's fill: black at 65 %. */
+    static final int BADGE_FILL = 0xA6000000;
 
     // ── the art ──
 
@@ -216,11 +246,39 @@ final class ItemPage {
         return out.toString();
     }
 
-    /** A course row's second line: "32 min", "18 min left", "Watched"; "" for none. */
-    static String rowState(long durationSec, long resumeSec, boolean watched) {
-        if (watched) return "Watched";
+    /** The badge on an episode row's still: "32 min", "18 min left", "✓ 32 min" when watched; "" for none. */
+    static String badge(long durationSec, long resumeSec, boolean watched) {
+        if (watched) {
+            String l = length(durationSec);
+            return l.isEmpty() ? "\u2713" : "\u2713 " + l;
+        }
         if (resumeSec > 0 && durationSec > resumeSec) return left(resumeSec, durationSec);
         return length(durationSec);
+    }
+
+    /** What TalkBack reads for an episode row: "12. Title, 5 minutes left", "…, watched, 32 minutes". */
+    static String rowSpoken(String rowTitle, long durationSec, long resumeSec, boolean watched) {
+        String name = rowTitle == null ? "" : rowTitle;
+        String state;
+        if (watched) {
+            String l = spokenLength(durationSec);
+            state = l.isEmpty() ? "watched" : "watched, " + l;
+        } else if (resumeSec > 0 && durationSec > resumeSec) {
+            state = spokenLength(durationSec - resumeSec) + " left";
+        } else {
+            state = spokenLength(durationSec);
+        }
+        return state.isEmpty() ? name : name + ", " + state;
+    }
+
+    /** "32 minutes", "1 hour 2 minutes", "1 minute" (the badge's rounding, in words); "" for no length. */
+    static String spokenLength(long sec) {
+        if (sec <= 0) return "";
+        long minutes = Math.max(1, (sec + 30) / 60);
+        long h = minutes / 60, m = minutes % 60;
+        String hs = h == 0 ? "" : h + (h == 1 ? " hour" : " hours");
+        String ms = m == 0 ? "" : m + (m == 1 ? " minute" : " minutes");
+        return hs.isEmpty() ? ms : ms.isEmpty() ? hs : hs + " " + ms;
     }
 
     /** "12. Title", or the title alone when there is no number. */
