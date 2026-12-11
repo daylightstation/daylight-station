@@ -5,6 +5,7 @@ import { validateCommandEnvelope } from '@shared-contracts/media/envelopes.mjs';
 import { resolveBriefMode } from '@shared-contracts/media/playerFeatures.mjs';
 import { deliverPress } from '../input/deliverPress.js';
 import { pickMoveParams } from '@shared-contracts/media/move.mjs';
+import { reportActivity } from '../../../../frontend/src/lib/kioskBridge.js';
 
 let _logger;
 function logger() {
@@ -95,6 +96,10 @@ export function useScreenCommands(wsConfig, actionBus, screenId, controls = null
 
     const { command, commandId, params = {} } = data;
     const origin = data.origin;
+    // A command for this screen is activity: the Android kiosk does not close
+    // an idle window that is being told to do something (a move silences the
+    // screen while the new item loads). No-op outside the Android WebView.
+    reportActivity('command', true);
     const withOrigin = (payload) => (origin ? { ...payload, origin } : payload);
     const ctl = controlsRef.current;
 

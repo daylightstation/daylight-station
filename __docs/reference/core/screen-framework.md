@@ -516,6 +516,16 @@ paused. Pressing Play here, closing the player (Back) or Home ends the move on t
 a `moveId` counts only when it is live (not a replay) and about the same item. A
 phone can also release the source itself with an `input` `home`.
 
+**Android kiosk idle close.** A kiosk window with `webview.closeIdleSec` closed
+itself mid-move on 2026-12-11: the receiving tablet was silent while the new item
+loaded, so nothing counted as activity. The page now tells the app through
+`daylight.activity(kind, on)` (`reportActivity`, `frontend/src/lib/kioskBridge.js`;
+only the Android WebView has it, elsewhere it does nothing): `command` for every
+screen command this screen takes (`useScreenCommands`), `move` on from the card
+(or "Playing on") until the first frame, the timeout, the release or the end of
+the move, said again for each new move (the app holds it at most 2 min), and
+`media` on the first frame. See `__docs/reference/android/kiosk.md` (page bridge).
+
 **Logs** (component `screen-move`, all with `moveId`): `move.received`,
 `move.old-cleared` (`ms` from receipt until the old media left the page; `remaining`
 if some was still there after 5 s), `move.fetch-done` (`ms`, from the Player's

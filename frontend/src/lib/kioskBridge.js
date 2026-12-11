@@ -559,6 +559,32 @@ export function pinMedia({ contentId, label } = {}) {
   return result;
 }
 
+const ACTIVITY_KINDS = new Set(['command', 'move', 'media']);
+
+/**
+ * Tell the Android app hosting this page that something is happening in it, so
+ * an idle window (`webview.closeIdleSec`) is not closed: `command` (a screen
+ * command came in), `move` (on: a move began; off: it ended; the app holds it
+ * at most 2 min), `media` (media started). Only the Android WebView has
+ * `daylight.activity`; anywhere else, or when the call throws, this answers
+ * false and does nothing. Never throws, does not log (it runs on every command).
+ * See __docs/reference/android/kiosk.md (page bridge).
+ *
+ * @param {'command'|'move'|'media'} kind
+ * @param {boolean} [on=true]
+ * @returns {boolean} true when the app took it
+ */
+export function reportActivity(kind, on = true) {
+  if (!ACTIVITY_KINDS.has(kind)) return false;
+  const activity = daylightMember('activity');
+  if (!activity) return false;
+  try {
+    return activity(kind, on !== false) === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Schedule dismiss after an app launch.
  * Auto-dismisses after a delay + registers onResume as backup.
