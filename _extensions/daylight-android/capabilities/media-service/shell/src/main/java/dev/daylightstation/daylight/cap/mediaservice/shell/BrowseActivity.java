@@ -2158,7 +2158,7 @@ public final class BrowseActivity extends Activity {
     }
 
     /** Pictures with any baked-in frame cut away (FrameTrim), by URL: a redraw of the page uses the same one at once. */
-    private static final android.util.LruCache<String, Bitmap> TRIMMED = new android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
+    static final android.util.LruCache<String, Bitmap> TRIMMED = new android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
         @Override protected int sizeOf(String key, Bitmap value) { return Math.max(1, value.getAllocationByteCount()); }
     };
 
@@ -2312,26 +2312,12 @@ public final class BrowseActivity extends Activity {
             View divider = new View(this);
             divider.setBackgroundColor(DaylightTheme.withAlpha(ink, 0x33));
             pill.addView(divider, new LinearLayout.LayoutParams(dp(PlayButton.DIVIDER_DP), -1));
-            right = new LinearLayout(this);
-            right.setGravity(Gravity.CENTER);
-            right.setMinimumWidth(dp(PlayButton.CHIP_MIN_DP));
-            right.setBackground(t.pressable(new android.graphics.drawable.ColorDrawable(
-                    dev.daylightstation.daylight.shellkit.ThemeColors.mix(fill, 0xff000000, 0.14))));
-            right.setPaddingRelative(dp(PlayButton.CHIP_PAD_DP), 0, dp(PlayButton.CHIP_PAD_DP), 0);
-            icon = new ImageView(this);
-            icon.setImageTintList(ColorStateList.valueOf(ink));
-            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            right.addView(icon, new LinearLayout.LayoutParams(dp(PlayButton.ICON_DP), dp(PlayButton.ICON_DP)));
-            name = sp(t.text(this, "", Type.LABEL, ink, true), ItemPage.META_SP);
-            name.setSingleLine(true);
-            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(-2, -2);
-            nameLp.setMarginStart(dp(PlayButton.ICON_GAP_DP));
-            right.addView(name, nameLp);
-            TextView caret = sp(t.text(this, "▾", Type.LABEL, ink, false), ItemPage.SECONDARY_SP);
-            caret.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            caret.setGravity(Gravity.CENTER);
-            right.addView(caret, new LinearLayout.LayoutParams(dp(PlayButton.CARET_DP), -2));
-            UiTelemetry.tag(right, "browse.play_target");
+            // The one device chip (WhereChip): Now playing's view switcher and its WHERE are the same component.
+            WhereChip where = WhereChip.build(this, t, ink, new android.graphics.drawable.ColorDrawable(
+                    dev.daylightstation.daylight.shellkit.ThemeColors.mix(fill, 0xff000000, 0.14)), "browse.play_target");
+            right = where.root;
+            icon = where.icon;
+            name = where.name;
             pill.addView(right, new LinearLayout.LayoutParams(-2, -1));
         }
         box.addView(pill, new LinearLayout.LayoutParams(-1, dp(ItemPage.PRIMARY_DP)));
@@ -2875,28 +2861,14 @@ public final class BrowseActivity extends Activity {
         row.setMinimumHeight(dp(poster ? ItemPage.SEASON_ROW_DP : ItemPage.ROW_DP));
         row.setPaddingRelative(startPad, dp(ItemPage.ROW_PAD_DP), startPad, dp(ItemPage.ROW_PAD_DP));
         int w = poster ? ItemPage.POSTER_ROW_W_DP : ItemPage.THUMB_W_DP, h = poster ? ItemPage.POSTER_ROW_H_DP : ItemPage.THUMB_H_DP;
-        android.widget.FrameLayout still = new android.widget.FrameLayout(this);
-        still.setBackground(DaylightTheme.round(t.surface, dp(ItemPage.THUMB_RADIUS_DP)));
-        still.setClipToOutline(true);
-        still.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         ImageView thumb = new ImageView(this);
-        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        still.addView(thumb, new android.widget.FrameLayout.LayoutParams(-1, -1));
         boolean watched = n.optBoolean("watched");
         long dur = n.optLong("durationSec", 0), resume = n.optLong("resumeSec", 0);
         int number = ItemPage.episodeOf(n);
         float done = poster ? (watched ? 1f : 0f) : ItemPage.progress(resume, dur, watched);
-        if (done > 0) {
-            View track = new View(this);
-            track.setBackgroundColor(DaylightTheme.withAlpha(0xffffffff, 0x4d));
-            still.addView(track, new android.widget.FrameLayout.LayoutParams(-1, dp(ItemPage.THUMB_PROGRESS_DP), Gravity.BOTTOM));
-            View fill = new View(this);
-            fill.setBackgroundColor(t.primary);
-            still.addView(fill, new android.widget.FrameLayout.LayoutParams(Math.round(dp(w) * done), dp(ItemPage.THUMB_PROGRESS_DP), Gravity.BOTTOM | Gravity.START));
-        }
         String corner = poster ? ItemPage.seasonBadge(n.optInt("trackCount", 0), watched) : ItemPage.badge(dur, resume, watched);
-        if (!corner.isEmpty()) still.addView(badge(corner), badgeAt(Gravity.BOTTOM | Gravity.END));
-        if (!poster && number > 0) still.addView(badge(String.valueOf(number)), badgeAt(Gravity.TOP | Gravity.START));
+        // The still is EpisodeRow's (the queue draws the same one): badges, corners, the place along its foot.
+        android.widget.FrameLayout still = EpisodeRow.still(this, t, w, done, corner, poster ? 0 : number, thumb);
         row.addView(still, new LinearLayout.LayoutParams(dp(w), dp(h)));
         if (poster) loadCover(thumb, n.optString("artUrl", ""), 156);
         else loadTrimmed(thumb, n.optString("artUrl", ""), 288, null);
@@ -2978,22 +2950,9 @@ public final class BrowseActivity extends Activity {
     }
 
     /** A picture's badge: 12 sp white on black at 65 %, 4 dp corners. */
-    private TextView badge(String words) {
-        TextView badge = sp(t.text(this, words, Type.LABEL, 0xffffffff, false), ItemPage.BADGE_SP);
-        badge.setBackground(DaylightTheme.round(ItemPage.BADGE_FILL, dp(ItemPage.BADGE_RADIUS_DP)));
-        badge.setPadding(dp(4), 0, dp(4), 0);
-        badge.setMaxLines(1);
-        badge.setIncludeFontPadding(false);
-        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        return badge;
-    }
+    private TextView badge(String words) { return EpisodeRow.badge(this, t, words); }
 
-    private android.widget.FrameLayout.LayoutParams badgeAt(int gravity) {
-        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(-2, -2, gravity);
-        int in = dp(ItemPage.BADGE_INSET_DP);
-        lp.setMargins(in, in, in, in);
-        return lp;
-    }
+    private android.widget.FrameLayout.LayoutParams badgeAt(int gravity) { return EpisodeRow.badgeAt(this, gravity); }
 
     /** Asks home, once per item, the speed it remembers for {@code cid}'s course (the playback settings layer). */
     private void askRate(String cid) {

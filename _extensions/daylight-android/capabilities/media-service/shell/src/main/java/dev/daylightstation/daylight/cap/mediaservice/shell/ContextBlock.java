@@ -53,6 +53,33 @@ final class ContextBlock {
     /** Between the place and the season. */
     static final String SEPARATOR = " · ";
 
+    /** The two lines of an episode's block that may open a page. */
+    enum Line { COURSE, EPISODE }
+
+    /** Where a tap on a line goes: the show's page, the season's page, or nowhere. */
+    enum Opens { SHOW, SEASON, NONE }
+
+    /** Where a tap on {@code line} goes. The one rule for the mark and the handler alike. */
+    Opens tap(Line line) {
+        if (line == Line.COURSE) return courseOpens ? Opens.SHOW : Opens.NONE;
+        return seasonOpens ? Opens.SEASON : Opens.NONE;
+    }
+
+    /** Whether {@code line} shows " ›": exactly when a tap on it opens a page (no mark on a line that opens nothing). */
+    boolean marked(Line line) { return tap(line) != Opens.NONE; }
+
+    /** The mark after a line that opens a page. */
+    static final String MARK = " \u203a";
+
+    /**
+     * {@code words} without a trailing mark: a line left from an item that opened a page, shown while the next
+     * one starts (when no block decides its taps), must not promise a page it cannot open.
+     */
+    static String unmarked(CharSequence words) {
+        String w = words == null ? "" : words.toString();
+        return w.endsWith(MARK) ? w.substring(0, w.length() - MARK.length()) : w;
+    }
+
     private static String first(String... words) {
         for (String w : words) if (w != null && !w.trim().isEmpty()) return w.trim();
         return "";

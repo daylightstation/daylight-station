@@ -57,4 +57,42 @@ public class ContextBlockTest {
         assertFalse(ContextBlock.of(null, ShowContext.NONE, "Someone").episode());
         assertTrue(b.episode());
     }
+
+    /**
+     * Every line that shows › opens a page (phone 366: the course and season chevrons were reported dead).
+     * The mark and the tap read one rule (ContextBlock.tap), and the activity's two handlers go through it to
+     * openContext; a line left over from the last item loses its mark while no block decides its taps.
+     */
+    @Test public void everyMarkedLineNavigates() throws Exception {
+        String[] contexts = { "{\"showId\":\"plex:800\",\"seasonId\":\"plex:801\",\"showTitle\":\"Sample Courses\",\"seasonTitle\":\"Talking With Kids\"}",
+                "{\"showId\":\"plex:800\"}", "{\"seasonId\":\"plex:801\",\"seasonTitle\":\"Year One\"}", "{}" };
+        String[] series = { SERIES, null, "{\"season\":{\"number\":2},\"episode\":{\"number\":4}}" };
+        int marked = 0;
+        for (String c : contexts) for (String sr : series) for (String by : new String[] { "", "Someone" }) {
+            ShowContext ctx = c.equals("{}") ? ShowContext.NONE : ctx(c);
+            ContextBlock b = ContextBlock.of(sr == null ? null : SeriesLine.parse(sr), ctx, by);
+            for (ContextBlock.Line line : ContextBlock.Line.values()) {
+                if (!b.marked(line)) { assertEquals(ContextBlock.Opens.NONE, b.tap(line)); continue; }
+                marked++;
+                ContextBlock.Opens to = b.tap(line);
+                assertEquals(line == ContextBlock.Line.COURSE ? ContextBlock.Opens.SHOW : ContextBlock.Opens.SEASON, to);
+                // The page it opens has an id to open.
+                assertFalse(c + " " + line, (to == ContextBlock.Opens.SHOW ? ctx.showId : ctx.seasonId).isEmpty());
+            }
+        }
+        assertTrue("the fixtures mark some lines", marked > 4);
+        assertEquals("Finlayson-Fife Courses", ContextBlock.unmarked("Finlayson-Fife Courses" + ContextBlock.MARK));
+        assertEquals("Episode 12 of 31", ContextBlock.unmarked("Episode 12 of 31"));
+    }
+
+    /** The activity's handlers: each line's click goes through the block's tap to openContext, never to nothing. */
+    @Test public void theHandlersOpenThePages() throws Exception {
+        String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/NowPlayingActivity.java")), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(src.contains("artistLine.setOnClickListener(v -> tapLine(ContextBlock.Line.COURSE, artistLine, \"artists\"))"));
+        assertTrue(src.contains("albumLine.setOnClickListener(v -> tapLine(ContextBlock.Line.EPISODE, albumLine, \"albums\"))"));
+        assertTrue("the mark is the block's", src.contains("b.marked(ContextBlock.Line.COURSE)") && src.contains("b.marked(ContextBlock.Line.EPISODE)"));
+        assertTrue(src.contains("case SHOW: openContext(false)") && src.contains("case SEASON: openContext(true)"));
+        assertFalse("no hand-made mark", src.contains("b.append(\" \\u203a\")"));
+    }
 }

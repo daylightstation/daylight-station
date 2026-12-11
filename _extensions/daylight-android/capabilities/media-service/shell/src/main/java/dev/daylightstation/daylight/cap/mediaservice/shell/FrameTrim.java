@@ -64,6 +64,32 @@ final class FrameTrim {
         return new int[] { x, y, Math.max(1, Math.min(fullW, x2) - x), Math.max(1, Math.min(fullH, y2) - y) };
     }
 
+    /** {@code box} (from {@link #inner} on a w × h copy) as shares of the frame: {left, top, right, bottom}, 0 to 1. */
+    static float[] share(int[] box, int w, int h) {
+        if (box == null || w <= 0 || h <= 0) return null;
+        return new float[] { box[0] / (float) w, box[1] / (float) h, box[2] / (float) w, box[3] / (float) h };
+    }
+
+    /**
+     * Where a live video's surface goes inside its box so the picture fills the box edge to edge, as
+     * {left, top, width, height} in px relative to the box (left and top at or below 0: the surface is larger
+     * than the box and the box clips it). {@code frameRatio} is the frame's height over its width; {@code window}
+     * the picture inside a baked-in border as shares ({@link #share}), or null for the whole frame. The window
+     * is scaled to cover the box (centre crop), never stretched: the surface keeps the frame's shape.
+     */
+    static int[] cover(int boxW, int boxH, float frameRatio, float[] window) {
+        if (boxW <= 0 || boxH <= 0 || !(frameRatio > 0)) return new int[] { 0, 0, Math.max(0, boxW), Math.max(0, boxH) };
+        float l = 0, t = 0, r = 1, b = 1;
+        if (window != null && window.length == 4 && window[2] > window[0] && window[3] > window[1]) {
+            l = window[0]; t = window[1]; r = window[2]; b = window[3];
+        }
+        double sw = Math.max(boxW / (double) (r - l), boxH / ((b - t) * (double) frameRatio));
+        double sh = sw * frameRatio;
+        long width = Math.round(Math.ceil(sw - 1e-6)), height = Math.round(Math.ceil(sh - 1e-6));
+        long left = Math.round(boxW / 2.0 - (l + r) / 2.0 * sw), top = Math.round(boxH / 2.0 - (t + b) / 2.0 * sh);
+        return new int[] { (int) left, (int) top, (int) width, (int) height };
+    }
+
     private static boolean rowIs(int[] px, int w, int y, int ref) {
         for (int x = 0; x < w; x++) if (!near(px[y * w + x], ref)) return false;
         return true;

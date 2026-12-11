@@ -1,6 +1,7 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 import android.app.Activity;
+import android.graphics.Bitmap;
 import android.content.res.ColorStateList;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -73,7 +74,9 @@ final class QueueStage {
 
     private final LinearLayout root;
     private final TextView title, status;
-    private final ImageButton more;
+    private final ImageButton more, back;
+    /** ‹: back to the player (Now playing closes the queue stage). */
+    private Runnable onClose;
     private final ListView list;
     private final View dropLine;
     private final Adapter adapter = new Adapter();
@@ -87,12 +90,6 @@ final class QueueStage {
     private final Map<String, Boolean> offlineMemo = new HashMap<>();
     private boolean online = true;
 
-    /** Now playing's Move to… (the picker, then QueueVerbs.handOff), or null for none. */
-    private Runnable moveTo;
-
-    /** The ⋮'s Move to…: offered while this phone plays (DeviceSurface.moveOffered). */
-    void onMoveTo(Runnable move) { this.moveTo = move; }
-
     QueueStage(Activity activity, Supplier<DaylightTheme> theme) {
         this.activity = activity;
         this.theme = theme;
@@ -102,9 +99,18 @@ final class QueueStage {
         root.setOrientation(LinearLayout.VERTICAL);
         // Now playing lays the queue into the page margin by a flat item's padding: the heading,
         // the status and the section lines take that padding, the rows are flat ListItems.
+        // One header (2026-12-11): ‹ Queue and its ⋮. The player's header (its view switcher) is not over it:
+        // the queue is the page while it is open, and Back or ‹ returns to the player.
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPaddingRelative(dp(ListItem.FLAT_INSET_DP), 0, dp(ListItem.FLAT_INSET_DP - Space.M), 0);
+        head.setPaddingRelative(dp(ListItem.FLAT_INSET_DP - Space.M), 0, dp(ListItem.FLAT_INSET_DP - Space.M), 0);
+        back = new ImageButton(activity);
+        back.setImageResource(R.drawable.daylight_np_back);
+        back.setBackground(t.pressable(null));
+        back.setContentDescription("Back to Now playing");
+        UiTelemetry.tag(back, "queue.back");
+        back.setOnClickListener(v -> { if (onClose != null) onClose.run(); });
+        head.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         title = t.text(activity, "Queue", Type.TITLE, t.ink, true);
         if (android.os.Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);   // API 28+; minSdk is 26
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -139,6 +145,9 @@ final class QueueStage {
 
     View view() { return root; }
 
+    /** ‹ in the queue's header: back to the player. */
+    void onClose(Runnable close) { this.onClose = close; }
+
     /** The list shows its first row at the top: a swipe down there may close Now playing. */
     boolean atTop() { return !list.canScrollVertically(-1); }
 
@@ -161,7 +170,8 @@ final class QueueStage {
         DaylightTheme t = theme.get();
         title.setTextColor(t.ink);
         status.setTextColor(t.inkMuted);
-        more.setImageTintList(ColorStateList.valueOf(t.inkMuted));
+        more.setImageTintList(ColorStateList.valueOf(t.ink));
+        back.setImageTintList(ColorStateList.valueOf(t.ink));
         dropLine.setBackgroundColor(t.primary);
     }
 
@@ -201,18 +211,17 @@ final class QueueStage {
         int count = c == null ? 0 : c.getMediaItemCount();
         int now = c == null ? -1 : c.getCurrentMediaItemIndex();
         if (count == 0 || now < 0) return out;
-        out.add(new Row(Kind.HEADER, Region.NOW, now, 1, "Now playing", 0));
-        out.add(new Row(Kind.ITEM, Region.NOW, now, 1, "", 0));
+        // What plays now is the strip under the queue, not a row (QueueRows).
         if (now + 1 < count) out.add(new Row(Kind.HEADER, Region.SOURCE, now + 1, count - now - 1, "Up next", 0));
         for (int i = now + 1; i < count; i++) out.add(new Row(Kind.ITEM, Region.SOURCE, i, 1, "", 0));
         return out;
     }
 
-    /** Opening the queue: Now playing in view (only then; it never jumps while open). */
+    /** Opening the queue: what comes next in view, History above it (only then; it never jumps while open). */
     void scrollToNow() {
         for (int i = 0; i < rows.size(); i++) {
             Row r = rows.get(i);
-            if (r.kind == Kind.HEADER && r.region == Region.NOW) {
+            if (r.kind == Kind.HEADER && r.region != Region.HISTORY) {
                 final int at = i;
                 list.post(() -> list.setSelectionFromTop(at, dp(8)));
                 return;
@@ -260,13 +269,19 @@ final class QueueStage {
         }
     }
 
+    /**
+     * A section's header: its name (13 sp), and on its right what is left in it, muted ("12 left · 4 h 12 min").
+     * History keeps Show/Hide; clearing what you added is the ⋮'s.
+     */
     private View header(Row r) {
         DaylightTheme t = theme.get();
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPaddingRelative(dp(ListItem.FLAT_INSET_DP), dp(r.region == Region.HISTORY ? Space.XS : Space.L),
-                dp(ListItem.FLAT_INSET_DP - Space.M), dp(Space.XS));
-        TextView h = t.text(activity, r.text, Type.LABEL, t.inkMuted, true);
+        row.setMinimumHeight(dp(r.region == Region.HISTORY ? 48 : ItemPage.LIST_HEADER_DP));
+        row.setPaddingRelative(dp(ListItem.FLAT_INSET_DP), dp(r.region == Region.HISTORY ? 0 : Space.S),
+                dp(ListItem.FLAT_INSET_DP - (r.region == Region.HISTORY ? Space.M : 0)), dp(Space.XS));
+        TextView h = t.text(activity, r.text, Type.LABEL, t.ink, true);
+        h.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, ItemPage.META_SP);
         if (android.os.Build.VERSION.SDK_INT >= 28) h.setAccessibilityHeading(true);   // API 28+; minSdk is 26
         h.setMaxLines(1);
         h.setEllipsize(TextUtils.TruncateAt.END);
@@ -277,19 +292,17 @@ final class QueueStage {
                 historyOpen = !historyOpen;
                 fill(controller, remote);
             }));
-        } else if (q != null && r.region == Region.QUEUED) {
-            row.addView(textAction("Clear queued", "queue.clear-queued", () -> {
-                QueueModel.Undo u = q.clearQueued();
-                if (u != null) QueueSnackbar.show(activity, "Cleared your queued", () -> q.undo(u, "clear"));
-                fill(controller, remote);
-            }));
-        } else if (q != null && r.region == Region.RADIO) {
-            ImageView mark = new ImageView(activity);
-            mark.setImageResource(R.drawable.daylight_q_radio);
-            mark.setImageTintList(ColorStateList.valueOf(t.inkMuted));
-            LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(dp(18), dp(18));
-            ml.setMarginEnd(dp(Space.M));
-            row.addView(mark, ml);
+        } else if (r.region != Region.NOW) {
+            long ms = 0;
+            for (int i = r.index; i < r.index + r.count; i++) ms += NodeItems.durationMs(itemAt(i), 0);
+            String sum = QueueRows.summary(r.count, ms);
+            if (!sum.isEmpty()) {
+                TextView left = t.text(activity, sum, Type.LABEL, t.inkMuted, false);
+                left.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, ItemPage.META_SP);
+                left.setMaxLines(1);
+                left.setPaddingRelative(dp(Space.M), 0, 0, 0);
+                row.addView(left);
+            }
         }
         return row;
     }
@@ -305,58 +318,70 @@ final class QueueStage {
         return b;
     }
 
+    /**
+     * A queue row is the season list's episode row (EpisodeRow): the still with its number top-left and its
+     * length bottom-right, the title in two lines beside it, the row the season list's pitch. No state glyph,
+     * no ⋮ and no handle of its own: a hold opens its sheet (Play now, Play next, Remove, Details), a swipe left
+     * removes it with Undo, and only "Added by you" has drag handles (QueueRows.draggable).
+     */
     private View item(Row r, int position) {
         DaylightTheme t = theme.get();
         MediaItem item = itemAt(r.index);
         QueueController q = queue();
-        boolean isNow = r.region == Region.NOW;
-        boolean upcoming = r.index > (q != null ? q.model().nowIndex() : controller == null ? 0 : controller.getCurrentMediaItemIndex());
-        // A flat ListItem: the state mark leading (empty for most rows, so the names line up), the
-        // name, its by-line, then the row's own controls (kept glyph, drag handle, ⋮) trailing.
-        ListItem row = new ListItem(activity, t);
-        ImageView mark = new ImageView(activity);
-        mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        if (isNow) {
-            boolean playing = controller != null && controller.isPlaying();
-            mark.setImageResource(playing ? R.drawable.daylight_np_play : R.drawable.daylight_np_pause);
-            mark.setImageTintList(ColorStateList.valueOf(t.primary));
-            mark.setContentDescription(playing ? "Playing" : "Paused");
-        } else if (r.region == Region.RADIO) {
-            mark.setImageResource(R.drawable.daylight_q_radio);
-            mark.setImageTintList(ColorStateList.valueOf(t.inkMuted));
-            mark.setContentDescription("Radio");
-        }
-        mark.setPadding(dp(2), dp(2), dp(2), dp(2));
-        row.leading(mark, 24);
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(ItemPage.ROW_DP));
+        row.setPaddingRelative(dp(ListItem.FLAT_INSET_DP), dp(ItemPage.ROW_PAD_DP), dp(ListItem.FLAT_INSET_DP - Space.M), dp(ItemPage.ROW_PAD_DP));
+        SeriesLine series = NodeItems.series(item);
+        long durSec = NodeItems.durationMs(item, 0) / 1000;
+        boolean picture = item != null && (NodeItems.isVideo(item) || series != null);
+        ImageView thumb = new ImageView(activity);
+        // A video's still is 16:9; a track's cover is square at the row's height (54 dp).
+        int w = picture ? ItemPage.THUMB_W_DP : ItemPage.THUMB_H_DP;
+        FrameLayout still = EpisodeRow.still(activity, t, w, 0f, ItemPage.badge(durSec, 0, false), series == null ? 0 : series.episode(), thumb);
+        row.addView(still, new LinearLayout.LayoutParams(dp(w), dp(ItemPage.THUMB_H_DP)));
+        loadThumb(thumb, item == null || item.mediaMetadata.artworkUri == null ? "" : item.mediaMetadata.artworkUri.toString(), picture);
         CharSequence name = item == null ? "" : item.mediaMetadata.title != null ? item.mediaMetadata.title : item.mediaId;
-        row.headline(name);
-        t.style(row.headlineView(), Type.BODY, isNow ? t.primary : t.ink, isNow);
         boolean kept = q != null && item != null && playsOffline(item);
-        boolean needsNet = q != null && !online && !kept && !isNow;
+        boolean needsNet = q != null && !online && !kept;
         CharSequence by = item == null ? null : item.mediaMetadata.artist;
         // An item of a shared playlist the service refuses: the screen skips it, so it never looks playable here.
-        boolean refused = item != null && !isNow && ShareUnavailable.has(item.mediaId);
+        boolean refused = item != null && ShareUnavailable.has(item.mediaId);
+        // Under the title only what the title does not say: a track's artist, a state. An episode's "Episode 2 of
+        // 31 · season" is not repeated on every row (its number is the badge, its season the section's name).
         String byLine = refused ? ShareUnavailable.WORDS : needsNet ? "Needs a connection" : r.region == Region.RADIO
-                ? (TextUtils.isEmpty(by) ? "Radio" : "Radio · " + by) : QueueRows.byWords(NodeItems.series(item), by);
-        // A video set to play below its best says so (the quality its collection is set to, QualityBadge).
+                ? (TextUtils.isEmpty(by) ? "Radio" : "Radio · " + by) : series != null ? "" : by == null ? "" : by.toString();
         String qualityMark = item == null ? "" : QualityBadge.queueMark(NodeItems.quality(item), NodeItems.qualityOptions(item));
         if (!qualityMark.isEmpty()) byLine = byLine.isEmpty() ? qualityMark : byLine + " · " + qualityMark;
-        if (!byLine.isEmpty()) row.supporting(byLine, 1);
-        LinearLayout controls = new LinearLayout(activity);
-        controls.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout text = new LinearLayout(activity);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.setPaddingRelative(dp(12), 0, dp(8), 0);
+        TextView title = t.text(activity, name, Type.BODY, t.ink, false);
+        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, ItemPage.SECONDARY_SP);
+        title.setMaxLines(byLine.isEmpty() ? 2 : 1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setIncludeFontPadding(false);
+        text.addView(title);
+        if (!byLine.isEmpty()) {
+            TextView sub = t.text(activity, byLine, Type.LABEL, t.inkMuted, false);
+            sub.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, ItemPage.META_SP);
+            sub.setMaxLines(1);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            sub.setPadding(0, dp(2), 0, 0);
+            text.addView(sub);
+        }
+        row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         if (kept) {
             ImageView off = new ImageView(activity);
             off.setImageResource(R.drawable.daylight_q_offline);
             off.setImageTintList(ColorStateList.valueOf(t.inkMuted));
-            off.setContentDescription("On this phone");
-            // Read with the row's words (describe, below), not as a stop of its own.
             off.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(dp(18), dp(18));
             ol.setMarginEnd(dp(Space.XS));
-            controls.addView(off, ol);
+            row.addView(off, ol);
         }
         if (needsNet || refused) row.setAlpha(0.45f);
-        if (q != null && upcoming && !isNow) {
+        if (q != null && QueueRows.draggable(r.region)) {
             ImageView handle = new ImageView(activity);
             handle.setImageResource(R.drawable.daylight_q_drag);
             handle.setImageTintList(ColorStateList.valueOf(t.inkMuted));
@@ -365,30 +390,37 @@ final class QueueStage {
             UiTelemetry.tag(handle, "queue.drag");
             handle.setOnTouchListener((v, e) -> drag(e, position, r));
             handle.setTag(R.id.daylight_np_own_drag, Boolean.TRUE);
-            controls.addView(handle, new LinearLayout.LayoutParams(dp(44), dp(48)));
+            row.addView(handle, new LinearLayout.LayoutParams(dp(44), dp(48)));
         }
-        ImageButton menu = new ImageButton(activity);
-        menu.setImageResource(R.drawable.daylight_np_more);
-        menu.setImageTintList(ColorStateList.valueOf(t.inkMuted));
-        menu.setBackground(t.pressable(null));
-        menu.setContentDescription("More for this row");
-        UiTelemetry.tag(menu, "queue.row-more");
-        menu.setOnClickListener(v -> rowSheet(r));
-        if (!isNow || q == null) controls.addView(menu, new LinearLayout.LayoutParams(dp(40), dp(48)));
-        // The handle and the ⋮ stay their own buttons to TalkBack (the row's words are one).
-        if (controls.getChildCount() > 0) row.trailingAction(controls);
+        row.setBackground(t.pressable(null));
         StringBuilder spoken = new StringBuilder();
-        if (mark.getContentDescription() != null) spoken.append(mark.getContentDescription()).append(": ");
+        if (series != null && series.episode() > 0) spoken.append(series.episode()).append(". ");
         spoken.append(name);
+        String length = QueueRows.length(durSec * 1000);
+        if (!length.isEmpty()) spoken.append(", ").append(length);
         if (!byLine.isEmpty()) spoken.append(", ").append(byLine);
         if (kept) spoken.append(", On this phone");
-        row.describe(spoken);
-        UiTelemetry.tag(row, isNow ? "queue.current" : r.region == Region.HISTORY ? "queue.history-row" : "queue.row");
+        row.setContentDescription(spoken);
+        UiTelemetry.tag(row, r.region == Region.HISTORY ? "queue.history-row" : "queue.row");
         row.setOnTouchListener(new SwipeTap(row, r));
         // TalkBack's double-tap is a click (touch goes to SwipeTap): the same as a tap on the row.
         row.setOnClickListener(v -> tap(r));
         dev.daylightstation.daylight.shellkit.MoreOptions.attach(row, String.valueOf(name), () -> rowSheet(r));
         return row;
+    }
+
+    /** A row's picture: a video's still with its baked-in frame cut away (as the season list draws it), a track's cover. */
+    private void loadThumb(ImageView into, String url, boolean still) {
+        into.setTag(url);
+        if (url.isEmpty()) { into.setImageDrawable(null); return; }
+        Bitmap hit = still ? BrowseActivity.TRIMMED.get(url) : dev.daylightstation.daylight.shellkit.PlaylistArtwork.cached(url, 162);
+        if (hit != null) { into.setImageBitmap(hit); return; }
+        io.execute(() -> {
+            Bitmap raw = dev.daylightstation.daylight.shellkit.PlaylistArtwork.load(url, still ? 288 : 162);
+            Bitmap b = raw == null || !still ? raw : BrowseActivity.trimmed(raw);
+            if (b != null && still) BrowseActivity.TRIMMED.put(url, b);
+            if (b != null) main.post(() -> { if (!activity.isDestroyed() && url.equals(into.getTag())) into.setImageBitmap(b); });
+        });
     }
 
     private View group(Row r) {
@@ -681,13 +713,22 @@ final class QueueStage {
                 .item(cover, dev.daylightstation.daylight.shellkit.CoverFace.glyphKind(NodeItems.isVideo(item), spoken ? CoverGlyph.Kind.BOOK : CoverGlyph.Kind.TRACK), name, by, r.region == Region.HISTORY ? "Played" : r.region == Region.NOW ? "Now playing" : QueueRows.header(r.region, q == null ? "" : q.model().label(), 0));
         if (q != null && r.region == Region.HISTORY) {
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_replay, "Play again", () -> q.playAgain(r.index));
-        } else if (q != null && r.region != Region.NOW && !spoken) {
+        } else if (r.region != Region.NOW) {
+            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play, "Play now", () -> tap(r));
+        }
+        if (q != null && r.region != Region.NOW && r.region != Region.HISTORY && !spoken) {
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play_next, "Play next", () -> {
                 if (q.playNextFrom(r.index)) QueueSnackbar.show(activity, "Plays next", null);
                 fill(controller, remote);
             });
         }
-        if (!remote && !spoken) {
+        SeriesLine series = NodeItems.series(item);
+        String cid = BrowseActivity.contentIdOf(item.mediaId);
+        if (series != null && !cid.isEmpty()) {
+            // Details: the episode's own page (its description, its course and season).
+            sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_open, "Details",
+                    () -> BrowseActivity.open(activity, "level", cid, "episode", name, by, cover));
+        } else if (!remote && !spoken) {
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_album, "Go to album", () -> goTo(item, "albums"));
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_person, "Go to artist", () -> goTo(item, "artists"));
         }
@@ -721,15 +762,20 @@ final class QueueStage {
         });
     }
 
-    /** The screen's ⋮: Move to… (while this phone plays), Clear all but now playing, Save as playlist. */
+    /** The screen's ⋮: Save as playlist, Clear all but now playing (moving is Now playing's WHERE, not the queue's). */
     private void openMore() {
         QueueController q = queue();
         if (q == null) return;
         ItemSheet sheet = ItemSheet.of(activity, "Queue")
                 .heading("Queue", q.model().label().isEmpty() ? "" : "Next from " + q.model().label());
-        if (moveTo != null && DeviceSurface.moveOffered(remote, q.model().nowEntry() != null))
-            sheet.row(R.drawable.daylight_np_cast, "Move to\u2026", "Another device plays it from here", moveTo);
         sheet.row(R.drawable.daylight_q_save, "Save as playlist", this::savePlaylist);
+        if (q.model().count(Region.QUEUED) > 0) {
+            sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_clear_all, "Clear " + QueueRows.ADDED.toLowerCase(java.util.Locale.ROOT), () -> {
+                QueueModel.Undo u = q.clearQueued();
+                if (u != null) QueueSnackbar.show(activity, "Cleared what you added", () -> q.undo(u, "clear"));
+                fill(controller, remote);
+            });
+        }
         if (q.model().size() > q.model().nowIndex() + 1) {
             sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_clear_all, "Clear all but now playing", () -> {
                 QueueModel.Undo u = q.clearUpcoming();

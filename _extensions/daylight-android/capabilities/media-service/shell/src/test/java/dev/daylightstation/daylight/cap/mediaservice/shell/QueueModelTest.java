@@ -144,7 +144,8 @@ public class QueueModelTest {
         List<QueueRows.Row> rows = QueueRows.build(q, true, java.util.Collections.emptySet());
         int nowRows = 0;
         for (QueueRows.Row r : rows) if (r.kind == QueueRows.Kind.ITEM && r.index == q.nowIndex()) nowRows++;
-        assertEquals(1, nowRows);
+        // What plays now is the strip's, never a row (QueueRows, 2026-12-11): least of all a second one.
+        assertEquals(0, nowRows);
     }
 
     @Test public void threePlayNextItemsPlayedThroughEachLeaveTheQueuedRegion() {

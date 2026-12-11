@@ -64,7 +64,44 @@ final class NowPlayingFrame {
     /** A screen's art: full bleed, its own shape, no taller than this (cropped to it). */
     static final int REMOTE_ART_MAX_DP = 200;
 
-    // ── the header's toggle ──
+    // ── the header: a flat row, the view switcher on the left, the D-pad toggle and More on the right ──
+
+    /**
+     * The header's controls, start to end (2026-12-11, the view and the session apart): the VIEW switcher (which
+     * device's session this phone shows: a chip, "This phone ▾" or "Office ▾"), a screen's D-pad toggle, then More
+     * (⋮). No close button (the swipe down and Back close the player), no search icon (search is More's), and no
+     * state word beside the name (the play button shows it).
+     */
+    static List<String> header(boolean pad) {
+        List<String> h = new ArrayList<>();
+        h.add("view");
+        if (pad) h.add("pad-toggle");
+        h.add("more");
+        return h;
+    }
+
+    /** The view switcher's and the WHERE chip's words: "This phone", or a screen's short name ("Office"). */
+    static String chipName(String id, String name, String shortName) {
+        if (id == null || id.isEmpty() || PlayButton.PHONE.equals(id)) return PlayButton.PHONE_NAME;
+        return PlayButton.shortName(name, shortName);
+    }
+
+    /** What TalkBack reads for the view switcher: "Showing Office Screen. Change what this shows". */
+    static String viewSpoken(String id, String name) {
+        boolean phone = id == null || id.isEmpty() || PlayButton.PHONE.equals(id);
+        return "Showing " + (phone ? "this phone" : name) + ". Change what this shows";
+    }
+
+    /** What TalkBack reads for the WHERE chip: "Playing on Office Screen. Move to another device". */
+    static String whereSpoken(String id, String name) {
+        boolean phone = id == null || id.isEmpty() || PlayButton.PHONE.equals(id);
+        return "Playing on " + (phone ? "this phone" : name) + ". Move to another device";
+    }
+
+    /** The view switcher's picker heading: a pick there only changes what this phone shows. */
+    static final String VIEW_HEADING = "Show what's playing on";
+    /** The WHERE chip's picker heading: a pick there moves the session. */
+    static final String MOVE_HEADING = "Move to\u2026";
 
     /** The header's D-pad toggle: it names the face it switches to. */
     static String padToggle(boolean padShown) { return padShown ? "Player" : "D-pad"; }
@@ -83,16 +120,30 @@ final class NowPlayingFrame {
 
     /**
      * The bottom row of a course, a book or a video: Queue (or Chapters), the speed ("2×"), the quality when
-     * the target reports one it can change, and More. Every control an icon and a short label, the same fill,
-     * even widths.
+     * the target reports one it can change, and WHERE ("Office ▾": the session's device, a tap moves it). Every
+     * control the same fill, even widths. With no session ({@code speed} and {@code where} null) there is
+     * nothing to set or move: Queue alone. More is the header's.
      */
-    static List<Control> bottomRow(boolean chapters, String speed, String quality) {
+    static List<Control> bottomRow(boolean chapters, String speed, String quality, String where) {
         List<Control> row = new ArrayList<>();
         row.add(new Control("queue", chapters ? "Chapters" : "Queue"));
-        row.add(new Control("speed", speed));
-        if (quality != null && !quality.isEmpty()) row.add(new Control("quality", quality));
-        row.add(new Control("more", "More"));
+        if (speed != null) row.add(new Control("speed", speed));
+        if (speed != null && quality != null && !quality.isEmpty()) row.add(new Control("quality", quality));
+        if (where != null) row.add(new Control("where", where + " \u25be"));
         return row;
+    }
+
+    /**
+     * More's first rows, before the rest it always held (sleep timer, keep, crossfade, stop, clear): shuffle and
+     * repeat (HOW; never for a course or a show, which play in order; music keeps them in its icon row,
+     * {@code iconRow}), Search (on the device shown), and for a screen with power, Turn off.
+     */
+    static List<String> moreRows(boolean session, boolean episode, boolean iconRow, boolean remote, boolean power) {
+        List<String> r = new ArrayList<>();
+        if (session && !episode && !iconRow) { r.add("shuffle"); r.add("repeat"); }
+        r.add("search");
+        if (remote && power) r.add("power");
+        return r;
     }
 
     // ── the kinds of item ──
@@ -125,18 +176,16 @@ final class NowPlayingFrame {
 
     /**
      * The media's box in px, {@code {width, height}}: the window's full width (no side margin), the media's own
-     * shape ({@code ratio} is height over width), no taller than {@code avail} or {@code cap} (0: none). A
-     * picture that is drawn (a cover, a still, a poster) stays full width and is cropped to the box when the
-     * height runs out, so nothing letterboxes; a live video's surface keeps its shape and narrows instead.
+     * shape ({@code ratio} is height over width), no taller than {@code avail} or {@code cap} (0: none). Short of
+     * height the box stays full width and the media is cropped to it, never letterboxed or narrowed: a drawn
+     * picture (a cover, a still, a poster) by its centre crop, a live video by its surface laid larger than the
+     * box ({@link FrameTrim#cover}). Phone 366 narrowed a live video instead, leaving 12 dp of page each side.
      */
-    static int[] mediaBox(int width, int avail, float ratio, boolean liveVideo, int cap) {
+    static int[] mediaBox(int width, int avail, float ratio, int cap) {
         int maxH = avail <= 0 ? Integer.MAX_VALUE : avail;
         if (cap > 0) maxH = Math.min(maxH, cap);
         int full = Math.round(width * ratio);
-        if (full <= maxH) return new int[] { width, full };
-        if (!liveVideo) return new int[] { width, maxH };
-        int w = Math.min(width, Math.round(maxH / ratio));
-        return new int[] { w, Math.round(w * ratio) };
+        return new int[] { width, Math.min(full, maxH) };
     }
 
     /** The fullscreen button on the video's bottom-end corner: 48 dp, 8 dp in, on a dark disc that reads on any frame. */
@@ -183,8 +232,8 @@ final class NowPlayingFrame {
             TIMES = "times", RAIL = "rail", SPEED_LINE = "speed-line", TRANSPORT = "transport",
             BOTTOM_ROW = "bottom-row", ICON_ROW = "icon-row", PAD = "pad";
 
-    /** The context block to the status line (reserved, so nothing moves when it speaks). */
-    static final int GAP_BLOCK_STATUS_DP = 8;
+    /** The context block to the bar (or the pad): nothing between them, so no band opens up there. */
+    static final int GAP_BLOCK_BAR_DP = 8;
 
     /** One row and the space above it. */
     static final class Row {
@@ -207,8 +256,10 @@ final class NowPlayingFrame {
     /**
      * Now playing's rows on this phone or a screen, top to bottom, with the space above each: the header, the
      * media straight under it (full bleed), the leftover height, then the stack anchored to the bottom of the
-     * screen for thumb reach: the context block, the status line, the bar and its times, the transport, the
-     * bottom row. Nothing opens up between the block and the bar, and nothing under the bottom row.
+     * screen for thumb reach: the context block, the bar and its times, the transport, the bottom row. The
+     * status line takes no row of the stack: it is laid over the foot of the leftover ({@link #STATUS} right
+     * after {@link #FLEX}, height 0 in the stack), so it speaks without moving anything and leaves no band
+     * between the block and the bar. Nothing under the bottom row.
      *
      * @param padShown  a screen's D-pad is up (it takes the bar, transport and bottom row's place)
      * @param volume    the target has Vol − and Vol + (shown with the D-pad only)
@@ -219,14 +270,14 @@ final class NowPlayingFrame {
         r.add(new Row(HEADER, 0));
         r.add(new Row(MEDIA, 0));
         r.add(new Row(FLEX, 0));
+        r.add(new Row(STATUS, 0));
         boolean first = true;
         for (String line : context(f)) { r.add(new Row(line, first ? GAP_IN_GROUP_DP : 0)); first = false; }
         if (volumeButtons(volume, padShown)) r.add(new Row(VOLUME, 0));
-        r.add(new Row(STATUS, GAP_BLOCK_STATUS_DP));
         if (padShown) {
-            r.add(new Row(PAD, GAP_STATUS_DP));
+            r.add(new Row(PAD, GAP_BLOCK_BAR_DP));
         } else {
-            r.add(new Row(BAR, GAP_STATUS_DP));
+            r.add(new Row(BAR, GAP_BLOCK_BAR_DP));
             r.add(new Row(TIMES, 0));
             if (mismatch) r.add(new Row(SPEED_LINE, 0));
             if (f == Face.SPOKEN) r.add(new Row(RAIL, 0));
@@ -234,6 +285,23 @@ final class NowPlayingFrame {
             r.add(new Row(f == Face.MUSIC ? ICON_ROW : BOTTOM_ROW, GAP_BETWEEN_GROUPS_DP));
         }
         return r;
+    }
+
+    /**
+     * The context block's height in px, reserved from the first frame so nothing moves when the words land: each
+     * tappable line (the course, the episode line) a 48 dp row, the title its most lines, the rest one line each.
+     * The block's words sit on its foot; what the reserve does not use joins the leftover above it.
+     */
+    static int blockPx(Face f, int titleLines, int titleLinePx, int linePx, int targetPx, boolean courseOpens, boolean seasonOpens) {
+        int h = 0;
+        for (String id : context(f)) {
+            if (TITLE.equals(id)) h += titleLines * titleLinePx;
+            else if (COURSE.equals(id) && courseOpens) h += targetPx;
+            else if (EPISODE.equals(id) && seasonOpens) h += targetPx;
+            else if (QUALITY.equals(id) || CHAPTER.equals(id)) continue;   // kept by their own rows when they are due
+            else h += linePx;
+        }
+        return h;
     }
 
     /** The rows' names alone. */

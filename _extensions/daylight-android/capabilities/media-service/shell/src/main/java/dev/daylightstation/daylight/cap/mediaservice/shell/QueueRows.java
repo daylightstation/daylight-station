@@ -9,9 +9,13 @@ import java.util.Set;
 
 /**
  * The queue screen's rows (spec §4), worked out from the model. Pure. Sections with
- * headers in play order: History (collapsed by default: "History · 12"), Now playing,
- * Queued by you (only when not empty), Next from &lt;source&gt;, Radio, then the end card.
- * A container added as one group is one row until opened; a book is one row.
+ * headers in play order: History (collapsed by default: "History · 12"), Added by you (only
+ * when not empty), Next from &lt;source&gt;, Radio, then the end card. A container added as one
+ * group is one row until opened; a book is one row.
+ *
+ * What plays now has no row (2026-12-11): the strip under the queue shows it, with its
+ * progress and play/pause, so a row for it said the same thing twice. A book keeps its one
+ * row under Now playing: its part and time left are what the strip does not say.
  */
 final class QueueRows {
     enum Kind { HEADER, ITEM, GROUP, BOOK, END }
@@ -45,13 +49,11 @@ final class QueueRows {
             if (historyOpen) for (int i = 0; i < history; i++) rows.add(new Row(Kind.ITEM, Region.HISTORY, i, 1, "", 0));
         }
         int now = m.nowIndex();
-        rows.add(new Row(Kind.HEADER, Region.NOW, now, 1, "Now playing", 0));
         if (m.sourceBook() && m.at(now).longForm) {
             // A book is one row: its parts are not rows (Chapters is on Now playing).
             int parts = 1 + m.count(Region.SOURCE);
+            rows.add(new Row(Kind.HEADER, Region.NOW, now, 1, "Now playing", 0));
             rows.add(new Row(Kind.BOOK, Region.NOW, now, parts, "", 0));
-        } else {
-            rows.add(new Row(Kind.ITEM, Region.NOW, now, 1, "", 0));
         }
         Region[] order = m.sourceLong() ? new Region[] { Region.SOURCE, Region.QUEUED, Region.RADIO }
                 : new Region[] { Region.QUEUED, Region.SOURCE, Region.RADIO };
@@ -81,11 +83,32 @@ final class QueueRows {
 
     static String header(Region r, String label, int n) {
         switch (r) {
-            case QUEUED: return "Queued by you";
+            case QUEUED: return ADDED;
             case SOURCE: return label == null || label.isEmpty() ? "Next" : "Next from " + label;
             case RADIO: return "Radio";
             default: return "";
         }
+    }
+
+    static final String ADDED = "Added by you";
+
+    /** Only what you added is reordered by hand: a course's or an album's own order is its order. */
+    static boolean draggable(Region r) { return r == Region.QUEUED; }
+
+    /** A section's summary on its right: "12 left · 4 h 12 min" ("12 left" when no length is known). */
+    static String summary(int left, long ms) {
+        if (left <= 0) return "";
+        String time = length(ms);
+        return time.isEmpty() ? left + " left" : left + " left · " + time;
+    }
+
+    /** "4 h 12 min", "38 min", "1 min" (anything under a minute); "" for none. */
+    static String length(long ms) {
+        if (ms <= 0) return "";
+        long min = Math.max(1, Math.round(ms / 60_000.0));
+        long h = min / 60, m = min % 60;
+        if (h == 0) return m + " min";
+        return m == 0 ? h + " h" : h + " h " + m + " min";
     }
 
     /**

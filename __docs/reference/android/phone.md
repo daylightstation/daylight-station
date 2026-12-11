@@ -1323,131 +1323,149 @@ the existing session command (`screen-command shuffle`: `PUT
 the row says there is nothing to shuffle. A speaker's snapshot read again between its heartbeats (the same
 `meta.updatedAt`, state, item and position) does not re-base the position (`ScreenSnapshot.sameReport`).
 
-### The frame (2026-12-11)
+### The frame (2026-12-11, second round)
 
-Now playing looks the same for every kind of item, on this phone and on a screen it controls: the media
-full bleed under the header, the context block, the status line, the bar, the transport and the bottom
-row, one margin and one type scale. Its measures are in `NowPlayingFrame` and `NowPlayingFrameTest` dumps
+Now playing looks the same for every kind of item, on this phone and on a screen it controls: a flat
+header, the media full bleed under it, the context block, the bar, the transport and the bottom row,
+one margin and one type scale. Its measures are in `NowPlayingFrame`, and `NowPlayingFrameTest` dumps
 the rows of each kind with the space above each row.
 
-- **The order, top to bottom.** The header (where it plays); the media (what it is), straight under the
-  header with no gap; the context block; the status line; the seek bar and its times; the transport;
-  the bottom row. The stack from the title to the bottom row is anchored to the bottom of the
-  screen for thumb reach; the leftover height goes between the media and the title (the media sits at
-  the top of the stage, `VideoLayout.frameGravity`). Nothing ever opens up between the details and the
-  bar, and nothing is left under the bottom row. The rows of each kind (`NowPlayingFrame.rows`):
-  - a film: header, media, leftover, +16 title, detail ("1990 · 1 h 43 min"), +8 status, +8 bar, times,
-    +16 transport, +24 bottom row (Queue · speed · Quality · More);
-  - an episode or a course: header, media, leftover, +16 course, title, episode ("Episode 2 of 31 · season"),
-    +8 status, +8 bar, times, +16 transport, +24 bottom row;
-  - music: header, media, leftover, +16 title, artist, album (year), quality, +8 status, +8 bar, times,
-    +16 transport, +24 icon row (queue, lyrics, shuffle, ⋮, repeat);
-  - a talk or a book: header, media, leftover, +16 title (the part or chapter), book, author, chapter line,
-    +8 status, +8 bar, times, chapter rail, +16 transport, +24 bottom row.
-  No gap in the stack is over 24 dp; the block is 8 dp from the status line, the status line 8 dp from
-  the bar. The status line's row is kept (nothing moves when it speaks). The bar's time scale takes no
-  room at rest: while the bar is touched it is drawn above the bar, over the status line's row, which
-  steps aside for it (`WaveformBar.onMeasure`). The chapter line and the rail keep their place only
-  while a long item's chapters are being asked for; answered with none, the place goes.
-- **The media: full bleed.** The video, the cover and any still fill the window's width edge to edge, with
-  no side margin, no rounded corners and no card or fill behind them, in a box of the media's own
-  shape (`NowPlayingFrame.mediaBox`): a cover is square, a video or its still is its measured shape.
-  The picture fills the box (centre crop), so nothing letterboxes. The media grows only to its full-bleed
-  width; short of height, a drawn picture stays full width and is cropped to a rail, and a live video
-  narrows at its own shape. A screen's art is the same, no taller than 200 dp. A stand-in glyph sits on
-  the page with no tile. In two panes the media is centred in its pane with the page's rounded corner.
-- **The fullscreen button.** 48 dp, on a dark translucent disc (black at 45 %) so it reads on a light frame,
-  at the video's bottom-end corner 8 dp in.
-- **Measures.** One horizontal margin, 20 dp, for every row but the media. Gaps on the 4 dp grid: 16 dp
-  between the media and the block and between the bar's times and the transport, 24 dp between the
-  transport and the bottom row, 8 dp from the block to the status line and from the status line to the
-  bar. Every tappable thing is at least 48 × 48 dp with 8 dp between neighbours; previous, next and
-  ±10 are 56 dp tall; play is the one 84 dp disc, the only primary action.
-- **Type.** One small scale and nothing else on the player face: the title 22 sp bold (the one primary
-  text, up to three lines for a film or an episode); the course, the episode line, a sleeve's artist and
-  album, a book's book and author, the target's name 15 sp; a film's year and length, the status line,
-  the target's state, the chapter line, the quality and the speed line 13 sp; the times 15 sp with
-  tabular figures; the bottom row's labels and the D-pad toggle 12 sp, sentence case.
-- **Alignment.** Every line is start-aligned at the 20 dp margin. There is no centred text block anywhere on
-  Now playing.
-- **The context block.** A film: its title, then its year and length ("1990 · 1 h 43 min", muted, not
-  tappable); no cast line. Music: the title, then the artist under it (never above), then the album
-  (year); the artist and the album open their pages. A talk or a book: the part or chapter, the book,
-  the author. An episode: the course (muted) over the title (bold, up to three lines, then an ellipsis),
-  then **Episode 2 of 31 · How to Talk to Kids**: the place muted, the season after it. The course line
-  and the season are tappable (see **The course and season lines**). On a screen the series block
-  comes from the snapshot's `currentItem.series` (the web player's session bridge publishes it from the
-  `/play` answer or the queue entry: `playerSessionBridge.normalizePlayableItem`), read by
-  `ScreenSnapshot` and put on the item by `ScreenPlayer.item` as the `series` extra. A screen's player
-  names the screen as the artist, so a screen's item has no by-line, and the course there comes from
-  the series block or the show's title. The block stays up in D-pad mode.
-- **Colour.** The play disc is one fixed colour, the app's accent (`daylight_primary`: #4FC99A by night,
-  #125B47 by day), with the ink that reads on it (`NowPlayingFrame.disc`, `discInk`). The page and the
-  status bar may take a subtle tint of the cover's colour, at most 12 % over the base by night (8 % by
-  day: `NowPlayingFrame.pageColor`); there is no blurred copy of the cover behind the page. The tint never
-  reaches a control: the theme is the app's own, and nothing that can be pressed takes a colour from the
-  art. `NowPlayingFrameTest` measures it: the glyph on the disc 8.2:1 by night and 8.0:1 by day; the disc
-  on the page 8.7:1 by night and 7.5:1 by day untinted, and at least 6.1:1 on the most tinted page.
-- **The times.** One row: elapsed on the left in ink ("1:06"), and on the right, muted, "−2:31", with
-  "at 2×" after it (dimmer still) only when the rate is not 1×. Elapsed is media time; the time left is
-  the media time left divided by the rate the target actually plays at (`PlayTimes`); a screen that has
-  not reported a rate says **Playback speed unconfirmed** instead. There is no axis label row: the bar
-  keeps faint ticks at round times (`TimeScale.restLabels`' places) and labels none.
-- **The transport.** With nothing after the item in the queue (and no next chapter), Next is hidden, never
-  greyed, and keeps its place so nothing in the row moves (`NowPlayingFrame.nextShown`). Previous stays:
-  it restarts the item.
-- **The speed.** "2×" in the bottom row, in the row's one style. It shows the target's
-  **actual** rate: this phone's player, or the screen's reported `config.playbackRate`, which
-  `ScreenPlayer.rateWords` publishes as the `rate` session extra (`SpeedChip.encode`: the actual
-  rate, the rate this phone asked for on that item, and whether that change is still open). When
-  the actual rate differs from the one asked for on this item, or else from the one home
-  remembers for the course (the playback settings layer, asked once per screen item:
-  `PayloadSettings.resolve`), and no change is on its way, and only then, the control's words
-  and edge turn amber and a line under the times says "Office Screen is playing at 1×. 2× is
-  saved for this course." (or "You asked for 1.5×.") with **Retry 2×**, which sends the wanted
-  rate again (`SpeedChip`).
-- **The speed picker.** A tap on the speed opens the speed sheet (0.5× to 3× in 0.05 steps, the
-  presets, unchanged) with two lines at its top: **Playing at 2×** (the target's actual rate, or
-  **Playback speed unconfirmed** from a screen that has not reported one) and **Remembered for this
-  course: 2×**, or **No speed remembered** when home's settings answer for the item is not a
-  remembered choice (`rateSource` other than `remembered`, or no answer; blank while asking).
-  Home is asked afresh each time it opens (`SpeedSteps.playingAt` / `rememberedLine`). A pick
-  applies at once and is remembered for the course: on this phone by the session's ContextSpeed
-  as before; on a screen, when the sheet closes, through `ContextSpeed.record` (the book page's
-  path), and the speed then measures the screen against it.
-- **The bottom row.** One line of even controls, each an icon and a short sentence-case label,
-  all the same quiet fill (no white pill): **Queue** (or **Chapters**), **2×**, **Quality**,
-  **More**. Quality reads Auto, a fixed rung ("480p"), Audio only, or amber "480p ↓" after an
-  automatic step down, and opens the quality sheet (`QualityChip`); ⋮ then has no Quality row
-  of its own. It is shown only where it can change: a screen does not report its quality and a
-  video that announced nothing to choose has nothing to change, so there is no Quality control
-  at all (`QualityChip.shown`) and the others share the width, never a disabled ghost. When the
-  step down happens, a short bar over the transport says **Auto switched to 480p** with **Keep
-  720p** for 6 s (`StepDownPrompt`, once per step, not for a step older than 6 s when Now
-  playing opens; the queue snackbar's bar). Keep is the sheet's Keep row
-  (`ContextQuality.ACTION_CHOOSE` `keep`), which the sheet goes on offering after the bar has
-  gone. A book has no Quality (Queue, Speed, More). Music keeps its icon row (queue, lyrics,
-  shuffle, ⋮, repeat).
-- **Player and D-pad on a screen.** A small text toggle in the header, right of the target
-  pill, in search's place: **D-pad**, or **Player** while the pad is up (it names the face it
-  switches to; 48 dp tall). Search on the screen is then ⋮'s **Search on Office Screen**. With
-  the pad up, **Vol −** and **Vol +** sit under the context block; in Player the phone's volume
-  keys already set the screen's volume, so there are no volume buttons on the page.
-- **TV power** is in ⋮: **Turn off Office Screen…** opens a confirmation naming the screen
-  ("Playback stops there", Cancel / Turn off); an off screen offers **Turn on Office Screen**
-  without asking. There is no bare power button.
-- **A screen that is off.** While a screen plays, Now playing keeps what it reports (the item,
-  its names and its place: `ScreenOff.Place`; Turn off keeps it once more as it sends
-  the command). When the screen then reports off (`OFF` or `NOT_ON`, after Turn off or
-  otherwise), the context block and the artwork stay, the status says "Office Screen is off",
-  and in place of the seek bar, transport and chips there are two actions (`ScreenOff`):
-  **Resume on this phone** switches to this phone and starts the item here at the screen's
-  last place (`p:<item>`, as a video when it was one; a text item as the hand-back's leaf),
-  at the course's remembered speed (the session's ContextSpeed), never the screen's rate, so a
-  screen that declined 2× and played 1× cannot save 1× over the course's 2×; nothing is posted
-  as a speed choice; **Choose device** opens the target
-  picker. A screen that is off with nothing known about what was on it keeps the start panel's
-  off rows (Play on this phone instead, Play on another screen).
+#### What, how, where: one entry point each (the A to E model)
+
+Everything on the page belongs to one of five concerns, and each has exactly one way in
+(owner-approved brief, 2026-12-11):
+
+| | Concern | What it covers | Its one entry point |
+|---|---|---|---|
+| A | **View** | which device's session this phone is showing | the header's view switcher |
+| B | **Session: what** | the item, its place, the queue | the media, the bar, the transport, **Queue** |
+| C | **Session: how** | speed, quality, shuffle and repeat | **2×** and **Quality** in the bottom row; shuffle and repeat in ⋮ |
+| D | **Session: where** | which device plays it | the bottom row's WHERE chip, **Move to…** |
+| E | **Device** | the device itself | the volume keys, the D-pad toggle, ⋮'s **Turn off <TV>…** |
+
+- A view pick never moves anything, and a move pick never only changes the view
+  (`DeviceSurface.act`: `Picker.VIEW` gives `SHOW` or nothing; `Picker.MOVE` gives `HAND_OFF`, `PULL`
+  or `RELAY`, never `SHOW`). The old "Move playback here / Just control it" question is gone everywhere.
+- The header's view decides where search starts: ⋮'s **Search on Office Screen** while it shows a
+  screen, the ordinary search on this phone.
+- With no session there is no WHERE chip and no C controls; the view switcher still works.
+
+#### The header: a flat row, no pill
+
+Left, the view switcher, drawn as Browse's play-button where-chip (`WhereChip`, shared with
+`PlayButton`): the device's icon, its short name (`devices.yml` `short_name`, else its name) and ▾,
+48 dp tall, its words at the 20 dp margin. TalkBack reads "Showing Office. Change what this shows,
+<state>". Right, a screen's **D-pad** / **Player** toggle, then **More** (⋮, "More options"). There is
+no close chevron (Back and the swipe down close Now playing), no search icon (search is in ⋮), and no
+"Paused" in the header (the play disc says it).
+
+A tap on the switcher opens the device picker titled **Show what's playing on** (`TargetPicker`,
+`TargetPicker.Purpose`): **This phone** (its row says what plays here: `PickerGroups.phoneLine`),
+**Screens**, **Speakers** (Browse's grouping, `PickerGroups.Section`), each row with what plays there,
+and **Unavailable · N** collapsed. A pick only switches the view (`device.view`).
+
+#### The bottom row and WHERE
+
+**Queue** (or **Chapters**) · **2×** · **Quality** · **WHERE**. Speed shows only with a session, Quality
+only where it can change (`QualityChip.shown`), and WHERE (the playing device's short name and ▾, the
+same chip as the header's) only with an item (`NowPlayingFrame.bottomRow`). Music keeps its icon row
+(queue, lyrics, shuffle, the WHERE device icon, repeat).
+
+WHERE opens the same picker titled **Move to…**. A pick moves the session there and the view follows
+it (`DeviceSurface.act`, `device.move` with `act`):
+
+- **This phone to a screen or speaker** (`HAND_OFF`): `QueueVerbs.handOff`, the item, its place, its
+  speed and paused state (`ScreenCommands.handedOff`); this phone pauses with its queue as it was.
+- **A screen to this phone** (`PULL`): a text item by the hand-back; anything else the **Resume on this
+  phone** path, from the screen's place now, at the course's remembered speed; the screen is paused.
+- **A screen to another** (`RELAY`): a load there of the item (an episode in its show's queue) with
+  `startSeconds`, `playbackRate` and `paused`, and the source screen paused.
+
+It asks first only when the move would take a busy hub speaker from someone (`DeviceSurface.moveAsks`,
+`SpeakerBusy`'s rule): a snackbar "Kitchen is already playing" with **Move here anyway**. Nothing else
+asks. The source is paused, not stopped: it keeps its queue and place.
+
+#### More (⋮)
+
+In order (`NowPlayingFrame.moreRows`): **Shuffle** and **Repeat** (not for a course or a show, which
+play in order; not for music, whose icon row has them), **Search** (or **Search on <screen>**, which
+plays there), **Turn off <screen>…** (a screen with power; it confirms, naming the screen), then the
+rows it already had (Sleep timer, Text size, Keep on this phone, Crossfade, Stop on <screen>, Clear queue and the rest).
+
+#### The order, top to bottom
+
+The header; the media, straight under it with no gap; the leftover; the context block; the bar and its
+times; the transport; the bottom row. The stack from the block down is anchored to the bottom of the
+screen for thumb reach; the leftover height goes between the media and the block, never between the
+block and the bar (`NowPlayingFrame.rows`; on phone 366 about 70 dp sat empty between the episode line
+and the bar). The rows of each kind:
+
+- a film: header, media, leftover (status at its foot), +16 title, detail, +8 bar, times, +16
+  transport, +24 bottom row;
+- an episode or a course: header, media, leftover (status), +16 course, title, episode line, +8 bar,
+  times, +16 transport, +24 bottom row;
+- music: header, media, leftover (status), +16 title, artist, album, quality, +8 bar, times, +16
+  transport, +24 icon row;
+- a talk or a book: header, media, leftover (status), +16 title, book, author, chapter line, +8 bar,
+  times, chapter rail, +16 transport, +24 bottom row.
+
+The status line is not a row of the stack: it sits over the foot of the leftover, start-aligned,
+8 dp above the block, so it speaks without moving anything. `NowPlayingFrameTest.noBandBetweenTheBlockAndTheBar`
+asserts the block meets the bar at 8 dp with no row between.
+
+#### The media: full bleed, the baked-in border cropped
+
+The video, the cover and any still fill the window's width edge to edge, with no side margin, no
+corners and no fill behind them (`NowPlayingFrame.mediaBox`: always the full width; short of height,
+the box is shortened and the picture centre-cropped, never narrowed). Some courses are recorded as a
+window on a grey card (the thumbnails show a 480 × 270 picture inside 720 × 405). The window is found
+once per item (`FrameTrim.inner` on the poster, or on the first decoded frame by `PixelCopy` when the
+poster shows none), the poster is drawn as the window, and the live `SurfaceView` is laid out larger
+than the box and offset (`FrameTrim.cover`, clipped by the box) so the window fills it. The surface
+stays a `SurfaceView` (secure and HDR paths, power), so the crop is by layout rather than a
+`TextureView` matrix. `np.frame-trim` logs where the window came from (`thumb`, `frame`, `none`), the
+window as shares of the frame, and the surface's place in the box in dp.
+
+#### No layout shift
+
+Every part has its final place on the first frame: the context block reserves its most lines (the
+title's 3, a link's 48 dp: `NowPlayingFrame.blockPx`), Next keeps its slot when hidden, the status line
+takes no room, and a start draws its placeholders from the start intent (`StartFrame`). `np.frame` logs
+each part's top and height in dp at the first draw and 2 s later (`settled`); `np.layout-shift` logs any
+part whose top or height changes with no touch in the last second (the status line excepted), with
+the element and the change. The number to drive to zero is the `np.layout-shift` count.
+
+#### The course and season lines
+
+An episode's course line opens the show's page and its episode line the season's page when the block
+says so (`ContextBlock.tap`, the same rule that draws its " ›": `ContextBlock.marked`). A line left over
+from the last item while the next one starts loses its " ›" (`ContextBlock.unmarked`), so no " ›" is
+ever shown without a page behind it. `ContextBlockTest.everyMarkedLineNavigates` and
+`theHandlersOpenThePages` hold it.
+
+#### Measures, type, colour, times, transport, speed
+
+Unchanged from the first round: one 20 dp margin; gaps on the 4 dp grid; every tappable thing at least
+48 × 48 dp; play the one 84 dp disc; the title 22 sp bold (up to three lines for a film or an episode),
+the course, episode line and names 15 sp, the year and length, the status, chapter, quality and speed
+lines 13 sp, the bottom row's labels 12 sp; every line start-aligned; the disc in the app's accent, the
+page tinted at most 12 % by night; elapsed and "−2:31 at 2×"; Next hidden (never greyed) with nothing
+after; the speed's amber mismatch line and **Retry 2×**; the speed and quality sheets as before; a
+screen that is off keeps its item with **Resume on this phone** and **Choose device**.
+
+#### The queue
+
+The queue is the page while it is open: its own one header, **‹ Queue** and ⋮ (**Save as playlist**,
+**Clear added by you**, **Clear all but now playing**); the player's header and its view switcher give
+way (`QueueChrome.header`). Rows are the season list's episode row (`EpisodeRow`, shared with
+`BrowseActivity.mediaRow`): the still with the episode's number top-left and its length bottom-right,
+the title in up to two lines, the row the season list's pitch; no "Episode N of 31 · season" on every
+row, no state glyph, no per-row ⋮ and no handle except in **Added by you** (`QueueRows.draggable`: a
+course's own order is its order). A hold opens **Play now**, **Play next**, **Remove**, **Details**; a
+swipe left removes with Undo. Sections: History (collapsed), **Added by you** (only when not empty),
+**Next from <season>** with "12 left · 4 h 12 min" muted on its right (`QueueRows.summary`), 13 sp.
+What plays now has no row: the strip under the queue shows it with its progress and play/pause, and
+a row for it said the same thing twice (a book keeps its one row, which says its part and time left).
 
 ### The device surface
 
@@ -1459,22 +1477,14 @@ Top to bottom: the header; the stage (the only part that takes what height is le
 the art is at most 200 dp tall and sits at the stage's foot); the names (or the context block);
 with a screen's D-pad up, **Vol −** and **Vol +**; the status line; and the **control zone**.
 
-- **The header.** Close, then the target pill, centred: the target's kind icon, its name, and
-  beside the name what it is doing (`DeviceSurface.reachLine`): Playing, Paused, Idle, Starting… (a start or a hand-off
-  in flight), Waking… (a start sent to a screen that reads as off), Off, Unreachable,
-  Connecting… (no controller yet) or Checking… (no answer from the screen yet). Then a search
-  icon, or for a screen the **D-pad** / **Player** toggle in its place (search is then in ⋮). The
-  whole pill is the switcher (it ends with the up-and-down switch mark, and TalkBack reads
-  "<name>, <state>. Switch device"); there is no second Switch button.
-- **Switching.** A tap on the name opens the target picker. A pick while something can move to it asks first
-  (`DeviceSurface.switchChoices`): **Move playback here** or **Just control it**. Something
-  can move when this phone has an item, playing or paused, and the pick is a screen or speaker
-  (the hand-off, `QueueVerbs.handOff`: the screen gets the phone's list or item, this phone
-  pauses with its queue as it was, and Now playing shows the handed item starting on the
-  screen), or when a
-  screen holds a text item and the pick is this phone (the hand-back, spec 7.7). With nothing
-  to move, a pick only switches, with no question. **Just control it** switches without
-  touching what plays on either side.
+- **The header.** The view switcher on the left (the device's icon, short name and ▾), the D-pad
+  toggle and ⋮ on the right; the device's state (`DeviceSurface.reachLine`: Playing, Starting…,
+  Waking…, Off, Unreachable, Connecting…, Checking…) is read with the switcher by TalkBack and said
+  on the status line. See **The frame**.
+- **Viewing and moving.** Two pickers, never one question: the header's switcher only changes what
+  this phone shows; the bottom row's WHERE (**Move to…**) moves the session and the view follows
+  (`DeviceSurface.act`). Until 2026-12-11 a pick asked **Move playback here** or **Just control it**
+  (`DeviceSurface.switchChoices`); that question and its code are gone.
 - **What a hand-off carries.** The load (`ScreenCommands.handedOff`) names the list and the
   item playing (`startItem`), and what the phone was doing with it, read before the phone
   pauses: `startSeconds` (its position, in tenths; left out at the very start), `playbackRate`
@@ -1486,15 +1496,13 @@ with a screen's D-pad up, **Vol −** and **Vol +**; the status line; and the **
   `startSeconds`, `playbackRate` and `paused=1`. Before 2026-12-10 none of this was sent: a
   lecture at 2× and 978 s started near its top at 1× on the office screen, and a paused phone
   could not hand off at all. `queue.handoff` logs {with, paused}.
-- **Move to…** In the queue's ⋮ while this phone has an item, playing or paused (`DeviceSurface.moveOffered`).
-  It opens the picker, and the pick takes this phone's queue there at once (the same
-  hand-off), with no question.
-- **Search on the device.** The header's search icon (for a screen, ⋮'s **Search on <name>**) opens Browse's search scoped to the
+- **Move to…** is the bottom row's WHERE only (the queue's ⋮ no longer has it).
+- **Search on the device.** ⋮'s **Search on <name>** opens Browse's search scoped to the
   target (`BrowseActivity.searchOn`, extras `browse.on` and `browse.onName`; the field says
   "Play on <name>"). A result tapped there, or Play or Shuffle on a page opened from it, opens
   Now playing on that device with the item starting there (`starting.play`, as Play on… does
-  for a picked screen); pages opened from a scoped Browse keep the scope. On this phone the
-  icon opens the ordinary search.
+  for a picked screen); pages opened from a scoped Browse keep the scope. On this phone ⋮'s
+  **Search** opens the ordinary search.
 - **The control zone.** Under the names and the status line, one box (`controlZone`) with two
   faces: the player face (the seek row, the transport and the icon row) and, for a screen, the
   D-pad face. The face that is not up is `INVISIBLE`, never `GONE` (`DeviceSurface.faces`), so
@@ -1715,18 +1723,18 @@ of your queued items, so queued music never plays inside a book. Spec:
 - **What plays is never also queued.** When a Play-next or queued item becomes the one
   playing (its turn came, or it was tapped in its list as a new source) it leaves Queued
   by you; Undo of that new source puts the row back at its place.
-- **The queue screen** (Now playing → Queue): History collapsed ("History · 12", Show),
-  Now playing, Queued by you with **Clear queued**, Next from <source>, Radio, and the end
-  card. Drag the handle to reorder, within a section or between Queued by you and the
-  source (a source row dropped in your section becomes yours); swipe left to remove, with
-  Undo; ⋮ on a row: Play next, Go to album, Go to artist, Remove (a history row: Play
-  again, Remove from history). A tap on an upcoming row plays it; a tap on a past row plays
-  it again alone, the queue after it unchanged. The screen's ⋮: **Save as playlist** and
-  **Clear all but now playing** (Undo). A book is one row ("Part 2 of 5 · 4 h 48 min
-  left"). Kept rows carry the offline mark; offline, rows that need a connection are
-  dimmed ("Needs a connection"). The list draws only the rows on screen, redraws in place
-  as the player moves and keeps its scroll; Now playing scrolls into view only on opening.
-  A screen's queue (the remote) shows Now playing and Up next, without regions.
+- **The queue screen** (Now playing → Queue; layout as of 2026-12-11 in **The frame → The queue**):
+  ‹ Queue and ⋮; History collapsed ("History · 12", Show), **Added by you** (the model's
+  Queued region), Next from <source> with what is left, Radio, and the end card; what plays
+  now is the strip, not a row. Drag the handle (only in Added by you) to reorder within it;
+  swipe left to remove, with Undo; a hold on a row: Play now, Play next, Remove, Details (a
+  music row: Go to album, Go to artist; a history row: Play again, Remove from history). A
+  tap on an upcoming row plays it; a tap on a past row plays it again alone, the queue after
+  it unchanged. The screen's ⋮: **Save as playlist**, **Clear added by you** and **Clear all
+  but now playing** (Undo). A book is one row ("Part 2 of 5 · 4 h 48 min left"). Kept rows
+  carry the offline mark; offline, rows that need a connection are dimmed ("Needs a
+  connection"). The list draws only the rows on screen, redraws in place as the player moves
+  and keeps its scroll. A screen's queue (the remote) shows Up next, without regions.
 - **Shuffle** reorders only the source; your queued are never shuffled, and shuffle stays
   available after you add. Off restores the source's order from the item playing. The
   order is kept, so the screen shows what really plays next. **Repeat**: Off → All (the

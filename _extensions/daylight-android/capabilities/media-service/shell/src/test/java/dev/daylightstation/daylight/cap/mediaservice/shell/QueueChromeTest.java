@@ -11,9 +11,13 @@ public class QueueChromeTest {
         QueueChrome open = QueueChrome.of(true);
         assertFalse(open.deck);
         assertTrue(open.strip);
+        assertFalse("the queue's own header, not the player's", open.header);
+        assertTrue(QueueChrome.of(true, false, true).header);
+        assertTrue(QueueChrome.of(false, true, false).header);
         QueueChrome closed = QueueChrome.of(false);
         assertTrue(closed.deck);
         assertFalse(closed.strip);
+        assertTrue(closed.header);
     }
 
     @Test public void theStripsLinesDropABylineThatRepeatsTheTitle() {

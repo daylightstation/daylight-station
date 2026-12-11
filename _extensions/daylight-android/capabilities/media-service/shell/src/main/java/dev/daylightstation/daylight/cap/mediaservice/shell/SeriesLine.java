@@ -74,6 +74,9 @@ final class SeriesLine {
     /** The place alone: "Episode 2 of 31" (Now playing draws it in the accent). */
     String place() { return "Episode " + episode + (episodes > 0 ? " of " + episodes : ""); }
 
+    /** The episode's number in its season (the queue row's number badge); 0 when not known. */
+    int episode() { return episode; }
+
     /** The season as the line says it ("Talking With Kids", "Season 2"), or "" when the line names none. */
     String season() { return seasonWords(); }
 

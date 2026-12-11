@@ -32,13 +32,13 @@ public class NowPlayingFrameTest {
     @Test public void eachKindsRowsInOrder() {
         for (NowPlayingFrame.Face f : NowPlayingFrame.Face.values())
             System.out.println("Now playing, " + f + ": " + NowPlayingFrame.rows(f, false, false, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "title", "detail", "status", "bar", "times", "transport", "bottom-row"),
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "detail", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.MOVIE, false, true, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "course", "title", "episode", "status", "bar", "times", "transport", "bottom-row"),
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "course", "title", "episode", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.EPISODE, false, true, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "title", "artist", "album", "quality", "status", "bar", "times", "transport", "icon-row"),
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "artist", "album", "quality", "bar", "times", "transport", "icon-row"),
                 ids(NowPlayingFrame.Face.MUSIC, false, false, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "title", "book", "author", "chapter", "status", "bar", "times", "rail", "transport", "bottom-row"),
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "book", "author", "chapter", "bar", "times", "rail", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.SPOKEN, false, false, false));
     }
 
@@ -67,35 +67,42 @@ public class NowPlayingFrameTest {
     }
 
     /**
-     * No dead band (phone 362: 110 dp of nothing between "1990" and the bar): the media sits straight under the
-     * header, the leftover height straight after it (the stack sits on the bottom of the screen for thumb reach),
-     * no gap anywhere in the stack is over 24 dp, the context block is at most 24 dp from the status line and the
-     * bar, and nothing is under the bottom row.
+     * No dead band (phone 362: 110 dp of nothing between "1990" and the bar; phone 366: about 70 dp between
+     * "Episode 12 of 31 · How to Talk to Kids" and the bar, the status line's reserved row and its two gaps): the
+     * media sits straight under the header, the leftover height straight after it with the status line laid over
+     * its foot, then the stack on the bottom of the screen. The last line of the context block is 8 dp from the bar
+     * (or the pad) with no row between them, no gap anywhere in the stack is over 24 dp, nothing under the bottom row.
      */
-    @Test public void noGapOver24dpBetweenTheBlockAndTheBar() {
+    @Test public void noBandBetweenTheBlockAndTheBar() {
         for (NowPlayingFrame.Face f : NowPlayingFrame.Face.values()) for (boolean pad : new boolean[] { false, true })
             for (boolean mismatch : new boolean[] { false, true }) {
-                List<NowPlayingFrame.Row> rows = NowPlayingFrame.rows(f, pad, true, mismatch);
+                List<NowPlayingFrame.Row> rows = NowPlayingFrame.rows(f, pad, false, mismatch);
                 List<String> ids = NowPlayingFrame.ids(rows);
                 assertEquals("media straight under the header", 0, rows.get(ids.indexOf("media")).gapAboveDp);
                 assertEquals(ids.indexOf("header") + 1, ids.indexOf("media"));
                 assertEquals("the leftover is between the media and the block", ids.indexOf("media") + 1, ids.indexOf("flex"));
-                assertEquals(NowPlayingFrame.context(f).get(0), ids.get(ids.indexOf("flex") + 1));
+                assertEquals("the status line lies over the leftover's foot", ids.indexOf("flex") + 1, ids.indexOf("status"));
+                assertEquals(0, rows.get(ids.indexOf("status")).gapAboveDp);
+                assertEquals(NowPlayingFrame.context(f).get(0), ids.get(ids.indexOf("status") + 1));
                 assertNotEquals("nothing under the bottom row", "flex", ids.get(ids.size() - 1));
                 for (NowPlayingFrame.Row r : rows)
                     assertTrue(f + ": " + r + " is more than 24 dp below the row above it", r.gapAboveDp <= 24);
-                // The last row of the context block to the status line, then to the bar (or the pad).
                 List<String> block = NowPlayingFrame.context(f);
                 int last = ids.indexOf(block.get(block.size() - 1));
-                int status = ids.indexOf("status");
                 int control = ids.indexOf(pad ? "pad" : "bar");
-                int between = 0;
-                for (int i = last + 1; i <= status; i++) between += rows.get(i).gapAboveDp;
-                assertTrue(f + ": block to status " + between + " dp", between <= 24);
-                assertEquals("the status line sits on the control", status + 1, control);
-                assertTrue(rows.get(control).gapAboveDp <= 24);
+                assertEquals(f + ": nothing between the block and the " + (pad ? "pad" : "bar"), last + 1, control);
+                assertEquals(f + ": the block is 8 dp from the control", 8, rows.get(control).gapAboveDp);
             }
-        assertTrue(NowPlayingFrame.GAP_BLOCK_STATUS_DP + NowPlayingFrame.GAP_STATUS_DP <= 24);
+    }
+
+    /** The block reserves its height from the first frame: a title's most lines, a tappable line's 48 dp. */
+    @Test public void theBlockReservesItsMostLines() {
+        // At 3x: the title 3 lines of 29 px... a 15 sp line 20 px, a 48 dp target 144 px.
+        int episode = NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 3, 87, 60, 144, true, true);
+        assertEquals(144 + 3 * 87 + 144, episode);
+        assertEquals(60 + 3 * 87 + 60, NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 3, 87, 60, 144, false, false));
+        assertEquals(3 * 87 + 60, NowPlayingFrame.blockPx(NowPlayingFrame.Face.MOVIE, 3, 87, 60, 144, false, false));
+        System.out.println("Now playing, an episode's block at 3x: " + episode + " px reserved");
     }
 
     @Test public void theAmberLineOnlyOnAMismatch() {
@@ -109,24 +116,24 @@ public class NowPlayingFrameTest {
     @Test public void padRowsCarryTheVolume() {
         List<String> rows = ids(NowPlayingFrame.Face.EPISODE, true, true, false);
         System.out.println("Now playing, D-pad: " + rows);
-        assertEquals(Arrays.asList("header", "media", "flex", "course", "title", "episode", "volume", "status", "pad"), rows);
+        assertEquals(Arrays.asList("header", "media", "flex", "status", "course", "title", "episode", "volume", "pad"), rows);
         assertFalse(ids(NowPlayingFrame.Face.EPISODE, false, true, false).contains("volume"));
         assertFalse(ids(NowPlayingFrame.Face.EPISODE, true, false, false).contains("volume"));
     }
 
-    /** Full bleed: the window's width at the media's own shape; a drawn picture is cropped, never letterboxed. */
+    /** Full bleed: the window's width at the media's own shape; short of height it is cropped, never narrowed or letterboxed. */
     @Test public void theMediaIsFullBleed() {
         // A 1080 px phone: a 1.85:1 film, a 16:9 still, a square cover.
-        assertArrayEquals(new int[] { 1080, 584 }, NowPlayingFrame.mediaBox(1080, 1400, 1 / 1.85f, true, 0));
-        assertArrayEquals(new int[] { 1080, 608 }, NowPlayingFrame.mediaBox(1080, 1400, 9 / 16f, false, 0));
-        assertArrayEquals(new int[] { 1080, 1080 }, NowPlayingFrame.mediaBox(1080, 1400, 1f, false, 0));
-        // Short of height: a cover stays full width and is cropped to a rail; a live video narrows at its shape.
-        assertArrayEquals(new int[] { 1080, 800 }, NowPlayingFrame.mediaBox(1080, 800, 1f, false, 0));
-        assertArrayEquals(new int[] { 800, 800 }, NowPlayingFrame.mediaBox(1080, 800, 1f, true, 0));
+        assertArrayEquals(new int[] { 1080, 584 }, NowPlayingFrame.mediaBox(1080, 1400, 1 / 1.85f, 0));
+        assertArrayEquals(new int[] { 1080, 608 }, NowPlayingFrame.mediaBox(1080, 1400, 9 / 16f, 0));
+        assertArrayEquals(new int[] { 1080, 1080 }, NowPlayingFrame.mediaBox(1080, 1400, 1f, 0));
+        // Short of height: full width, cropped to a rail (phone 366 narrowed a live video to 1008 px instead).
+        assertArrayEquals(new int[] { 1080, 800 }, NowPlayingFrame.mediaBox(1080, 800, 1f, 0));
+        assertArrayEquals(new int[] { 1080, 567 }, NowPlayingFrame.mediaBox(1080, 567, 9 / 16f, 0));
         // A screen's art: capped (200 dp at 2.625), full width.
-        assertArrayEquals(new int[] { 1080, 525 }, NowPlayingFrame.mediaBox(1080, 1400, 9 / 16f, false, 525));
+        assertArrayEquals(new int[] { 1080, 525 }, NowPlayingFrame.mediaBox(1080, 1400, 9 / 16f, 525));
         // The video never grows past its full-bleed width: the rest is the leftover's.
-        assertEquals(608, NowPlayingFrame.mediaBox(1080, 3000, 9 / 16f, true, 0)[1]);
+        assertEquals(608, NowPlayingFrame.mediaBox(1080, 3000, 9 / 16f, 0)[1]);
     }
 
     @Test public void theFullscreenButton() {
@@ -193,19 +200,53 @@ public class NowPlayingFrameTest {
         assertEquals("Player", NowPlayingFrame.padToggle(true));
     }
 
-    /** One quiet row, sentence case; Quality only when it can change, and the rest share the width. */
+    /** One quiet row, sentence case: Queue · Speed · Quality (only when it can change) · WHERE; More is the header's. */
     @Test public void theBottomRow() {
-        List<NowPlayingFrame.Control> local = NowPlayingFrame.bottomRow(false, "2×", "Auto");
+        List<NowPlayingFrame.Control> local = NowPlayingFrame.bottomRow(false, "2×", "Auto", "This phone");
         System.out.println("Bottom row, this phone's video: " + local);
-        assertEquals(4, local.size());
-        List<NowPlayingFrame.Control> screen = NowPlayingFrame.bottomRow(false, "2×", "");
+        assertEquals(Arrays.asList("queue", "speed", "quality", "where"), ids(local));
+        assertEquals("This phone \u25be", local.get(3).label);
+        List<NowPlayingFrame.Control> screen = NowPlayingFrame.bottomRow(false, "2×", "", "Office");
         System.out.println("Bottom row, a screen: " + screen);
-        assertEquals(Arrays.asList("queue", "speed", "more"), Arrays.asList(screen.get(0).id, screen.get(1).id, screen.get(2).id));
+        assertEquals(Arrays.asList("queue", "speed", "where"), ids(screen));
         assertEquals("2×", screen.get(1).label);
+        assertEquals("Office \u25be", screen.get(2).label);
         for (NowPlayingFrame.Control c : local) {
             assertFalse("no ALL-CAPS labels: " + c.label, c.label.matches("[A-Z]{2,}.*"));
+            assertNotEquals("More is the header's", "more", c.id);
         }
-        assertEquals("Chapters", NowPlayingFrame.bottomRow(true, "1×", "").get(0).label);
+        assertEquals("Chapters", NowPlayingFrame.bottomRow(true, "1×", "", "Office").get(0).label);
+        // No session: no WHERE chip and nothing of HOW (speed, quality).
+        assertEquals(Arrays.asList("queue"), ids(NowPlayingFrame.bottomRow(false, null, "Auto", null)));
+    }
+
+    private static List<String> ids(List<NowPlayingFrame.Control> row) {
+        List<String> out = new java.util.ArrayList<>();
+        for (NowPlayingFrame.Control c : row) out.add(c.id);
+        return out;
+    }
+
+    /** The header: the view switcher, a screen's D-pad toggle, More. No close, no search icon, no state word. */
+    @Test public void theHeaderIsAFlatRow() {
+        assertEquals(Arrays.asList("view", "more"), NowPlayingFrame.header(false));
+        assertEquals(Arrays.asList("view", "pad-toggle", "more"), NowPlayingFrame.header(true));
+        assertEquals("This phone", NowPlayingFrame.chipName(PlayButton.PHONE, "This phone", ""));
+        assertEquals("This phone", NowPlayingFrame.chipName("", "", ""));
+        assertEquals("Office", NowPlayingFrame.chipName("office-tv", "Office Screen", ""));
+        assertEquals("Piano", NowPlayingFrame.chipName("yellow-room-tablet", "Piano Tablet", "Piano"));
+        assertEquals("Showing Office Screen. Change what this shows", NowPlayingFrame.viewSpoken("office-tv", "Office Screen"));
+        assertEquals("Showing this phone. Change what this shows", NowPlayingFrame.viewSpoken(PlayButton.PHONE, "This phone"));
+        assertEquals("Playing on Office Screen. Move to another device", NowPlayingFrame.whereSpoken("office-tv", "Office Screen"));
+        assertEquals("Move to\u2026", NowPlayingFrame.MOVE_HEADING);
+    }
+
+    /** More: shuffle and repeat first (not for a course), then search, then a screen's Turn off. */
+    @Test public void moreHoldsHowSearchAndPower() {
+        assertEquals(Arrays.asList("shuffle", "repeat", "search"), NowPlayingFrame.moreRows(true, false, false, false, false));
+        assertEquals("a course plays in order", Arrays.asList("search"), NowPlayingFrame.moreRows(true, true, false, false, false));
+        assertEquals("music keeps them in its icon row", Arrays.asList("search"), NowPlayingFrame.moreRows(true, false, true, false, false));
+        assertEquals(Arrays.asList("search", "power"), NowPlayingFrame.moreRows(true, true, false, true, true));
+        assertEquals("no session: nothing of HOW", Arrays.asList("search"), NowPlayingFrame.moreRows(false, false, false, false, false));
     }
 
     /** One small type scale, a 20 dp margin, a 4 dp grid, 48 dp targets, 56 dp transport, one primary action. */
@@ -229,7 +270,8 @@ public class NowPlayingFrameTest {
         for (String gone : new String[] { "buildContextRow", "contextChip", "viewSeason", "viewShow", "padSwitch",
                 "switchSide", "playerSide", "deckSpacer", "applyRemoteStrip", "REMOTE_STRIP_DP", "setFill(",
                 "\"SPEED\"", "\"QUEUE\"", "\"QUALITY\"", "\"CHAPTERS\"", "\"elapsed\")", "chipWords",
-                "setAutoSizeTextTypeUniformWithConfiguration(10, 14" })
+                "setAutoSizeTextTypeUniformWithConfiguration(10, 14", "Move playback here", "Just control it",
+                "switchChoices", "dismiss(\"chevron\")", "reachLabel", "moreChip", "searchButton" })
             assertFalse("still in NowPlayingActivity: " + gone, src.contains(gone));
     }
 
