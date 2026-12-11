@@ -224,8 +224,9 @@ public class NowPlayingFrameTest {
     }
 
     @Test public void theToggleNamesTheOtherFace() {
-        assertEquals("D-pad", NowPlayingFrame.padToggle(false));
-        assertEquals("Player", NowPlayingFrame.padToggle(true));
+        // An icon now (phone 371): the D-pad while the player shows, the player's play mark while the pad is up.
+        assertEquals(R.drawable.daylight_np_dpad, NowPlayingFrame.padToggle(false));
+        assertEquals(R.drawable.daylight_np_play, NowPlayingFrame.padToggle(true));
     }
 
     /** One quiet row, sentence case: Queue · Speed · Quality (only when it can change) · WHERE; More is the header's. */
@@ -343,7 +344,7 @@ public class NowPlayingFrameTest {
                 "npStyle(albumLine, NowPlayingFrame.SECTION_SP",
                 "npStyle(albumLine, NowPlayingFrame.detailSp(", "npStyle(status, NowPlayingFrame.META_SP",
                 "npStyle(elapsed, NowPlayingFrame.TIMES_SP", "npStyle(remaining, NowPlayingFrame.TIMES_SP",
-                "npStyle(v, NowPlayingFrame.LABEL_SP", "npStyle(padToggle, NowPlayingFrame.LABEL_SP" })
+                "npStyle(v, NowPlayingFrame.LABEL_SP" })
             assertTrue("not styled from the scale: " + styled, src.contains(styled));
         assertTrue(src.contains("elapsed.setFontFeatureSettings(\"tnum\")"));
     }

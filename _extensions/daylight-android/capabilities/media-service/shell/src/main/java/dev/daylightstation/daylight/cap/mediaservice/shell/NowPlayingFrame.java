@@ -132,8 +132,8 @@ final class NowPlayingFrame {
     /** The WHERE chip's picker heading: a pick there moves the session. */
     static final String MOVE_HEADING = "Move to\u2026";
 
-    /** The header's D-pad toggle: it names the face it switches to. */
-    static String padToggle(boolean padShown) { return padShown ? "Player" : "D-pad"; }
+    /** The header's D-pad toggle, an icon (phone 371): the face it switches to, the D-pad or the player's play mark. */
+    static int padToggle(boolean padShown) { return padShown ? R.drawable.daylight_np_play : R.drawable.daylight_np_dpad; }
 
     /** Vol − and Vol + on the page: only with the D-pad up (the hardware keys set the volume in Player). */
     static boolean volumeButtons(boolean targetHasVolume, boolean padShown) { return targetHasVolume && padShown; }

@@ -494,7 +494,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private LinearLayout deviceBox;
     private ImageButton volumeDownButton, volumeUpButton;
     /** The header's D-pad toggle ("D-pad", or "Player" while the pad is up), in search's place for a screen. */
-    private TextView padToggle;
+    private ImageButton padToggle;
     private TextView leftEdgeNumber, rightEdgeNumber, clearButton;
     /** In the shuffle slot for long items: the speed ("1.2×"); music has no speed. */
     private TextView speedButton;
@@ -5443,9 +5443,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The toggle names the face it switches to; Vol − / Vol + come up with the pad (the volume keys work in Player). */
     private void paintPadToggle() {
         if (padToggle == null || theme == null) return;
-        String words = NowPlayingFrame.padToggle(padShown);
-        if (!words.contentEquals(padToggle.getText())) padToggle.setText(words);
-        npStyle(padToggle, NowPlayingFrame.LABEL_SP, theme.ink, true);
+        int glyph = NowPlayingFrame.padToggle(padShown);
+        if (!Integer.valueOf(glyph).equals(padToggle.getTag(R.id.daylight_np_pad_glyph))) {
+            padToggle.setImageResource(glyph);
+            padToggle.setTag(R.id.daylight_np_pad_glyph, glyph);
+        }
+        padToggle.setImageTintList(ColorStateList.valueOf(theme.ink));
         padToggle.setBackground(theme.pressable(DaylightTheme.round(0x00000000, dp(24))));
         padToggle.setContentDescription(padShown ? "Show the player" : "Show the D-pad for " + targetName);
         if (deviceBox != null && volumeDownButton != null) {
@@ -6714,15 +6717,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         pictureButton = icon(R.drawable.daylight_np_picture_show, TextWords.SHOW_PICTURE, 0, this::showPicture);
         pictureButton.setVisibility(View.GONE);
         top.addView(pictureButton, top.indexOfChild(aaButton), new LinearLayout.LayoutParams(dp(48), dp(48)));
-        // A screen's D-pad toggle: it names the face it switches to.
-        padToggle = new TextView(this);
-        padToggle.setGravity(Gravity.CENTER);
-        padToggle.setMinWidth(dp(NowPlayingFrame.TARGET_DP));
-        padToggle.setPadding(dp(Space.M), 0, dp(Space.M), 0);
+        // A screen's D-pad toggle: an icon of the face it switches to (the D-pad, or the player's play mark).
+        padToggle = new ImageButton(this);
+        padToggle.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        padToggle.setPadding(dp(12), dp(12), dp(12), dp(12));
+        padToggle.setImageResource(NowPlayingFrame.padToggle(false));
         padToggle.setVisibility(View.GONE);
         padToggle.setOnClickListener(v -> { tick(v); showPad(!padShown); });
         UiTelemetry.tag(padToggle, "device.pad-toggle");
-        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(-2, dp(NowPlayingFrame.TARGET_DP));
+        LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(dp(NowPlayingFrame.TARGET_DP), dp(NowPlayingFrame.TARGET_DP));
         toggleLp.setMarginStart(dp(NowPlayingFrame.TARGET_GAP_DP));
         top.addView(padToggle, toggleLp);
         // More (⋮): HOW's shuffle and repeat, search on the device shown, a screen's Turn off, and the rest.
