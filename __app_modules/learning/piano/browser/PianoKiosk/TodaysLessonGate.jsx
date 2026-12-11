@@ -3,7 +3,7 @@ import getLogger from '../../../../../frontend/src/lib/logging/Logger.js';
 import { DaylightAPI } from '../../../../../frontend/src/lib/api.mjs';
 import AskSession from '../ask/AskSession.jsx';
 import { openPianoCourseLesson } from './pianoContentOpen.js';
-import { todayPartLabel } from './modes/Videos/lessonSplit.js';
+import { todayPart, partLabel } from './modes/Videos/lessonSplit.js';
 
 let _logger;
 function logger() {
@@ -29,7 +29,8 @@ function logger() {
 export default function TodaysLessonGate({
   lesson, unit, course, challenge = null, learnerId = null, onCompleted, basePath, navigate, splitOverMinutes = null,
 }) {
-  const part = todayPartLabel(lesson?.durationSec, splitOverMinutes, lesson?.partsCredited);
+  const today = todayPart(lesson?.durationSec, splitOverMinutes, lesson?.partsCredited);
+  const part = today ? partLabel(today.index, today.count) : null;
   const [completionError, setCompletionError] = useState(null);
   const onLaunch = useCallback(() => {
     logger().info('piano.lesson-gate.launch', { courseId: course?.id, lessonId: lesson?.id });
@@ -112,6 +113,14 @@ export default function TodaysLessonGate({
               <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
             </span>
             {part && <span className="piano-lesson-gate__part">{part}</span>}
+            {/* The lesson drawn in its parts: only today's is lit. */}
+            {today && (
+              <span className="piano-lesson-gate__segments" aria-hidden="true">
+                {Array.from({ length: today.count }, (_, i) => (
+                  <span key={i} className="piano-lesson-gate__segment" data-state={i < today.index ? 'done' : i === today.index ? 'today' : 'later'} />
+                ))}
+              </span>
+            )}
           </span>
         </span>
       </button>

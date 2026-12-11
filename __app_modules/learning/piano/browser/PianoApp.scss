@@ -598,11 +598,21 @@
 
   // Which part of a long lesson today is: a solid chip in the still's corner.
   &__part {
-    position: absolute; left: 0.75rem; bottom: 0.75rem;
+    position: absolute; left: 0.75rem; bottom: 1.9rem;
     padding: 0.35rem 0.9rem; border-radius: var(--r-pill);
     background: var(--piano-surface); color: var(--piano-fg);
     font-size: 1.3rem; font-weight: 700; white-space: nowrap;
   }
+
+  // The lesson in its parts along the foot of the still: today's lit, the rest grey.
+  &__segments {
+    position: absolute; left: 0.75rem; right: 0.75rem; bottom: 0.6rem;
+    display: flex; gap: 6px; height: 0.85rem;
+    padding: 3px; border-radius: var(--r-pill); background: var(--piano-surface);
+  }
+  &__segment { flex: 1 1 0; border-radius: var(--r-pill); background: #5c5c68; }
+  &__segment[data-state='today'] { background: var(--piano-accent); }
+  &__segment[data-state='done'] { background: var(--piano-fg); }
 
   // `--piano-accent-text`, not `--piano-accent`: accent used AS TEXT on charcoal.
   &__eyebrow { margin: 0; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--piano-accent-text); }
@@ -1722,6 +1732,24 @@
   &__mark--a { background: var(--piano-warn); }
   &__mark--b { background: var(--piano-warn-2); }
   &__mark--part { background: var(--piano-fg); }
+
+  // A lesson in parts: a thick bar, the part not for today hatched grey with the
+  // instruction written on it, and a post where to stop.
+  // The unplayed stretch of today's part is tinted: that is the distance to go.
+  &__bar--parts { height: 28px; border-radius: var(--r-sm); background: #1f4d36; }
+  &__bar--parts &__progress { border-radius: var(--r-sm) 0 0 var(--r-sm); }
+  &__bar--parts &__mark { top: -4px; height: 36px; }
+  &__bar--parts &__mark--part { width: 6px; margin-left: -3px; }
+  &__later {
+    position: absolute; top: 0; bottom: 0; right: 0; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    background: repeating-linear-gradient(135deg, #4a4a55 0 8px, #34343d 8px 16px);
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    span {
+      padding: 0 0.5rem; background: #34343d; color: var(--piano-fg);
+      font-size: 0.95rem; font-weight: 700; line-height: 22px; white-space: nowrap; border-radius: var(--r-sm);
+    }
+  }
 
   /* No overflow:hidden here — it would clip the mix flyout, which pops UP out of
      the row (bottom: 100%). The loop-group clips its own rounded corners. */

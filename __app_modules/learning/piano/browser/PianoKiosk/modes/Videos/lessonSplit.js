@@ -60,9 +60,8 @@ export function firstUncounted(count, creditedIndexes = []) {
 
 export const partLabel = (index, count) => `Part ${index + 1} of ${count}`;
 
-/** The part today's sitting is for: the first not yet counted, else the last. */
-export function todayPartLabel(durationSec, overMinutes, creditedIndexes = []) {
+/** Today's part of a lesson in parts, as {index, count}; null for one done in one go. */
+export function todayPart(durationSec, overMinutes, creditedIndexes = []) {
   const { count } = splitFor(durationSec, overMinutes);
-  if (count < 2) return null;
-  return partLabel(firstUncounted(count, creditedIndexes), count);
+  return count < 2 ? null : { index: firstUncounted(count, creditedIndexes), count };
 }

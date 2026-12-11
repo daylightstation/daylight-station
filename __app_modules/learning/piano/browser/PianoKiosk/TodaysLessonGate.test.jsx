@@ -143,3 +143,22 @@ describe('TodaysLessonGate — a lesson in parts', () => {
     expect(screen.queryByText(/Part \d of/)).not.toBeInTheDocument();
   });
 });
+
+describe('TodaysLessonGate — the lesson drawn in parts', () => {
+  const states = (container) => [...container.querySelectorAll('.piano-lesson-gate__segment')].map((s) => s.dataset.state);
+
+  it('lights only today\'s part', () => {
+    const { container } = mount({ lesson: { ...LESSON, durationSec: 863 }, splitOverMinutes: 12 });
+    expect(states(container)).toEqual(['today', 'later']);
+  });
+
+  it('keeps a counted part marked done', () => {
+    const { container } = mount({ lesson: { ...LESSON, durationSec: 863, partsCredited: [0] }, splitOverMinutes: 12 });
+    expect(states(container)).toEqual(['done', 'today']);
+  });
+
+  it('draws nothing for a lesson done in one go', () => {
+    const { container } = mount({ lesson: { ...LESSON, durationSec: 600 }, splitOverMinutes: 12 });
+    expect(states(container)).toEqual([]);
+  });
+});

@@ -86,6 +86,21 @@ describe('PianoVideoPlayer — a lesson in parts', () => {
     expect(marks[0].style.left).toBe('50%');
   });
 
+  it('hatches out everything after today\'s part and says to stop there', async () => {
+    const { container } = await open();
+    await at(30);
+    const later = container.querySelector('.piano-video-chrome__later');
+    expect(later.style.left).toBe('50%');
+    expect(later.textContent).toBe('Stop here · the rest is for later');
+  });
+
+  it('opens the whole timeline once the child keeps going', async () => {
+    const { container } = await reachBreak();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Keep going' })); });
+    await at(436);
+    expect(container.querySelector('.piano-video-chrome__later')).toBe(null);
+  });
+
   it('names the same part as the lesson card once a part has counted', async () => {
     await open({ lecture: { ...lecture, userParts: [{ index: 0, of: 2 }] } });
     await at(400);
