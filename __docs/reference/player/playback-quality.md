@@ -546,7 +546,8 @@ playback_context:
 Values: `playback_rate` 0.5 to 3; `quality` `auto` or a rung (`2160`, `1440`,
 `1080`, `720`, `480`, `360`, `240`, `audio`); `auto_adjust` `off`, `down` or
 `both`. A library id is the progress namespace the item's provider gives it
-(`plex/17_lectures` for Plex section 17 named Lectures). A collection id is the
+(`plex/3_lectures` for Plex section 3 named Lectures; the demo config uses that
+id, and a real household's section numbers differ). A collection id is the
 list the item was played from (`list:<id>`), an episode's show, a track's album,
 or the item's parent. An item with no class label is `music` when it is a
 track, album or artist, otherwise `screen`. The example in
@@ -568,24 +569,42 @@ A ceiling then lowers quality, never raises it, and the result says
 `capped: true` with the `requested` value. A device ceiling wins over the
 network one.
 
-**Who is watching.** A signed-in person, else the `owner` of the device in
-`household/hardware/devices.yml` named by the `X-Daylight-Device` header
-(`fleet:phone` finds `phone`). A User-Agent is not a device identity, and a
-declared screen is not a person. With no person, settings resolve from the
-household levels and nothing is remembered.
+**Who is watching.** A signed-in person, else the `owner` of a local device:
+the device in `household/hardware/devices.yml` named by the `X-Daylight-Device`
+header (`fleet:phone` finds `phone`), and only when the request arrives on the
+house network (`req.isLocal`, which `networkTrustResolver` sets from the socket
+peer). The header is self-reported and the phone sends no device credential on
+these routes, so the header alone never names a person from anywhere else; the
+same rule `screenIdentityResolver` applies to screens. A User-Agent is not a
+device identity, and a declared screen is not a person. With no person, settings
+resolve from the household levels and nothing is remembered: a phone off the
+house network (cellular with no VPN) gets config and class defaults, and plays
+from its own cached rates.
+
+Known limits:
+
+- `req.isLocal` is true for any caller whose socket peer is private, which
+  includes everything the reverse proxy forwards (see
+  `__docs/reference/core/network-exposure.md`, "Screens on the house network").
+  The proxy's own perimeter is what keeps the internet off these routes.
+- A device credential (the phone's inbox token, as the device-trust and
+  location routes check it) is not accepted here yet. Accepting it would let a
+  phone off the house network be its owner.
 
 **Routes.**
 
 ```text
 GET  /api/v1/playback-settings?contentId=<source:id>&intent=&network=&listId=
-     -> { context: { personId, collectionKey, contentClass, intent, libraryId, resolved, intentKnown },
+     -> { context: { collectionKey, contentClass, intent, libraryId, resolved, intentKnown },
           settings: { playbackRate, quality, autoAdjust } }   (each { value, source }; quality adds requested, capped)
 POST /api/v1/playback-settings/choice
      { contentId, intent?, listId?, scope?: collection|class, choice: { playbackRate?, quality?, autoAdjust? } }
      -> { saved: true, context, scope, values } | { saved: false, reason: no-person|item-unresolved|unknown-intent }
 ```
 
-A malformed `contentId`, value, scope or empty choice is HTTP 400. An intent
+Neither answer names the person. A malformed `contentId`, value, scope or
+empty choice is HTTP 400, and so is a `listId` that is not a string of at most
+128 characters from `A-Z a-z 0-9 . _ : / -`. An intent
 that is not configured resolves as `default` (`intentKnown: false`), and a
 collection choice under it is not saved, so it cannot overwrite the default
 memory.

@@ -13,11 +13,17 @@ import { asyncHandler } from '#system/http/middleware/index.mjs';
  *   -> 200 { saved: true, context, scope, values } | { saved: false, reason }
  *
  * The router only says who is asking; the use cases validate (ValidationError -> 400
- * through the error middleware).
+ * through the error middleware). Answers never name the person (`context.personId`
+ * is dropped): the client has no use for it.
  *
  * Who is asking:
- * - deviceId: the X-Daylight-Device header only. The deviceResolver's User-Agent
- *   fallback is not a device identity, and must not be looked up as an owner.
+ * - deviceId: the X-Daylight-Device header only, and only on the house network
+ *   (`req.isLocal === true`, set by networkTrustResolver from the socket peer). The
+ *   header is self-reported, so from anywhere else it would let any caller read and
+ *   write the device owner's preferences; there it is ignored and the play resolves
+ *   with no person (config, class, and the phone's own cache). The same rule as
+ *   screenIdentityResolver. The deviceResolver's User-Agent fallback is never a device
+ *   identity.
  * - participantId: a signed-in person. A declared screen's viewer (`screen:<name>`)
  *   is not a person, so it is dropped and the device's owner decides instead.
  *
@@ -30,19 +36,26 @@ export function createPlaybackSettingsRouter({ resolvePlaybackSettings, recordPl
   const router = express.Router();
 
   const who = async (req) => {
-    const deviceId = req.deviceIdSource === 'header' && typeof req.deviceId === 'string' ? req.deviceId : null;
+    const deviceId = req.isLocal === true && req.deviceIdSource === 'header' && typeof req.deviceId === 'string' ? req.deviceId : null;
     const participant = (await viewerForRequest(req))?.participant_id ?? null;
     const participantId = typeof participant === 'string' && !participant.startsWith('screen:') ? participant : null;
     return { deviceId, participantId };
+  };
+
+  /** The answer without the person it was resolved for. */
+  const withoutPerson = (result) => {
+    if (!result?.context || typeof result.context !== 'object') return result;
+    const { personId: _personId, ...context } = result.context;
+    return { ...result, context };
   };
 
   router.get('/', asyncHandler(async (req, res) => {
     const { contentId, intent, network, listId } = req.query;
     if (typeof contentId !== 'string' || !contentId) return res.status(400).json({ error: 'contentId is required' });
     const one = (v) => (typeof v === 'string' && v ? v : null);
-    res.json(await resolvePlaybackSettings.execute({
+    res.json(withoutPerson(await resolvePlaybackSettings.execute({
       contentId, intent: one(intent), network: one(network), listId: one(listId), ...(await who(req)),
-    }));
+    })));
   }));
 
   router.post('/choice', asyncHandler(async (req, res) => {
@@ -53,7 +66,7 @@ export function createPlaybackSettingsRouter({ resolvePlaybackSettings, recordPl
       contentId, intent, listId, ...(scope != null ? { scope } : {}), choice, ...(await who(req)),
     });
     logger?.debug?.('playback.settings.choice.response', { contentId, saved: result?.saved, reason: result?.reason ?? null });
-    res.json(result);
+    res.json(withoutPerson(result));
   }));
 
   return router;

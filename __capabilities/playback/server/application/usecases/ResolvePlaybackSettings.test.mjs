@@ -165,6 +165,16 @@ describe('ResolvePlaybackSettings', () => {
     expect((await notString.execute({ contentId: 'plex:643861' })).context.personId).toBeNull();
   });
 
+  it('a list id is a short plain id, or a ValidationError', async () => {
+    const r = await make().execute({ contentId: 'plex:643861', listId: 'plex/3_lectures:commute-2.a' });
+    expect(r.context.collectionKey).toBe('list:plex/3_lectures:commute-2.a');
+    for (const listId of [42, { id: 'x' }, 'a'.repeat(129), 'has space', 'semi;colon', 'quote"d', 'tab\t', 'ünicode']) {
+      await expect(make().execute({ contentId: 'plex:643861', listId }), String(listId)).rejects.toThrow(ValidationError);
+    }
+    expect((await make().execute({ contentId: 'plex:643861', listId: 'a'.repeat(128) })).context.collectionKey).toBe(`list:${'a'.repeat(128)}`);
+    expect((await make().execute({ contentId: 'plex:643861', listId: null })).context.collectionKey).toBe('plex:643800');
+  });
+
   it('an unknown content class from the policy reads as screen', async () => {
     const odd = { ...policy, contentClassFor: () => 'lecture-ish' };
     const r = await make({}, catalog(), { contextPolicy: odd }).execute({ contentId: 'plex:643861', deviceId: 'fleet:phone' });

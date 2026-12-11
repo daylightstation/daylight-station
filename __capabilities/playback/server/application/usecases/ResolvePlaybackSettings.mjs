@@ -26,6 +26,18 @@ function contentIdOf(value) {
   return compound;
 }
 
+const LIST_ID = /^[A-Za-z0-9._:/-]+$/;
+const MAX_LIST_ID = 128;
+
+/** The household list a play came from: absent, or a short plain id. */
+function listIdOf(value) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || value.length > MAX_LIST_ID || !LIST_ID.test(value)) {
+    throw new ValidationError(`listId must be at most ${MAX_LIST_ID} characters of A-Z a-z 0-9 . _ : / -`, { field: 'listId', value });
+  }
+  return value;
+}
+
 function personIdOf(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
@@ -102,9 +114,10 @@ export class ResolvePlaybackSettings {
    */
   async contextFor({ contentId, deviceId = null, participantId = null, intent = null, listId = null }) {
     const compound = contentIdOf(contentId);
+    const list = listIdOf(listId);
     const askedIntent = intentIdOf(intent);
     const { item, libraryId } = await this.#lookup(compound);
-    const collectionKey = collectionKeyOf(item ?? { id: compound }, { listId }) ?? compound;
+    const collectionKey = collectionKeyOf(item ?? { id: compound }, { listId: list }) ?? compound;
     const intentKnown = this.#policy.intentDefaults(askedIntent) != null;
     const contentClass = contentClassOf(
       this.#policy.contentClassFor({ collectionKey, libraryId, mediaKind: item?.metadata?.type ?? null }),

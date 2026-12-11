@@ -18,7 +18,7 @@ const dirs = [];
 afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
 
 /** The real use cases and adapters; only the content catalog and config are fakes. */
-function setup({ viewer = null } = {}) {
+function setup({ viewer = null, local = true } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'playback-settings-route-'));
   dirs.push(dir);
   const playerConfig = {
@@ -49,11 +49,12 @@ function setup({ viewer = null } = {}) {
   const recordPlaybackChoice = new RecordPlaybackChoice({ preferenceRepository, settingsResolver: resolvePlaybackSettings, logger: quiet() });
   const app = express();
   app.use(express.json());
-  // Stands in for the deviceResolver middleware mounted on /api/v1.
+  // Stands in for the deviceResolver and networkTrustResolver middleware mounted on /api/v1.
   app.use((req, _res, next) => {
     const header = req.headers['x-daylight-device'];
     req.deviceId = header ?? req.headers['user-agent'] ?? null;
     req.deviceIdSource = header ? 'header' : 'user-agent';
+    req.isLocal = local;
     next();
   });
   app.use('/api/v1/playback-settings', createPlaybackSettingsRouter({
@@ -86,10 +87,34 @@ describe('GET /api/v1/playback-settings', () => {
     expect(res.body.settings.playbackRate).toMatchObject({ value: 1.25 });
   });
 
-  it('the device header finds the device owner', async () => {
+  it('the device header finds the device owner on the house network', async () => {
+    const { app, resolvePlaybackSettings } = setup({ local: true });
+    const spy = vi.spyOn(resolvePlaybackSettings, 'execute');
+    await get(app, { contentId: 'plex:501' }, 'fleet:phone').expect(200);
+    expect(spy.mock.calls[0][0]).toMatchObject({ deviceId: 'fleet:phone' });
+    expect((await spy.mock.results[0].value).context.personId).toBe('viewer-a');
+  });
+
+  it('off the house network the device header names no one', async () => {
+    const { app, resolvePlaybackSettings } = setup({ local: false });
+    const spy = vi.spyOn(resolvePlaybackSettings, 'execute');
+    await get(app, { contentId: 'plex:501' }, 'fleet:phone').expect(200);
+    expect(spy.mock.calls[0][0]).toMatchObject({ deviceId: null });
+    expect((await spy.mock.results[0].value).context.personId).toBeNull();
+  });
+
+  it('a request whose locality is unknown is treated as off the network', async () => {
+    const { app, resolvePlaybackSettings } = setup({ local: null });
+    const spy = vi.spyOn(resolvePlaybackSettings, 'execute');
+    await get(app, { contentId: 'plex:501' }, 'fleet:phone').expect(200);
+    expect(spy.mock.calls[0][0]).toMatchObject({ deviceId: null });
+  });
+
+  it('the answer does not say who the person is', async () => {
     const { app } = setup();
     const res = await get(app, { contentId: 'plex:501' }, 'fleet:phone').expect(200);
-    expect(res.body.context.personId).toBe('viewer-a');
+    expect(res.body.context).not.toHaveProperty('personId');
+    expect(res.body.context).toMatchObject({ collectionKey: 'plex:500', resolved: true });
   });
 
   it('a User-Agent is not a device identity', async () => {
@@ -100,15 +125,17 @@ describe('GET /api/v1/playback-settings', () => {
   });
 
   it('a signed-in participant wins over the device owner', async () => {
-    const { app } = setup({ viewer: { participant_id: 'viewer-b' } });
-    const res = await get(app, { contentId: 'plex:501' }, 'fleet:phone').expect(200);
-    expect(res.body.context.personId).toBe('viewer-b');
+    const { app, resolvePlaybackSettings } = setup({ viewer: { participant_id: 'viewer-b' } });
+    const spy = vi.spyOn(resolvePlaybackSettings, 'execute');
+    await get(app, { contentId: 'plex:501' }, 'fleet:phone').expect(200);
+    expect((await spy.mock.results[0].value).context.personId).toBe('viewer-b');
   });
 
   it('a declared screen is not a person: the device owner decides', async () => {
-    const { app } = setup({ viewer: { participant_id: 'screen:phone' } });
-    const res = await get(app, { contentId: 'plex:501' }, 'fleet:phone').expect(200);
-    expect(res.body.context.personId).toBe('viewer-a');
+    const { app, resolvePlaybackSettings } = setup({ viewer: { participant_id: 'screen:phone' } });
+    const spy = vi.spyOn(resolvePlaybackSettings, 'execute');
+    await get(app, { contentId: 'plex:501' }, 'fleet:phone').expect(200);
+    expect((await spy.mock.results[0].value).context.personId).toBe('viewer-a');
   });
 
   it('passes intent, network and listId through', async () => {
@@ -141,6 +168,20 @@ describe('POST /api/v1/playback-settings/choice', () => {
     expect(fs.existsSync(path.join(dir, 'preferences', 'viewer-a.yml'))).toBe(true);
     const res = await get(app, { contentId: 'plex:501' }, 'fleet:phone').expect(200);
     expect(res.body.settings.playbackRate).toMatchObject({ value: 2 });
+  });
+
+  it('off the house network a device header cannot write its owner\'s preferences', async () => {
+    const { app, dir } = setup({ local: false });
+    const res = await choose(app, { contentId: 'plex:501', choice: { playbackRate: 2 } }, 'fleet:phone').expect(200);
+    expect(res.body).toEqual({ saved: false, reason: 'no-person' });
+    expect(fs.existsSync(path.join(dir, 'preferences'))).toBe(false);
+  });
+
+  it('a saved choice does not say who the person is', async () => {
+    const { app } = setup();
+    const res = await choose(app, { contentId: 'plex:501', choice: { playbackRate: 2 } }, 'fleet:phone').expect(200);
+    expect(res.body.saved).toBe(true);
+    expect(res.body.context).not.toHaveProperty('personId');
   });
 
   it('forwards scope', async () => {

@@ -54,7 +54,7 @@ beforeAll(() => {
   ({ routers } = createApiRouters({ registry, dataPath: data, mediaBasePath: media, configService, mediaProgressMemory: null, menuMemoryRepository: { load: () => ({}), save: () => {} }, viewerForRequest: () => null, logger: logger() }));
   app = express();
   app.use(express.json());
-  app.use((req, _res, next) => { req.deviceId = req.headers['x-daylight-device'] ?? null; req.deviceIdSource = req.deviceId ? 'header' : 'none'; next(); });
+  app.use((req, _res, next) => { req.deviceId = req.headers['x-daylight-device'] ?? null; req.deviceIdSource = req.deviceId ? 'header' : 'none'; req.isLocal = true; next(); });
   app.use('/api/v1/playback-settings', routers.playbackSettings);
   app.use(errorHandlerMiddleware({ logger: logger() }));
 });
@@ -68,7 +68,8 @@ describe('/api/v1/playback-settings wiring', () => {
 
   it('resolves, remembers for the device owner, and reads the memory back', async () => {
     const first = await request(app).get('/api/v1/playback-settings?contentId=singalong:hymn/5').set('X-Daylight-Device', 'fleet:phone').expect(200);
-    expect(first.body.context).toMatchObject({ personId: 'viewer-a', resolved: true });
+    expect(first.body.context).toMatchObject({ resolved: true });
+    expect(first.body.context).not.toHaveProperty('personId');
     expect(first.body.settings.playbackRate.value).toBe(1);
 
     const saved = await request(app).post('/api/v1/playback-settings/choice').set('X-Daylight-Device', 'fleet:phone')
