@@ -161,4 +161,10 @@ public class VideoLayoutTest {
         assertTrue(VideoLayout.surfaceMayAttach(true, true));
         assertFalse(VideoLayout.surfaceMayAttach(true, false));
     }
+    /** A video at Audio only on this phone shows its art, under the header: no empty band above it (phone 361). */
+    @Test public void aVideosArtAtAudioOnlySitsUnderTheHeader() {
+        assertEquals(android.view.Gravity.CENTER_HORIZONTAL | android.view.Gravity.TOP, VideoLayout.frameGravity(false, true));
+        assertEquals(VideoLayout.frameGravity(true), VideoLayout.frameGravity(true, false));
+        assertEquals(VideoLayout.frameGravity(false), VideoLayout.frameGravity(false, false));
+    }
 }

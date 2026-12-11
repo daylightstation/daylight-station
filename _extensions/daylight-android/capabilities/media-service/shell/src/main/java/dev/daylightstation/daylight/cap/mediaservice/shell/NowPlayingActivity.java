@@ -1757,10 +1757,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (state != VideoStage.State.HIDDEN && pictureFailed(c == null ? null : c.getCurrentMediaItem())) state = VideoStage.State.ERROR;
         // Gone while the error overlay is up: nothing of the picture shows round the overlay's corners.
         videoSurface.setVisibility(VideoErrors.surfaceShows(state) ? View.VISIBLE : View.GONE);
-        artFrame.setRatio(remoteVideo ? (remoteArtRatio > 0 ? remoteArtRatio : remoteArtPlaceholder())
+        // A video at Audio only here: its art at its own shape (measured, 16:9 until then), not music's square.
+        boolean artOnly = !video && audioOnlyHere();
+        artFrame.setRatio(remoteVideo || artOnly ? (remoteArtRatio > 0 ? remoteArtRatio : remoteArtPlaceholder())
                 : video ? VideoStage.frameRatio(size.width, size.height, size.pixelWidthHeightRatio) : 1f);
         FrameLayout.LayoutParams frameLp = (FrameLayout.LayoutParams) artFrame.getLayoutParams();
-        if (frameLp.gravity != VideoLayout.frameGravity(video)) { frameLp.gravity = VideoLayout.frameGravity(video); artFrame.setLayoutParams(frameLp); }
+        int gravity = VideoLayout.frameGravity(video, artOnly);
+        if (frameLp.gravity != gravity) { frameLp.gravity = gravity; artFrame.setLayoutParams(frameLp); }
         videoSpinner.setVisibility(state == VideoStage.State.BUFFERING ? View.VISIBLE : View.GONE);
         // While home repairs a refused source the overlay says so, with the time and no Try again (VideoErrorLadder).
         // No m:ss clock in the words: nothing re-renders the stage while a heal is waiting, so it would sit frozen.
@@ -2433,7 +2436,20 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /** "video", "spoken" or "music": what the controls and the keep row follow. */
-    private String kind() { return MediaKind.kindOf(isVideo(), longForm()); }
+    private String kind() { return MediaKind.faceOf(isVideo(), showEpisode(), longForm()); }
+
+    /** The item is an episode of a show or a course (it names its show): its face is never music's, whatever its stream. */
+    private boolean showEpisode() {
+        MediaController c = controller;
+        return c != null && c.getMediaItemCount() > 0 && NodeItems.context(c.getCurrentMediaItem()).hasShow();
+    }
+
+    /** A video playing as its sound alone on this phone (Audio only): its art shows, at its own shape, under the header. */
+    private boolean audioOnlyHere() {
+        MediaController c = controller;
+        MediaItem item = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
+        return !remote() && NodeItems.isVideo(item) && VideoFields.audioOnly(NodeItems.quality(item));
+    }
 
     /**
      * Next for a long item on this phone: the session withholds track skips there (a car's
@@ -4283,7 +4299,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         art.setScaleType(pictureArt || wide ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
         // A picture shown whole sits on the page itself: no tinted panel round a letterbox or a pillarbox.
         paintArtTile(!(pictureArt || wide));
-        if (pictureArt && remote()) {
+        if (pictureArt && (remote() || audioOnlyHere())) {
             remoteArtRatio = ArtFrame.ratio(true, bitmap.getWidth(), bitmap.getHeight());
             artFrame.setRatio(remoteArtRatio);
         }

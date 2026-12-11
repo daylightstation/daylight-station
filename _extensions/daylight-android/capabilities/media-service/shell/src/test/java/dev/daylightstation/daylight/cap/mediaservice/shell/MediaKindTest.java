@@ -282,4 +282,22 @@ public class MediaKindTest {
         assertTrue(ChapterGrid.isTextBook("c:text:scripture/bom/alma", "scripture-book"));
         assertEquals(MediaKind.actions("book", false, true).secondary, MediaKind.actions("scripture-book", false, true).secondary);
     }
+    /**
+     * Phone 361: Now playing's face. A video at any quality (Audio only too) keeps the video face; an episode of a
+     * show or course playing as sound (its audio rendition) has the course face (speed, ±10, no lyrics, no repeat,
+     * no format line), never music's.
+     */
+    @Test public void aCourseEpisodeNeverWearsMusicsFace() {
+        assertEquals(MediaKind.VIDEO, MediaKind.faceOf(true, false, false));
+        assertEquals(MediaKind.VIDEO, MediaKind.faceOf(true, false, true));
+        assertEquals(MediaKind.SPOKEN, MediaKind.faceOf(false, false, true));
+        assertEquals(MediaKind.SPOKEN, MediaKind.faceOf(false, true, false));
+        assertEquals(MediaKind.MUSIC, MediaKind.faceOf(false, false, false));
+        String course = MediaKind.faceOf(false, false, true);
+        assertTrue(MediaKind.controls(course).jumps);
+        assertFalse(MediaKind.controls(course).lyrics);
+        assertFalse(MediaKind.controls(course).repeat);
+        assertFalse(Chrome.showsQuality(course));
+        assertFalse(Chrome.showsLyrics(course));
+    }
 }

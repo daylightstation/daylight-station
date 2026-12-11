@@ -125,4 +125,13 @@ final class VideoLayout {
     static int frameGravity(boolean video) {
         return video ? android.view.Gravity.CENTER_HORIZONTAL | android.view.Gravity.BOTTOM : android.view.Gravity.CENTER;
     }
+
+    /**
+     * As above; {@code artOnly}: a video playing as its sound (Audio only) on this phone shows its art, at its own
+     * shape, under the header, so no empty band sits above it (phone 361).
+     */
+    static int frameGravity(boolean video, boolean artOnly) {
+        if (artOnly && !video) return android.view.Gravity.CENTER_HORIZONTAL | android.view.Gravity.TOP;
+        return frameGravity(video);
+    }
 }
