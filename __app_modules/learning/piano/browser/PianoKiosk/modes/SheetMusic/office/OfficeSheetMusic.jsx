@@ -14,7 +14,7 @@ import KeyboardOnlyContext from './KeyboardOnlyContext.js';
 import OfficeMidiProvider from './OfficeMidiProvider.jsx';
 import OfficePiecePicker from './OfficePiecePicker.jsx';
 import OfficeMenu from './OfficeMenu.jsx';
-import { menuChoices, menuHold } from './officeMenu.js';
+import { menuChoices, menuChoiceHint, menuHold } from './officeMenu.js';
 import useEdgeHold from './useEdgeHold.js';
 import { musicClaim } from './OfficeMidiProvider.jsx';
 import HoldRing from '../../../../game-platform/launcher/HoldRing.jsx';
@@ -267,7 +267,7 @@ export default function OfficeSheetMusic({
   // passage through (OfficeMidiProvider's sends are no-ops), so Listen is not drawn (owner ruling).
   const keyboardOnly = useMemo(() => ({
     input: 'keyboard-only', canListen: false, onExit: backToPieces, publishStrip, menuOpen, menuHolding: holding,
-    menuMapTarget: menuOpen ? menuMapEl : null,
+    menuMapTarget: menuOpen ? menuMapEl : null, choiceHint: menuChoiceHint,
   }), [backToPieces, publishStrip, menuOpen, holding, menuMapEl]);
 
   const menu = (

@@ -2669,8 +2669,9 @@
   // The settings (speed, click volume): buttons that open sheets, removed during a take, slot kept.
   &__settings { flex: 0 0 11.5rem; min-width: 0; height: var(--learn-control); display: flex; justify-content: flex-end; align-items: center; gap: 0.5rem; }
   &__back { flex: 0 0 var(--learn-control); box-sizing: border-box; display: grid; place-items: center; width: var(--learn-control); height: var(--learn-control); padding: 0; color: inherit; background: transparent; border: 1px solid var(--piano-border); border-radius: var(--r-md); font: inherit; font-size: 1.5rem; cursor: pointer; }
-  // THE COACH RAIL: the coins | the steps (or the docked result) | the ladder. Three fixed zones.
-  &__rail { z-index: 20; flex: 0 0 var(--learn-rail-h); box-sizing: border-box; height: var(--learn-rail-h); display: grid; grid-template-columns: 22rem minmax(0, 1fr) 10.5rem; align-items: center; gap: 0.75rem; padding: 0 0.75rem; overflow: hidden; color: var(--piano-fg); background: var(--piano-surface-1); border-top: 1px solid var(--piano-border); }
+  // THE COACH RAIL: the coins | the steps (or the docked result) | the ladder. Three fixed zones; the ladder's grows past its
+  // 10.5rem only for a longer word ("Bronze done · Gold tomorrow", the office screen's way forward under it).
+  &__rail { z-index: 20; flex: 0 0 var(--learn-rail-h); box-sizing: border-box; height: var(--learn-rail-h); display: grid; grid-template-columns: 22rem minmax(0, 1fr) minmax(10.5rem, max-content); align-items: center; gap: 0.75rem; padding: 0 0.75rem; overflow: hidden; color: var(--piano-fg); background: var(--piano-surface-1); border-top: 1px solid var(--piano-border); }
   &__rail-start, &__rail-middle, &__rail-end { box-sizing: border-box; height: 100%; min-width: 0; display: flex; align-items: center; overflow: hidden; }
   // The steps, centred in their own column, and the live count in a fixed slot beside them: nothing in the
   // zone moves when the count appears or grows. The docked result spans both.
@@ -2682,7 +2683,7 @@
   // Below the kiosk's width the prompt slot narrows; the rails keep their heights.
   @media (max-width: 1100px) {
     --learn-prompt-w: 24rem;
-    &__rail { grid-template-columns: 15rem minmax(0, 1fr) 8rem; }
+    &__rail { grid-template-columns: 15rem minmax(0, 1fr) minmax(8rem, max-content); }
   }
   @media (max-width: 760px) {
     &__heading span, &__settings { display: none; }

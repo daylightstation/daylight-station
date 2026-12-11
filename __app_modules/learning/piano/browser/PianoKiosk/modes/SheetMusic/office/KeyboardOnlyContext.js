@@ -9,12 +9,13 @@ import { createContext, useContext, useEffect, useRef } from 'react';
 const KeyboardOnlyContext = createContext(null);
 
 /**
- * `{ input: 'keyboard-only', canListen, onExit(reason), publishStrip(source, entry|null), menuOpen, menuHolding, menuMapTarget }`
+ * `{ input: 'keyboard-only', canListen, onExit(reason), publishStrip(source, entry|null), menuOpen, menuHolding, menuMapTarget, choiceHint }`
  * on the office screen; null everywhere else. `menuOpen`: the host's menu is up;
  * `menuHolding`: the hold that opens it is counting. Either pauses a take under
  * way (LearnLab) until both are false. `menuMapTarget`: while the menu is open in
  * a piece, the element its passage map row draws into (LearnCoach portals the
- * coach rail's coins there); null otherwise.
+ * coach rail's coins there); null otherwise. `choiceHint(id)`: how a menu choice is
+ * reached, in words ("hold the lowest and highest keys, then C5"), for the drill to say.
  */
 export function useKeyboardOnly() {
   return useContext(KeyboardOnlyContext);
