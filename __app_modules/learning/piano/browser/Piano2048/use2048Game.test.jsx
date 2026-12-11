@@ -122,6 +122,21 @@ describe('use2048Game', () => {
     expect(t.game().moves).toEqual([]);
   });
 
+  it('reports each blocked try, so the board can nudge, and a new run starts the count again', () => {
+    const t = setup();
+    t.start();
+    expect(t.game().blocked).toEqual({ direction: null, count: 0 });
+    const runId = t.game().runId;
+    expect(runId).toBeTruthy();
+    t.play('left');
+    expect(t.game().blocked).toEqual({ direction: 'left', count: 1 });
+    t.play('up');
+    expect(t.game().blocked).toEqual({ direction: 'up', count: 2 });
+    t.start();
+    expect(t.game().runId).not.toBe(runId);
+    expect(t.game().blocked).toEqual({ direction: null, count: 0 });
+  });
+
   it('a move slides, adds a tile, records the direction and deals all four again', () => {
     const t = setup();
     t.start();

@@ -1,79 +1,169 @@
+@use 'sass:color';
+@use 'sass:map';
+
 /**
- * 2048. The board and its tiles are the game's own; everything around it is
- * the cabinet (`--pg-*`). Every surface is opaque: the tablet pays for
- * translucency on every frame.
+ * 2048, arcade neon. The board and its tiles are the game's own; the cards and
+ * keyboard around it stay cabinet furniture (`--pg-*`), and the staff cards
+ * keep black notation on cream.
+ *
+ * The piano tablet's budget rules everything that moves here: only transform
+ * and opacity animate, every glow is a static shadow painted once, no layer
+ * covers the whole board, and each effect is a few small elements removed by
+ * a timer (Board2048.jsx). Board geometry is in `cqmin` of the board's square.
  */
+
+@font-face {
+  font-family: 'Press Start 2P';
+  src: url('/fonts/arcade/press-start-2p.ttf') format('truetype');
+  font-display: block;
+}
+
+$pixel: 'Press Start 2P', ui-monospace, monospace;
+
+// One clearly different hue per value, 2 through 2048.
+$neon: (
+  1: #2ee8ff,  //    2 cyan
+  2: #3f7dff,  //    4 blue
+  3: #9a5bff,  //    8 violet
+  4: #f23dff,  //   16 magenta
+  5: #ff4d9d,  //   32 pink
+  6: #ff3b3b,  //   64 red
+  7: #ff8a1e,  //  128 orange
+  8: #ffc21a,  //  256 amber
+  9: #b4ff2a,  //  512 lime
+  10: #2bff86, // 1024 green
+  11: #ffd84a, // 2048 gold
+);
+
+$void: #06060d;
+$slab: #0b0c18;
+$pad: 3;                       // board padding and gap, cqmin
+$cell: (100 - 2 * $pad - 3 * $pad) * 0.25; // 21.25
+$pitch: $cell + $pad;          // 24.25: one cell to the next
+
+$slide: 110ms;
+$pop: 150ms;
+
+@function cq($n) { @return $n * 1cqmin; }
+
 .piano-2048 {
-  --g2048-field: #1b1c26;
-  --g2048-board: #2c2d3a;
-  --g2048-cell: #3a3b4a;
-  --g2048-ink-dark: #1d1b16;
-  --g2048-ink-light: #fbf8f1;
+  --g2048-ink: #f4f6ff;
 
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
-  background: var(--g2048-field);
+  // A dim spotlight behind the board, painted once with the page.
+  background:
+    radial-gradient(ellipse 55% 65% at 50% 52%, #15173a 0%, #0b0c1f 45%, $void 100%);
   color: var(--pg-ivory);
   position: relative;
   overflow: hidden;
 
-  // ─── Score and best tile ──────────────────────────────────────
+  // ─── Score and best tile, in the arcade face ─────────────────
   &__stats {
     flex: 0 0 auto;
     display: flex;
     justify-content: center;
-    gap: 2.5rem;
-    padding: 0.35rem 0 0.25rem;
+    align-items: baseline;
+    gap: 3.5rem;
+    padding: 0.7rem 0 0.55rem;
+    font-family: $pixel;
   }
 
   &__stat {
+    position: relative;
     display: flex;
     align-items: baseline;
-    gap: 0.5rem;
-  }
-
-  &__stat-value {
-    font-size: 1.4rem;
-    font-weight: 800;
-    font-variant-numeric: tabular-nums;
+    gap: 0.75rem;
   }
 
   &__stat-label {
-    font-size: var(--t-cap, 0.85rem);
-    font-weight: 700;
-    color: var(--pg-ivory-dim);
-    letter-spacing: 0.15em;
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
+    color: #8f93c9;
   }
 
-  &__stat--score &__stat-value { color: var(--pg-brass); }
-  &__stat--best &__stat-value { color: var(--piano-warn); }
+  &__stat-value {
+    font-size: 1.25rem;
+    line-height: 1;
+    color: #fff3a6;
+    text-shadow: 0 0 0.5rem rgba(255, 214, 74, 0.55);
+  }
 
-  // ─── Play area: two tiles each side, the board between ────────
+  @each $step, $hue in $neon {
+    &__stat--v#{$step} &__stat-value {
+      color: color.mix(#fff, $hue, 30%);
+      text-shadow: 0 0 0.5rem rgba($hue, 0.6);
+    }
+  }
+
+  // "+N" rises off the score and fades, on the open side of the row.
+  &__gain {
+    position: absolute;
+    right: 100%;
+    bottom: 0;
+    margin-right: 0.8rem;
+    font-size: 0.8rem;
+    line-height: 1;
+    color: #7dffb4;
+    text-shadow: 0 0 0.4rem rgba(43, 255, 134, 0.6);
+    white-space: nowrap;
+    pointer-events: none;
+    animation: g2048-rise 900ms cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+  }
+
+  // ─── Play area: two cards each side, the board between ───────
   &__play-area {
     display: flex;
     flex: 1;
     min-height: 0;
-    gap: 1rem;
+    gap: 1.1rem;
     align-items: stretch;
     justify-content: center;
-    padding: 0 0.75rem 0.75rem;
+    padding: 0 0.75rem 0.85rem;
   }
 
   &__tiles {
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 1.1rem;
     flex: 0 1 auto;
     width: clamp(7rem, 17cqw, 13rem);
     min-width: 0;
+  }
+
+  // A staff card: cream and black as everywhere, set in a dark bezel, with a
+  // neon edge that flashes on the card that made the move.
+  &__card {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    border-radius: 8px;
+    box-shadow: 0 0 0 2px #262a56, 0 0 0 4px $void;
 
     .action-staff {
       flex: 1 1 0;
       min-height: 0;
+      min-width: 0;
+      border-radius: 7px;
     }
+
+    // The ring shows the move; the fired tint would only muddy the cream.
+    .action-staff--fired { background: #f5f0e8; border-color: rgba(0, 0, 0, 0.15); }
+  }
+
+  &__card-flash {
+    position: absolute;
+    inset: -5px;
+    border: 3px solid #5ff4ff;
+    border-radius: 11px;
+    box-shadow: 0 0 14px 2px rgba(46, 232, 255, 0.75), inset 0 0 10px rgba(46, 232, 255, 0.5);
+    pointer-events: none;
+    opacity: 0;
+    animation: g2048-flash 460ms ease-out;
   }
 
   &__board-area {
@@ -85,44 +175,110 @@
     container-type: size;
   }
 
+  // ─── The board ───────────────────────────────────────────────
   &__board {
+    position: relative;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     grid-template-rows: repeat(4, 1fr);
-    gap: 3cqmin;
+    gap: cq($pad);
     width: 100%;
     height: 100%;
-    padding: 3cqmin;
+    padding: cq($pad);
     box-sizing: border-box;
-    background: var(--g2048-board);
-    border-radius: 3cqmin;
+    background: $slab;
+    border-radius: cq(3);
+    border: cq(0.45) solid #23275a;
+    box-shadow: 0 0 cq(4) rgba(80, 90, 255, 0.22), inset 0 0 cq(6) rgba(0, 0, 0, 0.6);
+
+    @each $beat in (0, 1) {
+      &[data-jolt='shake'][data-beat='#{$beat}'] { animation: g2048-shake-#{$beat} 280ms linear; }
+      @each $dir in (left, right, up, down) {
+        &[data-jolt='nudge-#{$dir}'][data-beat='#{$beat}'] { animation: g2048-nudge-#{$dir}-#{$beat} 180ms ease-out; }
+      }
+    }
   }
 
+  // The faint grid: each empty place a recessed socket.
   &__cell {
+    min-width: 0;
+    min-height: 0;
+    border-radius: cq(2);
+    background: #0f1126;
+    border: 1px solid #1c2048;
+    box-shadow: inset 0 cq(0.6) cq(1.6) rgba(0, 0, 0, 0.55);
+  }
+
+  &__layer {
+    position: absolute;
+    inset: cq($pad);
+    pointer-events: none;
+  }
+
+  // ─── Tiles ───────────────────────────────────────────────────
+  // The outer element slides; the face inside it pops, grows or fades, so a
+  // slide and a pop never fight over one transform.
+  &__tile {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: cq($cell);
+    height: cq($cell);
+    z-index: 3;
+    transform: translate(calc(var(--col) * #{cq($pitch)}), calc(var(--row) * #{cq($pitch)}));
+    transition: transform $slide cubic-bezier(0.25, 0.9, 0.35, 1);
+    will-change: transform;
+
+    &--absorbed { z-index: 2; }
+    &--merged { z-index: 4; }
+  }
+
+  &__face {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: center;
-    min-width: 0;
-    min-height: 0;
-    border-radius: 2cqmin;
-    background: var(--g2048-cell);
-    color: var(--g2048-ink-dark);
+    border-radius: cq(2);
+    border: cq(0.55) solid currentColor;
     font-weight: 900;
     font-variant-numeric: tabular-nums;
     line-height: 1;
-
-    &--v1 { background: #eee4da; }
-    &--v2 { background: #ede0c8; }
-    &--v3 { background: #f2b179; color: var(--g2048-ink-light); }
-    &--v4 { background: #f59563; color: var(--g2048-ink-light); }
-    &--v5 { background: #f67c5f; color: var(--g2048-ink-light); }
-    &--v6 { background: #f65e3b; color: var(--g2048-ink-light); }
-    &--v7 { background: #edcf72; color: var(--g2048-ink-light); }
-    &--v8 { background: #edcc61; color: var(--g2048-ink-light); }
-    &--v9 { background: #edc850; color: var(--g2048-ink-light); }
-    &--v10 { background: #edc53f; color: var(--g2048-ink-light); }
-    &--v11 { background: #edc22e; color: var(--g2048-ink-light); }
   }
+
+  @each $step, $hue in $neon {
+    &__tile--v#{$step} &__face {
+      color: $hue;
+      background: linear-gradient(165deg, color.mix($hue, $slab, 22%), color.mix($hue, $slab, 9%));
+      box-shadow: 0 0 cq(2.2) rgba($hue, 0.5), inset 0 0 cq(2.4) rgba($hue, 0.32);
+    }
+
+    &__tile--v#{$step} &__value {
+      color: color.mix(#fff, $hue, 62%);
+      text-shadow: 0 0 cq(1.6) rgba($hue, 0.9);
+    }
+  }
+
+  // From 128 the tiles run hotter: a lit body and a thicker edge.
+  @each $step in (7, 8, 9, 10) {
+    $hue: map.get($neon, $step);
+    &__tile--v#{$step} &__face {
+      border-width: cq(0.8);
+      background: linear-gradient(165deg, color.mix($hue, $slab, 46%), color.mix($hue, $slab, 20%));
+      box-shadow: 0 0 cq(3.2) rgba($hue, 0.65), inset 0 0 cq(3) rgba(#fff, 0.14);
+    }
+    &__tile--v#{$step} &__value { color: #fff; text-shadow: 0 0 cq(1.6) $hue, 0 0 cq(0.4) $hue; }
+  }
+
+  // 2048: solid gold, dark ink.
+  &__tile--v11 &__face {
+    border-color: #fff4bf;
+    border-width: cq(0.8);
+    background: linear-gradient(165deg, #ffe680, #ffb82e);
+    box-shadow: 0 0 cq(4.5) rgba(255, 216, 74, 0.85), inset 0 0 cq(2) rgba(#fff, 0.6);
+  }
+  &__tile--v11 &__value { color: #2a1700; text-shadow: none; }
 
   &__value {
     font-size: 10cqmin;
@@ -130,12 +286,93 @@
     &--long { font-size: 7.5cqmin; }
   }
 
-  // ─── Keyboard ─────────────────────────────────────────────────
+  &__tile--absorbed &__face { animation: g2048-absorb 70ms linear $slide forwards; }
+  &__tile--merged &__face { animation: g2048-pop $pop cubic-bezier(0.3, 1.4, 0.6, 1) $slide backwards; }
+  &__tile--fresh &__face { animation: g2048-grow $pop ease-out $slide backwards; }
+
+  // ─── Payoff ──────────────────────────────────────────────────
+  // A ring off every merge.
+  &__ring {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: cq($cell);
+    height: cq($cell);
+    box-sizing: border-box;
+    border-radius: cq(2.5);
+    border: cq(0.7) solid currentColor;
+    z-index: 5;
+    opacity: 0;
+    --at: translate(calc(var(--col) * #{cq($pitch)}), calc(var(--row) * #{cq($pitch)}));
+    transform: var(--at);
+    animation: g2048-ring 420ms ease-out $slide;
+  }
+
+  // Sparks from a merge of 128 and up: square pixels thrown out from behind
+  // the new tile, so they burst from its edges rather than across its number.
+  &__spark {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: cq(2.6);
+    height: cq(2.6);
+    margin: cq(-1.3) 0 0 cq(-1.3);
+    background: currentColor;
+    z-index: 1;
+    opacity: 0;
+    --cx: calc(var(--col) * #{cq($pitch)} + #{cq($cell * 0.5)});
+    --cy: calc(var(--row) * #{cq($pitch)} + #{cq($cell * 0.5)});
+    animation: g2048-spark 700ms cubic-bezier(0.1, 0.8, 0.3, 1) calc(#{$slide} + var(--delay, 0ms)) forwards;
+
+    &--hot { color: #fff; width: cq(1.8); height: cq(1.8); margin: cq(-0.9) 0 0 cq(-0.9); }
+
+    // The win: from the board's middle, bigger, longer and slower.
+    &--win {
+      --cx: #{cq($pitch * 2 - $pad * 0.5)};
+      --cy: #{cq($pitch * 2 - $pad * 0.5)};
+      width: cq(3);
+      height: cq(3);
+      margin: cq(-1.5) 0 0 cq(-1.5);
+      z-index: 7;
+      animation-duration: 1200ms;
+    }
+  }
+
+  @each $step, $hue in $neon {
+    &__ring--v#{$step},
+    &__spark--v#{$step}:not(.piano-2048__spark--hot) { color: $hue; }
+  }
+
+  // The first 128, 256, 512 and 1024 of a run: across the board, under a second.
+  &__milestone {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    z-index: 6;
+    font-family: $pixel;
+    font-size: 15cqmin;
+    line-height: 1;
+    color: #fff;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    // From the moment the merge lands.
+    animation: g2048-milestone 720ms cubic-bezier(0.25, 0.8, 0.35, 1) $slide both;
+  }
+
+  @each $step in (7, 8, 9, 10) {
+    $hue: map.get($neon, $step);
+    &__milestone--v#{$step} {
+      text-shadow: 0 0 cq(0.6) $hue, 0 0 cq(2.4) $hue, cq(0.8) cq(0.8) 0 color.mix($hue, $void, 45%);
+    }
+  }
+
+  // ─── Keyboard ────────────────────────────────────────────────
   &__keyboard {
     flex-shrink: 0;
     display: flex;
     align-items: flex-start;
-    border-top: 1px solid var(--pg-hairline);
+    border-top: 2px solid #23275a;
   }
 }
 
@@ -150,26 +387,37 @@
 
   &__card {
     text-align: center;
-    background: var(--pg-shelf);
-    padding: 2rem 3rem;
+    background: #0b0c1c;
+    padding: 2.2rem 3.2rem 1.9rem;
     border-radius: 1rem;
-    border: 2px solid var(--pg-hairline);
+    border: 3px solid #ff4d9d;
+    box-shadow: 0 0 0 6px $void, 0 0 2.2rem rgba(255, 77, 157, 0.45);
 
-    &--won { border-color: var(--piano-warn); }
+    &--won {
+      border-color: #ffd84a;
+      box-shadow: 0 0 0 6px $void, 0 0 3rem rgba(255, 216, 74, 0.6);
+    }
   }
 
   &__title {
-    font-size: 2.6rem;
-    font-weight: 900;
-    margin: 0 0 1.25rem;
-    color: var(--pg-ivory);
+    font-family: $pixel;
+    font-size: 2.1rem;
+    font-weight: 400;
+    line-height: 1.1;
+    margin: 0 0 1.6rem;
+    color: #ff8cc0;
+    text-shadow: 0 0 0.8rem rgba(255, 77, 157, 0.7);
   }
 
-  &__card--won &__title { color: var(--piano-warn); }
+  &__card--won &__title {
+    font-size: 3rem;
+    color: #fff1a8;
+    text-shadow: 0 0 1rem rgba(255, 216, 74, 0.9), 0.2rem 0.2rem 0 #7a4b00;
+  }
 
   &__stats {
     display: flex;
-    gap: 2rem;
+    gap: 2.4rem;
     justify-content: center;
   }
 
@@ -177,25 +425,106 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.6rem;
   }
 
   &__value {
-    font-size: 1.8rem;
-    font-weight: 800;
-    font-variant-numeric: tabular-nums;
+    font-family: $pixel;
+    font-size: 1.3rem;
+    color: #fff3a6;
   }
 
   &__label {
-    font-size: var(--t-cap, 0.85rem);
-    font-weight: 600;
-    color: var(--pg-ivory-dim);
-    letter-spacing: 0.1em;
+    font-family: $pixel;
+    font-size: 0.55rem;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
+    color: #8f93c9;
   }
 
   &__continue {
-    margin: 1.25rem 0 0;
+    margin: 1.6rem 0 0;
     color: var(--pg-ivory-dim);
+  }
+}
+
+// ─── Motion ─────────────────────────────────────────────────────
+@keyframes g2048-pop {
+  0% { transform: scale(0.55); opacity: 0; }
+  55% { transform: scale(1.16); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes g2048-grow {
+  0% { transform: scale(0); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes g2048-absorb {
+  to { opacity: 0; }
+}
+
+@keyframes g2048-ring {
+  0% { transform: var(--at) scale(0.92); opacity: 0.95; }
+  100% { transform: var(--at) scale(1.45); opacity: 0; }
+}
+
+@keyframes g2048-spark {
+  0% { transform: translate(var(--cx), var(--cy)) rotate(var(--angle)) translateX(#{cq(8)}) scale(1.1); opacity: 1; }
+  65% { opacity: 1; }
+  100% { transform: translate(var(--cx), var(--cy)) rotate(var(--angle)) translateX(var(--reach)) scale(0.4); opacity: 0; }
+}
+
+@keyframes g2048-milestone {
+  0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0; }
+  14% { transform: translate(-50%, -50%) scale(1.18); opacity: 1; }
+  26% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  58% { transform: translate(-50%, -50%) scale(1.03); opacity: 1; }
+  100% { transform: translate(-50%, -85%) scale(1.25); opacity: 0; }
+}
+
+@keyframes g2048-rise {
+  0% { transform: translateY(0.2rem); opacity: 0; }
+  15% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-1.1rem); opacity: 0; }
+}
+
+@keyframes g2048-flash {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+// Shake: a jolt that dies away. Two copies so a repeat restarts it.
+@each $beat in (0, 1) {
+  @keyframes g2048-shake-#{$beat} {
+    0% { transform: translate(0, 0); }
+    15% { transform: translate(#{cq(-1.1)}, #{cq(0.7)}); }
+    35% { transform: translate(#{cq(0.9)}, #{cq(-0.6)}); }
+    55% { transform: translate(#{cq(-0.5)}, #{cq(0.4)}); }
+    75% { transform: translate(#{cq(0.25)}, #{cq(-0.2)}); }
+    100% { transform: translate(0, 0); }
+  }
+
+  @each $dir, $dx, $dy in (left, -1, 0), (right, 1, 0), (up, 0, -1), (down, 0, 1) {
+    @keyframes g2048-nudge-#{$dir}-#{$beat} {
+      0% { transform: translate(0, 0); }
+      35% { transform: translate(#{cq(1.2 * $dx)}, #{cq(1.2 * $dy)}); }
+      100% { transform: translate(0, 0); }
+    }
+  }
+}
+
+// Reduced motion: tiles jump, nothing flies, the payoff is the colour.
+@media (prefers-reduced-motion: reduce) {
+  .piano-2048 {
+    &__tile { transition: none; }
+    &__face,
+    &__board,
+    &__card-flash { animation: none !important; }
+    &__tile--absorbed { display: none; }
+    &__spark,
+    &__ring,
+    &__milestone,
+    &__gain { display: none; }
   }
 }
