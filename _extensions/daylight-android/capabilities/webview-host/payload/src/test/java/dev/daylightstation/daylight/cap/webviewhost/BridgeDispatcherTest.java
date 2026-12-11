@@ -30,6 +30,7 @@ public class BridgeDispatcherTest {
             @Override public boolean reboot() { calls.add("reboot"); return false; }
             @Override public void setBackMode(String mode) { calls.add("back " + mode); }
             @Override public String volumeJson(int stream) { calls.add("volume " + stream); return "{\"level\":40}"; }
+            @Override public void activity(IdleClose.Page kind, boolean on) { calls.add("activity " + kind + " " + on); }
             @Override public boolean canPinMedia() { return pinAvailable; }
             @Override public org.json.JSONObject pinMedia(String contentId, String label) {
                 calls.add("pin " + contentId + " " + label);
@@ -54,6 +55,21 @@ public class BridgeDispatcherTest {
         assertTrue(calls.contains("screen false"));
         assertTrue(calls.contains("volume 3"));
         assertTrue(calls.contains("restartApp"));
+    }
+
+    /** The page says something happened, so an idle kiosk window stays (IdleClose): a command, a move, media. */
+    @Test public void aPagesActivityReachesTheHost() {
+        assertEquals("true", bridge.call(TOKEN, "activity", "command"));
+        assertEquals("true", bridge.call(TOKEN, "activity", "{\"kind\":\"move\",\"on\":true}"));
+        assertEquals("true", bridge.call(TOKEN, "activity", "{\"kind\":\"move\",\"on\":false}"));
+        assertEquals("true", bridge.call(TOKEN, "activity", "{\"kind\":\"media\"}"));
+        assertEquals(java.util.Arrays.asList("activity COMMAND true", "activity MOVE true", "activity MOVE false", "activity MEDIA true"), calls);
+        assertEquals("an unknown kind", "", bridge.call(TOKEN, "activity", "reboot"));
+        assertEquals("", bridge.call(TOKEN, "activity", "{not json"));
+        assertEquals("no token, nothing", "", bridge.call("nope", "activity", "command"));
+        url = "https://elsewhere.test/";
+        assertEquals("another origin, nothing", "", bridge.call(TOKEN, "activity", "command"));
+        assertEquals(4, calls.size());
     }
 
     @Test public void pianoRequiresTrustedTopFrameOnLessonPath() {
@@ -225,7 +241,7 @@ public class BridgeDispatcherTest {
         for (java.lang.reflect.Method m : BridgeDispatcher.Actions.class.getDeclaredMethods()) actions.add(m.getName());
         assertEquals("the bridge does exactly what the contract lists",
                 new java.util.TreeSet<>(java.util.Arrays.asList("capabilitiesJson", "launch", "screen", "restartApp",
-                        "reboot", "setBackMode", "volumeJson", "canPinMedia", "pinMedia", "piano", "portal")), actions);
+                        "reboot", "setBackMode", "volumeJson", "canPinMedia", "pinMedia", "piano", "portal", "activity")), actions);
     }
 
     // ── tokens belong to a document ──────────────────────────────────────────

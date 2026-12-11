@@ -529,7 +529,7 @@ declare none.
 | `webview-host` | `webview.bridgeOrigins` | STRING | empty |  |
 | `webview-host` | `webview.allowedOrigins` | STRING | empty | origins the main frame may navigate to beyond the start URL's |
 | `webview-host` | `webview.backButton` | STRING | `reload` | `page`, `reload`, `ignore`, `history` (the phone), `history-stay`, `close` (the tablet) |
-| `webview-host` | `webview.closeIdleSec` | INTEGER | 0 | 0 to 86400. Seconds with no touch, key, page load or sound before the kiosk window closes itself; 0 never. The tablet's window opens over the native home only for a cast |
+| `webview-host` | `webview.closeIdleSec` | INTEGER | 0 | 0 to 86400. Seconds with no touch, key, page load, sound, page activity (`daylight.activity`: a screen command, a move in progress) or page media playing, loading or seeking (asked of the page before it closes; never closed while media is starting) before the kiosk window closes itself; 0 never. The tablet's window opens over the native home only for a cast |
 | `webview-host` | `webview.homeButton` | STRING | `ignore` | `reload`, `page`, `ignore`; `reload` on the Shield. Acts only once the kiosk is the home app (kiosk.md, "The home app") |
 | `webview-host` | `webview.interceptKeys` | STRING | empty |  |
 | `webview-host` | `webview.keyActions` | STRING | empty | `Name=action` pairs; the one action is `start` (load the start URL). `MediaRewind=start` on the Shield |

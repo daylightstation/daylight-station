@@ -246,28 +246,69 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         }
     }
 
-    /** When something last happened in the window: a touch, a key, a page load. Main thread. */
+    /** When something last happened in the window: a touch, a key, a page load, a page's own activity. Main thread. */
     private long lastActivityAt;
+    /** When the page said a move began (-1: none in progress). Main thread. */
+    private long moveSinceAt = -1;
     private final Runnable idleCheck = new Runnable() {
         @Override public void run() {
             if (!resumed || activity == null) return;
             int idleSec = 0;
             try { idleSec = (Integer) core.settings().get("webview.closeIdleSec"); } catch (RuntimeException ignored) { }
             if (idleSec <= 0) return;
-            boolean sound = false;
-            try {
-                android.media.AudioManager am = (android.media.AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
-                sound = am != null && am.isMusicActive();
-            } catch (RuntimeException ignored) { }
-            if (IdleClose.due(System.currentTimeMillis(), lastActivityAt, idleSec, sound)) {
-                closeWindow("idle " + idleSec + " s");
+            final int quietSec = idleSec;
+            boolean sound = soundPlaying();
+            if (!IdleClose.due(System.currentTimeMillis(), lastActivityAt, idleSec, sound, IdleClose.Media.NONE, moveSinceAt)) {
+                scheduleIdleCheck();
                 return;
             }
-            ui.postDelayed(this, IdleClose.CHECK_MS);
+            // Quiet by the clock: the page's media is asked before the window closes (never while it is starting).
+            if (web == null) { closeWindow("idle " + idleSec + " s"); return; }
+            web.evaluateJavascript(IdleClose.PROBE, answer -> {
+                if (!resumed || activity == null) return;
+                IdleClose.Media media = IdleClose.media(answer);
+                if (media != IdleClose.Media.NONE) {
+                    touched();
+                    note("idle close held: page media " + media.name().toLowerCase(java.util.Locale.ROOT));
+                    scheduleIdleCheck();
+                    return;
+                }
+                if (IdleClose.due(System.currentTimeMillis(), lastActivityAt, quietSec, soundPlaying(), media, moveSinceAt)) {
+                    closeWindow("idle " + quietSec + " s");
+                    return;
+                }
+                scheduleIdleCheck();
+            });
         }
     };
 
+    private void scheduleIdleCheck() {
+        ui.removeCallbacks(idleCheck);
+        ui.postDelayed(idleCheck, IdleClose.CHECK_MS);
+    }
+
+    private boolean soundPlaying() {
+        try {
+            android.media.AudioManager am = activity == null ? null : (android.media.AudioManager) activity.getSystemService(Context.AUDIO_SERVICE);
+            return am != null && am.isMusicActive();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     private void touched() { lastActivityAt = System.currentTimeMillis(); }
+
+    /** The page said something happened (BridgeDispatcher "activity"); from the bridge thread. */
+    private void pageActivity(IdleClose.Page kind, boolean on) {
+        ui.post(() -> {
+            touched();
+            if (kind == IdleClose.Page.MOVE) {
+                boolean was = moveSinceAt >= 0;
+                moveSinceAt = on ? System.currentTimeMillis() : -1;
+                if (was != on) note("page move " + (on ? "began" : "ended"));
+            }
+        });
+    }
 
     /** Close the kiosk window; what is beneath it (the native home) is in front again. */
     private void closeWindow(String why) {
@@ -1247,6 +1288,8 @@ final class KioskSession implements KioskController, KioskSurface, dev.daylights
         }
 
         @Override public String capabilitiesJson() { return new JSONArray(core.capabilityNames()).toString(); }
+
+        @Override public void activity(IdleClose.Page kind, boolean on) { pageActivity(kind, on); }
 
         @Override public boolean launch(String json) {
             AppLaunch launcher = core.services().find(AppLaunch.class);
