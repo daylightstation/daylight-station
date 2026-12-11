@@ -1896,7 +1896,8 @@ public class PhoneHomeActivity extends Activity {
         // The straight resume (the tap is Open: the book's page, armed): a move here when another device has it now.
         sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_play, "Resume on this phone", () -> {
             if (kept == null && !online()) { toast("Needs a connection: this is not kept on the phone"); return; }
-            resumeOnPhone(item, () -> playHere(id, title, item.optString("subtitle"), item.optString("art"), true));
+            // Online, the part in its list (ContinueRow.listPlayId); a kept copy away from home plays as it is.
+            resumeOnPhone(item, () -> playHere(online() ? ContinueRow.listPlayId(item) : id, title, item.optString("subtitle"), item.optString("art"), true));
         });
         if (kept == null) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_download, "Keep on this phone",
                 () -> keepHere(id, title));

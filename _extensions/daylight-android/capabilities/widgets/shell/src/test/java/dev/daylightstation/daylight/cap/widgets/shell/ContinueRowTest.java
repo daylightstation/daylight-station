@@ -139,6 +139,19 @@ public class ContinueRowTest {
         assertEquals("Office Screen", p.targetName);
     }
 
+    /** Phone 377: Resume on this phone queues the collection from the poem on, not the poem alone. */
+    @Test public void resumeHerePlaysThePartInItsList() throws Exception {
+        JSONObject poem = new JSONObject().put("id", "p:readalong:poetry/remedy/70").put("contentId", "text:poem/remedy")
+                .put("playContentId", "readalong:poetry/remedy/70").put("textKind", "poem");
+        assertEquals("p:readalong:poetry/remedy/70|text:poem/remedy", ContinueRow.listPlayId(poem));
+        JSONObject part = new JSONObject().put("id", "p:plex:502").put("contentId", "plex:500").put("playContentId", "plex:502");
+        assertEquals("p:plex:502|plex:500", ContinueRow.listPlayId(part));
+        JSONObject single = new JSONObject().put("id", "p:plex:600").put("contentId", "plex:600").put("playContentId", "plex:600");
+        assertEquals("p:plex:600", ContinueRow.listPlayId(single));
+        JSONObject listed = new JSONObject().put("id", "p:plex:901|plex:900").put("contentId", "plex:900").put("playContentId", "plex:901");
+        assertEquals("p:plex:901|plex:900", ContinueRow.listPlayId(listed));
+    }
+
     /** No device named: the chip is this phone. A scripture book opens its chapter grid. */
     @Test public void aScriptureBookLeftHereOpensItsBookOnThisPhone() throws Exception {
         JSONObject row = new JSONObject().put("id", "p:text:scripture/bom/alma/32").put("contentId", "text:scripture/bom/alma")

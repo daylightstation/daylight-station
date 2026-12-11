@@ -148,6 +148,13 @@ final class QueueVerbs {
     static boolean scopeChoice(String sourceId, int queueSize) { return queueSize > 1; }
 
     /**
+     * What Move to… counts (phone 377): the item playing and what follows it, never the history before it (a poem with
+     * nine played before it and nothing after offered Whole queue and Just this poem, which did the same).
+     * {@code currentIndex} -1: none playing, the whole list.
+     */
+    static int ahead(int count, int currentIndex) { return Math.max(0, count - Math.max(0, currentIndex)); }
+
+    /**
      * The list a screen loads for Whole queue: a c:/p: source's list, or a bare source of more than one item
      * that is not the item itself (a collection played as a whole); "" when there is none, and the item goes alone.
      */
@@ -179,7 +186,7 @@ final class QueueVerbs {
         if (q == null || q.model().nowEntry() == null) return null;
         MediaItem now = q.model().nowEntry().item;
         String sourceId = q.model().sourceId();
-        int queueSize = q.model().sourceAll().size();
+        int queueSize = q.model().ahead();
         boolean list = !wholeList(sourceId, now.mediaId, queueSize).isEmpty();
         String content = screenContent(sourceId, now.mediaId);
         if (content.isEmpty()) return null;

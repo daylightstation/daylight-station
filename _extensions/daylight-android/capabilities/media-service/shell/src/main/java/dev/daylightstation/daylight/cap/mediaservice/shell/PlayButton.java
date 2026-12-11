@@ -114,6 +114,19 @@ final class PlayButton {
         return new Candidate(id, name, shortName, preposition, Reach.UNKNOWN);
     }
 
+    /**
+     * What the armed button plays on this phone (phone 377): the resume point in the page's list
+     * ({@code p:<part>|<list>}), so the list is queued from it on and not the part alone. A container, a part already
+     * in a list, or a page that is no list ({@code parentMediaId} not c:) plays as it is.
+     */
+    static String armedPlayId(String armId, String parentMediaId) {
+        String id = armId == null ? "" : armId;
+        String parent = parentMediaId == null ? "" : parentMediaId;
+        if (!id.startsWith("p:") || id.indexOf('|') >= 0 || !parent.startsWith("c:") || parent.length() <= 2) return id;
+        String list = parent.substring(2);
+        return list.equals(id.substring(2)) ? id : id + "|" + list;
+    }
+
     /** The armed button's words: "Resume 70" with room, "Resume" without; the time "1 min left", "1 min" short. */
     static ItemPage.Words armedWords(String head, String time) {
         String h = head == null || head.trim().isEmpty() ? "Resume" : head.trim();

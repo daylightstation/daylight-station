@@ -2361,7 +2361,8 @@ public final class BrowseActivity extends Activity {
         ItemPage.Words w = PlayButton.armedWords(armHead, armTime);
         return actionRow(R.drawable.daylight_np_play, w, true, false, (to, shuffle) -> {
             action("continue_armed");
-            if (to == null || to.phone() || !onTarget.isEmpty()) play(armId, false, title, subtitle, art, null, -1, true, armTextKind);
+            // Here: the list from the resume point on (PlayButton.armedPlayId), not the part alone.
+            if (to == null || to.phone() || !onTarget.isEmpty()) play(PlayButton.armedPlayId(armId, armParent), false, title, subtitle, art, null, -1, true, armTextKind);
             else playTo(to, armId, title, subtitle, art, -1, false);
         });
     }

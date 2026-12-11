@@ -18,6 +18,16 @@ public class MoveScopeTest {
         assertFalse(QueueVerbs.scopeChoice("", 1));
     }
 
+    /** Phone 377: a poem with 9 played before it and nothing after is one item ahead; history is not a list. */
+    @Test public void theScopeCountsWhatIsAheadNotHistory() {
+        assertEquals(1, QueueVerbs.ahead(10, 9));
+        assertEquals(5, QueueVerbs.ahead(14, 9));
+        assertEquals(0, QueueVerbs.ahead(0, -1));
+        assertEquals("no index: the whole list", 3, QueueVerbs.ahead(3, -1));
+        assertFalse(QueueVerbs.scopeChoice("readalong:poetry/remedy/70", QueueVerbs.ahead(10, 9)));
+        assertTrue(QueueVerbs.scopeChoice("p:readalong:poetry/remedy/70|text:poem/remedy", QueueVerbs.ahead(14, 9)));
+    }
+
     @Test public void aBareSourceOfManyGoesAsItsOwnList() throws Exception {
         JSONObject whole = QueueVerbs.handOffLoad("tv", "readalong:poetry/remedy", "readalong:poetry/remedy/12", false, false, 74);
         assertEquals("readalong:poetry/remedy", whole.optString("queue"));

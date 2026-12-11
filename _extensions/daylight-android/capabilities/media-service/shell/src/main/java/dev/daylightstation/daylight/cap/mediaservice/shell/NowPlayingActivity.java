@@ -2590,6 +2590,17 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 && controller.isSessionCommandAvailable(new SessionCommand(CarControls.NEXT_ACTION, Bundle.EMPTY));
     }
 
+    /** As nextByCommand, for Previous (phone 377: a poem with nine before it had Previous dimmed). */
+    private boolean previousByCommand() {
+        return !remote() && longForm() && controller != null && !can(Player.COMMAND_SEEK_TO_PREVIOUS)
+                && controller.isSessionCommandAvailable(new SessionCommand(CarControls.PREV_ACTION, Bundle.EMPTY));
+    }
+
+    /** Previous works: it restarts the item, or goes to the one before it. */
+    private boolean canSkipPrevious() {
+        return can(Player.COMMAND_SEEK_TO_PREVIOUS) || previousByCommand();
+    }
+
     private boolean canSkipNext() {
         MediaController c = controller;
         return c != null && c.getMediaItemCount() > 0
@@ -3483,7 +3494,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         boolean playing = active(c);
         drawPlayPause(playing, PlayCue.between(remote() ? remoteStatus : "", false, bufferingToPlay(c)));
         enable(playPause, hasItem && can(Player.COMMAND_PLAY_PAUSE));
-        enable(prev, hasItem && can(Player.COMMAND_SEEK_TO_PREVIOUS));
+        enable(prev, hasItem && canSkipPrevious());
         // A chaptered book: Next goes to the next chapter (the last chapter falls back to the queue's rule).
         MediaController cc = controller;
         boolean chapterNext = !chapters.isEmpty() && !remote() && cc != null && chapters.nextStart(cc.getCurrentPosition()) >= 0;
@@ -3583,7 +3594,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (textItem) {
             textStage.setHeader(meta.title != null ? meta.title : meta.displayTitle, meta.artist != null ? meta.artist : meta.albumTitle);
             float sp = c.getPlaybackParameters().speed;
-            textStage.transport().update(playing, hasItem && can(Player.COMMAND_PLAY_PAUSE), hasItem && can(Player.COMMAND_SEEK_TO_PREVIOUS),
+            textStage.transport().update(playing, hasItem && can(Player.COMMAND_PLAY_PAUSE), hasItem && canSkipPrevious(),
                     canSkipNext() || chapterNext, jumps && can(Player.COMMAND_SEEK_BACK), jumps && can(Player.COMMAND_SEEK_FORWARD),
                     speedOk, LongForm.speedLabel(sp), Math.abs(sp - 1f) > 0.001f);
         }
@@ -5832,7 +5843,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         TargetPicker.Purpose purpose = new TargetPicker.Purpose(NowPlayingFrame.MOVE_HEADING, "Move to");
         QueueController live = QueueController.live();
         MediaController mc = controller;
-        if (!remote() && live != null && mc != null && QueueVerbs.scopeChoice(live.model().sourceId(), mc.getMediaItemCount()))
+        if (!remote() && live != null && mc != null && QueueVerbs.scopeChoice(live.model().sourceId(),
+                QueueVerbs.ahead(mc.getMediaItemCount(), mc.getCurrentMediaItemIndex())))
             purpose.withExtra(scopeToggle());
         TargetPicker.show(this, base, purpose, pickerTargets(), target,
                 screens.isEmpty() ? "" : screensProblem, phoneNow(), media, main, (id, label, snapshot) -> {
@@ -7442,6 +7454,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         playPause = icon(R.drawable.daylight_np_play, "Play", 0, this::playPauseTapped);
         playPause.setPadding(dp(Space.XL), dp(Space.XL), dp(Space.XL), dp(Space.XL));
         next = icon(R.drawable.daylight_np_next, "Next", 0, this::nextTapped);
+        // The transport's taps by what they do, whatever the words say (phone 377: TransportRow.tapControl).
+        UiTelemetry.tag(prev, TransportRow.PREV);
+        UiTelemetry.tag(next, TransportRow.NEXT);
+        UiTelemetry.tag(playPause, TransportRow.tapControl(false));
         prev.setPadding(dp(Space.M), dp(Space.M), dp(Space.M), dp(Space.M));
         next.setPadding(dp(Space.M), dp(Space.M), dp(Space.M), dp(Space.M));
         // Only the play disc is a fixed size; the others share what is left, so the row fits
@@ -7721,7 +7737,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     private void previousTapped() {
-        if (!chapterSkip(false)) controller.seekToPrevious();
+        if (!chapterSkip(false)) {
+            if (previousByCommand()) controller.sendCustomCommand(new SessionCommand(CarControls.PREV_ACTION, Bundle.EMPTY), Bundle.EMPTY);
+            else controller.seekToPrevious();
+        }
         clock.reset();
     }
 
@@ -7776,6 +7795,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         FrameLayout.LayoutParams nLp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
         nLp.topMargin = dp(2);
         box.addView(number, nLp);
+        UiTelemetry.tag(b, left ? TransportRow.BACK : TransportRow.FORWARD);
         if (left) { leftEdge = b; leftEdgeNumber = number; } else { rightEdge = b; rightEdgeNumber = number; }
         return box;
     }
@@ -7833,7 +7853,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                         if (!lyrics.isEmpty()) { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); setStage(Stage.LYRICS); }
                         return true;
                     }
-                    boolean allowed = forward ? canSkipNext() : can(Player.COMMAND_SEEK_TO_PREVIOUS);
+                    boolean allowed = forward ? canSkipNext() : canSkipPrevious();
                     if (e.getActionMasked() == MotionEvent.ACTION_UP && (flick || far) && allowed && controller != null) {
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                         note("player.swipe-skip", "direction", forward ? "next" : "previous");
@@ -8074,6 +8094,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * no glyph and a dashed ring turning in the glyph's place.
      */
     private void drawPlayPause(boolean playing, boolean between) {
+        UiTelemetry.tag(playPause, TransportRow.tapControl(playing));
         if (between) {
             playPause.setImageDrawable(null);
             playPause.setContentDescription(playing ? "Loading. Pause" : "Loading");

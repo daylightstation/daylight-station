@@ -200,6 +200,16 @@ final class ContinueRow {
     }
 
     /** Whether the row is a book's part (its page is the book's own id; no lookup needed). */
+    /**
+     * What Resume on this phone plays (phone 377): a part of a book or collection in its list
+     * ({@code p:<part>|<book>}), so the list is queued from it on; anything else as it is.
+     */
+    static String listPlayId(JSONObject row) {
+        String id = row.optString("id", ""), cid = row.optString("contentId", "");
+        if (!id.startsWith("p:") || id.indexOf('|') >= 0 || cid.isEmpty() || !grouped(row)) return id;
+        return id + "|" + cid;
+    }
+
     static boolean grouped(JSONObject row) {
         String play = row.optString("playContentId", "");
         return !play.isEmpty() && !play.equals(row.optString("contentId"));

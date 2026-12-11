@@ -107,6 +107,11 @@ final class CompactTransport extends LinearLayout {
         speed.setMinHeight(dp(48));
         speed.setOnClickListener(v -> host.speed(v));
         UiTelemetry.tag(speed, "speed");
+        UiTelemetry.tag(back, TransportRow.BACK);
+        UiTelemetry.tag(prev, TransportRow.PREV);
+        UiTelemetry.tag(play, TransportRow.tapControl(false));
+        UiTelemetry.tag(next, TransportRow.NEXT);
+        UiTelemetry.tag(forward, TransportRow.FORWARD);
         cover = new ImageView(c);
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
         cover.setClipToOutline(true);
@@ -164,6 +169,7 @@ final class CompactTransport extends LinearLayout {
                 boolean canSpeed, String speedLabel, boolean speedChanged) {
         play.setImageResource(playing ? R.drawable.daylight_np_pause : R.drawable.daylight_np_play);
         play.setContentDescription(playing ? "Pause" : "Play");
+        UiTelemetry.tag(play, TransportRow.tapControl(playing));
         enable(play, canPlay);
         enable(prev, canPrev);
         enable(next, canNext);

@@ -165,6 +165,9 @@ final class QueueModel<T> {
 
     int historyCount() { return Math.max(0, now); }
 
+    /** The item playing and everything after it (Move to…'s scope counts these, not history); 0 with nothing playing. */
+    int ahead() { return now < 0 ? 0 : Math.max(0, list.size() - now); }
+
     int count(Region r) {
         int n = 0;
         for (int i = now + 1; i < list.size(); i++) if (list.get(i).region == r) n++;

@@ -253,4 +253,20 @@ public class PlayButtonTest {
         assertEquals("Resume", bare.headLong);
         assertEquals("", bare.timeShort);
     }
+
+    /**
+     * Phone 377: Remedy's poem 70, resumed from its Continue card, played alone ("History · 9", then "Then: Stop", Next
+     * and the scope toggle with nothing to offer). The armed play names the page's list, so the collection is queued
+     * from the poem on.
+     */
+    @Test public void theArmedPlayCarriesItsPagesList() {
+        assertEquals("p:readalong:poetry/remedy/70|text:poem/remedy",
+                PlayButton.armedPlayId("p:readalong:poetry/remedy/70", "c:text:poem/remedy"));
+        assertEquals("a book's part, its book", "p:plex:502|plex:500", PlayButton.armedPlayId("p:plex:502", "c:plex:500"));
+        assertEquals("already in a list", "p:plex:901|plex:900", PlayButton.armedPlayId("p:plex:901|plex:900", "c:plex:900"));
+        assertEquals("no list page", "p:plex:600", PlayButton.armedPlayId("p:plex:600", "p:plex:600"));
+        assertEquals("p:plex:600", PlayButton.armedPlayId("p:plex:600", ""));
+        assertEquals("the item is the page", "p:plex:500", PlayButton.armedPlayId("p:plex:500", "c:plex:500"));
+        assertEquals("a container plays whole", "c:plex:500", PlayButton.armedPlayId("c:plex:500", "c:plex:700"));
+    }
 }

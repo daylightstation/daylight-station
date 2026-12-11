@@ -567,6 +567,20 @@ public class QueueModelTest {
         return out;
     }
 
+    /** Phone 377: what Move to… counts is the item playing and what follows it, never the history before it. */
+    @Test public void aheadIsTheItemPlayingAndWhatFollowsNotHistory() {
+        assertEquals(0, q.ahead());
+        playAlbum("a", 4);
+        advance();
+        advance();
+        assertEquals(2, q.historyCount());
+        assertEquals(2, q.ahead());
+        // A new source of one item: history stays, one ahead (the poem alone, no toggle).
+        q.replace(album("poem", 1), 0, -1, 0, "poem", "p:poem1", null, false);
+        assertEquals(3, q.historyCount());
+        assertEquals(1, q.ahead());
+    }
+
     @Test public void aListChangedBehindTheModelIsRebuilt() {
         q.resync(album("a", 4), 1);
         assertEquals(1, q.historyCount());
