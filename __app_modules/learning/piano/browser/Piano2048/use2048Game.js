@@ -7,6 +7,7 @@ import { isPersistentUser } from '../PianoKiosk/pianoUser.js';
 import { createPianoGameClient } from '../game-platform/api/createPianoGameClient.js';
 import { readingLevelFor } from '../game-platform/addressing/readingLevel.js';
 import { dealPrompts } from '../game-platform/addressing/dealPrompts.js';
+import { climbLadder, ladderLevel, readingLadderFor } from '../game-platform/addressing/readingLadder.js';
 import { usePromptBindings } from '../game-platform/families/bound-action/usePromptBindings.js';
 import {
   askResumeServer, chooseResumeSource, PROGRESS_DEBOUNCE_MS, SERVER_ASK_TIMEOUT_MS,
@@ -35,7 +36,7 @@ const NOT_BLOCKED = Object.freeze({ direction: null, count: 0 });
 const IDLE = Object.freeze({
   phase: 'IDLE', runId: null, board: EMPTY_BOARD, score: 0, moves: [],
   level: null, dealSeed: 0, previousDeal: null, blocked: NOT_BLOCKED, owner: undefined, startedAt: null,
-  playSeconds: 0,
+  playSeconds: 0, ladder: null,
 });
 
 /** The kiosk's "child is present" window, when no host says otherwise (useGameBudgetMeter's default). */
@@ -75,8 +76,12 @@ const ownerOf = (learnerId) => (isPersistentUser(learnerId) ? learnerId : null);
  * @param {Map<number, unknown>} args.activeNotes held keys
  * @param {object} args.addressingPolicy `addressingPolicyFor` output
  * @param {() => number} [args.rng] [0, 1)
+ * @param {boolean} [args.movesAnswerEnd] a host with no touch button (the office
+ *   screen): while "End this game?" is asked, a played move answers "keep playing"
+ * @param {boolean} [args.inputPaused] the host's launcher is over the game: the
+ *   keys are the launcher's, so no card plays (re-armed only once all keys are up)
  */
-export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }) {
+export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random, movesAnswerEnd = false, inputPaused = false }) {
   const logger = useMemo(
     () => getChildLogger({ component: 'piano-2048', app: 'piano-2048', sessionLog: true }),
     [],
@@ -101,9 +106,17 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
     setRun(next);
   }, []);
 
-  // The day's level, read again whenever the policy changes; a run that has
-  // made its first move keeps the level it moved at.
-  const liveLevel = useMemo(() => readingLevelFor(addressingPolicy, GAME_ID), [addressingPolicy]);
+  // THE READING LADDER (`readingLadder.js`): every game starts at the child's
+  // start step and climbs one step every N moves, never past their cap. A
+  // child on the chord track has no ladder and keeps `readingLevelFor`.
+  // Read again whenever the policy changes; a run that has made its first
+  // move keeps the step it is on.
+  const liveLadder = useMemo(() => readingLadderFor(addressingPolicy, GAME_ID), [addressingPolicy]);
+  const liveLadderRef = useRef(liveLadder);
+  liveLadderRef.current = liveLadder;
+  const liveLevel = useMemo(() => (
+    liveLadder ? ladderLevel(liveLadder.steps, liveLadder.start) : readingLevelFor(addressingPolicy, GAME_ID)
+  ), [addressingPolicy, liveLadder]);
   const liveLevelKey = JSON.stringify(liveLevel);
   const level = run.level ?? liveLevel;
   const levelKey = run.level ? JSON.stringify(run.level) : liveLevelKey;
@@ -120,6 +133,24 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
   // A new run plays the day's level; `level` may still be the last run's.
   const liveLevelRef = useRef(liveLevel);
   liveLevelRef.current = liveLevel;
+  const movesAnswerEndRef = useRef(movesAnswerEnd);
+  movesAnswerEndRef.current = movesAnswerEnd;
+
+  // Where this run stands on the ladder: its own record once it has moved (a
+  // resumed run brings it), else the child's start step.
+  const ladderState = useMemo(() => {
+    if (!liveLadder || (run.level && !run.level.ladder)) return null;
+    const { steps, start } = liveLadder;
+    const stepId = run.ladder?.stepId ?? (run.level?.ladder ? run.level.stepId : steps[start].id);
+    return {
+      stepId,
+      index: steps.findIndex((step) => step.id === stepId),
+      stepMoves: run.ladder?.stepMoves ?? 0,
+      climbedAt: run.ladder?.climbedAt ?? null,
+    };
+  }, [liveLadder, run.ladder, run.level]);
+  const ladderStateRef = useRef(ladderState);
+  ladderStateRef.current = ladderState;
 
   // ─── The server's copy, refreshed a moment after each move ───────────
   const progressTimerRef = useRef(null);
@@ -194,10 +225,11 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
       owner: who,
       startedAt: Date.now(),
       playSeconds: 0,
+      ladder: null,
     };
     commit(next);
-    const { stage, vocabulary, clefs } = liveLevelRef.current;
-    logger.info('2048.started', { stage, vocabulary, clefs });
+    const { stage, vocabulary, clefs, stepId } = liveLevelRef.current;
+    logger.info('2048.started', { stage, vocabulary, clefs, step: stepId ?? null });
   }, [cancelProgress, commit, logger]);
 
   /**
@@ -322,7 +354,14 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
 
   const onFire = useCallback((direction) => {
     const current = runRef.current;
-    if (current.phase !== 'PLAYING' || endAskedRef.current) return;
+    if (current.phase !== 'PLAYING') return;
+    if (endAskedRef.current) {
+      // Only where no touch button asks: a move is the answer "keep playing".
+      if (!movesAnswerEndRef.current) return;
+      endAskedRef.current = false;
+      setEndAsked(false);
+      logger.info('2048.end.cancelled', { gameId: current.runId, by: 'move' });
+    }
     lastMoveAtRef.current = Date.now();
     const slid = slide(current.board, direction);
     if (!slid.moved) {
@@ -338,13 +377,30 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
     let phase = 'PLAYING';
     if (best >= WINNING_TILE) phase = 'COMPLETE';
     else if (!canMove(board)) phase = 'GAME_OVER';
+    let level = current.level ?? levelRef.current;
+    let ladder = current.ladder;
+    const standing = ladderStateRef.current;
+    const config = liveLadderRef.current;
+    if (standing && config) {
+      // A step that is no longer in the household's list is kept, not climbed.
+      const climb = standing.index >= 0
+        ? climbLadder(standing, config)
+        : { index: standing.index, stepMoves: standing.stepMoves + 1, climbed: false };
+      const stepId = climb.climbed ? config.steps[climb.index].id : standing.stepId;
+      if (climb.climbed) {
+        level = ladderLevel(config.steps, climb.index);
+        logger.info('2048.step-up', { from: standing.stepId, to: stepId, moves: moves.length });
+      }
+      ladder = { stepId, stepMoves: climb.stepMoves, climbedAt: climb.climbed ? moves.length : standing.climbedAt };
+    }
     const next = {
       ...current,
       phase,
       board,
       score,
       moves,
-      level: current.level ?? levelRef.current,
+      level,
+      ladder,
       dealSeed: seedFrom(random),
       previousDeal: promptsRef.current,
     };
@@ -361,7 +417,9 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
     logger.info('2048.move', { direction, moves: moves.length, score, bestTile: best });
   }, [cancelProgress, commit, logger, scheduleProgress]);
 
-  const { matched } = usePromptBindings(activeNotes, prompts, onFire, run.phase === 'PLAYING' && !endAsked);
+  const { matched } = usePromptBindings(
+    activeNotes, prompts, onFire, run.phase === 'PLAYING' && !inputPaused && (!endAsked || movesAnswerEnd),
+  );
 
   // ─── Ending a game early: ask, then do ───────────────────────────────
   const askEnd = useCallback(() => {
@@ -438,6 +496,13 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random }
     prompts,
     matched,
     level,
+    // The step, its moves so far, and the move it was reached at (null: the start).
+    ladder: ladderState && liveLadder ? {
+      ...ladderState,
+      label: level?.label ?? null,
+      climbEveryMoves: liveLadder.climbEveryMoves,
+      atCap: ladderState.index >= liveLadder.cap,
+    } : null,
     moves: run.moves,
     blocked: run.blocked,
     resuming,

@@ -30,6 +30,11 @@ import useSchoolGameAccess from './PianoKiosk/useSchoolGameAccess.js';
 import { gamesDisabledFor } from './PianoKiosk/gameAccessPolicy.js';
 import GameGate from './PianoKiosk/modes/Games/GameGate.jsx';
 import MatchGateContext from './PianoKiosk/modes/Games/MatchGateContext.js';
+import GameBudgetContext, { gameBudgetFrom } from './PianoKiosk/modes/Games/GameBudgetContext.js';
+import BudgetLock from './PianoKiosk/modes/Games/BudgetLock.jsx';
+import useGameBudgetMeter from './PianoKiosk/useGameBudgetMeter.js';
+import { activitySignal } from './PianoKiosk/activitySignal.js';
+import { readKioskDeviceId } from './PianoKiosk/kioskDeviceIdentity.js';
 import { gateAppliesTo, gateConfigForLearner } from './PianoKiosk/modes/Games/gateScope.js';
 import PianoUserContext from './PianoKiosk/PianoUserContext.jsx';
 import { ExternalPianoMidiProvider } from './PianoKiosk/PianoMidiContext.jsx';
@@ -53,9 +58,15 @@ const formatDuration = (seconds) => {
  * down at that instant, and without this the game read it as the player's first
  * input — opening Connect Four dropped a disc in the selecting key's column.
  */
-function MountedGame({ Component, activeNotes, ...rest }) {
+const NO_KEYS = new Map();
+
+function MountedGame({ Component, activeNotes, inputPaused = false, ...rest }) {
   const live = useNotesHeldAtMount(activeNotes);
-  return <Component activeNotes={live} {...rest} />;
+  // While the launcher is open over the game the keys are the launcher's: the
+  // game is handed none, and told so (`inputPaused`) for anything it keeps
+  // across a press — a key tapped to pick a game must not also play a card,
+  // ask to end a 2048 game, or confirm it.
+  return <Component activeNotes={inputPaused ? NO_KEYS : live} inputPaused={inputPaused} {...rest} />;
 }
 
 export function PianoVisualizer({ onClose, onSessionEnd, initialGame = null }) {
@@ -284,6 +295,25 @@ export function PianoVisualizer({ onClose, onSessionEnd, initialGame = null }) {
   const activeIsPractice = Boolean(activeGameEntry?.practice);
   const activeMayRun = gamesAllowed || activeIsPractice;
   const isFullscreenGame = activeMayRun && activeGameEntry?.layout === 'replace';
+
+  /**
+   * THE DAY'S GAME TIME — the same allowance the tablet keeps, for the same
+   * player: one meter across every piano game, wherever it is played. Counted
+   * while a game runs (never the challenge, never practice); a guest is the
+   * household's `guest`, as on the tablet. The meter's "someone is here" rule
+   * reads `activitySignal`, which on the tablet the kiosk's input bumps; here
+   * the keys are the only input, so a key played is the bump.
+   */
+  const heldKey = [...activeNotes.keys()].join(',');
+  useEffect(() => { if (heldKey) activitySignal.bump(); }, [heldKey]);
+  const officeDeviceId = useMemo(() => readKioskDeviceId(), []);
+  const meter = useGameBudgetMeter({
+    learnerId: currentUser ?? 'guest',
+    deviceId: officeDeviceId,
+    active: Boolean(isFullscreenGame && activeGameEntry?.LazyComponent && !activeIsPractice && !gatePending),
+  });
+  const gameBudget = useMemo(() => gameBudgetFrom(meter), [meter.idleAfterSeconds, meter.limited, meter.secondsLeft, meter.state, meter.todaySeconds, meter.warn]); // eslint-disable-line react-hooks/exhaustive-deps -- by field
+  const budgetSpent = !activeIsPractice && (meter.state === 'depleted' || meter.state === 'device-depleted');
 
   // A deep link, a note struck just before a status refresh, or a player
   // switch must not leave a game alive behind the lock. Rendering is gated in
@@ -579,6 +609,11 @@ export function PianoVisualizer({ onClose, onSessionEnd, initialGame = null }) {
               </PianoUserContext.Provider>
               </ExternalPianoMidiProvider>
             )
+          ) : budgetSpent ? (
+            <BudgetLock
+              kind={meter.state === 'device-depleted' ? 'device' : 'learner'}
+              keysHint="Hold the lowest and highest keys to go back."
+            />
           ) : <GameBoundary
             key={`${activeGameId}:${launchNonce}:${officeMatchId}`}
             resetKey={`${activeGameId}:${launchNonce}`}
@@ -589,9 +624,11 @@ export function PianoVisualizer({ onClose, onSessionEnd, initialGame = null }) {
           >
             <Suspense fallback={null}>
               <MatchGateContext.Provider value={officeMatchGate}>
+              <GameBudgetContext.Provider value={gameBudget}>
               <MountedGame
                 Component={activeGameEntry.LazyComponent}
                 activeNotes={activeNotes}
+                inputPaused={launcherOpen}
                 noteHistory={noteHistory}
                 /* Note EVENTS, not just note state — a rhythm game scores on the
                    press and cannot recover the timing from a Map. */
@@ -618,6 +655,7 @@ export function PianoVisualizer({ onClose, onSessionEnd, initialGame = null }) {
                 onPickUser={pickUser}
                 onDeactivate={quitGame}
               />
+              </GameBudgetContext.Provider>
               </MatchGateContext.Provider>
             </Suspense>
           </GameBoundary>

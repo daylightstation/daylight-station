@@ -1083,6 +1083,11 @@ games, from the meter), and **Left** (or "No limit"). At zero the time-up screen
 the game; the board is saved on the way out and resumes the next day from the server copy
 (resume window `resume_max_days`, default 3).
 
+**The office screen keeps the same allowance** (`PianoVisualizer`): one meter per player at the
+keys (a guest as `guest`), counted while a game runs (never the challenge, never Sheet Music
+practice), a played key counting as presence. Time up there shows the same time-up screen, saying
+to hold the lowest and highest keys to go back.
+
 `gameLimit.source` is now a switch between two server-owned balance models.
 `fixed` uses `dailyMinutes` (and per-user overrides); `earned` begins each learner at
 zero and accepts only idempotent credits from a completed, passed PianoChallenge

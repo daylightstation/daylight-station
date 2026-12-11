@@ -28,4 +28,13 @@ describe('ActionStaff', () => {
     expect(container.querySelector('.action-staff__chord').textContent).toBe('Cm/G');
     expect(container.querySelector('.action-staff__staff-area')).toBeNull();
   });
+
+  it('draws a two-staff card as a treble staff over a bass staff, each with its own notes', () => {
+    const { container } = render(
+      <ActionStaff targetPitches={[48, 64]} staves={[{ clef: 'treble', pitches: [64] }, { clef: 'bass', pitches: [48] }]} />,
+    );
+    const clefs = [...container.querySelectorAll('.action-staff__grand .action-staff__clef')].map((el) => el.getAttribute('data-clef'));
+    expect(clefs).toEqual(['treble', 'bass']);
+    expect(container.querySelectorAll('.action-staff__grand .action-staff__staff-area')).toHaveLength(2);
+  });
 });

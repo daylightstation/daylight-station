@@ -450,7 +450,7 @@ an explicit hold, so a player who needs stability gets it regardless of what the
 | Layered override | **Implemented** front and back; deep-merged at the repository | `resolveAddressing`, `DataServicePianoGameRepository` |
 | Addressing ladder | **Defined** (13 rungs, all asserted buildable) with its own promotion signal and a rung picker in settings | `ADDRESSING_RUNGS`, `addressingProgress.js`, `GameStepper` |
 | Games consuming it | **Wired** — all three build their schemes through the resolver | `useAddressing`, each game's configured overrides |
-| Action games (no board) | **Wired** for 2048 — a reading level, not a scheme: four prompts re-dealt after every move, level fixed for the game (§12) | `readingLevelFor`, `dealPrompts`, `usePromptBindings`, `ActionStaff` |
+| Action games (no board) | **Wired** for 2048 — the reading ladder (§12): four prompts re-dealt after every move, one step up every N moves. Tetris, the side scroller and flashcards still read `readingLevelFor` and can take the ladder later | `readingLadderFor`, `dealPrompts`, `usePromptBindings`, `ActionStaff` |
 
 ### How each game is wired
 
@@ -575,6 +575,75 @@ resumed run keeps the reading level it was started at. Guests keep the household
 best tile — like a chess resignation it is closed for good and counts as neither a win nor a loss,
 so it earns no day credit. The new game after it goes through the match gate like any other.
 
+### The reading ladder (action games)
+
+2048 reads from an ordered, editable list of steps (`game-platform/addressing/readingLadder.js`);
+Tetris, the side scroller and flashcards can call the same `readingLadderFor` later. **Every game
+starts at the child's start step** and climbs **one step every `climbEveryMoves` moves** (default
+20), one step at a time, never past the child's cap. The day's finished games do not move it
+(no `dailyEscalation` on the ladder). A step up is said in the stats row, in place of the step
+number ("Up: Two notes"), for four seconds, covering nothing. A saved game keeps its step and the
+moves made at it (`ladder: { step_id, step_moves, climbed_at }` in the 2048 record). Board games
+are untouched: they keep §12's stages and daily climb.
+
+Each step states its dimensions on its own:
+
+| Key | Values |
+|---|---|
+| `staves` | `treble` (all four cards); `split` (left/down on bass for the left hand, up/right on treble); `both` (every card has a treble part and a bass part, played together) |
+| `notes` | 1–3 notes a card; for `both`, the allowed `[treble, bass]` pairs, e.g. `[[2, 1], [1, 2]]` |
+| `accidentals` | `false` white keys only; `true` every deal has sharps or flats |
+| `range` | `{ treble: [low, high], bass: [low, high] }` MIDI; default widens with the notes a card carries |
+| `shape` | `stacked` (in thirds, default) or `open` (root, fifth, octave) |
+| `keyHints` | the on-screen keyboard marks each card's keys with its arrow |
+
+| Step | Staves | Notes | Sharps/flats |
+|---|---|---|---|
+| A | treble | 1, **arrows on the keys** | no |
+| B | treble | 1 | no |
+| 1 | split | 1 | no |
+| 2 | split | 1 | yes |
+| 3 | split | 2 | no |
+| 4 | split | 2 | yes |
+| 5 | split | 3 | no |
+| 6 | split | 3 | yes |
+| 7 | both | 1+1 | no |
+| 8 | both | 2+1 or 1+2 | no |
+| 9 | both | 3+1 or 1+3 | no |
+| 10 | both | 3+3 | yes |
+
+Every deal: four cards with **no key in common**, each part within one hand, none the same as its
+slot's last card, and a card is answered only by all of its notes (a two-staff card needs both
+hands). A child on the chord track (`vocabulary: chords`) gets no ladder; chord names stay §12's
+separate track.
+
+```yaml
+gameAddressing:
+  enabled: true
+  readingLadder:                 # household; also games.<id>.readingLadder
+    climbEveryMoves: 20
+    start: '1'                   # where a child with no start of their own begins
+    # steps: [...]               # replaces the whole list (ids must be unique)
+  users:
+    <child-b>:  { readingLadder: { start: B } }               # no cap
+    <child-1>:  { readingLadder: { start: '1' } }             # no cap
+    <child-a1>: { readingLadder: { start: A, cap: A } }
+    <child-a2>: { readingLadder: { start: A, cap: A } }
+```
+
+Quote numeric ids (`'1'`); bare numbers are read the same. **Existing keys carry over** when a child
+has no ladder `start`: `clefs: treble-only` starts at B, `startStage: n` at step n+1, and
+`maxTexture` caps at 2 (`single`), 4 (`dyad`) or 6 (`triad`); `cap: null` removes a cap. The board
+games keep reading `vocabulary`, `startStage` and `maxTexture` exactly as before. With `enabled`
+not `true`, or no config, every child starts at step 1 (what 2048 dealt before) with no cap.
+
+**On the office screen** (no touch) 2048 draws the board's whole key range, and its outer keys
+end a game: the lowest key, marked with an exit icon, asks "End this game?"; while it is asked
+the highest key shows a check and ends the game, and any card's notes keep playing. Each counts
+only as a lone tap, so the launcher's combo (lowest and highest held together) is never read as
+either. The office meters game time with the same allowance as the tablet (`gameLimit`,
+`games-budget-gate.md`) and shows Game / Today / Left; time up shows the same time-up screen.
+
 ### The keys
 
 ```yaml
@@ -614,9 +683,9 @@ caps staff stages only; chord stages carry no texture.
 | Player | Board games | Action games |
 |---|---|---|
 | `enabled` not `true` | today's per-game config, untouched | the code floor |
-| guest, or no `users` entry | today's per-game config, untouched | floor + `defaults` + `games.<id>`, no daily climb |
+| guest, or no `users` entry | today's per-game config, untouched | floor + `defaults` + `games.<id>`, no daily climb (2048: the household ladder start) |
 | `users.<id>` with `enabled: false` | as no entry | as no entry |
-| `users.<id>` entry | managed: all five layers plus the daily climb | all five layers plus the daily climb |
+| `users.<id>` entry | managed: all five layers plus the daily climb | all five layers plus the daily climb (2048: the child's ladder, no daily climb) |
 
 **`defaults` reaches the board games too.** For any learner who has a `users` entry,
 `gameAddressing.defaults` (and `games.chess`, `games.checkers`, `games.connect-four`) feeds Chess,

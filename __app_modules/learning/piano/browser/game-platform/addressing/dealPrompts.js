@@ -2,6 +2,7 @@ import { nextRandom, shuffle } from '../../../../../../__capabilities/gaming/por
 import { diatonicStaffShape } from './buildScheme.js';
 import { chordPitchClasses, chordSymbol, rootPitchClass, slashSymbol } from './chordMaterial.js';
 import { CHORD_TIERS, STAFF_TIERS } from './dimensions.js';
+import { dealLadderPrompts } from './readingLadder.js';
 
 /**
  * Reading prompts for a game whose actions are played, not addressed: one
@@ -61,6 +62,8 @@ const repeats = (candidate, last) => Boolean(last) && last.kind === candidate.ki
  * @returns {Object<string, object>} a staff or chord prompt per slot id
  */
 export function dealPrompts(level, { slots, seed, previous = null }) {
+  // A reading-ladder step (`readingLadder.js`) deals by its own dimensions.
+  if (level?.ladder) return dealLadderPrompts(level, { slots, seed, previous });
   const chords = level.vocabulary === 'chords';
   const deal = {};
   const taken = [];

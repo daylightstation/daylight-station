@@ -46,9 +46,16 @@ const { PROGRESS_DEBOUNCE_MS, SERVER_ASK_TIMEOUT_MS } = await import('../game-pl
 const NO_NOTES = new Map();
 const notes = (pitches) => new Map(pitches.map((note) => [note, { velocity: 80 }]));
 const CONFIG = { enabled: true, users: { learner_1: {} } };
-const policy = (completedGames = 0, learnerId = 'learner_1') => (
-  addressingPolicyFor({ config: CONFIG, learnerId, completedGames })
-);
+/** The player's reading-ladder start (a step id), or the household's (step 1). */
+const policy = (start = null, learnerId = 'learner_1', ladder = {}) => addressingPolicyFor({
+  config: {
+    ...CONFIG,
+    readingLadder: ladder,
+    users: { ...CONFIG.users, ...(learnerId ? { [learnerId]: start === null ? {} : { readingLadder: { start } } } : {}) },
+  },
+  learnerId,
+  completedGames: 0,
+});
 const ONE_TWO = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 const ONE_FROM_2048 = [1024, 1024, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 // Only up or right moves; up leaves no move at all, whatever tile appears.
@@ -109,36 +116,36 @@ describe('use2048Game', () => {
     expect(t.game().phase).toBe('PLAYING');
     expect(t.game().board).toEqual(ONE_TWO);
     expect(Object.keys(t.game().prompts)).toEqual(['left', 'down', 'up', 'right']);
-    expect(logs).toContainEqual(['info', '2048.started', expect.objectContaining({ stage: 0, vocabulary: 'staff', clefs: 'grand' })]);
+    expect(logs).toContainEqual(['info', '2048.started', expect.objectContaining({ stage: 2, step: '1', vocabulary: 'staff', clefs: 'grand' })]);
   });
 
-  it('follows the day before the first move, and holds the level after it', () => {
+  it('follows the child\'s start step before the first move, and holds the step after it', () => {
     const t = setup();
     t.start();
-    expect(t.game().level.stage).toBe(0);
+    expect(t.game().level.stepId).toBe('1');
     const before = t.game().prompts;
 
-    t.update({ addressingPolicy: policy(2) });
-    expect(t.game().level.stage).toBe(2);
+    t.update({ addressingPolicy: policy('3') });
+    expect(t.game().level.stepId).toBe('3');
     expect(t.game().prompts).not.toEqual(before);
     expect(t.game().prompts.up.pitches).toHaveLength(2);
 
     t.play('right');
     expect(t.game().moves).toEqual(['right']);
-    t.update({ addressingPolicy: policy(4) });
-    expect(t.game().level.stage).toBe(2);
+    t.update({ addressingPolicy: policy('5') });
+    expect(t.game().level.stepId).toBe('3');
   });
 
-  it('logs a rematch at the level it will play, not the finished run\'s', () => {
+  it('logs a rematch at the step it will play, not the finished run\'s', () => {
     const t = setup({ board: ONE_FROM_2048 });
     t.start();
     t.play('left');
     expect(t.game().phase).toBe('COMPLETE');
-    t.update({ addressingPolicy: policy(2) });
+    t.update({ addressingPolicy: policy('3') });
     logs.length = 0;
     t.start();
-    expect(t.game().level.stage).toBe(2);
-    expect(logs).toContainEqual(['info', '2048.started', expect.objectContaining({ stage: 2 })]);
+    expect(t.game().level.stepId).toBe('3');
+    expect(logs).toContainEqual(['info', '2048.started', expect.objectContaining({ step: '3', stage: 4 })]);
   });
 
   it('a blocked direction keeps the board and the prompts', () => {
@@ -195,7 +202,7 @@ describe('use2048Game', () => {
       game_id: expect.any(String),
       moves: ['left'],
       result: 'win',
-      level: 0,
+      level: 2,
       ranked: false,
       completed: true,
       played_on: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
@@ -205,7 +212,7 @@ describe('use2048Game', () => {
     expect(registerCompletion).toHaveBeenCalledWith(saveGame.mock.results[0].value);
     expect(logs).toContainEqual(['info', '2048.over', { result: 'win', moves: 1, bestTile: 2048 }]);
 
-    t.update({ addressingPolicy: policy(1) });
+    t.update({ addressingPolicy: policy('2') });
     await act(async () => {});
     expect(saveGame).toHaveBeenCalledTimes(1);
   });
@@ -222,7 +229,7 @@ describe('use2048Game', () => {
 
   it('a guest saves nothing', async () => {
     const registerCompletion = vi.fn();
-    const t = setup({ board: ONE_FROM_2048, policy: policy(0, null), gate: { armed: false, registerCompletion } });
+    const t = setup({ board: ONE_FROM_2048, policy: policy(null, null), gate: { armed: false, registerCompletion } });
     t.start();
     t.play('left');
     expect(t.game().phase).toBe('COMPLETE');
@@ -295,7 +302,7 @@ describe('use2048Game: saving', () => {
   });
 
   it('a guest keeps the tablet checkpoint only — the server is never asked or told', async () => {
-    const t = setup({ policy: policy(0, 'guest') });
+    const t = setup({ policy: policy(null, 'guest') });
     await open(t);
     t.play('right');
     act(() => { vi.advanceTimersByTime(PROGRESS_DEBOUNCE_MS * 2); });
@@ -303,7 +310,7 @@ describe('use2048Game: saving', () => {
     expect(server.fetchResumable).not.toHaveBeenCalled();
     expect(server.saveProgress).not.toHaveBeenCalled();
     expect(checkpoint(null)).toMatchObject({ user_id: null, moves: ['right'] });
-    const back = await remount({ policy: policy(0, 'guest') });
+    const back = await remount({ policy: policy(null, 'guest') });
     expect(back.game().moves).toEqual(['right']);
     expect(server.fetchResumable).not.toHaveBeenCalled();
   });
@@ -390,18 +397,18 @@ describe('use2048Game: resuming', () => {
     expect(logs).toContainEqual(['warn', '2048.resume.server-timeout', expect.any(Object)]);
   });
 
-  it('a board saved at another reading level resumes at the level it was played at', async () => {
+  it('a board saved at another reading step resumes at the step it was played at', async () => {
     const { t, snapshot } = await playedRun();
-    expect(t.game().level.stage).toBe(0);
+    expect(t.game().level.stepId).toBe('1');
     t.unmount();
-    const back = await remount({ policy: policy(4) });
+    const back = await remount({ policy: policy('5') });
     expect(back.game()).toMatchObject(snapshot);
-    expect(back.game().level.stage).toBe(0);
-    // The prompts are dealt at that level: single notes, not stage 4's chords of notes.
+    expect(back.game().level.stepId).toBe('1');
+    // The prompts are dealt at that step: single notes, not step 5's three.
     expect(back.game().prompts.up.pitches).toHaveLength(1);
-    const fresh = setup({ policy: policy(4) });
+    const fresh = setup({ policy: policy('5') });
     fresh.start();
-    expect(fresh.game().level.stage).toBe(4);
+    expect(fresh.game().level.stepId).toBe('5');
   });
 
   it('a finished game is never resumed, even when the server copy never heard it finished', async () => {
@@ -430,7 +437,7 @@ describe('use2048Game: switching player', () => {
     await open(t);
     t.play('right');
     const board = t.game().board;
-    t.update({ addressingPolicy: policy(0, 'learner_2') });
+    t.update({ addressingPolicy: policy(null, 'learner_2') });
     await flush();
     expect(t.game().board).toEqual(board);
     expect(logs).toContainEqual(['warn', '2048.resume.late-identity-ignored', { from: 'learner_1', to: 'learner_2' }]);
@@ -441,7 +448,7 @@ describe('use2048Game: switching player', () => {
     expect(server.saveProgress.mock.calls.every(([record]) => record.user_id === 'learner_1')).toBe(true);
     t.unmount();
 
-    const second = await remount({ policy: policy(0, 'learner_2') });
+    const second = await remount({ policy: policy(null, 'learner_2') });
     expect(second.game().moves).toEqual([]);
     second.play('right');
     second.unmount();
@@ -450,7 +457,7 @@ describe('use2048Game: switching player', () => {
   });
 
   it('before the first move, the new player gets their own saved game', async () => {
-    const mine = setup({ policy: policy(0, 'learner_2') });
+    const mine = setup({ policy: policy(null, 'learner_2') });
     await open(mine);
     mine.play('down');
     const theirs = mine.game().runId;
@@ -459,7 +466,7 @@ describe('use2048Game: switching player', () => {
     const t = setup();
     await open(t);
     expect(t.game().moves).toEqual([]);
-    t.update({ addressingPolicy: policy(0, 'learner_2') });
+    t.update({ addressingPolicy: policy(null, 'learner_2') });
     await flush();
     expect(t.game().runId).toBe(theirs);
     expect(t.game().moves).toEqual(['down']);
@@ -611,5 +618,101 @@ describe('use2048Game: this game\'s clock', () => {
     const back = await remount();
     expect(back.game()).toMatchObject(left);
     expect(logs).toContainEqual(['info', '2048.resume.decision', expect.objectContaining({ chosen: 'server' })]);
+  });
+});
+
+describe('use2048Game: the reading ladder', () => {
+  /** One real move, whichever direction moves. */
+  const moveOnce = (t) => {
+    const before = t.game().moves.length;
+    for (const dir of ['right', 'down', 'left', 'up']) {
+      t.play(dir);
+      if (t.game().moves.length > before) return dir;
+    }
+    throw new Error('no move');
+  };
+
+  it('every game starts at the child\'s start step, and the day\'s finished games do not move it', () => {
+    const at = (completedGames) => {
+      const t = setup({ policy: addressingPolicyFor({ config: { enabled: true, users: { learner_1: { readingLadder: { start: 'B' } } } }, learnerId: 'learner_1', completedGames }) });
+      t.start();
+      return t.game().level.stepId;
+    };
+    expect([at(0), at(5)]).toEqual(['B', 'B']);
+  });
+
+  it('climbs one step every N moves, says so once, and never past the cap', () => {
+    const t = setup({ policy: policy('A', 'learner_1', { climbEveryMoves: 2 }) });
+    t.update({ addressingPolicy: addressingPolicyFor({ config: { enabled: true, readingLadder: { climbEveryMoves: 2 }, users: { learner_1: { readingLadder: { start: 'A', cap: 'B' } } } }, learnerId: 'learner_1' }) });
+    t.start();
+    expect(t.game().ladder).toMatchObject({ stepId: 'A', stepMoves: 0, climbEveryMoves: 2, climbedAt: null });
+    moveOnce(t);
+    expect(t.game().ladder).toMatchObject({ stepId: 'A', stepMoves: 1 });
+    moveOnce(t);
+    expect(t.game().level.stepId).toBe('B');
+    expect(t.game().ladder).toMatchObject({ stepId: 'B', stepMoves: 0, climbedAt: 2, label: 'Treble' });
+    expect(logs).toContainEqual(['info', '2048.step-up', expect.objectContaining({ from: 'A', to: 'B', moves: 2 })]);
+    moveOnce(t);
+    moveOnce(t);
+    moveOnce(t);
+    expect(t.game().level.stepId).toBe('B'); // the cap
+    expect(t.game().ladder.climbedAt).toBe(2);
+  });
+
+  it('a resumed game keeps the step and the moves made at it', async () => {
+    const climbing = addressingPolicyFor({ config: { enabled: true, readingLadder: { climbEveryMoves: 2 }, users: { learner_1: { readingLadder: { start: '1' } } } }, learnerId: 'learner_1' });
+    const t = setup({ policy: climbing });
+    await open(t);
+    moveOnce(t);
+    moveOnce(t);
+    moveOnce(t);
+    expect(t.game().ladder).toMatchObject({ stepId: '2', stepMoves: 1 });
+    t.unmount();
+    expect(checkpoint('learner_1').ladder).toEqual({ step_id: '2', step_moves: 1, climbed_at: 2 });
+    const back = await remount({ policy: climbing });
+    expect(back.game().ladder).toMatchObject({ stepId: '2', stepMoves: 1, climbedAt: 2 });
+    expect(back.game().level.stepId).toBe('2');
+    moveOnce(back);
+    expect(back.game().level.stepId).toBe('3');
+  });
+
+  it('the chord track is unchanged: chord names, no ladder', () => {
+    const t = setup({ policy: addressingPolicyFor({ config: { enabled: true, defaults: { vocabulary: 'chords' }, users: { learner_1: {} } }, learnerId: 'learner_1' }) });
+    t.start();
+    expect(t.game().level.vocabulary).toBe('chords');
+    expect(t.game().ladder).toBeNull();
+    expect(t.game().prompts.up.kind).toBe('chord');
+  });
+
+  it('where no touch button asks, a move answers "End this game?" with "keep playing"', () => {
+    boards.next = ONE_TWO;
+    const view = renderHook((p) => use2048Game({ ...p, rng: () => 0.1, movesAnswerEnd: true }), {
+      initialProps: { activeNotes: NO_NOTES, addressingPolicy: policy() },
+    });
+    act(() => { view.result.current.startGame(); });
+    act(() => { view.result.current.askEnd(); });
+    expect(view.result.current.endAsked).toBe(true);
+    view.rerender({ activeNotes: notes(view.result.current.prompts.right.pitches), addressingPolicy: policy() });
+    act(() => { vi.advanceTimersByTime(STAFF_SETTLE_MS); });
+    view.rerender({ activeNotes: NO_NOTES, addressingPolicy: policy() });
+    expect(view.result.current.endAsked).toBe(false);
+    expect(view.result.current.moves).toEqual(['right']);
+    expect(view.result.current.phase).toBe('PLAYING');
+  });
+});
+
+describe('use2048Game: input paused (the launcher is over the game)', () => {
+  it('a played card does not move while paused', () => {
+    boards.next = ONE_TWO;
+    const view = renderHook((p) => use2048Game({ ...p, rng: () => 0.1 }), {
+      initialProps: { activeNotes: NO_NOTES, addressingPolicy: policy(), inputPaused: false },
+    });
+    act(() => { view.result.current.startGame(); });
+    const pitches = view.result.current.prompts.right.pitches;
+    view.rerender({ activeNotes: NO_NOTES, addressingPolicy: policy(), inputPaused: true });
+    view.rerender({ activeNotes: notes(pitches), addressingPolicy: policy(), inputPaused: true });
+    act(() => { vi.advanceTimersByTime(STAFF_SETTLE_MS); });
+    view.rerender({ activeNotes: NO_NOTES, addressingPolicy: policy(), inputPaused: true });
+    expect(view.result.current.moves).toEqual([]);
   });
 });
