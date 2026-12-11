@@ -451,6 +451,7 @@ describe('Games mode — budget gate (gate 3, below the school lock)', () => {
     gameBudget.state = 'depleted';
     renderGames('/games/tetris');
     expect(screen.getByText('Games are done for today')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Back to games' })).toBeTruthy();
     expect(screen.getByText('You’ve used your piano game time for today. It comes back tomorrow.')).toBeTruthy();
     expect(document.querySelector('.piano-game-fullscreen')).toBeNull();
   });

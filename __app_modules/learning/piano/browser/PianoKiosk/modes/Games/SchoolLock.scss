@@ -347,3 +347,22 @@
   display: flex;
   gap: var(--sp-3, 0.75rem);
 }
+
+/* ---- game time used up: the same column, with one way back ----------------- */
+.piano-games__budget-lock {
+  h2 { margin: 0; font-size: var(--t-display, 2.2rem); font-weight: 800; }
+  p { margin: 0; max-width: 30rem; color: var(--sl-muted); font-size: 1.15rem; }
+}
+
+.piano-games__budget-back {
+  min-height: 3rem;
+  padding: 0 1.5rem;
+  border: 2px solid var(--sl-border);
+  border-radius: 999px;
+  background: var(--sl-card);
+  color: var(--sl-fg);
+  font: 700 1.05rem / 1 inherit;
+  font-family: inherit;
+
+  &:active { background: var(--sl-card-hi); }
+}
