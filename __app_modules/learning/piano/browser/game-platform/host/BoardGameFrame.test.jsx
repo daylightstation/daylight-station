@@ -1,9 +1,11 @@
 import { fireEvent, render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import BoardGameFrame from './BoardGameFrame.jsx';
 import GameRail from '../chrome/GameRail.jsx';
 import { PianoFullscreenProvider } from '../../PianoKiosk/PianoFullscreenContext.jsx';
 import ActivePianoContext from '../../PianoKiosk/PianoConfig.jsx';
+import PianoUserContext from '../../PianoKiosk/PianoUserContext.jsx';
 
 const fullscreenStore = (on) => {
   const data = on ? { 'piano.fullscreen': 'true' } : {};
@@ -109,5 +111,34 @@ describe('BoardGameFrame', () => {
     expect(container.querySelector('.piano-game-host__overlays').textContent).toBe('opening');
     rerender(<BoardGameFrame gameId="test" primary={<div>board</div>} result={<div>result</div>} />);
     expect(container.querySelector('.piano-game-host__overlays').textContent).toBe('result');
+  });
+
+  it('puts a labelled way back to the games list beside the full-screen toggle', () => {
+    const { container, getByRole } = render(
+      <MemoryRouter initialEntries={['/piano/test/games/test']}>{withKiosk(<BoardGameFrame gameId="test" {...railProps} />)}</MemoryRouter>,
+    );
+    const exit = getByRole('button', { name: 'Back to Games' });
+    expect(container.querySelector('.pg-rail__foot-actions').contains(exit)).toBe(true);
+    // Still there after stepping out of full screen: the rail is where the hand already went.
+    fireEvent.click(getByRole('button', { name: 'Full screen' }));
+    expect(getByRole('button', { name: 'Back to Games' })).toBeTruthy();
+  });
+
+  it('carries Lock beside the way out while a parent profile is open, and not for a child', () => {
+    const lockParent = vi.fn(() => true);
+    const frame = (parentUnlocked) => (
+      <MemoryRouter initialEntries={['/piano/test/games/test']}>
+        <PianoUserContext.Provider value={{ parentUnlocked, lockParent }}>
+          {withKiosk(<BoardGameFrame gameId="test" {...railProps} />)}
+        </PianoUserContext.Provider>
+      </MemoryRouter>
+    );
+    const { container, getByRole, queryByRole, rerender } = render(frame(true));
+    const lock = getByRole('button', { name: 'Lock parent profile' });
+    expect(container.querySelector('.pg-rail__foot-actions').contains(lock)).toBe(true);
+    fireEvent.click(lock);
+    expect(lockParent).toHaveBeenCalledWith('game:test');
+    rerender(frame(false));
+    expect(queryByRole('button', { name: 'Lock parent profile' })).toBeNull();
   });
 });

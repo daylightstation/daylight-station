@@ -174,7 +174,7 @@ function GamePicker({ ceremony = null, onCeremonyDone }) {
   const logger = useMemo(() => getLogger().child({ component: 'piano-games' }), []);
   const navigate = useNavigate();
   // Practice entries (office Sheet Music) live on the office launcher; the tablet has its own Sheet Music mode.
-  const ids = getGameIds().filter((id) => !getGameEntry(id)?.practice);
+  const ids = getGameIds().filter((id) => !getGameEntry(id)?.practice && !getGameEntry(id)?.menuHidden);
   const cols = balancedColumns(ids.length);
 
   return (

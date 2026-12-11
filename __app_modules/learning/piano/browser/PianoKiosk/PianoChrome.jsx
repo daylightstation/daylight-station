@@ -12,6 +12,8 @@ import Icon from '../ui/icons/Icon.jsx';
 import { usePianoConnection } from './usePianoConnection.js';
 import { usePianoFullscreen } from './PianoFullscreenContext.jsx';
 import PianoFullscreenToggle from './PianoFullscreenToggle.jsx';
+import PianoExitButton from './PianoExitButton.jsx';
+import PianoLockButton from './PianoLockButton.jsx';
 
 /**
  * PianoChrome — the kiosk header. Left: a breadcrumb trail `home › mode › …deeper
@@ -21,8 +23,9 @@ import PianoFullscreenToggle from './PianoFullscreenToggle.jsx';
  * Sound and a 550ms hold opens adult-only Piano Maintenance — then the full-screen
  * toggle.
  *
- * In full screen the header is not drawn and the toggle floats in the corner, so
- * the way back is always one tap. The connection banner stays in either mode: a
+ * In full screen the header is not drawn; the corner keeps a labelled way out
+ * (PianoExitButton: a game → the games list) and the toggle, so leaving is always
+ * one tap on a word, never a guess at an icon. The connection banner stays in either mode: a
  * lost piano is the one thing full screen must never hide. When the surface on
  * screen hosts the toggle itself (a board game's rail foot), neither copy here
  * is drawn.
@@ -59,7 +62,15 @@ export function PianoChrome({ modeLabel, modeKey }) {
   return (
     <Fragment>
     {fullscreen ? (
-      !hosted && <PianoFullscreenToggle className="piano-chrome__gear piano-fullscreen-toggle--floating" source="floating" />
+      // The breadcrumb went with the header, so the corner says where the way
+      // out goes — in words — beside the toggle that brings the header back.
+      !hosted && (
+        <div className="piano-fullscreen-corner">
+          <PianoLockButton source="floating" />
+          <PianoExitButton source="floating" />
+          <PianoFullscreenToggle className="piano-chrome__gear piano-fullscreen-toggle--floating" source="floating" />
+        </div>
+      )
     ) : (
     <header className="piano-chrome">
       <nav className="piano-chrome__crumbs" aria-label="Breadcrumb">
@@ -91,6 +102,7 @@ export function PianoChrome({ modeLabel, modeKey }) {
       </nav>
 
       <div className="piano-chrome__right">
+        <PianoLockButton source="header" />
         <PianoUserChip />
         <button
           type="button"

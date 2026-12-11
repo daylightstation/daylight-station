@@ -43,3 +43,15 @@ describe('LevelLadder chevrons and rung buttons', () => {
     expect(document.querySelectorAll('.piano-level-ladder__rungs button')).toHaveLength(0);
   });
 });
+
+describe('LevelLadder note (the office screen\'s way forward, in words)', () => {
+  it('draws the note under the word in the word variant only, and marks the ladder for its side-by-side layout', () => {
+    const { unmount } = render(<LevelLadder ladder={ladder} variant="word" note="Back to Gold: hold the lowest and highest keys, then C5" />);
+    expect(document.querySelector('.piano-level-ladder__note').textContent).toBe('Back to Gold: hold the lowest and highest keys, then C5');
+    expect(document.querySelector('.piano-level-ladder').hasAttribute('data-note')).toBe(true);
+    unmount();
+    render(<LevelLadder ladder={ladder} note="ignored" />);
+    expect(document.querySelector('.piano-level-ladder__note')).toBeNull();
+    expect(document.querySelector('.piano-level-ladder').hasAttribute('data-note')).toBe(false);
+  });
+});

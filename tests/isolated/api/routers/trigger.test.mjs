@@ -69,6 +69,22 @@ describe('createTriggerRouter', () => {
       expect.objectContaining({ token: 'secret', dryRun: true }));
   });
 
+  it('passes ?scan_id= through to options.scanId (held-scan replay)', async () => {
+    triggerDispatchService.handleTrigger.mockResolvedValue({ ok: true });
+    await request(app).get('/api/v1/trigger/l/nfc/v?scan_id=livingroom%3Av%7C1700');
+    expect(triggerDispatchService.handleTrigger).toHaveBeenCalledWith('l', 'nfc', 'v',
+      expect.objectContaining({ scanId: 'livingroom:v|1700' }));
+  });
+
+  it('ignores an empty or oversized scan_id', async () => {
+    triggerDispatchService.handleTrigger.mockResolvedValue({ ok: true });
+    await request(app).get('/api/v1/trigger/l/nfc/v?scan_id=');
+    await request(app).get(`/api/v1/trigger/l/nfc/v?scan_id=${'x'.repeat(201)}`);
+    for (const call of triggerDispatchService.handleTrigger.mock.calls) {
+      expect(call[3].scanId).toBeUndefined();
+    }
+  });
+
   describe('PUT /:location/:type/:value/note', () => {
     it('returns 200 on successful note set', async () => {
       triggerDispatchService.setNote = vi.fn().mockResolvedValue({

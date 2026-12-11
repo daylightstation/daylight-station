@@ -39,6 +39,8 @@ export const APPROVALS_TICK_MS = 30_000;
  * @param {() => Object|null} deps.readConfig - state-gates/approvals.yml
  * @param {() => string[]} deps.users
  * @param {() => string[]} deps.devices
+ * @param {Object<string, Function>} [deps.handoffs] - by entitlement: where a `grant: handoff` type's grant goes,
+ *   `({requestId, typeId, subjectId, deviceId, validUntil, approver: {userId, deviceId, keyId, biometric}}) => {ok, reason?}`
  * @param {() => string} [deps.requestsPath] - household/state/approvals/requests, without extension
  * @param {() => string} [deps.historyDir] - household/history/approvals
  * @param {() => string|null} deps.timezone
@@ -50,7 +52,7 @@ export const APPROVALS_TICK_MS = 30_000;
 export function createApprovalsModule({
   stateGates, notifications, broadcast, deviceTrust, devicesOwnedBy, displayName = () => null,
   readConfig, users, devices, requestsPath = null, historyDir = null, timezone,
-  scheduleEvery = null, now = () => Date.now(), adapters = {}, logger = console,
+  scheduleEvery = null, now = () => Date.now(), adapters = {}, handoffs = {}, logger = console,
 }) {
   const moduleLogger = logger.child?.({ module: 'approvals' }) ?? logger;
   const clock = new SystemClock({ now, timezone });
@@ -69,7 +71,7 @@ export function createApprovalsModule({
   const ids = new RandomRequestIds();
   const locks = new RequestLocks();
 
-  const steps = new ApprovalSteps({ store, config, notifier, grants, directory, challenges, audit, clock, logger: moduleLogger });
+  const steps = new ApprovalSteps({ store, config, notifier, grants, directory, challenges, audit, clock, handoffs, logger: moduleLogger });
   const raise = new RaiseApprovalRequest({ store, config, grants, ids, steps, locks, logger: moduleLogger });
   const decide = new DecideApprovalRequest({ store, config, steps, locks });
   const escalate = new EscalateApprovalRequests({ store, config, steps, locks, logger: moduleLogger });
@@ -99,6 +101,12 @@ export function createApprovalsModule({
     /** Register with the notification action door. */
     actionHandler: new ApprovalActionHandler({ decide }),
     raise: (input) => raise.execute(input),
+    /** The user's devices that can sign with the biometric key (owned, an active key). */
+    biometricDevicesFor: (userId) => directory.devicesFor(userId, 'biometric'),
+    /** Whether the household's approvals config defines this request type now. */
+    hasType: (typeId) => {
+      try { return config.current().types.has(typeId); } catch { return false; }
+    },
     tick,
     /**
      * At boot: the day's baselines, every open card again (their nonces did not

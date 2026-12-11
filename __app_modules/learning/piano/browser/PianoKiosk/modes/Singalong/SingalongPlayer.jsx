@@ -19,6 +19,7 @@ import useReloadGuard from '../../useReloadGuard.js';
 import { SkeletonStage } from '../../Skeleton.jsx';
 import TransportButton from '../../transport/TransportButton.jsx';
 import VolumeControl from '../../transport/VolumeControl.jsx';
+import Icon from '../../../ui/icons/Icon.jsx';
 import KeyControl from './KeyControl.jsx';
 import useKaraokeKeys from './useKaraokeKeys.js';
 import { usePlayerSessionBinding } from "../../../../../../../__capabilities/playback/browser/sessions.mjs";
@@ -237,6 +238,18 @@ export default function SingalongPlayer({ lecture, source, onBack, startFresh = 
         style={{ position: 'relative' }}
       >
         {playerEl}
+        {/* Full screen takes only this box; the transport below (and its own
+            full-screen button) is left outside it, and a tap here only pauses.
+            So the way back is drawn in here, in words. */}
+        {isFullscreen && (
+          <button
+            type="button"
+            className="piano-exit-button piano-singalong-player__fs-exit"
+            onClick={(event) => { event.stopPropagation(); toggleFullscreen(); }}
+          >
+            <Icon name="fullscreen-exit" /> Exit full screen
+          </button>
+        )}
       </div>
 
       {/* Karaoke transport — no play-along controls, no rate/loop clutter. */}

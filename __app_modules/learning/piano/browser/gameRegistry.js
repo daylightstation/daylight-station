@@ -13,6 +13,7 @@ import { importWithReload, lazyWithReload } from '../../../../frontend/src/lib/c
 const GAME_REGISTRY = {
   'card-game': {
     label: 'Battle Stadium', icon: 'game-battle-stadium', status: 'preview', family: 'external-runtime',
+    menuHidden: true, // no tile on the tablet's Games menu until released
     component: () => importWithReload(() => import('./PianoCardGame/CardGame.jsx')),
     hook: () => importWithReload(() => import('./PianoCardGame/CardGame.jsx')),
     layout: 'replace',

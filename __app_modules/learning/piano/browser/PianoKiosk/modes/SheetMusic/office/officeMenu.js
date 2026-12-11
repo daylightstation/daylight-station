@@ -39,6 +39,18 @@ export function menuChoices({ inDrill = false, paused = false, actions = {} } = 
   });
 }
 
+/** How the menu opens, said where a choice is named (the picker's hint says it whole). */
+export const MENU_OPEN_WORDS = 'hold the lowest and highest keys';
+
+/**
+ * A choice of this menu as the drill names it on a screen with no touch ("hold the lowest and highest keys,
+ * then C5"): the edge hold opens the menu, so no key the music plays is ever the command. Null for no such choice.
+ */
+export function menuChoiceHint(id) {
+  const key = MENU_KEYS.find((item) => item.id === id);
+  return key ? `${MENU_OPEN_WORDS}, then ${noteName(key.note)}` : null;
+}
+
 /**
  * What the edge hold does now. Shut, it opens the menu; open, it LEAVES Sheet Music (the same as
  * the menu's Leave). A second hold used to close only the menu and drop the player back into the

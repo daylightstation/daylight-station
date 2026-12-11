@@ -44,8 +44,12 @@ export function createTriggerRouter({
     const { token, dryRun } = req.query;
     const options = { token };
     if (dryRun === '1' || dryRun === 'true') options.dryRun = true;
+    // One physical tap's id, from a sender that may re-send it (Home Assistant
+    // holds taps while the app is unreachable). Same id twice = one tap.
+    const scanId = req.query.scan_id;
+    if (typeof scanId === 'string' && scanId.length > 0 && scanId.length <= 200) options.scanId = scanId;
 
-    logger.debug?.('trigger.router.fire', { location, type, value, dryRun: !!options.dryRun });
+    logger.debug?.('trigger.router.fire', { location, type, value, dryRun: !!options.dryRun, scanId: options.scanId });
 
     const result = await triggerDispatchService.handleTrigger(location, type, value, options);
 

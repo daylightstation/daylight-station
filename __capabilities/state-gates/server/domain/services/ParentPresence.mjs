@@ -1,0 +1,107 @@
+/**
+ * Parent presence: what the household's six-digit parent code proves, and how
+ * hard a wrong guess is made.
+ *
+ * The code is the time-based one the household tablet's padlock already takes
+ * (RFC 6238: 30 s steps, 6 digits, one step of drift either side), checked here
+ * against the same secret, so a parent has one code for every surface. The rules
+ * below are the tablet's (`ParentGate.java`, `Totp.java`), kept exactly:
+ *
+ * - a code one step either side of now counts; a step already used never does
+ *   again (newest first, so a fresh code is not refused for an older match);
+ * - three wrong codes in a row are free, then every code is refused for 30 s,
+ *   1, 2, 4 ... minutes, at most an hour; a right code ends the run.
+ *
+ * Pure: no clock, no secret, no I/O. The caller hands in `nowMs` and the steps a
+ * verifier matched.
+ */
+
+export const PARENT_CODE_STEP_MS = 30_000;
+export const PARENT_CODE_DIGITS = 6;
+export const PARENT_CODE_DRIFT_STEPS = 1;
+export const PARENT_CODE_FREE_TRIES = 3;
+export const PARENT_CODE_FIRST_LOCKOUT_MS = 30_000;
+export const PARENT_CODE_MAX_LOCKOUT_MS = 60 * 60 * 1000;
+
+/** The claim a parent-presence method writes, and the period it is bound to. */
+export const PARENT_CODE_CLAIM_TYPE = 'parent-code.verified';
+export const PARENT_CODE_PUBLISHER = 'parent-code';
+/** The phone method: a biometric approval on the parent's own enrolled phone. */
+export const PARENT_PHONE_CLAIM_TYPE = 'parent-phone.verified';
+export const PARENT_PHONE_PUBLISHER = 'parent-phone';
+/** A phone is enrolled only within this long of a right code for that parent on that kiosk. */
+export const PARENT_PHONE_ENROL_WINDOW_MS = 2 * 60 * 1000;
+const PERIOD_PREFIX = 'parent-present:';
+const DEVICE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
+
+export function isParentCodeShape(code) {
+  return typeof code === 'string' && /^\d{6}$/.test(code);
+}
+
+export function isPresenceDeviceId(deviceId) {
+  return typeof deviceId === 'string' && DEVICE_ID.test(deviceId);
+}
+
+/**
+ * The period a parent's presence is asserted on: one per kiosk, open-ended, so
+ * the assertion's own `validUntil` is what ends it. A grant on one kiosk is not
+ * read on another (its period is a different instance).
+ */
+export function parentPresencePeriod(deviceId) {
+  if (!isPresenceDeviceId(deviceId)) throw new TypeError('parent presence needs a device id');
+  return Object.freeze({ kind: 'interval', id: `${PERIOD_PREFIX}${deviceId}`, startsAt: 0, endsAt: null });
+}
+
+/** The time step that holds `nowMs`. */
+export function parentCodeStep(nowMs) {
+  return Math.floor(nowMs / PARENT_CODE_STEP_MS);
+}
+
+/** The steps a code may match now, newest first, none at or before the last used one. */
+export function candidateSteps(nowMs, lastUsedStep = -Infinity) {
+  const now = parentCodeStep(nowMs);
+  const steps = [];
+  for (let step = now + PARENT_CODE_DRIFT_STEPS; step >= now - PARENT_CODE_DRIFT_STEPS; step -= 1) {
+    if (step > lastUsedStep) steps.push(step);
+  }
+  return steps;
+}
+
+/** How long every code is refused after this many wrong codes in a row; 0 while they are free. */
+export function lockoutAfter(failures) {
+  if (failures < PARENT_CODE_FREE_TRIES) return 0;
+  let ms = PARENT_CODE_FIRST_LOCKOUT_MS;
+  for (let i = PARENT_CODE_FREE_TRIES; i < failures && ms < PARENT_CODE_MAX_LOCKOUT_MS; i += 1) ms *= 2;
+  return Math.min(ms, PARENT_CODE_MAX_LOCKOUT_MS);
+}
+
+export function emptyGateState() {
+  return Object.freeze({ failures: 0, lockedOutUntilMs: 0, lastUsedStep: -Infinity });
+}
+
+/** Whether a code may be tried at all right now. */
+export function isLockedOut(state, nowMs) {
+  return nowMs < (state?.lockedOutUntilMs ?? 0);
+}
+
+/**
+ * The gate after one attempt. `matchedStep` is the step the code matched, or
+ * null when it matched none.
+ * @returns {{result: 'open'|'wrong', state: object}}
+ */
+export function recordAttempt(state, { matchedStep, nowMs }) {
+  const current = state ?? emptyGateState();
+  if (Number.isInteger(matchedStep)) {
+    return { result: 'open', state: Object.freeze({ failures: 0, lockedOutUntilMs: 0, lastUsedStep: matchedStep }) };
+  }
+  const failures = current.failures + 1;
+  const wait = lockoutAfter(failures);
+  return {
+    result: 'wrong',
+    state: Object.freeze({
+      failures,
+      lockedOutUntilMs: wait > 0 ? nowMs + wait : current.lockedOutUntilMs,
+      lastUsedStep: current.lastUsedStep,
+    }),
+  };
+}

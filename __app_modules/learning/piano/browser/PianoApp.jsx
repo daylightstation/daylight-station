@@ -15,6 +15,7 @@ import {
 import { resolvePianoConfig } from './PianoKiosk/pianoConfigModel.js';
 import { PianoMidiProvider, usePianoMidi, usePianoMidiNotes } from './PianoKiosk/PianoMidiContext.jsx';
 import { PianoUserProvider } from './PianoKiosk/PianoUserContext.jsx';
+import { useOnParentLock } from './PianoKiosk/useOnParentLock.js';
 import { useInactivityReturn } from './PianoKiosk/useInactivityReturn.js';
 import { isThoughtfulRoute } from './PianoKiosk/thoughtfulRoutes.js';
 import usePianoCurfew from './PianoKiosk/usePianoCurfew.js';
@@ -132,8 +133,9 @@ export function KioskLaunchListener() {
     setPlaying(false);
     setVideoActive(false);
     sendPanic?.();
-    setCurrentUser(learnerId);
-    openPianoCourseLesson({ courseId, lessonId, basePath, navigate });
+    // A launch command naming a parent asks for the parent code like any other pick.
+    const go = () => openPianoCourseLesson({ courseId, lessonId, basePath, navigate });
+    if (setCurrentUser(learnerId, { then: go }) !== false) go();
   }, [basePath, navigate, sendPanic, setCurrentUser, setPlaying, setVideoActive]);
   useKioskLaunchCommand({ onPianoOpen, onPianoCourseOpen });
   return null;
@@ -179,11 +181,18 @@ function PianoShell() {
   const location = useLocation();
   const logger = useMemo(() => getLogger().child({ component: 'piano-app' }), []);
   const { playing, videoActive, playerLocks = [] } = usePianoPlayback();
-  const { users, currentUser, currentProfile, setCurrentUser } = usePianoUser();
+  const { users, currentUser, currentProfile, setCurrentUser, lockSeq = 0 } = usePianoUser();
   // Who is at the piano, on the tablet's fleet heartbeat (a mounted game
   // declares over this as 'game').
   useDeviceAudience(pianoAudience(currentProfile, 'lesson'));
   const [whoOpen, setWhoOpen] = useState(false);
+  // A parent pressed Lock: leave whatever is on screen (a game, a video; board
+  // games are saved as they go) and ask who is playing next.
+  useOnParentLock(lockSeq, () => {
+    logger.info('piano.parent-code.locked-to-picker', { pianoId, from: location.pathname });
+    navigate(basePath);
+    setWhoOpen(true);
+  });
   const { fullscreen } = usePianoFullscreen();
   const curfewActive = usePianoCurfew(config.curfew);
 

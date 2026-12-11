@@ -48,7 +48,9 @@ export class RaiseApprovalRequest {
       if (type.limits.perDay != null && mine.filter((r) => localDay(r.raisedAt, clock.timezone()) === today).length >= type.limits.perDay) {
         return { ok: false, code: 'LIMIT_REACHED' };
       }
-      const refusal = await this.#grants.refusal(type);
+      const refusal = type.handoff
+        ? (this.#steps.handoffFor(type) ? null : 'handoff_not_wired')
+        : await this.#grants.refusal(type);
       if (refusal) {
         this.#logger?.warn?.('approvals.type-not-wired', { typeId, path: `request_types.${typeId}.claim_type`, reason: refusal });
         return { ok: false, code: 'TYPE_NOT_WIRED', reason: refusal };

@@ -18,13 +18,15 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
   // types/gates/entitlements never exist at runtime. See
   // tests/isolated/composition/installedStateGatesPolicy.test.mjs for the
   // regression test covering this exact failure mode.
-  policy_revision: 7,
+  policy_revision: 9,
   publishers: {
     'household-presence': {description:'Trusted household approval-mode evidence'},
     supervision: { description: 'Durable parent intervention authority' },
     school: { description: 'School learner-day completion authority' },
     fitness: { description: 'Fitness weekly movement authority' },
     'kiosk-friction-tracker': { description: 'Per-device unsupervised-input friction score' },
+    'parent-code': { description: 'A parent entered the household parent code on a kiosk' },
+    'parent-phone': { description: 'A parent approved a kiosk with the biometric key on their own enrolled phone' },
   },
   subject_sets: {},
   claim_types: {
@@ -51,6 +53,26 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
       accepted_publishers: ['fitness'],
       visibility: 'subscriber',
       validity: { must_fit_period: true },
+    },
+    // A parent proved presence on one kiosk with the six-digit parent code.
+    // Period `parent-present:<deviceId>` (open-ended); validUntil ends it.
+    'parent-code.verified': {
+      schema_version: 1,
+      value: { type: 'boolean' },
+      subject_kinds: ['learner'],
+      period_kinds: ['interval'],
+      accepted_publishers: ['parent-code'],
+      visibility: 'subscriber',
+    },
+    // The same, proved instead by the parent's biometric approval on a phone
+    // they enrolled (device-trust biometric key, via approvals).
+    'parent-phone.verified': {
+      schema_version: 1,
+      value: { type: 'boolean' },
+      subject_kinds: ['learner'],
+      period_kinds: ['interval'],
+      accepted_publishers: ['parent-phone'],
+      visibility: 'subscriber',
     },
     'kiosk.friction-score': {
       schema_version: 1,
@@ -113,6 +135,25 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
         THRESHOLD_NOT_MET: 'No fitness rings have been recorded this week.',
       },
     },
+    // A parent is at this kiosk. ANY one presence method satisfies it: the
+    // parent code, or a biometric approval on the parent's enrolled phone,
+    // each on the same subject and period.
+    'parent.present': {
+      schema_version: 1,
+      subject_kinds: ['learner'],
+      period_kinds: ['interval'],
+      expression: {
+        any: [
+          { claim: { type: 'parent-code.verified', publisher: 'parent-code', subject: '$subject', period: '$period' } },
+          { claim: { type: 'parent-phone.verified', publisher: 'parent-phone', subject: '$subject', period: '$period' } },
+        ],
+      },
+      reason_labels: {
+        CLAIM_FALSE: 'Locked. Enter the parent code or approve on your phone.',
+        CLAIM_MISSING: 'Enter the parent code or approve on your phone.',
+        CLAIM_STALE: 'Parent access has run out. Enter the code or approve on your phone again.',
+      },
+    },
     'kiosk.friction-ok': {
       schema_version: 1,
       subject_kinds: ['device'],
@@ -154,6 +195,9 @@ export const INSTALLED_STATE_GATES_POLICY = Object.freeze({
     'fitness.skyline-glider': { gate: 'school.day-complete', failure_posture: 'fail_closed' },
     'fitness.skyline-invaders': { gate: 'school.day-complete', failure_posture: 'fail_closed' },
     'kiosk.access': { gate: 'kiosk.friction-ok', failure_posture: 'fail_open' },
+    // A parent's profile on the shared piano kiosk. A child's games stay on
+    // piano.games (school.day-complete); this is the parent's gate.
+    'piano.adult-profile': { gate: 'parent.present', failure_posture: 'fail_closed' },
   },
 });
 

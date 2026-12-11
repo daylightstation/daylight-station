@@ -14,7 +14,8 @@ export async function createStateGatesModule({
   // Cursors older than compactedThrough get the 410 the design already handles.
   journalRetention = { maxEntries: 500, maxAgeMs: 7 * 24 * 60 * 60 * 1000 },
   retryPolicy: retryPolicyInput = {},
+  parentCode = null,
 }) {
-  return createStateGatesRuntime({configService,eventBus,householdId,clock,logger,roleIds,producerPrincipals,installedPolicy,journalRetention,retryPolicy:retryPolicyInput});
+  return createStateGatesRuntime({configService,eventBus,householdId,clock,logger,roleIds,producerPrincipals,installedPolicy,journalRetention,retryPolicy:retryPolicyInput,parentCode});
 }
 export default createStateGatesModule;

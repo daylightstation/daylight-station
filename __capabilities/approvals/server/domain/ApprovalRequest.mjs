@@ -116,7 +116,7 @@ export class ApprovalRequest {
   dueApprovers(type, nowMs) {
     if (!this.open) return [];
     const asked = new Set(this.notified.map((n) => n.userId));
-    return type.quorumRule.dueAt(this.raisedAt, nowMs).filter((userId) => !asked.has(userId));
+    return type.ruleFor(this.subjectId).dueAt(this.raisedAt, nowMs).filter((userId) => !asked.has(userId));
   }
 
   /** Records that these approvers were asked (`delivered`: a device took the card). */
@@ -179,7 +179,7 @@ export class ApprovalRequest {
     const validUntil = validUntilOf(terms, { nowMs, timezone });
 
     const decisions = [...this.decisions, { ...base, decision: 'approve', terms, validUntil, messageLength: 0 }];
-    if (type.quorumRule.outcome(decisions) !== 'granted') return this.#with({ decisions });
+    if (type.ruleFor(this.subjectId).outcome(decisions) !== 'granted') return this.#with({ decisions });
     const approvals = decisions.filter((d) => d.decision === 'approve');
     const shortest = approvals.reduce((min, d) => (d.validUntil < min.validUntil ? d : min));
     return this.#with({ decisions, status: 'granted', terms: shortest.terms, validUntil: shortest.validUntil, closedAt: nowMs });

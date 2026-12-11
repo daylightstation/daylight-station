@@ -23,7 +23,7 @@ export function fakeClock(start = T0, timezone = TZ) {
   return { nowMs: () => now, timezone: () => timezone, advance: (ms) => { now += ms; }, set: (ms) => { now = ms; } };
 }
 
-export function buildWorkflow({ overrides = {}, document = null, devices = null, delivered = true, refusal = null, clock = fakeClock() } = {}) {
+export function buildWorkflow({ overrides = {}, document = null, devices = null, delivered = true, refusal = null, clock = fakeClock(), handoffs = {} } = {}) {
   const parsed = parseApprovalConfig(document ?? configDocument(overrides), HOUSEHOLD);
   if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
   const config = { current: () => parsed.config };
@@ -52,7 +52,7 @@ export function buildWorkflow({ overrides = {}, document = null, devices = null,
   let idSeq = 0;
   const ids = { next: () => `apr-${String(++idSeq).padStart(16, '0')}` };
   const locks = new RequestLocks();
-  const steps = new ApprovalSteps({ store, config, notifier, grants, directory, challenges, audit, clock });
+  const steps = new ApprovalSteps({ store, config, notifier, grants, directory, challenges, audit, clock, handoffs });
   return {
     clock, store, config, cards, dismissed, announced, published, audit, steps,
     raise: new RaiseApprovalRequest({ store, config, grants, ids, steps, locks }),

@@ -69,4 +69,12 @@ describe('PianoConnectFour — play again at a match boundary', () => {
     expect(requestRematch).not.toHaveBeenCalled();
     expect(h.reset).toHaveBeenCalledTimes(1);
   });
+
+  it('offers a way back to the games list on the result card, not only another game', () => {
+    const onDeactivate = vi.fn();
+    const view = render(<PianoConnectFour activeNotes={new Map()} currentUser={{ id: 'ada' }} onDeactivate={onDeactivate} />);
+    fireEvent.click(view.getByRole('button', { name: 'Games' }));
+    expect(onDeactivate).toHaveBeenCalledTimes(1);
+    expect(h.reset).not.toHaveBeenCalled();
+  });
 });

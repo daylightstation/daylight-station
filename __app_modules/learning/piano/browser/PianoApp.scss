@@ -282,12 +282,82 @@
 // way back is always one tap. Wears the header's round gear button so it reads as
 // the same control that was just pressed; a little dimmed, because it sits over
 // whatever the screen is showing.
-.piano-fullscreen-toggle--floating {
+//
+// The corner also carries the way out, in words (PianoExitButton): the
+// breadcrumb left with the header, and an unlabelled icon alone was not found
+// by a child who wanted to leave a game.
+.piano-fullscreen-corner {
   position: absolute;
   top: var(--sp-2, 0.5rem);
   right: var(--sp-2, 0.5rem);
-  z-index: 30;
+  z-index: 45; // above a game's overlay layer (40), which must never bury the way out
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2, 0.5rem);
+}
+
+.piano-fullscreen-toggle--floating {
   opacity: 0.75;
+}
+
+// One labelled pill, the same wherever it sits (the corner, a board game's rail
+// foot). Opaque: it sits over whatever the screen shows and must read at a glance.
+.piano-exit-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 3.25rem;
+  padding: 0 1.1rem 0 0.75rem;
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--piano-fg, #f1f1f4);
+  background: var(--piano-surface, #1f1f26);
+  border: 1px solid var(--piano-border, #34343f);
+  border-radius: var(--r-pill, 999px);
+  cursor: pointer;
+  white-space: nowrap;
+  &:active { opacity: 0.85; }
+}
+
+// "Lock": shown only while a parent's profile is open, on every surface of it.
+// Amber so a parent sees at a glance that their profile is still open.
+.piano-lock-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 3.25rem;
+  padding: 0 1.15rem 0 0.85rem;
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #1a1405;
+  background: var(--piano-warn, #f0b429);
+  border: 1px solid var(--piano-warn, #f0b429);
+  border-radius: var(--r-pill, 999px);
+  cursor: pointer;
+  white-space: nowrap;
+  &:active { opacity: 0.85; }
+}
+
+.piano-lock-button__icon { flex: none; }
+// In a board game's rail it takes the rail's size but keeps its colour.
+.pg-btn.piano-lock-button {
+  color: #1a1405;
+  background: var(--piano-warn, #f0b429);
+  border-color: var(--piano-warn, #f0b429);
+}
+
+.piano-singalong-player__fs-exit {
+  position: absolute;
+  top: var(--sp-3, 0.75rem);
+  right: var(--sp-3, 0.75rem);
+  z-index: 5;
+}
+
+.piano-exit-button__chevron {
+  display: inline-flex;
+  transform: rotate(90deg); // chevron-down, turned to point back
 }
 
 // The connection banner is the first thing under the corner once the header is
@@ -2669,8 +2739,9 @@
   // The settings (speed, click volume): buttons that open sheets, removed during a take, slot kept.
   &__settings { flex: 0 0 11.5rem; min-width: 0; height: var(--learn-control); display: flex; justify-content: flex-end; align-items: center; gap: 0.5rem; }
   &__back { flex: 0 0 var(--learn-control); box-sizing: border-box; display: grid; place-items: center; width: var(--learn-control); height: var(--learn-control); padding: 0; color: inherit; background: transparent; border: 1px solid var(--piano-border); border-radius: var(--r-md); font: inherit; font-size: 1.5rem; cursor: pointer; }
-  // THE COACH RAIL: the coins | the steps (or the docked result) | the ladder. Three fixed zones.
-  &__rail { z-index: 20; flex: 0 0 var(--learn-rail-h); box-sizing: border-box; height: var(--learn-rail-h); display: grid; grid-template-columns: 22rem minmax(0, 1fr) 10.5rem; align-items: center; gap: 0.75rem; padding: 0 0.75rem; overflow: hidden; color: var(--piano-fg); background: var(--piano-surface-1); border-top: 1px solid var(--piano-border); }
+  // THE COACH RAIL: the coins | the steps (or the docked result) | the ladder. Three fixed zones; the ladder's grows past its
+  // 10.5rem only for a longer word ("Bronze done · Gold tomorrow", the office screen's way forward under it).
+  &__rail { z-index: 20; flex: 0 0 var(--learn-rail-h); box-sizing: border-box; height: var(--learn-rail-h); display: grid; grid-template-columns: 22rem minmax(0, 1fr) minmax(10.5rem, max-content); align-items: center; gap: 0.75rem; padding: 0 0.75rem; overflow: hidden; color: var(--piano-fg); background: var(--piano-surface-1); border-top: 1px solid var(--piano-border); }
   &__rail-start, &__rail-middle, &__rail-end { box-sizing: border-box; height: 100%; min-width: 0; display: flex; align-items: center; overflow: hidden; }
   // The steps, centred in their own column, and the live count in a fixed slot beside them: nothing in the
   // zone moves when the count appears or grows. The docked result spans both.
@@ -2682,7 +2753,7 @@
   // Below the kiosk's width the prompt slot narrows; the rails keep their heights.
   @media (max-width: 1100px) {
     --learn-prompt-w: 24rem;
-    &__rail { grid-template-columns: 15rem minmax(0, 1fr) 8rem; }
+    &__rail { grid-template-columns: 15rem minmax(0, 1fr) minmax(8rem, max-content); }
   }
   @media (max-width: 760px) {
     &__heading span, &__settings { display: none; }
