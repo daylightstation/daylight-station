@@ -110,7 +110,7 @@ final class QueueState {
 
     static int apply(QueueModel<MediaItem> model, JSONObject o) { return apply(model, o, ITEMS); }
 
-    /** A track as NodeItems.tracks builds it: id, stream, words, cover, list, length, long form, text kind, picture. */
+    /** A track as NodeItems.tracks builds it: id, stream, words, cover, list, length, long form, text kind, picture, quality. */
     static final Codec<MediaItem> ITEMS = new Codec<MediaItem>() {
         @Override public JSONObject write(MediaItem m) throws Exception {
             JSONObject t = new JSONObject();
@@ -127,6 +127,13 @@ final class QueueState {
             if (NodeItems.longFormKind(m)) t.put("lf", true);
             // A restored HLS item needs its kind and MIME type (its URL has no extension).
             VideoFields.write(t, NodeItems.isVideo(m), m.localConfiguration == null ? null : m.localConfiguration.mimeType);
+            // The quality it plays at, its rungs, the answer's own address and a stream request: a restored item is the same item.
+            if (x != null) {
+                QualityFields.write(t, NodeItems.quality(m), x.getString(NodeItems.EXTRA_QUALITY_REQUEST, ""),
+                        x.getString(NodeItems.EXTRA_QUALITY_OPTIONS, ""), x.getString(NodeItems.EXTRA_ANSWER_URL, ""),
+                        x.getString(NodeItems.EXTRA_ANSWER_MIME), x.getBoolean(NodeItems.EXTRA_ANSWER_STREAM, false),
+                        x.getString(StreamSessions.EXTRA_REQUEST));
+            }
             // Home's text kind and a talk's picture: read once from home, never inferred again.
             TextFields.write(t, NodeItems.textKind(m), NodeItems.hasPicture(m));
             // An episode's place in its series, so a restored queue keeps its series line.
@@ -139,7 +146,7 @@ final class QueueState {
 
         @Override public MediaItem read(JSONObject t) {
             if (t == null) return null;
-            String id = t.optString("id"), url = t.optString("url");
+            String id = t.optString("id"), url = QualityFields.answerUrl(t);
             // A shared video is ephemeral: its job is long gone after a restart.
             if (Ephemeral.isShare(id)) return null;
             if (id.isEmpty() || !(url.startsWith("https://") || url.startsWith("http://"))) return null;
@@ -148,13 +155,21 @@ final class QueueState {
                     t.optString("listId"), t.optLong("dur", 0));
             track.longForm = t.optBoolean("lf");
             VideoFields.read(t, track);
+            QualityFields.read(t, track);
             TextFields.read(t, track);
             SeriesLine series = SeriesLine.parse(t.optString(SeriesLine.EXTRA, ""));
             track.series = series == null ? "" : series.json();
             track.context = ShowContext.decode(t.optString(ShowContext.EXTRA, "")).encode();
             List<TrackAnswer.Track> one = new ArrayList<>();
             one.add(track);
-            return NodeItems.tracks(one).get(0);
+            MediaItem item = NodeItems.tracks(one).get(0);
+            // It played at a quality (Audio only, a rung): the same quality again, at a fresh stream session.
+            String q = QualityFields.quality(t);
+            if (!ContextQuality.AUTO.equals(q)) {
+                MediaItem at = NodeItems.atQuality(item, q, QualityFields.format(t));
+                if (at != null) item = at;
+            }
+            return item;
         }
     };
 
