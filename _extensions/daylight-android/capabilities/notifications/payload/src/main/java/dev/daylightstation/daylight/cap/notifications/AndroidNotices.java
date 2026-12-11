@@ -71,7 +71,17 @@ final class AndroidNotices implements NotificationsCapability.NoticeSink {
                     PendingIntent.getActivity(context, notice.androidId() + 1_000_000, action,
                             PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
         }
+        if (!personAllows(notice.androidChannel())) return;
         m.notify(notice.androidId(), builder.build());
+    }
+
+    /** The person's own switch for the category on This device; an older shell without it allows all. */
+    private boolean personAllows(String channel) {
+        try {
+            return dev.daylightstation.daylight.shellkit.NotificationChoices.allows(context, channel);
+        } catch (LinkageError olderShell) {
+            return true;
+        }
     }
 
     @Override public void cancel(int androidId) {

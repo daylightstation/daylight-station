@@ -2079,7 +2079,41 @@ and the screen remote.
   `push-battery`), one row: the budget headline, the measure nearest its budget (or furthest past
   it) as "Kept awake: 117% of budget" with its bar; a tap opens each measure (wake-ups, kept
   awake, processor) as a bar with a mark at its budget, and the last five notifications shown
-  smaller (`DeviceBattery`). **Privacy & permissions:** the statement, then the permission,
+  smaller (`DeviceBattery`). **Notifications:** two short groups, open on the page (no collapsed row):
+  **Household** (the household's pushes, `push-<family>-<tier>`, and `daylight-car`) and **This
+  phone** (the app's own notices). Each row is the category's name, one line (13sp, secondary) saying
+  what the person sees and hears, and a switch at the end with a 48dp target. The state words
+  (`NotificationCategories.state`): "Off" (the app's switch off, or Android blocks it), "In the list
+  only" (importance MIN), "Shown, no sound" (LOW), "Shown with sound" (DEFAULT), "Pops up with sound"
+  (HIGH), "Shown while connected" for "Connected to home" when on (Android raises a foreground
+  service's category to LOW, so its card is there while the link runs), and "Off, except while
+  downloading" for Downloads off (the running download's own card belongs to Media3's
+  `DownloadService` and still shows). The old "Silent", "Sound" and "Urgent" are gone: "Silent" read
+  as hidden while the category showed. The switch is the app's (shell-kit `NotificationChoices`,
+  preferences `daylight_notification_choices`): every place that posts asks it first (setup notices,
+  household pushes and their approval outcomes, Android Auto messages, keep and undo notices), a
+  category switched off is not posted and what it shows is cleared, and a household push left out
+  acks `category_off`. Where Android itself blocks a category (the category, its group, or the app's
+  notifications) the switch reads off and does not move; a tap says so and opens that category's
+  Android setting (the app's notification page when the whole app is off). The notices a running
+  service must show have no switch and say when they show: "Shown while recording", "Shown while
+  playing", "Shown while a play starts"; a tap opens Android's setting for that category, the only
+  place it can be hidden. Each group ends with "Sound and vibration ›", Android's notification page
+  for the app filtered to that group's categories (`EXTRA_CHANNEL_FILTER_LIST`, Android 11+; a phone
+  that ignores the filter shows them all). **"Connected to home" off** really hides the card:
+  `PushLinkService` gets the change as a broadcast (`NotificationChoices.ACTION_CHANGED`) and calls
+  `stopForeground(STOP_FOREGROUND_REMOVE)` and cancels its notification id, and runs on as a plain
+  started service (the phone is on the battery allowlist, "Unrestricted", which exempts it from
+  background-service limits; the link keeps running). Every later start, the payload's on each load,
+  `PushBootReceiver`'s after a reboot or an update, and Android's sticky restart, is a
+  `startForegroundService`, so `onStartCommand` enters the foreground (Android ends an app that does
+  not) and, with the switch off, leaves it at once; the card is removed before Android's deferred
+  foreground notice shows. The choice lives in the app's preferences, so it survives a reboot and an
+  update. A category created off cannot hide a foreground service's card instead: Android raises it
+  to low importance (tried on build 353). To check the link still runs with the card off:
+  `adb -s <phone> shell dumpsys activity services dev.daylightstation.daylight.phone` lists
+  `PushLinkService` with `isForeground=false`, and `dumpsys notification` shows nothing on
+  `daylight_push_link_2`. **Privacy & permissions:** the statement, then the permission,
   location and key cards as before. A switched-off feature says "Turned off on the This device page".
 - **The Devices tab.** A fixed strip of three panes, **Screens · Speakers · Other**
   (Other always last) (shell-kit `SwipeTabs`: equal-width names, an underline as wide as the name that
@@ -5809,6 +5843,7 @@ then on every activity of the app is covered without code of its own. It records
 | `watch.add`, `watch.remove` (`device`, `watched`), `mini.rails` (`rails`, `folded`, on change) | Which remote players are watched and how the mini player stack is drawn |
 | `remote.shelf.read`, `remote.shelf.play` (`id`: the tile's media id, `p:<last episode>|<show>` for a show; `pinned`, `kind`), `remote.pin`, `remote.unpin` (`id`, `kind`, `ok`) | A player's shelf |
 | `privacy.switch` (`id`, `on`), `privacy.grant-screen` (`check`, `granted`) | This device's privacy page |
+| `device.notification-category.switch` (`channel`, `on`); taps tagged `device.notification-category` and `device.notification-sound` | This device's notification categories |
 | `telemetry.dropped` | `count`, when the cap (below) threw old events away |
 
 **Adding an event.** `UiTelemetry.note(screen, name, "key", value, …)` (or

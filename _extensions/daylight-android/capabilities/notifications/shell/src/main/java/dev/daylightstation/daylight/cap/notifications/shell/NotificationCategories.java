@@ -7,12 +7,51 @@ package dev.daylightstation.daylight.cap.notifications.shell;
 final class NotificationCategories {
     private NotificationCategories() { }
 
-    /** Android's importance as a person says it (NotificationManager.IMPORTANCE_*). */
+    /** "Connected to home": the push link's own notice (PushLinkService.CHANNEL). */
+    static final String PUSH_LINK = "daylight_push_link_2";
+    /** Downloads: the keep and undo notices, and the running download's own card. */
+    static final String DOWNLOADS = "daylight_downloads";
+
+    /**
+     * Android's importance as what the person sees and hears (NotificationManager.IMPORTANCE_*).
+     * Never "Silent": a low category still shows in the shade, and the word read as hidden.
+     */
     static String level(int importance) {
         if (importance <= 0) return "Off";
-        if (importance <= 2) return "Silent";
-        if (importance == 3) return "Sound";
-        return "Urgent";
+        if (importance == 1) return "In the list only";
+        if (importance == 2) return "Shown, no sound";
+        if (importance == 3) return "Shown with sound";
+        return "Pops up with sound";
+    }
+
+    /** When a running service's own notice shows; "" for a category the person switches. */
+    static String shownWhile(String id) {
+        if (id == null) return "";
+        switch (id) {
+            case "daylight_recording": return "Shown while recording";
+            case "default_channel_id": return "Shown while playing";
+            case "daylight_play_start": return "Shown while a play starts";
+            case "daylight_service": return "Shown while running in the background";
+            default: return "";
+        }
+    }
+
+    /**
+     * The one-line state of a category on This device. {@code androidOff}: Android blocks it (the
+     * category, its group or the app's notifications); {@code personOn}: the app's own switch.
+     */
+    static String state(String id, int importance, boolean androidOff, boolean personOn) {
+        if (androidOff || importance == 0) return "Off";
+        String running = shownWhile(id);
+        if (!running.isEmpty()) return running;
+        if (!personOn) return DOWNLOADS.equals(id) ? "Off, except while downloading" : "Off";
+        if (PUSH_LINK.equals(id)) return "Shown while connected";
+        return level(importance);
+    }
+
+    /** The household's pushes (push-<family>-<tier>) and its messages in the car; the rest are this phone's own. */
+    static boolean household(String id) {
+        return id != null && (id.startsWith("push-") || "daylight-car".equals(id));
     }
 
     /** A channel group's name as it reads before the category's own; "Daylight" (the app's own group) reads as none. */
