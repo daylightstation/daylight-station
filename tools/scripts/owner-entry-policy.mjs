@@ -443,6 +443,7 @@ export const OWNER_ENTRY_POLICY = Object.freeze({
   '__capabilities/content-catalog/server/api/localContent.mjs': 'api',
   '__capabilities/playback/server/api/queue.mjs': 'api',
   '__capabilities/playback/server/api/play.mjs': 'api',
+  '__capabilities/playback/server/api/playbackSettings.mjs': 'api',
   '__app_modules/media/media/server/api/local.mjs': 'api',
   '__app_modules/media/media/server/api/stream.mjs': 'api',
   '__capabilities/content-catalog/server/application/ContentAccessService.mjs': 'application',
