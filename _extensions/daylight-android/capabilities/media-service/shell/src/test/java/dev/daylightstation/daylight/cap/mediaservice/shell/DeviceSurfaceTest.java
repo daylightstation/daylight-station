@@ -179,4 +179,13 @@ public class DeviceSurfaceTest {
         assertTrue(DeviceSurface.scopedSearch(DeviceSurface.Kind.SPEAKER));
         assertFalse(DeviceSurface.scopedSearch(DeviceSurface.Kind.PHONE));
     }
+
+    /** Power lives in ⋮: turning a screen off names it and asks first; turning an off one on does not ask. */
+    @Test public void powerIsAMenuRowAndTurningOffAsks() {
+        assertEquals("Turn off Office Screen\u2026", DeviceSurface.powerRow("Office Screen", "PLAYING_OR_PAUSED"));
+        assertTrue(DeviceSurface.powerAsks("PLAYING_OR_PAUSED"));
+        assertEquals("Turn on Office Screen", DeviceSurface.powerRow("Office Screen", "OFF"));
+        assertFalse(DeviceSurface.powerAsks("NOT_ON"));
+        assertEquals("Turn off Office Screen? Playback stops there.", DeviceSurface.powerOffAsk("Office Screen"));
+    }
 }

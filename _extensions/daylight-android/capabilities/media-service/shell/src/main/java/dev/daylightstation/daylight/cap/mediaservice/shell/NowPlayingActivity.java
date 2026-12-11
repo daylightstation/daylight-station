@@ -432,7 +432,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private LinearLayout deviceBox, controlsRow;
     /** The device rail: power on the left, Vol − and Vol + on the right, each only where the target has it. */
     private LinearLayout railRow;
-    private ImageButton powerButton, volumeDownButton, volumeUpButton;
+    private ImageButton volumeDownButton, volumeUpButton;
     /** The switch on a screen: Player (the player face) or D-pad (the pad face); the zone's page indicator. */
     private LinearLayout padSwitch;
     private TextView playerSide, padSide;
@@ -3208,7 +3208,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         lyricsButton.setVisibility(set.lyrics && !textItem ? View.VISIBLE : View.GONE);
         // Tinted like the row's other icons when off (it has no on state); the drawable itself is black.
         moreButton.setImageTintList(ColorStateList.valueOf(theme.inkMuted));
-        enable(moreButton, hasItem || (!remote() && SleepTimer.isSet()));
+        enable(moreButton, hasItem || (!remote() && SleepTimer.isSet()) || (remote() && zoneControls().power));
         // The lyrics stay up across a track change while the next track's are fetched; only "none" goes back to the cover.
         if (stage == Stage.LYRICS && ((lyrics.isEmpty() && !lyricsLoading) || !set.lyrics)) setStage(Stage.ART);
         // A non-text item after a text item (a Plex track in a mixed playlist): the cover, no snackbar (spec 5.8).
@@ -4991,13 +4991,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /** One side of the Player / D-pad switch. */
-    private TextView switchSide(String label, int icon, boolean pad) {
+    private TextView switchSide(String label, boolean pad) {
         TextView side = new TextView(this);
         side.setText(label);
         side.setGravity(Gravity.CENTER);
         side.setPadding(dp(Space.L), 0, dp(Space.L), 0);
-        side.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
-        side.setCompoundDrawablePadding(dp(Space.S));
+        // Text only: the play glyph is the transport's, and the switch only changes the phone's control surface.
         side.setOnClickListener(v -> { if (pad != padShown) { tick(v); showPad(pad); } });
         UiTelemetry.tag(side, pad ? "device.pad" : "device.player");
         return side;
@@ -5007,14 +5006,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void paintPadSwitch() {
         if (padSwitch == null || theme == null) return;
         DaylightTheme t = theme;
-        padSwitch.setBackground(DaylightTheme.round(t.surfaceVariant, dp(23)));
+        padSwitch.setBackground(DaylightTheme.round(t.surfaceVariant, dp(27)));
         for (TextView side : new TextView[] { playerSide, padSide }) {
             boolean on = (side == padSide) == padShown;
-            int fill = on ? t.primary : 0x00000000;
-            int ink = on ? ThemeColors.readableOn(t.primary) : t.ink;
-            t.style(side, Type.LABEL, ink, true);
-            side.setBackground(t.pressable(DaylightTheme.round(fill, dp(20))));
-            side.setCompoundDrawableTintList(ColorStateList.valueOf(ink));
+            // The side that is up: a raised ink wash, never the cover's accent; the other muted.
+            int fill = on ? DaylightTheme.withAlpha(t.ink, 0x29) : 0x00000000;
+            int ink = on ? t.ink : t.inkMuted;
+            t.style(side, Type.LABEL, ink, on);
+            side.setBackground(t.pressable(DaylightTheme.round(fill, dp(24))));
             side.setSelected(on);
             side.setContentDescription(side.getText() + (on ? ", showing" : ""));
         }
@@ -5042,8 +5041,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         deviceBox.setVisibility((controls.pad || controls.rail) && chrome ? View.VISIBLE : View.GONE);
         railRow.setVisibility(controls.rail ? View.VISIBLE : View.GONE);
         controlsRow.setVisibility(controls.pad ? View.VISIBLE : View.GONE);
-        // An absent button keeps its place (INVISIBLE), so power stays left and volume right.
-        powerButton.setVisibility(controls.power ? View.VISIBLE : View.INVISIBLE);
+        // Power is ⋮'s "Turn off <screen>…" (it asks first), never a bare button.
         int volume = controls.volume ? View.VISIBLE : View.INVISIBLE;
         volumeDownButton.setVisibility(volume);
         volumeUpButton.setVisibility(volume);
@@ -5051,7 +5049,6 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         boolean volumeLive = controls.volumePath != DeviceSurface.VolumePath.SESSION || can(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS);
         if (volumeDownButton.isEnabled() != volumeLive) { enable(volumeDownButton, volumeLive); enable(volumeUpButton, volumeLive); }
         String name = targetName;
-        powerButton.setContentDescription("Power, " + name);
         volumeDownButton.setContentDescription("Volume down, " + name);
         volumeUpButton.setContentDescription("Volume up, " + name);
         syncFaces(false);
@@ -5295,6 +5292,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // Crossfade between songs: this phone's player only (a screen decides its own).
         if (!remote() && MediaKind.controls(kind()).crossfade)
             sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune, "Crossfade", crossfadeLabel(crossfadeSeconds()), this::chooseCrossfade);
+        // A screen's power (moved off the bare rail button): "Turn off Office Screen…" asks first, naming it.
+        if (remote() && zoneControls().power) {
+            String reach = remoteReach;
+            sheet.row(R.drawable.daylight_np_power, DeviceSurface.powerRow(targetName, reach), "", () -> {
+                if (DeviceSurface.powerAsks(reach)) confirmPowerOff(); else powerTapped(null);
+            });
+        }
         if (can(Player.COMMAND_STOP) && any) sheet.row(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_stop, remote() ? "Stop on " + targetName : "Stop", this::stop);
         if (can(Player.COMMAND_CHANGE_MEDIA_ITEMS) && any) sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_clear_all, "Clear queue", this::confirmClear);
         if (kept != null) sheet.destructive(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_delete, "Remove from this phone", () -> {
@@ -5488,6 +5492,18 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 : m == Player.REPEAT_MODE_ALL ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
     }
 
+    /** "Turn off Office Screen? Playback stops there." Cancel dismisses; Turn off sends home the power command. */
+    private void confirmPowerOff() {
+        final String device = target, name = targetName;
+        note("device.power-ask", "target", device);
+        new AlertDialog.Builder(this, DaylightTheme.alert())
+                .setTitle("Turn off " + name + "?")
+                .setMessage(DeviceSurface.powerOffAsk(name))
+                .setPositiveButton("Turn off", (d, w) -> { if (device.equals(target)) powerTapped(null); })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void confirmClear() {
         if (controller == null) return;
         new AlertDialog.Builder(this, DaylightTheme.alert())
@@ -5651,7 +5667,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         queueChip.setContentDescription(open ? (chapterList ? "Hide the chapters" : "Hide the queue") : chapterList ? "Chapters" : "Queue");
         queueChip.setSelected(open);
         enable(queueChip, hasItem);
-        enable(moreChip, hasItem || (!remote() && SleepTimer.isSet()));
+        enable(moreChip, hasItem || (!remote() && SleepTimer.isSet()) || (remote() && zoneControls().power));
         renderQualityChip();
     }
 
@@ -5689,10 +5705,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         box.setOrientation(LinearLayout.VERTICAL);
         railRow = new LinearLayout(this);
         railRow.setGravity(Gravity.CENTER_VERTICAL);
-        powerButton = railButton(R.drawable.daylight_np_power, "Power", "device.power", this::powerTapped);
         volumeDownButton = railButton(R.drawable.daylight_np_volume_down, "Volume down", "device.volume-down", v -> volumeTapped(v, false));
         volumeUpButton = railButton(R.drawable.daylight_np_volume_up, "Volume up", "device.volume-up", v -> volumeTapped(v, true));
-        railRow.addView(powerButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         railRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         railRow.addView(volumeDownButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(dp(48), dp(48));
@@ -5705,12 +5719,13 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         controlsRow.setGravity(Gravity.CENTER);
         padSwitch = new LinearLayout(this);
         padSwitch.setPadding(dp(3), dp(3), dp(3), dp(3));
-        playerSide = switchSide("Player", R.drawable.daylight_np_play, false);
-        padSide = switchSide("D-pad", R.drawable.daylight_np_dpad, true);
-        padSwitch.addView(playerSide, new LinearLayout.LayoutParams(-2, dp(40)));
-        padSwitch.addView(padSide, new LinearLayout.LayoutParams(-2, dp(40)));
+        playerSide = switchSide("Player", false);
+        padSide = switchSide("D-pad", true);
+        // Two even segments, each a 48 dp target.
+        padSwitch.addView(playerSide, new LinearLayout.LayoutParams(0, dp(48), 1));
+        padSwitch.addView(padSide, new LinearLayout.LayoutParams(0, dp(48), 1));
         // The pad does not need the player: it may be the only way to reach the screen.
-        controlsRow.addView(padSwitch, new LinearLayout.LayoutParams(-2, -2));
+        controlsRow.addView(padSwitch, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
         rowLp.topMargin = dp(Space.S);
         box.addView(controlsRow, rowLp);
@@ -5735,7 +5750,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void powerTapped(View v) {
         final String how = powerOf(target);
         if (!remote() || !DeviceSurface.powerKnown(how)) return;
-        tick(v);
+        if (v != null) tick(v);
         final String device = target, name = targetName;
         note("device.power", "how", how);
         sayBriefly(DeviceSurface.powerAsking(name), POWER_WAIT_MS);
@@ -6841,7 +6856,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             okKey.setBackground(t.pressable(DaylightTheme.round(t.primary, dp(48))));
         }
         // The rail: plain icons on the page, like the icon row's.
-        for (ImageButton b : new ImageButton[] { powerButton, volumeDownButton, volumeUpButton }) {
+        for (ImageButton b : new ImageButton[] { volumeDownButton, volumeUpButton }) {
             if (b == null) continue;
             b.setImageTintList(ColorStateList.valueOf(t.ink));
             b.setBackground(t.pressable(DaylightTheme.round(0x00000000, dp(24))));
@@ -7057,7 +7072,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** Shuffle's place and state for what is loaded now (ShuffleControl). */
     private ShuffleControl shuffleControl(boolean hasItem, boolean jumps) {
         MediaController c = controller;
-        return ShuffleControl.of(deviceKind() == DeviceSurface.Kind.SCREEN, jumps, hasItem,
+        // An episode (a show or series context, here or on a screen) is watched in order: no shuffle.
+        boolean episode = hasItem && ContextBlock.of(namesSeries, namesContext, "").episode();
+        return ShuffleControl.of(episode, deviceKind() == DeviceSurface.Kind.SCREEN, jumps, hasItem,
                 c == null ? 0 : c.getMediaItemCount(), shuffleRefused(), can(Player.COMMAND_SET_SHUFFLE_MODE));
     }
 

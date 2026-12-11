@@ -93,6 +93,24 @@ final class DeviceSurface {
         return padUp && padAuto ? Boolean.FALSE : null;
     }
 
+    /**
+     * The ⋮ sheet's power row for a screen (power moved off the bare rail button, 2026-12-10): "Turn on Office
+     * Screen" while it is off or not on, else "Turn off Office Screen…", which asks first (see {@link #powerOffAsk}).
+     */
+    static String powerRow(String name, String reach) {
+        return offReach(reach) ? "Turn on " + name : "Turn off " + name + "\u2026";
+    }
+
+    /** Turning off asks; turning on does not (nothing stops for anyone). */
+    static boolean powerAsks(String reach) { return !offReach(reach); }
+
+    /** The confirmation that names the screen and says what turning it off does. */
+    static String powerOffAsk(String name) {
+        return "Turn off " + name + "? Playback stops there.";
+    }
+
+    private static boolean offReach(String reach) { return "OFF".equals(reach) || "NOT_ON".equals(reach); }
+
     /** What the status line says while a power press is out. */
     static String powerAsking(String name) {
         return "Switching " + name + "…";
