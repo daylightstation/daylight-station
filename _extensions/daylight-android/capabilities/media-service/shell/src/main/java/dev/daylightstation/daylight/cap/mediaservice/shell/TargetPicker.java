@@ -24,7 +24,7 @@ import java.util.concurrent.ExecutorService;
  * The one "Play on" picker (Now playing's target button, a library page's Play on…), a
  * bottom sheet (design sweep D18): this phone first, then Available (playing, then idle),
  * each screen with what it is doing, checked as the sheet opens ("Off", "Nothing playing",
- * the title); off screens fold under one "Off · N" row and cannot be picked, except the
+ * the title); off screens fold under one "Unavailable · N" row and cannot be picked, except the
  * one in use, which stays in Available. Rows reserve their state line, so nothing jumps
  * when the answers arrive.
  */
@@ -145,14 +145,18 @@ final class TargetPicker {
         title.setPaddingRelative(dp.applyAsInt(20), 0, dp.applyAsInt(20), dp.applyAsInt(8));
         col.addView(title);
         Sections sec = new Sections();
+        TextView localHead = base.text(a, PickerGroups.THIS_PHONE, Type.LABEL, base.inkMuted, true);
+        localHead.setPaddingRelative(dp.applyAsInt(20), dp.applyAsInt(4), dp.applyAsInt(20), dp.applyAsInt(4));
+        col.addView(localHead);
         sec.local = section(a);
         col.addView(sec.local);
-        TextView availableHead = base.text(a, "Available", Type.LABEL, base.inkMuted, true);
+        TextView availableHead = base.text(a, PickerGroups.SCREENS, Type.LABEL, base.inkMuted, true);
         availableHead.setPaddingRelative(dp.applyAsInt(20), dp.applyAsInt(12), dp.applyAsInt(20), dp.applyAsInt(4));
         col.addView(availableHead);
         sec.available = section(a);
         col.addView(sec.available);
-        sec.offRow = base.text(a, "", Type.BODY, base.inkMuted, false);
+        sec.offRow = base.text(a, "", Type.LABEL, base.inkMuted, false);
+        sec.offRow.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
         sec.offRow.setMinHeight(dp.applyAsInt(48));
         sec.offRow.setGravity(Gravity.CENTER_VERTICAL);
         sec.offRow.setPaddingRelative(dp.applyAsInt(60), 0, dp.applyAsInt(20), 0);

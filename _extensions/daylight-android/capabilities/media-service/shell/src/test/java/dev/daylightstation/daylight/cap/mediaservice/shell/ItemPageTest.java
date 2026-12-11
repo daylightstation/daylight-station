@@ -148,7 +148,7 @@ public class ItemPageTest {
     @Test public void aRememberedSpeedOtherThan1xIsSaidOnTheButton() {
         ItemPage.Button b = ItemPage.primary(false, false, 1617, 1925, 2f, "Ep");
         assertEquals("2×", b.speed);
-        assertEquals("Resume Ep, 5 minutes left, at 2 times", b.spoken);
+        assertEquals("the speed is PlayButton's to say", "Resume Ep, 5 minutes left", b.spoken);
         assertEquals("1.25×", ItemPage.primary(false, false, 0, 0, 1.25f, "Ep").speed);
         assertEquals("at 1.25 times", ItemPage.spokenSpeed(1.25f));
         assertEquals("1×: nothing to say", "", ItemPage.primary(false, false, 0, 0, 1f, "Ep").speed);
@@ -271,7 +271,8 @@ public class ItemPageTest {
     @Test public void aSeasonWithOneBegunSaysResumeThatEpisodeAndWhatIsLeft() {
         List<ItemPage.Episode> eps = Arrays.asList(ep(11, 1036, 0, true, ""), ep(12, 1925, 860, false, "2026-12-10 21:00:00"), ep(13, 900, 0, false, ""));
         ItemPage.SeasonButton b = ItemPage.seasonPrimary(eps, 1f);
-        assertEquals("Resume episode 12", b.head);
+        assertEquals("Resume", b.head);
+        assertEquals("Resume 12", b.headLong);
         assertEquals("18 min left", b.time);
         assertEquals("18 min", b.timeShort);
         assertEquals(1, b.index);
@@ -287,7 +288,8 @@ public class ItemPageTest {
     @Test public void nothingBegunPlaysTheFirstUnwatched() {
         List<ItemPage.Episode> eps = Arrays.asList(ep(1, 120, 0, true, ""), ep(2, 360, 0, false, ""), ep(3, 240, 0, false, ""));
         ItemPage.SeasonButton b = ItemPage.seasonPrimary(eps, 2f);
-        assertEquals("Play episode 2", b.head);
+        assertEquals("Play", b.head);
+        assertEquals("Play 2", b.headLong);
         assertEquals("6 min", b.time);
         assertEquals(1, b.index);
         assertEquals("2×", b.speed);
@@ -303,7 +305,7 @@ public class ItemPageTest {
 
     @Test public void anEpisodeWithNoNumberIsCountedByItsPlace() {
         List<ItemPage.Episode> eps = Arrays.asList(ep(0, 120, 0, true, ""), ep(0, 360, 0, false, ""));
-        assertEquals("Play episode 2", ItemPage.seasonPrimary(eps, 1f).head);
+        assertEquals("Play 2", ItemPage.seasonPrimary(eps, 1f).headLong);
     }
 
     @Test public void noEpisodesYetIsPlainPlay() {
@@ -386,5 +388,147 @@ public class ItemPageTest {
         assertEquals("Shaping their children\u2019s… More", ItemPage.collapsed("Shaping their children\u2019s healthy development", 31));
         assertEquals("a cut never splits a word", "Shaping… More", ItemPage.collapsed("Shaping their children", 14));
         assertEquals("fits whole: no More", "Short.", ItemPage.collapsed("Short.", 40));
+    }
+
+    // ── the season page's two regions ──
+
+    @Test public void theListOpensWithTheRowBeforeHalfShownAndTheTargetWhole() {
+        // Rows 186 px tall (62 dp at 3x); the target's top at 2046 px: the row before cut at its middle.
+        assertEquals(2046 - 93, ItemPage.listScroll(2046, 186, 1, 5000));
+        assertEquals("the first episode: no offset", 0, ItemPage.listScroll(0, 186, 0, 5000));
+        assertEquals("never past the end", 1200, ItemPage.listScroll(2046, 186, 1, 1200));
+    }
+
+    @Test public void thePanelIsThePosterTheButtonAndTheListHeader() {
+        assertEquals(8 + 144 + 16 + 52 + 16 + 22 + 2 + 1, ItemPage.panelDp());
+        assertTrue("the list header with its line is at most 32 dp", ItemPage.LIST_HEADER_ROW_DP + ItemPage.LIST_LINE_DP <= ItemPage.LIST_HEADER_DP);
+    }
+
+    @Test public void onA411By915PhoneTheListShowsAtLeastThreeRows() {
+        assertTrue(ItemPage.listViewportDp(915) >= 3 * ItemPage.ROW_DP);
+        assertTrue("seasons too", ItemPage.listViewportDp(915) >= 3 * ItemPage.SEASON_ROW_DP);
+    }
+
+    // ── the list header ──
+
+    private static List<ItemPage.Episode> eps(ItemPage.Episode... e) { return Arrays.asList(e); }
+
+    @Test public void theHeaderSaysCountsAndTimeLeft() {
+        ItemPage.Progress p = ItemPage.progress(eps(ep(1, 600, 0, true, ""), ep(2, 1200, 300, false, "x"), ep(3, 1800, 0, false, "")), 0);
+        assertEquals("3 episodes", ItemPage.countWords(p.count));
+        assertEquals(900 + 1800, p.leftSec);
+        assertEquals(Arrays.asList(nb("1 watched") + DOT + nb("1 in progress") + DOT + nb("45 min left"), nb("1 watched") + DOT + nb("45 min left"), nb("1 watched")),
+                Arrays.asList(ItemPage.summaries(p)));
+    }
+
+    @Test public void zeroPartsAreLeftOutAllWatchedAndNotStarted() {
+        assertEquals(Arrays.asList("All watched"), Arrays.asList(ItemPage.summaries(ItemPage.progress(eps(ep(1, 600, 0, true, "")), 0))));
+        assertEquals(Arrays.asList("Not started" + DOT + nb("40 min"), "Not started"),
+                Arrays.asList(ItemPage.summaries(ItemPage.progress(eps(ep(1, 600, 0, false, ""), ep(2, 1800, 0, false, "")), 0))));
+        assertEquals("only in progress", nb("1 in progress") + DOT + nb("5 min left"),
+                ItemPage.summaries(ItemPage.progress(eps(ep(1, 600, 300, false, "x")), 0))[0]);
+        assertEquals("31 episodes", ItemPage.countWords(ItemPage.progress(eps(ep(1, 600, 0, false, "")), 31).count));
+    }
+
+    @Test public void whenShortInProgressGoesThenTheTimeLeft() {
+        String[] all = ItemPage.summaries(ItemPage.progress(eps(ep(1, 600, 0, true, ""), ep(2, 1200, 300, false, "x"), ep(3, 1800, 0, false, "")), 0));
+        java.util.function.ToDoubleFunction<String> w = s -> 6 * s.length();
+        assertEquals(all[0], ItemPage.summaryFor(all, 1000, w));
+        assertEquals(all[1], ItemPage.summaryFor(all, 6 * all[1].length(), w));
+        assertEquals(all[2], ItemPage.summaryFor(all, 10, w));
+    }
+
+    @Test public void thePanelFactsAreTheLengthAndYearOnly() {
+        assertEquals(nb("11 h 7 min"), ItemPage.seasonLength(40020, 0));
+        assertEquals(nb("11 h 7 min") + DOT + "2019", ItemPage.seasonLength(40020, 2019));
+    }
+
+    @Test public void theProgressLineSharesAreWatchedAndInProgress() {
+        ItemPage.Progress p = ItemPage.progress(eps(ep(1, 600, 0, true, ""), ep(2, 1200, 300, false, "x"), ep(3, 1800, 0, false, ""), ep(4, 60, 0, false, "")), 0);
+        assertEquals(0.25f, p.watchedShare(), 0.001f);
+        assertEquals(0.25f, p.inProgressShare(), 0.001f);
+    }
+
+    // ── a row: title • description, badges ──
+
+    @Test public void aRowsTextIsTheTitleThenItsDescription() {
+        ItemPage.RowText r = ItemPage.rowText("The Goal", "An  introductory\nsession.");
+        assertEquals("The Goal \u2022 An introductory session.", r.text);
+        assertEquals(8, r.titleEnd);
+        assertEquals("The Goal", ItemPage.rowText("The Goal", "").text);
+        assertEquals(3, ItemPage.ROW_LINES);
+        assertTrue("three 15 sp lines fit the still", 3 * ItemPage.ROW_TEXT_LINE_DP <= ItemPage.THUMB_H_DP);
+    }
+
+    @Test public void talkBackReadsTheNumberTitleStateAndDescription() {
+        assertEquals("Episode 12, The Goal, 5 minutes left. An intro.", ItemPage.rowSpokenFull(12, "The Goal", 1925, 1617, false, "An intro."));
+        assertEquals("Episode 3, Title, 4 minutes", ItemPage.rowSpokenFull(3, "Title", 240, 0, false, ""));
+        assertEquals("Title, watched, 4 minutes", ItemPage.rowSpokenFull(0, "Title", 240, 0, true, ""));
+    }
+
+    @Test public void aSeasonRowsBadgeIsItsEpisodes() {
+        assertEquals("8 ep", ItemPage.seasonBadge(8, false));
+        assertEquals("\u2713 8 ep", ItemPage.seasonBadge(8, true));
+        assertEquals("", ItemPage.seasonBadge(0, false));
+        assertEquals(66 + 8, ItemPage.SEASON_ROW_DP);
+        assertEquals(2f / 3f, ItemPage.POSTER_ROW_W_DP / (float) ItemPage.POSTER_ROW_H_DP, 0.01f);
+    }
+
+    // ── arming ──
+
+    @Test public void onOpenTheArmedRowIsTheButtonsOwn() {
+        List<String> ids = Arrays.asList("a", "b", "c");
+        assertEquals(1, ItemPage.armedIndex(ids, "", 1));
+        assertEquals("a tap moves it", 2, ItemPage.armedIndex(ids, "c", 1));
+        assertEquals("not kept: a new page view arms the button's own", 1, ItemPage.armedIndex(ids, null, 1));
+        assertEquals("an armed row no longer listed", 1, ItemPage.armedIndex(ids, "z", 1));
+    }
+
+    @Test public void theButtonNamesTheArmedRow() {
+        ItemPage.SeasonButton fresh = ItemPage.armed(ep(3, 240, 0, false, ""), 2, 1f);
+        assertEquals("Play 3", fresh.headLong);
+        assertEquals("4 min", fresh.time);
+        assertFalse(fresh.fromStart);
+        ItemPage.SeasonButton begun = ItemPage.armed(ep(3, 240, 120, false, "x"), 2, 1f);
+        assertEquals("Resume 3", begun.headLong);
+        assertEquals("2 min left", begun.time);
+        ItemPage.SeasonButton watched = ItemPage.armed(ep(3, 240, 0, true, ""), 2, 1f);
+        assertEquals("Play again 3", watched.headLong);
+        assertTrue("from the start", watched.fromStart);
+        assertEquals(2, watched.index);
+    }
+
+    @Test public void aShowsButtonNamesTheArmedSeason() {
+        assertEquals("Play How to Talk to Kids", ItemPage.seasonOfShow("How to Talk to Kids").headLong);
+        assertEquals("Open season \u203A", ItemPage.detailsLink(true));
+        assertEquals("Details \u203A", ItemPage.detailsLink(false));
+    }
+
+    @Test public void backReadsWhereItGoes() {
+        assertEquals("Back to How to Talk to Kids", ItemPage.backSpoken("How to Talk to Kids"));
+        assertEquals("Back", ItemPage.backSpoken(null));
+    }
+
+    // ── no layout shift ──
+
+    @Test public void theListReservesTheTappedRowsCountElseSix() {
+        assertEquals(31, ItemPage.reservedRows(31));
+        assertEquals(6, ItemPage.reservedRows(0));
+        assertEquals("a bound on a bad count", 200, ItemPage.reservedRows(4000));
+    }
+
+    @Test public void thePanelIsTheSameHeightBeforeAndAfterTheData() {
+        // Every part of the panel is a fixed slot: the 2:3 poster box, one facts line, the 52 dp button, the header row.
+        // Before the data (one title line, no facts) and after it (two and one): the same height beside a poster.
+        assertEquals(ItemPage.headerBlockDp(true, 1, 0), ItemPage.headerBlockDp(true, 2, 1));
+        assertEquals(ItemPage.POSTER_W_DP * 3 / 2, ItemPage.POSTER_H_DP);
+    }
+
+    @Test public void aShowsHeaderCountsSeasons() {
+        assertEquals("5 seasons", ItemPage.seasonCountWords(5));
+        assertEquals("1 season", ItemPage.seasonCountWords(1));
+        assertEquals("2 finished", ItemPage.showSummary(2, 5));
+        assertEquals("All watched", ItemPage.showSummary(5, 5));
+        assertEquals("", ItemPage.showSummary(0, 5));
     }
 }

@@ -26,7 +26,8 @@ public class PickerGroupsTest {
     }
 
     @Test public void theOffRowCountsThem() {
-        assertEquals("Off · 7", PickerGroups.offLabel(7));
+        assertEquals("Unavailable · 7", PickerGroups.offLabel(7));
+        assertEquals(java.util.Arrays.asList("This phone", "Screens"), java.util.Arrays.asList(PickerGroups.THIS_PHONE, PickerGroups.SCREENS));
         assertEquals("", PickerGroups.offLabel(0));
     }
 }

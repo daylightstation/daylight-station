@@ -90,6 +90,39 @@ final class ItemPage {
     }
 
     /**
+     * The season list's scroll on open (its own scroller under the fixed panel): the row before the target
+     * cut about mid-row at the list's top edge, the target whole right under it. The first episode: no
+     * offset ({@code before} 0). Never past the end. Pixels.
+     */
+    static int listScroll(int rowTop, int rowHeight, int before, int maxScroll) {
+        if (before <= 0) return 0;
+        int y = rowTop - rowHeight / 2;
+        return Math.max(0, Math.min(Math.max(0, maxScroll), y));
+    }
+
+    /** The list header's row: a 13 sp line (18 dp), 16 dp above it to the button, 4 dp under it to the progress line. */
+    static final int LIST_HEADER_ROW_DP = FACTS_LINE_DP + 4;
+    /** A phone's fixed parts: the status bar, the app bar, the mini player, the gesture bar. */
+    static final int STATUS_DP = 24, BAR_DP = 56, MINI_DP = 72, NAV_DP = 48;
+
+    /** Rows the list reserves before its answer: what the tapped row said (at most 200), else 6. */
+    static int reservedRows(int known) { return known > 0 ? Math.min(known, 200) : 6; }
+
+    /** The bar's Back target for TalkBack: "Back to How to Talk to Kids", "Back" without a title. */
+    static String backSpoken(String previousTitle) {
+        String t = previousTitle == null ? "" : previousTitle.trim();
+        return t.isEmpty() ? "Back" : "Back to " + t;
+    }
+
+    /** The season page's fixed panel with a poster: 8 under the bar, the poster, 16, the button, 16, the list header, its line, the edge. */
+    static int panelDp() {
+        return TOP_GAP_DP + POSTER_H_DP + GAP_BETWEEN_GROUPS_DP + PRIMARY_DP + GAP_BETWEEN_GROUPS_DP + LIST_HEADER_ROW_DP + LIST_LINE_DP + 1;
+    }
+
+    /** What is left for the list on a screen {@code screenDp} tall. */
+    static int listViewportDp(int screenDp) { return screenDp - STATUS_DP - BAR_DP - panelDp() - MINI_DP - NAV_DP; }
+
+    /**
      * The header block, from the bar to the button's foot: the top gap, the poster beside its words (or the
      * words alone), the group gap, the button. A season's or a film's page.
      */
@@ -271,6 +304,52 @@ final class ItemPage {
         return state.isEmpty() ? name : name + ", " + state;
     }
 
+    /** A row's text: "Title • description" (the title 15 sp ink, the rest 13 sp secondary); {@code titleEnd} is where the title stops. */
+    static final class RowText {
+        final String text;
+        final int titleEnd;
+
+        RowText(String text, int titleEnd) {
+            this.text = text;
+            this.titleEnd = titleEnd;
+        }
+    }
+
+    /** The bullet between a row's title and its description. */
+    static final String BULLET = " \u2022 ";
+    /** A row's text runs to three lines at most, the title and its description together. */
+    static final int ROW_LINES = 3;
+
+    static RowText rowText(String title, String summary) {
+        String t = title == null ? "" : title.trim();
+        String d = summary == null ? "" : summary.trim().replaceAll("\\s+", " ");
+        return d.isEmpty() ? new RowText(t, t.length()) : new RowText(t + BULLET + d, t.length());
+    }
+
+    /** TalkBack for an episode row: "Episode 12, Title, 5 minutes left. Description". */
+    static String rowSpokenFull(int number, String title, long durationSec, long resumeSec, boolean watched, String summary) {
+        String state = rowSpoken("", durationSec, resumeSec, watched);
+        if (state.startsWith(", ")) state = state.substring(2);
+        StringBuilder out = new StringBuilder();
+        if (number > 0) out.append("Episode ").append(number).append(", ");
+        out.append(title == null ? "" : title.trim());
+        if (!state.isEmpty()) out.append(", ").append(state);
+        String d = summary == null ? "" : summary.trim();
+        if (!d.isEmpty()) out.append(". ").append(d);
+        return out.toString();
+    }
+
+    /** A season row's badge: "8 ep", "✓ 8 ep" when all are watched; "" with no count. */
+    static String seasonBadge(int episodes, boolean allWatched) {
+        if (episodes <= 0) return "";
+        return (allWatched ? "\u2713 " : "") + episodes + " ep";
+    }
+
+    /** A season row's poster (2:3) and its row: the poster and 4 dp above and below. */
+    static final int POSTER_ROW_W_DP = 44, POSTER_ROW_H_DP = 66, SEASON_ROW_DP = POSTER_ROW_H_DP + 2 * 4;
+    /** A row's text line at 15 sp (Roboto Condensed's line, rounded up): three fit the 54 dp still. */
+    static final int ROW_TEXT_LINE_DP = 18;
+
     /** "32 minutes", "1 hour 2 minutes", "1 minute" (the badge's rounding, in words); "" for no length. */
     static String spokenLength(long sec) {
         if (sec <= 0) return "";
@@ -310,9 +389,12 @@ final class ItemPage {
      */
     static class Words {
         final String head, time, timeShort, speed, spoken;
+        /** The action with what it plays when there is room ("Resume 12"); the head when there is no more to say. */
+        String headLong;
 
         Words(String head, String time, String timeShort, String speed, String spoken) {
             this.head = head;
+            this.headLong = head;
             this.time = time == null ? "" : time;
             this.timeShort = timeShort == null ? "" : timeShort;
             this.speed = speed == null ? "" : speed;
@@ -351,6 +433,12 @@ final class ItemPage {
         return new Button(Primary.PLAY, "Play", length, length, speed, said("Play " + name, spokenLength(durationSec), rate));
     }
 
+    /** Shuffle as the headline: "Shuffle How to Talk to Kids" (a show, a numbered season, a playlist; never a course). */
+    static Words shuffle(String title) {
+        String name = title == null ? "" : title.trim();
+        return new Words("Shuffle " + name, "", "", "", "Shuffle " + name);
+    }
+
     /** "2×", "1.25×"; "" for 1× or an unknown rate. */
     static String speedNote(float rate) {
         if (!(rate > 0) || Math.abs(rate - 1f) < 0.001f) return "";
@@ -363,12 +451,10 @@ final class ItemPage {
         return note.isEmpty() ? "" : "at " + note.substring(0, note.length() - 1) + " times";
     }
 
-    /** "Resume episode 12, 5 minutes left, at 2 times": the parts there are. */
+    /** "Resume episode 12, 5 minutes left": the parts there are (the speed and the target are PlayButton's). */
     static String said(String head, String time, float rate) {
         StringBuilder out = new StringBuilder(head);
         if (time != null && !time.isEmpty()) out.append(", ").append(time);
-        String speed = spokenSpeed(rate);
-        if (!speed.isEmpty()) out.append(", ").append(speed);
         return out.toString();
     }
 
@@ -445,6 +531,95 @@ final class ItemPage {
         return out.toString();
     }
 
+    /** The panel's facts on a season page: its length and year ("11 h 7 min · 2019"); the counts are the list header's. */
+    static String seasonLength(long totalSec, int year) {
+        StringBuilder out = new StringBuilder();
+        join(out, bound(length(totalSec)));
+        if (year > 0) join(out, String.valueOf(year));
+        return out.toString();
+    }
+
+    /** A season's progress as its list header says it: counts, the time in all and the time left. */
+    static final class Progress {
+        final int count, watched, inProgress;
+        final long totalSec, leftSec;
+
+        Progress(int count, int watched, int inProgress, long totalSec, long leftSec) {
+            this.count = count;
+            this.watched = watched;
+            this.inProgress = inProgress;
+            this.totalSec = totalSec;
+            this.leftSec = leftSec;
+        }
+
+        /** The progress line's shares: watched, in progress (0..1 of the count). */
+        float watchedShare() { return count <= 0 ? 0f : watched / (float) count; }
+
+        float inProgressShare() { return count <= 0 ? 0f : inProgress / (float) count; }
+    }
+
+    /**
+     * The season's progress over its episodes (the rows' watched rule): watched, begun, and the media time
+     * left over every episode not watched (a begun one's rest). {@code count} is the season's own when larger.
+     */
+    static Progress progress(List<Episode> eps, int count) {
+        int watched = 0, begun = 0;
+        long total = 0, left = 0;
+        for (Episode e : eps) {
+            long d = Math.max(0, e.durationSec);
+            total += d;
+            if (e.watched) { watched++; continue; }
+            if (e.begun()) begun++;
+            left += Math.max(0, d - e.resumeSec);
+        }
+        return new Progress(Math.max(count, eps.size()), watched, begun, total, left);
+    }
+
+    /** The list header's left: "31 episodes". */
+    static String countWords(int count) { return count + (count == 1 ? " episode" : " episodes"); }
+
+    /** A show's list header: "5 seasons". */
+    static String seasonCountWords(int count) { return count + (count == 1 ? " season" : " seasons"); }
+
+    /** A show's list header right: "All watched", "2 finished", "" when none is (started needs per-season counts). */
+    static String showSummary(int finished, int seasons) {
+        if (seasons > 0 && finished >= seasons) return "All watched";
+        return finished > 0 ? finished + " finished" : "";
+    }
+
+    /**
+     * The list header's right, longest first: "4 watched · 2 in progress · 6 h 12 min left", then without
+     * "in progress", then without the time left. "All watched"; "Not started · 11 h 7 min" then "Not
+     * started". Parts that are zero are left out.
+     */
+    static String[] summaries(Progress p) {
+        if (p.count > 0 && p.watched >= p.count) return new String[] { "All watched" };
+        if (p.watched == 0 && p.inProgress == 0) {
+            String len = bound(length(p.totalSec));
+            return len.isEmpty() ? new String[] { "Not started" } : new String[] { "Not started" + DOT + len, "Not started" };
+        }
+        String w = p.watched > 0 ? bound(p.watched + " watched") : "";
+        String b = p.inProgress > 0 ? bound(p.inProgress + " in progress") : "";
+        String l = p.leftSec > 0 ? bound(length(p.leftSec) + " left") : "";
+        List<String> out = new java.util.ArrayList<>();
+        for (String[] parts : new String[][] { { w, b, l }, { w, l }, { w } }) {
+            StringBuilder sb = new StringBuilder();
+            for (String part : parts) join(sb, part);
+            String words = sb.length() == 0 ? (b.isEmpty() ? "" : b) : sb.toString();
+            if (!words.isEmpty() && !out.contains(words)) out.add(words);
+        }
+        return out.toArray(new String[0]);
+    }
+
+    /** The longest summary that fits {@code roomPx} as {@code width} measures it; the shortest when none does. */
+    static String summaryFor(String[] summaries, float roomPx, java.util.function.ToDoubleFunction<String> width) {
+        for (String s : summaries) if (width.applyAsDouble(s) <= roomPx) return s;
+        return summaries.length == 0 ? "" : summaries[summaries.length - 1];
+    }
+
+    /** The list header with its progress line, at most. */
+    static final int LIST_HEADER_DP = 32, LIST_LINE_DP = 2;
+
     /** A named season is a course ("How to Talk to Kids"): played in order, never shuffled. */
     static boolean isCourse(String seasonTitle) {
         String s = seasonTitle == null ? "" : seasonTitle.trim();
@@ -501,21 +676,65 @@ final class ItemPage {
         }
         if (begun >= 0) {
             Episode e = eps.get(begun);
-            String head = "Resume episode " + numberOf(e, begun);
             boolean known = e.durationSec > e.resumeSec;
-            return new SeasonButton(head, left(e.resumeSec, e.durationSec), known ? length(e.durationSec - e.resumeSec) : "", speed,
-                    said(head, known ? spokenLength(e.durationSec - e.resumeSec) + " left" : "", rate), begun, false);
+            SeasonButton b = new SeasonButton("Resume", left(e.resumeSec, e.durationSec), known ? length(e.durationSec - e.resumeSec) : "", speed,
+                    said("Resume episode " + numberOf(e, begun), known ? spokenLength(e.durationSec - e.resumeSec) + " left" : "", rate), begun, false);
+            b.headLong = "Resume " + numberOf(e, begun);
+            return b;
         }
         for (int i = 0; i < eps.size(); i++) {
             Episode e = eps.get(i);
             if (e.watched) continue;
-            String head = "Play episode " + numberOf(e, i);
-            return new SeasonButton(head, length(e.durationSec), length(e.durationSec), speed, said(head, spokenLength(e.durationSec), rate), i, false);
+            SeasonButton b = new SeasonButton("Play", length(e.durationSec), length(e.durationSec), speed,
+                    said("Play episode " + numberOf(e, i), spokenLength(e.durationSec), rate), i, false);
+            b.headLong = "Play " + numberOf(e, i);
+            return b;
         }
         Episode first = eps.get(0);
         return new SeasonButton("Start over", length(first.durationSec), length(first.durationSec), speed,
                 said("Start over from episode " + numberOf(first, 0), spokenLength(first.durationSec), rate), 0, true);
     }
+
+    /**
+     * The button for the armed row of a season's list (a tap arms a row, it does not open it): "Resume 3"
+     * with "2 min left" when begun, "Play again 3" (from 0) when watched, else "Play 3" with its length.
+     */
+    static SeasonButton armed(Episode e, int index, float rate) {
+        String speed = speedNote(rate);
+        int n = numberOf(e, index);
+        SeasonButton b;
+        if (e.begun()) {
+            boolean known = e.durationSec > e.resumeSec;
+            b = new SeasonButton("Resume", left(e.resumeSec, e.durationSec), known ? length(e.durationSec - e.resumeSec) : "", speed,
+                    said("Resume episode " + n, known ? spokenLength(e.durationSec - e.resumeSec) + " left" : "", rate), index, false);
+            b.headLong = "Resume " + n;
+        } else if (e.watched) {
+            b = new SeasonButton("Play again", length(e.durationSec), length(e.durationSec), speed,
+                    said("Play episode " + n + " again", spokenLength(e.durationSec), rate), index, true);
+            b.headLong = "Play again " + n;
+        } else {
+            b = new SeasonButton("Play", length(e.durationSec), length(e.durationSec), speed,
+                    said("Play episode " + n, spokenLength(e.durationSec), rate), index, false);
+            b.headLong = "Play " + n;
+        }
+        return b;
+    }
+
+    /** The armed row: the one tapped on this page ({@code armedId}, never kept past it) if it is listed, else the button's own. */
+    static int armedIndex(List<String> ids, String armedId, int defaultIndex) {
+        int at = armedId == null || armedId.isEmpty() ? -1 : ids.indexOf(armedId);
+        return at >= 0 ? at : defaultIndex;
+    }
+
+    /** A show's button for its armed season: "Play How to Talk to Kids", headline long and short alike. */
+    static Words seasonOfShow(String seasonTitle) {
+        String t = seasonTitle == null ? "" : seasonTitle.trim();
+        Words w = new Words("Play " + t, "", "", "", "Play " + t);
+        return w;
+    }
+
+    /** The armed row's link: an episode's page, or a show's season. */
+    static String detailsLink(boolean season) { return season ? "Open season \u203A" : "Details \u203A"; }
 
     private static int numberOf(Episode e, int index) { return e.number > 0 ? e.number : index + 1; }
 

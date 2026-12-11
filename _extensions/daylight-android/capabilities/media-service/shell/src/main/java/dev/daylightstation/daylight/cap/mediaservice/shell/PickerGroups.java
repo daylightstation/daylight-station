@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * Where a row of the Play on sheet goes (design sweep D18): This phone on top; then
  * Available, the screens playing (or paused) first and then the idle ones, a row still
- * being checked staying in Available until it answers; then one collapsed "Off · N" row
+ * being checked staying in Screens until it answers; then one collapsed "Unavailable · N" row
  * that opens in place to the off screens. The screen in use is never filed under Off. Pure.
  */
 final class PickerGroups {
@@ -34,6 +34,9 @@ final class PickerGroups {
         return at;
     }
 
-    /** The collapsed row: "Off · 7"; "" when none are off. */
-    static String offLabel(int count) { return count <= 0 ? "" : "Off · " + count; }
+    /** The collapsed row (its ▸ is the row's expand icon): "Unavailable · 7"; "" when none are off. */
+    static String offLabel(int count) { return count <= 0 ? "" : "Unavailable · " + count; }
+
+    /** The sheet's section headings, in order (speakers are not listed: see TargetPicker). */
+    static final String THIS_PHONE = "This phone", SCREENS = "Screens";
 }

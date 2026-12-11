@@ -332,6 +332,18 @@ public class BrowseTreeTest {
         assertFalse(never.has("lastPlayed"));
     }
 
+    /** An episode's Plex summary rides on its row ("Title • summary"); none is no fact. */
+    @Test public void aRowCarriesItsSummary() throws Exception {
+        JSONObject page = new JSONObject("{\"items\":["
+                + "{\"id\":\"plex:643870\",\"title\":\"Intro\",\"itemType\":\"leaf\",\"type\":\"episode\",\"itemIndex\":1,\"summary\":\"An introductory session.\"},"
+                + "{\"id\":\"plex:643871\",\"title\":\"Other\",\"itemType\":\"leaf\",\"type\":\"episode\",\"itemIndex\":2,\"episodeDescription\":\"From the description.\"},"
+                + "{\"id\":\"plex:643872\",\"title\":\"Bare\",\"itemType\":\"leaf\",\"type\":\"episode\",\"itemIndex\":3,\"summary\":null}]}");
+        List<MediaNode> eps = BrowseTree.fromVideoList(page, "plex:643859", "season", backend).nodes;
+        assertEquals("An introductory session.", eps.get(0).toJson().getString("summary"));
+        assertEquals("From the description.", eps.get(1).toJson().getString("summary"));
+        assertFalse(eps.get(2).toJson().has("summary"));
+    }
+
     @Test public void aVideoRowWithoutATitleOrAValidIdIsLeftOut() throws Exception {
         JSONObject page = new JSONObject("{\"items\":["
                 + "{\"id\":\"plex:1\",\"title\":\"\",\"type\":\"movie\",\"itemType\":\"leaf\"},"

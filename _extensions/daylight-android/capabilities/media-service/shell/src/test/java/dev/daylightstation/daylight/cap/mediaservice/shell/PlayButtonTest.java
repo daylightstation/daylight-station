@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.List;
 
 public class PlayButtonTest {
     private static final String DOT = " · ";
@@ -112,16 +113,55 @@ public class PlayButtonTest {
     @Test public void talkBackReadsTheWholeSentenceAndWhereItPlays() {
         ItemPage.SeasonButton b = ItemPage.seasonPrimary(Arrays.asList(new ItemPage.Episode(12, 1925, 1617, false, "2026-12-11 07:29:22")), 2f);
         PlayButton.Target office = PlayButton.resolve(NONE, NONE, OFFICE, NONE);
-        assertEquals("Resume episode 12, 5 minutes left, at 2 times, on Office Screen", PlayButton.actionSpoken(b, office));
+        assertEquals("Resume episode 12, 5 minutes left, at 2 times, on Office Screen", PlayButton.actionSpoken(b, office, 2f, "auto"));
+        assertEquals("Resume episode 12, 5 minutes left, at 2 times, Audio only, on this phone",
+                PlayButton.actionSpoken(b, PlayButton.resolve(NONE, NONE, NONE, NONE), 2f, "audio"));
         assertEquals("Playing on Office Screen. Change device", PlayButton.chipSpoken(office));
-        PlayButton.Target phone = PlayButton.resolve(NONE, NONE, NONE, NONE);
-        assertEquals("Resume episode 12, 5 minutes left, at 2 times, on this phone", PlayButton.actionSpoken(b, phone));
-        assertEquals("Playing on this phone. Change device", PlayButton.chipSpoken(phone));
+        assertEquals("Playing on this phone. Change device", PlayButton.chipSpoken(PlayButton.resolve(NONE, NONE, NONE, NONE)));
+    }
+
+    @Test public void theOptionsButtonSaysWhatIsNotTheDefault() {
+        assertEquals("Playback options: default", PlayButton.howSpoken(1f, "auto", false));
+        assertEquals("Playback options: 2 times speed, Audio only", PlayButton.howSpoken(2f, "audio", false));
+        assertEquals("Playback options: shuffle, 480p", PlayButton.howSpoken(1f, "480", true));
+    }
+
+    // ── WHAT, HOW, WHERE ──
+
+    @Test public void theHeadlineNamesWhatPlaysNext() {
+        List<ItemPage.Episode> begun = Arrays.asList(new ItemPage.Episode(11, 1036, 0, true, ""), new ItemPage.Episode(12, 1925, 1617, false, "2026-12-11 07:29:22"));
+        assertEquals("Resume 12", ItemPage.seasonPrimary(begun, 1f).headLong);
+        assertEquals("Resume", ItemPage.seasonPrimary(begun, 1f).head);
+        assertEquals("5 min left", ItemPage.seasonPrimary(begun, 1f).time);
+        List<ItemPage.Episode> fresh = Arrays.asList(new ItemPage.Episode(1, 120, 0, false, ""), new ItemPage.Episode(2, 360, 0, false, ""));
+        assertEquals("Play 1", ItemPage.seasonPrimary(fresh, 1f).headLong);
+        List<ItemPage.Episode> next = Arrays.asList(new ItemPage.Episode(12, 120, 0, true, ""), new ItemPage.Episode(13, 360, 0, false, ""));
+        assertEquals("Play 13", ItemPage.seasonPrimary(next, 1f).headLong);
+        List<ItemPage.Episode> done = Arrays.asList(new ItemPage.Episode(1, 120, 0, true, ""), new ItemPage.Episode(2, 360, 0, true, ""));
+        assertEquals("Start over", ItemPage.seasonPrimary(done, 1f).headLong);
+        assertEquals("Shuffle How to Talk to Kids", ItemPage.shuffle("How to Talk to Kids").head);
+        assertEquals("Shuffle Finlayson-Fife Courses", ItemPage.shuffle("Finlayson-Fife Courses").headLong);
+    }
+
+    @Test public void indicatorsAreOnlyWhatIsNotTheDefault() {
+        assertEquals("", PlayButton.indicators(1f, "auto"));
+        assertEquals("", PlayButton.indicators(-1f, null));
+        assertEquals("2×", PlayButton.indicators(2f, "auto"));
+        assertEquals("Audio", PlayButton.indicators(1f, "audio"));
+        assertEquals("2×" + DOT + "480p", PlayButton.indicators(2f, "480"));
+    }
+
+    @Test public void aHoldOrTheOptionsButtonIsHowTheChipIsWhereATapPlays() {
+        assertEquals(PlayButton.Does.PLAY, PlayButton.touch(PlayButton.Part.ACTION, false));
+        assertEquals(PlayButton.Does.HOW, PlayButton.touch(PlayButton.Part.ACTION, true));
+        assertEquals(PlayButton.Does.HOW, PlayButton.touch(PlayButton.Part.MORE, false));
+        assertEquals(PlayButton.Does.WHERE, PlayButton.touch(PlayButton.Part.CHIP, false));
+        assertEquals(PlayButton.Does.WHERE, PlayButton.touch(PlayButton.Part.CHIP, true));
     }
 
     // ── one line, whatever the width ──
 
-    /** 8 dp a character for the action, 6 for the detail, 7 for the chip's name, 1 px a dp. */
+    /** 8 dp a character for the headline, 6 for the detail, 7 for the chip's name, 1 px a dp. */
     private static final PlayButton.Measure M = new PlayButton.Measure() {
         @Override public float head(String s) { return 8 * s.length(); }
         @Override public float detail(String s) { return 6 * s.length(); }
@@ -138,47 +178,44 @@ public class PlayButtonTest {
 
     private static String[] office() { return PlayButton.chipNames(PlayButton.resolve(NONE, NONE, OFFICE, NONE)); }
 
-    private static void fits(String detail, String chip, PlayButton.Fit f) {
-        assertEquals(detail, f.detail);
-        assertEquals(chip, f.chip);
-    }
-
-    @Test public void withRoomEverythingShows() {
-        fits("5 min left" + DOT + "2×", "This phone", PlayButton.fit(resume12(), phone(), 420, 1f, M));
-    }
-
-    @Test public void leftGoesFirstThenTheTimeTheSpeedStays() {
-        fits("5 min" + DOT + "2×", "This phone", PlayButton.fit(resume12(), phone(), 390, 1f, M));
-        fits("2×", "This phone", PlayButton.fit(resume12(), phone(), 360, 1f, M));
-    }
-
-    @Test public void thenTheChipShortensThenIsItsIconAlone() {
-        fits("2×", "Phone", PlayButton.fit(resume12(), phone(), 310, 1f, M));
-        fits("at 280 dp", "2×", "", PlayButton.fit(resume12(), phone(), 280, 1f, M));
-        fits("at 220 dp: as little as it gets, the speed still there", "2×", "", PlayButton.fit(resume12(), phone(), 220, 1f, M));
-    }
-
-    private static void fits(String why, String detail, String chip, PlayButton.Fit f) {
+    private static void fits(String why, String head, String detail, String chip, PlayButton.Fit f) {
+        assertEquals(why, head, f.head);
         assertEquals(why, detail, f.detail);
         assertEquals(why, chip, f.chip);
     }
 
-    @Test public void theEpisodePagesShortActionKeepsMoreAt280And220() {
-        fits("2×", "This phone", PlayButton.fit(resume(), phone(), 280, 1f, M));
-        fits("2×", "Phone", PlayButton.fit(resume(), phone(), 220, 1f, M));
-        fits("a screen", "5 min" + DOT + "2×", "Office", PlayButton.fit(resume(), office(), 280, 1f, M));
-        fits("a screen at 220", "2×", "", PlayButton.fit(resume(), office(), 220, 1f, M));
+    @Test public void withRoomEverythingShows() {
+        fits("410", "Resume 12", "5 min left" + DOT + "2×", "This phone", PlayButton.fit(resume12(), "2×", phone(), 410, 1f, M));
     }
 
-    @Test public void atOneTimesThereIsNoSpeedToKeep() {
+    @Test public void theTimeGoesFirstThenTheTitlePartTheIndicatorsStay() {
+        fits("380: left goes", "Resume 12", "5 min" + DOT + "2×", "This phone", PlayButton.fit(resume12(), "2×", phone(), 380, 1f, M));
+        fits("330: the time goes", "Resume 12", "2×", "This phone", PlayButton.fit(resume12(), "2×", phone(), 330, 1f, M));
+        fits("305: the number goes", "Resume", "2×", "This phone", PlayButton.fit(resume12(), "2×", phone(), 305, 1f, M));
+    }
+
+    @Test public void thenTheChipShortensThenIsItsIconAloneTheOptionsAlwaysThere() {
+        fits("280", "Resume", "2×", "Phone", PlayButton.fit(resume12(), "2×", phone(), 280, 1f, M));
+        fits("230", "Resume", "2×", "", PlayButton.fit(resume12(), "2×", phone(), 230, 1f, M));
+        fits("220: as little as it gets, the speed still there", "Resume", "2×", "", PlayButton.fit(resume12(), "2×", phone(), 220, 1f, M));
+        assertTrue("⋮ is in the fixed part", PlayButton.leftFixed(1f) >= PlayButton.MORE_DP + PlayButton.DIVIDER_DP);
+    }
+
+    @Test public void theEpisodePageAt280And220() {
+        fits("a screen at 280", "Resume", "2×", "Office", PlayButton.fit(resume(), "2×", office(), 280, 1f, M));
+        fits("a screen at 220", "Resume", "2×", "", PlayButton.fit(resume(), "2×", office(), 220, 1f, M));
+        fits("Audio stays too", "Resume", "2×" + DOT + "Audio", "", PlayButton.fit(resume(), "2×" + DOT + "Audio", office(), 220, 1f, M));
+    }
+
+    @Test public void atTheDefaultsThereIsNoIndicator() {
         ItemPage.Words w = ItemPage.primary(false, false, 0, 1925, 1f, "Ep");
-        fits("32 min", "This phone", PlayButton.fit(w, phone(), 420, 1f, M));
-        fits("", "", PlayButton.fit(w, phone(), 150, 1f, M));
+        fits("wide", "Play", "32 min", "This phone", PlayButton.fit(w, "", phone(), 420, 1f, M));
+        fits("narrow", "Play", "", "", PlayButton.fit(w, "", phone(), 150, 1f, M));
     }
 
     @Test public void openPlayerHasNoChip() {
         ItemPage.Words w = ItemPage.primary(true, false, 860, 1925, 2f, "Ep");
-        PlayButton.Fit f = PlayButton.fit(w, null, 300, 1f, M);
+        PlayButton.Fit f = PlayButton.fit(w, "", null, 300, 1f, M);
         assertEquals("", f.detail);
         assertNull(f.chip);
     }

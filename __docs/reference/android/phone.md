@@ -3291,37 +3291,65 @@ One screen, `BrowseActivity` (not exported), in three modes:
   overrides what it says. Mark watched is optimistic: the page changes at once and goes back,
   with the place, if home did not take the mark; the mark goes back to the level the page was
   opened from. No Shuffle, Keep, speed or chapters controls on it.
-- **A season or show page** (`MediaKind` `season`, `show`; the episode page's frame, 2026-12-11):
-  the bar is Back, the show muted (a season's: the about's `show`, from the info answer's
-  `parentTitle`), and ⋮. A landscape backdrop (the about's `backdrop`, Plex's `art`, when the
-  info answer carries one; today it does not) runs edge to edge under the bar with the title
-  under it; else the poster sits at the start, 120 dp wide, with the title (22 sp bold) and the
-  facts beside it, never in a card (96 × 144 dp, 8 dp under the bar, square corners). A season's
-  facts: "31 episodes · 11 h 7 min · 4 watched", counted from its rows with the household's
-  watched marks (`VideoRows.watched`: `watchProgress` 90 and up, a play count, or a date with
-  no percent), the same rule every row's check and the episode page use; Plex's own
-  `viewedLeafCount` (9 for this course) is not shown. Each fact's words are bound with no-break
-  spaces, so the line wraps only at " · ". The button row follows the poster and its words
-  inside the header block: bar to the button's foot is 220 dp with a poster
-  (`ItemPage.headerBlockDp`, at most 230 dp), and no gap between sections is over 16 dp
-  (`ItemPage.sectionGapsDp`). No count line or hairline over the
-  list. **One primary**, the episode page's split play button, says exactly what it plays
-  (`ItemPage.seasonPrimary`): **Resume episode 12** with "18 min left · 2×" (the begun episode
-  last played, by the row's `lastPlayed`), else **Play episode N** with its length (the first
-  not watched), else **Start over** (all watched: the first, from 0); it plays that episode
-  inside its season, on the chip's target. A named season is a course (`ItemPage.isCourse`) and has no shuffle
-  at all; a numbered season or a show has **Shuffle play on…** in ⋮ (the screen picker
-  without This phone, `shuffle=1`; on a page scoped to a screen it reads **Shuffle play on
-  <screen>** and starts there), never on the page. The description as the episode page's (two
-  lines, inline More). Then, 16 dp under it, a 13 sp muted "Episodes" label (22 dp with its gap)
-  and the rows, with no status row or blank band between (the loading words take a row only
-  while they show). On open the page scrolls just enough to show the episode the button resumes.
-  A season's **episode rows** (`episodeRow`, shared with In this course): at least 64 dp; the
-  still 96 × 54 dp filling its 16:9 slot (CENTER_CROP, frames cut away), 4 dp corners, flush
-  with the 20 dp margin, a 2 dp place line along its foot; "11. Title" (15 sp, two lines, never
-  "S5 E11"); "32 min", "18 min left" or "Watched" (13 sp muted); a check when watched; the
-  episode the button resumes is marked (a tint, its state in the accent). A tap opens the
-  episode's page; a long-press its sheet. A show lists its seasons as before.
+- **A season or show page** (`MediaKind` `season`, `show`; two regions, 2026-12-11). The bar's
+  Back arrow and the muted words beside it are **one target**: the whole bar left of ⋮, 56 dp
+  tall, one ripple; TalkBack "Back to <the page it was opened from>" (`ItemPage.backSpoken`,
+  the title passed with the tap as `fromTitle`). ⋮ keeps its own 48 dp target. Under the bar:
+  - **A fixed panel** that never scrolls (capped at 60 % of the screen, its own scroller only
+    when the description is open): the 2:3 poster (96 × 144 dp, 8 dp under the bar) with the
+    title (22 sp), the facts ("11 h 7 min · 2019", one line) and the description (15 sp
+    secondary, the lines the poster leaves, inline More / Less) beside it, 16 dp from it; the
+    split play button 16 dp under the poster; then the **list header** (at most 32 dp with its
+    line): "31 episodes" (13 sp, ink 80 %) at the start and, end-aligned, 13 sp muted
+    "4 watched · 2 in progress · 6 h 12 min left" (`ItemPage.summaries`: zero parts left out;
+    "All watched"; "Not started · 11 h 7 min"; narrow, "in progress" goes first, then the time
+    left). "Left" is the remaining time of every episode not watched. Under it a 2 dp line the
+    full width: watched share in ink 60 %, in progress 30 %, the rest 10 %; then a 1 dp divider
+    at 8 % ink. A show's header is "5 seasons" with "2 finished" / "All watched": the started
+    count and the time left need per-season watched counts the show's list does not carry.
+  - **The list**, the page's only scroller. On open it is scrolled so the armed row sits whole
+    at the top with the row before it cut at its middle (`ItemPage.listScroll`; no offset for
+    the first episode). On a 411 × 915 dp phone at least 3 rows show (`listViewportDp`).
+  - **Rows** (`mediaRow`): the still 96 × 54 dp (a show's season: its poster 44 × 66 dp) with the
+    episode number as a top-left 12 sp badge and its length or state ("32 min", "5 min left",
+    "✓ 32 min"; a season: "8 ep", "✓ 8 ep") bottom-right, a 2 dp place line; then one text,
+    "Title • description" (title 15 sp ink, description 13 sp secondary), at most 3 lines. The
+    description is the list route's `summary` (`episodeDescription` when that is empty). TalkBack:
+    "Episode 12, Title, 5 minutes left. Description".
+  - **Arming**: a tap on a row **arms** it (it opens nothing): accent at 12 % with a 2 dp accent
+    bar at its start edge, one row at a time; it opens in place (150 ms) to its whole description
+    and **Details ›** (a show's season: **Open season ›**, 13 sp, 48 dp). The button follows it:
+    "Play 3 · 4 min", "Resume 3 · 2 min left", "Play again 3" (from 0) (`ItemPage.armed`); on a
+    show "Play <season>". A long-press opens the row's page. On open the armed row is the
+    button's own (resume, else the next not watched, else the first); arming is not kept past the
+    page view. TalkBack reads "…. Selected", offers "select" and a **Details** action, and
+    announces the button's new words. The episode page's In this course list still opens pages.
+  - **No layout shift while loading**: the panel is fixed slots from the first frame (the 2:3
+    poster box holds whatever shape the art has, a flat tile at 4 % ink until it lands; one facts
+    line; the 52 dp button; the list header with the count the tapped row knew, `rowCount`); the
+    list reserves that many rows (else 6, `ItemPage.reservedRows`) as placeholders at the row's
+    height (a 4 % tile and two 6 % bars). `browse.frame` logs each part's top and height in dp at
+    first draw and again once home answered; `browse.layout-shift` logs any part whose top or
+    height changed after the first draw with no touch in the second before.
+- **The split play button** (`PlayButton`, every video detail page): three segments in one pill.
+  **What** (left, tap plays exactly what it says): ▶ and the headline, "Resume 12 · 5 min left",
+  "Play 1", "Play 13", "Start over"; the number goes before the time when narrow ("Resume ·
+  5 min left"). Shuffle on: "Shuffle <title>". After it, 13 sp, only what is not the default:
+  "2×", "Audio", "480p" (`PlayButton.indicators`); the time goes first, then the number, never
+  an indicator. **⋮** (48 dp, the action's fill, 1 dp dividers) and a long-press on the left part
+  open **How**, the **Playback options** sheet: Shuffle (a course shows it off and disabled with
+  "Courses play in order"), Speed (the speed picker), Quality (Auto, the item's rungs or Auto /
+  720p / 480p, Audio only). A change shows on the button at once and plays nothing; speed and
+  quality are recorded for the collection through home's settings layer (`PlaySettings`,
+  `ContextSpeed.record` / the quality choice), shuffle in Browse's prefs per collection
+  (`play.shuffle.<id>`: the settings layer has no shuffle). TalkBack: ⋮ "Playback options: 2
+  times speed, Audio only" or "…: default". **Where** (the darker chip, at least 48 dp): the
+  target's icon, its short name and ▾; it opens only the device picker. The picker's sections
+  are **This phone**, **Screens** (playing or paused first, then idle) and one collapsed
+  13 sp **Unavailable · N** row that opens in place. Speakers are not listed yet: Browse's list
+  is the screens list, and a speaker start needs SpeakerStart's busy check before its
+  `screen-command load`, which Browse does not run. A screen's `load` carries no
+  speed or quality: the screen plays what home resolves for the collection.
 - **A video row's sheet** (long-press, or TalkBack's "More options"): **Play**, **Play next**,
   **Add to queue** (a video queue is ordered, never shuffled), **Play on…** (the screen
   picker; a screen plays it through the existing remote path), and for a film or an episode
