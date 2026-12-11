@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconArrowBigDownFilled, IconArrowBigLeftFilled, IconArrowBigRightFilled, IconArrowBigUpFilled } from '@tabler/icons-react';
 import { getChildLogger } from '../../../../../frontend/src/lib/logging/singleton.js';
 import PianoGameHost from '../game-platform/host/PianoGameHost.jsx';
@@ -10,8 +10,10 @@ import { useMatchRematch } from '../game-platform/host/useMatchRematch.js';
 import { usePianoRunSession } from '../game-platform/runtime/usePianoRunSession.js';
 import { useAutoGameLifecycle } from '../useAutoGameLifecycle.js';
 import { computeKeyboardRange } from '../noteUtils.js';
+import { GameButton } from '../game-platform/chrome/index.js';
 import { GAME_ID, use2048Game } from './use2048Game.js';
 import { Board2048, tileStep, useScoreGains } from './Board2048.jsx';
+import End2048Sheet from './End2048Sheet.jsx';
 import './Piano2048.scss';
 
 /** Icon and accessible name for each direction's tile. */
@@ -44,13 +46,16 @@ export function keyboardSpan(level) {
 
 const FIRED_MS = 180;
 
-function Result({ phase, score, bestTile, moves }) {
-  if (phase !== 'COMPLETE' && phase !== 'GAME_OVER') return null;
+const RESULT_TITLES = { COMPLETE: '2048!', GAME_OVER: 'No moves left', ENDED: 'Game ended' };
+
+function Result({ phase, score, bestTile, moves, onNewGame }) {
+  if (!RESULT_TITLES[phase]) return null;
   const won = phase === 'COMPLETE';
+  const ended = phase === 'ENDED';
   return (
     <div className="piano-2048-result" role="status" aria-live="polite">
-      <div className={`piano-2048-result__card${won ? ' piano-2048-result__card--won' : ''}`}>
-        <h2 className="piano-2048-result__title">{won ? '2048!' : 'No moves left'}</h2>
+      <div className={`piano-2048-result__card${won ? ' piano-2048-result__card--won' : ''}${ended ? ' piano-2048-result__card--ended' : ''}`}>
+        <h2 className="piano-2048-result__title">{RESULT_TITLES[phase]}</h2>
         <div className="piano-2048-result__stats">
           <div className="piano-2048-result__stat">
             <span className="piano-2048-result__value">{score.toLocaleString()}</span>
@@ -65,7 +70,12 @@ function Result({ phase, score, bestTile, moves }) {
             <span className="piano-2048-result__label">Moves</span>
           </div>
         </div>
-        <p className="piano-2048-result__continue">Press any key to play again</p>
+        {ended ? (
+          <>
+            <GameButton variant="primary" className="piano-2048-result__new" onClick={onNewGame}>New game</GameButton>
+            <p className="piano-2048-result__continue">or press any key</p>
+          </>
+        ) : <p className="piano-2048-result__continue">Press any key to play again</p>}
       </div>
     </div>
   );
@@ -85,27 +95,37 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
   usePianoRunSession({
     gameId: GAME_ID, phase: game.phase, initialPhase: 'IDLE', score: game.score,
     metrics: { best_tile: game.bestTile, moves: game.moves.length },
-    activePhases: ['IDLE', 'PLAYING'], terminalPhases: ['GAME_OVER', 'COMPLETE'], logger,
+    activePhases: ['IDLE', 'PLAYING'], terminalPhases: ['GAME_OVER', 'COMPLETE', 'ENDED'], logger,
   });
-  useAutoGameLifecycle(game.phase, game.startGame, onDeactivate, logger, '2048');
-  // A replay is a match boundary, so it goes through the host, as Tetris's does.
+  // Opening picks up this player's unfinished game, or starts one.
+  useAutoGameLifecycle(game.phase, game.openGame ?? game.startGame, onDeactivate, logger, '2048');
+  // A replay is a match boundary, so it goes through the host, as Tetris's
+  // does — and so does a new game after ending one early: the same challenge
+  // as any other new game, as chess's resign does.
   const playAgain = useMatchRematch(game.startGame);
-  const finished = game.phase === 'GAME_OVER' || game.phase === 'COMPLETE';
+  const finished = game.phase === 'GAME_OVER' || game.phase === 'COMPLETE' || game.phase === 'ENDED';
   // A chord fires on release, so the keys are already up when a run ends: hold
   // the result long enough to read before a press can start the rematch.
   useAnyKeyToContinue({ enabled: finished, activeNotes, onContinue: playAgain, minimumDelayMs: 1800 });
 
   // A short light on the tile that moved. From the move itself: a quick tap
-  // fires on release and never shows as matched.
+  // fires on release and never shows as matched. Only a move made HERE lights
+  // anything — a resumed run arrives with its moves already made.
   const [fired, setFired] = useState(null);
   const lastMove = game.moves.at(-1) ?? null;
   const moveCount = game.moves.length;
+  const seenMoves = useRef({ runId: game.runId ?? null, count: moveCount });
+  const freshMove = seenMoves.current.runId === (game.runId ?? null) && moveCount === seenMoves.current.count + 1;
+  if (seenMoves.current.runId !== (game.runId ?? null) || seenMoves.current.count !== moveCount) {
+    seenMoves.current = { runId: game.runId ?? null, count: moveCount, fresh: freshMove };
+  }
+  const flashMove = seenMoves.current.fresh ? lastMove : null;
   useEffect(() => {
-    if (!lastMove) return undefined;
-    setFired(lastMove);
+    if (!flashMove) return undefined;
+    setFired(flashMove);
     const timer = setTimeout(() => setFired(null), FIRED_MS);
     return () => clearTimeout(timer);
-  }, [lastMove, moveCount]);
+  }, [flashMove, moveCount]);
 
   const levelKey = JSON.stringify(game.level);
   const { startNote, endNote } = useMemo(() => keyboardSpan(game.level), [levelKey]); // eslint-disable-line react-hooks/exhaustive-deps -- level by content
@@ -126,7 +146,7 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
           activeNotes={activeNotes}
         />
         {/* The neon edge flashes once per move, on the card that made it. */}
-        {lastMove === slot ? <span key={moveCount} className="piano-2048__card-flash" aria-hidden="true" /> : null}
+        {flashMove === slot ? <span key={moveCount} className="piano-2048__card-flash" aria-hidden="true" /> : null}
       </div>
     );
   };
@@ -139,7 +159,11 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
       className="piano-2048"
       instrumentClassName="piano-2048__keyboard"
       instrument={{ activeNotes, startNote, endNote, showLabels: true, targetNotes: null, onNoteOn, onNoteOff }}
-      overlay={<Result phase={game.phase} score={game.score} bestTile={game.bestTile} moves={moveCount} />}
+      overlay={game.endAsked && game.phase === 'PLAYING' ? (
+        <End2048Sheet score={game.score} bestTile={game.bestTile} onConfirm={game.confirmEnd} onCancel={game.keepPlaying} />
+      ) : (
+        <Result phase={game.phase} score={game.score} bestTile={game.bestTile} moves={moveCount} onNewGame={playAgain} />
+      )}
     >
       <div className="piano-2048__stats">
         <div className="piano-2048__stat piano-2048__stat--score">
@@ -153,6 +177,12 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
           <span className="piano-2048__stat-value">{game.bestTile}</span>
           <span className="piano-2048__stat-label">Best tile</span>
         </div>
+        {/* The way out of a run in progress; it only ever ASKS (End2048Sheet). */}
+        {game.phase === 'PLAYING' && game.askEnd ? (
+          <GameButton variant="ghost" className="piano-2048__end" onClick={game.askEnd} disabled={game.endAsked}>
+            End game
+          </GameButton>
+        ) : null}
       </div>
       <div className="piano-2048__play-area">
         <div className="piano-2048__tiles piano-2048__tiles--left">

@@ -129,15 +129,16 @@ export function Board2048({ runId, board, moves, blocked, won }) {
   const [rings, addRings, clearRings] = useEffectList();
   const [milestones, addMilestones, clearMilestones] = useEffectList();
   const [jolt, playJolt, clearJolt] = useJolt();
-  const seen = useRef({ runId, values: new Set(), won: false });
+  const seen = useRef({ runId, values: new Set(board.filter((value) => MILESTONES.has(value))), won: false });
   const lastBlocked = useRef(blocked?.count ?? 0);
   const liveSparks = useRef(0);
   liveSparks.current = sparks.length;
 
-  // A new run: nothing of the old one stays on the board.
+  // A new run: nothing of the old one stays on the board. A resumed run has
+  // already made the tiles it shows; they are not "firsts" to flash again.
   useEffect(() => {
     if (seen.current.runId === runId) return;
-    seen.current = { runId, values: new Set(), won: false };
+    seen.current = { runId, values: new Set(board.filter((value) => MILESTONES.has(value))), won: false };
     clearSparks(); clearRings(); clearMilestones(); clearJolt();
   }, [runId, clearSparks, clearRings, clearMilestones, clearJolt]);
 

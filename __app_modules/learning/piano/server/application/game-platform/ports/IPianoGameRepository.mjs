@@ -9,4 +9,6 @@ export class IPianoGameRepository {
   listGameSummaries(_gameId, _userIds) { throw new Error('listGameSummaries not implemented'); }
   readRivalry(_gameId, _userId) { throw new Error('readRivalry not implemented'); }
   writeRivalry(_gameId, _userId, _memory) { throw new Error('writeRivalry not implemented'); }
+  readResumeSlot(_gameId, _userId) { throw new Error('readResumeSlot not implemented'); }
+  writeResumeSlot(_gameId, _userId, _slot) { throw new Error('writeResumeSlot not implemented'); }
 }

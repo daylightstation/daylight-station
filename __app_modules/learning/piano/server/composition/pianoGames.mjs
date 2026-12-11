@@ -58,7 +58,8 @@ export function createPianoGamesModule({
         },
       },
       // Played alone: records and day counting only, no opponent or ladder.
-      'tiles-2048': { solo: true },
+      // Resumable: an unfinished game is kept on the server, as chess's is.
+      'tiles-2048': { solo: true, resumable: true },
   };
   const rivalries = new GameRivalryMemoryService({
     readMemory: (gameId, userId) => repository.readRivalry(gameId, userId),

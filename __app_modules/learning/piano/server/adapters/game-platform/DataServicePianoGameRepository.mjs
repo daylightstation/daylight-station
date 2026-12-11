@@ -154,6 +154,15 @@ export class DataServicePianoGameRepository extends IPianoGameRepository {
     }, userId);
   }
 
+  /** The player's unfinished games, as `resumeSlot.mjs` shapes them. */
+  readResumeSlot(gameId, userId) {
+    return this.dataService.user.read(`apps/${gameId}/resume`, userId) || null;
+  }
+
+  writeResumeSlot(gameId, userId, slot) {
+    return this.dataService.user.write(`apps/${gameId}/resume`, slot, userId);
+  }
+
   saveRecord(gameId, userId, record) {
     return this.#told(this.dataService.user.write(
       `apps/${gameId}/games/${Date.now()}.yml`, stamp({ ...record, user_id: userId }, 'created_at'), userId,

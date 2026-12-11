@@ -1,5 +1,10 @@
 import { OpponentLadder } from "../../domain/game-platform/OpponentLadder.mjs";
 import { normalizeOpponentRoster } from "../../../../../../__capabilities/gaming/portable/opponents/profile.mjs";
+import {
+  DEFAULT_RESUME_MAX_DAYS, recordIntoSlot, selectResumable,
+} from "../../../../../games/chess/portable/resumeSlot.mjs";
+
+const resumeUnavailable = () => Object.assign(new Error('resume_unavailable'), { code: 'resume_unavailable' });
 
 export class PianoGamesContainer {
   #games;
@@ -9,10 +14,12 @@ export class PianoGamesContainer {
   #dialogue;
   #rivalries;
   #rungLog;
+  #now;
+  #resumeQueues = new Map();
 
   constructor({
     games, repository, boardGameDayService = null, logger = null,
-    dialogue = null, rivalries = null, rungLog = null,
+    dialogue = null, rivalries = null, rungLog = null, now = () => new Date(),
   }) {
     if (!games || !repository) throw new Error('PianoGamesContainer: games and repository required');
     this.#games = games;
@@ -22,6 +29,7 @@ export class PianoGamesContainer {
     this.#dialogue = dialogue;
     this.#rivalries = rivalries;
     this.#rungLog = rungLog;
+    this.#now = now;
   }
 
   // Dated promotion log (PianoRungLog). Best-effort by contract, and guarded
@@ -133,6 +141,8 @@ export class PianoGamesContainer {
     if (!saved) return { saved: false, ladder: null };
     if (solo) {
       const boardGameDay = this.#countDay(gameId, userId, record, { moveCount: record.moves?.length ?? 0 });
+      // A finished game closes its resume slot: it must never come back.
+      await this.#fileForResume(gameId, { ...record, user_id: userId });
       return { saved: true, ladder: null, boardGameDay };
     }
     const current = (await this.ladderAggregate(gameId, userId)).ladder;
@@ -183,7 +193,63 @@ export class PianoGamesContainer {
     this.game(gameId);
     const archived = await this.#repository.saveArchive(gameId, userSegment, record);
     if (archived && record?.completed && record?.user_id) await this.#rivalries?.recordArchive?.(gameId, record);
+    // Ending a game (`resigned`) closes it for good; leaving (`left`) keeps it.
+    // A failed archive write must not stop that bookkeeping.
+    await this.#fileForResume(gameId, record);
     return archived;
+  }
+
+  /**
+   * THE SERVER'S COPY OF AN UNFINISHED GAME, for a game that declares
+   * `resumable`. The same slot and the same rules as chess
+   * (`games/chess/portable/resumeSlot.mjs`): a reload, a cleared localStorage
+   * or a deploy mid-game must not cost a child the board. Guests have no
+   * profile and are not kept.
+   */
+  async saveProgress(gameId, record) {
+    if (!this.game(gameId).resumable) throw resumeUnavailable();
+    if (!record?.user_id) return { applied: false, reason: 'guest' };
+    return this.#serialResume(gameId, record.user_id, () => this.#applyResume(gameId, record));
+  }
+
+  /** The unfinished game this player picks up again, inside the chess resume window. */
+  async resumable(gameId, userId) {
+    if (!this.game(gameId).resumable) throw resumeUnavailable();
+    const [slot, config] = await Promise.all([
+      this.#repository.readResumeSlot(gameId, userId),
+      this.#repository.readConfig ? this.#repository.readConfig(gameId, userId) : null,
+    ]);
+    const raw = config?.resume_max_days;
+    const maxDays = raw === undefined || raw === null || raw === '' || !Number.isFinite(Number(raw))
+      ? DEFAULT_RESUME_MAX_DAYS : Number(raw);
+    return { game: selectResumable(slot, { now: this.#now(), maxDays }), window_days: maxDays };
+  }
+
+  // Writes for one player are serialised: a beacon on page-hide can land
+  // beside a debounced save, and a read-modify-write would lose one of them.
+  #serialResume(gameId, userId, work) {
+    const key = `${gameId}:${userId}`;
+    const run = (this.#resumeQueues.get(key) || Promise.resolve()).catch(() => {}).then(work);
+    this.#resumeQueues.set(key, run);
+    return run;
+  }
+
+  async #applyResume(gameId, record) {
+    const userId = record.user_id;
+    const result = recordIntoSlot(await this.#repository.readResumeSlot(gameId, userId), record, this.#now());
+    if (!result.applied) return { applied: false, reason: result.reason, state: result.state };
+    await this.#repository.writeResumeSlot(gameId, userId, result.slot);
+    return { applied: true, state: result.state };
+  }
+
+  /** Best-effort: closing a slot never fails the record or archive that closed it. */
+  async #fileForResume(gameId, record) {
+    if (!this.#games[gameId]?.resumable || !record?.user_id) return;
+    try {
+      await this.#serialResume(gameId, record.user_id, () => this.#applyResume(gameId, record));
+    } catch (error) {
+      this.#logger?.warn?.('piano-game.resume.record-failed', { gameId, userId: record.user_id, error: error.message });
+    }
   }
 
   dispose() {
