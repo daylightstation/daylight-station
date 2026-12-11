@@ -189,4 +189,28 @@ public class ContextQualityTest {
         assertNull(ContextQuality.qualityId("4k"));
         assertNull(ContextQuality.qualityId(null));
     }
+
+    @Test public void thePayloadsReplyIsReadIntoAnAnswer() {
+        ContextQuality.Answer a = ContextQuality.Answer.parse("{\"ok\":true,\"rate\":1,\"quality\":\"720\",\"qualitySource\":\"ceiling\","
+                + "\"capped\":true,\"resolved\":true,\"autoAdjust\":\"both\",\"options\":[\"auto\",\"1080\",\"720\",\"480\",\"audio\"],"
+                + "\"formats\":{\"720\":\"dash\"},\"best\":\"1080\"}");
+        assertEquals("720", a.quality);
+        assertEquals("ceiling", a.source);
+        assertEquals("both", a.autoAdjust);
+        assertTrue(a.capped);
+        assertEquals("1080", a.best);
+        assertEquals("dash", a.formats.get("720"));
+        assertEquals(Arrays.asList("auto", "1080", "720", "480", "audio"), a.options);
+        assertTrue(a.choosable());
+    }
+
+    @Test public void noAnswer_anUnfoundItem_andNoBestFallBack() {
+        assertNull(ContextQuality.Answer.parse("{\"ok\":false}"));
+        assertNull(ContextQuality.Answer.parse("{\"ok\":true,\"resolved\":false,\"quality\":\"auto\"}"));
+        assertNull(ContextQuality.Answer.parse("not json"));
+        ContextQuality.Answer a = ContextQuality.Answer.parse("{\"ok\":true,\"quality\":\"auto\",\"options\":[\"auto\",\"480\",\"240\"]}");
+        assertEquals("480", a.best);
+        assertEquals("down", a.autoAdjust);
+        assertFalse(ContextQuality.Answer.parse("{\"ok\":true,\"quality\":\"auto\",\"options\":[\"auto\"]}").choosable());
+    }
 }

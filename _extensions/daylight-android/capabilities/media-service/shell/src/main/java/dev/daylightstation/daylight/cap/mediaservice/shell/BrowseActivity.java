@@ -1448,10 +1448,10 @@ public final class BrowseActivity extends Activity {
     /** The speed chosen in this page's sheet, shown until the page is opened again (home is told off the main thread). */
     private Float chosenSpeed;
 
-    /** The book's speed: chosen here, else home's last answer for it (SpeedCache), else this phone's memory from before. */
+    /** The book's speed: chosen here, else home's last answer for it (SettingsCache), else this phone's memory from before. */
     private float bookSpeed() {
         if (chosenSpeed != null) return chosenSpeed;
-        Float home = SpeedCache.get(this).get(speedKey());
+        Float home = SettingsCache.get(this).get(speedKey());
         if (home != null) return LongForm.clampSpeed(home);
         SharedPreferences p = speeds();
         float fallback = p.getFloat(LongForm.DEFAULT_KEY, 1f);
@@ -1482,7 +1482,7 @@ public final class BrowseActivity extends Activity {
         final ContextSpeed.Item book = new ContextSpeed.Item(first, "", speedKey(), true, false);
         final android.content.Context app = getApplicationContext();
         final SharedPreferences local = speeds();
-        io.execute(() -> ContextSpeed.record(book, s, new PayloadSettings(media), SpeedCache.get(app), new PrefsSpeedMemory(local)));
+        io.execute(() -> ContextSpeed.record(book, s, new PayloadSettings(media), SettingsCache.get(app), new PrefsSpeedMemory(local)));
     }
 
     /** The place the row or page for the first of {@code ids} holds, for a revert. */

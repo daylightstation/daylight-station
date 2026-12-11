@@ -2770,11 +2770,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
 
     /**
      * The speed a book will play at, for the Starting frame: home's last answer for its list or book
-     * (SpeedCache), else this phone's memory from before the layer (per book, then the default).
+     * (SettingsCache), else this phone's memory from before the layer (per book, then the default).
      */
     private float startSpeed(Starting s) {
         String list = s.mediaId.startsWith("c:") ? contentOf(s.mediaId) : "";
-        SpeedCache home = SpeedCache.get(this);
+        SettingsCache home = SettingsCache.get(this);
         for (String key : new String[] { LongForm.speedKey(list, null), LongForm.speedKey(null, s.title) }) {
             Float known = key.isEmpty() ? null : home.get(key);
             if (known != null) return LongForm.clampSpeed(known);

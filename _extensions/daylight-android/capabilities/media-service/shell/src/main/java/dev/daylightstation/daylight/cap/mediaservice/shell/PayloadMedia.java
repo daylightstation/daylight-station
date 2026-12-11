@@ -142,6 +142,14 @@ final class PayloadMedia {
         return port.call(request.toString(), waitMs);
     }
 
+    /** Posts an explicit quality choice ({@code scope} collection): {ok, saved, reason}. */
+    String playbackQualityChoice(String contentId, String listId, String scope, String quality, long waitMs) throws Exception {
+        JSONObject request = new JSONObject().put("op", "playback-choice").put("contentId", contentId)
+                .put("scope", scope).put("quality", quality);
+        if (listId != null && !listId.isEmpty()) request.put("listId", listId);
+        return port.call(request.toString(), waitMs);
+    }
+
     /** Releases a stream session the player left (spec S4): home ends the stream and answers 410 for it. */
     String streamRelease(String streamSession, String contentId, long waitMs) throws Exception {
         return port.call(new JSONObject().put("op", "stream-release").put("streamSession", streamSession)

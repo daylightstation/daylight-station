@@ -42,6 +42,10 @@ final class TrackAnswer {
         String series = "";
         /** A neutral stream request (the payload's "streamRequest"): it names a stream session (StreamSessions, spec S4). */
         boolean streamRequest;
+        /** A video's neutral quality request (the payload's "qualityRequest", QualityRequests), "" when it announced no rungs. */
+        String qualityRequest = "";
+        /** The quality ids it announced (the payload's "qualityOptions"), with its quality request only. */
+        java.util.List<String> qualityOptions = java.util.Collections.emptyList();
 
         Track(String id, String url, String title, String artist, String album, String artUrl, String listId, long durationMs) {
             this.id = id;
@@ -95,6 +99,13 @@ final class TrackAnswer {
             SeriesLine series = SeriesLine.parse(t.optJSONObject("series"));
             track.series = series == null ? "" : series.json();
             track.streamRequest = t.optBoolean("streamRequest", false);
+            if (track.video && !t.optString("qualityRequest", "").isEmpty()) {
+                track.qualityRequest = t.optString("qualityRequest");
+                java.util.List<String> ids = new ArrayList<>();
+                org.json.JSONArray q = t.optJSONArray("qualityOptions");
+                for (int k = 0; q != null && k < q.length(); k++) if (!q.optString(k, "").isEmpty()) ids.add(q.optString(k));
+                track.qualityOptions = ids;
+            }
             out.add(track);
         }
         if (out.isEmpty()) throw new BrowseAnswer.Failed("nothing to play");

@@ -65,6 +65,8 @@ public class DaylightMediaService extends MediaLibraryService {
     private MediaLibrarySession session;
     private LibraryCallback callback;
     private LongFormPolicy longFormPolicy;
+    /** The quality each video plays at, from home's settings layer (ContextQuality). Main thread. */
+    private ContextQuality quality;
     /** The session's start step backs from home's place, so a pause before one is not stepped back again (ResumeStepBack). */
     final ResumeStepBack.Ledger stepBacks = new ResumeStepBack.Ledger();
     /** The queue in regions (QueueController): the one writer of the player's list. */
@@ -195,6 +197,7 @@ public class DaylightMediaService extends MediaLibraryService {
     private void prefetchNext() {
         ExoPlayer p = player;
         if (p == null || preloader == null) return;
+        preSwapNext(p);
         preloader.plan(p, this::prefetchNext);
         // Levels for the tracks ahead (one small ask each, remembered per item).
         if (p.getCurrentMediaItemIndex() < 0) return;
@@ -301,6 +304,59 @@ public class DaylightMediaService extends MediaLibraryService {
         if (!swapped) return "moved";
         Log.i(TAG, "talk: the sound alone swapped for its picture at " + at / 1000 + " s");
         return "";
+    }
+
+    /**
+     * The quality policy's view of a video that can be asked for at a quality; null for anything else (its quality
+     * is the answer's own). Keyed as the speed policy keys a video ("video:" + its collection).
+     */
+    private static ContextSpeed.Item qualityItem(MediaItem m) {
+        if (m == null || !NodeItems.hasQualities(m) || NowPlayingActivity.isRequest(m.mediaId)) return null;
+        CharSequence album = m.mediaMetadata.albumTitle;
+        String key = LongForm.speedKey(NodeItems.listId(m), album == null ? null : album.toString());
+        return new ContextSpeed.Item(m.mediaId, NodeItems.listId(m), key.isEmpty() ? "" : "video:" + key,
+                NodeItems.longFormKind(m), true);
+    }
+
+    /**
+     * Plays the current video at {@code q} from {@code at} (ContextQuality.Swap): the same item at its quality
+     * request, swapped in place (QueueController.replaceNow) as a talk's picture is. Its old stream session is
+     * released; the new one is the ledger's. Not while a share's HD file is taking over. Main thread.
+     */
+    private void swapQuality(String q, long at) {
+        ExoPlayer p = player;
+        MediaItem cur = p == null ? null : p.getCurrentMediaItem();
+        if (cur == null || queue == null || (seamless != null && seamless.busy())) return;
+        ContextQuality.Answer a = quality == null ? null : quality.answer();
+        MediaItem item = NodeItems.atQuality(cur, q, a == null ? null : a.formats.get(q));
+        if (item == null) return;
+        String old = NodeItems.streamSession(cur);
+        boolean swapped;
+        swapping = true;
+        try { swapped = queue.replaceNow(item, at); } finally { swapping = false; }
+        if (!swapped) return;
+        if (!old.isEmpty()) releaseStreams(java.util.Collections.singletonList(new StreamSessions.Released(cur.mediaId, old)), false);
+        streamSessions.observe(item.mediaId, NodeItems.streamSession(item));
+        Log.i(TAG, "quality: " + q + " at " + at / 1000 + " s");
+    }
+
+    /**
+     * The next video starts at its collection's cached quality: swapped in the queue ahead of time, so it usually
+     * needs no swap when it starts. Home's answer still follows at its start. Main thread.
+     */
+    private void preSwapNext(ExoPlayer p) {
+        if (quality == null || queue == null || p.getCurrentMediaItemIndex() < 0) return;
+        int next = p.getNextMediaItemIndex();
+        if (next == C.INDEX_UNSET) return;
+        MediaItem item = p.getMediaItemAt(next);
+        ContextSpeed.Item it = qualityItem(item);
+        if (it == null) return;
+        String want = quality.cachedFor(it);
+        if (want.equals(NodeItems.quality(item))) return;
+        MediaItem swapped = NodeItems.atQuality(item, want, null);
+        if (swapped == null) return;
+        swapping = true;
+        try { queue.replaceAt(next, swapped); } finally { swapping = false; }
     }
 
     /**
@@ -611,19 +667,27 @@ public class DaylightMediaService extends MediaLibraryService {
         });
 
         // Each item's speed from home's playback settings layer, and a short step back on resume.
+        final PayloadSettings settingsLayer = new PayloadSettings(media);
+        final java.util.concurrent.Executor onSpeedWork = r -> {
+            ExecutorService one = speedWork;
+            try { if (one != null) one.execute(r); } catch (java.util.concurrent.RejectedExecutionException stopping) { /* the service is going */ }
+        };
         longFormPolicy = new LongFormPolicy(player, this::longForm, () -> NodeItems.isVideo(player.getCurrentMediaItem()), () -> {
                     MediaItem item = player.getCurrentMediaItem();
                     if (item == null) return "";
                     CharSequence album = item.mediaMetadata.albumTitle;
                     return LongForm.speedKey(NodeItems.listId(item), album == null ? null : album.toString());
                 },
-                new PayloadSettings(media), SpeedCache.get(this), new PrefsSpeedMemory(getSharedPreferences(LongFormPolicy.PREFS, MODE_PRIVATE)),
-                r -> {
-                    ExecutorService one = speedWork;
-                    try { if (one != null) one.execute(r); } catch (java.util.concurrent.RejectedExecutionException stopping) { /* the service is going */ }
-                }, widgetUpdates::post, (ms, r) -> widgetUpdates.postDelayed(r, ms),
+                settingsLayer, SettingsCache.get(this), new PrefsSpeedMemory(getSharedPreferences(LongFormPolicy.PREFS, MODE_PRIVATE)),
+                onSpeedWork, widgetUpdates::post, (ms, r) -> widgetUpdates.postDelayed(r, ms),
                 SystemClock::elapsedRealtime, stepBacks);
         player.addListener(longFormPolicy);
+        // Each video's quality from the same layer (one GET per item serves both), applied by a swap in place.
+        quality = new ContextQuality(settingsLayer.quality(), SettingsCache.get(this).qualities(), this::swapQuality,
+                new ContextQuality.Playing() {
+                    @Override public String quality() { return NodeItems.quality(player.getCurrentMediaItem()); }
+                    @Override public long positionMs() { return Math.max(0, player.getCurrentPosition()); }
+                }, onSpeedWork, widgetUpdates::post);
         // Kept automatically while you listen (spec §3.10): see AutoKeeper.
         player.addListener(new AutoKeeper(this, player));
         // Loudness levelling: each track at its Plex gain (never above full), times the
@@ -638,6 +702,7 @@ public class DaylightMediaService extends MediaLibraryService {
                     applyVideoTrack("swap");
                     return;
                 }
+                quality.onItem(qualityItem(item));
                 // A new item starts the ladder over; the sessions of what was left are stopped.
                 videoLadder.reset();
                 preferSoftwareDecoders = false;
@@ -678,6 +743,8 @@ public class DaylightMediaService extends MediaLibraryService {
             @Override public void onTimelineChanged(Timeline timeline, int reason) {
                 // A queue that arrived after its first track (a first tap) has a next item now.
                 if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) prefetchNext();
+                // A new queue: its first item's quality (a swap in place is the same item, and changes nothing).
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && !swapping) quality.onItem(qualityItem(player.getCurrentMediaItem()));
             }
         });
         player.addListener(new Player.Listener() {

@@ -1,8 +1,14 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.concurrent.Executor;
 
@@ -41,26 +47,77 @@ final class ContextQuality {
     }
 
     /**
-     * Home's quality answer for an item. The seam to the payload's parsed settings answer
-     * (PlaybackSettingsApi.Resolved, Task 12): the wiring maps that answer onto this.
+     * Home's quality answer for an item: the payload's parsed settings answer (PlaybackSettingsApi.Resolved,
+     * its flat reply) mapped onto what this policy and the quality sheet use.
      */
     static final class Answer {
         /** The resolved quality id ("720", "auto", "audio"). */
         final String quality;
-        /** Where it came from ("collection", "class", "ceiling", ...); informational. */
+        /** Where it came from ("collection", "class", "ceiling", ...): the sheet's reason line. */
         final String source;
         /** "off", "down" or "both". */
         final String autoAdjust;
         /** The announced quality ids for the item. */
         final List<String> options;
+        /** Each option's stream format ("hls", "dash") where home named one. */
+        final Map<String, String> formats;
+        /** The best announced rung, or "" when home did not say. */
+        final String best;
+        /** A ceiling (the network's, the device's) capped the quality. */
+        final boolean capped;
 
         Answer(String quality, String source, String autoAdjust, List<String> options) {
+            this(quality, source, autoAdjust, options, null, "", false);
+        }
+
+        Answer(String quality, String source, String autoAdjust, List<String> options, Map<String, String> formats,
+               String best, boolean capped) {
             String q = qualityId(quality);
             this.quality = q == null ? AUTO : q;
             this.source = source == null ? "" : source;
-            this.autoAdjust = autoAdjust == null || autoAdjust.isEmpty() ? "down" : autoAdjust;
+            this.autoAdjust = "off".equals(autoAdjust) || "both".equals(autoAdjust) ? autoAdjust : "down";
             this.options = options == null ? Collections.<String>emptyList() : Collections.unmodifiableList(options);
+            this.formats = formats == null ? Collections.<String, String>emptyMap() : Collections.unmodifiableMap(formats);
+            String b = qualityId(best);
+            this.best = b == null || AUTO.equals(b) || AUDIO.equals(b) ? bestOf(this.options) : b;
+            this.capped = capped;
         }
+
+        /**
+         * The payload's reply (op playback-settings); null when it is not an answer, or home did not find the item
+         * (it then announced nothing to choose from).
+         */
+        static Answer parse(String reply) {
+            try {
+                JSONObject o = new JSONObject(reply);
+                if (!o.optBoolean("ok", false) || !o.optBoolean("resolved", true)) return null;
+                List<String> options = new ArrayList<>();
+                JSONArray a = o.optJSONArray("options");
+                for (int i = 0; a != null && i < a.length(); i++) {
+                    String id = qualityId(a.optString(i, ""));
+                    if (id != null && !options.contains(id)) options.add(id);
+                }
+                Map<String, String> formats = new HashMap<>();
+                JSONObject f = o.optJSONObject("formats");
+                for (java.util.Iterator<String> k = f == null ? null : f.keys(); k != null && k.hasNext(); ) {
+                    String id = k.next();
+                    formats.put(id, f.optString(id, ""));
+                }
+                return new Answer(o.optString("quality", ""), o.optString("qualitySource", ""), o.optString("autoAdjust", ""),
+                        options, formats, o.optString("best", ""), o.optBoolean("capped", false));
+            } catch (Exception notJson) {
+                return null;
+            }
+        }
+
+        /** The highest announced rung ("" when it announced none). */
+        static String bestOf(List<String> options) {
+            for (String id : IDS) if (!AUTO.equals(id) && !AUDIO.equals(id) && options.contains(id)) return id;
+            return "";
+        }
+
+        /** The item announced a rung or audio only: a quality can be chosen. */
+        boolean choosable() { return !best.isEmpty() || options.contains(AUDIO); }
     }
 
     /** Home's settings layer for quality. Blocking, called off the main thread; never throws. */
