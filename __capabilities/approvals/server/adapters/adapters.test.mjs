@@ -101,6 +101,20 @@ describe('NotificationServiceApprovalNotifier', () => {
     expect(() => new NotificationIntent(intent)).not.toThrow();
   });
 
+  it('a self-approved request with an item says exactly what it does, not "<parent> is asking"', async () => {
+    const sent = [];
+    const notifier = new NotificationServiceApprovalNotifier({
+      send: async (intent) => { sent.push(intent); return [{ channel: 'push-android', delivered: true }]; }, dismiss: vi.fn(), broadcast: vi.fn(),
+    });
+    const type = { ...pianoType(), selfApproval: true };
+    const request = ApprovalRequest.raise({
+      id: 'apr-0123456789abcdef', type: pianoType(), subjectId: 'user_3', deviceId: 'piano', nowMs: T0,
+      item: { contentId: 'parent-unlock:piano:user_3:games', label: 'Unlock Games for Kid Three on the piano' },
+    });
+    await notifier.notifyApprover({ request, type, userId: 'user_1', deviceId: 'phone', challenge: { id: 'c-1', nonce: 'x'.repeat(43) }, subjectName: 'Parent One' });
+    expect(sent[0].body).toBe('Unlock Games for Kid Three on the piano');
+  });
+
   it('makes Deny a plain button when the type takes no message', () => {
     const deny = approvalActions(raised(), pianoType({ deny_message: 'off' })).at(-1);
     expect(deny).toMatchObject({ kind: 'button', label: 'Deny' });

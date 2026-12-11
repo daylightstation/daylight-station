@@ -101,6 +101,20 @@ describe('a self-approved handoff request', () => {
     expect(wf.handed).toHaveLength(1);
   });
 
+  it('the requesting kiosk withdraws an open request: the card goes, a later approve opens nothing', async () => {
+    const wf = rig();
+    const { requestId } = await wf.raise.execute(RAISE);
+    expect(await wf.withdraw.execute({ requestId, deviceId: 'tablet' })).toEqual({ ok: false, code: 'NOT_THE_REQUESTER' });
+    expect(await wf.withdraw.execute({ requestId, deviceId: 'piano' })).toEqual({ ok: true, status: 'withdrawn' });
+    expect(wf.dismissed).toEqual([expect.objectContaining({ userId: 'user_1', requestId })]);
+    expect(await wf.decide.execute({ actionId: approveId(requestId), decision: approve, actor: proven('user_1', { biometric: true }) }))
+      .toEqual({ ok: false, code: 'ALREADY_DECIDED' });
+    expect(wf.handed).toEqual([]);
+    expect(await wf.withdraw.execute({ requestId, deviceId: 'piano' })).toEqual({ ok: false, code: 'ALREADY_DECIDED' });
+    // One open per subject: a new request can be raised at once.
+    expect((await wf.raise.execute(RAISE)).ok).toBe(true);
+  });
+
   it('is not raised when no handoff is wired, and publishes no daily baseline', async () => {
     const wf = rig({ handoffs: {} });
     expect(await wf.raise.execute(RAISE)).toEqual({ ok: false, code: 'TYPE_NOT_WIRED', reason: 'handoff_not_wired' });

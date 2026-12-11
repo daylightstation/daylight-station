@@ -12,6 +12,7 @@
  */
 import { RaiseApprovalRequest } from './application/usecases/RaiseApprovalRequest.mjs';
 import { DecideApprovalRequest } from './application/usecases/DecideApprovalRequest.mjs';
+import { WithdrawApprovalRequest } from './application/usecases/WithdrawApprovalRequest.mjs';
 import { EscalateApprovalRequests } from './application/usecases/EscalateApprovalRequests.mjs';
 import { ExpireApprovalRequests } from './application/usecases/ExpireApprovalRequests.mjs';
 import { PublishDailyBaselines } from './application/usecases/PublishDailyBaselines.mjs';
@@ -74,6 +75,7 @@ export function createApprovalsModule({
   const steps = new ApprovalSteps({ store, config, notifier, grants, directory, challenges, audit, clock, handoffs, logger: moduleLogger });
   const raise = new RaiseApprovalRequest({ store, config, grants, ids, steps, locks, logger: moduleLogger });
   const decide = new DecideApprovalRequest({ store, config, steps, locks });
+  const withdraw = new WithdrawApprovalRequest({ store, config, steps, locks });
   const escalate = new EscalateApprovalRequests({ store, config, steps, locks, logger: moduleLogger });
   const expire = new ExpireApprovalRequests({ store, config, steps, locks, logger: moduleLogger });
   const baselines = new PublishDailyBaselines({ store, config, grants, steps, logger: moduleLogger });
@@ -101,6 +103,8 @@ export function createApprovalsModule({
     /** Register with the notification action door. */
     actionHandler: new ApprovalActionHandler({ decide }),
     raise: (input) => raise.execute(input),
+    /** The requesting device takes an open request back (cards dismissed, never granted). */
+    withdraw: (input) => withdraw.execute(input),
     /** The user's devices that can sign with the biometric key (owned, an active key). */
     biometricDevicesFor: (userId) => directory.devicesFor(userId, 'biometric'),
     /** Whether the household's approvals config defines this request type now. */
