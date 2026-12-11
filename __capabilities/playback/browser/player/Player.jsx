@@ -58,6 +58,7 @@ import { DaylightAPI } from '../../../../frontend/src/lib/api.mjs';
 import { seekToLiveEdge } from "../media/liveEdge.js";
 import { problemClearedByPlaying } from './lib/lastProblem.js';
 import { queueStartIndex, queueRequestQuery, loadStartOf, withLoadStart } from './lib/queueStart.js';
+import { settingsRateRequest, settingsRateOf } from './lib/settingsRate.js';
 import { getActionBus } from "../../../../frontend/src/lib/input/ActionBus.js";
 import {
   hasNativePlaybackRenderer,
@@ -977,7 +978,11 @@ const Player = forwardRef(function Player(props, ref) {
     issueOwnerRevision({ queue: true });
     setSessionVolume(value);
   }, [issueOwnerRevision, setSessionVolume]);
+  // Counts the rate changes someone made (a remote, the rate button, an adopted
+  // session): a settings answer that lands after one is dropped.
+  const rateChoiceEpochRef = useRef(0);
   const setOwnerPlaybackRate = useCallback((value) => {
+    rateChoiceEpochRef.current += 1;
     issueOwnerRevision({ queue: true });
     setSessionPlaybackRate(value);
   }, [issueOwnerRevision, setSessionPlaybackRate]);
@@ -990,6 +995,7 @@ const Player = forwardRef(function Player(props, ref) {
     if (!pending || currentMediaGuid !== pending.queueItemId) return;
     pendingAdoptedConfigRef.current = null;
     setSessionVolume(pending.config.volume / 100);
+    rateChoiceEpochRef.current += 1;
     setSessionPlaybackRate(pending.config.playbackRate);
   }, [adoptedConfigEpoch, currentMediaGuid, prefsSessionKey, rateSessionKey, setSessionVolume, setSessionPlaybackRate]);
 
@@ -2147,6 +2153,50 @@ const Player = forwardRef(function Player(props, ref) {
     setSessionPlaybackRate(loadPlaybackRate);
     playbackLog('load-rate-applied', { value: loadPlaybackRate, contentId: activeSource?.contentId ?? null }, { level: 'info' });
   }, [loadPlaybackRate, currentMediaGuid, rateSessionKey, setSessionPlaybackRate, activeSource?.contentId]);
+
+  // A Plex item that starts with no rate from anywhere (no hand-off, item or
+  // queue rate) plays at the speed the playback settings layer resolves for it:
+  // the collection's remembered or configured speed, else the class default.
+  // Asked once per collection (rate key) in this Player, so a speed changed on
+  // the screen, or carried in by a hand-off, holds for the collection's next
+  // items. The session rate is no signal here: the seed above sets it to the
+  // queue default (1) on every item. An answer is dropped when the item changed
+  // or someone set the rate meanwhile (rateChoiceEpochRef).
+  const ownerRateProp = [play, queue].map((o) => (o && typeof o === 'object' && !Array.isArray(o) ? (o.playbackRate ?? o.playbackrate) : null))
+    .find((v) => v != null) ?? null;
+  const settingsContentId = activeSource?.contentId ?? effectiveMeta?.contentId ?? null;
+  const explicitStartRate = loadPlaybackRate ?? currentItemPlaybackRate ?? ownerRateProp ?? null;
+  const settingsRatePath = auxiliary || isRemoteTimelineItem ? null : settingsRateRequest({
+    contentId: settingsContentId,
+    isLive: effectiveMeta?.isLive === true || activeSource?.isLive === true,
+  });
+  const settingsDecidedRef = useRef({ guids: new Set(), keys: new Set() });
+  const settingsGuidRef = useRef(currentMediaGuid);
+  settingsGuidRef.current = currentMediaGuid;
+  // The setter of the rate key current when the answer lands (the key can move as metadata arrives).
+  const setSessionRateRef = useRef(setSessionPlaybackRate);
+  setSessionRateRef.current = setSessionPlaybackRate;
+  useEffect(() => {
+    const decided = settingsDecidedRef.current;
+    if (!settingsRatePath || !currentMediaGuid || decided.guids.has(currentMediaGuid) || decided.keys.has(rateSessionKey)) return;
+    decided.guids.add(currentMediaGuid);
+    decided.keys.add(rateSessionKey);
+    if (explicitStartRate != null) return;
+    const askedFor = currentMediaGuid;
+    const epochWhenAsked = rateChoiceEpochRef.current;
+    const contentId = settingsContentId;
+    Promise.resolve().then(() => DaylightAPI(settingsRatePath)).then((answer) => {
+      const value = settingsRateOf(answer);
+      if (settingsGuidRef.current !== askedFor || value == null) return;
+      if (rateChoiceEpochRef.current !== epochWhenAsked) return;
+      if (value !== sessionPlaybackRateRef.current) setSessionRateRef.current(value);
+      playbackLog('settings-rate-applied', {
+        value, source: answer?.settings?.playbackRate?.source ?? null, contentId,
+      }, { level: 'info' });
+    }).catch((error) => {
+      playbackLog('settings-rate-unavailable', { contentId, error: error?.message ?? String(error) }, { level: 'debug' });
+    });
+  }, [settingsRatePath, currentMediaGuid, rateSessionKey, explicitStartRate, settingsContentId]);
 
   // Get shader from the current item, falling back to queue/play level, then default
   // Shader aliases: legacy names map to canonical shader classes (must match useQueueController)
