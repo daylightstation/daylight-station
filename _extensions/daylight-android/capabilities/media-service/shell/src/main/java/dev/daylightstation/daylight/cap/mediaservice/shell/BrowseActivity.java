@@ -521,21 +521,28 @@ public final class BrowseActivity extends Activity {
             // not move when they go (2026-11-27: Inferno's rows jumped up as "Loading…" left).
             LinearLayout statusRow = new LinearLayout(this);
             statusRow.setGravity(Gravity.CENTER_VERTICAL);
+            // A season's or a show's page (ItemPage): its count is the facts line, so the row is only the
+            // loading or failure words, and takes no room without them (no blank band over the list).
+            final boolean vid = video();
             statusRow.setPadding(0, dp(4), 0, dp(6));
             status.setMaxLines(1);
             status.setEllipsize(TextUtils.TruncateAt.END);
             status.setVisibility(View.INVISIBLE);
+            if (vid) statusRow.setVisibility(View.GONE);
             status.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
                 @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
-                @Override public void afterTextChanged(Editable e) { status.setVisibility(e.length() == 0 ? View.INVISIBLE : View.VISIBLE); }
+                @Override public void afterTextChanged(Editable e) {
+                    status.setVisibility(e.length() == 0 ? View.INVISIBLE : View.VISIBLE);
+                    if (vid) statusRow.setVisibility(e.length() == 0 ? View.GONE : View.VISIBLE);
+                }
             });
             statusRow.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
             countLine = t.text(this, "\u00A0", Type.LABEL, t.inkMuted, false);
             countLine.setGravity(Gravity.END);
             countLine.setMaxLines(1);
             countLine.setPadding(dp(8), 0, 0, 0);
-            statusRow.addView(countLine, new LinearLayout.LayoutParams(-2, -2));
+            if (!vid) statusRow.addView(countLine, new LinearLayout.LayoutParams(-2, -2));
             column.addView(statusRow, new LinearLayout.LayoutParams(-1, -2));
             // A season's or a show's count is its facts line (ItemPage): no second count, no hairline.
             if (MediaKind.listsRows(kind) && !MediaKind.aboutPerson(kind) && !textBook() && !video()) {
@@ -1202,7 +1209,7 @@ public final class BrowseActivity extends Activity {
         drawStrip();
         refreshCount();
         // A season's or a show's header says its rows: its facts, and what its button plays.
-        if (video() && detail()) fillHeader();
+        if (video() && detail()) { fillHeader(); showFocus(); }
         if (progressLine != null && !textBook()) loadProgress();
         if (textPage()) Log.i(TAG, "browse text level " + kind + ": " + rows.size() + " rows" + (offline ? " (offline)" : ""));
         // An artist's album count is the rows once home gives no count of its own.
@@ -1812,7 +1819,7 @@ public final class BrowseActivity extends Activity {
         if (poster) {
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.TOP);
-            row.setPadding(0, dp(ItemPage.GAP_BETWEEN_GROUPS_DP), 0, 0);
+            row.setPadding(0, dp(ItemPage.TOP_GAP_DP), 0, 0);
             ImageView img = new ImageView(this);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             img.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -2021,38 +2028,70 @@ public final class BrowseActivity extends Activity {
         }
     }
 
-    /** The description: 15 sp in the secondary colour, three lines, More (48 dp) when there is more. Null when home gave none. */
+    /**
+     * The description: 15 sp in the secondary colour, two lines, ending in an inline "… More" (13 sp) when
+     * it is cut; the whole text block is the target (its 4 dp padding above and below makes it 48 dp), and
+     * Less closes it again. Null when home gave none.
+     */
     private View itemSummary() {
-        String summary = about == null ? "" : about.optString("summary", "");
+        String summary = about == null ? "" : about.optString("summary", "").trim();
         if (summary.isEmpty()) return null;
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(0, dp(ItemPage.GAP_BETWEEN_GROUPS_DP), 0, 0);
         int secondary = dev.daylightstation.daylight.shellkit.ThemeColors.mix(t.inkMuted, t.ink, 0.5);
         TextView text = sp(t.text(this, summary, Type.BODY, secondary, false), ItemPage.SECONDARY_SP);
+        text.setPadding(0, dp(ItemPage.DESCRIPTION_PAD_DP), 0, dp(ItemPage.DESCRIPTION_PAD_DP));
+        text.setMinHeight(dp(ItemPage.TARGET_DP));
         text.setMaxLines(ItemPage.DESCRIPTION_LINES);
         text.setEllipsize(TextUtils.TruncateAt.END);
-        box.addView(text);
-        TextView more = sp(link("More", "browse.summary_more", null), ItemPage.SECONDARY_SP);
-        more.setTextColor(t.ink);
-        more.setMinHeight(dp(ItemPage.TARGET_DP));
-        more.setGravity(Gravity.CENTER_VERTICAL);
-        more.setVisibility(View.GONE);
-        more.setOnClickListener(v -> {
-            boolean open = text.getMaxLines() <= ItemPage.DESCRIPTION_LINES;
-            action(open ? "summary_more" : "summary_less");
-            text.setMaxLines(open ? Integer.MAX_VALUE : ItemPage.DESCRIPTION_LINES);
-            text.setEllipsize(open ? null : TextUtils.TruncateAt.END);
-            more.setText(open ? "Less" : "More");
-        });
-        box.addView(more, new LinearLayout.LayoutParams(-2, -2));
-        // More only when the three lines cut it short.
+        final boolean[] open = { false };
+        final CharSequence[] shut = { null };
+        Runnable draw = () -> {
+            if (open[0]) {
+                text.setMaxLines(Integer.MAX_VALUE);
+                text.setEllipsize(null);
+                text.setText(withLink(summary + " ", "Less"));
+            } else {
+                text.setMaxLines(ItemPage.DESCRIPTION_LINES);
+                text.setEllipsize(TextUtils.TruncateAt.END);
+                text.setText(shut[0] != null ? shut[0] : summary);
+            }
+        };
+        // Once laid out: how much the two lines hold; cut there at a word, with "… More" inside them.
         text.post(() -> {
-            android.text.Layout l = text.getLayout();
-            if (l == null || l.getLineCount() == 0) return;
-            if (l.getEllipsisCount(l.getLineCount() - 1) > 0) more.setVisibility(View.VISIBLE);
+            int width = text.getWidth() - text.getPaddingLeft() - text.getPaddingRight();
+            if (width <= 0) return;
+            android.text.StaticLayout full = android.text.StaticLayout.Builder.obtain(summary, 0, summary.length(), text.getPaint(), width)
+                    .setLineSpacing(text.getLineSpacingExtra(), text.getLineSpacingMultiplier()).setIncludePad(text.getIncludeFontPadding()).build();
+            if (full.getLineCount() <= ItemPage.DESCRIPTION_LINES) return;
+            int fit = full.getLineEnd(ItemPage.DESCRIPTION_LINES - 1);
+            String cut = ItemPage.collapsed(summary, fit);
+            // The 13 sp link is narrower than the 15 sp words it is counted as, so the cut fits the two lines.
+            shut[0] = withLink(cut.substring(0, cut.length() - "More".length()), "More");
+            text.setContentDescription(summary);
+            text.setBackground(t.pressable(null));
+            text.setOnClickListener(v -> {
+                open[0] = !open[0];
+                action(open[0] ? "summary_more" : "summary_less");
+                draw.run();
+            });
+            UiTelemetry.tag(text, "browse.summary_more");
+            draw.run();
         });
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        // The group gap above the words, less the text block's own padding.
+        box.setPadding(0, dp(ItemPage.GAP_BETWEEN_GROUPS_DP - ItemPage.DESCRIPTION_PAD_DP), 0, 0);
+        box.addView(text, new LinearLayout.LayoutParams(-1, -2));
         return box;
+    }
+
+    /** {@code head} then {@code link} in ink at 13 sp: the description's inline More or Less. */
+    private CharSequence withLink(String head, String link) {
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(head);
+        int at = b.length();
+        b.append(link);
+        b.setSpan(new android.text.style.ForegroundColorSpan(t.ink), at, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.AbsoluteSizeSpan(ItemPage.META_SP, true), at, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return b;
     }
 
     /** The season's episodes, every page of them (a long season comes in pages): then the list is drawn. */
@@ -2097,7 +2136,7 @@ public final class BrowseActivity extends Activity {
         if (!w.shows()) return null;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(0, dp(ItemPage.GAP_BETWEEN_GROUPS_DP), 0, 0);
+        box.setPadding(0, dp(afterSummaryGap()), 0, 0);
         TextView heading = sp(t.text(this, ItemPage.listHeading(series), Type.LABEL, t.inkMuted, true), ItemPage.META_SP);
         heading.setAccessibilityHeading(true);
         heading.setPadding(0, 0, 0, dp(4));
@@ -2233,7 +2272,7 @@ public final class BrowseActivity extends Activity {
      */
     private void seasonHeader() {
         int inset = dp(ItemPage.insetDp(WindowClass.of(this).marginDp()));
-        headerBox.setPaddingRelative(inset, 0, inset, dp(ItemPage.GAP_IN_GROUP_DP));
+        headerBox.setPaddingRelative(inset, 0, inset, dp(afterSummaryGap()));
         boolean season = "season".equals(kind);
         boolean course = season && ItemPage.isCourse(title);
         leafSet = new MediaKind.ActionSet(MediaKind.Action.PLAY, java.util.Collections.singletonList(MediaKind.Action.PLAY_ON),
@@ -2285,6 +2324,39 @@ public final class BrowseActivity extends Activity {
         }
         View summary = itemSummary();
         if (summary != null) headerBox.addView(summary);
+        // The list's label: 13 sp, 22 dp with its gap (ItemPage.LIST_LABEL_DP), the list straight under it.
+        if (season && !episodeRows().isEmpty()) {
+            TextView label = sp(t.text(this, "Episodes", Type.LABEL, t.inkMuted, false), ItemPage.META_SP);
+            label.setPadding(0, 0, 0, dp(ItemPage.LIST_LABEL_DP - ItemPage.FACTS_LINE_DP));
+            label.setAccessibilityHeading(true);
+            headerBox.addView(label);
+        }
+    }
+
+    /** The gap from the description to what follows: the list gap, less the description block's own padding. */
+    private int afterSummaryGap() {
+        boolean summary = about != null && !about.optString("summary", "").trim().isEmpty();
+        return ItemPage.LIST_GAP_DP - (summary ? ItemPage.DESCRIPTION_PAD_DP : 0);
+    }
+
+    /** The season's begun episode was scrolled to once on this page. */
+    private boolean focusShown;
+
+    /** On open: the page scrolls just enough to show the episode the button resumes (no further). */
+    private void showFocus() {
+        if (focusShown || seasonFocus.isEmpty()) return;
+        focusShown = true;
+        final String id = seasonFocus;
+        scroller.post(() -> {
+            for (int i = 0; i < results.getChildCount(); i++) {
+                View v = results.getChildAt(i);
+                if (!id.equals(v.getTag(R.id.daylight_browse_row_id))) continue;
+                int bottom = column.getTop() + results.getTop() + v.getBottom() + dp(ItemPage.GAP_BETWEEN_GROUPS_DP);
+                int needed = bottom - scroller.getHeight();
+                if (needed > scroller.getScrollY()) scroller.smoothScrollTo(0, needed);
+                return;
+            }
+        });
     }
 
     /** Right of a collection's cover: its by-line, a book's progress, the primary, then the icons and ⋮. */

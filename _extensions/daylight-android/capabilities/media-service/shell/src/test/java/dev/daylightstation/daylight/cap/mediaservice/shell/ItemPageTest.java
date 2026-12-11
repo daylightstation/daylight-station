@@ -11,6 +11,8 @@ import java.util.List;
 
 public class ItemPageTest {
     private static final String DOT = " · ";
+    /** A fact's own words never wrap apart: bound with no-break spaces. */
+    private static String nb(String words) { return words.replace(' ', '\u00A0'); }
 
     // ── the measures ──
 
@@ -76,17 +78,17 @@ public class ItemPageTest {
     private static final String TODAY = "2026-12-11";
 
     @Test public void theFactsLineIsLengthThenYear() {
-        assertEquals("32 min" + DOT + "2023", ItemPage.facts(1925, 0, false, "", TODAY, "2023", ""));
+        assertEquals(nb("32 min") + DOT + "2023", ItemPage.facts(1925, 0, false, "", TODAY, "2023", ""));
     }
 
     @Test public void aBegunItemSaysWhatIsLeftAndKeepsItsYear() {
-        assertEquals("18 min left" + DOT + "2023", ItemPage.facts(1925, 860, false, "", TODAY, "2023", ""));
+        assertEquals(nb("18 min left") + DOT + "2023", ItemPage.facts(1925, 860, false, "", TODAY, "2023", ""));
     }
 
     @Test public void aWatchedItemSaysWhenItWasWatchedInPlaceOfItsLengthAndYear() {
-        assertEquals("Watched Dec 3", ItemPage.facts(1925, 0, true, "2026-12-03", TODAY, "2023", ""));
-        assertEquals("a place on a watched item is not said", "Watched Dec 3", ItemPage.facts(1925, 860, true, "2026-12-03 21:49:21", TODAY, "2023", ""));
-        assertEquals("Watched Dec 3, 2025", ItemPage.facts(1925, 0, true, "2025-12-03", TODAY, "2023", ""));
+        assertEquals(nb("Watched Dec 3"), ItemPage.facts(1925, 0, true, "2026-12-03", TODAY, "2023", ""));
+        assertEquals("a place on a watched item is not said", nb("Watched Dec 3"), ItemPage.facts(1925, 860, true, "2026-12-03 21:49:21", TODAY, "2023", ""));
+        assertEquals(nb("Watched Dec 3, 2025"), ItemPage.facts(1925, 0, true, "2025-12-03", TODAY, "2023", ""));
         assertEquals("no date known: the word alone", "Watched", ItemPage.facts(1925, 0, true, "", TODAY, "2023", ""));
     }
 
@@ -97,7 +99,7 @@ public class ItemPageTest {
     }
 
     @Test public void aFilmAddsItsContentRatingAndAMissingFieldIsLeftOut() {
-        assertEquals("1 h 42 min" + DOT + "2011" + DOT + "PG", ItemPage.facts(6120, 0, false, "", TODAY, "2011", "PG"));
+        assertEquals(nb("1 h 42 min") + DOT + "2011" + DOT + "PG", ItemPage.facts(6120, 0, false, "", TODAY, "2011", "PG"));
         assertEquals("2011", ItemPage.facts(0, 0, false, "", TODAY, "2011", null));
         assertEquals("", ItemPage.facts(0, 0, false, "", TODAY, "0", ""));
     }
@@ -235,8 +237,8 @@ public class ItemPageTest {
     }
 
     @Test public void aSeasonsFactsAreItsCountLengthAndWatched() {
-        assertEquals("31 episodes" + DOT + "11 h 7 min" + DOT + "12 watched", ItemPage.seasonFacts(31, 40020, 12));
-        assertEquals("1 episode" + DOT + "32 min", ItemPage.seasonFacts(1, 1925, 0));
+        assertEquals(nb("31 episodes") + DOT + nb("11 h 7 min") + DOT + nb("12 watched"), ItemPage.seasonFacts(31, 40020, 12));
+        assertEquals(nb("1 episode") + DOT + nb("32 min"), ItemPage.seasonFacts(1, 1925, 0));
         assertEquals("", ItemPage.seasonFacts(0, 0, 0));
     }
 
@@ -290,5 +292,45 @@ public class ItemPageTest {
 
     @Test public void aRowsProgressIsItsPlaceOverItsLength() {
         assertEquals(0.5f, ItemPage.progress(960, 1920, false), 0.001f);
+    }
+
+    // ── no space wasted (2026-12-11: "space wastage!") ──
+
+    @Test public void aFactsLineOnlyWrapsBetweenFacts() {
+        String line = ItemPage.seasonFacts(31, 40020, 4);
+        for (String fact : line.split(" \u00B7 ")) assertFalse(fact + " breaks inside", fact.contains(" "));
+    }
+
+    @Test public void thePosterIs96by144AndStartsJust8dpUnderTheBar() {
+        assertEquals(96, ItemPage.POSTER_W_DP);
+        assertEquals(144, ItemPage.POSTER_H_DP);
+        assertEquals(8, ItemPage.TOP_GAP_DP);
+    }
+
+    @Test public void theHeaderBlockFromTheBarToTheButtonsFootIsAtMost230dp() {
+        assertEquals(8 + 144 + 16 + 52, ItemPage.headerBlockDp(true, 1, 1));
+        assertTrue(ItemPage.headerBlockDp(true, 2, 2) <= 230);
+        assertTrue("even a four-line title", ItemPage.headerBlockDp(true, ItemPage.TITLE_LINES, 2) <= 230);
+        assertTrue("no poster: the words and the button alone", ItemPage.headerBlockDp(false, 2, 1) < ItemPage.headerBlockDp(true, 2, 1));
+    }
+
+    @Test public void noGapBetweenSectionsIsOver16dp() {
+        for (int gap : ItemPage.sectionGapsDp()) assertTrue(gap + " dp", gap <= 16);
+        assertEquals("the list follows the description at the group gap", 16, ItemPage.LIST_GAP_DP);
+    }
+
+    @Test public void theDescriptionIsTwoLinesAndItsTextBlockIsTheMoreTarget() {
+        assertEquals(2, ItemPage.DESCRIPTION_LINES);
+        assertTrue(ItemPage.DESCRIPTION_LINES * ItemPage.DESCRIPTION_LINE_DP + 2 * ItemPage.DESCRIPTION_PAD_DP >= ItemPage.TARGET_DP);
+    }
+
+    @Test public void theEpisodesLabelAddsAtMost24dp() {
+        assertTrue(ItemPage.LIST_LABEL_DP <= 24);
+    }
+
+    @Test public void collapsedTheDescriptionEndsInAnInlineMore() {
+        assertEquals("Shaping their children\u2019s… More", ItemPage.collapsed("Shaping their children\u2019s healthy development", 31));
+        assertEquals("a cut never splits a word", "Shaping… More", ItemPage.collapsed("Shaping their children", 14));
+        assertEquals("fits whole: no More", "Short.", ItemPage.collapsed("Short.", 40));
     }
 }

@@ -3223,7 +3223,8 @@ One screen, `BrowseActivity` (not exported), in three modes:
      margin, `ItemPage.bleedDp`), no corners, no card, height = width ÷ the picture's own ratio,
      scaled to fill (CENTER_CROP). With a place to resume, a 4 dp line in the accent along its
      foot. A poster (a film's picture, or any picture taller than wide) sits at the start
-     instead, 120 dp wide at its own shape, the title and facts beside it.
+     instead, 8 dp under the bar, 96 × 144 dp, square corners, flush with the margin, the title
+     and facts beside it, top-aligned.
      **Frames baked into stills** (`FrameTrim`): some course thumbnails are the video's frame,
      a small window centred in a flat grey card (Plex's 720 × 405 still with the picture
      480 × 270 in the middle), which drew as a letterbox inside the art. A still whose four
@@ -3247,9 +3248,11 @@ One screen, `BrowseActivity` (not exported), in three modes:
      page). Beside it a 52 dp square, outlined **Play on…** (the cast glyph, "Play on…" for
      TalkBack) that opens the screen picker. ⋮ in the bar holds **Play from the start** and
      **Mark watched** / **Mark unwatched** (`POST /api/v1/media/household/watched`).
-  7. **The description**: 15 sp in the secondary colour (not ink), three lines, **More** (48 dp)
-     only when the three lines cut it short.
-  8. **In this course** (an episode only; "In this season" for a numbered season): two
+  7. **The description**: 15 sp in the secondary colour (not ink), two lines; when cut, the
+     second line ends in an inline "… More" (13 sp, ink), and **Less** follows the open text.
+     The whole text block is the target: its 4 dp padding above and below makes it 48 dp; no
+     row of its own.
+  8. 16 dp under the description, **In this course** (an episode only; "In this season" for a numbered season): two
      episodes before this one, this one marked "Now viewing" (not a link), five after (what one
      edge cannot show goes to the other, `ItemPage.window`), then **See all 31** (the season's
      page). Rows are the season page's episode rows (below). The rows are the season page's
@@ -3269,8 +3272,15 @@ One screen, `BrowseActivity` (not exported), in three modes:
   `parentTitle`), and ⋮. A landscape backdrop (the about's `backdrop`, Plex's `art`, when the
   info answer carries one; today it does not) runs edge to edge under the bar with the title
   under it; else the poster sits at the start, 120 dp wide, with the title (22 sp bold) and the
-  facts beside it, never in a card. A season's facts: "31 episodes · 11 h 7 min · 12 watched"
-  (counted from its rows: the household's watched marks). No count line or hairline over the
+  facts beside it, never in a card (96 × 144 dp, 8 dp under the bar, square corners). A season's
+  facts: "31 episodes · 11 h 7 min · 4 watched", counted from its rows with the household's
+  watched marks (`VideoRows.watched`: `watchProgress` 90 and up, a play count, or a date with
+  no percent), the same rule every row's check and the episode page use; Plex's own
+  `viewedLeafCount` (9 for this course) is not shown. Each fact's words are bound with no-break
+  spaces, so the line wraps only at " · ". The button row follows the poster and its words
+  inside the header block: bar to the button's foot is 220 dp with a poster
+  (`ItemPage.headerBlockDp`, at most 230 dp), and no gap between sections is over 16 dp
+  (`ItemPage.sectionGapsDp`). No count line or hairline over the
   list. **One primary** says exactly what it plays (`ItemPage.seasonPrimary`): **Resume
   Episode 12 · 18 min left** (the begun episode last played, by the row's `lastPlayed`), else
   **Play Episode N** (the first not watched), else **Start over** (all watched: the first, from
@@ -3278,7 +3288,10 @@ One screen, `BrowseActivity` (not exported), in three modes:
   **Play on…** beside it. A named season is a course (`ItemPage.isCourse`) and has no shuffle
   at all; a numbered season or a show has **Shuffle play on…** in ⋮ (the screen picker
   without This phone, `shuffle=1`; on a page scoped to a screen it reads **Shuffle play on
-  <screen>** and starts there), never on the page. The description: three lines, **More**.
+  <screen>** and starts there), never on the page. The description as the episode page's (two
+  lines, inline More). Then, 16 dp under it, a 13 sp muted "Episodes" label (22 dp with its gap)
+  and the rows, with no status row or blank band between (the loading words take a row only
+  while they show). On open the page scrolls just enough to show the episode the button resumes.
   A season's **episode rows** (`episodeRow`, shared with In this course): at least 64 dp; the
   still 96 × 54 dp filling its 16:9 slot (CENTER_CROP, frames cut away), 4 dp corners, flush
   with the 20 dp margin, a 2 dp place line along its foot; "11. Title" (15 sp, two lines, never

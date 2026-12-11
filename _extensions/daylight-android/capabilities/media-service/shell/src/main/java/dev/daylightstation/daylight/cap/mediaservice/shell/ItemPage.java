@@ -49,6 +49,29 @@ final class ItemPage {
     static final int GAP_BETWEEN_GROUPS_DP = 16;
     /** Between the primary button and Play on… beside it. */
     static final int GAP_BUTTONS_DP = 8;
+    /** From the bar to a poster's top (a full-bleed picture starts at 0). */
+    static final int TOP_GAP_DP = 8;
+    /** From the description (or the button) to the list under it. */
+    static final int LIST_GAP_DP = GAP_BETWEEN_GROUPS_DP;
+
+    /** Every vertical gap between the page's sections: none is over 16 dp. */
+    static int[] sectionGapsDp() { return new int[] { TOP_GAP_DP, GAP_IN_GROUP_DP, GAP_BETWEEN_GROUPS_DP, LIST_GAP_DP }; }
+
+    /** A 22 sp title line, a 13 sp facts line, a 15 sp description line, as drawn (the line height, not the size). */
+    static final int TITLE_LINE_DP = 28, FACTS_LINE_DP = 18, DESCRIPTION_LINE_DP = 20;
+    /** Above and below the description: its two lines and this padding are More's 48 dp target. */
+    static final int DESCRIPTION_PAD_DP = 4;
+    /** The list's 13 sp "Episodes" label with its 4 dp under it. */
+    static final int LIST_LABEL_DP = FACTS_LINE_DP + 4;
+
+    /**
+     * The header block, from the bar to the button's foot: the top gap, the poster beside its words (or the
+     * words alone), the group gap, the button. A season's or a film's page.
+     */
+    static int headerBlockDp(boolean poster, int titleLines, int factsLines) {
+        int words = titleLines * TITLE_LINE_DP + GAP_IN_GROUP_DP + factsLines * FACTS_LINE_DP;
+        return TOP_GAP_DP + (poster ? Math.max(POSTER_H_DP, words) : words) + GAP_BETWEEN_GROUPS_DP + PRIMARY_DP;
+    }
 
     /** What the page adds to the window's own side margin so its rows sit at {@link #MARGIN_DP}. */
     static int insetDp(int windowMarginDp) { return Math.max(0, MARGIN_DP - Math.max(0, windowMarginDp)); }
@@ -68,7 +91,7 @@ final class ItemPage {
     static int bleedDp(int windowMarginDp) { return Math.max(0, windowMarginDp) + insetDp(windowMarginDp); }
 
     /** A portrait picture (a poster) sits at the start, this wide, with the words beside it. */
-    static final int POSTER_W_DP = 120;
+    static final int POSTER_W_DP = 96, POSTER_H_DP = POSTER_W_DP * 3 / 2;
 
     /** Whether a picture is a poster (taller than wide); not known yet: a still. */
     static boolean poster(int w, int h) { return w > 0 && h > w; }
@@ -112,7 +135,23 @@ final class ItemPage {
     /** The title's lines before it ends in "…". */
     static final int TITLE_LINES = 4;
     /** The description's lines before More. */
-    static final int DESCRIPTION_LINES = 3;
+    static final int DESCRIPTION_LINES = 2;
+    /** The inline link that ends a cut description. */
+    static final String MORE = "… More";
+
+    /**
+     * The description cut to {@code fit} characters (what its collapsed lines hold), at a word, ending in
+     * "… More" inside those lines; the text itself when it fits.
+     */
+    static String collapsed(String text, int fit) {
+        String t = text == null ? "" : text.trim();
+        if (t.length() <= fit) return t;
+        int cut = Math.max(0, fit - MORE.length());
+        int space = t.lastIndexOf(' ', cut);
+        String head = (space > 0 ? t.substring(0, space) : t.substring(0, cut)).trim();
+        while (!head.isEmpty() && ",.;:-–—".indexOf(head.charAt(head.length() - 1)) >= 0) head = head.substring(0, head.length() - 1);
+        return head + MORE;
+    }
     /** The course list: this many episodes before this one, and this many after. */
     static final int BEFORE = 2, AFTER = 5;
 
@@ -167,10 +206,10 @@ final class ItemPage {
     static String facts(long durationSec, long resumeSec, boolean watched, String watchedDate, String today, String year, String contentRating) {
         StringBuilder out = new StringBuilder();
         if (watched) {
-            join(out, watched(watchedDate, today));
+            join(out, bound(watched(watchedDate, today)));
         } else {
-            if (resumeSec > 0 && durationSec > resumeSec) join(out, left(resumeSec, durationSec));
-            else join(out, length(durationSec));
+            if (resumeSec > 0 && durationSec > resumeSec) join(out, bound(left(resumeSec, durationSec)));
+            else join(out, bound(length(durationSec)));
             join(out, year == null || "0".equals(year) ? "" : year.trim());
         }
         join(out, contentRating == null ? "" : contentRating.trim());
@@ -296,6 +335,9 @@ final class ItemPage {
     /** A row's episode number from its facts ("episode"), else 0. */
     static int episodeOf(JSONObject row) { return row == null ? 0 : row.optInt("episode", 0); }
 
+    /** A fact's words bound with no-break spaces: a facts line wraps only between facts, at " · ". */
+    static String bound(String fact) { return fact == null ? "" : fact.replace(' ', '\u00A0'); }
+
     private static void join(StringBuilder out, String part) {
         if (part == null || part.isEmpty()) return;
         if (out.length() > 0) out.append(DOT);
@@ -306,9 +348,9 @@ final class ItemPage {
     /** A season's facts: "31 episodes · 11 h 7 min · 12 watched" (none watched: not said). */
     static String seasonFacts(int count, long totalSec, int watchedCount) {
         StringBuilder out = new StringBuilder();
-        if (count > 0) join(out, count + (count == 1 ? " episode" : " episodes"));
-        join(out, length(totalSec));
-        if (watchedCount > 0) join(out, watchedCount + " watched");
+        if (count > 0) join(out, bound(count + (count == 1 ? " episode" : " episodes")));
+        join(out, bound(length(totalSec)));
+        if (watchedCount > 0) join(out, bound(watchedCount + " watched"));
         return out.toString();
     }
 
