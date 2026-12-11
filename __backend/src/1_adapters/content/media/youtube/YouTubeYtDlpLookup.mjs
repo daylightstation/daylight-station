@@ -44,7 +44,8 @@ export class YouTubeYtDlpLookup {
     const run = (async () => {
       try {
         const info = await this.#probe(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`);
-        if (!info?.url) return null;
+        // No single playable url still keeps a run whose formats can play as DASH.
+        if (!info?.url && !(Array.isArray(info?.formats) && info.formats.length)) return null;
         this.#cache.set(videoId, { info, at: Date.now() });
         while (this.#cache.size > CACHE_MAX) this.#cache.delete(this.#cache.keys().next().value);
         return info;

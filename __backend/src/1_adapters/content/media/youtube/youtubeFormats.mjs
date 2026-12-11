@@ -20,6 +20,11 @@ import { QUALITY_RUNGS, qualityIdOf, qualityRung, rungOfFrame } from '#shared/co
 
 /** The highest rung offered: the same ceiling Plex offers (DEFAULT_MAX_RESOLUTION). */
 export const YOUTUBE_MAX_RUNG = '1080';
+/**
+ * The rung `auto` plays as DASH when a video has no muxed stream (YouTube, 2026, mostly):
+ * the highest at or under it, on phones and screens alike, and under any cap.
+ */
+export const YOUTUBE_AUTO_DASH_CEILING = '720';
 /** The format every non-auto option is delivered in (the phone opens it as DASH). */
 export const YOUTUBE_RUNG_FORMAT = 'dash';
 
@@ -151,17 +156,26 @@ export function youtubeQualityOptions(ladder) {
  * - a rung, or `auto` with a `maxResolution` cap: the highest rung the video has at or
  *   below both (the lowest it has when all are above).
  * - `auto` with no cap: `{ kind: 'auto' }`, today's muxed stream.
+ * - `auto` on a video with no muxed stream (`autoDash`): a DASH rung, the highest at or
+ *   under YOUTUBE_AUTO_DASH_CEILING and any cap (`auto: true` on the answer). Never a
+ *   picture without its sound.
  * @param {object|null} ladder - youtubeLadder()
- * @param {{ quality?: string, maxResolution?: string|number }} request
- * @returns {{ kind: 'auto' } | { kind: 'audio', audio } | { kind: 'rung', id, video, audio } | { kind: 'none', reason }}
+ * @param {{ quality?: string, maxResolution?: string|number, autoDash?: boolean }} request
+ * @returns {{ kind: 'auto' } | { kind: 'audio', audio } | { kind: 'rung', id, video, audio, auto? } | { kind: 'none', reason }}
  */
-export function pickYouTubeRung(ladder, { quality = 'auto', maxResolution = null } = {}) {
+export function pickYouTubeRung(ladder, { quality = 'auto', maxResolution = null, autoDash = false } = {}) {
   const asked = qualityIdOf(quality) ?? 'auto';
   const cap = maxResolution != null ? qualityIdOf(maxResolution) : null;
   if (asked === 'audio') {
     return ladder?.audio ? { kind: 'audio', audio: ladder.audio } : { kind: 'none', reason: 'no-audio-stream' };
   }
-  const limits = [asked === 'auto' ? null : asked, cap && cap !== 'auto' && cap !== 'audio' ? cap : null]
+  const capped = cap && cap !== 'auto' && cap !== 'audio' ? cap : null;
+  if (asked === 'auto' && autoDash) {
+    if (!ladder || ladder.rungs.size === 0) return { kind: 'none', reason: 'no-dash-formats' };
+    const pick = pickYouTubeRung(ladder, { quality: YOUTUBE_AUTO_DASH_CEILING, maxResolution: capped });
+    return { ...pick, auto: true };
+  }
+  const limits = [asked === 'auto' ? null : asked, capped]
     .filter(Boolean).map((id) => qualityRung(id).height);
   if (!limits.length) return { kind: 'auto' };
   if (!ladder || ladder.rungs.size === 0) {

@@ -67,6 +67,21 @@ export function playContentId(contentId) {
  * @param {AbortSignal} params.signal - Optional lifecycle cancellation
  * @returns {Promise<Object>} Media information
  */
+/**
+ * The renderer a play answer needs: a `video` whose stream is a DASH manifest (a `.mpd`
+ * path, or format `dash_video`: YouTube with no muxed stream) plays in <dash-video>, so
+ * it becomes `dash_video` here. The phone reads the same answer as `video` and infers DASH
+ * from the path; the screen chooses its renderer by mediaType.
+ */
+export function withDashTransport(playResponse) {
+  if (!playResponse || playResponse.mediaType !== 'video' || typeof playResponse.mediaUrl !== 'string') return playResponse;
+  let manifest = playResponse.format === 'dash_video';
+  try {
+    manifest ||= new URL(playResponse.mediaUrl, globalThis.location?.origin ?? 'http://localhost').pathname.toLowerCase().endsWith('.mpd');
+  } catch { /* an unparseable url keeps its own type */ }
+  return manifest ? { ...playResponse, mediaType: 'dash_video', format: 'dash_video' } : playResponse;
+}
+
 export async function fetchMediaInfo({ contentId, plex, media, shuffle, maxVideoBitrate, maxResolution, transcode, adaptive, session, resume, signal }) {
   signal?.throwIfAborted();
   // Normalize legacy params to contentId — backend handles all source resolution
@@ -160,9 +175,9 @@ export async function fetchMediaInfo({ contentId, plex, media, shuffle, maxVideo
   try {
     const path = `api/v1/play/${effectiveContentId}${shuffle ? '/shuffle' : ''}`;
     const url = buildUrl(path, queryCommon);
-    const playResponse = signal
+    const playResponse = withDashTransport(signal
       ? await DaylightAPI(url, {}, 'GET', { signal })
-      : await DaylightAPI(url);
+      : await DaylightAPI(url));
     logSuccess(playResponse);
     signal?.throwIfAborted();
     if (shuffle) {

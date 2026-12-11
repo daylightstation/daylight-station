@@ -138,3 +138,21 @@ describe('bestAudioStream', () => {
     expect(bestAudioStream(PIPED_STREAMS.audioStreams).audioTrackType).toBe('ORIGINAL');
   });
 });
+
+describe('pickYouTubeRung: auto with no muxed stream (autoDash)', () => {
+  it('the highest rung at or under 720, H.264, said as auto', () => {
+    const pick = pickYouTubeRung(ladder(), { quality: 'auto', autoDash: true });
+    expect(pick).toMatchObject({ kind: 'rung', id: '720', auto: true });
+    expect(pick.video.codec).toMatch(/^avc1/);
+  });
+
+  it('under a cap, and the lowest when every rung is above 720', () => {
+    expect(pickYouTubeRung(ladder(), { autoDash: true, maxResolution: '360' }).id).toBe('360');
+    const only1080 = youtubeLadder({ ...PIPED_STREAMS, videoStreams: PIPED_STREAMS.videoStreams.filter((s) => s.itag === 137) });
+    expect(pickYouTubeRung(only1080, { autoDash: true }).id).toBe('1080');
+  });
+
+  it('no ladder: nothing to play (never a picture without its sound)', () => {
+    expect(pickYouTubeRung(null, { autoDash: true })).toEqual({ kind: 'none', reason: 'no-dash-formats' });
+  });
+});

@@ -160,7 +160,20 @@ export class PlaybackReadService {
     const start = await this.#startQuality(item, resolved, session, quality, reported);
     const qualityOptions = await this.#qualityOptions(item, resolved);
     const body = this.playResponseService.toPlayResponse(item, watchState, { descriptor: start.descriptor, resume, session, quality: start.quality, qualityOptions });
-    return { kind: 'found', body: start.source ? { ...body, qualitySource: start.source } : body };
+    return { kind: 'found', body: this.#withQualitySource(body, start) };
+  }
+
+  /**
+   * Why the play starts where it does: risk memory or admission lowered it, or the source
+   * itself decided `auto` (`descriptor.qualitySource`, e.g. YouTube's 'auto-dash': no muxed
+   * stream, so `auto` is a DASH rung the stream request names in X-Delivered-Quality). A
+   * source's own decision is a play at `quality: 'auto'`.
+   */
+  #withQualitySource(body, start) {
+    if (start.source) return { ...body, qualitySource: start.source };
+    const own = start.descriptor?.qualitySource;
+    if (typeof own !== 'string' || !own) return body;
+    return { ...body, qualitySource: own, ...(body.quality == null ? { quality: 'auto' } : {}) };
   }
 
   /** What a video announces it can be played at (spec S5); null for anything else or on failure. */
@@ -293,7 +306,7 @@ export class PlaybackReadService {
     const start = await this.#startQuality(item, resolution, options.session, options.quality, reported);
     const qualityOptions = await this.#qualityOptions(item, resolution);
     const body = this.playResponseService.toPlayResponse(item, watchState, { descriptor: start.descriptor, ...options, quality: start.quality, qualityOptions });
-    return start.source ? { ...body, qualitySource: start.source } : body;
+    return this.#withQualitySource(body, start);
   }
 }
 

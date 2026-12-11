@@ -9,11 +9,16 @@ import { YTDLP_INFO, dashMp4Head } from './fixtures/ytDlpInfo.fixture.mjs';
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 const VID = 'Fx7uR2sQ0aB';
 
+/** The fixture with a muxed 360p format (an older video): auto plays it as before. */
+const WITH_MUXED = { ...YTDLP_INFO, formats: [...YTDLP_INFO.formats,
+  { format_id: '18', ext: 'mp4', protocol: 'https', vcodec: 'avc1.42001E', acodec: 'mp4a.40.2', width: 640, height: 360, fps: 30, tbr: 500,
+    url: 'https://rr1---sn-fixture.googlevideo.example/videoplayback?expire=1&itag=18&id=fixture' }] };
+
 /** What YtDlpAdapter.probe(url, { includeFormats: true }) answers for the fixture. */
 const probeAnswer = (info = YTDLP_INFO) => {
   const chosen = pickPlayableFormat(info);
-  return { title: info.title, duration: info.duration, thumbnail: info.thumbnail, url: chosen.url,
-    protocol: chosen.protocol ?? null, formats: info.formats, isLive: info.is_live === true };
+  return { title: info.title, duration: info.duration, thumbnail: info.thumbnail, url: chosen?.url ?? null,
+    protocol: chosen?.protocol ?? null, pick: chosen?.kind ?? null, formats: info.formats, isLive: info.is_live === true };
 };
 const headFetch = () => vi.fn(async () => new Response(dashMp4Head(), { status: 206 }));
 
@@ -87,18 +92,38 @@ describe('YouTubeContentSource on the yt-dlp path', () => {
   it('resolves through the lookup and announces the rungs from the same run', async () => {
     const { source, probe } = setup();
     const item = await source.getItem(`youtube:${VID}`);
-    expect(item.metadata.strategy).toBe('ytdlp');
-    expect(item.mediaUrl).toEqual({ kind: 'stream-proxy', sourceUrl: probeAnswer().url, profile: null });
+    expect(item.metadata).toMatchObject({ strategy: 'ytdlp', autoDash: true });
+    // No muxed format: never the picture-only (or sound-only) fallback pick; the DASH manifest.
+    expect(item.mediaUrl).toBe(`/api/v1/stream/youtube:${VID}/manifest.mpd`);
+    expect(item.mediaType).toBe('video');
     expect((await source.qualityOptions(item)).map((o) => o.id)).toEqual(['auto', '1080', '720', '480', '360', '240', 'audio']);
     expect(probe).toHaveBeenCalledTimes(1);
   });
 
-  it('auto is unchanged: the same yt-dlp pick through the proxy', async () => {
-    const { source, fetchFn } = setup();
+  it('a combined format still plays auto as before: the yt-dlp pick through the proxy', async () => {
+    const { source, fetchFn } = setup({ info: WITH_MUXED });
+    const item = await source.getItem(VID);
+    expect(item.mediaUrl).toMatchObject({ kind: 'stream-proxy' });
+    expect(item.metadata.autoDash).toBeUndefined();
     const result = await source.mintStream(VID, { quality: 'auto' });
-    expect(result).toMatchObject({ kind: 'found', deliveredQuality: 'source' });
-    expect(decodeURIComponent(result.url)).toContain(probeAnswer().url);
+    expect(result).toMatchObject({ kind: 'found', deliveredQuality: '360' });
+    expect(decodeURIComponent(result.url)).toContain('itag=18');
     expect(fetchFn).not.toHaveBeenCalled();
+    expect((await source.qualityOptions(item)).length).toBe(7);
+  });
+
+  it('auto with no combined format is the highest H.264 rung at or under 720', async () => {
+    const { source } = setup();
+    const result = await source.mintStream(`${VID}/manifest.mpd`, { quality: 'auto' });
+    expect(result).toMatchObject({ kind: 'found', deliveredQuality: '720', document: { contentType: 'application/dash+xml' } });
+    expect(result.document.body).toContain('id="v298"');
+    expect(result.document.body).toContain('codecs="avc1.4D4020"');
+  });
+
+  it('auto DASH stays within a maxResolution cap', async () => {
+    const { source } = setup();
+    expect((await source.mintStream(VID, { quality: 'auto', caps: { maxResolution: '480' } })).deliveredQuality).toBe('480');
+    expect((await source.mintStream(VID, { quality: 'auto', caps: { maxResolution: '1080' } })).deliveredQuality).toBe('720');
   });
 
   it('a rung is a DASH manifest whose ranges come from the stream heads', async () => {
@@ -132,10 +157,24 @@ describe('YouTubeContentSource on the yt-dlp path', () => {
     expect(await source.qualityOptions(item)).toEqual([{ id: 'auto' }]);
   });
 
-  it('a play at a rung describes the neutral stream request as DASH', async () => {
+  it('describes auto as the DASH manifest, said as auto-dash with its rung; a rung without it', async () => {
     const { source } = setup();
     const item = await source.getItem(VID);
-    expect(source.describePlayback(item, { quality: '480' })).toMatchObject({ mediaUrl: `/api/v1/stream/youtube:${VID}`, mediaType: 'dash_video' });
-    expect(source.describePlayback(item, {})).toEqual({ contentTimeline: { rendererStartSeconds: 0, contentStartSeconds: 0 } });
+    const timeline = { contentTimeline: { rendererStartSeconds: 0, contentStartSeconds: 0 } };
+    expect(source.describePlayback(item, {})).toEqual({
+      mediaUrl: `/api/v1/stream/youtube:${VID}/manifest.mpd`, mediaType: 'video', format: 'dash_video',
+      qualitySource: 'auto-dash', deliveredQuality: '720', ...timeline,
+    });
+    expect(source.describePlayback(item, { maxResolution: '360' })).toMatchObject({ qualitySource: 'auto-dash', deliveredQuality: '360' });
+    expect(source.describePlayback(item, { quality: '480' })).toEqual({
+      mediaUrl: `/api/v1/stream/youtube:${VID}/manifest.mpd`, mediaType: 'video', format: 'dash_video', ...timeline,
+    });
+  });
+
+  it('a video with neither a combined format nor DASH formats resolves no stream (the embed plays)', async () => {
+    const pictureOnly = { ...YTDLP_INFO, formats: YTDLP_INFO.formats.filter((f) => f.vcodec !== 'none') };
+    const { source } = setup({ info: pictureOnly });
+    const item = await source.getItem(VID);
+    expect(item.mediaType).toBe('webview');
   });
 });

@@ -76,8 +76,13 @@ export function VideoPlayer({
   frameInset = null
 }) {
   // console.log('[VideoPlayer] Received keyboardOverrides:', keyboardOverrides ? Object.keys(keyboardOverrides) : 'undefined');
-  const isPlex = media.mediaType === 'dash_video' || media.plex != null
-    || [media.id, media.assetId, media.contentId].some(id => typeof id === 'string' && id.startsWith('plex:'));
+  // A DASH stream is Plex's unless its id names another source: a YouTube video with no
+  // muxed stream also plays as DASH, and reporting it as `plex` would send its progress
+  // to Plex's sync under a YouTube id.
+  const mediaIds = [media.id, media.assetId, media.contentId].filter(id => typeof id === 'string');
+  const idSource = mediaIds.map(id => /^([a-z][a-z0-9-]*):/.exec(id)?.[1]).find(Boolean) ?? null;
+  const isPlex = media.plex != null || mediaIds.some(id => id.startsWith('plex:'))
+    || (media.mediaType === 'dash_video' && (idSource == null || idSource === 'plex'));
   // HLS streams (m3u8) play via hls.js (or native HLS on Safari). They use the
   // native <video> branch but WITHOUT a static src — the attach effect below
   // assigns the source.

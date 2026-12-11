@@ -13,16 +13,27 @@ const proxyStreamUrl = (src, profile = null) => {
 };
 const DASH_MIME = 'application/dash+xml';
 
-/** The video id of `youtube:<id>` / `<id>`, or null for a list or anything malformed. */
+/**
+ * The manifest leaf of a video that plays as DASH at `auto`: the neutral stream request
+ * whose path ends in `.mpd`, so a player that infers the transport from the URL (the
+ * phone's ExoPlayer, the screen's `fetchMediaInfo`) opens it as DASH.
+ */
+const MANIFEST_LEAF = 'manifest.mpd';
+const autoDashUrl = (videoId) => `/api/v1/stream/youtube:${videoId}/${MANIFEST_LEAF}`;
+
+/** The video id of `youtube:<id>` / `<id>` / `<id>/manifest.mpd`, or null for a list or anything malformed. */
 function videoIdOf(id) {
   if (youtubeListRef(id)) return null;
-  try { return new YouTubeVideoId(String(id ?? '').replace(/^youtube:/, '').trim()).value; } catch { return null; }
+  const raw = String(id ?? '').replace(/^youtube:/, '').trim().replace(new RegExp(`/${MANIFEST_LEAF.replace('.', '\\.')}$`), '');
+  try { return new YouTubeVideoId(raw).value; } catch { return null; }
 }
 
 /** The strategies whose resolved stream has a quality ladder (not a fetched file or the embed). */
 const LADDER_STRATEGIES = new Set(['piped', 'ytdlp']);
-const hasLadder = (item) => item?.mediaUrl?.kind === 'stream-proxy' && LADDER_STRATEGIES.has(item?.metadata?.strategy)
-  && item?.isLive !== true && item?.metadata?.live !== true;
+/** A video that has no muxed stream and plays `auto` as a DASH rung. */
+const isAutoDash = (item) => item?.metadata?.autoDash === true && LADDER_STRATEGIES.has(item?.metadata?.strategy);
+const hasLadder = (item) => (item?.mediaUrl?.kind === 'stream-proxy' || isAutoDash(item))
+  && LADDER_STRATEGIES.has(item?.metadata?.strategy) && item?.isLive !== true && item?.metadata?.live !== true;
 
 /**
  * A playlist worth playing: a person's list (`PL…`) or an album (`OLAK5uy_…`). Mixes and radio
@@ -161,9 +172,9 @@ export class YouTubeContentSource {
       this.#logger.warn?.('youtube.piped.threw', { videoId: videoId.value, error: e.message });
       return null;
     }
-    // Only the combined (single-URL) stream is directly playable; split
-    // video/audio needs MSE muxing the player doesn't do for arbitrary URLs.
-    if (!info?.url) return null;
+    // The combined (single-URL) stream plays as it is. Without one (YouTube, 2026, mostly)
+    // a video whose picture and sound streams Piped lists plays `auto` as a DASH rung.
+    if (!info?.url) return this.#autoDashFromPiped(videoId);
 
     this.#logger.info?.('stream.resolve.selected', { source: 'youtube', strategy: 'piped', videoId: videoId.value });
     return this.#buildItem(videoId, {
@@ -174,6 +185,36 @@ export class YouTubeContentSource {
       thumbnail: info.thumbnailUrl || null,
       duration: info.duration ?? null,
       extra: { strategy: 'piped' },
+    });
+  }
+
+  /** Piped listed no combined stream: the video plays as DASH when it has picture and sound. */
+  async #autoDashFromPiped(videoId) {
+    let ladder = null;
+    let meta = null;
+    try {
+      ladder = await this.#piped.getLadder?.(videoId.value);
+      meta = ladder?.rungs.size ? await this.#piped.getVideoMeta?.(videoId.value) : null;
+    } catch (e) {
+      this.#logger.warn?.('youtube.piped.threw', { videoId: videoId.value, error: e.message });
+      return null;
+    }
+    if (!ladder?.rungs.size || !ladder.audio) return null;
+    this.#logger.info?.('stream.resolve.selected', { source: 'youtube', strategy: 'piped', autoDash: true, videoId: videoId.value });
+    return this.#autoDashItem(videoId, 'piped', {
+      title: meta?.title, thumbnail: meta?.thumbnailUrl, duration: meta?.duration ?? ladder.duration,
+    });
+  }
+
+  #autoDashItem(videoId, strategy, { title, thumbnail, duration }) {
+    return this.#buildItem(videoId, {
+      mediaUrl: autoDashUrl(videoId.value),
+      mediaType: 'video',
+      contentFormat: 'video',
+      title: title || null,
+      thumbnail: thumbnail || null,
+      duration: duration ?? null,
+      extra: { strategy, autoDash: true },
     });
   }
 
@@ -202,7 +243,18 @@ export class YouTubeContentSource {
    */
   async #fromYtDlp(videoId) {
     const info = await this.#ytdlp.lookup(videoId.value);
-    if (!info?.url) return null;
+    if (!info) return null;
+    // A single or combined pick plays as it is. Otherwise (no muxed format) the picture and
+    // sound play together as DASH when they can; only then the fallback pick, which is
+    // never picture-only (pickPlayableFormat).
+    if (!info.url || !['single', 'combined'].includes(info.pick ?? 'single')) {
+      const ladder = info.isLive === true ? null : await this.#ytdlp.getLadder?.(videoId.value);
+      if (ladder?.rungs.size && ladder.audio) {
+        this.#logger.info?.('stream.resolve.selected', { source: 'youtube', strategy: 'stream', via: 'ytdlp', autoDash: true, videoId: videoId.value });
+        return this.#autoDashItem(videoId, 'ytdlp', { title: info.title, thumbnail: info.thumbnail, duration: info.duration ?? ladder.duration });
+      }
+      if (!info.url) return null;
+    }
     const isHls = /m3u8/i.test(info.protocol || '') || /\.m3u8(\?|#|\/|$)/i.test(info.url);
     const mediaType = isHls ? 'hls_video' : 'video';
     const live = info.isLive === true;
@@ -310,9 +362,12 @@ export class YouTubeContentSource {
   /**
    * Timeline origins: a resolved stream of the whole video starts at zero; the embed (a web
    * page) has none. A play that asks for a rung, audio only or a resolution cap on a Piped
-   * or yt-dlp stream is the neutral stream request instead (`/api/v1/stream/youtube:<id>`, a one-rung
-   * DASH manifest; PlayResponseService appends the quality), when the video's formats are
-   * known (the play's own lookup filled the cache) and can honour it. Whole timeline either way.
+   * or yt-dlp stream is the neutral stream request instead
+   * (`/api/v1/stream/youtube:<id>/manifest.mpd`, a one-rung DASH manifest; PlayResponseService
+   * appends the quality), when the video's formats are known (the play's own lookup filled the
+   * cache) and can honour it. A video with no muxed stream always is (`autoDash`): `auto` plays
+   * the rung pickYouTubeRung decides (at most 720p), said as `qualitySource: 'auto-dash'`.
+   * Whole timeline either way.
    */
   describePlayback(item, quality = {}) {
     const timeline = wholeMediaTimeline(item);
@@ -321,10 +376,17 @@ export class YouTubeContentSource {
     if (!videoId) return timeline;
     let asked;
     try { asked = normalizePlaybackQuality(quality ?? {}); } catch { return timeline; }
-    const pick = pickYouTubeRung(source.peekLadder?.(videoId) ?? null, asked);
-    if (pick.kind !== 'rung' && pick.kind !== 'audio') return timeline;
-    const mediaType = 'dash_video';
-    return { mediaUrl: `/api/v1/stream/youtube:${videoId}`, mediaType, format: mediaType, ...timeline };
+    const autoDash = isAutoDash(item);
+    const pick = pickYouTubeRung(source.peekLadder?.(videoId) ?? null, { ...asked, autoDash });
+    const dash = pick.kind === 'rung' || pick.kind === 'audio';
+    if (!dash && !autoDash) return timeline;
+    // `video` with format `dash_video` and a `.mpd` path: the phone takes a `video` item and
+    // infers DASH from the path; the screen's fetchMediaInfo renders a `.mpd` in <dash-video>.
+    return {
+      mediaUrl: autoDashUrl(videoId), mediaType: 'video', format: 'dash_video',
+      ...(autoDash && (pick.auto || !dash) ? { qualitySource: 'auto-dash', ...(pick.auto ? { deliveredQuality: pick.id } : {}) } : {}),
+      ...timeline,
+    };
   }
 
   /**
@@ -364,7 +426,7 @@ export class YouTubeContentSource {
     if (item.metadata?.localFile) return { kind: 'found', url: item.mediaUrl, streamSessionId: null, deliveredQuality: 'source' };
     const source = this.#ladderSource(item);
     const ladder = source ? await source.getLadder?.(videoId) ?? null : null;
-    const pick = pickYouTubeRung(ladder, { quality, maxResolution: caps?.maxResolution ?? null });
+    const pick = pickYouTubeRung(ladder, { quality, maxResolution: caps?.maxResolution ?? null, autoDash: isAutoDash(item) });
     if (pick.kind === 'none') return { kind: 'not_found', reason: pick.reason };
     if (pick.kind === 'auto') {
       const url = item.mediaUrl?.kind === 'stream-proxy' ? proxyStreamUrl(item.mediaUrl.sourceUrl, item.mediaUrl.profile) : item.mediaUrl;
@@ -381,7 +443,7 @@ export class YouTubeContentSource {
     });
     this.#logger.info?.('youtube.stream.dash', {
       videoId, quality, maxResolution: caps?.maxResolution ?? null,
-      delivered: pick.kind === 'rung' ? pick.id : 'audio',
+      delivered: pick.kind === 'rung' ? pick.id : 'audio', autoDash: pick.auto === true,
       videoItag: pick.video?.itag ?? null, videoCodec: pick.video?.codec ?? null, audioItag: pick.audio?.itag ?? null,
     });
     return {

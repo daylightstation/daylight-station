@@ -25,7 +25,8 @@ function setup({ path = 'piped' } = {}) {
   const get = vi.fn(async () => ({ data: PIPED_STREAMS }));
   const piped = new YouTubeAdapter({ host: 'http://piped.invalid', httpClient: { get }, logger });
   // The yt-dlp path: Piped absent, yt-dlp's run (the fixture) and the stream heads faked.
-  const probe = vi.fn(async () => ({ ...YTDLP_INFO, url: pickPlayableFormat(YTDLP_INFO).url, protocol: 'https', formats: YTDLP_INFO.formats, isLive: false }));
+  const chosen = pickPlayableFormat(YTDLP_INFO);
+  const probe = vi.fn(async () => ({ ...YTDLP_INFO, url: chosen?.url ?? null, pick: chosen?.kind ?? null, protocol: 'https', formats: YTDLP_INFO.formats, isLive: false }));
   const ytdlpLookup = new YouTubeYtDlpLookup({ probe, fetchFn: async () => new Response(dashMp4Head(), { status: 206 }), logger });
   const youtube = path === 'piped'
     ? new YouTubeContentSource({ pipedAdapter: piped, logger })
@@ -58,9 +59,10 @@ describe('YouTube on the quality interface', () => {
   it('a play at a rung answers the neutral stream request, which serves that rung as DASH through the proxy', async () => {
     const { app } = setup();
     const play = await request(app).get(`/api/v1/play/youtube:${VID}?quality=720&session=viewer-one`).expect(200);
-    expect(play.body).toMatchObject({ quality: '720', mediaType: 'dash_video', format: 'dash_video' });
+    expect(play.body).toMatchObject({ quality: '720', mediaType: 'video', format: 'dash_video' });
+    expect(play.body.qualitySource).toBeUndefined();
     const media = new URL(play.body.mediaUrl, 'http://app.test');
-    expect(media.pathname).toBe(`/api/v1/stream/youtube:${VID}`);
+    expect(media.pathname).toBe(`/api/v1/stream/youtube:${VID}/manifest.mpd`);
     expect(media.searchParams.get('quality')).toBe('720');
 
     const stream = await request(app).get(media.pathname + media.search).expect(200);
@@ -91,12 +93,33 @@ describe('YouTube on the quality interface, resolved through yt-dlp', () => {
     const { app, probe } = setup({ path: 'ytdlp' });
     const play = await request(app).get(`/api/v1/play/youtube:${VID}`).expect(200);
     expect(play.body.qualityOptions.map((o) => o.id)).toEqual(['auto', '1080', '720', '480', '360', '240', 'audio']);
-    expect(play.body.metadata.strategy).toBe('ytdlp');
-    expect(play.body.mediaUrl).toMatch(/^\/api\/v1\/proxy\/stream\?src=/);
+    expect(play.body.metadata).toMatchObject({ strategy: 'ytdlp', autoDash: true });
+    // No muxed format: auto is a DASH rung, said as such.
+    expect(play.body).toMatchObject({ quality: 'auto', qualitySource: 'auto-dash', mediaType: 'video', format: 'dash_video' });
+    const media = new URL(play.body.mediaUrl, 'http://app.test');
+    expect(media.pathname).toBe(`/api/v1/stream/youtube:${VID}/manifest.mpd`);
+    const auto = await request(app).get(media.pathname + media.search).expect(200);
+    expect(auto.headers['x-delivered-quality']).toBe('720');
+    expect(auto.text).toContain('itag%3D298');
     const stream = await request(app).get(`/api/v1/stream/youtube:${VID}?quality=1080`).expect(200);
     expect(stream.headers['x-delivered-quality']).toBe('1080');
     expect(stream.text).toContain('itag%3D299');
     expect(stream.text).toContain('<SegmentBase indexRange="724-2223">');
     expect(probe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('auto DASH and a start position (resume, a hand-off)', () => {
+  it('the manifest is the whole video from 0, so the player seeks to any start itself', async () => {
+    const { app } = setup({ path: 'ytdlp' });
+    const play = await request(app).get(`/api/v1/play/youtube:${VID}?resume=false`).expect(200);
+    expect(play.body.contentTimeline).toMatchObject({ expectedEndSeconds: 754, rendererStartSeconds: 0, contentStartSeconds: 0 });
+    const media = new URL(play.body.mediaUrl, 'http://app.test');
+    expect(media.searchParams.get('start')).toBeNull();
+    // A start= (as a server resume would append) changes nothing in the manifest: it is not an offset stream.
+    const plain = await request(app).get(media.pathname).expect(200);
+    const started = await request(app).get(`${media.pathname}?start=300`).expect(200);
+    expect(started.text).toBe(plain.text);
+    expect(plain.text).toContain('mediaPresentationDuration="PT754S"');
   });
 });
