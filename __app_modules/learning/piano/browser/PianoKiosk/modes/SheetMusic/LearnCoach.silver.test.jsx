@@ -399,6 +399,49 @@ describe('Silver in LearnCoach', () => {
     expect(button('Practice Bronze')).toBeInTheDocument();
   });
 
+  describe('the held Gold day says why it is on Bronze practice (owner, 2026-12-10)', () => {
+    const word = () => document.querySelector('.piano-level-ladder__count strong').textContent;
+    const note = () => document.querySelector('.piano-level-ladder__note');
+    const held = () => {
+      const plan = planOf([seg('a', 0, 3)], { goldHoldOvernight: true });
+      const state = apply(null, plan, plan.tasks.find((t) => t.assist === 'none'), clean('s-a'), '2026-11-18');
+      return { plan, coach: { ...fakeCoach(plan, state, '2026-11-18'), dayKey: '2026-11-18' } };
+    };
+
+    it('touch: the footer reads "Bronze done · Gold tomorrow", and "Back to Gold" still goes to Gold', async () => {
+      const { plan, coach } = held();
+      render(<LearnCoach score={{ id: 'score', musicXml: '<x />' }} plan={plan} segment={plan.segments[0]} coach={coach} onBack={vi.fn()} onPassageChange={vi.fn()} />);
+      expect(word()).toBe('Bronze done · Gold tomorrow');
+      expect(note()).toBeNull();
+      await act(async () => { fireEvent.click(button('Back to Gold')); });
+      expect(h.lab.coachingTask.track).toBe('gold');
+      expect(word()).not.toMatch(/done/);
+    });
+
+    it('key-only: the footer names the menu key that goes to Gold now; the key does it, never during a take', async () => {
+      const { plan, coach } = held();
+      const strip = {};
+      const keys = { input: 'keyboard-only', canListen: false, menuOpen: false, choiceHint: (id) => (id === 'silver' ? 'hold the lowest and highest keys, then C5' : null),
+        publishStrip: (source, entry) => { if (entry) strip[source] = entry; else delete strip[source]; } };
+      render(<KeyboardOnlyContext.Provider value={keys}>
+        <LearnCoach score={{ id: 'score', musicXml: '<x />' }} plan={plan} segment={plan.segments[0]} coach={coach} onBack={vi.fn()} onPassageChange={vi.fn()} /></KeyboardOnlyContext.Provider>);
+      expect(h.lab.coachingTask).toMatchObject({ track: 'silver', skill: 'together' });
+      expect(word()).toBe('Bronze done · Gold tomorrow');
+      expect(note()).toHaveTextContent('Back to Gold: hold the lowest and highest keys, then C5');
+      const gold = () => strip.coach.actionsRef.current.silver;
+      expect(gold()).toMatchObject({ label: 'Back to Gold' });
+      // A take under way: the menu offers no move, and the footer does not promise one.
+      await act(async () => { h.lab.onStarted(); });
+      expect(gold()).toBeNull();
+      expect(note()).toBeNull();
+      await finish(clean('r1'));
+      expect(gold()).toMatchObject({ label: 'Back to Gold' });
+      await act(async () => { gold().onSelect(); });
+      expect(h.lab.coachingTask.track).toBe('gold');
+      expect(note()).toBeNull();
+    });
+  });
+
   describe('the evening a piece earns Silver: a passage held on its clean check opens Gold through it', () => {
     // kid1's piece: passage a got Silver on an older bar (its hands-together step and both one-hand beat steps earned on
     // earlier days, the rhythm step skipped); the piece got Silver today. With the overnight hold on, Gold is held until

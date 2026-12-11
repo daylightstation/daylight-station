@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { menuChoices, MENU_KEYS } from './officeMenu.js';
+import { menuChoices, menuChoiceHint, MENU_KEYS } from './officeMenu.js';
 import { noteName } from './officeKeys.js';
 
 const ids = (choices) => choices.map((choice) => choice.id);
@@ -37,5 +37,12 @@ describe('menuHold (the lowest + highest keys, held)', () => {
     const { menuHold } = await import('./officeMenu.js');
     expect(menuHold({ menuOpen: false })).toEqual({ action: 'open', ring: 'HOLD FOR THE MENU' });
     expect(menuHold({ menuOpen: true })).toEqual({ action: 'leave', ring: 'HOLD TO CLOSE SHEET MUSIC' });
+  });
+});
+
+describe('menuChoiceHint (a choice named on the drill, for a screen with no touch)', () => {
+  it('says how to open the menu and which key the choice is on', () => {
+    expect(menuChoiceHint('silver')).toBe('hold the lowest and highest keys, then C5');
+    expect(menuChoiceHint('nope')).toBeNull();
   });
 });

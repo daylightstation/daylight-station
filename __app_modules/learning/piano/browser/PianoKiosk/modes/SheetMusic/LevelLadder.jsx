@@ -19,14 +19,15 @@ const Earned = ({ item }) => (item.level === 'diamond' ? <GemIcon size="100%" co
 // `variant="word"` (the drill's coach rail, 2026-11-24): the rungs and the level's word only ("Bronze"), no count.
 // In the word variant only (2026-12-02, the ladder goes back a level): `back` / `forward` draw a solid chevron at the word's left
 // / right edge where a swipe goes somewhere, and a rung `rungLabel` names (with `onRung`) is its own button.
-export default function LevelLadder({ ladder, gemOffered = false, className = '', variant = 'count', back = false, forward = false, onRung = null, rungLabel = null }) {
+// `note` (word variant, the office screen): one quiet line under the word, how to move on where nothing can be pressed.
+export default function LevelLadder({ ladder, gemOffered = false, className = '', variant = 'count', back = false, forward = false, onRung = null, rungLabel = null, note = null }) {
   if (!ladder) return null;
   const gem = gemOffered && ladder.gemLevel;
   const word = variant === 'word';
   const labelOf = (item) => (word && onRung && rungLabel ? rungLabel(item.level, item) ?? null : null);
   // Read only through the group's label, unless a rung is a button of its own.
   const anyButton = ladder.levels.some((item) => labelOf(item));
-  return <div className={`piano-level-ladder${className ? ` ${className}` : ''}`} role="group" data-level={ladder.current} data-variant={variant}
+  return <div className={`piano-level-ladder${className ? ` ${className}` : ''}`} role="group" data-level={ladder.current} data-variant={variant} data-note={word && note ? '' : undefined}
     aria-label={`Levels for this piece: ${ladder.text}${gem ? ', earn a gem' : ''}`}>
     <ol className="piano-level-ladder__rungs" aria-hidden={anyButton ? undefined : 'true'}>
       {ladder.levels.map((item) => {
@@ -45,5 +46,6 @@ export default function LevelLadder({ ladder, gemOffered = false, className = ''
       {gem && <span>earn a gem</span>}
       {word && forward && <span className="piano-level-ladder__chevron" data-direction="forward" data-icon="chevron-right"><Icon name="chevron-right" /></span>}
     </p>
+    {word && note && <p className="piano-level-ladder__note">{note}</p>}
   </div>;
 }

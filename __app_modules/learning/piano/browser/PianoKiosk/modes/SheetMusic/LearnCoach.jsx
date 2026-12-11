@@ -13,6 +13,7 @@ import PassagePath from './PassagePath.jsx';
 import PassageBoard from './PassageBoard.jsx';
 import PassageCoin, { PassageTurn } from './PassageCoin.jsx';
 import LevelLadder from './LevelLadder.jsx';
+import { replayLadderWord } from './goldHold.js';
 import useCardSwipe from '../../desk/useCardSwipe.js';
 import { createPortal } from 'react-dom';
 import { playPassageChime } from './passageChime.js';
@@ -823,8 +824,20 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
   const notice = saveNotice || reviewBanner ? <>{saveNotice}{reviewBanner}</> : null;
   const coins = <PassagePath variant="rail" model={rail} flips={flips} flipDelayMs={verdictAt(ceremonyMs)} wave={Boolean(pieceDone)} boardOpen={Boolean(board)}
     onSelect={(passageId) => goToPassage(passageId, 'learn-rail')} onOpen={openFromPath} onOpenBoard={toggleBoard} />;
-  // While a unit's earlier practice is replayed, the ladder's word is that level (a passage's Bronze, a join's Silver).
-  const shownLadder = useMemo(() => (replaying && rail.ladder ? { ...rail.ladder, word: firstWord } : rail.ladder), [replaying, rail.ladder, firstWord]);
+  // While a unit's earlier practice is replayed, the ladder's word is that level (a passage's Bronze, a join's Silver), said
+  // done while Gold is held ("Bronze done · Gold tomorrow", owner 2026-12-10: the bare word read as a level still to do), or
+  // "again" when the child chose the replay.
+  const heldReplay = replaying && !replayKey && goldHeldToday;
+  const replayWord = replaying ? replayLadderWord({ word: firstWord, held: heldReplay, opensOn: coach.projection.goldOpensOn, dayKey: coach.dayKey }) : null;
+  const shownLadder = useMemo(() => (replayWord && rail.ladder ? { ...rail.ladder, word: replayWord } : rail.ladder), [replayWord, rail.ladder]);
+  // A take under way (begun, no result yet): no level move fires, from the menu either.
+  const takeUnderway = Boolean(run && !result && !moment);
+  // KEY-ONLY, THE WAY FORWARD SAID (owner, 2026-12-10): the office ladder has no chevrons or coins to press, so while a replay
+  // waits the footer names the menu choice that moves on ("Back to Gold: hold the lowest and highest keys, then C5"). The
+  // menu, not a bare key: no key the piece plays is ever a command (officeMenu.js), and it is not offered during a take.
+  const forwardHint = keyOnly && replaying && forwardMove && silverToggle === forwardMove && !takeUnderway && !celebrating
+    ? keyOnly.choiceHint?.('silver') ?? null : null;
+  const ladderNote = forwardHint ? `${forwardMove.label}: ${forwardHint}` : null;
   const swipe = useCardSwipe({ enabled: !keyOnly && ladderMoves, onSwipe: (side) => moveLadder(side === 'right' ? 'back' : 'forward', 'swipe') });
   // The unit's first coin goes back from the coach's task; while replaying, it and every rung above it go forward. Rungs are
   // read by this unit's certificates, not by the piece ladder's state (controller ruling, 2026-12-02): the first coin may be
@@ -840,7 +853,7 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
   // SAY IT ONCE, in the prompt slot (no banner, no new page space): the first ready of the coach's task on a certified unit.
   const readyHint = !keyOnly && ladderMoves && backMove && !hintSaid.current.has(task.key) ? `or tap ${firstWord} to practise it again` : null;
   const openBoardKey = (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleBoard(null); } };
-  const ladder = keyOnly ? <LevelLadder ladder={shownLadder} variant="word" />
+  const ladder = keyOnly ? <LevelLadder ladder={shownLadder} variant="word" note={ladderNote} />
     // A div, not a button: the unit's coins inside it are buttons of their own. A tap anywhere else on it opens the board.
     : <div role="button" tabIndex={0} ref={swipe.ref} className="piano-learn-coach__ladder" aria-expanded={Boolean(board)} aria-label={`All passages, ${rail.count?.label ?? ''}`.trim()}
       {...swipe.handlers} onClick={() => toggleBoard(null)} onKeyDown={openBoardKey}>
@@ -874,7 +887,7 @@ function CoachSession({ score, title, plan, segment, coach, measures = EMPTY_LIS
     previous: previousUnit && !busy ? { label: named('Previous', previousUnit), onSelect: () => goToPassage(previousUnit, 'office-strip') } : null,
     next: nextUnit && !busy ? { label: named('Next', nextUnit), onSelect: () => goToPassage(nextUnit, 'office-strip') } : null,
     retry: result && !busy && !ending && !onWin ? { onSelect: () => begin(result.task) } : null,
-    silver: busy || !silverToggle ? null : { label: silverToggle.label, onSelect: silverToggle.go },
+    silver: busy || takeUnderway || !silverToggle ? null : { label: silverToggle.label, onSelect: silverToggle.go },
     later: busy ? null : reviewTried ? { label: 'Skip check', onSelect: skipReview } : skippable ? { label: 'Skip rhythm', onSelect: skipRhythm } : rhythmStep && (task.depth ?? 0) === 0 ? null : canSetAside ? { label: 'Come back later', onSelect: comeBackLater } : null,
   });
 

@@ -115,12 +115,12 @@ describe('the drill\'s level ladder goes back a level', () => {
     expect(h.lab.coachingTask.track).toBe('gold');
   });
 
-  it('the ladder word reads the replayed level: a Gold-lap piece shows Gold, and Bronze while a passage replays', async () => {
+  it('the ladder word reads the replayed level: a Gold-lap piece shows Gold, and "Bronze again" while a passage replays by choice', async () => {
     goldWork();
     const word = () => ladder().querySelector('.piano-level-ladder__count strong').textContent;
     expect(word()).toBe('Gold');
     await act(async () => { swipe(60); });
-    expect(word()).toBe('Bronze');
+    expect(word()).toBe('Bronze again');
   });
 
   it('a tap still opens the board, and logs no swipe', async () => {
