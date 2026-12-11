@@ -1794,9 +1794,10 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       listUserIds: (id) => (configService.getHouseholdUsers(id) ?? [])
         .map((u) => (typeof u === 'string' ? u : (u?.username ?? u?.userId ?? u?.id))).filter(Boolean),
       getProfile: (userId) => userService.getProfile(userId),
-      // The phone method: approvals type `parent.presence` (approvers: subject,
-      // tier: high, grant: handoff, entitlement piano.adult-profile) in
-      // household/state-gates/approvals.yml. Without it no phone is offered.
+      // A parent's phone: approvals type `parent.presence` (approvers: subject,
+      // tier: high, grant: handoff, entitlement piano.parent-unlock) in
+      // household/state-gates/approvals.yml; the approval's subject is the
+      // approving parent. Without it no phone is offered.
       // approvalsModule is made below; these run only after boot.
       phone: {
         raise: ({ subjectId, deviceId }) => approvalsModule.raise({ type: PARENT_PRESENCE_APPROVAL_TYPE, subjectId, deviceId }),
@@ -1836,10 +1837,10 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     historyDir: () => configService.getHouseholdPath('history/approvals', householdId),
     timezone: () => configService.getHouseholdTimezone(householdId),
     scheduleEvery: (ms, task) => { const timer = setInterval(task, ms); timer.unref?.(); return () => clearInterval(timer); },
-    // A parent's biometric approval of their own presence at a kiosk goes to
-    // State Gates' parent presence, which checks it and opens the grant.
+    // A parent's biometric approval at a kiosk goes to State Gates' parent
+    // unlocks, which checks it and opens the kiosk's locked areas it was asked for.
     handoffs: {
-      'piano.adult-profile': (grant) => stateGatesModule.parentPresence?.phoneApproved(householdId, grant) ?? { ok: false, reason: 'not_wired' },
+      'piano.parent-unlock': (grant) => stateGatesModule.parentUnlocks?.phoneApproved(householdId, grant) ?? { ok: false, reason: 'not_wired' },
     },
     logger: rootLogger,
   });

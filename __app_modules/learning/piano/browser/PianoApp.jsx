@@ -15,6 +15,8 @@ import {
 import { resolvePianoConfig } from './PianoKiosk/pianoConfigModel.js';
 import { PianoMidiProvider, usePianoMidi, usePianoMidiNotes } from './PianoKiosk/PianoMidiContext.jsx';
 import { PianoUserProvider } from './PianoKiosk/PianoUserContext.jsx';
+import { ParentUnlockProvider, useParentUnlock } from './PianoKiosk/ParentUnlockContext.jsx';
+import ParentAreaGate from './PianoKiosk/ParentAreaGate.jsx';
 import { useOnParentLock } from './PianoKiosk/useOnParentLock.js';
 import { useInactivityReturn } from './PianoKiosk/useInactivityReturn.js';
 import { isThoughtfulRoute } from './PianoKiosk/thoughtfulRoutes.js';
@@ -133,9 +135,8 @@ export function KioskLaunchListener() {
     setPlaying(false);
     setVideoActive(false);
     sendPanic?.();
-    // A launch command naming a parent asks for the parent code like any other pick.
-    const go = () => openPianoCourseLesson({ courseId, lessonId, basePath, navigate });
-    if (setCurrentUser(learnerId, { then: go }) !== false) go();
+    setCurrentUser(learnerId);
+    openPianoCourseLesson({ courseId, lessonId, basePath, navigate });
   }, [basePath, navigate, sendPanic, setCurrentUser, setPlaying, setVideoActive]);
   useKioskLaunchCommand({ onPianoOpen, onPianoCourseOpen });
   return null;
@@ -181,17 +182,17 @@ function PianoShell() {
   const location = useLocation();
   const logger = useMemo(() => getLogger().child({ component: 'piano-app' }), []);
   const { playing, videoActive, playerLocks = [] } = usePianoPlayback();
-  const { users, currentUser, currentProfile, setCurrentUser, lockSeq = 0 } = usePianoUser();
+  const { users, currentUser, currentProfile, setCurrentUser } = usePianoUser();
   // Who is at the piano, on the tablet's fleet heartbeat (a mounted game
   // declares over this as 'game').
   useDeviceAudience(pianoAudience(currentProfile, 'lesson'));
   const [whoOpen, setWhoOpen] = useState(false);
-  // A parent pressed Lock: leave whatever is on screen (a game, a video; board
-  // games are saved as they go) and ask who is playing next.
+  // A parent pressed Lock: everything parent-locked closed again; leave
+  // whatever is on screen (a game; board games save as they go) for home.
+  const { lockSeq = 0 } = useParentUnlock() ?? {};
   useOnParentLock(lockSeq, () => {
-    logger.info('piano.parent-code.locked-to-picker', { pianoId, from: location.pathname });
+    logger.info('piano.parent-unlock.locked-home', { pianoId, from: location.pathname });
     navigate(basePath);
-    setWhoOpen(true);
   });
   const { fullscreen } = usePianoFullscreen();
   const curfewActive = usePianoCurfew(config.curfew);
@@ -304,7 +305,7 @@ function PianoShell() {
             <Route path="singalong/*" element={<Singalong />} />
             <Route path="music/*" element={<Music />} />
             <Route path="sheetmusic/*" element={<SheetMusic />} />
-            <Route path="games/*" element={<Games />} />
+            <Route path="games/*" element={<ParentAreaGate area="games"><Games /></ParentAreaGate>} />
             <Route path="exercises/*" element={<Exercises />} />
             <Route path="placement" element={<PianoChallengePlacement />} />
             {/* The old Training route kept working: bookmarks and the kiosk's
@@ -352,6 +353,7 @@ function ActivePiano({ pianoId: pianoIdProp, basePath: basePathProp }) {
           resolution and scales to fit whatever browser is looking. */}
       <PianoDesignScale width={config.display?.designWidth} height={config.display?.designHeight}>
       <PianoUserProvider pianoId={pianoId}>
+      <ParentUnlockProvider>
       <PianoMidiProvider preferredInputName={config.midi.preferredInputName}>
         <PianoShutdownGate>
         <PianoWakeLockProvider>
@@ -384,6 +386,7 @@ function ActivePiano({ pianoId: pianoIdProp, basePath: basePathProp }) {
         </PianoWakeLockProvider>
         </PianoShutdownGate>
       </PianoMidiProvider>
+      </ParentUnlockProvider>
       </PianoUserProvider>
       </PianoDesignScale>
     </ActivePianoProvider>

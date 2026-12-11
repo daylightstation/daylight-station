@@ -517,7 +517,24 @@
     color: var(--piano-muted);
     text-align: center;
   }
+  // With the way out: a parent can lift the curfew. The caption stands over the
+  // greyed wall with the unlock beside it, the one bright thing on the screen.
+  &__curfew {
+    display: flex; align-items: center; justify-content: center; gap: var(--sp-3, 0.75rem);
+  }
+  &__unlock {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    min-height: 3.25rem; padding: 0 1.25rem 0 0.9rem;
+    font: inherit; font-size: 1.15rem; font-weight: 800;
+    color: #1a1405; background: var(--piano-warn, #f0b429);
+    border: 1px solid var(--piano-warn, #f0b429); border-radius: var(--r-pill, 999px);
+    cursor: pointer; white-space: nowrap;
+    &:active { opacity: 0.85; }
+  }
 }
+
+// A parent-locked area while it asks: nothing of it is mounted (the pad is over it).
+.piano-area-locked { position: absolute; inset: 0; background: var(--piano-bg, #111); }
 
 // The one owed lesson, standing in for the whole tile wall: its picture, its
 // name and one way in. It fills the body the wall filled.

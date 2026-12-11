@@ -11,7 +11,7 @@ import { parseApprovalConfig } from '../../domain/RequestType.mjs';
 function presenceDocument(overrides = {}) {
   const document = configDocument();
   document.request_types['parent.presence'] = {
-    label: 'open your profile', entitlement: 'piano.adult-profile', grant: 'handoff',
+    label: 'open your profile', entitlement: 'piano.parent-unlock', grant: 'handoff',
     subjects: ['user_1', 'user_2'], requesters: ['piano'], approvers: 'subject', tier: 'high',
     expires_after: 'PT2M', limits: { open_per_subject: 1 }, deny_message: 'off',
     conditions: { default_terms: { minutes: 5 } },
@@ -29,7 +29,7 @@ function rig(extra = {}) {
   const wf = buildWorkflow({
     document: presenceDocument(),
     devices: { user_1: { device: ['phone'], biometric: ['phone'] }, user_2: { device: ['phone2'], biometric: ['phone2'] } },
-    handoffs: { 'piano.adult-profile': async (grant) => { handed.push(grant); return { ok: true }; } },
+    handoffs: { 'piano.parent-unlock': async (grant) => { handed.push(grant); return { ok: true }; } },
     ...extra,
   });
   return { ...wf, handed };

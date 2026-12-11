@@ -13,7 +13,7 @@ import {
   YamlStateGatesStateEngine,
   YamlStateGatesTransitionRepository,
 } from "./adapters/index.mjs";
-import { ParentPresenceByCode } from "./application/usecases/ParentPresenceByCode.mjs";
+import { ParentUnlocks } from "./application/usecases/ParentUnlocks.mjs";
 import { PARENT_CODE_PUBLISHER, PARENT_PHONE_PUBLISHER } from "./domain/index.mjs";
 import { createEntitlementsRouter, createStateGatesRouter } from "./api/state-gates.mjs";
 
@@ -63,12 +63,12 @@ export async function createStateGatesModule({
   // Cursors older than compactedThrough get the 410 the design already handles.
   journalRetention = { maxEntries: 500, maxAgeMs: 7 * 24 * 60 * 60 * 1000 },
   retryPolicy: retryPolicyInput = {},
-  // The parent code as a parent-presence method: `{loadSecret(householdId),
-  // listUserIds(householdId), getProfile(userId)}`. Absent, the routes are not
-  // mounted (the `parent-code` publisher is still declared, and nothing can
-  // assert it). Its optional `phone: {raise({subjectId, deviceId}),
-  // devicesFor(subjectId)}` adds the phone method (approvals' self-approved,
-  // biometric, handoff type), with enrolments kept in
+  // Parent-locked kiosk areas (ParentUnlocks): `{loadSecret(householdId),
+  // listUserIds(householdId), getProfile(userId)}` for the household parent
+  // code. Absent, the routes are not mounted (the publishers are still
+  // declared, and nothing can assert them). Its optional `phone:
+  // {raise({subjectId, deviceId}), devicesFor(userId)}` adds a parent's phone
+  // (approvals' self-approved, biometric, handoff type), with enrolments kept in
   // household/state/state-gates/parent-phones.yml.
   parentCode = null,
 }) {
@@ -93,10 +93,10 @@ export async function createStateGatesModule({
   });
   // A YAML publisher declaration cannot authorize itself. Only fixed
   // composition-owned principals can enter through authenticated ingress.
-  // The parent-code publisher's principal is made here and never leaves: only
-  // ParentPresenceByCode, after a right code, can assert through it. It is
-  // always declared, so the installed policy activates even where the code
-  // is not wired (nothing can then assert it, and the gate stays closed).
+  // The parent-code and parent-phone principals are made here and never leave:
+  // only ParentUnlocks, after a right code or a verified phone approval, can
+  // assert through them. Always declared, so the installed policy activates
+  // even where neither is wired (nothing can then assert, and the areas stay locked).
   const parentCodePrincipal = Object.freeze({ service: 'state-gates-parent-code' });
   const parentPhonePrincipal = Object.freeze({ service: 'state-gates-parent-phone' });
   const principals = { ...producerPrincipals, [PARENT_CODE_PUBLISHER]: parentCodePrincipal, [PARENT_PHONE_PUBLISHER]: parentPhonePrincipal };
@@ -248,15 +248,14 @@ export async function createStateGatesModule({
     retractAssertion: operations.retractAssertion,
     resolvePublisher: principal => Object.entries(principals).find(([, fixedPrincipal]) => fixedPrincipal === principal)?.[0] ?? null,
   });
-  const parentPresence = parentCode ? new ParentPresenceByCode({
+  const parentUnlocks = parentCode ? new ParentUnlocks({
     verifier: new TotpParentCodeVerifier({ loadSecret: parentCode.loadSecret }),
     directory: new ProfileParentDirectory({ listUserIds: parentCode.listUserIds, getProfile: parentCode.getProfile }),
-    observe: (id, assertion) => ingress.observe(id, parentCodePrincipal, assertion),
+    observe: (id, method, assertion) => ingress.observe(id, method === 'phone' ? parentPhonePrincipal : parentCodePrincipal, assertion),
     ...(parentCode.phone ? {
       phone: parentCode.phone,
       enrolments: new YamlParentPhoneEnrolments({ path: id => `${configService.getHouseholdPath('state/state-gates/parent-phones', id)}.yml` }),
     } : {}),
-    observePhone: (id, assertion) => ingress.observe(id, parentPhonePrincipal, assertion),
     now: () => clock.now(),
     logger: moduleLogger,
   }) : null;
@@ -280,8 +279,8 @@ export async function createStateGatesModule({
   return {
     container,
     ingress,
-    parentPresence,
-    stateGatesRouter: createStateGatesRouter({ operations, actorFromRequest, parentPresence }),
+    parentUnlocks,
+    stateGatesRouter: createStateGatesRouter({ operations, actorFromRequest, parentUnlocks }),
     entitlementsRouter: createEntitlementsRouter({ operations }),
     administrationOperations: operations,
     actorFromRequest,

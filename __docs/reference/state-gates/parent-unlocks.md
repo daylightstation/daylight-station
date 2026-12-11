@@ -1,0 +1,79 @@
+# Parent-locked areas on the shared piano kiosk
+
+Choosing a profile on the piano kiosk is free: anyone can pick anyone, parents included, and
+the pick persists like any other. Some *areas* are parent-locked instead. A parent unlocks an
+area for whoever is selected, with the household parent code or by approving on their own
+phone, and State Gates decides through entitlements.
+
+| Area | Who it applies to | Entitlement | Gate |
+|---|---|---|---|
+| `games` | A parent profile's Games (a child's Games stay on schoolwork, `piano.games`) | `piano.parent-games` | `parent.games-unlocked` |
+| `curfew` | The evening curfew, for whoever is selected, child or parent | `piano.curfew-lift` | `parent.curfew-lifted` |
+
+Lifting the curfew for a child opens their tiles and cards again; it never bypasses their
+schoolwork gate. Everything else on a parent profile (courses, music, sheet music, studio,
+composer, playalong, exercises) needs no code.
+
+## The gate
+
+| Piece | Id | Meaning |
+|---|---|---|
+| Publishers | `parent-code`, `parent-phone` | Made inside State Gates composition; only `ParentUnlocks` holds their principals |
+| Claim types | `parent-unlock.games`, `parent-unlock.curfew` | Boolean, subject `learner` (the selected user), period `interval`, accepted from both publishers |
+| Period | `parent-unlock:<deviceId>` | One per kiosk, `startsAt: 0, endsAt: null`; the assertion's `validUntil` ends it |
+| Gates | `parent.games-unlocked`, `parent.curfew-lifted` | `any` of the area's claim from either publisher |
+| Entitlements | `piano.parent-games`, `piano.curfew-lift` | `fail_closed` |
+
+One unlock per kiosk, for one user: a parent's unlock opens `games` and `curfew`, anyone
+else's `curfew` only. It lasts five minutes, renewed while the kiosk is used, never past an
+hour. Lock (`false` on every area, both publishers) comes from the kiosk's Lock button, five
+minutes without a touch, key or note, choosing another user, or a new unlock for another user.
+
+## Who proves it
+
+The selected user may be a child, so the proof is about a parent being at the kiosk, not about
+the selected profile.
+
+- **The code** is the household's one parent code, the same TOTP the household tablet's padlock
+  takes (RFC 6238, SHA-1, 30 s, 6 digits, one step of drift either side). It proves "a parent is
+  here", not which one: the claim carries evidence `parent-code:totp` and no actor. The secret is
+  the daylight-android household auth's `placeholders.tablet_totp_secret`, read on each check and
+  never returned or logged, nor the code. A used step never counts again. Three wrong codes in a
+  row are free, then every code (every kiosk) is refused for 30 s, 1, 2, 4 minutes, at most an
+  hour. Attempts run one at a time. A restart forgets the lockout run and the open unlocks.
+- **The phone** names the parent. The kiosk asks a chosen parent (`approverId`); the approvals
+  request's subject is that parent, so only they can decide it, with the device-trust biometric
+  key, on a phone they enrolled. The request records the kiosk, the selected user and the areas,
+  works once and expires with the approval.
+
+A parent is a household member whose profile has `type: owner` or a `parent`/`guardian` role.
+
+| Call | Answers |
+|---|---|
+| `GET /api/v1/state-gates/parent-unlock` | `{parents, configured, idleMs, lockedOutUntil, phones: {parentId: ready\|setup\|none}}` |
+| `POST /api/v1/state-gates/parent-unlock {subjectId, deviceId, areas, code}` | `{ok: true, validUntil, areas}`, `{ok: false, reason: wrong\|locked, lockedOutUntil?}`; 403 `NOT_A_MEMBER`, `NOT_A_PARENT` (`games` for a non-parent); 503 `PARENT_CODE_UNAVAILABLE` |
+| `POST .../parent-unlock/renew {deviceId}` | Extends the kiosk's unlock; `{ok: false, reason: expired}` otherwise |
+| `POST .../parent-unlock/lock {deviceId, subjectId?, areas?, reason?}` | Publishes `false` for everything open (and what the kiosk names, for a server that restarted) |
+| `POST .../parent-unlock/phone {subjectId, deviceId, areas, approverId, enrol?}` | `{ok: true, requestId, expiresAt}` or `{ok: false, reason: not-enrolled\|already-open\|limit}`; enrol without a right code on that kiosk in the last 2 minutes is 403 `CODE_FIRST` |
+| `GET .../parent-unlock/phone/:requestId?deviceId=` | `{state: pending\|open\|refused\|expired}`, only to the kiosk that asked |
+
+Logs: `state-gates.parent-unlock.{opened, wrong, refused-locked, not-configured, locked, phone-asked, phone-refused, phone-enrolled, ...}`.
+
+## The phone
+
+Approvals type `parent.presence` in `household/state-gates/approvals.yml`: `approvers: subject`,
+`tier: high` (the biometric key), `grant: handoff`, entitlement `piano.parent-unlock`. The
+backend hands a verified decision to `ParentUnlocks.phoneApproved`, which checks the request is
+its own, pending, in time, for that kiosk, decided by the asked parent with the biometric key on
+an enrolled phone and key. Enrolments live in `household/state/state-gates/parent-phones.yml`;
+a parent enrols by turning on "Set up my phone" on the pad, entering the code, and approving the
+request that follows on their phone. Without the approvals type no phone is offered.
+
+## The kiosk
+
+`ParentUnlockProvider` (inside the piano user provider) holds the unlock in memory (a reload
+locks) and draws the pad. `ParentAreaGate` wraps the Games route element, which covers every way
+in: the tile, a home shortcut, a deep link or launch command, a reload inside a game, and
+choosing a parent while already in Games. Locked, nothing of the area is mounted; Cancel goes
+home. Under curfew the home caption carries a "Parent unlock" button. Lock is drawn only while
+something is unlocked; it locks everything and goes home. Idle re-locks in place.
