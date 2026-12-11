@@ -132,6 +132,8 @@ final class QueueState {
             // An episode's place in its series, so a restored queue keeps its series line.
             SeriesLine series = NodeItems.series(m);
             if (series != null) t.put(SeriesLine.EXTRA, series.json());
+            String context = NodeItems.context(m).encode();
+            if (!context.isEmpty()) t.put(ShowContext.EXTRA, context);
             return t;
         }
 
@@ -149,6 +151,7 @@ final class QueueState {
             TextFields.read(t, track);
             SeriesLine series = SeriesLine.parse(t.optString(SeriesLine.EXTRA, ""));
             track.series = series == null ? "" : series.json();
+            track.context = ShowContext.decode(t.optString(ShowContext.EXTRA, "")).encode();
             List<TrackAnswer.Track> one = new ArrayList<>();
             one.add(track);
             return NodeItems.tracks(one).get(0);

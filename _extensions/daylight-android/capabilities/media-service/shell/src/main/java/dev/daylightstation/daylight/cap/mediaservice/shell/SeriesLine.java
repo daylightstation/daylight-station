@@ -66,10 +66,16 @@ final class SeriesLine {
 
     /** "Episode 2 of 31 · Talking With Kids", "Episode 12 of 36 · Season 2", "Episode 3". */
     String line() {
-        String place = "Episode " + episode + (episodes > 0 ? " of " + episodes : "");
+        String place = place();
         String s = seasonWords();
         return s.isEmpty() ? place : place + DOT + s;
     }
+
+    /** The place alone: "Episode 2 of 31" (Now playing draws it in the accent). */
+    String place() { return "Episode " + episode + (episodes > 0 ? " of " + episodes : ""); }
+
+    /** The season as the line says it ("Talking With Kids", "Season 2"), or "" when the line names none. */
+    String season() { return seasonWords(); }
 
     /** The line, then the series' name ({@code by}) unless the line already ends with it. */
     String withBy(String by) {

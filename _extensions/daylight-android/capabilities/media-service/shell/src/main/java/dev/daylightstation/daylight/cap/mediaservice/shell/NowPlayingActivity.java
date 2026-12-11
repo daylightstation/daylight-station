@@ -236,6 +236,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private SeriesLine namesSeries;
     /** The playing item's own artist: the session shows an episode's series line in its artist field. */
     private String namesBy = "";
+    /** The playing item's show and season: this phone's from its item, a screen's from its snapshot. */
+    private ShowContext namesContext = ShowContext.NONE;
     /** The current chapter's title, the long-form title line ("" without chapters). */
     private String chapterName = "";
     /** Whether the by-line sits under the album line (a book) rather than above the title. */
@@ -2975,19 +2977,24 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // An idle screen: the header already says Ready and the panel is the invitation; no title line.
         title.setVisibility(bareDeck && idleScreen ? View.GONE : View.VISIBLE);
         title.setTextColor(hasItem ? theme.ink : theme.inkMuted);
-        renderContext(hasItem);
         if (hasItem) {
             namesMeta = meta;
             MediaItem own = c == null ? null : c.getCurrentMediaItem();
-            namesSeries = own == null || remote() ? null : NodeItems.series(own);
-            namesBy = own == null || own.mediaMetadata.artist == null ? "" : own.mediaMetadata.artist.toString();
+            // The same context block on this phone and on a screen (the screen's snapshot carries the series block).
+            namesSeries = own == null ? null : NodeItems.series(own);
+            namesContext = remote() ? remoteContext : NodeItems.context(own);
+            // A screen's player names the screen as the artist: that is the header's job, never a by-line.
+            namesBy = own == null || own.mediaMetadata.artist == null || remote() ? "" : own.mediaMetadata.artist.toString();
             renderNames();
         } else {
             namesMeta = null;
+            namesContext = ShowContext.NONE;
+            alignNames(false);
             setNameLine(offScreen ? targetName + " is off" : "Nothing playing");
             show(artistLine, null);
             show(albumLine, null);
         }
+        renderContext(hasItem);
 
         String line;
         if (!volumeLine.isEmpty()) line = volumeLine;
@@ -3207,10 +3214,18 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // An episode: the series line ("Episode 2 of 31 · Talking With Kids") where the album would be, the
         // series under it. Both from the item: the session's artist carries the series line for the lock screen.
         SeriesLine series = namesSeries;
-        if (series != null) {
-            album = series.line();
-            by = series.title.isEmpty() ? namesBy : series.title;
+        ContextBlock block = ContextBlock.of(series, namesContext, by);
+        if (block.episode()) {
+            // An episode, here or on a screen (the approved frame): the course over the title, then the place in the
+            // accent and its season after it. Start-aligned, with the season and show chips under it (renderContext).
+            alignNames(true);
+            placeByLine(false);
+            setNameLine(name == null ? "" : name);
+            show(artistLine, block.course);
+            show(albumLine, placeLine(block));
+            return;
         }
+        alignNames(false);
         TitleLines l = TitleLines.of(book, book ? chapterName : "", name == null ? "" : name.toString(),
                 album, by, y == null ? 0 : y);
         placeByLine(book);
@@ -3220,6 +3235,26 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // A book whose part and book share a name shows no book line, but keeps its place: the
         // Starting frame reserved it, and collapsing it when the item landed moved the cover
         // and every line under it (2026-11-27, Inferno).
+    }
+
+    /** "Episode 10 of 31 · How to Talk to Kids", the place in the accent. */
+    private CharSequence placeLine(ContextBlock b) {
+        if (b.place.isEmpty()) return b.detail;
+        android.text.SpannableStringBuilder line = new android.text.SpannableStringBuilder(b.place);
+        line.setSpan(new android.text.style.ForegroundColorSpan(theme.primary), 0, b.place.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (!b.detail.isEmpty()) line.append(" · ").append(b.detail);
+        return line;
+    }
+
+    /** Whether the name lines are an episode's context block (start-aligned) or a sleeve's (centred). */
+    private boolean namesAtStart;
+
+    private void alignNames(boolean start) {
+        if (namesAtStart == start) return;
+        namesAtStart = start;
+        int g = start ? Gravity.START : Gravity.CENTER_HORIZONTAL;
+        for (TextView t : new TextView[] { artistLine, title, albumLine }) t.setGravity(g);
+        if (contextRow != null) contextRow.setGravity(start ? Gravity.START | Gravity.CENTER_VERTICAL : Gravity.CENTER);
     }
 
     /** The title, set only when it changed (a reset restarts the marquee). */
@@ -6724,50 +6759,75 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         want.addView(shuffleButton, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
     }
 
-    /** Under the names on a screen: View season · View show for the item playing there (ShowContext). */
+    /** Under the names, here and on a screen: a chip for the season and one for the show, each by its name (ContextBlock). */
     private LinearLayout contextRow;
     private TextView viewSeason, viewShow;
 
     private LinearLayout buildContextRow() {
         contextRow = new LinearLayout(this);
         contextRow.setGravity(Gravity.CENTER);
-        viewSeason = dev.daylightstation.daylight.shellkit.Buttons.text(this, "View season");
-        viewShow = dev.daylightstation.daylight.shellkit.Buttons.text(this, "View show");
-        viewSeason.setOnClickListener(v -> openContext(true));
-        viewShow.setOnClickListener(v -> openContext(false));
+        viewSeason = contextChip(true);
+        viewShow = contextChip(false);
         UiTelemetry.tag(viewSeason, "player.view-season");
         UiTelemetry.tag(viewShow, "player.view-show");
-        contextRow.addView(viewSeason, new LinearLayout.LayoutParams(-2, -2));
-        contextRow.addView(viewShow, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams seasonLp = new LinearLayout.LayoutParams(-2, dp(48));
+        LinearLayout.LayoutParams showLp = new LinearLayout.LayoutParams(-2, dp(48));
+        showLp.setMarginStart(dp(Space.S));
+        contextRow.addView(viewSeason, seasonLp);
+        contextRow.addView(viewShow, showLp);
         contextRow.setVisibility(View.GONE);
         return contextRow;
     }
 
+    /** One chip: a 48 dp touch target, its rounded fill drawn inset to a 32 dp pill (applyTheme paints it in renderContext). */
+    private TextView contextChip(boolean season) {
+        TextView chip = new TextView(this);
+        chip.setGravity(Gravity.CENTER);
+        chip.setMaxLines(1);
+        chip.setEllipsize(TextUtils.TruncateAt.END);
+        chip.setPadding(dp(Space.M), 0, dp(Space.M), 0);
+        chip.setOnClickListener(v -> openContext(season));
+        return chip;
+    }
+
     /**
-     * View season and View show: on a screen, for the item playing there, each only when the screen's snapshot
-     * names that id (a button that could open nothing is never drawn), whatever queue the screen was started with.
+     * The season and show chips: on this phone and on a screen, for the item playing there, each only when the item
+     * names that level's id (a chip that could open nothing is never drawn), whatever queue it was started with.
      */
     private void renderContext(boolean hasItem) {
         if (contextRow == null) return;
-        ShowContext ctx = remoteContext;
-        boolean on = hasItem && remote() && deviceKind() == DeviceSurface.Kind.SCREEN && (ctx.hasSeason() || ctx.hasShow());
+        ContextBlock block = ContextBlock.of(namesSeries, namesContext, "");
+        boolean on = hasItem && namesMeta != null && (block.seasonChip != null || block.showChip != null);
         contextRow.setVisibility(on ? View.VISIBLE : View.GONE);
         if (!on) return;
-        viewSeason.setVisibility(ctx.hasSeason() ? View.VISIBLE : View.GONE);
-        viewShow.setVisibility(ctx.hasShow() ? View.VISIBLE : View.GONE);
-        viewSeason.setContentDescription(ctx.seasonTitle.isEmpty() ? "View season" : "View " + ctx.seasonTitle);
-        viewShow.setContentDescription(ctx.showTitle.isEmpty() ? "View show" : "View " + ctx.showTitle);
-        for (TextView b : new TextView[] { viewSeason, viewShow }) theme.style(b, Type.LABEL, theme.ink, true);
+        chip(viewSeason, block.seasonChip, namesContext.seasonTitle);
+        chip(viewShow, block.showChip, namesContext.showTitle);
     }
 
-    /** Opens the season's or the show's page, scoped to this screen: its Play and Shuffle play there. */
+    private void chip(TextView v, String words, String name) {
+        v.setVisibility(words == null ? View.GONE : View.VISIBLE);
+        if (words == null) return;
+        if (!words.contentEquals(v.getText())) v.setText(words);
+        v.setContentDescription("Open " + (name == null || name.isEmpty() ? words.replace(ContextBlock.CHEVRON, "") : name));
+        theme.style(v, Type.LABEL, theme.ink, false);
+        android.graphics.drawable.InsetDrawable pill = new android.graphics.drawable.InsetDrawable(
+                DaylightTheme.round(theme.surfaceVariant, dp(16)), 0, dp(8), 0, dp(8));
+        v.setBackground(theme.pressable(pill));
+    }
+
+    /**
+     * Opens the season's or the show's page. On a screen it is scoped to the screen (its Play and Shuffle play
+     * there); on this phone it is the library's own page. Playback goes on either way.
+     */
     private void openContext(boolean season) {
-        ShowContext ctx = remoteContext;
+        ShowContext ctx = namesContext;
         String id = season ? ctx.seasonId : ctx.showId;
-        if (id.isEmpty() || !remote()) return;
-        note("player.view-context", "level", season ? "season" : "show");
-        BrowseActivity.openOn(this, ShowContext.page(id), season ? "season" : "show",
-                season ? ctx.seasonTitle : ctx.showTitle, season ? ctx.showTitle : "", target, targetName);
+        if (id.isEmpty()) return;
+        String name = season ? ctx.seasonTitle : ctx.showTitle;
+        note("player.view-context", "level", season ? "season" : "show", "target", remote() ? "screen" : "local");
+        if (remote()) BrowseActivity.openOn(this, ShowContext.page(id), season ? "season" : "show",
+                name, season ? ctx.showTitle : "", target, targetName);
+        else BrowseActivity.open(this, "level", ShowContext.page(id), season ? "season" : "show", name, season ? ctx.showTitle : "", "");
     }
 
     /** Shuffle's place and state for what is loaded now (ShuffleControl). */

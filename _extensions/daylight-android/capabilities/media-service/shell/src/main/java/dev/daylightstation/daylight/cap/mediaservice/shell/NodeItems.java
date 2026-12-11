@@ -130,6 +130,12 @@ final class NodeItems {
         return SeriesLine.parse(meta.extras.getString(SeriesLine.EXTRA));
     }
 
+    /** An episode's show and season, as its item carries them (ShowContext.EXTRA); NONE for anything else. */
+    static ShowContext context(MediaItem item) {
+        if (item == null || item.mediaMetadata.extras == null) return ShowContext.NONE;
+        return ShowContext.decode(item.mediaMetadata.extras.getString(ShowContext.EXTRA));
+    }
+
     static String listId(MediaItem item) {
         if (item == null || item.mediaMetadata.extras == null) return "";
         String id = item.mediaMetadata.extras.getString(EXTRA_LIST_ID);
@@ -258,6 +264,8 @@ final class NodeItems {
         if (t.lastPlayedAtMs > 0) x.put(EXTRA_LAST_PLAYED_AT, t.lastPlayedAtMs);
         // An episode's place in its series: every surface's series line (spec S6).
         if (!t.series.isEmpty()) x.put(SeriesLine.EXTRA, t.series);
+        // Its show and season: Now playing's chips open them.
+        if (!t.context.isEmpty()) x.put(ShowContext.EXTRA, t.context);
         return x;
     }
 

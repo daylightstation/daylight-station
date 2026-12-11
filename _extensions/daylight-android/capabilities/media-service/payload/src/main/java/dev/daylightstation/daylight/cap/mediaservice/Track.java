@@ -50,6 +50,8 @@ final class Track {
      * else. The shell's series line is made of it (spec S6).
      */
     JSONObject series;
+    /** An episode's show and season ({@link Series#context}: showId, seasonId and their titles), or null. */
+    JSONObject context;
     /** The quality ids home announced for it, in its order ("auto", "720", …, "audio"); empty when it said none. */
     java.util.List<String> qualityOptions = java.util.Collections.emptyList();
     /**
@@ -89,6 +91,7 @@ final class Track {
         t.shareJob = shareJob;
         t.lastPlayedAtMs = lastPlayedAtMs;
         t.series = series;
+        t.context = context;
         t.qualityOptions = qualityOptions;
         t.audioFormat = audioFormat;
         return t;
@@ -107,6 +110,7 @@ final class Track {
         t.shareJob = shareJob;
         t.lastPlayedAtMs = lastPlayedAtMs;
         t.series = series;
+        t.context = context;
         t.qualityOptions = qualityOptions;
         t.audioFormat = audioFormat;
         return t;
@@ -219,6 +223,7 @@ final class Track {
         if (!shareJob.isEmpty()) o.put("shareJob", shareJob);
         if (lastPlayedAtMs > 0) o.put("lastPlayedAtMs", lastPlayedAtMs);
         if (series != null) o.put("series", series);
+        if (context != null) o.put("context", context);
         // A neutral stream request: the shell names a stream session on it and releases it on leave (spec S4).
         if (StreamUrls.isStreamRequest(url)) o.put("streamRequest", true);
         if (!qualityRequest.isEmpty()) {

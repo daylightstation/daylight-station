@@ -92,6 +92,18 @@ describe('normalizePlayableItem', () => {
     expect(normalizePlayableItem({ id: 'plex:1', format: 'audio', parentTitle: 'An Album' })).not.toHaveProperty('showId');
   });
 
+  it("an episode publishes its place in its series from the /play answer, its metadata, or the hint", () => {
+    const series = { title: 'Sample Course', season: { number: 2, title: 'Second Unit', of: 3 }, episode: { number: 4, of: 12 } };
+    const fromPlay = normalizePlayableItem({ id: 'plex:1', format: 'hls_video', title: 'Lesson', series });
+    expect(fromPlay.series).toEqual(series);
+    expect(validatePlayableItem(fromPlay).valid).toBe(true);
+    expect(normalizePlayableItem({ id: 'plex:1', metadata: { series } }).series).toEqual(series);
+    expect(normalizePlayableItem({ id: 'plex:1' }, { series }).series).toEqual(series);
+    // No episode number: nothing to say, nothing published.
+    expect(normalizePlayableItem({ id: 'plex:1', series: { title: 'x', episode: {} } })).not.toHaveProperty('series');
+    expect(normalizePlayableItem({ id: 'plex:1', format: 'audio' })).not.toHaveProperty('series');
+  });
+
   it('maps mediaType to a known format and keeps valid formats', () => {
     expect(normalizePlayableItem({ id: 'x', mediaType: 'audio' }).format).toBe('audio');
     expect(normalizePlayableItem({ id: 'x', format: 'readalong' }).format).toBe('readalong');
@@ -134,6 +146,16 @@ describe('createPlayerSessionBridge', () => {
     expect(registry.getCurrent().queueController.getCurrentItem()).toMatchObject({
       contentId: 'plex:266151', showId: 'plex:59493', seasonId: 'plex:59494', showTitle: 'Bluey (2018)', seasonTitle: 'Season 1',
     });
+    bridge.stop();
+  });
+
+  it("a currentItem takes its episode's series block from the queue entry when the media info has none", () => {
+    const series = { title: 'Sample Course', episode: { number: 3, of: 9 } };
+    const meta = { contentId: 'plex:266151', format: 'hls_video', title: 'Lesson' };
+    const queueSnapshot = { currentIndex: 0, upNextCount: 0, items: [{ queueItemId: 'g1', contentId: 'plex:266151', series }] };
+    const bridge = startBridge(() => makeHandle({ meta, queueSnapshot }));
+    vi.advanceTimersByTime(1000);
+    expect(registry.getCurrent().queueController.getCurrentItem().series).toEqual(series);
     bridge.stop();
   });
 

@@ -421,11 +421,14 @@ final class ScreenPlayer extends SimpleBasePlayer {
                 // a compared field nothing draws makes it a change.
                 meta.setStation(upgradeStamp(e.share));
             }
+            // Its place in its series (currentItem.series): the remote's context block says it as the phone does.
+            if (!e.series.isEmpty()) extras.putString(SeriesLine.EXTRA, e.series);
             meta.setExtras(extras);
         } else {
             // A text item carries its kind (and a talk its picture) as the phone's own queue does: Now playing shows
             // its text following the screen, and the preloader warms that text (spec 7.7).
             java.util.Map<String, Object> text = textExtras(e);
+            if (!e.series.isEmpty()) text.put(SeriesLine.EXTRA, e.series);
             if (!text.isEmpty()) {
                 android.os.Bundle extras = new android.os.Bundle();
                 for (java.util.Map.Entry<String, Object> x : text.entrySet()) {

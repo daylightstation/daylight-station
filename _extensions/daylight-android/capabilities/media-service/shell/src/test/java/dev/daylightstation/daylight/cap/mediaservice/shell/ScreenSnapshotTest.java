@@ -192,4 +192,16 @@ public class ScreenSnapshotTest {
                 + "\"currentItem\":{\"contentId\":\"plex:1\",\"title\":\"A\"},\"position\":1,\"config\":{\"playbackRate\":1}}}"));
         assertFalse(film.rateLocked);
     }
+
+    /** The screen's current item carries its place in its series (currentItem.series): the remote says it as the phone does. */
+    @Test public void theCurrentItemsSeriesBlockIsKept() throws Exception {
+        ScreenSnapshot s = ScreenSnapshot.parse(new JSONObject("{\"ok\":true,\"status\":200,\"snapshot\":{\"state\":\"playing\","
+                + "\"currentItem\":{\"contentId\":\"plex:11\",\"title\":\"Lesson\",\"format\":\"hls_video\","
+                + "\"series\":{\"title\":\"Sample Courses\",\"season\":{\"number\":5,\"title\":\"Talking With Kids\"},\"episode\":{\"number\":11,\"of\":31}}},"
+                + "\"queue\":{\"items\":[{\"queueItemId\":\"q1\",\"contentId\":\"plex:11\"},{\"queueItemId\":\"q2\",\"contentId\":\"plex:12\"}],\"currentIndex\":0}}}"));
+        SeriesLine line = SeriesLine.parse(s.currentEntry().series);
+        assertEquals("Episode 11 of 31 · Talking With Kids", line.line());
+        assertEquals("Sample Courses", line.title);
+        assertEquals("the next item says nothing it was not told", "", s.entries.get(1).series);
+    }
 }
