@@ -252,7 +252,14 @@ export function registerTextCatalogSources(registry, config, mediaProgressMemory
       logger: manifestLogger,
       // readalong:talks/<id> is the talk:<id> item (spec B7). Looked up per call, so the
       // order local-content is registered in does not matter.
-      resolveTalk: (localId) => registry.get('local-content')?.getItem(`talk:${localId}`) ?? null
+      // The talk carries the talks collection's declared kind and terms (media kinds spec).
+      resolveTalk: async (localId) => {
+        const talk = (await registry.get('local-content')?.getItem(`talk:${localId}`)) ?? null;
+        if (!talk) return talk;
+        const { artShape, ...media } = readalong.collectionMedia('talks');
+        if (!Object.keys(media).length) return talk;
+        return Object.assign(Object.create(Object.getPrototypeOf(talk)), talk, { metadata: { ...(talk.metadata || {}), ...media } });
+      }
     });
     checkManifestsOnce(readalong, manifestLogger);
     registry.register(readalong, { category: readalongManifest.capability, provider: readalongManifest.provider });

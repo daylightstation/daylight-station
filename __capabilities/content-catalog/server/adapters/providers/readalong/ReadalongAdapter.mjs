@@ -245,11 +245,7 @@ export class ReadalongAdapter {
     let itemPath = rest.join('/');
     // One talk id (spec B7): a readalong talk is the talk: item and its mp4 stream.
     if (collection === 'talks' && itemPath) {
-      const talk = this.resolveTalk ? ((await this.resolveTalk(itemPath)) ?? null) : null;
-      // The talks collection still says what it is (its manifest's kind and terms).
-      const media = talk ? manifestMediaFacts(this._loadManifest('talks')) : {};
-      if (!talk || !Object.keys(media).length) return talk;
-      return Object.assign(Object.create(Object.getPrototypeOf(talk)), talk, { metadata: { ...(talk.metadata || {}), ...media } });
+      return this.resolveTalk ? ((await this.resolveTalk(itemPath)) ?? null) : null;
     }
     const collectionPath = path.join(this.dataPath, collection);
     const mediaCollectionPath = path.join(this._getMediaBasePath(collection), collection);
