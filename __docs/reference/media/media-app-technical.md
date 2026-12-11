@@ -3887,6 +3887,33 @@ See §6.2. Used on `screen:<deviceId>` (to devices) and on
 }
 ```
 
+An episode row carries its Plex `summary` (aliased `episodeDescription`) and
+the household watch state (`watchProgress`, `watchSeconds`, `watchedDate`).
+
+A **season row** (a show's children, `GET /api/v1/list/plex/<showId>`, with or
+without `/expand`) also carries its Plex `summary` and the household's
+progress through it:
+
+```json
+{
+  "id": "plex:226459", "type": "season", "itemType": "container",
+  "title": "Strengthen Your Relationship", "childCount": 8,
+  "summary": "<the season's Plex summary>",
+  "leafCount": 8,          /* episodes in the season */
+  "viewedLeafCount": 3,    /* watched: household progress ≥ 90 %, the episode rows' rule */
+  "inProgressCount": 1,    /* started, under 90 % */
+  "remainingSeconds": 18000 /* all of each unstarted episode + the rest of each in progress */
+}
+```
+
+The counts come from the household's own progress (`mediaProgressMemory`,
+via `ContentQueryService.childWatchCounts`), not Plex's `viewedLeafCount`.
+The show's episodes are read once (`PlexAdapter.getContainerLeaves`, Plex
+`/library/metadata/<showId>/allLeaves`) and grouped by season, so a show page
+costs one extra Plex call. Zero counts are sent as `0`. When the count fails
+the seasons go out without the four fields. A show in a library listing gets
+no `summary` (whole sections stay small).
+
 ### 9.13 `ContentInfo`
 Not a strict shape — adapter-specific. Minimum:
 ```json

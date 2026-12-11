@@ -18,7 +18,8 @@ function compactItem(obj, playbackAction = false) {
     if (key === 'metadata') continue;
 
     // Fields where 0 is a meaningful value (episode 0, 0% progress, 0 seconds, etc.)
-    const zeroIsValid = ['itemIndex', 'parentIndex', 'watchProgress', 'watchSeconds', 'resumePosition', 'resumeSeconds', 'playCount', 'index'].includes(key);
+    const zeroIsValid = ['itemIndex', 'parentIndex', 'watchProgress', 'watchSeconds', 'resumePosition', 'resumeSeconds', 'playCount', 'index',
+      'viewedLeafCount', 'inProgressCount', 'remainingSeconds'].includes(key);
 
     // Explicit playback options must survive compaction, including start-at-zero.
     const explicitPlaybackIntent = playbackAction &&
@@ -139,6 +140,10 @@ export function toListItem(item, { capabilities } = {}) {
   if (item.watchedDate !== undefined) base.watchedDate = item.watchedDate;
   if (item.playCount !== undefined) base.playCount = item.playCount;
   if (item.isWatched !== undefined) base.isWatched = item.isWatched;
+  // A container's household progress (a show's seasons: ListBrowseService).
+  for (const field of ['leafCount', 'viewedLeafCount', 'inProgressCount', 'remainingSeconds']) {
+    if (Number.isFinite(item[field])) base[field] = item[field];
+  }
 
   // Also check metadata for watch state (watchlist pattern)
   if (!base.lastPlayed && item.metadata?.lastPlayed) base.lastPlayed = item.metadata.lastPlayed;

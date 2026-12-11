@@ -11,6 +11,12 @@ export class IContentCatalogGateway {
    * or null when the source cannot page it (the caller then uses getList).
    */
   async getListPage() { return null; }
+  /**
+   * Optional: every leaf under a container (a show's episodes) in one source
+   * read, each naming its parent in `metadata.parentId`; null when the source
+   * cannot.
+   */
+  async getContainerLeaves() { return null; }
   resolvePlayables() { throw new Error('resolvePlayables must be implemented'); }
   resolveLaunchables() { throw new Error('resolveLaunchables must be implemented'); }
   sourceNames() { throw new Error('sourceNames must be implemented'); }

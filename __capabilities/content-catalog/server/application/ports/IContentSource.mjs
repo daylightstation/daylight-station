@@ -9,6 +9,11 @@ export class IContentSource {
    * container, or null when this container cannot be paged at the source.
    */
   async getListPage(_id, _page) { return null; }
+  /**
+   * Optional: every leaf under a container (a show's episodes) in one read,
+   * each naming its parent in `metadata.parentId`; null when not supported.
+   */
+  async getContainerLeaves(_id) { return null; }
 }
 
 /** Base class retained for concrete adapter implementations. */

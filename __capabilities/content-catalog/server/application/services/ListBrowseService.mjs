@@ -97,6 +97,7 @@ export class ListBrowseService {
         watchSeconds: item.playhead ?? null,
         watchedDate: item.lastPlayed ?? null,
       }));
+      items = await this.#withSeasonProgress(items, source, compoundId);
     }
 
     const hasFixedOrder = sourceResult?.fixedOrder || items.some((item) => item.metadata?.fixedOrder);
@@ -113,6 +114,33 @@ export class ListBrowseService {
       ...(pagedTotal !== null ? { paged: true, total: pagedTotal } : {}),
     };
   }
+
+  /**
+   * A show's seasons carry the household's progress through each: leafCount,
+   * viewedLeafCount, inProgressCount, remainingSeconds (ContentQueryService.
+   * childWatchCounts, one count for the whole container). A list with no
+   * season in it is left alone; a failed count leaves the seasons as they were.
+   */
+  async #withSeasonProgress(items, source, compoundId) {
+    if (typeof this.contentQueryService?.childWatchCounts !== 'function') return items;
+    if (!items.some(isSeason)) return items;
+    let counts;
+    try {
+      counts = await this.contentQueryService.childWatchCounts(source, compoundId);
+    } catch (error) {
+      this.logger.warn?.('list.season_progress_failed', { source, containerId: compoundId, error: error.message });
+      return items;
+    }
+    if (!counts || Object.keys(counts).length === 0) return items;
+    return items.map((item) => {
+      const found = isSeason(item) ? counts[item.id] : null;
+      return found ? { ...item, ...found } : item;
+    });
+  }
+}
+
+function isSeason(item) {
+  return item?.metadata?.type === 'season' && item.itemType === 'container';
 }
 
 function getMenuMemoryKey(item) {

@@ -249,6 +249,13 @@ export class RegistryContentCatalogGateway extends IContentCatalogGateway {
     return source.getListPage(contentRef ?? resolution.localId, page);
   }
 
+  /** Every leaf under a container in one source read, or null when the source cannot. */
+  async getContainerLeaves(resolution, contentRef = null) {
+    const source = this.#source(resolution);
+    if (typeof source?.getContainerLeaves !== 'function') return null;
+    return source.getContainerLeaves(contentRef ?? resolution.localId);
+  }
+
   async resolvePlayables(resolution, contentRef = null) {
     const source = this.#source(resolution);
     if (typeof source?.resolvePlayables !== 'function') return null;
