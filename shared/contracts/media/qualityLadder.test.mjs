@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_QUALITY_LADDER, normalizeQualityLadder, decideDeliveryDeficit, nextRung, ladderApplies, classifyDeliveryLimit,
+  decideBufferDrain, nextRungUp,
 } from './qualityLadder.mjs';
 import INCIDENT from '../../../tests/fixtures/adaptive-playback/incident-2026-11-27.mjs';
 
@@ -238,5 +239,109 @@ describe('the step-down rungs come from the quality ladder table', () => {
     }
     expect(DEFAULT_QUALITY_LADDER.floor).toBe('480');
     expect(normalizeQualityLadder({ floor: '240p' }).floor).toBe('240');
+  });
+});
+
+describe('delivery at the playback rate (Plan 2, Task 20)', () => {
+  const stallsAt = (growthRate) => [1000, 11000, 21000].map((atMs) => ({ atMs, bufferAheadSec: 0, growthRate }));
+
+  it('keeping up means keeping up at the rate played: growth 1.2 is a deficit at 2x, not at 1x', () => {
+    expect(decideDeliveryDeficit({ stalls: stallsAt(1.2), now: 22000, policy: ON, playbackRate: 2 }))
+      .toMatchObject({ deficit: true, reason: 'delivery-below-realtime' });
+    expect(decideDeliveryDeficit({ stalls: stallsAt(1.2), now: 22000, policy: ON, playbackRate: 1 }))
+      .toMatchObject({ deficit: false, reason: 'keeping-up' });
+    // Callers that pass no rate are judged at 1x, as before.
+    expect(decideDeliveryDeficit({ stalls: stallsAt(1.2), now: 22000, policy: ON }).deficit).toBe(false);
+  });
+
+  it('a bad rate is treated as 1x', () => {
+    expect(decideDeliveryDeficit({ stalls: stallsAt(1.2), now: 22000, policy: ON, playbackRate: 0 }).deficit).toBe(false);
+  });
+});
+
+describe('decideBufferDrain', () => {
+  const drain = (from, to, spanMs, { playing = true, start = 100_000 } = {}) => {
+    const out = [];
+    for (let t = 0; t <= spanMs; t += 2000) {
+      out.push({ atMs: start + t, bufferAheadSec: from + ((to - from) * t) / spanMs, playing });
+    }
+    return out;
+  };
+
+  it('has drain defaults and reads them from YAML', () => {
+    expect(ON.drain).toEqual({ windowMs: 30_000, highWaterSec: 20, lowWaterSec: 8 });
+    expect(ON.upAfterMs).toBe(120_000);
+    const p = normalizeQualityLadder({ drain: { window_seconds: 40, high_water_seconds: 25, low_water_seconds: 5 }, up_after_seconds: 60 });
+    expect(p.drain).toEqual({ windowMs: 40_000, highWaterSec: 25, lowWaterSec: 5 });
+    expect(p.upAfterMs).toBe(60_000);
+    expect(normalizeQualityLadder({ drain: { high_water_seconds: 4, low_water_seconds: 8 } }).drain).toEqual(ON.drain);
+  });
+
+  it('a drain from 30 s to 5 s in 25 s at 2x is a deficit', () => {
+    const samples = drain(30, 5, 24_000);
+    const v = decideBufferDrain({ samples, playbackRate: 2, now: samples.at(-1).atMs, policy: ON });
+    expect(v).toMatchObject({ deficit: true, reason: 'buffer-draining' });
+    expect(v.evidence.impliedGrowthRate).toBeLessThan(0.95);
+  });
+
+  it('paused samples are never a drain', () => {
+    const samples = drain(30, 5, 24_000, { playing: false });
+    expect(decideBufferDrain({ samples, playbackRate: 2, now: samples.at(-1).atMs, policy: ON }).deficit).toBe(false);
+  });
+
+  it('a pause inside the window breaks the run', () => {
+    const samples = drain(30, 5, 24_000).map((s, i) => (i === 6 ? { ...s, playing: false } : s));
+    expect(decideBufferDrain({ samples, playbackRate: 2, now: samples.at(-1).atMs, policy: ON }).deficit).toBe(false);
+  });
+
+  it('a buffer that stays above low water, or never was above high water, is not a drain', () => {
+    const a = drain(30, 12, 24_000);
+    expect(decideBufferDrain({ samples: a, now: a.at(-1).atMs, policy: ON }).deficit).toBe(false);
+    const b = drain(15, 2, 24_000);
+    expect(decideBufferDrain({ samples: b, now: b.at(-1).atMs, policy: ON }).deficit).toBe(false);
+  });
+
+  it('a fall slower than the window is not judged', () => {
+    const samples = drain(30, 5, 60_000);
+    expect(decideBufferDrain({ samples, now: samples.at(-1).atMs, policy: ON }).deficit).toBe(false);
+  });
+});
+
+describe('nextRungUp', () => {
+  const stable = { stableSinceMs: 0, now: 200_000, policy: ON };
+
+  it('raises one rung toward resolved after the stable period', () => {
+    expect(nextRungUp({ current: '480', resolved: '1080', steps: [], ...stable }))
+      .toMatchObject({ action: 'step', from: '480', to: '720', reason: 'raise' });
+  });
+
+  it('never passes resolved', () => {
+    expect(nextRungUp({ current: '720', resolved: '720', steps: [], ...stable })).toMatchObject({ action: 'hold', reason: 'at-resolved' });
+    expect(nextRungUp({ current: '1080', resolved: '720', steps: [], ...stable })).toMatchObject({ action: 'hold', reason: 'at-resolved' });
+    expect(nextRungUp({ current: '480', resolved: '720', steps: [], ...stable }).to).toBe('720');
+  });
+
+  it('resolved auto raises toward the top announced option', () => {
+    expect(nextRungUp({ current: '480', resolved: 'auto', options: ['720', '480', '240', 'audio'], steps: [], ...stable }).to).toBe('720');
+    expect(nextRungUp({ current: '720', resolved: 'auto', options: ['720', '480', '240', 'audio'], steps: [], ...stable }))
+      .toMatchObject({ action: 'hold', reason: 'at-resolved' });
+  });
+
+  it('skips rungs that were not announced', () => {
+    expect(nextRungUp({ current: '240', resolved: '1080', options: ['1080', '480', '240'], steps: [], ...stable }).to).toBe('480');
+  });
+
+  it('waits for the stable period and the dwell', () => {
+    expect(nextRungUp({ current: '480', resolved: '1080', steps: [], stableSinceMs: 150_000, now: 200_000, policy: ON }))
+      .toMatchObject({ action: 'hold', reason: 'not-stable', retryInMs: 70_000 });
+    expect(nextRungUp({ current: '480', resolved: '1080', steps: [], stableSinceMs: null, now: 200_000, policy: ON }))
+      .toMatchObject({ action: 'hold', reason: 'not-stable' });
+    expect(nextRungUp({ current: '480', resolved: '1080', steps: [{ atMs: 190_000 }], ...stable }))
+      .toMatchObject({ action: 'hold', reason: 'dwell' });
+  });
+
+  it('never raises from audio or an unknown rung', () => {
+    expect(nextRungUp({ current: 'audio', resolved: '1080', steps: [], ...stable }).action).toBe('hold');
+    expect(nextRungUp({ current: null, resolved: '1080', steps: [], ...stable })).toMatchObject({ action: 'hold', reason: 'unknown-rung' });
   });
 });
