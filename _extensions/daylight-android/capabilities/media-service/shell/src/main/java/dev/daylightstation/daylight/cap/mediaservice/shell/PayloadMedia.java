@@ -19,8 +19,8 @@ import java.util.List;
  */
 final class PayloadMedia {
     /**
-     * Whether the phone is on a metered link now (the service sets it from KeepStore): a video is then
-     * asked for at 720p and 4000 kbps (the payload's QualityParams), and only then.
+     * Whether the phone is on a metered link now (the service sets it from KeepStore): a video that
+     * offers 720 below a higher best is then asked for at quality 720 (the payload's StreamUrls), and only then.
      */
     static volatile java.util.function.BooleanSupplier meteredLink = () -> false;
 

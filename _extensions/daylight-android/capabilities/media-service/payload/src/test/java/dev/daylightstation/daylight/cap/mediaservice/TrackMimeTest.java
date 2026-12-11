@@ -18,6 +18,6 @@ public class TrackMimeTest {
     }
 
     @Test public void theFormatAloneStillSaysHls() {
-        assertEquals("application/x-mpegURL", Track.mimeOf("hls_video", "https://home.example/api/v1/proxy/plex/stream/9"));
+        assertEquals("application/x-mpegURL", Track.mimeOf("hls_video", "https://home.example/api/v1/stream/plex:9"));
     }
 }

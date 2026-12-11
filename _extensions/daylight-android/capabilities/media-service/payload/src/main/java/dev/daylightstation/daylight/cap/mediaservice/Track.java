@@ -50,6 +50,10 @@ final class Track {
      * else. The shell's series line is made of it (spec S6).
      */
     JSONObject series;
+    /** The quality ids home announced for it, in its order ("auto", "720", …, "audio"); empty when it said none. */
+    java.util.List<String> qualityOptions = java.util.Collections.emptyList();
+    /** The audio-only stream's format when home offers one ("hls", "mp3"), "" otherwise. */
+    String audioFormat = "";
 
     Track(String id, String url, String title, String artist, String album, String artUrl, String listId, long durationMs) {
         this(id, url, title, artist, album, artUrl, listId, durationMs, "");
@@ -74,6 +78,8 @@ final class Track {
         t.shareJob = shareJob;
         t.lastPlayedAtMs = lastPlayedAtMs;
         t.series = series;
+        t.qualityOptions = qualityOptions;
+        t.audioFormat = audioFormat;
         return t.video("hls_video");
     }
 
@@ -89,6 +95,8 @@ final class Track {
         t.shareJob = shareJob;
         t.lastPlayedAtMs = lastPlayedAtMs;
         t.series = series;
+        t.qualityOptions = qualityOptions;
+        t.audioFormat = audioFormat;
         return t;
     }
 
@@ -105,6 +113,8 @@ final class Track {
         t.shareJob = shareJob;
         t.lastPlayedAtMs = lastPlayedAtMs;
         t.series = series;
+        t.qualityOptions = qualityOptions;
+        t.audioFormat = audioFormat;
         return t;
     }
 

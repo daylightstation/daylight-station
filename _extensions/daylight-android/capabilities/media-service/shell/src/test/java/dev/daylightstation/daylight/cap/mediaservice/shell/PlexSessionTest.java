@@ -18,7 +18,7 @@ public class PlexSessionTest {
 
     @Test public void onlyOurOwnResolvedUrlOwnsASession() {
         assertNull("another host", PlexSession.uuidOf(BASE, "https://evil.example/api/v1/proxy/plex/video/:/transcode/universal/session/" + UUID + "/a.ts"));
-        assertNull("not a session path", PlexSession.uuidOf(BASE, BASE + "/api/v1/proxy/plex/stream/42?session=" + UUID));
+        assertNull("not a session path", PlexSession.uuidOf(BASE, BASE + "/api/v1/stream/plex:42?session=" + UUID));
         assertNull("a client id in the query is not ownership", PlexSession.uuidOf(BASE, BASE + "/api/v1/proxy/plex/library/parts/1/2/file.mp4?X-Plex-Session-Identifier=" + UUID));
         assertNull("a short id", PlexSession.uuidOf(BASE, BASE + "/api/v1/proxy/plex/video/:/transcode/universal/session/abc/a.ts"));
         assertNull("credentials in the URL", PlexSession.uuidOf(BASE, "https://u:p@home.example/api/v1/proxy/plex/video/:/transcode/universal/session/" + UUID + "/a.ts"));

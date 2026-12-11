@@ -38,7 +38,7 @@ public class KeepOneTrackTest {
 
     private static JSONObject track(String id, String title) throws Exception {
         return new JSONObject().put("contentId", id).put("title", title).put("mediaType", "audio")
-                .put("mediaUrl", "/api/v1/proxy/plex/stream/" + id.substring(5)).put("duration", 240).put("album", "Two Songs");
+                .put("mediaUrl", "/api/v1/stream/plex:" + id.substring(5)).put("duration", 240).put("album", "Two Songs");
     }
 
     private JSONObject keep(JSONObject r) throws Exception { return cap.call(r.put("op", "keep")).body; }

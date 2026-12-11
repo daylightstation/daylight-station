@@ -27,21 +27,39 @@ public class QueueMapperTest {
 
     @Test public void mapsAudioItemsAndLeavesUnknownKindsOut() throws Exception {
         JSONObject response = new JSONObject("{\"count\":2,\"items\":["
-                + "{\"id\":\"plex:11\",\"contentId\":\"plex:11\",\"title\":\"So What\",\"mediaUrl\":\"/api/v1/proxy/plex/stream/11\","
+                + "{\"id\":\"plex:11\",\"contentId\":\"plex:11\",\"title\":\"So What\",\"mediaUrl\":\"/api/v1/stream/plex:11\","
                 + "\"mediaType\":\"audio\",\"duration\":545,\"thumbnail\":\"/api/v1/proxy/plex/thumb/11\","
                 + "\"artist\":\"Miles Davis\",\"album\":\"Kind of Blue\",\"listId\":null},"
-                + "{\"id\":\"plex:20\",\"contentId\":\"plex:20\",\"title\":\"A film\",\"mediaUrl\":\"/api/v1/proxy/plex/stream/20\",\"mediaType\":\"dash_video\"}]}");
+                + "{\"id\":\"plex:20\",\"contentId\":\"plex:20\",\"title\":\"A film\",\"mediaUrl\":\"/api/v1/stream/plex:20\",\"mediaType\":\"dash_video\"}]}");
         List<Track> tracks = QueueMapper.fromQueue(response, backend, "daylight-phone");
         assertEquals(1, tracks.size());
         Track t = tracks.get(0);
         assertEquals("plex:11", t.id);
         assertEquals("the Plex stream URL names a session, as the web player's does",
-                "https://kiosk.example/api/v1/proxy/plex/stream/11?session=daylight-phone", t.url);
+                "https://kiosk.example/api/v1/stream/plex:11?session=daylight-phone", t.url);
         assertEquals(545_000, t.durationMs);
         assertEquals("Miles Davis", t.artist);
         assertEquals("Kind of Blue", t.album);
         assertEquals("", t.listId);
         assertEquals("https://kiosk.example/api/v1/proxy/plex/thumb/11", t.artUrl);
+    }
+
+    @Test public void aStreamRequestLosesItsStartAndGainsTheSession() throws Exception {
+        Track t = QueueMapper.fromItem(new JSONObject("{\"contentId\":\"plex:41\",\"title\":\"E1\",\"mediaType\":\"hls_video\","
+                + "\"mediaUrl\":\"/api/v1/stream/plex:41?start=300\",\"duration\":1500}"), backend, "daylight-phone");
+        assertEquals("https://kiosk.example/api/v1/stream/plex:41?session=daylight-phone", t.url);
+    }
+
+    @Test public void readsTheQualitiesHomeAnnounced() throws Exception {
+        Track t = QueueMapper.fromItem(new JSONObject("{\"contentId\":\"plex:41\",\"mediaType\":\"hls_video\","
+                + "\"mediaUrl\":\"/api/v1/stream/plex:41\",\"qualityOptions\":[{\"id\":\"auto\"},{\"id\":\"720\",\"format\":\"hls\"},"
+                + "{\"id\":\"480\",\"format\":\"hls\"},{\"id\":\"audio\",\"format\":\"hls\"},{\"format\":\"no id\"}]}"), backend, "s");
+        assertEquals(java.util.Arrays.asList("auto", "720", "480", "audio"), t.qualityOptions);
+        assertEquals("hls", t.audioFormat);
+        assertEquals("a copy keeps them", t.qualityOptions, t.copy().qualityOptions);
+        Track none = QueueMapper.fromItem(new JSONObject("{\"contentId\":\"plex:42\",\"mediaType\":\"audio\",\"mediaUrl\":\"/s/42\"}"), backend, "s");
+        assertTrue(none.qualityOptions.isEmpty());
+        assertEquals("", none.audioFormat);
     }
 
     @Test public void aNonPlexStreamIsLeftAsItIs() throws Exception {
@@ -55,13 +73,13 @@ public class QueueMapperTest {
     /** A play response has no top-level artist or album: they are the parent titles, or in its metadata. */
     @Test public void aPlayResponseUsesItsOwnFieldNames() throws Exception {
         JSONObject play = new JSONObject("{\"id\":\"plex:11\",\"assetId\":\"plex:11\",\"title\":\"So What\",\"mediaType\":\"audio\","
-                + "\"mediaUrl\":\"/api/v1/proxy/plex/stream/11?session=x\",\"duration\":545,\"grandparentTitle\":\"Miles Davis\",\"parentTitle\":\"Kind of Blue\"}");
+                + "\"mediaUrl\":\"/api/v1/stream/plex:11?session=x\",\"duration\":545,\"grandparentTitle\":\"Miles Davis\",\"parentTitle\":\"Kind of Blue\"}");
         Track t = QueueMapper.fromItem(play, backend, "s");
         assertEquals("plex:11", t.id);
         assertEquals("Miles Davis", t.artist);
         assertEquals("Kind of Blue", t.album);
         assertEquals("a session the backend already put there is not added twice",
-                "https://kiosk.example/api/v1/proxy/plex/stream/11?session=x", t.url);
+                "https://kiosk.example/api/v1/stream/plex:11?session=x", t.url);
 
         JSONObject book = new JSONObject("{\"id\":\"abs:7\",\"title\":\"Chapter\",\"mediaType\":\"audio\",\"mediaUrl\":\"/api/v1/proxy/abs/items/7/play\","
                 + "\"metadata\":{\"author\":\"An Author\",\"artist\":\"A Narrator\",\"album\":\"A Book\"}}");
@@ -89,12 +107,12 @@ public class QueueMapperTest {
                 QueueMapper.resumeMs(new JSONObject("{\"mediaUrl\":\"/s/7\",\"duration\":3600,\"resumable\":true,\"resumePosition\":90}")));
         assertEquals("a queue item that is not resumable starts at the beginning", 0,
                 QueueMapper.resumeMs(new JSONObject("{\"mediaUrl\":\"/s/7\",\"duration\":3600,\"resumable\":false,\"resumePosition\":90}")));
-        assertEquals("a Plex stream is sought by the player, offset= or not: its clock stays true", 120_000,
-                QueueMapper.resumeMs(new JSONObject("{\"mediaUrl\":\"/api/v1/proxy/plex/stream/7?offset=120\",\"duration\":3600,\"resume_position\":120}")));
+        assertEquals("a stream request is sought by the player, start= or not: its clock stays true", 120_000,
+                QueueMapper.resumeMs(new JSONObject("{\"mediaUrl\":\"/api/v1/stream/plex:7?start=120\",\"duration\":3600,\"resume_position\":120}")));
         assertEquals("another stream that starts at its offset is not sought again", 0,
                 QueueMapper.resumeMs(new JSONObject("{\"mediaUrl\":\"/s/7?offset=120\",\"duration\":3600,\"resume_position\":120}")));
-        assertEquals("/api/v1/proxy/plex/stream/7?session=a", QueueMapper.withoutParam("/api/v1/proxy/plex/stream/7?offset=120&session=a", "offset"));
-        assertEquals("/api/v1/proxy/plex/stream/7", QueueMapper.withoutParam("/api/v1/proxy/plex/stream/7?offset=120", "offset"));
+        assertEquals("/api/v1/stream/plex:7?session=a", QueueMapper.withoutParam("/api/v1/stream/plex:7?start=120&session=a", "start"));
+        assertEquals("/api/v1/stream/plex:7", QueueMapper.withoutParam("/api/v1/stream/plex:7?start=120", "start"));
         assertEquals("a position at or past the end is not one to resume at", 0,
                 QueueMapper.resumeMs(new JSONObject("{\"mediaUrl\":\"/s/7\",\"duration\":100,\"resume_position\":100}")));
         assertEquals(0, QueueMapper.resumeMs(new JSONObject("{\"mediaUrl\":\"/s/7\",\"resume_position\":\"soon\"}")));
@@ -103,12 +121,12 @@ public class QueueMapperTest {
 
     @Test public void aVideoItemCarriesItsKindAndTheHlsMime() throws Exception {
         JSONObject hls = new JSONObject("{\"contentId\":\"plex:30\",\"title\":\"A film\",\"mediaType\":\"hls_video\",\"format\":\"hls_video\","
-                + "\"mediaUrl\":\"/api/v1/proxy/plex/stream/30?offset=600\",\"duration\":5400,\"resumable\":true,\"parentTitle\":\"Season 1\",\"grandparentTitle\":\"A Show\"}");
+                + "\"mediaUrl\":\"/api/v1/stream/plex:30?start=600\",\"duration\":5400,\"resumable\":true,\"parentTitle\":\"Season 1\",\"grandparentTitle\":\"A Show\"}");
         Track t = QueueMapper.fromItem(hls, backend, "s");
         assertTrue(t.video);
         assertEquals("application/x-mpegURL", t.mime);
         assertEquals("hls_video", t.format);
-        assertEquals("the phone seeks itself: offset= is dropped", "https://kiosk.example/api/v1/proxy/plex/stream/30?session=s", t.url);
+        assertEquals("the phone seeks itself: start= is dropped", "https://kiosk.example/api/v1/stream/plex:30?session=s", t.url);
         assertTrue(t.longForm);
         assertEquals(5_400_000, t.durationMs);
         JSONObject json = t.toJson();
@@ -120,7 +138,7 @@ public class QueueMapperTest {
     @Test public void aVideoWhoseOnlyFormatIsInItsMetadataStillGetsTheHlsMimeFromItsMediaType() throws Exception {
         // Not a share: no item.format, metadata.format says plain "video", the media type says HLS. HLS wins.
         Track t = QueueMapper.fromItem(new JSONObject("{\"contentId\":\"plex:33\",\"mediaType\":\"hls_video\","
-                + "\"metadata\":{\"format\":\"video\"},\"mediaUrl\":\"/api/v1/proxy/plex/stream/33\"}"), backend, "s");
+                + "\"metadata\":{\"format\":\"video\"},\"mediaUrl\":\"/api/v1/stream/plex:33\"}"), backend, "s");
         assertEquals("hls_video", t.format);
         assertEquals("application/x-mpegURL", t.mime);
     }
@@ -139,7 +157,7 @@ public class QueueMapperTest {
     @Test public void aMixedContainerKeepsBothAndAudioOnlyFiltersTheVideoOut() throws Exception {
         JSONObject response = new JSONObject("{\"items\":["
                 + "{\"contentId\":\"plex:1\",\"mediaType\":\"audio\",\"mediaUrl\":\"/s/1\"},"
-                + "{\"contentId\":\"plex:2\",\"mediaType\":\"hls_video\",\"mediaUrl\":\"/api/v1/proxy/plex/stream/2\"},"
+                + "{\"contentId\":\"plex:2\",\"mediaType\":\"hls_video\",\"mediaUrl\":\"/api/v1/stream/plex:2\"},"
                 + "{\"contentId\":\"plex:3\",\"mediaType\":\"video\",\"mediaUrl\":\"/s/3\"}]}");
         List<Track> all = QueueMapper.fromQueue(response, backend, "s");
         assertEquals(3, all.size());

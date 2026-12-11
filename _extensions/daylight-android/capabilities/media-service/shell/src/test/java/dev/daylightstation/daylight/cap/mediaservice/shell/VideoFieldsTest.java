@@ -7,7 +7,7 @@ import org.junit.Test;
 
 public class VideoFieldsTest {
     private static TrackAnswer.Track track() {
-        return new TrackAnswer.Track("plex:1", "https://kiosk.example/api/v1/proxy/plex/stream/1", "T", "", "", null, "", 0);
+        return new TrackAnswer.Track("plex:1", "https://kiosk.example/api/v1/stream/plex:1", "T", "", "", null, "", 0);
     }
 
     @Test public void aVideoSurvivesTheSavedQueueWithItsMime() throws Exception {

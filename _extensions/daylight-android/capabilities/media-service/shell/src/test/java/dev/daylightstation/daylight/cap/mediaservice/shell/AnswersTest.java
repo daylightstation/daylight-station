@@ -107,7 +107,7 @@ public class AnswersTest {
 
     @Test public void aVideoTrackKeepsItsKindAndMimeAndAnAudioTrackHasNone() throws Exception {
         TrackAnswer a = TrackAnswer.parse("{\"ok\":true,\"tracks\":["
-                + "{\"id\":\"plex:30\",\"url\":\"https://kiosk.example/api/v1/proxy/plex/stream/30\",\"title\":\"A film\",\"video\":true,"
+                + "{\"id\":\"plex:30\",\"url\":\"https://kiosk.example/api/v1/stream/plex:30\",\"title\":\"A film\",\"video\":true,"
                 + "\"format\":\"hls_video\",\"mime\":\"application/x-mpegURL\"},"
                 + "{\"id\":\"plex:31\",\"url\":\"https://kiosk.example/p/file.mp4\",\"video\":true,\"format\":\"video\"},"
                 + "{\"id\":\"plex:32\",\"url\":\"https://kiosk.example/s/32\"}]}");

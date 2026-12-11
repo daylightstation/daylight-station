@@ -178,12 +178,12 @@ public class ResolverTest {
     }
 
     private static final String SEASON = "{\"items\":["
-            + "{\"contentId\":\"plex:41\",\"title\":\"E1\",\"mediaType\":\"hls_video\",\"format\":\"hls_video\",\"mediaUrl\":\"/api/v1/proxy/plex/stream/41\",\"duration\":1500,\"resumable\":true},"
-            + "{\"contentId\":\"plex:42\",\"title\":\"E2\",\"mediaType\":\"hls_video\",\"format\":\"hls_video\",\"mediaUrl\":\"/api/v1/proxy/plex/stream/42\",\"duration\":1500,\"resumable\":true}]}";
+            + "{\"contentId\":\"plex:41\",\"title\":\"E1\",\"mediaType\":\"hls_video\",\"format\":\"hls_video\",\"mediaUrl\":\"/api/v1/stream/plex:41\",\"duration\":1500,\"resumable\":true},"
+            + "{\"contentId\":\"plex:42\",\"title\":\"E2\",\"mediaType\":\"hls_video\",\"format\":\"hls_video\",\"mediaUrl\":\"/api/v1/stream/plex:42\",\"duration\":1500,\"resumable\":true}]}";
 
     @Test public void aMovieIdResolvesThroughPlayAsAVideoTrack() throws Exception {
         api.responses.put("play plex:50", "{\"id\":\"plex:50\",\"title\":\"A film\",\"mediaType\":\"hls_video\",\"format\":\"hls_video\","
-                + "\"mediaUrl\":\"/api/v1/proxy/plex/stream/50?offset=300\",\"duration\":5400,\"resumable\":true,\"resume_position\":300}");
+                + "\"mediaUrl\":\"/api/v1/stream/plex:50?start=300\",\"duration\":5400,\"resumable\":true,\"resume_position\":300}");
         Resolver.Resolved r = resolve("p:plex:50");
         assertEquals(1, r.tracks.size());
         assertTrue(r.tracks.get(0).video);
@@ -211,7 +211,7 @@ public class ResolverTest {
     }
 
     @Test public void aLongPlayResponseThatIsAContainerIsQueuedAsVideoToo() throws Exception {
-        api.responses.put("play plex:62", "{\"id\":\"plex:41\",\"title\":\"E1\",\"mediaType\":\"hls_video\",\"mediaUrl\":\"/api/v1/proxy/plex/stream/41\"}");
+        api.responses.put("play plex:62", "{\"id\":\"plex:41\",\"title\":\"E1\",\"mediaType\":\"hls_video\",\"mediaUrl\":\"/api/v1/stream/plex:41\"}");
         api.responses.put("queue plex:62", "{\"items\":[]}");
         api.responses.put("queueUnfiltered plex:62", SEASON);
         Resolver.Resolved r = resolve("p:plex:62");
@@ -220,7 +220,7 @@ public class ResolverTest {
 
     private static final String MIXED = "{\"items\":["
             + "{\"contentId\":\"plex:71\",\"title\":\"Song\",\"mediaType\":\"audio\",\"mediaUrl\":\"/s/71\",\"duration\":100},"
-            + "{\"contentId\":\"plex:72\",\"title\":\"Clip\",\"mediaType\":\"hls_video\",\"mediaUrl\":\"/api/v1/proxy/plex/stream/72\",\"duration\":60}]}";
+            + "{\"contentId\":\"plex:72\",\"title\":\"Clip\",\"mediaType\":\"hls_video\",\"mediaUrl\":\"/api/v1/stream/plex:72\",\"duration\":60}]}";
 
     @Test public void anAudioOnlyAnswerThatCarriesAVideoDoesNotQueueIt() throws Exception {
         api.responses.put("queue plex:70", MIXED);
@@ -231,7 +231,7 @@ public class ResolverTest {
     }
 
     @Test public void anAudioOnlyAnswerOfOnlyVideoFallsThroughToTheUnfilteredQueue() throws Exception {
-        api.responses.put("queue plex:73", "{\"items\":[{\"contentId\":\"plex:72\",\"mediaType\":\"hls_video\",\"mediaUrl\":\"/api/v1/proxy/plex/stream/72\"}]}");
+        api.responses.put("queue plex:73", "{\"items\":[{\"contentId\":\"plex:72\",\"mediaType\":\"hls_video\",\"mediaUrl\":\"/api/v1/stream/plex:72\"}]}");
         api.responses.put("queueUnfiltered plex:73", SEASON);
         Resolver.Resolved r = resolve("c:plex:73");
         assertEquals(Arrays.asList("plex:41", "plex:42"), ids(r));
