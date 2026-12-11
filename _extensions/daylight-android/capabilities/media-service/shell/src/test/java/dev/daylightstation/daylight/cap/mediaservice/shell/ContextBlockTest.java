@@ -96,16 +96,76 @@ public class ContextBlockTest {
         assertFalse("no hand-made mark", src.contains("b.append(\" \\u203a\")"));
     }
 
-    /** phone 370: one context line, parent then place; it taps up to the parent it names. The course is not on it. */
-    @Test public void theContextLineIsTheParentThenThePlace() throws Exception {
+    /** phone 381: the show first, then the season and the episode; it taps up to the show, else the season. */
+    @Test public void theContextLineIsTheShowThenTheSeasonThenThePlace() throws Exception {
         ContextBlock b = ContextBlock.of(SeriesLine.parse(SERIES),
                 ctx("{\"showId\":\"plex:800\",\"seasonId\":\"plex:801\",\"showTitle\":\"Sample Courses\",\"seasonTitle\":\"Talking With Kids\"}"), "");
-        assertEquals(b.detail + ContextBlock.SEPARATOR + b.place, b.contextLine());
-        assertFalse(b.contextLine().contains("Sample Courses"));
-        assertEquals(ContextBlock.Opens.SEASON, b.contextTap());
+        assertEquals("Sample Courses · Talking With Kids · Lesson 10 of 31", b.contextLine());
+        assertNull("a named season has no short form", b.compactLine());
+        assertEquals(ContextBlock.Opens.SHOW, b.contextTap());
         ContextBlock noSeason = ContextBlock.of(null, ctx("{\"showId\":\"plex:800\",\"showTitle\":\"A Show\"}"), "");
         assertEquals("A Show", noSeason.contextLine());
         assertEquals(ContextBlock.Opens.SHOW, noSeason.contextTap());
+        ContextBlock seasonOnly = ContextBlock.of(null, ctx("{\"seasonId\":\"plex:801\",\"seasonTitle\":\"Year One\"}"), "");
+        assertEquals("Year One", seasonOnly.contextLine());
+        assertEquals("no show: the season", ContextBlock.Opens.SEASON, seasonOnly.contextTap());
         assertEquals(ContextBlock.Opens.NONE, ContextBlock.of(null, ctx("{}"), "Someone").contextTap());
+    }
+
+    /** The living room TV's "Log Fireplace" (phone 381): its screen session, as the backend sends it. */
+    private static final String AMBIENT = "{\"contentId\":\"plex:663035\",\"title\":\"Log Fireplace\",\"showTitle\":\"Ambient\","
+            + "\"seasonTitle\":\"Season 1\",\"showId\":\"plex:663032\",\"seasonId\":\"plex:663033\","
+            + "\"series\":{\"title\":\"Ambient\",\"season\":{\"number\":1,\"title\":\"Season 1\",\"of\":1},\"episode\":{\"number\":2,\"of\":11}}}";
+
+    private static ContextBlock ambient() throws Exception {
+        JSONObject item = new JSONObject(AMBIENT);
+        return ContextBlock.of(SeriesLine.parse(item.getJSONObject("series")), ShowContext.of(item), "");
+    }
+
+    /** A character a unit: wide enough for the short form, or for nothing but a cut show name. */
+    private static final ContextBlock.Measure CHARS = t -> t.length();
+
+    @Test public void theShowLeadsAndASeasonByNumberCollapses() throws Exception {
+        ContextBlock b = ambient();
+        assertEquals("Ambient · Season 1 · Episode 2 of 11", b.contextLine());
+        assertEquals("Ambient · S1 E2 of 11", b.compactLine());
+        assertEquals("the short form when it fits", "Ambient · S1 E2 of 11", b.contextLine(CHARS, 40, ContextBlock.MARK));
+        assertEquals("exactly fits, the mark too", "Ambient · S1 E2 of 11", b.contextLine(CHARS, 23, ContextBlock.MARK));
+        assertEquals("tapping it opens the show", ContextBlock.Opens.SHOW, b.contextTap());
+    }
+
+    @Test public void tooNarrowTheLongFormEllipsizesTheShowOnly() throws Exception {
+        JSONObject item = new JSONObject(AMBIENT.replace("\"showTitle\":\"Ambient\"", "\"showTitle\":\"Ambient Fireplaces of the World\"")
+                .replace("\"title\":\"Ambient\"", "\"title\":\"Ambient Fireplaces of the World\""));
+        ContextBlock b = ContextBlock.of(SeriesLine.parse(item.getJSONObject("series")), ShowContext.of(item), "");
+        String line = b.contextLine(CHARS, 40, ContextBlock.MARK);
+        assertTrue(line, line.endsWith(" · Season 1 · Episode 2 of 11"));
+        assertTrue(line, line.startsWith("Ambient") && line.contains(ContextBlock.ELLIPSIS));
+        assertTrue("fits with its mark", (line + ContextBlock.MARK).length() <= 40);
+        assertEquals("always one character of the show", "A" + ContextBlock.ELLIPSIS + " · Season 1 · Episode 2 of 11", b.contextLine(CHARS, 5, ""));
+    }
+
+    @Test public void theSameOnThisPhoneFromTheServersRelations() throws Exception {
+        // The phone's own episode: no showId fields, the relations tree names its season and show.
+        JSONObject item = new JSONObject("{\"contentId\":\"plex:663035\",\"relations\":{\"tree\":["
+                + "{\"role\":\"parent\",\"kind\":\"season\",\"id\":\"plex:663033\",\"title\":\"Season 1\"},"
+                + "{\"role\":\"grandparent\",\"kind\":\"show\",\"id\":\"plex:663032\",\"title\":\"Ambient\"}]}}");
+        ShowContext c = ShowContext.of(item);
+        assertEquals("plex:663032", c.showId);
+        assertEquals("Ambient", c.showTitle);
+        assertEquals("plex:663033", c.seasonId);
+        ContextBlock b = ContextBlock.of(SeriesLine.parse("{\"season\":{\"number\":1},\"episode\":{\"number\":2,\"of\":11}}"), c, "");
+        assertEquals("Ambient · Season 1 · Episode 2 of 11", b.contextLine());
+        assertEquals("Ambient · S1 E2 of 11", b.compactLine());
+        // Music's tree (album, artist) is no show.
+        assertSame(ShowContext.NONE, ShowContext.of(new JSONObject("{\"relations\":{\"tree\":[{\"role\":\"parent\",\"kind\":\"album\",\"id\":\"plex:2\"},"
+                + "{\"role\":\"grandparent\",\"kind\":\"artist\",\"id\":\"plex:1\"}]}}")));
+    }
+
+    /** The activity draws the measured line with its mark, from the block. */
+    @Test public void theActivityMeasuresTheLine() throws Exception {
+        String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/NowPlayingActivity.java")), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(src.contains("block.contextLine(artistLine.getPaint()::measureText, contextWidth(), mark)"));
     }
 }

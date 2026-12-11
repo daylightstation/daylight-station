@@ -1303,8 +1303,17 @@ show rolls into the next season. Search results, Continue watching's Play on… 
 season page all take this path. With no answer within 3 s the load goes as it was.
 
 **The context line.** In the context block, here and on a screen, an episode's context line
-("How to Talk to Kids · Episode 2 of 31 ›") opens its parent's page: the season it names, else
-the show (`ContextBlock.contextTap`, from `courseOpens` / `seasonOpens`). A line that opens
+names the show first, then the season and the episode, whenever there is a parent or grandparent
+(phone 381: the living room TV's "Log Fireplace" said "Season 1 · Episode 2 of 11" with no show):
+"Ambient · Season 1 · Episode 2 of 11 ›". A season named only by its number collapses into the
+episode, "Ambient · S1 E2 of 11 ›", when that fits the line whole (measured with the line's paint at
+its width, the window's inside the margins before layout); otherwise the long form, with the show's
+name ellipsized so the season and the episode stay whole (`ContextBlock.contextLine(Measure, width,
+mark)`). A named season (a course) keeps its name and has no short form. The show and season come
+from the item's `showId` / `showTitle` / `seasonId` / `seasonTitle`, else the server's
+`relations.tree` (its `season` parent and `show` grandparent: `ShowContext.of`, the payload's
+`Series.context`). A tap opens the show, else the season
+(`ContextBlock.contextTap`, from `courseOpens` / `seasonOpens`). A line that opens
 something is a 48 dp row with a muted " ›" after it (no underline, no chip); one that opens
 nothing is plain muted text. On a screen they open the page scoped to it (`BrowseActivity.openOn`, so Play
 and Shuffle on the page play there); on this phone the library's own page
@@ -1500,9 +1509,8 @@ Why Talking to Kids About Sex Is Challenging   title: 22 sp bold, 2 lines at mos
 and How This Course Will Help
 ```
 
-- **No grandparent.** The course ("Finlayson-Fife Courses") is one level above the course page, so
-  it is not on this screen. The context line names the parent (`ContextBlock.contextLine`: the
-  season, else the show), then the place from `SeriesLine` (the Lexicon's ordinal).
+- **The show first** (phone 381; until then the parent only). The context line names the show, the
+  season, then the place from `SeriesLine` (the Lexicon's ordinal); see **The context line**.
 - **The section** is `TitleParts.split(title, siblings)`. When this title and at least one other in
   the queue (the screen's or this phone's timeline) share the words before " - " or ": ", those
   words are the section and the rest is the title. A prefix only this title has stays in the title,

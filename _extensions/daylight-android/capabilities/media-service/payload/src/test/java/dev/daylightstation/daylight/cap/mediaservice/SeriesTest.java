@@ -71,4 +71,21 @@ public class SeriesTest {
         assertNull(Series.context(null));
         assertFalse(new Track("plex:1", "https://h/s", "Song", "", "", null, "", 1).toJson().has("context"));
     }
+
+    /** phone 381: an episode's show and season from home's relations tree when its own fields leave them out. */
+    @Test public void theContextComesFromTheRelationsTree() throws Exception {
+        org.json.JSONObject item = new org.json.JSONObject("{\"contentId\":\"plex:663035\",\"relations\":{\"tree\":["
+                + "{\"role\":\"parent\",\"kind\":\"season\",\"id\":\"plex:663033\",\"title\":\"Season 1\"},"
+                + "{\"role\":\"grandparent\",\"kind\":\"show\",\"id\":\"plex:663032\",\"title\":\"Ambient\"}]}}");
+        org.json.JSONObject c = Series.context(item);
+        org.junit.Assert.assertEquals("plex:663032", c.getString("showId"));
+        org.junit.Assert.assertEquals("Ambient", c.getString("showTitle"));
+        org.junit.Assert.assertEquals("plex:663033", c.getString("seasonId"));
+        org.junit.Assert.assertEquals("Season 1", c.getString("seasonTitle"));
+        // The item's own fields win; the tree only fills what they leave out.
+        item.put("showId", "plex:9").put("showTitle", "Own");
+        org.junit.Assert.assertEquals("Own", Series.context(item).getString("showTitle"));
+        org.junit.Assert.assertNull("an album and an artist are no show", Series.context(new org.json.JSONObject(
+                "{\"relations\":{\"tree\":[{\"role\":\"parent\",\"kind\":\"album\",\"id\":\"plex:2\"}]}}")));
+    }
 }

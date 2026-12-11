@@ -34,9 +34,33 @@ final class ShowContext {
     static ShowContext of(JSONObject currentItem) {
         if (currentItem == null) return NONE;
         String show = id(currentItem.optString("showId", "")), season = id(currentItem.optString("seasonId", ""));
+        String showTitle = words(currentItem.optString("showTitle", "")), seasonTitle = words(currentItem.optString("seasonTitle", ""));
+        // The server's relations (media kinds, terms, relations): the tree's season and show where the item's own
+        // fields leave them out (a /play, /queue or /list answer; a screen's item that carries them).
+        JSONObject seasonNode = tree(currentItem, "season"), showNode = tree(currentItem, "show");
+        if (season.isEmpty() && seasonNode != null) season = id(seasonNode.optString("id", ""));
+        if (seasonTitle.isEmpty() && seasonNode != null) seasonTitle = words(seasonNode.optString("title", ""));
+        if (show.isEmpty() && showNode != null) show = id(showNode.optString("id", ""));
+        if (showTitle.isEmpty() && showNode != null) showTitle = words(showNode.optString("title", ""));
         if (show.isEmpty() && season.isEmpty()) return NONE;
-        return new ShowContext(show, season, show.isEmpty() ? "" : words(currentItem.optString("showTitle", "")),
-                season.isEmpty() ? "" : words(currentItem.optString("seasonTitle", "")));
+        return new ShowContext(show, season, show.isEmpty() ? "" : showTitle, season.isEmpty() ? "" : seasonTitle);
+    }
+
+    /**
+     * The node of {@code relations.tree} for a level: the season is the parent of kind season, the show the
+     * grandparent of kind show (the payload's Series.context reads more kinds for this phone's own items). Null when the tree has none.
+     */
+    static JSONObject tree(JSONObject item, String level) {
+        JSONObject relations = item == null ? null : item.optJSONObject("relations");
+        org.json.JSONArray nodes = relations == null ? null : relations.optJSONArray("tree");
+        for (int i = 0; nodes != null && i < nodes.length(); i++) {
+            JSONObject n = nodes.optJSONObject(i);
+            if (n == null) continue;
+            String role = n.optString("role", ""), kind = n.optString("kind", "");
+            if ("season".equals(level) && "parent".equals(role) && "season".equals(kind)) return n;
+            if ("show".equals(level) && ("grandparent".equals(role) || "parent".equals(role)) && "show".equals(kind)) return n;
+        }
+        return null;
     }
 
     boolean hasShow() { return !showId.isEmpty(); }

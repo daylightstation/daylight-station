@@ -3376,6 +3376,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         else BrowseActivity.open(this, "level", id, "episode", name.toString(), "", "");
     }
 
+    /** A second measure of the context line is posted (once per Now playing). */
+    private boolean contextRemeasure;
+
+    /** The context line's room, in px: its own width once laid out, else the window's width inside the page margins. */
+    private float contextWidth() {
+        int w = artistLine.getWidth() - artistLine.getPaddingLeft() - artistLine.getPaddingRight();
+        if (w > 0) return w;
+        return getResources().getDisplayMetrics().widthPixels - 2f * dp(NowPlayingFrame.MARGIN_DP);
+    }
+
     /** What placeLeftover last set (null: not yet, or the panes reset the params). */
     private Boolean leftoverUnder;
 
@@ -3627,6 +3637,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         paintSpeedChip(chip);
         if (!speedOk && remote()) speedButton.setContentDescription(chip.description + ". Can\u2019t change on " + targetName);
         enable(speedButton, speedOk);
+        // On a screen's view the slot always takes a tap (phone 381: a dimmed 1× took none and said nothing):
+        // the sheet opens, or the status line says why it cannot.
+        if (remote() && jumps && hasItem) speedButton.setEnabled(true);
         showSpeedLine(hasItem && jumps ? chip : null);
         repeatButton.setImageResource(mode == Player.REPEAT_MODE_ONE ? R.drawable.daylight_np_repeat_one : R.drawable.daylight_np_repeat);
         toggle(repeatButton, mode != Player.REPEAT_MODE_OFF, hasItem && can(Player.COMMAND_SET_REPEAT_MODE),
@@ -3781,7 +3794,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             workLine.setVisibility(View.GONE);
             setNameLine(parts.title, true);
             boolean opens = block.contextTap() != ContextBlock.Opens.NONE;
-            show(artistLine, block.contextLine().isEmpty() ? "" : block.contextLine() + (opens ? ContextBlock.MARK : ""));
+            // Show · season · episode (phone 381): the short "S1 E2 of 11" when it fits the line, else the long form
+            // with the show's name ellipsized (ContextBlock.contextLine(Measure…)).
+            String mark = opens ? ContextBlock.MARK : "";
+            String said = block.contextLine(artistLine.getPaint()::measureText, contextWidth(), mark);
+            show(artistLine, said.isEmpty() ? "" : said + mark);
+            // Measured against the window until the line is laid out; once, it is measured again against itself.
+            if (artistLine.getWidth() == 0 && !contextRemeasure) {
+                contextRemeasure = true;
+                artistLine.post(() -> { if (artistLine.getWidth() > 0 && namesMeta != null) renderNames(); });
+            }
             albumLine.setText(parts.section);
             albumLine.setVisibility(parts.split() ? View.VISIBLE : View.GONE);
             setLinks(block);
@@ -6615,6 +6637,20 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * save it; on a screen the speed picked is posted as the course's choice when the sheet
      * closes (ContextSpeed.record, the book page's path). Music stays at its decided speed.
      */
+    /**
+     * The speed slot: the speed sheet. On a screen that cannot take a speed (a live stream, an embed, a locked rate)
+     * the tap still answers: the status line says so (never a dead slot).
+     */
+    private void speedTapped() {
+        if (controller == null) return;
+        if (remote() && !can(Player.COMMAND_SET_SPEED_AND_PITCH)) {
+            note("player.speed-refused", "why", "not-offered");
+            say("Speed can\u2019t change on " + targetName);
+            return;
+        }
+        chooseSpeed();
+    }
+
     private void chooseSpeed() {
         if (controller == null) return;
         closeSpeedSheet();
@@ -7884,7 +7920,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         UiTelemetry.tag(whereButton, "player.where");
         speedButton = chip("speed");
         speedButton.setVisibility(View.GONE);
-        speedButton.setOnClickListener(v -> { if (controller != null) chooseSpeed(); });
+        speedButton.setOnClickListener(v -> speedTapped());
         repeatButton = icon(R.drawable.daylight_np_repeat, "Repeat", 0, this::cycleRepeat);
         UiTelemetry.tag(shuffleButton, "player.shuffle");
         // Video's quality (NowPlayingFrame.videoSlots): a bare slot like the rest; a tap opens the quality sheet.
