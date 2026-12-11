@@ -222,7 +222,7 @@ final class NodeItems {
         }
         String key = TalkStage.cacheKey(KeepStore.playKey(item.mediaId), false);
         // Each quality is its own stream: never one cache entry for two.
-        MediaItem.Builder b = item.buildUpon().setUri(plan.url).setMimeType(plan.mime)
+        MediaItem.Builder b = item.buildUpon().setUri(plan.url).setMimeType(QualityRequests.orFromUrl(plan.mime, plan.url))
                 .setCustomCacheKey(ContextQuality.AUTO.equals(q) ? key : key + "@" + q)
                 .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build());
         return b.build();
@@ -297,8 +297,9 @@ final class NodeItems {
             // A talk's mp4 has a key of its own (TalkStage.cacheKey): its rendition, what Keep downloads, keeps the content id's.
             MediaItem.Builder item = new MediaItem.Builder().setMediaId(t.id).setUri(playUrl(t, sessionId)).setCustomCacheKey(TalkStage.cacheKey(KeepStore.playKey(t.id), t.picture))
                     .setMediaMetadata(meta.build());
-            // Plex HLS has no extension on its URL: the player needs to be told.
-            String mime = VideoFields.mimeFor(t);
+            // Plex HLS has no extension on its URL: the player needs to be told. With no MIME given, a stream
+            // address says its own (a rung, Audio only, a transcode): never progressive (phone 361).
+            String mime = QualityRequests.orFromUrl(VideoFields.mimeFor(t), t.url);
             if (mime != null) item.setMimeType(mime);
             out.add(item.build());
         }
