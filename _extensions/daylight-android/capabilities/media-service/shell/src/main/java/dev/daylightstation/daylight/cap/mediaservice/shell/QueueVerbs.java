@@ -141,8 +141,23 @@ final class QueueVerbs {
         return s.startsWith("c:") || (s.startsWith("p:") && s.indexOf('|') > 0);
     }
 
-    /** Move to… offers Whole queue / Just this <item> (phone 374) only for a list of more than one item. */
-    static boolean scopeChoice(String sourceId, int queueSize) { return listSource(sourceId) && queueSize > 1; }
+    /**
+     * Move to… offers Whole queue / Just this <item> for any queue of more than one item (phone 374: a 74-poem
+     * readalong list came with a bare source id and showed no toggle).
+     */
+    static boolean scopeChoice(String sourceId, int queueSize) { return queueSize > 1; }
+
+    /**
+     * The list a screen loads for Whole queue: a c:/p: source's list, or a bare source of more than one item
+     * that is not the item itself (a collection played as a whole); "" when there is none, and the item goes alone.
+     */
+    static String wholeList(String sourceId, String nowMediaId, int queueSize) {
+        if (listSource(sourceId)) return screenContent(sourceId, nowMediaId);
+        String s = sourceId == null ? "" : sourceId;
+        if (queueSize < 2 || s.isEmpty()) return "";
+        String list = BrowseActivity.contentIdOf(s);
+        return list.isEmpty() || list.equals(BrowseActivity.contentIdOf(nowMediaId)) ? "" : list;
+    }
 
     /** The scope as the event logs it. */
     static String scopeWord(boolean justItem) { return justItem ? "override" : "default"; }
@@ -151,9 +166,10 @@ final class QueueVerbs {
      * The load a hand-off sends: a list as "queue" from the item playing here (Whole queue, the default), or the
      * item alone as "play" (Just this…, or a source that is no list).
      */
-    static org.json.JSONObject handOffLoad(String device, String sourceId, String nowMediaId, boolean shuffled, boolean justItem) {
-        boolean list = listSource(sourceId) && !justItem;
-        String content = list ? screenContent(sourceId, nowMediaId) : BrowseActivity.contentIdOf(nowMediaId);
+    static org.json.JSONObject handOffLoad(String device, String sourceId, String nowMediaId, boolean shuffled, boolean justItem, int queueSize) {
+        String whole = justItem ? "" : wholeList(sourceId, nowMediaId, queueSize);
+        boolean list = !whole.isEmpty();
+        String content = list ? whole : BrowseActivity.contentIdOf(nowMediaId);
         return ScreenCommands.load(device, list ? "queue" : "play", content, list && shuffled, list ? BrowseActivity.contentIdOf(nowMediaId) : null);
     }
 
@@ -163,7 +179,8 @@ final class QueueVerbs {
         if (q == null || q.model().nowEntry() == null) return null;
         MediaItem now = q.model().nowEntry().item;
         String sourceId = q.model().sourceId();
-        boolean list = listSource(sourceId);
+        int queueSize = q.model().sourceAll().size();
+        boolean list = !wholeList(sourceId, now.mediaId, queueSize).isEmpty();
         String content = screenContent(sourceId, now.mediaId);
         if (content.isEmpty()) return null;
         // Where it was and how fast: read before the pause, the screen starts there at that speed.
@@ -178,7 +195,7 @@ final class QueueVerbs {
             try {
                 // A list starts at the item playing here, not at its own first item; that item
                 // (or the one item) at the place and speed it was playing here.
-                JSONObject request = ScreenCommands.handedOff(handOffLoad(device, sourceId, now.mediaId, q.model().shuffled(), justItem),
+                JSONObject request = ScreenCommands.handedOff(handOffLoad(device, sourceId, now.mediaId, q.model().shuffled(), justItem, queueSize),
                         positionMs, speed, paused);
                 reply = new JSONObject(media.screenCommand(request, PlayBudget.SCREEN_MS));
                 Log.i(TAG, "handoff to a screen: " + (reply.optBoolean("accepted") ? "accepted" : "refused " + reply.optString("code")));

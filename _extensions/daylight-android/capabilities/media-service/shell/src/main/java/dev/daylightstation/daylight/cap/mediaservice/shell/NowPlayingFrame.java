@@ -319,6 +319,14 @@ final class NowPlayingFrame {
         return MediaShape.squareSide(windowWidth, insetPx, playerHeight - deckHeight - gapUnderHeaderPx);
     }
 
+    /** The audio deck's height: the cover gap, the block, the status slot (the bar gap) and the controls, each once. */
+    static int audioDeckPx(int blockPx, int controlsPx, float density) {
+        return Math.round((MUSIC_UNDER_COVER_DP + MUSIC_OVER_BAR_DP) * density) + blockPx + controlsPx;
+    }
+
+    /** The icon row's speed: the rate as its glyph, at an icon's size. */
+    static final int SPEED_GLYPH_SP = 16;
+
     /** Music's reserved text height: one line each of context, work and artist, two of title, and the gaps. */
     static int musicStackPx(int contextPx, int workPx, int titleLinePx, int artistPx, float density) {
         return contextPx + workPx + 2 * titleLinePx + artistPx

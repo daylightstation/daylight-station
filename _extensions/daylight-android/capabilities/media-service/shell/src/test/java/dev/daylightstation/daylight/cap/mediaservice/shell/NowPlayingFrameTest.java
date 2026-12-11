@@ -237,7 +237,7 @@ public class NowPlayingFrameTest {
         assertTrue("the deck's real height", fit.contains("deck.getMeasuredHeight()"));
         assertTrue(fit.contains("NowPlayingFrame.coverSide("));
         assertFalse("no estimate", fit.contains("1.17"));
-        assertTrue("reserved with its face before the names land", src.contains("reserveBlock(detailFace == null ? (isVideo()"));
+        assertTrue("reserved with its face before the names land", src.contains("reserveBlock(faceNow())"));
         int s = src.indexOf("logFrame(\"settled\")");
         assertTrue("no settled frame mid-dismissal", src.substring(s - 120, s).contains("dismissDragging"));
     }

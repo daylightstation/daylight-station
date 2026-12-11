@@ -254,6 +254,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The speed control: "2×" in the bottom row's one style, amber only when the target plays at another rate. */
     private void paintSpeedChip(SpeedChip chip) {
         if (!chip.label.contentEquals(speedButton.getText())) speedButton.setText(chip.label);
+        speedWarn = chip.warn;
         paintChip(speedButton, chip.warn);
         speedButton.setContentDescription(chip.description);
     }
@@ -502,6 +503,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private TextView leftEdgeNumber, rightEdgeNumber, clearButton;
     /** In the shuffle slot for long items: the speed ("1.2×"); music has no speed. */
     private TextView speedButton;
+    /** The speed's last warning, to repaint it when it moves between the chip row and the icon row. */
+    private boolean speedWarn;
     /** The amber line under the times when the target plays at another rate than the wanted one (SpeedChip). */
     private TextView speedLine;
     private FrameLayout leftEdgeBox, rightEdgeBox;
@@ -3170,7 +3173,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         leftoverBelow.setLayoutParams(under ? new LinearLayout.LayoutParams(-1, 0, 1)
                 : new LinearLayout.LayoutParams(-1, audio ? dp(NowPlayingFrame.MUSIC_OVER_BAR_DP) : 0, 0));
         LinearLayout.LayoutParams blockLp = new LinearLayout.LayoutParams(-1, -2);
-        blockLp.topMargin = under ? dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP) : audio ? dp(NowPlayingFrame.MUSIC_UNDER_COVER_DP) : 0;
+        // Audio: the deck's own top padding (16 dp) is the cover-to-context gap; no margin on top of it (phone 374's
+        // settled frame had 32 dp there).
+        blockLp.topMargin = under ? dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP) : audio ? Math.max(0, dp(NowPlayingFrame.MUSIC_UNDER_COVER_DP) - deck.getPaddingTop()) : 0;
         block.setLayoutParams(blockLp);
         block.setGravity(under ? Gravity.TOP : Gravity.BOTTOM | (audio ? Gravity.CENTER_HORIZONTAL : Gravity.START));
         ViewGroup home = under || audio ? leftoverBelow : stageBox;
@@ -3180,6 +3185,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         lp.bottomMargin = audio ? 0 : dp(NowPlayingFrame.GAP_BLOCK_BAR_DP);
         if (status.getParent() == null) home.addView(status, lp); else status.setLayoutParams(lp);
         status.setGravity(audio ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+        // Audio: the 20 dp status slot is the whole artist-to-bar gap; the seek row adds none (it added 8).
+        LinearLayout.LayoutParams sl = (LinearLayout.LayoutParams) seekRow.getLayoutParams();
+        int seekTop = audio ? 0 : layoutMode.overlaysControls() ? dp(Space.XS) : dp(NowPlayingFrame.GAP_STATUS_DP);
+        if (sl.topMargin != seekTop) { sl.topMargin = seekTop; seekRow.setLayoutParams(sl); }
         placeMedia();
         fitDescription();
     }
@@ -3815,6 +3824,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     /** The face whose detail size the album line has (a film's year and length are meta, 13 sp). */
     private NowPlayingFrame.Face detailFace;
 
+    /**
+     * The face now: the names' face once they are drawn, else the queue item's own (its text kind and length,
+     * phone 374: the first draw called a poem music and then moved when the names arrived).
+     */
+    private NowPlayingFrame.Face faceNow() {
+        return detailFace != null ? detailFace : NowPlayingFrame.face(isVideo(), false, longForm());
+    }
+
     private void styleDetail(NowPlayingFrame.Face face) {
         if (face != detailFace && theme != null) {
             detailFace = face;
@@ -3887,7 +3904,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         MediaItem item = c == null || c.getMediaItemCount() == 0 ? null : c.getCurrentMediaItem();
         dev.daylightstation.daylight.shellkit.Lexicon.Kind k = item == null ? dev.daylightstation.daylight.shellkit.Lexicon.Kind.UNKNOWN
                 : dev.daylightstation.daylight.shellkit.Lexicon.classify("", NodeItems.textKind(item), item.mediaId);
-        return NowPlayingFrame.audioKind(detailFace == null ? NowPlayingFrame.Face.MUSIC : detailFace, k);
+        return NowPlayingFrame.audioKind(faceNow(), k);
     }
 
     private void styleWork() {
@@ -3906,9 +3923,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (audio) {
             // Every audio kind (phone 374): every line's real height by place, from the first frame; a late or
             // absent line never moves anything.
-            int[] lh = new int[4];
-            for (int i = 0; i < 4 && i < block.getChildCount(); i++) lh[i] = ((TextView) block.getChildAt(i)).getLineHeight();
-            int h = NowPlayingFrame.musicStackPx(lh[0], lh[1], lh[2], lh[3], getResources().getDisplayMetrics().density);
+            // By role, never by which view holds it or whether it is styled yet (phone 374's first draw reserved
+            // 101 dp with the lines still in the old order, then 111): real TextView metrics at each role's style.
+            int h = NowPlayingFrame.musicStackPx(roleLineHeight(NowPlayingFrame.CONTEXT_SP, false), roleLineHeight(NowPlayingFrame.SECTION_SP, true),
+                    roleLineHeight(NowPlayingFrame.TITLE_SP, true), roleLineHeight(NowPlayingFrame.ARTIST_SP, false),
+                    getResources().getDisplayMetrics().density);
             if (block.getMinimumHeight() != h) block.setMinimumHeight(h);
             return;
         }
@@ -6589,6 +6608,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void paintChip(TextView v, boolean warn) {
         if (theme == null || v == null) return;
         int ink = warn ? theme.attention : theme.ink;
+        if (v == speedButton && !chipMode) {
+            // The icon row's speed (phone 374): an icon slot like its neighbours, the rate ("2×") as the glyph.
+            npStyle(v, NowPlayingFrame.SPEED_GLYPH_SP, ink, true);
+            v.setCompoundDrawablesRelative(null, null, null, null);
+            v.setPadding(0, 0, 0, 0);
+            v.setBackground(null);
+            return;
+        }
+        v.setPadding(dp(Space.S), 0, dp(Space.S), 0);
         npStyle(v, NowPlayingFrame.LABEL_SP, ink, false);
         Object icon = v.getTag(R.id.daylight_np_chip_icon);
         android.graphics.drawable.Drawable d = null;
@@ -6614,7 +6642,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             chipMode = on;
             ((ViewGroup) speedButton.getParent()).removeView(speedButton);
             if (on) chipRow.addView(speedButton, 1, chipLp(false));
-            else shuffleSlot.addView(speedButton, new FrameLayout.LayoutParams(dp(64), dp(48), Gravity.CENTER));
+            else shuffleSlot.addView(speedButton, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
+            paintChip(speedButton, speedWarn);
             note("player.bottom-row", "chips", on);
         }
         boolean rows = seekRow.getVisibility() == View.VISIBLE;
@@ -7454,7 +7483,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         for (ImageButton b : new ImageButton[] { queueButton, shuffleButton, repeatButton, lyricsButton, whereButton }) {
             FrameLayout slot = new FrameLayout(this);
             slot.addView(b, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER));
-            if (b == shuffleButton) { slot.addView(speedButton, new FrameLayout.LayoutParams(dp(64), dp(48), Gravity.CENTER)); shuffleSlot = slot; }
+            if (b == shuffleButton) { slot.addView(speedButton, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER)); shuffleSlot = slot; }
             if (b == lyricsButton) { slot.addView(textButton, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER)); lyricsSlot = slot; }
             if (b == whereButton) whereSlot = slot;
             if (b == shuffleButton || b == repeatButton) {
@@ -7907,9 +7936,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         wave.setColors(t.ink, t.trackBuffered);
         wave.setScaleColor(t.inkMuted);
         npStyle(title, NowPlayingFrame.TITLE_SP, t.ink, true);
-        styleFaceLines(detailFace == null ? NowPlayingFrame.Face.MUSIC : detailFace);
+        styleFaceLines(faceNow());
         // Reserved from the first frame with the face it will have (phone 373: a 128 dp guess shrank to 111).
-        reserveBlock(detailFace == null ? (isVideo() ? NowPlayingFrame.Face.MOVIE : NowPlayingFrame.Face.MUSIC) : detailFace);
+        reserveBlock(faceNow());
         if (description != null) npStyle(description, NowPlayingFrame.SECONDARY_SP, t.inkMuted, false);
         if (chapterLine != null) npStyle(chapterLine, NowPlayingFrame.META_SP, t.ink, false);
         if (rail != null) rail.setColors(t.ink, t.primary);
@@ -7990,6 +8019,15 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     }
 
     /** Now playing's type scale (NowPlayingFrame): a size from it, the color, the weight. */
+    /** A scratch line for roleLineHeight: the real line height of a style, whatever the block's lines hold now. */
+    private TextView metricsLine;
+
+    private int roleLineHeight(int sp, boolean bold) {
+        if (metricsLine == null) metricsLine = new TextView(this);
+        npStyle(metricsLine, sp, 0, bold);
+        return metricsLine.getLineHeight();
+    }
+
     private void npStyle(TextView v, int sp, int color, boolean bold) {
         v.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp);
         v.setTextColor(color);

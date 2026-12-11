@@ -87,4 +87,53 @@ public class AudioLayoutTest {
         assertTrue(src.contains("NowPlayingFrame.audioJumps("));
         assertFalse("no badge over the art", src.contains("lyricsBadge.setVisibility((lyricsBadgeShown || textBadgeShown)"));
     }
+
+    /**
+     * Phone 374's settled frame: header to 86, cover 98+203, block 333+111, bar 472, bottom row to 720. The cover
+     * left 32 dp over the block and 28 under it (16 and 20 doubled by the deck's padding and the seek row's margin).
+     * With the gaps once each the cover takes all of it: 227, the block at 341, the bar where it was.
+     */
+    @Test public void phone374sCoverTakesAllTheSlack() {
+        int d = 3, headerEnd = 86, rowEnd = 720, block = 111, bar = 472;
+        int controls = rowEnd - bar;
+        int deck = NowPlayingFrame.audioDeckPx(block * d, controls * d, d);
+        assertEquals((16 + 111 + 20 + 248) * d, deck);
+        int side = NowPlayingFrame.coverSide(360 * d, MediaShape.INSET_DP * d, (rowEnd - headerEnd) * d, deck, 12 * d);
+        assertEquals(227 * d, side);
+        int coverTop = headerEnd + 12, blockTop = coverTop + side / d + NowPlayingFrame.MUSIC_UNDER_COVER_DP;
+        assertEquals(341, blockTop);
+        assertEquals("no band over the bar", bar, blockTop + block + NowPlayingFrame.MUSIC_OVER_BAR_DP);
+    }
+
+    /** Each gap is drawn once: the deck's padding is the cover gap, the status slot the bar gap. */
+    @Test public void theGapsAreNotDoubled() throws Exception {
+        String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/NowPlayingActivity.java")), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(src.contains("dp(NowPlayingFrame.MUSIC_UNDER_COVER_DP) - deck.getPaddingTop()"));
+        assertTrue(src.contains("int seekTop = audio ? 0 :"));
+    }
+
+    /**
+     * Phone 374's first draw called the poem music and reserved 101 dp, then 111 when the names came: the block
+     * is reserved by role at each role's own style, and the face comes from the queue item before the names.
+     */
+    @Test public void theFirstDrawIsTheSettledDraw() throws Exception {
+        String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/NowPlayingActivity.java")), java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse("never the lines by position", src.contains("lh[i] = ((TextView) block.getChildAt(i)).getLineHeight()"));
+        assertTrue(src.contains("roleLineHeight(NowPlayingFrame.TITLE_SP, true)"));
+        assertFalse("never music for want of the names", src.contains("detailFace == null ? NowPlayingFrame.Face.MUSIC"));
+        assertTrue(src.contains("NowPlayingFrame.face(isVideo(), false, longForm())"));
+    }
+
+    /** The speed slot is an icon slot (phone 374: a filled 64 dp tile): 48 dp, no fill, the rate drawn as the glyph. */
+    @Test public void theSpeedSlotIsAnIconSlot() throws Exception {
+        String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/NowPlayingActivity.java")), java.nio.charset.StandardCharsets.UTF_8);
+        assertFalse(src.contains("addView(speedButton, new FrameLayout.LayoutParams(dp(64)"));
+        assertTrue(src.contains("addView(speedButton, new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))"));
+        String paint = src.substring(src.indexOf("private void paintChip("), src.indexOf("\n    }\n", src.indexOf("private void paintChip(")));
+        assertTrue("the icon row's speed is a glyph: no fill", paint.contains("v.setBackground(null)"));
+        assertTrue(paint.contains("NowPlayingFrame.SPEED_GLYPH_SP"));
+    }
 }
