@@ -104,7 +104,7 @@ function Board({ game, hint, drop }) {
   );
 }
 
-export default function PianoConnectFour({ activeNotes = new Map(), currentUser = null, addressingPolicy = null, onNoteOn, onNoteOff }) {
+export default function PianoConnectFour({ activeNotes = new Map(), currentUser = null, addressingPolicy = null, onNoteOn, onNoteOff, onDeactivate = null }) {
   const [hint, setHint] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rosterOpen, setRosterOpen] = useState(false);
@@ -438,7 +438,9 @@ export default function PianoConnectFour({ activeNotes = new Map(), currentUser 
       }}
       opening={opening && !game.status.gameOver ? <BoardGameOpening opponent={opponent} turnLabel="Your move" /> : null}
       result={game.status.gameOver ? (
-        <BoardGameResult result={result} opponent={opponent} level={level} speech={dialogue.speech} message={status} promoted={ladder?.promoted === true} onPlayAgain={restart} />
+        <BoardGameResult result={result} opponent={opponent} level={level} speech={dialogue.speech} message={status} promoted={ladder?.promoted === true} onPlayAgain={restart}
+          // The card covers the board and the rail; leaving must be on it too.
+          onDone={onDeactivate} doneLabel="Games" />
       ) : null}
     >
       {rosterOpen && <OpponentRosterSheet roster={ladder?.opponents || CONNECT_FOUR_OPPONENTS} position={level} onClose={() => setRosterOpen(false)} />}
