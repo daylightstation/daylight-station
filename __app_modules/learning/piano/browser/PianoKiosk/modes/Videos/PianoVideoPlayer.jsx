@@ -27,7 +27,7 @@ import { lectureContentId, resumeSecondsFor } from './lectureMeta.js';
 import useReloadGuard from '../../useReloadGuard.js';
 import EngagementGate from './EngagementGate.jsx';
 import PartBreak from './PartBreak.jsx';
-import { splitFor, goalPercent, partBreakDue, partMarks, partLabel, partAt } from './lessonSplit.js';
+import { splitFor, goalPercent, partBreakDue, partMarks, partLabel, partAt, firstUncounted } from './lessonSplit.js';
 import LessonDrill from './LessonDrill.jsx';
 import { DaylightAPI } from '../../../../../../../frontend/src/lib/api.mjs';
 import { ladderConfig } from '../../../../portable/practice/presenceLadder.mjs';
@@ -631,7 +631,7 @@ export default function PianoVideoPlayer({ lecture, source, course = null, onBac
             furthestWatched={furthestWatched}
             gateOpen={gateOpen || Boolean(partBreak)}
             partMarks={enforced ? partMarks(split) : null}
-            partLabel={enforced && split.count > 1 ? partLabel(partBreak ? partBreak.index : partAt(split, nowPercent), split.count) : null}
+            partLabel={enforced && split.count > 1 ? partLabel(partBreak ? partBreak.index : Math.max(partAt(split, nowPercent), firstUncounted(split.count, creditedParts)), split.count) : null}
             onToggle={ctrl.toggle}
             onRestart={handleRestart}
             onSkip={handleSkip}

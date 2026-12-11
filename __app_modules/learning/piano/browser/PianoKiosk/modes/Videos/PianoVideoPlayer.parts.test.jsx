@@ -86,6 +86,12 @@ describe('PianoVideoPlayer — a lesson in parts', () => {
     expect(marks[0].style.left).toBe('50%');
   });
 
+  it('names the same part as the lesson card once a part has counted', async () => {
+    await open({ lecture: { ...lecture, userParts: [{ index: 0, of: 2 }] } });
+    await at(400);
+    expect(screen.getByText('Part 2 of 2')).toBeTruthy();
+  });
+
   it('says nothing about parts on a short lesson or one already counted', async () => {
     await open({ lecture: { ...lecture, userWatched: true } });
     await at(30);

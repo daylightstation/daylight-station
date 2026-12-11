@@ -4,7 +4,8 @@ import { lessonParts, partCreditPercent, partIndexAt } from '../../../../portabl
 
 /** Parts of this lesson; one part when it is short or no limit is set. */
 export function splitFor(durationSec, overMinutes) {
-  return lessonParts(durationSec, overMinutes);
+  // Whole seconds, as the server records them.
+  return lessonParts(Math.round(Number(durationSec)), overMinutes);
 }
 
 /**
@@ -50,13 +51,18 @@ export function partAt(split, percent) {
   return partIndexAt(split.parts, percent);
 }
 
+/** The first part not yet counted, else the last. */
+export function firstUncounted(count, creditedIndexes = []) {
+  let index = 0;
+  while (index < count - 1 && creditedIndexes.includes(index)) index += 1;
+  return index;
+}
+
 export const partLabel = (index, count) => `Part ${index + 1} of ${count}`;
 
 /** The part today's sitting is for: the first not yet counted, else the last. */
 export function todayPartLabel(durationSec, overMinutes, creditedIndexes = []) {
   const { count } = splitFor(durationSec, overMinutes);
   if (count < 2) return null;
-  let index = 0;
-  while (index < count - 1 && creditedIndexes.includes(index)) index += 1;
-  return partLabel(index, count);
+  return partLabel(firstUncounted(count, creditedIndexes), count);
 }
