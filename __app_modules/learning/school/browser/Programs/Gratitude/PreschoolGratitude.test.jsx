@@ -51,6 +51,14 @@ it('asks with pictures and one mic, no text box, and says the question aloud', a
   expect(log.screen).toHaveBeenCalledWith({ screen: 'ask' });
 });
 
+it('never reads a transcript\'s closing punctuation aloud', async () => {
+  const { spokenPhrase } = await import('./PreschoolGratitude.jsx');
+  expect(spokenPhrase('The doorbell.')).toBe('The doorbell');
+  expect(spokenPhrase('I like eating pancakes... ')).toBe('I like eating pancakes');
+  expect(spokenPhrase('Really?!')).toBe('Really');
+  expect(spokenPhrase(undefined)).toBe('');
+});
+
 it('asks "Did you say…?", submits on Yes, and a new take replaces a discarded one', async () => {
   api.open.mockResolvedValue({ ok: true, data: base });
   api.take.mockResolvedValueOnce({ ok: true, data: { takeId: 't1', audioRef: 'kid/t1.webm', text: 'Blah blah' } })

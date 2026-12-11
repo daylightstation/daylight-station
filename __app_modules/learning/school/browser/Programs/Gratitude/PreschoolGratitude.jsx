@@ -12,6 +12,10 @@ import { gratitudeLog } from './gratitudeLog.js';
 import { useOwnExit } from '../../useOwnExit.js';
 import './PreschoolGratitude.scss';
 
+/** A phrase to drop inside a sentence the screen finishes itself: its own closing marks go,
+ *  or the voice reads "pancakes period question mark" aloud. */
+export const spokenPhrase = (text) => String(text ?? '').trim().replace(/[\s.!?…。！？]+$/u, '');
+
 export const PRESCHOOL_LINES = Object.freeze({
   ask: 'What made you happy today?',
   unheard: "I didn't hear you. Try again.",
@@ -78,8 +82,8 @@ export default function PreschoolGratitude({ view, learnerId, learnerName = null
   const subject = view.subject ?? '';
   useEffect(() => {
     if (screen === 'ask') speak(notice ?? PRESCHOOL_LINES.ask);
-    else if (screen === 'confirm') speak(`Did you say: ${heard?.text}?`);
-    else if (screen === 'green') { playScanCeremonyTone('success'); speak(`Thank you! I'll remember: ${subject.toLowerCase()}.`); }
+    else if (screen === 'confirm') speak(`Did you say: ${spokenPhrase(heard?.text)}?`);
+    else if (screen === 'green') { playScanCeremonyTone('success'); speak(`Thank you! I'll remember: ${spokenPhrase(subject.toLowerCase())}.`); }
     else if (screen === 'blue') speak(notice ?? (followUp ? followUp.question : steerLine(view.steer)));
     else if (screen === 'error') speak('Something went wrong. Tap to try again.');
     else if (screen === 'yellow') speak(notice ?? PRESCHOOL_LINES.yellow);
