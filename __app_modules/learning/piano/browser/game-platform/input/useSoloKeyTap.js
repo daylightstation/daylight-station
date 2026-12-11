@@ -25,6 +25,13 @@ export function useSoloKeyTap(activeNotes, note, onTap, enabled = true) {
   useEffect(() => {
     const notes = heldKey ? heldKey.split(',').map(Number) : [];
     const state = press.current;
+    // Off is not a release: a press that spans being switched off (the
+    // launcher opening over the game) is spoiled, and a key still down when
+    // it comes back on needs a fresh press.
+    if (!enabled) {
+      press.current = { down: notes.includes(note), clean: false };
+      return;
+    }
     if (notes.includes(note)) {
       if (!state.down) press.current = { down: true, clean: notes.length === 1 };
       else if (notes.length > 1) state.clean = false;
@@ -33,7 +40,7 @@ export function useSoloKeyTap(activeNotes, note, onTap, enabled = true) {
     if (!state.down) return;
     const tapped = state.clean && notes.length === 0;
     press.current = { down: false, clean: false };
-    if (tapped && enabled) latest.current?.();
+    if (tapped) latest.current?.();
   }, [heldKey, note, enabled]);
 }
 

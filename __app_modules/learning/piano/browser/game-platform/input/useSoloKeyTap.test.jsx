@@ -43,4 +43,16 @@ describe('useSoloKeyTap: one key, pressed and let go with nothing else down', ()
     t.view.rerender({ notes: held(), enabled: false });
     expect(t.onTap).not.toHaveBeenCalled();
   });
+
+  it('switched off mid-press it never fires, and switched back on a key still down needs a fresh press', () => {
+    const t = setup();
+    t.press(21);
+    t.view.rerender({ notes: held(), enabled: false }); // e.g. the launcher opened over the game
+    t.view.rerender({ notes: held(21), enabled: false });
+    t.view.rerender({ notes: held(21), enabled: true });
+    t.press();
+    expect(t.onTap).not.toHaveBeenCalled();
+    t.press(21); t.press();
+    expect(t.onTap).toHaveBeenCalledTimes(1);
+  });
 });

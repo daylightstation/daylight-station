@@ -700,3 +700,19 @@ describe('use2048Game: the reading ladder', () => {
     expect(view.result.current.phase).toBe('PLAYING');
   });
 });
+
+describe('use2048Game: input paused (the launcher is over the game)', () => {
+  it('a played card does not move while paused', () => {
+    boards.next = ONE_TWO;
+    const view = renderHook((p) => use2048Game({ ...p, rng: () => 0.1 }), {
+      initialProps: { activeNotes: NO_NOTES, addressingPolicy: policy(), inputPaused: false },
+    });
+    act(() => { view.result.current.startGame(); });
+    const pitches = view.result.current.prompts.right.pitches;
+    view.rerender({ activeNotes: NO_NOTES, addressingPolicy: policy(), inputPaused: true });
+    view.rerender({ activeNotes: notes(pitches), addressingPolicy: policy(), inputPaused: true });
+    act(() => { vi.advanceTimersByTime(STAFF_SETTLE_MS); });
+    view.rerender({ activeNotes: NO_NOTES, addressingPolicy: policy(), inputPaused: true });
+    expect(view.result.current.moves).toEqual([]);
+  });
+});

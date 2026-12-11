@@ -781,4 +781,13 @@ describe('PianoVisualizer: the day\'s game time, the same allowance as the table
     now.mockRestore();
     expect(activitySignal.lastActivityAt()).toBe(later);
   });
+
+  it('while the launcher is open over a game, the game is handed no keys and told its input is paused', () => {
+    activeNotes.set(21, { velocity: 80 });
+    launcherState = { ...launcherState, activeGameId: 'tiles-2048', isOpen: true };
+    render(<PianoVisualizer />);
+    activeNotes.delete(21);
+    expect(gameProps.inputPaused).toBe(true);
+    expect(gameProps.activeNotes.size).toBe(0);
+  });
 });

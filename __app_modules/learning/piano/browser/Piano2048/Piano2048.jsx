@@ -159,7 +159,9 @@ function Result({ phase, score, bestTile, moves, onNewGame }) {
  * 2048, played by reading: each direction is a staff or chord tile, and all
  * four are dealt again after every move.
  */
-export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, onNoteOn, onNoteOff, keyboard = null }) {
+export function Piano2048({
+  activeNotes, addressingPolicy = null, onDeactivate, onNoteOn, onNoteOff, keyboard = null, inputPaused = false,
+}) {
   const logger = useMemo(
     () => getChildLogger({ component: 'piano-2048', app: 'piano-2048', sessionLog: true }),
     [],
@@ -167,7 +169,7 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
   // A host with no touch input (the office screen) is played from the keys
   // alone: the whole board is drawn, and its outer keys end a game.
   const keysOnly = typeof onNoteOn !== 'function';
-  const game = use2048Game({ activeNotes, addressingPolicy, movesAnswerEnd: keysOnly });
+  const game = use2048Game({ activeNotes, addressingPolicy, movesAnswerEnd: keysOnly, inputPaused });
   const budget = useContext(GameBudgetContext);
 
   usePianoRunSession({
@@ -215,8 +217,10 @@ export function Piano2048({ activeNotes, addressingPolicy = null, onDeactivate, 
   // confirms. Each only as a lone tap, so the launcher's combo (lowest and
   // highest held together) is never read as either.
   const playing = game.phase === 'PLAYING';
-  useSoloKeyTap(activeNotes, board.startNote, () => game.askEnd?.(), keysOnly && playing && !game.endAsked);
-  useSoloKeyTap(activeNotes, board.endNote, () => game.confirmEnd?.(), keysOnly && playing && Boolean(game.endAsked));
+  // Not while the host's launcher is open over the game: those keys are its.
+  const keysLive = keysOnly && playing && !inputPaused;
+  useSoloKeyTap(activeNotes, board.startNote, () => game.askEnd?.(), keysLive && !game.endAsked);
+  useSoloKeyTap(activeNotes, board.endNote, () => game.confirmEnd?.(), keysLive && Boolean(game.endAsked));
 
   // Marks on the keyboard: at a key-hint step, each card's keys wear its
   // arrow; on a keys-only screen, the outer keys wear exit and (while asked) check.

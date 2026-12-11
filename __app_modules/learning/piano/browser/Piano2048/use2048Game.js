@@ -78,8 +78,10 @@ const ownerOf = (learnerId) => (isPersistentUser(learnerId) ? learnerId : null);
  * @param {() => number} [args.rng] [0, 1)
  * @param {boolean} [args.movesAnswerEnd] a host with no touch button (the office
  *   screen): while "End this game?" is asked, a played move answers "keep playing"
+ * @param {boolean} [args.inputPaused] the host's launcher is over the game: the
+ *   keys are the launcher's, so no card plays (re-armed only once all keys are up)
  */
-export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random, movesAnswerEnd = false }) {
+export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random, movesAnswerEnd = false, inputPaused = false }) {
   const logger = useMemo(
     () => getChildLogger({ component: 'piano-2048', app: 'piano-2048', sessionLog: true }),
     [],
@@ -416,7 +418,7 @@ export function use2048Game({ activeNotes, addressingPolicy, rng = Math.random, 
   }, [cancelProgress, commit, logger, scheduleProgress]);
 
   const { matched } = usePromptBindings(
-    activeNotes, prompts, onFire, run.phase === 'PLAYING' && (!endAsked || movesAnswerEnd),
+    activeNotes, prompts, onFire, run.phase === 'PLAYING' && !inputPaused && (!endAsked || movesAnswerEnd),
   );
 
   // ─── Ending a game early: ask, then do ───────────────────────────────

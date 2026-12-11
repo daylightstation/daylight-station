@@ -58,9 +58,15 @@ const formatDuration = (seconds) => {
  * down at that instant, and without this the game read it as the player's first
  * input — opening Connect Four dropped a disc in the selecting key's column.
  */
-function MountedGame({ Component, activeNotes, ...rest }) {
+const NO_KEYS = new Map();
+
+function MountedGame({ Component, activeNotes, inputPaused = false, ...rest }) {
   const live = useNotesHeldAtMount(activeNotes);
-  return <Component activeNotes={live} {...rest} />;
+  // While the launcher is open over the game the keys are the launcher's: the
+  // game is handed none, and told so (`inputPaused`) for anything it keeps
+  // across a press — a key tapped to pick a game must not also play a card,
+  // ask to end a 2048 game, or confirm it.
+  return <Component activeNotes={inputPaused ? NO_KEYS : live} inputPaused={inputPaused} {...rest} />;
 }
 
 export function PianoVisualizer({ onClose, onSessionEnd, initialGame = null }) {
@@ -622,6 +628,7 @@ export function PianoVisualizer({ onClose, onSessionEnd, initialGame = null }) {
               <MountedGame
                 Component={activeGameEntry.LazyComponent}
                 activeNotes={activeNotes}
+                inputPaused={launcherOpen}
                 noteHistory={noteHistory}
                 /* Note EVENTS, not just note state — a rhythm game scores on the
                    press and cannot recover the timing from a Map. */

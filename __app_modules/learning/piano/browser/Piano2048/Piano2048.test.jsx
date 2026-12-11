@@ -471,4 +471,17 @@ describe('the office screen (no touch): ending by the outer keys', () => {
     expect(container.querySelector('.piano-2048__end')).not.toBeNull();
     expect(container.querySelector('[data-key-control]')).toBeNull();
   });
+
+  it('while the launcher is open over the game, the outer keys do nothing', () => {
+    run.game = game();
+    const paused = (notes = NO_NOTES) => <Piano2048 activeNotes={notes} keyboard={{ startNote: 21, endNote: 108 }} inputPaused />;
+    const view = render(paused());
+    view.rerender(paused(held(21)));
+    view.rerender(paused());
+    expect(run.game.askEnd).not.toHaveBeenCalled();
+    run.game = { ...run.game, endAsked: true };
+    view.rerender(paused(held(108)));
+    view.rerender(paused());
+    expect(run.game.confirmEnd).not.toHaveBeenCalled();
+  });
 });
