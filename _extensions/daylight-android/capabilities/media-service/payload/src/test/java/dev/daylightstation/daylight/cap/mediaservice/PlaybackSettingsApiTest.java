@@ -122,4 +122,32 @@ public class PlaybackSettingsApiTest {
         assertEquals("/api/v1/playback-settings?contentId=plex%3A501&intent=drive&network=unmetered",
                 PlaybackSettingsApi.query("plex:501", "drive", PlaybackSettingsApi.network(false), ""));
     }
+
+    @Test public void aStepBodyCarriesTheEvidenceAsMeasured() throws Exception {
+        JSONObject evidence = new JSONObject().put("atMs", 5000).put("playbackRate", 2.0).put("stalls", new org.json.JSONArray());
+        JSONObject body = PlaybackSettingsApi.stepBody("plex:501", "both", "auto", "1080", evidence, new org.json.JSONArray().put(new JSONObject().put("atMs", 1000)));
+        assertEquals("plex:501", body.getString("contentId"));
+        assertEquals("both", body.getString("autoAdjust"));
+        assertEquals("auto", body.getString("resolved"));
+        assertEquals("1080", body.getString("current"));
+        assertEquals(2.0, body.getJSONObject("evidence").getDouble("playbackRate"), 0);
+        assertEquals(1, body.getJSONArray("steps").length());
+        assertEquals("anything else is down", "down", PlaybackSettingsApi.stepBody("plex:501", "sometimes", null, "720", evidence, null).getString("autoAdjust"));
+        try { PlaybackSettingsApi.stepBody("plex:501", "down", null, "", evidence, null); fail(); } catch (IllegalArgumentException expected) { }
+        try { PlaybackSettingsApi.stepBody("../x", "down", null, "720", evidence, null); fail(); } catch (IllegalArgumentException expected) { }
+        try { PlaybackSettingsApi.stepBody("plex:501", "down", null, "720", null, null); fail(); } catch (IllegalArgumentException expected) { }
+    }
+
+    @Test public void aStepAnswerIsReadIntoTheFlatReply() throws Exception {
+        JSONObject step = PlaybackSettingsApi.stepReply(new JSONObject("{\"action\":\"step\",\"to\":\"720\",\"direction\":\"down\",\"reason\":\"stalls\"}"));
+        assertEquals("step", step.getString("action"));
+        assertEquals("720", step.getString("to"));
+        assertEquals("down", step.getString("direction"));
+        JSONObject hold = PlaybackSettingsApi.stepReply(new JSONObject("{\"action\":\"hold\",\"reason\":\"dwell\",\"retryInMs\":4000}"));
+        assertEquals("hold", hold.getString("action"));
+        assertEquals(4000, hold.getLong("retryInMs"));
+        assertFalse(hold.has("to"));
+        assertEquals("a step with no rung is a hold", "hold",
+                PlaybackSettingsApi.stepReply(new JSONObject("{\"action\":\"step\",\"direction\":\"down\"}")).getString("action"));
+    }
 }

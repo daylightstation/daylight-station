@@ -1564,6 +1564,22 @@ public class MediaServiceCapabilityTest {
         assertEquals(400, cap.call(new JSONObject().put("op", "playback-choice").put("contentId", "plex:501")).status);
     }
 
+    @Test public void aQualityStepIsAskedWithTheEvidenceAndHomesAnswerComesBackFlat() throws Exception {
+        api.stepAnswer = "{\"action\":\"step\",\"to\":\"480\",\"direction\":\"down\",\"reason\":\"buffer-draining\"}";
+        JSONObject evidence = new JSONObject().put("atMs", 9000).put("playbackRate", 1.0);
+        JSONObject r = cap.call(new JSONObject().put("op", "quality-step").put("contentId", "plex:501").put("autoAdjust", "down")
+                .put("resolved", "auto").put("current", "720").put("evidence", evidence)).body;
+        assertTrue(r.getBoolean("ok"));
+        assertEquals("step", r.getString("action"));
+        assertEquals("480", r.getString("to"));
+        assertEquals("720", api.steps.get(0).getString("current"));
+        assertEquals(9000, api.steps.get(0).getJSONObject("evidence").getLong("atMs"));
+        assertEquals(400, cap.call(new JSONObject().put("op", "quality-step").put("contentId", "plex:501")).status);
+        api.stepAnswer = null;
+        assertEquals("a home without the route", 404, cap.call(new JSONObject().put("op", "quality-step").put("contentId", "plex:501")
+                .put("current", "720").put("evidence", evidence)).status);
+    }
+
     @Test public void aStreamSessionIsReleasedByItsIdAndItem() throws Exception {
         String id = "0a1b2c3d-4e5f-6789-abcd-ef0123456789";
         assertTrue(cap.call(new JSONObject().put("op", "stream-release").put("streamSession", id).put("contentId", "plex:41")).body.getBoolean("ok"));

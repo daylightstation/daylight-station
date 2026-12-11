@@ -1120,6 +1120,7 @@ public final class MediaServiceCapability implements Capability {
             if ("stream-release".equals(op)) return streamRelease(request);
             if ("playback-settings".equals(op)) return playbackSettings(request);
             if ("playback-choice".equals(op)) return playbackChoice(request);
+            if ("quality-step".equals(op)) return qualityStep(request);
             if ("continue-review".equals(op)) {
                 JSONObject answer = api.continueReview();
                 health.answered();
@@ -2883,6 +2884,21 @@ public final class MediaServiceCapability implements Capability {
         JSONObject answer = api.playbackChoice(body);
         health.answered();
         return new Outcome(200, Replies.ok().put("saved", answer.optBoolean("saved", false)).put("reason", answer.optString("reason", "")));
+    }
+
+    /**
+     * Asks home for one automatic quality step for the video playing (POST /api/v1/playback-settings/step): the
+     * shell's evidence, as it measured it. Nothing is remembered. A home without the route is 404 (the shell holds).
+     */
+    private Outcome qualityStep(JSONObject request) throws Exception {
+        JSONObject body = PlaybackSettingsApi.stepBody(Json.str(request, "contentId"), Json.str(request, "autoAdjust"),
+                Json.str(request, "resolved"), Json.str(request, "current"), request.optJSONObject("evidence"), request.optJSONArray("steps"));
+        JSONObject answer = api.qualityStep(body);
+        health.answered();
+        JSONObject flat = PlaybackSettingsApi.stepReply(answer);
+        JSONObject out = Replies.ok();
+        for (java.util.Iterator<String> k = flat.keys(); k.hasNext(); ) { String key = k.next(); out.put(key, flat.get(key)); }
+        return new Outcome(200, out);
     }
 
     /** A stream session id as the neutral stream route takes it (streamRequestOf): 8 to 64 of A-Z a-z 0-9 -. */

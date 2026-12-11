@@ -13,6 +13,7 @@ final class PlaybackSettingsApi {
 
     static final String ROUTE = "/api/v1/playback-settings";
     static final String CHOICE_ROUTE = ROUTE + "/choice";
+    static final String STEP_ROUTE = ROUTE + "/step";
     static final float MIN_RATE = 0.5f, MAX_RATE = 3f;
 
     /** The layer's answer for one item, as the phone uses it. */
@@ -140,6 +141,35 @@ final class PlaybackSettingsApi {
         } catch (org.json.JSONException never) {
             throw new IllegalStateException(never);
         }
+    }
+
+    /**
+     * The POST body of a quality-step ask (home's DecideQualityStep): the phone's evidence as it measured it, on
+     * its own clock. {@code current} must be a quality the phone plays at; anything but off or both is "down".
+     */
+    static JSONObject stepBody(String contentId, String autoAdjust, String resolved, String current, JSONObject evidence,
+                               org.json.JSONArray steps) {
+        if (!ContentId.valid(contentId)) throw new IllegalArgumentException("contentId");
+        if (!present(current)) throw new IllegalArgumentException("current");
+        if (evidence == null) throw new IllegalArgumentException("evidence");
+        try {
+            JSONObject body = new JSONObject().put("contentId", contentId).put("autoAdjust", autoAdjustOf(autoAdjust))
+                    .put("current", current).put("evidence", evidence).put("steps", steps == null ? new org.json.JSONArray() : steps);
+            if (present(resolved)) body.put("resolved", resolved);
+            return body;
+        } catch (org.json.JSONException never) {
+            throw new IllegalStateException(never);
+        }
+    }
+
+    /** Home's step answer as the flat reply the shell reads: {action, to?, direction?, reason, retryInMs?}. A step with no rung holds. */
+    static JSONObject stepReply(JSONObject answer) throws org.json.JSONException {
+        String to = answer.optString("to", "");
+        boolean step = "step".equals(answer.optString("action")) && !to.isEmpty();
+        JSONObject out = new JSONObject().put("action", step ? "step" : "hold").put("reason", answer.optString("reason", ""));
+        if (step) out.put("to", to).put("direction", "up".equals(answer.optString("direction")) ? "up" : "down");
+        if (answer.has("retryInMs")) out.put("retryInMs", answer.optLong("retryInMs", 0));
+        return out;
     }
 
     /** A float rate as the decimal it was chosen as (1.1, never 1.100000023841858). */
