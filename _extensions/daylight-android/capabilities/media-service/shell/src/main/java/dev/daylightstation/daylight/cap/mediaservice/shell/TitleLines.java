@@ -23,8 +23,8 @@ final class TitleLines {
         this.by = by;
     }
 
-    /** The big line's lines: a video's (an episode's title is long) wraps to two, the rest are one line. */
-    static int titleMaxLines(boolean video) { return video ? 2 : 1; }
+    /** The big line's lines: a video's or an episode's (their titles are long) wraps to three, the rest are one line. */
+    static int titleMaxLines(boolean wraps) { return wraps ? 3 : 1; }
 
     /**
      * @param longForm  a book, talk or course

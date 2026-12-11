@@ -11,34 +11,40 @@ public class ContextBlockTest {
 
     private static ShowContext ctx(String json) throws Exception { return ShowContext.of(new JSONObject(json)); }
 
-    /** The approved frame: the course over the title, the place in the accent, then a chip for the season and the show by name. */
-    @Test public void anEpisodeSaysItsCourseItsPlaceAndNamesBothChips() throws Exception {
+    /** The course over the title, then "Episode 10 of 31 · Talking With Kids"; the course and the season open their pages. */
+    @Test public void anEpisodeSaysItsCourseAndItsPlaceAndBothLevelsOpen() throws Exception {
         ContextBlock b = ContextBlock.of(SeriesLine.parse(SERIES),
                 ctx("{\"showId\":\"plex:800\",\"seasonId\":\"plex:801\",\"showTitle\":\"Sample Courses\",\"seasonTitle\":\"Talking With Kids\"}"), "");
         assertEquals("Sample Courses", b.course);
         assertEquals("Episode 10 of 31", b.place);
         assertEquals("Talking With Kids", b.detail);
-        assertEquals("Talking With Kids ›", b.seasonChip);
-        assertEquals("Sample Courses ›", b.showChip);
+        assertEquals("Episode 10 of 31 · Talking With Kids", b.episodeLine());
+        assertTrue(b.courseOpens);
+        assertTrue(b.seasonOpens);
     }
 
-    /** A chip only for an id the item names: one that could open nothing is never drawn. */
-    @Test public void aChipNeedsItsId() throws Exception {
+    /** A line opens only a level whose id the item names: one that could open nothing is plain text. */
+    @Test public void aLineOpensOnlyWithItsId() throws Exception {
         ContextBlock b = ContextBlock.of(SeriesLine.parse(SERIES), ctx("{\"showId\":\"plex:800\"}"), "");
-        assertNull(b.seasonChip);
-        assertEquals("the series names the show when the context does not", "Sample Courses ›", b.showChip);
+        assertTrue(b.courseOpens);
+        assertFalse(b.seasonOpens);
         ContextBlock none = ContextBlock.of(SeriesLine.parse(SERIES), ShowContext.NONE, "");
-        assertNull(none.seasonChip);
-        assertNull(none.showChip);
+        assertFalse(none.courseOpens);
+        assertFalse(none.seasonOpens);
+        assertTrue("the place alone still makes it an episode", none.episode());
     }
 
-    /** A season with no title of its own is named as the series line names it; a nameless show is "Show". */
-    @Test public void unnamedLevelsFallBackToPlainWords() throws Exception {
+    /** A season the series line does not name is named by its own title; with neither there is nothing to tap. */
+    @Test public void theSeasonWordsComeFromTheSeriesOrTheSeasonTitle() throws Exception {
         ContextBlock b = ContextBlock.of(SeriesLine.parse("{\"season\":{\"number\":2},\"episode\":{\"number\":4}}"),
                 ctx("{\"showId\":\"plex:800\",\"seasonId\":\"plex:801\"}"), "");
-        assertEquals("Season 2 ›", b.seasonChip);
-        assertEquals("Show ›", b.showChip);
+        assertEquals("Season 2", b.detail);
+        assertTrue(b.seasonOpens);
         assertEquals("", b.course);
+        assertFalse("no course words, nothing to tap", b.courseOpens);
+        ContextBlock titled = ContextBlock.of(null, ctx("{\"seasonId\":\"plex:801\",\"seasonTitle\":\"Year One\"}"), "");
+        assertEquals("Year One", titled.episodeLine());
+        assertTrue(titled.seasonOpens);
     }
 
     /** No series block: the course is the show's title or the by-line, and there is no place line. */

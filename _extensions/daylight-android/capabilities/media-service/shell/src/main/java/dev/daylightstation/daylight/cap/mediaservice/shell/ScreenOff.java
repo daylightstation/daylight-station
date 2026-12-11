@@ -1,7 +1,7 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 /**
- * A screen that reports it is off (after "Turn off Office Screen", or otherwise), the approved frame's off state:
+ * A screen that reports it is off (after "Turn off Office Screen", or otherwise), Now playing's off state:
  * the context block stays, and in place of the transport two actions, <b>Resume on this phone</b> (the item
  * here, at the screen's last reported place; its speed is the course's remembered one, never the screen's,
  * so a screen that declined 2x cannot save 1x over it) and <b>Choose device</b> (the target picker). Only when

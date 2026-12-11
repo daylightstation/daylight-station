@@ -1,14 +1,17 @@
 package dev.daylightstation.daylight.cap.mediaservice.shell;
 
 /**
- * Now playing's quality chip, beside speed in the bottom row (the approved frame, 2026-12-10): "Auto", a fixed
+ * Now playing's quality chip, beside speed in the bottom row (the frame of 2026-12-11): "Auto", a fixed
  * rung ("480p"), "Audio only", or amber "480p ↓" after an automatic step down. A tap opens the quality sheet
- * (ContextQuality's rows). A target that does not report its quality (a screen today) shows "Auto", not
- * pressable, and says so to TalkBack; so does a video that announced nothing to choose. Pure.
+ * (ContextQuality's rows). A target that does not report its quality (a screen today), or a video that
+ * announced nothing to choose, has no chip at all ({@link #shown} false): the row's other controls share
+ * its width, and there is no disabled ghost. Pure.
  */
 final class QualityChip {
     final String label;
     final boolean enabled;
+    /** The chip is in the row: only when it can be pressed (a ghost that does nothing is not drawn). */
+    final boolean shown;
     /** An automatic step down is in force: amber. */
     final boolean warn;
     final String description;
@@ -16,6 +19,7 @@ final class QualityChip {
     private QualityChip(String label, boolean enabled, boolean warn, String description) {
         this.label = label;
         this.enabled = enabled;
+        this.shown = enabled;
         this.warn = warn;
         this.description = description;
     }

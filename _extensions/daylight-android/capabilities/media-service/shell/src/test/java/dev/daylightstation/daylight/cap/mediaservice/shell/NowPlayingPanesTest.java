@@ -17,8 +17,8 @@ public class NowPlayingPanesTest {
         assertFalse(NowPlayingPanes.twoPane(WindowClass.LARGE, false));   // fullscreen video, the small window
     }
 
-    @Test public void oneColumnIsCentredAtTheReadableWidthWithTheClassMargins() {
-        assertEquals(16, NowPlayingPanes.sideDp(411, WindowClass.COMPACT, false));
+    @Test public void oneColumnIsCentredAtTheReadableWidthWithNowPlayingsMargin() {
+        assertEquals("one 20 dp margin on a phone", 20, NowPlayingPanes.sideDp(411, WindowClass.COMPACT, false));
         assertEquals(40, NowPlayingPanes.sideDp(800, WindowClass.MEDIUM, false));   // (800 - 720) / 2
         assertEquals(24, NowPlayingPanes.sideDp(700, WindowClass.MEDIUM, false));
     }

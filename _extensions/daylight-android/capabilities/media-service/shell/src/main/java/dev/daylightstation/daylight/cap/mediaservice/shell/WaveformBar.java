@@ -23,8 +23,8 @@ import android.view.accessibility.AccessibilityNodeInfo;
  * shows clock labels ("1:42"), its window's ends, a thin strip of the whole item with the
  * window on it, and the finger's time and its distance from where the press began
  * ("1:42:30 · +0:30"); a light tick is felt on each labelled mark the finger crosses there.
- * At rest without chapters: an axis under the line ("0:00", round clock labels, the length) with a
- * tick on the line under every label (TimeScale.restAxis). With chapters: chapter starts as small
+ * At rest without chapters: faint ticks on the line at round clock times (TimeScale.restLabels'
+ * places), and no labels: the times row under the bar says where it is. With chapters: chapter starts as small
  * notches on the line, and faint time notches by the item's length (§12c: hourly from 6 h,
  * half-hourly from 1 h, every 10 min from 20 min).
  */
@@ -196,13 +196,11 @@ final class WaveformBar extends View {
         invalidate();
     }
 
-    /** The room under the bars for the rest labels ("0:30", "1:00"): only for an item long enough to have them, with no chapter marks. */
-    private boolean hasRestLabels() { return marks.length == 0 && durationMs >= 60_000; }
-
-    private static final int REST_LABEL_DP = 15;
+    /** The round-time ticks at rest: an item of a minute or more with no chapter marks (TimeScale.restLabels' places). */
+    private boolean hasRoundTicks() { return marks.length == 0 && durationMs >= 60_000; }
 
     @Override protected void onMeasure(int w, int h) {
-        int bars = Math.round(36 * density) + getPaddingTop() + getPaddingBottom() + (hasRestLabels() ? Math.round(REST_LABEL_DP * density) : 0);
+        int bars = Math.round(36 * density) + getPaddingTop() + getPaddingBottom();
         setMeasuredDimension(getDefaultSize(getSuggestedMinimumWidth(), w),
                 resolveSize(bars + (hasScale() ? Math.round(SCALE_DP * density) : 0), h));
     }
@@ -213,7 +211,7 @@ final class WaveformBar extends View {
     @Override protected void onDraw(Canvas c) {
         float w = getWidth() - getPaddingLeft() - getPaddingRight();
         float top = barsTop();
-        float h = getHeight() - top - getPaddingBottom() - (hasRestLabels() ? REST_LABEL_DP * density : 0);
+        float h = getHeight() - top - getPaddingBottom();
         float left = getPaddingLeft(), mid = top + h / 2f;
         float[] view = zoom == null ? base : zoom;
         float x = left + w * Math.max(0f, Math.min(1f, (fraction - view[0]) / (view[1] - view[0])));
@@ -274,8 +272,8 @@ final class WaveformBar extends View {
             }
         }
         // At rest: faint time notches on the line by the item's length (§12c); a chapter notch
-        // at the same spot wins. Without chapters the axis below draws its own ticks, one per label.
-        if (zoom == null && !scrubbing && !hasRestLabels()) {
+        // at the same spot wins. Without chapters the round-time ticks below stand in for these.
+        if (zoom == null && !scrubbing && !hasRoundTicks()) {
             overview.setColor((rest.getColor() & 0x00ffffff) | 0x80000000);
             float tw = 1f * density;
             // Ticks for the span shown (a chapter, or the file), at round times from its start.
@@ -289,23 +287,12 @@ final class WaveformBar extends View {
             }
         }
         drawScale(c, left, w, top, view);
-        // At rest with no chapters: the axis under the bar, "0:00" and the length at its ends, round clock labels
-        // between them, and a tick on the line under every label (TimeScale.restAxis).
-        if (zoom == null && !scrubbing && hasRestLabels()) {
-            markText.setColor(scaleText.getColor());
-            markText.setTextSize(11 * density);
-            TimeScale.Axis axis = TimeScale.restAxis(durationMs, w, 40 * density, markText::measureText);
-            float base = top + h + 11 * density;
-            markText.setTextAlign(Paint.Align.LEFT);
-            c.drawText(axis.start, left, base, markText);
-            markText.setTextAlign(Paint.Align.RIGHT);
-            c.drawText(axis.end, left + w, base, markText);
-            markText.setTextAlign(Paint.Align.CENTER);
-            for (TimeScale.Mark m : axis.labels) c.drawText(m.label, left + w * m.x, base, markText);
-            markText.setTextAlign(Paint.Align.LEFT);
-            overview.setColor((scaleText.getColor() & 0x00ffffff) | 0x99000000);
-            float tw = 1f * density, th = 4f * density;
-            for (float tx : axis.ticks) c.drawRect(left + w * tx - tw / 2f, mid - th, left + w * tx + tw / 2f, mid + th, overview);
+        // At rest with no chapters: a faint tick on the line at each round clock time, no labels (the times row says where).
+        if (zoom == null && !scrubbing && hasRoundTicks()) {
+            overview.setColor((scaleText.getColor() & 0x00ffffff) | 0x4d000000);
+            float tw = 1f * density, th = 3f * density;
+            for (TimeScale.Mark m : TimeScale.restLabels(durationMs, w, 40 * density, 20 * density))
+                c.drawRect(left + w * m.x - tw / 2f, mid - th, left + w * m.x + tw / 2f, mid + th, overview);
         }
         float hw = 1f * density;
         c.drawRoundRect(x - hw, top, x + hw, top + h, hw, hw, head);

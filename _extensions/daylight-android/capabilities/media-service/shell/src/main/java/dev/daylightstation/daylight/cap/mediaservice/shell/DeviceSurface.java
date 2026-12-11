@@ -9,9 +9,9 @@ import java.util.List;
  * time, named in the header with what it is doing, a Switch chip, and under the deck the
  * device's own controls. The rules are here, apart from the views, so they can be tested.
  *
- * <p>Under the names and the status line, top to bottom: the control zone (the player face,
- * or for a screen the D-pad face in the same box), the device rail (power on the left,
- * volume on the right) and, for a screen, the Player / D-pad switch, always the last row.
+ * <p>Under the names and the status line: the control zone (the player face, or for a screen
+ * the D-pad face in the same box). A screen's D-pad toggle is in the header, in search's place;
+ * Vol − / Vol + sit under the context block while the pad is up (NowPlayingFrame). Power is ⋮'s.
  */
 final class DeviceSurface {
     private DeviceSurface() { }

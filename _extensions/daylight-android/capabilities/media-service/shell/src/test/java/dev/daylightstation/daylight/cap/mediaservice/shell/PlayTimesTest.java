@@ -13,14 +13,16 @@ public class PlayTimesTest {
         assertEquals("22:41", t.elapsed);
         assertEquals("0:55", t.left);
         assertEquals("2×", t.rate);
-        assertEquals("left at 2×", t.leftUnit());
+        assertEquals("\u22120:55", t.leftWords());
+        assertEquals("at 2×", t.rateWords());
         assertEquals("22:41 elapsed, 0:55 left at 2×", t.spoken());
     }
 
     @Test public void atNormalSpeedTheLeftIsTheMediaLeft() {
         PlayTimes t = PlayTimes.of(16 * M + 26 * S, 16 * M + 50 * S, 1f);
         assertEquals("0:24", t.left);
-        assertEquals("left at 1×", t.leftUnit());
+        assertEquals("\u22120:24", t.leftWords());
+        assertEquals("at 1×", t.rateWords());
     }
 
     /** A target that has not said its rate: no estimate is made up. */
@@ -28,13 +30,16 @@ public class PlayTimesTest {
         PlayTimes t = PlayTimes.of(5 * M, 10 * M, -1f);
         assertEquals("5:00", t.elapsed);
         assertEquals("", t.left);
-        assertEquals(PlayTimes.UNCONFIRMED, t.leftUnit());
+        assertEquals("", t.leftWords());
+        assertEquals(PlayTimes.UNCONFIRMED, t.rateWords());
+        assertEquals("5:00 elapsed, " + PlayTimes.UNCONFIRMED, t.spoken());
     }
 
     @Test public void anUnknownLengthHasOnlyTheElapsed() {
         PlayTimes t = PlayTimes.of(5 * M, 0, 1f);
         assertEquals("5:00", t.elapsed);
         assertEquals("", t.left);
-        assertEquals("", t.leftUnit());
+        assertEquals("", t.rateWords());
+        assertEquals("5:00 elapsed", t.spoken());
     }
 }

@@ -29,17 +29,17 @@ public class QualityChipTest {
         assertEquals("delivered audio", "Audio only", QualityChip.of(true, true, "auto", "audio", false, "This phone").label);
     }
 
-    /** A screen that does not report its quality: "Auto", not pressable, and said so. */
-    @Test public void aTargetThatDoesNotReportItIsAutoAndDisabled() {
+    /** A screen that does not report its quality: no chip at all, never a disabled ghost. */
+    @Test public void aTargetThatDoesNotReportItHasNoChip() {
         QualityChip c = QualityChip.of(false, false, "", "", false, "Office Screen");
-        assertEquals("Auto", c.label);
+        assertFalse(c.shown);
         assertFalse(c.enabled);
         assertFalse(c.warn);
-        assertEquals("Quality, Office Screen doesn’t report it", c.description);
     }
 
-    /** A video that announced no rungs has nothing to choose: Auto, disabled. */
-    @Test public void nothingToChooseIsDisabled() {
-        assertFalse(QualityChip.of(true, false, "auto", "", false, "This phone").enabled);
+    /** A video that announced no rungs has nothing to choose: no chip. */
+    @Test public void nothingToChooseHasNoChip() {
+        assertFalse(QualityChip.of(true, false, "auto", "", false, "This phone").shown);
+        assertTrue(QualityChip.of(true, true, "auto", "", false, "This phone").shown);
     }
 }
