@@ -18,7 +18,7 @@ import { getWidgetRegistry } from "../../../../../__capabilities/screen-host/bro
 import { useScreenVolume } from '../../../lib/volume/ScreenVolumeContext.js';
 import getLogger from '../../../lib/logging/Logger.js';
 import { dispatchCyclePlaybackRate } from "../../../../../__capabilities/screen-host/browser/actions.mjs";
-import { getActionBus } from "../../../../../__capabilities/screen-host/browser/input.mjs";
+import { getActionBus, deliverPress, unwindToRoot, pollForChange } from "../../../../../__capabilities/screen-host/browser/input.mjs";
 import { useSessionSourceContext } from "../../../../../__capabilities/playback/browser/sessions.mjs";
 import { getScreenItemActions } from './screenItemActions.js';
 
@@ -652,7 +652,7 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
   }, [getShader, actions]);
 
   // --- Escape ---
-  const handleEscape = useCallback(() => {
+  const handleEscape = useCallback((payload) => {
     if(pendingMenuLookupRef.current){pendingMenuLookupRef.current=false;menuRequestRef.current++;currentMenuRef.current=null;return;}
     // First priority: let any registered interceptor handle escape
     // (e.g., MenuStack pops its navigation stack before the framework acts)
@@ -694,6 +694,8 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
           return;
         }
         if (step.when === 'idle') {
+          // Home stops at the root view; it never runs the idle step (a reload).
+          if (payload?.home) return;
           logger().debug('escape.chain', { matched: step.when, action: step.do });
           if (step.do === 'reload') {
             window.location.reload();
@@ -753,6 +755,55 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
     }
     return false;
   }, [dismissOverlay, escapeInterceptorRef]);
+
+  // --- Home: Back, level by level, until the screen is at its root view ---
+  // Each level is one `escape` delivered exactly as the phone's Back is (deliverPress:
+  // the ActionBus, then the Escape keydown if no modal claimed it), so Home closes and
+  // stops whatever Back closes and stops at that level, and nothing more. The probe
+  // reads live refs, because the closures of one render go stale between levels.
+  const navDepthRef = useRef(nav?.depth ?? 0);
+  navDepthRef.current = nav?.depth ?? 0;
+  const escapeChainRef = useRef(actions.escape);
+  escapeChainRef.current = actions.escape;
+  const homeRunningRef = useRef(false);
+  // Each fullscreen overlay gets a number, so a swap of one overlay for another is a change.
+  const identityIdsRef = useRef({ ids: new WeakMap(), next: 1 });
+  const homeProbe = useCallback(() => {
+    const chain = escapeChainRef.current;
+    // An active shader is a level only where Back clears it.
+    const backClearsShader = !Array.isArray(chain) || chain.some(step => step.when === 'shader_active');
+    const shader = shaderRef.current;
+    const shaderUp = backClearsShader && !!shader && parseFloat(shader.style.opacity) > 0;
+    const fullscreen = fullscreenRef.current;
+    const known = identityIdsRef.current;
+    if (fullscreen && !known.ids.has(fullscreen)) known.ids.set(fullscreen, known.next++);
+    const state = {
+      lookup: pendingMenuLookupRef.current === true,
+      overlay: fullscreen ? known.ids.get(fullscreen) : 0,
+      pip: !!pipRef.current?.hasPip,
+      shader: shaderUp,
+      nav: navDepthRef.current,
+    };
+    const atRoot = !state.lookup && !state.overlay && !state.pip && !state.shader && state.nav === 0;
+    const captures = getActionBus().captureCount?.('escape') ?? 0;
+    return { atRoot, signature: JSON.stringify({ ...state, captures }) };
+  }, []);
+
+  const handleHome = useCallback((payload = {}) => {
+    const reason = payload?.reason ?? 'press';
+    if (homeRunningRef.current) { logger().debug('screen.home.busy', { reason }); return; }
+    homeRunningRef.current = true;
+    const bus = getActionBus();
+    unwindToRoot({
+      probe: homeProbe,
+      step: () => deliverPress(bus, { action: 'escape', payload: { home: true } }, { __homeUnwind: true }),
+      waitForChange: pollForChange(homeProbe),
+    }).then(({ levels, stopped }) => {
+      logger().info('screen.home', { levels, stopped, reason });
+    }).catch((error) => {
+      logger().warn('screen.home.failed', { reason, error: error?.message });
+    }).finally(() => { homeRunningRef.current = false; });
+  }, [homeProbe]);
 
   // --- Overlay: show a registered widget by name ---
   const handleDisplayOverlay = useCallback((payload) => {
@@ -867,6 +918,7 @@ export function ScreenActionHandler({ actions = {}, inputType = null }) {
   useScreenAction('display:shader', handleShader);
   useScreenAction('display:sleep', handleSleep);
   useScreenAction('escape', handleEscape);
+  useScreenAction('home', handleHome);
 
   // Renderless, except for the Back-button bridge when a menu nav context exists.
   return hasMenuNav ? <MenuBackConsumerBridge consumer={consumeBack} /> : null;

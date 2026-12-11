@@ -94,7 +94,7 @@ export function ScreenAutoplay({ routes, layout }) {
     cancelOwnership.current = cancel;
     const onKey = event => { if (event.key === 'Escape') cancel(); };
     const unsubscribeIntent = subscribeNavigationIntent?.(cancel);
-    const newerActions = new Set(['escape', 'menu:open', 'media:play', 'media:queue',
+    const newerActions = new Set(['escape', 'home', 'menu:open', 'media:play', 'media:queue',
       'media:handoff', 'media:restore-snapshot', 'display:content', 'app:open', 'screen:overlay-mounted']);
     const unsubscribeActions = getActionBus().subscribe('*', action => {
       if (newerActions.has(action)) cancel();

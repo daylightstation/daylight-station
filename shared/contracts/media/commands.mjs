@@ -9,7 +9,8 @@ export const COMMAND_KINDS = Object.freeze([
 ]);
 
 /** The presses an `input` command carries: a TV remote's D-pad, OK and Back. */
-export const INPUT_ACTIONS = Object.freeze(['navigate', 'select', 'escape']);
+// `home` = Back, repeated until the screen is at its root view (one press).
+export const INPUT_ACTIONS = Object.freeze(['navigate', 'select', 'escape', 'home']);
 export const INPUT_DIRECTIONS = Object.freeze(['up', 'down', 'left', 'right']);
 export const isInputAction = (v) => INPUT_ACTIONS.includes(v);
 export const isInputDirection = (v) => INPUT_DIRECTIONS.includes(v);

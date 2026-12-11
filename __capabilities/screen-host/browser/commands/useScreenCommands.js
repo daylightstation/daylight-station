@@ -100,7 +100,8 @@ export function useScreenCommands(wsConfig, actionBus, screenId, controls = null
     // A remote-control press from another device (the phone's D-pad). Delivered exactly
     // like a gamepad press, so an app that works with a TV remote works with the phone.
     // Not "who is playing this": no origin stamp, no screen note. It is a person in the
-    // room, so unattended auto-continue limits restart. Acked once delivered.
+    // room, so unattended auto-continue limits restart. Acked once delivered. `home`
+    // has no key: ScreenActionHandler unwinds it (Back, level by level, to the root).
     if (command === 'input') {
       const payload = params.action === 'navigate' ? { direction: params.direction } : {};
       const went = deliverPress(bus, { action: params.action, payload }, { __remoteSynthetic: true });
@@ -276,7 +277,8 @@ export function useScreenCommands(wsConfig, actionBus, screenId, controls = null
       const { action } = params;
       logger().info('commands.system', { commandId, params });
       if (action === 'reset') {
-        bus.emit('escape', {});
+        // The same unwind as a Home press: Back, level by level, to the root view.
+        bus.emit('home', { reason: 'reset' });
         return;
       }
       if (action === 'reload') {

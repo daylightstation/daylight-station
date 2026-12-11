@@ -70,4 +70,17 @@ describe('KeyboardAdapter', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }));
     expect(handler).not.toHaveBeenCalled();
   });
+
+  it('emits home on the Home key, but not while typing in a text field', () => {
+    const handler = vi.fn();
+    bus.subscribe('home', handler);
+    adapter.attach();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
+    expect(handler).toHaveBeenCalledTimes(1);
+    const field = document.createElement('input');
+    document.body.appendChild(field);
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    field.remove();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
 });

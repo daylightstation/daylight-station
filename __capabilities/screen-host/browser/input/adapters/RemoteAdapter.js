@@ -1,6 +1,7 @@
 // frontend/src/screen-framework/input/adapters/RemoteAdapter.js
 import { DaylightAPI } from '../../../../../frontend/src/lib/api.mjs';
 import { translateAction, translateSecondary } from '../actionMap.js';
+import { isEditableTarget } from './KeyboardAdapter.js';
 import getLogger from '../../../../../frontend/src/lib/logging/Logger.js';
 
 let _logger;
@@ -16,6 +17,7 @@ const NAV_KEYS = {
   ArrowRight: { action: 'navigate', payload: { direction: 'right' } },
   Enter:      { action: 'select',   payload: {} },
   Escape:     { action: 'escape',   payload: {} },
+  Home:       { action: 'home',     payload: {} },
 };
 
 export class RemoteAdapter {
@@ -63,6 +65,7 @@ export class RemoteAdapter {
 
       // Fall through to built-in navigation keys
       const nav = NAV_KEYS[event.key];
+      if (nav && nav.action === 'home' && isEditableTarget(event.target)) return;
       if (nav) {
         logger().debug('remote.key', { key: event.key, action: nav.action, source: 'nav' });
         this.actionBus.emit(nav.action, nav.payload);

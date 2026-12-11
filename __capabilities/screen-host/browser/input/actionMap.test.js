@@ -34,6 +34,10 @@ describe('actionMap', () => {
       });
     });
 
+    it('should translate home to home (a keymap can bind it)', () => {
+      expect(translateAction('home')).toEqual({ action: 'home', payload: {} });
+    });
+
     it('should translate volume to display:volume', () => {
       expect(translateAction('volume', '+1')).toEqual({
         action: 'display:volume', payload: { command: '+1' }

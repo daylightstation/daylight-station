@@ -216,6 +216,7 @@ describe('validateCommandEnvelope — input (phone D-pad)', () => {
     }
     expect(validateCommandEnvelope(input({ action: 'select' })).valid).toBe(true);
     expect(validateCommandEnvelope(input({ action: 'escape' })).valid).toBe(true);
+    expect(validateCommandEnvelope(input({ action: 'home' })).valid).toBe(true);
   });
   it('rejects navigate without a direction, a direction on select, and unknown actions', () => {
     expect(validateCommandEnvelope(input({ action: 'navigate' })).valid).toBe(false);

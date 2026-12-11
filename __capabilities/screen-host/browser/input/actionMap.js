@@ -6,6 +6,8 @@ const ACTION_MAP = {
   queue:    (params) => ({ action: 'media:queue', payload: { contentId: params } }),
   playback: (params) => ({ action: 'media:playback', payload: { command: params } }),
   escape:   ()       => ({ action: 'escape', payload: {} }),
+  // Back, repeated until the screen is at its root view (ScreenActionHandler).
+  home:     ()       => ({ action: 'home', payload: {} }),
   volume:   (params) => ({ action: 'display:volume', payload: { command: params } }),
   shader:   ()       => ({ action: 'display:shader', payload: {} }),
   sleep:    ()       => ({ action: 'display:sleep', payload: {} }),

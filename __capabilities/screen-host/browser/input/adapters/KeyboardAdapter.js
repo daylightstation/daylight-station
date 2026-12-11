@@ -13,7 +13,16 @@ const KEY_MAP = {
   ArrowRight: { action: 'navigate', payload: { direction: 'right' } },
   Enter:      { action: 'select',   payload: {} },
   Escape:     { action: 'escape',   payload: {} },
+  Home:       { action: 'home',     payload: {} },
 };
+
+// Home in a text field moves the caret; it must not also unwind the screen.
+export function isEditableTarget(target) {
+  if (!target || typeof target !== 'object') return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
 
 export class KeyboardAdapter {
   constructor(actionBus) {
@@ -26,6 +35,7 @@ export class KeyboardAdapter {
     this.handler = (event) => {
       if (event.__gamepadSynthetic) return;
       const mapped = KEY_MAP[event.key];
+      if (mapped && mapped.action === 'home' && isEditableTarget(event.target)) return;
       if (mapped) {
         logger().debug('keyboard.key', { key: event.key, action: mapped.action });
         this.actionBus.emit(mapped.action, mapped.payload);

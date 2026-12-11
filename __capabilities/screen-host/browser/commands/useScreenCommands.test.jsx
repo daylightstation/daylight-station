@@ -251,10 +251,11 @@ describe('useScreenCommands (structured envelope)', () => {
   // ------------------------------------------------------------------
 
   describe('system', () => {
-    it('dispatches system reset -> escape', () => {
+    it('dispatches system reset -> home (the same unwind to the root view)', () => {
       mountOk();
       act(() => capturedCallback(env('system', { action: 'reset' })));
-      expect(actionBus.emit).toHaveBeenCalledWith('escape', {});
+      expect(actionBus.emit).toHaveBeenCalledWith('home', { reason: 'reset' });
+      expect(actionBus.emit).not.toHaveBeenCalledWith('escape', expect.anything());
     });
 
     it('dispatches system sleep -> display:sleep', () => {

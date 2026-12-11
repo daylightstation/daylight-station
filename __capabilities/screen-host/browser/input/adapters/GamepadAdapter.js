@@ -90,6 +90,8 @@ const BUTTON_MAP = {
   13: { key: 'ArrowDown',  action: 'navigate',  payload: { direction: 'down' },    repeats: true },
   14: { key: 'ArrowLeft',  action: 'navigate',  payload: { direction: 'left' },    repeats: true },
   15: { key: 'ArrowRight', action: 'navigate',  payload: { direction: 'right' },   repeats: true },
+  // Guide / Home: back to the screen's root view. No keyboard key of its own.
+  16: { key: null,         action: 'home',      payload: {},                        repeats: false },
 };
 
 const STICK_DEADZONE = 0.5;

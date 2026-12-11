@@ -63,6 +63,11 @@ export class ActionBus {
     return [...this.captures].some(entry => entry.actions.has(action));
   }
 
+  /** How many active modals have claimed this semantic action (Home's progress probe). */
+  captureCount(action) {
+    return [...this.captures].filter(entry => entry.actions.has(action)).length;
+  }
+
   /**
    * Emit an action, returning whether a capture owner consumed it.
    * @param {string} action - Action name

@@ -255,7 +255,7 @@ function validateCommandParams(command, params, errors) {
 
   if (command === 'input') {
     if (!isInputAction(p.action)) {
-      errors.push('params.action: required input action (navigate, select, escape)');
+      errors.push('params.action: required input action (navigate, select, escape, home)');
       return;
     }
     if (p.action === 'navigate' && !isInputDirection(p.direction)) {

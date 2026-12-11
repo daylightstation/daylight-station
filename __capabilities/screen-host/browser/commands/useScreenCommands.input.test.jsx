@@ -49,6 +49,16 @@ describe('useScreenCommands — input (a phone D-pad press)', () => {
     expect(actionBus.emit).toHaveBeenCalledWith('remote:input-delivered', { commandId: 'p3', went: 'keydown' });
   });
 
+  it('delivers home on the bus with no keydown, and acks it as delivered there', () => {
+    actionBus = { emit: vi.fn(() => undefined), hasSubscribers: vi.fn((action) => action === 'home') };
+    renderHook(() => useScreenCommands({ commands: true, guardrails: { device: 'tv-1' } }, actionBus, 'screen-a', controls));
+    act(() => capturedCallback(press({ action: 'home' })));
+    expect(actionBus.emit).toHaveBeenCalledWith('home', {});
+    expect(keys).toEqual([]);
+    expect(actionBus.emit).toHaveBeenCalledWith('remote:input-delivered', { commandId: 'p1', went: 'bus' });
+    expect(controls.markHumanInput).toHaveBeenCalled();
+  });
+
   it('is human input but not provenance: no origin stamp, no screen note', () => {
     mount(true);
     act(() => capturedCallback(press({ action: 'select' })));

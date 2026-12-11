@@ -12,4 +12,14 @@ describe('screen-framework gamepad semantic host', () => {
     adapter._pollOne(gamepad); bindNextGamepadPress('team:red'); buttons[2] = { pressed: true, value: 1 }; adapter._pollOne(gamepad);
     expect(received[0]).toMatchObject({ action: 'button.x', phase: 'press', controller_id: '2:Family Pad', role_binding: 'team:red' });
   });
+  it('maps the Guide button (16) to home, on the bus only', () => {
+    const bus = new ActionBus(); const home = vi.fn(); bus.subscribe('home', home);
+    const keys = []; const onKey = (event) => keys.push(event.key); window.addEventListener('keydown', onKey);
+    const adapter = new GamepadAdapter(bus); const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+    const gamepad = { index: 0, id: 'Guide Pad', mapping: 'standard', buttons, axes: [0, 0] };
+    adapter._pollOne(gamepad); buttons[16] = { pressed: true, value: 1 }; adapter._pollOne(gamepad);
+    window.removeEventListener('keydown', onKey);
+    expect(home).toHaveBeenCalledWith({});
+    expect(keys).toEqual([]);
+  });
 });

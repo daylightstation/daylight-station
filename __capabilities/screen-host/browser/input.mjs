@@ -10,3 +10,5 @@ export { RemoteAdapter } from "./input/adapters/RemoteAdapter.js";
 export { GamepadAdapter, gamepadPresence, acquireGamepadBuzzerCapture, acquireGamepadInputHost, bindNextGamepadPress, cancelPendingGamepadBind, clearGamepadRoleBindings, restoreGamepadRoleBindings } from "./input/adapters/GamepadAdapter.js";
 export { TouchAdapter } from "./input/adapters/TouchAdapter.js";
 export { useScopedRemoteControls } from "./input/useScopedRemoteControls.js";
+export { deliverPress } from "./input/deliverPress.js";
+export { unwindToRoot, pollForChange, HOME_MAX_LEVELS } from "./input/homeUnwind.js";

@@ -15,7 +15,7 @@ const KEYS = Object.freeze({
   escape: 'Escape',
 });
 
-/** The keyboard key a press stands for, or null for one that has none. */
+/** The keyboard key a press stands for, or null for one that has none (`home`). */
 export function keyForPress(action, payload = {}) {
   if (action === 'navigate') return KEYS.navigate[payload?.direction] ?? null;
   return typeof KEYS[action] === 'string' ? KEYS[action] : null;
@@ -30,7 +30,9 @@ export function keyForPress(action, payload = {}) {
 export function deliverPress(bus, mapping, marks = {}) {
   if (bus?.emit(mapping.action, mapping.payload) === true) return 'bus';
   const key = mapping.key ?? keyForPress(mapping.action, mapping.payload);
-  if (!key || typeof window === 'undefined') return 'none';
+  // A press with no key of its own (`home`) is the bus's alone: its subscriber ran.
+  if (!key) return bus?.hasSubscribers?.(mapping.action) ? 'bus' : 'none';
+  if (typeof window === 'undefined') return 'none';
   const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
   event.__gamepadSynthetic = true;
   Object.assign(event, marks);
