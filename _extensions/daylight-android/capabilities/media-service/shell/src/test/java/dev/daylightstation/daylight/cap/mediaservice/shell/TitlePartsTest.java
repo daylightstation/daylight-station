@@ -54,4 +54,16 @@ public class TitlePartsTest {
         assertFalse(TitleParts.split("Rock - Paper - Scissors", s).split());
         assertEquals("", TitleParts.split("", s).title);
     }
+
+    /** A classical movement (phone 371): "<work>: II. Romance" splits on its own; "Song: Remix" needs a sibling. */
+    @Test public void aMovementSplitsFromItsWork() {
+        TitleParts p = TitleParts.split("Piano Concerto No. 1 in E Minor, Op. 11: II. Romance. Larghetto", Collections.emptyList());
+        assertEquals("Piano Concerto No. 1 in E Minor, Op. 11", p.section);
+        assertEquals("II. Romance. Larghetto", p.title);
+        assertEquals("Symphony No. 5", TitleParts.split("Symphony No. 5: 1. Allegro con brio", null).section);
+        assertEquals("IV. Finale", TitleParts.split("Quartet in D: IV. Finale", null).title);
+        assertFalse(TitleParts.split("Song: Remix", Collections.emptyList()).split());
+        assertFalse("a word that looks Roman is not a movement", TitleParts.split("Live: I Will Survive", null).split());
+        assertTrue("a sibling shares it", TitleParts.split("Song: Remix", Arrays.asList("Song: Remix", "Song: Acoustic")).split());
+    }
 }

@@ -32,14 +32,15 @@ public class NowPlayingFrameTest {
     @Test public void eachKindsRowsInOrder() {
         for (NowPlayingFrame.Face f : NowPlayingFrame.Face.values())
             System.out.println("Now playing, " + f + ": " + NowPlayingFrame.rows(f, false, false, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "detail", "bar", "times", "transport", "bottom-row"),
+        // Every kind (phone 370, 371): the words 12 dp under the media, the leftover under them, over the bar.
+        assertEquals(Arrays.asList("header", "media", "title", "detail", "flex", "status", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.MOVIE, false, true, false));
-        // An episode (phone 370): its context 12 dp under the media, the leftover under the block, over the bar.
         assertEquals(Arrays.asList("header", "media", "context", "section", "title", "flex", "status", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.EPISODE, false, true, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "artist", "album", "quality", "bar", "times", "transport", "icon-row"),
+        // Music (phone 371): "Album · Track 3 of 12", the work, the title, the artist; no format line in the stack.
+        assertEquals(Arrays.asList("header", "media", "context", "section", "title", "artist", "flex", "status", "bar", "times", "transport", "icon-row"),
                 ids(NowPlayingFrame.Face.MUSIC, false, false, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "book", "author", "chapter", "bar", "times", "rail", "transport", "bottom-row"),
+        assertEquals(Arrays.asList("header", "media", "title", "book", "author", "chapter", "flex", "status", "bar", "times", "rail", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.SPOKEN, false, false, false));
     }
 
@@ -74,26 +75,24 @@ public class NowPlayingFrameTest {
      * its foot, then the stack on the bottom of the screen. The last line of the context block is 8 dp from the bar
      * (or the pad) with no row between them, no gap anywhere in the stack is over 24 dp, nothing under the bottom row.
      */
-    @Test public void noBandBetweenTheBlockAndTheBar() {
+    @Test public void noBandBetweenTheMediaAndTheWords() {
         for (NowPlayingFrame.Face f : NowPlayingFrame.Face.values()) for (boolean pad : new boolean[] { false, true })
             for (boolean mismatch : new boolean[] { false, true }) {
-                if (f == NowPlayingFrame.Face.EPISODE) continue;   // its own order: anEpisodesContextSitsUnderTheMedia
                 List<NowPlayingFrame.Row> rows = NowPlayingFrame.rows(f, pad, false, mismatch);
                 List<String> ids = NowPlayingFrame.ids(rows);
                 assertEquals("media straight under the header", 0, rows.get(ids.indexOf("media")).gapAboveDp);
                 assertEquals(ids.indexOf("header") + 1, ids.indexOf("media"));
-                assertEquals("the leftover is between the media and the block", ids.indexOf("media") + 1, ids.indexOf("flex"));
+                List<String> block = NowPlayingFrame.context(f);
+                assertEquals(f + ": the words straight under the media", ids.indexOf("media") + 1, ids.indexOf(block.get(0)));
+                assertEquals(12, rows.get(ids.indexOf(block.get(0))).gapAboveDp);
+                assertTrue(f + ": the leftover under the words", ids.indexOf(block.get(block.size() - 1)) < ids.indexOf("flex"));
                 assertEquals("the status line lies over the leftover's foot", ids.indexOf("flex") + 1, ids.indexOf("status"));
-                assertEquals(0, rows.get(ids.indexOf("status")).gapAboveDp);
-                assertEquals(NowPlayingFrame.context(f).get(0), ids.get(ids.indexOf("status") + 1));
+                int control = ids.indexOf(pad ? "pad" : "bar");
+                assertEquals(ids.indexOf("status") + 1, control);
+                assertEquals(f + ": 8 dp to the control", 8, rows.get(control).gapAboveDp);
                 assertNotEquals("nothing under the bottom row", "flex", ids.get(ids.size() - 1));
                 for (NowPlayingFrame.Row r : rows)
                     assertTrue(f + ": " + r + " is more than 24 dp below the row above it", r.gapAboveDp <= 24);
-                List<String> block = NowPlayingFrame.context(f);
-                int last = ids.indexOf(block.get(block.size() - 1));
-                int control = ids.indexOf(pad ? "pad" : "bar");
-                assertEquals(f + ": nothing between the block and the " + (pad ? "pad" : "bar"), last + 1, control);
-                assertEquals(f + ": the block is 8 dp from the control", 8, rows.get(control).gapAboveDp);
             }
     }
 
@@ -171,10 +170,52 @@ public class NowPlayingFrameTest {
         assertEquals("45 %", 0.45, ((NowPlayingFrame.FULLSCREEN_BACKING >>> 24) & 0xff) / 255.0, 0.005);
     }
 
-    /** Next with nothing after it is hidden (its place kept); Previous always restarts. */
-    @Test public void nextHidesWhenNothingFollows() {
+    /** The transport is symmetric (phone 371): Next keeps its place and is dimmed when nothing follows, never a hole. */
+    @Test public void nextIsDimmedNeverAHole() {
         assertTrue(NowPlayingFrame.nextShown(true));
-        assertFalse(NowPlayingFrame.nextShown(false));
+        assertTrue(NowPlayingFrame.nextShown(false));
+        assertTrue(NowPlayingFrame.nextEnabled(true));
+        assertFalse(NowPlayingFrame.nextEnabled(false));
+    }
+
+    /**
+     * Music's icon row (phone 371): Queue · Shuffle · Repeat, then Lyrics only when there are lyrics (never greyed),
+     * at most four. No device button on this phone's own player: the header is its WHERE. A screen's view keeps Move
+     * as the fourth when there are no lyrics, else in ⋮.
+     */
+    @Test public void musicsIconRow() {
+        assertEquals(Arrays.asList("queue", "shuffle", "repeat"), NowPlayingFrame.iconRow(false, false));
+        assertEquals(Arrays.asList("queue", "shuffle", "repeat", "lyrics"), NowPlayingFrame.iconRow(true, false));
+        assertEquals(Arrays.asList("queue", "shuffle", "repeat", "where"), NowPlayingFrame.iconRow(false, true));
+        assertEquals(Arrays.asList("queue", "shuffle", "repeat", "lyrics"), NowPlayingFrame.iconRow(true, true));
+        for (boolean l : new boolean[] { false, true }) for (boolean r : new boolean[] { false, true })
+            assertTrue(NowPlayingFrame.iconRow(l, r).size() <= 4);
+        assertFalse("this phone: no device button", NowPlayingFrame.iconRow(true, false).contains("where"));
+        assertTrue("a screen's view with lyrics: Move in ⋮", NowPlayingFrame.moreRows(true, false, true, true, false, true).contains("move"));
+        assertFalse(NowPlayingFrame.moreRows(true, false, true, true, false, false).contains("move"));
+    }
+
+    /** Music's context (phone 371): "Album · Track 3 of 12"; the album alone when the ordinal is unknown. */
+    @Test public void musicsContextLine() {
+        assertEquals("Kind of Blue \u00B7 Track 3 of 12", NowPlayingFrame.musicContext("Kind of Blue", 3, 12));
+        assertEquals("Kind of Blue", NowPlayingFrame.musicContext("Kind of Blue", 0, 12));
+        assertEquals("Track 3", NowPlayingFrame.musicContext("", 3, 0));
+    }
+
+    /** No marquee anywhere on Now playing: a title is two lines at most with an ellipsis (phone 371). */
+    @Test public void noMarquee() throws Exception {
+        String src = activity();
+        assertFalse(src.contains("TruncateAt.MARQUEE"));
+        assertFalse(src.contains("title.setSelected(true)"));
+        assertEquals(2, NowPlayingFrame.TITLE_LINES);
+    }
+
+    /** Full bleed is the media's own (MediaShape), not the layout mode's alone: a cover is never laid out as video. */
+    @Test public void fullBleedIsGatedOnTheMediaShape() throws Exception {
+        String src = activity();
+        int at = src.indexOf("private boolean fullBleed()");
+        String body = src.substring(at, src.indexOf("\n    }\n", at));
+        assertTrue(body.contains("MediaShape.fullBleed("));
     }
 
     // ── colour: the app's accent on the disc, a subtle page tint, contrast measured ──
@@ -294,7 +335,7 @@ public class NowPlayingFrameTest {
 
     /** One small type scale, a 20 dp margin, a 4 dp grid, 48 dp targets, 56 dp transport, one primary action. */
     @Test public void theMeasures() {
-        assertEquals("an episode's context line is 14 sp (phone 370)", Arrays.asList(12, 13, 14, 15, 22), NowPlayingFrame.typeScale());
+        assertEquals("an episode's context line is 14 sp (phone 370), music's artist 16 sp (371)", Arrays.asList(12, 13, 14, 15, 16, 22), NowPlayingFrame.typeScale());
         assertEquals(20, NowPlayingFrame.MARGIN_DP);
         for (int dp : new int[] { NowPlayingFrame.MARGIN_DP, NowPlayingFrame.GAP_IN_GROUP_DP, NowPlayingFrame.GAP_BETWEEN_GROUPS_DP,
                 NowPlayingFrame.GAP_STATUS_DP, NowPlayingFrame.TARGET_DP, NowPlayingFrame.TRANSPORT_DP, NowPlayingFrame.PLAY_DP,
@@ -330,7 +371,7 @@ public class NowPlayingFrameTest {
         assertTrue("the disc is the frame's colour", src.contains("NowPlayingFrame.disc(t.colors)"));
         assertTrue("the page tint is the frame's", src.contains("NowPlayingFrame.pageColor("));
         assertTrue("the media's box is the frame's", src.contains("NowPlayingFrame.mediaBox("));
-        assertTrue("Next is hidden, not greyed", src.contains("NowPlayingFrame.nextShown("));
+        assertTrue("Next is greyed, never hidden", src.contains("NowPlayingFrame.nextEnabled("));
         String bar = new String(Files.readAllBytes(Paths.get(
                 "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/WaveformBar.java")), StandardCharsets.UTF_8);
         assertFalse("the time scale's band takes no room at rest", bar.contains("hasScale() ? Math.round(SCALE_DP"));

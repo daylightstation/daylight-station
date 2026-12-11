@@ -1515,6 +1515,66 @@ swipe left removes with Undo. Sections: History (collapsed), **Added by you** (o
 What plays now has no row: the strip under the queue shows it with its progress and play/pause, and
 a row for it said the same thing twice (a book keeps its one row, which says its part and time left).
 
+### The media's shape (phone 371)
+
+The media box's shape comes from what is shown and the item's kind (`MediaShape`), never from the layout
+mode, and it is fixed before the picture loads. Phone 371's music page was laid out as video: the cover was
+full bleed and cropped to the window, the title was a marquee, and the album, artist and format were
+separate lines with Next missing. Full bleed (`fullBleed()`) is now `oneColumn() && MediaShape.fullBleed(content)`.
+
+What the stage shows (exactly one): live video (S1), a video's still on a screen's view or before the
+stream starts (S2), a cover (S3), a poster (S4), the text stage (S5), or a placeholder (S6). Only S1 and S2
+run full bleed with square corners.
+
+| Shape | Ratio (w/h) | Handling |
+|---|---|---|
+| landscape | ≥ 1.3 (1.2 and up) | full width; height from the ratio, clamped 16:9 to 2.39:1; letterboxed fit; full bleed, square corners |
+| square | 0.9 to 1.1 | inset 16 dp from the window's edges; side = min(width − 32 dp, height the words and transport leave); fitted; rounded |
+| tall | ≤ 0.8 | inset; capped at the square's height (so narrower); fitted, never cropped to landscape; rounded |
+| vertical video | ≤ 0.6, video only | inset; about 45 % of the screen; blurred fill beside it; rounded |
+| none | | the kind's default shape with its glyph |
+
+A loaded picture whose shape is not its box's (more than 5 % off) is fitted inside it with a blurred fill
+(itself shrunk to 8 px and stretched, at 55 %). The box never reshapes after the first frame. The square's
+side is decided in the measure pass: `AspectFrame` measures the deck under it at its least (its leftover
+none) and takes what is left, so a short screen never pushes the bar off and nothing moves after layout.
+
+| Kind | Picture | Default shape | Context line | Item | Transport |
+|---|---|---|---|---|---|
+| TV episode | video, then still | landscape | "Show · S1 E3" | episode | −10 prev play next +10 |
+| Course lesson | video, then still | landscape | "Course · Lesson 2 of 31" + section | lesson | as episode |
+| Film | video, backdrop, poster | landscape (poster tall) | "year · runtime" | film | −10 play +30, chapters, no prev/next |
+| Clip / home video | video, then still | landscape (vertical if the stream is) | "collection · date" | clip | as film |
+| Slow TV / fitness | video | landscape | "collection · Session 4 of 12" | session | −30 play +30 |
+| Music track | cover | square | "Album · Track 3 of 12" + classical work | track | prev play next (Next dimmed when none) |
+| Audiobook | cover | tall or square, as the cover is | "Book · Chapter 4 of 20" | chapter | −15 prev play next +30 |
+| Talk / podcast | cover | square | "Series · Talk 3 of 8" | talk | as audiobook |
+| Readalong / poem / scripture | text stage | | "Collection · Poem 70 of 74" | its own | its own compact transport |
+
+For every kind: the leftover goes under the words by weights (never by measuring); the title is two lines
+at most with an ellipsis, never a marquee (`NowPlayingFrame.TITLE_LINES`); the words read context, then
+section or work, then title, then person; technical facts are in ⋮; the transport is symmetric, and a
+missing action is dimmed, never a hole (`NowPlayingFrame.nextEnabled`).
+
+Music, as built:
+
+- The cover is inset and square, fitted, rounded like the app's cards; a missing cover is the square
+  placeholder with the music glyph.
+- Under it, 12 dp down: "Album · Track 3 of 12" (14 sp muted, one line, taps to the album;
+  `NowPlayingFrame.musicContext`), the classical work (12 sp caps, accent), the title (22 sp bold, two
+  lines), the artist (16 sp, one line, taps to the artist). The ordinal shows only when the item carries
+  `trackNumber`; home's items do not yet, so today the line is the album alone.
+- `TitleParts.split` splits a classical movement on its own: "Piano Concerto No. 1 in E Minor, Op. 11:
+  II. Romance. Larghetto" is the work over "II. Romance. Larghetto". "Song: Remix" splits only when a
+  sibling shares "Song".
+- The format line (MP3 · kbps · kHz) is out of the stack: it is ⋮'s "Format" row.
+- The icon row (`NowPlayingFrame.iconRow`): Queue · Shuffle · Repeat, then Lyrics only when there are lyrics
+  (or a text item's Text). No device button on this phone's own player: the header is its WHERE. A screen's
+  view has Move as the fourth when there are no lyrics, else ⋮'s "Move to another device". Shuffle and
+  repeat that are on are tinted and carry a 4 dp dot.
+- `np.frame` names the box "cover" (not "media") for an inset picture, adds "cover square", and logs the
+  music lines: context, work, title, artist.
+
 ### The device surface
 
 Connecting to a device and playing on it are one screen: Now playing, about one target at a

@@ -23,8 +23,8 @@ final class TitleLines {
         this.by = by;
     }
 
-    /** The big line's lines: a video's or an episode's (their titles are long) wraps to three, the rest are one line. */
-    static int titleMaxLines(boolean wraps) { return wraps ? 3 : 1; }
+    /** The big line's lines: two for every kind, with an ellipsis, never a marquee (phone 371). */
+    static int titleMaxLines(boolean wraps) { return NowPlayingFrame.TITLE_LINES; }
 
     /**
      * @param longForm  a book, talk or course

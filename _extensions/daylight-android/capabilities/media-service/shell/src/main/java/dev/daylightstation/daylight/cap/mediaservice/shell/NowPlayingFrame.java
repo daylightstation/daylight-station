@@ -34,11 +34,15 @@ final class NowPlayingFrame {
     static final int SECTION_SP = 12;
     /** An episode's title runs to two lines at most (its section no longer repeats in it). */
     static final int EPISODE_TITLE_LINES = 2;
+    /** Every title on Now playing: two lines at most with an ellipsis, never a marquee (phone 371). */
+    static final int TITLE_LINES = 2;
+    /** Music's artist under its title (phone 371). */
+    static final int ARTIST_SP = 16;
 
     /** The type scale, smallest first. */
     static List<Integer> typeScale() {
         List<Integer> s = new ArrayList<>();
-        for (int sp : new int[] { LABEL_SP, META_SP, CONTEXT_SP, SECONDARY_SP, TIMES_SP, TITLE_SP, SECTION_SP }) if (!s.contains(sp)) s.add(sp);
+        for (int sp : new int[] { LABEL_SP, META_SP, CONTEXT_SP, SECONDARY_SP, ARTIST_SP, TIMES_SP, TITLE_SP, SECTION_SP }) if (!s.contains(sp)) s.add(sp);
         Collections.sort(s);
         return s;
     }
@@ -168,8 +172,14 @@ final class NowPlayingFrame {
      * {@code iconRow}), Search (on the device shown), and for a screen with power, Turn off.
      */
     static List<String> moreRows(boolean session, boolean episode, boolean iconRow, boolean remote, boolean power) {
+        return moreRows(session, episode, iconRow, remote, power, false);
+    }
+
+    /** As above; {@code lyrics}: music's icon row is full, so a screen's Move goes in ⋮ (iconRow). */
+    static List<String> moreRows(boolean session, boolean episode, boolean iconRow, boolean remote, boolean power, boolean lyrics) {
         List<String> r = new ArrayList<>();
         if (session && !episode && !iconRow) { r.add("shuffle"); r.add("repeat"); }
+        if (session && iconRow && remote && lyrics) r.add("move");
         r.add("search");
         if (remote && power) r.add("power");
         return r;
@@ -250,7 +260,30 @@ final class NowPlayingFrame {
      * Next with nothing after it in the queue (no next item, no next chapter) is hidden, never greyed; its place
      * is kept (INVISIBLE) so play stays put. Previous is always there: it restarts the item.
      */
-    static boolean nextShown(boolean somethingNext) { return somethingNext; }
+    static boolean nextShown(boolean somethingNext) { return true; }
+
+    /** Next is dimmed (disabled) when nothing follows: the transport stays symmetric, never a hole (phone 371). */
+    static boolean nextEnabled(boolean somethingNext) { return somethingNext; }
+
+    /** Music's context line (phone 371): "Album · Track 3 of 12", the album alone when the ordinal is unknown. */
+    static String musicContext(String album, int track, int of) {
+        String a = album == null ? "" : album.trim();
+        String ord = track > 0 ? dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.ALBUM).ordinal(track, of) : "";
+        if (a.isEmpty()) return ord;
+        return ord.isEmpty() ? a : a + " \u00B7 " + ord;
+    }
+
+    /**
+     * Music's icon row (phone 371): Queue · Shuffle · Repeat, Lyrics only when there are lyrics (never greyed), at
+     * most four. This phone's own player has no device button (the header is its WHERE); a screen's view has Move
+     * as the fourth when there are no lyrics (with lyrics it is ⋮'s: moreRows).
+     */
+    static List<String> iconRow(boolean lyrics, boolean remoteView) {
+        List<String> r = new ArrayList<>(Arrays.asList("queue", "shuffle", "repeat"));
+        if (lyrics) r.add("lyrics");
+        else if (remoteView) r.add("where");
+        return r;
+    }
 
     // ── the order ──
 
@@ -277,7 +310,7 @@ final class NowPlayingFrame {
         switch (f) {
             case MOVIE: return Arrays.asList(TITLE, DETAIL);
             case EPISODE: return Arrays.asList(CONTEXT, SECTION, TITLE);
-            case MUSIC: return Arrays.asList(TITLE, ARTIST, ALBUM, QUALITY);
+            case MUSIC: return Arrays.asList(CONTEXT, SECTION, TITLE, ARTIST);
             default: return Arrays.asList(TITLE, BOOK, AUTHOR, CHAPTER);
         }
     }
@@ -298,15 +331,15 @@ final class NowPlayingFrame {
         List<Row> r = new ArrayList<>();
         r.add(new Row(HEADER, 0));
         r.add(new Row(MEDIA, 0));
-        // An episode reads parent to child straight under its media (phone 370): the leftover goes under the block.
-        boolean under = f == Face.EPISODE;
+        // Every kind reads straight under its media (phone 370, 371): the leftover goes under the block.
+        boolean under = true;
         if (!under) {
             r.add(new Row(FLEX, 0));
             r.add(new Row(STATUS, 0));
         }
         boolean first = true;
         for (String line : context(f)) {
-            r.add(new Row(line, first ? (under ? GAP_UNDER_MEDIA_DP : GAP_IN_GROUP_DP) : 0));
+            r.add(new Row(line, first ? GAP_UNDER_MEDIA_DP : 0));
             first = false;
         }
         if (volumeButtons(volume, padShown)) r.add(new Row(VOLUME, 0));

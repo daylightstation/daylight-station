@@ -1,0 +1,94 @@
+package dev.daylightstation.daylight.cap.mediaservice.shell;
+
+import static org.junit.Assert.*;
+
+import org.junit.Test;
+
+/** The media box's shape comes from what is shown, never from the layout mode (phone 371). */
+public class MediaShapeTest {
+    /** Each kind's default shape, before any picture loads. */
+    @Test public void everyKindHasADefaultShape() {
+        assertEquals(MediaShape.Shape.LANDSCAPE, MediaShape.defaultShape(MediaShape.Kind.TV_EPISODE));
+        assertEquals(MediaShape.Shape.LANDSCAPE, MediaShape.defaultShape(MediaShape.Kind.COURSE_LESSON));
+        assertEquals(MediaShape.Shape.LANDSCAPE, MediaShape.defaultShape(MediaShape.Kind.FILM));
+        assertEquals(MediaShape.Shape.LANDSCAPE, MediaShape.defaultShape(MediaShape.Kind.CLIP));
+        assertEquals(MediaShape.Shape.LANDSCAPE, MediaShape.defaultShape(MediaShape.Kind.SESSION));
+        assertEquals(MediaShape.Shape.SQUARE, MediaShape.defaultShape(MediaShape.Kind.TRACK));
+        assertEquals(MediaShape.Shape.SQUARE, MediaShape.defaultShape(MediaShape.Kind.AUDIOBOOK));
+        assertEquals(MediaShape.Shape.SQUARE, MediaShape.defaultShape(MediaShape.Kind.TALK));
+        assertEquals(MediaShape.Shape.NONE, MediaShape.defaultShape(MediaShape.Kind.TEXT));
+    }
+
+    /** Width over height into its bucket; a vertical one only for video. */
+    @Test public void everyRatioHasABucket() {
+        assertEquals(MediaShape.Shape.LANDSCAPE, MediaShape.bucket(16f / 9f, true));
+        assertEquals(MediaShape.Shape.LANDSCAPE, MediaShape.bucket(1.3f, false));
+        assertEquals(MediaShape.Shape.SQUARE, MediaShape.bucket(1f, false));
+        assertEquals(MediaShape.Shape.SQUARE, MediaShape.bucket(1.1f, false));
+        assertEquals(MediaShape.Shape.SQUARE, MediaShape.bucket(0.9f, false));
+        assertEquals("between square and landscape: the nearer", MediaShape.Shape.SQUARE, MediaShape.bucket(1.15f, false));
+        assertEquals(MediaShape.Shape.LANDSCAPE, MediaShape.bucket(1.25f, false));
+        assertEquals(MediaShape.Shape.TALL, MediaShape.bucket(2f / 3f, false));
+        assertEquals(MediaShape.Shape.TALL, MediaShape.bucket(0.8f, false));
+        assertEquals("a tall cover is tall, never vertical video", MediaShape.Shape.TALL, MediaShape.bucket(0.5f, false));
+        assertEquals(MediaShape.Shape.VERTICAL, MediaShape.bucket(9f / 16f, true));
+        assertEquals(MediaShape.Shape.NONE, MediaShape.bucket(0f, true));
+    }
+
+    /** Full bleed only for live video and a video's still; a cover, a poster, the text and a placeholder are inset. */
+    @Test public void fullBleedOnlyForVideo() {
+        for (MediaShape.Content c : MediaShape.Content.values()) {
+            boolean video = c == MediaShape.Content.LIVE_VIDEO || c == MediaShape.Content.VIDEO_STILL;
+            assertEquals(c.name(), video, MediaShape.fullBleed(c));
+        }
+        assertEquals(MediaShape.Content.COVER, MediaShape.content(false, false, false, true));
+        assertEquals(MediaShape.Content.LIVE_VIDEO, MediaShape.content(true, true, false, true));
+        assertEquals(MediaShape.Content.VIDEO_STILL, MediaShape.content(true, false, false, true));
+        assertEquals(MediaShape.Content.TEXT, MediaShape.content(false, false, true, true));
+        assertEquals(MediaShape.Content.PLACEHOLDER, MediaShape.content(false, false, false, false));
+    }
+
+    /** An audio item's box is square (height over width 1); a landscape one is clamped 16:9 to 2.39:1. */
+    @Test public void theBoxRatio() {
+        assertEquals(1f, MediaShape.boxRatio(MediaShape.Shape.SQUARE, 0f), 0.001f);
+        assertEquals(1f, MediaShape.boxRatio(MediaShape.Shape.NONE, 0f), 0.001f);
+        assertEquals(9f / 16f, MediaShape.boxRatio(MediaShape.Shape.LANDSCAPE, 0f), 0.001f);
+        assertEquals("taller than 16:9 is clamped", 9f / 16f, MediaShape.boxRatio(MediaShape.Shape.LANDSCAPE, 4f / 3f), 0.001f);
+        assertEquals("wider than 2.39:1 is clamped", 1f / 2.39f, MediaShape.boxRatio(MediaShape.Shape.LANDSCAPE, 3f), 0.001f);
+        assertEquals(1f / 2f, MediaShape.boxRatio(MediaShape.Shape.LANDSCAPE, 2f), 0.001f);
+        assertEquals(1.5f, MediaShape.boxRatio(MediaShape.Shape.TALL, 2f / 3f), 0.001f);
+        assertTrue(MediaShape.inset(MediaShape.Shape.SQUARE));
+        assertTrue(MediaShape.inset(MediaShape.Shape.TALL));
+        assertFalse(MediaShape.inset(MediaShape.Shape.LANDSCAPE));
+    }
+
+    /** A loaded picture whose shape differs from its box is fitted inside it with a fill; the box never reshapes. */
+    @Test public void aMismatchIsFittedWithAFill() {
+        assertFalse(MediaShape.fitWithFill(1f, 1f));
+        assertFalse(MediaShape.fitWithFill(1f, 1.04f));
+        assertTrue("a square cover in a landscape box", MediaShape.fitWithFill(16f / 9f, 1f));
+        assertTrue("a tall cover in a square box", MediaShape.fitWithFill(1f, 2f / 3f));
+        assertFalse("unknown: nothing to fill", MediaShape.fitWithFill(1f, 0f));
+    }
+
+    /** The square: the width inside the margins or the height left, whichever is less. */
+    @Test public void theSquareFitsTheHeightLeft() {
+        assertEquals(1080 - 2 * 48, MediaShape.squareSide(1080, 48, 2000));
+        assertEquals(700, MediaShape.squareSide(1080, 48, 700));
+        assertEquals(0, MediaShape.squareSide(1080, 48, -5));
+    }
+
+    /** The transport is symmetric: skips on both sides or neither; Next always has its place (dimmed when none). */
+    @Test public void theTransportIsSymmetric() {
+        for (MediaShape.Kind k : MediaShape.Kind.values()) {
+            MediaShape.Transport t = MediaShape.transport(k);
+            assertEquals(k.name(), t.back > 0, t.forward > 0);
+            assertEquals(k.name() + ": prev and next together", t.prev, t.next);
+        }
+        assertEquals(0, MediaShape.transport(MediaShape.Kind.TRACK).back);
+        assertTrue(MediaShape.transport(MediaShape.Kind.TRACK).next);
+        assertEquals(15, MediaShape.transport(MediaShape.Kind.AUDIOBOOK).back);
+        assertEquals(30, MediaShape.transport(MediaShape.Kind.AUDIOBOOK).forward);
+        assertFalse("a film has no prev or next", MediaShape.transport(MediaShape.Kind.FILM).next);
+    }
+}
