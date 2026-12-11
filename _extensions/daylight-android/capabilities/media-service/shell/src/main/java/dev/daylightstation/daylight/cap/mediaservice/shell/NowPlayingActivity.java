@@ -1010,7 +1010,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (a == null) return "";
         androidx.media3.common.VideoSize size = c.getVideoSize();
         String delivered = QualityBadge.delivered(NodeItems.quality(c.getCurrentMediaItem()), size.width, size.height);
-        return QualityBadge.text(delivered, a.best, false, a.capped && delivered.equals(q.decided()));
+        return QualityBadge.text(delivered, a.best, q.steppedDown(), a.capped && delivered.equals(q.decided()));
     }
 
     private void renderQualityBadge() {
@@ -5278,10 +5278,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         ContextQuality.Answer a = q == null ? null : q.answer();
         MediaController c = controller;
         if (a == null || c == null || remote()) return;
-        String why = QualityRows.reason(a);
+        boolean stepped = q.steppedDown();
+        String why = stepped ? QualityRows.STEPPED : QualityRows.reason(a);
         dev.daylightstation.daylight.shellkit.ItemSheet sheet = dev.daylightstation.daylight.shellkit.ItemSheet.of(this, "NowPlaying")
                 .heading("Quality", why.isEmpty() ? "Kept for this course" : "Now: " + why);
-        for (QualityRows.Row row : QualityRows.rows(a, q.decided())) {
+        for (QualityRows.Row row : QualityRows.rows(a, q.decided(), stepped ? q.keepLabelQuality() : null)) {
             final String id = row.id;
             sheet.row(row.checked ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tune,
                     row.label, row.checked ? "Chosen" : row.detail, () -> {

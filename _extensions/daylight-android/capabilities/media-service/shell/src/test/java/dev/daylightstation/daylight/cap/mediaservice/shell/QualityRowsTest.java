@@ -51,4 +51,12 @@ public class QualityRowsTest {
     @Test public void noAnswerIsNoRows() {
         assertTrue(QualityRows.rows(null, "auto").isEmpty());
     }
+
+    @Test public void afterAStepDownTheFirstRowIsKeep() {
+        List<QualityRows.Row> rows = QualityRows.rows(answer("720", "class", false, "auto", "1080", "720", "480"), "720", "720");
+        assertEquals("keep", rows.get(0).id);
+        assertEquals("Keep 720p", rows.get(0).label);
+        assertEquals("Keep 720p|Auto|1080p|720p*|480p", labels(rows));
+        assertEquals("stepped down: slow connection", QualityRows.STEPPED);
+    }
 }

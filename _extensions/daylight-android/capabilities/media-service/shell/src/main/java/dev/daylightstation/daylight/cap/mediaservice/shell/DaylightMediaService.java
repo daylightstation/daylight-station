@@ -67,6 +67,16 @@ public class DaylightMediaService extends MediaLibraryService {
     private LongFormPolicy longFormPolicy;
     /** The quality each video plays at, from home's settings layer (ContextQuality). Main thread. */
     private ContextQuality quality;
+    /** Whether delivery keeps up with the video playing (DeliveryWatch), for home's automatic step. Main thread. */
+    private final DeliveryWatch delivery = new DeliveryWatch();
+    /** A step ask is on its way: one at a time. Main thread. */
+    private boolean stepAsking;
+    private final Runnable deliveryTick = new Runnable() {
+        @Override public void run() {
+            watchDelivery();
+            if (current == DaylightMediaService.this) widgetUpdates.postDelayed(this, DeliveryWatch.SAMPLE_EVERY_MS);
+        }
+    };
     /** The session's start step backs from home's place, so a pause before one is not stepped back again (ResumeStepBack). */
     final ResumeStepBack.Ledger stepBacks = new ResumeStepBack.Ledger();
     /** The queue in regions (QueueController): the one writer of the player's list. */
@@ -344,6 +354,59 @@ public class DaylightMediaService extends MediaLibraryService {
         if (!old.isEmpty()) releaseStreams(java.util.Collections.singletonList(new StreamSessions.Released(cur.mediaId, old)), false);
         streamSessions.observe(item.mediaId, NodeItems.streamSession(item));
         Log.i(TAG, "quality: " + q + " at " + at / 1000 + " s");
+    }
+
+    /**
+     * Every {@link DeliveryWatch#SAMPLE_EVERY_MS} while a video that can change quality plays: a sample of the buffer
+     * ahead, and when the watch says so, an ask for home's step (autoAdjust down or both; a step back up only after a
+     * step down, under both). Main thread.
+     */
+    private void watchDelivery() {
+        ExoPlayer p = player;
+        ContextQuality q = quality;
+        MediaItem item = p == null ? null : p.getCurrentMediaItem();
+        if (q == null || item == null || !NodeItems.hasQualities(item) || VideoFields.audioOnly(NodeItems.quality(item))) return;
+        long now = SystemClock.elapsedRealtime();
+        delivery.sample(now, p.isPlaying(), p.getTotalBufferedDuration() / 1000.0, p.getBufferedPosition() / 1000.0);
+        String mode = q.autoAdjust();
+        if ("off".equals(mode) || stepAsking) return;
+        boolean down = delivery.shouldAsk(now);
+        boolean up = !down && "both".equals(mode) && q.steppedDown() && delivery.upAskDue(now);
+        if (down || up) askStep(item, q, mode, now);
+    }
+
+    /** Asks home for one automatic step (op quality-step) off the main thread; a step applies if the item still plays. */
+    private void askStep(MediaItem item, ContextQuality q, String mode, long now) {
+        androidx.media3.common.VideoSize size = player.getVideoSize();
+        final String from = QualityBadge.delivered(NodeItems.quality(item), size.width, size.height);
+        if (from.isEmpty() || ContextQuality.AUDIO.equals(from)) return;
+        final org.json.JSONObject evidence = delivery.body(now);
+        final String resolved = q.decided(), id = item.mediaId;
+        final java.util.List<Long> steps = q.stepsAt();
+        ExecutorService work = speedWork;
+        if (work == null) return;
+        stepAsking = true;
+        try {
+            work.execute(() -> {
+                org.json.JSONObject answer = null;
+                try { answer = new org.json.JSONObject(media.qualityStep(id, mode, resolved, from, evidence, steps, PayloadSettings.WAIT_MS)); }
+                catch (Exception noAnswer) { /* hold: the next ask tries again */ }
+                final org.json.JSONObject a = answer;
+                widgetUpdates.post(() -> {
+                    stepAsking = false;
+                    MediaItem now2 = player == null ? null : player.getCurrentMediaItem();
+                    if (a == null || !a.optBoolean("ok", false) || now2 == null || !id.equals(now2.mediaId)) return;
+                    if (!"step".equals(a.optString("action"))) {
+                        Log.i(TAG, "quality: home holds at " + from + " (" + a.optString("reason") + ")");
+                        return;
+                    }
+                    Log.i(TAG, "quality: home steps " + a.optString("direction") + " " + from + " -> " + a.optString("to") + " (" + a.optString("reason") + ")");
+                    q.autoStep(a.optString("to"), a.optString("direction"), SystemClock.elapsedRealtime(), from);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException stopping) {
+            stepAsking = false;
+        }
     }
 
     /**
@@ -694,6 +757,24 @@ public class DaylightMediaService extends MediaLibraryService {
                     @Override public String quality() { return NodeItems.quality(player.getCurrentMediaItem()); }
                     @Override public long positionMs() { return Math.max(0, player.getCurrentPosition()); }
                 }, onSpeedWork, widgetUpdates::post);
+        // The evidence for home's automatic quality step (DeliveryWatch), from the player's own events.
+        player.addListener(new Player.Listener() {
+            @Override public void onMediaItemTransition(MediaItem item, int reason) { delivery.onItem(SystemClock.elapsedRealtime()); }
+
+            @Override public void onPlaybackStateChanged(int state) {
+                long now = SystemClock.elapsedRealtime();
+                if (state == Player.STATE_READY) delivery.onReady(now);
+                else if (state == Player.STATE_BUFFERING) delivery.onBuffering(now, player.getPlayWhenReady(),
+                        player.getTotalBufferedDuration() / 1000.0, player.getBufferedPosition() / 1000.0);
+            }
+
+            @Override public void onPositionDiscontinuity(Player.PositionInfo from, Player.PositionInfo to, int reason) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) delivery.onSeek(SystemClock.elapsedRealtime());
+            }
+
+            @Override public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters p) { delivery.setPlaybackRate(p.speed); }
+        });
+        widgetUpdates.postDelayed(deliveryTick, DeliveryWatch.SAMPLE_EVERY_MS);
         // Kept automatically while you listen (spec §3.10): see AutoKeeper.
         player.addListener(new AutoKeeper(this, player));
         // Loudness levelling: each track at its Plex gain (never above full), times the
@@ -978,7 +1059,11 @@ public class DaylightMediaService extends MediaLibraryService {
         callback.pictureWanted = on -> { pictureWanted = on; applyVideoTrack("wish"); };
         // Now playing's speed sheet closed: its last speed is posted now rather than after the quiet period.
         callback.speedSettled = () -> { if (longFormPolicy != null) longFormPolicy.settleChoice(); };
-        callback.qualityChosen = q -> { if (quality != null) quality.pick(q); };
+        callback.qualityChosen = q -> {
+            if (quality == null) return;
+            if (QualityRows.KEEP.equals(q)) { quality.keep(); Log.i(TAG, "quality: kept for this video (auto-adjust off)"); }
+            else quality.pick(q);
+        };
         // "At the end of this": ExoPlayer pauses at the item's end, before the next one makes a sound.
         callback.sleep.setPauseAtEndSink(on -> { if (player != null) player.setPauseAtEndOfMediaItems(on); });
         MediaLibrarySession.Builder builder = new MediaLibrarySession.Builder(this, sessionPlayer, callback);
@@ -1315,6 +1400,7 @@ public class DaylightMediaService extends MediaLibraryService {
         if (player != null) { player.release(); player = null; }
         // A choice still waiting for the quiet period is posted before the speed thread stops taking work.
         if (longFormPolicy != null) longFormPolicy.settleChoice();
+        widgetUpdates.removeCallbacks(deliveryTick);
         if (speedWork != null) { speedWork.shutdown(); speedWork = null; }
         if (io != null) { releaseStreams(streamSessions.all(), false); io.shutdown(); io = null; }
         foreground = false;

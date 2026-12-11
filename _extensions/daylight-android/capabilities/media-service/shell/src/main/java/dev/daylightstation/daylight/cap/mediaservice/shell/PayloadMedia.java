@@ -150,6 +150,19 @@ final class PayloadMedia {
         return port.call(request.toString(), waitMs);
     }
 
+    /**
+     * Asks home for an automatic quality step for the video playing (op quality-step): {ok, action, to?, direction?,
+     * reason}. {@code steps} are this play's earlier steps' times. Nothing is remembered.
+     */
+    String qualityStep(String contentId, String autoAdjust, String resolved, String current, JSONObject evidence,
+                       java.util.List<Long> steps, long waitMs) throws Exception {
+        JSONArray taken = new JSONArray();
+        for (Long at : steps) taken.put(new JSONObject().put("atMs", at));
+        JSONObject request = new JSONObject().put("op", "quality-step").put("contentId", contentId).put("autoAdjust", autoAdjust)
+                .put("resolved", resolved).put("current", current).put("evidence", evidence).put("steps", taken);
+        return port.call(request.toString(), waitMs);
+    }
+
     /** Releases a stream session the player left (spec S4): home ends the stream and answers 410 for it. */
     String streamRelease(String streamSession, String contentId, long waitMs) throws Exception {
         return port.call(new JSONObject().put("op", "stream-release").put("streamSession", streamSession)

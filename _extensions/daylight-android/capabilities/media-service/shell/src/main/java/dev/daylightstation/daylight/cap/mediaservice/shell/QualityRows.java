@@ -11,6 +11,11 @@ import java.util.List;
 final class QualityRows {
     private QualityRows() { }
 
+    /** The Keep row's id: auto-adjust off for this play, back at the item's own quality (ContextQuality.keep). */
+    static final String KEEP = "keep";
+    /** Why the quality is lower after an automatic step down. */
+    static final String STEPPED = "stepped down: slow connection";
+
     static final class Row {
         final String id, label, detail;
         final boolean checked;
@@ -32,8 +37,17 @@ final class QualityRows {
 
     /** The rows for an item whose answer is {@code a} and whose quality is {@code decided}. Empty with no answer. */
     static List<Row> rows(ContextQuality.Answer a, String decided) {
+        return rows(a, decided, null);
+    }
+
+    /**
+     * As {@link #rows(ContextQuality.Answer, String)}; after an automatic step down ({@code keep} is the quality Keep
+     * goes back to, else null) the first row is "Keep 720p".
+     */
+    static List<Row> rows(ContextQuality.Answer a, String decided, String keep) {
         List<Row> out = new ArrayList<>();
         if (a == null) return out;
+        if (keep != null) out.add(new Row(KEEP, "Keep " + label(keep), "Stop stepping down for this video", false));
         String d = ContextQuality.qualityId(decided);
         if (d == null) d = ContextQuality.AUTO;
         out.add(new Row(ContextQuality.AUTO, "Auto", a.best.isEmpty() ? null : "Best: " + label(a.best), ContextQuality.AUTO.equals(d)));

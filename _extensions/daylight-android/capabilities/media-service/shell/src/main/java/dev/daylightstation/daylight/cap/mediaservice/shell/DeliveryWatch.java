@@ -39,6 +39,8 @@ final class DeliveryWatch {
     static final long DRAIN_WINDOW_MS = 30_000;
     static final double HIGH_WATER_SEC = 20;
     static final double LOW_WATER_SEC = 8;
+    /** While stable, an up-ask (autoAdjust both) is offered at most this often; home's upAfterMs decides the step. */
+    static final long UP_ASK_EVERY_MS = 30_000;
 
     private static final class Stall {
         final long atMs;
@@ -90,6 +92,9 @@ final class DeliveryWatch {
     private long lastSampleAt = Long.MIN_VALUE;
     private long lastAskAt = Long.MIN_VALUE;
     private float playbackRate = 1f;
+    /** Since when there has been no stall and the buffer ahead above high water; MIN_VALUE when it is not. */
+    private long stableSince = Long.MIN_VALUE;
+    private long lastUpAskAt = Long.MIN_VALUE;
 
     /** A new item starts: what was measured belongs to the last one. The start settles like a seek. */
     void onItem(long now) {
@@ -100,6 +105,8 @@ final class DeliveryWatch {
         ready = false;
         lastSampleAt = Long.MIN_VALUE;
         lastAskAt = Long.MIN_VALUE;
+        lastUpAskAt = Long.MIN_VALUE;
+        stableSince = Long.MIN_VALUE;
         seek(now, "start");
     }
 
@@ -123,6 +130,7 @@ final class DeliveryWatch {
         if (!playWhenReady || !ready || now < settleUntil) return;
         point(now, bufferedSec);
         stalls.add(new Stall(now, bufferAheadSec, growth(now)));
+        stableSince = Long.MIN_VALUE;
         prune(now);
     }
 
@@ -131,6 +139,9 @@ final class DeliveryWatch {
         if (lastSampleAt != Long.MIN_VALUE && now - lastSampleAt < SAMPLE_EVERY_MS) return;
         lastSampleAt = now;
         samples.add(new Sample(now, bufferAheadSec, playing));
+        // A pause neither makes nor breaks stability.
+        if (playing && bufferAheadSec > HIGH_WATER_SEC) { if (stableSince == Long.MIN_VALUE) stableSince = now; }
+        else if (playing) stableSince = Long.MIN_VALUE;
         point(now, bufferedSec);
         prune(now);
     }
@@ -183,6 +194,20 @@ final class DeliveryWatch {
         return true;
     }
 
+    /** Since when delivery has been stable (no stall, the buffer ahead above high water), or null. */
+    Long stableSinceMs() { return stableSince == Long.MIN_VALUE ? null : stableSince; }
+
+    /**
+     * Worth asking home for a step back up now (autoAdjust both, after a step down): delivery has been stable, at most
+     * once per {@link #UP_ASK_EVERY_MS}, and counts as the ask. Home decides whether it has been stable long enough.
+     */
+    boolean upAskDue(long now) {
+        if (stableSince == Long.MIN_VALUE) return false;
+        if (lastUpAskAt != Long.MIN_VALUE && now - lastUpAskAt < UP_ASK_EVERY_MS) return false;
+        lastUpAskAt = now;
+        return true;
+    }
+
     /**
      * The evidence, as the step request's {@code evidence} (decideQualityStep's shape):
      * {@code {atMs, playbackRate, stalls:[{atMs, bufferAheadSec, growthRate|null}],
@@ -194,6 +219,7 @@ final class DeliveryWatch {
             JSONObject o = new JSONObject();
             o.put("atMs", now);
             o.put("playbackRate", (double) playbackRate);
+            if (stableSince != Long.MIN_VALUE) o.put("stableSinceMs", stableSince);
             JSONArray st = new JSONArray();
             for (Stall s : stalls) {
                 JSONObject j = new JSONObject().put("atMs", s.atMs).put("bufferAheadSec", s.bufferAheadSec);

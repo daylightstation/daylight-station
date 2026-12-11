@@ -168,6 +168,12 @@ final class ContextQuality {
     private String decided = AUTO;
     /** Home's answer for the item playing, once it has come. */
     private Answer answer;
+    /** The quality the last automatic step put in force for this play ("" for none), its direction, and the rung before the first. */
+    private String stepTo = "", stepDirection = "", stepFrom = "";
+    /** When each automatic step of this play was taken (the step request's {@code steps}; the phone's clock). */
+    private final List<Long> stepsAt = new ArrayList<>();
+    /** The person chose Keep for this play: auto-adjust is off until the next item. */
+    private boolean kept;
 
     ContextQuality(SettingsSource source, Cache cache, Swap swap, Playing playing, Executor work, Executor main) {
         this.source = source;
@@ -196,6 +202,8 @@ final class ContextQuality {
     /** The item playing is {@code item}: its quality. */
     void onItem(ContextSpeed.Item item) {
         if (item != null && item.same(current)) return;
+        forgetSteps();
+        kept = false;
         if (item == null) { current = null; answer = null; generation++; return; }
         current = item;
         answer = null;
@@ -223,6 +231,7 @@ final class ContextQuality {
         if (q == null || item == null) return;
         overriddenIn = generation;
         decided = q;
+        forgetSteps();
         apply(q);
         work.execute(() -> {
             source.choose(item, "collection", q);
@@ -231,13 +240,59 @@ final class ContextQuality {
         });
     }
 
-    /** An automatic step (Phase C): this play only. Never posted, never cached. */
-    void autoStep(String value) {
+    /**
+     * An automatic step (Phase C): this play only. Never posted, never cached; ignored after Keep. {@code direction} is
+     * "down" or "up"; {@code atMs} the phone's clock (the next step request's {@code steps}); {@code from} the rung
+     * that played when it was asked (the frame's, under auto).
+     */
+    void autoStep(String value, String direction, long atMs, String from) {
         final String q = qualityId(value);
-        if (q == null || current == null) return;
+        if (q == null || current == null || kept) return;
+        if (stepTo.isEmpty()) stepFrom = qualityId(from) == null ? "" : qualityId(from);
         overriddenIn = generation;
+        stepTo = q;
+        stepDirection = "up".equals(direction) ? "up" : "down";
+        stepsAt.add(atMs);
+        // Back at the item's own quality: no step in force any more.
+        if (q.equals(decided)) { stepTo = ""; stepDirection = ""; }
         apply(q);
     }
+
+    /** An automatic step down, at once (tests, and a caller with no clock). */
+    void autoStep(String value) { autoStep(value, "down", 0, playing.quality()); }
+
+    /**
+     * Keep (the badge's sheet after a step down): auto-adjust is off for this play, and the item goes back to its own
+     * quality. An explicit level-1 setting for this play, never posted.
+     */
+    void keep() {
+        if (current == null) return;
+        kept = true;
+        forgetSteps();
+        apply(decided);
+    }
+
+    private void forgetSteps() {
+        stepTo = "";
+        stepDirection = "";
+        stepFrom = "";
+        stepsAt.clear();
+    }
+
+    /** An automatic step down is in force for this play: the badge's arrow, and the sheet's Keep row. */
+    boolean steppedDown() { return !stepTo.isEmpty() && "down".equals(stepDirection) && stepTo.equals(qualityId(playing.quality())); }
+
+    /** What Keep goes back to: the item's own quality, or the rung it played before the first step when that is auto. */
+    String keepLabelQuality() { return AUTO.equals(decided) && !stepFrom.isEmpty() ? stepFrom : decided; }
+
+    /** The auto-adjust mode for this play: off after Keep, else home's ("down" before home answers). */
+    String autoAdjust() {
+        if (kept) return "off";
+        return answer == null ? "down" : answer.autoAdjust;
+    }
+
+    /** When this play's automatic steps were taken (the step request's {@code steps}). */
+    List<Long> stepsAt() { return Collections.unmodifiableList(new ArrayList<>(stepsAt)); }
 
     private void apply(String q) {
         if (q.equals(qualityId(playing.quality()))) return;

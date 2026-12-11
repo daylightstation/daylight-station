@@ -127,4 +127,28 @@ public class DeliveryWatchTest {
         assertEquals("start", seeks.getJSONObject(0).getString("source"));
         assertEquals("user", seeks.getJSONObject(1).getString("source"));
     }
+
+    @Test public void stableDeliveryOffersAnUpAsk_atMostEveryThirtySeconds_andAStallEndsIt() throws Exception {
+        started(0);
+        assertFalse(w.upAskDue(5_000));
+        w.sample(10_000, true, 25, 35);
+        assertEquals(Long.valueOf(10_000), w.stableSinceMs());
+        assertTrue(w.upAskDue(12_000));
+        assertFalse(w.upAskDue(20_000));
+        assertTrue(w.upAskDue(42_000));
+        assertEquals(10_000, w.body(42_000).getLong("stableSinceMs"));
+        stall(50_000);
+        assertNull(w.stableSinceMs());
+        assertFalse(w.upAskDue(80_000));
+        assertFalse(w.body(80_000).has("stableSinceMs"));
+    }
+
+    @Test public void aLowBufferIsNotStable_andAPauseChangesNothing() throws Exception {
+        started(0);
+        w.sample(10_000, true, 25, 35);
+        w.sample(12_000, false, 3, 35);
+        assertEquals(Long.valueOf(10_000), w.stableSinceMs());
+        w.sample(14_000, true, 5, 19);
+        assertNull(w.stableSinceMs());
+    }
 }
