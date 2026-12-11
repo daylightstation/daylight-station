@@ -2552,7 +2552,7 @@ public final class BrowseActivity extends Activity {
             if (to != null) {
                 name.setText(fit.chip == null ? "" : fit.chip);
                 name.setVisibility(fit.chip == null || fit.chip.isEmpty() ? View.GONE : View.VISIBLE);
-                icon.setImageResource(to.phone() ? R.drawable.daylight_np_phone : R.drawable.daylight_np_tv);
+                icon.setImageResource(dev.daylightstation.daylight.shellkit.DeviceTile.icon(to.phone() ? "phone" : "tv", ""));
                 right.setContentDescription(PlayButton.chipSpoken(to));
             }
             String say = !tapNotice.isEmpty() ? tapNotice : to != null ? to.notice : "";

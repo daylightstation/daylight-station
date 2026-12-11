@@ -601,32 +601,22 @@ public class ShareActivity extends Activity {
     }
 
     private int iconFor(Target target) {
-        if (target.group == Group.PHONE) return R.drawable.ic_share_phone;
-        if (target.type.equals("speaker")) return R.drawable.ic_share_speaker;
-        if (target.type.contains("tablet")) return R.drawable.ic_share_tablet;
-        return R.drawable.ic_share_tv;
+        return dev.daylightstation.daylight.shellkit.DeviceTile.icon(target.group == Group.PHONE ? "phone" : target.type, target.label);
     }
 
     private View destinationRow(DaylightTheme t, Target target, Target chosen, boolean sending) {
         boolean on = chosen != null && chosen.id.equals(target.id);
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(CaptureUi.dp(this, 52));
-        row.setBackground(t.pressable(null));
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(iconFor(target));
-        icon.setImageTintList(android.content.res.ColorStateList.valueOf(on ? t.primary : t.inkMuted));
-        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        row.addView(icon, new LinearLayout.LayoutParams(CaptureUi.dp(this, 24), CaptureUi.dp(this, 24)));
-        TextView name = CaptureUi.text(this, target.label, Type.BODY, t.ink, on);
-        name.setPaddingRelative(CaptureUi.dp(this, 16), 0, 0, 0);
-        row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        // The device tile (shell-kit DeviceTile): the same row as Move to…; Send to has no status, so no line.
+        dev.daylightstation.daylight.shellkit.DeviceTile row = new dev.daylightstation.daylight.shellkit.DeviceTile(this, t,
+                dev.daylightstation.daylight.shellkit.DeviceTile.Size.ROW, iconFor(target));
+        row.bind(dev.daylightstation.daylight.shellkit.DeviceTileModel.idle(target.label));
+        row.setCurrent(on);
         if (on) {
             ImageView check = new ImageView(this);
             check.setImageResource(R.drawable.ic_share_check);
             check.setImageTintList(android.content.res.ColorStateList.valueOf(t.primary));
             check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            row.addView(check, new LinearLayout.LayoutParams(CaptureUi.dp(this, 24), CaptureUi.dp(this, 24)));
+            row.setEnd(check);
         }
         row.setContentDescription(on ? target.label + ", selected" : playLabel(target));
         row.setClickable(!sending);

@@ -3430,7 +3430,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         } else {
             namesMeta = null;
             namesContext = ShowContext.NONE;
-            setNameLine(offScreen ? targetName + " is off" : "Nothing playing", false);
+            // Idle says nothing (phone 375): the screen's name is in the header, its start panel below.
+            setNameLine(offScreen ? targetName + " is off" : "", false);
             show(artistLine, null);
             show(albumLine, null);
             setLinks(null);
@@ -5788,13 +5789,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         return targets;
     }
 
-    /** This phone's row line: what plays here (PickerGroups.phoneLine). */
-    private String phoneLine() {
+    /** This phone's tile: what plays here, as a screen's tile says it (DeviceTile); null when nothing does. */
+    private dev.daylightstation.daylight.shellkit.DeviceTileModel.NowPlaying phoneNow() {
         QueueController q = QueueController.live();
         QueueModel.Entry<MediaItem> now = q == null ? null : q.model().nowEntry();
-        if (now == null) return PickerGroups.phoneLine("", false);
-        CharSequence t = now.item.mediaMetadata.title;
-        return PickerGroups.phoneLine(t == null ? "" : t.toString(), q.isPlaying());
+        if (now == null) return null;
+        MediaMetadata m = now.item.mediaMetadata;
+        CharSequence t = m.title != null ? m.title : m.displayTitle;
+        String art = m.artworkUri == null ? "" : m.artworkUri.toString();
+        return new dev.daylightstation.daylight.shellkit.DeviceTileModel.NowPlaying(art.startsWith("https://") ? art : "",
+                t == null ? "" : t.toString(), q.position(), q.duration(), q.isPlaying(), SystemClock.elapsedRealtime(), q.speed());
     }
 
     /**
@@ -5805,7 +5809,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void openTargets() {
         note("device.view-open");
         TargetPicker.show(this, base, new TargetPicker.Purpose(NowPlayingFrame.VIEW_HEADING, "Show"), pickerTargets(), target,
-                screens.isEmpty() ? "" : screensProblem, phoneLine(), media, main,
+                screens.isEmpty() ? "" : screensProblem, phoneNow(), media, main,
                 (id, label, snapshot) -> {
                     // After a failed share the pick is where to try it again, not a switch of this screen.
                     if (starting != null && starting.shareFailed() && share != null) {
@@ -5836,7 +5840,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         if (!remote() && live != null && mc != null && QueueVerbs.scopeChoice(live.model().sourceId(), mc.getMediaItemCount()))
             purpose.withExtra(scopeToggle());
         TargetPicker.show(this, base, purpose, pickerTargets(), target,
-                screens.isEmpty() ? "" : screensProblem, phoneLine(), media, main, (id, label, snapshot) -> {
+                screens.isEmpty() ? "" : screensProblem, phoneNow(), media, main, (id, label, snapshot) -> {
                     DeviceSurface.Act act = DeviceSurface.act(DeviceSurface.Picker.MOVE, target, hasSession(), id);
                     if (act == DeviceSurface.Act.NONE) return;
                     ScreenMemory.Record held = ScreenMemory.decode(snapshot);

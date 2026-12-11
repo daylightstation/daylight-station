@@ -42,11 +42,4 @@ public class PickerGroupsTest {
                 Arrays.asList(PickerGroups.Section.values()));
         assertEquals("Speakers", PickerGroups.heading(PickerGroups.Section.SPEAKERS));
     }
-
-    /** This phone's row says what it is doing, as a screen's does. */
-    @Test public void thisPhonesRowSaysWhatPlays() {
-        assertEquals("Nothing playing", PickerGroups.phoneLine("", false));
-        assertEquals("Fostering Integration", PickerGroups.phoneLine("Fostering Integration", true));
-        assertEquals("Fostering Integration \u00b7 paused", PickerGroups.phoneLine("Fostering Integration", false));
-    }
 }

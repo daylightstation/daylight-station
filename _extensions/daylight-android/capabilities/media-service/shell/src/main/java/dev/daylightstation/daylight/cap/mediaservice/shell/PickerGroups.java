@@ -58,14 +58,4 @@ final class PickerGroups {
             default: return SCREENS;
         }
     }
-
-    /**
-     * This phone's own row line, as a screen's says what it is doing: the title playing here ("Fostering… ·
-     * paused" when paused), else "Nothing playing".
-     */
-    static String phoneLine(String title, boolean playing) {
-        String t = title == null ? "" : title.trim();
-        if (t.isEmpty()) return "Nothing playing";
-        return playing ? t : t + " \u00b7 paused";
-    }
 }

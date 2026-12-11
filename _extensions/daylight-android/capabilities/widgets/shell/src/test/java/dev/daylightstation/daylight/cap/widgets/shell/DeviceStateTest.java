@@ -33,7 +33,9 @@ public class DeviceStateTest {
     @Test public void offGoesLastAndDimmed() {
         assertEquals(2, DeviceState.OFF.rank());
         assertEquals(0, DeviceState.ASLEEP.rank());
-        assertEquals("a send wakes it, so it reads Ready", "Ready", DeviceState.ASLEEP.word());
+        assertEquals("a send wakes it, so it reads as idle: blank", "", DeviceState.ASLEEP.word());
+        assertEquals("idle is blank", "", DeviceState.READY.word());
+        assertEquals("Off", DeviceState.OFF.word());
         assertEquals(true, DeviceState.OFF.dimmed());
         assertEquals(false, DeviceState.ASLEEP.dimmed());
     }

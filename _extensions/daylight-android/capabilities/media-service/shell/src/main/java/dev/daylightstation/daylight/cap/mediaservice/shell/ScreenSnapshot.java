@@ -131,6 +131,8 @@ final class ScreenSnapshot {
 
     /** The snapshot named its state (a missing one reads as "idle" in {@link #state}). */
     boolean stateGiven;
+    /** The snapshot said where playback is ({@code position} a number). */
+    boolean positionGiven;
     /** The newest note the screen shows ("Paused by Phone"), or empty. */
     final String note;
     /** The newest note's kind ("replaced", "paused"…) and the session's origin kind ("routine", "device"…); "" when absent. */
@@ -262,6 +264,8 @@ final class ScreenSnapshot {
         JSONObject meta = snap.optJSONObject("meta");
         parsed.updatedAt = meta == null ? "" : meta.optString("updatedAt", "");
         parsed.stateGiven = !snap.optString("state", "").isEmpty();
+        // An older hub sends a null position: no bar then, never one at 0 (DeviceTileModel).
+        parsed.positionGiven = snap.opt("position") instanceof Number;
         parsed.rate = rate > 0 && !Double.isNaN(rate) && !Double.isInfinite(rate) ? (float) rate : -1f;
         return parsed;
     }
@@ -298,7 +302,8 @@ final class ScreenSnapshot {
             case NOT_ON: return screenName + " is not on";
             case UNREACHABLE: return note.isEmpty() ? "Can't reach home" : note;
             case ERROR: return "Home could not answer for " + screenName;
-            case IDLE: return "Nothing playing on " + screenName;
+            // Idle says nothing (phone 375: blank when idle, as its device tile is).
+            case IDLE: return "";
             // A note says why playback stopped ("Paused by Phone"); while the screen plays it is history.
             default: {
                 // A skip to the next item of a YouTube playlist whose job is not playing yet: the item and its place.

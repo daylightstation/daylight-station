@@ -120,6 +120,52 @@ The whole item is one button to TalkBack; `describe()` sets what is read (defaul
 "headline, supporting"). `below(view, …)` puts a view under the words (a download's progress
 bar).
 
+### `DeviceTile`: a device with its status
+
+The one pattern for any list of devices with what they are doing: Move to…, "Show what's
+playing on", the Devices tab (players, Other, phones playing to home) and Send to.
+`DeviceTileModel` (pure) decides what shows; `DeviceTile` (a view) draws it. `TileGrid` and
+`AdaptiveGrid` lay tiles out; a tile is a cell. Never hand-build a device row beside it:
+`DeviceTileGuardTest` fails on a device-kind icon outside `DeviceTile.icon` and on any
+"Nothing playing" literal.
+
+Anatomy, start to end:
+
+| Part | What it is |
+|---|---|
+| Box | 40 dp (`Size.ROW`, sheets) or 48 dp (`Size.CARD`, the Devices tab). The kind's icon (`DeviceTile.icon(type, name)`, the one map of device kinds), or while something plays its thumbnail, cropped to the box and rounded. A card may add a corner badge (D-pad, volume) or a health dot. |
+| Name | One line. Bold for the device in use. An optional elapsed time ("12:04") trails it, smaller and dimmer, only when it fits without cutting the name. |
+| Bar | 1 dp, across the text column. Played in the accent, the rest in the divider colour (`outline`). Moves on once a second while the tile is attached, and stops when it is detached (the sheet closes). |
+| Line | One line, ellipsized: the title playing (" · paused" when paused), or a status ("Off", "Not answering"). |
+| End | Optional: the check on the device in use. |
+
+States:
+
+| State | Box | Second line | Bar |
+|---|---|---|---|
+| Idle, ready, asleep | icon | none: the icon and the name sit centred at the same minimum height (56 dp row, 68 dp card) | none |
+| A status to say | icon | the status | none |
+| Playing / paused | thumbnail (icon when it has none) | the title | only with a real position and duration |
+
+Data: screens and speakers send the same fleet session shape (home's `HubFleetBridge` maps a
+playback-hub lane into it), read on the phone through `ScreenSnapshot` (the picker) or the
+session answer (the Devices tab): `state` (idle, paused, playing), `position` in seconds,
+`currentItem.duration` in seconds, `currentItem.title`, `currentItem.thumbnail` (the payload
+makes a home-relative one absolute) and `config.playbackRate`. The snapshot carries no
+sample time, so the phone stamps when it received it, and the position moves on from there
+(times the rate) only while the state is playing. This phone's own tile reads the player
+here the same way.
+
+Rules:
+
+- Blank when idle. A device with nothing to say has no second line at all; never "Nothing
+  playing", never "Ready".
+- A bar only with a real duration. A missing or zero duration, or a null position (an older
+  hub), draws no bar rather than a made-up one; the title still shows.
+- The fraction is clamped to 0..1.
+- `sheet.frame` (PlayOn) logs each tile's height and whether it has its line and its bar
+  (`tileFrames`: `<height>dp`, with `+line` and `+bar` when present), so both states can be measured on a device.
+
 ### `AdaptiveSheet`: a modal sheet or dialog
 
 A bottom sheet with a grab bar at COMPACT (full width) and MEDIUM (at most 640 dp, centred),

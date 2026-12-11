@@ -223,7 +223,7 @@ public class ButtonWidgetConfigActivity extends Activity {
         for (WidgetTarget.Speaker s : speakers) {
             boolean chosen = s.id.equals(target);
             String detail = s.off ? (chosen ? "Off \u00b7 Selected" : "Off") : chosen ? "Selected" : null;
-            sheet.row(chosen ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check : dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_speaker,
+            sheet.row(chosen ? dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_check : dev.daylightstation.daylight.shellkit.DeviceTile.icon("speaker", s.name),
                     s.name, detail, () -> pick(s.id, s.name));
         }
         destinationSheet = sheet;

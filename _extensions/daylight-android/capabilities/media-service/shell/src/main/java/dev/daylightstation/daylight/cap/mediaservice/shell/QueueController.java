@@ -288,6 +288,8 @@ final class QueueController implements QueueModel.Sink<MediaItem> {
     void pause() { player.pause(); }
     boolean ended() { return player.getPlaybackState() == Player.STATE_ENDED; }
     long position() { return player.getCurrentPosition(); }
+    /** The item's length; -1 when not known yet. */
+    long duration() { long d = player.getDuration(); return d == androidx.media3.common.C.TIME_UNSET || d <= 0 ? -1 : d; }
     /** The speed playing now (1.0 when none was set). */
     float speed() { return player.getPlaybackParameters().speed; }
 

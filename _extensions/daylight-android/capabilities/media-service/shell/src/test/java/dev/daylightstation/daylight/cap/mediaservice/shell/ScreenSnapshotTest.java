@@ -47,7 +47,7 @@ public class ScreenSnapshotTest {
     }
 
     @Test public void idleNotOnAndUnreachableEachSayWhatTheyAre() throws Exception {
-        assertEquals("Nothing playing on Office", ScreenSnapshot.parse(new JSONObject("{\"ok\":true,\"status\":204}")).statusLine("Office"));
+        assertEquals("idle says nothing", "", ScreenSnapshot.parse(new JSONObject("{\"ok\":true,\"status\":204}")).statusLine("Office"));
         assertEquals("Office is not on", ScreenSnapshot.parse(new JSONObject("{\"ok\":true,\"status\":404}")).statusLine("Office"));
         assertEquals("Can't reach home", ScreenSnapshot.parse(new JSONObject("{\"ok\":false,\"error\":\"unreachable\"}")).statusLine("Office"));
         assertEquals("Can't reach home", ScreenSnapshot.parse(null).statusLine("Office"));

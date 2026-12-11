@@ -128,12 +128,12 @@ public class ScreenCommandsTest {
     }
 
     @Test public void aPickerRowsIconFollowsTheRegistryType() {
-        assertEquals(R.drawable.daylight_np_tv, NowPlayingActivity.iconFor("shield-tv", "Living Room TV"));
-        assertEquals(R.drawable.daylight_np_tv, NowPlayingActivity.iconFor("linux-pc", "Office Screen"));
-        assertEquals(R.drawable.daylight_np_tablet, NowPlayingActivity.iconFor("android-tablet", "Portal"));
-        assertEquals(R.drawable.daylight_np_headphones, NowPlayingActivity.iconFor("speaker", "Red musiCozy Headset"));
-        assertEquals(R.drawable.daylight_np_speaker, NowPlayingActivity.iconFor("speaker", "10-SYNC Speaker"));
-        assertEquals(R.drawable.daylight_np_tv, NowPlayingActivity.iconFor("", null));
+        assertEquals(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tv, NowPlayingActivity.iconFor("shield-tv", "Living Room TV"));
+        assertEquals("one map with the Devices tab: a PC is a desktop", dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_desktop, NowPlayingActivity.iconFor("linux-pc", "Office Screen"));
+        assertEquals(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tablet, NowPlayingActivity.iconFor("android-tablet", "Portal"));
+        assertEquals(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_headphones, NowPlayingActivity.iconFor("speaker", "Red musiCozy Headset"));
+        assertEquals(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_speaker, NowPlayingActivity.iconFor("speaker", "10-SYNC Speaker"));
+        assertEquals(dev.daylightstation.daylight.shellkit.R.drawable.daylight_ic_tv, NowPlayingActivity.iconFor("", null));
     }
 
     @Test public void aRateIsATransportActionClampedToTheScreensRange() {
