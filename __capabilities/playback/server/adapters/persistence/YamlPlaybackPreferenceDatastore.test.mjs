@@ -32,4 +32,37 @@ describe('YamlPlaybackPreferenceDatastore', () => {
   it('requires a basePath', () => {
     expect(() => new YamlPlaybackPreferenceDatastore({})).toThrow();
   });
+  it('an empty file reads as no preferences', async () => {
+    const dir = tmp();
+    fs.writeFileSync(path.join(dir, 'kc.yml'), '');
+    expect(await new YamlPlaybackPreferenceDatastore({ basePath: dir }).findPreferences('kc')).toEqual({});
+  });
+  it('a file that cannot be parsed throws CORRUPT_PREFERENCES instead of reading as empty', async () => {
+    const dir = tmp();
+    fs.writeFileSync(path.join(dir, 'kc.yml'), 'collections: [unclosed\n  : : bad');
+    await expect(new YamlPlaybackPreferenceDatastore({ basePath: dir }).findPreferences('kc'))
+      .rejects.toMatchObject({ name: 'InfrastructureError', code: 'CORRUPT_PREFERENCES' });
+  });
+  it('a file that is not a mapping is corrupt too', async () => {
+    const dir = tmp();
+    fs.writeFileSync(path.join(dir, 'kc.yml'), '- a\n- b\n');
+    await expect(new YamlPlaybackPreferenceDatastore({ basePath: dir }).findPreferences('kc'))
+      .rejects.toMatchObject({ code: 'CORRUPT_PREFERENCES' });
+  });
+  it('drops prototype keys from a loaded file', async () => {
+    const dir = tmp();
+    fs.writeFileSync(path.join(dir, 'kc.yml'), [
+      'collections:',
+      '  __proto__:',
+      '    polluted: true',
+      '  plex:1:',
+      '    default:',
+      '      playbackRate: 2',
+    ].join('\n'));
+    const doc = await new YamlPlaybackPreferenceDatastore({ basePath: dir }).findPreferences('kc');
+    expect(Object.hasOwn(doc.collections, '__proto__')).toBe(false);
+    expect(doc.collections['plex:1'].default.playbackRate).toBe(2);
+    expect(({}).polluted).toBeUndefined();
+  });
 });
+

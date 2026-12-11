@@ -8,7 +8,9 @@
 export class IPlaybackPreferenceRepository {
   /**
    * @param {string} personId - household username
-   * @returns {Promise<object|null>} the preference document, or null when none is stored
+   * @returns {Promise<object|null>} the preference document, or null/{} when none is stored
+   * @throws {Error} code CORRUPT_PREFERENCES when a stored document exists but cannot be read
+   *   as one; callers that write must not treat that as empty
    */
   async findPreferences(personId) {
     throw new Error('IPlaybackPreferenceRepository.findPreferences must be implemented');
