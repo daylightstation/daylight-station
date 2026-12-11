@@ -39,6 +39,44 @@ keep:
   - __app_modules/learning/school/server/application/documents/__proof__/phase-c/card-continuation-student-p01.png
   # Synthetic JamCorder recording, built by make-jamcorder-fixture.mjs (1 KB).
   - tests/fixtures/jamcorder/Jmx-A00005-Jan-02-2001.mid
+  # A saved JamCorder router answer for the midi-bridge parser test (831 bytes, deflate): names,
+  # addresses and ids replaced with test values (192.0.2.10, 02-00-00-00-00-0x, "Test Household").
+  - _extensions/daylight-android/capabilities/midi-bridge/payload/src/test/resources/jamcorder-device-state.deflate
+  # Integration logos for the README's integration gallery: third-party marks, each a 210x198 tile.
+  # Provenance per logo in __docs/assets/integrations/SOURCES.md; the Dashboard Icons ones under
+  # LICENSE-dashboard-icons.txt (Apache 2.0) beside them. Listed by exact path: a new logo is reviewed.
+  - __docs/assets/integrations/audiobookshelf.png
+  - __docs/assets/integrations/buxfer.png
+  - __docs/assets/integrations/clickup.png
+  - __docs/assets/integrations/fitnesssyncer.png
+  - __docs/assets/integrations/freshrss.png
+  - __docs/assets/integrations/geopulse.png
+  - __docs/assets/integrations/github.png
+  - __docs/assets/integrations/gmail.png
+  - __docs/assets/integrations/goodreads.png
+  - __docs/assets/integrations/google-calendar.png
+  - __docs/assets/integrations/home-assistant.png
+  - __docs/assets/integrations/immich.png
+  - __docs/assets/integrations/jamcorder.png
+  - __docs/assets/integrations/jellyfin.png
+  - __docs/assets/integrations/joplin.png
+  - __docs/assets/integrations/komga.png
+  - __docs/assets/integrations/lastfm.png
+  - __docs/assets/integrations/letterboxd.png
+  - __docs/assets/integrations/libby.png
+  - __docs/assets/integrations/open-food-facts.png
+  - __docs/assets/integrations/open-library.png
+  - __docs/assets/integrations/owntracks.png
+  - __docs/assets/integrations/plex.png
+  - __docs/assets/integrations/reddit.png
+  - __docs/assets/integrations/reolink.png
+  - __docs/assets/integrations/retroarch.png
+  - __docs/assets/integrations/strava.png
+  - __docs/assets/integrations/telegram.png
+  - __docs/assets/integrations/todoist.png
+  - __docs/assets/integrations/withings.png
+  - __docs/assets/integrations/youtube.png
+  - __docs/assets/integrations/zigbee2mqtt.png
 
 # Text >= 100 KB that legitimately stays: lockfiles, one authored GUI source, and
 # hand-written source/docs that are simply large (found by scanning HEAD; adding
@@ -101,6 +139,15 @@ largeText:
   - _extensions/daylight-android/capabilities/media-service/shell/src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/KeepStore.java
   - _extensions/daylight-android/capabilities/media-service/shell/src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/NowPlayingActivity.java
   - _extensions/daylight-android/capabilities/widgets/shell/src/main/java/dev/daylightstation/daylight/cap/widgets/shell/PhoneHomeActivity.java
+  # Authored, grown past 100 KB (2026-12-10 review): the README's floor plan diagram (an example
+  # house drawn by hand; past 100 KB because it embeds eight of the integration logos above),
+  # three reference docs, the media-service capability's tests and the piano learning coach policy.
+  - __docs/assets/household-floorplan.svg
+  - __docs/reference/android/README.md
+  - __docs/reference/core/content-filter.md
+  - __docs/reference/frontend/design-system.md
+  - _extensions/daylight-android/capabilities/media-service/payload/src/test/java/dev/daylightstation/daylight/cap/mediaservice/MediaServiceCapabilityTest.java
+  - shared/music/learnCoach.mjs
 
 # Tracked-but-scheduled-for-removal entries. Closed by task C6: must stay empty
 # (asserted by tests/unit/tooling/auditPublicTree.test.mjs). Delete, generate or externalize instead.
