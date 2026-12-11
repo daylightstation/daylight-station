@@ -26,8 +26,17 @@ export const PARENT_CODE_MAX_LOCKOUT_MS = 60 * 60 * 1000;
 /** The claim a parent-presence method writes, and the period it is bound to. */
 export const PARENT_CODE_PUBLISHER = 'parent-code';
 export const PARENT_PHONE_PUBLISHER = 'parent-phone';
-/** A phone is enrolled only within this long of a right code on that kiosk. */
-export const PARENT_PHONE_ENROL_WINDOW_MS = 2 * 60 * 1000;
+/**
+ * Whether a device-trust key summary makes its phone a parent's unlock phone:
+ * an active key the owner confirmed, for biometric proofs, that asks for the
+ * fingerprint on every use. The caller only asks about devices the parent owns.
+ * @param {{purpose?: string, status?: string, confirmedBy?: string|null, userAuth?: string}|null} key
+ */
+export function isParentPhoneKey(key) {
+  return key?.status === 'active' && key.purpose === 'biometric' && key.userAuth === 'biometric-per-use'
+    && typeof key.confirmedBy === 'string' && key.confirmedBy.length > 0
+    && typeof key.deviceId === 'string' && typeof key.keyId === 'string';
+}
 
 /**
  * The kiosk's parent-locked areas. A parent unlocks an area for whoever is

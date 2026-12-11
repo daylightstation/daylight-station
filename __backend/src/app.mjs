@@ -1776,6 +1776,12 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       return () => clearTimeout(timer);
     },
   });
+  // The household device file's `owner:` of each device: whose phone it is.
+  // Read on each call, so a changed owner counts at once.
+  const householdDevicesOwnedBy = (userId) => (typeof userId === 'string' && userId
+    ? Object.entries(configService.getHouseholdDevices(householdId)?.devices ?? {})
+      .filter(([, device]) => device?.owner === userId).map(([deviceId]) => deviceId)
+    : []);
   const stateGatesModule = await createStateGatesModule({
     configService,
     eventBus,
@@ -1800,17 +1806,21 @@ export async function createApp({ server, logger, configPaths, configExists, ena
       listUserIds: (id) => (configService.getHouseholdUsers(id) ?? [])
         .map((u) => (typeof u === 'string' ? u : (u?.username ?? u?.userId ?? u?.id))).filter(Boolean),
       getProfile: (userId) => userService.getProfile(userId),
-      // A parent's phone: approvals type `parent.presence` (approvers: subject,
+      // A parent's own phone: approvals type `parent.presence` (approvers: subject,
       // tier: high, grant: handoff, entitlement piano.parent-unlock) in
       // household/state-gates/approvals.yml; the approval's subject is the
-      // approving parent. Without it no phone is offered.
+      // approving parent. Without it no phone is offered. Which phone: a device
+      // the device file says the parent owns; which key: ParentUnlocks reads
+      // device trust's key summaries (no key material) and takes the active,
+      // owner-confirmed, biometric-per-use one. No setup step.
       // approvalsModule is made below; these run only after boot.
       phone: {
         // The item is what the card says: "Unlock Games for Sam on the piano".
         raise: ({ subjectId, deviceId, item = null }) => approvalsModule.raise({ type: PARENT_PRESENCE_APPROVAL_TYPE, subjectId, deviceId, item }),
         withdraw: ({ requestId, deviceId }) => approvalsModule.withdraw({ requestId, deviceId }),
-        devicesFor: async (subjectId) => (approvalsModule.hasType(PARENT_PRESENCE_APPROVAL_TYPE)
-          ? approvalsModule.biometricDevicesFor(subjectId) : []),
+        devicesOwnedBy: (subjectId) => (approvalsModule.hasType(PARENT_PRESENCE_APPROVAL_TYPE)
+          ? householdDevicesOwnedBy(subjectId) : []),
+        keysOf: (deviceId) => deviceTrustModule.listKeys({ deviceId }),
       },
     },
     logger: rootLogger,
@@ -1834,8 +1844,7 @@ export async function createApp({ server, logger, configPaths, configExists, ena
     },
     broadcast: (topic, payload) => eventBus.broadcast(topic, payload),
     deviceTrust: { issueChallenge: deviceTrustModule.issueChallenge, hasActiveKey: deviceTrustModule.hasActiveKey },
-    devicesOwnedBy: (userId) => Object.entries(configService.getHouseholdDevices(householdId)?.devices ?? {})
-      .filter(([, device]) => device?.owner === userId).map(([deviceId]) => deviceId),
+    devicesOwnedBy: householdDevicesOwnedBy,
     displayName: (userId) => userService.getProfile(userId)?.display_name ?? userService.getProfile(userId)?.name ?? null,
     readConfig: () => configService.reloadHouseholdAppConfig?.(null, 'state-gates-approvals')
       ?? configService.getHouseholdAppConfig(null, 'state-gates-approvals'),

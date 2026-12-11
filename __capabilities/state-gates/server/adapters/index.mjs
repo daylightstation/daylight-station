@@ -9,4 +9,3 @@ export { AuthenticatedStateGatesIngress } from "./ingress/AuthenticatedStateGate
 export { HttpStateGatesIdentityAdapter } from "./ingress/HttpStateGatesIdentityAdapter.mjs";
 export { TotpParentCodeVerifier } from "./parent-code/TotpParentCodeVerifier.mjs";
 export { ProfileParentDirectory } from "./parent-code/ProfileParentDirectory.mjs";
-export { YamlParentPhoneEnrolments } from "./parent-code/YamlParentPhoneEnrolments.mjs";

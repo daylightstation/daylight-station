@@ -30,7 +30,7 @@ const AREA_TITLE = Object.freeze({ games: 'Unlock Games', curfew: 'Lift the curf
 
 function phoneMessage(reason) {
   return ({
-    'not-enrolled': 'That phone is not set up yet. Enter the code.',
+    'no-phone': 'That parent has no phone for piano unlocks. Enter the code.',
     'already-open': 'That phone was asked already. Check it.',
     limit: 'Too many phone asks today. Enter the code.',
     refused: 'Not approved on the phone. Try again.',
@@ -158,17 +158,13 @@ export function ParentUnlockProvider({ children }) {
     // No lockout is copied here: the pad reads the live status, and a fresh read starts now.
     setPadState({ busy: false, message: null, tone: 'info' });
     setPhoneWait(null);
-    setSetup(null);
-    setPad({ area, subjectId: currentUser, then, onCancel, offer: false, extend: Boolean(extend) });
+    setPad({ area, subjectId: currentUser, then, onCancel, extend: Boolean(extend) });
     loadStatus().catch(() => { /* the loaded status stands */ });
     return true;
   }, [currentUser, loadStatus, logger]);
 
-  /**
-   * The area is open: hold it, and finish the pad if it was asking for it.
-   * `offerSetup` keeps the pad up for one question (set up a phone) first.
-   */
-  const opened = useCallback((subjectId, areas, validUntil, method, { offerSetup = false, capForMs = DEFAULT_CAP_MS } = {}) => {
+  /** The area is open: hold it, and finish the pad if it was asking for it. */
+  const opened = useCallback((subjectId, areas, validUntil, method, { capForMs = DEFAULT_CAP_MS } = {}) => {
     lastRenewRef.current = Date.now();
     setUnlock({ subjectId, areas, validUntil, openedAt: lastRenewRef.current, capAt: lastRenewRef.current + capForMs });
     setPhoneWait(null);
@@ -176,7 +172,6 @@ export function ParentUnlockProvider({ children }) {
     logger.info('piano.parent-unlock.opened', { subjectId, areas, method });
     if (!pad || !areas.includes(pad.area)) return;
     setPadState({ busy: false, message: null, tone: 'info' });
-    if (offerSetup) { setPad((p) => (p ? { ...p, offer: true } : p)); return; }
     const then = pad.then;
     setPad(null);
     then?.();
@@ -208,9 +203,6 @@ export function ParentUnlockProvider({ children }) {
       .finally(() => { adoptingRef.current = false; });
   }, [status, currentUser, live, confirm, opened, logger]);
 
-  /** Parents whose capable phone is not enrolled yet: a right code is the moment to set one up. */
-  const setupParents = (parents ?? []).filter((id) => status?.phones?.[id] === 'setup');
-
   const submitCode = useCallback(async (code) => {
     if (!pad) return null;
     const { subjectId, area } = pad;
@@ -238,62 +230,14 @@ export function ParentUnlockProvider({ children }) {
         logger.warn('piano.parent-unlock.gate-closed', { area, subjectId });
         return 'closed';
       }
-      opened(subjectId, result.areas ?? areas, validUntil, 'code', { offerSetup: setupParents.length > 0, capForMs: result.capForMs ?? DEFAULT_CAP_MS });
+      opened(subjectId, result.areas ?? areas, validUntil, 'code', { capForMs: result.capForMs ?? DEFAULT_CAP_MS });
       return 'open';
     } catch (error) {
       setPadState({ busy: false, tone: 'error', message: "Can't check the parent code right now. Try again soon." });
       logger.warn('piano.parent-unlock.check-failed', { area, status: error?.status ?? null, error: error?.message ?? String(error) });
       return 'error';
     }
-  }, [pad, parents, deviceId, confirm, opened, setupParents.length, logger]);
-
-  /**
-   * After a right code: set up a parent's phone with one tap. The pad stays to
-   * show it through: waiting for the approval on the phone, done (the status is
-   * read again, so the phone is offered from now on) or failed (try again).
-   * Continue is always there; it goes on to the area.
-   */
-  const [setup, setSetup] = useState(null);
-  const startSetup = useCallback(async (approverId) => {
-    setSetup({ approverId, state: 'asking' });
-    try {
-      const asked = await askUnlockPhone({ deviceId, approverId, enrol: true });
-      logger.info('piano.parent-unlock.phone-setup', { approverId, ok: asked?.ok === true, reason: asked?.reason ?? null });
-      setSetup(asked?.ok
-        ? { approverId, state: 'waiting', requestId: asked.requestId }
-        : { approverId, state: 'failed', reason: asked?.reason ?? null });
-    } catch (error) {
-      logger.warn('piano.parent-unlock.phone-setup-failed', { approverId, status: error?.status ?? null });
-      setSetup({ approverId, state: 'failed', reason: error?.status === 403 ? 'code-first' : null });
-    }
-  }, [deviceId, logger]);
-  useEffect(() => {
-    if (setup?.state !== 'waiting') return undefined;
-    let cancelled = false;
-    const timer = setInterval(async () => {
-      let answer;
-      try { answer = await pollUnlockPhone({ requestId: setup.requestId, deviceId }); } catch { return; }
-      if (cancelled || answer?.state === 'pending') return;
-      clearInterval(timer);
-      logger.info('piano.parent-unlock.phone-setup-result', { approverId: setup.approverId, state: answer?.state ?? null });
-      setSetup((s) => (s ? { ...s, state: answer?.state === 'open' ? 'done' : 'failed', reason: answer?.state ?? null } : s));
-      loadStatus().catch(() => { /* the next read */ });
-    }, PHONE_POLL_MS);
-    return () => { cancelled = true; clearInterval(timer); };
-  }, [setup, deviceId, loadStatus, logger]);
-  const finishOffer = useCallback(() => {
-    const then = pad?.then;
-    if (!setup) logger.info('piano.parent-unlock.phone-setup-skipped', {});
-    setSetup(null);
-    setPad(null);
-    then?.();
-  }, [pad, setup, logger]);
-  // Done: a moment to read it, then on.
-  useEffect(() => {
-    if (setup?.state !== 'done' || !pad?.offer) return undefined;
-    const timer = setTimeout(finishOffer, 2500);
-    return () => clearTimeout(timer);
-  }, [setup, pad, finishOffer]);
+  }, [pad, parents, deviceId, confirm, opened, logger]);
 
   // Never blocked: not by a lockout, not while a phone is already asked (asking
   // again refreshes the one request), not after one ran out.
@@ -347,7 +291,7 @@ export function ParentUnlockProvider({ children }) {
 
   /** The area that asked was left (Lock went home, a route changed): its pad goes too, quietly. */
   const dismissUnlock = useCallback((area) => {
-    setPad((p) => (p && p.area === area && !p.offer ? null : p));
+    setPad((p) => (p && p.area === area ? null : p));
   }, []);
 
   const cancelPad = useCallback(() => {
@@ -413,34 +357,10 @@ export function ParentUnlockProvider({ children }) {
       const name = nameOf(resolveProfile(users, id));
       return { id, label: id === pad.subjectId ? 'my phone' : `${name ?? 'a parent'}'s phone` };
     }) : [];
-  const needsSetup = Boolean(pad) && !phones.length && setupParents.length > 0;
-  const note = needsSetup ? 'Phone unlock needs setup. Enter the code once, then tap Set up phone.' : null;
-  // Locked out, the code cannot be entered, so neither can set-up start yet: say when it can.
-  const lockedNote = needsSetup ? (time) => `Phone unlock needs setup. It can be set up when this lockout ends in ${time}.` : null;
-  const setupName = (id) => (id === pad?.subjectId ? null : nameOf(resolveProfile(users, id)));
-  const setupPhoneOf = (id) => (setupName(id) ? `${setupName(id)}'s phone` : 'your phone');
-  let offer = null;
-  if (pad?.offer && !setup) {
-    offer = {
-      title: 'Unlocked',
-      text: 'Set up phone unlock? Next time a parent can approve on their phone, from anywhere.',
-      actions: setupParents.map((id) => ({ id, label: setupName(id) ? `Set up ${setupName(id)}'s phone` : 'Set up phone' })),
-      onAction: startSetup,
-      onSkip: finishOffer,
-    };
-  } else if (pad?.offer && setup) {
-    const phone = setupPhoneOf(setup.approverId);
-    const failedText = setup.reason === 'code-first'
-      ? 'Set-up needs a fresh code. Enter the code again next time, then tap Set up.'
-      : setup.reason === 'expired' ? `No answer from ${phone}. Try again.` : `${phone[0].toUpperCase()}${phone.slice(1)} did not finish set-up. Try again.`;
-    offer = {
-      asking: { title: 'Setting up the phone', text: `Asking ${phone}…`, actions: [] },
-      waiting: { title: 'Setting up the phone', text: `Approve on ${phone} with your fingerprint to finish set-up.`, actions: [] },
-      done: { title: 'Phone set up', text: `From now on ${phone} can approve unlocks.`, actions: [] },
-      failed: { title: 'Set-up did not finish', text: failedText, actions: [{ id: setup.approverId, label: 'Try again' }] },
-    }[setup.state];
-    offer = { ...offer, state: setup.state, onAction: startSetup, onSkip: finishOffer, skipLabel: 'Continue' };
-  }
+  // A parent's own phone works with no setup (the server says `ready`). With the
+  // phone method on and no parent's phone able to approve: code only, said plainly.
+  const phoneStates = Object.values(status?.phones ?? {});
+  const note = pad && phoneStates.length > 0 && !phones.length ? 'No phone can approve unlocks. Use the parent code.' : null;
   return (
     <ParentUnlockContext.Provider value={value}>
       {children}
@@ -460,8 +380,6 @@ export function ParentUnlockProvider({ children }) {
         waitingFor={phoneWait?.approverId ?? null}
         onAskPhone={askPhone}
         note={note}
-        lockedNote={lockedNote}
-        offer={offer}
       />
     </ParentUnlockContext.Provider>
   );
