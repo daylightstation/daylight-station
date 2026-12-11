@@ -83,6 +83,26 @@ public class PlayButtonTest {
         assertEquals("Kitchen", PlayButton.shortName("Kitchen"));
     }
 
+    /** devices.yml short_name wins ("Piano" for "Piano Tablet"); without one the chip guesses from the name. */
+    @Test public void theChipPrefersTheConfiguredShortNameAndElseGuesses() {
+        PlayButton.Candidate piano = new PlayButton.Candidate("yellow-room-tablet", "Piano Tablet", "Piano", PlayButton.Reach.ON);
+        for (PlayButton.Target t : new PlayButton.Target[] {
+                PlayButton.resolve(piano, NONE, NONE, NONE),
+                PlayButton.resolve(NONE, piano, NONE, NONE),
+                PlayButton.resolve(NONE, NONE, piano, NONE),
+                PlayButton.resolve(NONE, NONE, NONE, piano) }) {
+            assertEquals("Piano", t.shortName);
+            assertEquals(Arrays.asList("Piano", ""), Arrays.asList(PlayButton.chipNames(t)));
+            // TalkBack still reads the whole name.
+            assertEquals("Playing on Piano Tablet. Change device", PlayButton.chipSpoken(t));
+        }
+        PlayButton.Candidate blank = new PlayButton.Candidate("office-tv", "Office Screen", " ", PlayButton.Reach.ON);
+        assertEquals(Arrays.asList("Office", ""), Arrays.asList(PlayButton.chipNames(PlayButton.resolve(NONE, blank, NONE, NONE))));
+        assertEquals("Piano", PlayButton.shortName("Piano Tablet", "Piano"));
+        assertEquals("Office", PlayButton.shortName("Office Screen", ""));
+        assertEquals("Office", PlayButton.shortName("Office Screen", null));
+    }
+
     @Test public void theChipNeverGoesUnderATouchTarget() {
         assertTrue(PlayButton.chipFixed(1f, false) >= PlayButton.CHIP_MIN_DP);
     }

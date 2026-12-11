@@ -5425,7 +5425,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         playHereAt(p.playId(), p.title, p.art, p.longForm, p.textKind, p.positionMs, false, ScreenOff.resumesAsVideo(p, placeContext));
     }
 
-    /** The phone home's cached screens list ({id, name, type} rows) as picker targets. */
+    /** The phone home's cached screens list ({id, name, type, shortName?} rows) as picker targets. */
     static List<TargetPicker.Target> cachedScreens(String json) {
         List<TargetPicker.Target> out = new ArrayList<>();
         try {
@@ -5433,7 +5433,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             for (int i = 0; i < items.length(); i++) {
                 JSONObject o = items.optJSONObject(i);
                 if (o == null || o.optString("id").isEmpty()) continue;
-                out.add(new TargetPicker.Target(o.optString("id"), o.optString("name", o.optString("id")), o.optString("type")));
+                out.add(new TargetPicker.Target(o.optString("id"), o.optString("name", o.optString("id")), o.optString("type"),
+                        o.optString("shortName", "")));
             }
         } catch (Exception unreadable) { /* none */ }
         return out;

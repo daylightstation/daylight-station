@@ -3248,7 +3248,10 @@ One screen, `BrowseActivity` (not exported), in three modes:
      `ContextSpeed.Answer`, asked once per page). Tapped, it plays on the target. The **right
      part** is the **target chip**, behind a 1 dp divider of 20 % ink on a darker fill of the
      same accent: the target's icon (phone or screen), its short name ("This phone", "Office"),
-     ▾; at least 48 dp. Tapped, it opens the screen picker with the target ticked, and a pick
+     ▾; at least 48 dp. A screen's short name is its `devices.yml` `short_name` ("Piano" for
+     "Piano Tablet"), carried as `shortName` on the `screens` items and in the cached list;
+     without one it is guessed by dropping a trailing "Screen", "TV" or "Display" from the name
+     (`PlayButton.shortName`). TalkBack still reads the whole name. Tapped, it opens the screen picker with the target ticked, and a pick
      changes only the chip and the remembered target (it plays nothing). **What fits**
      (`PlayButton.fit`, measured as drawn): "left" goes first ("5 min · 2×"), then the time
      (the speed always stays), then the chip's name shortens ("This phone" → "Phone"), then
@@ -3256,7 +3259,7 @@ One screen, `BrowseActivity` (not exported), in three modes:
      scoped to a screen plays there as before; else the pick on this page's chip; else the
      screen the phone controls now (the remote session the mini player shows,
      `NowPlayingNote.current()` when its target is not this phone); else the last pick on a
-     chip (Browse's prefs, `play.target.id`), if that screen is not known to be off; else this
+     chip (Browse's prefs, `play.target.id`, with `play.target.name` and `play.target.short`), if that screen is not known to be off; else this
      phone. Off is what the screen last answered (`ScreenMemory`, fresh 30 min); the page asks
      the target again as it opens, and asks once more at the tap. A screen off at render
      leaves the chip on This phone with a 13 sp notice under the button, "Office Screen is

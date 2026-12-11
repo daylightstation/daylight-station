@@ -65,7 +65,8 @@ final class ScreenRemote {
     /**
      * The screens a session can be controlled on: the registry's devices with content
      * control or a fleet flag, the same rule as the web fleet (fleet/useDevices.js).
-     * Only the id, the name and the type leave here; the registry also holds hosts and auth refs.
+     * Only the id, the name, the type and the short name ({@code short_name}, when set) leave here;
+     * the registry also holds hosts and auth refs.
      */
     JSONObject screens() throws Exception {
         Http.Reply r = http.get(url.apply("/api/v1/device/config"));
@@ -82,8 +83,12 @@ final class ScreenRemote {
                 String label = cfg.optString("name", "");
                 // The registry's device type (shield-tv, speaker, android-tablet) picks the picker's icon.
                 String type = cfg.optString("type", "");
-                items.put(new JSONObject().put("id", id).put("name", label.isEmpty() ? id : label)
-                        .put("type", type.matches("[a-z0-9-]{1,32}") ? type : ""));
+                JSONObject item = new JSONObject().put("id", id).put("name", label.isEmpty() ? id : label)
+                        .put("type", type.matches("[a-z0-9-]{1,32}") ? type : "");
+                // devices.yml short_name: what a chip says ("Piano" for "Piano Tablet"); left out when not set.
+                String shortName = cfg.optString("short_name", "").trim();
+                if (!shortName.isEmpty()) item.put("shortName", shortName);
+                items.put(item);
             }
         }
         // Home's screen list, read once: the browsers open as screens, and what home can do to each player.

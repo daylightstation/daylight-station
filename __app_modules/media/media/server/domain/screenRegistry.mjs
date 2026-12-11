@@ -197,6 +197,8 @@ function viewOne(id, entry, device, now, signal) {
     screenId: id.startsWith('fleet:') ? id.slice(6) : null,
     name,
     configuredName: device?.name ?? null,
+    // devices.yml short_name, for a chip; only while the screen keeps its configured name (an app rename wins).
+    ...(device?.shortName && name === device.name ? { shortName: device.shortName } : {}),
     wasName: wasName || null,
     renamedAt: renames.length ? renames[renames.length - 1].at : null,
     room: entry?.room || device?.room || null,
@@ -219,7 +221,7 @@ function viewOne(id, entry, device, now, signal) {
 
 /**
  * The household's screen list.
- * @param {{configured: Array<{id,screenId,name,room,type,wakeable,power,volume}>, state: Object, now: number,
+ * @param {{configured: Array<{id,screenId,name,room,type,wakeable,power,volume,shortName?}>, state: Object, now: number,
  *          signals?: Object<string,{lastSeen?:string, online?:boolean}>}} input
  * @returns {{screens: Object[], notSeenLately: Object[], retired: Object[], unnamed: Object[]}}
  *   `unnamed`: browsers nobody named that never played — every private window

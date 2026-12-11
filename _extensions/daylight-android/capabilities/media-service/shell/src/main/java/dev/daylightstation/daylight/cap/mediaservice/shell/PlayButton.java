@@ -32,27 +32,34 @@ final class PlayButton {
     /** What is known of a screen: answering, off (or not on), or not known (no fresh answer). */
     enum Reach { ON, OFF, UNKNOWN }
 
-    /** A candidate target: an id ("" for none), its name, and what is known of it. */
+    /** A candidate target: an id ("" for none), its name, its short name ("" for none), and what is known of it. */
     static final class Candidate {
-        final String id, name;
+        final String id, name, shortName;
         final Reach reach;
 
-        Candidate(String id, String name, Reach reach) {
+        Candidate(String id, String name, Reach reach) { this(id, name, "", reach); }
+
+        /** {@code shortName}: devices.yml {@code short_name} as the screens list carries it ("Piano"), or "". */
+        Candidate(String id, String name, String shortName, Reach reach) {
             this.id = id == null ? "" : id;
             this.name = name == null || name.trim().isEmpty() ? this.id : name.trim();
+            this.shortName = shortName == null ? "" : shortName.trim();
             this.reach = reach == null ? Reach.UNKNOWN : reach;
         }
 
         static Candidate none() { return new Candidate("", "", Reach.UNKNOWN); }
     }
 
-    /** Where the button plays: the target, its name, and why a screen was passed over ("" for none). */
+    /** Where the button plays: the target, its name, its short name ("" for none), and why a screen was passed over ("" for none). */
     static final class Target {
-        final String id, name, notice;
+        final String id, name, shortName, notice;
 
-        Target(String id, String name, String notice) {
+        Target(String id, String name, String notice) { this(id, name, "", notice); }
+
+        Target(String id, String name, String shortName, String notice) {
             this.id = id;
             this.name = name;
+            this.shortName = shortName == null ? "" : shortName;
             this.notice = notice == null ? "" : notice;
         }
 
@@ -66,7 +73,7 @@ final class PlayButton {
      * @param remembered the last pick on any chip (the app's prefs)
      */
     static Target resolve(Candidate scoped, Candidate picked, Candidate controlling, Candidate remembered) {
-        if (scoped != null && !scoped.id.isEmpty()) return new Target(scoped.id, scoped.name, "");
+        if (scoped != null && !scoped.id.isEmpty()) return new Target(scoped.id, scoped.name, scoped.shortName, "");
         String notice = "";
         for (Candidate c : new Candidate[] { picked, controlling, remembered }) {
             if (c == null || c.id.isEmpty()) continue;
@@ -75,7 +82,7 @@ final class PlayButton {
                 if (notice.isEmpty()) notice = off(c.name);
                 continue;
             }
-            return new Target(c.id, c.name, notice);
+            return new Target(c.id, c.name, c.shortName, notice);
         }
         return new Target(PHONE, PHONE_NAME, notice);
     }
@@ -90,7 +97,16 @@ final class PlayButton {
 
     // ── the chip's words ──
 
-    /** A screen's short name: "Office Screen" → "Office", "Living Room TV" → "Living Room"; the name if nothing is left. */
+    /**
+     * A screen's short name: its configured one (devices.yml {@code short_name}: "Piano" for "Piano
+     * Tablet") when it has one, else {@link #shortName(String)}'s guess.
+     */
+    static String shortName(String name, String configured) {
+        String c = configured == null ? "" : configured.trim();
+        return c.isEmpty() ? shortName(name) : c;
+    }
+
+    /** The guess at a short name: "Office Screen" → "Office", "Living Room TV" → "Living Room"; the name if nothing is left. */
     static String shortName(String name) {
         String n = name == null ? "" : name.trim();
         String s = n.replaceFirst("(?i)\\s+(screen|tv|display)$", "").trim();
@@ -100,7 +116,7 @@ final class PlayButton {
     /** The chip's names, longest first, down to none (the icon and ▾ alone): "This phone", "Phone", "". */
     static String[] chipNames(Target t) {
         if (t.phone()) return new String[] { PHONE_NAME, "Phone", "" };
-        return new String[] { shortName(t.name), "" };
+        return new String[] { shortName(t.name, t.shortName), "" };
     }
 
     /** What TalkBack reads for the chip: "Playing on Office Screen. Change device". */

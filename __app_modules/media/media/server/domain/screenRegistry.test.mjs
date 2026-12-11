@@ -102,6 +102,16 @@ describe('renameScreen', () => {
     const office = view.screens.find((s) => s.id === 'fleet:office-tv');
     expect(office).toMatchObject({ name: 'Study TV', configuredName: 'Office Screen', wasName: 'Office Screen', configured: true });
   });
+  it('a configured short_name is the screen\'s shortName until the app renames it', () => {
+    const withShort = [...configured, { id: 'fleet:piano', screenId: 'piano', name: 'Piano Tablet', room: null, type: 'android-tablet', shortName: 'Piano' }];
+    const view = buildScreenView({ configured: withShort, state: emptyRegistry(), now: NOW });
+    expect(view.screens.find((s) => s.id === 'fleet:piano').shortName).toBe('Piano');
+    expect(view.screens.find((s) => s.id === 'fleet:office-tv')).not.toHaveProperty('shortName');
+    const { state } = renameScreen(emptyRegistry(), 'fleet:piano', 'Music Room', { at: iso(NOW), configured: withShort });
+    const renamed = buildScreenView({ configured: withShort, state, now: NOW }).screens.find((s) => s.id === 'fleet:piano');
+    expect(renamed.name).toBe('Music Room');
+    expect(renamed).not.toHaveProperty('shortName');
+  });
   it('rejects an empty name and an unknown screen', () => {
     expect(() => renameScreen(emptyRegistry(), 'browser:a', '  ', { at: iso(NOW), configured }))
       .toThrow(expect.objectContaining({ code: 'INVALID_NAME' }));

@@ -31,4 +31,16 @@ public class TargetPickerTest {
         assertTrue(TargetPicker.pickable(snap(204, null), false));
         assertTrue(TargetPicker.pickable(ScreenSnapshot.unreachable(), false));
     }
+
+    /** The cached screens list carries each screen's shortName (devices.yml short_name); none is "". */
+    @Test public void theCachedScreensCarryTheirShortNames() {
+        java.util.List<TargetPicker.Target> ts = NowPlayingActivity.cachedScreens(
+                "[{\"id\":\"yellow-room-tablet\",\"name\":\"Piano Tablet\",\"type\":\"android-tablet\",\"shortName\":\"Piano\"},"
+                + "{\"id\":\"office-tv\",\"name\":\"Office Screen\",\"type\":\"linux-pc\"}]");
+        assertEquals("Piano", TargetPicker.shortNameOf(ts, "yellow-room-tablet"));
+        assertEquals("", TargetPicker.shortNameOf(ts, "office-tv"));
+        assertEquals("", TargetPicker.shortNameOf(ts, "den-tv"));
+        assertTrue(TargetPicker.lists(ts, "office-tv"));
+        assertFalse(TargetPicker.lists(ts, "den-tv"));
+    }
 }

@@ -1303,7 +1303,7 @@ names no household) and answers **501** when its service is not wired.
 
 | Id | Screen | Source of name/room |
 |---|---|---|
-| `fleet:<devices.yml key>` | a configured TV, kiosk, tablet or speaker — devices with `content_control`, a `fleet` lane, a `plex` client or a playback type | `devices.yml` `name` / `location` (read-only); an app rename or room change is an **override stored in the registry**, never a `devices.yml` write |
+| `fleet:<devices.yml key>` | a configured TV, kiosk, tablet or speaker — devices with `content_control`, a `fleet` lane, a `plex` client or a playback type | `devices.yml` `name` / `location` (read-only; optional `short_name` for chips, e.g. `name: Piano Tablet`, `short_name: Piano`); an app rename or room change is an **override stored in the registry**, never a `devices.yml` write |
 | `browser:<clientId>` | a browser running the app | registered the first time it announces itself (or publishes `playback_state`); the registry name is then authoritative |
 | `screen:<slug>` | a screen added by hand | the registry |
 
@@ -1352,7 +1352,9 @@ a confirmed rename never breaks them.
   "online": true, "retiredAt": null, "aliases": ["browser:c74f…"] }
 ```
 
-`kind`: `screen` (fleet) | `browser` | `added`. `wakeable`: devices.yml has
+`shortName`: the devices.yml `short_name`, what a target chip says ("Piano" for
+"Piano Tablet"); present only when the device sets one and the screen still
+has its configured name (an app rename drops it). `kind`: `screen` (fleet) | `browser` | `added`. `wakeable`: devices.yml has
 `device_control`, or a `content_control` that turns its own screen on
 (`daylight-android`) (a routine can turn it on). `power`: what a remote's
 power button toggles: `"device"` (`device_control`, `GET

@@ -2138,7 +2138,8 @@ public final class BrowseActivity extends Activity {
     /** A target picked on this page's chip (null: none yet), ahead of the controlled screen and the remembered pick. */
     private PlayButton.Candidate pickedHere;
 
-    private static final String PREF_TARGET = "play.target.id", PREF_TARGET_NAME = "play.target.name";
+    private static final String PREF_TARGET = "play.target.id", PREF_TARGET_NAME = "play.target.name",
+            PREF_TARGET_SHORT = "play.target.short";
 
     private final class Split {
         final ItemPage.Words w;
@@ -2191,16 +2192,26 @@ public final class BrowseActivity extends Activity {
      * pick on a chip (this page's prefs); else this phone. Off is what the screen last answered (ScreenMemory).
      */
     private PlayButton.Target targetNow() {
-        PlayButton.Candidate scoped = new PlayButton.Candidate(onTarget, onTargetName, PlayButton.Reach.UNKNOWN);
+        // Each screen's short name (devices.yml short_name) as the phone home's last screens list gave it.
+        List<TargetPicker.Target> known = cachedTargets();
+        PlayButton.Candidate scoped = new PlayButton.Candidate(onTarget, onTargetName, TargetPicker.shortNameOf(known, onTarget), PlayButton.Reach.UNKNOWN);
         dev.daylightstation.daylight.shellkit.NowPlayingNote.Entry e = dev.daylightstation.daylight.shellkit.NowPlayingNote.current();
         PlayButton.Candidate controlling = e == null || NowPlayingActivity.LOCAL.equals(e.target) ? null
-                : new PlayButton.Candidate(e.target, e.targetName, reachOf(e.target));
+                : new PlayButton.Candidate(e.target, e.targetName, TargetPicker.shortNameOf(known, e.target), reachOf(e.target));
         String id = prefs().getString(PREF_TARGET, "");
+        // The list's short name when it lists the screen (the config may have changed since), else the one kept with the pick.
         PlayButton.Candidate remembered = id.isEmpty() ? null
-                : new PlayButton.Candidate(id, prefs().getString(PREF_TARGET_NAME, id), PlayButton.PHONE.equals(id) ? PlayButton.Reach.ON : reachOf(id));
+                : new PlayButton.Candidate(id, prefs().getString(PREF_TARGET_NAME, id),
+                        TargetPicker.lists(known, id) ? TargetPicker.shortNameOf(known, id) : prefs().getString(PREF_TARGET_SHORT, ""),
+                        PlayButton.PHONE.equals(id) ? PlayButton.Reach.ON : reachOf(id));
         PlayButton.Candidate picked = pickedHere == null ? null
-                : new PlayButton.Candidate(pickedHere.id, pickedHere.name, PlayButton.PHONE.equals(pickedHere.id) ? PlayButton.Reach.ON : reachOf(pickedHere.id));
+                : new PlayButton.Candidate(pickedHere.id, pickedHere.name, pickedHere.shortName, PlayButton.PHONE.equals(pickedHere.id) ? PlayButton.Reach.ON : reachOf(pickedHere.id));
         return PlayButton.resolve(scoped, picked, controlling, remembered);
+    }
+
+    /** The phone home's last screens list, as picker targets (with each screen's short name). */
+    private List<TargetPicker.Target> cachedTargets() {
+        return NowPlayingActivity.cachedScreens(getSharedPreferences("daylight.home", MODE_PRIVATE).getString("screens", ""));
     }
 
     /** What a screen last answered (ScreenMemory, fresh within 30 min): on, off, or not known. */
@@ -2274,8 +2285,11 @@ public final class BrowseActivity extends Activity {
                 media, main, (id, label, snapshot) -> {
                     ScreenMemory.Record r = ScreenMemory.decode(snapshot);
                     if (r != null && !TargetPicker.LOCAL.equals(id)) ScreenMemory.remember(this, id, r.reply);
-                    pickedHere = new PlayButton.Candidate(id, label, PlayButton.Reach.UNKNOWN);
-                    prefs().edit().putString(PREF_TARGET, id).putString(PREF_TARGET_NAME, label).apply();
+                    // The short name from the freshest list (refreshScreens saves it before adding its rows).
+                    String shortName = TargetPicker.shortNameOf(cachedTargets(), id);
+                    pickedHere = new PlayButton.Candidate(id, label, shortName, PlayButton.Reach.UNKNOWN);
+                    prefs().edit().putString(PREF_TARGET, id).putString(PREF_TARGET_NAME, label)
+                            .putString(PREF_TARGET_SHORT, shortName).apply();
                     split.tapNotice = "";
                     split.bind();
                 });

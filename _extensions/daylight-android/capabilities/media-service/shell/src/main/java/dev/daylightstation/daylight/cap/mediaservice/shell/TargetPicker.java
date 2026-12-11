@@ -33,10 +33,31 @@ final class TargetPicker {
 
     private TargetPicker() { }
 
-    /** One row: this phone ({@link #LOCAL}) or a screen's device id, its name and registry type. */
+    /**
+     * One row: this phone ({@link #LOCAL}) or a screen's device id, its name, registry type, and short
+     * name (devices.yml {@code short_name}, what a play chip says; "" for none).
+     */
     static final class Target {
-        final String id, name, type;
-        Target(String id, String name, String type) { this.id = id; this.name = name; this.type = type == null ? "" : type; }
+        final String id, name, type, shortName;
+        Target(String id, String name, String type) { this(id, name, type, ""); }
+        Target(String id, String name, String type, String shortName) {
+            this.id = id; this.name = name; this.type = type == null ? "" : type;
+            this.shortName = shortName == null ? "" : shortName;
+        }
+    }
+
+    /** Whether {@code targets} has a row for {@code id}. */
+    static boolean lists(List<Target> targets, String id) {
+        if (targets == null || id == null) return false;
+        for (Target t : targets) if (id.equals(t.id)) return true;
+        return false;
+    }
+
+    /** The short name {@code targets} give {@code id} ("" when none does). */
+    static String shortNameOf(List<Target> targets, String id) {
+        if (targets == null || id == null) return "";
+        for (Target t : targets) if (id.equals(t.id)) return t.shortName;
+        return "";
     }
 
     /**
