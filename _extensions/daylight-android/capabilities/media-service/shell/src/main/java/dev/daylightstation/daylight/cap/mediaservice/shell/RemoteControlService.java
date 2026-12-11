@@ -182,6 +182,10 @@ public class RemoteControlService extends MediaSessionService {
         } else {
             player.setScreen(device, name);
         }
+        // Its place for the status line ("Paused in office"): the short name and preposition the screens list carries.
+        java.util.List<TargetPicker.Target> known = NowPlayingActivity.cachedScreens(
+                getSharedPreferences("daylight.home", MODE_PRIVATE).getString("screens", ""));
+        player.setPlace(TargetPicker.shortNameOf(known, device), TargetPicker.prepositionOf(known, device));
         // Started as well as bound: the remote outlives the Now playing screen, so a paused TV
         // keeps its notification. Allowed here: TARGET comes from this app's open screen.
         // From a cold restart in the background Android may refuse; then it lives while bound.

@@ -1414,7 +1414,13 @@ and the bar). The rows of each kind:
 
 The status line is not a row of the stack: it sits over the foot of the leftover, start-aligned,
 8 dp above the block, so it speaks without moving anything. `NowPlayingFrameTest.noBandBetweenTheBlockAndTheBar`
-asserts the block meets the bar at 8 dp with no row between.
+asserts the block meets the bar at 8 dp with no row between. The text stage in one column (a read-along) has its
+own compact transport at the stage's foot and no leftover, so there the line is the compact transport's: one 13 sp
+line straight under the text's times, taking room only while it has words (`NowPlayingFrame.statusPlace`,
+`CompactTransport.setStatus`); phone 369 had it laid over the stage's foot, on the play button. The line never
+intersects the transport row in any frame (`NowPlayingFrameTest.theStatusLineNeverCoversTheTransport`). The frame
+log (`np.frame`) names the text stage and its transport (`text`, `text transport`) and leaves out a stage view
+fading out (369 logged the cover, `media 86+360`, under the text fading in).
 
 #### The media: full bleed, the baked-in border cropped
 
@@ -3247,8 +3253,10 @@ One screen, `BrowseActivity` (not exported), in three modes:
   `backdrop` field, carried as the item extra `backdrop`) is preferred for the 16:9 frame; otherwise the art is
   shown whole in a frame of its own measured shape, limited to 16:9 and 2:3, with the blurred page behind. Before the
   bitmap is measured the frame is a placeholder of the expected shape (portrait for a film without a backdrop, 16:9 for
-  an episode or a share), so nothing jumps. Square art stays square. The screen note for a pause reads "Paused from
-  this phone" when this phone paused it and "Paused on <screen>" otherwise.
+  an episode or a share), so nothing jumps. Square art stays square. The screen note for a pause says nothing when this
+  phone paused it (the play button shows the pause; a screen's view never says "this phone", phone 369) and names
+  the screen with PlaceLabel otherwise ("Paused in office": the screens list's short name and preposition,
+  `ScreenSnapshot.pausedWords`, `ScreenPlayer.setPlace`).
 - **A video's transport row** (local and on a screen, `TransportRow`): Previous (the item again, or
   the previous item within its first 3 s when there is one), back 10 s, Play/Pause, forward 10 s, Next.
   Next is greyed, not clickable and read "Next, unavailable" when nothing follows the current item (a

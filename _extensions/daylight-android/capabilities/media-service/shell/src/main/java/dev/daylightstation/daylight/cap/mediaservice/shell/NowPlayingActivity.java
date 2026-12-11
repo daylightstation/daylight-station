@@ -1986,6 +1986,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
                 strip.setVisibility(chrome.strip ? View.VISIBLE : View.GONE);
                 topBar.setVisibility(chrome.header ? View.VISIBLE : View.GONE);
             }
+            // Two panes put the deck back beside the text: the status line goes with it (placeStatus); one column, under the times.
+            render();
         }
         // The text has the main pane in two panes (no header or compact transport of its own then).
         textStage.setTwoPane(twoPane);
@@ -3097,9 +3099,23 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private final RenderLoop renderLoop = new RenderLoop(new RenderLoop.Poster() {
         @Override public void post(Runnable r) { main.post(r); }
         @Override public void postDelayed(Runnable r, long ms) { main.postDelayed(r, ms); }
-    }, this::renderNow);
+    }, () -> { renderNow(); placeStatus(); });
 
     private void render() { renderLoop.render(); }
+
+    /**
+     * The status line where the frame puts it (NowPlayingFrame.statusPlace, phone 369): over the leftover's foot
+     * with the deck under the stage; with the text stage up in one column, its own transport is at the stage's
+     * foot, so the line is the compact transport's, under the times, and the overlay is gone. After every render
+     * (which sets the overlay's words) and every change of stage or panes.
+     */
+    private void placeStatus() {
+        if (status == null || textStage == null) return;
+        boolean underTimes = NowPlayingFrame.statusPlace(stage == Stage.TEXT && !twoPane) == NowPlayingFrame.Place.UNDER_TEXT_TIMES;
+        boolean speaking = status.getVisibility() == View.VISIBLE && status.getText().length() > 0;
+        textStage.transport().setStatus(underTimes && speaking ? status.getText() : "", status.getCurrentTextColor());
+        if (underTimes && status.getVisibility() != View.GONE) status.setVisibility(View.GONE);
+    }
 
     private void renderNow() {
         pullIfAsked();
@@ -7074,6 +7090,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         java.util.LinkedHashMap<String, View> parts = new java.util.LinkedHashMap<>();
         parts.put("header", topBar);
         parts.put("media", artFrame);
+        // The text stage and its own transport (phone 369's frame named only the media and the status there).
+        if (textStage != null) {
+            parts.put("text", textStage.view());
+            parts.put("text transport", textStage.transport());
+        }
         parts.put("block", block);
         parts.put("status", status);
         parts.put("bar", wave);
@@ -7085,6 +7106,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         for (java.util.Map.Entry<String, View> e : parts.entrySet()) {
             View v = e.getValue();
             if (v == null || !v.isAttachedToWindow() || !v.isShown()) continue;
+            // A stage view on its way out (crossfade) is not part of the frame: the media under a text stage fading in.
+            if (Boolean.FALSE.equals(fadeWant.get(v))) continue;
             v.getLocationOnScreen(at);
             out.put(e.getKey(), new int[] { Math.round(at[1] / d), Math.round(v.getHeight() / d) });
         }

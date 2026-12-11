@@ -38,6 +38,8 @@ final class CompactTransport extends LinearLayout {
 
     private final Host host;
     private final TextView elapsed, remaining, speed;
+    /** Now playing's status line in one column (NowPlayingFrame.statusPlace): under the times, never over a control. */
+    private final TextView status;
     private final SeekBar bar;
     private final ImageButton play, back, forward, prev, next;
     private final FrameLayout backBox, forwardBox;
@@ -76,9 +78,17 @@ final class CompactTransport extends LinearLayout {
         });
         UiTelemetry.tag(bar, "text.bar");
         seekRow.addView(elapsed);
-        seekRow.addView(bar, new LayoutParams(0, dp(48), 1));
+        seekRow.addView(bar, new LayoutParams(0, dp(NowPlayingFrame.COMPACT_SEEK_DP), 1));
         seekRow.addView(remaining);
         addView(seekRow, new LayoutParams(-1, -2));
+        // One 13 sp line straight under the times, only while it has words (no band reserved for it).
+        status = new TextView(c);
+        status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, NowPlayingFrame.META_SP);
+        status.setMaxLines(1);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        status.setVisibility(View.GONE);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        addView(status, new LayoutParams(-1, -2));
 
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER);
@@ -106,7 +116,7 @@ final class CompactTransport extends LinearLayout {
 
         row.addView(backBox, new LayoutParams(0, dp(52), 1));
         row.addView(prev, new LayoutParams(0, dp(52), 1));
-        row.addView(play, new LayoutParams(dp(64), dp(64)));
+        row.addView(play, new LayoutParams(dp(NowPlayingFrame.COMPACT_ROW_DP), dp(NowPlayingFrame.COMPACT_ROW_DP)));
         row.addView(next, new LayoutParams(0, dp(52), 1));
         row.addView(forwardBox, new LayoutParams(0, dp(52), 1));
         row.addView(speed, new LayoutParams(0, dp(52), 1));
@@ -173,6 +183,18 @@ final class CompactTransport extends LinearLayout {
         bar.setProgress(durationMs > 0 ? (int) Math.min(1000, Math.max(0, positionMs) * 1000 / durationMs) : 0);
         elapsed.setText(left);
         remaining.setText(right);
+    }
+
+    /** The status line's words and colour ("" hides it, and its room goes back to the text). */
+    void setStatus(CharSequence words, int color) {
+        boolean has = words != null && words.length() > 0;
+        if (has) {
+            if (!words.toString().contentEquals(status.getText())) status.setText(words);
+            status.setContentDescription(words);
+            status.setTextColor(color);
+        }
+        int want = has ? View.VISIBLE : View.GONE;
+        if (status.getVisibility() != want) status.setVisibility(want);
     }
 
     /** The cover in the corner button (the playing item's art, or the open book when it has none). */

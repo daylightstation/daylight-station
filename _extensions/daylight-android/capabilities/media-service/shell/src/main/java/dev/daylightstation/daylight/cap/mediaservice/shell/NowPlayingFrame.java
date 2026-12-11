@@ -312,6 +312,59 @@ final class NowPlayingFrame {
         return h;
     }
 
+    // ── the status line's place (phone 369) ──
+
+    /** The text stage's compact transport (CompactTransport): its bar row and its button row (the 64 dp play). */
+    static final int COMPACT_SEEK_DP = 48, COMPACT_ROW_DP = 64;
+    /** The deck's bar (a 48 dp target) and the times under it. */
+    static final int BAR_DP = 48, TIMES_DP = 24;
+
+    /**
+     * Where the status line goes. With the deck under the stage it lies over the leftover's foot (no row of the
+     * stack, no band). The text stage in one column has its own transport and no leftover: laid over the stage's
+     * foot it lands on that transport (phone 369, "Paused from this phone" over the play button), so there it is
+     * one 13 sp line straight under the text's times, taking room only while it has words.
+     */
+    enum Place { OVER_LEFTOVER, UNDER_TEXT_TIMES }
+
+    static Place statusPlace(boolean textOneColumn) { return textOneColumn ? Place.UNDER_TEXT_TIMES : Place.OVER_LEFTOVER; }
+
+    /** A horizontal band of the frame, px from the top of the window: {@code [top, bottom)}. */
+    static final class Band {
+        final int top, bottom;
+        Band(int top, int bottom) { this.top = top; this.bottom = bottom; }
+        boolean intersects(Band o) { return top < o.bottom && o.top < bottom; }
+        @Override public String toString() { return "[" + top + ", " + bottom + ")"; }
+    }
+
+    /** The foot of the text's times in one column: the stage's foot less the button row and the status line ({@code statusPx}, 0 when empty). */
+    static int textTimesBottom(int stageBottom, int statusPx, int pxPerDp) {
+        return stageBottom - COMPACT_ROW_DP * pxPerDp - Math.max(0, statusPx);
+    }
+
+    /** The status line's band ({@code linePx} tall) where {@link #statusPlace} puts it, {@code stageBottom} the stage's foot. */
+    static Band statusBand(boolean textOneColumn, int stageBottom, int linePx, int pxPerDp) {
+        if (statusPlace(textOneColumn) == Place.UNDER_TEXT_TIMES) {
+            int top = textTimesBottom(stageBottom, linePx, pxPerDp);
+            return new Band(top, top + linePx);
+        }
+        int bottom = stageBottom - GAP_BLOCK_BAR_DP * pxPerDp;
+        return new Band(bottom - linePx, bottom);
+    }
+
+    /**
+     * The transport row's band: the text's button row at the stage's foot (one column); else under the stage, past
+     * the context block ({@code blockPx}), the bar and its times.
+     */
+    static Band transportBand(boolean textOneColumn, int stageBottom, int statusShownPx, int blockPx, int pxPerDp) {
+        if (textOneColumn) {
+            int top = textTimesBottom(stageBottom, statusShownPx, pxPerDp) + Math.max(0, statusShownPx);
+            return new Band(top, top + COMPACT_ROW_DP * pxPerDp);
+        }
+        int top = stageBottom + blockPx + (GAP_BLOCK_BAR_DP + BAR_DP + TIMES_DP + GAP_IN_GROUP_DP) * pxPerDp;
+        return new Band(top, top + PLAY_DP * pxPerDp);
+    }
+
     /** The rows' names alone. */
     static List<String> ids(List<Row> rows) {
         List<String> out = new ArrayList<>();

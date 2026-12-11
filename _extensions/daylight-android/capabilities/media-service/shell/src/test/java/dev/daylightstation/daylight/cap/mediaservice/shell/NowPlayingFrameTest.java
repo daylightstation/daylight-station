@@ -309,4 +309,42 @@ public class NowPlayingFrameTest {
             assertTrue("not styled from the scale: " + styled, src.contains(styled));
         assertTrue(src.contains("elapsed.setFontFeatureSettings(\"tnum\")"));
     }
+
+    /**
+     * Phone 369: "Paused from this phone" sat over the play button. The text stage in one column has its own
+     * transport and no leftover, so the line laid over the stage's foot landed on it (status 694+18, the
+     * transport row's band). The status line's rect never intersects the transport row, in every frame: over
+     * the leftover's foot with the deck under the stage, else the one 13 sp line under the text's times.
+     */
+    @Test public void theStatusLineNeverCoversTheTransport() {
+        int d = 3, line = 18 * d;   // phone 369: 3 px a dp, a 13 sp line 18 dp
+        for (boolean text : new boolean[] { false, true }) for (int stageBottom : new int[] { 400 * d, 600 * d, 722 * d })
+            for (int blockPx : new int[] { 0, 60 * d, 120 * d }) for (boolean shown : new boolean[] { false, true }) {
+                NowPlayingFrame.Band status = NowPlayingFrame.statusBand(text, stageBottom, line, d);
+                NowPlayingFrame.Band transport = NowPlayingFrame.transportBand(text, stageBottom, shown ? line : 0, blockPx, d);
+                assertFalse((text ? "text" : "deck") + " at " + stageBottom + ": " + status + " covers " + transport,
+                        status.intersects(transport));
+                assertTrue("the line is above the transport", status.bottom <= transport.top);
+            }
+        // The 369 frame itself: the text stage to 722 dp, its times ending 48 dp above its 64 dp row.
+        NowPlayingFrame.Band status = NowPlayingFrame.statusBand(true, 722 * d, line, d);
+        NowPlayingFrame.Band transport = NowPlayingFrame.transportBand(true, 722 * d, line, 0, d);
+        assertFalse(status.intersects(transport));
+        assertEquals("the line sits straight under the times, no band above it", NowPlayingFrame.textTimesBottom(722 * d, line, d), status.top);
+        assertEquals("nothing reserved when there is nothing to say", NowPlayingFrame.textTimesBottom(722 * d, 0, d),
+                NowPlayingFrame.transportBand(true, 722 * d, 0, 0, d).top);
+        assertEquals(NowPlayingFrame.Place.UNDER_TEXT_TIMES, NowPlayingFrame.statusPlace(true));
+        assertEquals(NowPlayingFrame.Place.OVER_LEFTOVER, NowPlayingFrame.statusPlace(false));
+    }
+
+    /** The activity puts the line where the frame says: under the text's times in one column (CompactTransport.setStatus). */
+    @Test public void theActivityPlacesTheStatusLineByTheFrame() throws Exception {
+        String src = activity();
+        assertTrue(src.contains("NowPlayingFrame.statusPlace("));
+        assertTrue(src.contains("textStage.transport().setStatus("));
+        String compact = new String(Files.readAllBytes(Paths.get(
+                "src/main/java/dev/daylightstation/daylight/cap/mediaservice/shell/CompactTransport.java")), StandardCharsets.UTF_8);
+        assertTrue("the line is one 13 sp line", compact.contains("NowPlayingFrame.META_SP"));
+        assertTrue("the line takes no room when empty", compact.contains("View.GONE"));
+    }
 }
