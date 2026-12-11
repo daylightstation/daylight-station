@@ -330,12 +330,27 @@ export class RegistryContentCatalogGateway extends IContentCatalogGateway {
     return result?.url ? { kind: 'found', url: result.url } : { kind: 'not_found', reason: result?.reason };
   }
 
-  async preparePlayback(resolution, item, options) {
+  /**
+   * Whether a ref's source can prepare playback at all, answered from the
+   * source alone, before any queue is resolved. A load decides from this to
+   * skip the prewarm instead of resolving a queue only to be told `unsupported`
+   * (2026-12-11: 5.3 s of yt-dlp before a YouTube move was sent).
+   * @returns {{supported: true} | {supported: false, reason: string}}
+   */
+  playbackPreparation(resolution) {
     const source = this.#source(resolution);
     // `not plex` is a retained public compatibility value. Keep that legacy
     // provider vocabulary at the adapter edge; application orchestration only
     // propagates the reason supplied by its semantic content port.
-    if (typeof source?.loadMediaUrl !== 'function') return { kind: 'unsupported', reason: 'not plex' };
+    return typeof source?.loadMediaUrl === 'function'
+      ? { supported: true }
+      : { supported: false, reason: 'not plex' };
+  }
+
+  async preparePlayback(resolution, item, options) {
+    const preparation = this.playbackPreparation(resolution);
+    if (!preparation.supported) return { kind: 'unsupported', reason: preparation.reason };
+    const source = this.#source(resolution);
     const result = await source.loadMediaUrl(item, options);
     if (result?.url) return { kind: 'ready', url: result.url };
     const reason = result?.reason ?? 'loadMediaUrl returned null';
