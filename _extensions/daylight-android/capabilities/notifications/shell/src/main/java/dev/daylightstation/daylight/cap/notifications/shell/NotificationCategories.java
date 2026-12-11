@@ -28,7 +28,8 @@ final class NotificationCategories {
         switch (id) {
             case "daylight_general": return "Setup notices from the app itself";
             case "daylight_uploads": return "Voice memos and photos sending home";
-            case "daylight_downloads": return "Media being kept on this device";
+            case "daylight_downloads": return "When media is kept on this device, or removed";
+            case "daylight_downloads_running": return "Shown while media downloads to this device";
             case "daylight_play_start": return "Shown briefly while a play starts on a speaker or screen";
             case "daylight_recording": return "Shown while a voice memo records";
             case "default_channel_id": return "What is playing, with its controls";
