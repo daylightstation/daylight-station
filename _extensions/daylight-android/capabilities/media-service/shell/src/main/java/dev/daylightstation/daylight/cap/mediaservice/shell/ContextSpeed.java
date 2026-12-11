@@ -204,9 +204,10 @@ final class ContextSpeed {
     }
 
     private void set(float want) {
+        // What the player plays at now is this policy's, set or already there: hearing it back is not a choice.
+        applied = want;
         if (Math.abs(speed.current() - want) < 0.001f) return;
         applying = true;
-        applied = want;
         try { speed.set(want); } finally { applying = false; }
     }
 }

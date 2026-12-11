@@ -128,6 +128,15 @@ public class ContextSpeedTest {
         assertEquals(1.5f, player.now, 0);
     }
 
+    @Test public void aSpeedTheItemAlreadyPlaysAtIsStillThePolicysOwn() {
+        player.now = 1.5f;                            // left at 1.5 by an earlier item
+        cache.put("album:a course", 1.5f);
+        speed.onItem(episode("plex:501"));
+        speed.onSpeedChanged(1.5f);
+        settle();
+        assertTrue(home.posts.isEmpty());
+    }
+
     // ── a home without the route (404) or no network: the phone as it was ────
 
     @Test public void withNoAnswerTheCachedRateStays() {
