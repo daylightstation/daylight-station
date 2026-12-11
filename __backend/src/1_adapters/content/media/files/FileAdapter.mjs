@@ -230,6 +230,21 @@ export class FileAdapter extends IContentSource {
     return rendition ? [{ id: 'auto' }, { id: 'audio', format: rendition.format }] : [{ id: 'auto' }];
   }
 
+  /**
+   * The neutral stream request (spec S1). A file is served whole, so every picture
+   * quality is the file itself ('source'); audio only is the mp3 rendition of its sound.
+   */
+  async mintStream(localId, { quality = 'auto' } = {}) {
+    const item = await this.getItem(localId);
+    if (!item?.mediaUrl) return { kind: 'not_found', reason: 'not-a-file' };
+    if (quality === 'audio') {
+      const rendition = await this.audioRendition(item);
+      if (rendition) return { kind: 'found', url: rendition.mediaUrl, streamSessionId: null, deliveredQuality: 'audio' };
+      if (item.mediaType === 'video') return { kind: 'not_found', reason: 'no-audio-track' };
+    }
+    return { kind: 'found', url: item.mediaUrl, streamSessionId: null, deliveredQuality: 'source' };
+  }
+
   async audioRendition(item) {
     if (!await this.audioSource(item)) return null;
     return { mediaUrl: `${item.mediaUrl}?stream=audio`, format: 'mp3' };

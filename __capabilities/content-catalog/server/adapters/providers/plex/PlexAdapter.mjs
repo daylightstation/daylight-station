@@ -23,6 +23,11 @@ const PLEX_SESSION_UNSAFE = /[^A-Za-z0-9._~:-]+/g;
 
 /** Audio only on a video is an HLS audio stream from Plex's music transcoder (see `_buildAudioOnlyUrl`). */
 const PLEX_AUDIO_ONLY_FORMAT = 'hls';
+/** The audio-only target: stereo AAC in HLS (Plex client-profile-extra syntax). */
+const PLEX_AUDIO_ONLY_PROFILE = [
+  'add-transcode-target(type=musicProfile&context=streaming&protocol=hls&container=mpegts&audioCodec=aac)',
+  'add-limitation(scope=musicCodec&scopeName=aac&type=upperBound&name=audio.channels&value=2)',
+].join('+');
 
 /** Two sets of caps as one: the lower resolution and the lower bitrate win. */
 function lowerCaps(a = {}, b = {}) {
@@ -2946,9 +2951,62 @@ export class PlexAdapter {
     };
   }
 
-  /** Audio only on this item (Task 9 builds it). */
-  async #mintAudioOnly() {
-    return { kind: 'unsupported' };
+  /**
+   * Audio only on this item (spec S5). A track is already audio: it plays as it is.
+   * A video plays through `_buildAudioOnlyUrl`; one with no sound track has none.
+   */
+  async #mintAudioOnly(ratingKey, item, { isVideo, session, streamSessionId }) {
+    if (!isVideo) {
+      const result = await this.loadMediaUrl(this._toPlayableItem(item), { session, streamSessionId });
+      return result?.url
+        ? { kind: 'found', url: result.url, streamSessionId: streamSessionId ?? null, deliveredQuality: 'source' }
+        : { kind: result?.reason === 'transient' ? 'transient' : 'not_found', reason: result?.reason ?? 'no-url' };
+    }
+    if (!this.#audioPart(item)) return { kind: 'not_found', reason: 'no-audio-track' };
+    const { clientIdentifier, sessionIdentifier } = this._generateSessionIds(session, 'audio', streamSessionId);
+    const query = this._audioOnlyParams(ratingKey, clientIdentifier, sessionIdentifier);
+    try {
+      // The decision authorizes the session, as for video; a refused one still
+      // gets the start URL (Plex decides again on start), as loadMediaUrl does.
+      await this.client.request(`/music/:/transcode/universal/decision?${query}&X-Plex-Token=${encodeURIComponent(this.token)}`);
+    } catch (error) {
+      this.logger.warn?.('plex.mintStream.audio-decision-failed', { ratingKey, error: error.message });
+    }
+    return {
+      kind: 'found',
+      url: `${this.proxyPath}/music/:/transcode/universal/start.m3u8?${query}`,
+      streamSessionId: streamSessionId ?? null,
+      deliveredQuality: 'audio',
+    };
+  }
+
+  /**
+   * The query of Plex's music transcoder for a video item: an HLS stream of its
+   * sound alone (spec S5 "audio only"). Verified 2026-12-10 from Plex's documented
+   * universal-transcode parameters and read-only metadata only; no transcode was
+   * started. The live check is the phone's (see the playback quality doc).
+   * - The music endpoint sends no video stream, whatever the item.
+   * - HLS from 0 with no offset: stream time 0 is content time 0, so progress
+   *   stays right, and the VOD playlist makes the whole item seekable.
+   * - The sound is re-encoded (directStreamAudio=0) to the stereo AAC every phone
+   *   decodes; a film's EAC3 5.1 could not be copied safely. A course's 131 kbps
+   *   AAC is ~1/15 of the 480 rung's 2000 kbps.
+   * @private
+   */
+  _audioOnlyParams(ratingKey, clientIdentifier, sessionIdentifier) {
+    return [
+      `path=%2Flibrary%2Fmetadata%2F${ratingKey}`,
+      'protocol=hls',
+      `X-Plex-Client-Identifier=${clientIdentifier}`,
+      `X-Plex-Session-Identifier=${sessionIdentifier}`,
+      `X-Plex-Platform=${this.platform}`,
+      'directPlay=0',
+      'directStream=0',
+      'directStreamAudio=0',
+      'fastSeek=1',
+      'secondsPerSegment=3',
+      `X-Plex-Client-Profile-Extra=${encodeURIComponent(PLEX_AUDIO_ONLY_PROFILE)}`,
+    ].join('&');
   }
 
   async getMediaUrl(id, opts = {}) {

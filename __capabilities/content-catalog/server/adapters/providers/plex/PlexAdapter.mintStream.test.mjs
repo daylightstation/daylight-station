@@ -81,3 +81,55 @@ describe('PlexAdapter.mintStream — the neutral request', () => {
     await expect(plex.mintStream('42', {})).resolves.toMatchObject({ kind: 'not_found', reason: 'metadata-missing' });
   });
 });
+
+describe('PlexAdapter.mintStream — audio only', () => {
+  it('a video plays its sound alone as HLS from Plex\'s music transcoder', async () => {
+    const { plex, decisions } = plexWith();
+    const result = await plex.mintStream('42', { quality: 'audio', session: 'phone-1', streamSessionId: 'abcd-1234-efgh' });
+    expect(result).toMatchObject({ kind: 'found', deliveredQuality: 'audio', streamSessionId: 'abcd-1234-efgh' });
+    const url = new URL(result.url, 'http://x');
+    expect(url.pathname).toBe('/api/v1/proxy/plex/music/:/transcode/universal/start.m3u8');
+    const q = url.searchParams;
+    expect(q.get('path')).toBe('/library/metadata/42');
+    expect(q.get('protocol')).toBe('hls');
+    expect(q.get('directStreamAudio')).toBe('0');
+    expect(q.get('X-Plex-Session-Identifier')).toBe('abcd-1234-efgh');
+    expect(q.get('X-Plex-Client-Identifier')).toBe('phone-1-audio');
+    // Content time 0 = stream time 0: never an offset, never video caps.
+    expect(q.has('offset')).toBe(false);
+    expect(q.has('maxVideoBitrate')).toBe(false);
+    expect(q.get('X-Plex-Client-Profile-Extra')).toContain('audioCodec=aac');
+    expect(q.has('X-Plex-Token')).toBe(false);
+    // The decision authorizes the same session on the music endpoint.
+    const decision = decisions.at(-1);
+    expect(decision.pathname).toBe('/music/:/transcode/universal/decision');
+    expect(decision.searchParams.get('X-Plex-Session-Identifier')).toBe('abcd-1234-efgh');
+  });
+
+  it('ignores startSec: the phone seeks after load', async () => {
+    const { plex } = plexWith();
+    const result = await plex.mintStream('42', { quality: 'audio', startSec: 600 });
+    expect(new URL(result.url, 'http://x').searchParams.has('offset')).toBe(false);
+  });
+
+  it('a refused decision still gets the start URL', async () => {
+    const { plex } = plexWith();
+    plex.client.request = vi.fn(async () => { throw new Error('400'); });
+    await expect(plex.mintStream('42', { quality: 'audio' })).resolves.toMatchObject({ kind: 'found', deliveredQuality: 'audio' });
+  });
+
+  it('a video with no sound track has no audio only', async () => {
+    const silent = { ...film, Media: [{ ...film.Media[0], audioCodec: undefined, Part: [{ ...film.Media[0].Part[0], Stream: [film.Media[0].Part[0].Stream[0]] }] }] };
+    const { plex } = plexWith(silent);
+    await expect(plex.mintStream('42', { quality: 'audio' })).resolves.toEqual({ kind: 'not_found', reason: 'no-audio-track' });
+  });
+
+  it('a track asked for audio plays as it is', async () => {
+    const track = { ratingKey: '43', type: 'track', title: 'Song', duration: 200_000,
+      Media: [{ audioCodec: 'mp3', container: 'mp3', Part: [{ id: '8', key: '/library/parts/8/file.mp3', Stream: [{ streamType: 2, codec: 'mp3' }] }] }] };
+    const { plex } = plexWith(track);
+    const result = await plex.mintStream('43', { quality: 'audio' });
+    expect(result).toMatchObject({ kind: 'found', deliveredQuality: 'source' });
+    expect(result.url).toContain('/library/parts/8/file.mp3');
+  });
+});
