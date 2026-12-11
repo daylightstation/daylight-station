@@ -45,6 +45,11 @@ final class Track {
      * (readalong spec 5.9).
      */
     long lastPlayedAtMs;
+    /**
+     * An episode's place in its series ({@link Series}: {title?, season?, episode}), or null for anything
+     * else. The shell's series line is made of it (spec S6).
+     */
+    JSONObject series;
 
     Track(String id, String url, String title, String artist, String album, String artUrl, String listId, long durationMs) {
         this(id, url, title, artist, album, artUrl, listId, durationMs, "");
@@ -68,6 +73,7 @@ final class Track {
         Track t = new Track(id, newUrl, title, artist, album, artUrl, listId, durationMs, fileVersion).longForm(longForm).text(textKind);
         t.shareJob = shareJob;
         t.lastPlayedAtMs = lastPlayedAtMs;
+        t.series = series;
         return t.video("hls_video");
     }
 
@@ -82,6 +88,7 @@ final class Track {
         t.mime = mime;
         t.shareJob = shareJob;
         t.lastPlayedAtMs = lastPlayedAtMs;
+        t.series = series;
         return t;
     }
 
@@ -97,6 +104,7 @@ final class Track {
         t.mime = "audio/mp4";
         t.shareJob = shareJob;
         t.lastPlayedAtMs = lastPlayedAtMs;
+        t.series = series;
         return t;
     }
 
@@ -206,6 +214,7 @@ final class Track {
         if (mime != null) o.put("mime", mime);
         if (!shareJob.isEmpty()) o.put("shareJob", shareJob);
         if (lastPlayedAtMs > 0) o.put("lastPlayedAtMs", lastPlayedAtMs);
+        if (series != null) o.put("series", series);
         return o;
     }
 }

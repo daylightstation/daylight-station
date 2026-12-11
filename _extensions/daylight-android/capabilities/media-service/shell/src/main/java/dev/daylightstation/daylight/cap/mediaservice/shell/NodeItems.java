@@ -120,6 +120,16 @@ final class NodeItems {
         return item != null && item.mediaMetadata.extras != null && item.mediaMetadata.extras.getBoolean(EXTRA_LONG_FORM, false);
     }
 
+    /** The series line of an episode (its place in its series), or null for anything else. */
+    static SeriesLine series(MediaItem item) {
+        return item == null ? null : series(item.mediaMetadata);
+    }
+
+    static SeriesLine series(MediaMetadata meta) {
+        if (meta == null || meta.extras == null) return null;
+        return SeriesLine.parse(meta.extras.getString(SeriesLine.EXTRA));
+    }
+
     static String listId(MediaItem item) {
         if (item == null || item.mediaMetadata.extras == null) return "";
         String id = item.mediaMetadata.extras.getString(EXTRA_LIST_ID);
@@ -145,6 +155,8 @@ final class NodeItems {
         if (!t.textKind.isEmpty()) x.put(TextFields.EXTRA_TEXT, t.textKind);
         if (t.picture) x.put(TextFields.EXTRA_PICTURE, true);
         if (t.lastPlayedAtMs > 0) x.put(EXTRA_LAST_PLAYED_AT, t.lastPlayedAtMs);
+        // An episode's place in its series: every surface's series line (spec S6).
+        if (!t.series.isEmpty()) x.put(SeriesLine.EXTRA, t.series);
         return x;
     }
 

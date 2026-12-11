@@ -46,4 +46,16 @@ public class VideoAboutTest {
         season.getJSONObject("metadata").put("childCount", 12);
         assertEquals(12, VideoAbout.of(season, null).getInt("children"));
     }
+
+    /** An episode's page names its place in its series: the block the player's series line is made of. */
+    @Test public void anEpisodeSaysItsPlaceInItsSeries() throws Exception {
+        JSONObject ep = info("episode");
+        ep.getJSONObject("metadata").put("grandparentTitle", "Sample Courses").put("parentTitle", "Talking With Kids")
+                .put("parentIndex", 5).put("itemIndex", 2);
+        JSONObject series = VideoAbout.of(ep, null).getJSONObject("series");
+        assertEquals("Sample Courses", series.getString("title"));
+        assertEquals(2, series.getJSONObject("episode").getInt("number"));
+        assertEquals("Talking With Kids", series.getJSONObject("season").getString("title"));
+        assertFalse("a film has none", VideoAbout.of(info("movie"), null).has("series"));
+    }
 }

@@ -230,6 +230,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private TextView targetLabel, title, artistLine, albumLine, qualityLine, status, elapsed, remaining, queueHeading;
     /** The playing item's metadata the name lines were drawn from; null when nothing plays. */
     private MediaMetadata namesMeta;
+    /** The playing episode's place in its series (from the item itself, never the session's display words), or null. */
+    private SeriesLine namesSeries;
+    /** The playing item's own artist: the session shows an episode's series line in its artist field. */
+    private String namesBy = "";
     /** The current chapter's title, the long-form title line ("" without chapters). */
     private String chapterName = "";
     /** Whether the by-line sits under the album line (a book) rather than above the title. */
@@ -1824,8 +1828,12 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         MediaController c = controller;
         MediaItem item = c.getCurrentMediaItem();
         if (item != null) {
-            CharSequence t = item.mediaMetadata.title, sub = item.mediaMetadata.artist;
-            fsLayer.setItem(item.mediaId == null ? "" : item.mediaId, t == null ? "" : t.toString(), sub == null ? "" : sub.toString());
+            CharSequence t = item.mediaMetadata.title, by = item.mediaMetadata.artist;
+            // An episode says where it sits in its series, then the series (SeriesLine).
+            SeriesLine series = NodeItems.series(item);
+            String sub = by == null ? "" : by.toString();
+            if (series != null) sub = series.withBy(series.title.isEmpty() ? sub : series.title);
+            fsLayer.setItem(item.mediaId == null ? "" : item.mediaId, t == null ? "" : t.toString(), sub);
         }
         fsLayer.setVideoSize(c.getVideoSize());
         // While home repairs a refused source or a decoder is swapped, the pill says so (the error overlay sits in the hidden column).
@@ -2213,6 +2221,14 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         } catch (RuntimeException none) { /* the window still shows the picture */ }
         b.setActions(actions);
         if (android.os.Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(pipArmedNow());
+        // The window's own words (Android 13+, its menu): the title, and an episode's place in its series.
+        MediaItem item = c == null ? null : c.getCurrentMediaItem();
+        if (android.os.Build.VERSION.SDK_INT >= 33 && item != null) {
+            CharSequence t = item.mediaMetadata.title;
+            if (t != null) b.setTitle(t);
+            SeriesLine series = NodeItems.series(item);
+            if (series != null) b.setSubtitle(series.withBy(series.title));
+        }
         return b.build();
     }
 
@@ -2229,7 +2245,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         boolean armed = pipArmedNow();
         if (!video && !inPip && !armed && !pipArmed) return;
         int[] size = videoSize();
-        String key = size[0] + "x" + size[1] + "|" + active(controller) + "|" + armed + "|" + video;
+        MediaItem current = controller == null ? null : controller.getCurrentMediaItem();
+        String key = size[0] + "x" + size[1] + "|" + active(controller) + "|" + armed + "|" + video
+                + "|" + (current == null ? "" : current.mediaId);
         if (key.equals(pipKey)) return;
         pipKey = key;
         pipArmed = armed;
@@ -2935,6 +2953,9 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         renderContext(hasItem);
         if (hasItem) {
             namesMeta = meta;
+            MediaItem own = c == null ? null : c.getCurrentMediaItem();
+            namesSeries = own == null || remote() ? null : NodeItems.series(own);
+            namesBy = own == null || own.mediaMetadata.artist == null ? "" : own.mediaMetadata.artist.toString();
             renderNames();
         } else {
             namesMeta = null;
@@ -3157,8 +3178,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         Integer y = meta.releaseYear != null ? meta.releaseYear : meta.recordingYear;
         // A screen's player names the screen as the artist; that is the top bar's job.
         String by = remote() || meta.artist == null ? "" : meta.artist.toString();
+        String album = meta.albumTitle == null ? "" : meta.albumTitle.toString();
+        // An episode: the series line ("Episode 2 of 31 · Talking With Kids") where the album would be, the
+        // series under it. Both from the item: the session's artist carries the series line for the lock screen.
+        SeriesLine series = namesSeries;
+        if (series != null) {
+            album = series.line();
+            by = series.title.isEmpty() ? namesBy : series.title;
+        }
         TitleLines l = TitleLines.of(book, book ? chapterName : "", name == null ? "" : name.toString(),
-                meta.albumTitle == null ? "" : meta.albumTitle.toString(), by, y == null ? 0 : y);
+                album, by, y == null ? 0 : y);
         placeByLine(book);
         setNameLine(l.title);
         show(albumLine, l.album);

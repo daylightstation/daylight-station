@@ -320,6 +320,9 @@ class QueuePlayer extends ForwardingPlayer {
         }, PlayBudget.giveUpMs(true));
     }
 
+    /** Whether the session shows a tapped item's Starting words (its own words come back when it lands). */
+    boolean showsStarting() { return starting != null; }
+
     void clearStarting() {
         if (starting == null) return;
         starting = null;

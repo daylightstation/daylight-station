@@ -723,12 +723,21 @@ public class DaylightMediaService extends MediaLibraryService {
         queue = new QueueController(this, player, queueHost(), io);
         Player sessionPlayer = new QueuePlayer(player, queue) {
             // A chaptered book: the subtitle names the chapter (notification, lock screen, car).
+            // An episode: the subtitle and the artist say where it sits in its series, "Episode 2 of 31 ·
+            // Talking With Kids · Sample Courses" (SeriesLine): the car reads the subtitle, the notification
+            // and the lock screen the artist. Now playing reads the item's own words, never these.
             @Override public MediaMetadata getMediaMetadata() {
                 MediaMetadata base = super.getMediaMetadata();
                 Chapters c = chapters;
                 MediaItem cur = player.getCurrentMediaItem();
-                if (c.isEmpty() || cur == null || !chaptersFor.equals(cur.mediaId)) return base;
-                return base.buildUpon().setSubtitle(c.subtitle(player.getCurrentPosition())).build();
+                if (!c.isEmpty() && cur != null && chaptersFor.equals(cur.mediaId)) {
+                    return base.buildUpon().setSubtitle(c.subtitle(player.getCurrentPosition())).build();
+                }
+                SeriesLine series = showsStarting() ? null : NodeItems.series(cur);
+                if (series == null) return base;
+                CharSequence by = cur.mediaMetadata.artist;
+                String line = series.withBy(series.title.isEmpty() ? (by == null ? "" : by.toString()) : series.title);
+                return base.buildUpon().setSubtitle(line).setArtist(line).build();
             }
 
             @Override public void addListener(Player.Listener listener) {

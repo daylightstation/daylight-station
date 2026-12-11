@@ -71,6 +71,8 @@ final class QueueMapper {
         if (picture) t.picture();
         // When home heard its resume position (spec 5.9): only beside one.
         if (resumeMs(item) > 0) t.lastPlayedAtMs = lastPlayedAtMs(item);
+        // An episode's place in its series: the player's series line (spec S6).
+        t.series = Series.of(item);
         return t;
     }
 

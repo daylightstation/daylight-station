@@ -3301,6 +3301,38 @@ never the words), `browse.action` (verb, kind), `browse.swipe` (kind, direction,
 `continue.hide`, `continue.unhide`, `continue.finished`, `mini.open`, `mini.toggle`,
 `mini.dismiss` (screen), and a tag on every row and button.
 
+### The series line: where an episode sits
+
+An episode says its place in its series wherever the playing item is shown (spec S6), in the
+same words everywhere: **"Episode 2 of 31 · Talking With Kids"**. `SeriesLine` (shell, pure) makes
+it from a series block `{title?, season?: {number, title?, of?}, episode: {number, of?}}`:
+
+- "of N" shows when home sent the season's episode count; without it the line is "Episode 2".
+- The season is said by its own name when it has one that is not just its number (a course
+  stored as a named season of a show of courses), by number ("Season 2") when it is not the
+  first or the show has several seasons, "Specials" for season 0, and not at all for a show's
+  only first season. A season named the same as its show is not said twice.
+
+Where it shows:
+
+- **Now playing**: in the album line's place, the series under it (`renderNames`, from the
+  current item's own extras, never the session's display words).
+- **Fullscreen**: the top bar's second line, "Episode 2 of 31 · Talking With Kids · <series>".
+- **Picture-in-picture** (Android 13+): the window's title and subtitle (its menu).
+- **The episode's page** (`VideoHeader.byLine`): "<series> · Episode 2 of 31 · … · 42 min".
+- **The media session**: the session player's metadata sets both subtitle (the car) and artist
+  (notification, lock screen) to the line with the series after it. A chaptered book's chapter
+  subtitle wins over it; a tapped item's "Starting…" words are not replaced.
+
+Where the block comes from: the payload's `Series.of` reads home's `series` (top level of a
+`/play` or `/queue` answer, or `metadata.series` of an info answer) and keeps it on the track
+(`Track.series` → the shell's `TrackAnswer.Track.series` → the media item extra `series`, saved
+with the queue). A home without the block still names the number: `Series.of` falls back to the
+fields every answer already carries for an episode (`itemIndex`, `parentIndex`, `showTitle` /
+`grandparentTitle`, `seasonTitle` / `parentTitle`), with no counts. Home's block is built by the
+content adapter (Plex: `index`, `parentIndex`, `parentTitle`, `grandparentTitle`, the season's
+`leafCount` and the show's `childCount`); see `shared/contracts/media/series.mjs`.
+
 ### The seek bar's time scale
 
 The seek bar carries labels only while a finger is on it (`TimeScale`, drawn by
