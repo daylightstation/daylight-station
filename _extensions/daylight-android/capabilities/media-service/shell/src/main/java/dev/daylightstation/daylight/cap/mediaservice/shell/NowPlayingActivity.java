@@ -3119,7 +3119,7 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private final RenderLoop renderLoop = new RenderLoop(new RenderLoop.Poster() {
         @Override public void post(Runnable r) { main.post(r); }
         @Override public void postDelayed(Runnable r, long ms) { main.postDelayed(r, ms); }
-    }, () -> { renderNow(); placeStatus(); });
+    }, () -> { renderNow(); placeStatus(); placeLeftover(); });
 
     private void render() { renderLoop.render(); }
 
@@ -3129,6 +3129,50 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
      * foot, so the line is the compact transport's, under the times, and the overlay is gone. After every render
      * (which sets the overlay's words) and every change of stage or panes.
      */
+    /** An episode's leftover, under its block; 0 elsewhere (NowPlayingFrame.rows, phone 370). */
+    private FrameLayout leftoverBelow;
+
+    /**
+     * An episode on the player face in one column: the leftover moves from over the block to under it, so the
+     * context line is 12 dp under the media (phone 370: about 40 dp of nothing there), and the status line lies over
+     * the leftover's foot there, 8 dp over the bar. Every other face and stage keeps the leftover above the block.
+     */
+    private void placeLeftover() {
+        if (leftoverBelow == null || artFrame == null || block == null || status == null) return;
+        boolean under = detailFace == NowPlayingFrame.Face.EPISODE && stage == Stage.ART && fullBleed()
+                && deck.getParent() == player && artFrame.getHeight() > 0 && block.isShown();
+        int now = leftoverBelow.getLayoutParams().height, want = 0;
+        if (under) {
+            int[] a = new int[2], b = new int[2];
+            artFrame.getLocationOnScreen(a);
+            block.getLocationOnScreen(b);
+            int words = b[1] + block.getHeight() - wordsHeight();
+            int gap = words - (a[1] + artFrame.getHeight());
+            want = Math.max(0, now + gap - dp(NowPlayingFrame.GAP_UNDER_MEDIA_DP));
+        }
+        if (want != now) {
+            leftoverBelow.getLayoutParams().height = want;
+            leftoverBelow.requestLayout();
+        }
+        ViewGroup home = under ? leftoverBelow : stageBox;
+        if (status.getParent() != home) {
+            ((ViewGroup) status.getParent()).removeView(status);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START);
+            lp.bottomMargin = dp(NowPlayingFrame.GAP_BLOCK_BAR_DP);
+            home.addView(status, lp);
+        }
+    }
+
+    /** The height of the block's words (its children shown), under its reserved height. */
+    private int wordsHeight() {
+        int h = 0;
+        for (int i = 0; i < block.getChildCount(); i++) {
+            View c = block.getChildAt(i);
+            if (c.getVisibility() != View.GONE) h += c.getHeight();
+        }
+        return h;
+    }
+
     private void placeStatus() {
         if (status == null || textStage == null) return;
         boolean underTimes = NowPlayingFrame.statusPlace(stage == Stage.TEXT && !twoPane) == NowPlayingFrame.Place.UNDER_TEXT_TIMES;
@@ -3514,17 +3558,23 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         SeriesLine series = namesSeries;
         ContextBlock block = ContextBlock.of(series, namesContext, by);
         NowPlayingFrame.Face face = NowPlayingFrame.face(isVideo(), block.episode(), book);
+        // An episode's section: the words before " - " its season's other episodes share (TitleParts, phone 370).
+        TitleParts parts = block.episode() ? TitleParts.split(name == null ? "" : name.toString(), siblingTitles()) : null;
+        namesSection = parts == null ? "" : parts.section;
         styleDetail(face);
         if (block.episode()) {
-            // An episode, here or on a screen (the frame of 2026-12-11): the course (muted) over the title, then
-            // "Episode 2 of 31 · <season>". The course opens the show, the season the season.
+            // An episode, here or on a screen (phone 370): parent to child. "How to Talk to Kids · Episode 2 of 31 ›"
+            // (muted, taps up to the parent), the section when there is one, then the title. No grandparent here.
             placeByLine(BY_ABOVE);
-            setNameLine(name == null ? "" : name, true);
-            show(artistLine, linkWords(block.course, "", block.marked(ContextBlock.Line.COURSE)));
-            show(albumLine, placeLine(block));
+            setNameLine(parts.title, true);
+            boolean opens = block.contextTap() != ContextBlock.Opens.NONE;
+            show(artistLine, block.contextLine().isEmpty() ? "" : block.contextLine() + (opens ? ContextBlock.MARK : ""));
+            albumLine.setText(parts.section);
+            albumLine.setVisibility(parts.split() ? View.VISIBLE : View.GONE);
             setLinks(block);
             return;
         }
+        if (albumLine.getVisibility() == View.GONE) albumLine.setVisibility(View.INVISIBLE);
         if (face == NowPlayingFrame.Face.MOVIE) {
             // A film: its title, then "1990 · 1 h 43 min" (meta, muted). No cast line: the by-line row is gone.
             MediaController c = controller;
@@ -3552,26 +3602,19 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // and every line under it (2026-11-27, Inferno).
     }
 
-    /** "Episode 10 of 31 · How to Talk to Kids ›": the place muted, the season in ink with a small mark when it opens. */
-    private CharSequence placeLine(ContextBlock b) {
-        if (b.place.isEmpty()) return linkWords(b.detail, "", b.marked(ContextBlock.Line.EPISODE));
-        return linkWords(b.detail, b.place, b.marked(ContextBlock.Line.EPISODE));
-    }
+    /** An episode's section shown now ("" for none): the block reserves its line only when there is one. */
+    private String namesSection = "";
 
-    /**
-     * A line of the context block: {@code lead} muted ("Episode 2 of 31 · "), then {@code words}; words that open a
-     * page are in ink with a muted " ›" after them (the affordance: no underline, no chip).
-     */
-    private CharSequence linkWords(String words, String lead, boolean opens) {
-        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
-        if (!lead.isEmpty()) b.append(lead).append(words.isEmpty() ? "" : ContextBlock.SEPARATOR);
-        int from = b.length();
-        b.append(words);
-        if (opens && !words.isEmpty()) {
-            b.setSpan(new android.text.style.ForegroundColorSpan(theme.ink), from, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            b.append(ContextBlock.MARK);
+    /** The titles of what is queued (this season, as the screen or this phone has it): TitleParts' siblings. */
+    private List<String> siblingTitles() {
+        List<String> out = new ArrayList<>();
+        MediaController c = controller;
+        if (c == null) return out;
+        for (int i = 0, n = Math.min(c.getMediaItemCount(), 300); i < n; i++) {
+            CharSequence t = c.getMediaItemAt(i).mediaMetadata.title;
+            if (t != null) out.add(t.toString());
         }
-        return b;
+        return out;
     }
 
     /** The episode whose course and season lines open pages (ContextBlock), or null: a sleeve's lines look up by name. */
@@ -3591,12 +3634,16 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             }
         }
         links = b;
-        boolean course = b != null ? b.marked(ContextBlock.Line.COURSE) : !remote() && !TextUtils.isEmpty(artistLine.getText());
-        boolean season = b != null ? b.marked(ContextBlock.Line.EPISODE) : !remote() && !TextUtils.isEmpty(albumLine.getText());
+        // An episode's context line taps up to the parent it names; its section line is words only (phone 370).
+        ContextBlock.Opens up = b == null ? ContextBlock.Opens.NONE : b.contextTap();
+        boolean course = b != null ? up != ContextBlock.Opens.NONE : !remote() && !TextUtils.isEmpty(artistLine.getText());
+        boolean season = b == null && !remote() && !TextUtils.isEmpty(albumLine.getText());
         lineTarget(artistLine, course);
         lineTarget(albumLine, season);
-        artistLine.setContentDescription(b != null && b.courseOpens ? b.course + ". " + dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.SHOW).openThe() : null);
-        albumLine.setContentDescription(b != null && b.seasonOpens ? b.episodeLine() + ". " + dev.daylightstation.daylight.shellkit.Lexicon.of(dev.daylightstation.daylight.shellkit.Lexicon.Kind.SEASON).openThe() : null);
+        dev.daylightstation.daylight.shellkit.Lexicon.Kind level = up == ContextBlock.Opens.SEASON
+                ? dev.daylightstation.daylight.shellkit.Lexicon.season(b.detail) : dev.daylightstation.daylight.shellkit.Lexicon.Kind.SHOW;
+        artistLine.setContentDescription(up != ContextBlock.Opens.NONE ? b.contextLine() + ". " + dev.daylightstation.daylight.shellkit.Lexicon.of(level).openThe() : null);
+        albumLine.setContentDescription(null);
     }
 
     private void lineTarget(TextView line, boolean tappable) {
@@ -3609,25 +3656,51 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private NowPlayingFrame.Face detailFace;
 
     private void styleDetail(NowPlayingFrame.Face face) {
+        if (face != detailFace && theme != null) {
+            detailFace = face;
+            styleFaceLines(face);
+        }
         reserveBlock(face);
-        if (face == detailFace || theme == null) return;
-        detailFace = face;
-        npStyle(albumLine, NowPlayingFrame.detailSp(face), theme.inkMuted, false);
+    }
+
+    /**
+     * The lines around the title for a face. An episode (phone 370): the context line 14 sp muted on one line, the
+     * section 12 sp caps in the accent (the owner's call over the muted-only rule). Elsewhere the by-line 15 sp
+     * muted and the detail line at its face's size.
+     */
+    private void styleFaceLines(NowPlayingFrame.Face face) {
+        if (theme == null) return;
+        boolean episode = face == NowPlayingFrame.Face.EPISODE;
+        npStyle(artistLine, episode ? NowPlayingFrame.CONTEXT_SP : NowPlayingFrame.SECONDARY_SP, theme.inkMuted, false);
+        artistLine.setSingleLine(episode);
+        artistLine.setEllipsize(episode ? TextUtils.TruncateAt.END : null);
+        if (episode) {
+            npStyle(albumLine, NowPlayingFrame.SECTION_SP, theme.primary, true);
+            albumLine.setAllCaps(true);
+            albumLine.setLetterSpacing(0.06f);
+            albumLine.setSingleLine(true);
+            albumLine.setEllipsize(TextUtils.TruncateAt.END);
+        } else {
+            npStyle(albumLine, NowPlayingFrame.detailSp(face), theme.inkMuted, false);
+            albumLine.setAllCaps(false);
+            albumLine.setLetterSpacing(0f);
+        }
     }
 
     /** The block's reserved height for a face (NowPlayingFrame.blockPx): the title's most lines, a link's 48 dp. */
     private void reserveBlock(NowPlayingFrame.Face face) {
         if (block == null) return;
         ContextBlock b = face == NowPlayingFrame.Face.EPISODE ? ContextBlock.of(namesSeries, namesContext, namesBy) : null;
-        int lines = TitleLines.titleMaxLines(face == NowPlayingFrame.Face.EPISODE || face == NowPlayingFrame.Face.MOVIE);
+        int lines = face == NowPlayingFrame.Face.EPISODE ? NowPlayingFrame.EPISODE_TITLE_LINES
+                : TitleLines.titleMaxLines(face == NowPlayingFrame.Face.MOVIE);
         int h = NowPlayingFrame.blockPx(face, lines, title.getLineHeight(), artistLine.getLineHeight(), dp(NowPlayingFrame.TARGET_DP),
-                b != null && b.marked(ContextBlock.Line.COURSE), b != null && b.marked(ContextBlock.Line.EPISODE));
+                b != null && b.contextTap() != ContextBlock.Opens.NONE, namesSection.isEmpty() ? 0 : albumLine.getLineHeight());
         if (block.getMinimumHeight() != h) block.setMinimumHeight(h);
     }
 
     /** The title, set only when it changed (a reset restarts the marquee). {@code episode}: it wraps as a video's does. */
     private void setNameLine(CharSequence text, boolean episode) {
-        int lines = TitleLines.titleMaxLines(episode || isVideo());
+        int lines = episode ? NowPlayingFrame.EPISODE_TITLE_LINES : TitleLines.titleMaxLines(isVideo());
         if (title.getMaxLines() != lines) {
             title.setSingleLine(lines == 1);
             if (lines > 1) { title.setMaxLines(lines); title.setEllipsize(TextUtils.TruncateAt.END); }
@@ -3643,10 +3716,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         byLinePlace = place;
         ViewGroup box = (ViewGroup) artistLine.getParent();
         if (box == null) return;
-        box.removeView(artistLine);
-        int at = place == BY_ABOVE ? box.indexOfChild(title) : place == BY_UNDER_TITLE ? box.indexOfChild(title) + 1
-                : box.indexOfChild(albumLine) + 1;
-        box.addView(artistLine, at);
+        // An episode reads parent to child (phone 370): the context, the section, then the title.
+        View[] order = place == BY_ABOVE ? new View[] { artistLine, albumLine, title }
+                : place == BY_UNDER_TITLE ? new View[] { title, artistLine, albumLine } : new View[] { title, albumLine, artistLine };
+        for (View v : order) box.removeView(v);
+        for (View v : order) box.addView(v);
     }
 
     /**
@@ -5311,7 +5385,10 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         DeviceSurface.Kind kind = deviceKind();
         String doing = DeviceSurface.reachLine(kind, remoteReach, connected, hasItem, active(c), starting != null);
         viewChip.set(icon, chip, NowPlayingFrame.viewSpoken(id, name) + ", " + doing);
-        whereChip.set(icon, chip, whereSaid);
+        // The header is the view; the bottom chip is the WHERE action. On a screen's view it is "Move ▾" with the
+        // cast icon, never the header's name again (phone 370); this phone's own player keeps its name.
+        boolean move = NowPlayingFrame.whereIsMove(id);
+        whereChip.set(move ? R.drawable.daylight_np_cast : icon, NowPlayingFrame.whereChipName(id, name, TargetPicker.shortNameOf(known, id)), whereSaid);
         whereButton.setImageResource(icon);
         whereButton.setContentDescription(whereSaid);
         // No session: nothing to move, so no WHERE.
@@ -7083,6 +7160,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         pad.setTag(R.id.daylight_np_own_drag, Boolean.TRUE);
         pad.setVisibility(View.GONE);
         controlZone.addView(pad, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        // An episode's leftover (phone 370): under its block, so the context line sits 12 dp under the media.
+        leftoverBelow = new FrameLayout(this);
+        leftoverBelow.setClipChildren(false);
+        deck.addView(leftoverBelow, new LinearLayout.LayoutParams(-1, 0));
+        stageBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (b - t != ob - ot) main.post(this::placeLeftover); });
         deck.addView(controlZone, new LinearLayout.LayoutParams(-1, -2));
 
         strip = buildStrip();
@@ -7116,6 +7198,11 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
             parts.put("text transport", textStage.transport());
         }
         parts.put("block", block);
+        if (detailFace == NowPlayingFrame.Face.EPISODE) {
+            parts.put("context", artistLine);
+            if (albumLine.getVisibility() == View.VISIBLE) parts.put("section", albumLine);
+            parts.put("title", title);
+        }
         parts.put("status", status);
         parts.put("bar", wave);
         parts.put("transport", transport);
@@ -7434,9 +7521,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
         // Played in ink, the rest the line's grey: never the cover's accent, so the line reads on any cover.
         wave.setColors(t.ink, t.trackBuffered);
         wave.setScaleColor(t.inkMuted);
-        npStyle(artistLine, NowPlayingFrame.SECONDARY_SP, t.inkMuted, false);
         npStyle(title, NowPlayingFrame.TITLE_SP, t.ink, true);
-        npStyle(albumLine, NowPlayingFrame.detailSp(detailFace == null ? NowPlayingFrame.Face.MUSIC : detailFace), t.inkMuted, false);
+        styleFaceLines(detailFace == null ? NowPlayingFrame.Face.MUSIC : detailFace);
         if (chapterLine != null) npStyle(chapterLine, NowPlayingFrame.META_SP, t.ink, false);
         if (rail != null) rail.setColors(t.ink, t.primary);
         npStyle(qualityLine, NowPlayingFrame.META_SP, t.inkMuted, false);
@@ -7662,7 +7748,8 @@ public class NowPlayingActivity extends Activity implements QueueSnackbar.Anchor
     private void tapLine(ContextBlock.Line line, TextView view, String lookupKind) {
         ContextBlock b = links;
         if (b == null) { lookupLine(view, lookupKind); return; }
-        switch (b.tap(line)) {
+        // An episode's lines: the context (the by-line's place) goes up to its parent; the section opens nothing.
+        switch (line == ContextBlock.Line.COURSE ? b.contextTap() : ContextBlock.Opens.NONE) {
             case SHOW: openContext(false); return;
             case SEASON: openContext(true); return;
             default: note("player.line-tap", "line", line.name().toLowerCase(Locale.ROOT), "opens", "none");

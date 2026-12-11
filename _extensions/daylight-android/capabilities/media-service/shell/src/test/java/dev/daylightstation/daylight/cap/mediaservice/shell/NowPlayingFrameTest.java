@@ -34,7 +34,8 @@ public class NowPlayingFrameTest {
             System.out.println("Now playing, " + f + ": " + NowPlayingFrame.rows(f, false, false, false));
         assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "detail", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.MOVIE, false, true, false));
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "show", "title", "episode", "bar", "times", "transport", "bottom-row"),
+        // An episode (phone 370): its context 12 dp under the media, the leftover under the block, over the bar.
+        assertEquals(Arrays.asList("header", "media", "context", "section", "title", "flex", "status", "bar", "times", "transport", "bottom-row"),
                 ids(NowPlayingFrame.Face.EPISODE, false, true, false));
         assertEquals(Arrays.asList("header", "media", "flex", "status", "title", "artist", "album", "quality", "bar", "times", "transport", "icon-row"),
                 ids(NowPlayingFrame.Face.MUSIC, false, false, false));
@@ -76,6 +77,7 @@ public class NowPlayingFrameTest {
     @Test public void noBandBetweenTheBlockAndTheBar() {
         for (NowPlayingFrame.Face f : NowPlayingFrame.Face.values()) for (boolean pad : new boolean[] { false, true })
             for (boolean mismatch : new boolean[] { false, true }) {
+                if (f == NowPlayingFrame.Face.EPISODE) continue;   // its own order: anEpisodesContextSitsUnderTheMedia
                 List<NowPlayingFrame.Row> rows = NowPlayingFrame.rows(f, pad, false, mismatch);
                 List<String> ids = NowPlayingFrame.ids(rows);
                 assertEquals("media straight under the header", 0, rows.get(ids.indexOf("media")).gapAboveDp);
@@ -95,13 +97,39 @@ public class NowPlayingFrameTest {
             }
     }
 
+    /**
+     * phone 370: an episode reads top down, parent to child. The context ("How to Talk to Kids · Episode 2 of 31 ›",
+     * 14 sp muted, taps up to the parent) sits 12 dp under the media; the section (12 sp caps, the accent) only when
+     * the title has one; then the title (22 sp bold, two lines at most). The leftover is under the block, so no dead
+     * band opens between the media and the words; the status line lies over its foot, 8 dp over the control.
+     */
+    @Test public void anEpisodesContextSitsUnderTheMedia() {
+        assertEquals(Arrays.asList("context", "section", "title"), NowPlayingFrame.context(NowPlayingFrame.Face.EPISODE));
+        for (boolean pad : new boolean[] { false, true }) for (boolean volume : new boolean[] { false, true }) {
+            List<NowPlayingFrame.Row> rows = NowPlayingFrame.rows(NowPlayingFrame.Face.EPISODE, pad, volume, false);
+            List<String> ids = NowPlayingFrame.ids(rows);
+            assertEquals(ids.indexOf("media") + 1, ids.indexOf("context"));
+            assertEquals("12 dp under the media", NowPlayingFrame.GAP_UNDER_MEDIA_DP, rows.get(ids.indexOf("context")).gapAboveDp);
+            assertEquals(12, NowPlayingFrame.GAP_UNDER_MEDIA_DP);
+            assertTrue(ids.indexOf("context") < ids.indexOf("section") && ids.indexOf("section") < ids.indexOf("title"));
+            assertTrue("the leftover under the block", ids.indexOf("title") < ids.indexOf("flex"));
+            assertEquals(ids.indexOf("flex") + 1, ids.indexOf("status"));
+            int control = ids.indexOf(pad ? "pad" : "bar");
+            assertEquals(ids.indexOf("status") + 1, control);
+            assertEquals(8, rows.get(control).gapAboveDp);
+        }
+        assertEquals(14, NowPlayingFrame.CONTEXT_SP);
+        assertEquals(12, NowPlayingFrame.SECTION_SP);
+        assertEquals(2, NowPlayingFrame.EPISODE_TITLE_LINES);
+    }
+
     /** The block reserves its height from the first frame: a title's most lines, a tappable line's 48 dp. */
     @Test public void theBlockReservesItsMostLines() {
-        // At 3x: the title 3 lines of 29 px... a 15 sp line 20 px, a 48 dp target 144 px.
-        int episode = NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 3, 87, 60, 144, true, true);
-        assertEquals(144 + 3 * 87 + 144, episode);
-        assertEquals(60 + 3 * 87 + 60, NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 3, 87, 60, 144, false, false));
-        assertEquals(3 * 87 + 60, NowPlayingFrame.blockPx(NowPlayingFrame.Face.MOVIE, 3, 87, 60, 144, false, false));
+        // At 3x: the title 2 lines of 87 px, a 15 sp line 60 px, a 48 dp target 144 px, the section 48 px.
+        int episode = NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 2, 87, 60, 144, true, 48);
+        assertEquals(144 + 48 + 2 * 87, episode);
+        assertEquals("no section, a context that opens nothing", 60 + 2 * 87, NowPlayingFrame.blockPx(NowPlayingFrame.Face.EPISODE, 2, 87, 60, 144, false, 0));
+        assertEquals(3 * 87 + 60, NowPlayingFrame.blockPx(NowPlayingFrame.Face.MOVIE, 3, 87, 60, 144, false, 0));
         System.out.println("Now playing, an episode's block at 3x: " + episode + " px reserved");
     }
 
@@ -116,7 +144,7 @@ public class NowPlayingFrameTest {
     @Test public void padRowsCarryTheVolume() {
         List<String> rows = ids(NowPlayingFrame.Face.EPISODE, true, true, false);
         System.out.println("Now playing, D-pad: " + rows);
-        assertEquals(Arrays.asList("header", "media", "flex", "status", "show", "title", "episode", "volume", "pad"), rows);
+        assertEquals(Arrays.asList("header", "media", "context", "section", "title", "volume", "flex", "status", "pad"), rows);
         assertFalse(ids(NowPlayingFrame.Face.EPISODE, false, true, false).contains("volume"));
         assertFalse(ids(NowPlayingFrame.Face.EPISODE, true, false, false).contains("volume"));
     }
@@ -237,6 +265,15 @@ public class NowPlayingFrameTest {
         assertEquals("Showing Office Screen. Change what this shows", NowPlayingFrame.viewSpoken("office-tv", "Office Screen"));
         assertEquals("Showing this phone. Change what this shows", NowPlayingFrame.viewSpoken(PlayButton.PHONE, "This phone"));
         assertEquals("Playing on office. Move to another device", NowPlayingFrame.whereSpoken("office-tv", "Office Screen", "", ""));
+        // phone 370: the header is the view ("Office ▾"); on a screen's view the bottom chip is Move, never the name again.
+        String header = NowPlayingFrame.chipName("office-tv", "Office Screen", "Office");
+        String bottom = NowPlayingFrame.whereChipName("office-tv", "Office Screen", "Office");
+        assertEquals("Office", header);
+        assertEquals("Move", bottom);
+        assertNotEquals(header, bottom);
+        assertTrue(NowPlayingFrame.whereIsMove("office-tv"));
+        assertEquals("this phone's own player keeps its name", "This phone", NowPlayingFrame.whereChipName(PlayButton.PHONE, "This phone", ""));
+        assertFalse(NowPlayingFrame.whereIsMove(PlayButton.PHONE));
         assertEquals("Playing in office. Move to another device", NowPlayingFrame.whereSpoken("office-tv", "Office Screen", "Office", "in"));
         assertEquals("Playing on this phone. Move to another device", NowPlayingFrame.whereSpoken(PlayButton.PHONE, "This phone", "", "in"));
         assertEquals("Move to\u2026", NowPlayingFrame.MOVE_HEADING);
@@ -256,7 +293,7 @@ public class NowPlayingFrameTest {
 
     /** One small type scale, a 20 dp margin, a 4 dp grid, 48 dp targets, 56 dp transport, one primary action. */
     @Test public void theMeasures() {
-        assertEquals(Arrays.asList(12, 13, 15, 22), NowPlayingFrame.typeScale());
+        assertEquals("an episode's context line is 14 sp (phone 370)", Arrays.asList(12, 13, 14, 15, 22), NowPlayingFrame.typeScale());
         assertEquals(20, NowPlayingFrame.MARGIN_DP);
         for (int dp : new int[] { NowPlayingFrame.MARGIN_DP, NowPlayingFrame.GAP_IN_GROUP_DP, NowPlayingFrame.GAP_BETWEEN_GROUPS_DP,
                 NowPlayingFrame.GAP_STATUS_DP, NowPlayingFrame.TARGET_DP, NowPlayingFrame.TRANSPORT_DP, NowPlayingFrame.PLAY_DP,
@@ -302,7 +339,8 @@ public class NowPlayingFrameTest {
     @Test public void thePlayerFaceUsesTheScale() throws Exception {
         String src = activity();
         for (String styled : new String[] {
-                "npStyle(title, NowPlayingFrame.TITLE_SP", "npStyle(artistLine, NowPlayingFrame.SECONDARY_SP",
+                "npStyle(title, NowPlayingFrame.TITLE_SP", "npStyle(artistLine, episode ? NowPlayingFrame.CONTEXT_SP : NowPlayingFrame.SECONDARY_SP",
+                "npStyle(albumLine, NowPlayingFrame.SECTION_SP",
                 "npStyle(albumLine, NowPlayingFrame.detailSp(", "npStyle(status, NowPlayingFrame.META_SP",
                 "npStyle(elapsed, NowPlayingFrame.TIMES_SP", "npStyle(remaining, NowPlayingFrame.TIMES_SP",
                 "npStyle(v, NowPlayingFrame.LABEL_SP", "npStyle(padToggle, NowPlayingFrame.LABEL_SP" })

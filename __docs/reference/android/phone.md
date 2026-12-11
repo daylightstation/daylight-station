@@ -1301,11 +1301,11 @@ an episode goes as its show's queue from itself (`EpisodeContext`), so Next work
 show rolls into the next season. Search results, Continue watching's Play on… and the
 season page all take this path. With no answer within 3 s the load goes as it was.
 
-**The course and season lines.** In the context block, here and on a screen, the course line
-opens the show's page and the season after "Episode N of M ·" opens the season's
-(`ContextBlock.courseOpens` / `seasonOpens`). A line that opens something is a 48 dp row, its
-words in ink with a muted " ›" after them (no underline, no chip); one that opens nothing is
-plain muted text. On a screen they open the page scoped to it (`BrowseActivity.openOn`, so Play
+**The context line.** In the context block, here and on a screen, an episode's context line
+("How to Talk to Kids · Episode 2 of 31 ›") opens its parent's page: the season it names, else
+the show (`ContextBlock.contextTap`, from `courseOpens` / `seasonOpens`). A line that opens
+something is a 48 dp row with a muted " ›" after it (no underline, no chip); one that opens
+nothing is plain muted text. On a screen they open the page scoped to it (`BrowseActivity.openOn`, so Play
 and Shuffle on the page play there); on this phone the library's own page
 (`BrowseActivity.open`). Playback goes on either way. The ids come from the item itself: a
 screen's session snapshot (`currentItem.showId` / `seasonId`, with `showTitle` /
@@ -1438,16 +1438,44 @@ window as shares of the frame, and the surface's place in the box in dp.
 #### No layout shift
 
 Every part has its final place on the first frame: the context block reserves its most lines (the
-title's 3, a link's 48 dp: `NowPlayingFrame.blockPx`), Next keeps its slot when hidden, the status line
+title's 3, an episode's 2, a link's 48 dp, an episode's section line when it has one: `NowPlayingFrame.blockPx`), Next keeps its slot when hidden, the status line
 takes no room, and a start draws its placeholders from the start intent (`StartFrame`). `np.frame` logs
 each part's top and height in dp at the first draw and 2 s later (`settled`); `np.layout-shift` logs any
 part whose top or height changes with no touch in the last second (the status line excepted), with
 the element and the change. The number to drive to zero is the `np.layout-shift` count.
 
-#### The course and season lines
+#### An episode's block: parent to child (phone 370)
 
-An episode's course line opens the show's page and its episode line the season's page when the block
-says so (`ContextBlock.tap`, the same rule that draws its " ›": `ContextBlock.marked`). A line left over
+Top to bottom, straight under the media:
+
+```
+How to Talk to Kids  ·  Episode 2 of 31   ›     context: 14 sp muted, one line, taps up to the parent
+THE GOAL OF SEXUAL INTEGRATION                 section: 12 sp caps in the accent, only when present
+Why Talking to Kids About Sex Is Challenging   title: 22 sp bold, 2 lines at most, ellipsis
+and How This Course Will Help
+```
+
+- **No grandparent.** The course ("Finlayson-Fife Courses") is one level above the course page, so
+  it is not on this screen. The context line names the parent (`ContextBlock.contextLine`: the
+  season, else the show), then the place from `SeriesLine` (the Lexicon's ordinal).
+- **The section** is `TitleParts.split(title, siblings)`. When this title and at least one other in
+  the queue (the screen's or this phone's timeline) share the words before " - " or ": ", those
+  words are the section and the rest is the title. A prefix only this title has stays in the title,
+  and with no sibling titles nothing splits. A season page's episode rows drop the same shared
+  prefix from each row's title (no group headers), so their two lines hold the words that differ.
+- **No dead band.** For an episode the leftover height goes under the block, not over it
+  (`NowPlayingFrame.rows`; the activity's `placeLeftover` sizes a spacer between the block and the
+  control zone). The context line is 12 dp under the media (`GAP_UNDER_MEDIA_DP`), and the status
+  line lies over the spacer's foot, 8 dp over the bar. `np.frame` logs "context", "section" and
+  "title" for an episode. Other faces keep the leftover above the block.
+- **The bottom row's WHERE chip** does not repeat the header. The header is the VIEW (whose session
+  this is), so on a screen's view the chip reads **Move ▾** with the cast icon and opens the grouped
+  where picker (`NowPlayingFrame.whereChipName`). This phone's own player keeps "This phone" there.
+  The other option, making the third chip Quality and moving Move into ⋮, was not taken: Move is
+  the more frequent action on a screen, and quality already has the HOW sheet and the badge on the
+  times row.
+
+A line opens its page when the block says so (`ContextBlock.contextTap`). A line left over
 from the last item while the next one starts loses its " ›" (`ContextBlock.unmarked`), so no " ›" is
 ever shown without a page behind it. `ContextBlockTest.everyMarkedLineNavigates` and
 `theHandlersOpenThePages` hold it.
@@ -3861,8 +3889,8 @@ it from a series block `{title?, season?: {number, title?, of?}, episode: {numbe
 
 Where it shows:
 
-- **Now playing**, on this phone and on a screen: the context block (`ContextBlock`): the series'
-  name over the title, then the line with "Episode 2 of 31" in the accent (`SeriesLine.place`
+- **Now playing**, on this phone and on a screen: the context block (`ContextBlock`): the parent
+  and the place over the title ("How to Talk to Kids · Episode 2 of 31 ›", `SeriesLine.place`
   and `season`), from the current item's own extras, never the session's display words. A
   screen's item gets the block from its snapshot's `currentItem.series`.
 - **Fullscreen**: the top bar's second line, "Episode 2 of 31 · Talking With Kids · <series>".

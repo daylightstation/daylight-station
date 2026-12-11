@@ -3093,7 +3093,10 @@ public final class BrowseActivity extends Activity {
         else loadTrimmed(thumb, n.optString("artUrl", ""), 288, null);
         String title = n.optString("title", "Untitled"), summary = n.optString("summary", "");
         int secondary = dev.daylightstation.daylight.shellkit.ThemeColors.mix(t.background, t.ink, 0.6);
-        TextView titleView = sp(t.text(this, title.trim(), Type.BODY, t.ink, marked), ItemPage.SECONDARY_SP);
+        // The prefix its season's episodes share ("The Goal of Sexual Integration - ") is the list's, not each row's
+        // (TitleParts, phone 370): the row says the rest, so two lines hold the words that differ.
+        String rowTitle = poster ? title.trim() : TitleParts.split(title, listTitles()).title;
+        TextView titleView = sp(t.text(this, rowTitle, Type.BODY, t.ink, marked), ItemPage.SECONDARY_SP);
         TextView about = sp(t.text(this, summary.trim().replaceAll("\\s+", " "), Type.LABEL, secondary, false), ItemPage.META_SP);
         boolean open = armable && marked;
         RowWords textCol = new RowWords(this, titleView, about, rowH - 2 * dp(ItemPage.ROW_PAD_DP));
@@ -3161,6 +3164,14 @@ public final class BrowseActivity extends Activity {
             row.setContentDescription("Now viewing: " + spoken);
         }
         return row;
+    }
+
+    /** The titles of this page's episode rows (its list, or the episode page's course list): TitleParts' siblings. */
+    private List<String> listTitles() {
+        List<String> out = new ArrayList<>();
+        for (JSONObject r : rows) out.add(r.optString("title", ""));
+        for (JSONObject r : courseRows) out.add(r.optString("title", ""));
+        return out;
     }
 
     /** TalkBack's "Open" and "Up to <parent>" on a row: what a swipe left and right do. */

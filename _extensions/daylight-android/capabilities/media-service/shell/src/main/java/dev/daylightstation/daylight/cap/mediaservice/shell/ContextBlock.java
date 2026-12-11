@@ -50,6 +50,23 @@ final class ContextBlock {
         return detail.isEmpty() ? place : place + SEPARATOR + detail;
     }
 
+    /**
+     * The context line over the title (phone 370): the parent, then the place, "How to Talk to Kids · Episode 2 of
+     * 31". The parent is the season (or the series line's season words), else the course; the grandparent is the
+     * course page's, not this screen's.
+     */
+    String contextLine() {
+        String parent = detail.isEmpty() ? course : detail;
+        if (place.isEmpty()) return parent;
+        return parent.isEmpty() ? place : parent + SEPARATOR + place;
+    }
+
+    /** Where a tap on the context line goes: up to the parent it names (the season, else the show). */
+    Opens contextTap() {
+        if (!detail.isEmpty()) return seasonOpens ? Opens.SEASON : Opens.NONE;
+        return courseOpens ? Opens.SHOW : Opens.NONE;
+    }
+
     /** Between the place and the season. */
     static final String SEPARATOR = " · ";
 

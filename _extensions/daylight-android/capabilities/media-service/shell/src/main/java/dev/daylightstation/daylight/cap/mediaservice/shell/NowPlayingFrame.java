@@ -28,11 +28,17 @@ final class NowPlayingFrame {
     static final int TIMES_SP = 15;
     /** The bottom row's labels and the D-pad toggle: sentence case, never all caps. */
     static final int LABEL_SP = 12;
+    /** An episode's context line over its title ("How to Talk to Kids · Episode 2 of 31 ›"), muted (phone 370). */
+    static final int CONTEXT_SP = 14;
+    /** An episode's section ("THE GOAL OF SEXUAL INTEGRATION"): caps in the accent, only when the title has one. */
+    static final int SECTION_SP = 12;
+    /** An episode's title runs to two lines at most (its section no longer repeats in it). */
+    static final int EPISODE_TITLE_LINES = 2;
 
     /** The type scale, smallest first. */
     static List<Integer> typeScale() {
         List<Integer> s = new ArrayList<>();
-        for (int sp : new int[] { LABEL_SP, META_SP, SECONDARY_SP, TIMES_SP, TITLE_SP }) if (!s.contains(sp)) s.add(sp);
+        for (int sp : new int[] { LABEL_SP, META_SP, CONTEXT_SP, SECONDARY_SP, TIMES_SP, TITLE_SP, SECTION_SP }) if (!s.contains(sp)) s.add(sp);
         Collections.sort(s);
         return s;
     }
@@ -47,6 +53,8 @@ final class NowPlayingFrame {
     static final int GAP_BETWEEN_GROUPS_DP = 24;
     /** The status line to the bar it describes (and the D-pad). */
     static final int GAP_STATUS_DP = 8;
+    /** An episode's context line under the media. */
+    static final int GAP_UNDER_MEDIA_DP = 12;
 
     // ── touch targets (dp) ──
 
@@ -84,6 +92,19 @@ final class NowPlayingFrame {
     static String chipName(String id, String name, String shortName) {
         if (id == null || id.isEmpty() || PlayButton.PHONE.equals(id)) return PlayButton.PHONE_NAME;
         return PlayButton.shortName(name, shortName);
+    }
+
+    /**
+     * The bottom row's WHERE chip (phone 370): the header already names the device shown (the view), so on a
+     * screen's or a speaker's view the chip is "Move ▾" with the cast icon; only this phone's own player keeps its
+     * name there ("This phone").
+     */
+    static boolean whereIsMove(String viewId) {
+        return !(viewId == null || viewId.isEmpty() || PlayButton.PHONE.equals(viewId));
+    }
+
+    static String whereChipName(String viewId, String name, String shortName) {
+        return whereIsMove(viewId) ? "Move" : chipName(viewId, name, shortName);
     }
 
     /** What TalkBack reads for the view switcher: "Showing Office Screen. Change what this shows". */
@@ -234,8 +255,8 @@ final class NowPlayingFrame {
     // ── the order ──
 
     /** The rows of Now playing top to bottom; the leftover height at {@link #FLEX}, between the media and the block. */
-    static final String HEADER = "header", FLEX = "flex", MEDIA = "media", COURSE = "show", TITLE = "title",
-            EPISODE = "episode", DETAIL = "detail", ARTIST = "artist", ALBUM = "album", QUALITY = "quality",
+    static final String HEADER = "header", FLEX = "flex", MEDIA = "media", CONTEXT = "context", SECTION = "section",
+            TITLE = "title", DETAIL = "detail", ARTIST = "artist", ALBUM = "album", QUALITY = "quality",
             BOOK = "book", AUTHOR = "author", CHAPTER = "chapter", VOLUME = "volume", STATUS = "status", BAR = "bar",
             TIMES = "times", RAIL = "rail", SPEED_LINE = "speed-line", TRANSPORT = "transport",
             BOTTOM_ROW = "bottom-row", ICON_ROW = "icon-row", PAD = "pad";
@@ -255,7 +276,7 @@ final class NowPlayingFrame {
     static List<String> context(Face f) {
         switch (f) {
             case MOVIE: return Arrays.asList(TITLE, DETAIL);
-            case EPISODE: return Arrays.asList(COURSE, TITLE, EPISODE);
+            case EPISODE: return Arrays.asList(CONTEXT, SECTION, TITLE);
             case MUSIC: return Arrays.asList(TITLE, ARTIST, ALBUM, QUALITY);
             default: return Arrays.asList(TITLE, BOOK, AUTHOR, CHAPTER);
         }
@@ -277,11 +298,22 @@ final class NowPlayingFrame {
         List<Row> r = new ArrayList<>();
         r.add(new Row(HEADER, 0));
         r.add(new Row(MEDIA, 0));
-        r.add(new Row(FLEX, 0));
-        r.add(new Row(STATUS, 0));
+        // An episode reads parent to child straight under its media (phone 370): the leftover goes under the block.
+        boolean under = f == Face.EPISODE;
+        if (!under) {
+            r.add(new Row(FLEX, 0));
+            r.add(new Row(STATUS, 0));
+        }
         boolean first = true;
-        for (String line : context(f)) { r.add(new Row(line, first ? GAP_IN_GROUP_DP : 0)); first = false; }
+        for (String line : context(f)) {
+            r.add(new Row(line, first ? (under ? GAP_UNDER_MEDIA_DP : GAP_IN_GROUP_DP) : 0));
+            first = false;
+        }
         if (volumeButtons(volume, padShown)) r.add(new Row(VOLUME, 0));
+        if (under) {
+            r.add(new Row(FLEX, 0));
+            r.add(new Row(STATUS, 0));
+        }
         if (padShown) {
             r.add(new Row(PAD, GAP_BLOCK_BAR_DP));
         } else {
@@ -296,16 +328,16 @@ final class NowPlayingFrame {
     }
 
     /**
-     * The context block's height in px, reserved from the first frame so nothing moves when the words land: each
-     * tappable line (the course, the episode line) a 48 dp row, the title its most lines, the rest one line each.
-     * The block's words sit on its foot; what the reserve does not use joins the leftover above it.
+     * The context block's height in px, reserved from the first frame so nothing moves when the words land: a
+     * tappable line (an episode's context) a 48 dp row, the title its most lines, an episode's section its line
+     * ({@code sectionPx}, 0 with none), the rest one line each. The block's words sit on its foot.
      */
-    static int blockPx(Face f, int titleLines, int titleLinePx, int linePx, int targetPx, boolean courseOpens, boolean seasonOpens) {
+    static int blockPx(Face f, int titleLines, int titleLinePx, int linePx, int targetPx, boolean contextOpens, int sectionPx) {
         int h = 0;
         for (String id : context(f)) {
             if (TITLE.equals(id)) h += titleLines * titleLinePx;
-            else if (COURSE.equals(id) && courseOpens) h += targetPx;
-            else if (EPISODE.equals(id) && seasonOpens) h += targetPx;
+            else if (CONTEXT.equals(id)) h += contextOpens ? targetPx : linePx;
+            else if (SECTION.equals(id)) h += Math.max(0, sectionPx);
             else if (QUALITY.equals(id) || CHAPTER.equals(id)) continue;   // kept by their own rows when they are due
             else h += linePx;
         }
